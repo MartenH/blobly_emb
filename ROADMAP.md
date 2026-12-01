@@ -306,7 +306,7 @@ independently, and *how an ECU should stop* (hang / reset / safe state) is undec
 made and questions still open:
 
 - 📝 **Lifecycle across cores** — draft requirements for startup, sleep, wake, shutdown and
-  reset on any number of cores (REQ-ECU-006..024 in `requirements/ecu.toml`, under
+  reset on any number of cores (REQ-ECU-006..029 in `requirements/ecu.toml`, under
   SYS-REQ-LIFE-004/005): one ECU manager decides, every core acknowledges each transition, and a
   board supplies only the command channel, core release and core low power. None is built yet.
 - ✅ **Clock bring-up fault** (`#229`) — `board_clock_fault()` HANGS deterministically (SWD reads

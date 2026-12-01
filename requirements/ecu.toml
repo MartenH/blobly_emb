@@ -77,14 +77,14 @@ id = "REQ-ECU-008"
 title = "Core count is configuration"
 text = "Changing the number of participating cores shall require a configuration change only, not a change to the lifecycle logic."
 status = "draft"
-method = "test"
+method = "review"
 asil = "QM"
 derives = "SYS-REQ-LIFE-005"
 
 [[req]]
 id = "REQ-ECU-009"
-title = "Commanded and acknowledged"
-text = "The ECU manager shall command each lifecycle transition to every participating core, and shall complete the transition only after every participating core has acknowledged it."
+title = "Commanded to every core"
+text = "The ECU manager shall command each lifecycle transition to every participating core."
 status = "draft"
 method = "test"
 asil = "QM"
@@ -92,8 +92,8 @@ derives = "SYS-REQ-LIFE-005"
 
 [[req]]
 id = "REQ-ECU-010"
-title = "No lost transitions"
-text = "A lifecycle transition command shall be delivered to each participating core exactly once, and a later command shall not replace one that has not been acknowledged."
+title = "Complete on every acknowledgement"
+text = "The ECU manager shall complete a lifecycle transition only after every participating core has acknowledged it."
 status = "draft"
 method = "test"
 asil = "QM"
@@ -101,6 +101,24 @@ derives = "SYS-REQ-LIFE-005"
 
 [[req]]
 id = "REQ-ECU-011"
+title = "Delivered exactly once"
+text = "A lifecycle transition command shall be delivered to each participating core exactly once."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-LIFE-005"
+
+[[req]]
+id = "REQ-ECU-012"
+title = "Only an abort replaces a command"
+text = "A later command shall not replace one that has not been acknowledged, unless it aborts the transition in progress (a wake during prepare-sleep, or a shutdown during startup)."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-LIFE-005"
+
+[[req]]
+id = "REQ-ECU-013"
 title = "Bounded transition"
 text = "Each lifecycle transition shall complete within a configured time; a participating core that has not acknowledged by then shall be reported as failed, naming the core."
 status = "draft"
@@ -109,16 +127,16 @@ asil = "QM"
 derives = "SYS-REQ-LIFE-005"
 
 [[req]]
-id = "REQ-ECU-012"
+id = "REQ-ECU-014"
 title = "Supervised transition"
-text = "The watchdog shall supervise each lifecycle transition, so that a transition that hangs on any core ends in a reset."
+text = "Once the watchdog has been started, it shall supervise each lifecycle transition, so that a transition that hangs on any core ends in a reset."
 status = "draft"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-LIFE-005"
 
 [[req]]
-id = "REQ-ECU-013"
+id = "REQ-ECU-015"
 title = "Released after shared init"
 text = "No core shall start application execution before the init phases it depends on (clocks, shared memory and restored persistent data) have completed."
 status = "draft"
@@ -127,16 +145,16 @@ asil = "QM"
 derives = "SYS-REQ-LIFE-005"
 
 [[req]]
-id = "REQ-ECU-014"
-title = "One boot, one identity"
-text = "Each startup shall carry an identity unique to that boot, and a participating core shall ignore a release or handshake that carries another boot's identity."
+id = "REQ-ECU-016"
+title = "One startup, one identity"
+text = "Each startup and each wake shall carry an identity unique to it, and the ECU manager shall ignore an acknowledgement or init-complete report that carries another identity."
 status = "draft"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-LIFE-005"
 
 [[req]]
-id = "REQ-ECU-015"
+id = "REQ-ECU-017"
 title = "Run when all are up"
 text = "The ECU shall enter Run only once every configured participating core has reported its init complete."
 status = "draft"
@@ -145,25 +163,43 @@ asil = "QM"
 derives = "SYS-REQ-LIFE-005"
 
 [[req]]
-id = "REQ-ECU-016"
-title = "Quiesce before sleep"
-text = "On prepare-sleep each participating core shall stop its bus traffic, set its outputs to their configured sleep values, and then acknowledge."
-status = "draft"
-method = "test"
-asil = "QM"
-derives = "SYS-REQ-LIFE-005"
-
-[[req]]
-id = "REQ-ECU-017"
-title = "Persist from every core"
-text = "The ECU shall commit to sleep only after the persistent data owned on every core has been written, and shall mark its persistent store clean only after that."
-status = "draft"
-method = "test"
-asil = "QM"
-derives = "SYS-REQ-LIFE-005"
-
-[[req]]
 id = "REQ-ECU-018"
+title = "Quiesce before sleep"
+text = "On ECU prepare-sleep (the ECU going to low power, not a network's bus sleep) each participating core shall stop the communication it originates, set its outputs to their configured sleep values, and then acknowledge."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-LIFE-005"
+
+[[req]]
+id = "REQ-ECU-019"
+title = "Persist from every core"
+text = "The ECU shall commit to sleep only after each participating core has finished writing the persistent data it owns, successfully or not."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-LIFE-005"
+
+[[req]]
+id = "REQ-ECU-020"
+title = "Clean only when all are written"
+text = "The ECU shall mark its persistent store clean only if every participating core wrote its persistent data successfully."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-LIFE-005"
+
+[[req]]
+id = "REQ-ECU-021"
+title = "A failed write does not block sleep"
+text = "A persistent-data write that fails before sleep shall be reported, naming the core, and shall not stop the ECU from entering sleep within the configured time."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-LIFE-005"
+
+[[req]]
+id = "REQ-ECU-022"
 title = "Sleep can be aborted"
 text = "A wake event or network request that arrives before the ECU commits to sleep shall return every participating core to Run with no data lost."
 status = "draft"
@@ -172,7 +208,7 @@ asil = "QM"
 derives = "SYS-REQ-LIFE-005"
 
 [[req]]
-id = "REQ-ECU-019"
+id = "REQ-ECU-023"
 title = "Owner sleeps last"
 text = "The core running the ECU manager shall enter low power only after every other participating core has entered low power."
 status = "draft"
@@ -181,25 +217,34 @@ asil = "QM"
 derives = "SYS-REQ-LIFE-005"
 
 [[req]]
-id = "REQ-ECU-020"
-title = "Wake sources"
-text = "Before entering low power the ECU shall arm every configured wake source, and an event on any of them shall wake the ECU whichever core the event is routed to."
+id = "REQ-ECU-024"
+title = "Wake sources armed"
+text = "Before entering low power the ECU shall arm every configured wake source."
 status = "draft"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-LIFE-005"
 
 [[req]]
-id = "REQ-ECU-021"
+id = "REQ-ECU-025"
+title = "Wake from any core"
+text = "An event on any armed wake source shall wake the ECU, whichever core the event is routed to."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-LIFE-005"
+
+[[req]]
+id = "REQ-ECU-026"
 title = "Wake follows startup rules"
-text = "On wake, participating cores shall be released under the startup requirements (REQ-ECU-013 to REQ-ECU-015), whether the wake is a warm resume or a cold boot."
+text = "On wake, participating cores shall be released under the startup requirements (REQ-ECU-015 to REQ-ECU-017), whether the wake is a warm resume or a cold boot."
 status = "draft"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-LIFE-005"
 
 [[req]]
-id = "REQ-ECU-022"
+id = "REQ-ECU-027"
 title = "Orderly reset and power-down"
 text = "On a reset or power-down request (for example a diagnostic reset or ignition off) the ECU shall stop communication and write persistent data within a configured time before it resets or powers off."
 status = "draft"
@@ -208,18 +253,18 @@ asil = "QM"
 derives = "SYS-REQ-LIFE-004"
 
 [[req]]
-id = "REQ-ECU-023"
+id = "REQ-ECU-028"
 title = "Whole-ECU reset"
-text = "A reset of any one core shall reset every core of the ECU."
+text = "An unplanned reset of any one core (a fault, its watchdog, or a software reset) shall reset every core of the ECU; a core leaving its own commanded low power is not one."
 status = "draft"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-LIFE-005"
 
 [[req]]
-id = "REQ-ECU-024"
+id = "REQ-ECU-029"
 title = "A silent core resets the ECU"
-text = "In Run, a participating core that stops responding within a configured time shall cause an ECU reset, orderly (REQ-ECU-022) where the ECU manager can still perform one."
+text = "In Run, a participating core that stops responding within a configured time shall cause an ECU reset, after the responsive cores have stopped communication and written their persistent data where the ECU manager can still command it (REQ-ECU-027); the silent core's unwritten data is lost."
 status = "draft"
 method = "test"
 asil = "QM"

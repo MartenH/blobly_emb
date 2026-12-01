@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 359 | 245 | 30 | 84 | 0 |
+| 364 | 245 | 30 | 89 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -196,7 +196,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-005 | QM | test | verified | ecu_test.v (pass) |
 | REQ-ECU-006 | QM | test | uncovered | — |
 | REQ-ECU-007 | QM | test | uncovered | — |
-| REQ-ECU-008 | QM | test | uncovered | — |
+| REQ-ECU-008 | QM | review | uncovered | — |
 | REQ-ECU-009 | QM | test | uncovered | — |
 | REQ-ECU-010 | QM | test | uncovered | — |
 | REQ-ECU-011 | QM | test | uncovered | — |
@@ -213,6 +213,11 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-022 | QM | test | uncovered | — |
 | REQ-ECU-023 | QM | test | uncovered | — |
 | REQ-ECU-024 | QM | test | uncovered | — |
+| REQ-ECU-025 | QM | test | uncovered | — |
+| REQ-ECU-026 | QM | test | uncovered | — |
+| REQ-ECU-027 | QM | test | uncovered | — |
+| REQ-ECU-028 | QM | test | uncovered | — |
+| REQ-ECU-029 | QM | test | uncovered | — |
 | REQ-INIT-001 | QM | test | verified | ecu_test.v (pass) |
 | REQ-INIT-002 | QM | test | verified | ecu_test.v (pass) |
 | REQ-INIT-003 | QM | test | verified | ecu_test.v (pass) |
@@ -577,6 +582,11 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-022 | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-023 | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-024 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-025 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-026 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-027 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-028 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-029 | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-INIT-001 | | | | | | | | | | | | | | | | | | | ✓ | | | |
 | REQ-INIT-002 | | | | | | | | | | | | | | | | | | | ✓ | | | |
 | REQ-INIT-003 | | | | | | | | | | | | | | | | | | | ✓ | | | |
