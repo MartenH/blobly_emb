@@ -270,6 +270,15 @@ method = "test"
 asil = "QM"
 derives = "SYS-REQ-LIFE-005"
 
+[[req]]
+id = "REQ-ECU-030"
+title = "State-keeping low power"
+text = "A participating core other than the one running the ECU manager shall enter only low-power modes that keep its state."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-LIFE-005"
+
 # --- Deterministic init order -------------------------------------------------
 
 [[req]]

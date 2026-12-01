@@ -46,6 +46,7 @@ uncovered = [
 	"REQ-ECU-027",
 	"REQ-ECU-028",
 	"REQ-ECU-029",
+	"REQ-ECU-030",
 	"REQ-INV-003",
 	"REQ-IO-003",
 	"REQ-IO-004",

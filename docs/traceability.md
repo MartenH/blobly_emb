@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 364 | 245 | 30 | 89 | 0 |
+| 365 | 245 | 30 | 90 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -218,6 +218,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-027 | QM | test | uncovered | — |
 | REQ-ECU-028 | QM | test | uncovered | — |
 | REQ-ECU-029 | QM | test | uncovered | — |
+| REQ-ECU-030 | QM | test | uncovered | — |
 | REQ-INIT-001 | QM | test | verified | ecu_test.v (pass) |
 | REQ-INIT-002 | QM | test | verified | ecu_test.v (pass) |
 | REQ-INIT-003 | QM | test | verified | ecu_test.v (pass) |
@@ -587,6 +588,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-027 | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-028 | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-029 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-030 | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-INIT-001 | | | | | | | | | | | | | | | | | | | ✓ | | | |
 | REQ-INIT-002 | | | | | | | | | | | | | | | | | | | ✓ | | | |
 | REQ-INIT-003 | | | | | | | | | | | | | | | | | | | ✓ | | | |
