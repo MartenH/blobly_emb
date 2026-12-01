@@ -305,6 +305,10 @@ the FB never calls a service API.
 independently, and *how an ECU should stop* (hang / reset / safe state) is undecided. Decisions
 made and questions still open:
 
+- 📝 **Lifecycle across cores** — draft requirements for startup, sleep, wake, shutdown and
+  reset on any number of cores (REQ-ECU-006..024 in `requirements/ecu.toml`, under
+  SYS-REQ-LIFE-004/005): one ECU manager decides, every core acknowledges each transition, and a
+  board supplies only the command channel, core release and core low power. None is built yet.
 - ✅ **Clock bring-up fault** (`#229`) — `board_clock_fault()` HANGS deterministically (SWD reads
   the PC + RCC/PWR). An ECU on the wrong clock has already violated its real-time timing, and the
   FDCAN kernel clock rides the same HSE, so "limp to stay diagnosable" doesn't hold.
