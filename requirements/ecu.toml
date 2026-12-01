@@ -120,7 +120,7 @@ derives = "SYS-REQ-LIFE-005"
 [[req]]
 id = "REQ-ECU-013"
 title = "Bounded transition"
-text = "Each lifecycle transition shall complete within a configured time; a participating core that has not acknowledged by then shall be reported as failed, naming the core."
+text = "A lifecycle transition that every participating core has not acknowledged within a configured time shall end as failed, naming each core that did not acknowledge."
 status = "draft"
 method = "test"
 asil = "QM"

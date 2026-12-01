@@ -130,7 +130,7 @@ asil = "QM"
 [[req]]
 id = "SYS-REQ-LIFE-004"
 title = "Orderly shutdown"
-text = "Before a reset or power-down the ECU shall stop communication and write its persistent data."
+text = "On a requested reset or power-down the ECU shall stop communication and write its persistent data before it resets or powers off; an uncontrolled reset or loss of power is not a request."
 status = "draft"
 method = "test"
 asil = "QM"
