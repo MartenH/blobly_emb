@@ -52,6 +52,7 @@ pub mut:
 	acked    u32     // cores that acknowledged `cmd`
 	since_us u64     // when `cmd` was issued
 	failed   u32     // the cores that had not acknowledged when `cmd` timed out; latched
+	woken    bool    // a wake seen since the sleep command, held until Run is commanded
 }
 
 // new_coordinator starts the lifecycle: the startup command, under the boot's
@@ -115,6 +116,9 @@ fn (mut c Coordinator) issue(m Mode, now_us u64) {
 	}
 	c.acked = 0
 	c.since_us = now_us
+	if m != .sleep {
+		c.woken = false
+	}
 }
 
 // is_abort says whether `next` may replace the unacknowledged command `cur`: a
@@ -154,8 +158,17 @@ pub fn (mut c Coordinator) step(d Demand, now_us u64) Progress {
 	if c.failed != 0 {
 		return .failed
 	}
+	// a wake pulse during or after the sleep command is not lost because it ended
+	// before the command completed (REQ-ECU-022)
+	if c.cmd.mode == .sleep && d.wakeup {
+		c.woken = true
+	}
+	dd := Demand{
+		...d
+		wakeup: d.wakeup || c.woken
+	}
 	if c.pending() {
-		next := decide(c.mode, d)
+		next := decide(c.mode, dd)
 		if next != c.cmd.mode && is_abort(c.cmd.mode, next) {
 			c.issue(next, now_us)
 			return .waiting
@@ -167,7 +180,7 @@ pub fn (mut c Coordinator) step(d Demand, now_us u64) Progress {
 		return .waiting
 	}
 	c.mode = c.cmd.mode
-	next := decide(c.mode, d)
+	next := decide(c.mode, dd)
 	if next == c.mode {
 		return .idle
 	}
@@ -176,22 +189,25 @@ pub fn (mut c Coordinator) step(d Demand, now_us u64) Progress {
 }
 
 // Participant — a core's side: it takes each command once, however often the cell it
-// reads is read again, and acknowledges the last one it took. REQ-ECU-011.
+// reads is read again, and acknowledges the last one it took. It is bound to the boot
+// whose release started it, and takes no other boot's command; a new boot restarts the
+// core, and with it the participant. REQ-ECU-011.
 pub struct Participant {
 pub:
 	core int
+	boot u32 // the boot identity its release carried
 pub mut:
 	last Command // the last command taken
 }
 
-// take returns true the first time it is given a command, and never for one older
-// than the last it took in the same boot (an older wake, or within the same wake an
-// older seq): a stale read of the cell is not taken again.
+// take returns true the first time it is given a command of its boot, and never for
+// one older than the last it took (an older wake, or within the same wake an older
+// seq): a stale read of the cell is not taken again.
 pub fn (mut p Participant) take(c Command) bool {
-	if c.seq == 0 {
+	if c.seq == 0 || c.ident.boot != p.boot {
 		return false
 	}
-	if p.last.seq != 0 && c.ident.boot == p.last.ident.boot {
+	if p.last.seq != 0 {
 		if c.ident.wake < p.last.ident.wake {
 			return false
 		}

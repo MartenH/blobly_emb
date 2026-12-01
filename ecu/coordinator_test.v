@@ -22,11 +22,12 @@ fn ack_all(mut c Coordinator, mut ps []Participant) {
 	}
 }
 
-fn participants(n int) []Participant {
+fn participants(c &Coordinator) []Participant {
 	mut ps := []Participant{}
-	for i in 0 .. n {
+	for i in 0 .. c.n {
 		ps << Participant{
 			core: i
+			boot: c.cmd.ident.boot
 		}
 	}
 	return ps
@@ -34,7 +35,7 @@ fn participants(n int) []Participant {
 
 fn test_one_core_runs_the_whole_cycle() {
 	mut c := new_coordinator(1, limit, 7, 0)
-	mut ps := participants(1)
+	mut ps := participants(c)
 	assert c.cmd.mode == .startup
 	ack_all(mut c, mut ps)
 	assert c.step(awake, 10) == .waiting
@@ -60,7 +61,7 @@ fn test_one_core_runs_the_whole_cycle() {
 
 fn test_run_waits_for_every_core_init() {
 	mut c := new_coordinator(3, limit, 1, 0)
-	mut ps := participants(3)
+	mut ps := participants(c)
 	for i in 0 .. 2 {
 		ps[i].take(c.cmd)
 		c.ack(ps[i].ack(), 0)
@@ -75,7 +76,7 @@ fn test_run_waits_for_every_core_init() {
 
 fn test_timeout_names_the_missing_cores() {
 	mut c := new_coordinator(4, limit, 1, 0)
-	mut ps := participants(4)
+	mut ps := participants(c)
 	for i in [0, 2] {
 		ps[i].take(c.cmd)
 		c.ack(ps[i].ack(), 0)
@@ -90,7 +91,7 @@ fn test_timeout_names_the_missing_cores() {
 
 fn test_wake_during_prepare_sleep_returns_to_run() {
 	mut c := new_coordinator(2, limit, 1, 0)
-	mut ps := participants(2)
+	mut ps := participants(c)
 	ack_all(mut c, mut ps)
 	c.step(awake, 10)
 	ack_all(mut c, mut ps)
@@ -109,7 +110,7 @@ fn test_wake_during_prepare_sleep_returns_to_run() {
 
 fn test_a_wake_source_during_prepare_sleep_returns_to_run() {
 	mut c := new_coordinator(2, limit, 1, 0)
-	mut ps := participants(2)
+	mut ps := participants(c)
 	ack_all(mut c, mut ps)
 	c.step(idle_d, 10)
 	ack_all(mut c, mut ps)
@@ -121,7 +122,7 @@ fn test_a_wake_source_during_prepare_sleep_returns_to_run() {
 
 fn test_a_late_acknowledgement_does_not_complete() {
 	mut c := new_coordinator(1, limit, 1, 0)
-	mut ps := participants(1)
+	mut ps := participants(c)
 	ps[0].take(c.cmd)
 	assert !c.ack(ps[0].ack(), limit + 1)
 	assert c.step(awake, limit + 2) == .failed
@@ -136,7 +137,7 @@ fn test_a_shutdown_at_the_deadline_is_commanded() {
 
 fn test_one_wake_is_one_identity() {
 	mut c := new_coordinator(1, limit, 9, 0)
-	mut ps := participants(1)
+	mut ps := participants(c)
 	for d in [idle_d, idle_d, idle_d] { // startup -> Run -> prepare-sleep -> sleep
 		ack_all(mut c, mut ps)
 		c.step(d, c.since_us + 1)
@@ -151,6 +152,26 @@ fn test_one_wake_is_one_identity() {
 	assert c.cmd.ident.wake == 1, 'the abort belongs to the same wake'
 }
 
+fn test_a_wake_while_sleep_is_acknowledged_is_kept() {
+	mut c := new_coordinator(2, limit, 1, 0)
+	mut ps := participants(c)
+	for _ in 0 .. 3 { // startup -> Run -> prepare-sleep -> sleep
+		ack_all(mut c, mut ps)
+		c.step(idle_d, c.since_us + 1)
+	}
+	assert c.cmd.mode == .sleep
+	ps[0].take(c.cmd)
+	c.ack(ps[0].ack(), c.since_us + 1)
+	assert c.step(Demand{ init_done: true, wakeup: true }, c.since_us + 2) == .waiting
+	ps[1].take(c.cmd)
+	c.ack(ps[1].ack(), c.since_us + 3)
+	c.step(idle_d, c.since_us + 4) // the pulse has ended
+	assert c.cmd.mode == .run, 'the wake was lost'
+	ack_all(mut c, mut ps)
+	c.step(idle_d, c.since_us + 1)
+	assert c.cmd.mode == .prepare_sleep, 'the wake once served keeps the ECU awake'
+}
+
 fn test_shutdown_during_startup_aborts_it() {
 	mut c := new_coordinator(2, limit, 1, 0)
 	c.step(Demand{ shutdown_req: true }, 10)
@@ -159,7 +180,7 @@ fn test_shutdown_during_startup_aborts_it() {
 
 fn test_only_an_abort_replaces_a_command() {
 	mut c := new_coordinator(2, limit, 1, 0)
-	mut ps := participants(2)
+	mut ps := participants(c)
 	ack_all(mut c, mut ps)
 	c.step(idle_d, 10) // Run commanded
 	ack_all(mut c, mut ps)
@@ -194,7 +215,11 @@ fn test_a_foreign_identity_does_not_count() {
 fn test_a_command_read_again_is_taken_once() {
 	mut p := Participant{
 		core: 0
+		boot: 3
 	}
+	assert !p.take(Command{ ident: Ident{
+		boot: 2
+	}, seq: 9, mode: .startup }), 'another boot is never taken'
 	cmd := Command{
 		ident: Ident{
 			boot: 3
@@ -282,11 +307,13 @@ fn run_scenario(seed u64) {
 		sims << SimCore{
 			p: Participant{
 				core: i
+				boot: u32(seed)
 			}
 		}
 	}
 	hang_at := if r.chance(25) { r.below(40) } else { -1 }
 	mut d := random_demand(mut r)
+	mut wake_owed := false
 	mut published := map[string]bool{}
 	published[key(c.cmd.ident, c.cmd.seq)] = true
 	for tick in 0 .. 400 {
@@ -343,6 +370,9 @@ fn run_scenario(seed u64) {
 			assert !c.ack(junk, now)
 			assert c.acked == before
 		}
+		if c.cmd.mode == .sleep && d.wakeup {
+			wake_owed = true
+		}
 		prev := c.cmd
 		prev_pending := c.pending()
 		prev_acked := c.acked
@@ -355,7 +385,14 @@ fn run_scenario(seed u64) {
 			taken_once(sims)
 			return
 		}
+		// REQ-ECU-022: a wake seen during the sleep command is never dropped
+		if prog == .idle {
+			assert !(c.mode == .sleep && wake_owed)
+		}
 		if c.cmd.seq != prev.seq {
+			if c.cmd.mode != .sleep {
+				wake_owed = false
+			}
 			published[key(c.cmd.ident, c.cmd.seq)] = true
 			if prev_pending {
 				// REQ-ECU-012: a waiting command is replaced only by an abort
