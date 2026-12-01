@@ -433,3 +433,14 @@ fn test_model() {
 		run_scenario(seed)
 	}
 }
+
+fn test_start_times_the_command_from_then() {
+	mut c := new_coordinator(2, limit, 7, 0)
+	c.start(5000)
+	mut ps := participants(c)
+	ps[0].take(c.cmd)
+	assert c.ack(ps[0].ack(), 5000 + limit - 1), 'within its time, counted from the start'
+	assert c.step(awake, 5000 + limit - 1) == .waiting
+	assert c.step(awake, 5000 + limit) == .failed
+	assert c.missing() == u32(0b10)
+}

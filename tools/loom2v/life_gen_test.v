@@ -1,0 +1,122 @@
+module main
+
+import os
+import ecu
+import tools.sysmodel
+
+// @verifies REQ-ECU-007, REQ-ECU-009, REQ-ECU-016, REQ-ECU-017
+// The lifecycle across cores as generated (gen_life.v): loom2v run on a scratch copy of
+// examples/h755_threadx (an owner with a generated CM4 image). The owner publishes the startup
+// command under its boot nonce before it releases the satellite, starts its time once its kernel
+// runs, and steps the ECU manager on its comm thread; the satellite binds its participant to the
+// identity of its release and serves the command from its first thread's loop. The
+// configured transition time, and the core numbering the acknowledgement cells need, are checked.
+
+const life_owner_ex = os.join_path(@VMODROOT, 'examples', 'h755_threadx')
+
+struct LifeRun {
+	code   int
+	output string
+	owner  string // the owner's gen/loom_gen.v
+	sat    string // the satellite image's gen/loom_gen.v
+	build  string // the satellite image's gen/loom_build.mk
+}
+
+fn life_gen(name string, edit fn (string) string) LifeRun {
+	tmp := os.join_path(os.vtmp_dir(), 'life_gen_${name}_${os.getpid()}')
+	os.rmdir_all(tmp) or {}
+	ex := os.join_path(tmp, 'h755_threadx')
+	os.mkdir_all(ex) or { panic(err) }
+	src := os.read_file(os.join_path(life_owner_ex, 'ecu.toml')) or { panic(err) }
+	ecu_path := os.join_path(ex, 'ecu.toml')
+	os.write_file(ecu_path, edit(src)) or { panic(err) }
+	os.cp(os.join_path(life_owner_ex, 'bus.dbc'), os.join_path(ex, 'bus.dbc')) or { panic(err) }
+	glue := os.join_path(tmp, 'gen.v')
+	bin := sysmodel.tool_binary('loom2v') or { panic(err) }
+	r := os.exec([bin, ecu_path, os.join_path(ex, 'bus.dbc'), os.join_path(tmp, 'sig.v'),
+		os.join_path(tmp, 'ports.v'), glue, os.join_path(tmp, 'manifest.csv')])
+	sat := os.join_path(tmp, 'h755_m4_app', 'gen')
+	out := LifeRun{
+		code:   r.exit_code
+		output: r.output
+		owner:  os.read_file(glue) or { '' }
+		sat:    os.read_file(os.join_path(sat, 'loom_gen.v')) or { '' }
+		build:  os.read_file(os.join_path(sat, 'loom_build.mk')) or { '' }
+	}
+	os.rmdir_all(tmp) or {}
+	return out
+}
+
+fn life_at(s string, needle string) int {
+	return s.index(needle) or { panic('not generated: ${needle}') }
+}
+
+// the body of `fn <name>(` up to the next top-level closing brace
+fn fn_body(s string, name string) string {
+	start := life_at(s, 'fn ${name}(')
+	end := s.index_after('\n}\n', start) or { s.len }
+	return s[start..end]
+}
+
+fn test_the_owner_commands_and_the_satellite_acknowledges() {
+	r := life_gen('shape', fn (s string) string {
+		return s
+	})
+	assert r.code == 0, r.output
+	o := r.owner
+	assert o.contains('\nimport ecu\n')
+	assert o.contains("@[export: 'g_life']\n__global g_life ecu.Coordinator"), 'the manager is read by name on the bench'
+	// boot: the window committed, the manager under this boot's nonce, startup published, then the release
+	commit := life_at(o, '\tC.xcore_owner_commit()')
+	mk := life_at(o, '\tg_life = ecu.new_coordinator(2, u64(1000000), C.xcore_owner_nonce(), 0)')
+	publish := life_at(o, '\tlife_publish() // startup, before the release')
+	release := life_at(o, '\tC.xcore_clocks_ready()')
+	assert commit < mk && mk < publish && publish < release
+	// the comm thread starts the time first, and steps the manager every pass
+	comm := fn_body(o, 'comm_thread_entry')
+	assert comm.starts_with('fn comm_thread_entry(_ u32) {\n\tg_life.start(C.board_now_us())')
+	loop := comm[life_at(comm, '\tfor {')..]
+	assert loop.contains('\t\tlife_step(C.board_now_us())')
+	step := fn_body(o, 'life_step')
+	assert step.contains('g_life_self.take(g_life.cmd)'), "this core's own acknowledgement"
+	assert step.contains('C.xcore_life_ack_read(1, &g_life_ack[1][0])'), "core 1's acknowledgement"
+	assert step.contains('g_life.step(ecu.Demand{ init_done: true, app_busy: true }, now)')
+	// the satellite: bound to its release right after it, serving from its first thread only
+	s := r.sat
+	assert s.contains('\nimport ecu\n')
+	boot := fn_body(s, 'boot')
+	assert life_at(boot, 'C.xcore_wait_clocks()') < life_at(boot, 'boot: C.xcore_sat_boot()')
+	assert life_at(boot, 'C.xcore_life_ack_init(1)') < life_at(boot, 'C._tx_initialize_kernel_enter()')
+	assert boot.contains('core: 1\n')
+	assert fn_body(s, 'run_m4_app').contains('\t\tlife_serve()')
+	assert !fn_body(s, 'run_m4_stress').contains('life_serve()'), 'one participant per core'
+	serve := fn_body(s, 'life_serve')
+	assert serve.contains('if g_life_part.take(c) {')
+	assert serve.contains('C.xcore_life_ack_pub(g_life_part.core, &l[0])')
+	assert r.build.contains(r'LOOM_GLUE_SRCS = $(BOARD_XCORE_SAT)')
+}
+
+fn test_the_transition_time_is_configured() {
+	r := life_gen('limit', fn (s string) string {
+		return s + '\n[lifecycle]\ntransition_ms = 250\n'
+	})
+	assert r.code == 0, r.output
+	assert r.owner.contains('ecu.new_coordinator(2, u64(250000), C.xcore_owner_nonce(), 0)')
+}
+
+fn test_a_satellite_off_its_core_number_is_refused() {
+	r := life_gen('gap', fn (s string) string {
+		return must(s.replace('name  = "m4"\ncore  = 1\n', 'name  = "m4"\ncore  = 2\n'), s)
+	})
+	assert r.code != 0
+	assert r.output.contains('generated satellites must sit on cores 1..1 (they are on [2])'), r.output
+}
+
+fn must(edited string, orig string) string {
+	assert edited != orig, 'edit anchor missing'
+	return edited
+}
+
+fn test_the_core_bound_is_the_coordinators() {
+	assert life_max_cores == ecu.max_cores
+}

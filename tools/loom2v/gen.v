@@ -2615,8 +2615,10 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << shell_c_decls(m)
 			glue << xcore_c_decls(m)
 			glue << xdown_owner_decls(m)
+			glue << life_owner_decls(m)
 			glue << xlane_helpers(xcore_sigs(m))
 			glue << xdown_pub_fns(m)
+			glue << life_owner_fns(m)
 			glue << display_c_decls(m)
 			if has_satellite(m) {
 				// boot() calls this to release the parked satellite. Keyed on has_satellite, NOT
@@ -2804,8 +2806,10 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					glue << '\tg_sched_io loom.Scheduler // io serve-time accounting for the CpuLoad seam'
 				}
 			}
+			glue << life_owner_globals(m)
 			glue << ')'
 			glue << swd
+			glue << life_owner_swd(m)
 			glue << trace_ring_global(m)
 			if m.io_points.len > 0 {
 				// the startup-fault counter is an exported symbol (docs/io.md observability
@@ -3168,6 +3172,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					'\t\t\tdetail := telem.encode_loaddetail(u16(C.load_100ms()), u16(C.load_1s()), u16(C.load_10s()), ovr - last_overruns)'
 				}
 			glue << 'fn comm_thread_entry(_ u32) {'
+				glue << life_comm_start(m)
 				glue << '\tmut ch := can.Channel{}'
 				glue << "\tif !ch.open('${tx_bus_idx}', ${tx_bus_fd}) { // ${m.telem.bus}; board clocks/pins set by main.v"
 				glue << '\t\tfor { C._tx_thread_sleep(1000) } // dead channel — park, never own a bus we can\'t drive'
@@ -3237,6 +3242,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					glue << '\t\tC.comm_rx_wait(10) // block up to 10 ticks; the FDCAN Rx ISR wakes us on a new frame'
 				}
 				glue << '\t\tC.core_load_tick() // the core\'s total load, every thread and ISR (trace_hooks.c)'
+				glue << life_comm_line(m)
 				// the pass, in the ONE order comm_pass_order states (gen_rx_target.v)
 				for step in comm_pass_order {
 					// a step this node has nothing for leaves no marker
@@ -3578,7 +3584,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			if has_satellite(m) {
 				// release the satellite once every restored value is published — a parameter
 				// down its channel among them — so its FBs' first dispatch reads it, as the
-				// owner's do (REQ-PLACE-007)
+				// owner's do (REQ-PLACE-007). The lifecycle's startup command goes out just before:
+				// its time is the cores' start, not this core's restores (gen_life.v)
+				glue << life_boot_lines(m, doc, comm_thread_on)
 				glue << '\tC.xcore_clocks_ready()'
 			}
 			glue << '\tC._tx_initialize_kernel_enter()'
@@ -4251,6 +4259,9 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 	if nvm_on(m) && m.target.threadx {
 		glue << 'import nvm' // the persistence journal (docs/nvm.md)
 		glue << 'import boot as bootfl' // FlashOps — aliased: gen has its own boot()
+	}
+	if life_on(m) {
+		glue << 'import ecu' // the ECU manager across cores (gen_life.v)
 	}
 	// ...and a MODULE-HOST bridge, which is can.Channel/can.Frame with none of the above: a
 	// multi-partition host with [trace] on a CAN bus and telemetry off has no external signals,
@@ -6255,8 +6266,10 @@ const nvm_glue_syms = ['nvm_map_a', 'nvm_map_b', 'nvm_map_size']
 
 // the owner->satellite seams (gen_xdown.v): the board's owner writer and satellite reader, linked
 // through its board.mk variables
-const xcore_owner_syms = ['xcore_owner_begin', 'xcore_ow_init', 'xcore_owner_commit', 'xcore_opub_n']
-const xcore_sat_syms = ['xcore_down_read', 'xcore_busy_pub']
+const xcore_owner_syms = ['xcore_owner_begin', 'xcore_ow_init', 'xcore_owner_commit', 'xcore_opub_n',
+	'xcore_owner_nonce', 'xcore_life_pub', 'xcore_life_ack_read']
+const xcore_sat_syms = ['xcore_down_read', 'xcore_busy_pub', 'xcore_sat_boot', 'xcore_life_cmd_read',
+	'xcore_life_ack_init', 'xcore_life_ack_pub']
 const flash_driver_syms = ['bflash_erase', 'bflash_program', 'bflash_read', 'bflash_blank']
 
 // xcore_pair_slots: the board's satellite pair pool, xcore.h XCORE_IOC_N (pinned equal by

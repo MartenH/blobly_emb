@@ -303,6 +303,67 @@ done
 # bound. Below that there is only the C one-liner `io_exec_add(us) { g_io_exec_us += us; }` in the
 # board glue, which no instrument here reaches.
 
-[ "$rc" = 0 ] && echo "PASS: REQ-IO-025 — per-point io records observable on silicon" \
+# --- 6. the lifecycle across cores (REQ-ECU-016, REQ-ECU-017) ----------------------
+# The ECU manager (g_life, an ecu.Coordinator on the CM7) commands startup to both cores and Run
+# once both have acknowledged it; the CM4 takes each command from the command cell and acknowledges
+# it in its own cell (boards/h755zi/xcore.h). After a boot: Run, acknowledged by both cores, nothing
+# failed, every cell carrying this boot's identity — the CM7's owner nonce. Then a reset: a new nonce,
+# and the same again under it, so an acknowledgement of the earlier boot is never what completes this one.
+LIFE=$(sym g_life)
+[ -n "$LIFE" ] || { echo "FAIL: could not resolve g_life"; exit 1; }
+NONCE_ADDR=0x3800F004   # XCORE_OW_NONCE_ADDR
+CMD_CH=0x3800F020       # XCORE_OW_LIFE_ADDR: xioc_n {latest, wseq, words, pad[5]}, 4 slots of {seq, lanes[4]}
+ACK_CH=0x38000C40       # XCORE_LIFE_ACK_ADDR, core 1: 4 slots of {seq, lanes[3]}
+hexaddr() { printf '0x%X' "$1"; }
+# xioc_n_latest <channel> <words> — the lanes of the channel's last publish, into LANES (an array)
+xioc_n_latest() {
+  local ch=$1 w=$2 latest slot base
+  read_u32 "$ch"; latest=$REPLY
+  [ "$latest" != 0 ] || { LANES=(); return; }
+  slot=$(( latest % 4 )); base=$(( ch + 32 + slot * 4 * (1 + w) ))
+  read_u32 "$(hexaddr "$base")"
+  [ "$REPLY" = "$latest" ] || { LANES=(); return; }  # the slot is being written: none this read
+  LANES=(); for i in $(seq 1 "$w"); do read_u32 "$(hexaddr $(( base + 4 * i )))"; LANES+=("$REPLY"); done
+}
+# g_life (ecu.Coordinator), offsets as gdb's `ptype/o struct ecu__Coordinator` prints them on this
+# build: n @0, limit_us @8, mode @16, cmd {boot @20, wake @24, seq @28, mode @32}, acked @36,
+# failed @48. n and limit_us are known values, so a changed layout fails here rather than misreading.
+life_check() {
+  local what=$1
+  read_u32 "$NONCE_ADDR"; NONCE=$REPLY
+  [ $(( NONCE & 1 )) = 1 ] || fail "$what: owner nonce $NONCE is not a boot nonce (odd)"
+  read_u32 "$LIFE"; local n=$REPLY
+  read_u32 "$(hexaddr $(( LIFE + 8 )))"; local lim=$REPLY
+  [ "$n" = 2 ] && [ "$lim" = 1000000 ] \
+    || { fail "$what: g_life reads n=$n limit=$lim, want 2 and 1000000 — its layout moved; update the offsets"; return; }
+  read_u32 "$(hexaddr $(( LIFE + 16 )))"; local mode=$REPLY
+  read_u32 "$(hexaddr $(( LIFE + 20 )))"; local boot=$REPLY
+  read_u32 "$(hexaddr $(( LIFE + 24 )))"; local wake=$REPLY
+  read_u32 "$(hexaddr $(( LIFE + 28 )))"; local seq=$REPLY
+  read_u32 "$(hexaddr $(( LIFE + 32 )))"; local cmode=$REPLY
+  read_u32 "$(hexaddr $(( LIFE + 36 )))"; local acked=$REPLY
+  read_u32 "$(hexaddr $(( LIFE + 48 )))"; local failed=$REPLY
+  [ "$failed" = 0 ] || fail "$what: a transition failed, cores missing mask $failed"
+  [ "$mode" = 1 ] && [ "$cmode" = 1 ] && [ "$acked" = 3 ] \
+    && ok "$what: Run, commanded (seq $seq) and acknowledged by both cores" \
+    || fail "$what: mode=$mode command mode=$cmode acked=$acked, want Run (1), Run, both cores (3)"
+  [ "$boot" = "$NONCE" ] && ok "$what: the boot identity is this boot's owner nonce ($NONCE)" \
+    || fail "$what: the command carries boot $boot, the owner nonce is $NONCE"
+  xioc_n_latest "$CMD_CH" 4
+  [ "${LANES[*]:-}" = "$boot $wake $seq $cmode" ] && ok "$what: the command cell holds it" \
+    || fail "$what: the command cell holds [${LANES[*]:-}], want [$boot $wake $seq $cmode]"
+  xioc_n_latest "$ACK_CH" 3
+  [ "${LANES[*]:-}" = "$boot $wake $seq" ] && ok "$what: the CM4 acknowledged it in its own cell" \
+    || fail "$what: the CM4's cell holds [${LANES[*]:-}], want [$boot $wake $seq]"
+}
+life_check "boot"
+FIRST=$NONCE
+st-flash --serial "$SERIAL" reset >/dev/null 2>&1 || { echo "FAIL: reset failed (infrastructure)"; exit 1; }
+sleep 3
+life_check "after a reset"
+[ "$NONCE" != "$FIRST" ] && ok "a new boot, a new identity ($FIRST -> $NONCE)" \
+  || fail "the owner nonce did not change across the reset ($NONCE)"
+
+[ "$rc" = 0 ] && echo "PASS: REQ-IO-025 — per-point io records observable on silicon; REQ-ECU-016/017 — the lifecycle across both cores" \
   || echo "FAILED"
 exit $rc

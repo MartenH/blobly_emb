@@ -128,6 +128,13 @@ pub fn is_abort(cur Mode, next Mode) bool {
 	return (next == .shutdown && cur != .shutdown) || (cur == .prepare_sleep && next == .run)
 }
 
+// start counts the current command's time from `now_us`. A manager that publishes the startup
+// command before its clock runs (a kernel that clears the cycle counter as it starts) starts it
+// once it can step, so the transition is timed from when the cores can act on it.
+pub fn (mut c Coordinator) start(now_us u64) {
+	c.since_us = now_us
+}
+
 fn (c &Coordinator) elapsed(now_us u64) u64 {
 	return if now_us > c.since_us { now_us - c.since_us } else { 0 }
 }

@@ -24,8 +24,11 @@
  *          Satellite-written; slot assignments are generated (gen/xcore_gen.h XCORE_SLOT_*)
  *   +0x1000 wide xioc_n channels, satellite-written (XCORE_XW_*)
  *   +0x2000 cross-core bulk pools (XCORE_BULK_*)
- *   +0xF000 owner-written window (XCORE_OW_*): the owner's layout ack + boot nonce, then the
- *          owner -> satellite xioc_n channels (generated offsets, gen/xcore_gen.h XCORE_OW_*)
+ *   +0xC40 lifecycle acknowledgements: one xioc_n channel per satellite core, each written by
+ *          that core alone (XCORE_LIFE_ACK_*, ecu/link.v)
+ *   +0xF000 owner-written window (XCORE_OW_*): the owner's layout ack + boot nonce, the lifecycle
+ *          command channel, then the owner -> satellite xioc_n channels (generated offsets,
+ *          gen/xcore_gen.h XCORE_OW_*)
  */
 #ifndef BLOBLY_H755_XCORE_H
 #define BLOBLY_H755_XCORE_H
@@ -155,8 +158,35 @@ static inline void xcore_clk_take(void) {
 #endif
 #define XCORE_OW_ACK_ADDR   (XCORE_OW_BASE + 0x00u) /* owner: xcore_ow_ack(nonce ^ LAYOUT_ID), 0 = retracted */
 #define XCORE_OW_NONCE_ADDR (XCORE_OW_BASE + 0x04u) /* owner: retained boot nonce, odd, new per boot */
-#define XCORE_OW_CH_ADDR    (XCORE_OW_BASE + 0x20u) /* xioc_n channels, generator offsets from here */
-#define XCORE_OW_MAX        0x0FE0u
+#define XCORE_OW_LIFE_ADDR  (XCORE_OW_BASE + 0x20u) /* the lifecycle command channel, below */
+#define XCORE_OW_CH_ADDR    (XCORE_OW_BASE + 0xA0u) /* xioc_n channels, generator offsets from here */
+#define XCORE_OW_MAX        0x0F60u
+
+/* The lifecycle link (ecu/link.v, docs/xcore.md): the ECU manager's COMMAND to every core and each
+ * satellite core's ACKNOWLEDGEMENT of it, as u32 lanes in xioc_n channels — the encoding is
+ * ecu.Command.lanes / ecu.Ack.lanes, one rule both images compile.
+ *   command  XCORE_LIFE_CMD_WORDS lanes {boot, wake, seq, mode} at XCORE_OW_LIFE_ADDR, in the
+ *            owner-written window and behind its gate: every satellite owner has one, initialised
+ *            by xcore_owner_begin, so a retained command never reads in a new boot
+ *   acks     XCORE_LIFE_ACK_WORDS lanes {boot, wake, seq} per satellite core 1..7, core c's at
+ *            XCORE_LIFE_ACK_ADDR + (c - 1) * XCORE_LIFE_ACK_STRIDE, written by that core alone. A
+ *            retained acknowledgement names the previous boot, which the manager ignores.
+ * The identity a satellite takes part under is the owner nonce it was released with (xcore_sat_boot).
+ * The geometry is checked against xioc.h where both are in (xcore_owner.c). */
+#define XCORE_LIFE_CMD_WORDS  4u
+#define XCORE_LIFE_ACK_WORDS  3u
+#define XCORE_LIFE_CMD_BYTES  0x80u /* XIOC_N_BYTES(XCORE_LIFE_CMD_WORDS) */
+#define XCORE_LIFE_ACK_STRIDE 0x60u /* XIOC_N_BYTES(XCORE_LIFE_ACK_WORDS) */
+#define XCORE_LIFE_CORES      8u    /* cores 1..7 have a cell; core 0 is the owner's */
+#ifndef XCORE_LIFE_ACK_ADDR
+#define XCORE_LIFE_ACK_ADDR 0x38000C40u
+#if XCORE_LIFE_ACK_ADDR + (XCORE_LIFE_CORES - 1u) * XCORE_LIFE_ACK_STRIDE > 0x38000F00u
+#error "lifecycle acknowledgements run into the boot cells (bootmap.h) or the wide-signal window"
+#endif
+#endif
+#if 0x20u + XCORE_LIFE_CMD_BYTES > 0xA0u
+#error "the lifecycle command channel overlaps the owner window's channels"
+#endif
 
 /* the ack value for nonce ^ layout id: never 0, which is the retraction */
 static inline uint32_t xcore_ow_ack(uint32_t v) {
@@ -169,9 +199,16 @@ void xcore_owner_begin(void);
 void xcore_ow_init(uint32_t off, uint32_t words);
 void xcore_owner_commit(void);
 void xcore_opub_n(uint32_t off, const uint32_t *src);
+uint32_t xcore_owner_nonce(void);                   /* this boot's identity (the lifecycle's boot) */
+void xcore_life_pub(const uint32_t *lanes);          /* publish the command (XCORE_LIFE_CMD_WORDS lanes) */
+int xcore_life_ack_read(int core, uint32_t *st);    /* st = {rd_seq, lanes[3]}: 1 = a newer ack */
 /* satellite side (xcore_sat.c, board.mk BOARD_XCORE_SAT): st = {owner nonce, rd_seq, lanes[words]};
  * 1 = the lanes hold a value published in this owner boot, 0 = default (lanes zero) */
 int xcore_down_read(uint32_t off, uint32_t words, uint32_t *st);
+uint32_t xcore_sat_boot(void);                       /* the owner nonce this satellite was released under, 0 = none */
+int xcore_life_cmd_read(uint32_t *st);               /* st = {owner nonce, rd_seq, lanes[4]}: as xcore_down_read */
+void xcore_life_ack_init(int core);                  /* this core's cell, once per boot, after xcore_sat_boot */
+void xcore_life_ack_pub(int core, const uint32_t *lanes); /* this core's acknowledgement (3 lanes) */
 
 /* HSEM semaphore for the cross-core bulk doorbell: the CM4 releases it after each publish to
  * raise IRQ125 (HSEM1) on the CM7, whose ISR wakes the comm thread to drain the pool. ONE source

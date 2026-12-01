@@ -277,7 +277,7 @@ fn thread_globals(decls []string) []string {
 
 // swd_names: the generated globals a debugger or bench reads by name (the SWD-observable rule)
 const swd_names = ['g_trace_ring', 'io_startup_faults', 'g_rx_count', 'g_rx_last', 'g_fwd_count',
-	'g_eth_rx_ok', 'g_eth_rx_drops']
+	'g_eth_rx_ok', 'g_eth_rx_drops', 'g_life']
 
 // exported_global: a __global that keeps its own name in C, so it can be read by that name. V3
 // names a module's global `<module>__<name>`, and only one declared on its own line can carry the

@@ -28,7 +28,7 @@ fn C.xcore_busy_watch()
 
 const layout_id = u32(0x1234ABCD)
 const sram_words = 1024
-// channel offsets from XCORE_OW_CH_ADDR: XIOC_N_BYTES(1) = 64, XIOC_N_BYTES(2) = 96
+// channel offsets from XCORE_OW_CH_ADDR (window + 0xA0, past the lifecycle command): XIOC_N_BYTES(1) = 64, XIOC_N_BYTES(2) = 96
 const off1 = u32(0)
 const off2 = u32(64)
 const off16 = u32(160)
@@ -52,7 +52,7 @@ fn fill_sram(v u32) {
 
 // the channel's writer-private publish counter: after init it is the boot's seed
 fn chan_wseq(off u32) u32 {
-	return sram_get(int((0x20 + off) / 4) + 1)
+	return sram_get(int((0xA0 + off) / 4) + 1)
 }
 
 fn owner_boot() {

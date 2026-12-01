@@ -14,8 +14,9 @@ static void down_reset(uint32_t words, uint32_t *st) {
 	}
 }
 
-/* 1 = the lanes hold a value the owner published in its current boot; 0 = default, lanes zero */
-int xcore_down_read(uint32_t off, uint32_t words, uint32_t *st) {
+/* read one owner-written channel behind the window's gate. 1 = the lanes hold a value the owner
+ * published in its current boot; 0 = default, lanes zero */
+static int gated_read(xioc_n_t *ch, uint32_t words, uint32_t *st) {
 	uint32_t ack = XIOC_LD((volatile uint32_t *)(uintptr_t)XCORE_OW_ACK_ADDR);
 	uint32_t nonce = XIOC_LD((volatile uint32_t *)(uintptr_t)XCORE_OW_NONCE_ADDR);
 	/* gate closed: retracted, a different build, or a torn view of an owner re-init */
@@ -30,7 +31,7 @@ int xcore_down_read(uint32_t off, uint32_t words, uint32_t *st) {
 		st[0] = nonce;
 		down_reset(words, st);
 	}
-	(void)xioc_n_read((xioc_n_t *)(uintptr_t)(XCORE_OW_CH_ADDR + off), &st[1], &st[2], words);
+	(void)xioc_n_read(ch, &st[1], &st[2], words);
 	/* the gate again, after the read — fresh or not: an owner re-init that began meanwhile (it
 	 * retracts the ack first) must leave neither a new copy nor the kept value standing under the
 	 * old nonce */
@@ -42,6 +43,48 @@ int xcore_down_read(uint32_t off, uint32_t words, uint32_t *st) {
 		return 0;
 	}
 	return st[1] != 0u;
+}
+
+/* 1 = the lanes hold a value the owner published in its current boot; 0 = default, lanes zero */
+int xcore_down_read(uint32_t off, uint32_t words, uint32_t *st) {
+	return gated_read((xioc_n_t *)(uintptr_t)(XCORE_OW_CH_ADDR + off), words, st);
+}
+
+static uint32_t g_sat_boot; /* the owner nonce this satellite was released under */
+
+/* the identity this satellite takes part in the lifecycle under: the owner nonce at its release
+ * (xcore_clk_take), read once behind the window's gate — 0 when the gate is closed (a different
+ * build), which no command carries. Called once, after the release. */
+uint32_t xcore_sat_boot(void) {
+	uint32_t ack = XIOC_LD((volatile uint32_t *)(uintptr_t)XCORE_OW_ACK_ADDR);
+	uint32_t nonce = XIOC_LD((volatile uint32_t *)(uintptr_t)XCORE_OW_NONCE_ADDR);
+	g_sat_boot = (ack != 0u && ack == xcore_ow_ack(nonce ^ XCORE_LAYOUT_ID)) ? nonce : 0u;
+	return g_sat_boot;
+}
+
+/* the ECU manager's command: st = {owner nonce, rd_seq, lanes[XCORE_LIFE_CMD_WORDS]}, the
+ * caller's; as xcore_down_read */
+int xcore_life_cmd_read(uint32_t *st) {
+	return gated_read((xioc_n_t *)(uintptr_t)XCORE_OW_LIFE_ADDR, XCORE_LIFE_CMD_WORDS, st);
+}
+
+static xioc_n_t *life_ack(int core) {
+	return (xioc_n_t *)(uintptr_t)(XCORE_LIFE_ACK_ADDR + (uint32_t)(core - 1) * XCORE_LIFE_ACK_STRIDE);
+}
+
+/* this core's acknowledgement cell, initialised once per boot before the first acknowledgement and
+ * seeded from the release identity (call xcore_sat_boot first); core 0 is the owner's and has none */
+void xcore_life_ack_init(int core) {
+	if (core < 1 || core >= (int)XCORE_LIFE_CORES)
+		return;
+	xioc_n_init(life_ack(core), XCORE_LIFE_ACK_WORDS, (g_sat_boot * 2654435761u) | 1u);
+}
+
+/* this core's acknowledgement (ecu.Ack.lanes) — one writer per cell, this core */
+void xcore_life_ack_pub(int core, const uint32_t *lanes) {
+	if (core < 1 || core >= (int)XCORE_LIFE_CORES)
+		return;
+	xioc_n_write(life_ack(core), lanes);
 }
 
 /* this core's total busy share (basis points, 0.01 %; -1 = not measurable) into its XCORE_BUSY_ADDR slot with
