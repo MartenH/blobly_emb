@@ -56,7 +56,7 @@ void xcore_clocks_ready(void) {
      * NVIC arming happens later in comm_rx_irq_enable; rings before that just don't wake anyone. */
     RCC->AHB4ENR |= RCC_AHB4ENR_HSEMEN;
     (void)RCC->AHB4ENR;
-    xcore_clk_release();
+    xcore_clk_release(xcore_owner_nonce()); /* the release carries this boot's identity */
     __asm__ volatile("dsb");
 }
 

@@ -12,6 +12,13 @@ static inline uint32_t *xcore_test_sram(void) { return xcore_test_ow; }
 static uint32_t xcore_test_busy[8];
 #define XCORE_BUSY_ADDR ((uintptr_t)xcore_test_busy)
 static inline uint32_t *xcore_test_busy_slots(void) { return xcore_test_busy; }
+/* the release cells (xcore.h XCORE_CLK_ADDR / XCORE_CLK_ID_ADDR), and the satellite's consuming of
+ * the release without xcore_clk_take's cache bring-up, which only the silicon has */
+static uint32_t xcore_test_clk[2];
+#define XCORE_CLK_ADDR ((uintptr_t)&xcore_test_clk[0])
+#define XCORE_CLK_ID_ADDR ((uintptr_t)&xcore_test_clk[1])
+static inline void xcore_test_take(void) { *(volatile uint32_t *)XCORE_CLK_ADDR = 0u; }
+static inline uint32_t *xcore_test_clk_cells(void) { return xcore_test_clk; }
 /* the lifecycle acknowledgement cells (xcore.h XCORE_LIFE_ACK_ADDR): 7 cores x 96 B */
 static uint32_t xcore_test_life_ack[7 * 24] __attribute__((aligned(32)));
 #define XCORE_LIFE_ACK_ADDR ((uintptr_t)xcore_test_life_ack)

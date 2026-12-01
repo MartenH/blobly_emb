@@ -307,8 +307,10 @@ done
 # The ECU manager (g_life, an ecu.Coordinator on the CM7) commands startup to both cores and Run
 # once both have acknowledged it; the CM4 takes each command from the command cell and acknowledges
 # it in its own cell (boards/h755zi/xcore.h). After a boot: Run, acknowledged by both cores, nothing
-# failed, every cell carrying this boot's identity — the CM7's owner nonce. Then a reset: a new nonce,
-# and the same again under it, so an acknowledgement of the earlier boot is never what completes this one.
+# failed, every cell carrying this boot's identity — the CM7's owner nonce. Then, with --flash only (a
+# destructive run, on the board BLOB_H755_SERIAL names), a reset: a new nonce, and the same again under
+# it, so an acknowledgement of the earlier boot is never what completes this one. A read-only run
+# never resets the board.
 LIFE=$(sym g_life)
 [ -n "$LIFE" ] || { echo "FAIL: could not resolve g_life"; exit 1; }
 NONCE_ADDR=0x3800F004   # XCORE_OW_NONCE_ADDR
@@ -357,12 +359,16 @@ life_check() {
     || fail "$what: the CM4's cell holds [${LANES[*]:-}], want [$boot $wake $seq]"
 }
 life_check "boot"
-FIRST=$NONCE
-st-flash --serial "$SERIAL" reset >/dev/null 2>&1 || { echo "FAIL: reset failed (infrastructure)"; exit 1; }
-sleep 3
-life_check "after a reset"
-[ "$NONCE" != "$FIRST" ] && ok "a new boot, a new identity ($FIRST -> $NONCE)" \
-  || fail "the owner nonce did not change across the reset ($NONCE)"
+if [ "$FLASH" = 1 ]; then
+  FIRST=$NONCE
+  st-flash --serial "$SERIAL" reset >/dev/null 2>&1 || { echo "FAIL: reset failed (infrastructure)"; exit 1; }
+  sleep 3
+  life_check "after a reset"
+  [ "$NONCE" != "$FIRST" ] && ok "a new boot, a new identity ($FIRST -> $NONCE)" \
+    || fail "the owner nonce did not change across the reset ($NONCE)"
+else
+  echo "  (the reset half of the lifecycle check runs with --flash only)"
+fi
 
 [ "$rc" = 0 ] && echo "PASS: REQ-IO-025 — per-point io records observable on silicon; REQ-ECU-016/017 — the lifecycle across both cores" \
   || echo "FAILED"

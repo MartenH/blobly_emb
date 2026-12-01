@@ -172,14 +172,19 @@ fn life_boot_lines(m Model, doc toml.Doc, comm_thread bool) []string {
 	]
 }
 
-// life_comm_start: the first thing the comm thread does — start the startup command's time, now
-// the kernel (and its clock) runs. An acknowledgement a core made before is in its cell, read by the
-// first step.
+// life_comm_start: the comm thread, once its own init is done and just before its loop — start
+// the startup command's time, now the kernel (and its clock) runs, and take the first step at
+// once: this core's acknowledgement, and one a satellite made already (it waits in its cell).
+// While a transition waits, the loop wakes every tick (the comm wait), so no acknowledgement is
+// read later than a tick after it was made.
 fn life_comm_start(m Model) []string {
 	if !life_on(m) {
 		return []string{}
 	}
-	return ['\tg_life.start(C.board_now_us()) // startup is timed from here: the kernel cleared the clock boot() saw']
+	return [
+		'\tg_life.start(C.board_now_us()) // startup is timed from here: the kernel cleared the clock boot() saw',
+		'\tlife_step(C.board_now_us())',
+	]
 }
 
 // life_comm_line: the comm thread's per-pass step

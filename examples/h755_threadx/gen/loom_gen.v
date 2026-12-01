@@ -367,7 +367,6 @@ fn ctrl_slow_thread_entry(_ u32) {
 }
 
 fn comm_thread_entry(_ u32) {
-	g_life.start(C.board_now_us()) // startup is timed from here: the kernel cleared the clock boot() saw
 	mut ch := can.Channel{}
 	if !ch.open('0', false) { // can0; board clocks/pins set by main.v
 		for { C._tx_thread_sleep(1000) } // dead channel — park, never own a bus we can't drive
@@ -419,8 +418,10 @@ fn comm_thread_entry(_ u32) {
 	mut last_tx_workload := u64(0)
 	mut tx_sat := com.TxSaturations{} // sent values com.encode_raw saturated (docs/communication.md)
 	mut rx := &g_comm_rx // bss: see the __global block
+	g_life.start(C.board_now_us()) // startup is timed from here: the kernel cleared the clock boot() saw
+	life_step(C.board_now_us())
 	for {
-		wait_ticks := if g_tm.is_dumping() { u32(1) } else { u32(10) }
+		wait_ticks := if g_tm.is_dumping() || g_life.pending() { u32(1) } else { u32(10) }
 		C.comm_rx_wait(wait_ticks) // the FDCAN Rx ISR wakes us early on a new frame
 		C.core_load_tick() // the core's total load, every thread and ISR (trace_hooks.c)
 		life_step(C.board_now_us()) // the ECU manager across cores (gen_life.v)

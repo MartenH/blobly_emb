@@ -72,11 +72,15 @@ fn test_the_owner_commands_and_the_satellite_acknowledges() {
 	publish := life_at(o, '\tlife_publish() // startup, before the release')
 	release := life_at(o, '\tC.xcore_clocks_ready()')
 	assert commit < mk && mk < publish && publish < release
-	// the comm thread starts the time first, and steps the manager every pass
+	// the comm thread starts the time once its init is done and steps at once, then every pass,
+	// waking every tick while a transition waits
 	comm := fn_body(o, 'comm_thread_entry')
-	assert comm.starts_with('fn comm_thread_entry(_ u32) {\n\tg_life.start(C.board_now_us())')
+	start := life_at(comm, '\tg_life.start(C.board_now_us())')
+	first := life_at(comm, '\tlife_step(C.board_now_us())\n\tfor {')
+	assert life_at(comm, 'g_nm.init(') < start && start < first, 'started after the init, stepped at once'
 	loop := comm[life_at(comm, '\tfor {')..]
 	assert loop.contains('\t\tlife_step(C.board_now_us())')
+	assert loop.contains('g_life.pending() { u32(1) } else { u32(10) }'), 'a waiting transition polls every tick'
 	step := fn_body(o, 'life_step')
 	assert step.contains('g_life_self.take(g_life.cmd)'), "this core's own acknowledgement"
 	assert step.contains('C.xcore_life_ack_read(1, &g_life_ack[1][0])'), "core 1's acknowledgement"
@@ -145,7 +149,7 @@ fn test_the_layout_map_is_the_boards() {
 
 fn test_the_transition_time_is_bounded() {
 	r := life_gen('limit0', fn (s string) string {
-		return s + '\n[lifecycle]\ntransition_ms = 0\n'
+		return s + '\n[lifecycle]\ntransition_ms = 5\n'
 	})
 	assert r.code != 0
 	assert r.output.contains('[lifecycle] transition_ms'), r.output

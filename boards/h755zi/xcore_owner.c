@@ -27,6 +27,7 @@ static xioc_n_t *life_cmd(void) {
 void xcore_owner_begin(void) {
 	volatile uint32_t *ack = (volatile uint32_t *)(uintptr_t)XCORE_OW_ACK_ADDR;
 	volatile uint32_t *nonce = (volatile uint32_t *)(uintptr_t)XCORE_OW_NONCE_ADDR;
+	xcore_clk_forget(); /* an earlier release's identity no longer stands */
 	XIOC_ST(ack, 0u);
 	XIOC_DMB();
 	g_ow_nonce = (XIOC_LD(nonce) + 2u) | 1u;

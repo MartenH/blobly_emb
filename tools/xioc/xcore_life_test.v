@@ -5,7 +5,8 @@ module main
 // the owner-written window and the acknowledgement cells are ordinary arrays (testdata/xcore_gen.h).
 // The real ecu.Coordinator drives the owner's side and an ecu.Participant the satellite's, every
 // value crossing as the lanes ecu/link.v encodes. Covered: a satellite takes part under the owner
-// nonce it was released with, startup completes only once it has acknowledged, a command read again
+// nonce its release carried (and none for a release it has not taken, or one an owner boot since
+// has cleared), startup completes only once it has acknowledged, a command read again
 // is taken once, a new owner boot leaves no earlier command or acknowledgement standing, a
 // different build reads no command, and each core writes only its own cell.
 import ecu
@@ -28,6 +29,9 @@ fn C.xcore_life_ack_init(core int)
 fn C.xcore_life_ack_pub(core int, lanes &u32)
 fn C.xcore_test_sram() &u32
 fn C.xcore_test_life_acks() &u32
+fn C.xcore_clk_release(id u32)
+fn C.xcore_test_take()
+fn C.xcore_test_clk_cells() &u32
 
 const limit = u64(1_000_000)
 
@@ -55,6 +59,7 @@ fn new_owner(n int, now u64) Owner {
 		}
 	}
 	o.publish()
+	C.xcore_clk_release(boot) // the satellite's release carries this boot's identity
 	return o
 }
 
@@ -90,7 +95,9 @@ mut:
 	taken int
 }
 
+// the satellite takes the release, then binds the identity it carried
 fn release(core int) Sat {
+	C.xcore_test_take()
 	boot := C.xcore_sat_boot()
 	C.xcore_life_ack_init(core)
 	return Sat{
@@ -192,6 +199,28 @@ fn test_a_command_never_reads_before_the_owner_commits() {
 	assert C.xcore_life_cmd_read(&s.st[0]) == 0
 	C.xcore_owner_commit()
 	assert C.xcore_life_cmd_read(&s.st[0]) == 0, 'committed, nothing published yet'
+}
+
+// the identity is the one the consumed release carried: a satellite that took an earlier release
+// binds none in a new owner boot, before that boot's release or after it (its magic not yet taken)
+fn test_the_identity_is_the_release_taken() {
+	o := new_owner(2, 0)
+	C.xcore_test_take()
+	assert C.xcore_sat_boot() == o.c.cmd.ident.boot
+	// the owner boots again (alone) after the satellite took its release
+	C.xcore_owner_begin()
+	C.xcore_owner_commit()
+	assert C.xcore_sat_boot() == 0, 'the earlier release no longer stands'
+	C.xcore_clk_release(C.xcore_owner_nonce())
+	assert C.xcore_sat_boot() == 0, 'a release this satellite has not taken'
+	C.xcore_test_take()
+	assert C.xcore_sat_boot() == C.xcore_owner_nonce(), 'taken: its identity'
+	// a release whose identity is not the gate's boot (written by another build or boot) binds none
+	unsafe {
+		mut clk := C.xcore_test_clk_cells()
+		clk[1] = clk[1] + 2
+	}
+	assert C.xcore_sat_boot() == 0
 }
 
 fn test_a_different_build_reads_no_command() {

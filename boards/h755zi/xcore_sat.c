@@ -52,19 +52,20 @@ int xcore_down_read(uint32_t off, uint32_t words, uint32_t *st) {
 
 static uint32_t g_sat_boot; /* the owner nonce this satellite was released under */
 
-/* the identity this satellite takes part in the lifecycle under: the owner nonce at its release
- * (xcore_clk_take), read once behind the window's gate — 0 when the gate is closed (a different
- * build), which no command carries. Called once, after the release. */
+/* the identity this satellite takes part in the lifecycle under: the one its clocks-ready release
+ * carried (xcore_clk_released_id), and only while the owner window's gate is open for that boot — 0
+ * otherwise, which no command carries (an earlier release, a different build, a torn view of an
+ * owner re-init). Called once, right after xcore_clk_take. */
 uint32_t xcore_sat_boot(void) {
 	volatile uint32_t *ackp = (volatile uint32_t *)(uintptr_t)XCORE_OW_ACK_ADDR;
 	volatile uint32_t *noncep = (volatile uint32_t *)(uintptr_t)XCORE_OW_NONCE_ADDR;
+	uint32_t id = xcore_clk_released_id();
 	uint32_t ack = XIOC_LD(ackp);
 	uint32_t nonce = XIOC_LD(noncep);
 	XIOC_DMB();
-	/* open, and still the same after the reads: not a torn view of an owner re-init */
-	int open = ack != 0u && ack == xcore_ow_ack(nonce ^ XCORE_LAYOUT_ID) && XIOC_LD(ackp) == ack &&
-	           XIOC_LD(noncep) == nonce;
-	g_sat_boot = open ? nonce : 0u;
+	int open = id != 0u && nonce == id && ack != 0u && ack == xcore_ow_ack(id ^ XCORE_LAYOUT_ID) &&
+	           XIOC_LD(ackp) == ack && XIOC_LD(noncep) == nonce && xcore_clk_released_id() == id;
+	g_sat_boot = open ? id : 0u;
 	return g_sat_boot;
 }
 

@@ -8,6 +8,7 @@
  *   +0x08  clocks-ready: magic 'CLKR' the CM7 writes AFTER board_clock_init — the CM4
  *          parks until it appears (and consumes it: xcore_clk_take), so its SysTick is configured against the final
  *          200 MHz HCLK, never the 64 MHz boot clock
+ *   +0x0C  the release's identity: the releasing owner boot's nonce, written before the magic
  *   +0xC40 lifecycle acknowledgements: one xioc_n channel per satellite core, each written by
  *          that core alone (XCORE_LIFE_ACK_*, ecu/link.v); the busy slots end at +0xC40
  *   +0x200 dtrace handoff (two-core trace): {req_seq, op, ack_seq, count, svc_us, rsvd[3]}
@@ -41,7 +42,18 @@
 #define XCORE_STRESS_K   2654435761u /* Knuth hash: stress payload b = n * K (tear check) */
 
 #define XCORE_HB_ADDR    0x38000000u
-#define XCORE_CLK_ADDR   0x38000008u
+/* the release cells, overridable so the host test can place them in an ordinary array */
+#ifndef XCORE_CLK_ADDR
+#define XCORE_CLK_ADDR    0x38000008u
+#define XCORE_CLK_ID_ADDR 0x3800000Cu /* the identity the release carries (below) */
+#endif
+
+/* the store barrier of the release cells: DSB on Arm, a fence where the host test compiles them */
+#if defined(__arm__) || defined(__ARM_ARCH)
+#define XCORE_DSB() __asm__ volatile("dsb" ::: "memory")
+#else
+#define XCORE_DSB() __atomic_thread_fence(__ATOMIC_SEQ_CST)
+#endif
 /* The layout handshake is TWO SPSC cells — one writer each, per the transport's own
  * hard invariant (a single shared cell had both cores writing it — codex #211 r15):
  *   REQ (owner-owned):  a retained per-owner-boot nonce; a new owner boot bumps it,
@@ -54,15 +66,41 @@
  * left behind would release the next boot's satellite before anybody set the clocks — and a boot
  * manager that STAYS for programming reconfigures the clocks under a CM4 that already started its
  * kernel. So the satellite consumes the magic as it takes it, and the CM7 retracts it before it
- * touches the clocks on any path that does not release it (boot/target/main.v). */
-static inline void xcore_clk_release(void) {
+ * touches the clocks on any path that does not release it (boot/target/main.v).
+ * The release CARRIES an identity — the owner nonce of the boot that releases (`id`), written before
+ * the magic — which is the boot the satellite takes part in the lifecycle under (xcore_sat_boot). A
+ * new owner boot clears it first (xcore_owner_begin), so a satellite that consumed an earlier
+ * release reads no identity, or the next release's with its magic not yet consumed — either way none
+ * (xcore_clk_released_id). */
+static inline void xcore_clk_release(uint32_t id) {
+	*(volatile uint32_t *)XCORE_CLK_ID_ADDR = id;
+	XCORE_DSB();
 	*(volatile uint32_t *)XCORE_CLK_ADDR = XCORE_CLK_MAGIC;
-	__asm__ volatile("dsb");
+	XCORE_DSB();
 }
 
 static inline void xcore_clk_retract(void) {
 	*(volatile uint32_t *)XCORE_CLK_ADDR = 0u;
-	__asm__ volatile("dsb");
+	*(volatile uint32_t *)XCORE_CLK_ID_ADDR = 0u;
+	XCORE_DSB();
+}
+
+/* owner: a new boot — no earlier release's identity stands */
+static inline void xcore_clk_forget(void) {
+	*(volatile uint32_t *)XCORE_CLK_ID_ADDR = 0u;
+	XCORE_DSB();
+}
+
+/* satellite, after xcore_clk_take: the identity of the release it consumed — 0 when there is none
+ * (cleared by a new owner boot) or the cell already holds a LATER release, whose magic is still
+ * waiting to be taken */
+static inline uint32_t xcore_clk_released_id(void) {
+	uint32_t id = *(volatile uint32_t *)XCORE_CLK_ID_ADDR;
+	XCORE_DSB();
+	if (*(volatile uint32_t *)XCORE_CLK_ADDR == XCORE_CLK_MAGIC) {
+		return 0u;
+	}
+	return id;
 }
 
 /* satellite: the CM4's ART accelerator, the cache in front of its flash fetches. It is off at

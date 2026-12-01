@@ -3172,7 +3172,6 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					'\t\t\tdetail := telem.encode_loaddetail(u16(C.load_100ms()), u16(C.load_1s()), u16(C.load_10s()), ovr - last_overruns)'
 				}
 			glue << 'fn comm_thread_entry(_ u32) {'
-				glue << life_comm_start(m)
 				glue << '\tmut ch := can.Channel{}'
 				glue << "\tif !ch.open('${tx_bus_idx}', ${tx_bus_fd}) { // ${m.telem.bus}; board clocks/pins set by main.v"
 				glue << '\t\tfor { C._tx_thread_sleep(1000) } // dead channel — park, never own a bus we can\'t drive'
@@ -3221,6 +3220,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					glue << '\tmut tx_sat := com.TxSaturations{} // sent values com.encode_raw saturated (docs/communication.md)'
 				}
 				glue << '\tmut rx := &g_comm_rx // bss: see the __global block'
+				glue << life_comm_start(m)
 				glue << '\tfor {'
 				// While a stream is in flight — a trace dump, a diagnostic answer — wake every tick:
 				// the Tx FIFO holds ~3 frames, so a 10-tick pace stretches a 75-frame block to
@@ -3234,6 +3234,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				}
 				if routes_on(m) {
 					streaming << 'g_droute.busy()' // a routed exchange (REQ-NET-019)
+				}
+				if life_on(m) {
+					streaming << 'g_life.pending()' // a lifecycle transition: each acknowledgement read within a tick
 				}
 				if streaming.len > 0 {
 					glue << '\t\twait_ticks := if ${streaming.join(' || ')} { u32(1) } else { u32(10) }'

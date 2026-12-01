@@ -692,7 +692,7 @@
       "description": "The ECU lifecycle across cores (ecu/coordinator.v): read by a node that owns a generated satellite core, whose ECU manager commands each transition to every core.",
       "type": "object",
       "properties": {
-        "transition_ms": {"type": "integer", "minimum": 1, "maximum": 60000, "default": 1000, "description": "the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013); startup is timed from the manager's kernel start Default: 1000."}
+        "transition_ms": {"type": "integer", "minimum": 10, "maximum": 60000, "default": 1000, "description": "the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start Default: 1000."}
       },
       "additionalProperties": false
     }

@@ -741,7 +741,7 @@ The ECU lifecycle across cores (ecu/coordinator.v): read by a node that owns a g
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
-| `transition_ms` | integer |  | `1000` | 1..60000 | the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013); startup is timed from the manager's kernel start |
+| `transition_ms` | integer |  | `1000` | 10..60000 | the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start |
 
 ## system.toml
 
