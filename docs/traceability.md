@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 338 | 245 | 30 | 63 | 0 |
+| 365 | 245 | 30 | 90 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -194,6 +194,31 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-003 | QM | test | verified | ecu_test.v (pass), handoff_test.v (pass) |
 | REQ-ECU-004 | QM | test | verified | ecu_test.v (pass), handoff_test.v (pass) |
 | REQ-ECU-005 | QM | test | verified | ecu_test.v (pass) |
+| REQ-ECU-006 | QM | test | uncovered | — |
+| REQ-ECU-007 | QM | test | uncovered | — |
+| REQ-ECU-008 | QM | review | uncovered | — |
+| REQ-ECU-009 | QM | test | uncovered | — |
+| REQ-ECU-010 | QM | test | uncovered | — |
+| REQ-ECU-011 | QM | test | uncovered | — |
+| REQ-ECU-012 | QM | test | uncovered | — |
+| REQ-ECU-013 | QM | test | uncovered | — |
+| REQ-ECU-014 | QM | test | uncovered | — |
+| REQ-ECU-015 | QM | test | uncovered | — |
+| REQ-ECU-016 | QM | test | uncovered | — |
+| REQ-ECU-017 | QM | test | uncovered | — |
+| REQ-ECU-018 | QM | test | uncovered | — |
+| REQ-ECU-019 | QM | test | uncovered | — |
+| REQ-ECU-020 | QM | test | uncovered | — |
+| REQ-ECU-021 | QM | test | uncovered | — |
+| REQ-ECU-022 | QM | test | uncovered | — |
+| REQ-ECU-023 | QM | test | uncovered | — |
+| REQ-ECU-024 | QM | test | uncovered | — |
+| REQ-ECU-025 | QM | test | uncovered | — |
+| REQ-ECU-026 | QM | test | uncovered | — |
+| REQ-ECU-027 | QM | test | uncovered | — |
+| REQ-ECU-028 | QM | test | uncovered | — |
+| REQ-ECU-029 | QM | test | uncovered | — |
+| REQ-ECU-030 | QM | test | uncovered | — |
 | REQ-INIT-001 | QM | test | verified | ecu_test.v (pass) |
 | REQ-INIT-002 | QM | test | verified | ecu_test.v (pass) |
 | REQ-INIT-003 | QM | test | verified | ecu_test.v (pass) |
@@ -317,6 +342,8 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-LIFE-001 | QM | test | verified | ↳ derived (all children verified) |
 | SYS-REQ-LIFE-002 | QM | test | verified | ↳ derived (all children verified) |
 | SYS-REQ-LIFE-003 | QM | test | uncovered | — |
+| SYS-REQ-LIFE-004 | QM | test | uncovered | — |
+| SYS-REQ-LIFE-005 | QM | test | uncovered | — |
 | SYS-REQ-RES-001 | QM | analysis | verified | noalloc-driver-lint (pass) |
 | SYS-REQ-MC-001 | QM | test | verified | ↳ derived (all children verified) |
 | SYS-REQ-OBS-001 | QM | test | verified | ↳ derived (all children verified) |
@@ -537,6 +564,31 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-003 | | | | | | | | | | | | | | | | | | | ✓ | | | |
 | REQ-ECU-004 | | | | | | | | | | | | | | | | | | | ✓ | | | |
 | REQ-ECU-005 | | | | | | | | | | | | | | | | | | | ✓ | | | |
+| REQ-ECU-006 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-007 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-008 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-009 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-010 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-011 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-012 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-013 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-014 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-015 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-016 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-017 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-018 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-019 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-020 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-021 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-022 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-023 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-024 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-025 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-026 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-027 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-028 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-029 | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-030 | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-INIT-001 | | | | | | | | | | | | | | | | | | | ✓ | | | |
 | REQ-INIT-002 | | | | | | | | | | | | | | | | | | | ✓ | | | |
 | REQ-INIT-003 | | | | | | | | | | | | | | | | | | | ✓ | | | |
@@ -660,6 +712,8 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-LIFE-001 | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-LIFE-002 | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-LIFE-003 | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-LIFE-004 | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-LIFE-005 | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-RES-001 | | | | | | | | | | | | | | | | | | | | | ✓ | |
 | SYS-REQ-MC-001 | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-OBS-001 | | | | | | | | | | | | | | | | | | | | | | |

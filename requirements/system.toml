@@ -125,6 +125,24 @@ status = "draft"
 method = "test"
 asil = "QM"
 
+# Draft, and kept apart from LIFE-001/002 for the reason LIFE-003 is: their
+# children are verified, and a draft child would un-verify them.
+[[req]]
+id = "SYS-REQ-LIFE-004"
+title = "Orderly shutdown"
+text = "On a requested reset or power-down the ECU shall stop communication and write its persistent data before it resets or powers off; an uncontrolled reset or loss of power is not a request."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-LIFE-005"
+title = "One lifecycle across cores"
+text = "Every core running application software shall start up, sleep, wake and shut down as part of one ECU lifecycle, whatever the number of cores."
+status = "draft"
+method = "test"
+asil = "QM"
+
 [[req]]
 id = "SYS-REQ-RES-001"
 title = "No dynamic allocation"
