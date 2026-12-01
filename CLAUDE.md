@@ -61,6 +61,9 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — emitted 
         tx_dl, REQ-CAN-TP-026); docs/net.md)
 driver/ driver port: can — SocketCAN (host) / ST FDCAN HAL / AUTOSAR CanIf (CDD); see docs/porting.md
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP)
+ecu/    the ECU lifecycle: modes (`decide`, the one rule), init order, and across cores the ECU
+        manager's `Coordinator`, each core's `Participant` and the link between them (link.v:
+        lanes, MemLink) — on the H755 its cells are in SRAM4 (docs/xcore.md "The lifecycle")
 tools/  BUILD-TIME only (heap OK): dbc2cfg, cfg2v, loom2v, sigmap, benches, candb
 cmd/    backend harness (threadx_demo)
 ```
@@ -273,6 +276,12 @@ The owner -> satellite signal seams are board C on the same list — `$(BOARD_XC
 `$(BOARD_XCORE_SAT)` (`boards/h755zi/xcore_owner.c`, `xcore_sat.c`), picked by the symbols the
 generated code declares — so a satellite Makefile lists `$(LOOM_GLUE_SRCS)` too and remakes
 `gen/loom_build.mk` from the owner's gen (docs/multi-image.md "Owner → satellite signals").
+The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`):
+every satellite owner runs `ecu.Coordinator` on its comm thread and every generated satellite serves
+it from its first thread (`tools/loom2v/gen_life.v`, `[lifecycle] transition_ms`); the domain's
+`bench_test.sh` step 6 reads them on silicon. A time taken in a ThreadX image's `boot()` is not on the
+threads' timeline — the low-level init clears the cycle counter `board_now_us` reads — so the
+startup command is timed from the comm thread (`Coordinator.start`).
 The same list carries `boards/common/boot_handoff.c` into a node that declares **`[boot]`** — it
 runs behind the bootloader, so its server's `0x10 02` is the programming handoff (answered, then
 the boot request cell and the reset by 0x11's path; docs/bootloader.md "App → boot, as built").

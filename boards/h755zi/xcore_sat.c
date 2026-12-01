@@ -56,9 +56,15 @@ static uint32_t g_sat_boot; /* the owner nonce this satellite was released under
  * (xcore_clk_take), read once behind the window's gate — 0 when the gate is closed (a different
  * build), which no command carries. Called once, after the release. */
 uint32_t xcore_sat_boot(void) {
-	uint32_t ack = XIOC_LD((volatile uint32_t *)(uintptr_t)XCORE_OW_ACK_ADDR);
-	uint32_t nonce = XIOC_LD((volatile uint32_t *)(uintptr_t)XCORE_OW_NONCE_ADDR);
-	g_sat_boot = (ack != 0u && ack == xcore_ow_ack(nonce ^ XCORE_LAYOUT_ID)) ? nonce : 0u;
+	volatile uint32_t *ackp = (volatile uint32_t *)(uintptr_t)XCORE_OW_ACK_ADDR;
+	volatile uint32_t *noncep = (volatile uint32_t *)(uintptr_t)XCORE_OW_NONCE_ADDR;
+	uint32_t ack = XIOC_LD(ackp);
+	uint32_t nonce = XIOC_LD(noncep);
+	XIOC_DMB();
+	/* open, and still the same after the reads: not a torn view of an owner re-init */
+	int open = ack != 0u && ack == xcore_ow_ack(nonce ^ XCORE_LAYOUT_ID) && XIOC_LD(ackp) == ack &&
+	           XIOC_LD(noncep) == nonce;
+	g_sat_boot = open ? nonce : 0u;
 	return g_sat_boot;
 }
 
@@ -72,12 +78,16 @@ static xioc_n_t *life_ack(int core) {
 	return (xioc_n_t *)(uintptr_t)(XCORE_LIFE_ACK_ADDR + (uint32_t)(core - 1) * XCORE_LIFE_ACK_STRIDE);
 }
 
-/* this core's acknowledgement cell, initialised once per boot before the first acknowledgement and
- * seeded from the release identity (call xcore_sat_boot first); core 0 is the owner's and has none */
+/* this core's acknowledgement cell, initialised once per boot before the first acknowledgement; core
+ * 0 is the owner's and has none. Its sequence CONTINUES from the retained cell's: the owner's reader
+ * keeps the last sequence it read across a restart of this core alone, and an acknowledgement
+ * numbered like one it has already read would never be seen (after a power-on the cell holds
+ * garbage, as good a start as any). */
 void xcore_life_ack_init(int core) {
 	if (core < 1 || core >= (int)XCORE_LIFE_CORES)
 		return;
-	xioc_n_init(life_ack(core), XCORE_LIFE_ACK_WORDS, (g_sat_boot * 2654435761u) | 1u);
+	xioc_n_t *c = life_ack(core);
+	xioc_n_init(c, XCORE_LIFE_ACK_WORDS, c->wseq);
 }
 
 /* this core's acknowledgement (ecu.Ack.lanes) — one writer per cell, this core */

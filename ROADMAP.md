@@ -317,7 +317,8 @@ brought in line with it. Decisions made and questions still open:
      random-interleaving model test at 1, 2, 4 and 8 cores.
   2. ✅ The link (`ecu/link.v`, `boards/h755zi/xcore_owner.c` / `xcore_sat.c`,
      `tools/loom2v/gen_life.v`): an owner-written command cell and an acknowledgement cell per
-     satellite core, as `xioc_n` channels in SRAM4 on the H755 and `ecu.MemLink` in process; the
+     satellite core, as `xioc_n` channels in SRAM4 on the H755 (`ecu.MemLink` in process, which
+     the host tests drive and step 3's host loop will); the
      owner nonce as the identity, bound by each satellite at its clocks-ready release; the owner
      steps the coordinator on its comm thread and every satellite serves it from its first thread,
      so startup completes and Run is commanded once both cores have acknowledged — bench-verified

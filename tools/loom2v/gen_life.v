@@ -1,7 +1,6 @@
 module main
 
 import toml
-import tools.cfgschema
 
 // gen_life.v — the lifecycle across cores (ecu/coordinator.v, ecu/link.v; docs/xcore.md): every
 // satellite owner runs the ECU manager's ecu.Coordinator, publishing each command into the board's
@@ -58,13 +57,23 @@ fn life_cores(m Model) []int {
 // life_max_cores: ecu.max_cores, the Coordinator's bitmask (pinned equal by life_gen_test.v)
 const life_max_cores = 8
 
+// life_map: the board's fixed lifecycle cells and the owner window's channel base
+// (boards/h755zi/xcore.h, pinned equal by life_gen_test.v). Part of the layout id
+// (life_layout_desc), so an image built against another map — a satellite from before the cells
+// moved the owner window's channels, say — reads as a different build and is never trusted.
+const life_map = 'cmd4@ow+0x20,ack3@0x38000C40/0x60,ch@ow+0xA0'
+
+// life_layout_desc: the lifecycle's part of the cross-core layout id (gen_xcore.v)
+fn life_layout_desc() string {
+	return 'l:${life_map}|'
+}
+
 // life_transition_us: [lifecycle] transition_ms (the schema's default where absent), in µs — the
 // time a transition may take before it fails naming the cores that did not acknowledge (REQ-ECU-013)
 fn life_transition_us(doc toml.Doc) u64 {
-	mut ms := cfgschema.ecu.key('lifecycle', 'transition_ms').default_int()
-	if v := doc.value_opt('lifecycle.transition_ms') {
-		ms = v.i64()
-	}
+	t := doc.value_opt('lifecycle') or { toml.Any(map[string]toml.Any{}) }
+	ms := schema_int(t.as_map(), 'lifecycle', 'transition_ms', schema_key('lifecycle', 'transition_ms').default_int(),
+		'[lifecycle]')
 	return u64(ms) * 1000
 }
 
@@ -147,7 +156,10 @@ fn life_boot_lines(m Model, doc toml.Doc, comm_thread bool) []string {
 		return []string{}
 	}
 	if !comm_thread {
-		panic('loom2v: a satellite owner steps the ECU manager on its comm thread, and this node has none')
+		// every core takes part in the lifecycle (REQ-ECU-007), and the owner steps the manager on
+		// its comm thread: no satellite owner without one generates today
+		panic('loom2v: a satellite owner steps the ECU manager on its comm thread, and this node has ' +
+			'none (it has no bus endpoint, ISO-TP or route)')
 	}
 	n := life_cores(m).len
 	return [

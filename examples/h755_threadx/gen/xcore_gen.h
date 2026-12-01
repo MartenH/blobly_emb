@@ -13,5 +13,5 @@
  * satellite acks it against the owner boot nonce (xcore.h REQ/ACK cells) after
  * init; the owner polls nothing until the ack matches — two images from
  * different generator runs never exchange slots. */
-#define XCORE_LAYOUT_ID 0x61b70df1u
+#define XCORE_LAYOUT_ID 0x580c7172u
 #endif

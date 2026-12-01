@@ -120,3 +120,33 @@ fn must(edited string, orig string) string {
 fn test_the_core_bound_is_the_coordinators() {
 	assert life_max_cores == ecu.max_cores
 }
+
+// the value of `#define <name> <v>u` in boards/h755zi/xcore.h
+fn xcore_define(h string, name string) u32 {
+	for line in h.split_into_lines() {
+		f := line.fields()
+		if f.len >= 3 && f[0] == '#define' && f[1] == name {
+			return u32(f[2].trim_right('u').parse_uint(0, 32) or { panic('${name}: ${f[2]}') })
+		}
+	}
+	panic('xcore.h defines no ${name}')
+}
+
+// the generator's copy of the fixed cells, which the layout id carries, is the board's
+fn test_the_layout_map_is_the_boards() {
+	h := os.read_file(os.join_path(@VMODROOT, 'boards', 'h755zi', 'xcore.h')) or { panic(err) }
+	want := 'cmd${xcore_define(h, 'XCORE_LIFE_CMD_WORDS')}@ow+0x${xcore_define(h, 'XCORE_OW_LIFE_OFF').hex()}' +
+		',ack${xcore_define(h, 'XCORE_LIFE_ACK_WORDS')}@0x${xcore_define(h, 'XCORE_LIFE_ACK_ADDR').hex().to_upper()}/0x${xcore_define(h,
+		'XCORE_LIFE_ACK_STRIDE').hex()}' + ',ch@ow+0x${xcore_define(h, 'XCORE_OW_CH_OFF').hex().to_upper()}'
+	assert life_map == want
+	assert xcore_define(h, 'XCORE_LIFE_CMD_WORDS') == u32(ecu.command_lanes)
+	assert xcore_define(h, 'XCORE_LIFE_ACK_WORDS') == u32(ecu.ack_lanes)
+}
+
+fn test_the_transition_time_is_bounded() {
+	r := life_gen('limit0', fn (s string) string {
+		return s + '\n[lifecycle]\ntransition_ms = 0\n'
+	})
+	assert r.code != 0
+	assert r.output.contains('[lifecycle] transition_ms'), r.output
+}

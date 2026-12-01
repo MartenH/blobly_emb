@@ -236,3 +236,16 @@ fn test_the_c_geometry_matches_the_lanes() {
 	assert C.XCORE_LIFE_ACK_WORDS == ecu.ack_lanes
 	assert C.XCORE_LIFE_CORES == ecu.max_cores
 }
+
+// a satellite restarted alone, under the same owner boot, is still heard: its acknowledgement
+// sequence continues from its retained cell, past what the owner's reader has already read
+fn test_a_satellite_restarted_alone_is_heard() {
+	mut o := new_owner(2, 0)
+	mut s := release(1)
+	s.serve()
+	assert o.step(awake, 1) == .waiting && o.c.cmd.mode == .run
+	mut again := release(1) // before it took Run
+	again.serve()
+	assert o.step(awake, 2) == .idle, 'its acknowledgement of Run is read'
+	assert o.c.mode == .run
+}
