@@ -54,8 +54,8 @@ static uint32_t g_sat_boot; /* the owner nonce this satellite was released under
 
 /* the identity this satellite takes part in the lifecycle under: the one its clocks-ready release
  * carried (xcore_clk_released_id), and only while the owner window's gate is open for that boot — 0
- * otherwise, which no command carries (an earlier release, a different build, a torn view of an
- * owner re-init). Called once, right after xcore_clk_take. */
+ * otherwise, which no command carries (a release not taken or cleared by a later owner boot, a
+ * different build, a torn view of an owner re-init). Called once, right after xcore_clk_take. */
 uint32_t xcore_sat_boot(void) {
 	volatile uint32_t *ackp = (volatile uint32_t *)(uintptr_t)XCORE_OW_ACK_ADDR;
 	volatile uint32_t *noncep = (volatile uint32_t *)(uintptr_t)XCORE_OW_NONCE_ADDR;

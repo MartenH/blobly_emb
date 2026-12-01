@@ -91,12 +91,20 @@ __global (
 	g_st_m4_stress Thread_m4_stress_state // bss; its field defaults are set at thread entry
 	g_life_part ecu.Participant // this core's part in the lifecycle (set by boot())
 	g_life_cmd [6]u32 // the command reader {owner nonce, rd_seq, lanes}
+	g_life_up_m4_app bool // thread m4_app has done its init (life_up_line)
+	g_life_up_m4_stress bool // thread m4_stress has done its init (life_up_line)
 )
 
-// life_serve: take the ECU manager's command once and acknowledge it. Every command reaching a
-// satellite so far asks nothing of it but the acknowledgement (ROADMAP step 3 adds the work).
+// life_core_up: every FB thread of this core has done its init (gen_life.v)
+fn life_core_up() bool {
+	return g_life_up_m4_app && g_life_up_m4_stress
+}
+
+// life_serve: take the ECU manager's command once and acknowledge it, once every FB thread of
+// this core has done its init. Every command reaching a satellite so far asks nothing of it but
+// the acknowledgement (ROADMAP step 3 adds the work).
 fn life_serve() {
-	if C.xcore_life_cmd_read(&g_life_cmd[0]) == 0 {
+	if !life_core_up() || C.xcore_life_cmd_read(&g_life_cmd[0]) == 0 {
 		return
 	}
 	c := ecu.command_of([g_life_cmd[2], g_life_cmd[3], g_life_cmd[4], g_life_cmd[5]]!) or { return }
@@ -113,6 +121,7 @@ fn run_m4_app() {
 	sched.every(10000, handler_m4_m4_load_on_10ms, st)
 	tick_us := u64(1000)
 	sched.set_trace_hook(trace_fb_hook_m4_app, unsafe { nil })
+	g_life_up_m4_app = true // this thread's init is done: the core's startup waits for it (gen_life.v)
 	for {
 		t0 := C.board_now_us()
 		sched.run_profiled(trace_clock)
@@ -140,6 +149,7 @@ fn run_m4_stress() {
 	sched.every(2000, handler_m4_m4_churn_on_2ms, st)
 	tick_us := u64(1000)
 	sched.set_trace_hook(trace_fb_hook_m4_stress, unsafe { nil })
+	g_life_up_m4_stress = true // this thread's init is done: the core's startup waits for it (gen_life.v)
 	for {
 		t0 := C.board_now_us()
 		sched.run_profiled(trace_clock)

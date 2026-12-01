@@ -1,0 +1,61 @@
+# An owner of a generated satellite with no comm thread (tools/loom2v/life_gen_test.v): its one
+# FB thread serves the telemetry inline, and nothing bridges a bus.
+[import]
+dbc = "bus.dbc"
+
+[bus.can0]
+interface = "vcan0"
+fd        = false
+core      = 0
+
+[[partition]]
+name    = "app"
+core    = 0
+trusted = true
+
+  [[partition.thread]]
+  name     = "ctrl"
+  priority = 11
+
+[[fb]]
+name      = "Watch"
+thread    = "ctrl"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["M4Stress"] # trailing comment terminates the nested parse (vlang/v#27684)
+
+[telemetry]
+enabled   = true
+bus       = "can0"
+id        = 0x7E0
+detail_id = 0x7E1
+period_ms = 500
+
+[target]
+kind    = "threadx"
+tick_ms = 1
+
+[[partition]]
+name  = "m4"
+core  = 1
+image = "../m4_app"
+
+[[partition.thread]]
+name     = "m4_stress"
+priority = 12
+
+[[signal]]
+name   = "M4Stress"
+fields = { k = "u32", chk = "u32" }
+from   = "m4"
+to     = "app"
+
+[[fb]]
+name   = "M4Churn"
+thread = "m4_stress"
+
+[[fb.handler]]
+name      = "on_2ms"
+period_ms = 2
+writes    = ["M4Stress"]

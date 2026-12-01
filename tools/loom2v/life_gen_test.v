@@ -23,19 +23,25 @@ struct LifeRun {
 }
 
 fn life_gen(name string, edit fn (string) string) LifeRun {
+	src := os.read_file(os.join_path(life_owner_ex, 'ecu.toml')) or { panic(err) }
+	return life_gen_cfg(name, edit(src), 'h755_m4_app')
+}
+
+// life_gen_cfg runs loom2v on a whole ecu.toml (beside examples/h755_threadx's DBC); its satellite
+// image is emitted into the sibling directory `sat_dir`
+fn life_gen_cfg(name string, cfg string, sat_dir string) LifeRun {
 	tmp := os.join_path(os.vtmp_dir(), 'life_gen_${name}_${os.getpid()}')
 	os.rmdir_all(tmp) or {}
 	ex := os.join_path(tmp, 'h755_threadx')
 	os.mkdir_all(ex) or { panic(err) }
-	src := os.read_file(os.join_path(life_owner_ex, 'ecu.toml')) or { panic(err) }
 	ecu_path := os.join_path(ex, 'ecu.toml')
-	os.write_file(ecu_path, edit(src)) or { panic(err) }
+	os.write_file(ecu_path, cfg) or { panic(err) }
 	os.cp(os.join_path(life_owner_ex, 'bus.dbc'), os.join_path(ex, 'bus.dbc')) or { panic(err) }
 	glue := os.join_path(tmp, 'gen.v')
 	bin := sysmodel.tool_binary('loom2v') or { panic(err) }
 	r := os.exec([bin, ecu_path, os.join_path(ex, 'bus.dbc'), os.join_path(tmp, 'sig.v'),
 		os.join_path(tmp, 'ports.v'), glue, os.join_path(tmp, 'manifest.csv')])
-	sat := os.join_path(tmp, 'h755_m4_app', 'gen')
+	sat := os.join_path(tmp, sat_dir, 'gen')
 	out := LifeRun{
 		code:   r.exit_code
 		output: r.output
@@ -80,11 +86,19 @@ fn test_the_owner_commands_and_the_satellite_acknowledges() {
 	assert life_at(comm, 'g_nm.init(') < start && start < first, 'started after the init, stepped at once'
 	loop := comm[life_at(comm, '\tfor {')..]
 	assert loop.contains('\t\tlife_step(C.board_now_us())')
-	assert loop.contains('g_life.pending() { u32(1) } else { u32(10) }'), 'a waiting transition polls every tick'
+	assert loop.contains('g_life.waiting() { u32(1) } else { u32(10) }'), 'a live transition polls every tick'
 	step := fn_body(o, 'life_step')
-	assert step.contains('g_life_self.take(g_life.cmd)'), "this core's own acknowledgement"
-	assert step.contains('C.xcore_life_ack_read(1, &g_life_ack[1][0])'), "core 1's acknowledgement"
-	assert step.contains('g_life.step(ecu.Demand{ init_done: true, app_busy: true }, now)')
+	assert step.contains('if life_core_up() && g_life_self.take(g_life.cmd) {\n\t\tg_life.ack(g_life_self.ack(), now)'), "this core's own acknowledgement, once its threads are up"
+	assert step.contains('if C.xcore_life_ack_read(1, &g_life_ack[1][0]) == 1 {\n\t\tif a := ecu.ack_of(1, [g_life_ack[1][1], g_life_ack[1][2], g_life_ack[1][3]]!) {\n\t\t\tg_life.ack(a, now)'), "core 1's acknowledgement, into the manager"
+	assert step.contains('g_life.step(ecu.Demand{ init_done: true, app_busy: true }, now)\n\tif g_life.cmd.seq != seq {\n\t\tlife_publish()'), 'a new command is published'
+	assert fn_body(o, 'life_publish').contains('C.xcore_life_pub(&l[0])')
+	// this core's startup waits for every FB thread's init: one flag each, set before its loop
+	up := fn_body(o, 'life_core_up')
+	for thr in ['load_fast', 'load_mid', 'ctrl_slow'] {
+		assert up.contains('g_life_up_${thr}'), thr
+		body := fn_body(o, 'run_${thr}')
+		assert life_at(body, 'g_life_up_${thr} = true') < life_at(body, '\tfor {'), thr
+	}
 	// the satellite: bound to its release right after it, serving from its first thread only
 	s := r.sat
 	assert s.contains('\nimport ecu\n')
@@ -95,6 +109,12 @@ fn test_the_owner_commands_and_the_satellite_acknowledges() {
 	assert fn_body(s, 'run_m4_app').contains('\t\tlife_serve()')
 	assert !fn_body(s, 'run_m4_stress').contains('life_serve()'), 'one participant per core'
 	serve := fn_body(s, 'life_serve')
+	assert serve.contains('if !life_core_up() || C.xcore_life_cmd_read(&g_life_cmd[0]) == 0 {'), 'served once its threads are up'
+	assert fn_body(s, 'life_core_up').contains('g_life_up_m4_app && g_life_up_m4_stress')
+	for thr in ['m4_app', 'm4_stress'] {
+		body := fn_body(s, 'run_${thr}')
+		assert life_at(body, 'g_life_up_${thr} = true') < life_at(body, '\tfor {'), thr
+	}
 	assert serve.contains('if g_life_part.take(c) {')
 	assert serve.contains('C.xcore_life_ack_pub(g_life_part.core, &l[0])')
 	assert r.build.contains(r'LOOM_GLUE_SRCS = $(BOARD_XCORE_SAT)')
@@ -153,4 +173,22 @@ fn test_the_transition_time_is_bounded() {
 	})
 	assert r.code != 0
 	assert r.output.contains('[lifecycle] transition_ms'), r.output
+}
+
+// an owner with no comm thread (no bus bridge: its telemetry served inline by its FB thread) steps
+// the manager on that FB thread, as main generated it before the lifecycle
+fn test_an_owner_without_a_comm_thread_steps_on_its_fb_thread() {
+	cfg := os.read_file(os.join_path(@VMODROOT, 'tools', 'loom2v', 'testdata', 'life_nocomm.toml')) or {
+		panic(err)
+	}
+	r := life_gen_cfg('nocomm', cfg, 'm4_app')
+	assert r.code == 0, r.output
+	assert !r.owner.contains('fn comm_thread_entry')
+	run := fn_body(r.owner, 'run')
+	up := life_at(run, '\tg_life_up_app = true')
+	start := life_at(run, '\tg_life.start(C.board_now_us())')
+	loop := life_at(run, '\tfor {')
+	assert up < start && start < loop
+	assert run[loop..].contains('\t\tlife_step(C.board_now_us())')
+	assert r.sat.contains('fn life_serve()')
 }

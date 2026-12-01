@@ -94,17 +94,22 @@ fn C.xcore_owner_nonce() u32 // this boot's identity: the lifecycle's boot (xcor
 fn C.xcore_life_pub(&u32) // the lifecycle command to every satellite (ecu.Command.lanes)
 fn C.xcore_life_ack_read(int, &u32) int // a satellite's acknowledgement: {rd_seq, lanes[3]}, 1 = newer
 
-// life_publish: the current command into the satellites' cell; this core takes it in-process
+// life_core_up: every FB thread of this core has done its init (gen_life.v)
+fn life_core_up() bool {
+	return g_life_up_load_fast && g_life_up_load_mid && g_life_up_ctrl_slow
+}
+
+// life_publish: the current command into the satellites' cell
 fn life_publish() {
 	l := g_life.cmd.lanes()
 	C.xcore_life_pub(&l[0])
 }
 
-// life_step: one pass of the ECU manager (the comm thread) — each core's acknowledgement, then
-// the next command. Startup is acknowledged here, once this core's threads run; the demand keeps
-// the ECU in Run (prepare-sleep and shutdown are driven by the generated main loop, ROADMAP step 3).
+// life_step: one pass of the ECU manager — each core's acknowledgement, then the next command.
+// This core acknowledges once all its FB threads have done their init; the demand keeps the ECU
+// in Run (prepare-sleep and shutdown are driven by the generated main loop, ROADMAP step 3).
 fn life_step(now u64) {
-	if g_life_self.take(g_life.cmd) {
+	if life_core_up() && g_life_self.take(g_life.cmd) {
 		g_life.ack(g_life_self.ack(), now)
 	}
 	if C.xcore_life_ack_read(1, &g_life_ack[1][0]) == 1 {
@@ -279,6 +284,9 @@ __global (
 	g_comm_rx  can.Frame
 	g_life_self ecu.Participant // this core's own part in the lifecycle
 	g_life_ack [2][4]u32 // per satellite core: the acknowledgement reader {rd_seq, lanes}
+	g_life_up_load_fast bool // thread load_fast has done its init (life_up_line)
+	g_life_up_load_mid bool // thread load_mid has done its init (life_up_line)
+	g_life_up_ctrl_slow bool // thread ctrl_slow has done its init (life_up_line)
 )
 @[export: 'g_rx_count']
 __global g_rx_count u32
@@ -296,6 +304,7 @@ fn run_load_fast() {
 	sched.every(10000, handler_app_load_fast_on_10ms, st)
 	tick_us := u64(1000)
 	sched.set_trace_hook(trace_fb_hook_load_fast, unsafe { nil })
+	g_life_up_load_fast = true // this thread's init is done: the core's startup waits for it (gen_life.v)
 	for {
 		t0 := C.board_now_us()
 		sched.run_profiled(trace_clock)
@@ -316,6 +325,7 @@ fn run_load_mid() {
 	sched.every(20000, handler_app_load_mid_on_20ms, st)
 	tick_us := u64(1000)
 	sched.set_trace_hook(trace_fb_hook_load_mid, unsafe { nil })
+	g_life_up_load_mid = true // this thread's init is done: the core's startup waits for it (gen_life.v)
 	for {
 		t0 := C.board_now_us()
 		sched.run_profiled(trace_clock)
@@ -340,6 +350,7 @@ fn run_ctrl_slow() {
 	sched.every(100000, handler_app_load_slow_on_100ms, st)
 	tick_us := u64(1000)
 	sched.set_trace_hook(trace_fb_hook_ctrl_slow, unsafe { nil })
+	g_life_up_ctrl_slow = true // this thread's init is done: the core's startup waits for it (gen_life.v)
 	for {
 		t0 := C.board_now_us()
 		sched.run_profiled(trace_clock)
@@ -421,7 +432,7 @@ fn comm_thread_entry(_ u32) {
 	g_life.start(C.board_now_us()) // startup is timed from here: the kernel cleared the clock boot() saw
 	life_step(C.board_now_us())
 	for {
-		wait_ticks := if g_tm.is_dumping() || g_life.pending() { u32(1) } else { u32(10) }
+		wait_ticks := if g_tm.is_dumping() || g_life.waiting() { u32(1) } else { u32(10) }
 		C.comm_rx_wait(wait_ticks) // the FDCAN Rx ISR wakes us early on a new frame
 		C.core_load_tick() // the core's total load, every thread and ISR (trace_hooks.c)
 		life_step(C.board_now_us()) // the ECU manager across cores (gen_life.v)

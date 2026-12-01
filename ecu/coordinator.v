@@ -88,6 +88,13 @@ pub fn (c &Coordinator) pending() bool {
 	return c.acked != c.all()
 }
 
+// waiting reports whether a transition is live: a command waits for an acknowledgement and has not
+// failed. After a failure nothing is waited for (an acknowledgement is ignored) until the caller
+// resets the ECU.
+pub fn (c &Coordinator) waiting() bool {
+	return c.failed == 0 && c.pending()
+}
+
 // missing names the cores that have not acknowledged the current command: after a
 // timeout, the ones that had not when it expired. REQ-ECU-013.
 pub fn (c &Coordinator) missing() u32 {

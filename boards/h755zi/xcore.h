@@ -69,9 +69,11 @@
  * touches the clocks on any path that does not release it (boot/target/main.v).
  * The release CARRIES an identity — the owner nonce of the boot that releases (`id`), written before
  * the magic — which is the boot the satellite takes part in the lifecycle under (xcore_sat_boot). A
- * new owner boot clears it first (xcore_owner_begin), so a satellite that consumed an earlier
- * release reads no identity, or the next release's with its magic not yet consumed — either way none
- * (xcore_clk_released_id). */
+ * new owner boot clears it at its start (xcore_owner_begin), so a satellite that took an earlier
+ * release and binds after that reads no identity, or the next release's with its magic not yet taken
+ * — none either way (xcore_clk_released_id). One that takes a release LEFT OVER from an earlier boot
+ * before this boot's begin (the warm-reset hazard, docs/xcore.md "Boundaries") binds that boot's
+ * identity, which no command of this boot carries: it takes nothing, and startup fails naming it. */
 static inline void xcore_clk_release(uint32_t id) {
 	*(volatile uint32_t *)XCORE_CLK_ID_ADDR = id;
 	XCORE_DSB();

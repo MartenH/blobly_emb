@@ -2618,7 +2618,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << life_owner_decls(m)
 			glue << xlane_helpers(xcore_sigs(m))
 			glue << xdown_pub_fns(m)
-			glue << life_owner_fns(m)
+			glue << life_owner_fns(m, life_owner_threads(part, app_threads))
 			glue << display_c_decls(m)
 			if has_satellite(m) {
 				// boot() calls this to release the parked satellite. Keyed on has_satellite, NOT
@@ -2806,7 +2806,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					glue << '\tg_sched_io loom.Scheduler // io serve-time accounting for the CpuLoad seam'
 				}
 			}
-			glue << life_owner_globals(m)
+			glue << life_owner_globals(m, life_owner_threads(part, app_threads))
 			glue << ')'
 			glue << swd
 			glue << life_owner_swd(m)
@@ -2837,7 +2837,16 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					glue << '\tsched.set_trace_hook(trace_fb_hook_${thr}, unsafe { nil })'
 				}
 				io_here := m.io_points.len > 0
+				if life_on(m) {
+					glue << life_up_line(thr)
+					if ti == 0 && !comm_thread_on {
+						glue << life_comm_start(m) // no comm thread: the first FB thread steps the manager
+					}
+				}
 				glue << '\tfor {'
+				if life_on(m) && ti == 0 && !comm_thread_on {
+					glue << life_comm_line(m)
+				}
 				glue << '\t\tt0 := C.board_now_us()'
 				if io_here {
 					// the io thread is HIGHER priority: its execution inside this bracket
@@ -2950,7 +2959,16 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 		glue << trace_fb_install(m)
 		glue << baremetal_trace_init(m)
 		fb_io := m.io_points.len > 0 // subtract higher-prio io preemption from the wall bracket
+		if life_on(m) {
+			glue << life_up_line(part)
+			if !comm_thread_on {
+				glue << life_comm_start(m) // no comm thread: the FB thread steps the manager
+			}
+		}
 		glue << '\tfor {'
+		if life_on(m) && !comm_thread_on {
+			glue << life_comm_line(m)
+		}
 		glue << '\t\tt0 := C.board_now_us()'
 		if fb_io {
 			// read the io exec baseline immediately after t0 (and the endpoint immediately
@@ -3236,7 +3254,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					streaming << 'g_droute.busy()' // a routed exchange (REQ-NET-019)
 				}
 				if life_on(m) {
-					streaming << 'g_life.pending()' // a lifecycle transition: each acknowledgement read within a tick
+					streaming << 'g_life.waiting()' // a live lifecycle transition: each acknowledgement read within a tick
 				}
 				if streaming.len > 0 {
 					glue << '\t\twait_ticks := if ${streaming.join(' || ')} { u32(1) } else { u32(10) }'
@@ -3589,7 +3607,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				// down its channel among them — so its FBs' first dispatch reads it, as the
 				// owner's do (REQ-PLACE-007). The lifecycle's startup command goes out just before:
 				// its time is the cores' start, not this core's restores (gen_life.v)
-				glue << life_boot_lines(m, doc, comm_thread_on)
+				glue << life_boot_lines(m, doc)
 				glue << '\tC.xcore_clocks_ready()'
 			}
 			glue << '\tC._tx_initialize_kernel_enter()'

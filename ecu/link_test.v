@@ -150,7 +150,10 @@ fn test_a_cycle_over_the_link_with_a_thread_per_core() {
 	C.atomic_store_u32(voidptr(&stop), 1)
 	for t in ts {
 		taken := t.wait()
-		assert taken.len > 0 && taken.last() == c.cmd
+		// startup, run, prepare_sleep, sleep, run (the wake), shutdown: every transition waits for
+		// every core, so each took all six
+		assert taken.len == 6, 'core took ${taken.len} of 6 commands'
+		assert taken.last() == c.cmd
 		for j in 1 .. taken.len {
 			prev := taken[j - 1]
 			cur := taken[j]

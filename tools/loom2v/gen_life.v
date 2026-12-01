@@ -2,15 +2,18 @@ module main
 
 import toml
 
-// gen_life.v — the lifecycle across cores (ecu/coordinator.v, ecu/link.v; docs/xcore.md): every
-// satellite owner runs the ECU manager's ecu.Coordinator, publishing each command into the board's
-// command cell and collecting each satellite's acknowledgement from that core's cell; every
-// generated satellite takes each command once with an ecu.Participant bound to the boot identity it
-// was released under (the owner nonce, xcore_sat_boot) and acknowledges it. The owner's own core is
-// a participant too, in-process. Startup is acknowledged from each core's first loop pass, once its
-// kernel and threads are up, so Run is commanded only after every core's init (REQ-ECU-017). What
-// the cores do for prepare-sleep, sleep and shutdown, and the demand that asks for them, are the
-// generated main loop's (ROADMAP step 3): the demand here keeps the ECU in Run.
+// gen_life.v — the lifecycle across cores (ecu/coordinator.v, ecu/link.v; docs/xcore.md): an owner
+// of a generated satellite runs the ECU manager's ecu.Coordinator, publishing each command into the
+// board's command cell and collecting each satellite's acknowledgement from that core's cell; every
+// generated satellite takes each command once with an ecu.Participant bound to the boot identity its
+// release carried (the owner nonce, xcore_sat_boot) and acknowledges it. The owner's own core is a
+// participant too, in-process. A core acknowledges startup only once every FB thread on it has done
+// its init and reached its loop (life_up_line), so Run is commanded only after every core's init
+// (REQ-ECU-017). The manager steps on the owner's comm thread, or on its first FB thread where there
+// is none. An owner whose only satellite is hand-written (external = true, no image) runs no
+// manager: that core cannot take part. What the cores do for prepare-sleep, sleep and shutdown,
+// and the demand that asks for them, are the generated main loop's (ROADMAP step 3): the demand here
+// keeps the ECU in Run.
 
 // life_on: this image runs the ECU manager across cores — it owns a generated satellite.
 fn life_on(m Model) bool {
@@ -89,15 +92,46 @@ fn life_owner_decls(m Model) []string {
 	]
 }
 
+// life_owner_threads: the owner's FB threads by the name the generated code gives each (a
+// single-thread partition's is its partition's)
+fn life_owner_threads(part string, app_threads []string) []string {
+	return if app_threads.len > 1 { app_threads } else { [part] }
+}
+
 // life_owner_globals: the manager's state, in the owner's __global block
-fn life_owner_globals(m Model) []string {
+fn life_owner_globals(m Model, threads []string) []string {
 	if !life_on(m) {
 		return []string{}
 	}
 	n := life_cores(m).len
-	return [
+	mut g := [
 		'\tg_life_self ecu.Participant // this core\'s own part in the lifecycle',
 		'\tg_life_ack [${n}][4]u32 // per satellite core: the acknowledgement reader {rd_seq, lanes}',
+	]
+	g << life_up_globals(threads)
+	return g
+}
+
+// life_up_globals: one flag per FB thread, each written by its own thread alone
+fn life_up_globals(threads []string) []string {
+	return threads.map('\tg_life_up_${it} bool // thread ${it} has done its init (life_up_line)')
+}
+
+// life_up_line: a FB thread's last act before its loop — its init is done, which the core's
+// startup acknowledgement waits for
+fn life_up_line(thr string) string {
+	return '\tg_life_up_${thr} = true // this thread\'s init is done: the core\'s startup waits for it (gen_life.v)'
+}
+
+// life_core_up_fn: every FB thread of this image has done its init
+fn life_core_up_fn(threads []string) []string {
+	cond := if threads.len == 0 { 'true' } else { threads.map('g_life_up_${it}').join(' && ') }
+	return [
+		'',
+		'// life_core_up: every FB thread of this core has done its init (gen_life.v)',
+		'fn life_core_up() bool {',
+		'\treturn ${cond}',
+		'}',
 	]
 }
 
@@ -109,25 +143,26 @@ fn life_owner_swd(m Model) []string {
 	return exported_global('g_life', 'ecu.Coordinator')
 }
 
-// life_owner_fns: publish the command, and the comm thread's step of the manager
-fn life_owner_fns(m Model) []string {
+// life_owner_fns: publish the command, and the manager's step
+fn life_owner_fns(m Model, threads []string) []string {
 	if !life_on(m) {
 		return []string{}
 	}
 	cores := life_cores(m)
-	mut g := [
+	mut g := life_core_up_fn(threads)
+	g << [
 		'',
-		'// life_publish: the current command into the satellites\' cell; this core takes it in-process',
+		'// life_publish: the current command into the satellites\' cell',
 		'fn life_publish() {',
 		'\tl := g_life.cmd.lanes()',
 		'\tC.xcore_life_pub(&l[0])',
 		'}',
 		'',
-		'// life_step: one pass of the ECU manager (the comm thread) — each core\'s acknowledgement, then',
-		'// the next command. Startup is acknowledged here, once this core\'s threads run; the demand keeps',
-		'// the ECU in Run (prepare-sleep and shutdown are driven by the generated main loop, ROADMAP step 3).',
+		'// life_step: one pass of the ECU manager — each core\'s acknowledgement, then the next command.',
+		'// This core acknowledges once all its FB threads have done their init; the demand keeps the ECU',
+		'// in Run (prepare-sleep and shutdown are driven by the generated main loop, ROADMAP step 3).',
 		'fn life_step(now u64) {',
-		'\tif g_life_self.take(g_life.cmd) {',
+		'\tif life_core_up() && g_life_self.take(g_life.cmd) {',
 		'\t\tg_life.ack(g_life_self.ack(), now)',
 		'\t}',
 	]
@@ -151,15 +186,9 @@ fn life_owner_fns(m Model) []string {
 // under this boot's nonce, its startup command published, so a satellite reads it from its first
 // pass. Its time is started by the comm thread (life_comm_start): the ThreadX low-level init clears
 // the cycle counter board_now_us reads, so a time taken here is on another timeline.
-fn life_boot_lines(m Model, doc toml.Doc, comm_thread bool) []string {
+fn life_boot_lines(m Model, doc toml.Doc) []string {
 	if !life_on(m) {
 		return []string{}
-	}
-	if !comm_thread {
-		// every core takes part in the lifecycle (REQ-ECU-007), and the owner steps the manager on
-		// its comm thread: no satellite owner without one generates today
-		panic('loom2v: a satellite owner steps the ECU manager on its comm thread, and this node has ' +
-			'none (it has no bus endpoint, ISO-TP or route)')
 	}
 	n := life_cores(m).len
 	return [
@@ -172,11 +201,12 @@ fn life_boot_lines(m Model, doc toml.Doc, comm_thread bool) []string {
 	]
 }
 
-// life_comm_start: the comm thread, once its own init is done and just before its loop — start
-// the startup command's time, now the kernel (and its clock) runs, and take the first step at
-// once: this core's acknowledgement, and one a satellite made already (it waits in its cell).
-// While a transition waits, the loop wakes every tick (the comm wait), so no acknowledgement is
-// read later than a tick after it was made.
+// life_comm_start: the manager's thread (the comm thread, else the first FB thread), once its own
+// init is done and just before its loop — start the startup command's time, now the kernel (and its
+// clock) runs, and take the first step at once: an acknowledgement a satellite made already waits in
+// its cell. While a transition waits the comm thread wakes every tick (the comm wait, g_life.waiting),
+// and a FB thread passes every tick anyway, so no acknowledgement is read later than a tick after it
+// was made.
 fn life_comm_start(m Model) []string {
 	if !life_on(m) {
 		return []string{}
@@ -187,7 +217,7 @@ fn life_comm_start(m Model) []string {
 	]
 }
 
-// life_comm_line: the comm thread's per-pass step
+// life_comm_line: the manager thread's per-pass step
 fn life_comm_line(m Model) []string {
 	if !life_on(m) {
 		return []string{}
@@ -205,22 +235,26 @@ fn life_sat_decls() []string {
 	]
 }
 
-// life_sat_globals: a satellite's participant and its command reader
-fn life_sat_globals() []string {
-	return [
+// life_sat_globals: a satellite's participant, its command reader, and its threads' init flags
+fn life_sat_globals(threads []string) []string {
+	mut g := [
 		'\tg_life_part ecu.Participant // this core\'s part in the lifecycle (set by boot())',
 		'\tg_life_cmd [6]u32 // the command reader {owner nonce, rd_seq, lanes}',
 	]
+	g << life_up_globals(threads)
+	return g
 }
 
-// life_sat_fns: one pass of the satellite's participant
-fn life_sat_fns() []string {
-	return [
+// life_sat_fns: one pass of the satellite's participant (its first thread's loop)
+fn life_sat_fns(threads []string) []string {
+	mut g := life_core_up_fn(threads)
+	g << [
 		'',
-		'// life_serve: take the ECU manager\'s command once and acknowledge it. Every command reaching a',
-		'// satellite so far asks nothing of it but the acknowledgement (ROADMAP step 3 adds the work).',
+		'// life_serve: take the ECU manager\'s command once and acknowledge it, once every FB thread of',
+		'// this core has done its init. Every command reaching a satellite so far asks nothing of it but',
+		'// the acknowledgement (ROADMAP step 3 adds the work).',
 		'fn life_serve() {',
-		'\tif C.xcore_life_cmd_read(&g_life_cmd[0]) == 0 {',
+		'\tif !life_core_up() || C.xcore_life_cmd_read(&g_life_cmd[0]) == 0 {',
 		'\t\treturn',
 		'\t}',
 		'\tc := ecu.command_of([g_life_cmd[2], g_life_cmd[3], g_life_cmd[4], g_life_cmd[5]]!) or { return }',
@@ -230,6 +264,7 @@ fn life_sat_fns() []string {
 		'\t}',
 		'}',
 	]
+	return g
 }
 
 // life_sat_boot_lines: bind the participant to the boot it was released under, right after the release

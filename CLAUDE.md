@@ -278,8 +278,10 @@ generated code declares — so a satellite Makefile lists `$(LOOM_GLUE_SRCS)` to
 `gen/loom_build.mk` from the owner's gen (docs/multi-image.md "Owner → satellite signals").
 The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`;
 the boot identity rides the clocks-ready release, `xcore_clk_release(id)` in `xcore.h`):
-every satellite owner runs `ecu.Coordinator` on its comm thread and every generated satellite serves
-it from its first thread (`tools/loom2v/gen_life.v`, `[lifecycle] transition_ms`); the domain's
+an owner of a generated satellite runs `ecu.Coordinator` on its comm thread (else its first FB
+thread) and every generated satellite serves it from its first thread, each core acknowledging startup
+once all its FB threads have done their init (`tools/loom2v/gen_life.v`, `[lifecycle] transition_ms`);
+an owner whose satellite is hand-written runs none. The domain's
 `bench_test.sh` step 6 reads them on silicon. A time taken in a ThreadX image's `boot()` is not on the
 threads' timeline — the low-level init clears the cycle counter `board_now_us` reads — so the
 startup command is timed from the comm thread (`Coordinator.start`).

@@ -32,6 +32,8 @@ fn C.xcore_test_life_acks() &u32
 fn C.xcore_clk_release(id u32)
 fn C.xcore_test_take()
 fn C.xcore_test_clk_cells() &u32
+fn C.xioc_n_init(c voidptr, words u32, seed u32)
+fn C.xioc_n_write(c voidptr, src &u32)
 
 const limit = u64(1_000_000)
 
@@ -239,7 +241,7 @@ fn test_a_different_build_reads_no_command() {
 fn test_each_core_writes_only_its_own_cell() {
 	mut o := new_owner(3, 0)
 	_ = o
-	unsafe { C.memset(C.xcore_test_life_acks(), 0, 7 * 96) }
+	unsafe { C.memset(C.xcore_test_life_acks(), 0, 8 * 96) }
 	C.xcore_sat_boot()
 	C.xcore_life_ack_init(2)
 	l := [u32(1), 2, 3]!
@@ -255,9 +257,14 @@ fn test_each_core_writes_only_its_own_cell() {
 	for i in 0 .. 24 {
 		assert unsafe { acks[i] } == 0, 'core 1 cell untouched'
 	}
-	for i in 48 .. 7 * 24 {
-		assert unsafe { acks[i] } == 0, 'cells past core 2 untouched'
+	for i in 48 .. 8 * 24 {
+		assert unsafe { acks[i] } == 0, 'cells past core 2 untouched, where a core 8 would be too'
 	}
+	// a valid acknowledgement where a core 8 would be is never read: core 7 is the last
+	C.xioc_n_init(unsafe { voidptr(&acks[7 * 24]) }, 3, 41)
+	C.xioc_n_write(unsafe { voidptr(&acks[7 * 24]) }, &l[0])
+	mut st8 := [4]u32{}
+	assert C.xcore_life_ack_read(8, &st8[0]) == 0
 }
 
 fn test_the_c_geometry_matches_the_lanes() {

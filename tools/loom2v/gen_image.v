@@ -124,9 +124,9 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 			gsname := if threads.len > 1 { 'Thread_${thr}_state' } else { 'Partition_${part}_state' }
 			g << '\tg_st_${thr} ${gsname} // bss; its field defaults are set at thread entry'
 		}
-		g << life_sat_globals()
+		g << life_sat_globals(threads)
 		g << ')'
-		g << life_sat_fns()
+		g << life_sat_fns(threads)
 		for ti, thr in threads {
 			g << ''
 			g << 'fn run_${thr}() {'
@@ -155,6 +155,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 			if fb_traced {
 				g << '\tsched.set_trace_hook(trace_fb_hook_${thr}, unsafe { nil })'
 			}
+			g << life_up_line(thr)
 			g << '\tfor {'
 			g << '\t\tt0 := C.board_now_us()'
 			if fb_traced {

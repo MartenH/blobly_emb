@@ -19,8 +19,9 @@ static uint32_t xcore_test_clk[2];
 #define XCORE_CLK_ID_ADDR ((uintptr_t)&xcore_test_clk[1])
 static inline void xcore_test_take(void) { *(volatile uint32_t *)XCORE_CLK_ADDR = 0u; }
 static inline uint32_t *xcore_test_clk_cells(void) { return xcore_test_clk; }
-/* the lifecycle acknowledgement cells (xcore.h XCORE_LIFE_ACK_ADDR): 7 cores x 96 B */
-static uint32_t xcore_test_life_ack[7 * 24] __attribute__((aligned(32)));
+/* the lifecycle acknowledgement cells (xcore.h XCORE_LIFE_ACK_ADDR): 7 cores x 96 B, and one more
+ * where a core 8 would be, so a write past the last core shows */
+static uint32_t xcore_test_life_ack[8 * 24] __attribute__((aligned(32)));
 #define XCORE_LIFE_ACK_ADDR ((uintptr_t)xcore_test_life_ack)
 static inline uint32_t *xcore_test_life_acks(void) { return xcore_test_life_ack; }
 #endif
