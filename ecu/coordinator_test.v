@@ -18,7 +18,7 @@ const idle_d = Demand{
 fn ack_all(mut c Coordinator, mut ps []Participant) {
 	for mut p in ps {
 		p.take(c.cmd)
-		assert c.ack(p.ack())
+		assert c.ack(p.ack(), c.since_us)
 	}
 }
 
@@ -63,12 +63,12 @@ fn test_run_waits_for_every_core_init() {
 	mut ps := participants(3)
 	for i in 0 .. 2 {
 		ps[i].take(c.cmd)
-		c.ack(ps[i].ack())
+		c.ack(ps[i].ack(), 0)
 	}
 	assert c.step(awake, 10) == .waiting
 	assert c.cmd.mode == .startup, 'Run before core 2 reported init complete'
 	ps[2].take(c.cmd)
-	c.ack(ps[2].ack())
+	c.ack(ps[2].ack(), 15)
 	c.step(awake, 20)
 	assert c.cmd.mode == .run
 }
@@ -78,13 +78,13 @@ fn test_timeout_names_the_missing_cores() {
 	mut ps := participants(4)
 	for i in [0, 2] {
 		ps[i].take(c.cmd)
-		c.ack(ps[i].ack())
+		c.ack(ps[i].ack(), 0)
 	}
 	assert c.step(awake, limit - 1) == .waiting
 	assert c.step(awake, limit) == .failed
 	assert c.missing() == 0b1010
 	ps[1].take(c.cmd)
-	assert !c.ack(ps[1].ack()), 'an acknowledgement after the failure does not count'
+	assert !c.ack(ps[1].ack(), limit + 5), 'an acknowledgement after the failure does not count'
 	assert c.step(awake, limit + 10) == .failed
 }
 
@@ -98,13 +98,57 @@ fn test_wake_during_prepare_sleep_returns_to_run() {
 	c.step(idle_d, 30)
 	assert c.cmd.mode == .prepare_sleep
 	ps[0].take(c.cmd)
-	c.ack(ps[0].ack()) // core 1 still quiescing
+	c.ack(ps[0].ack(), 35) // core 1 still quiescing
 	c.step(awake, 40)
 	assert c.cmd.mode == .run, 'a network request before the sleep command aborts it'
-	assert !c.ack(Ack{ core: 1, ident: c.cmd.ident, seq: c.cmd.seq - 1 })
+	assert !c.ack(Ack{ core: 1, ident: c.cmd.ident, seq: c.cmd.seq - 1 }, 40)
 	ack_all(mut c, mut ps)
 	assert c.step(awake, 50) == .idle
 	assert c.mode == .run
+}
+
+fn test_a_wake_source_during_prepare_sleep_returns_to_run() {
+	mut c := new_coordinator(2, limit, 1, 0)
+	mut ps := participants(2)
+	ack_all(mut c, mut ps)
+	c.step(idle_d, 10)
+	ack_all(mut c, mut ps)
+	c.step(idle_d, 20)
+	assert c.cmd.mode == .prepare_sleep
+	c.step(Demand{ init_done: true, wakeup: true }, 30)
+	assert c.cmd.mode == .run
+}
+
+fn test_a_late_acknowledgement_does_not_complete() {
+	mut c := new_coordinator(1, limit, 1, 0)
+	mut ps := participants(1)
+	ps[0].take(c.cmd)
+	assert !c.ack(ps[0].ack(), limit + 1)
+	assert c.step(awake, limit + 2) == .failed
+	assert c.missing() == 1
+}
+
+fn test_a_shutdown_at_the_deadline_is_commanded() {
+	mut c := new_coordinator(2, limit, 1, 0)
+	assert c.step(Demand{ shutdown_req: true }, limit) == .waiting
+	assert c.cmd.mode == .shutdown
+}
+
+fn test_one_wake_is_one_identity() {
+	mut c := new_coordinator(1, limit, 9, 0)
+	mut ps := participants(1)
+	for d in [idle_d, idle_d, idle_d] { // startup -> Run -> prepare-sleep -> sleep
+		ack_all(mut c, mut ps)
+		c.step(d, c.since_us + 1)
+	}
+	ack_all(mut c, mut ps)
+	assert c.step(idle_d, c.since_us + 1) == .idle
+	assert c.mode == .sleep
+	c.step(Demand{ init_done: true, wakeup: true }, c.since_us + 1)
+	assert c.cmd.ident.wake == 1
+	c.step(Demand{ shutdown_req: true }, c.since_us + 1) // aborts the waking Run
+	assert c.cmd.mode == .shutdown
+	assert c.cmd.ident.wake == 1, 'the abort belongs to the same wake'
 }
 
 fn test_shutdown_during_startup_aborts_it() {
@@ -141,9 +185,9 @@ fn test_a_foreign_identity_does_not_count() {
 	mut c := new_coordinator(2, limit, 5, 0)
 	assert !c.ack(Ack{ core: 0, ident: Ident{
 		boot: 4
-	}, seq: 1 })
-	assert !c.ack(Ack{ core: 2, ident: c.cmd.ident, seq: 1 })
-	assert !c.ack(Ack{ core: -1, ident: c.cmd.ident, seq: 1 })
+	}, seq: 1 }, 0)
+	assert !c.ack(Ack{ core: 2, ident: c.cmd.ident, seq: 1 }, 0)
+	assert !c.ack(Ack{ core: -1, ident: c.cmd.ident, seq: 1 }, 0)
 	assert c.acked == 0
 }
 
@@ -161,10 +205,12 @@ fn test_a_command_read_again_is_taken_once() {
 	assert p.take(cmd)
 	assert !p.take(cmd)
 	assert !p.take(Command{})
+	assert !p.take(Command{ ...cmd, seq: 3 }), 'an older seq is a stale read'
 	assert p.take(Command{ ...cmd, ident: Ident{
 		boot: 3
 		wake: 1
 	} }), 'the same seq after a wake is a new command'
+	assert !p.take(cmd), 'an older wake is a stale read'
 }
 
 fn test_core_count_is_clamped() {
@@ -243,7 +289,6 @@ fn run_scenario(seed u64) {
 	mut d := random_demand(mut r)
 	mut published := map[string]bool{}
 	published[key(c.cmd.ident, c.cmd.seq)] = true
-	mut startup_done := false
 	for tick in 0 .. 400 {
 		now += u64(1 + r.below(60))
 		if tick == hang_at {
@@ -266,7 +311,7 @@ fn run_scenario(seed u64) {
 				s.done_at = 0
 			}
 			if s.arrive != 0 && now >= s.arrive {
-				if c.ack(s.sent) {
+				if c.ack(s.sent, now) {
 					s.reported = s.sent
 				}
 				s.arrive = 0
@@ -295,12 +340,11 @@ fn run_scenario(seed u64) {
 						seq:   c.cmd.seq
 					} }
 			}
-			assert !c.ack(junk)
+			assert !c.ack(junk, now)
 			assert c.acked == before
 		}
 		prev := c.cmd
 		prev_pending := c.pending()
-		prev_mode := c.mode
 		prev_acked := c.acked
 		prog := c.step(d, now)
 		if prog == .failed {
@@ -311,32 +355,27 @@ fn run_scenario(seed u64) {
 			taken_once(sims)
 			return
 		}
-		if c.mode != prev_mode {
-			// REQ-ECU-010: a mode is the ECU's only once every core reported it done
-			for s in sims {
-				assert s.reported.ident == prev.ident && s.reported.seq == prev.seq
-			}
-			// REQ-ECU-017: Run follows a startup every core acknowledged
-			if prev_mode == .startup {
-				startup_done = true
-			}
-		}
-		if c.mode == .run {
-			assert startup_done
-		}
 		if c.cmd.seq != prev.seq {
 			published[key(c.cmd.ident, c.cmd.seq)] = true
-			// REQ-ECU-012: a waiting command is replaced only by an abort
 			if prev_pending {
+				// REQ-ECU-012: a waiting command is replaced only by an abort
 				assert is_abort(prev.mode, c.cmd.mode), '${prev.mode} replaced by ${c.cmd.mode}'
+			} else {
+				// REQ-ECU-010: a command is complete, and the next one issued, only once
+				// every core reported it done — so Run follows a startup every core
+				// reported (REQ-ECU-017)
+				for s in sims {
+					assert s.reported.ident == prev.ident && s.reported.seq == prev.seq
+				}
+				assert c.mode == prev.mode
 			}
 			// REQ-ECU-022: no sleep command while anything still asks for the network
 			if c.cmd.mode == .sleep {
-				assert !d.any_demand() && !d.shutdown_req
+				assert !d.any_demand() && !d.wakeup && !d.shutdown_req
 			}
 			// REQ-ECU-016: a wake is a new identity
 			if c.cmd.ident != prev.ident {
-				assert c.mode == .sleep
+				assert prev.mode == .sleep // the cores leave a sleep command, finished or not
 			}
 		}
 	}

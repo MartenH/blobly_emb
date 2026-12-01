@@ -111,7 +111,7 @@ derives = "SYS-REQ-LIFE-005"
 [[req]]
 id = "REQ-ECU-012"
 title = "Only an abort replaces a command"
-text = "A later command shall not replace one that has not been acknowledged, unless it aborts the transition in progress (a wake during prepare-sleep, or a shutdown during startup)."
+text = "A later command shall not replace one that has not been acknowledged, unless it aborts the transition in progress: a shutdown during any transition but a shutdown, or a wake during prepare-sleep."
 status = "draft"
 method = "test"
 asil = "QM"

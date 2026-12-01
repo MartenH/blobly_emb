@@ -10,7 +10,7 @@ module ecu
 pub const max_cores = 8
 
 // Ident names one startup or one wake: the boot's own value (a new one each boot) and
-// a count of the wakes within it. A report carrying another Ident belongs to another
+// a count of the times the cores left a sleep within it. A report carrying another Ident belongs to another
 // startup or wake. REQ-ECU-016.
 pub struct Ident {
 pub:
@@ -102,7 +102,7 @@ fn (mut c Coordinator) issue(m Mode, now_us u64) {
 		seq = 1
 	}
 	mut ident := c.cmd.ident
-	if c.mode == .sleep && m != .sleep {
+	if c.cmd.mode == .sleep && m != .sleep { // the cores leave a sleep command, done or not
 		ident = Ident{
 			boot: ident.boot
 			wake: ident.wake + 1
@@ -118,28 +118,35 @@ fn (mut c Coordinator) issue(m Mode, now_us u64) {
 }
 
 // is_abort says whether `next` may replace the unacknowledged command `cur`: a
-// shutdown replaces anything but a shutdown, and Run replaces a prepare-sleep. Any
+// shutdown replaces any command but a shutdown, and Run replaces a prepare-sleep. Any
 // other command waits for every acknowledgement. REQ-ECU-012.
 pub fn is_abort(cur Mode, next Mode) bool {
 	return (next == .shutdown && cur != .shutdown) || (cur == .prepare_sleep && next == .run)
 }
 
-// ack records a participant's acknowledgement. One for another command or identity,
-// or from a core that does not take part, is ignored; the result says whether it
-// counted. REQ-ECU-016.
-pub fn (mut c Coordinator) ack(a Ack) bool {
+fn (c &Coordinator) elapsed(now_us u64) u64 {
+	return if now_us > c.since_us { now_us - c.since_us } else { 0 }
+}
+
+// ack records a participant's acknowledgement received at `now_us`. One for another
+// command or identity, from a core that does not take part, or after the command's
+// time has run out is ignored; the result says whether it counted. REQ-ECU-013,
+// REQ-ECU-016.
+pub fn (mut c Coordinator) ack(a Ack, now_us u64) bool {
 	if a.core < 0 || a.core >= c.n || a.ident != c.cmd.ident || a.seq != c.cmd.seq
-		|| c.failed != 0 {
+		|| c.failed != 0 || c.elapsed(now_us) >= c.limit_us {
 		return false
 	}
 	c.acked |= u32(1) << u32(a.core)
 	return true
 }
 
-// step advances the lifecycle from the demand at `now_us`:
-//   - a command past its time with a core missing fails, naming them (REQ-ECU-013);
+// step advances the lifecycle from the demand at `now_us` (a monotonic clock, the one
+// `ack` is given):
 //   - while a command waits, only an abort replaces it (REQ-ECU-012), so a wake or a
 //     network request before the sleep command returns every core to Run (REQ-ECU-022);
+//   - a command past its time with a core missing fails, naming them (REQ-ECU-013). The
+//     failure is latched: the caller resets the ECU (REQ-ECU-014, REQ-ECU-029);
 //   - once every core has acknowledged, the command's mode is the ECU's (REQ-ECU-010),
 //     so Run follows only a startup every core acknowledged (REQ-ECU-017), and the
 //     next change `decide` asks for is commanded to every core (REQ-ECU-009).
@@ -148,13 +155,14 @@ pub fn (mut c Coordinator) step(d Demand, now_us u64) Progress {
 		return .failed
 	}
 	if c.pending() {
-		if now_us - c.since_us >= c.limit_us {
-			c.failed = c.all() & ~c.acked
-			return .failed
-		}
 		next := decide(c.mode, d)
 		if next != c.cmd.mode && is_abort(c.cmd.mode, next) {
 			c.issue(next, now_us)
+			return .waiting
+		}
+		if c.elapsed(now_us) >= c.limit_us {
+			c.failed = c.all() & ~c.acked
+			return .failed
 		}
 		return .waiting
 	}
@@ -176,10 +184,20 @@ pub mut:
 	last Command // the last command taken
 }
 
-// take returns true the first time it is given a command (by identity and seq).
+// take returns true the first time it is given a command, and never for one older
+// than the last it took in the same boot (an older wake, or within the same wake an
+// older seq): a stale read of the cell is not taken again.
 pub fn (mut p Participant) take(c Command) bool {
-	if c.seq == 0 || (c.seq == p.last.seq && c.ident == p.last.ident) {
+	if c.seq == 0 {
 		return false
+	}
+	if p.last.seq != 0 && c.ident.boot == p.last.ident.boot {
+		if c.ident.wake < p.last.ident.wake {
+			return false
+		}
+		if c.ident.wake == p.last.ident.wake && i32(c.seq - p.last.seq) <= 0 {
+			return false
+		}
 	}
 	p.last = c
 	return true

@@ -33,11 +33,17 @@ fn (d Demand) any_demand() bool {
 	return d.network_busy || d.diag_active || d.app_busy
 }
 
+// awake_asked: something keeps the ECU out of sleep — a demand, or an active wake
+// source (which also aborts a prepare-sleep, REQ-ECU-022).
+fn (d Demand) awake_asked() bool {
+	return d.any_demand() || d.wakeup
+}
+
 // decide is the ECU mode rule: the mode `m` moves to under demand `d`. The one copy,
 // asked by Lifecycle on one core and by the Coordinator across cores.
 //   REQ-ECU-001 — sequence Startup/Run/Sleep/Shutdown.
 //   REQ-ECU-002 — enter Run only after init completed.
-//   REQ-ECU-003 — Run -> sleep only when no network/diag/app needs it.
+//   REQ-ECU-003 — Run -> sleep only when no network/diag/app needs it (nor a wake source).
 //   REQ-ECU-004 — Sleep -> Run on a wakeup source.
 pub fn decide(m Mode, d Demand) Mode {
 	return match m {
@@ -53,7 +59,7 @@ pub fn decide(m Mode, d Demand) Mode {
 		.run {
 			if d.shutdown_req {
 				Mode.shutdown
-			} else if !d.any_demand() {
+			} else if !d.awake_asked() {
 				Mode.prepare_sleep
 			} else {
 				m
@@ -62,7 +68,7 @@ pub fn decide(m Mode, d Demand) Mode {
 		.prepare_sleep {
 			if d.shutdown_req {
 				Mode.shutdown
-			} else if d.any_demand() {
+			} else if d.awake_asked() {
 				Mode.run
 			} else {
 				Mode.sleep
@@ -71,7 +77,7 @@ pub fn decide(m Mode, d Demand) Mode {
 		.sleep {
 			if d.shutdown_req {
 				Mode.shutdown // a power-down request is honoured even from Sleep
-			} else if d.wakeup || d.any_demand() {
+			} else if d.awake_asked() {
 				Mode.run
 			} else {
 				m
