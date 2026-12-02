@@ -950,7 +950,8 @@ fn nvm_sleep_write_lines(m Model, ioc_idx map[string]int) []string {
 	mut g := []string{}
 	mut wrote := []string{}
 	if fault_persist_on(m) {
-		wrote << 'g_fmem.wrote > 0'
+		g << '\t\tfmem_wrote := g_fmem.take_wrote()'
+		wrote << 'fmem_wrote'
 	}
 	if m.target.threadx && m.params.len > 0 {
 		g << '\t\tparam_wrote := g_param.take_wrote()'

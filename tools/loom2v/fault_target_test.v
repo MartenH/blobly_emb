@@ -247,11 +247,15 @@ fn test_the_fault_memory_is_persisted_in_the_journal() {
 	in_order(g2, ['if g_fmem.ending { // woken inside the grace', 'g_fmem.consume(0, g_frep_load_slow.r[0])',
 		'g_fmem.cycle_start()', 'g_fmem.end_cycle_after(t1, u64(200000)) // the cycle-end barrier',
 		'if g_fmem.cycle_end_due(t1) {', 'g_fmem.consume(0, g_frep_load_slow.r[0])', 'g_fmem.cycle_end()',
-		'g_fmem.persist(t1, false)', 'if g_fmem.wrote > 0 && g_nm.state() == .bus_sleep {',
+		'g_fmem.persist(t1, false)', 'fmem_wrote := g_fmem.take_wrote()',
+		'if fmem_wrote && g_nm.state() == .bus_sleep {',
 		'if !g_fmem.persist(t1, true) {', 'if g_fmem.ending {', 'nvm_flush_ok = false', 'g_nvm.mark_clean()'])
+	// taken every pass, whatever NM's state: a write made awake never runs an in-sleep flush later
+	assert g2.count('g_fmem.take_wrote()') == 1
+	assert !g2.contains('&& g_fmem.take_wrote()') && !g2.contains('g_fmem.wrote')
 	// REQ-NVM-015: the flush a write made in bus sleep runs (a DoIP tester's 0x14 among them) lays the
 	// marker in one pass and never erases — the answer waits behind this thread; the edges still do
-	sleep_flush := g2.all_after('if g_fmem.wrote > 0 && g_nm.state() == .bus_sleep {').all_before('\n\t\t}\n')
+	sleep_flush := g2.all_after('if fmem_wrote && g_nm.state() == .bus_sleep {').all_before('\n\t\t}\n')
 	assert sleep_flush.contains('g_nvm.mark_clean()'), sleep_flush
 	assert !sleep_flush.contains('erase_pending'), 'an erase in bus sleep:\n${sleep_flush}'
 	assert !sleep_flush.contains('nvm_pass'), 'a recovery pass in bus sleep:\n${sleep_flush}'

@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 55 | 6 | 4034 | 91.6% | 94.4% |
+| 55 | 6 | 4043 | 91.7% | 94.4% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -34,8 +34,8 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/doip/policy.v | 4 | 4 | 100.0% | 100.0% |
 | comm/e2e/e2e.v | 61 | 61 | 100.0% | 100.0% |
 | comm/fault/entry.v | 90 | 86 | 95.6% | 95.6% |
-| comm/fault/fault.v | 152 | 151 | 99.3% | 99.3% |
-| comm/fault/persist.v | 204 | 196 | 96.1% | 96.1% |
+| comm/fault/fault.v | 153 | 152 | 99.3% | 99.3% |
+| comm/fault/persist.v | 212 | 204 | 96.2% | 96.2% |
 | comm/isotp/addressing.v | 2 | 2 | 100.0% | 100.0% |
 | comm/isotp/isotp.v | 174 | 173 | 99.4% | 100.0% |
 | comm/nm/frame.v | 31 | 28 | 90.3% | 93.5% |

@@ -250,7 +250,8 @@ pub mut:
 	img_len  int
 	scratch  [max_block]u8 // an image or a snapshot block being built
 	retry_at u64 // a refused write is retried no sooner than this
-	wrote    int  // writes the last persist / clear made (the owner re-lays its clean marker)
+	wrote    int  // writes the last persist / clear made (observability; the owner asks take_wrote)
+	wrote_since int // writes outside a flush since take_wrote last asked: a pass's persist, a 0x14
 	refused  bool // the store refused a write since the last persist, a 0x14's included (observability)
 	clear_refused bool // a 0x14 the store refused, carried into the next persist's `refused`
 	hold_full     bool // write_snapshots: the refusal holding the image back was one of space
@@ -292,6 +293,7 @@ pub fn (mut m Memory) init() {
 	m.img_len = 0
 	m.retry_at = 0
 	m.wrote = 0
+	m.wrote_since = 0
 	m.refused = false
 	m.clear_refused = false
 	m.hold_full = false

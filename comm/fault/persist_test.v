@@ -1202,6 +1202,36 @@ fn test_repeated_clears_leave_the_journal_alone() {
 	assert r.f.calls == calls, 'a repeated clear wrote ${r.f.calls - calls} records'
 }
 
+// take_wrote is what an NM owner re-runs its flush choreography on, so the clean marker covers a
+// write made in bus sleep (REQ-NVM-014). A 0x14 counts though the pass's own persist after it finds
+// the cleared image already durable and writes nothing; a flush settles every write before it and
+// counts none of its own, since the choreography that flushed lays the marker itself; and each
+// answer is taken once.
+fn test_take_wrote_keeps_a_clear_and_leaves_out_a_flush() {
+	mut r := new_rig(2)
+	r.pass(3, .failed, 0, 1) // DTC 3 keeps no snapshot: its clear leaves nothing to tombstone
+	assert r.m.take_wrote(), 'a pass that wrote the image'
+	assert !r.m.take_wrote(), 'an answer taken twice'
+	assert r.req([u8(0x14), 0xC1, 0x00, 0x03]) == [u8(0x54)]
+	puts := r.puts
+	r.pass(-1, .not_tested, 0, 2)
+	assert r.puts == puts && r.m.wrote == 0, 'the pass after the clear wrote ${r.puts - puts} records'
+	assert r.m.take_wrote(), 'the 0x14 lost to the pass that followed it'
+	// occurrence counters alone are deferred, and only a flush writes them
+	for t in 0 .. 6 {
+		r.pass(3, if t % 2 == 0 { TestResult.failed } else { .passed }, 0, u64(10 + t))
+	}
+	r.m.take_wrote()
+	assert !r.m.persist(100, false), 'deferred counters reported as durable'
+	assert !r.m.take_wrote(), 'a pass that deferred its write'
+	assert r.m.persist(100, true) && r.m.wrote == 1, 'the flush wrote ${r.m.wrote} records'
+	assert !r.m.take_wrote(), 'a flush counted as a write the choreography must cover again'
+	// a write the pass made before a flush is covered by it too: an edge flush after a late 0x14
+	assert r.req([u8(0x14), 0xC1, 0x00, 0x03]) == [u8(0x54)]
+	assert r.m.persist(101, true)
+	assert !r.m.take_wrote(), 'a 0x14 the flush after it covered counted again'
+}
+
 // The cycle a power loss interrupted is ended at restore in RAM, and that end is durable only with
 // the next image write — so a power loss right after boot (or a store refusing every write) ends
 // the SAME stored cycle again at the next restore. That is idempotent, not cumulative: the end is
