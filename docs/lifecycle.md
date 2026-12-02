@@ -1,0 +1,328 @@
+# Start, sleep and reset
+
+What an ECU built with blobly_emb does from reset to running, when its network goes to sleep and
+wakes, and when it resets or loses power. It covers one core (a ThreadX node such as sysnode on the
+H735) and several cores (the H755: the CM7 as owner, the CM4 as satellite).
+
+The *what* is in [`requirements/ecu.toml`](../requirements/ecu.toml) (`REQ-ECU-*`); this page is the
+design, and it says for each part whether the code does it today or a later lifecycle step will.
+The steps are listed in [ROADMAP.md](../ROADMAP.md) under *Fault handling & shutdown*:
+
+| step | what | state |
+|---|---|---|
+| 1 | `ecu.Coordinator` and `ecu.Participant`: the ECU manager and each core's part, host-tested | built |
+| 2 | the link between cores (SRAM4 cells on the H755) and the generated startup | built, bench-verified on the domain node |
+| 3 | prepare-sleep driven by the ECU manager, replacing the flush on NM's sleep edges | planned (design decided 2026-12-02) |
+| 4 | low power through the board seam: H735/H723 Stop mode with CAN wake, then the H755 | planned |
+| 5 | reset and supervision: ECUReset and power-down through the ordered path, a silent core resetting the ECU, watchdog windows | planned |
+
+Today, in short: an ECU starts, runs, and follows its network management (NM) to bus sleep. NM, not
+the ECU manager, decides when values are flushed. Nothing enters a low-power mode, no watchdog
+runs, and the multicore ECU manager only sequences startup.
+
+## The ECU modes
+
+![The ECU modes and the transitions ecu.decide allows](lifecycle-modes.drawio.svg)
+
+There are five modes: Startup, Run, PrepareSleep, Sleep and Shutdown. One function decides the next
+one, `decide(mode, demand)` in [`ecu/lifecycle.v`](../ecu/lifecycle.v). The demand is six flags:
+`init_done`, `network_busy`, `diag_active`, `app_busy`, `wakeup` and `shutdown_req`.
+
+- Startup goes to Run once `init_done` is set.
+- Run goes to PrepareSleep when nothing asks the ECU to stay awake. "Asks it awake" means
+  `network_busy`, `diag_active`, `app_busy` or `wakeup`.
+- PrepareSleep goes back to Run if something asks it awake (the abort), and otherwise to Sleep.
+- Sleep goes to Run on a wake source or any demand. No mode returns to Startup.
+- `shutdown_req` is tested first in every mode and goes to Shutdown. Shutdown never leaves.
+
+### The ECU manager
+
+Across cores, `ecu.Coordinator` ([`ecu/coordinator.v`](../ecu/coordinator.v)) runs on one core, and
+every core, its own included, has an `ecu.Participant`. Each transition `decide` allows becomes a
+command, and it completes only when every core has acknowledged it:
+
+- **Identity.** A command carries `Ident{boot, wake}` and a sequence number. `boot` is new every
+  boot; `wake` goes up each time the ECU leaves a Sleep command. A participant takes each command at
+  most once and never one older than the last it took: it refuses another boot's command, an older
+  wake's, and within the same wake any sequence number not newer than the last it took. The cell
+  holds only the latest command, so a command replaced before a core read it is skipped, not taken
+  late. Sequence 0 is a zeroed cell and commands nothing.
+- **Timeout.** A command not acknowledged by every core within `[lifecycle] transition_ms` (default
+  1000 ms) latches `failed` with the cores that missed it, and nothing more is commanded. The code's
+  comments say the caller then resets the ECU; nothing does yet (step 5).
+- **Aborts.** While a command is unacknowledged only an abort replaces it: Run replaces
+  PrepareSleep, and Shutdown replaces anything but Shutdown.
+- **The commit.** Once Sleep is commanded, a wake does not replace it. The manager waits for every
+  Sleep acknowledgement, keeping a wake pulse in `woken` meanwhile, and then commands Run.
+
+On one core the same rule runs as `ecu.Lifecycle.step`, where PrepareSleep lasts one call.
+
+**What is wired today.** Only an image that owns a generated satellite runs the ECU manager: a
+ThreadX target with a partition that has an `image` (`life_on`,
+[`tools/loom2v/gen_life.v`](../tools/loom2v/gen_life.v)). That is the H755 owners, such as domain
+and `examples/h755_threadx`. A single-core node runs neither `ecu.Coordinator` nor `ecu.Lifecycle`.
+The generated demand is the constant `{init_done: true, app_busy: true}`, so the manager takes the
+ECU from Startup to Run and then has nothing to do. Nothing reads `g_life.mode` or `g_life.failed`
+except a debugger over SWD, and FB threads dispatch whatever the mode. `ecu.InitSeq` (the
+reverse-order stop of REQ-ECU-005) and `ecu.ModeGroup` exist and are tested on the host, but no
+image uses them.
+
+## Start on one core
+
+![Start on one core, from reset to the FB threads dispatching](lifecycle-start-single.drawio.svg)
+
+A ThreadX node, such as `examples/system_full` sysnode on the H735:
+
+1. **Boot manager** (a node with `[boot]`; [bootloader.md](bootloader.md)). It takes the boot
+   request cell and checks the application image: header, length within the slot, CRC. With no
+   request and a valid image it jumps (vector table, stack pointer, reset vector) without touching
+   the clocks. Otherwise it stays: it sets the clocks and serves the programming session until a
+   tester's 0x11 ECUReset, which it performs once the answer is on the wire. Entered by request over
+   a valid image, it also resets back into the application after 10 s of silence in the default
+   session.
+2. **crt0** turns interrupts off, copies `.data`, zeroes `.bss`, runs the constructors and calls
+   `blob_entry`. Interrupts stay off until the ThreadX scheduler starts.
+3. **`board_clock_init`**. Every wait in it is bounded; a clock that never comes up hangs in
+   `board_clock_fault()`, so a debugger can read why. An ECU on the wrong clock has already broken
+   its timing, so it does not run on.
+4. **`boot()`**, generated, single-threaded, before the kernel:
+   - the NvM journal mounted and its old block ids pruned ([nvm.md](nvm.md));
+   - on a node *without* NM only, the pending erase and a compaction to half a sector free. An NM
+     node never erases at boot: its sleep edges are its quiet points;
+   - persisted signals restored: a `now` value from its newest record, a `shutdown` value only when
+     the journal mounted clean (else its default);
+   - parameters restored and published.
+5. **Kernel enter.** ThreadX's low-level init starts the cycle counter `board_now_us()` reads and the
+   1 kHz SysTick, creates the threads and starts the scheduler, which turns interrupts on.
+6. **The comm thread** runs first, by priority. It opens its bus and arms the receive interrupt; a
+   bus that will not open parks the thread for good, before anything below. Then, where the node
+   has them, it restores the diagnostic server's security state (the 0x27 failed-key counts, or the
+   0x29 failed-proof counts on an authenticating node, and a running lockout) and the fault memory
+   (which ends an operation cycle a reset or power cut left open), and initialises NM and requests
+   the network:
+   `[nm] request` defaults to true, so the node wakes its bus at boot. Then its loop starts: each pass waits up to 10 ticks (a
+   received frame wakes it early).
+7. **The FB threads** run once every thread above them has blocked: the comm thread, the eth thread
+   (which shares its priority) and, on a node with `[[io.gpio]]`, the io thread just below it. Each
+   FB thread takes its restored values, initialises its fault reporting, registers its handlers and
+   dispatches every tick.
+
+The eth thread runs once the comm thread blocks, since it has no time slice. No hardware watchdog
+runs anywhere in this sequence, and an exception (HardFault, NMI) hangs rather than resets: both
+belong to step 5.
+
+**A bare-metal node** (`examples/h735_app`) has no boot manager, no `boot()` and no kernel:
+`blob_entry` sets the clocks and the timebase, opens CAN and calls `gen.run()`, a superloop.
+
+## Start on several cores (the H755)
+
+![Start on the H755: the CM7 releases the CM4 and the ECU manager commands Startup and Run](lifecycle-start-multicore.drawio.svg)
+
+Both cores leave reset together; the factory option bytes boot the CM7 from bank 1 and the CM4 from
+bank 2. Nothing holds the CM4 in hardware. It holds itself: its generated `boot()` starts with
+`xcore_wait_clocks()`, which spins until the CM7 releases it, so its SysTick never runs on the boot
+clock. Shared state is in SRAM4, which keeps its contents across a reset ([xcore.md](xcore.md)).
+
+On the CM7:
+
+1. On a `[boot]` node the boot manager first *parks the satellite*: it retracts any release left in
+   SRAM4 by an earlier boot. It runs on the CM7 only and checks only bank 1; the CM4 image in bank 2
+   is flashed over SWD.
+2. `board_clock_init` (400 MHz, HCLK 200 MHz), then `boot()`:
+   - `xcore_owner_begin` closes the owner-written window's gate, takes a new odd **owner nonce** from
+     the retained one, forgets the earlier release's identity and resets the lifecycle command
+     channel; once the down channels are initialised, `xcore_owner_commit` opens the gate for this
+     boot;
+   - the NvM journal and the parameters are restored as on one core; a restored value a CM4 FB
+     needs is published down to the CM4 before it runs;
+   - the ECU manager is created, `new_coordinator(2, transition_ms * 1000, nonce, 0)` (the limit is
+     in µs), holding Startup as sequence 1, and Startup is published into the command cell;
+   - `xcore_clocks_ready()` releases the CM4: it writes the nonce as the release's identity, then the
+     `CLKR` magic.
+3. The kernel starts without waiting for the CM4. On the comm thread `g_life.start(now)` starts
+   timing Startup: kernel entry cleared the cycle counter, so a time read in `boot()` would be on
+   another timeline.
+
+On the CM4:
+
+1. It takes `CLKR` and consumes it (the release is a handshake, not a flag).
+2. It binds the boot it takes part in: `xcore_sat_boot()` returns the release's identity only while
+   the owner window's gate is open for exactly that boot, else 0. A CM4 built against another
+   layout fails the gate (the layout id covers the lifecycle cells too) and binds 0, which no command
+   carries.
+3. It initialises its acknowledgement cell, continuing the retained sequence, so its first
+   acknowledgement after a restart is never numbered like one the CM7 already read. Then its kernel.
+
+Then, on both cores, each FB thread finishes its init and sets its *up* flag. On the CM4 the first
+thread's `life_serve()`, once every CM4 thread is up, takes Startup and writes the acknowledgement
+`{boot, wake, seq}` into its cell. On the CM7 `life_step()`, every comm pass, acknowledges for core 0
+once the CM7's threads are up, reads the CM4's cell and steps the manager. When both have
+acknowledged in time, Run is commanded and acknowledged the same way. While a transition is
+pending the comm thread waits 1 tick a pass instead of 10.
+
+If a core misses `transition_ms`, `g_life.failed` names it and nothing more is commanded; the ECU
+runs on, with no reset (step 5). The CM7 never waits for the CM4 otherwise: the transition time is
+the one bound on its start. The domain node's bench test checks the startup on silicon (step 6 of
+[`bench_test.sh`](../examples/system_full/nodes/domain/bench_test.sh)): Run, acknowledged by both
+cores, nothing failed; with `--flash` it also resets the board and checks the same again under a new
+nonce.
+
+**A known gap.** A reset that lands between the CM7's release and the CM4's take leaves `CLKR` in
+SRAM4. A `[boot]` node's boot manager retracts it as its first act, which leaves only the moments
+before that open; on a node without `[boot]` (such as `examples/h755_threadx`) nothing retracts it,
+so the CM4 can start before the clocks are set. A CM4 that takes the leftover release binds the
+earlier boot's identity, and Startup fails naming core 1.
+
+## Sleep and wake today
+
+![Sleep and wake today: NM's states, the flushes on its edges, and what stops sending](lifecycle-sleep-today.drawio.svg)
+
+Today NM ([nm.md](nm.md)) drives sleep on its own; the ECU manager stays in Run throughout.
+
+- **Going to sleep.** When nothing on the node wants the bus (`nm rel` from the shell, no
+  diagnostic exchange or session open), NM leaves `normal_operation` for `ready_sleep` and stops
+  sending NM frames. Peers' frames keep it there. After the NM timeout with no NM traffic it enters
+  `prepare_bus_sleep`, and after `wait_sleep` it enters `bus_sleep`. `awake()` stays true until
+  `bus_sleep`.
+- **The flushes.** On entry to `prepare_bus_sleep`, and again on entry to `bus_sleep`, the comm
+  thread flushes every persisted value, the fault memory and the 0x27 state, lays the clean marker
+  if all of it is durable, and erases a sector a compaction left behind ([nvm.md](nvm.md)). A
+  journal write made during `bus_sleep` (a `now` value, a fault-memory write, a coding, the 0x27
+  state) re-runs the flush in one pass, without an erase, so a power cut in sleep mounts clean with
+  the newest of them. A `shutdown` value an FB changes during `bus_sleep` is written by the next
+  flush: a sleep edge, a journal write made in bus sleep, or an ECUReset. Nothing is flushed on a
+  wake.
+- **The fault operation cycle**, where it follows NM, is asked to end at `bus_sleep` and ends after a
+  grace of at least 100 ms, so late reports still count. No clean marker is laid while it waits; the
+  cycle end's own write lays it.
+- **What stops.** From `bus_sleep` the comm thread sends nothing on its NM bus: COM frames,
+  telemetry, diagnostic answers, the trace and shell replies, the CM4's signals. Replies wait and
+  go out on the wake. CAN diagnostic requests are dropped in `bus_sleep`, so a CAN tester wakes the
+  bus first. Routes to other buses, Ethernet, SOME/IP and DoIP keep going, and a DoIP request that
+  opens a session or owes an answer holds the network, which wakes it.
+- **What does not stop.** Nothing powers down. FB threads keep dispatching, the comm thread passes at
+  least every 10 ticks, no WFI or Stop mode is entered, and the CAN transceiver stays in normal mode.
+  On the H755 the CM4 gets no command and runs on.
+- **The erase.** An erase at a sleep edge (only when a compaction left a sector) holds the comm
+  thread for the sector's erase time, 1–2 s. It busy-waits through it, so no FB, io or eth thread on
+  that core runs meanwhile and no DoIP, SOME/IP or route traffic is served. On the single-bank
+  H735/H723 it also stalls every instruction fetch; on the H755 it stalls the CM4's fetches from bank
+  2, which the journal shares.
+- **Waking.** A peer's NM frame, `nm req`, or a diagnostic hold puts NM in `repeat_message`. It sends
+  its NM frame at once, every producer resumes with current values, and receive deadlines restart.
+
+## Sleep and wake in step 3 (planned)
+
+![Sleep and wake in step 3, planned: the ECU manager commands prepare-sleep and every core acknowledges](lifecycle-sleep-step3.drawio.svg)
+
+Step 3 hands the decision to the ECU manager. The design was decided on 2026-12-02; none of it is
+built yet:
+
+- **The demand.** `network_busy = g_nm.awake()` and `diag_active = g_diag.active()`. NM still counts
+  as awake through `prepare_bus_sleep`, so prepare-sleep starts in the pass where NM enters
+  `bus_sleep`.
+- **Which images.** Every ThreadX image with NM enabled, or with a generated satellite, runs the
+  manager: the H755 owners with n = 2, and single-core NM nodes such as sysnode with n = 1. zone_a,
+  whose bus has no NM cluster (sysgen writes its `[nm]` with `enabled = false`), and tcu, which has
+  no NM, run none.
+- **Prepare-sleep.** Every other core takes the command and acknowledges. The core holding the
+  journal then writes every core's persistent data, as of that core's acknowledgement, and
+  acknowledges itself. It lays the clean marker only if every core's data was written.
+- **The erase** runs after that acknowledgement and before Sleep is commanded. No command is pending
+  there, so nothing is timed, and a wake seen after the erase turns the next command into Run.
+- **Failures.** `Coordinator.unwritten` names the cores whose data was not written, readable over
+  SWD. If prepare-sleep itself fails (a core misses `transition_ms`), the owner still makes its
+  write, and the result word names the missing core. After any failed transition, including a
+  startup a mismatched CM4 never acknowledges, today's flush on NM's edges runs as the fallback until
+  step 5 replaces it with a reset.
+- **What keeps running.** FBs keep dispatching and outputs are left alone in step 3. sysnode's eth
+  thread holds its SOME/IP events while its core prepares to sleep or sleeps.
+
+Step 4 then adds low power: the H735/H723 enter Stop mode with a CAN wake, and on the H755 the CM4
+enters a mode that keeps its state, the CM7 last. A core other than the manager's uses only such
+modes (REQ-ECU-030).
+
+## Reset and power loss
+
+![ECUReset and the programming handoff, and what survives a power cut](lifecycle-reset.drawio.svg)
+
+**ECUReset** (UDS 0x11 01 or 03) and the **programming handoff** (0x10 02 on a `[boot]` node) take
+the same path, on the comm thread:
+
+1. The answer is queued. A reset whose answer could not be queued, or was lost before it left the
+   link (a refused frame, a dropped DoIP connection), is cancelled. A request with the
+   suppress-positive-response bit (0x11 81 or 83, 0x10 82) resets with no answer. From the moment
+   the reset is asked until it is performed, the server takes no new request on either transport.
+2. The answer is drained: the CAN controller's transmit FIFO for at most 20 ms, and on a DoIP node
+   TCP for at most 500 ms. A drain that runs out resets all the same.
+3. With a persisted fault memory, the FBs' reports are consumed and snapshots taken; on an NM node
+   an operation cycle still ending is ended.
+4. With `[nvm]`, the full flush with erase, as at an NM sleep edge, and the clean marker if
+   everything is durable. A failed flush holds the reset for at most 20 passes.
+5. For the handoff only, the boot request cell in SRAM4 is written.
+6. `diag_sys_reset()`: a system reset through `SYSRESETREQ`. Every thread runs until this instant.
+   On the H755 the CM4 is never told; [bootloader.md](bootloader.md) states that a system reset
+   restarts both cores.
+
+Both sub-functions do the same on a target. Without `[boot]` the reset restarts the application.
+With it, every reset passes through the boot manager: after an ECUReset it finds no request and
+jumps to the valid application; after the handoff it takes the request and stays in the programming
+session.
+
+**Power loss.** No code runs on a power cut: there is no brown-out handler. The journal is built for
+it ([nvm.md](nvm.md)):
+
+- an append cut short leaves a torn record whose CRC fails, so the previous value wins;
+- the journal mounts clean only when its newest valid record is the clean marker. That holds after a
+  cut in NM bus sleep, once a fault cycle's end is written, and after an answered ECUReset. After a
+  cut while running it holds only if nothing was journalled since the last marker: no `now` put, no
+  fault-memory write such as a cycle start, no coding, no 0x27 count;
+- `now` values come back from their newest record. While the journal accepts the puts, a cut loses
+  at most the write floor (`[nvm] min_write_ms`) plus one comm pass; a put the journal refuses (a
+  sector waiting for its erase) waits until a sleep edge or an ECUReset makes room. `shutdown`
+  values come back only from a clean journal, and take their defaults otherwise;
+- the fault memory ends, at restore, an operation cycle its image left open.
+
+**Faults.** The decided fault model is that a fault resets the ECU, except a clock that will not
+start: that hangs in `board_clock_fault()` by decision, for SWD, since it comes before any watchdog
+would run. Today the other faults do not reset either:
+
+- HardFault, NMI and the other fault handlers loop forever;
+- no hardware watchdog runs: `wdg.Supervisor` ([`wdg/sentinel.v`](../wdg/sentinel.v)) is tested on
+  the host only;
+- a failed lifecycle transition is only latched in `g_life.failed`.
+
+Step 5 plans the rest: ECUReset and power-down through the ordered path, a silent core resetting the
+ECU, and transitions supervised as watchdog windows. A CM4 reset is decided to take both cores down;
+how (the CM7 watching the CM4, or hardware reset coupling) is still open.
+
+## Configuration
+
+| key | default | what |
+|---|---|---|
+| `[lifecycle] transition_ms` | 1000 | how long every core has to acknowledge a transition (10..60000) |
+| `[nm] request` | true | request the network at boot, so the node wakes its bus ([nm.md](nm.md)) |
+| `[nvm] min_write_ms` | 1000 | the floor between two puts of one `now` value, and so what a power cut can lose |
+| `[fault_memory] cycle` | follows NM (needs `[nm]`) | `"power"` starts one operation cycle per power-up instead; a bool signal (`"Signal.field"`) is accepted on the host bridge only, refused on a target |
+
+## Where it lives
+
+| part | code |
+|---|---|
+| the mode rule, the ECU manager, a core's part | [`ecu/lifecycle.v`](../ecu/lifecycle.v), [`ecu/coordinator.v`](../ecu/coordinator.v) |
+| the command and acknowledgement as lanes; an in-process link | [`ecu/link.v`](../ecu/link.v) |
+| the H755 cells, release and gates | [`boards/h755zi/xcore.h`](../boards/h755zi/xcore.h), [`xcore_owner.c`](../boards/h755zi/xcore_owner.c), [`xcore_sat.c`](../boards/h755zi/xcore_sat.c) |
+| what the generated images do with them | [`tools/loom2v/gen_life.v`](../tools/loom2v/gen_life.v) |
+| the generated boot and comm pass | [`tools/loom2v/gen.v`](../tools/loom2v/gen.v) |
+| the flushes and restores | [`tools/loom2v/gen_nvm.v`](../tools/loom2v/gen_nvm.v), [`nvm/journal.v`](../nvm/journal.v) |
+| ECUReset and the handoff | [`tools/loom2v/gen_diag.v`](../tools/loom2v/gen_diag.v), [`comm/diag/diag.v`](../comm/diag/diag.v) |
+| NM | [`comm/nm/nm.v`](../comm/nm/nm.v) |
+| the boot manager | [`boot/target/main.v`](../boot/target/main.v), [`boot/boot.v`](../boot/boot.v) |
+
+## Requirements
+
+REQ-ECU-001..005 (the modes, Run after init, the sleep gate, wake to Run, ordered shutdown) are
+agreed and tested on the host (`ecu/ecu_test.v`, `ecu/handoff_test.v`). REQ-ECU-006..030, the
+lifecycle across cores, are draft and stay draft until each step lands. Of them, 007, 009-013, 016,
+017 and 022 are linked from the coordinator, link and generator tests (`@verifies`); the rest have
+no test yet ([traceability.md](traceability.md)).

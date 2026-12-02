@@ -164,12 +164,14 @@ whether vcan is a module or built into the kernel, e.g. WSL2).
 
 ## Not yet
 
-The **NM↔CAN glue** (`comm/nm_can` + `cmd/nm_demo`) and the **Conductor hand-off**
-are in place. The lifecycle's sleep/wake is driven by live NM state — the mapping
-is one field, `Demand.network_busy = nm.awake()`: while any node needs the bus NM
-stays awake and the ECU holds Run; once the cluster times out NM sleeps and the ECU
-sleeps; an incoming NM frame wakes NM, which wakes the ECU. Verified across
-init→run→sleep→wake in `ecu/handoff_test.v` (REQ-ECU-003/004).
+The **NM↔CAN glue** (`comm/nm_can` + `cmd/nm_demo`) is in place. The mapping to the
+ECU lifecycle is one field, `Demand.network_busy = nm.awake()`: while any node needs
+the bus NM stays awake and the ECU holds Run; once the cluster times out NM sleeps
+and the ECU sleeps; an incoming NM frame wakes NM, which wakes the ECU. That is
+verified across init→run→sleep→wake on the host in `ecu/handoff_test.v`
+(REQ-ECU-003/004), but no generated image feeds NM into the lifecycle yet: on a
+target NM drives sleep on its own, and lifecycle step 3 wires the two together
+([lifecycle.md](lifecycle.md)).
 
 The `comm/nm_can` `Config` + `nm.Timings` are now generated from `ecu.toml` by
 `cfg2v` (`gen.nm_<bus>_*`, see Configuration above). Remaining: a full ECU app

@@ -173,7 +173,7 @@ kernel at once — under a boot that then reconfigures the clocks for programmin
 consumes the release as it takes it, and the boot retracts it (`boot_park_satellite`) before its
 first clock change; the application releases it again once it has set the clocks. A system reset
 restarts both cores. Bench check: with the boot in programming mode, `st-flash read` of
-`0x38000008` (the release cell) reads 0 and the CM4 heartbeat counter (`0x38000004`, after its magic) does not advance. A CAN field update does NOT refresh the CM4 image — it is flashed over SWD (`make -C
+`0x38000008` (the release cell) reads 0. A CAN field update does NOT refresh the CM4 image — it is flashed over SWD (`make -C
 nodes/domain_m4 flash`), as before (non-goal: multi-image orchestration).
 
 **tcu** (H723, Ethernet only) has no CAN, so no CAN bootloader reaches it: it does not declare
