@@ -226,7 +226,9 @@ fn test_the_fault_memory_is_persisted_in_the_journal() {
 		'g_fmem.consume(0, g_frep_load_slow.r[0])', 'if g_fmem.capture_due() {', 'g_diag.refresh_now()',
 		'g_fmem.capture(&g_diag.server)', 'g_fmem.persist(t1, false)',
 		'if g_diag.reset_due() != 0 {', 'g_fmem.consume(0, g_frep_load_slow.r[0])',
-		'if !g_fmem.persist(t1, true) {', 'C.diag_sys_reset()', 'fn nvm_store_put(_ voidptr, id u16, data &u8, len u16) bool {',
+		'if nvm_flush(t1, true) != 0 && diag_reset_tries < 20 {', 'C.diag_sys_reset()',
+		'fn nvm_flush(', 'if !g_fmem.persist(t1, true) {',
+		'fn nvm_store_put(_ voidptr, id u16, data &u8, len u16) bool {',
 		'return g_nvm.put(id, data, len)', 'return g_nvm.last_refusal.for_space()', 'pub fn boot() {', 'if g_nvm.mounted {',
 		'keep := [', '/* the fault memory status */', 'g_nvm.prune(&keep[0], 3)',
 		'g_nvm.erase_pending() // the boot quiet point (no NM)',
@@ -234,7 +236,7 @@ fn test_the_fault_memory_is_persisted_in_the_journal() {
 	// the run itself never erases: a single-bank erase stalls the whole MCU for 1-2 s
 	// (the ECUReset path's flush may still erase: after the answer, with the MCU about to restart)
 	run := glue.all_after('fn comm_thread_entry').all_before('if g_diag.reset_due() != 0 {')
-	assert !run.contains('erase_pending()'), 'an erase at run time'
+	assert !run.contains('erase_pending()') && !run.contains('nvm_flush(t1, true)'), 'an erase at run time'
 	assert mk.contains(r'$(REPO)/boards/common/nvm_map.c $(BOARD_FLASH)'), mk
 	assert !glue.contains('fmem_put'), 'the fault memory has a store seam of its own again'
 	// with NM: no erase at boot (the sleep edges are the quiet points), and a write made in bus
@@ -248,23 +250,40 @@ fn test_the_fault_memory_is_persisted_in_the_journal() {
 		'g_fmem.cycle_start()', 'g_fmem.end_cycle_after(t1, u64(200000)) // the cycle-end barrier',
 		'if g_fmem.cycle_end_due(t1) {', 'g_fmem.consume(0, g_frep_load_slow.r[0])', 'g_fmem.cycle_end()',
 		'g_fmem.persist(t1, false)', 'fmem_wrote := g_fmem.take_wrote()',
-		'if fmem_wrote && g_nm.state() == .bus_sleep {',
-		'if !g_fmem.persist(t1, true) {', 'if g_fmem.ending {', 'nvm_flush_ok = false', 'g_nvm.mark_clean()'])
+		'if fmem_wrote && g_nm.state() == .bus_sleep {', '_ = nvm_flush(t1, false)'])
+	// the choreography is emitted once, as a function every site calls: the fault memory flushed in
+	// its pass, the recovery erase only with `erase`, no marker while the cycle's end waits for its
+	// barrier, and the trailing erase only with `erase`
+	for gl in [glue, g2] {
+		assert gl.count('fn nvm_flush(') == 1 && gl.count('for nvm_pass') == 1
+		// called only once the comm thread has set the bookkeeping it reads (nvm_comm_locals)
+		init := gl.index('// [nvm]: last-persisted values') or { -1 }
+		call := gl.index('nvm_flush(t1, ') or { -1 }
+		assert init > gl.index('fn comm_thread_entry') or { -1 } && call > init, 'a flush before its bookkeeping'
+	}
+	// before the ECUReset block an NM node's pass flushes only without its erase
+	run2 := g2.all_after('fn comm_thread_entry').all_before('if g_diag.reset_due() != 0 {')
+	assert !run2.contains('nvm_flush(t1, true)') && !run2.contains('erase_pending'), 'an erase at run time'
+	flush := g2.all_after('fn nvm_flush(').all_before('\n}\n')
+	in_order(flush, ['for nvm_pass := 0; nvm_pass < 2; nvm_pass++ {', 'if !g_fmem.persist(t1, true) {',
+		'if nvm_flush_ok || nvm_pass > 0 || !erase {', 'break', 'g_nvm.erase_pending()', 'if g_fmem.ending {',
+		'nvm_flush_ok = false', 'nvm_flush_ok = g_nvm.mark_clean()', 'if erase {',
+		'g_nvm.erase_pending() // cleanup AFTER values + marker are durable',
+		'return if nvm_flush_ok { u32(0) } else { u32(1) }'])
+	assert flush.count('erase_pending()') == 2, flush
 	// taken every pass, whatever NM's state: a write made awake never runs an in-sleep flush later
 	assert g2.count('g_fmem.take_wrote()') == 1
 	assert !g2.contains('&& g_fmem.take_wrote()') && !g2.contains('g_fmem.wrote')
 	// REQ-NVM-015: the flush a write made in bus sleep runs (a DoIP tester's 0x14 among them) lays the
 	// marker in one pass and never erases — the answer waits behind this thread; the edges still do
 	sleep_flush := g2.all_after('if fmem_wrote && g_nm.state() == .bus_sleep {').all_before('\n\t\t}\n')
-	assert sleep_flush.contains('g_nvm.mark_clean()'), sleep_flush
-	assert !sleep_flush.contains('erase_pending'), 'an erase in bus sleep:\n${sleep_flush}'
-	assert !sleep_flush.contains('nvm_pass'), 'a recovery pass in bus sleep:\n${sleep_flush}'
+	assert sleep_flush.trim_space() == '_ = nvm_flush(t1, false)', 'the flush in bus sleep erases:\n${sleep_flush}'
 	edge := g2.all_after('(nm_now == .prepare_bus_sleep || nm_now == .bus_sleep) {').all_before('nvm_prev_nm = nm_now')
-	in_order(edge, ['for nvm_pass := 0; nvm_pass < 2; nvm_pass++ {', 'g_nvm.erase_pending()', 'g_nvm.mark_clean()',
-		'g_nvm.erase_pending() // cleanup AFTER values + marker are durable'])
+	assert edge.contains('_ = nvm_flush(t1, true)'), edge
 	// an ECUReset ends a cycle still waiting for its barrier, before its flush
 	in_order(g2, ['if g_diag.reset_due() != 0 {', 'g_fmem.consume(0, g_frep_load_slow.r[0])',
-		'if g_fmem.ending {', 'g_fmem.cycle_end()', 'if !g_fmem.persist(t1, true) {', 'C.diag_sys_reset()'])
+		'if g_fmem.ending {', 'g_fmem.cycle_end()', 'if nvm_flush(t1, true) != 0 && diag_reset_tries < 20 {',
+		'C.diag_sys_reset()'])
 	// and no persistence without the storage declared
 	c3, o3, _, _ := ft_generate('nonvm', same, ft_conn + ft_fault.all_before('[nvm]'))
 	assert c3 != 0

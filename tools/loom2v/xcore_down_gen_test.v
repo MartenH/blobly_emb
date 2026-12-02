@@ -378,11 +378,11 @@ fn test_a_persisted_signal_written_on_a_satellite_is_journalled_and_restored() {
 	assert c >= 0 && c < keep && c < mode && keep < rel && mode < rel
 	// owner comm thread: the journal reads the up channels, the restored value until the first
 	assert r.owner.contains('C.xcore_layout_ok() != 0 && C.xcore_poll(')
-	assert r.owner.contains('&nvm_m4_keep_xa, &nvm_m4_keep_xb) != 0 {')
-	assert r.owner.contains('C.xcore_poll_n(') && r.owner.contains('&nvm_m4_mode_seq, &nvm_m4_mode_lanes[0]) != 0 {')
-	assert r.owner.contains('\ta = nvm_m4_keep_a // nothing from the satellite yet: unchanged')
+	assert r.owner.contains('&g_nvm_m4_keep_xa, &g_nvm_m4_keep_xb) != 0 {')
+	assert r.owner.contains('C.xcore_poll_n(') && r.owner.contains('&g_nvm_m4_mode_seq, &g_nvm_m4_mode_lanes[0]) != 0 {')
+	assert r.owner.contains('\ta = g_nvm_m4_keep_a // nothing from the satellite yet: unchanged')
 	assert r.owner.contains('\tif g_nvmres_m4_keep_n == 4 {')
-	assert !r.owner.contains('&nvm_m4_keep_a, &nvm_m4_keep_b)') // no owner staging cell
+	assert !r.owner.contains('&g_nvm_m4_keep_a, &g_nvm_m4_keep_b)') // no owner staging cell
 	assert r.owner.contains('{ // persist "now": M4Keep')
 	assert !r.owner.contains('{ // persist "now": M4Mode') // "shutdown": the flush alone
 	assert r.owner.contains('{ // flush M4Mode')
