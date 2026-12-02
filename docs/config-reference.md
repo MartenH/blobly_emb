@@ -60,6 +60,7 @@ The sections of an ecu.toml. Only what the node declares is generated; every sec
 | `route` | array of tables → [`[[route]]`](#ecu-route) |  | — |  | gateway routes: raw frames or decoded signals between buses |
 | `io` | table → [`[io]`](#ecu-io) |  | — |  | physical IO points (docs/io.md) |
 | `bulk` | array of tables → [`[[bulk]]`](#ecu-bulk) |  | — |  | bulk transport pools (docs/bulk-transport.md) |
+| `lifecycle` | table → [`[lifecycle]`](#ecu-lifecycle) |  | — |  | the ECU lifecycle across cores: how long a transition may take (docs/xcore.md) |
 
 <a id="ecu-import"></a>
 
@@ -731,6 +732,16 @@ A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of
 | `consumer` | string | yes | — |  | a partition or thread name |
 | `bufsz` | integer | yes | — | 1..1048576 | bytes per buffer, a multiple of 32 |
 | `nbuf` | integer | yes | — | 1..1024 | the ring depth |
+
+<a id="ecu-lifecycle"></a>
+
+### `[lifecycle]`
+
+The ECU lifecycle across cores (ecu/coordinator.v): read by a node that owns a generated satellite core, whose ECU manager commands each transition to every core.
+
+| key | type | required | default | allowed | description |
+|---|---|---|---|---|---|
+| `transition_ms` | integer |  | `1000` | 10..60000 | the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start |
 
 ## system.toml
 

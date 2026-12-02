@@ -37,8 +37,12 @@ fn ecu_schema() Schema {
 				sub('route', .arr, 'route').doc('gateway routes: raw frames or decoded signals between buses'),
 				sub('io', .tbl, 'io').doc('physical IO points (docs/io.md)'),
 				sub('bulk', .arr, 'bulk').doc('bulk transport pools (docs/bulk-transport.md)'),
+				sub('lifecycle', .tbl, 'lifecycle').doc('the ECU lifecycle across cores: how long a transition may take (docs/xcore.md)'),
 			]
 		},
+		tbl('lifecycle', '[lifecycle]', 'The ECU lifecycle across cores (ecu/coordinator.v): read by a node that owns a generated satellite core, whose ECU manager commands each transition to every core.', [
+			k('transition_ms', .int).d('1000').range(10, 60000).doc('the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager\'s comm thread start'),
+		]),
 		tbl('import', '[import]', '', [
 			k('dbc', .str).doc('the DBC comm matrix, relative to the node (read for provenance; generation takes the DBC on its command line)'),
 		]),

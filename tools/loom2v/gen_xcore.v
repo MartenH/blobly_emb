@@ -118,6 +118,7 @@ fn xcore_layout_id(m Model) u32 {
 	// satellite fault-owning FBs' two (gen_xfault.v)
 	desc += xdown_layout_desc(m)
 	desc += fault_layout_desc(m)
+	desc += life_layout_desc() // the board's fixed cells (gen_life.v)
 	mut h := u32(2166136261)
 	for b in desc.bytes() {
 		h = (h ^ u32(b)) * 16777619

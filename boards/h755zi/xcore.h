@@ -8,6 +8,9 @@
  *   +0x08  clocks-ready: magic 'CLKR' the CM7 writes AFTER board_clock_init — the CM4
  *          parks until it appears (and consumes it: xcore_clk_take), so its SysTick is configured against the final
  *          200 MHz HCLK, never the 64 MHz boot clock
+ *   +0x0C  the release's identity: the releasing owner boot's nonce, written before the magic
+ *   +0xC40 lifecycle acknowledgements: one xioc_n channel per satellite core, each written by
+ *          that core alone (XCORE_LIFE_ACK_*, ecu/link.v); the busy slots end at +0xC40
  *   +0x200 dtrace handoff (two-core trace): {req_seq, op, ack_seq, count, svc_us, rsvd[3]}
  *          then the wire-form records at +0x220 (XCORE_TRC_MAX_REC * 8 B). The bus owner
  *          requests (op 1 = arm, 2 = freeze+snapshot); the satellite's app loop services it
@@ -24,8 +27,9 @@
  *          Satellite-written; slot assignments are generated (gen/xcore_gen.h XCORE_SLOT_*)
  *   +0x1000 wide xioc_n channels, satellite-written (XCORE_XW_*)
  *   +0x2000 cross-core bulk pools (XCORE_BULK_*)
- *   +0xF000 owner-written window (XCORE_OW_*): the owner's layout ack + boot nonce, then the
- *          owner -> satellite xioc_n channels (generated offsets, gen/xcore_gen.h XCORE_OW_*)
+ *   +0xF000 owner-written window (XCORE_OW_*): the owner's layout ack + boot nonce, the lifecycle
+ *          command channel, then the owner -> satellite xioc_n channels (generated offsets,
+ *          gen/xcore_gen.h XCORE_OW_*)
  */
 #ifndef BLOBLY_H755_XCORE_H
 #define BLOBLY_H755_XCORE_H
@@ -38,7 +42,18 @@
 #define XCORE_STRESS_K   2654435761u /* Knuth hash: stress payload b = n * K (tear check) */
 
 #define XCORE_HB_ADDR    0x38000000u
-#define XCORE_CLK_ADDR   0x38000008u
+/* the release cells, overridable so the host test can place them in an ordinary array */
+#ifndef XCORE_CLK_ADDR
+#define XCORE_CLK_ADDR    0x38000008u
+#define XCORE_CLK_ID_ADDR 0x3800000Cu /* the identity the release carries (below) */
+#endif
+
+/* the store barrier of the release cells: DSB on Arm, a fence where the host test compiles them */
+#if defined(__arm__) || defined(__ARM_ARCH)
+#define XCORE_DSB() __asm__ volatile("dsb" ::: "memory")
+#else
+#define XCORE_DSB() __atomic_thread_fence(__ATOMIC_SEQ_CST)
+#endif
 /* The layout handshake is TWO SPSC cells — one writer each, per the transport's own
  * hard invariant (a single shared cell had both cores writing it — codex #211 r15):
  *   REQ (owner-owned):  a retained per-owner-boot nonce; a new owner boot bumps it,
@@ -51,15 +66,43 @@
  * left behind would release the next boot's satellite before anybody set the clocks — and a boot
  * manager that STAYS for programming reconfigures the clocks under a CM4 that already started its
  * kernel. So the satellite consumes the magic as it takes it, and the CM7 retracts it before it
- * touches the clocks on any path that does not release it (boot/target/main.v). */
-static inline void xcore_clk_release(void) {
+ * touches the clocks on any path that does not release it (boot/target/main.v).
+ * The release CARRIES an identity — the owner nonce of the boot that releases (`id`), written before
+ * the magic — which is the boot the satellite takes part in the lifecycle under (xcore_sat_boot). A
+ * new owner boot clears it at its start (xcore_owner_begin), so a satellite that took an earlier
+ * release and binds after that reads no identity, or the next release's with its magic not yet taken
+ * — none either way (xcore_clk_released_id). One that takes a release LEFT OVER from an earlier boot
+ * before this boot's begin (the warm-reset hazard, docs/xcore.md "Boundaries") binds that boot's
+ * identity, which no command of this boot carries: it takes nothing, and startup fails naming it. */
+static inline void xcore_clk_release(uint32_t id) {
+	*(volatile uint32_t *)XCORE_CLK_ID_ADDR = id;
+	XCORE_DSB();
 	*(volatile uint32_t *)XCORE_CLK_ADDR = XCORE_CLK_MAGIC;
-	__asm__ volatile("dsb");
+	XCORE_DSB();
 }
 
 static inline void xcore_clk_retract(void) {
 	*(volatile uint32_t *)XCORE_CLK_ADDR = 0u;
-	__asm__ volatile("dsb");
+	*(volatile uint32_t *)XCORE_CLK_ID_ADDR = 0u;
+	XCORE_DSB();
+}
+
+/* owner: a new boot — no earlier release's identity stands */
+static inline void xcore_clk_forget(void) {
+	*(volatile uint32_t *)XCORE_CLK_ID_ADDR = 0u;
+	XCORE_DSB();
+}
+
+/* satellite, after xcore_clk_take: the identity of the release it consumed — 0 when there is none
+ * (cleared by a new owner boot) or the cell already holds a LATER release, whose magic is still
+ * waiting to be taken */
+static inline uint32_t xcore_clk_released_id(void) {
+	uint32_t id = *(volatile uint32_t *)XCORE_CLK_ID_ADDR;
+	XCORE_DSB();
+	if (*(volatile uint32_t *)XCORE_CLK_ADDR == XCORE_CLK_MAGIC) {
+		return 0u;
+	}
+	return id;
 }
 
 /* satellite: the CM4's ART accelerator, the cache in front of its flash fetches. It is off at
@@ -155,8 +198,35 @@ static inline void xcore_clk_take(void) {
 #endif
 #define XCORE_OW_ACK_ADDR   (XCORE_OW_BASE + 0x00u) /* owner: xcore_ow_ack(nonce ^ LAYOUT_ID), 0 = retracted */
 #define XCORE_OW_NONCE_ADDR (XCORE_OW_BASE + 0x04u) /* owner: retained boot nonce, odd, new per boot */
-#define XCORE_OW_CH_ADDR    (XCORE_OW_BASE + 0x20u) /* xioc_n channels, generator offsets from here */
-#define XCORE_OW_MAX        0x0FE0u
+#define XCORE_OW_LIFE_OFF   0x20u
+#define XCORE_OW_CH_OFF     0xA0u
+#define XCORE_OW_LIFE_ADDR  (XCORE_OW_BASE + XCORE_OW_LIFE_OFF) /* the lifecycle command channel, below */
+#define XCORE_OW_CH_ADDR    (XCORE_OW_BASE + XCORE_OW_CH_OFF)   /* xioc_n channels, generator offsets from here */
+#define XCORE_OW_MAX        0x0F60u
+#if XCORE_OW_CH_OFF + XCORE_OW_MAX > 0x1000u
+#error "the owner window's channels run past the window"
+#endif
+
+/* The lifecycle link (ecu/link.v, docs/xcore.md): the ECU manager's COMMAND to every core and each
+ * satellite core's ACKNOWLEDGEMENT of it, as u32 lanes in xioc_n channels — the encoding is
+ * ecu.Command.lanes / ecu.Ack.lanes, one rule both images compile.
+ *   command  XCORE_LIFE_CMD_WORDS lanes {boot, wake, seq, mode} at XCORE_OW_LIFE_ADDR, in the
+ *            owner-written window and behind its gate: every satellite owner has one, initialised
+ *            by xcore_owner_begin, so a retained command never reads in a new boot
+ *   acks     XCORE_LIFE_ACK_WORDS lanes {boot, wake, seq} per satellite core 1..7, core c's at
+ *            XCORE_LIFE_ACK_ADDR + (c - 1) * XCORE_LIFE_ACK_STRIDE, written by that core alone. A
+ *            retained acknowledgement names the previous boot, which the manager ignores.
+ * The identity a satellite takes part under is the owner nonce it was released with (xcore_sat_boot).
+ * The geometry is checked against xioc.h where both are in (xcore_owner.c). */
+#define XCORE_LIFE_CMD_WORDS  4u
+#define XCORE_LIFE_ACK_WORDS  3u
+#define XCORE_LIFE_CMD_BYTES  0x80u /* XIOC_N_BYTES(XCORE_LIFE_CMD_WORDS) */
+#define XCORE_LIFE_ACK_STRIDE 0x60u /* XIOC_N_BYTES(XCORE_LIFE_ACK_WORDS) */
+#define XCORE_LIFE_CORES      8u    /* cores 1..7 have a cell; core 0 is the owner's */
+#if XCORE_OW_LIFE_OFF + XCORE_LIFE_CMD_BYTES > XCORE_OW_CH_OFF
+#error "the lifecycle command channel overlaps the owner window's channels"
+#endif
+/* XCORE_LIFE_ACK_ADDR: after the busy slots, below */
 
 /* the ack value for nonce ^ layout id: never 0, which is the retraction */
 static inline uint32_t xcore_ow_ack(uint32_t v) {
@@ -169,9 +239,16 @@ void xcore_owner_begin(void);
 void xcore_ow_init(uint32_t off, uint32_t words);
 void xcore_owner_commit(void);
 void xcore_opub_n(uint32_t off, const uint32_t *src);
+uint32_t xcore_owner_nonce(void);                   /* this boot's identity (the lifecycle's boot) */
+void xcore_life_pub(const uint32_t *lanes);          /* publish the command (XCORE_LIFE_CMD_WORDS lanes) */
+int xcore_life_ack_read(int core, uint32_t *st);    /* st = {rd_seq, lanes[3]}: 1 = a newer ack */
 /* satellite side (xcore_sat.c, board.mk BOARD_XCORE_SAT): st = {owner nonce, rd_seq, lanes[words]};
  * 1 = the lanes hold a value published in this owner boot, 0 = default (lanes zero) */
 int xcore_down_read(uint32_t off, uint32_t words, uint32_t *st);
+uint32_t xcore_sat_boot(void);                       /* the owner nonce this satellite was released under, 0 = none */
+int xcore_life_cmd_read(uint32_t *st);               /* st = {owner nonce, rd_seq, lanes[4]}: as xcore_down_read */
+void xcore_life_ack_init(int core);                  /* this core's cell, once per boot, after xcore_sat_boot */
+void xcore_life_ack_pub(int core, const uint32_t *lanes); /* this core's acknowledgement (3 lanes) */
 
 /* HSEM semaphore for the cross-core bulk doorbell: the CM4 releases it after each publish to
  * raise IRQ125 (HSEM1) on the CM7, whose ISR wakes the comm thread to drain the pool. ONE source
@@ -200,6 +277,17 @@ int xcore_down_read(uint32_t off, uint32_t words, uint32_t *st);
  * the host test can place it in an ordinary array. */
 #ifndef XCORE_BUSY_ADDR
 #define XCORE_BUSY_ADDR 0x38000C20u
+#endif
+
+/* The lifecycle acknowledgement cells (above): after the busy slots, clear of the boot cells
+ * (bootmap.h, from 0x38000F00) and the wide-signal window. Overridable for the host test. */
+#ifndef XCORE_LIFE_ACK_ADDR
+#define XCORE_LIFE_ACK_ADDR 0x38000C40u
+#if XCORE_LIFE_ACK_ADDR < XCORE_BUSY_ADDR + 8u * 4u || \
+    XCORE_LIFE_ACK_ADDR + (XCORE_LIFE_CORES - 1u) * XCORE_LIFE_ACK_STRIDE > 0x38000F00u || \
+    XCORE_LIFE_ACK_ADDR + (XCORE_LIFE_CORES - 1u) * XCORE_LIFE_ACK_STRIDE > XCORE_XW_ADDR
+#error "lifecycle acknowledgements overlap the busy slots, the boot cells (bootmap.h) or the wide-signal window"
+#endif
 #endif
 
 /* Platform seam for the cross-core bulk base: generated code externs `xcore_bulk_base()` and adds

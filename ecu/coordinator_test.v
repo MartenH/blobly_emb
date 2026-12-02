@@ -433,3 +433,29 @@ fn test_model() {
 		run_scenario(seed)
 	}
 }
+
+fn test_start_times_the_command_from_then() {
+	mut c := new_coordinator(2, limit, 7, 0)
+	c.start(5000)
+	mut ps := participants(c)
+	ps[0].take(c.cmd)
+	assert c.ack(ps[0].ack(), 5000 + limit - 1), 'within its time, counted from the start'
+	assert c.step(awake, 5000 + limit - 1) == .waiting
+	assert c.step(awake, 5000 + limit) == .failed
+	assert c.missing() == u32(0b10)
+}
+
+fn test_waiting_ends_with_a_failure() {
+	mut c := new_coordinator(2, limit, 7, 0)
+	assert c.waiting()
+	assert c.step(awake, limit) == .failed
+	assert c.pending(), 'core 1 never acknowledged'
+	assert !c.waiting(), 'nothing is waited for once it failed'
+	mut p := Participant{
+		core: 1
+		boot: 7
+	}
+	p.take(c.cmd)
+	assert !c.ack(p.ack(), limit + 1), 'a late acknowledgement is ignored'
+	assert !c.waiting()
+}

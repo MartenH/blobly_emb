@@ -195,17 +195,17 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-004 | QM | test | verified | ecu_test.v (pass), handoff_test.v (pass) |
 | REQ-ECU-005 | QM | test | verified | ecu_test.v (pass) |
 | REQ-ECU-006 | QM | test | uncovered | — |
-| REQ-ECU-007 | QM | test | verified | coordinator_test.v (pass) |
+| REQ-ECU-007 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass) |
 | REQ-ECU-008 | QM | review | uncovered | — |
-| REQ-ECU-009 | QM | test | verified | coordinator_test.v (pass) |
-| REQ-ECU-010 | QM | test | verified | coordinator_test.v (pass) |
-| REQ-ECU-011 | QM | test | verified | coordinator_test.v (pass) |
+| REQ-ECU-009 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass), link_test.v (pass), xcore_life_test.v (pass) |
+| REQ-ECU-010 | QM | test | verified | coordinator_test.v (pass), link_test.v (pass), xcore_life_test.v (pass) |
+| REQ-ECU-011 | QM | test | verified | coordinator_test.v (pass), link_test.v (pass), xcore_life_test.v (pass) |
 | REQ-ECU-012 | QM | test | verified | coordinator_test.v (pass) |
 | REQ-ECU-013 | QM | test | verified | coordinator_test.v (pass) |
 | REQ-ECU-014 | QM | test | uncovered | — |
 | REQ-ECU-015 | QM | test | uncovered | — |
-| REQ-ECU-016 | QM | test | verified | coordinator_test.v (pass) |
-| REQ-ECU-017 | QM | test | verified | coordinator_test.v (pass) |
+| REQ-ECU-016 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass), link_test.v (pass), xcore_life_test.v (pass) |
+| REQ-ECU-017 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass), link_test.v (pass), xcore_life_test.v (pass) |
 | REQ-ECU-018 | QM | test | uncovered | — |
 | REQ-ECU-019 | QM | test | uncovered | — |
 | REQ-ECU-020 | QM | test | uncovered | — |

@@ -88,6 +88,13 @@ pub fn (c &Coordinator) pending() bool {
 	return c.acked != c.all()
 }
 
+// waiting reports whether a transition is live: a command waits for an acknowledgement and has not
+// failed. After a failure nothing is waited for (an acknowledgement is ignored) until the caller
+// resets the ECU.
+pub fn (c &Coordinator) waiting() bool {
+	return c.failed == 0 && c.pending()
+}
+
 // missing names the cores that have not acknowledged the current command: after a
 // timeout, the ones that had not when it expired. REQ-ECU-013.
 pub fn (c &Coordinator) missing() u32 {
@@ -126,6 +133,13 @@ fn (mut c Coordinator) issue(m Mode, now_us u64) {
 // other command waits for every acknowledgement. REQ-ECU-012.
 pub fn is_abort(cur Mode, next Mode) bool {
 	return (next == .shutdown && cur != .shutdown) || (cur == .prepare_sleep && next == .run)
+}
+
+// start counts the current command's time from `now_us`. A manager that publishes the startup
+// command before its clock runs (a kernel that clears the cycle counter as it starts) starts it
+// once it can step, so the transition is timed from when the cores can act on it.
+pub fn (mut c Coordinator) start(now_us u64) {
+	c.since_us = now_us
 }
 
 fn (c &Coordinator) elapsed(now_us u64) u64 {

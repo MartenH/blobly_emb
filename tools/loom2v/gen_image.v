@@ -46,7 +46,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 		g << '// regenerate from the OWNER example (its ecu.toml declares this whole node).'
 		g << 'module gen'
 		g << ''
-		mut imports := ['ports', 'app', 'loom']
+		mut imports := ['ports', 'app', 'loom', 'ecu']
 		sat_faults := fault_sat_fbs(m, part)
 		if sat_faults.len > 0 {
 			imports << 'comm.fault' // its FBs' debounce (gen_xfault.v)
@@ -96,6 +96,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 			g << 'fn C.xcore_pub_n(u32, &u32) // wide xioc_n writer — offsets from gen/xcore_gen.h'
 		}
 		g << xdown_reader_decls(m, part) // owner -> satellite reader (gen_xdown.v)
+		g << life_sat_decls() // the lifecycle's participant (gen_life.v)
 		g << xlane_helpers(xcore_sigs(m))
 		g << 'fn C._tx_thread_sleep(u32) u32'
 		g << 'fn C._tx_initialize_kernel_enter()'
@@ -123,7 +124,9 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 			gsname := if threads.len > 1 { 'Thread_${thr}_state' } else { 'Partition_${part}_state' }
 			g << '\tg_st_${thr} ${gsname} // bss; its field defaults are set at thread entry'
 		}
+		g << life_sat_globals(threads)
 		g << ')'
+		g << life_sat_fns(threads)
 		for ti, thr in threads {
 			g << ''
 			g << 'fn run_${thr}() {'
@@ -152,6 +155,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 			if fb_traced {
 				g << '\tsched.set_trace_hook(trace_fb_hook_${thr}, unsafe { nil })'
 			}
+			g << life_up_line(thr)
 			g << '\tfor {'
 			g << '\t\tt0 := C.board_now_us()'
 			if fb_traced {
@@ -167,6 +171,9 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 			g << '\t\t}'
 			if ti == 0 && m.trace.on {
 				g << '\t\tC.xcore_trace_service() // ~one poll per tick: plenty for the dump handshake'
+			}
+			if ti == 0 {
+				g << '\t\tlife_serve() // the ECU manager\'s command, taken once and acknowledged (gen_life.v)'
 			}
 			if ti == 0 {
 				// publish this thread's per-mille load so the owner's CpuLoad frame reports this core
@@ -219,6 +226,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 			g << '\tC.xcore_layout_retract() // BEFORE any channel init: a satellite-only restart'
 			g << '\t// beside a live owner must close polling first (retained same-build id)'
 		}
+		g << life_sat_boot_lines(m.part.core_of[part] or { 1 })
 		g << '\tC.board_timebase_init()'
 		g << '\tC.xcore_ioc_init()'
 		for sname in wide_writes {

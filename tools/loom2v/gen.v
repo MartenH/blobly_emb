@@ -2615,8 +2615,10 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << shell_c_decls(m)
 			glue << xcore_c_decls(m)
 			glue << xdown_owner_decls(m)
+			glue << life_owner_decls(m)
 			glue << xlane_helpers(xcore_sigs(m))
 			glue << xdown_pub_fns(m)
+			glue << life_owner_fns(m, life_owner_threads(part, app_threads))
 			glue << display_c_decls(m)
 			if has_satellite(m) {
 				// boot() calls this to release the parked satellite. Keyed on has_satellite, NOT
@@ -2804,8 +2806,10 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					glue << '\tg_sched_io loom.Scheduler // io serve-time accounting for the CpuLoad seam'
 				}
 			}
+			glue << life_owner_globals(m, life_owner_threads(part, app_threads))
 			glue << ')'
 			glue << swd
+			glue << life_owner_swd(m)
 			glue << trace_ring_global(m)
 			if m.io_points.len > 0 {
 				// the startup-fault counter is an exported symbol (docs/io.md observability
@@ -2833,7 +2837,16 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					glue << '\tsched.set_trace_hook(trace_fb_hook_${thr}, unsafe { nil })'
 				}
 				io_here := m.io_points.len > 0
+				if life_on(m) {
+					glue << life_up_line(thr)
+					if ti == 0 && !comm_thread_on {
+						glue << life_comm_start(m) // no comm thread: the first FB thread steps the manager
+					}
+				}
 				glue << '\tfor {'
+				if life_on(m) && ti == 0 && !comm_thread_on {
+					glue << life_comm_line(m)
+				}
 				glue << '\t\tt0 := C.board_now_us()'
 				if io_here {
 					// the io thread is HIGHER priority: its execution inside this bracket
@@ -2946,7 +2959,16 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 		glue << trace_fb_install(m)
 		glue << baremetal_trace_init(m)
 		fb_io := m.io_points.len > 0 // subtract higher-prio io preemption from the wall bracket
+		if life_on(m) {
+			glue << life_up_line(part)
+			if !comm_thread_on {
+				glue << life_comm_start(m) // no comm thread: the FB thread steps the manager
+			}
+		}
 		glue << '\tfor {'
+		if life_on(m) && !comm_thread_on {
+			glue << life_comm_line(m)
+		}
 		glue << '\t\tt0 := C.board_now_us()'
 		if fb_io {
 			// read the io exec baseline immediately after t0 (and the endpoint immediately
@@ -3216,6 +3238,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					glue << '\tmut tx_sat := com.TxSaturations{} // sent values com.encode_raw saturated (docs/communication.md)'
 				}
 				glue << '\tmut rx := &g_comm_rx // bss: see the __global block'
+				glue << life_comm_start(m)
 				glue << '\tfor {'
 				// While a stream is in flight — a trace dump, a diagnostic answer — wake every tick:
 				// the Tx FIFO holds ~3 frames, so a 10-tick pace stretches a 75-frame block to
@@ -3230,6 +3253,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				if routes_on(m) {
 					streaming << 'g_droute.busy()' // a routed exchange (REQ-NET-019)
 				}
+				if life_on(m) {
+					streaming << 'g_life.waiting()' // a live lifecycle transition: each acknowledgement read within a tick
+				}
 				if streaming.len > 0 {
 					glue << '\t\twait_ticks := if ${streaming.join(' || ')} { u32(1) } else { u32(10) }'
 					glue << '\t\tC.comm_rx_wait(wait_ticks) // the FDCAN Rx ISR wakes us early on a new frame'
@@ -3237,6 +3263,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					glue << '\t\tC.comm_rx_wait(10) // block up to 10 ticks; the FDCAN Rx ISR wakes us on a new frame'
 				}
 				glue << '\t\tC.core_load_tick() // the core\'s total load, every thread and ISR (trace_hooks.c)'
+				glue << life_comm_line(m)
 				// the pass, in the ONE order comm_pass_order states (gen_rx_target.v)
 				for step in comm_pass_order {
 					// a step this node has nothing for leaves no marker
@@ -3578,7 +3605,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			if has_satellite(m) {
 				// release the satellite once every restored value is published — a parameter
 				// down its channel among them — so its FBs' first dispatch reads it, as the
-				// owner's do (REQ-PLACE-007)
+				// owner's do (REQ-PLACE-007). The lifecycle's startup command goes out just before:
+				// its time is the cores' start, not this core's restores (gen_life.v)
+				glue << life_boot_lines(m, doc)
 				glue << '\tC.xcore_clocks_ready()'
 			}
 			glue << '\tC._tx_initialize_kernel_enter()'
@@ -4251,6 +4280,9 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 	if nvm_on(m) && m.target.threadx {
 		glue << 'import nvm' // the persistence journal (docs/nvm.md)
 		glue << 'import boot as bootfl' // FlashOps — aliased: gen has its own boot()
+	}
+	if life_on(m) {
+		glue << 'import ecu' // the ECU manager across cores (gen_life.v)
 	}
 	// ...and a MODULE-HOST bridge, which is can.Channel/can.Frame with none of the above: a
 	// multi-partition host with [trace] on a CAN bus and telemetry off has no external signals,
@@ -6255,8 +6287,10 @@ const nvm_glue_syms = ['nvm_map_a', 'nvm_map_b', 'nvm_map_size']
 
 // the owner->satellite seams (gen_xdown.v): the board's owner writer and satellite reader, linked
 // through its board.mk variables
-const xcore_owner_syms = ['xcore_owner_begin', 'xcore_ow_init', 'xcore_owner_commit', 'xcore_opub_n']
-const xcore_sat_syms = ['xcore_down_read', 'xcore_busy_pub']
+const xcore_owner_syms = ['xcore_owner_begin', 'xcore_ow_init', 'xcore_owner_commit', 'xcore_opub_n',
+	'xcore_owner_nonce', 'xcore_life_pub', 'xcore_life_ack_read']
+const xcore_sat_syms = ['xcore_down_read', 'xcore_busy_pub', 'xcore_sat_boot', 'xcore_life_cmd_read',
+	'xcore_life_ack_init', 'xcore_life_ack_pub']
 const flash_driver_syms = ['bflash_erase', 'bflash_program', 'bflash_read', 'bflash_blank']
 
 // xcore_pair_slots: the board's satellite pair pool, xcore.h XCORE_IOC_N (pinned equal by

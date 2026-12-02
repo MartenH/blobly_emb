@@ -6,6 +6,7 @@ module gen
 import ports
 import app
 import loom
+import ecu
 import comm.bulk // the pool API over boards/common/bulk.h
 
 struct Thread_m4_app_state {
@@ -46,6 +47,10 @@ fn C.xcore_busy_pub(int, int) // this core's total load for the owner (xcore_sat
 fn C.xcore_layout_retract() // boot FIRST act: close polling before touching channels
 fn C.xcore_layout_publish() // layout-id handshake: owner polls nothing until this
 fn C.xcore_pub(int, u32, u32) // xioc writer — slots from gen/xcore_gen.h
+fn C.xcore_sat_boot() u32 // the owner nonce this core was released under (xcore_sat.c)
+fn C.xcore_life_cmd_read(&u32) int // the lifecycle command: {owner nonce, rd_seq, lanes[4]}
+fn C.xcore_life_ack_init(int) // this core's acknowledgement cell, once per boot
+fn C.xcore_life_ack_pub(int, &u32) // this core's acknowledgement (ecu.Ack.lanes)
 fn C._tx_thread_sleep(u32) u32
 fn C._tx_initialize_kernel_enter()
 fn C._tx_thread_create(voidptr, &char, fn (u32), u32, voidptr, u32, u32, u32, u32, u32) u32
@@ -84,7 +89,30 @@ __global (
 	g_m4_stress_stack [4096]u8
 	g_sched_m4_stress loom.Scheduler // bss, never an entry-frame local
 	g_st_m4_stress Thread_m4_stress_state // bss; its field defaults are set at thread entry
+	g_life_part ecu.Participant // this core's part in the lifecycle (set by boot())
+	g_life_cmd [6]u32 // the command reader {owner nonce, rd_seq, lanes}
+	g_life_up_m4_app bool // thread m4_app has done its init (life_up_line)
+	g_life_up_m4_stress bool // thread m4_stress has done its init (life_up_line)
 )
+
+// life_core_up: every FB thread of this core has done its init (gen_life.v)
+fn life_core_up() bool {
+	return g_life_up_m4_app && g_life_up_m4_stress
+}
+
+// life_serve: take the ECU manager's command once and acknowledge it, once every FB thread of
+// this core has done its init. Every command reaching a satellite so far asks nothing of it but
+// the acknowledgement (ROADMAP step 3 adds the work).
+fn life_serve() {
+	if !life_core_up() || C.xcore_life_cmd_read(&g_life_cmd[0]) == 0 {
+		return
+	}
+	c := ecu.command_of([g_life_cmd[2], g_life_cmd[3], g_life_cmd[4], g_life_cmd[5]]!) or { return }
+	if g_life_part.take(c) {
+		l := g_life_part.ack().lanes()
+		C.xcore_life_ack_pub(g_life_part.core, &l[0])
+	}
+}
 
 fn run_m4_app() {
 	g_st_m4_app = Thread_m4_app_state{} // the FB field defaults, at entry: bss is all zero
@@ -93,6 +121,7 @@ fn run_m4_app() {
 	sched.every(10000, handler_m4_m4_load_on_10ms, st)
 	tick_us := u64(1000)
 	sched.set_trace_hook(trace_fb_hook_m4_app, unsafe { nil })
+	g_life_up_m4_app = true // this thread's init is done: the core's startup waits for it (gen_life.v)
 	for {
 		t0 := C.board_now_us()
 		sched.run_profiled(trace_clock)
@@ -101,6 +130,7 @@ fn run_m4_app() {
 			sched.mark_overrun()
 		}
 		C.xcore_trace_service() // ~one poll per tick: plenty for the dump handshake
+		life_serve() // the ECU manager's command, taken once and acknowledged (gen_life.v)
 		C.xcore_load_pub(1, sched.load_permille())
 		C.core_load_tick()
 		C.xcore_busy_pub(1, C.core_busy_bp())
@@ -119,6 +149,7 @@ fn run_m4_stress() {
 	sched.every(2000, handler_m4_m4_churn_on_2ms, st)
 	tick_us := u64(1000)
 	sched.set_trace_hook(trace_fb_hook_m4_stress, unsafe { nil })
+	g_life_up_m4_stress = true // this thread's init is done: the core's startup waits for it (gen_life.v)
 	for {
 		t0 := C.board_now_us()
 		sched.run_profiled(trace_clock)
@@ -153,6 +184,11 @@ pub fn boot() {
 	C.xcore_wait_clocks() // SysTick assumes the final HCLK: wait out the owner's PLL
 	C.xcore_layout_retract() // BEFORE any channel init: a satellite-only restart
 	// beside a live owner must close polling first (retained same-build id)
+	g_life_part = ecu.Participant{
+		core: 1
+		boot: C.xcore_sat_boot() // the identity of the release (REQ-ECU-016)
+	}
+	C.xcore_life_ack_init(1)
 	C.board_timebase_init()
 	C.xcore_ioc_init()
 	C.xcore_layout_publish() // AFTER every channel init: the owner may poll now

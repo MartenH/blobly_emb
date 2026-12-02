@@ -12,6 +12,7 @@ import comm.nm
 import comm.nm_can
 import nvm
 import boot as bootfl
+import ecu
 import driver.can
 import comm.com
 import comm.bulk // the pool API over boards/common/bulk.h
@@ -89,6 +90,39 @@ fn C.xcore_poll(int, &u32, &u32) int // xioc reader (target_ext.c): 1 = fresh va
 fn C.xcore_layout_ok() int // layout-id handshake: 0 = satellite absent or a DIFFERENT build
 fn C.xcore_owner_begin() // owner->satellite window: retract the ack, new boot nonce
 fn C.xcore_owner_commit() // publish the ack: the satellite may read the down channels
+fn C.xcore_owner_nonce() u32 // this boot's identity: the lifecycle's boot (xcore_owner.c)
+fn C.xcore_life_pub(&u32) // the lifecycle command to every satellite (ecu.Command.lanes)
+fn C.xcore_life_ack_read(int, &u32) int // a satellite's acknowledgement: {rd_seq, lanes[3]}, 1 = newer
+
+// life_core_up: every FB thread of this core has done its init (gen_life.v)
+fn life_core_up() bool {
+	return g_life_up_load_fast && g_life_up_load_mid && g_life_up_ctrl_slow
+}
+
+// life_publish: the current command into the satellites' cell
+fn life_publish() {
+	l := g_life.cmd.lanes()
+	C.xcore_life_pub(&l[0])
+}
+
+// life_step: one pass of the ECU manager — each core's acknowledgement, then the next command.
+// This core acknowledges once all its FB threads have done their init; the demand keeps the ECU
+// in Run (prepare-sleep and shutdown are driven by the generated main loop, ROADMAP step 3).
+fn life_step(now u64) {
+	if life_core_up() && g_life_self.take(g_life.cmd) {
+		g_life.ack(g_life_self.ack(), now)
+	}
+	if C.xcore_life_ack_read(1, &g_life_ack[1][0]) == 1 {
+		if a := ecu.ack_of(1, [g_life_ack[1][1], g_life_ack[1][2], g_life_ack[1][3]]!) {
+			g_life.ack(a, now)
+		}
+	}
+	seq := g_life.cmd.seq
+	g_life.step(ecu.Demand{ init_done: true, app_busy: true }, now)
+	if g_life.cmd.seq != seq {
+		life_publish()
+	}
+}
 fn C.xcore_clocks_ready() // release the parked satellite: final HCLK + HSEM en + XCORE_CLK_MAGIC (xcore.h)
 // [nvm]: the journal storage map + flash driver (boards layer / example glue)
 fn C.nvm_map_a() u32
@@ -248,11 +282,18 @@ __global (
 	g_comm_tcb   [32]u64  // the bus-owning comm thread
 	g_comm_stack [8192]u8
 	g_comm_rx  can.Frame
+	g_life_self ecu.Participant // this core's own part in the lifecycle
+	g_life_ack [2][4]u32 // per satellite core: the acknowledgement reader {rd_seq, lanes}
+	g_life_up_load_fast bool // thread load_fast has done its init (life_up_line)
+	g_life_up_load_mid bool // thread load_mid has done its init (life_up_line)
+	g_life_up_ctrl_slow bool // thread ctrl_slow has done its init (life_up_line)
 )
 @[export: 'g_rx_count']
 __global g_rx_count u32
 @[export: 'g_rx_last']
 __global g_rx_last u32
+@[export: 'g_life']
+__global g_life ecu.Coordinator
 @[export: 'g_trace_ring']
 __global g_trace_ring [256]trace.Record
 
@@ -263,6 +304,7 @@ fn run_load_fast() {
 	sched.every(10000, handler_app_load_fast_on_10ms, st)
 	tick_us := u64(1000)
 	sched.set_trace_hook(trace_fb_hook_load_fast, unsafe { nil })
+	g_life_up_load_fast = true // this thread's init is done: the core's startup waits for it (gen_life.v)
 	for {
 		t0 := C.board_now_us()
 		sched.run_profiled(trace_clock)
@@ -283,6 +325,7 @@ fn run_load_mid() {
 	sched.every(20000, handler_app_load_mid_on_20ms, st)
 	tick_us := u64(1000)
 	sched.set_trace_hook(trace_fb_hook_load_mid, unsafe { nil })
+	g_life_up_load_mid = true // this thread's init is done: the core's startup waits for it (gen_life.v)
 	for {
 		t0 := C.board_now_us()
 		sched.run_profiled(trace_clock)
@@ -307,6 +350,7 @@ fn run_ctrl_slow() {
 	sched.every(100000, handler_app_load_slow_on_100ms, st)
 	tick_us := u64(1000)
 	sched.set_trace_hook(trace_fb_hook_ctrl_slow, unsafe { nil })
+	g_life_up_ctrl_slow = true // this thread's init is done: the core's startup waits for it (gen_life.v)
 	for {
 		t0 := C.board_now_us()
 		sched.run_profiled(trace_clock)
@@ -385,10 +429,13 @@ fn comm_thread_entry(_ u32) {
 	mut last_tx_workload := u64(0)
 	mut tx_sat := com.TxSaturations{} // sent values com.encode_raw saturated (docs/communication.md)
 	mut rx := &g_comm_rx // bss: see the __global block
+	g_life.start(C.board_now_us()) // startup is timed from here: the kernel cleared the clock boot() saw
+	life_step(C.board_now_us())
 	for {
-		wait_ticks := if g_tm.is_dumping() { u32(1) } else { u32(10) }
+		wait_ticks := if g_tm.is_dumping() || g_life.waiting() { u32(1) } else { u32(10) }
 		C.comm_rx_wait(wait_ticks) // the FDCAN Rx ISR wakes us early on a new frame
 		C.core_load_tick() // the core's total load, every thread and ISR (trace_hooks.c)
+		life_step(C.board_now_us()) // the ECU manager across cores (gen_life.v)
 		// pass: drain
 		// CONSUMER: drain the Rx FIFO (non-blocking); account each external rx frame
 		for ch.recv(mut rx) {
@@ -730,6 +777,12 @@ pub fn boot() {
 			C.ioc_pub(2, u32(g_nvmres_load_cmd[0]) | (u32(g_nvmres_load_cmd[1]) << 8) | (u32(g_nvmres_load_cmd[2]) << 16) | (u32(g_nvmres_load_cmd[3]) << 24), u32(0))
 		}
 	}
+	g_life = ecu.new_coordinator(2, u64(1000000), C.xcore_owner_nonce(), 0)
+	g_life_self = ecu.Participant{
+		core: 0
+		boot: g_life.cmd.ident.boot
+	}
+	life_publish() // startup, before the release
 	C.xcore_clocks_ready()
 	C._tx_initialize_kernel_enter()
 }
