@@ -103,6 +103,11 @@ verifies = ["REQ-IO-018", "REQ-IO-021"]
 # Those two stay off `verifies`: their host tests verify them (coordinator, link, xcore_life,
 # life_gen), and a check pending without a board would mark them only covered; the step is the
 # silicon regression for them.
+# The one-core manager (lifecycle step 3b) by hand on the H735 (sysnode, flashed behind its
+# bootloader), 2026-12-03: g_life read over SWD at its exported symbol, n=1, limit 1000000, mode Run,
+# the Run command (boot 1, wake 0, seq 2) acknowledged by core 0 (acked=1), failed=0, unwritten=0 —
+# Run commanded at 193 us on the threads' clock (from the kernel start). Off `verifies` for
+# the same reason (REQ-ECU-007 is verified by life_gen_test.v and lifecycle_gen_test.v).
 [[check]]
 id = "domain-io-point-trace-hwtest"
 method = "test"
