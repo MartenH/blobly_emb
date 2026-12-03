@@ -268,6 +268,11 @@ pub fn (mut m Memory) persist(now u64, flush bool) bool {
 		}
 	}
 	m.retry_at = if refused { now + m.store.retry_us } else { u64(0) }
+	if flush {
+		m.wrote_since = 0 // the choreography that flushes lays the marker over everything written so far
+	} else {
+		m.wrote_since += m.wrote
+	}
 	// a refusal since the last persist — this one's, or a 0x14's — stays visible to the owner,
 	// which makes room at its next quiet point (boot without NM, a sleep edge with it), never in the
 	// pass a request is served in (REQ-DIAG-062)
@@ -378,10 +383,27 @@ pub fn (s &Slot) block_len() int {
 	return 7 + 1 + s.body_len() + s.nfreeze
 }
 
+// take_wrote: whether a write outside a flush — a pass's persist, a 0x14 — reached the store since
+// the last call (an NM owner re-runs its flush choreography for a write made in bus sleep, so the
+// clean marker covers it, REQ-NVM-014). Counted across calls: the pass's own persist after a 0x14
+// finds the cleared image already durable and writes nothing.
+pub fn (mut m Memory) take_wrote() bool {
+	w := m.wrote_since > 0
+	m.wrote_since = 0
+	return w
+}
+
 // persist_clear: 0x14's image made durable before the clear touches RAM. Returns the NRC of a
 // refusal (uds.store_refusal_nrc: 0x22 for the journal's space, 0x72 otherwise), 0 = durable (or
 // no store).
 fn (mut m Memory) persist_clear(group u32) u8 {
+	nrc := m.write_clear(group)
+	m.wrote_since += m.wrote
+	return nrc
+}
+
+// write_clear: persist_clear's writes — the snapshots the clear keeps, then the cleared image.
+fn (mut m Memory) write_clear(group u32) u8 {
 	m.wrote = 0
 	if !m.stored() {
 		return 0

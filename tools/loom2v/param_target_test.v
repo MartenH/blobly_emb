@@ -370,10 +370,10 @@ fn test_one_sleep_choreography_for_the_fault_memory_and_the_parameters() {
 	fault := '\n[[fault]]\nname     = "LoadImplausible"\ndtc      = 0xC40100\nfrom     = "LoadSlow.on_100ms"\ndebounce = { kind = "counter", fail = 3, pass = 3 }\n'
 	o := pt_generate('with_faults', reads_params, pt_conn + pt_param + fault)
 	assert o.code == 0, o.out
-	cond := 'if (g_fmem.wrote > 0 || param_wrote || sa_wrote) && g_nm.state() == .bus_sleep {'
+	cond := 'if (fmem_wrote || param_wrote || sa_wrote) && g_nm.state() == .bus_sleep {'
 	in_order(o.glue, ['g_fmem.persist(t1, false)', 'g_diag.server.persist_security(false)',
-		'param_wrote := g_param.take_wrote()', 'sa_wrote := g_diag.server.take_sa_wrote()', cond,
-		'g_nvm.mark_clean()'])
+		'fmem_wrote := g_fmem.take_wrote()', 'param_wrote := g_param.take_wrote()',
+		'sa_wrote := g_diag.server.take_sa_wrote()', cond, 'g_nvm.mark_clean()'])
 	assert o.glue.count(cond) == 1
 	both := o.glue.all_after(cond).all_before('\n\t\t}\n')
 	assert !both.contains('erase_pending'), 'an erase in bus sleep:\n${both}' // REQ-NVM-015
