@@ -53,6 +53,10 @@ pub mut:
 	since_us u64     // when `cmd` was issued
 	failed   u32     // the cores that had not acknowledged when `cmd` timed out; latched
 	woken    bool    // a wake seen since the sleep command, held until Run is commanded
+	// the cores whose persistent data the prepare-sleep write could not write, as the core holding
+	// the store last reported it; cleared when prepare-sleep is commanded.
+	// After `woken`, so the fields before it keep the offsets a debugger reads. REQ-ECU-021.
+	unwritten u32
 }
 
 // new_coordinator starts the lifecycle: the startup command, under the boot's
@@ -86,6 +90,31 @@ fn (c &Coordinator) all() u32 {
 // pending reports whether a command still waits for an acknowledgement.
 pub fn (c &Coordinator) pending() bool {
 	return c.acked != c.all()
+}
+
+// others_acked reports whether every participant but `core` has acknowledged the current
+// command: the core holding the store writes their data only once each has done its part.
+pub fn (c &Coordinator) others_acked(core int) bool {
+	mut others := c.all()
+	if core >= 0 && core < c.n {
+		others &= ~(u32(1) << u32(core))
+	}
+	return c.acked & others == others
+}
+
+// write_due reports whether participant `p` — the core holding the store — writes every core's
+// persistent data now: it took the current command, a prepare-sleep, has not written for it yet,
+// and every other core has acknowledged it or the transition failed (then it writes what it has,
+// REQ-ECU-019).
+pub fn (c &Coordinator) write_due(p Participant) bool {
+	return p.work_due() && p.last.ident == c.cmd.ident && p.last.seq == c.cmd.seq
+		&& (c.others_acked(p.core) || c.failed != 0)
+}
+
+// note_unwritten records which cores' persistent data the prepare-sleep write could not write,
+// replacing what an earlier write of the same transition reported (a retry). REQ-ECU-021.
+pub fn (mut c Coordinator) note_unwritten(mask u32) {
+	c.unwritten = mask & c.all()
 }
 
 // waiting reports whether a transition is live: a command waits for an acknowledgement and has not
@@ -125,6 +154,9 @@ fn (mut c Coordinator) issue(m Mode, now_us u64) {
 	c.since_us = now_us
 	if m != .sleep {
 		c.woken = false
+	}
+	if m == .prepare_sleep {
+		c.unwritten = 0
 	}
 }
 
@@ -212,6 +244,7 @@ pub:
 	boot u32 // the boot identity its release carried
 pub mut:
 	last Command // the last command taken
+	done Command // the last command whose work this core finished (`finish`)
 }
 
 // take returns true the first time it is given a command of its boot, and never for
@@ -241,4 +274,15 @@ pub fn (p &Participant) ack() Ack {
 		ident: p.last.ident
 		seq:   p.last.seq
 	}
+}
+
+// work_due reports whether this core took a prepare-sleep and has not finished the work it
+// asks of it (on the core holding the store, writing every core's persistent data).
+pub fn (p &Participant) work_due() bool {
+	return p.last.seq != 0 && p.last.mode == .prepare_sleep && p.done != p.last
+}
+
+// finish records that this core did the work the last command it took asks of it.
+pub fn (mut p Participant) finish() {
+	p.done = p.last
 }

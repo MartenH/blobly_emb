@@ -438,7 +438,7 @@ fn comm_thread_entry(_ u32) {
 		wait_ticks := if g_tm.is_dumping() || g_life.waiting() { u32(1) } else { u32(10) }
 		C.comm_rx_wait(wait_ticks) // the FDCAN Rx ISR wakes us early on a new frame
 		C.core_load_tick() // the core's total load, every thread and ISR (trace_hooks.c)
-		life_step(C.board_now_us()) // the ECU manager across cores (gen_life.v)
+		life_step(C.board_now_us()) // the ECU manager (gen_life.v)
 		// pass: drain
 		// CONSUMER: drain the Rx FIFO (non-blocking); account each external rx frame
 		for ch.recv(mut rx) {

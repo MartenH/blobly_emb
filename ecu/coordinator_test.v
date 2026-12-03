@@ -295,7 +295,8 @@ fn random_demand(mut r Rng) Demand {
 	}
 }
 
-fn run_scenario(seed u64) {
+fn run_scenario(seed u64) int {
+	mut writes := 0
 	mut r := Rng{
 		s: seed * 2654435761 + 1
 	}
@@ -332,7 +333,16 @@ fn run_scenario(seed u64) {
 				s.taken[k] = s.taken[k] + 1
 				s.done_at = now + u64(r.below(300)) + 1
 			}
-			if s.done_at != 0 && now >= s.done_at && !s.hung {
+			// core 0 holds the store: it does a prepare-sleep's work, and acknowledges it, only
+			// after every other core acknowledged, or once the transition failed
+			if s.done_at != 0 && now >= s.done_at && !s.hung
+				&& (s.p.core != 0 || !s.p.work_due() || c.write_due(s.p)) {
+				if s.p.core == 0 && s.p.work_due() {
+					assert s.p.last == c.cmd, 'the write is for the command published now'
+					s.p.finish()
+					assert !s.p.work_due()
+					writes++
+				}
 				s.sent = s.p.ack()
 				s.arrive = now + u64(r.below(100)) + 1
 				s.done_at = 0
@@ -340,6 +350,9 @@ fn run_scenario(seed u64) {
 			if s.arrive != 0 && now >= s.arrive {
 				if c.ack(s.sent, now) {
 					s.reported = s.sent
+					if s.p.core == 0 && c.cmd.mode == .prepare_sleep {
+						assert c.acked == c.all(), 'core 0 acknowledged a prepare-sleep before another core'
+					}
 				}
 				s.arrive = 0
 			}
@@ -382,8 +395,12 @@ fn run_scenario(seed u64) {
 			assert now - c.since_us >= limit
 			assert c.missing() == c.all() & ~prev_acked
 			assert c.missing() != 0
+			// a failed prepare-sleep still has core 0 write what it holds (REQ-ECU-019)
+			if sims[0].p.work_due() && sims[0].p.last == c.cmd {
+				assert c.write_due(sims[0].p)
+			}
 			taken_once(sims)
-			return
+			return writes
 		}
 		// REQ-ECU-022: a wake seen during the sleep command is never dropped
 		if prog == .idle {
@@ -417,6 +434,7 @@ fn run_scenario(seed u64) {
 		}
 	}
 	taken_once(sims)
+	return writes
 }
 
 // REQ-ECU-011: no core took a command twice
@@ -429,9 +447,11 @@ fn taken_once(sims []SimCore) {
 }
 
 fn test_model() {
+	mut writes := 0
 	for seed in u64(1) .. 401 {
-		run_scenario(seed)
+		writes += run_scenario(seed)
 	}
+	assert writes > 100, 'core 0 wrote for ${writes} prepare-sleeps: the model exercises too few'
 }
 
 fn test_start_times_the_command_from_then() {
@@ -458,4 +478,103 @@ fn test_waiting_ends_with_a_failure() {
 	p.take(c.cmd)
 	assert !c.ack(p.ack(), limit + 1), 'a late acknowledgement is ignored'
 	assert !c.waiting()
+}
+
+fn test_others_acked_leaves_out_one_core_at_any_count() {
+	for n in 1 .. max_cores + 1 {
+		for out in 0 .. n {
+			mut c := new_coordinator(n, limit, 7, 0)
+			mut ps := participants(c)
+			assert c.others_acked(out) == (n == 1), 'nothing acknowledged yet'
+			for mut p in ps {
+				if p.core != out {
+					p.take(c.cmd)
+					assert c.ack(p.ack(), 0)
+				}
+			}
+			assert c.others_acked(out), '${n} cores, all but core ${out}'
+			for other in 0 .. n {
+				if other != out {
+					assert !c.others_acked(other), 'core ${out} has not acknowledged'
+				}
+			}
+			assert !c.others_acked(-1) && !c.others_acked(n), 'a core outside leaves none out'
+		}
+	}
+}
+
+// a coordinator of `n` cores that has just commanded prepare-sleep, and its participants
+fn at_prepare_sleep(n int) (Coordinator, []Participant) {
+	mut c := new_coordinator(n, limit, 7, 0)
+	mut ps := participants(c)
+	ack_all(mut c, mut ps)
+	assert c.step(awake, 10) == .waiting
+	ack_all(mut c, mut ps)
+	assert c.step(awake, 20) == .idle
+	assert c.step(idle_d, 30) == .waiting
+	assert c.cmd.mode == .prepare_sleep
+	return c, ps
+}
+
+fn test_the_write_waits_for_the_other_cores() {
+	mut c, mut ps := at_prepare_sleep(3)
+	assert !ps[0].work_due() && !c.write_due(ps[0]), 'not taken yet'
+	ps[0].take(c.cmd)
+	assert ps[0].work_due()
+	assert !c.write_due(ps[0]), 'no other core has acknowledged'
+	ps[1].take(c.cmd)
+	assert c.ack(ps[1].ack(), 31)
+	assert !c.write_due(ps[0]), 'core 2 has not'
+	ps[2].take(c.cmd)
+	assert c.ack(ps[2].ack(), 32)
+	assert c.write_due(ps[0])
+	ps[0].finish()
+	assert !ps[0].work_due() && !c.write_due(ps[0]), 'written once'
+	assert c.ack(ps[0].ack(), 33)
+	assert c.step(idle_d, 34) == .waiting
+	assert c.cmd.mode == .sleep
+	ps[0].take(c.cmd)
+	assert !ps[0].work_due(), 'a sleep command asks no write'
+}
+
+fn test_a_failed_prepare_sleep_still_writes() {
+	mut c, mut ps := at_prepare_sleep(2)
+	ps[0].take(c.cmd)
+	assert !c.write_due(ps[0])
+	assert c.step(idle_d, 30 + limit) == .failed
+	assert c.missing() == u32(0b11)
+	assert c.write_due(ps[0]), 'core 1 never acknowledged: core 0 writes what it holds'
+}
+
+fn test_an_aborted_prepare_sleep_asks_no_write() {
+	mut c, mut ps := at_prepare_sleep(2)
+	ps[0].take(c.cmd)
+	ps[1].take(c.cmd)
+	assert c.ack(ps[1].ack(), 31)
+	assert c.step(awake, 32) == .waiting, 'the network is asked for again'
+	assert c.cmd.mode == .run
+	assert ps[0].work_due(), 'core 0 has not read the abort yet'
+	assert !c.write_due(ps[0]), 'its prepare-sleep was replaced'
+	ps[0].take(c.cmd)
+	assert !ps[0].work_due()
+}
+
+fn test_unwritten_is_masked_and_cleared_by_the_next_prepare_sleep() {
+	mut c, mut ps := at_prepare_sleep(2)
+	c.note_unwritten(0xFF)
+	assert c.unwritten == u32(0b11), 'only the participants'
+	c.note_unwritten(0b10)
+	assert c.unwritten == u32(0b10), 'a retry replaces the first result'
+	ack_all(mut c, mut ps)
+	assert c.step(idle_d, 40) == .waiting
+	assert c.cmd.mode == .sleep
+	assert c.unwritten == u32(0b10), 'kept through the sleep command'
+	ack_all(mut c, mut ps)
+	assert c.step(Demand{ init_done: true, wakeup: true }, 50) == .waiting
+	assert c.cmd.mode == .run
+	assert c.unwritten == u32(0b10), 'and through Run'
+	ack_all(mut c, mut ps)
+	assert c.step(idle_d, 60) == .waiting
+	assert c.cmd.mode == .prepare_sleep
+	assert c.unwritten == 0, 'cleared by the next prepare-sleep'
 }

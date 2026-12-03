@@ -330,7 +330,9 @@ brought in line with it. Decisions made and questions still open:
      acknowledges, and the core holding the journal then writes every core's persistent data and
      acknowledges itself; the erase follows, before Sleep is commanded. FBs and outputs carry on
      until step 4; sysnode holds its SOME/IP events. Host-tested with system_full. Design decided
-     2026-12-02 ([docs/lifecycle.md](docs/lifecycle.md)).
+     2026-12-02 ([docs/lifecycle.md](docs/lifecycle.md)). Built so far: the manager on every image
+     that can sleep (a one-core NM node at n = 1, no cell) and the write's rules (`write_due`,
+     `unwritten`).
   4. Low power through the board seam (core low power, arm wake sources): H735/H723 Stop mode
      with CAN wake first, then the H755 (the CM4 in a state-keeping mode, the CM7 last);
      bench-measured.

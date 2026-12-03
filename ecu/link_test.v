@@ -198,3 +198,67 @@ fn test_a_reader_never_takes_a_half_written_cell() {
 	t.wait()
 	assert reads > 0
 }
+
+// The whole cycle with core 0 in the manager's own loop, as a generated image runs it, and every
+// other core on a thread of its own over the link: core 0 takes each command directly, writes for a
+// prepare-sleep only once every other core has acknowledged it, and acknowledges it last.
+fn test_a_cycle_over_the_link_with_core_0_last() {
+	n := 4
+	mut k := &MemLink{}
+	mut c := new_coordinator(n, u64(1) << 62, 13, 0)
+	k.publish(c.cmd)
+	stop := u32(0)
+	mut ts := []thread []Command{}
+	for i in 1 .. n {
+		ts << spawn participant_thread(k, i, 13, &stop)
+	}
+	mut self := Participant{
+		core: 0
+		boot: 13
+	}
+	mut writes := 0
+	mut now := u64(0)
+	for d in [Demand{
+		init_done:    true
+		network_busy: true
+	}, Demand{
+		init_done: true
+	}, Demand{
+		init_done: true
+		wakeup:    true
+	}] {
+		for _ in 0 .. 10_000_000 {
+			for i in 1 .. n {
+				if a := k.ack(i) {
+					c.ack(a, now)
+				}
+			}
+			if self.take(c.cmd) && !self.work_due() {
+				assert c.ack(self.ack(), now)
+			}
+			if c.write_due(self) {
+				assert c.others_acked(0), 'written after every other core'
+				self.finish()
+				writes++
+				assert c.ack(self.ack(), now)
+			}
+			seq := c.cmd.seq
+			pr := c.step(d, now)
+			assert pr != .failed
+			if c.cmd.seq != seq {
+				k.publish(c.cmd)
+			}
+			if pr == .idle {
+				break
+			}
+			now++
+		}
+	}
+	assert c.mode == .run && c.cmd.ident.wake == 1
+	assert writes == 1, 'one prepare-sleep, one write'
+	C.atomic_store_u32(voidptr(&stop), 1)
+	for t in ts {
+		// startup, run, prepare_sleep, sleep, run (the wake)
+		assert t.wait().len == 5
+	}
+}
