@@ -278,6 +278,10 @@ __global (
 	g_nvm nvm.Journal // the persistence journal (mounted pre-kernel)
 	g_nvmres_load_cmd [12]u8 // restore staging (pre-kernel -> thread init; +headroom for the overlong check)
 	g_nvmres_load_cmd_n u16
+	g_nvm_load_cmd_a u32 // last persisted value
+	g_nvm_load_cmd_b u32
+	g_nvm_load_cmd_t u64 // last put attempt (the floor)
+	g_nvm_pack [8]u8 // a value packed for its put
 	g_nm nm_can.NmModule
 	g_comm_tcb   [32]u64  // the bus-owning comm thread
 	g_comm_stack [8192]u8
@@ -413,15 +417,14 @@ fn comm_thread_entry(_ u32) {
 	mut xcore_m4_count_a := u32(0)
 	mut xcore_m4_count_b := u32(0)
 	mut xcore_txf := can.Frame{}
-	// [nvm]: last-persisted values + pacing (change+floor-gated puts).
-	// Initialized from the staging cells, which boot() seeded with the
-	// RESTORED values — the first pass sees no phantom change.
-	mut nvm_load_cmd_a := u32(0)
-	mut nvm_load_cmd_b := u32(0)
-	C.ioc_get(2, &nvm_load_cmd_a, &nvm_load_cmd_b)
-	mut nvm_load_cmd_t := u64(0) // first change persists after ONE floor from boot: chosen pacing
+	// [nvm]: last-persisted values + pacing (change+floor-gated puts), the bss globals
+	// nvm_globals declares. Initialized from the staging cells, which boot() seeded
+	// with the RESTORED values — the first pass sees no phantom change.
+	g_nvm_load_cmd_a = u32(0)
+	g_nvm_load_cmd_b = u32(0)
+	C.ioc_get(2, &g_nvm_load_cmd_a, &g_nvm_load_cmd_b)
+	g_nvm_load_cmd_t = u64(0) // first change persists after ONE floor from boot: chosen pacing
 	mut nvm_prev_nm := g_nm.state()
-	mut nvm_pack := [8]u8{}
 	g_tm.set_remote(u8(1), &g_xcore_trace_ring[0], 257) // satellite blocks ride our dump link
 	mut xcore_trc_wait := false // a satellite snapshot was requested by op_dump
 	mut xcore_trc_off := i32(0) // satellite clock - ours, µs (measured by the ack round trip)
@@ -617,44 +620,19 @@ fn comm_thread_entry(_ u32) {
 			mut a := u32(0)
 			mut b := u32(0)
 			C.ioc_get(2, &a, &b)
-			if (a != nvm_load_cmd_a || b != nvm_load_cmd_b) && t1 - nvm_load_cmd_t >= u64(10000000) {
-				nvm_pack[0] = u8(a)
-				nvm_pack[1] = u8(a >> 8)
-				nvm_pack[2] = u8(a >> 16)
-				nvm_pack[3] = u8(a >> 24)
-				if g_nvm.put(12844, &nvm_pack[0], 4) {
-					nvm_load_cmd_a = a
-					nvm_load_cmd_b = b
+			if (a != g_nvm_load_cmd_a || b != g_nvm_load_cmd_b) && t1 - g_nvm_load_cmd_t >= u64(10000000) {
+				g_nvm_pack[0] = u8(a)
+				g_nvm_pack[1] = u8(a >> 8)
+				g_nvm_pack[2] = u8(a >> 16)
+				g_nvm_pack[3] = u8(a >> 24)
+				if g_nvm.put(12844, &g_nvm_pack[0], 4) {
+					g_nvm_load_cmd_a = a
+					g_nvm_load_cmd_b = b
 					if g_nm.state() == .bus_sleep {
-						mut nvm_flush_ok := true
-						{ // one pass: no erase in bus sleep (REQ-NVM-015)
-						{ // flush LoadCmd
-							mut fa := u32(0)
-							mut fb := u32(0)
-							C.ioc_get(2, &fa, &fb)
-							if fa != nvm_load_cmd_a || fb != nvm_load_cmd_b {
-								nvm_pack[0] = u8(fa)
-								nvm_pack[1] = u8(fa >> 8)
-								nvm_pack[2] = u8(fa >> 16)
-								nvm_pack[3] = u8(fa >> 24)
-								if g_nvm.put(12844, &nvm_pack[0], 4) {
-									nvm_load_cmd_a = fa
-									nvm_load_cmd_b = fb
-									nvm_load_cmd_t = t1 // the flush restarts the floor: no wake-churn double put
-								} else {
-									nvm_flush_ok = false // a value is NOT durable: no clean claim
-								}
-							}
-						}
-						}
-						if nvm_flush_ok {
-							// clean ONLY when every value is durable (a failed mark stays unclean: retried on
-							// the next in-sleep write or edge); nvm_flush_ok then says values AND marker
-							nvm_flush_ok = g_nvm.mark_clean()
-						}
+						_ = nvm_flush(t1, false)
 					}
 				}
-				nvm_load_cmd_t = t1 // failed puts wait the floor too: a burned
+				g_nvm_load_cmd_t = t1 // failed puts wait the floor too: a burned
 				// slot per COMM PASS would be a wear storm; per FLOOR is policy
 			}
 		}
@@ -668,40 +646,7 @@ fn comm_thread_entry(_ u32) {
 				// FLUSH FIRST: the capacity gate reserved a full flush set of
 				// headroom, so values go durable in microseconds — never behind
 				// a seconds-long erase (a cut mid-erase must not cost values).
-				mut nvm_flush_ok := true
-				for nvm_pass := 0; nvm_pass < 2; nvm_pass++ {
-					nvm_flush_ok = true
-				{ // flush LoadCmd
-					mut fa := u32(0)
-					mut fb := u32(0)
-					C.ioc_get(2, &fa, &fb)
-					if fa != nvm_load_cmd_a || fb != nvm_load_cmd_b {
-						nvm_pack[0] = u8(fa)
-						nvm_pack[1] = u8(fa >> 8)
-						nvm_pack[2] = u8(fa >> 16)
-						nvm_pack[3] = u8(fa >> 24)
-						if g_nvm.put(12844, &nvm_pack[0], 4) {
-							nvm_load_cmd_a = fa
-							nvm_load_cmd_b = fb
-							nvm_load_cmd_t = t1 // the flush restarts the floor: no wake-churn double put
-						} else {
-							nvm_flush_ok = false // a value is NOT durable: no clean claim
-						}
-					}
-				}
-					if nvm_flush_ok || nvm_pass > 0 {
-						break
-					}
-					// recovery pass: a refused put (dirty partner blocking the
-					// inline compact) earns ONE quiet-point erase, then a retry
-					g_nvm.erase_pending()
-				}
-				if nvm_flush_ok {
-					// clean ONLY when every value is durable (a failed mark stays unclean: retried on
-					// the next in-sleep write or edge); nvm_flush_ok then says values AND marker
-					nvm_flush_ok = g_nvm.mark_clean()
-				}
-				g_nvm.erase_pending() // cleanup AFTER values + marker are durable
+				_ = nvm_flush(t1, true)
 			}
 			nvm_prev_nm = nm_now
 		}
@@ -742,6 +687,50 @@ fn nvm_fl_program(_ voidptr, addr u32, data &u8, len u32) bool {
 
 fn nvm_fl_read(_ voidptr, addr u32, out &u8, len u32) bool {
 	return C.bflash_read(addr, out, len) != 0
+}
+
+// nvm_flush: the flush choreography (docs/nvm.md): 0 when every value is durable and the clean
+// marker is laid, bit 0 otherwise (a word, so a bit per core whose data was not written can join
+// it). `erase` at the sleep edges and before an ECUReset; never in bus sleep (REQ-NVM-015). The
+// comm thread's alone, after nvm_comm_locals.
+fn nvm_flush(t1 u64, erase bool) u32 {
+	mut nvm_flush_ok := true
+	for nvm_pass := 0; nvm_pass < 2; nvm_pass++ {
+		nvm_flush_ok = true
+		{ // flush LoadCmd
+			mut fa := u32(0)
+			mut fb := u32(0)
+			C.ioc_get(2, &fa, &fb)
+			if fa != g_nvm_load_cmd_a || fb != g_nvm_load_cmd_b {
+				g_nvm_pack[0] = u8(fa)
+				g_nvm_pack[1] = u8(fa >> 8)
+				g_nvm_pack[2] = u8(fa >> 16)
+				g_nvm_pack[3] = u8(fa >> 24)
+				if g_nvm.put(12844, &g_nvm_pack[0], 4) {
+					g_nvm_load_cmd_a = fa
+					g_nvm_load_cmd_b = fb
+					g_nvm_load_cmd_t = t1 // the flush restarts the floor: no wake-churn double put
+				} else {
+					nvm_flush_ok = false // a value is NOT durable: no clean claim
+				}
+			}
+		}
+		if nvm_flush_ok || nvm_pass > 0 || !erase {
+			break // without erase, one pass: no erase in bus sleep (REQ-NVM-015)
+		}
+		// recovery pass: a refused put (dirty partner blocking the
+		// inline compact) earns ONE quiet-point erase, then a retry
+		g_nvm.erase_pending()
+	}
+	if nvm_flush_ok {
+		// clean ONLY when every value is durable (a failed mark stays unclean: retried on
+		// the next in-sleep write or edge); nvm_flush_ok then says values AND marker
+		nvm_flush_ok = g_nvm.mark_clean()
+	}
+	if erase {
+		g_nvm.erase_pending() // cleanup AFTER values + marker are durable
+	}
+	return if nvm_flush_ok { u32(0) } else { u32(1) }
 }
 pub fn boot() {
 	C.xcore_owner_begin() // owner->satellite window: retract, then init, then publish

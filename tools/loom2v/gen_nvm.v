@@ -534,6 +534,28 @@ fn nvm_globals(m Model) []string {
 		g << '\tg_nvmres_${snake(sname)} [12]u8 // restore staging (pre-kernel -> thread init; +headroom for the overlong check)'
 		g << '\tg_nvmres_${snake(sname)}_n u16'
 	}
+	// the comm thread's persist bookkeeping (nvm_comm_locals assigns it at the thread's start, never
+	// a field default: the _vinit rule) — bss, written by the comm thread alone, so nvm_flush reads it
+	for sname in m.nvm_names {
+		n := snake(sname)
+		g << '\tg_nvm_${n}_a u32 // last persisted value'
+		g << '\tg_nvm_${n}_b u32'
+		g << '\tg_nvm_${n}_t u64 // last put attempt (the floor)'
+		if m.xdown_persist[sname] or { false } {
+			si := m.sig_of[sname] or { continue }
+			g << '\tg_nvm_${n}_have bool // a value has come up from the satellite'
+			if si.wide {
+				g << '\tg_nvm_${n}_seq u32'
+				g << '\tg_nvm_${n}_lanes [${sig_lanes(si)}]u32'
+			} else {
+				g << '\tg_nvm_${n}_xa u32'
+				g << '\tg_nvm_${n}_xb u32'
+			}
+		}
+	}
+	if m.nvm_names.len > 0 {
+		g << '\tg_nvm_pack [8]u8 // a value packed for its put'
+	}
 	return g
 }
 
@@ -706,39 +728,38 @@ fn nvm_comm_locals(m Model, ioc_idx map[string]int) []string {
 	if !nvm_on(m) {
 		return []string{}
 	}
-	mut g := ['\t// [nvm]: last-persisted values + pacing (change+floor-gated puts).']
-	g << '\t// Initialized from the staging cells, which boot() seeded with the'
-	g << '\t// RESTORED values — the first pass sees no phantom change.'
+	mut g := ['\t// [nvm]: last-persisted values + pacing (change+floor-gated puts), the bss globals']
+	g << '\t// nvm_globals declares. Initialized from the staging cells, which boot() seeded'
+	g << '\t// with the RESTORED values — the first pass sees no phantom change.'
 	for sname in m.nvm_names {
 		n := snake(sname)
 		cell := ioc_idx[sname] or { 0 }
-		g << '\tmut nvm_${n}_a := u32(0)'
-		g << '\tmut nvm_${n}_b := u32(0)'
+		g << '\tg_nvm_${n}_a = u32(0)'
+		g << '\tg_nvm_${n}_b = u32(0)'
 		if m.xdown_persist[sname] or { false } {
 			// a satellite FB's: the restored value, and its up channel's reader state
 			si := m.sig_of[sname] or { continue }
 			g << '\tif g_nvmres_${n}_n == ${si.packed_size()} {'
-			g << '\t\tnvm_${n}_a = ${nvm_unpack_expr(si, 0, 'g_nvmres_${n}')}'
-			g << '\t\tnvm_${n}_b = ${nvm_unpack_expr(si, 1, 'g_nvmres_${n}')}'
+			g << '\t\tg_nvm_${n}_a = ${nvm_unpack_expr(si, 0, 'g_nvmres_${n}')}'
+			g << '\t\tg_nvm_${n}_b = ${nvm_unpack_expr(si, 1, 'g_nvmres_${n}')}'
 			g << '\t}'
-			g << '\tmut nvm_${n}_have := false // a value has come up from the satellite'
+			g << '\tg_nvm_${n}_have = false // a value has come up from the satellite'
 			if si.wide {
-				g << '\tmut nvm_${n}_seq := u32(0)'
-				g << '\tmut nvm_${n}_lanes := [${sig_lanes(si)}]u32{}'
+				g << '\tg_nvm_${n}_seq = u32(0)'
+				for l in 0 .. sig_lanes(si) {
+					g << '\tg_nvm_${n}_lanes[${l}] = u32(0)'
+				}
 			} else {
-				g << '\tmut nvm_${n}_xa := u32(0)'
-				g << '\tmut nvm_${n}_xb := u32(0)'
+				g << '\tg_nvm_${n}_xa = u32(0)'
+				g << '\tg_nvm_${n}_xb = u32(0)'
 			}
 		} else {
-			g << '\tC.ioc_get(${cell}, &nvm_${n}_a, &nvm_${n}_b)'
+			g << '\tC.ioc_get(${cell}, &g_nvm_${n}_a, &g_nvm_${n}_b)'
 		}
-		g << '\tmut nvm_${n}_t := u64(0) // first change persists after ONE floor from boot: chosen pacing'
+		g << '\tg_nvm_${n}_t = u64(0) // first change persists after ONE floor from boot: chosen pacing'
 	}
 	if m.nm.on {
 		g << '\tmut nvm_prev_nm := g_nm.state()'
-	}
-	if m.nvm_names.len > 0 {
-		g << '\tmut nvm_pack := [8]u8{}'
 	}
 	return g
 }
@@ -762,11 +783,11 @@ fn nvm_service(m Model, ioc_idx map[string]int) []string {
 		id := m.nvm_ids[sname] or { 0 }
 		g << '\t\t{ // persist "now": ${sname}'
 		g << nvm_read_lines(m, cell, sname, 'a', 'b', '\t\t\t')
-		g << '\t\t\tif (a != nvm_${n}_a || b != nvm_${n}_b) && t1 - nvm_${n}_t >= u64(${floor_us}) {'
+		g << '\t\t\tif (a != g_nvm_${n}_a || b != g_nvm_${n}_b) && t1 - g_nvm_${n}_t >= u64(${floor_us}) {'
 		g << nvm_pack_lines(si, 4)
-		g << '\t\t\t\tif g_nvm.put(${id}, &nvm_pack[0], ${si.packed_size()}) {'
-		g << '\t\t\t\t\tnvm_${n}_a = a'
-		g << '\t\t\t\t\tnvm_${n}_b = b'
+		g << '\t\t\t\tif g_nvm.put(${id}, &g_nvm_pack[0], ${si.packed_size()}) {'
+		g << '\t\t\t\t\tg_nvm_${n}_a = a'
+		g << '\t\t\t\t\tg_nvm_${n}_b = b'
 		if m.nm.on {
 			// REQ-NVM-014: an in-sleep write re-runs the FULL flush choreography —
 			// shutdown-class dirt goes durable too before the marker is re-laid,
@@ -774,11 +795,11 @@ fn nvm_service(m Model, ioc_idx map[string]int) []string {
 			// power-off at any point during bus_sleep then mounts clean with the
 			// newest values. The prepare/entry edges have their own invocation.
 			g << '\t\t\t\t\tif g_nm.state() == .bus_sleep {'
-			g << nvm_flush_choreo(m, ioc_idx, '\t\t\t\t\t\t', false)
+			g << '\t\t\t\t\t\t_ = nvm_flush(t1, false)'
 			g << '\t\t\t\t\t}'
 		}
 		g << '\t\t\t\t}'
-		g << '\t\t\t\tnvm_${n}_t = t1 // failed puts wait the floor too: a burned'
+		g << '\t\t\t\tg_nvm_${n}_t = t1 // failed puts wait the floor too: a burned'
 		g << '\t\t\t\t// slot per COMM PASS would be a wear storm; per FLOOR is policy'
 		g << '\t\t\t}'
 		g << '\t\t}'
@@ -794,7 +815,7 @@ fn nvm_service(m Model, ioc_idx map[string]int) []string {
 		g << '\t\t\t\t// FLUSH FIRST: the capacity gate reserved a full flush set of'
 		g << '\t\t\t\t// headroom, so values go durable in microseconds — never behind'
 		g << '\t\t\t\t// a seconds-long erase (a cut mid-erase must not cost values).'
-		g << nvm_flush_choreo(m, ioc_idx, '\t\t\t\t', true)
+		g << '\t\t\t\t_ = nvm_flush(t1, true)'
 		g << '\t\t\t}'
 		g << '\t\t\tnvm_prev_nm = nm_now'
 		g << '\t\t}'
@@ -815,26 +836,26 @@ fn nvm_read_lines(m Model, cell int, sname string, va string, vb string, ind str
 	}
 	si := m.sig_of[sname] or { return g }
 	n := snake(sname)
-	mut lane_a := 'nvm_${n}_xa'
-	mut lane_b := 'nvm_${n}_xb'
+	mut lane_a := 'g_nvm_${n}_xa'
+	mut lane_b := 'g_nvm_${n}_xb'
 	if si.wide {
-		g << '${ind}if C.xcore_layout_ok() != 0 && C.xcore_poll_n(u32(${m.xcore_xw_off[sname] or { 0 }}), ${sig_lanes(si)}, &nvm_${n}_seq, &nvm_${n}_lanes[0]) != 0 {'
-		lane_a = 'nvm_${n}_lanes[0]'
-		lane_b = if si.fields.len > 1 { 'nvm_${n}_lanes[1]' } else { 'u32(0)' }
+		g << '${ind}if C.xcore_layout_ok() != 0 && C.xcore_poll_n(u32(${m.xcore_xw_off[sname] or { 0 }}), ${sig_lanes(si)}, &g_nvm_${n}_seq, &g_nvm_${n}_lanes[0]) != 0 {'
+		lane_a = 'g_nvm_${n}_lanes[0]'
+		lane_b = if si.fields.len > 1 { 'g_nvm_${n}_lanes[1]' } else { 'u32(0)' }
 	} else {
-		g << '${ind}if C.xcore_layout_ok() != 0 && C.xcore_poll(${m.xcore_idx[sname] or { 0 }}, &nvm_${n}_xa, &nvm_${n}_xb) != 0 {'
+		g << '${ind}if C.xcore_layout_ok() != 0 && C.xcore_poll(${m.xcore_idx[sname] or { 0 }}, &g_nvm_${n}_xa, &g_nvm_${n}_xb) != 0 {'
 		if si.fields.len < 2 {
 			lane_b = 'u32(0)'
 		}
 	}
-	g << '${ind}\tnvm_${n}_have = true'
+	g << '${ind}\tg_nvm_${n}_have = true'
 	g << '${ind}}'
-	g << '${ind}if nvm_${n}_have {'
+	g << '${ind}if g_nvm_${n}_have {'
 	g << '${ind}\t${va} = ${lane_a}'
 	g << '${ind}\t${vb} = ${lane_b}'
 	g << '${ind}} else {'
-	g << '${ind}\t${va} = nvm_${n}_a // nothing from the satellite yet: unchanged'
-	g << '${ind}\t${vb} = nvm_${n}_b'
+	g << '${ind}\t${va} = g_nvm_${n}_a // nothing from the satellite yet: unchanged'
+	g << '${ind}\t${vb} = g_nvm_${n}_b'
 	g << '${ind}}'
 	return g
 }
@@ -862,80 +883,82 @@ fn nvm_sat_restore_lines(m Model, doc toml.Doc, thr string) []string {
 	return g
 }
 
-// nvm_flush_choreo: the flush-first choreography — every persist signal flushed, clean marked
-// ONLY when all values are durable. Emitted at the NM edges, before an ECUReset AND after an
-// in-sleep write (REQ-NVM-014: the marker must cover ALL persist dirt — a "now" write during
-// sleep flushes shutdown-class changes too before claiming clean). A failed mark leaves the
-// claim broken (values durable, conservative); the next in-sleep write or edge retries it.
-// `erase` (the edges and the ECUReset): 2 passes (one erase-recovery) and the deferred erase
-// last. Without it (a write made in bus sleep, REQ-NVM-015) one pass and no erase at all: the
-// write may be a DoIP tester's 0x14, whose answer waits in the mailbox for the network threads
-// below this one — a 1-2 s erase here would hold it past P2 (REQ-DIAG-064). A sector a
-// compaction left behind waits for the next sleep edge; until then a refused put or marker
-// stays refused (0x22 to a tester, uds.store_refusal_nrc; the 0x27 state is held in RAM and
-// retried), never erased for.
-fn nvm_flush_choreo(m Model, ioc_idx map[string]int, ind string, erase bool) []string {
-	mut g := []string{}
-	g << '${ind}mut nvm_flush_ok := true'
-	if erase {
-		g << '${ind}for nvm_pass := 0; nvm_pass < 2; nvm_pass++ {'
-		g << '${ind}\tnvm_flush_ok = true'
-	} else {
-		g << '${ind}{ // one pass: no erase in bus sleep (REQ-NVM-015)'
+// nvm_flush_fn: the flush-first choreography, emitted ONCE as `fn nvm_flush(t1 u64, erase bool) u32`
+// and called at every site: the NM edges, before an ECUReset AND after an in-sleep write
+// (REQ-NVM-014: the marker must cover ALL persist dirt — a "now" write during sleep flushes
+// shutdown-class changes too before claiming clean). Every persist signal flushed, clean marked ONLY
+// when all values are durable; it returns 0 when they are and the marker is laid, bit 0 otherwise. A
+// failed mark leaves the claim broken (values durable, conservative); the next in-sleep write or edge
+// retries it. `erase` (the edges and the ECUReset): 2 passes (one erase-recovery) and the deferred
+// erase last. Without it (a write made in bus sleep, REQ-NVM-015) one pass and no erase at all: the
+// write may be a DoIP tester's 0x14, whose answer waits in the mailbox for the network threads below
+// this one — a 1-2 s erase here would hold it past P2 (REQ-DIAG-064). A sector a compaction left
+// behind waits for the next sleep edge; until then a refused put or marker stays refused (0x22 to a
+// tester, uds.store_refusal_nrc; the 0x27 state is held in RAM and retried), never erased for. It
+// reads and writes the comm thread's bookkeeping (nvm_globals) and is called on the comm thread only.
+fn nvm_flush_fn(m Model, ioc_idx map[string]int) []string {
+	if !nvm_on(m) {
+		return []string{}
 	}
+	mut g := ['', '// nvm_flush: the flush choreography (docs/nvm.md): 0 when every value is durable and the clean',
+		'// marker is laid, bit 0 otherwise (a word, so a bit per core whose data was not written can join',
+		'// it). `erase` at the sleep edges and before an ECUReset; never in bus sleep (REQ-NVM-015). The',
+		'// comm thread\'s alone, after nvm_comm_locals.', 'fn nvm_flush(t1 u64, erase bool) u32 {',
+		'\tmut nvm_flush_ok := true', '\tfor nvm_pass := 0; nvm_pass < 2; nvm_pass++ {',
+		'\t\tnvm_flush_ok = true']
 	for sname in m.nvm_names {
 		si := m.sig_of[sname] or { continue }
 		n := snake(sname)
 		cell := ioc_idx[sname] or { 0 }
 		id := m.nvm_ids[sname] or { 0 }
-		g << '${ind}{ // flush ${sname}'
-		g << nvm_read_lines(m, cell, sname, 'fa', 'fb', ind + '\t')
-		g << '${ind}\tif fa != nvm_${n}_a || fb != nvm_${n}_b {'
-		g << nvm_pack_lines_named(si, ind + '\t\t', 'fa', 'fb')
-		g << '${ind}\t\tif g_nvm.put(${id}, &nvm_pack[0], ${si.packed_size()}) {'
-		g << '${ind}\t\t\tnvm_${n}_a = fa'
-		g << '${ind}\t\t\tnvm_${n}_b = fb'
-		g << '${ind}\t\t\tnvm_${n}_t = t1 // the flush restarts the floor: no wake-churn double put'
-		g << '${ind}\t\t} else {'
-		g << '${ind}\t\t\tnvm_flush_ok = false // a value is NOT durable: no clean claim'
-		g << '${ind}\t\t}'
-		g << '${ind}\t}'
-		g << '${ind}}'
+		g << '\t\t{ // flush ${sname}'
+		g << nvm_read_lines(m, cell, sname, 'fa', 'fb', '\t\t\t')
+		g << '\t\t\tif fa != g_nvm_${n}_a || fb != g_nvm_${n}_b {'
+		g << nvm_pack_lines_named(si, '\t\t\t\t', 'fa', 'fb')
+		g << '\t\t\t\tif g_nvm.put(${id}, &g_nvm_pack[0], ${si.packed_size()}) {'
+		g << '\t\t\t\t\tg_nvm_${n}_a = fa'
+		g << '\t\t\t\t\tg_nvm_${n}_b = fb'
+		g << '\t\t\t\t\tg_nvm_${n}_t = t1 // the flush restarts the floor: no wake-churn double put'
+		g << '\t\t\t\t} else {'
+		g << '\t\t\t\t\tnvm_flush_ok = false // a value is NOT durable: no clean claim'
+		g << '\t\t\t\t}'
+		g << '\t\t\t}'
+		g << '\t\t}'
 	}
 	if fault_persist_on(m) {
-		g << '${ind}\tif !g_fmem.persist(t1, true) { // the fault memory: every change, deferred counters too'
-		g << '${ind}\t\tnvm_flush_ok = false'
-		g << '${ind}\t}'
+		g << '\t\tif !g_fmem.persist(t1, true) { // the fault memory: every change, deferred counters too'
+		g << '\t\t\tnvm_flush_ok = false'
+		g << '\t\t}'
 	}
 	if sa_persist_on(m) {
-		g << '${ind}\tif !g_diag.server.persist_security(true) { // the 0x27 failed-key state'
-		g << '${ind}\t\tnvm_flush_ok = false'
-		g << '${ind}\t}'
+		g << '\t\tif !g_diag.server.persist_security(true) { // the 0x27 failed-key state'
+		g << '\t\t\tnvm_flush_ok = false'
+		g << '\t\t}'
 	}
-	if erase {
-		g << '${ind}\tif nvm_flush_ok || nvm_pass > 0 {'
-		g << '${ind}\t\tbreak'
-		g << '${ind}\t}'
-		g << '${ind}\t// recovery pass: a refused put (dirty partner blocking the'
-		g << '${ind}\t// inline compact) earns ONE quiet-point erase, then a retry'
-		g << '${ind}\tg_nvm.erase_pending()'
-	}
-	g << '${ind}}'
+	g << '\t\tif nvm_flush_ok || nvm_pass > 0 || !erase {'
+	g << '\t\t\tbreak // without erase, one pass: no erase in bus sleep (REQ-NVM-015)'
+	g << '\t\t}'
+	g << '\t\t// recovery pass: a refused put (dirty partner blocking the'
+	g << '\t\t// inline compact) earns ONE quiet-point erase, then a retry'
+	g << '\t\tg_nvm.erase_pending()'
+	g << '\t}'
 	if fault_persist_on(m) && m.nm.on {
 		// no clean marker while the fault cycle's end waits for its barrier: the end's own write,
 		// in bus sleep, re-runs this choreography and lays it then
-		g << '${ind}if g_fmem.ending {'
-		g << '${ind}\tnvm_flush_ok = false'
-		g << '${ind}}'
+		g << '\tif g_fmem.ending {'
+		g << '\t\tnvm_flush_ok = false'
+		g << '\t}'
 	}
-	g << '${ind}if nvm_flush_ok {'
-	g << '${ind}\t// clean ONLY when every value is durable (a failed mark stays unclean: retried on'
-	g << '${ind}\t// the next in-sleep write or edge); nvm_flush_ok then says values AND marker'
-	g << '${ind}\tnvm_flush_ok = g_nvm.mark_clean()'
-	g << '${ind}}'
-	if erase {
-		g << '${ind}g_nvm.erase_pending() // cleanup AFTER values + marker are durable'
-	}
+	g << '\tif nvm_flush_ok {'
+	g << '\t\t// clean ONLY when every value is durable (a failed mark stays unclean: retried on'
+	g << '\t\t// the next in-sleep write or edge); nvm_flush_ok then says values AND marker'
+	g << '\t\tnvm_flush_ok = g_nvm.mark_clean()'
+	g << '\t}'
+	g << '\tif erase {'
+	g << '\t\tg_nvm.erase_pending() // cleanup AFTER values + marker are durable'
+	g << '\t}'
+	g << '\treturn if nvm_flush_ok { u32(0) } else { u32(1) }'
+	g << '}'
 	return g
 }
 
@@ -943,7 +966,7 @@ fn nvm_flush_choreo(m Model, ioc_idx map[string]int, ind string, erase bool) []s
 // the parameters, the 0x27 state — when one of them wrote while the bus sleeps, so the clean marker
 // never sits below a record it does not cover (REQ-NVM-014) and is laid once a pass, however many
 // wrote. An NM node's; after each writer's own write of the pass.
-fn nvm_sleep_write_lines(m Model, ioc_idx map[string]int) []string {
+fn nvm_sleep_write_lines(m Model) []string {
 	if !m.nm.on {
 		return []string{}
 	}
@@ -966,7 +989,7 @@ fn nvm_sleep_write_lines(m Model, ioc_idx map[string]int) []string {
 	}
 	cond := if wrote.len > 1 { '(${wrote.join(' || ')})' } else { wrote[0] }
 	g << '\t\tif ${cond} && g_nm.state() == .bus_sleep {'
-	g << nvm_flush_choreo(m, ioc_idx, '\t\t\t', false)
+	g << '\t\t\t_ = nvm_flush(t1, false)'
 	g << '\t\t}'
 	return g
 }
@@ -981,9 +1004,9 @@ fn nvm_pack_lines_named(si SigInfo, ind string, va string, vb string) []string {
 		w := field_width(f.typ)
 		for byi in 0 .. w {
 			if byi == 0 {
-				g << '${ind}nvm_pack[${off}] = u8(${src})'
+				g << '${ind}g_nvm_pack[${off}] = u8(${src})'
 			} else {
-				g << '${ind}nvm_pack[${off}] = u8(${src} >> ${8 * byi})'
+				g << '${ind}g_nvm_pack[${off}] = u8(${src} >> ${8 * byi})'
 			}
 			off++
 		}
@@ -991,7 +1014,7 @@ fn nvm_pack_lines_named(si SigInfo, ind string, va string, vb string) []string {
 	return g
 }
 
-// nvm_pack_lines: pack the staged {a, b} pair into nvm_pack per field widths.
+// nvm_pack_lines: pack the staged {a, b} pair into g_nvm_pack per field widths.
 fn nvm_pack_lines(si SigInfo, indent int) []string {
 	tabs := '\t'.repeat(indent)
 	mut g := []string{}
@@ -1001,9 +1024,9 @@ fn nvm_pack_lines(si SigInfo, indent int) []string {
 		w := field_width(f.typ)
 		for b in 0 .. w {
 			if b == 0 {
-				g << '${tabs}nvm_pack[${off}] = u8(${src})'
+				g << '${tabs}g_nvm_pack[${off}] = u8(${src})'
 			} else {
-				g << '${tabs}nvm_pack[${off}] = u8(${src} >> ${8 * b})'
+				g << '${tabs}g_nvm_pack[${off}] = u8(${src} >> ${8 * b})'
 			}
 			off++
 		}

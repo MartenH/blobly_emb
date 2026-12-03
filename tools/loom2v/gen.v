@@ -3367,7 +3367,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 							glue << fault_target_persist(m)
 							glue << sa_target_persist(m)
 							// a write any of them made in bus sleep: ONE choreography for the pass
-							glue << nvm_sleep_write_lines(m, ioc_idx)
+							glue << nvm_sleep_write_lines(m)
 						}
 					}
 					if glue.len == at + 1 {
@@ -3382,7 +3382,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				}
 				glue << diag_target_produce(m) // ahead of every periodic producer: a tester is timing it
 				glue << doip_route_produce(m) // so is a routed node's (REQ-NET-019)
-				glue << diag_target_reset(m, ioc_idx)
+				glue << diag_target_reset(m)
 				for p in producers {
 					glue << p.bus_tick(BusCtx{
 						telem_active: m.telem.on && telem_iface != ''
@@ -3571,6 +3571,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << '// tx_application_define above). main.v does the board bring-up then calls this —'
 			glue << '// referencing it also forces this module (incl. tx_application_define) to link.'
 			glue << nvm_flash_wrappers(m)
+			glue << nvm_flush_fn(m, ioc_idx)
 			glue << nvm_store_fns(m)
 			glue << param_fns(m, ioc_idx)
 			glue << 'pub fn boot() {'

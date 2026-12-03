@@ -187,7 +187,7 @@ write = { session = ["extended"], security = 1 }
 	assert glue[pass_at..put_at].count('// pass: ') == 1, 'the write is outside the persist step'
 	// no erase between a request and its answer (REQ-DIAG-062): nothing from the persist step to
 	// the pump erases, and nothing is wired for the store to erase with
-	assert !glue[pass_at..pump_at].contains('erase_pending'), 'an erase before the answer:\n${glue[pass_at..pump_at]}'
+	assert !glue[pass_at..pump_at].contains('erase_pending') && !glue[pass_at..pump_at].contains('nvm_flush(t1, true)'), 'an erase before the answer:\n${glue[pass_at..pump_at]}'
 	assert !glue.contains('reclaim'), 'a 0x27 write erases'
 	// the bench key, by name: V's own, and no C key declared at all
 	c2, o2, g2 := generate('sec_ref', diag_conn + gated + limits + '\nsecurity_key = "reference"\n')
@@ -274,7 +274,7 @@ fn test_one_sleep_choreography_per_pass() {
 	persist := glue.all_after('// pass: persist').all_before('nm_up := ')
 	assert persist.contains('sa_wrote := g_diag.server.take_sa_wrote()')
 	assert persist.contains('if sa_wrote && g_nm.state() == .bus_sleep {')
-	assert persist.count('nvm_flush_ok = g_nvm.mark_clean()') == 1, persist
+	assert persist.count('nvm_flush(') == 1 && persist.contains('_ = nvm_flush(t1, false)'), persist
 	param := '\n[[did]]\nid = 0x0130\nparam = "Cap"\nwrite = { session = ["extended"], security = 1 }\n' +
 		'\n[[param]]\nname = "Cap"\nfields = { v = "u8" }\ndefault = { v = 1 }\nrange = { v = { min = 0, max = 9 } }\n'
 	c2, o2, g2 := generate_edited('sa_sleep_param', fn (src string) string {
@@ -284,13 +284,15 @@ fn test_one_sleep_choreography_per_pass() {
 	assert c2 == 0, o2
 	p2 := g2.all_after('// pass: persist').all_before('nm_up := ')
 	assert p2.contains('if (param_wrote || sa_wrote) && g_nm.state() == .bus_sleep {'), p2
-	assert p2.count('nvm_flush_ok = g_nvm.mark_clean()') == 1, p2
+	assert p2.count('nvm_flush(') == 1 && p2.contains('_ = nvm_flush(t1, false)'), p2
 	// the choreography flushes the 0x27 state too, and an ECUReset's does before it resets — inside
 	// its erase-recovery pass, so a full journal still takes the state across a tester's reset
 	// (REQ-DIAG-033: the answer is on the wire by then, so that erase delays no answer)
 	assert g2.contains('if !g_diag.server.persist_security(true) { // the 0x27 failed-key state')
 	reset := g2.all_after('if g_diag.reset_due() != 0 {').all_before('C.diag_sys_reset()')
-	in_order(reset, ['for nvm_pass := 0; nvm_pass < 2; nvm_pass++ {', 'if !g_diag.server.persist_security(true) {',
+	assert reset.contains('if nvm_flush(t1, true) != 0 && diag_reset_tries < 20 {'), reset
+	flush := g2.all_after('fn nvm_flush(').all_before('\n}\n')
+	in_order(flush, ['for nvm_pass := 0; nvm_pass < 2; nvm_pass++ {', 'if !g_diag.server.persist_security(true) {',
 		'g_nvm.erase_pending()', 'nvm_flush_ok = g_nvm.mark_clean()'])
 	// and the NM node's boot erases nothing: its quiet points are the sleep edges and that flush
 	b2 := boot_fn(g2)
@@ -454,8 +456,9 @@ fn test_the_reset_flushes_the_journal_first() {
 	}, diag_conn.replace(tt_nvm, ''))
 	assert code == 0, out
 	assert os.exists(os.join_path(tmp, 'h755_m4_app', 'gen')), 'the satellite image was not generated into the scratch layout'
-	steps := ['if g_diag.reset_due() != 0 {', 'diag.wire_drain(mut ch', 'nvm_flush_ok = g_nvm.mark_clean()',
-		'if !nvm_flush_ok && diag_reset_tries < 20 {', 'C.diag_sys_reset()']
+	steps := ['if g_diag.reset_due() != 0 {', 'diag.wire_drain(mut ch',
+		'if nvm_flush(t1, true) != 0 && diag_reset_tries < 20 {', 'C.diag_sys_reset()',
+		'fn nvm_flush(', 'nvm_flush_ok = g_nvm.mark_clean()']
 	mut at := -1
 	for step in steps {
 		i := g[at + 1..].index(step) or {

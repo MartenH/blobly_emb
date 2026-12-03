@@ -218,7 +218,7 @@ fn (mut r SRig) pass() bool {
 }
 
 // quiet_flush: the flush the generated choreography runs at an ECUReset once its answer is on the
-// wire and at an NM node's sleep edge (nvm_flush_choreo with its erase) — the state written, a
+// wire and at an NM node's sleep edge (nvm_flush with its erase) — the state written, a
 // refusal earning ONE erase of the sector a compaction left behind and a retry, and the deferred
 // erase last; true when the state is durable and the power held.
 fn (mut r SRig) quiet_flush() bool {

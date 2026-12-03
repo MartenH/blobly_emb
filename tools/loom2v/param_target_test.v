@@ -169,11 +169,10 @@ fn test_parameters_are_restored_before_the_kernel_and_bound_on_the_comm_thread()
 	// the fixture runs NM: a parameter coded in bus sleep re-runs the flush choreography (one for
 	// the pass, shared with the 0x27 state its gates bring)
 	cond := 'if (param_wrote || sa_wrote) && g_nm.state() == .bus_sleep {'
-	in_order(o.glue, ['g_diag.serve()', 'param_wrote := g_param.take_wrote()', cond, 'g_nvm.mark_clean()'])
-	// ... and never erases there (REQ-NVM-015)
+	in_order(o.glue, ['g_diag.serve()', 'param_wrote := g_param.take_wrote()', cond, '_ = nvm_flush(t1, false)'])
+	// ... and never erases there (REQ-NVM-015): the flush without its erase
 	sleep_flush := o.glue.all_after(cond).all_before('\n\t\t}\n')
-	assert sleep_flush.contains('g_nvm.mark_clean()'), sleep_flush
-	assert !sleep_flush.contains('erase_pending'), 'an erase in bus sleep:\n${sleep_flush}'
+	assert sleep_flush.trim_space() == '_ = nvm_flush(t1, false)', 'the flush in bus sleep erases:\n${sleep_flush}'
 	assert o.glue.contains('import comm.param')
 	// the one store seam over the journal, shared with the fault memory and the 0x27 state
 	assert o.glue.contains('put: nvm_store_put') && o.glue.contains('get: nvm_store_get')
@@ -373,10 +372,10 @@ fn test_one_sleep_choreography_for_the_fault_memory_and_the_parameters() {
 	cond := 'if (fmem_wrote || param_wrote || sa_wrote) && g_nm.state() == .bus_sleep {'
 	in_order(o.glue, ['g_fmem.persist(t1, false)', 'g_diag.server.persist_security(false)',
 		'fmem_wrote := g_fmem.take_wrote()', 'param_wrote := g_param.take_wrote()',
-		'sa_wrote := g_diag.server.take_sa_wrote()', cond, 'g_nvm.mark_clean()'])
+		'sa_wrote := g_diag.server.take_sa_wrote()', cond, '_ = nvm_flush(t1, false)'])
 	assert o.glue.count(cond) == 1
 	both := o.glue.all_after(cond).all_before('\n\t\t}\n')
-	assert !both.contains('erase_pending'), 'an erase in bus sleep:\n${both}' // REQ-NVM-015
+	assert both.trim_space() == '_ = nvm_flush(t1, false)', 'the flush in bus sleep erases:\n${both}' // REQ-NVM-015
 	assert o.glue.count('g_param.take_wrote()') == 1
 	assert !o.glue.contains('if g_param.take_wrote() && g_nm.state()')
 }
