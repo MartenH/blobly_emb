@@ -40,7 +40,7 @@ fn ecu_schema() Schema {
 				sub('lifecycle', .tbl, 'lifecycle').doc('the ECU lifecycle: how long a transition may take (docs/lifecycle.md)'),
 			]
 		},
-		tbl('lifecycle', '[lifecycle]', 'The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a ThreadX node that owns a generated satellite core or runs NM — whose ECU manager commands each transition to every core it has.', [
+		tbl('lifecycle', '[lifecycle]', 'The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a ThreadX node that owns a generated satellite core or runs NM — whose ECU manager commands each transition to every core that takes part (a hand-written satellite does not).', [
 			k('transition_ms', .int).d('1000').range(10, 60000).doc('the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager\'s comm thread start'),
 		]),
 		tbl('import', '[import]', '', [

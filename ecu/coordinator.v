@@ -54,7 +54,7 @@ pub mut:
 	failed   u32     // the cores that had not acknowledged when `cmd` timed out; latched
 	woken    bool    // a wake seen since the sleep command, held until Run is commanded
 	// the cores whose persistent data the prepare-sleep write could not write, as the core holding
-	// the store reported it before the sleep command; cleared when prepare-sleep is commanded.
+	// the store last reported it; cleared when prepare-sleep is commanded.
 	// After `woken`, so the fields before it keep the offsets a debugger reads. REQ-ECU-021.
 	unwritten u32
 }
@@ -244,7 +244,7 @@ pub:
 	boot u32 // the boot identity its release carried
 pub mut:
 	last Command // the last command taken
-	done u32     // the seq of the last command whose work this core finished (`finish`)
+	done Command // the last command whose work this core finished (`finish`)
 }
 
 // take returns true the first time it is given a command of its boot, and never for
@@ -279,10 +279,10 @@ pub fn (p &Participant) ack() Ack {
 // work_due reports whether this core took a prepare-sleep and has not finished the work it
 // asks of it (on the core holding the store, writing every core's persistent data).
 pub fn (p &Participant) work_due() bool {
-	return p.last.seq != 0 && p.last.mode == .prepare_sleep && p.done != p.last.seq
+	return p.last.seq != 0 && p.last.mode == .prepare_sleep && p.done != p.last
 }
 
 // finish records that this core did the work the last command it took asks of it.
 pub fn (mut p Participant) finish() {
-	p.done = p.last.seq
+	p.done = p.last
 }

@@ -737,7 +737,7 @@ A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of
 
 ### `[lifecycle]`
 
-The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a ThreadX node that owns a generated satellite core or runs NM — whose ECU manager commands each transition to every core it has.
+The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a ThreadX node that owns a generated satellite core or runs NM — whose ECU manager commands each transition to every core that takes part (a hand-written satellite does not).
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
