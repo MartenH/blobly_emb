@@ -195,7 +195,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-004 | QM | test | verified | ecu_test.v (pass), handoff_test.v (pass) |
 | REQ-ECU-005 | QM | test | verified | ecu_test.v (pass) |
 | REQ-ECU-006 | QM | test | uncovered | — |
-| REQ-ECU-007 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass) |
+| REQ-ECU-007 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass), lifecycle_gen_test.v (pass) |
 | REQ-ECU-008 | QM | review | uncovered | — |
 | REQ-ECU-009 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass), link_test.v (pass), xcore_life_test.v (pass) |
 | REQ-ECU-010 | QM | test | verified | coordinator_test.v (pass), link_test.v (pass), xcore_life_test.v (pass) |

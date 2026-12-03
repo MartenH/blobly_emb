@@ -11,6 +11,8 @@ import tools.sysmodel
 // runs, and steps the ECU manager on its comm thread; the satellite binds its participant to the
 // identity of its release and serves the command from its first thread's loop. The
 // configured transition time, and the core numbering the acknowledgement cells need, are checked.
+// A one-core ThreadX node with NM (testdata/life_nm.toml) runs the same manager on its one core,
+// with no cell; an image with neither NM nor a generated satellite runs none.
 
 const life_owner_ex = os.join_path(@VMODROOT, 'examples', 'h755_threadx')
 
@@ -191,4 +193,50 @@ fn test_an_owner_without_a_comm_thread_steps_on_its_fb_thread() {
 	assert up < start && start < loop
 	assert run[loop..].contains('\t\tlife_step(C.board_now_us())')
 	assert r.sat.contains('fn life_serve()')
+}
+
+fn life_nm_cfg() string {
+	return os.read_file(os.join_path(@VMODROOT, 'tools', 'loom2v', 'testdata', 'life_nm.toml')) or {
+		panic(err)
+	}
+}
+
+// a one-core ThreadX node with NM can sleep: it runs the ECU manager on its one core, through the
+// same Coordinator and Participant as across cores (REQ-ECU-007), with none of the board's cells
+fn test_a_one_core_nm_node_runs_the_manager_on_its_core() {
+	r := life_gen_cfg('nm', life_nm_cfg(), 'none')
+	assert r.code == 0, r.output
+	o := r.owner
+	assert o.contains('\nimport ecu\n')
+	assert o.contains("@[export: 'g_life']\n__global g_life ecu.Coordinator"), 'the manager is read by name on the bench'
+	assert !o.contains('xcore_'), 'one core: no cross-core seam'
+	assert !o.contains('g_life_ack') && !o.contains('life_publish'), 'nothing to publish to another core'
+	boot := fn_body(o, 'boot')
+	mk := life_at(boot, '\tg_life = ecu.new_coordinator(1, u64(1000000), u32(1), 0)')
+	assert mk < life_at(boot, '\tg_life_self = ecu.Participant{\n\t\tcore: 0\n\t\tboot: g_life.cmd.ident.boot\n\t}')
+	assert mk < life_at(boot, '\tC._tx_initialize_kernel_enter()')
+	comm := fn_body(o, 'comm_thread_entry')
+	start := life_at(comm, '\tg_life.start(C.board_now_us())')
+	assert life_at(comm, 'g_nm.init(') < start && start < life_at(comm, '\tlife_step(C.board_now_us())\n\tfor {')
+	loop := comm[life_at(comm, '\tfor {')..]
+	assert loop.contains('\t\tlife_step(C.board_now_us()) // the ECU manager (gen_life.v)')
+	assert loop.contains('g_life.waiting() { u32(1) } else { u32(10) }'), 'a live transition polls every tick'
+	step := fn_body(o, 'life_step')
+	assert step == 'fn life_step(now u64) {\n\tif life_core_up() && g_life_self.take(g_life.cmd) {\n\t\tg_life.ack(g_life_self.ack(), now)\n\t}\n\tg_life.step(ecu.Demand{ init_done: true, app_busy: true }, now)', step
+	assert fn_body(o, 'life_core_up').contains('return g_life_up_ctrl && g_life_up_slow')
+	for thr in ['ctrl', 'slow'] {
+		body := fn_body(o, 'run_${thr}')
+		assert life_at(body, 'g_life_up_${thr} = true') < life_at(body, '\tfor {'), thr
+	}
+}
+
+// an image that cannot sleep — no NM, no generated satellite — runs no manager
+fn test_an_image_that_cannot_sleep_runs_no_manager() {
+	cfg := life_nm_cfg()
+	nm := cfg.index('\n[nm]\n') or { panic('no [nm]') }
+	part := cfg.index('\n[[partition]]\n') or { panic('no partition') }
+	r := life_gen_cfg('nonm', cfg[..nm] + cfg[part..], 'none')
+	assert r.code == 0, r.output
+	assert !r.owner.contains('import ecu')
+	assert !r.owner.contains('g_life')
 }

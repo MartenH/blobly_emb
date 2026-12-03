@@ -12,13 +12,13 @@ The steps are listed in [ROADMAP.md](../ROADMAP.md) under *Fault handling & shut
 |---|---|---|
 | 1 | `ecu.Coordinator` and `ecu.Participant`: the ECU manager and each core's part, host-tested | built |
 | 2 | the link between cores (SRAM4 cells on the H755) and the generated startup | built, bench-verified on the domain node |
-| 3 | prepare-sleep driven by the ECU manager, replacing the flush on NM's sleep edges | planned (design decided 2026-12-02) |
+| 3 | prepare-sleep driven by the ECU manager, replacing the flush on NM's sleep edges | in progress (design decided 2026-12-02): the manager runs on every image that can sleep and the write's rules exist; prepare-sleep itself is not built |
 | 4 | low power through the board seam: H735/H723 Stop mode with CAN wake, then the H755 | planned |
 | 5 | reset and supervision: ECUReset and power-down through the ordered path, a silent core resetting the ECU, watchdog windows | planned |
 
 Today, in short: an ECU starts, runs, and follows its network management (NM) to bus sleep. NM, not
 the ECU manager, decides when values are flushed. Nothing enters a low-power mode, no watchdog
-runs, and the multicore ECU manager only sequences startup.
+runs, and the ECU manager only sequences startup.
 
 ## The ECU modes
 
@@ -55,14 +55,24 @@ command, and it completes only when every core has acknowledged it:
 - **The commit.** Once Sleep is commanded, a wake does not replace it. The manager waits for every
   Sleep acknowledgement, keeping a wake pulse in `woken` meanwhile, and then commands Run.
 
-On one core the same rule runs as `ecu.Lifecycle.step`, where PrepareSleep lasts one call.
+For prepare-sleep the manager's core holds the journal and writes every core's persistent data,
+so it works last: `write_due` is true once it took the prepare-sleep, has not written for it
+(`Participant.finish`), and every other core has acknowledged it (`others_acked`) or the
+transition failed. `Coordinator.unwritten` names the cores whose data that write could not write;
+prepare-sleep clears it. Nothing generated calls these yet (step 3's last parts).
 
-**What is wired today.** Only an image that owns a generated satellite runs the ECU manager: a
-ThreadX target with a partition that has an `image` (`life_on`,
+`ecu.Lifecycle.step` is the same rule without commands, where PrepareSleep lasts one call. It
+carries the tests of REQ-ECU-001..005 and runs in no image.
+
+**What is wired today.** Every image that can sleep runs the ECU manager: a ThreadX target that owns
+a generated satellite (a partition with an `image`) or runs NM (`life_on`,
 [`tools/loom2v/gen_life.v`](../tools/loom2v/gen_life.v)). That is the H755 owners, such as domain
-and `examples/h755_threadx`. A single-core node runs neither `ecu.Coordinator` nor `ecu.Lifecycle`.
-The generated demand is the constant `{init_done: true, app_busy: true}`, so the manager takes the
-ECU from Startup to Run and then has nothing to do. Nothing reads `g_life.mode` or `g_life.failed`
+and `examples/h755_threadx`, with n = 2, and single-core NM nodes, such as sysnode and system_io's
+two nodes, with n = 1: the same Coordinator and Participant, with no cell. On one core the boot
+identity is the constant 1, since nothing crosses a boot in-process. zone_a (its `[nm]` disabled),
+tcu (no NM) and bare-metal nodes run none. The generated demand is the constant
+`{init_done: true, app_busy: true}`, so the manager takes the ECU from Startup to Run and then has
+nothing to do. Nothing reads `g_life.mode` or `g_life.failed`
 except a debugger over SWD, and FB threads dispatch whatever the mode. `ecu.InitSeq` (the
 reverse-order stop of REQ-ECU-005) and `ecu.ModeGroup` exist and are tested on the host, but no
 image uses them.
@@ -91,7 +101,9 @@ A ThreadX node, such as `examples/system_full` sysnode on the H735:
      node never erases at boot: its sleep edges are its quiet points;
    - persisted signals restored: a `now` value from its newest record, a `shutdown` value only when
      the journal mounted clean (else its default);
-   - parameters restored and published.
+   - parameters restored and published;
+   - on an NM node, the ECU manager: `new_coordinator(1, transition_ms * 1000, 1, 0)` and the
+     core's own participant.
 5. **Kernel enter.** ThreadX's low-level init starts the cycle counter `board_now_us()` reads and the
    1 kHz SysTick, creates the threads and starts the scheduler, which turns interrupts on.
 6. **The comm thread** runs first, by priority. It opens its bus and arms the receive interrupt; a
@@ -100,12 +112,15 @@ A ThreadX node, such as `examples/system_full` sysnode on the H735:
    0x29 failed-proof counts on an authenticating node, and a running lockout) and the fault memory
    (which ends an operation cycle a reset or power cut left open), and initialises NM and requests
    the network:
-   `[nm] request` defaults to true, so the node wakes its bus at boot. Then its loop starts: each pass waits up to 10 ticks (a
-   received frame wakes it early).
+   `[nm] request` defaults to true, so the node wakes its bus at boot. On an NM node it then starts
+   the startup command's time and steps the ECU manager at once. Then its loop starts: each pass
+   waits up to 10 ticks (a received frame wakes it early; every tick while a transition waits) and
+   steps the manager.
 7. **The FB threads** run once every thread above them has blocked: the comm thread, the eth thread
    (which shares its priority) and, on a node with `[[io.gpio]]`, the io thread just below it. Each
-   FB thread takes its restored values, initialises its fault reporting, registers its handlers and
-   dispatches every tick.
+   FB thread takes its restored values, initialises its fault reporting, registers its handlers, sets
+   its up flag (on an NM node) and dispatches every tick. Once every FB thread's flag is set, the
+   manager's core acknowledges startup and the manager commands Run.
 
 The eth thread runs once the comm thread blocks, since it has no time slice. No hardware watchdog
 runs anywhere in this sequence, and an exception (HardFault, NMI) hangs rather than resets: both
@@ -215,16 +230,17 @@ Today NM ([nm.md](nm.md)) drives sleep on its own; the ECU manager stays in Run 
 
 ![Sleep and wake in step 3, planned: the ECU manager commands prepare-sleep and every core acknowledges](lifecycle-sleep-step3.drawio.svg)
 
-Step 3 hands the decision to the ECU manager. The design was decided on 2026-12-02; none of it is
-built yet:
+Step 3 hands the decision to the ECU manager. The design was decided on 2026-12-02. The manager
+already runs on the images below, and its rules for the write exist (`others_acked`, `write_due`,
+`unwritten`, above); the rest is not built yet:
 
 - **The demand.** `network_busy = g_nm.awake()` and `diag_active = g_diag.active()`. NM still counts
   as awake through `prepare_bus_sleep`, so prepare-sleep starts in the pass where NM enters
   `bus_sleep`.
-- **Which images.** Every ThreadX image with NM enabled, or with a generated satellite, runs the
-  manager: the H755 owners with n = 2, and single-core NM nodes such as sysnode with n = 1. zone_a,
-  whose bus has no NM cluster (sysgen writes its `[nm]` with `enabled = false`), and tcu, which has
-  no NM, run none.
+- **Which images** (built). Every ThreadX image with NM enabled, or with a generated satellite, runs
+  the manager: the H755 owners with n = 2, and single-core NM nodes such as sysnode with n = 1.
+  zone_a, whose bus has no NM cluster (sysgen writes its `[nm]` with `enabled = false`), and tcu,
+  which has no NM, run none.
 - **Prepare-sleep.** Every other core takes the command and acknowledges. The core holding the
   journal then writes every core's persistent data, as of that core's acknowledgement, and
   acknowledges itself. It lays the clean marker only if every core's data was written.

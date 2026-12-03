@@ -31,7 +31,7 @@
     "route": {"type": "array", "items": {"$ref": "#/definitions/route"}, "description": "gateway routes: raw frames or decoded signals between buses"},
     "io": {"allOf": [{"$ref": "#/definitions/io"}], "description": "physical IO points (docs/io.md)"},
     "bulk": {"type": "array", "items": {"$ref": "#/definitions/bulk"}, "description": "bulk transport pools (docs/bulk-transport.md)"},
-    "lifecycle": {"allOf": [{"$ref": "#/definitions/lifecycle"}], "description": "the ECU lifecycle across cores: how long a transition may take (docs/xcore.md)"}
+    "lifecycle": {"allOf": [{"$ref": "#/definitions/lifecycle"}], "description": "the ECU lifecycle: how long a transition may take (docs/lifecycle.md)"}
   },
   "additionalProperties": false,
   "definitions": {
@@ -689,7 +689,7 @@
     },
     "lifecycle": {
       "title": "[lifecycle]",
-      "description": "The ECU lifecycle across cores (ecu/coordinator.v): read by a node that owns a generated satellite core, whose ECU manager commands each transition to every core.",
+      "description": "The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a ThreadX node that owns a generated satellite core or runs NM — whose ECU manager commands each transition to every core it has.",
       "type": "object",
       "properties": {
         "transition_ms": {"type": "integer", "minimum": 10, "maximum": 60000, "default": 1000, "description": "the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start Default: 1000."}

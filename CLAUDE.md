@@ -282,7 +282,8 @@ the boot identity rides the clocks-ready release, `xcore_clk_release(id)` in `xc
 an owner of a generated satellite runs `ecu.Coordinator` on its comm thread (else its first FB
 thread) and every generated satellite serves it from its first thread, each core acknowledging startup
 once all its FB threads have done their init (`tools/loom2v/gen_life.v`, `[lifecycle] transition_ms`);
-an owner whose satellite is hand-written runs none. The domain's
+an owner whose satellite is hand-written runs none across cores. A one-core ThreadX node with NM
+runs the same manager at n = 1, with no cell and boot identity 1 (`life_on` / `life_across`). The domain's
 `bench_test.sh` step 6 reads them on silicon. A time taken in a ThreadX image's `boot()` is not on the
 threads' timeline — the low-level init clears the cycle counter `board_now_us` reads — so the
 startup command is timed from the comm thread (`Coordinator.start`).

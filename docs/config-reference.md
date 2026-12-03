@@ -60,7 +60,7 @@ The sections of an ecu.toml. Only what the node declares is generated; every sec
 | `route` | array of tables → [`[[route]]`](#ecu-route) |  | — |  | gateway routes: raw frames or decoded signals between buses |
 | `io` | table → [`[io]`](#ecu-io) |  | — |  | physical IO points (docs/io.md) |
 | `bulk` | array of tables → [`[[bulk]]`](#ecu-bulk) |  | — |  | bulk transport pools (docs/bulk-transport.md) |
-| `lifecycle` | table → [`[lifecycle]`](#ecu-lifecycle) |  | — |  | the ECU lifecycle across cores: how long a transition may take (docs/xcore.md) |
+| `lifecycle` | table → [`[lifecycle]`](#ecu-lifecycle) |  | — |  | the ECU lifecycle: how long a transition may take (docs/lifecycle.md) |
 
 <a id="ecu-import"></a>
 
@@ -737,7 +737,7 @@ A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of
 
 ### `[lifecycle]`
 
-The ECU lifecycle across cores (ecu/coordinator.v): read by a node that owns a generated satellite core, whose ECU manager commands each transition to every core.
+The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a ThreadX node that owns a generated satellite core or runs NM — whose ECU manager commands each transition to every core it has.
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|

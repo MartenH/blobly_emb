@@ -83,7 +83,7 @@ fn test_the_comm_thread_serves_the_connection_in_order() {
 	// trace and shell streams; abandoned in NM sleep; a 1-tick wake while it is in flight
 	steps := [
 		'g_diag.init(u32(0x7b0), u32(0x7b8), u32(0x7df)',
-		'wait_ticks := if g_tm.is_dumping() || g_diag.link.busy() {',
+		'wait_ticks := if g_tm.is_dumping() || g_diag.link.busy() || g_life.waiting() {',
 		'g_diag.housekeep(',
 		'for ch.recv(mut rx) {',
 		'if g_nm.awake() {',

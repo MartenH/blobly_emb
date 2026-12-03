@@ -3603,12 +3603,14 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << rx_target_boot(m)
 			glue << fault_target_boot(m)
 			glue << routine_target_boot(m)
+			// the ECU manager, once every restored value is published; on an owner its startup
+			// command goes out just before the release: its time is the cores' start, not this
+			// core's restores (gen_life.v)
+			glue << life_boot_lines(m, doc)
 			if has_satellite(m) {
 				// release the satellite once every restored value is published — a parameter
 				// down its channel among them — so its FBs' first dispatch reads it, as the
-				// owner's do (REQ-PLACE-007). The lifecycle's startup command goes out just before:
-				// its time is the cores' start, not this core's restores (gen_life.v)
-				glue << life_boot_lines(m, doc)
+				// owner's do (REQ-PLACE-007)
 				glue << '\tC.xcore_clocks_ready()'
 			}
 			glue << '\tC._tx_initialize_kernel_enter()'
@@ -4283,7 +4285,7 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 		glue << 'import boot as bootfl' // FlashOps — aliased: gen has its own boot()
 	}
 	if life_on(m) {
-		glue << 'import ecu' // the ECU manager across cores (gen_life.v)
+		glue << 'import ecu' // the ECU manager (gen_life.v)
 	}
 	// ...and a MODULE-HOST bridge, which is can.Channel/can.Frame with none of the above: a
 	// multi-partition host with [trace] on a CAN bus and telemetry off has no external signals,
