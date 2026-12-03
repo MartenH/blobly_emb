@@ -379,8 +379,11 @@ must be drawn per board, next to the bootloader's:
   across banks makes the erase invisible to the CM7.
 - **H755 with the M4 image in bank 2**: bank 2's tail sectors collide with a live
   M4 fetching from that bank. Options, decided at the board level: compact only at
-  NM sleep-entry (the M4 is quiescing too), or run the M4 from RAM (its image is
-  ~30 KB — a boot-time copy kills the constraint entirely). Record appends
+  NM sleep-entry, or run the M4 from RAM (its image is ~30 KB — a boot-time copy
+  kills the constraint entirely). Today the erase runs at the sleep edges and the
+  M4 keeps running from bank 2, so a pending erase stalls its fetches for the
+  erase time; nothing quiesces it. Lifecycle step 4 may move the erase after the
+  M4's sleep acknowledgement, once it is in low power ([lifecycle.md](lifecycle.md)). Record appends
   (µs-scale) are a non-issue either way; only ERASE needs the quiet point.
 - The boards layer owns the sector map (`bootmap.h` precedent); the journal engine
   sees `FlashOps` — the SAME hooks the bootloader defined, and on target the SAME

@@ -23,7 +23,7 @@ is claimed by either core's linker.
 
 | offset | region | writer → reader | purpose |
 |-------:|--------|-----------------|---------|
-| `+0x000` | heartbeat (`CM4R` + counter) | sat → owner | liveness |
+| `+0x000` | heartbeat (`CM4R` + counter): reserved, no current image writes it | sat → owner | liveness |
 | `+0x008` | clocks-ready (`CLKR`) | owner → sat | release the parked satellite (handshake #1) |
 | `+0x00C` | the release's identity (the releasing boot's owner nonce) | owner → sat | the boot the satellite takes part in the lifecycle under |
 | `+0x010` | layout **REQ** (owner boot nonce) | owner → sat | matched-images handshake #2 |
@@ -54,9 +54,16 @@ satellite parks in `xcore_wait_clocks()` until the owner writes `CLKR` (after `b
 so the satellite's SysTick is set against the *final* HCLK, never the 64 MHz boot clock. The owner
 emits this from its generated `boot()` whenever it owns a satellite — so a shared `main.v` (a
 system_full node) releases its satellite without hand-written glue.
-*Known limit:* the `CLKR` marker is a retained level flag, so a **both-core** reset can let the
-satellite leave the wait before the owner re-runs `board_clock_init`. That is the warm-reset
-problem (see Boundaries).
+The release is a **consumed handshake** that carries the owner nonce (`xcore_clk_release` /
+`_take` in `boards/h755zi/xcore.h`): the satellite clears `CLKR` as it takes it, and binds the
+identity its release carried only while the owner window's gate is open for exactly that boot, else
+0 (`xcore_sat_boot`). A new owner boot clears the identity at its start (`xcore_owner_begin`), so a
+release of an earlier boot taken after that point binds nothing.
+*Known limit:* SRAM4 survives a reset, so a reset between the owner's release and the satellite's
+take leaves `CLKR` behind. A `[boot]` node's boot manager retracts it as its first act, which leaves
+only the moments before that open; on a node without `[boot]` nothing retracts it, and the satellite
+can leave the wait before the owner re-runs `board_clock_init`. It then binds the earlier boot's identity, so its startup fails naming
+it. That is the warm-reset problem (see Boundaries, and [lifecycle.md](lifecycle.md)).
 
 **#2 Layout REQ/ACK — matched images.** Two SPSC cells, one writer each (a single shared cell had
 both cores writing it — a real bug). The owner bumps a **retained boot nonce** (REQ) at boot,
@@ -113,7 +120,8 @@ that stays for programming retracts this ACK too (`boot_park_satellite`).
   the satellite's loop services them and acks with a mid-exchange `svc_us` stamp so the two cores'
   independently-clocked records land on one timeline (the measured offset + error bound). See
   [trace-multicore.md](trace-multicore.md).
-- **The lifecycle.** The ECU manager (`ecu.Coordinator`, on the owner) commands each transition —
+- **The lifecycle** (the whole start, sleep and reset sequence on one core and on several:
+  [lifecycle.md](lifecycle.md)). The ECU manager (`ecu.Coordinator`, on the owner) commands each transition —
   startup, Run, and in later steps prepare-sleep, sleep and shutdown — to every core and completes
   it once each has acknowledged (REQ-ECU-009/010); `ecu/link.v` encodes a command as 4 lanes
   {boot, wake, seq, mode} and an acknowledgement as 3 {boot, wake, seq}. The command channel sits in
@@ -180,13 +188,14 @@ generated code declares them. See [multi-image.md](multi-image.md).
   both-core reset where the satellite boots ahead of the owner) leaves stale state — the pool
   cursors, the `CLKR` flag — that a naive restart would trust. The **decided policy** is that a
   satellite reset takes the whole system down (a system reset of *both* cores), not in-place
-  recovery. The mechanism — a restart-unique clock request/ack mirroring the layout REQ/ACK nonce,
-  and quiescing bulk before re-init — is tracked under ROADMAP *Fault handling & shutdown*, not
-  built. Until then, do not rely on a lone core restarting cleanly beside a live one. The
+  recovery. The clock release now carries the owner nonce, so a satellite binds only the boot that
+  released it (#1). The system reset a satellite restart should cause (its mechanism is open) is
+  tracked under ROADMAP *Fault handling & shutdown*, not built; bulk is not recovered in place, by
+  decision. Until then, do not rely on a lone core restarting cleanly beside a live one. The
   owner-written window is the exception: its reader is gated on the owner ACK and resets on a new
   owner nonce (handshake #3), so a down signal reads as the default across an owner reboot, never
   as the previous boot's value.
-- **Platform telemetry uses raw slots, not IOC channels.** The heartbeat, clocks-ready, epoch,
+- **Platform telemetry uses raw slots, not IOC channels.** The clocks-ready release, epoch,
   trace `svc_us`, and CpuLoad are single-writer/single-reader `volatile` cells, deliberately *not*
   routed through an `xioc`/OSAL channel. They are platform plumbing, not application signal data
   crossing a partition boundary — the same call as "bulk is not routed through IOC"

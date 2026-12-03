@@ -325,9 +325,12 @@ brought in line with it. Decisions made and questions still open:
      after all its FB threads have done their init — bench-verified
      on the domain node across a reset (a new nonce, the same again under it). `[lifecycle]
      transition_ms` is the transition time. The demand keeps the ECU in Run until step 3.
-  3. The generated main loop driven by the coordinator: prepare-sleep stops each core's own
-     traffic and writes its own persistent data, replacing the flush on the NM edge; host-tested
-     with system_full.
+  3. The generated main loop driven by the coordinator: prepare-sleep, demanded once NM is in bus
+     sleep and no diagnostic session is open, replaces the flush on the NM edge. Every core
+     acknowledges, and the core holding the journal then writes every core's persistent data and
+     acknowledges itself; the erase follows, before Sleep is commanded. FBs and outputs carry on
+     until step 4; sysnode holds its SOME/IP events. Host-tested with system_full. Design decided
+     2026-12-02 ([docs/lifecycle.md](docs/lifecycle.md)).
   4. Low power through the board seam (core low power, arm wake sources): H735/H723 Stop mode
      with CAN wake first, then the H755 (the CM4 in a state-keeping mode, the CM7 last);
      bench-measured.

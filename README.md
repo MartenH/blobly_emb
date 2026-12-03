@@ -369,6 +369,7 @@ trace; build and flash; compose a system.
 - [diagnostics.md](docs/diagnostics.md), [can-tp.md](docs/can-tp.md): the UDS server, fault memory, ISO-TP
 - [bootloader.md](docs/bootloader.md): the programming session, image format and trust model
 - [nvm.md](docs/nvm.md), [nm.md](docs/nm.md): the journal, network management
+- [lifecycle.md](docs/lifecycle.md): start, sleep and reset, on one core and on several
 - [net.md](docs/net.md), [someip.md](docs/someip.md): Ethernet, DoIP and SOME/IP
 - [multi-image.md](docs/multi-image.md), [fb-placement.md](docs/fb-placement.md), [xcore.md](docs/xcore.md): multicore
 - [multicore-perf.md](docs/multicore-perf.md), [threadx-amp.md](docs/threadx-amp.md): IOC transports and measurements

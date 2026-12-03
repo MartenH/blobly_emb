@@ -63,7 +63,8 @@ driver/ driver port: can — SocketCAN (host) / ST FDCAN HAL / AUTOSAR CanIf (CD
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP)
 ecu/    the ECU lifecycle: modes (`decide`, the one rule), init order, and across cores the ECU
         manager's `Coordinator`, each core's `Participant` and the link between them (link.v:
-        lanes, MemLink) — on the H755 its cells are in SRAM4 (docs/xcore.md "The lifecycle")
+        lanes, MemLink) — on the H755 its cells are in SRAM4 (docs/xcore.md "The lifecycle");
+        start, sleep and reset end to end, built and planned: docs/lifecycle.md
 tools/  BUILD-TIME only (heap OK): dbc2cfg, cfg2v, loom2v, sigmap, benches, candb
 cmd/    backend harness (threadx_demo)
 ```

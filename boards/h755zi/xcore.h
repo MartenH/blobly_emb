@@ -4,7 +4,7 @@
  * plain volatile accesses are coherent. Nothing here is claimed by either core's linker:
  * the layout is this header, included by both images — one convention, two consumers.
  *
- *   +0x00  heartbeat: magic 'CM4R' + free-running counter (the CM4 writes, rung 3)
+ *   +0x00  heartbeat: magic 'CM4R' + free-running counter — reserved: no current image writes it
  *   +0x08  clocks-ready: magic 'CLKR' the CM7 writes AFTER board_clock_init — the CM4
  *          parks until it appears (and consumes it: xcore_clk_take), so its SysTick is configured against the final
  *          200 MHz HCLK, never the 64 MHz boot clock
