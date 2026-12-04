@@ -110,7 +110,7 @@ The manifest also carries the five observability frame ids (resolved from `[trac
 blobly_net knows where the traffic is:
 ```
 # trace frames: frame,id,bus  (ident,<identity>,- = what the image answers op_ident with)
-ident,0x2a5aae87,-
+ident,0x<8 hex>,-
 cmd,0x7E2,can0
 rsp,0x7E3,can0
 stat,0x7E4,can0

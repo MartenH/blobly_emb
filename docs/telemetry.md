@@ -166,7 +166,10 @@ manifest carries an **identity** and the image reports the one it was generated 
   the core mask says (one manifest describes every core of the node) and without touching a ring.
 - the host compares the two before it names a lane: the same identity is the manifest of this
   image; another is not, and the counts say by how much. An image from before `op_ident` answers it
-  `bad_opcode` (1), a module never told its identity `unsupported` (2).
+  `bad_opcode` (1) — only when the core mask names one of its cores, like any command it does not
+  know, so the host sends the cores its manifest lists — and a module never told its identity
+  `unsupported` (2). A host asks before it freezes the ring and waits for the answer: the module
+  holds one response, and a runner that drains several commands in one pass keeps the last.
 
 > **Decision — shared manifest over runtime announce.** A self-describing target (send a
 > handler-table frame at startup) is more robust to a host/target manifest mismatch and
