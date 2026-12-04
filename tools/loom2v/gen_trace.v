@@ -365,13 +365,19 @@ fn trace_manifest_timer_row(m Model, tid int) []string {
 
 // manifest_ident is the identity op_ident reports for a manifest: FNV-1a (32-bit) over its ROWS —
 // every line that is neither blank nor a `#` comment, each followed by a newline — and never over
-// its own `ident` row. Comments are left out, so a reworded section header does not make every
-// manifest on a bench a stranger; the rows are what a dump's lanes are named by.
+// its own `ident` row (is_ident_row: the trace section's, since another section's row may be named
+// `ident` — an xcore signal). Comments are left out, so a reworded section header does not make
+// every manifest on a bench a stranger; the rows are what a dump's lanes are named by.
 fn manifest_ident(man []string) u32 {
 	mut h := u32(0x811c9dc5)
+	mut in_trace := false
 	for line in man {
 		t := line.trim_space()
-		if t == '' || t.starts_with('#') || t.starts_with('ident,') {
+		if t.starts_with('#') {
+			in_trace = is_trace_section(t)
+			continue
+		}
+		if t == '' || (in_trace && t.starts_with('ident,')) {
 			continue
 		}
 		for c in t.bytes() {
@@ -382,6 +388,27 @@ fn manifest_ident(man []string) u32 {
 		h *= u32(0x01000193)
 	}
 	return h
+}
+
+// is_trace_section reports whether a `#` line opens the trace frames section, the one the
+// identity row lives in.
+fn is_trace_section(t string) bool {
+	return t.starts_with('# trace frames')
+}
+
+// trace_ident_rows is the manifest's identity rows: the `ident` rows of its trace frames section.
+fn trace_ident_rows(man []string) []string {
+	mut out := []string{}
+	mut in_trace := false
+	for line in man {
+		t := line.trim_space()
+		if t.starts_with('#') {
+			in_trace = is_trace_section(t)
+		} else if in_trace && t.starts_with('ident,') {
+			out << t
+		}
+	}
+	return out
 }
 
 // manifest_handler_rows counts the manifest's fb.handler rows (the FB handlers, then the io
@@ -409,7 +436,7 @@ fn with_ident_row(man []string, ident u32) []string {
 	mut out := []string{cap: man.len + 1}
 	for line in man {
 		out << line
-		if line.starts_with('# trace frames') {
+		if is_trace_section(line) {
 			out << 'ident,0x${ident:08x},-'
 		}
 	}

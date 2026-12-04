@@ -33,6 +33,15 @@ fn test_manifest_ident_reads_rows_only() {
 	mut added := base.clone()
 	added.insert(3, '1,app,0,G,on_10ms,10000,app_main')
 	assert manifest_ident(added) != id
+	// only the trace section's `ident` row is the identity: another section's row of that name (a
+	// satellite signal called `ident`) is manifest data like any other
+	sig := ['# duo signals: name,slot,frame', 'ident,0,0x201']
+	mut moved_sig := sig.clone()
+	moved_sig[1] = 'ident,0,0x202'
+	assert manifest_ident(sig) != manifest_ident(moved_sig)
+	assert trace_ident_rows(sig) == []string{}
+	assert trace_ident_rows(with_ident_row(['# trace frames: x', 'cmd,0x7e2,can0'], 7)) == [
+		'ident,0x00000007,-']
 }
 
 fn test_manifest_handler_rows_counts_the_handler_section() {
@@ -76,7 +85,7 @@ fn test_every_committed_trace_image_reports_its_manifest() {
 		man := os.read_lines(csv) or { panic(err) }
 		glue := os.read_file(glue_path) or { panic(err) }
 		name := os.base(os.dir(dir))
-		idents := man.filter(it.starts_with('ident,'))
+		idents := trace_ident_rows(man)
 		calls := glue.count('.set_ident(')
 		if !man.any(it.starts_with('# trace frames')) {
 			assert idents.len == 0, '${name}: an ident row with no trace section'
