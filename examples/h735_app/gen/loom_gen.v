@@ -78,6 +78,7 @@ pub fn run(can0 can.Channel) {
 	// handler, the rx router feeds on_cmd / on_dump_fc, produce() drains the response + dump.
 	g_tm.init(u32(0x7ed), u32(0x7ee), 0, true,
 		trace.new_buffer(&g_trace_ring[0], 64, .ring, 50))
+	g_tm.set_ident(u32(0x7b4f0bbd), 3) // op_ident: the manifest this image was generated with
 	mut cap := g_tm.capture(0, 500, C.board_now_us())
 	sched.set_trace_hook(trace.fb_hook, &cap)
 	g_tm.arm() // record from boot: the overrun a flight recorder exists for may be the first

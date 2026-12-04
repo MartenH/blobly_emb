@@ -4987,6 +4987,15 @@ fn main() {
 	if tctx.on() {
 		bridge_bus_list << tctx.owner_bus
 	}
+	// --- trace manifest: the identity tables blobly_net loads to resolve an entity_id back to a
+	//     name (emit_manifest). Built here, before any runner is emitted, because the image
+	//     reports which manifest it was generated with (op_ident): its hash is baked into the
+	//     runner and written as the manifest's `ident` row. Built whether or not it is written:
+	//     it is also where the recorder's thread-table bound is enforced. ---
+	man_rows := emit_manifest(m, doc, ecu, comm_thread_on, single_part, bridge_bus_list)
+	m.trace.ident = manifest_ident(man_rows)
+	m.trace.ident_handlers = manifest_handler_rows(man_rows)
+	man := with_ident_row(man_rows, m.trace.ident)
 
 	if m.telem.on {
 		if bc := doc.value('bus').as_map()[m.telem.bus] {
@@ -5212,10 +5221,7 @@ fn main() {
 	//     partition, written into its own example directory by THIS run. ---
 	emit_satellite_images(m, doc, producers, ecu)
 
-	// --- trace manifest (optional arg 6): the identity tables blobly_net loads to resolve
-	//     an entity_id back to a name (emit_manifest). Built whether or not it is written: it
-	//     is also where the recorder's thread-table bound is enforced. ---
-	man := emit_manifest(m, doc, ecu, comm_thread_on, single_part, bridge_bus_list)
+	// --- trace manifest (optional arg 6), built above ---
 	if args.len >= 7 {
 		os.write_file(args[6], man.join('\n') + '\n') or { panic('write ${args[6]}: ${err}') }
 	}

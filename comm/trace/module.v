@@ -86,6 +86,12 @@ mut:
 	// transport binding (Ethernet/DoIP) unchanged.
 	local_due  bool
 	local_from u32
+	// The manifest this image was generated with (op_ident): loom2v's hash of it and its
+	// handler-row count, set once at startup by the generated runner (set_ident). Unset, op_ident
+	// is answered `unsupported` — bss reads zero, so no _vinit is needed on target.
+	ident          u32
+	ident_handlers u16
+	ident_known    bool
 	// pack scratch — one dump block, and the link's transmit buffer while that block streams
 	// (bound before each send: the module may be built by value, so a pointer bound at init would
 	// name a dead copy). The module lives in __global on target, so this is bss; a 520 B STACK
@@ -115,6 +121,13 @@ pub fn (mut m TraceModule) init(rsp_id u32, record_id u32, core u8, use_isotp bo
 	m.buf = buf
 }
 
+// set_ident records the manifest the image was generated with, which op_ident reports.
+pub fn (mut m TraceModule) set_ident(ident u32, handlers u16) {
+	m.ident = ident
+	m.ident_handlers = handlers
+	m.ident_known = true
+}
+
 // on_cmd serves the `cmd` endpoint: apply a routed command frame to our ring via handle_cmd,
 // stashing the response for the next produce() and arming the dump stream when one was granted.
 pub fn (mut m TraceModule) on_cmd(f can.Frame) {
@@ -124,6 +137,14 @@ pub fn (mut m TraceModule) on_cmd(f can.Frame) {
 	mut b := [8]u8{}
 	for i in 0 .. 8 {
 		b[i] = f.data[i]
+	}
+	if b[0] == op_ident {
+		// one manifest describes every core of the node, so the core mask selects nothing here:
+		// the module answers for the node, and no ring is touched
+		result := if m.ident_known { result_ok } else { result_unsupported }
+		m.rsp = ident_rsp(result, m.ident, m.ident_handlers)
+		m.rsp_due = true
+		return
 	}
 	mut rsp, do_dump, has := handle_cmd(mut m.buf, decode_cmd(b), m.core)
 	if do_dump && m.use_isotp && m.link.busy() {

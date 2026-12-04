@@ -393,6 +393,7 @@ fn comm_thread_entry(_ u32) {
 	mut detail_due := false // LoadDetail owed until the FIFO accepts it
 	g_tm.init(u32(0x7e3), u32(0x7e5), 0, true, // in place: no module-sized stack copy
 		trace.new_buffer(&g_trace_ring[0], 256, .ring, 0))
+	g_tm.set_ident(u32(0x3e1f33d0), 6) // op_ident: the manifest this image was generated with
 	mut trace_txf := can.Frame{}
 	g_sh.init(u32(0x7f1)) // in place: no module-sized stack copies
 	g_sh.register('ps', 'threads: prio, state, stack high-water', shell_ps_cmd)

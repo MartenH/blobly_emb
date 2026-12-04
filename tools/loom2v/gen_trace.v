@@ -41,6 +41,10 @@ mut:
 	push_us        u64 = 1_000_000
 	budget_us      u64 // overrun trigger budget (0 = no software trigger)
 	sw_keys        []string
+	// the manifest this image is generated with, which op_ident reports (set by main once the
+	// manifest is built, before any runner is emitted): manifest_ident and its handler-row count
+	ident          u32
+	ident_handlers int
 }
 
 // parse_trace parses the [trace] block: config keys plus one BINDING per module endpoint —
@@ -298,6 +302,7 @@ fn trace_module_init(m Model) []string {
 	return [
 		'\tg_tm.init(u32(0x${m.trace.rsp_id.hex()}), u32(0x${m.trace.record_id.hex()}), 0, ${m.trace.dump_fc_bound}, // in place: no module-sized stack copy',
 		'\t\ttrace.new_buffer(&g_trace_ring[0], ${m.trace.buffer_records}, .ring, 0))',
+		trace_set_ident(m, 'g_tm', '\t'),
 		'\tmut trace_txf := can.Frame{}',
 	]
 }
@@ -358,6 +363,91 @@ fn trace_manifest_timer_row(m Model, tid int) []string {
 	return ['thread,${tid},tx_system_timer,0,0'] // TX_TIMER_THREAD_PRIORITY = 0: the HIGHEST — it just runs only when a tick expires a timer
 }
 
+// manifest_ident is the identity op_ident reports for a manifest: FNV-1a (32-bit) over its ROWS —
+// every line that is neither blank nor a `#` comment, each followed by a newline — and never over
+// its own `ident` row (is_ident_row: the trace section's, since another section's row may be named
+// `ident` — an xcore signal). Comments are left out, so a reworded section header does not make
+// every manifest on a bench a stranger; the rows are what a dump's lanes are named by.
+fn manifest_ident(man []string) u32 {
+	mut h := u32(0x811c9dc5)
+	mut in_trace := false
+	for line in man {
+		t := line.trim_space()
+		if t.starts_with('#') {
+			in_trace = is_trace_section(t)
+			continue
+		}
+		if t == '' || (in_trace && t.starts_with('ident,')) {
+			continue
+		}
+		for c in t.bytes() {
+			h ^= u32(c)
+			h *= u32(0x01000193)
+		}
+		h ^= u32(`\n`)
+		h *= u32(0x01000193)
+	}
+	return h
+}
+
+// is_trace_section reports whether a `#` line opens the trace frames section, the one the
+// identity row lives in.
+fn is_trace_section(t string) bool {
+	return t.starts_with('# trace frames')
+}
+
+// trace_ident_rows is the manifest's identity rows: the `ident` rows of its trace frames section.
+fn trace_ident_rows(man []string) []string {
+	mut out := []string{}
+	mut in_trace := false
+	for line in man {
+		t := line.trim_space()
+		if t.starts_with('#') {
+			in_trace = is_trace_section(t)
+		} else if in_trace && t.starts_with('ident,') {
+			out << t
+		}
+	}
+	return out
+}
+
+// manifest_handler_rows counts the manifest's fb.handler rows (the FB handlers, then the io
+// points): how many handler ids the image can record, which op_ident reports beside the identity.
+fn manifest_handler_rows(man []string) int {
+	mut n := 0
+	mut in_handlers := false
+	for line in man {
+		t := line.trim_space()
+		if t.starts_with('#') {
+			in_handlers = t.starts_with('# fb.handlers')
+			continue
+		}
+		if in_handlers && t != '' {
+			n++
+		}
+	}
+	return n
+}
+
+// with_ident_row puts the manifest's identity row first in its `# trace frames` section, where a
+// host that does not know the row reads it as a frame it does not use and goes on. A manifest
+// with no trace section is returned unchanged: its image has no module to answer op_ident.
+fn with_ident_row(man []string, ident u32) []string {
+	mut out := []string{cap: man.len + 1}
+	for line in man {
+		out << line
+		if is_trace_section(line) {
+			out << 'ident,0x${ident:08x},-'
+		}
+	}
+	return out
+}
+
+// trace_set_ident: the generated runner's call that tells its module the manifest identity.
+fn trace_set_ident(m Model, recv string, indent string) string {
+	return '${indent}${recv}.set_ident(u32(0x${m.trace.ident:08x}), ${m.trace.ident_handlers}) // op_ident: the manifest this image was generated with'
+}
+
 // trace_manifest_frames: the observability frame ids blobly_net decodes natively — the module
 // serves cmd/rsp + the dump on record (ISO-TP when dump_fc is bound, raw records otherwise).
 fn trace_manifest_frames(m Model) []string {
@@ -365,7 +455,7 @@ fn trace_manifest_frames(m Model) []string {
 		return []string{}
 	}
 	tbus := if m.trace.bus != '' { m.trace.bus } else { m.telem.bus }
-	mut rows := ['# trace frames: frame,id,bus']
+	mut rows := ['# trace frames: frame,id,bus  (ident,<identity>,- = what the image answers op_ident with)']
 	rows << 'cmd,0x${m.trace.cmd_id.hex()},${tbus}'
 	rows << 'rsp,0x${m.trace.rsp_id.hex()},${tbus}'
 	rows << 'record,0x${m.trace.record_id.hex()},${tbus}'
@@ -408,6 +498,7 @@ fn emit_run_trace_host(m Model, all_regs map[string][]string, telem_iface string
 	g << '\t// produce yields the response + dump stream.'
 	g << '\tmut tm := trace.new_module(u32(0x${m.trace.rsp_id.hex()}), u32(0x${m.trace.record_id.hex()}), ${single_trace_core(m)}, ${m.trace.dump_fc_bound},'
 	g << '\t\ttrace.new_buffer(&g_run_ring[0], ${m.trace.buffer_records}, ${mode}, ${m.trace.pre_pct}))'
+	g << trace_set_ident(m, 'tm', '\t')
 	g << '\tmut cap := tm.capture(0, ${m.trace.budget_us}, osal.now_us())'
 	g << '\tsched.set_trace_hook(trace.fb_hook, &cap)'
 	g << '\ttm.arm() // record from startup, like every other runner: a flight recorder that waits'
@@ -493,6 +584,7 @@ fn baremetal_trace_init(m Model) []string {
 		'\t// handler, the rx router feeds on_cmd / on_dump_fc, produce() drains the response + dump.',
 		'\tg_tm.init(u32(0x${m.trace.rsp_id.hex()}), u32(0x${m.trace.record_id.hex()}), ${core}, ${m.trace.dump_fc_bound},',
 		'\t\ttrace.new_buffer(&g_trace_ring[0], ${m.trace.buffer_records}, ${mode}, ${m.trace.pre_pct}))',
+		trace_set_ident(m, 'g_tm', '\t'),
 		'\tmut cap := g_tm.capture(0, ${m.trace.budget_us}, C.board_now_us())',
 		'\tsched.set_trace_hook(trace.fb_hook, &cap)',
 		'\tg_tm.arm() // record from boot: the overrun a flight recorder exists for may be the first',
@@ -875,6 +967,7 @@ fn emit_run_trace_multicore(m Model, doc toml.Doc, all_regs map[string][]string,
 	}
 	g << '	mut tm := trace.new_module(u32(0x${m.trace.rsp_id.hex()}), u32(0x${m.trace.record_id.hex()}), ${owner_core}, ${m.trace.dump_fc_bound},'
 	g << '		trace.new_buffer(&g_owner_ring[0], ${cap}, ${mode}, ${m.trace.pre_pct}))'
+	g << trace_set_ident(m, 'tm', '\t')
 	// ONE origin for both cores, taken in run() before either thread starts. Sampling it inside
 	// each thread instead made every record relative to a different zero, so the two lanes were
 	// skewed by the nondeterministic thread-start delay — and nothing reported it, because
@@ -1109,6 +1202,7 @@ fn trace_bridge_preamble(m Model, tctx TraceHostCtx) []string {
 	g << '\tmut sat := unsafe { sat_buf }'
 	g << '\tmut tm := trace.new_module(u32(0x${m.trace.rsp_id.hex()}), u32(0x${m.trace.record_id.hex()}), ${owner_core}, ${m.trace.dump_fc_bound},'
 	g << '\t\ttrace.new_buffer(&g_bridge_trace_ring[0], ${cap}, .ring, ${m.trace.pre_pct}))'
+	g << trace_set_ident(m, 'tm', '\t')
 	// The bridge's lane id is its manifest comm_<bb> row (host_comm_tid) — note_thread stamps
 	// id_base directly, where an FB capture adds the handler index to it.
 	g << '\tmut cap := tm.capture(${host_comm_tid(m)}, ${m.trace.budget_us}, origin_us)'

@@ -109,7 +109,8 @@ thread,2,ctrl.main,1
 The manifest also carries the five observability frame ids (resolved from `[trace]`) so
 blobly_net knows where the traffic is:
 ```
-# trace frames: frame,id,bus
+# trace frames: frame,id,bus  (ident,<identity>,- = what the image answers op_ident with)
+ident,0x<8 hex>,-
 cmd,0x7E2,can0
 rsp,0x7E3,can0
 stat,0x7E4,can0
@@ -128,7 +129,9 @@ frame to be a named DBC message (for generic DBC-tool interop), give the id as a
 message name (§1) — then it's already in your DBC and there's nothing to generate.
 
 _net change: blobly_net reads the five ids from the manifest's `# trace frames` rows and applies
-its built-in decoders. (Named ids also appear in `bus.dbc`, which it already loads.)
+its built-in decoders. The section's first row, `ident`, is not a frame: it is the manifest's
+identity, which the image reports on `op_ident` so the host can tell its manifest is this image's
+(telemetry.md "Identity"). (Named ids also appear in `bus.dbc`, which it already loads.)
 
 ## 3. Resolve the two manifest formats
 

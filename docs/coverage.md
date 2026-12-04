@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 55 | 6 | 4043 | 91.7% | 94.4% |
+| 55 | 6 | 4062 | 91.7% | 94.4% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -49,9 +49,9 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/someip/someip.v | 61 | 59 | 96.7% | 96.7% |
 | comm/telem/telem.v | 38 | 26 | 68.4% | 68.4% |
 | comm/trace/capture.v | 53 | 46 | 86.8% | 86.8% |
-| comm/trace/control.v | 36 | 36 | 100.0% | 100.0% |
-| comm/trace/module.v | 80 | 73 | 91.3% | 91.3% |
-| comm/trace/multicore.v | 31 | 28 | 90.3% | 90.3% |
+| comm/trace/control.v | 47 | 47 | 100.0% | 100.0% |
+| comm/trace/module.v | 87 | 80 | 92.0% | 92.0% |
+| comm/trace/multicore.v | 32 | 29 | 90.6% | 90.6% |
 | comm/trace/trace.v | 128 | 121 | 94.5% | 94.5% |
 | comm/uds/auth.v | 81 | 80 | 98.8% | 98.8% |
 | comm/uds/io_control.v | 52 | 50 | 96.2% | 96.2% |

@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 365 | 254 | 30 | 81 | 0 |
+| 366 | 255 | 30 | 81 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -362,6 +362,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-TRACE-008 | QM | test | covered | threadx-exec-hooks-capture (pending) |
 | REQ-TRACE-009 | QM | test | covered | control_test.v (pass), h755-two-core-dump (pending), multicore_dump_test.v (pass) |
 | REQ-TRACE-011 | QM | test | covered | module_test.v (pass), trace-correlation-silicon (pending), trace_test.v (pass) |
+| REQ-TRACE-012 | QM | test | verified | ident_test.v (pass), trace_ident_test.v (pass) |
 | REQ-TOPO-001 | QM | test | verified | model_test.v (pass) |
 | REQ-TOPO-002 | QM | test | verified | diag_format_test.v (pass), model_test.v (pass) |
 | REQ-TOPO-003 | QM | test | verified | dbc_test.v (pass), model_test.v (pass) |
@@ -732,6 +733,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-TRACE-008 | | | | | | | | | | | | | | | | | | | | | | · |
 | REQ-TRACE-009 | | | | | | | | | | | | | | | · | | | | ✓ | | | |
 | REQ-TRACE-011 | | | | | | | | | | | | | | | · | | | | ✓ | | | |
+| REQ-TRACE-012 | | | | | | | | | | | | | | | | | | | ✓ | | | |
 | REQ-TOPO-001 | | | | | | | | | | | | | | | | | | | ✓ | | | |
 | REQ-TOPO-002 | | | | | | | | | | | | | | | | | | | ✓ | | | |
 | REQ-TOPO-003 | | | | | | | | | | | | | | | | | | | ✓ | | | |
