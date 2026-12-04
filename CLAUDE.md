@@ -253,6 +253,15 @@ Note the
 host still fills absent manifest frame rows with 0x7E2..0x7E6 defaults (#252 item 2), so "no rows"
 does not yet read as "no trace" on the blobly_net side.
 
+**The manifest carries an identity the image reports** (REQ-TRACE-012): loom2v hashes the
+manifest's rows (FNV-1a 32, `manifest_ident`), writes it as the `ident,0x…,-` row at the head of
+`# trace frames`, and bakes it with the `# fb.handlers` row count into every trace runner
+(`set_ident` after the `TraceModule` init, all five shapes); `op_ident` (8) is answered by the
+module from any core mask, never by a ring. A manifest is a build artifact like the ELF: one
+generated before the image it is read with names lanes by the old numbering (domain after #434
+read "handler 3..32"), and only this makes that visible. `trace_ident_test.v` holds every
+committed trace example's manifest, ident row and runner to the same value.
+
 **Also gated now:** the STM32H7 cross builds — **every image, ThreadX and NetX Duo included** —
 in their own CI job: apt's `gcc-arm-none-eabi` plus `make deps` (all three sources, about ten
 seconds of cloning), then 16 images in a few minutes — 13 applications and the bootloaders of the three `[boot]` nodes (the loop visits 15 directories: `system_full/` and `system_io/` build their nodes). Two passes, generate-then-build: a

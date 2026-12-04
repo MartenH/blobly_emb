@@ -93,6 +93,7 @@ pub fn partition_can0(ch can.Channel, trace_chp can.Channel, sat_buf &trace.Trac
 	mut sat := unsafe { sat_buf }
 	mut tm := trace.new_module(u32(0x7e3), u32(0x7e5), 0, true,
 		trace.new_buffer(&g_bridge_trace_ring[0], 64, .ring, 50))
+	tm.set_ident(u32(0xc90e136c), 1) // op_ident: the manifest this image was generated with
 	mut cap := tm.capture(2, 500, origin_us)
 	unsafe {
 		cap.freeze = freeze // the system-wide freeze: this lane trips it, and honours it

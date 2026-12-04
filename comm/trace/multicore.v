@@ -45,6 +45,10 @@ pub fn (mut m TraceModule) on_cmd_multicore(f can.Frame, mut sat TraceBuffer, sa
 		b[i] = f.data[i]
 	}
 	c := decode_cmd(b)
+	if c.opcode == op_ident {
+		m.on_cmd(f) // node-wide: the owner answers it, and no ring of either core is touched
+		return false
+	}
 	// A (re)arm starts a new freeze GENERATION — but only one that ADDRESSES a core this runner
 	// generated: a mask naming neither core restarts nothing, and bumping for it would retire a
 	// notification a tripped core had just raised for a peer that has not looked yet (codex #271

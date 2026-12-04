@@ -13,6 +13,7 @@ pub const op_reset = u8(4) // clear + re-arm
 pub const op_set_push = u8(5) // configure the unsolicited push (reserved; no-op for now)
 pub const op_dump = u8(6) // stream the buffer out (caller does ISO-TP)
 pub const op_status = u8(7) // just report state
+pub const op_ident = u8(8) // report which manifest the image was generated with (node-wide)
 
 // Response result codes.
 pub const result_ok = u8(0)
@@ -111,6 +112,24 @@ pub fn decode_rsp(b [8]u8) Rsp {
 	}
 }
 
+// ident_rsp builds the answer to op_ident: b0 opcode echo | b1 result | b2-5 the manifest identity
+// (u32 LE) | b6-7 the manifest's handler-row count (u16 LE). The identity is loom2v's hash of the
+// manifest it wrote beside this image (its `ident` row), so a host holding another build's
+// manifest can say so instead of naming lanes from it; the count says how many handler ids the
+// image can record.
+pub fn ident_rsp(result u8, ident u32, handlers u16) [8]u8 {
+	mut b := [8]u8{}
+	b[0] = op_ident
+	b[1] = result
+	b[2] = u8(ident)
+	b[3] = u8(ident >> 8)
+	b[4] = u8(ident >> 16)
+	b[5] = u8(ident >> 24)
+	b[6] = u8(handlers)
+	b[7] = u8(handlers >> 8)
+	return b
+}
+
 // state_code maps a TraceBuffer state to the wire ordinal.
 fn state_code(s State) u8 {
 	return match s {
@@ -168,6 +187,9 @@ pub fn handle_cmd(mut tb TraceBuffer, c Cmd, core u8) ([8]u8, bool, bool) {
 			result = result_unsupported // push is config-driven today; runtime config TBD
 		}
 		op_status {}
+		op_ident {
+			result = result_unsupported // a ring has no manifest identity: the module answers it
+		}
 		else {
 			result = result_bad_opcode
 		}
