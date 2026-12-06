@@ -35,8 +35,8 @@ fn C.bulk_take(b voidptr, len &u32) int
 fn C.bulk_release(b voidptr, idx u32)
 fn C.bulk_overflows(b voidptr) u32
 
-fn C.mmap(addr voidptr, len usize, prot int, flags int, fd int, off i64) voidptr
-fn C.munmap(addr voidptr, len usize) int
+fn C.mmap(addr voidptr, len uint, prot int, flags int, fd int, off i64) voidptr
+fn C.munmap(addr voidptr, len uint) int
 fn C.fork() int
 fn C.waitpid(pid int, status &int, options int) int
 fn C._exit(code int)
@@ -51,7 +51,7 @@ const nbuf = u32(4)
 const sizes = [u32(64), 256, 1024, 4096]
 const run_ms = i64(1000)
 const lat_samples = 2000
-const region_bytes = usize(64 * 1024) // > BULK_BYTES(4, 4096)
+const region_bytes = uint(64 * 1024) // > BULK_BYTES(4, 4096)
 
 // classic CAN @ 500 kbit/s: a full 8-byte data frame is ~130 bit times with stuffing
 // headroom -> ~260 us per frame. ISO-TP carries 7 payload bytes per CF (6 in the FF).
@@ -76,7 +76,7 @@ fn bench_ring_throughput(bufsz u32, fill bool, cpu_a int, cpu_b int) {
 	// ends, so the producer's lifetime is synchronized with the measurement instead
 	// of guessed via slack — a delayed rendezvous can no longer leave the window
 	// half-empty while the child exits 'ok' (codex #216 r4)
-	stop := unsafe { voidptr(usize(b) + region_bytes - 4) }
+	stop := unsafe { voidptr(uint(b) + region_bytes - 4) }
 	pid := C.fork()
 	if pid < 0 {
 		panic('fork failed')

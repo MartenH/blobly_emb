@@ -92,14 +92,16 @@ fn wt_generate(name string, extra string) (int, string) {
 	return r.exit_code, r.output
 }
 
-// wear_report: the wear lines of a generator's output.
+// wear_report: the wear lines of a generator's output. A refusal is a panic, and the lines V prints
+// after its message (`     at: gen_wear.v:342 in ...`, `v hash:`) are not the report's.
 fn wear_report(out string) []string {
 	mut lines := []string{}
 	mut on := false
 	for l in out.split_into_lines() {
 		if l.contains('[nvm] wear') {
 			on = true
-		} else if on && !l.starts_with('loom2v:   ') && !l.starts_with('  ') {
+		} else if on && ((!l.starts_with('loom2v:   ') && !l.starts_with('  '))
+			|| l.trim_space().starts_with('at: ')) {
 			on = false
 		}
 		if on {
