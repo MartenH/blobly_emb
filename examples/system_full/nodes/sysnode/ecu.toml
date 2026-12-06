@@ -29,6 +29,16 @@ id        = 0x7E0
 detail_id = 0x7E1
 period_ms = 500
 
+# The CAN shell (comm/shell) on the comm thread, beside telemetry on the compute bus: the
+# platform's commands only (ps, bmc, stat, uptime, and nm, this being an NM node). Ids clear of
+# the domain's shell on the same bus (0x7F0..0x7F2). A shell over SOME/IP, as tcu's is, needs an
+# eth-only image for now: ecumodel refuses one beside CAN buses (docs/someip.md P3).
+[shell]
+bus = "can0"
+in  = 0x7F4
+out = 0x7F5
+fc  = 0x7F6
+
 # The diagnostic server (docs/diagnostics.md): UDS (ISO 14229) — [uds] — carried over ISO-TP — [isotp] —
 # on the ids system.toml allocates this node (diag = { req = 0x7A0, rsp = 0x7A8 }), on the compute
 # bus (can0) with its functional id. Its one signal (GwUptime) rides SOME/IP, not a DID, so its DIDs
