@@ -26,6 +26,14 @@ fd        = true
 bitrate   = 500000
 dbc       = "edge.dbc"
 
+# ... and on the edge bus: zone_a and the gateway's second NM instance (sysnode's [[nm_bus]]) report
+# in there, alive = 0x500 + node (sysnode 0x511, zone_a 0x513), so each edge node's NM frame says it
+# is alive, as compute's do.
+[bus.edge.nm]
+peers        = [0x500, 0x53F]
+msg_cycle_ms = 1000
+timeout_ms   = 3000
+
 # The telematics segment: SOME/IP over Ethernet. Its contract is a SERVICE (id + interface
 # version) the way a CAN bus's is a DBC, and — because there is no DBC — the EVENTS are declared
 # here too, as [[frame]]s further down (#245). Members answer at their own addresses, so each
@@ -405,8 +413,8 @@ trace = 3
 
 # chassis: an edge-bus ECU that is not on the bench — a declaration only (nodes/chassis/ecu.toml),
 # nothing is built; blobly_net restbus-simulates it (test/rx_faults.blobnet), as it does the tester
-# on compute, and breaks its frames on purpose to exercise zone_a's receive checks. No `nm`: edge
-# runs no NM cluster.
+# on compute, and breaks its frames on purpose to exercise zone_a's receive checks. No `nm`: a
+# declaration only, so not a member of edge's NM cluster.
 [[node]]
 name  = "chassis"
 ecu   = "nodes/chassis/ecu.toml"

@@ -570,13 +570,15 @@ never raw-forwarded — they translate.
   rejects directed per-frame route cycles across gateways before treating the route
   set as a firewall.
 
-### NM across a gateway needs one instance per cluster
+### NM across a gateway: one instance per cluster
 
-A gateway that is an NM member of two clusters needs **one NM state machine per
-bus**; today the schema/runtime accept a single `[nm]` and `checks.v` scopes a
-gateway to one bus. So per-bus NM on a gateway is an explicit P2 item
-(multi-instance NM generation). Until it lands, P2a/P2b scope NM to the gateway's
-primary bus; a two-cluster sleep-coordinating gateway waits on that generation.
+A gateway that is an NM member of two clusters runs **one NM state machine per
+bus**: `[nm]` on its primary (telemetry) bus and a `[[nm_bus]]` instance on each
+other route bus with a cluster, which sysgen lowers from system.toml
+([nm.md](nm.md) "A gateway on several clusters"). `checks.v` requires the primary
+bus to be a cluster too, the other bus to carry one of the gateway's routes (its
+comm thread opens a channel only there) and the gateway's alive id to land in that
+cluster's range. system_full runs it: sysnode reports in on compute and on edge.
 Cross-bus *sleep bridging* (wake on A wakes B) remains a later decision on top.
 
 ### Sub-phasing (signal route first — it is ordinary COM)

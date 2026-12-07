@@ -112,6 +112,35 @@ repeat_ms     = 200    # repeat-message phase after wake     (REQ-NM-007)
 wait_sleep_ms = 150    # prepare_bus_sleep grace period
 ```
 
+### A gateway on several clusters (`[[nm_bus]]`)
+
+A gateway whose other route bus is an NM cluster too runs one more `NmModule` per such bus, beside
+`[nm]`'s on the telemetry bus: `[nm].node` in that bus's cluster, its NM frames read in that bus's
+drain and its own sent on that bus's channel. sysgen writes one `[[nm_bus]]` per cluster from
+system.toml (`[bus.<name>.nm]`); the keys are `[nm]`'s, less `node` and `enabled`:
+
+```toml
+[[nm_bus]]
+bus   = "can1"         # a route bus of this gateway, not the telemetry bus    REQUIRED
+alive = 0x511          # an id (default: peers base + [nm].node)
+peers = [0x500, 0x53F]
+msg_cycle_ms = 1000
+timeout_ms   = 3000
+```
+
+`alive` is an id, never a DBC name: the DBC loom2v reads is the primary bus's. Its range is 11-bit,
+and a route onto that bus landing in it is refused, since every receiver there reads the range as NM.
+
+What the gateway sends onto that bus — a route's forward, a routed DoIP exchange — waits for that
+bus's instance to be awake, as a forward onto the telemetry bus waits for `[nm]`'s. A routed DoIP
+exchange there HOLDS the instance up while it is in flight (`hold`, the source the diagnostic
+server is for `[nm]`), so for an instance with `request = false` a tester reaching a node behind
+the gateway wakes that network. sysgen writes no `request`, so a generated gateway requests every
+cluster it is in from boot, as it requests `[nm]`'s; those networks sleep once `nm rel` releases
+them and the other members do. The `nm` shell command answers each instance on a line naming its
+bus, and `nm req` / `nm rel` act on all. Each cluster sleeps on its own: waking one does not wake
+the other (sleep bridging is not built).
+
 The legacy host path (`nm_can.Link`, a pull-model Transport binding) is configured per
 network as `[nm.<bus>]` (node_id/tx_id/rx_lo/rx_hi/...), which `cfg2v` turns into
 `gen.nm_<bus>_*` constants — both shapes coexist in one file (`[nm]` scalars are the module

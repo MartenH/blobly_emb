@@ -39,6 +39,7 @@ The sections of an ecu.toml. Only what the node declares is generated; every sec
 | `trace` | table → [`[trace]`](#ecu-trace) |  | — |  | the trace ring and its dump protocol (docs/telemetry.md) |
 | `shell` | table → [`[shell]`](#ecu-shell) |  | — |  | the command shell over CAN or SOME/IP |
 | `nm` | table → [`[nm]`](#ecu-nm) |  | — |  | network management: the module's endpoint bindings and timings |
+| `nm_bus` | array of tables → [`[[nm_bus]]`](#ecu-nm-bus) |  | — |  | a gateway's NM instance on another of its CAN buses' clusters |
 | `nvm` | table → [`[nvm]`](#ecu-nvm) |  | — |  | the NvM journal: persisted signals and its wear check (docs/nvm.md) |
 | `target` | table → [`[target]`](#ecu-target) |  | — |  | what the node is built for: host (absent), bare metal or ThreadX |
 | `someip` | table → [`[someip]`](#ecu-someip) |  | — |  | the SOME/IP service identity and static endpoints (docs/someip.md) |
@@ -176,6 +177,24 @@ The LEGACY per-network NM block (cfg2v's gen.nm_<bus>_* constants), beside the m
 | `timeout_ms` | integer |  | `0` |  | the NM timeout (ms) |
 | `repeat_ms` | integer |  | `0` |  | the repeat-message phase (ms) |
 | `wait_sleep_ms` | integer |  | `0` |  | the prepare-bus-sleep wait (ms) |
+
+<a id="ecu-nm-bus"></a>
+
+### `[[nm_bus]]`
+
+A gateway's NM instance on another of its route buses, beside [nm]'s on the telemetry bus: [nm].node in that bus's cluster, its frames read and sent on that bus. Needs [nm]. A routed DoIP exchange on the bus holds it awake.
+
+| key | type | required | default | allowed | description |
+|---|---|---|---|---|---|
+| `bus` | string | yes | — |  | the route bus ([bus.<name>]) the instance runs on; not the telemetry bus |
+| `pn` | integer |  | `0` |  | the partial networks this node requests there (bitmask) |
+| `request` | boolean |  | `true` |  | request that bus from boot |
+| `msg_cycle_ms` | integer |  | `100` |  | the NM message period while awake (ms) |
+| `timeout_ms` | integer |  | `300` |  | the NM timeout (ms) |
+| `repeat_ms` | integer |  | `200` |  | the repeat-message phase after a wake (ms) |
+| `wait_sleep_ms` | integer |  | `150` |  | the prepare-bus-sleep wait (ms) |
+| `alive` | CAN id or DBC message name |  | — |  | this node's NM frame id there (an id: a DBC name is refused); default peers lo + [nm].node |
+| `peers` | [lo, hi] of integers |  | `[0x500, 0x53F]` |  | [lo, hi] — that cluster's NM frame ids |
 
 <a id="ecu-nvm"></a>
 

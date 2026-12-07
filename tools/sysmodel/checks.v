@@ -123,6 +123,11 @@ fn check_partial_no_wiring(s System) []Issue {
 		if n.view.has_nm {
 			authored << 'a [nm]'
 		}
+		// sysgen writes a gateway's [[nm_bus]] from gateway_nm_memberships; an authored one would
+		// be a second instance on that bus, or a transmitter no membership check sees
+		if n.view.authored_nm_bus {
+			authored << 'a [[nm_bus]]'
+		}
 		// The lowering emits its own [someip], and the authored file is appended VERBATIM
 		// after it — two tables of the same name, which sysgen only discovers after syscheck
 		// has called the system valid. This is the migration path #245 itself creates.
@@ -187,8 +192,8 @@ fn check_dissolved_nodes(s System) []Issue {
 				continue
 			}
 			// gateway: every bus it names must be declared (each carries a route or
-			// its own signals); NM is scoped to the primary bus buses[0] below (a
-			// per-bus-NM gateway is a later P2 item, docs/multi-node.md).
+			// its own signals); [nm] runs on the primary bus and an instance per other
+			// cluster beside it (below, docs/multi-node.md).
 			mut seen_bus := map[string]bool{}
 			for bn in n.buses {
 				if seen_bus[bn] {
@@ -271,20 +276,54 @@ fn check_dissolved_nodes(s System) []Issue {
 					msg:      'gateway "${n.name}" is a bare-metal target — a route needs a comm bridge, which bare-metal has no runtime for (use a threadx or host target)'
 				}
 			}
-			// the generator emits ONE NM instance, scoped to the primary bus buses[0].
-			// A cluster on a SECONDARY bus would need a second NM instance (multi-instance
-			// NM is a later P2 item) — until then the gateway would route/transmit on the
-			// secondary network without participating in its sleep/wake. Reject it.
+			// a cluster on a SECONDARY bus gets an NM instance of its own ([[nm_bus]]), beside
+			// [nm] and on the channel the comm thread opens for that bus's routes
+			prim_nm := if pb := s.bus_by_name(gw_prim) { pb.has_nm_cluster } else { false }
 			for bn in n.buses {
 				if bn == gw_prim {
 					continue
 				}
 				sb := s.bus_by_name(bn) or { continue }
-				if sb.has_nm_cluster {
+				if !sb.has_nm_cluster {
+					continue
+				}
+				if !n.has_nm_alloc {
+					if n.view.is_threadx {
+						issues << Issue{
+							severity: .error
+							req:      'REQ-TOPO-004'
+							msg:      'gateway "${n.name}": a threadx member of NM-managed bus "${bn}" must allocate `nm` — generated without it, its forwards onto that bus would ignore coordinated sleep'
+						}
+					}
+					continue
+				}
+				if !prim_nm {
 					issues << Issue{
 						severity: .error
 						req:      'REQ-TOPO-004'
-						msg:      'gateway "${n.name}": secondary bus "${bn}" declares an NM cluster, but the generator emits only ONE NM instance (on the primary bus "${gw_prim}") — a per-bus-NM gateway is a later P2 item'
+						msg:      'gateway "${n.name}": bus "${bn}" declares an NM cluster but its primary bus "${gw_prim}" has none — the other clusters\' instances run beside [nm], which runs on the primary bus'
+					}
+				}
+				if !gateway_route_bus(s, n, bn) {
+					issues << Issue{
+						severity: .error
+						req:      'REQ-TOPO-004'
+						msg:      'gateway "${n.name}": bus "${bn}" declares an NM cluster but carries none of its routes — its comm thread opens no channel there to run that cluster\'s NM on'
+					}
+				}
+				alive := sb.nm_peers_lo + n.nm
+				if alive < sb.nm_peers_lo || alive > sb.nm_peers_hi {
+					issues << Issue{
+						severity: .error
+						req:      'REQ-TOPO-004'
+						msg:      'gateway "${n.name}": derived alive id 0x${alive.hex()} on bus "${bn}" (peers base + nm 0x${n.nm.hex()}) is outside its cluster range [0x${sb.nm_peers_lo.hex()},0x${sb.nm_peers_hi.hex()}]'
+					}
+				}
+				if sb.nm_peers_hi > 0x7ff || alive > 0x7ff {
+					issues << Issue{
+						severity: .error
+						req:      'REQ-TOPO-004'
+						msg:      'gateway "${n.name}": NM peer range/alive on bus "${bn}" exceeds 0x7ff (11-bit CAN) — the FDCAN backend masks id & 0x7ff'
 					}
 				}
 			}
@@ -390,6 +429,64 @@ fn can_bus_name(s System, n Node) string {
 		}
 	}
 	return if n.buses.len > 0 { n.buses[0] } else { '' }
+}
+
+// NmMembership: a cluster a node reports in on beside its own [nm] — its bus, its alive id there and
+// the cluster's range
+pub struct NmMembership {
+pub:
+	bus   string
+	alive u32
+	lo    u32
+	hi    u32
+}
+
+// gateway_nm_memberships: the clusters on a gateway's other CAN buses it runs an instance on
+// ([[nm_bus]], which sysgen writes from these) — the [nm] on its primary bus is its view's
+pub fn gateway_nm_memberships(s System, n Node) []NmMembership {
+	if !n.has_nm_alloc || !is_route_gateway(s, n.name) {
+		return []NmMembership{}
+	}
+	prim_name := can_bus_name(s, n)
+	prim := s.bus_by_name(prim_name) or { return []NmMembership{} }
+	if !prim.has_nm_cluster {
+		return []NmMembership{}
+	}
+	mut out := []NmMembership{}
+	for bn in n.buses {
+		if bn == prim_name {
+			continue
+		}
+		sb := s.bus_by_name(bn) or { continue }
+		if sb.kind == 'someip' || !sb.has_nm_cluster {
+			continue
+		}
+		out << NmMembership{
+			bus:   bn
+			alive: sb.nm_peers_lo + n.nm
+			lo:    sb.nm_peers_lo
+			hi:    sb.nm_peers_hi
+		}
+	}
+	return out
+}
+
+// gateway_route_bus reports whether gateway `n` carries traffic on bus `bn` — a route from or to
+// it, or a DoIP-routed node on it — so its comm thread opens a channel there.
+fn gateway_route_bus(s System, n Node, bn string) bool {
+	for r in s.routes {
+		if r.gateway == n.name && (r.from == bn || r.to == bn) {
+			return true
+		}
+	}
+	for rn in n.doip_routes {
+		if t := s.node_by_name(rn) {
+			if bn in t.buses {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 fn is_route_gateway(s System, name string) bool {

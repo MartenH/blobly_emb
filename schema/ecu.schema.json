@@ -10,6 +10,7 @@
     "trace": {"allOf": [{"$ref": "#/definitions/trace"}], "description": "the trace ring and its dump protocol (docs/telemetry.md)"},
     "shell": {"allOf": [{"$ref": "#/definitions/shell"}], "description": "the command shell over CAN or SOME/IP"},
     "nm": {"allOf": [{"$ref": "#/definitions/nm"}], "description": "network management: the module's endpoint bindings and timings"},
+    "nm_bus": {"type": "array", "items": {"$ref": "#/definitions/nm_bus"}, "description": "a gateway's NM instance on another of its CAN buses' clusters"},
     "nvm": {"allOf": [{"$ref": "#/definitions/nvm"}], "description": "the NvM journal: persisted signals and its wear check (docs/nvm.md)"},
     "target": {"allOf": [{"$ref": "#/definitions/target"}], "description": "what the node is built for: host (absent), bare metal or ThreadX"},
     "someip": {"allOf": [{"$ref": "#/definitions/someip"}], "description": "the SOME/IP service identity and static endpoints (docs/someip.md)"},
@@ -140,6 +141,24 @@
         "repeat_ms": {"type": "integer", "default": 0, "description": "the repeat-message phase (ms) Default: 0."},
         "wait_sleep_ms": {"type": "integer", "default": 0, "description": "the prepare-bus-sleep wait (ms) Default: 0."}
       },
+      "additionalProperties": false
+    },
+    "nm_bus": {
+      "title": "[[nm_bus]]",
+      "description": "A gateway's NM instance on another of its route buses, beside [nm]'s on the telemetry bus: [nm].node in that bus's cluster, its frames read and sent on that bus. Needs [nm]. A routed DoIP exchange on the bus holds it awake.",
+      "type": "object",
+      "properties": {
+        "bus": {"type": "string", "description": "the route bus ([bus.<name>]) the instance runs on; not the telemetry bus"},
+        "pn": {"type": "integer", "default": 0, "description": "the partial networks this node requests there (bitmask) Default: 0."},
+        "request": {"type": "boolean", "default": true, "description": "request that bus from boot Default: true."},
+        "msg_cycle_ms": {"type": "integer", "default": 100, "description": "the NM message period while awake (ms) Default: 100."},
+        "timeout_ms": {"type": "integer", "default": 300, "description": "the NM timeout (ms) Default: 300."},
+        "repeat_ms": {"type": "integer", "default": 200, "description": "the repeat-message phase after a wake (ms) Default: 200."},
+        "wait_sleep_ms": {"type": "integer", "default": 150, "description": "the prepare-bus-sleep wait (ms) Default: 150."},
+        "alive": {"type": ["integer", "string"], "description": "this node's NM frame id there (an id: a DBC name is refused); default peers lo + [nm].node"},
+        "peers": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2, "description": "[lo, hi] — that cluster's NM frame ids Default: [0x500, 0x53F]."}
+      },
+      "required": ["bus"],
       "additionalProperties": false
     },
     "nvm": {
