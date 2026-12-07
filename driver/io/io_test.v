@@ -107,7 +107,8 @@ fn test_active_low_is_logical_above_the_pad() {
 
 // @verifies REQ-IO-019
 // (value shape end to end. The continuous-scan + circular-DMA requirement is
-// hardware-only and bench-pending — a host mirror cannot exercise it.)
+// hardware-only, checked on the H755 by examples/h755_io_analog/bench_test.sh —
+// a host mirror cannot exercise it.)
 // ADC reads a full u16/u32 count from the mirror (not the gpio 0/1 contract);
 // last-good on a missing/garbage file, never blocks.
 fn test_adc_read_u16_and_last_good() {
@@ -127,7 +128,8 @@ fn test_adc_read_u16_and_last_good() {
 
 // @verifies REQ-IO-023
 // (duty value semantics — permille + clamp; the timer application itself is
-// hardware, bench-pending, not asserted here.)
+// hardware, checked on the H755 by examples/h755_io_analog/bench_test.sh, not
+// asserted here.)
 // PWM writes a duty permille, clamped above 1000; the mirror is logical.
 fn test_pwm_write_clamps_permille() {
 	dir := setup('pwm')

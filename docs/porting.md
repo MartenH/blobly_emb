@@ -58,16 +58,17 @@ graph TB
   PORT["can_port.h — the 8-function contract"]
   SEL["can_backend.c — build-time selector (-D macro)"]
   SOCK["can_socket.c\nSocketCAN / vcan (host, default)"]
+  FDC["can_fdcan.c\nSTM32 H7 FDCAN, M_CAN registers (no HAL)"]
   HAL["can_sthal.c\nSTM32 H7 FDCAN via ST HAL"]
   CIF["can_canif.c\nabove AUTOSAR CanIf (CDD)"]
-  RING["can_ring.h\nSPSC ring (ISR/indication -> tick)"]
+  RING["can_ring.h\nSPSC ring (RxIndication -> tick)"]
 
   BR --> PORT --> SEL
   SEL -->|default| SOCK
+  SEL -->|-DBLOB_CAN_FDCAN| FDC
   SEL -->|-DBLOB_CAN_STHAL| HAL
   SEL -->|-DBLOB_CAN_CANIF| CIF
   CIF -. RxIndication .-> RING --> CIF
-  HAL -. optional Rx IRQ .-> RING
 ```
 
 ### Picking a backend
@@ -79,6 +80,7 @@ so the examples and the blobly_net tests are unaffected.
 | Target | Build flag | Backend |
 |---|---|---|
 | host / sim (vcan) | *(none)* | `can_socket.c` — Linux SocketCAN |
+| STM32 H7 boards (`boards/*/board.mk`) | `-cflags '-DBLOB_CAN_FDCAN -I<CMSIS inc>'` | `can_fdcan.c` — FDCAN (Bosch M_CAN) at register level, no HAL |
 | STM32 H7, no AUTOSAR | `-cflags '-DBLOB_CAN_STHAL -I<ST HAL inc>'` | `can_sthal.c` — FDCAN via ST HAL |
 | AUTOSAR ECU (vendor BSW) | `-cflags '-DBLOB_CAN_CANIF -I<BSW inc>'` | `can_canif.c` — CanIf CDD |
 

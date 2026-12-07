@@ -103,9 +103,9 @@ A ThreadX node, such as `examples/system_full` sysnode on the H735:
    `[nm] request` defaults to true, so the node wakes its bus at boot. Then its loop starts: each pass waits up to 10 ticks (a
    received frame wakes it early).
 7. **The FB threads** run once every thread above them has blocked: the comm thread, the eth thread
-   (which shares its priority) and, on a node with `[[io.gpio]]`, the io thread just below it. Each
-   FB thread takes its restored values, initialises its fault reporting, registers its handlers and
-   dispatches every tick.
+   (which shares its priority) and, on a node with io points (`[[io.gpio]]`, `[[io.adc]]` or
+   `[[io.pwm]]`), the io thread just below it. Each FB thread takes its restored values, initialises
+   its fault reporting, registers its handlers and dispatches every tick.
 
 The eth thread runs once the comm thread blocks, since it has no time slice. No hardware watchdog
 runs anywhere in this sequence, and an exception (HardFault, NMI) hangs rather than resets: both

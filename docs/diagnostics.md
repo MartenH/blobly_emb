@@ -723,7 +723,7 @@ the result **before** debounce.
 
 The generated debounce runs in the Loom right after the handler, every dispatch, so no result is
 lost to a slower reader. What crosses to the fault memory is the debounced state plus **monotonic
-counters** (qualified fails, qualified passes, tests) in one IOC cell. The fault memory turns counter
+counters** (qualified fails, completed tests) in one IOC cell. The fault memory turns counter
 differences into occurrences, so nothing is lost across a slow read and no queue is needed. Enable
 conditions are evaluated on the producer: a fault whose condition is false stops counting.
 
@@ -778,7 +778,7 @@ period never taken as less than 50 ms (an interrupt-driven handler has none), so
 #### Snapshots (0x19 03 / 04)
 
 - **What a snapshot is**: the declared DIDs' values **at storage**, taken in the first owner pass
-  after the qualifying report, as AUTOSAR's Dem captures a freeze frame when it processes the event.
+  after the qualifying report.
   That is at most one owner-pass interval after the report, plus the passes' own execution time: the
   comm loop waits at most 10 ticks between passes on a target (10 ms at `tick_ms = 1`), one bridge
   pass (10 ms) on the host.

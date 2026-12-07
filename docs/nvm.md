@@ -402,8 +402,10 @@ Storage shape — SUPERSEDED. This section first proposed a SECOND journal
 instance with wider records (`rec_size` per instance) so one freeze frame is one
 atomic record, preferring it over chains. Chains have since been built, with the
 all-parts-or-previous mount rule that proposal worried about, so the decided shape
-is each DTC's whole entry as ONE chained value in this journal — atomic per value,
-so coherent — in [diagnostics.md](diagnostics.md) §3.3. The write
+is ONE status image for every DTC plus two snapshot blocks (A and B) per DTC with
+`freeze`, each one value in this journal (chained where it outgrows a record),
+atomic per value; no block the committed image claims is ever written or tombstoned,
+so every block it claims is whole — in [diagnostics.md](diagnostics.md) §3.3. The write
 pattern fits the engine as-is: event-driven appends at fault occurrence (the
 fault CAUSING the power loss is exactly what the append-CRC format survives),
 small counter updates, no cyclic traffic.
@@ -452,11 +454,12 @@ The full path for one signal:
    cell BEFORE the first dispatch — a restored value is indistinguishable from a
    computed one.
 6. **Write**: the generated wrapper (which already routes every signal write)
-   additionally stages the new value into the block's RAM-table slot and marks it
-   dirty — a seq-stamped latest-value slot, the xioc pattern, because it is the
+   additionally publishes the new value into the signal's staging IOC cell — the
+   wait-free triple buffer (`ioc_pub` over `boards/common/ioc.h`), because it is the
    same problem (single writer thread, single journal reader, never block, latest
-   wins). The COMM THREAD polls dirty flags on its idle path and appends records,
-   rate-limited; the FB thread never touches flash.
+   wins). The COMM THREAD reads a `"now"` signal's cell every pass and appends a
+   record when the value differs from the last one journalled, rate-limited (a
+   `"shutdown"` one waits for the flush); the FB thread never touches flash.
 7. **Flush/compact**: NM prepare-to-sleep journals all dirty blocks and is the
    designated compaction window where erase would otherwise stall a live core.
 

@@ -171,11 +171,14 @@ int board_io_pin_reserved(int port, int pin) {
 }
 
 /* board_io_pwm_map: pin -> (timer base, channel, AF number, timer kernel clock).
- * The driver (driver/io/io_stm32.c) programs the timer from this; a pad without a
- * mapping fails cfg (REQ-IO-022). DRY-CODED from the datasheet AF table, bench-
- * pending. Timer kernel clock: the APB timers run at 2x their APBx clock when the
- * APB prescaler is > 1 (this board's clock tree) — confirm the exact value on the
- * bench for a precise carrier. Extend the table as points need pads. */
+ * The driver (driver/io/io_stm32.c) programs the timer from this at blob_io_init; a
+ * pad without a mapping fails that init, a startup fault (REQ-IO-022). From the
+ * datasheet AF table: PE9 (TIM1_CH1) runs on silicon, checked by
+ * examples/h755_io_analog/bench_test.sh, and PB14 (TIM12_CH1, LD3) in system_full
+ * (emb#264); the other pads have not run. Timer kernel clock: the APB timers run at
+ * 2x their APBx clock when the APB prescaler is > 1 (this board's clock tree);
+ * bench_test.sh derives it from g_cpu_mhz and the RCC prescalers and checks TIM1's
+ * 20 kHz carrier. Extend the table as points need pads. */
 int board_io_pwm_map(int port, int pin, void **tim_base, int *chan, int *af, unsigned int *clk_hz) {
 	/* timer kernel clock = HCLK = SYSCLK/2 on this board's tree, tracked via the
 	 * achieved g_cpu_mhz (set only on PLL success). If bring-up degraded to HSI

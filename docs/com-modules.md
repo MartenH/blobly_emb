@@ -281,15 +281,16 @@ architecture (see [architecture.md](architecture.md), "The management plane"):
 
 | interaction                              | mechanism               | why                                            |
 |------------------------------------------|-------------------------|------------------------------------------------|
-| same-thread module↔module (ecum ↔ nm)    | **direct call**         | both state machines run on the mode thread — `nm.request()` / `nm.release()`, no framework |
-| cross-thread event / request             | **mode mailbox** (SPSC ring) | requests must *queue*: a sleep-request burst must not overwrite a shutdown command |
+| same-thread module↔module (shell ↔ nm)   | **direct call**         | both run on the comm thread — `nm.request()` / `nm.release()`, no framework |
+| cross-thread event / request             | **cell carrying an identity** | a sequence number the reader takes once; only an abort replaces an unacknowledged command, so a sleep request cannot overwrite a shutdown (`ecu/coordinator.v`) |
 | cross-thread state (NmState for FBs/telem)| **signal / IOC**        | latest-value is the semantics — and it can be a declared `[[signal]]` |
 | anything over the wire                    | **endpoint binding**    | frames, routed                                 |
 
-The `ComModule` on the comm thread is a module's **bus adapter**, not its brain:
-NM's `pdu` rx posts an indication to the mode mailbox and `produce` sends what
-the state machine decided; the state machine itself runs on the mode tick next
-to ECU state. Same split trace has — hooks record, the module serves the bus.
+The `ComModule` on the comm thread is a module's **bus adapter**; NM's carries its
+state machine too: `on_peers` feeds it the cluster's frames and `produce` ticks it
+and sends this node's NM frame when one is due, all on the comm thread
+(`comm/nm_can/module.v`). Trace keeps the split — hooks record, the module serves
+the bus.
 
 ## Why this is the fix, not another move
 

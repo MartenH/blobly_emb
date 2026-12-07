@@ -1,7 +1,13 @@
 # Signal ↔ IO — design
 
-> Status: DESIGN (2026-07-14). Requirements: `requirements/io.toml` (draft, deriving
-> from SYS-REQ-IO-001). Nothing is built; this page is the shape to argue with.
+> Status: GPIO, ADC and PWM points are built, for FBs on the io thread's core (P1–P3 below):
+> the `driver/io` port (host file mirror, STM32 registers), the generator
+> (`tools/loom2v/gen_io.v`), examples `io_gpio`, `io_adc`, `io_pwm`, `h755_io`,
+> `h755_io_analog` and `system_io`; all three run on the H755 (GPIO bench-verified in emb#150,
+> ADC and PWM checked by `examples/h755_io_analog/bench_test.sh`). What is marked
+> not built below — cross-core io, fan-out to several consumers, the watchdog checkpoint,
+> the io side of sleep and the transceiver port (P4), irq handlers (P5) — is still design.
+> Requirements: `requirements/io.toml` (draft, deriving from SYS-REQ-IO-001).
 > (AUTOSAR-comparison note: this is the territory IoHwAb + MCAL drivers occupy —
 > blobly's version is signal endpoints + the boards layer, no new abstraction.)
 
@@ -88,18 +94,20 @@ signal:
   (a single atomic load in the latest-value handoff), AND the type fits the
   kind — gpio: `bool`; adc: `u16`/`u32`; pwm: `u16`/`u32` (a `u8` cannot carry
   0..1000 permille, an `f32` has no defined digital-level meaning);
-- **transport is topology-derived, not chosen**: same-core consumer → `triple`;
-  cross-core consumer → `xioc` (the plain-store slot protocol) — exactly the
-  derivation ordinary signals already use, and for the recorded reason: triple
+- **transport is topology-derived, not chosen**: same-core consumer → `triple`.
+  Cross-core io is not built: an io signal whose other endpoint is a partition on
+  another core than `[io].core`, or in another image, is refused by ecucheck and by
+  the generator. The design gives a cross-core consumer `xioc` (the plain-store
+  slot protocol) — exactly the derivation ordinary signals already use, and for
+  the recorded reason: triple
   across H755 cores tore 162 reads before xioc replaced it, while `seqlock`
   retries under a saturating writer (not wait-free) and `double` tears when the
   reader is preempted across two publishes (docs/multicore-perf.md). An explicit
   `transport =` on an io-bound signal is a config error — the generator derives
   the only correct one per edge;
-- **periods harmonic**: every `period_ms` is at least the CONFIGURED tick —
-  `[target].tick_ms` when set, the 1 ms host tick otherwise (zero or negative
-  would make "fastest" divide-by-zero; a period under the tick is a cadence
-  the periodic thread cannot meet) — and a multiple of that tick, and
+- **periods harmonic**: every `period_ms` is at least 1 ms, the Loom tick (zero
+  or negative would make "fastest" divide-by-zero; it is not checked against
+  `[target].tick_ms`), and
   an integer multiple of the fastest configured io period — the io thread runs
   at the fastest and serves each point on its own multiple, so a non-divisible
   cadence (7 ms vs 10 ms) would silently publish off-spec; ecucheck rejects it
@@ -109,23 +117,29 @@ signal:
   cannot serve two contracts, and whichever configured last would silently win.
   The boards-layer pin table extends the same rule to PLATFORM-owned pads: an
   io point that names a pad the board has assigned to CAN, transceiver control,
-  or the ETH PHY fails the glue's compile-time check — ecucheck knows the
+  or the ETH PHY is refused by the driver when the point is declared at boot
+  (`board_io_pin_reserved`) — counted in `io_startup_faults`, and an output
+  refused there stops the ECU before application dispatch. ecucheck knows the
   config's pins, only the board knows which pads the platform already owns;
 - **PWM carriers are sane**: `freq_hz` must be positive (a zero carrier is a
   zero timer divisor) and a PWM `init` must be a valid permille (0..1000) —
   the clamp governs the signal path, but `init` reaches the pin through
-  `io_init()` before any signal exists; whether the frequency is ACHIEVABLE on the bound timer
-  is the boards layer's compile-time pin-table check, next to pin validity —
-  ecucheck knows config, the board knows silicon. That same check requires
-  points sharing one hardware timer to declare the SAME `freq_hz`: channels
+  `blob_io_init()` before any signal exists; whether the frequency is ACHIEVABLE on the bound timer
+  is checked by the driver at that init against the board's PWM map (`board_io_pwm_map`),
+  with the same outcome as a refused pad —
+  ecucheck knows config, the board knows silicon. That same check refuses
+  two points on one timer channel, and points sharing one hardware timer unless
+  they come out at the SAME carrier (prescaler and period): channels
   share the prescaler/period registers, so a second carrier would silently
   retune the first actuator.
 
-## Derived glue (the xcore_gen.h pattern, third use)
+## Derived glue
 
-The generator assigns each io point a channel index and emits `gen/io_gen.h` — the
-contract header the example's/boards' C glue compiles against. The V side never sees
-pins or peripherals:
+The generator assigns each io point a channel index and declares it in the generated
+code through `io.cfg` (channel, name, pin, direction, init, polarity, kind, and the kind's
+parameter: a PWM carrier, an ADC's full scale); the
+contract is the driver io port header, `driver/io/io_port.h`. The V side passes the pin
+name through and never touches pins or peripherals:
 
 - **The platform io thread owns every pin touch.** Peripheral registers belong to
   the platform partition — on the MPU target an application partition has no
@@ -160,8 +174,8 @@ pins or peripherals:
   GPIO write / PWM compare-register update, both near-free — **gated on
   freshness**: until the producing FB has published at least once, the io thread
   keeps applying the configured `init`, never the channel's zero-initialized
-  unread value (the host IOC API already reports freshness; the target slot
-  protocol grows the same bit when the target phase lands). The STARTUP gate needs
+  unread value (the host IOC API reports freshness, and the target's IOC cell an
+  ever-published flag, `ioc_get_ever`). The STARTUP gate needs
   nothing new: the existing acquire already distinguishes never-published
   (empty) from published, which is exactly the boot case. The WAKE re-arm is
   stronger — a triple-buffer acquire happily returns the retained pre-sleep
@@ -178,7 +192,7 @@ pins or peripherals:
   **Before the first publication** (startup, a disabled FB, a delayed first
   activation) the pin holds its configured `init` value — every output point
   declares one (`init = false` level, `init = 0` duty), established by
-  `io_init()` at DRIVER init, in the same board bring-up step that muxes the
+  `blob_io_init()` at DRIVER init, in the same board bring-up step that muxes the
   pin (configure the output register to `init` BEFORE switching the pin from
   its reset state to output mode — no reset-to-thread window, no glitch
   through a floating pin into an active-high actuator). The io thread starts
@@ -186,15 +200,15 @@ pins or peripherals:
 - **Startup ordering — inputs too**: the io thread publishes ONE initial sample
   of every input before application dispatch begins, so the first activation
   never reads an empty channel's zero as if it were a hardware sample. The
-  ADC's first-conversion wait is BOUNDED (a few conversion periods, config
-  const): a silent converter must not hang deterministic startup — on timeout
+  ADC's first-conversion wait is BOUNDED (a fixed spin count in the backend):
+  a silent converter must not hang deterministic startup — on timeout
   the io thread publishes NOTHING for that point (no fabricated sample: an
   all-zero DMA word is not a measurement, and REQ-IO-003 promises only real
   published samples), bumps a startup-fault counter, and lets the ECU start. "Observable" is
   defined bottom-up: the counter is always an exported symbol (SWD/bench
-  readable even on a services-less build), and rides telemetry/shell when
-  those are enabled — the requirement never silently depends on an optional
-  service. Consumers of the failed point see
+  readable even on a services-less build) — the requirement never silently
+  depends on an optional service; carrying it on telemetry or the shell is not
+  built. Consumers of the failed point see
   their port's declared default — an input point MAY declare `default = <v>`
   (the generated port field's initial value; absent means the type's zero,
   which for a 0-can-be-valid quantity is exactly why `default` exists)
@@ -204,8 +218,8 @@ pins or peripherals:
   path), so the degraded start is inside the requirement, not a violation the
   trace would miss. Same ordering rule the deterministic start-up chain already imposes
   (SYS-REQ-LIFE-001): platform first, app after.
-- The C implementations (`io_adc_read(ch)`, `io_gpio_read/write(ch)`,
-  `io_pwm_set(ch, permille)`) live behind a **driver io port** (`driver/io`,
+- The C implementations (`blob_io_adc_read(ch)`, `blob_io_gpio_read/write(ch)`,
+  `blob_io_pwm_write(ch, permille)`) live behind a **driver io port** (`driver/io`,
   the same seam as `driver/can`): a platform-independent port header with a
   host backend (the sim's file mirror) and target backends that own the
   registers, fed by the board's pin table. Generated code calls the port and
@@ -220,16 +234,17 @@ pins or peripherals:
   or a compiler that caches the load, can serve a torn or stale value through
   a perfectly aligned address.
 - **Management plane**: the io thread is a platform thread like the comm
-  thread, and joins the same choreography — it appears in the manifest and
-  trace by name, checkpoints the watchdog (a stuck io thread must not leave
-  stale actuator values behind a happily-fed watchdog), and takes the
-  quiesce/resume mode events: at sleep-entry it stops the free-running
+  thread — it appears in the manifest and trace by name. Not built: it is to
+  checkpoint the watchdog (a stuck io thread must not leave stale actuator
+  values behind a happily-fed watchdog; no watchdog runs, docs/lifecycle.md),
+  and to take the quiesce/resume mode events (P4): at sleep-entry it stops the free-running
   ADC/DMA, drives outputs to their `init` values, and parks; wake restarts
   the sampling before the app resumes (the NM/NvM in-sleep pattern;
   REQ-IO-009/015/016 make this choreography traceable evidence, not a hope).
 
 Pins are named in ecu.toml because an example is already board-specific (it selects
-`BOARD` in its Makefile); the glue C validates the pin table at compile time. If a
+`BOARD` in its Makefile); the driver checks each pin against the board's tables when the
+point is declared at boot. If a
 second board ever runs the same ecu.toml, pin mapping moves into the boards layer —
 a relocation, not a redesign.
 
@@ -257,7 +272,7 @@ transceiver's STB/EN, an Ethernet PHY's reset/power-down, a click board's CS. Th
 are NOT signals, never appear in `[[io.*]]`, and never reach the application. The
 boards layer owns the pin; the owning platform module owns the WHEN:
 
-- **CAN transceiver ← NM.** The transceiver mode pin follows the network state
+- **CAN transceiver ← NM** (P4, not built). The transceiver mode pin follows the network state
   machine: normal while awake, standby on bus_sleep, and (where wired) the
   transceiver's wake output is a wake source. Seam: a **driver-port call**
   (`blob_can_xcvr_mode(bus, mode)` in the CAN driver port, beside open/send/recv
@@ -274,7 +289,7 @@ boards layer owns the pin; the owning platform module owns the WHEN:
   a transceiver that powers up in normal mode must not stay awake while NM
   reports sleep). Nothing else touches it.
 - **Ethernet PHY ← the net stack.** NetX Duo's driver calls PHY hooks
-  (reset, link poll, power-down) that the boards layer provides. Same shape.
+  (reset, link poll; a power-down is not built) that the boards layer provides. Same shape.
 - Litmus test for which class a pin is: *would an FB ever read or write it?* If the
   answer needs the word "mode" or "power", it's a platform pin.
 
@@ -317,15 +332,17 @@ sim's documented cost of file transparency, not a violation the target can hit.
 
 ## Phasing (each rung gated; bench when silicon is back)
 
-1. **P1 — GPIO** in/out on the H755 (user LED + button are on-board: button →
-   CAN frame, shell → LED — observable with nothing but the bench). Model +
-   generator + `io_gen.h` + boards glue land here.
+1. **P1 — GPIO** in/out on the H755 ✅ (user LED + button are on-board: button →
+   LED and CAN frame — observable with nothing but the bench; examples/io_gpio,
+   examples/h755_io, bench-verified in emb#150). Model + generator + the
+   `driver/io` port + boards glue.
 2. **P2 — ADC** inputs ✅ (continuous-scan + circular-DMA latest-value, no timers —
    the free-running model above; the wait-free contract). `[[io.adc]]`, u16/u32
-   count, sim-proven (examples/io_adc); the H7 ADC1+DMA path is dry-coded,
-   bench-pending.
+   count, sim-proven (examples/io_adc); the H7 ADC1+DMA path runs on the H755
+   (examples/h755_io_analog, checked on the board by its `bench_test.sh`).
 3. **P3 — PWM** outputs ✅ (`[[io.pwm]]`, duty permille + freq_hz carrier; sim-proven
-   examples/io_pwm; the timer compare-register write is dry-coded, bench-pending).
+   examples/io_pwm; the timer compare-register write runs on the H755, checked by
+   the same `bench_test.sh`).
 4. **P4 — io lifecycle + NM transceiver port**: the transceiver port
    (`blob_can_xcvr_mode`) + wake source, AND the io side of sleep — io-thread
    quiesce/resume, outputs-to-init at sleep entry, ADC/DMA stop/restart, the

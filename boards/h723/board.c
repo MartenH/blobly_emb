@@ -178,7 +178,7 @@ __attribute__((weak)) void ETH_IRQHandler(void) {
 }
 
 /* board_io_pwm_map: pin -> (timer base, channel, AF number, timer kernel clock), same
- * contract as boards/h755zi (REQ-IO-022: a pad without a mapping fails cfg loudly). Timer
+ * contract as boards/h755zi (REQ-IO-022: a pad without a mapping fails blob_io_init). Timer
  * kernel clock on this tree: HPRE = /2 and both D2PPREx = /2, so every APB timer's kernel
  * clock is 2x APB = HCLK = SYSCLK/2. Only the LD3 pad is mapped so far — extend as points
  * need pads. LD3 bench-verified (system_full: 1 kHz carrier, duty follows the routed signal). */
