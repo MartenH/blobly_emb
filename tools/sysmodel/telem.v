@@ -906,14 +906,6 @@ fn check_telemetry_frames(s System) []Issue {
 					alive_ids[n.view.alive] = true
 				}
 			}
-			// a gateway reporting in here on a [[nm_bus]] instance (its alive is an id, never a binding)
-			for nm in gateway_nm_memberships(s, n) {
-				if nm.bus == bus.name {
-					lo = nm.lo
-					hi = nm.hi
-					have = true
-				}
-			}
 		}
 		if !have {
 			continue
