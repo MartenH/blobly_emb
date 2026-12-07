@@ -9,12 +9,12 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 55 | 6 | 4062 | 91.7% | 94.4% |
+| 55 | 6 | 4063 | 91.7% | 94.4% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
 | bcrypto/ed25519.v | 293 | 287 | 98.0% | 99.3% |
-| bcrypto/sha512.v | 65 | 65 | 100.0% | 100.0% |
+| bcrypto/sha512.v | 66 | 66 | 100.0% | 100.0% |
 | boot/boot.v | 38 | 37 | 97.4% | 97.4% |
 | boot/bufs/bufs.v | 6 | 6 | 100.0% | 100.0% |
 | boot/link.v | 3 | 0 | 0.0% | 100.0% |

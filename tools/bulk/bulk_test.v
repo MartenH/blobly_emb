@@ -33,8 +33,8 @@ fn C.bulk_ready(b voidptr) u32
 fn C.bulk_take(b voidptr, len &u32) int
 fn C.bulk_release(b voidptr, idx u32)
 
-fn C.mmap(addr voidptr, len usize, prot int, flags int, fd int, off i64) voidptr
-fn C.munmap(addr voidptr, len usize) int
+fn C.mmap(addr voidptr, len uint, prot int, flags int, fd int, off i64) voidptr
+fn C.munmap(addr voidptr, len uint) int
 fn C.fork() int
 fn C.waitpid(pid int, status &int, options int) int
 fn C._exit(code int)
@@ -42,7 +42,7 @@ fn C._exit(code int)
 const nbuf = u32(4)
 const bufsz = u32(256) // 64 u32 words per payload
 const words = int(bufsz / 4)
-const region_bytes = usize(8192) // > BULK_BYTES(4, 256) = 96 + 32 + 1024
+const region_bytes = uint(8192) // > BULK_BYTES(4, 256) = 96 + 32 + 1024
 
 __global (
 	g_region [8256]u8 // 8192 + 63 slack: region() rounds the base to the 32 B alignment
@@ -50,7 +50,7 @@ __global (
 )
 
 fn region() voidptr {
-	base := (usize(voidptr(&g_region[0])) + 31) & ~usize(31)
+	base := (uint(voidptr(&g_region[0])) + 31) & ~uint(31)
 	return voidptr(base)
 }
 

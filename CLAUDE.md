@@ -322,8 +322,8 @@ journal sectors 6 + 7, `boards/h735dk/bootmap.h`), its journal holding the 0x27 
 every node that performs 0x27 (or 0x29, whose failed proofs it counts too) declares `[nvm]` (docs/diagnostics.md §3.1); a bench H735 whose boot
 predates that map needs `make flash` (boot included) and sectors 6 + 7 erased once.
 
-**CI pins the V compiler, and it is V3**: the commit in `.v-version` (today master `5f7d4d0`, the newest
-commit with a vc bootstrap generated from it once vlang/v#30964 and #30972 had merged; vlang/v#30552,
+**CI pins the V compiler, and it is V3**: the commit in `.v-version` (today master `26dcf9e`, the V that
+MartenH/v-imgui is pinned to, with a vc bootstrap built with it; vlang/v#30552,
 in every pin since `0535623`, leaves the errno accessor to a `-target-libc-headers` target, where
 every master commit since vlang/v#30215 had declared it beside newlib's `int *` and none built the
 firmware), built from source with
