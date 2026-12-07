@@ -314,6 +314,13 @@ fn check_dissolved_nodes(s System) []Issue {
 						msg:      'gateway "${n.name}": derived alive id 0x${alive.hex()} on bus "${bn}" (peers base + nm 0x${n.nm.hex()}) is outside its cluster range [0x${sb.nm_peers_lo.hex()},0x${sb.nm_peers_hi.hex()}]'
 					}
 				}
+				if sb.nm_peers_hi > 0x7ff || alive > 0x7ff {
+					issues << Issue{
+						severity: .error
+						req:      'REQ-TOPO-004'
+						msg:      'gateway "${n.name}": NM peer range/alive on bus "${bn}" exceeds 0x7ff (11-bit CAN) — the FDCAN backend masks id & 0x7ff'
+					}
+				}
 			}
 			}
 		}
@@ -417,6 +424,46 @@ fn can_bus_name(s System, n Node) string {
 		}
 	}
 	return if n.buses.len > 0 { n.buses[0] } else { '' }
+}
+
+// NmMembership: a cluster a node reports in on beside its own [nm] — its bus, its alive id there and
+// the cluster's range
+pub struct NmMembership {
+pub:
+	bus   string
+	alive u32
+	lo    u32
+	hi    u32
+}
+
+// gateway_nm_memberships: the clusters on a gateway's other CAN buses it runs an instance on
+// ([[nm_bus]], which sysgen writes from these) — the [nm] on its primary bus is its view's
+pub fn gateway_nm_memberships(s System, n Node) []NmMembership {
+	if !n.has_nm_alloc || !is_route_gateway(s, n.name) {
+		return []NmMembership{}
+	}
+	prim_name := can_bus_name(s, n)
+	prim := s.bus_by_name(prim_name) or { return []NmMembership{} }
+	if !prim.has_nm_cluster {
+		return []NmMembership{}
+	}
+	mut out := []NmMembership{}
+	for bn in n.buses {
+		if bn == prim_name {
+			continue
+		}
+		sb := s.bus_by_name(bn) or { continue }
+		if sb.kind == 'someip' || !sb.has_nm_cluster {
+			continue
+		}
+		out << NmMembership{
+			bus:   bn
+			alive: sb.nm_peers_lo + n.nm
+			lo:    sb.nm_peers_lo
+			hi:    sb.nm_peers_hi
+		}
+	}
+	return out
 }
 
 // gateway_route_bus reports whether gateway `n` carries traffic on bus `bn` — a route from or to

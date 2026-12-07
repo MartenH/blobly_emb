@@ -708,6 +708,14 @@ fn check_telemetry_frames(s System) []Issue {
 				}
 			}
 		}
+		// a gateway's alive ids on its other clusters ([[nm_bus]])
+		for nm in gateway_nm_memberships(s, n) {
+			key := frame_key(nm.bus, nm.alive, false)
+			if _ := owner[key] {
+			} else {
+				owner[key] = 'the NM alive id of "${n.name}" on bus "${nm.bus}"'
+			}
+		}
 		// RESERVE each node's module RECEIVE ids: a frame transmitted at one of them
 		// is misrouted into the module (seeded, not reported — two listeners on one
 		// rx id is not itself a collision). A diag-only node's allocation too.
@@ -896,6 +904,14 @@ fn check_telemetry_frames(s System) []Issue {
 				have = true
 				if n.view.alive_from_binding {
 					alive_ids[n.view.alive] = true
+				}
+			}
+			// a gateway reporting in here on a [[nm_bus]] instance (its alive is an id, never a binding)
+			for nm in gateway_nm_memberships(s, n) {
+				if nm.bus == bus.name {
+					lo = nm.lo
+					hi = nm.hi
+					have = true
 				}
 			}
 		}

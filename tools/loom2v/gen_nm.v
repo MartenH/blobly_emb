@@ -51,12 +51,12 @@ mut:
 
 fn parse_nm(doc toml.Doc, dbc string) NmCfg {
 	mut t := parse_nm_primary(doc, dbc)
-	t.buses = parse_nm_buses(doc, dbc, t)
+	t.buses = parse_nm_buses(doc, t)
 	return t
 }
 
 // parse_nm_buses reads [[nm_bus]]: an instance per further cluster, [nm] required and on.
-fn parse_nm_buses(doc toml.Doc, dbc string, prim NmCfg) []NmBusCfg {
+fn parse_nm_buses(doc toml.Doc, prim NmCfg) []NmBusCfg {
 	arr := (doc.value_opt('nm_bus') or { return []NmBusCfg{} }).array()
 	if arr.len > 0 && !prim.on {
 		panic('loom2v: [[nm_bus]] needs [nm] — an instance on another bus takes [nm].node')
@@ -89,13 +89,14 @@ fn parse_nm_buses(doc toml.Doc, dbc string, prim NmCfg) []NmBusCfg {
 				panic('loom2v: [[nm_bus]] "${b.bus}": peers range is inverted (hi < lo)')
 			}
 		}
-		mut alive_dlc := u8(0)
-		for e in nm_can.endpoints {
-			if e.name == 'alive' {
-				alive_dlc = e.dlc
+		// an id: a DBC name would be looked up in the DBC loom2v reads, the primary bus's
+		b.alive_id = b.peers_lo + u32(prim.node)
+		if av := sm['alive'] {
+			if av is string {
+				panic('loom2v: [[nm_bus]] "${b.bus}": alive is an id — "${av}" would be looked up in the primary bus\'s DBC, not that bus\'s')
 			}
+			b.alive_id = u32(av.int())
 		}
-		b.alive_id = trace_binding(sm, 'alive', alive_dlc, b.peers_lo + u32(prim.node), dbc)
 		if out.any(it.bus == b.bus) {
 			panic('loom2v: [[nm_bus]] bus "${b.bus}" is listed more than once')
 		}
@@ -105,17 +106,39 @@ fn parse_nm_buses(doc toml.Doc, dbc string, prim NmCfg) []NmBusCfg {
 }
 
 // validate_nm_buses: each [[nm_bus]] is on a bus the comm thread drives besides its own — a route
-// or DoIP-route bus of this gateway — and never on [nm]'s
+// or DoIP-route bus of this gateway — and never on [nm]'s; its ids are 11-bit, its alive id is in
+// its range, and no forward onto that bus lands in the range, where every receiver reads NM
 fn validate_nm_buses(m Model) {
+	why := nm_buses_refusal(m)
+	if why != '' {
+		panic('loom2v: ${why}')
+	}
+}
+
+// nm_buses_refusal: the first [[nm_bus]] validate_nm_buses refuses, '' for none
+fn nm_buses_refusal(m Model) string {
 	extra := gateway_extra_buses(m)
 	for b in m.nm.buses {
 		if b.bus == m.telem.bus {
-			panic('loom2v: [[nm_bus]] bus "${b.bus}" is the telemetry bus, where [nm] runs')
+			return '[[nm_bus]] bus "${b.bus}" is the telemetry bus, where [nm] runs'
 		}
 		if b.bus !in extra {
-			panic('loom2v: [[nm_bus]] bus "${b.bus}" is not a bus this gateway routes on — the comm thread opens a channel only for its route buses (${extra})')
+			return '[[nm_bus]] bus "${b.bus}" is not a bus this gateway routes on — the comm thread opens a channel only for its route buses (${extra})'
+		}
+		if b.peers_hi > 0x7FF {
+			return '[[nm_bus]] "${b.bus}": peers [0x${b.peers_lo.hex()}, 0x${b.peers_hi.hex()}] exceed 0x7ff — NM frames are 11-bit'
+		}
+		if b.alive_id < b.peers_lo || b.alive_id > b.peers_hi {
+			return '[[nm_bus]] "${b.bus}": alive 0x${b.alive_id.hex()} is outside its peers [0x${b.peers_lo.hex()}, 0x${b.peers_hi.hex()}]'
+		}
+		for r in m.routes {
+			if r.to_bus == b.bus && !r.to_ext && u32(r.to_id) >= b.peers_lo
+				&& u32(r.to_id) <= b.peers_hi {
+				return 'route ${r.from_bus} 0x${r.from_id.hex()} -> ${r.to_bus} 0x${r.to_id.hex()} lands in [[nm_bus]] "${b.bus}"\'s peer range [0x${b.peers_lo.hex()}, 0x${b.peers_hi.hex()}] — every NM receiver there would read it as an alive frame'
+			}
 		}
 	}
+	return ''
 }
 
 // nm_var: the instance's global

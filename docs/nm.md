@@ -122,18 +122,24 @@ system.toml (`[bus.<name>.nm]`); the keys are `[nm]`'s, less `node` and `enabled
 ```toml
 [[nm_bus]]
 bus   = "can1"         # a route bus of this gateway, not the telemetry bus    REQUIRED
-alive = 0x511          # default: peers base + [nm].node
+alive = 0x511          # an id (default: peers base + [nm].node)
 peers = [0x500, 0x53F]
 msg_cycle_ms = 1000
 timeout_ms   = 3000
 ```
 
+`alive` is an id, never a DBC name: the DBC loom2v reads is the primary bus's. Its range is 11-bit,
+and a route onto that bus landing in it is refused, since every receiver there reads the range as NM.
+
 What the gateway sends onto that bus — a route's forward, a routed DoIP exchange — waits for that
 bus's instance to be awake, as a forward onto the telemetry bus waits for `[nm]`'s. A routed DoIP
 exchange there HOLDS the instance up while it is in flight (`hold`, the source the diagnostic
-server is for `[nm]`), so a tester reaching a node behind the gateway wakes that network. The `nm`
-shell command answers each instance on a line naming its bus, and `nm req` / `nm rel` act on all.
-Each cluster sleeps on its own: waking one does not wake the other (sleep bridging is not built).
+server is for `[nm]`), so for an instance with `request = false` a tester reaching a node behind
+the gateway wakes that network. sysgen writes no `request`, so a generated gateway requests every
+cluster it is in from boot, as it requests `[nm]`'s; those networks sleep once `nm rel` releases
+them and the other members do. The `nm` shell command answers each instance on a line naming its
+bus, and `nm req` / `nm rel` act on all. Each cluster sleeps on its own: waking one does not wake
+the other (sleep bridging is not built).
 
 The legacy host path (`nm_can.Link`, a pull-model Transport binding) is configured per
 network as `[nm.<bus>]` (node_id/tx_id/rx_lo/rx_hi/...), which `cfg2v` turns into

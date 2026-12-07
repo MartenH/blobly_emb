@@ -155,7 +155,7 @@
         "timeout_ms": {"type": "integer", "default": 300, "description": "the NM timeout (ms) Default: 300."},
         "repeat_ms": {"type": "integer", "default": 200, "description": "the repeat-message phase after a wake (ms) Default: 200."},
         "wait_sleep_ms": {"type": "integer", "default": 150, "description": "the prepare-bus-sleep wait (ms) Default: 150."},
-        "alive": {"type": ["integer", "string"], "description": "this node's NM frame there (DBC name or id); default peers lo + [nm].node"},
+        "alive": {"type": ["integer", "string"], "description": "this node's NM frame id there (an id: a DBC name is refused); default peers lo + [nm].node"},
         "peers": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2, "description": "[lo, hi] — that cluster's NM frame ids Default: [0x500, 0x53F]."}
       },
       "required": ["bus"],

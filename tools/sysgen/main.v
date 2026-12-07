@@ -460,29 +460,24 @@ fn generate_gateway_node(sys sysmodel.System, node sysmodel.Node, authored strin
 			b << 'enabled = false'
 		}
 		// each other CAN bus with a cluster: an instance of its own on that bus's channel
-		if prim.has_nm_cluster {
-			for bn in node.buses {
-				sb := sys.bus_by_name(bn) or { continue }
-				if bn == prim_name || sb.kind == 'someip' || !sb.has_nm_cluster {
-					continue
-				}
-				b << ''
-				b << '[[nm_bus]]'
-				b << 'bus   = "${sb.interface}"'
-				b << 'alive = 0x${(sb.nm_peers_lo + node.nm).hex()}'
-				b << 'peers = [0x${sb.nm_peers_lo.hex()}, 0x${sb.nm_peers_hi.hex()}]'
-				if sb.nm_msg_cycle_ms > 0 {
-					b << 'msg_cycle_ms = ${sb.nm_msg_cycle_ms}'
-				}
-				if sb.nm_timeout_ms > 0 {
-					b << 'timeout_ms = ${sb.nm_timeout_ms}'
-				}
-				if sb.nm_repeat_ms > 0 {
-					b << 'repeat_ms = ${sb.nm_repeat_ms}'
-				}
-				if sb.nm_wait_sleep_ms > 0 {
-					b << 'wait_sleep_ms = ${sb.nm_wait_sleep_ms}'
-				}
+		for nm in sysmodel.gateway_nm_memberships(sys, node) {
+			sb := sys.bus_by_name(nm.bus) or { continue }
+			b << ''
+			b << '[[nm_bus]]'
+			b << 'bus   = "${sb.interface}"'
+			b << 'alive = 0x${nm.alive.hex()}'
+			b << 'peers = [0x${nm.lo.hex()}, 0x${nm.hi.hex()}]'
+			if sb.nm_msg_cycle_ms > 0 {
+				b << 'msg_cycle_ms = ${sb.nm_msg_cycle_ms}'
+			}
+			if sb.nm_timeout_ms > 0 {
+				b << 'timeout_ms = ${sb.nm_timeout_ms}'
+			}
+			if sb.nm_repeat_ms > 0 {
+				b << 'repeat_ms = ${sb.nm_repeat_ms}'
+			}
+			if sb.nm_wait_sleep_ms > 0 {
+				b << 'wait_sleep_ms = ${sb.nm_wait_sleep_ms}'
 			}
 		}
 	}

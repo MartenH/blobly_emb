@@ -193,7 +193,7 @@ A gateway's NM instance on another of its route buses, beside [nm]'s on the tele
 | `timeout_ms` | integer |  | `300` |  | the NM timeout (ms) |
 | `repeat_ms` | integer |  | `200` |  | the repeat-message phase after a wake (ms) |
 | `wait_sleep_ms` | integer |  | `150` |  | the prepare-bus-sleep wait (ms) |
-| `alive` | CAN id or DBC message name |  | — |  | this node's NM frame there (DBC name or id); default peers lo + [nm].node |
+| `alive` | CAN id or DBC message name |  | — |  | this node's NM frame id there (an id: a DBC name is refused); default peers lo + [nm].node |
 | `peers` | [lo, hi] of integers |  | `[0x500, 0x53F]` |  | [lo, hi] — that cluster's NM frame ids |
 
 <a id="ecu-nvm"></a>

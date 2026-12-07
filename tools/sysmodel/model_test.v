@@ -3595,7 +3595,18 @@ fn secondary_nm_issues(s System) []string {
 // REQ-TOPO-004: a gateway's SECONDARY bus may declare an NM cluster — sysgen gives it an instance
 // of its own ([[nm_bus]]) on the route bus's channel.
 fn test_gateway_secondary_nm_cluster_accepted() {
-	assert secondary_nm_issues(gw_two_clusters()) == []
+	s := gw_two_clusters()
+	assert secondary_nm_issues(s) == []
+	// the membership sysgen writes as [[nm_bus]] and syscheck holds the bus's frames to
+	assert gateway_nm_memberships(s, s.nodes[0]) == [
+		NmMembership{
+			bus:   'edge'
+			alive: 0x600 + s.nodes[0].nm
+			lo:    0x600
+			hi:    0x63f
+		},
+	]
+	assert gateway_nm_memberships(s, s.nodes[1]) == [] // a leaf: its one cluster is its [nm]
 }
 
 // ... on a bus it routes on, with its primary bus a cluster too, and its alive id in range

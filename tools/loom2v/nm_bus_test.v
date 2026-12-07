@@ -122,3 +122,19 @@ fn test_nm_bus_is_parsed_beside_nm() {
 	assert b.alive_id == 0x611 // peers lo + [nm].node
 	assert b.cycle_ms == 1000 && b.timeout_ms == 300 && b.request
 }
+
+fn test_an_instance_is_refused_what_its_receivers_would_misread() {
+	mut m := two_cluster_gateway()
+	assert nm_buses_refusal(m) == ''
+	m.routes[0].to_id = 0x620 // a forward onto can1 inside its peer range
+	assert nm_buses_refusal(m).contains("lands in [[nm_bus]] \"can1\"'s peer range")
+	m = two_cluster_gateway()
+	m.nm.buses[0].alive_id = 0x511 // [nm]'s, not inside can1's range
+	assert nm_buses_refusal(m).contains('alive 0x511 is outside its peers')
+	m = two_cluster_gateway()
+	m.nm.buses[0].peers_hi = 0x83F
+	assert nm_buses_refusal(m).contains('exceed 0x7ff')
+	m = two_cluster_gateway()
+	m.nm.buses[0].bus = 'can0'
+	assert nm_buses_refusal(m).contains('is the telemetry bus')
+}

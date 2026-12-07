@@ -134,7 +134,7 @@ fn ecu_schema() Schema {
 			k('timeout_ms', .int).d('300').doc('the NM timeout (ms)'),
 			k('repeat_ms', .int).d('200').doc('the repeat-message phase after a wake (ms)'),
 			k('wait_sleep_ms', .int).d('150').doc('the prepare-bus-sleep wait (ms)'),
-			k('alive', .id).doc("this node's NM frame there (DBC name or id); default peers lo + [nm].node"),
+			k('alive', .id).doc("this node's NM frame id there (an id: a DBC name is refused); default peers lo + [nm].node"),
 			k('peers', .id_range).d('[0x500, 0x53F]').doc("[lo, hi] — that cluster's NM frame ids"),
 		]),
 		tbl('nm_net', '[nm.*]', "The LEGACY per-network NM block (cfg2v's gen.nm_<bus>_* constants), beside the module bindings of [nm].", [
