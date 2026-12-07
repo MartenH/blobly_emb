@@ -4,7 +4,7 @@
 
 It runs on **four boards** across **two CAN buses + Ethernet**:
 
-- **`sysnode`** (STM32H735G-DK) — the **gateway**, routing signals `compute` ↔ `edge`; also a member of the `tel` SOME/IP segment (its `GwStatus` event) and its diagnostic server over **DoIP**, at `192.168.77.50` — declared in `system.toml`, not in the node.
+- **`sysnode`** (STM32H735G-DK) — the **gateway**, routing signals `compute` ↔ `edge`; also a member of the `tel` SOME/IP segment (its `GwStatus` event) and its diagnostic server over **DoIP**, at `192.168.77.50` — declared in `system.toml`, not in the node — with a **CAN shell** on `compute`.
 - **`domain`** (NUCLEO-H755ZI-Q) — **dual-core** powertrain: a CM7 control loop + a **CM4 satellite** (`domain_m4`), with **NvM** persistence, cross-core **bulk** transfer, cross-core **CpuLoad**, a **two-core trace**, and a **CAN shell**.
 - **`zone_a`** (NUCLEO-H723ZG) — the edge zone ECU: a node-local FB pipeline **and physical GPIO**.
 - **`tcu`** (NUCLEO-H723ZG) — the telematics/connectivity node: **SOME/IP-over-Ethernet** (silicon-validated).
@@ -22,6 +22,7 @@ It runs on **four boards** across **two CAN buses + Ethernet**:
 | Cross-core **signals both ways**: the CM4's `TorqueEstimate` up into the CM7 loop; down to the CM4 a protected `DynCmd` (checked by the CM7 comm thread, with its receive status), `HostLedLevel` (read on both cores) and `PtState` (a CM7 FB output), reported back as `DynEcho` / `DynLed` / `DynPt` | `domain` + `domain_m4` | ✅ bench 2026-11-06: `test/xcore_domain.lua` 14/14 on the H755 (both banks flashed from one build), the parameter, the CM4's persisted `DynKept`, its fault and its live DID among them |
 | Two-core **trace** (thread/ISR/FB, one timeline) | `domain` | ✅ |
 | CAN **shell** (`bulkperf`, `ps`, `bmc`) | `domain` | ✅ |
+| CAN **shell** on the gateway (`ps`, `bmc`, `stat`, `nm`, `uptime`; compute bus 0x7F4 in / 0x7F5 out / 0x7F6 fc) | `sysnode` | ✅ bench 2026-12-06: `test/shell_sysnode.lua` (help, uptime, nm, ps over the CANsub) |
 | **Load FBs**: 20 FBs on the CM7 and 10 on the CM4 pass a hop count from `HostLedLevel` along a chain that stays on one core, goes down to the CM4 twice and comes back up three times, and leaves on five frames (`LoadOutA..E`, 0x140–0x144) — signals flowing for the per-core load `ps` prints | `domain` + `domain_m4` | ✅ (`test/load_fbs.lua`; busy CM7 10.3 %, CM4 15.2 % with its ART cache on, 46.3 % off) |
 | Network Management (coordinated sleep/wake + NvM flush) | `compute` bus | ✅ |
 | Node-local FB→FB signalling (intra-thread cell) | `zone_a` | ✅ |
@@ -40,7 +41,7 @@ It runs on **four boards** across **two CAN buses + Ethernet**:
 
 | Node | Hardware | Role | Bus | In `system.toml`? |
 |---|---|---|---|---|
-| `sysnode` | STM32H735G-DK | Gateway: routes 4 signals `compute` ↔ `edge`; publishes `GwStatus` on `tel`; DoIP entity `0x07A0` at `192.168.77.50` | `compute` (can0/FDCAN1), `edge` (can1/FDCAN2), `tel` (Ethernet) | ✅ |
+| `sysnode` | STM32H735G-DK | Gateway: routes 4 signals `compute` ↔ `edge`; publishes `GwStatus` on `tel`; DoIP entity `0x07A0` at `192.168.77.50`; CAN shell | `compute` (can0/FDCAN1), `edge` (can1/FDCAN2), `tel` (Ethernet) | ✅ |
 | `domain` | NUCLEO-H755ZI-Q (CM7) | Powertrain + persistence + AMP owner; NvM, bulk, trace, shell | `compute` (can0) | ✅ |
 | `domain_m4` | …the H755's **CM4** | `domain`'s co-processor **satellite** (bulk producer + CpuLoad; `DynamicsModel` reads `DynCmd`, `HostLedLevel`, `PtState` and the `DynLedCap` parameter from the CM7 and writes `TorqueEstimate`, `DynEcho`, `DynLed`, `DynPt`, and the persisted `DynKept` with its echo `DynKeptOut`, and tests the `DynCmdRejected` fault); a `[[partition]] image=`, flashed to flash **bank 2** (`0x08100000`) | — (built by `domain`'s gen) | — (a satellite, not a node) |
 | `zone_a` | NUCLEO-H723ZG | Front zone: sensor→limiter FB pipeline + **physical GPIO + PWM**; checks `chassis`'s protected `SafetyCmd` (R5) | `edge` (can1) | ✅ |
