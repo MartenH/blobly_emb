@@ -123,6 +123,11 @@ fn check_partial_no_wiring(s System) []Issue {
 		if n.view.has_nm {
 			authored << 'a [nm]'
 		}
+		// sysgen writes a gateway's [[nm_bus]] from gateway_nm_memberships; an authored one would
+		// be a second instance on that bus, or a transmitter no membership check sees
+		if n.view.authored_nm_bus {
+			authored << 'a [[nm_bus]]'
+		}
 		// The lowering emits its own [someip], and the authored file is appended VERBATIM
 		// after it — two tables of the same name, which sysgen only discovers after syscheck
 		// has called the system valid. This is the migration path #245 itself creates.

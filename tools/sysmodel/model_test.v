@@ -3731,6 +3731,14 @@ fn test_dissolved_partial_authors_route() {
 		&& it.contains('[[route]]'))
 }
 
+// REQ-TOPO-005: so is an [[nm_bus]] authored in a partial — sysgen writes the gateway's own.
+fn test_dissolved_partial_authors_nm_bus() {
+	mut s := clean_dissolved()
+	s.nodes[0].view.authored_nm_bus = true
+	assert issue_msgs(validate_system_gen(s)).any(it.contains('authors bus wiring')
+		&& it.contains('[[nm_bus]]'))
+}
+
 // REQ-TOPO-005: a partial node that authors bus wiring (bypasses the checks).
 fn test_dissolved_partial_authors_wiring() {
 	mut s := clean_dissolved()

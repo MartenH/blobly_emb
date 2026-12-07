@@ -504,6 +504,7 @@ pub mut:
 	routine_errors   []string
 	authored_frames  bool
 	authored_routes  bool
+	authored_nm_bus  bool // an [[nm_bus]]: sysgen writes a gateway's from its system memberships
 }
 
 // System — the whole parsed system.toml plus each node's loaded view.
@@ -1173,6 +1174,9 @@ pub fn parse_node_view(doc toml.Doc) NodeView {
 		}
 	}
 	v.authored_routes = v.has_route
+	if nv := doc.value_opt('nm_bus') {
+		v.authored_nm_bus = nv.array().len > 0
+	}
 	// [[fb]] handlers' reads/writes = the node's signal intent, attributed to the
 	// partition hosting each FB (thread -> partition). The generator derives the
 	// tx/rx wiring from these + each SysSignal's producer.
