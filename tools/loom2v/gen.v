@@ -665,11 +665,12 @@ fn gateway_extra_buses(m Model) []string {
 // raw_ident routes reach here (parse-time + emit-time guards), so the layouts are identical.
 fn gateway_forward_arms(m Model, src_bus string) []string {
 	mut out := []string{}
-	// NM gate: a gateway with NM enabled must stay SILENT on its MANAGED bus while asleep — a
-	// forward is a TX, so it obeys the same REQ-COM-007 rule as every cyclic producer. NM runs on
+	// NM gate: a gateway with NM enabled must stay SILENT on a MANAGED bus while asleep — a
+	// forward is a TX, so it obeys the same REQ-COM-007 rule as every cyclic producer. [nm] runs on
 	// the comm thread's own channel `ch`, opened on m.telem.bus (the `[nm].bus` field is only a
-	// manifest label), so the gate applies ONLY to a forward whose DESTINATION is m.telem.bus; a
-	// route to any other bus is untouched (that bus is not in this node's NM cluster).
+	// manifest label), and a [[nm_bus]] instance on its route bus's channel, so the gate applies to a
+	// forward whose DESTINATION is one of those buses (nm_route_gate); a route to any other bus is
+	// untouched (that bus is in none of this node's NM clusters).
 	// Forwards are REACTIVE (they fire only on an arriving source frame) and run inside the Rx
 	// drain, before this pass's g_nm.produce(); we gate on the COMMITTED state (g_nm.awake())
 	// rather than restructure the drain into a post-tick forward FIFO. In a coordinated sleep the
@@ -679,7 +680,7 @@ fn gateway_forward_arms(m Model, src_bus string) []string {
 		if r.from_bus != src_bus {
 			continue
 		}
-		route_gate := if m.nm.on && r.to_bus == m.telem.bus { 'g_nm.awake() && ' } else { '' }
+		route_gate := nm_route_gate(m, r.to_bus)
 		dst := gw_var(r.to_bus, m.telem.bus)
 		out << '\t\t\tif rx.id == u32(0x${r.from_id.hex()}) && rx.len == ${r.from_dlc} && rx.ext == ${r.from_ext} { // route ${r.signal}: ${r.from_bus} -> ${r.to_bus} 0x${r.to_id.hex()}'
 		out << '\t\t\t\tmut ff := can.Frame{'
@@ -1899,6 +1900,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	m.xdown_total = xd.total
 	fault_xcore_derive(mut m)
 	validate_signal_routes_model(m, doc)
+	validate_nm_buses(m)
 	validate_uds(m)
 	validate_live_dids(m)
 	validate_io_controls(m)
@@ -3343,6 +3345,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 						for b in gw_extra {
 							glue << '\t\tfor ${doip_route_gate(m, b)}ch_${snake(b)}.recv(mut rx) { // route bus ${b}'
 							glue << doip_route_arm(m, b)
+							glue << nm_bus_rx_arm(m, b)
 							glue << gateway_forward_arms(m, b)
 							glue << '\t\t}'
 						}
@@ -6587,6 +6590,11 @@ fn diag_ids_refused(m Model, dbc string, bus string, table string, ext bool, ids
 		}
 		if m.nm.on && nm_bus == bus && ((id >= m.nm.peers_lo && id <= m.nm.peers_hi) || id == m.nm.alive_id) {
 			panic('${what} in the [nm] peer range / alive id on bus "${bus}"')
+		}
+		if nb := nm_bus_on(m, bus) {
+			if (id >= nb.peers_lo && id <= nb.peers_hi) || id == nb.alive_id {
+				panic('${what} in the [[nm_bus]] peer range / alive id on bus "${bus}"')
+			}
 		}
 		if m.shell.on && !shell_on_eth(m) && shell_bus == bus
 			&& (id == m.shell.in_id || id == m.shell.fc_id || id == m.shell.out_id) {

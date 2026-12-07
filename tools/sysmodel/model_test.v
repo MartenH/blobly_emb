@@ -3553,10 +3553,8 @@ fn test_route_dest_multiplexed_rejected() {
 	assert issue_msgs(validate_system_gen(s)).any(it.contains('multiplexed')), issue_msgs(validate_system_gen(s)).str()
 }
 
-// REQ-TOPO-004 (codex #164 r2): a gateway whose SECONDARY bus declares an NM
-// cluster is rejected — the generator emits only one NM instance (primary bus);
-// multi-instance NM is a later P2 item.
-fn test_gateway_secondary_nm_cluster_rejected() {
+// gw_two_clusters: gateway `a` routing compute -> edge, both buses NM clusters, zone a member of edge
+fn gw_two_clusters() System {
 	mut s := clean_dissolved()
 	s.buses << Bus{
 		name:           'edge'
@@ -3565,7 +3563,7 @@ fn test_gateway_secondary_nm_cluster_rejected() {
 		nm_peers_lo:    0x600
 		nm_peers_hi:    0x63f
 	}
-	s.nodes[0].buses = ['compute', 'edge'] // gateway; edge (secondary) has a cluster
+	s.nodes[0].buses = ['compute', 'edge']
 	s.nodes << Node{
 		name:         'zone'
 		buses:        ['edge']
@@ -3574,7 +3572,11 @@ fn test_gateway_secondary_nm_cluster_rejected() {
 		nm_alloc_ok:  true
 		trace:        4
 		view:         NodeView{
-			fb_reads: ['Speed']
+			fb_reads:      ['Speed']
+			is_threadx:    true
+			has_telemetry: true
+			telem_bus:     'can1'
+			telem_id:      0x7e4
 		}
 	}
 	s.routes << Route{
@@ -3583,8 +3585,43 @@ fn test_gateway_secondary_nm_cluster_rejected() {
 		from:    'compute'
 		to:      'edge'
 	}
-	assert issue_msgs(validate_system_gen(s)).any(it.contains('secondary bus')
-		&& it.contains('NM cluster'))
+	return s
+}
+
+fn secondary_nm_issues(s System) []string {
+	return validate_system_gen(s).filter(it.req == 'REQ-TOPO-004').map(it.msg)
+}
+
+// REQ-TOPO-004: a gateway's SECONDARY bus may declare an NM cluster — sysgen gives it an instance
+// of its own ([[nm_bus]]) on the route bus's channel.
+fn test_gateway_secondary_nm_cluster_accepted() {
+	assert secondary_nm_issues(gw_two_clusters()) == []
+}
+
+// ... on a bus it routes on, with its primary bus a cluster too, and its alive id in range
+fn test_gateway_secondary_nm_cluster_rules() {
+	mut no_route := gw_two_clusters()
+	no_route.routes.clear()
+	no_route.routes << Route{
+		gateway: 'a'
+		signal:  'Speed'
+		from:    'compute'
+		to:      'third'
+	}
+	no_route.buses << Bus{
+		name:      'third'
+		interface: 'can2'
+	}
+	no_route.nodes[0].buses = ['compute', 'edge', 'third']
+	assert secondary_nm_issues(no_route).any(it.contains('carries none of its routes'))
+
+	mut no_prim := gw_two_clusters()
+	no_prim.buses[0].has_nm_cluster = false
+	assert secondary_nm_issues(no_prim).any(it.contains('primary bus "compute" has none'))
+
+	mut narrow := gw_two_clusters()
+	narrow.buses[1].nm_peers_hi = 0x610 // 0x600 + 0x11 = 0x611 lands past it
+	assert secondary_nm_issues(narrow).any(it.contains('outside its cluster range'))
 }
 
 // REQ-TOPO-011: routes that form a bus cycle for one signal are rejected (the

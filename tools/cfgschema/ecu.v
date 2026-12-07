@@ -16,6 +16,7 @@ fn ecu_schema() Schema {
 				sub('trace', .tbl, 'trace').doc('the trace ring and its dump protocol (docs/telemetry.md)'),
 				sub('shell', .tbl, 'shell').doc('the command shell over CAN or SOME/IP'),
 				sub('nm', .tbl, 'nm').doc("network management: the module's endpoint bindings and timings"),
+				sub('nm_bus', .arr, 'nm_bus').doc("a gateway's NM instance on another of its CAN buses' clusters"),
 				sub('nvm', .tbl, 'nvm').doc('the NvM journal: persisted signals and its wear check (docs/nvm.md)'),
 				sub('target', .tbl, 'target').doc('what the node is built for: host (absent), bare metal or ThreadX'),
 				sub('someip', .tbl, 'someip').doc('the SOME/IP service identity and static endpoints (docs/someip.md)'),
@@ -125,6 +126,17 @@ fn ecu_schema() Schema {
 				k('peers', .id_range).d('[0x500, 0x53F]').doc("[lo, hi] — the cluster's NM frame ids"),
 			]
 		},
+		tbl('nm_bus', '[[nm_bus]]', "A gateway's NM instance on another of its route buses, beside [nm]'s on the telemetry bus: [nm].node in that bus's cluster, its frames read and sent on that bus. Needs [nm]. A routed DoIP exchange on the bus holds it awake.", [
+			req('bus', .str).doc('the route bus ([bus.<name>]) the instance runs on; not the telemetry bus'),
+			k('pn', .int).d('0').doc('the partial networks this node requests there (bitmask)'),
+			k('request', .boolean).d('true').doc('request that bus from boot'),
+			k('msg_cycle_ms', .int).d('100').doc('the NM message period while awake (ms)'),
+			k('timeout_ms', .int).d('300').doc('the NM timeout (ms)'),
+			k('repeat_ms', .int).d('200').doc('the repeat-message phase after a wake (ms)'),
+			k('wait_sleep_ms', .int).d('150').doc('the prepare-bus-sleep wait (ms)'),
+			k('alive', .id).doc("this node's NM frame there (DBC name or id); default peers lo + [nm].node"),
+			k('peers', .id_range).d('[0x500, 0x53F]').doc("[lo, hi] — that cluster's NM frame ids"),
+		]),
 		tbl('nm_net', '[nm.*]', "The LEGACY per-network NM block (cfg2v's gen.nm_<bus>_* constants), beside the module bindings of [nm].", [
 			k('node_id', .int).d('0').doc('the source node id'),
 			k('tx_id', .int).d('0').doc("this node's NM tx id"),

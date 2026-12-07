@@ -1,0 +1,124 @@
+module main
+
+import toml
+import tools.candb
+
+// A gateway's NM instance on another of its route buses ([[nm_bus]]): read and sent on that bus's
+// channel, gating what the node forwards onto that bus, held up by a routed DoIP exchange there.
+
+fn two_cluster_gateway() Model {
+	return Model{
+		telem:  TelemetryCfg{
+			bus: 'can0'
+		}
+		nm:     NmCfg{
+			on:       true
+			node:     0x11
+			alive_id: 0x511
+			buses:    [
+				NmBusCfg{
+					bus:      'can1'
+					alive_id: 0x611
+					peers_lo: 0x600
+					peers_hi: 0x63F
+					cycle_ms: 1000
+				},
+			]
+		}
+		routes: [
+			Route{
+				from_bus:  'can0'
+				from_id:   0x120
+				from_dlc:  8
+				to_bus:    'can1'
+				to_id:     0x130
+				signal:    'VehicleSpeed'
+				raw_ident: true
+				dst_sg:    candb.Signal{
+					name:   'VehicleSpeed'
+					length: 32
+				}
+			},
+			Route{
+				from_bus:  'can0'
+				from_id:   0x121
+				from_dlc:  8
+				to_bus:    'can2'
+				to_id:     0x140
+				raw_ident: true
+			},
+		]
+	}
+}
+
+fn test_a_route_onto_the_instance_bus_waits_for_it() {
+	m := two_cluster_gateway()
+	a := gateway_forward_arms(m, 'can0').join('\n')
+	assert a.contains('if g_nm_can1.awake() && ch_can1.tx_ready() {')
+	// a bus in no cluster of this node is not gated
+	assert a.contains('if ch_can2.tx_ready() {')
+	assert !a.contains('awake() && ch_can2')
+}
+
+fn test_the_instance_reads_and_sends_on_its_bus() {
+	m := two_cluster_gateway()
+	rx := nm_bus_rx_arm(m, 'can1').join('\n')
+	assert rx.contains('rx.id >= u32(0x600) && rx.id <= u32(0x63f) && !rx.ext')
+	assert rx.contains('g_nm_can1.on_peers(C.board_now_us(), *rx)')
+	assert nm_bus_rx_arm(m, 'can2') == []
+	assert nm_bus_rx_arm(m, 'can0') == [] // [nm]'s own arm is in the telemetry bus's drain
+	tx := nm_produce_drain(m).join('\n')
+	assert tx.contains('for ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {')
+	assert tx.contains('for ch_can1.tx_ready() && g_nm_can1.produce(t1, mut nm_txf) {')
+	assert !tx.contains('g_nm_can1.hold') // no routed exchange on can1
+	assert nm_module_globals(m).join('\n').contains('g_nm_can1 nm_can.NmModule')
+	init := nm_module_init(m).join('\n')
+	assert init.contains('g_nm_can1.init(u8(0x11), u32(0x611), u64(0), nm.Timings{')
+	assert init.contains('msg_cycle_us:  1000000')
+	assert init.contains('g_nm_can1.request(C.board_now_us())')
+	man := nm_manifest_frames(m)
+	assert 'alive,0x611,can1' in man && 'peers_lo,0x600,can1' in man && 'alive,0x511,can0' in man
+}
+
+fn test_the_shell_answers_for_every_cluster() {
+	mut m := two_cluster_gateway()
+	m.shell = ShellCfg{
+		on: true
+	}
+	sh := nm_shell_fns(m).join('\n')
+	assert sh.contains('g_nm_can1.request(now)') && sh.contains('g_nm_can1.release()')
+	assert sh.contains("rsp.write('can1 ')") && sh.contains('rsp.write(g_nm_can1.state_str())')
+}
+
+fn test_a_routed_exchange_holds_the_instance_up() {
+	mut m := two_cluster_gateway()
+	m.doip = DoipCfg{
+		on:     true
+		routes: [DoipRoute{
+			node:  'zone'
+			bus:   'can1'
+			tx_id: 0x7C0
+			rx_id: 0x7C8
+		}]
+	}
+	tx := nm_produce_drain(m).join('\n')
+	hold := tx.index('g_nm_can1.hold(t1, g_droute.active_bus() == 1)') or { -1 }
+	produce := tx.index('g_nm_can1.produce(') or { -1 }
+	assert hold >= 0 && hold < produce // held before the tick that announces the wake
+	pump := doip_route_produce(m).join('\n')
+	assert pump.contains('if g_nm_can1.awake() {')
+	assert pump.contains('g_droute.pump(t1, mut ch_can1)')
+}
+
+fn test_nm_bus_is_parsed_beside_nm() {
+	doc := toml.parse_text('[nm]\nnode = 0x11\npeers = [0x500, 0x53F]\n\n[[nm_bus]]\nbus = "can1"\npeers = [0x600, 0x63F]\nmsg_cycle_ms = 1000\n') or {
+		panic(err)
+	}
+	t := parse_nm(doc, '')
+	assert t.on && t.alive_id == 0x511
+	assert t.buses.len == 1
+	b := t.buses[0]
+	assert b.bus == 'can1' && b.peers_lo == 0x600 && b.peers_hi == 0x63F
+	assert b.alive_id == 0x611 // peers lo + [nm].node
+	assert b.cycle_ms == 1000 && b.timeout_ms == 300 && b.request
+}

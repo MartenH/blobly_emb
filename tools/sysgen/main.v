@@ -399,7 +399,7 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 
 // generate_gateway_node emits a multi-bus GATEWAY node (P2, docs/multi-node.md):
 // one [bus.*] per bus (each carrying its own DBC — a gateway speaks >1 contract),
-// the [nm] scoped to the primary bus (a per-bus-NM gateway is a later P2 item),
+// the [nm] on the primary bus and a [[nm_bus]] per other bus with an NM cluster,
 // any signals it itself produces/consumes, then the RESOLVED [[route]]s (source ->
 // destination interface + the concrete src/dst DBC frames). Its authored internals
 // come last, as always.
@@ -431,8 +431,8 @@ fn generate_gateway_node(sys sysmodel.System, node sysmodel.Node, authored strin
 		}
 		b << ''
 	}
-	// identity: NM scoped to the PRIMARY bus — the first CAN bus, since a segment carries no NM
-	// (multi-instance NM across a gateway's clusters is a later P2 item — docs/multi-node.md).
+	// identity: [nm] on the PRIMARY bus — the first CAN bus, since a segment carries no NM — and
+	// an instance per other cluster ([[nm_bus]], docs/multi-node.md).
 	prim := sys.bus_by_name(prim_name) or { return error('gateway has no CAN bus') }
 	if node.has_nm_alloc {
 		b << '[nm]'
@@ -458,6 +458,32 @@ fn generate_gateway_node(sys sysmodel.System, node sysmodel.Node, authored strin
 			}
 		} else {
 			b << 'enabled = false'
+		}
+		// each other CAN bus with a cluster: an instance of its own on that bus's channel
+		if prim.has_nm_cluster {
+			for bn in node.buses {
+				sb := sys.bus_by_name(bn) or { continue }
+				if bn == prim_name || sb.kind == 'someip' || !sb.has_nm_cluster {
+					continue
+				}
+				b << ''
+				b << '[[nm_bus]]'
+				b << 'bus   = "${sb.interface}"'
+				b << 'alive = 0x${(sb.nm_peers_lo + node.nm).hex()}'
+				b << 'peers = [0x${sb.nm_peers_lo.hex()}, 0x${sb.nm_peers_hi.hex()}]'
+				if sb.nm_msg_cycle_ms > 0 {
+					b << 'msg_cycle_ms = ${sb.nm_msg_cycle_ms}'
+				}
+				if sb.nm_timeout_ms > 0 {
+					b << 'timeout_ms = ${sb.nm_timeout_ms}'
+				}
+				if sb.nm_repeat_ms > 0 {
+					b << 'repeat_ms = ${sb.nm_repeat_ms}'
+				}
+				if sb.nm_wait_sleep_ms > 0 {
+					b << 'wait_sleep_ms = ${sb.nm_wait_sleep_ms}'
+				}
+			}
 		}
 	}
 	b << ''
