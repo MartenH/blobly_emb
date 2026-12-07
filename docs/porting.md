@@ -91,10 +91,14 @@ targets — passed from the example's `main.v` (the one hand-written, platform-a
 
 ### Two integration shapes
 
-**You own the driver (ST HAL).** `can_sthal.c` talks the FDCAN peripheral directly:
-`send` → `HAL_FDCAN_AddMessageToTxFifoQ`, `recv` → poll Rx FIFO0. CubeMX
-(`MX_FDCANx_Init`, called from `main.v`/startup) sets the clock tree, GPIO AF, and
-nominal+data bit timing; the backend just starts/stops and moves frames. On the
+**You own the driver.** The boards build `can_fdcan.c`, which programs the FDCAN
+(Bosch M_CAN) core's registers itself, no HAL: the board enables the peripheral's
+clocks and muxes the pins first (`board_can_clock_pins_init`), `board.mk` states the
+kernel clock it chose (`-DBLOB_FDCAN_KCLK_HZ`, with `-DBLOB_FDCAN_TQ`), the backend
+derives the bit timing from it, and `recv` reads Rx FIFO0. `can_sthal.c` is the same shape for a CubeMX project: `send` →
+`HAL_FDCAN_AddMessageToTxFifoQ`, `recv` → poll Rx FIFO0, with CubeMX (`MX_FDCANx_Init`,
+called from `main.v`/startup) setting the clock tree, GPIO AF and nominal+data bit
+timing, and the backend only starting, stopping and moving frames. On the
 **STM32H735G-DK** the three FDCAN instances are wired to onboard 3V3 CAN-FD
 transceivers at the board edge, so bus `"0".."2"` are three real CAN-FD connectors
 with no extra transceiver — wire one straight to a PCAN/Kvaser and the blobly_net

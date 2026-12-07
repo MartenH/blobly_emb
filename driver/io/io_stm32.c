@@ -31,8 +31,9 @@
 /* *** ADC + PWM paths run on silicon: the ADC1 continuous-scan/circular-DMA setup
  * (PA3) and the timer-PWM register sequence (TIM1_CH1 on PE9, 20 kHz) on the H755,
  * checked by examples/h755_io_analog/bench_test.sh; TIM12_CH1 (PB14, LD3) on the
- * H723 and the H755 in system_full (emb#260, emb#264). The rest of the pin->channel
- * map is from RM0399 and has not run. GPIO is silicon-verified (emb#150). *** */
+ * H723 and the H755 in system_full (emb#260, emb#264). The rest of the ADC
+ * pin->channel map below is from RM0399 and has not run; the PWM pads are each
+ * board's board_io_pwm_map. GPIO is silicon-verified (emb#150). *** */
 #define IO_GPIO 0
 #define IO_ADC 1
 #define IO_PWM 2

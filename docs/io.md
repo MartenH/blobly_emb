@@ -197,12 +197,13 @@ name through and never touches pins or peripherals:
   its reset state to output mode — no reset-to-thread window, no glitch
   through a floating pin into an active-high actuator). The io thread starts
   later and only ever re-applies.
-- **Startup ordering — inputs too**: the io thread publishes ONE initial sample
-  of every input before application dispatch begins, so the first activation
+- **Startup ordering — inputs too**: the generated start-up code (`run()` on the
+  host, `tx_application_define` on target) publishes ONE initial sample of every
+  input before any application thread exists, so the first activation
   never reads an empty channel's zero as if it were a hardware sample. The
   ADC's first-conversion wait is BOUNDED (a fixed spin count in the backend):
   a silent converter must not hang deterministic startup — on timeout
-  the io thread publishes NOTHING for that point (no fabricated sample: an
+  the start-up code publishes NOTHING for that point (no fabricated sample: an
   all-zero DMA word is not a measurement, and REQ-IO-003 promises only real
   published samples), bumps a startup-fault counter, and lets the ECU start. "Observable" is
   defined bottom-up: the counter is always an exported symbol (SWD/bench

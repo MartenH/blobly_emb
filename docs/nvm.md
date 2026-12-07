@@ -457,7 +457,10 @@ The full path for one signal:
    additionally publishes the new value into the signal's staging IOC cell — the
    wait-free triple buffer (`ioc_pub` over `boards/common/ioc.h`), because it is the
    same problem (single writer thread, single journal reader, never block, latest
-   wins). The COMM THREAD reads a `"now"` signal's cell every pass and appends a
+   wins). A signal a satellite core's FB writes has no such cell: the comm thread
+   reads it from that core's xioc up channel, and only once the satellite's layout
+   matches, so until its first value the last journalled one stands (REQ-PLACE-006).
+   The COMM THREAD reads a `"now"` signal's cell every pass and appends a
    record when the value differs from the last one journalled, rate-limited (a
    `"shutdown"` one waits for the flush); the FB thread never touches flash.
 7. **Flush/compact**: NM prepare-to-sleep journals all dirty blocks and is the
