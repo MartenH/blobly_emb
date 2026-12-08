@@ -1,24 +1,30 @@
-# s32k358_bringup — the FRDM-A-S32K358 bring-up image (S32K358 port, PR 1)
+# s32k358_can — the FRDM-A-S32K358's CAN check image (S32K358 port, PR 2)
 
-The first image on the S32K358: CM7_0 (checked by CM7_1, the lockstep pair) raised to 240 MHz by
-`boards/s32k358frdm`, blinking D16 every 500 ms off the STM_0 time base. No generation step, no bus,
-no function block: only the board, and three globals a probe reads while the image runs. It goes
-away in PR 2, when `s32k358_app` takes its board checks over.
+PR 1's bring-up image, kept and given FlexCAN0. CM7_0 (checked by CM7_1, the lockstep pair) raised
+to 240 MHz by `boards/s32k358frdm`, blinking D16 every 500 ms off the STM_0 time base, with globals a
+probe reads while the image runs; and FlexCAN0 open on J15 through `driver/can/can_flexcan.c`,
+answering a tester on the bus, so what the CAN driver promises (`driver/can/can_port.h`) can be asked
+of this silicon. No generation step and no function block: `examples/s32k358_app` is the generated
+image on this board.
 
 ```
 main.v ──V -freestanding──▶ build/app.c ──┐
 boards/s32k358frdm/reset.S, ivt.S, board.c ├─ arm-none-eabi-gcc, bare.ld ─▶ build/app.elf ─▶ jlink.sh flash
-boards/common/startup.c ───────────────────┘
+boards/common/startup.c ───────────────────┤
+driver/can (-DBLOB_CAN_FLEXCAN) ───────────┘
 ```
 
 reset.S initialises the RAM ECC, disables SWT_0 and sets VTOR before any C runs; ivt.S is the boot
 header the ROM reads at 0x00400000; startup.c sets up .data/.bss and calls `blob_entry`; board.c
-holds the clock tree, the STM_0 time base and the LEDs.
+holds the clock tree, the STM_0 time base, FlexCAN0's clock and pins, and the LEDs.
 
 ## What it does
 
-`blob_entry` writes `g_canary`, then `board_clock_init()` (the boot snapshot, then the PLL) and
-`board_timebase_init()` (STM_0 on the 16 MHz crystal, and the core clock measured against it), then
+`blob_entry` writes `g_canary`, then `board_clock_init()` (the boot snapshot, then the PLL),
+`board_timebase_init()` (STM_0 on the 16 MHz crystal, and the core clock measured against it) and
+`board_can_clock_pins_init()` (MC_CGM MUX_3 on AIPS_PLAT_CLK / 3 = 40 MHz, FlexCAN0's partition
+gate, PTA6/PTA7, and the TJA1043's STB_N and EN high: Normal mode), opens FlexCAN0 classic at
+500 kbit/s, tries to open an instance the board does not have (refused: REQ-CAN-DRV-005), then
 loops:
 
 | global | what |
@@ -26,14 +32,37 @@ loops:
 | `g_canary` | `0xB10B1E55`, written once at entry. Anything else: the image never got there, or something wrote its RAM |
 | `g_blink` | D16 toggles since entry |
 | `g_uptime_us` | `board_now_us()`, every pass of the loop (64 bits) |
+| `g_can_open`, `g_can_fd` | FlexCAN0 is open; in CAN-FD mode |
+| `g_can_bad_open` | 1: opening instance '1' was refused |
+| `g_can_echoed`, `g_can_stall_closes` | frames echoed; stall closes run (below) |
 
-D16 blinks **green** when `board_clock_init()` reached PLL PHI0 and **red** when a step of it
-faulted (`g_clock_fault` names the step; the core is then on FIRC 48 MHz but for the two cases the
-header of `boards/s32k358frdm/board.c` names), so a cold boot with no probe attached shows which. The
-board's own globals sit beside these: `g_cpu_mhz`, `g_clock_fault`, `g_clock_fault_reg`, the time
-base's `g_timebase_src`, `g_timebase_fault`, `g_timebase_fault_reg` and `g_core_khz`, and the boot
-snapshot `g_boot_*` (`boards/s32k358frdm/s32k358frdm.h`). D16 keeps its 500 ms whatever the core
-clock: the time base runs off the crystal.
+D16 blinks **green** when `board_clock_init()` reached PLL PHI0 and FlexCAN0 is open, and **red**
+otherwise: `g_clock_fault` names a clock step that faulted (the core is then on FIRC 48 MHz but for
+the two cases the header of `boards/s32k358frdm/board.c` names), `g_can_fault` a step of the CAN
+setup, and `g_can_open` 0 an open that failed. So a cold boot with no probe attached shows which.
+The board's own globals sit beside these: `g_cpu_mhz`, `g_clock_fault`, `g_clock_fault_reg`, the
+time base's `g_timebase_src`, `g_timebase_fault`, `g_timebase_fault_reg` and `g_core_khz`,
+`g_can_fault` and `g_can_fault_reg`, and the boot snapshot `g_boot_*`
+(`boards/s32k358frdm/s32k358frdm.h`). D16 keeps its 500 ms whatever the core clock: the time base
+runs off the crystal.
+
+### On the bus
+
+All ids 11-bit; `main.v`'s header is the reference.
+
+| frame | what |
+|---|---|
+| any data frame but 0x6F0 | echoed with id + 1, its width (11 or 29 bit) and payload kept, in the channel's format (open CAN-FD, every frame goes out as CAN-FD) |
+| `0x6F3` | one counting byte every 100 ms: the node is alive |
+| `0x6F0` | a command, byte 0 the opcode, answered on `0x6F1` |
+
+| command | answer |
+|---|---|
+| `01` / `02` | close and open again, classic / CAN-FD (2 Mbit/s data phase), then the status |
+| `03` | the status: `[op, mode, rx_overruns (u16 BE), busoff_recoveries (u16 BE), flags, g_can_fault]` |
+| `04 hi lo` | read nothing for hi:lo ms (at most 5000), then the status: a burst sent meanwhile overflows the enhanced Rx FIFO (REQ-CAN-DRV-008) |
+| `05 n` | n frames (1..32) on `0x6F2` as fast as they go, then `[05, sent, tx_idle after the last send, tx_idle at the end, µs until tx_idle (u32 BE)]`: tx_idle is the wire, not the message buffer |
+| `06 1` / `06 0` | arm / disarm the stall close: a frame pending 50 ms closes the channel for 5 s, then it opens again and sends the status with flag 1, and nothing goes out in between (REQ-CAN-DRV-009) |
 
 ## Build
 
@@ -83,7 +112,10 @@ flashes, then reads the running image over attach-only sessions (`jlink.sh mem`)
 | 10 | after `jlink.sh reset` the image restarted, the snapshot names a reset kind and the live DES/FES read 0 |
 
 Also: DHCSR (not halted, not locked up), ICSR (thread mode), VTOR (the image's table),
-HSE_CONFIG_GPR3 bit 5 (not in SBAF recovery) and MVFR0 (single precision). Item 6's FCCU NCF_S0
+HSE_CONFIG_GPR3 bit 5 (not in SBAF recovery) and MVFR0 (single precision). And FlexCAN0 as the
+board and the driver left it, which needs no bus: `g_can_fault` 0, open classic, instance '1'
+refused, MUX_3 on AIPS_PLAT_CLK / 3, the pads and the TJA1043's STB_N and EN, MCR out of freeze and
+disable, CBT's 500 kbit/s, FDCTRL classic and the enhanced Rx FIFO on. Item 6's FCCU NCF_S0
 is printed, boot copy and live, to compare with the power-cycle baseline. Every JLinkExe session's
 command file and log is kept in `~/.cache/blob-jlink`.
 
@@ -111,6 +143,33 @@ cycles (SysTick) in 1 ms of STM_0, so it reads the PLL against the crystal. Both
 - **Item 11:** the exclusives probe, below; then `make flash` again.
 - **Item 12:** `make gdbserver`, then
   `gdb-multiarch build/app.elf -ex 'target remote :2331' -ex 'break blob_entry'`.
+
+## The bus checks (`test/can_bench.sh`)
+
+`test/can_check.lua`, run through blobly_net, asks the image the driver's promises from J15. It
+needs the image running (`./bench_test.sh --flash`), J15 wired to a CAN adapter blobly_net opens and
+terminated (60 Ω across CANH-CANL in all, measured with a multimeter with everything powered off),
+the adapter named by `BLOB_S32K358_CAN` without a rate, and blobly_net beside this repo (or
+`BLOBLY_NET`):
+
+```sh
+BLOB_S32K358_CAN=cansub:e5a16adf/3 test/can_bench.sh            # exit 0 pass, 1 failed, 2 skipped
+BLOB_S32K358_CAN=cansub:e5a16adf/3 test/can_bench.sh --busoff   # plus the two shorts, by hand
+```
+
+| test | what |
+|---|---|
+| alive | 18 to 22 heartbeats in 2 s, counting |
+| open classic | the status says classic, `g_can_fault` 0 |
+| classic | 11- and 29-bit frames of 0, 1, 7 and 8 bytes at the edge ids come back with id + 1, width and payload kept (REQ-CAN-DRV-010) |
+| CAN-FD | the same at 8..64 bytes with BRS, and classic frames sent to it, come back as CAN-FD; then classic again |
+| tx_idle | a burst of 8: in order, tx_idle false right after the last send and true at the end, at least one frame's time later |
+| rx_overruns | 64 frames while the image reads nothing for 1.5 s raise `rx_overruns` (REQ-CAN-DRV-008) |
+| bus-off (`--busoff`) | a short of CANH to CANL on J15 is recovered from: the heartbeat returns and `busoff_recoveries` rises |
+| deliberate close (`--busoff`) | with the stall close armed, a second short closes the channel: the first frame after it is the close's status, 5 s later, with no recovery counted (REQ-CAN-DRV-009) |
+
+`test/s32k358_can.blobnet` is the bus as a blobly_net project: one CAN-FD row at the image's rates
+(500 kbit/s, 2 Mbit/s data), which carries the classic frames too.
 
 ## The exclusives probe (`make excl-probe`)
 
@@ -159,5 +218,5 @@ Reading it: an exception clears the local monitor (ARM, Cortex-M7 Devices Generi
 the LDREXB and cleared a few after the STREXB, and a tick there counts in `window` but refuses
 nothing. `lost` > 0 means a STREXB stored over a write it should have refused; `stuck` 1 or
 `single` 1 means STREXB never stores there; a fault says the bus rejects the access (CFSR names
-it); `window` 0 means the contender never hit a window and the region's run says nothing. Record the 30 words and the reading in docs/s32k358.md, then reflash the
-bring-up image.
+it); `window` 0 means the contender never hit a window and the region's run says nothing. Record the 30 words and the reading in docs/s32k358.md, then reflash this
+image.

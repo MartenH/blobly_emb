@@ -5,7 +5,7 @@ name: ci
 #
 # Scope: the HOST/SIM side — unit tests, config validation, the requirement→verification trace —
 # plus the cross builds (the STM32H7 boards and the FRDM-A-S32K358): gcc-arm-none-eabi from apt
-# and `make deps` (~10s of clones), then every image — 17 of them, a few minutes from clean.
+# and `make deps` (~10s of clones), then every image — 18 of them, a few minutes from clean.
 # That gate is worth having, because a broken target build otherwise merges behind a green board —
 # exactly what happened to examples/trace_comm and trace_multicore (#191), and to h735_app during the fix
 # for them. It also runs scripts/lint_vinit.sh, which only exists on the freestanding path.
@@ -62,7 +62,7 @@ jobs:
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
       #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
-      #   cross — the 17 cross images (16 STM32H7, 1 S32K358), 14 applications and 3 bootloaders (the loop in the cross job below visits 16 directories; system_full/ and system_io/ build their nodes)
+      #   cross — the 18 cross images (16 STM32H7, 2 S32K358), 15 applications and 3 bootloaders (the loop in the cross job below visits 17 directories; system_full/ and system_io/ build their nodes)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
 
@@ -256,7 +256,7 @@ jobs:
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
       #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
-      #   cross — the 17 cross images (16 STM32H7, 1 S32K358), 14 applications and 3 bootloaders (the loop in the cross job below visits 16 directories; system_full/ and system_io/ build their nodes)
+      #   cross — the 18 cross images (16 STM32H7, 2 S32K358), 15 applications and 3 bootloaders (the loop in the cross job below visits 17 directories; system_full/ and system_io/ build their nodes)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
 

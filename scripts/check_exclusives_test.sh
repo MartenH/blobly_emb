@@ -45,6 +45,32 @@ grep -q 'ioc_swap: 0x[0-9a-f]*: ldrexb' "$tmp/err" \
 check 0 'the same code with a plain store' "$tmp/plain.elf"
 check 1 'one bad image among clean ones' "$tmp/plain.elf" "$tmp/swap.elf" "$tmp/plain.elf"
 check 2 'no image'
+
+# boards/common/blob_cas.h, the trace freeze word's compare-and-swap: masked on the Cortex-M7, so
+# an image holding it passes; the compiler's own compare-exchange, which it replaces, does not
+cat >"$tmp/cas.c" <<'EOF'
+#include "blob_cas.h"
+volatile uint32_t word;
+bool raise_freeze(uint32_t gen) { return blob_cas_u32(&word, gen << 1, (gen << 1) | 1u); }
+void entry(void) { raise_freeze(3u); }
+EOF
+cat >"$tmp/atomic_cas.c" <<'EOF'
+#include <stdbool.h>
+#include <stdint.h>
+volatile uint32_t word;
+bool raise_freeze(uint32_t gen) {
+	uint32_t expected = gen << 1;
+	return __atomic_compare_exchange_n(&word, &expected, expected | 1u, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+}
+void entry(void) { raise_freeze(3u); }
+EOF
+for s in cas atomic_cas; do
+	arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -O2 -ffreestanding \
+		-nostdlib -nostartfiles -Wl,-e,entry -Wl,-Ttext=0x00400000 -I"$here/../boards/common" \
+		-o "$tmp/$s.elf" "$tmp/$s.c" || { echo "check_exclusives_test: could not build $s.elf"; exit 1; }
+done
+check 0 'blob_cas_u32 on the Cortex-M7 (masked)' "$tmp/cas.elf"
+check 1 "the compiler's compare-exchange it replaces (LDREX/STREX)" "$tmp/atomic_cas.elf"
 check 2 'an image that is not there' "$tmp/none.elf"
 
 # the forms GCC rarely emits, as objdump prints them

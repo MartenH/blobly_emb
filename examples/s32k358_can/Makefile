@@ -1,7 +1,10 @@
-# FRDM-A-S32K358 bring-up image (plan PR 1): CM7_0 at 240 MHz blinking D16, read over SWD while it
-# runs. Pipeline: V -freestanding (main.v) -> C -> arm-none-eabi-gcc links it with the board's
-# pre-C reset entry, IVT, startup and bring-up (boards/s32k358frdm). No generation step: there is
-# no ecu.toml, no bus and no FB here, only the board.
+# FRDM-A-S32K358 CAN check image (S32K358 port, PR 2): PR 1's bring-up image — CM7_0 at 240 MHz
+# blinking D16, read over SWD while it runs — with FlexCAN0 open on J15, echoing frames and
+# answering a small control protocol a tester drives (main.v; test/*.lua in blobly_net). Pipeline:
+# V -freestanding (main.v) -> C -> arm-none-eabi-gcc links it with the board's pre-C reset entry,
+# IVT, startup and bring-up (boards/s32k358frdm) and the FlexCAN backend (driver/can,
+# -DBLOB_CAN_FLEXCAN). No generation step: hand-written, so it can close, open and stall the
+# channel on command, which a generated image does not.
 #
 # Beside it, `make excl-probe`: a C-only image that asks the chip whether LDREXB/STREXB work in
 # SRAM and DTCM (plan D18). It is never part of `all`, so the cross job never builds it, and its
@@ -29,26 +32,28 @@ else
 endif
 VDBG ?=
 
-# The board (clock bring-up, IVT, reset entry, startup, linker script, J-Link device and flash
-# range) comes from boards/$(BOARD) — MCU/CMSIS/BOARD_DEFS/BOARD_BSP_BARE/BOARD_LD_BARE/JLINK_*.
+# The board (clock bring-up, IVT, reset entry, startup, FlexCAN timing, linker script, J-Link
+# device and flash range) comes from boards/$(BOARD) — MCU/CMSIS/BOARD_DEFS/CAN_DEFS/
+# BOARD_BSP_BARE/BOARD_LD_BARE/JLINK_*.
 BOARD := s32k358frdm
 include $(REPO)/boards/$(BOARD)/board.mk
 # repo tools are built once into bin/ and run from there, never `v run` (tools/tools.mk, #333)
 include $(REPO)/tools/tools.mk
 
-INCS     = $(CMSIS) $(BOARD_INCS)
-CFLAGS   = $(MCU) -ffreestanding $(OPT) $(CDBG) -ffunction-sections -fdata-sections $(INCS) $(BOARD_DEFS)
+INCS     = $(CMSIS) $(BOARD_INCS) -I$(REPO)/driver/can
+CFLAGS   = $(MCU) -ffreestanding $(OPT) $(CDBG) -ffunction-sections -fdata-sections $(INCS) $(BOARD_DEFS) \
+           $(CAN_DEFS)
 LDFLAGS  = $(MCU) -T $(BOARD_LD_BARE) -nostartfiles --specs=nano.specs --specs=nosys.specs \
            -Wl,--gc-sections -Wl,-Map=$(BUILD)/app.map
 JLINK    = $(REPO)/scripts/jlink.sh --device $(JLINK_DEVICE) --range $(JLINK_FLASH_RANGE)
 
 BUILD    = build
-CSRC     = $(BUILD)/app.c $(BOARD_BSP_BARE)
+CSRC     = $(BUILD)/app.c $(BOARD_BSP_BARE) $(REPO)/driver/can/can_backend.c
 
 all: $(BUILD)/app.elf
 
-# 1) transpile main.v to freestanding C (-enable-globals: the three SWD-read globals). Run from the
-#    repo root so `import osal.vrt` resolves via `.`.
+# 1) transpile main.v to freestanding C (-enable-globals: the SWD-read globals). Run from the repo
+#    root so `import osal.vrt` and `import driver.can` resolve via `.`.
 # how V is run for it — also its signature (tools/tools.mk v_sign)
 TRANSPILE_FLAGS = $(VDBG) -freestanding -bare-builtin-dir osal/vrt/bare -arch arm32 -target-libc-headers -gc none -no-bounds-checking -enable-globals -path "@vlib|@vmodules|.|examples/$(NAME)"
 $(BUILD)/app.c: main.v $(call v_unrecorded,$(BUILD)/app.c) $(call v_sign,$(BUILD)/app.c,$(TRANSPILE_FLAGS)) | $(BUILD)
@@ -58,8 +63,8 @@ $(BUILD)/app.c: main.v $(call v_unrecorded,$(BUILD)/app.c) $(call v_sign,$(BUILD
 # what V compiled into it (tools/tools.mk v_deps)
 -include $(BUILD)/app.c.d
 
-# 2) cross-compile + link: V output + reset entry + IVT + startup + board. bringup.h, which app.c
-#    includes, is in the compiler's record like every other header.
+# 2) cross-compile + link: V output + reset entry + IVT + startup + board + CAN backend. check.h,
+#    which app.c includes, is in the compiler's record like every other header.
 ELF_CMD = $(CC) $(CFLAGS) $(LDFLAGS) $(CSRC)
 $(BUILD)/app.elf: $(CSRC) $(BOARD_LD_BARE) $(call c_unrecorded,$(BUILD)/app.elf) $$(call c_sign,$$@,$$(ELF_CMD)) | $(BUILD)
 	$(call c_build,$(ELF_CMD))

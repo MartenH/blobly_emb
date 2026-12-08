@@ -273,9 +273,9 @@ committed trace example's manifest, ident row and runner to the same value.
 **Also gated now:** the cross builds, the STM32H7 boards' and the S32K358's — **every image, ThreadX
 and NetX Duo included** — in their own CI job (still named `cross • bare-metal STM32H7 images`,
 since branch protection requires that name): apt's `gcc-arm-none-eabi` plus `make deps` (its
-sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 17 images in
-a few minutes (16 STM32H7, 1 S32K358) — 14 applications and the bootloaders of the three `[boot]`
-nodes (the loop visits 16 directories: `system_full/` and `system_io/` build their nodes). An
+sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 18 images in
+a few minutes (16 STM32H7, 2 S32K358) — 15 applications and the bootloaders of the three `[boot]`
+nodes (the loop visits 17 directories: `system_full/` and `system_io/` build their nodes). An
 S32K358 image also goes through `scripts/check_exclusives.sh` (no LDREX/STREX/CLREX: the part does
 not support them), and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
 Two passes, generate-then-build: a
@@ -351,7 +351,7 @@ Source builds broke before (2026-09-08,
 master's own `unknown module builder`) because `make` cloned vc's default branch; with the
 bootstrap pinned and `make local=1` nothing moves under it. Bump both pins together, here and in
 blobly_net, and re-run the
-full local gate on the new compiler — the host suite AND the 17 cross images. Run the host suite with
+full local gate on the new compiler — the host suite AND the 18 cross images. Run the host suite with
 `make unit`: V3's test runner allows one parallel job per 8 GB, three on a 32 GB machine, while a
 compile here peaks near 1 GB, so `make unit` sets `VJOBS` to the core count (CI sets 4). Your local V does
 **not** have to match the pin, but it usually explains a local/CI disagreement — `make v-pin`
@@ -419,12 +419,14 @@ Know five things before running it on the bench:
   script; without it the script skips. Set it, and reflash zone_a afterwards for a CAN bench. It
   probes over UDP from the Windows host (powershell.exe, an Ethernet link — the H723's RJ45 must
   be on the LAN), binding the tester's port and sending first.
-- **`examples/s32k358_bringup` flashes the FRDM-A-S32K358 only given `BLOB_S32K358_SERIAL`** (the
-  J-Link's S/N, decimal), through `scripts/jlink.sh` alone. It skips when the variable is unset,
-  when that J-Link is not on USB, or when the chip does not read part 358. That part check is
-  itself a J-Link session running SEGGER's S32K3 script, not yet known to be harmless to another
-  board, so never set the variable to a probe wired to anything else. It overwrites the factory
-  image at 0x00400000; `docs/s32k358.md` says how to restore it.
+- **`examples/s32k358_can` and `examples/s32k358_app` flash the FRDM-A-S32K358 only given
+  `BLOB_S32K358_SERIAL`** (the J-Link's S/N, decimal), through `scripts/jlink.sh` alone. Each skips
+  when the variable is unset, when that J-Link is not on USB, or when the chip does not read part
+  358. That part check is itself a J-Link session running SEGGER's S32K3 script, not yet known to
+  be harmless to another board, so never set the variable to a probe wired to anything else. Each
+  overwrites the factory image at 0x00400000; `docs/s32k358.md` says how to restore it. Their bus
+  checks (`test/can_bench.sh`, `test/bus_bench.sh`) are separate scripts, run by hand with J15 on
+  the adapter `BLOB_S32K358_CAN` names; `make hwtest` runs only the SWD ones.
 
 The two H755 scripts need no CAN adapter, but they need DIFFERENT SWD tooling, so install both:
 
