@@ -315,6 +315,8 @@ run 0 'read three bytes' read "$tmp/good.elf" g_blink 3 \
 	&& ok 'read prints other sizes as bytes' same "$tmp/out" "$(printf '%02x %02x %02x' $((blink & 255)) $(((blink >> 8) & 255)) $(((blink >> 16) & 255)))"
 run 2 'read of a symbol the image does not have is refused' read "$tmp/good.elf" g_nothing && ok 'unknown symbol: the probe is not touched' no_probe
 run 2 'read of a sizeless symbol with no byte count is refused' read "$tmp/good.elf" g_odd
+run 2 'a read past mem32 maximum once aligned is refused' read "$tmp/good.elf" g_odd 4194304 \
+	&& ok 'over-long read: the probe is not touched' no_probe
 STUB_MIDR1=2D640001 run 1 'read on another chip is a failure' read "$tmp/good.elf" g_blink
 STUB_ATTACH=0 run 1 'a read whose session did not attach is a failure' read "$tmp/good.elf" g_blink
 if run 0 'mem one word' mem 0x40290004; then

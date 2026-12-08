@@ -20,8 +20,8 @@ MCU        = -mcpu=cortex-m7 -mfpu=fpv5-sp-d16 -mfloat-abi=hard -mthumb
 CMSIS      = -I$(BOARD_HAL_NXP)/header -I$(BOARD_HAL_NXP)/include \
              -I$(REPO)/third_party/cmsis_core/CMSIS/Core/Include
 # TRACE_CPU_MHZ and SYSTEM_CLOCK state the clock board_clock_init() aims for, at compile time. On a
-# clock fault board.c carries on at FIRC's 48 MHz (g_cpu_mhz 48, so board_now_us() stays right),
-# where both are 5x too high. Nothing in the bring-up image reads them; before a consumer is linked
+# clock fault board.c carries on at FIRC's 48 MHz (g_cpu_mhz 48; board_now_us() runs on STM_0 and
+# does not read it), where both are 5x too high. Nothing in the bring-up image reads them; before a consumer is linked
 # (trace_hooks.c and shell_glue.c's tick conversion, tx_initialize_low_level.S's SysTick reload),
 # it reads g_cpu_mhz at run time, or the clock-fault path stops instead of carrying on.
 BOARD_DEFS = -DS32K358 -DTRACE_CPU_MHZ=240 -DSYSTEM_CLOCK=240000000 -DBOARD_RESET_ENTRY=board_reset_entry

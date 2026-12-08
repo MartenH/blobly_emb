@@ -74,8 +74,9 @@
 # DWT stops between sessions (docs/s32k358.md, "What a connect does to the chip"); the check stays,
 # since a session that ends abnormally may not.
 #
-# WHAT A CONNECT DOES. SEGGER's S32K3 connect fills ECC RAM with 0xDEADBEEF (ITCM0 32 KB at 0x0,
-# DTCM0 from 0x20000010, 16 KB at 0x20400000; bench, step 0) and halts the core [SKB]. So probe,
+# WHAT A CONNECT DOES. SEGGER's S32K3 connect fills ECC RAM with 0xDEADBEEF (ITCM0's first 32 KB
+# from 0x0, DTCM0 from 0x20000010 to the end of its first 32 KB, and SRAM_0's first 16 KB from
+# 0x20400000; bench, step 0) and halts the core [SKB]. So probe,
 # read and mem ATTACH: `exec ForceAttachTarget=1` and then `connect`, with -AutoConnect off, the
 # shape the bench saw print "Attach mode active. Skipping halting core & work RAM init" [SKB]; such a
 # session neither halts the core nor writes its RAM, or it fails. flash and reset connect in full.
@@ -287,6 +288,9 @@ read)
 	{ [[ $size =~ ^[0-9]+$ ]] && [ "$size" -ge 1 ] && [ "$size" -le $((0x400000)) ]; } \
 		|| refuse "byte count '$size' is not 1..4194304"
 	[ $((sym_addr + size - 1)) -le $((0xFFFFFFFF)) ] || refuse "${args[1]} + $size bytes runs past 4 GB"
+	# read as words from the aligned start: an unaligned symbol takes one word more
+	[ $(((sym_addr % 4 + size + 3) / 4)) -le $((0x100000)) ] \
+		|| refuse "${args[1]} + $size bytes spans more than 1048576 words, mem32's maximum"
 	;;
 mem)
 	{ [ ${#args[@]} -ge 1 ] && [ ${#args[@]} -le 2 ]; } || usage

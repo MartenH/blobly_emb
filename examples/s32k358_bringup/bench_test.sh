@@ -272,7 +272,8 @@ mapfile -t SCB3 <<<"$out"
 (((SCB3[1] & 0x1FF) == 0)) && ok "ICSR ${SCB3[1]}: thread mode" \
   || fail "ICSR ${SCB3[1]}: in exception $((SCB3[1] & 0x1FF)) — a fault handler, not the loop"
 [ $((SCB3[2])) = "$VT" ] && ok "VTOR ${SCB3[2]}: the image's table (set by reset.S)" || fail "VTOR ${SCB3[2]}, want $(hex "$VT")"
-# item 8: DEMCR, VC_CORERESET bit 0 ([ARM]); TRCENA (bit 24) is board_timebase_init's
+# item 8: DEMCR, VC_CORERESET bit 0 ([ARM]); TRCENA (bit 24) is the probe's: J-Link sets it on a
+# connect and clears DEMCR when a session ends
 DEMCR=$(reg 0xE000EDFC) || infra "the SWD read of DEMCR failed"
 note "DEMCR $DEMCR ([ST0] read 0x01000000)"
 ((DEMCR & 1)) && fail "DEMCR VC_CORERESET is armed again since jlink.sh cleared it: a reset halts the core at its reset vector (the start session's log in ~/.cache/blob-jlink shows the write)"
