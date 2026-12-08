@@ -171,9 +171,11 @@ for mk in examples/*/Makefile examples/*/nodes/*/Makefile; do
 		sigs_keep "$d"
 		quoted_ws "$d" "$rel" "$c.sig" '-d app_deps_check="a b"' '-d app_deps_check="a  b"' "LOOM_VDEFS VDBG BOOT_VDEFS"
 		sigs_back
-		# a repo module it compiles in: the shared DoIP loop where it imports it, else the first one
-		# (V3 lists a file by absolute path, older V relative to where it ran)
-		src=$(grep -m1 'driver/doipnet/doipnet.v' "$c.files" || grep -m1 -E "^(\./|$PWD/)(comm|loom|driver|boot|bcrypto|nvm)/" "$c.files")
+		# a repo module it compiles in: the shared DoIP loop where it imports it, else the first one,
+		# else an osal file for an image that compiles in nothing else (the S32K358 bring-up imports
+		# osal.vrt alone) (V3 lists a file by absolute path, older V relative to where it ran)
+		src=$(grep -m1 'driver/doipnet/doipnet.v' "$c.files" || grep -m1 -E "^(\./|$PWD/)(comm|loom|driver|boot|bcrypto|nvm)/" "$c.files" \
+			|| grep -m1 -E "^(\./|$PWD/)osal/.*\.v$" "$c.files")
 		[ -n "$src" ] || { echo "app_deps_check: $c compiles in no repo module?"; fail=1; continue; }
 		touch_asks "$d" "$rel" "${src#./}"
 		# and the rule that records the dependencies

@@ -61,14 +61,17 @@ The only thing an example needs from the main repo is the path back to it
 
 ### On hardware (bare-metal targets)
 
-These build with `arm-none-eabi-gcc` (`make -C ../.. deps` for CMSIS) and flash to a
-real board — register-level drivers, no HAL, no RTOS. They transpile V `-freestanding`
-and enter `blob_entry()` from a minimal `startup.c`.
+These build with `arm-none-eabi-gcc` (`make -C ../.. deps` for CMSIS and, for the
+S32K358, hal_nxp's headers) and flash to a real board — register-level drivers, no HAL,
+no RTOS. They transpile V `-freestanding` and enter `blob_entry()` from a minimal
+`startup.c`. The STM32H7 images flash with st-flash; the S32K358 image only through
+`scripts/jlink.sh` and a SEGGER J-Link ([../docs/s32k358.md](../docs/s32k358.md)).
 
 | Example | Board | What it shows |
 |---------|-------|---------------|
 | [`h735_app`](h735_app/) | STM32H735G-DK | **FBs + Loom + telemetry** on silicon: scheduled function blocks + per-core CPU load streamed as a CpuLoad frame (`0x7E0`), watchable live in blobly_net |
 | [`h755_canfd`](h755_canfd/) | STM32H755 Nucleo | two-bus FDCAN echo (the driver made multi-device) |
+| [`s32k358_bringup`](s32k358_bringup/) | FRDM-A-S32K358 | bring-up: CM7_0 at 240 MHz blinking D16, read over SWD through `scripts/jlink.sh` while it runs; no bus, no FB |
 
 ## Layout — four clean buckets
 

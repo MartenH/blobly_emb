@@ -1,9 +1,15 @@
-# Porting — the platform line (CAN driver + OSAL)
+# Porting — the platform line (board, CAN driver, OSAL)
 
-Everything above `driver/` and `osal/` is platform-independent V. Porting blobly
-to a new target means filling in **one CAN backend** and **one OSAL backend** — the
-framework, the generated code, and the application FBs never change. This is the
-seam, how to pick a backend, and what each one has to provide.
+Everything above `boards/`, `driver/` and `osal/` is platform-independent V. Porting
+blobly to a new target means a **board layer** (how the chip starts and what an image
+links), **one CAN backend** and **one OSAL backend** — the framework, the generated
+code, and the application FBs never change. This is the seam, how to pick a backend,
+and what each one has to provide.
+
+Four boards exist today: three STM32H7 boards (`h723`, `h735dk`, `h755zi`) with all
+three layers, and the NXP FRDM-A-S32K358 (`s32k358frdm`), which has the board layer
+only — a bare-metal bring-up, no CAN backend and no OSAL backend yet
+([s32k358.md](s32k358.md)).
 
 ## The CAN driver port
 
@@ -124,6 +130,7 @@ and stays the default backend; the targets supply their own:
 |---|---|---|---|
 | host / sim | `fork` + pin per partition | `clock_gettime` | `mmap(MAP_SHARED)` |
 | STM32 H7 (no AUTOSAR) | bare M7 (+M4 on dual-core) / ThreadX AMP | DWT cycle counter | shared SRAM |
+| S32K358 (bring-up) | bare CM7_0 | STM_0 on the 16 MHz crystal (the DWT counts only while a J-Link is attached) | not yet |
 | AUTOSAR ECU | Os tasks + SchM schedule | GPT / Os counter | shared section |
 
 A single-core target (the H735) runs the whole stack — COM, ISO-TP/UDS, E2E/SecOC,
@@ -131,11 +138,70 @@ the Loom and FBs — on one core; the cross-core IOC simply collapses to local c
 The dual-core story (AMP, lock-free IOC across cores) needs a dual-core part (e.g. an
 H755).
 
+## The board layer
+
+An example names its board in its Makefile and includes that board's `board.mk`:
+
+```make
+BOARD := s32k358frdm
+include $(REPO)/boards/$(BOARD)/board.mk
+```
+
+`boards/<board>/board.mk` states everything the build needs to know about the chip
+and the board, as make variables:
+
+| variable | holds |
+|---|---|
+| `MCU` | the compiler's core and FPU flags (`-mfpu=fpv5-d16` on the H7s, `fpv5-sp-d16` on the S32K358: its FPU is single precision) |
+| `CMSIS` | the include paths of the device headers and CMSIS core |
+| `BOARD_DEFS` | the part's define (`-DSTM32H735xx`, `-DS32K358`), the clock it runs at |
+| `BOARD_BSP_BARE`, `BOARD_LD_BARE` | the sources and linker script of a bare-metal image |
+| `BOARD_BSP_THREADX`, `BOARD_LD_THREADX` | the same for a ThreadX image (the H7 boards) |
+| `BOARD_INCS` | include paths, and `boards/common/board.h` forced into every translation unit |
+| `CAN_DEFS`, `IO_DEFS` | which backends the board's drivers compile (the H7 boards) |
+
+Beside it the board's own sources: `board.c` (clocks, the cycle counter, LEDs), the
+linker scripts, and on a ThreadX board its Ethernet, flash and cross-core files.
+`boards/common/` holds what every board shares: `startup.c` (the vector table and
+`Reset_Handler` of a bare image, sized for each part's interrupts and checked against
+its device header by `tools/vectab/vectab_test.v`), `board.h` and the ThreadX glue.
+
+The S32K358 shows what a board unlike the H7s adds. Its boot ROM reads a boot header
+at the base of flash before any core runs (`ivt.S`); its RAM has ECC, so `reset.S`
+initialises it before any C runs, and `startup.c` puts that entry in the reset slot
+when `BOARD_DEFS` defines `BOARD_RESET_ENTRY`; and it is flashed through a SEGGER
+J-Link, so its `board.mk` also states `JLINK_DEVICE` and `JLINK_FLASH_RANGE`, which
+`scripts/jlink.sh` takes. Its `board_now_us()` cannot use the DWT as the H7s do: J-Link
+stops the DWT when a session ends, so the time base is the STM_0 timer.
+[s32k358.md](s32k358.md) has the details.
+
+### Device headers
+
+The register headers are third-party, pinned in the root Makefile and fetched by
+`make deps-cmsis` (which `make deps` runs). None is vendored.
+
+| headers | from | licence | fetched by |
+|---|---|---|---|
+| STM32H7 device headers (`stm32h735xx.h` …) | [STMicroelectronics/cmsis_device_h7](https://github.com/STMicroelectronics/cmsis_device_h7), `CMSIS_DEVICE_H7_PIN` | Apache-2.0 | `deps-cmsis` |
+| CMSIS core (`core_cm7.h`), every board | [STMicroelectronics/cmsis_core](https://github.com/STMicroelectronics/cmsis_core), `CMSIS_CORE_PIN` | Apache-2.0 | `deps-cmsis` |
+| S32K358 register headers (`S32K358_*.h`, BaseNXP's `BasicTypes.h` and `PlatformTypes.h`) | [zephyrproject-rtos/hal_nxp](https://github.com/zephyrproject-rtos/hal_nxp) at `HAL_NXP_PIN` (76ba66a6), `s32/drivers/s32k3/BaseNXP` | BSD-3-Clause (each file's SPDX tag, and `LICENSE.BSD-3`) | `deps-s32k3`, which `deps-cmsis` runs |
+
+The S32K358 headers are a snapshot of NXP's Real-Time Drivers (RTD) 3.0.0:
+`@version 1.1`, `@date 2022-10-01`, added to hal_nxp by an NXP author in commit
+79f18b0f ("Based on RTD 3.0.0"). RTD's own copies are under NXP's LA_OPT licence,
+which allows object code only, so they are not used; hal_nxp's are the public
+BSD-3-Clause source of the same files. They are fetched sparse: the S32K358 headers,
+the two type headers `S32K358_COMMON.h` includes, the licence and `s32/README`, about
+4 MB. Which revision of the S32K3 reference manual the snapshot follows is not stated,
+so a register a change uses is checked against the manual.
+
 ## What a new port actually costs
 
-1. `driver/can/can_<backend>.c` — implement the eight `blob_can_*` functions.
-2. `osal/osal_<backend>.c` — cores, `now_us`, the shared IOC region.
-3. `main.v` — the platform init (HAL/CubeMX or `Can_Init`/`CanIf_Init`) + `gen.run`.
+1. `boards/<board>/` — `board.mk`, the startup and clocks, a linker script (and the
+   part's interrupt count in `boards/common/startup.c`).
+2. `driver/can/can_<backend>.c` — implement the eight `blob_can_*` functions.
+3. `osal/osal_<backend>.c` — cores, `now_us`, the shared IOC region.
+4. `main.v` — the platform init (HAL/CubeMX or `Can_Init`/`CanIf_Init`) + `gen.run`.
 
 No framework, no codegen, no FB changes. Build with the matching `-cflags -D…` and
 the target SDK on the include path.

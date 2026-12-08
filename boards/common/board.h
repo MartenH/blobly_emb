@@ -7,10 +7,12 @@
 
 #include <stdint.h>
 
-/* Raise the M7 to 550 MHz (Direct-SMPS supply -> VOS0 -> PLL1). Call first. */
+/* Raise the core to the board's full clock on its PLL (each board's board.c says how; 240 MHz on
+ * PLL PHI0 on the S32K358). Call first. */
 void board_clock_init(void);
 
-/* Start the DWT cycle counter; board_now_us() reads it. Call after the clock init. */
+/* Start the board's time base (the DWT cycle counter on the STM32 boards, STM_0 on the S32K358);
+ * board_now_us() reads it. Call after the clock init. */
 void board_timebase_init(void);
 
 /* Monotonic microseconds since board_timebase_init(). */

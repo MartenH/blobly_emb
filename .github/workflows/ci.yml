@@ -4,13 +4,13 @@ name: ci
 # 36 V test files, `make check` and `make trace` were all hand-run, so a PR could merge red.
 #
 # Scope: the HOST/SIM side — unit tests, config validation, the requirement→verification trace —
-# plus the STM32H7 cross builds: gcc-arm-none-eabi from apt and `make deps` (~10s of clones),
-# then every image — 16 of them, a few minutes from clean. That gate
-# is worth having, because a broken target build otherwise merges behind a green board — exactly
-# what happened to examples/trace_comm and trace_multicore (#191), and to h735_app during the fix
+# plus the cross builds (the STM32H7 boards and the FRDM-A-S32K358): gcc-arm-none-eabi from apt
+# and `make deps` (~10s of clones), then every image — 17 of them, a few minutes from clean.
+# That gate is worth having, because a broken target build otherwise merges behind a green board —
+# exactly what happened to examples/trace_comm and trace_multicore (#191), and to h735_app during the fix
 # for them. It also runs scripts/lint_vinit.sh, which only exists on the freestanding path.
 #
-# Every STM32H7 image is gated, ThreadX and NetX Duo included: `make deps` turned out to take
+# Every cross image is gated, ThreadX and NetX Duo included: `make deps` turned out to take
 # about ten seconds, not the minutes this job was first scoped around. The full sweep costs a few
 # minutes of runner time and immediately found a hand-written ThreadX example (since retired)
 # broken on main.
@@ -62,16 +62,17 @@ jobs:
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
       #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
-      #   cross — the 16 STM32H7 images, 13 applications and 3 bootloaders (the loop in the cross job below visits 15 directories; system_full/ and system_io/ build their nodes)
+      #   cross — the 17 cross images (16 STM32H7, 1 S32K358), 14 applications and 3 bootloaders (the loop in the cross job below visits 16 directories; system_full/ and system_io/ build their nodes)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
 
       - name: V version
         run: v version
 
-      # tools/vectab reads each part's IRQn_Type enum from its CMSIS device header, so the vector
+      # tools/vectab reads each part's IRQn_Type enum from its device header (ST's CMSIS headers,
+      # and hal_nxp's for the S32K358, which deps-cmsis fetches through deps-s32k3), so the vector
       # tables are checked against the silicon's own numbering (#360). Headers only: seconds.
-      - name: CMSIS device headers (for tools/vectab)
+      - name: Device headers, CMSIS + hal_nxp S32K358 (for tools/vectab)
         run: make deps-cmsis
 
       # The deterministic backbone: every module that is not a socket e2e example. These are
@@ -237,6 +238,8 @@ jobs:
         run: scripts/check_host_allocs.sh
 
   cross:
+    # The name predates the S32K358 image this job builds too, and stays: branch protection
+    # requires this check by name.
     name: cross • bare-metal STM32H7 images (+ the _vinit gate)
     runs-on: ubuntu-24.04 # pinned like the host job above
     timeout-minutes: 75 # ~40 min on V3 (the cross builds and the dependency checks most of it), more when apt is slow; a hung job otherwise holds an account-wide slot for 6 h
@@ -253,7 +256,7 @@ jobs:
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
       #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
-      #   cross — the 16 STM32H7 images, 13 applications and 3 bootloaders (the loop in the cross job below visits 15 directories; system_full/ and system_io/ build their nodes)
+      #   cross — the 17 cross images (16 STM32H7, 1 S32K358), 14 applications and 3 bootloaders (the loop in the cross job below visits 16 directories; system_full/ and system_io/ build their nodes)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
 
@@ -271,14 +274,32 @@ jobs:
           done
           exit 1
 
-      # ALL of them. `make deps` clones CMSIS, ThreadX and NetX Duo in about ten seconds
-      # together — the "minutes, not seconds" this job was originally scoped around was simply
-      # wrong, and it cost us: a hand-written ThreadX example (since retired) had not compiled since blob_can_recv gained
-      # a parameter, and nothing noticed because the gate skipped it.
+      # ALL of them. `make deps` fetches CMSIS, hal_nxp's S32K358 headers (through deps-cmsis),
+      # ThreadX and NetX Duo in about ten seconds together — the "minutes, not seconds" this job
+      # was originally scoped around was simply wrong, and it cost us: a hand-written ThreadX
+      # example (since retired) had not compiled since blob_can_recv gained a parameter, and
+      # nothing noticed because the gate skipped it.
       # LVGL is optional for a user (only a [display] node needs it, docs/display.md) but not for
       # CI: an image the cross loop below cannot build is one that stops compiling unnoticed.
-      - name: Third-party sources (CMSIS + ThreadX + NetX Duo + LVGL, pinned)
+      - name: Third-party sources (CMSIS + hal_nxp + ThreadX + NetX Duo + LVGL, pinned)
         run: make deps deps-lvgl
+
+      # scripts/jlink.sh against a stub JLinkExe: the command files it writes for a good ELF, and
+      # each refusal (a segment outside the board's flash range, UTEST's OTP included, a .bin, an
+      # image without its IVT, the wrong core, the wrong chip, a failure the log shows behind exit
+      # 0, an IVT read back unlike the image's, a reset vector catch that stays armed), before any
+      # probe is asked or, for the last three, before the next step. Here rather than in the host
+      # job because it links its test ELFs with arm-none-eabi-gcc. Its exit 2 (no cross toolchain,
+      # skipped) fails this step on purpose: this job installs the toolchain, so a skip here is a
+      # gate that ran nothing.
+      - name: J-Link wrapper rules (scripts/jlink_test.sh)
+        run: bash scripts/jlink_test.sh
+
+      # what the exclusives gate below refuses and passes: images gcc builds with and without an
+      # __atomic_exchange_n, and the rarer spellings through a fake objdump. Here for the same
+      # reason, and its exit 2 fails the step for the same reason.
+      - name: Exclusives gate tests (scripts/check_exclusives_test.sh)
+        run: bash scripts/check_exclusives_test.sh
 
       # Every example whose image is bare-metal. Each build ends in scripts/lint_vinit.sh (wired
       # into the example Makefiles): V compiles a __global's field defaults into _vinit(), which a
@@ -292,7 +313,11 @@ jobs:
       # end in a non-zero && list whenever it does NOT skip, and errexit's exemption for && lists
       # swallowed a failing build — the first version of this job printed the compiler error and
       # passed.
-      - name: Cross builds (every STM32H7 image, + the _vinit gate)
+      #
+      # An S32K358 image (its Makefile's BOARD is s32k358frdm) also goes through
+      # scripts/check_exclusives.sh: the S32K3 does not support the load/store-exclusive
+      # instructions (S32K3xx RM §17.1.1), so no LDREX/STREX/CLREX may reach its ELF.
+      - name: Cross builds (every image, + the _vinit gate)
         run: |
           set -e
           for d in examples/*/ examples/*/nodes/*/; do
@@ -314,6 +339,13 @@ jobs:
               [ -f "$elf" ] || continue
               scripts/check_no_heap.sh "$elf" || exit 1
             done
+            # no load/store-exclusive on a part that does not support them
+            if grep -qE '^BOARD[[:space:]]*[:?]?=[[:space:]]*s32k358' "$d/Makefile"; then
+              for elf in "$d"build/*.elf "$d"build/boot/*.elf; do
+                [ -f "$elf" ] || continue
+                scripts/check_exclusives.sh "$elf" || exit 1
+              done
+            fi
           done
 
       # A shape no committed image has: a multi-thread GATEWAY (sysnode + a second app thread),
