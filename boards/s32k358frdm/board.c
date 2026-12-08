@@ -40,23 +40,21 @@
 #define __CM7_REV 0x0102U
 #include "core_cm7.h"
 
-/* Where MUX_0 reports the core is: 48 (FIRC, the reset clock) until board_clock_init() finds MUX_0
- * on the PLL PHI0 it set up. */
+/* Where MUX_0 reports the core is: 48 (FIRC at reset) until board_clock_init() has read MUX_0; then
+ * 240 on the PLL PHI0 it set up, FIRC's rate (firc_mhz()) on FIRC, and 48 still elsewhere. */
 volatile uint32_t g_cpu_mhz = 48u;
 volatile uint32_t g_clock_fault;
 volatile uint32_t g_clock_fault_reg;
 
 /* FIRC's rate in MHz, from CONFIGURATION_GPR's FIRC_DIV_SEL, the post-divider the boot (HSE)
- * configures: RTD writes 3 for 48 MHz, 1 for 24 and 2 for 3, and has no rate for 0 ([HALC]
- * Clock_Ip_IntOsc.c:219-229), so 0 here. The bench reads 3 (CONFIG_REG_GPR 0xA0000003). */
+ * configures: 48 MHz divided by 2, 2, 16 or 1 for the field's values 0..3, as RTD reads it ([HALC]
+ * Clock_Ip_Frequency.c:1647-1652, :1746-1751, for the derivatives that define
+ * CLOCK_IP_FIRC_DIV_SEL_HSEb_CONFIG_REG_GPR). hal_nxp's S32K358 header has the field, and the bench
+ * reads 3 (CONFIG_REG_GPR 0xA0000003). */
 static uint32_t firc_mhz(void) {
-	switch ((IP_CONFIGURATION_GPR->CONFIG_REG_GPR & CONFIGURATION_GPR_CONFIG_REG_GPR_FIRC_DIV_SEL_MASK) >>
-	        CONFIGURATION_GPR_CONFIG_REG_GPR_FIRC_DIV_SEL_SHIFT) {
-	case 3u: return 48u;
-	case 1u: return 24u;
-	case 2u: return 3u;
-	default: return 0u;
-	}
+	static const uint8_t div[4] = {2u, 2u, 16u, 1u};
+	return 48u / div[(IP_CONFIGURATION_GPR->CONFIG_REG_GPR & CONFIGURATION_GPR_CONFIG_REG_GPR_FIRC_DIV_SEL_MASK) >>
+	                 CONFIGURATION_GPR_CONFIG_REG_GPR_FIRC_DIV_SEL_SHIFT];
 }
 
 /* Which step of board_clock_init() did not complete. */
@@ -371,7 +369,8 @@ enum {
 	TIMEBASE_FAULT_DIVIDER = 1, /* MUX_1's divider update never completed */
 	TIMEBASE_FAULT_MUX = 2,     /* MUX_1 did not switch to FXOSC or FIRC */
 	TIMEBASE_FAULT_GATE = 3,    /* STM_0's MC_ME gate never reported running */
-	TIMEBASE_FAULT_FIRC_RATE = 4, /* FXOSC down and FIRC not at 48 MHz (reg: CONFIG_REG_GPR) */
+	TIMEBASE_FAULT_FIRC_RATE = 4, /* FIRC needed (FXOSC down, or MUX_1 would not take it) and not at
+	                                 48 MHz (reg: CONFIG_REG_GPR) */
 };
 
 volatile uint32_t g_timebase_fault;

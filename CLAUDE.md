@@ -446,7 +446,8 @@ and the sources:
   the probe and the update fails.
 - **A default connect writes RAM**: SEGGER's S32K3 script fills ECC RAM with 0xDEADBEEF (32 KB of
   ITCM, 32 KB of DTCM, 16 KB at 0x20400000) and halts the core. An image keeps nothing there, and
-  jlink.sh's `probe`, `read` and `mem` attach instead (`ForceAttachTarget=1`: no halt, no fill).
+  jlink.sh's `probe`, `read` and `mem` attach instead (`ForceAttachTarget=1`: no halt, no fill;
+  `SetRestartOnClose = 0`: a halted core stays halted when the session closes).
 - **What it refuses** (exit 2, before the probe is touched): anything but an ARM ELF, a segment
   outside board.mk's `JLINK_FLASH_RANGE` (code-flash block 0), an image without its IVT, flash or
   reset through a core other than CM7_0. UTEST is one-time programmable and J-Link has programmed

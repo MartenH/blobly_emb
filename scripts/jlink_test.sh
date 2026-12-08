@@ -232,7 +232,8 @@ w4 0xE000EDFC 0x01000000
 mem32 0xE000EDFC 1
 mem32 0x40290004 1
 exit'
-identity_file='exec ForceAttachTarget=1
+identity_file='exec SetRestartOnClose = 0
+exec ForceAttachTarget=1
 connect
 mem32 0xE000ED00 1
 mem32 0x40290004 1
@@ -243,7 +244,7 @@ sym() { arm-none-eabi-nm "$tmp/good.elf" | awk -v s="$1" '$3 == s { print "0x" $
 if run 0 'a good image flashes' flash "$tmp/good.elf"; then
 	ok 'flash runs three sessions: the identity, the load, the start' [ "$(calls)" = 3 ]
 	ok 'the identity session attaches (no -AutoConnect)' [ "$(args_of 1)" = "$attach_args" ]
-	ok 'the identity session reads CPUID and MIDR1 after ForceAttachTarget' same "$STUB_DIR/1.jlink" "$identity_file"
+	ok 'the identity session reads CPUID and MIDR1 after the attach preamble (no restart on close, ForceAttachTarget)' same "$STUB_DIR/1.jlink" "$identity_file"
 	ok 'the load session connects in full' [ "$(args_of 2)" = "$connect_args" ]
 	ok 'the load session keeps the core halted at its close, then LoadFile, the IVT read back, MIDR1 again; no reset' \
 		[ "$(sed 's|^LoadFile .*/image\.elf$|LoadFile IMG|' "$STUB_DIR/2.jlink")" = "$(printf 'exec SetRestartOnClose = 0\nLoadFile IMG\nmem32 0x00400000 40\nmem32 0x40290004 1\nexit')" ]
@@ -308,7 +309,7 @@ if run 0 'read a u32' read "$tmp/good.elf" g_blink; then
 	ok 'read prints the u32 (the stand-in answers each word with its address)' same "$tmp/out" "$(printf '0x%08x' "$blink")"
 	ok 'read attaches' [ "$(args_of 1)" = "$attach_args" ]
 	ok 'read checks MIDR1 and reads the word, in one session' \
-		same "$STUB_DIR/1.jlink" "$(printf 'exec ForceAttachTarget=1\nconnect\nmem32 0x40290004 1\nmem32 0x%08X 1\nexit' "$blink")"
+		same "$STUB_DIR/1.jlink" "$(printf 'exec SetRestartOnClose = 0\nexec ForceAttachTarget=1\nconnect\nmem32 0x40290004 1\nmem32 0x%08X 1\nexit' "$blink")"
 fi
 up=$(sym g_uptime_us)
 run 0 'read a u64' read "$tmp/good.elf" g_uptime_us \

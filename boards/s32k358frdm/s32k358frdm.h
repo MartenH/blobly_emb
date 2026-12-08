@@ -15,7 +15,7 @@ void board_led_set(int led, int rgb);
 
 /* Where MUX_0 reports the core is, in MHz: 48 (FIRC) until board_clock_init() has found MUX_0 on
  * the PLL PHI0 it set up, then 240; left on FIRC, FIRC's rate as its post-divider sets it (48, 24
- * or 3; 0 for a setting with no rate). */
+ * or 3). */
 extern volatile uint32_t g_cpu_mhz;
 
 /* Which step of board_clock_init() did not complete (one of board.c's CLOCK_FAULT_* codes), 0 when

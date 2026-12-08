@@ -78,7 +78,10 @@
 # 0x20400000; bench, step 0) and halts the core [SKB]. So probe,
 # read and mem ATTACH: `exec ForceAttachTarget=1` and then `connect`, with -AutoConnect off, the
 # shape the bench saw print "Attach mode active. Skipping halting core & work RAM init" [SKB]; such a
-# session neither halts the core nor writes its RAM, or it fails. flash and reset connect in full.
+# session neither halts the core nor writes its RAM, or it fails. Each also sets SetRestartOnClose
+# = 0: J-Link resumes a halted core when a session closes, an attach's included (bench: a core
+# halted by a session that kept it so ran again after a default attach, and stayed halted through
+# two that set it; a running core ran on). flash and reset connect in full.
 # The identity check before flash, reset and gdbserver is itself a session with the S32K3 device
 # script, which on a FOREIGN board (an STM32H7 on the same probe) still runs InitTarget's SDA-AP
 # steps before MIDR1 is read: --probe-device exists so the bench can find a probe that runs no
@@ -362,7 +365,7 @@ session() {
 	sess=$log_dir/$stamp-$$-$nsess-$cmd-$label
 	printf '%s' "$4" >"$sess.jlink" || fail "cannot write $sess.jlink"
 	local run=(JLinkExe -NoGui 1 -ExitOnError 1)
-	# an attach session leaves -AutoConnect off and connects after `exec ForceAttachTarget=1`
+	# an attach session leaves -AutoConnect off and connects after attach_lines' exec lines
 	[ "$kind" = connect ] && run+=(-AutoConnect 1)
 	run+=(-If SWD -Speed "$speed_khz" -Device "$dev" -USB "$serial" -CommandFile "$sess.jlink")
 	printf '%s %s\n' "$log_tag" "$(date -u +%FT%TZ) ${run[*]}" >"$sess.log"
@@ -413,10 +416,11 @@ mem_words() {
 	printf '%s' "$out"
 }
 
-# attach_lines <device>: the attach preamble, no halt and no RAM init on an S32K3 [SKB]; another
-# device connects as it is
+# attach_lines <device>: the attach preamble on an S32K3: no halt and no RAM init [SKB], and no
+# restart when the session closes [SKB-CS], so the core is left as found, running, or halted where
+# flash's load session left it; another device connects as it is
 attach_lines() {
-	if is_s32k3 "$1"; then echo 'exec ForceAttachTarget=1'; fi
+	if is_s32k3 "$1"; then printf 'exec SetRestartOnClose = 0\nexec ForceAttachTarget=1\n'; fi
 	echo connect
 }
 
