@@ -92,5 +92,5 @@ dump_fc        = 0x7EF       # ISO-TP flow control (host -> target)
 trigger        = { source = "overrun", budget_us = 500 }
 
 [target]
-kind    = "baremetal" # single-core: inline superloop, no spawn/osal, DWT timebase
+kind    = "baremetal" # single-core: inline superloop, no spawn/osal, STM_0 timebase (board_now_us)
 tick_ms = 1           # super-loop cadence + the load-accounting idle boundary

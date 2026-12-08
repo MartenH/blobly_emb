@@ -4,7 +4,9 @@
 # dumping the ring. Needs the image running (../bench_test.sh --flash, which leaves the ring frozen by
 # the overrun trigger), J15 wired to a CAN adapter blobly_net opens and terminated, the adapter named
 # by BLOB_S32K358_CAN (an interface without a rate: cansub:e5a16adf/3, can0, ...), and blobly_net
-# beside this repo (or BLOBLY_NET). Exit 2 (SKIP) when either is missing, 1 when a check failed.
+# beside this repo (or BLOBLY_NET). Exit 2 (SKIP) when either is missing, 1 for every other way the
+# run did not pass: a check failed, or a tool refused it (the runner's own exit 2, a bad interface or
+# a project that does not load, is no missing bench).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 if [ -z "${BLOB_S32K358_CAN:-}" ]; then
@@ -18,7 +20,9 @@ man=$here/../gen/trace-manifest.csv
 [ -f "$man" ] || { echo "FAIL: $man missing — build the image first (make -C examples/s32k358_app)"; exit 1; }
 cd "$net"
 
-v -enable-globals run cmd/script/run.v --interface "CAN=$BLOB_S32K358_CAN" "$here/cpuload.lua"
+rc=0
+v -enable-globals run cmd/script/run.v --interface "CAN=$BLOB_S32K358_CAN" "$here/cpuload.lua" || rc=$?
+[ $rc = 0 ] || { echo "FAIL: blobly_net's runner exited $rc (1 a test failed, 2 it refused the run, 3 a script error, 4 a timeout)"; exit 1; }
 
 # The trace tool on the same bus. trace_dump opens a bare address, so a CANsub channel is given the
 # image's rate (the row's: s32k358_app.blobnet); a SocketCAN link's rate is the link's (ip link).

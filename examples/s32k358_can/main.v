@@ -26,7 +26,7 @@ module main
 //                  meanwhile: a deliberate close is not undone by bus-off recovery (REQ-CAN-DRV-009)
 //   the status: [command, mode (0 classic, 1 CAN-FD), rx_overruns (u16, big-endian, saturated),
 //   busoff_recoveries (u16, the same), flags, g_can_fault]; flags bit 0 the stall close ran. An open
-//   that fails sends nothing more (g_can_open 0, D16 keeps its colour).
+//   that fails sends nothing more (g_can_open 0, D16 turns red).
 //
 // D16 blinks green when board_clock_init() reached PLL PHI0 and FlexCAN0 is open, red otherwise
 // (g_clock_fault, g_can_fault and g_can_open say which), so a cold boot with no probe attached
@@ -119,7 +119,6 @@ fn entry() {
 	}
 	mut ch := can.Channel{}
 	reopen(mut ch, false)
-	on_colour := if C.check_clock_ok() != 0 && g_can_open != 0 { rgb_green } else { rgb_red }
 
 	mut lit := false
 	mut next_blink := C.board_now_us() + half_period_us
@@ -133,7 +132,7 @@ fn entry() {
 		g_uptime_us = now
 		if now >= next_blink {
 			lit = !lit
-			C.board_led_set(led_d16, if lit { on_colour } else { rgb_off })
+			C.board_led_set(led_d16, if lit { on_colour() } else { rgb_off })
 			g_blink++
 			next_blink = next_edge(next_blink, now, half_period_us)
 		}
@@ -171,7 +170,7 @@ fn entry() {
 				echo(mut ch, rx)
 				continue
 			}
-			op := rx.data[0]
+			op := arg(rx, 0)
 			match op {
 				op_classic, op_fd {
 					reopen(mut ch, op == op_fd)
@@ -185,7 +184,7 @@ fn entry() {
 					status(mut ch, op, 0)
 				}
 				op_pause {
-					mut ms := (u32(rx.data[1]) << 8) | u32(rx.data[2])
+					mut ms := (u32(arg(rx, 1)) << 8) | u32(arg(rx, 2))
 					if ms > pause_max_ms {
 						ms = pause_max_ms
 					}
@@ -194,10 +193,10 @@ fn entry() {
 					status(mut ch, op, 0)
 				}
 				op_burst {
-					burst(mut ch, rx.data[1])
+					burst(mut ch, arg(rx, 1))
 				}
 				op_stall {
-					armed = rx.data[1] != 0
+					armed = arg(rx, 1) != 0
 					status(mut ch, op, 0)
 				}
 				else {}
@@ -217,6 +216,16 @@ fn next_edge(prev u64, now u64, period u64) u64 {
 		next = now + period
 	}
 	return next
+}
+
+// arg: byte i of a received frame, 0 past its length (a short command reads its arguments as 0)
+fn arg(f can.Frame, i int) u8 {
+	return if i < int(f.len) { f.data[i] } else { u8(0) }
+}
+
+// on_colour: D16's lit colour, green while the clock reached PLL PHI0 and FlexCAN0 is open
+fn on_colour() i32 {
+	return if C.check_clock_ok() != 0 && g_can_open != 0 { rgb_green } else { rgb_red }
 }
 
 // reopen closes FlexCAN0 when it is open and opens it in the mode asked
@@ -305,10 +314,14 @@ fn burst(mut ch can.Channel, n_asked u8) {
 		sent++
 	}
 	mut idle_now := ch.tx_idle()
-	for !idle_now && C.board_now_us() - last < idle_wait_us {
-		idle_now = ch.tx_idle()
+	mut took := u32(0)
+	// nothing sent, nothing to time: took stays 0
+	if sent != 0 {
+		for !idle_now && C.board_now_us() - last < idle_wait_us {
+			idle_now = ch.tx_idle()
+		}
+		took = u32(C.board_now_us() - last)
 	}
-	took := u32(C.board_now_us() - last)
 	mut f := can.Frame{
 		id:  status_id
 		len: 8

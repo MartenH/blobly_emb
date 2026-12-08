@@ -4,8 +4,10 @@
  *
  * On ARMv7E-M (Cortex-M4/M7) the compare and the store run with interrupts masked (PRIMASK saved
  * and restored, so it nests inside a masked region), between DMBs. That is a CAS between the
- * threads and handlers of ONE core, which is all a target asks of it: comm/trace's freeze word is
- * the one user, and it is shared between cores only in the host's multi-core runner. Elsewhere —
+ * threads and handlers of ONE core, in privileged code (CPSID does nothing unprivileged), which is
+ * all a target asks of it: comm/trace's freeze word is the one user, and it is shared between cores
+ * only in the host's multi-core runner. A freeze shared between a target's cores (the H755's two,
+ * the S32K358's CM7_0 and CM7_2) would need a cross-core primitive instead. Elsewhere —
  * the host — it is the compiler's atomic compare-exchange, sequentially consistent, which the
  * trace tests run.
  *

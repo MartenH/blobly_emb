@@ -117,18 +117,28 @@ static int wait_bits(volatile const uint32_t *reg, uint32_t mask, uint32_t want)
 	return 0;
 }
 
-/* Opens the partition-1 clock gates in `mask` of one COFB set, skipped when they already run:
- * CLKEN, PCONF.PCE, PUPD.PCUD, the key, then a wait on STAT ([HALC] Clock_Ip_Specific.c:198-285,
- * RTD's sequence for the PLL and FXOSC gates; [HAL] S32K358_MC_ME.h:107-117). Never partition 2:
- * PR 1 leaves it as the boot left it. */
-static int prtn1_gate_on(volatile uint32_t *clken, volatile const uint32_t *stat, uint32_t mask) {
-	if ((*stat & mask) == mask) return 1;
-	*clken |= mask;
+/* Opens (on) or closes the partition-1 clock gates in `mask` of one COFB set, skipped when they
+ * already read so: CLKEN set or cleared, PCONF.PCE, PUPD.PCUD, the key, then a wait on STAT
+ * ([HALC] Clock_Ip_Gate.c:136-213, RTD's sequence both ways, and Clock_Ip_Specific.c:198-285 for
+ * the PLL and FXOSC gates; [HAL] S32K358_MC_ME.h:107-117). Never partition 2: PR 1 leaves it as
+ * the boot left it. */
+static int prtn1_gate(volatile uint32_t *clken, volatile const uint32_t *stat, uint32_t mask, int on) {
+	uint32_t want = on ? mask : 0u;
+	if ((*stat & mask) == want) return 1;
+	if (on) {
+		*clken |= mask;
+	} else {
+		*clken &= ~mask;
+	}
 	IP_MC_ME->PRTN1_PCONF |= MC_ME_PRTN1_PCONF_PCE_MASK;
 	IP_MC_ME->PRTN1_PUPD |= MC_ME_PRTN1_PUPD_PCUD_MASK;
 	IP_MC_ME->CTL_KEY = MC_ME_KEY;
 	IP_MC_ME->CTL_KEY = MC_ME_INV_KEY;
-	return wait_bits(stat, mask, mask);
+	return wait_bits(stat, mask, want);
+}
+
+static int prtn1_gate_on(volatile uint32_t *clken, volatile const uint32_t *stat, uint32_t mask) {
+	return prtn1_gate(clken, stat, mask, 1);
 }
 
 /* The boot snapshot's C half, read before board_clock_init() changes anything. A block whose gate
@@ -526,9 +536,10 @@ void board_led_set(int led, int rgb) {
  * H7 boards' bit timing at prescalers 5 (500 kbit/s) and 1 (2 Mbit/s); BLOB_FLEXCAN_PE_HZ in board.mk
  * states it to the driver, and the assert below holds the two together.
  *
- * The gate: PRTN1 COFB2 REQ65 ([HALC] Clock_Ip_Data.c:4023-4037). It is opened only when the clock
- * is right: on any clock fault AIPS_PLAT_CLK is not 120 MHz, every bit time would be wrong, and a
- * closed gate makes blob_can_open() fail (it reads the gate) instead.
+ * The gate: PRTN1 COFB2 REQ65 ([HALC] Clock_Ip_Data.c:4023-4037). It is opened last, once the clock
+ * and SIUL2's gate are right, and any fault closes it, open from before this image or not: on a
+ * clock fault AIPS_PLAT_CLK is not 120 MHz and every bit time would be wrong, on a SIUL2 fault the
+ * pads are not routed, and a closed gate makes blob_can_open() fail (it reads the gate) instead.
  *
  * The pads ([UM] Tables 12-13; Zephyr hal_nxp's S32K358 289BGA pinctrl and NuttX's s32k344_pinmux.h
  * agree): CAN0_TX on PTA7 (MSCR 7, SSS 4, output buffer on), CAN0_RX on PTA6 (MSCR 6, input buffer
@@ -574,9 +585,12 @@ enum {
 volatile uint32_t g_can_fault;
 volatile uint32_t g_can_fault_reg;
 
+/* A fault closes FlexCAN0's gate, which may be open from before this image ran (step 0 read it
+ * open), so blob_can_open() fails rather than run at a wrong bit time or on unrouted pads. */
 static void can_fault(uint32_t code, uint32_t reg) {
 	g_can_fault_reg = reg;
 	g_can_fault = code;
+	(void)prtn1_gate(&IP_MC_ME->PRTN1_COFB2_CLKEN, &IP_MC_ME->PRTN1_COFB2_STAT, MC_ME_PRTN1_COFB2_CLKEN_REQ65_MASK, 0);
 }
 
 /* MUX_3's divider to /div: DIV written, its update waited on, DE set ([HALC]
@@ -596,9 +610,10 @@ static void pad_out(uint32_t n, uint32_t level) {
 	IP_SIUL2->MSCR[n] = SIUL2_MSCR_OBE_MASK;
 }
 
-/* board_can_clock_pins_init (boards/common/board.h): MUX_3 in RTD's order (divider, selector), the
- * gate, then the pads and the transceiver into Normal mode. Call after board_clock_init(), before
- * blob_can_open(). A step that does not complete is reported in g_can_fault and stops the rest. */
+/* board_can_clock_pins_init (boards/common/board.h): MUX_3 in RTD's order (divider, selector),
+ * SIUL2's gate, FlexCAN0's gate, then the pads and the transceiver into Normal mode. Call after
+ * board_clock_init(), before blob_can_open(). A step that does not complete is reported in
+ * g_can_fault, closes FlexCAN0's gate and stops the rest. */
 void board_can_clock_pins_init(void) {
 	MC_ME_Type *const me = IP_MC_ME;
 	if (g_cpu_mhz != 240u) {
@@ -613,12 +628,14 @@ void board_can_clock_pins_init(void) {
 		can_fault(CAN_FAULT_MUX, IP_MC_CGM->MUX_3_CSS);
 		return;
 	}
-	if (!prtn1_gate_on(&me->PRTN1_COFB2_CLKEN, &me->PRTN1_COFB2_STAT, MC_ME_PRTN1_COFB2_CLKEN_REQ65_MASK)) {
-		can_fault(CAN_FAULT_GATE, me->PRTN1_COFB2_STAT);
-		return;
-	}
 	if (!prtn1_gate_on(&me->PRTN1_COFB1_CLKEN, &me->PRTN1_COFB1_STAT, MC_ME_PRTN1_COFB1_CLKEN_REQ42_MASK)) {
 		can_fault(CAN_FAULT_SIUL2, me->PRTN1_COFB1_STAT);
+		return;
+	}
+	/* the last step that can fail, so an open gate means every one before it completed; the pads
+	 * after it, so CAN0_TX is routed only from a clocked controller */
+	if (!prtn1_gate_on(&me->PRTN1_COFB2_CLKEN, &me->PRTN1_COFB2_STAT, MC_ME_PRTN1_COFB2_CLKEN_REQ65_MASK)) {
+		can_fault(CAN_FAULT_GATE, me->PRTN1_COFB2_STAT);
 		return;
 	}
 	SIUL2_Type *const siul = IP_SIUL2;
