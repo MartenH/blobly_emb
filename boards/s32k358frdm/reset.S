@@ -32,7 +32,8 @@
  *     table; PRAMC_1's (PRTN2 COFB0 bit 25, [HALC] Clock_Ip_Data.c:1593) read open on the bench
  *     with partition 2 never written (PRTN2_COFB0_STAT 0x06000007, SWT_1/2's bits 27/28 closed),
  *     and the first boot after the first flash read a DES of 0x1 left from power-on, took this
- *     path and ran. A power-on reset is bench item 9.
+ *     path and ran. So did a power-on that no connect preceded (bench item 9, docs/s32k358.md):
+ *     DES 0x1, the full fill, and the image running.
  *  7. The captured DES, FES, FREC and SWT_0 CR stored to their .noinit globals (board.c), now
  *     that RAM may be written; then the DES and FES bits read are cleared, so the next functional
  *     reset does not read as destructive (write-1-to-clear assumed, R3). Reset escalation is left
