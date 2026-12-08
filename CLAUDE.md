@@ -59,7 +59,8 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — emitted 
         block length lowered to it, REQ-CAN-TP-025 — and a request up to its node's ([[doip.route]]
         max_message; longer is NACK 0x04), REQ-CAN-TP-023, sent at its node's frame length ([[doip.route]]
         tx_dl, REQ-CAN-TP-026); docs/net.md)
-driver/ driver port: can — SocketCAN (host) / ST FDCAN HAL / AUTOSAR CanIf (CDD); see docs/porting.md
+driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boards') / ST FDCAN HAL /
+        AUTOSAR CanIf (CDD); see docs/porting.md
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP)
 ecu/    the ECU lifecycle: modes (`decide`, the one rule), init order, and across cores the ECU
         manager's `Coordinator`, each core's `Participant` and the link between them (link.v:

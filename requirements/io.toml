@@ -118,8 +118,9 @@ asil = "QM"
 derives = "SYS-REQ-IO-001"
 
 # Capability-specific children: GPIO evidence (P1) must not roll SYS-REQ-IO-001
-# up as verified while analog input and PWM output are still unbuilt — these
-# stay unverified until their phases (P2 ADC, P3 PWM) land on a bench.
+# up as verified on its own. Analog input (P2) and PWM output (P3) are built, and
+# examples/h755_io_analog/bench_test.sh checks them on silicon (REQ-IO-018/021),
+# but nothing verifies these two yet, so they stay unverified (gaps.toml).
 [[req]]
 id = "REQ-IO-010"
 title = "Analog acquisition"
@@ -216,7 +217,7 @@ derives = "SYS-REQ-IO-001"
 [[req]]
 id = "REQ-IO-022"
 title = "PWM carrier validity is layered"
-text = "freq_hz must be a positive value within the codegen-representable range (ecucheck, config-level: a zero carrier is a zero divisor). Whether a pin has a timer mapping AND whether the carrier is achievable on it is the boards-layer check (silicon-level): in this phase it runs at cfg time (board_io_pwm_map / pwm_setup return failure -> a loud startup fault), the same runtime pattern as pin existence (board_io_pin_exists). A build-time boards-layer table check, applied uniformly to pin validity and PWM mapping, is a later cross-cutting slice."
+text = "freq_hz must be a positive value within the codegen-representable range (ecucheck, config-level: a zero carrier is a zero divisor). Whether a pin has a timer mapping AND whether the carrier is achievable on it is the boards-layer check (silicon-level): in this phase it runs at driver init (blob_io_init, from io.start(): board_io_pwm_map / pwm_setup return failure -> a loud startup fault), the same runtime pattern as pin existence (board_io_pin_exists, checked at cfg). A build-time boards-layer table check, applied uniformly to pin validity and PWM mapping, is a later cross-cutting slice."
 status = "draft"
 method = "analysis"
 asil = "QM"

@@ -1,8 +1,9 @@
 #ifndef BLOBLY_OSAL_NATIVE_H
 #define BLOBLY_OSAL_NATIVE_H
 
-/* Host/sim OSAL primitives. The target build replaces these with ThreadX +
- * MPU-backed equivalents; the V side (osal/osal.v) stays identical. */
+/* Host/sim OSAL primitives. The target build replaces these with ThreadX
+ * equivalents, one kernel per core (AMP, no MPU configured); the V side
+ * (osal/osal.v) stays identical. */
 
 void blob_pin_to_cpu(int cpu);
 

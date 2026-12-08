@@ -10,8 +10,9 @@ import driver.can
 // and is the host/superloop binding — a module must never drain the bus itself).
 //
 // The state machine (comm/nm) is transport-agnostic; this file only packs/unpacks the 8-byte
-// PDU onto CAN frames. Application demand arrives via request()/release() — same-thread
-// direct calls (e.g. the shell's `nm req`), cross-thread via the mode mailbox.
+// PDU onto CAN frames. Application demand arrives via request()/release() — direct calls on
+// the comm thread that owns the module: at boot when `request` in `[nm]` (or the instance's
+// `[[nm_bus]]`) says so, and the shell's `nm req|rel`. No other thread calls them.
 pub const endpoints = [
 	com.Endpoint{
 		name:  'peers'

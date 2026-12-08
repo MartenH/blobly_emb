@@ -58,16 +58,17 @@ graph TB
   PORT["can_port.h — the 8-function contract"]
   SEL["can_backend.c — build-time selector (-D macro)"]
   SOCK["can_socket.c\nSocketCAN / vcan (host, default)"]
+  FDC["can_fdcan.c\nSTM32 H7 FDCAN, M_CAN registers (no HAL)"]
   HAL["can_sthal.c\nSTM32 H7 FDCAN via ST HAL"]
   CIF["can_canif.c\nabove AUTOSAR CanIf (CDD)"]
-  RING["can_ring.h\nSPSC ring (ISR/indication -> tick)"]
+  RING["can_ring.h\nSPSC ring (RxIndication -> tick)"]
 
   BR --> PORT --> SEL
   SEL -->|default| SOCK
+  SEL -->|-DBLOB_CAN_FDCAN| FDC
   SEL -->|-DBLOB_CAN_STHAL| HAL
   SEL -->|-DBLOB_CAN_CANIF| CIF
   CIF -. RxIndication .-> RING --> CIF
-  HAL -. optional Rx IRQ .-> RING
 ```
 
 ### Picking a backend
@@ -79,6 +80,7 @@ so the examples and the blobly_net tests are unaffected.
 | Target | Build flag | Backend |
 |---|---|---|
 | host / sim (vcan) | *(none)* | `can_socket.c` — Linux SocketCAN |
+| STM32 H7 boards (`boards/*/board.mk`) | `-cflags '-DBLOB_CAN_FDCAN -I<CMSIS inc>'` | `can_fdcan.c` — FDCAN (Bosch M_CAN) at register level, no HAL |
 | STM32 H7, no AUTOSAR | `-cflags '-DBLOB_CAN_STHAL -I<ST HAL inc>'` | `can_sthal.c` — FDCAN via ST HAL |
 | AUTOSAR ECU (vendor BSW) | `-cflags '-DBLOB_CAN_CANIF -I<BSW inc>'` | `can_canif.c` — CanIf CDD |
 
@@ -89,10 +91,14 @@ targets — passed from the example's `main.v` (the one hand-written, platform-a
 
 ### Two integration shapes
 
-**You own the driver (ST HAL).** `can_sthal.c` talks the FDCAN peripheral directly:
-`send` → `HAL_FDCAN_AddMessageToTxFifoQ`, `recv` → poll Rx FIFO0. CubeMX
-(`MX_FDCANx_Init`, called from `main.v`/startup) sets the clock tree, GPIO AF, and
-nominal+data bit timing; the backend just starts/stops and moves frames. On the
+**You own the driver.** The boards build `can_fdcan.c`, which programs the FDCAN
+(Bosch M_CAN) core's registers itself, no HAL: the board enables the peripheral's
+clocks and muxes the pins first (`board_can_clock_pins_init`), `board.mk` states the
+kernel clock it chose (`-DBLOB_FDCAN_KCLK_HZ`, with `-DBLOB_FDCAN_TQ`), the backend
+derives the bit timing from it, and `recv` reads Rx FIFO0. `can_sthal.c` is the same shape for a CubeMX project: `send` →
+`HAL_FDCAN_AddMessageToTxFifoQ`, `recv` → poll Rx FIFO0, with CubeMX (`MX_FDCANx_Init`,
+called from `main.v`/startup) setting the clock tree, GPIO AF and nominal+data bit
+timing, and the backend only starting, stopping and moving frames. On the
 **STM32H735G-DK** the three FDCAN instances are wired to onboard 3V3 CAN-FD
 transceivers at the board edge, so bus `"0".."2"` are three real CAN-FD connectors
 with no extra transceiver — wire one straight to a PCAN/Kvaser and the blobly_net

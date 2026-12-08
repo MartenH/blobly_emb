@@ -86,7 +86,7 @@ that stays for programming retracts this ACK too (`boot_park_satellite`).
 ## The primitives
 
 - **Signals (`xioc`).** Plain-store, sequence-stamped slots (`boards/common/xioc.h`): the writer
-  stamps a sequence, writes the payload, re-stamps; the reader retries on a torn stamp. `ioc.h`'s
+  stamps a sequence, writes the payload, re-stamps; a torn read keeps the last good value. `ioc.h`'s
   exchange-based triple buffer is **not** cross-core safe on this fabric (LDREX/STREX doesn't
   arbitrate across cores here — 162/200k torn reads measured before this design). The direction
   comes from where the FBs sit, never from config: a signal **produced on a satellite** derives an

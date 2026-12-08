@@ -219,8 +219,8 @@ int board_io_pin_reserved(int port, int pin) {
 }
 
 /* board_io_pwm_map: pin -> (timer base, channel, AF number, timer kernel clock).
- * The driver (driver/io/io_stm32.c) programs the timer from this; a pad without a
- * mapping fails cfg (REQ-IO-022). DRY-CODED from the datasheet AF table, bench-
+ * The driver (driver/io/io_stm32.c) programs the timer from this at blob_io_init; a pad
+ * without a mapping fails that init, a startup fault (REQ-IO-022). DRY-CODED from the datasheet AF table, bench-
  * pending. Timer kernel clock: the APB timers run at 2x their APBx clock when the
  * APB prescaler is > 1 (this board's clock tree) — confirm the exact value on the
  * bench for a precise carrier. Extend the table as points need pads. */

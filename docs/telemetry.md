@@ -284,11 +284,11 @@ Two report styles, both fed by the per-handler stats:
 Each `Scheduler` owns its **own** trace buffer, written **only** by that core's loop —
 **one writer per buffer**, so it never violates the SPSC/IOC isolation invariant. There
 is **no** single shared buffer that multiple cores write (that would need locks and could
-corrupt record order). Read-out is **IOC-mediated, never a direct cross-core read**: the
-producing partition hands its stopped buffer (or successive chunks of it) to the bus core
-over an `osal.ioc_*` channel, and the bus core streams from that. This holds the "cross-
-core data flows only through IOC" invariant — on an MPU/ThreadX target the bus core has
-no mapping to another partition's RAM, and immutability-after-stop doesn't grant one.
+corrupt record order). Read-out only **reads** a stopped ring: on the host,
+where the partitions share one address space, the bus core copies the stopped ring
+(`load_remote_buffer`); on the H755 it posts a request in the SRAM4 dtrace handoff
+(`boards/h755zi/xcore.h`), the satellite core snapshots its own ring there, and the bus core
+imports that snapshot (`TraceModule.load_remote`). No MPU is configured on any target.
 Records carry the global `handler_id`, so cores never need a shared index.
 
 **Capture modes** — the per-core buffer depth is **configured** (`[trace] buffer_records`),
@@ -387,9 +387,9 @@ b6-7  core_mask       (u16) bit i = core i; one cmd addresses several cores at o
 ```
 
 A **multi-core dump** is one `dump` with several `core_mask` bits set. The bus core owns
-the fan-out: for each selected core it imports that core's frozen window over shared
-memory (never a direct cross-core ring read — the recording invariant), sends the
-TraceRsp, then streams that core's blocks. One command, all selected cores, ascending
+the fan-out: for each selected core it imports that core's frozen window (on the H755 the
+snapshot that core wrote into the SRAM4 handoff; on the host a copy of the stopped ring, see
+Recording above), sends the TraceRsp, then streams that core's blocks. One command, all selected cores, ascending
 core order.
 
 **The block stream (multi-block dump).** A core's window travels as a SEQUENCE of
@@ -712,4 +712,4 @@ their phase lands, so nothing is marked covered prematurely:
    filter* on `kind`, not a different format — one no-alloc array, one decoder, one dump format.
 7. **Multi-core dump framing**: **decided** — `core_mask` in TraceCmd fans out; per-core
    self-describing ISO-TP blocks (block-header record + records), in ascending core order,
-   each pulled over IOC by the bus core.
+   each imported by the bus core as Recording describes.

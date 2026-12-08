@@ -28,10 +28,12 @@
 
 #define BLOB_IO_MAX 32
 
-/* *** ADC + PWM paths are DRY-CODED (bench-unverified) — written from RM0399,
- * no silicon run yet. The ADC1 continuous-scan/circular-DMA setup, the pin->
- * channel map, and the timer-PWM register sequence are all on the P2/P3 bench
- * checklist. GPIO is silicon-verified (emb#150). *** */
+/* *** ADC + PWM paths run on silicon: the ADC1 continuous-scan/circular-DMA setup
+ * (PA3) and the timer-PWM register sequence (TIM1_CH1 on PE9, 20 kHz) on the H755,
+ * checked by examples/h755_io_analog/bench_test.sh; TIM12_CH1 (PB14, LD3) on the
+ * H723 and the H755 in system_full (emb#260, emb#264). The rest of the ADC
+ * pin->channel map below is from RM0399 and has not run; the PWM pads are each
+ * board's board_io_pwm_map. GPIO is silicon-verified (emb#150). *** */
 #define IO_GPIO 0
 #define IO_ADC 1
 #define IO_PWM 2
@@ -243,8 +245,8 @@ unsigned int blob_io_write_faults(void) {
 
 /* adc_dma_start: ADC1 in continuous scan over the configured channels, results
  * DMA'd circularly into g_adc_dma — free-running, no interrupts (REQ-IO-018).
- * DRY-CODED from RM0399, bench-pending. Returns 0 on success, -1 if a bounded
- * hardware wait times out. */
+ * Runs on the H755 (examples/h755_io_analog/bench_test.sh). Returns 0 on success,
+ * -1 if a bounded hardware wait times out. */
 static int adc_dma_start(void) {
 	DMA1->LIFCR = DMA_LIFCR_CTCIF0; /* drop a stale scan-complete flag up front so a
 	                                 * degraded exit below can't leave first-ready fakeable */
@@ -370,8 +372,9 @@ int blob_io_adc_read_checked(int ch, uint32_t *val) {
 
 /* PWM: the pin -> (timer, channel, AF) matrix is a BOARD property (docs/io.md);
  * board_io_pwm_map fills it, weak-defaulting to "unsupported" so a pwm point on
- * a board without a map fails cfg LOUDLY rather than emitting no waveform (codex
- * emb#152). g_pwm_tim[ch] caches the resolved timer base for pwm_write. */
+ * a board without a map fails blob_io_init LOUDLY rather than emitting no
+ * waveform (codex emb#152). g_pwm_tim[ch] caches the resolved timer base for
+ * pwm_write. */
 __attribute__((weak)) int board_io_pwm_map(int port, int pin, void **tim_base, int *chan, int *af, unsigned int *clk_hz) {
 	(void)port; (void)pin; (void)tim_base; (void)chan; (void)af; (void)clk_hz;
 	return -1; /* no PWM map on this board yet */

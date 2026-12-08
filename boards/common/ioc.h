@@ -5,7 +5,9 @@
  *
  * A single-producer / single-consumer "latest value wins" channel: the writer always has
  * a private buffer to fill and the reader always gets the most recent COMPLETE value —
- * neither ever blocks, spins, or tears a value (the blobly IOC invariant, ioc-perf memory).
+ * neither ever waits on the other or tears a value (the blobly IOC invariant, ioc-perf memory).
+ * On Cortex-M7 the index exchange compiles to an LDREXB/STREXB loop between DMBs, which
+ * repeats if the exclusive monitor is cleared between the two (on one core: an exception).
  * Three buffers + one atomically-exchanged index byte (2 index bits + a fresh flag) hand
  * ownership over without a lock. The writer and reader are two ThreadX threads on ONE
  * core (a context switch can land mid-operation, so the exchange must be atomic).

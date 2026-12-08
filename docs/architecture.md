@@ -28,7 +28,7 @@ graph TB
     IOSRV["samples due inputs / applies due outputs<br/>each io point at its period_ms<br/>the only pin-touching thread"]
   end
 
-  MGMT["management plane (section below)<br/>mode thread · NvM background task · watchdog pet"]
+  MGMT["management plane (section below)<br/>today in the comm thread: NM · NvM journal<br/>designed: mode thread · NvM background task · watchdog pet"]
 
   DRV["driver/can<br/>SocketCAN (host) · ST FDCAN (target)"]
   IODRV["driver/io<br/>file mirror (host) · GPIO/ADC/PWM registers (target)"]
@@ -43,8 +43,8 @@ graph TB
   DRV <--> BUS
   IOSRV <--> IODRV
   IODRV <--> PINS
-  MGMT -. "mode events: quiesce / wake" .-> COMMTH
-  MGMT -. "quiesce / outputs-to-init" .-> IOTH
+  MGMT -. "mode events: quiesce / wake (designed)" .-> COMMTH
+  MGMT -. "quiesce / outputs-to-init (designed)" .-> IOTH
 ```
 
 All of it sits on the **OSAL** (`osal/`: cores, time, the IOC pool, pinning —
@@ -70,9 +70,12 @@ POSIX fork-per-core on host, ThreadX AMP on target).
 - **io thread** — one, platform-owned; the only thread touching `driver/io`.
   Samples inputs and applies outputs, each io point at its own `period_ms`
   (docs/io.md).
-- **the management plane** — mode thread (NM / ECU state / watchdog
-  supervision), the NvM background task, the watchdog pet: slower, event-driven,
-  covered in its own section below.
+- **the management plane** — no thread of its own today: NM's state machine and
+  the NvM journal run on the comm thread, the ECU manager (on an image that owns
+  a generated satellite) on the owner's comm thread, else its first FB thread,
+  and no watchdog runs. A mode thread (NM / ECU state / watchdog supervision),
+  an NvM background task and a watchdog pet are the recommended design, not yet
+  generated — its own section below.
 - **ISRs** — the CAN Rx interrupt (wakes the comm thread) and the tick.
   Interrupt-triggered FB handlers (`irq`) are a reserved seam, not yet
   generated.
@@ -125,7 +128,7 @@ tear-freedom:
 > `boards/common/comm_glue.c`) regardless of the setting — so on target don't budget 1×/2× storage
 > or count on seqlock retry semantics; you get triple's footprint and behavior everywhere.
 
-**Why cross-core is different.** The triple/double buffer is **not** cross-core safe on the H7
+**Why cross-core is different.** The triple buffer is **not** cross-core safe on the H7
 fabric — its index exchange uses LDREX/STREX, which don't arbitrate across cores (162/200k torn
 reads measured). So a signal whose two endpoints sit on **different cores** rides **xioc** instead:
 plain sequence-stamped stores; on a torn/not-yet-fresh stamp the reader **keeps its last-good
@@ -164,8 +167,9 @@ target) — each a **Loom** dispatching the FBs mapped to it. An **fb names a th
 names are globally unique, so the partition is *derived* — a thread belongs to one
 partition); a handler's trigger is a **period** (dispatched on its thread) or an **interrupt**
 (`irq`, ISR context). *(Today loom2v generates one thread per partition; multiple threads and
-`irq` handlers are the target, not yet generated. The MPU boundary is enforced on the ThreadX
-target and modeled by codegen convention on the host — see `memory-protection.md`.)*
+`irq` handlers are the target, not yet generated. No MPU is configured on any target: the boundary
+is a generator rule on every target (an FB reaches only its ports, and partitions meet only through
+IOC channels), and its MPU enforcement is design — see `memory-protection.md`.)*
 
 Today the **bus bridge** runs as a **polled** per-bus loop on the IO core — it drains
 `recv`, DBC-decodes rx into IOC, encodes tx from IOC, and serves ISO-TP/UDS + routing. The
@@ -288,6 +292,14 @@ cyclic and latest-value. Beside it runs the **management plane** — the service
 and requests, not signals**. The data plane asks "what is the value now?"; the management
 plane asks "what should the ECU be *doing* now, and is it still healthy?".
 
+**Built today**, the management plane has no thread of its own: NM's state machine runs in its
+`NmModule` on the comm thread (`comm/nm_can/module.v`), the comm thread appends the NvM journal
+([nvm.md](nvm.md)), and the ECU manager, on an image that owns a generated satellite, steps on the
+owner's comm thread, or on its first FB thread where there is none (`tools/loom2v/gen_life.v`); no
+watchdog runs ([lifecycle.md](lifecycle.md)). The mode tick, the background task and the watchdog
+in the table, and the mode thread and the sleep sequence below, are the recommended design, not yet
+generated.
+
 | Service | Owns | Scheduled | Talks to |
 |---|---|---|---|
 | **COM / codec** | signal⇄PDU packing | in the comm thread (rx decode, tx encode) | IOC (signals), driver (PDUs) |
@@ -334,18 +346,20 @@ graph TB
 single owner — the comm thread owns the *bus*, the mode thread owns the *ECU state* — matching
 the lock-free single-owner-per-core rule; the management plane stays **visible by name in the
 trace** (the "platform is never hidden" principle); and it generalises to multi-core /
-multi-network without entangling I/O with mode logic. The cost is one more thread and a second
-IPC primitive (below). Folding the mode tick into the primary core's comm thread is the valid
+multi-network without entangling I/O with mode logic. The cost is one more thread. Folding the
+mode tick into the primary core's comm thread is the valid
 smaller-footprint alternative for a single-core ECU, at the price of that separation.
 
-### Two primitives, two planes
+### One primitive, two planes
 
 - **IOC** (`osal/`) — the **data-plane** primitive: lock-free, **latest-value** (seqlock /
   double / triple buffer). "What is signal X now?"
-- **mode event / request channel** — the **management-plane** primitive: lock-free, but
-  **edge-triggered / queued** ("sleep requested", "NvM write done", "wakeup on bus A"), because
-  a mode transition is an event, not a value to sample. Single-writer flags or a small SPSC
-  mailbox — *not* the IOC. This is the one new mechanism the management plane needs.
+- **a cell carrying an identity** — what the **management plane**'s commands ride across
+  threads: the same single-writer, latest-value cell, its value stamped with a sequence number
+  the reader takes once. Nothing is queued: the ECU manager's command `{boot, wake, seq, mode}`
+  and each core's acknowledgement are such cells (`ecu/coordinator.v`; on the H755 `xioc_n`
+  channels in SRAM4, `ecu.MemLink` the in-process link, `ecu/link.v`), and only an abort
+  replaces a command not yet acknowledged, so a sleep request cannot overwrite a shutdown.
 
 ### The canonical interaction — going to sleep
 

@@ -2,7 +2,7 @@ module osal
 
 // OS Abstraction Layer. The comms stack, Loom and apps depend only on this —
 // never on the kernel directly. Host/sim backend: POSIX + native shim. Target:
-// ThreadX (SMP) with MPU-backed partitions.
+// ThreadX, one kernel per core (AMP); no MPU backs the partitions.
 
 #flag -I @VMODROOT/osal
 #flag @VMODROOT/osal/osal_native.c
@@ -123,8 +123,8 @@ pub fn scratch_get(slot int) u64 {
 
 // --- IOC: the only memory shared between partitions (last-is-best mailbox) ---
 
-// ioc_write publishes a value to a channel. On target this region is MPU-guarded
-// so only the owning partition may write.
+// ioc_write publishes a value to a channel. Only the owning partition writes it — the
+// generator's rule; no MPU guards the region (none is configured on any target).
 pub fn ioc_write(idx int, src voidptr, len u8) {
 	C.blob_ioc_write(idx, unsafe { &u8(src) }, len)
 }
