@@ -187,7 +187,8 @@ if os.getenv("BLOB_S32K358_SHORT") then
     log(">>> short CANH to CANL on J15 again, and remove it within 4 s")
     local last = await_gap(300, 60000)
     log(">>> short seen; remove it within 4 s")
-    -- the image closes 50 ms into the short, stays closed 5 s and opens again: its first frame
+    -- the image closes 50 ms after a frame first stays pending in the short (the next heartbeat
+    -- at the latest, so within ~150 ms), stays closed 5 s and opens again: its first frame
     -- after the gap must be that answer, and nothing it had pending may have gone out before it
     local first
     local deadline = now_ms() + 15000

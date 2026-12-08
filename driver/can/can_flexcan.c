@@ -218,6 +218,17 @@ static void busoff_poll(int h, FLEXCAN_Type *c) {
 	}
 }
 
+/* ERFSR.ERFOVF: a frame arrived with the enhanced Rx FIFO full and was lost. One event, >= 1 frame
+ * (REQ-CAN-DRV-008), cleared by writing 1. Polled from recv and the counter read, so a loss is
+ * counted before the FIFO is drained, and a count read before the next recv already holds it. */
+static void ovf_poll(int h, FLEXCAN_Type *c) {
+	if (!c || flexcan_closed[h]) return;
+	if ((c->ERFSR & FLEXCAN_ERFSR_ERFOVF_MASK) != 0u) {
+		flexcan_rx_lost[h]++;
+		c->ERFSR = FLEXCAN_ERFSR_ERFOVF_MASK;
+	}
+}
+
 /* Freeze mode, the only mode the configuration registers accept writes in: FRZ and HALT, then
  * FRZACK ([RTD] FlexCAN_EnterFreezeMode). */
 static int enter_freeze(FLEXCAN_Type *c) {
@@ -368,14 +379,8 @@ int blob_can_recv(int h, uint32_t *id, uint8_t *data, uint8_t *len, int *flags) 
 	FLEXCAN_Type *c = inst(h);
 	if (!c || flexcan_closed[h]) return -1;
 	busoff_poll(h, c);
-	uint32_t sr = c->ERFSR;
-	/* a frame arrived with the FIFO full and was lost: one event, >= 1 frame (REQ-CAN-DRV-008);
-	 * counted before the empty check, so a loss the FIFO has since drained is still seen */
-	if ((sr & FLEXCAN_ERFSR_ERFOVF_MASK) != 0u) {
-		flexcan_rx_lost[h]++;
-		c->ERFSR = FLEXCAN_ERFSR_ERFOVF_MASK;
-	}
-	if ((sr & FLEXCAN_ERFSR_ERFDA_MASK) == 0u) return -1;
+	ovf_poll(h, c);
+	if ((c->ERFSR & FLEXCAN_ERFSR_ERFDA_MASK) == 0u) return -1;
 	volatile uint32_t *f = reg_at(c, ERF_OUT_OFFSET);
 	uint32_t cs = f[0], idw = f[1];
 	if ((cs & CS_RTR) != 0u) { /* a remote frame: dropped (docs/porting.md) */
@@ -404,7 +409,10 @@ int blob_can_recv(int h, uint32_t *id, uint8_t *data, uint8_t *len, int *flags) 
 }
 
 uint32_t blob_can_rx_overruns(int h) {
-	return inst(h) ? flexcan_rx_lost[h] : 0u;
+	FLEXCAN_Type *c = inst(h);
+	if (!c) return 0u;
+	ovf_poll(h, c);
+	return flexcan_rx_lost[h];
 }
 
 uint32_t blob_can_busoff_recoveries(int h) {

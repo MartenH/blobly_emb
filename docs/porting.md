@@ -42,7 +42,8 @@ faster than `recv` drains them and overflow the Rx buffer, the backend counts th
 **events** (a monotonic loss indicator — one hardware overrun flag can cover several
 dropped frames, so it's a lower bound, not an exact frame total) rather than dropping
 silently. Each backend reports it from its own overflow source: FDCAN counts `IR.RF0L`
-(Rx-FIFO0 message lost), the ST HAL `FDCAN_FLAG_RX_FIFO0_MESSAGE_LOST`, the CanIf CDD its
+(Rx-FIFO0 message lost), FlexCAN `ERFSR.ERFOVF` (enhanced Rx FIFO overflow, polled from
+`recv` and from the counter read), the ST HAL `FDCAN_FLAG_RX_FIFO0_MESSAGE_LOST`, the CanIf CDD its
 SPSC-ring push failures, and host SocketCAN the `SO_RXQ_OVFL` per-socket drop count.
 
 `blob_can_tx_ready` is the non-blocking back-pressure query: return 1 only when `send`

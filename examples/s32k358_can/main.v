@@ -124,7 +124,7 @@ fn entry() {
 	mut next_blink := C.board_now_us() + half_period_us
 	mut next_beat := C.board_now_us() + beat_period_us
 	mut beat := u8(0)
-	mut pending_since := u64(0) // when the oldest pending frame went out, 0 while none is
+	mut pending_since := u64(0) // when a frame was first seen pending, 0 while none is
 	mut armed := false
 	mut rx := can.Frame{}
 	for {
@@ -139,9 +139,11 @@ fn entry() {
 		if g_can_open == 0 {
 			continue
 		}
-		idle := ch.tx_idle()
-		if idle {
+		// whichever path sent it (the heartbeat, an echo, a reply), a frame pending starts the clock
+		if ch.tx_idle() {
 			pending_since = 0
+		} else if pending_since == 0 {
+			pending_since = now
 		}
 		if now >= next_beat {
 			if ch.tx_ready() {
@@ -152,9 +154,6 @@ fn entry() {
 				f.data[0] = beat
 				if ch.send(f) {
 					beat++
-					if idle {
-						pending_since = now
-					}
 				}
 			}
 			next_beat = next_edge(next_beat, now, beat_period_us)
@@ -191,13 +190,16 @@ fn entry() {
 					end := C.board_now_us() + u64(ms) * 1000
 					for C.board_now_us() < end {}
 					status(mut ch, op, 0)
+					pending_since = 0 // the loop did not watch the wire: the next pass starts afresh
 				}
 				op_burst {
 					burst(mut ch, arg(rx, 1))
+					pending_since = 0
 				}
 				op_stall {
 					armed = arg(rx, 1) != 0
 					status(mut ch, op, 0)
+					pending_since = 0 // armed, the 50 ms count from the next pass, not from before
 				}
 				else {}
 			}

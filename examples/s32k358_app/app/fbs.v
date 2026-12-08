@@ -13,7 +13,7 @@ import ports
 
 // Governor emits a triangle-wave work command (LCG iteration count) so the synthetic
 // load breathes up and down — in blobly_net you watch Load_Core0 rise and fall rather
-// than sit flat. One step per 100 ms; a full sweep takes ~10 s, slow relative to the
+// than sit flat. One step per 100 ms: ~2.5 s each way, ~5 s a full triangle, slow relative to the
 // Loom's 1 s load-averaging window so the reported load tracks the command.
 //
 // Calibrated for a REALISTIC trace, not a saturated one: on the S32K358 (-Os, CM7_0 at 240 MHz,

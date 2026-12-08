@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 55 | 6 | 4063 | 91.7% | 94.4% |
+| 55 | 6 | 4062 | 91.7% | 94.4% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -48,7 +48,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/shell/shell.v | 81 | 69 | 85.2% | 85.2% |
 | comm/someip/someip.v | 61 | 59 | 96.7% | 96.7% |
 | comm/telem/telem.v | 38 | 26 | 68.4% | 68.4% |
-| comm/trace/capture.v | 53 | 46 | 86.8% | 86.8% |
+| comm/trace/capture.v | 52 | 45 | 86.5% | 86.5% |
 | comm/trace/control.v | 47 | 47 | 100.0% | 100.0% |
 | comm/trace/module.v | 87 | 80 | 92.0% | 92.0% |
 | comm/trace/multicore.v | 32 | 29 | 90.6% | 90.6% |
