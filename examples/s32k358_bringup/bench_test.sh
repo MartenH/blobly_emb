@@ -54,7 +54,8 @@ SOAK_S=${SOAK_S:-0}
 SERIAL=${BLOB_S32K358_SERIAL:-}
 [ -n "$SERIAL" ] || { echo "SKIP: BLOB_S32K358_SERIAL not set (the J-Link's S/N: the probe moves between boards)"; exit 2; }
 [[ $SERIAL =~ ^[0-9]+$ ]] || { echo "FAIL: BLOB_S32K358_SERIAL '$SERIAL' is not a J-Link S/N (decimal digits)"; exit 1; }
-[[ $SOAK_S =~ ^[0-9]+$ ]] || { echo "FAIL: SOAK_S '$SOAK_S' is not a whole number of seconds"; exit 1; }
+[[ $SOAK_S =~ ^[0-9]{1,9}$ ]] || { echo "FAIL: SOAK_S '$SOAK_S' is not a whole number of seconds"; exit 1; }
+SOAK_S=$((10#$SOAK_S)) # decimal: bash arithmetic would read 0600 as octal
 for t in arm-none-eabi-nm arm-none-eabi-objcopy od awk make; do
   command -v "$t" >/dev/null 2>&1 || { echo "FAIL: $t not found — bench tooling missing (infrastructure)"; exit 1; }
 done

@@ -30,8 +30,9 @@
  *     The full fill assumes SRAM_1 and SRAM_2 are clocked at reset, as RTD does: its startup fills
  *     the same 768 KB at power-on before any clock code runs. PRAMC_2 has no MC_ME gate in RTD's
  *     table; PRAMC_1's (PRTN2 COFB0 bit 25, [HALC] Clock_Ip_Data.c:1593) read open on the bench
- *     with partition 2 never written (PRTN2_COFB0_STAT 0x06000007, SWT_1/2's bits 27/28 closed).
- *     A power-on reset is bench item 9.
+ *     with partition 2 never written (PRTN2_COFB0_STAT 0x06000007, SWT_1/2's bits 27/28 closed),
+ *     and the first boot after the first flash read a DES of 0x1 left from power-on, took this
+ *     path and ran. A power-on reset is bench item 9.
  *  7. The captured DES, FES, FREC and SWT_0 CR stored to their .noinit globals (board.c), now
  *     that RAM may be written; then the DES and FES bits read are cleared, so the next functional
  *     reset does not read as destructive (write-1-to-clear assumed, R3). Reset escalation is left

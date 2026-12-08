@@ -245,8 +245,8 @@ if run 0 'a good image flashes' flash "$tmp/good.elf"; then
 	ok 'the identity session attaches (no -AutoConnect)' [ "$(args_of 1)" = "$attach_args" ]
 	ok 'the identity session reads CPUID and MIDR1 after ForceAttachTarget' same "$STUB_DIR/1.jlink" "$identity_file"
 	ok 'the load session connects in full' [ "$(args_of 2)" = "$connect_args" ]
-	ok 'the load session is LoadFile, the IVT read back, then MIDR1 again; no reset' \
-		[ "$(sed 's|^LoadFile .*/image\.elf$|LoadFile IMG|' "$STUB_DIR/2.jlink")" = "$(printf 'LoadFile IMG\nmem32 0x00400000 40\nmem32 0x40290004 1\nexit')" ]
+	ok 'the load session keeps the core halted at its close, then LoadFile, the IVT read back, MIDR1 again; no reset' \
+		[ "$(sed 's|^LoadFile .*/image\.elf$|LoadFile IMG|' "$STUB_DIR/2.jlink")" = "$(printf 'exec SetRestartOnClose = 0\nLoadFile IMG\nmem32 0x00400000 40\nmem32 0x40290004 1\nexit')" ]
 	ok 'what is loaded is the image given, byte for byte' cmp -s "$STUB_DIR/2.loaded" "$tmp/good.elf"
 	ok 'the start session connects in full' [ "$(args_of 3)" = "$connect_args" ]
 	ok 'the start session is r, g, DEMCR cleared and read back, MIDR1' same "$STUB_DIR/3.jlink" "$start_file"
@@ -279,6 +279,9 @@ if STUB_MIDR1=2D640001 run 1 'a chip that is not an S32K358 (MIDR1 part 356) is 
 	ok 'wrong chip: the error names the part' grep -q 'part 356' "$tmp/err"
 fi
 STUB_LOAD=error run 1 'JLinkExe exiting 0 after a failed load is a failure' flash "$tmp/good.elf"
+mkdir -p "$tmp/failure-artifacts"
+TMPDIR=$tmp/failure-artifacts run 0 'a temporary path spelling a failure word is not a failure' flash "$tmp/good.elf" \
+	&& ok 'failure-word path: the start session ran' [ "$(calls)" = 3 ]
 STUB_LOAD=silent run 1 'a load that never says O.K. is a failure' flash "$tmp/good.elf"
 STUB_LOAD=both run 1 'a failure line fails the session even with O.K. after it' flash "$tmp/good.elf"
 STUB_STOP_AT=g run 1 'a session that stops before its last command is a failure' flash "$tmp/good.elf"
@@ -286,6 +289,8 @@ STUB_EXIT=1 run 1 'JLinkExe exiting 1 is a failure' flash "$tmp/good.elf"
 STUB_CONNECT=fail run 1 'a connect that fails is a failure' flash "$tmp/good.elf"
 BLOB_S32K358_SERIAL='' run 2 'no BLOB_S32K358_SERIAL is refused' flash "$tmp/good.elf" && ok 'no serial: the probe is not touched' no_probe
 BLOB_S32K358_SERIAL=001C002C3438511035353531 run 2 'an ST-LINK serial is refused' flash "$tmp/good.elf"
+BLOB_S32K358_SERIAL=000123456789 run 0 'a zero-padded serial is the probe' probe \
+	&& ok 'zero-padded serial: -USB without the zeros' [ "$(args_of 1)" = "$attach_args" ]
 run 2 'a missing image is refused' flash "$tmp/missing.elf"
 
 # --- probe, read, mem -----------------------------------------------------------------------------
@@ -311,6 +316,8 @@ run 0 'read a u64' read "$tmp/good.elf" g_uptime_us \
 odd=$(sym g_odd)
 run 0 'read two bytes inside a word' read "$tmp/good.elf" g_odd 2 \
 	&& ok 'read takes the bytes at their offset' same "$tmp/out" "$(printf '0x%04x' $((((odd & ~3) >> (8 * (odd & 3))) & 0xFFFF)))"
+run 0 'read a zero-padded byte count' read "$tmp/good.elf" g_blink 010 \
+	&& ok 'a zero-padded byte count is decimal: ten bytes' [ "$(wc -w <"$tmp/out")" = 10 ]
 run 0 'read three bytes' read "$tmp/good.elf" g_blink 3 \
 	&& ok 'read prints other sizes as bytes' same "$tmp/out" "$(printf '%02x %02x %02x' $((blink & 255)) $(((blink >> 8) & 255)) $(((blink >> 16) & 255)))"
 run 2 'read of a symbol the image does not have is refused' read "$tmp/good.elf" g_nothing && ok 'unknown symbol: the probe is not touched' no_probe
@@ -329,6 +336,9 @@ if run 0 'mem twenty words' mem 0x20404000 20; then
 fi
 run 2 'mem at an unaligned address is refused' mem 0x40290002
 run 2 'mem of no words is refused' mem 0x40290004 0
+run 0 'mem of a zero-padded count' mem 0x20404000 010 \
+	&& ok 'a zero-padded count is decimal: ten words' grep -qx 'mem32 0x20404000 A' "$STUB_DIR/1.jlink"
+run 0 'mem of 08 words' mem 0x20404000 08 && ok 'mem 08 reads eight words' [ "$(wc -l <"$tmp/out")" = 8 ]
 
 # --- reset, gdbserver ---------------------------------------------------------------------------
 if run 0 'reset' reset; then
@@ -362,6 +372,8 @@ if BLOB_JLINK_LOCK_WAIT=1 run 1 'a busy probe is a failure' probe; then
 	ok 'busy: the probe is not touched' no_probe
 	ok 'busy: the error names who holds it' grep -q 'another session' "$tmp/err"
 fi
+BLOB_S32K358_SERIAL=0123456789 BLOB_JLINK_LOCK_WAIT=1 run 1 'the probe spelled with a leading zero takes the same lock' probe \
+	&& ok 'zero-padded and busy: the probe is not touched' no_probe
 kill "$holder" 2>/dev/null
 wait "$holder" 2>/dev/null
 holder=

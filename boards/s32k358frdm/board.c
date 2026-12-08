@@ -15,8 +15,8 @@
  * leaves the core running, the LED still blinks at its rate (the time base runs off the crystal,
  * not the core clock: THE TIME BASE below) and SWD reads why: g_clock_fault names the step
  * (CLOCK_FAULT_*) and g_clock_fault_reg holds the register it stopped on. Every wait is bounded.
- * g_cpu_mhz is set from where MUX_0 reports the core is (board_clock_init): 48 on FIRC, where every
- * fault but two leaves the core; 240 if the last switch faulted after landing on PLL PHI0 all the
+ * g_cpu_mhz is set from where MUX_0 reports the core is (board_clock_init): FIRC's rate (firc_mhz(),
+ * 48 as the board was found) on FIRC, where every fault but two leaves the core; 240 if the last switch faulted after landing on PLL PHI0 all the
  * same (CLOCK_FAULT_SWITCH). After CLOCK_FAULT_MUX_FIRC the core stays on a source a previous run
  * set up, at a rate this image does not know: g_cpu_mhz says 48, and g_clock_fault_reg holds
  * MUX_0_CSS, whose SELSTAT names the source. g_core_khz, measured against the time base, says what
@@ -45,6 +45,19 @@
 volatile uint32_t g_cpu_mhz = 48u;
 volatile uint32_t g_clock_fault;
 volatile uint32_t g_clock_fault_reg;
+
+/* FIRC's rate in MHz, from CONFIGURATION_GPR's FIRC_DIV_SEL, the post-divider the boot (HSE)
+ * configures: RTD writes 3 for 48 MHz, 1 for 24 and 2 for 3, and has no rate for 0 ([HALC]
+ * Clock_Ip_IntOsc.c:219-229), so 0 here. The bench reads 3 (CONFIG_REG_GPR 0xA0000003). */
+static uint32_t firc_mhz(void) {
+	switch ((IP_CONFIGURATION_GPR->CONFIG_REG_GPR & CONFIGURATION_GPR_CONFIG_REG_GPR_FIRC_DIV_SEL_MASK) >>
+	        CONFIGURATION_GPR_CONFIG_REG_GPR_FIRC_DIV_SEL_SHIFT) {
+	case 3u: return 48u;
+	case 1u: return 24u;
+	case 2u: return 3u;
+	default: return 0u;
+	}
+}
 
 /* Which step of board_clock_init() did not complete. */
 enum {
@@ -318,6 +331,8 @@ void board_clock_init(void) {
 	uint32_t src = (IP_MC_CGM->MUX_0_CSS & MC_CGM_MUX_0_CSS_SELSTAT_MASK) >> MC_CGM_MUX_0_CSS_SELSTAT_SHIFT;
 	if (pll_ours && src == MUX0_SRC_PLL_PHI0) {
 		g_cpu_mhz = 240u;
+	} else if (src == MUX0_SRC_FIRC) {
+		g_cpu_mhz = firc_mhz();
 	}
 	SCB_EnableICache();
 }
@@ -333,10 +348,10 @@ void board_clock_init(void) {
  * Clock_Ip_Data.c:2450, :2454), and NXP's FRDM examples report STMA_CLK at 48 MHz, FIRC ([ACH]
  * uart.mex:291). This puts MUX_1 on FXOSC, the board's 16 MHz crystal, so the count depends on
  * neither the PLL nor the core clock and stays right on every clock-fault path, and on FIRC when
- * FXOSC did not come up. That fallback has never run, and its rate assumes FIRC at 48 MHz, i.e.
- * CONFIGURATION_GPR's FIRC_DIV_SEL at /1, which nothing here reads. The STM's prescaler divides by CPS + 1 ([Z]
- * counter_nxp_s32_sys_timer.c:320) to one rate either way, STM_MHZ: a 62.5 ns tick, wrapping every
- * 268 s. FRZ set: the count stops while the core is halted in debug, as CYCCNT does on the H7
+ * FXOSC did not come up, if FIRC runs at 48 MHz (firc_mhz()): no prescaler makes STM_MHZ of 24 or
+ * 3, so then the time base does not start (TIMEBASE_FAULT_FIRC_RATE). That fallback has never run.
+ * The STM's prescaler divides by CPS + 1 ([Z] counter_nxp_s32_sys_timer.c:320) to one rate either
+ * way, STM_MHZ: a 62.5 ns tick, wrapping every 268 s. FRZ set: the count stops while the core is halted in debug, as CYCCNT does on the H7
  * boards; an attach does not halt the core.
  *
  * A time base that does not start is reported, not hung on: g_timebase_fault names the step and
@@ -356,6 +371,7 @@ enum {
 	TIMEBASE_FAULT_DIVIDER = 1, /* MUX_1's divider update never completed */
 	TIMEBASE_FAULT_MUX = 2,     /* MUX_1 did not switch to FXOSC or FIRC */
 	TIMEBASE_FAULT_GATE = 3,    /* STM_0's MC_ME gate never reported running */
+	TIMEBASE_FAULT_FIRC_RATE = 4, /* FXOSC down and FIRC not at 48 MHz (reg: CONFIG_REG_GPR) */
 };
 
 volatile uint32_t g_timebase_fault;
@@ -394,8 +410,9 @@ static uint32_t stm_start(void) {
 	MC_CGM_Type *const cgm = IP_MC_CGM;
 	uint32_t on_fxosc = (IP_FXOSC->STAT & FXOSC_STAT_OSC_STAT_MASK) != 0u;
 	if (!mux1_div1()) return timebase_fault(TIMEBASE_FAULT_DIVIDER, cgm->MUX_1_DIV_UPD_STAT);
-	if (!mux1_switch(on_fxosc ? MUX1_SRC_FXOSC : MUX1_SRC_FIRC)) {
-		if (!on_fxosc || !mux1_switch(MUX1_SRC_FIRC)) return timebase_fault(TIMEBASE_FAULT_MUX, cgm->MUX_1_CSS);
+	if (!on_fxosc || !mux1_switch(MUX1_SRC_FXOSC)) {
+		if (firc_mhz() != 48u) return timebase_fault(TIMEBASE_FAULT_FIRC_RATE, IP_CONFIGURATION_GPR->CONFIG_REG_GPR);
+		if (!mux1_switch(MUX1_SRC_FIRC)) return timebase_fault(TIMEBASE_FAULT_MUX, cgm->MUX_1_CSS);
 		on_fxosc = 0u;
 	}
 	if (!prtn1_gate_on(&IP_MC_ME->PRTN1_COFB0_CLKEN, &IP_MC_ME->PRTN1_COFB0_STAT, MC_ME_PRTN1_COFB0_CLKEN_REQ29_MASK)) {

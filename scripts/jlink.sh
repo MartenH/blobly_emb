@@ -56,14 +56,13 @@
 # forum-level until the RM's boot chapter, R1). So flash refuses an image whose first 256 bytes at
 # 0x00400000 are not a boot header (the 0x5AA55AA5 marker, boards/s32k358frdm/ivt.S), and reads the
 # IVT back after LoadFile, in the load session, comparing it with the image's before any reset: a
-# command file cannot branch, so the reset (r, g) is a second session, run only on a match. On a
-# mismatch the chip is left as the load session left it. LoadFile resets and halts the core before
-# it downloads ("'loadfile': Performing implicit reset & halt of MCU."), and JLinkExe resumes the
-# core when the session ends, from where that reset halted it: the PREVIOUS image's reset entry.
-# Seen on the bench (2026-12-08): after a load-only session the new image ran from the old entry
-# address and took a HardFault at once. So between the two sessions the new image runs from the
-# wrong place; on a match the reset session follows within a second, and on a mismatch the chip
-# runs whatever that is until the next flash.
+# command file cannot branch, so the reset (r, g) is a second session, run only on a match.
+# LoadFile resets and halts the core before it downloads ("'loadfile': Performing implicit reset &
+# halt of MCU."), and by default J-Link restarts the core when the session closes [SKB-CS]: seen on
+# the bench (2026-12-08), the new image then ran from the PREVIOUS image's reset entry and took a
+# HardFault at once. So the load session sets SetRestartOnClose = 0 first, and the core stays
+# halted until the reset session starts it (bench: DHCSR 0x00030003, S_HALT, read by an attach
+# between the two). On a mismatch it stays halted, and the next flash or reset starts it.
 #
 # THE RESET VECTOR CATCH. J-Link's r may arm DEMCR.VC_CORERESET to halt the core at the reset
 # vector, and a catch left armed halts the image at every later reset (a watchdog, SYSRESETREQ)
@@ -90,7 +89,8 @@
 # (flock) for as long as it talks to the probe, and gdbserver for as long as the server runs.
 #
 # Sources: [JLC] https://kb.segger.com/J-Link_Commander, [GDBS] https://kb.segger.com/J-Link_GDB_Server,
-# [SKB] https://kb.segger.com/NXP_S32K3xx, [RN] J-Link V10.10a ReleaseNotes.html, [ST0] the bench (the
+# [SKB] https://kb.segger.com/NXP_S32K3xx, [SKB-CS] https://kb.segger.com/J-Link_Command_Strings
+# (SetRestartOnClose), [RN] J-Link V10.10a ReleaseNotes.html, [ST0] the bench (the
 # step-0 session of 2026-12-08, J-Link V10.10a against the factory image, as the factory program left
 # it: docs/s32k358.md, "The factory state (step 0)").
 set -uo pipefail
@@ -128,6 +128,9 @@ log_failed='error|fail|could not|cannot|not all bytes|timed? ?out'
 # Whole lines of a good session that match log_failed all the same, left out before it is applied
 # (one a line, compared whole). Seen on the bench (2026-12-08): JLinkExe's banner for -ExitOnError 1.
 log_benign='J-Link Commander will now exit on Error'
+# log_failed is matched against what JLinkExe SAYS: not the echo of a command (a line starting
+# J-Link>), and not the image's temporary path, which a "Downloading file [...]" line repeats and a
+# TMPDIR may spell with any of those words
 log_tag='## jlink.sh' # this script's own lines in a session log, never matched against the above
 
 me=jlink.sh
@@ -285,7 +288,8 @@ read)
 	resolve "${args[0]}" "${args[1]}"
 	size=${args[2]:-$sym_size}
 	[ -n "$size" ] || refuse "${args[1]} has no size in ${args[0]}: give the byte count"
-	{ [[ $size =~ ^[0-9]+$ ]] && [ "$size" -ge 1 ] && [ "$size" -le $((0x400000)) ]; } \
+	# decimal, leading zeros and all: bash arithmetic would read 010 as octal
+	{ [[ $size =~ ^[0-9]{1,8}$ ]] && size=$((10#$size)) && [ "$size" -ge 1 ] && [ "$size" -le $((0x400000)) ]; } \
 		|| refuse "byte count '$size' is not 1..4194304"
 	[ $((sym_addr + size - 1)) -le $((0xFFFFFFFF)) ] || refuse "${args[1]} + $size bytes runs past 4 GB"
 	# read as words from the aligned start: an unaligned symbol takes one word more
@@ -299,7 +303,7 @@ mem)
 	[ $((maddr % 4)) = 0 ] || refuse "address ${args[0]} is not word-aligned (mem reads 32-bit words)"
 	nwords=${args[1]:-1}
 	# 0x100000 items is mem32's maximum [JLC]
-	{ [[ $nwords =~ ^[0-9]+$ ]] && [ "$nwords" -ge 1 ] && [ "$nwords" -le $((0x100000)) ]; } \
+	{ [[ $nwords =~ ^[0-9]{1,8}$ ]] && nwords=$((10#$nwords)) && [ "$nwords" -ge 1 ] && [ "$nwords" -le $((0x100000)) ]; } \
 		|| refuse "word count '$nwords' is not 1..1048576"
 	[ $((maddr + 4 * nwords - 1)) -le $((0xFFFFFFFF)) ] || refuse "the read runs past 4 GB"
 	;;
@@ -324,8 +328,11 @@ esac
 
 serial=${BLOB_S32K358_SERIAL:-}
 [ -n "$serial" ] || refuse "BLOB_S32K358_SERIAL is not set: the J-Link's serial number (JLinkExe prints it as S/N)"
-# a J-Link serial is a decimal number, which an ST-LINK serial (hex) is not
-[[ $serial =~ ^[0-9]+$ ]] || refuse "BLOB_S32K358_SERIAL '$serial' is not a J-Link serial number (decimal digits)"
+# a J-Link serial is a decimal number of at most 12 digits (its USB serial string is the S/N
+# zero-padded to 12), which an ST-LINK serial (24 hex digits) is not. Leading zeros are dropped, so
+# one probe is one lock and one -USB argument however it is spelled.
+[[ $serial =~ ^[0-9]{1,12}$ ]] || refuse "BLOB_S32K358_SERIAL '$serial' is not a J-Link serial number (decimal digits, at most 12)"
+serial=$((10#$serial))
 
 # --- The probe ------------------------------------------------------------------------------------------
 need JLinkExe flock timeout
@@ -362,7 +369,8 @@ session() {
 	timeout -k 5 "$session_s" "${run[@]}" </dev/null >>"$sess.log" 2>&1
 	rc=$?
 	body=$(grep -v "^$log_tag" "$sess.log")
-	bad=$(grep -vxF "$log_benign" <<<"$body" | grep -iE "$log_failed" | head -3 | tr '\n' ' ')
+	bad=$(grep -v '^J-Link>' <<<"${body//"$tmp"/<tmp>}" | grep -vxF "$log_benign" | grep -iE "$log_failed" \
+		| head -3 | tr '\n' ' ')
 	if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
 		why="JLinkExe did not finish in $session_s s and was killed"
 	elif [ "$rc" != 0 ]; then
@@ -464,7 +472,7 @@ probe)
 	;;
 flash)
 	require_s32k358
-	session connect "$device" flash "$(printf 'LoadFile %s\nmem32 0x%08X %X\nmem32 0x%08X 1\nexit' "$img" \
+	session connect "$device" flash "$(printf 'exec SetRestartOnClose = 0\nLoadFile %s\nmem32 0x%08X %X\nmem32 0x%08X 1\nexit' "$img" \
 		$((ivt_addr)) "$ivt_words" $((midr1_addr)))
 " || exit 1
 	awk -v want="J-Link>LoadFile $img" -v start="$log_load_start" -v ok="$log_loaded" '
@@ -476,7 +484,7 @@ flash)
 	midr1_in_log flash
 	chip_ivt=$(mem_words $((ivt_addr)) "$ivt_words") || fail "the flash session did not read the IVT back (log: $sess.log)"
 	if [ "$chip_ivt" != "$img_ivt" ]; then
-		echo "$me: the IVT read back after LoadFile differs from $src's; the chip is NOT reset (SBAF would read it at the next reset). Flash again. (log: $sess.log)" >&2
+		echo "$me: the IVT read back after LoadFile differs from $src's; the core is left halted and NOT reset (SBAF would read it at the next reset). Flash again. (log: $sess.log)" >&2
 		paste -d' ' <(cat <<<"$img_ivt") <(cat <<<"$chip_ivt") \
 			| awk '$1 != $2 { printf "    +0x%02X: image %s, chip %s\n", (NR - 1) * 4, $1, $2 }' | head -8 >&2
 		exit 1
