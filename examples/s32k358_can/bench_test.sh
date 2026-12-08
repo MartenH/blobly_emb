@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# On-target test for the S32K358 bring-up (plan PR 1, "Passing looks like"): examples/s32k358_bringup
-# on the FRDM-A-S32K358, over SWD through scripts/jlink.sh and nothing else. It flashes the image
-# and reads it while it runs, from sessions that attach without halting the core or writing its RAM
-# (jlink.sh says how), and asserts what the plan's pass list makes scriptable:
+# On-target test for the S32K358 CAN check image (plan PR 2; its board checks are PR 1's, "Passing
+# looks like"): examples/s32k358_can on the FRDM-A-S32K358, over SWD through scripts/jlink.sh and
+# nothing else. It flashes the image and reads it while it runs, from sessions that attach without
+# halting the core or writing its RAM (jlink.sh says how), and asserts what the plan's pass list
+# makes scriptable:
 #
 #   1. the chip reads part 358 (jlink.sh probe), or the test is SKIPPED: another board is no failure
 #   2. jlink.sh flash returns 0 with a clean log (jlink.sh reads it), which says the IVT read back
@@ -28,6 +29,12 @@
 #  10. after jlink.sh reset the snapshot names a reset kind, and the live DES/FES read 0 again
 # Also: the core runs in thread mode, neither halted nor locked up (DHCSR, ICSR), VTOR is the
 # image's table, HSE_CONFIG_GPR3 bit 5 (SBAF recovery) is 0, and MVFR0 is single precision (D6).
+# And FlexCAN0 as the board and the driver left it, which needs no bus: board_can_clock_pins_init
+# completed (g_can_fault 0), the image opened FlexCAN0 classic and was refused an instance the board
+# does not have (REQ-CAN-DRV-005), and the registers read back as board.c and can_flexcan.c write
+# them — MC_CGM MUX_3 on AIPS_PLAT_CLK / 3, the pads and the TJA1043's STB_N and EN, MCR out of
+# freeze and disable, CBT's 500 kbit/s, FDCTRL classic, the enhanced Rx FIFO on. What needs the bus
+# is test/can_bench.sh's (blobly_net on J15).
 # Item 6 (FCCU NCF_S0) is printed, both the boot copy and the live value, for the bench to record
 # against its power-cycle baseline; items 9, 11 and 12, and what a failed LoadFile prints (item 2),
 # are by hand (README.md).
@@ -114,7 +121,7 @@ PART=$(awk '$1 == "MIDR1" { print $4 }' <<<"$ID")
 [ "$PART" = 358 ] || { echo "SKIP: the chip on J-Link $SERIAL is part ${PART:-?}, not an S32K358 — on-target test not run"; exit 2; }
 echo "S32K358 on J-Link $SERIAL: $(tr '\n' ' ' <<<"$ID")"
 
-echo "building + flashing s32k358_bringup ..."
+echo "building + flashing s32k358_can ..."
 make all >"$TMP/build.log" 2>&1 || { echo "FAIL: build error:"; tail -15 "$TMP/build.log"; exit 1; }
 
 # Every symbol read, address and size from the ELF about to be flashed (nm -S), resolved BEFORE
@@ -122,7 +129,8 @@ make all >"$TMP/build.log" 2>&1 || { echo "FAIL: build error:"; tail -15 "$TMP/b
 SNAP=(g_boot_des g_boot_fes g_boot_frec g_boot_swt0_cr g_boot_swt1_cr g_boot_swt2_cr g_boot_ncf_s0
   g_boot_dcmrod4 g_boot_dcmrof19 g_boot_dcmrof20 g_boot_mvfr0 g_boot_rwsc_before)
 SYMS=(g_canary g_blink g_uptime_us g_cpu_mhz g_clock_fault g_clock_fault_reg g_core_khz g_timebase_src
-  g_timebase_fault g_timebase_fault_reg "${SNAP[@]}")
+  g_timebase_fault g_timebase_fault_reg g_can_fault g_can_fault_reg g_can_open g_can_fd g_can_bad_open
+  g_can_echoed g_can_stall_closes "${SNAP[@]}")
 declare -A ADDR SIZE
 while read -r a s _ n; do
   ADDR[$n]=$((16#$a)) SIZE[$n]=$((16#$s))
@@ -220,6 +228,74 @@ KHZ=$(v A g_core_khz)
 awk -v k="$KHZ" 'BEGIN { exit !(k >= 237600 && k <= 242400) }' \
   && ok "g_core_khz $KHZ: the core runs at $(awk -v k="$KHZ" 'BEGIN { printf "%.3f", k / 1000 }') MHz against STM_0 (240 within 1%)" \
   || fail "g_core_khz $KHZ: the core's cycles in 1 ms of STM_0, want 240000 within 1% (0: STM_0 did not count)"
+
+# FlexCAN0, as board_can_clock_pins_init() and blob_can_open() left it: no bus needed
+echo "--- FlexCAN0"
+CANF=$(v A g_can_fault)
+[ "$CANF" = 0 ] && ok "board_can_clock_pins_init completed: g_can_fault 0" \
+  || fail "g_can_fault $CANF (board.c CAN_FAULT_*), g_can_fault_reg $(hex "$(v A g_can_fault_reg)") — FlexCAN0's gate was left closed"
+[ "$(v A g_can_open)" = 1 ] && [ "$(v A g_can_fd)" = 0 ] && ok "the image opened FlexCAN0, classic (g_can_open 1, g_can_fd 0)" \
+  || fail "g_can_open $(v A g_can_open), g_can_fd $(v A g_can_fd): blob_can_open('0', classic) did not succeed"
+[ "$(v A g_can_bad_open)" = 1 ] && ok "blob_can_open refused '1', an instance the board does not have (REQ-CAN-DRV-005)" \
+  || fail "blob_can_open('1') was not refused (g_can_bad_open $(v A g_can_bad_open))"
+note "frames echoed so far: $(v A g_can_echoed)"
+# MC_CGM MUX_3 (0x402D83C4 CSS, 0x402D83C8 DC_0): SELSTAT bits 28:24 = 22 (AIPS_PLAT_CLK), DE bit 31
+# and DIV bits 17:16 = 2 (/3) ([HAL] S32K358_MC_CGM.h)
+out=$(reg 0x402D83C4 2) || infra "the SWD read of MC_CGM MUX_3 failed"
+mapfile -t M3 <<<"$out"
+[ $(((M3[0] >> 24) & 0x1F)) = 22 ] && [ $((M3[1] & 0x80030000)) = $((0x80020000)) ] \
+  && ok "MUX_3 on AIPS_PLAT_CLK / 3 (CSS ${M3[0]}, DC_0 ${M3[1]}): FlexCAN0's clock is 40 MHz" \
+  || fail "MUX_3 CSS ${M3[0]} (SELSTAT, bits 28:24, want 22), DC_0 ${M3[1]} (want DE and DIV 2)"
+# the pads: MSCR n at 0x40290240 + 4n, IMCR 0 at 0x40290A40; a GPDO/GPDI byte at 0x40291300/0x40291500
+# + n, byte-swapped within its word (board.c gpdo) ([HAL] S32K358_SIUL2.h)
+pad_byte() { # <base> <pad>
+  local a w
+  a=$(hex $(($1 + ($2 & ~3))))
+  w=$(reg "$a") || infra "the SWD read of SIUL2 at $a failed"
+  echo $(((w >> ((3 - ($2 & 3)) * 8)) & 0xFF))
+}
+out=$(reg 0x40290258 6) && mapfile -t MS <<<"$out" && out=$(reg 0x40290390 2) && mapfile -t MS2 <<<"$out" \
+  && IMCR0=$(reg 0x40290A40) || infra "the SWD read of the CAN pads failed"
+[ ${#MS[@]} = 6 ] && [ ${#MS2[@]} = 2 ] || infra "the SWD read of the CAN pads came back short"
+MSCR6=${MS[0]} MSCR7=${MS[1]} MSCR11=${MS[5]} MSCR84=${MS2[0]} MSCR85=${MS2[1]}
+if [ $((MSCR7)) = $((0x00200004)) ] && [ $((MSCR6)) = $((0x00080000)) ] && [ $((IMCR0)) = 2 ]; then
+  ok "PTA7 CAN0_TX (MSCR $MSCR7), PTA6 CAN0_RX (MSCR $MSCR6, IMCR $IMCR0)"
+else
+  fail "CAN0 pads: MSCR7 $MSCR7 (want 0x00200004), MSCR6 $MSCR6 (want 0x00080000), IMCR0 $IMCR0 (want 2)"
+fi
+STB=$(pad_byte 0x40291300 84) EN=$(pad_byte 0x40291300 85) ERRN=$(pad_byte 0x40291500 11)
+if [ "$STB" = 1 ] && [ "$EN" = 1 ] && [ $((MSCR84)) = $((0x00200000)) ] && [ $((MSCR85)) = $((0x00200000)) ] && [ $((MSCR11)) = $((0x00080000)) ]; then
+  ok "TJA1043 in Normal mode: STB_N (PTC20) and EN (PTC21) driven high; ERR_N (PTA11) an input"
+else
+  fail "TJA1043 controls: STB_N $STB EN $EN (want 1 1), MSCR84 $MSCR84 MSCR85 $MSCR85 (want 0x00200000), MSCR11 $MSCR11 (want 0x00080000)"
+fi
+note "TJA1043 ERR_N reads $ERRN (active low: 0 is the wake-up flag until four edges on TXD, then a bus failure)"
+# FlexCAN0 at 0x40304000 ([HAL] S32K358_FLEXCAN.h): MCR +0x0, ECR +0x1C, ESR1 +0x20, CBT +0x50,
+# FDCTRL +0xC00, ERFCR +0xC0C. Defined registers only: a read of a reserved offset (+0xC, +0x3C)
+# fails the whole session
+MCR=$(reg 0x40304000) && CBT=$(reg 0x40304050) && out=$(reg 0x4030401C 2) && mapfile -t FC <<<"$out" \
+  && out=$(reg 0x40304C00 4) && mapfile -t FC2 <<<"$out" || infra "the SWD read of FlexCAN0's registers failed"
+[ ${#FC[@]} = 2 ] && [ ${#FC2[@]} = 4 ] || infra "the FlexCAN0 register reads came back short"
+MCR=$((MCR)) CBT=$((CBT)) ECR=$((FC[0])) ESR1=$((FC[1])) FDCTRL=$((FC2[0])) ERFCR=$((FC2[3]))
+# MDIS 31, FRZ 30, HALT 28, NOTRDY 27, FRZACK 24, LPMACK 20, FDEN 11
+if ((MCR & (1 << 31 | 1 << 30 | 1 << 28 | 1 << 27 | 1 << 24 | 1 << 20 | 1 << 11))); then
+  fail "MCR $(hex $MCR): disabled, frozen, not ready or CAN-FD (MDIS 31, FRZ 30, HALT 28, NOTRDY 27, FRZACK 24, LPMACK 20, FDEN 11)"
+else
+  ok "MCR $(hex $MCR): enabled, out of freeze, classic"
+fi
+# CBT: BTF 31, EPRESDIV 30:21, ERJW 20:16, EPROPSEG 15:10, EPSEG1 9:5, EPSEG2 4:0, each one less
+P=$(((CBT >> 21 & 0x3FF) + 1)) RJW=$(((CBT >> 16 & 0x1F) + 1)) PROP=$(((CBT >> 10 & 0x3F) + 1)) PS1=$(((CBT >> 5 & 0x1F) + 1)) PS2=$(((CBT & 0x1F) + 1))
+TQ=$((1 + PROP + PS1 + PS2))
+if ((CBT >> 31)) && [ $P = 5 ] && [ $PROP = 6 ] && [ $PS1 = 6 ] && [ $PS2 = 3 ] && [ $RJW = 3 ]; then
+  ok "CBT $(hex $CBT): 40 MHz / $P / $TQ tq = $((40000000 / P / TQ)) bit/s, sample point $(awk -v a=$((1 + PROP + PS1)) -v t=$TQ 'BEGIN { printf "%.2f", 100 * a / t }')%"
+else
+  fail "CBT $(hex $CBT): BTF $((CBT >> 31)), prescaler $P, 1+$PROP+$PS1+$PS2 tq, RJW $RJW; board.mk asks 5, 1+6+6+3, 3"
+fi
+[ $FDCTRL = 0 ] && ok "FDCTRL 0: classic (its reset value sets FDRATE)" || fail "FDCTRL $(hex $FDCTRL), want 0 on a classic open"
+((ERFCR >> 31)) && ok "ERFCR $(hex $ERFCR): the enhanced Rx FIFO is on" || fail "ERFCR $(hex $ERFCR): ERFEN (bit 31) clear"
+# FLTCONF, bits 5:4: 0 error active, 1 error passive, 1x bus off ([HAL] S32K358_FLEXCAN.h)
+FLT=$(((ESR1 >> 4) & 3))
+note "ESR1 $(hex $ESR1): $(case $FLT in 0) echo error active ;; 1) echo error passive ;; *) echo bus off ;; esac), TEC $((ECR & 0xFF)) REC $(((ECR >> 8) & 0xFF)) (error passive is what an unanswered heartbeat leaves on a bus with no other node)"
 
 # item 7: the snapshot, whole; 0xFFFFFFFF is "not read" (s32k358frdm.h)
 echo "  boot snapshot:"
@@ -370,5 +446,5 @@ fi
 [ $((DES)) = 0 ] && [ $((FES)) = 0 ] && ok "live MC_RGM DES/FES 0 again" \
   || fail "live MC_RGM DES $DES, FES $FES after the reset, want 0 (R3)"
 
-[ $rc = 0 ] && echo "PASS: S32K358 bring-up — flashed, on PLL PHI0 at 240 MHz, running and read without disturbing it" || echo "FAILED"
+[ $rc = 0 ] && echo "PASS: S32K358 CAN check image — flashed, on PLL PHI0 at 240 MHz, FlexCAN0 open, running and read without disturbing it (the bus checks: test/can_bench.sh)" || echo "FAILED"
 exit $rc

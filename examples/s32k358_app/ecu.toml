@@ -1,0 +1,96 @@
+# s32k358_app: FBs + Loom + CpuLoad telemetry, single-core bare-metal (FRDM-A-S32K358, CM7_0 and
+# its lockstep checker at 240 MHz). examples/h735_app's ecu.toml on another board: the same three
+# FBs (app/fbs.v's work constants scaled to the slower core), telemetry once a second.
+#
+# Three FBs on one partition/core. All signals are partition-local (FB -> FB on the
+# same core), so there is no COM bus bridge — the only bus traffic is the generated
+# CpuLoad telemetry frames and the [trace] handshake + dump. The [target] block selects
+# loom2v's bare-metal single-core emitter: one inline superloop (no spawn, no osal),
+# board_now_us() as the time base (STM_0 on the 16 MHz crystal here), a fixed 1 ms tick, and
+# inline CpuLoad tx.
+
+[import]
+dbc = "bus.dbc" # only the CpuLoad frame; no external signals reference it
+
+[bus.can0]
+interface = "vcan0" # host/sim name; on target the FlexCAN backend opens index "0" (FlexCAN0, J15)
+fd        = false
+core      = 0
+
+[[partition]]
+name    = "app"
+core    = 0 # single M7
+trusted = true
+
+# Partition-local signals (from == to == "app"): FB -> FB on the same core, carried as
+# a direct struct cell, no IOC/bus.
+  [[partition.thread]]
+  name     = "app_main"
+  priority = 10
+[[signal]]
+name = "LoadCmd" # Governor -> Load: how much work to burn this slot
+fields = { iters = "u32" }
+from = "app"
+to   = "app"
+transport = "double"
+
+[[signal]]
+name = "Workload" # Load -> (observed): the compute result, so the work isn't elided
+fields = { v = "u32" }
+from = "app"
+to   = "app"
+transport = "double"
+
+[[fb]]
+name      = "Governor"
+thread    = "app_main"
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+  writes    = ["LoadCmd"] # reads omitted = none (empty inline arrays trip V's TOML parser)
+
+[[fb]]
+name      = "Load"
+thread    = "app_main"
+  [[fb.handler]]
+  name      = "on_1ms"
+  period_ms = 1
+  reads     = ["LoadCmd"]
+  writes    = ["Workload"]
+
+[[fb]]
+name      = "Heartbeat"
+thread    = "app_main"
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100 # no reads/writes: a cheap timer-only handler
+
+[telemetry]
+enabled   = true
+bus       = "can0"
+id        = 0x7E0   # CpuLoad: per-core load @ 1 s window
+detail_id = 0x7E1   # LoadDetail: core-0 load @ 100 ms / 1 s / 10 s + overrun count
+period_ms = 1000
+
+# Trace on the bare-metal target, as h735_app's: the superloop IS the module runner — the same FB
+# capture hook, TraceCmd/Rsp handshake and ISO-TP block dump as the host trace_demo, on the board's
+# µs clock with no osal, riding the one CAN bus (can0) so the dump and CpuLoad share it. There are
+# no threads here, so FB records are the whole trace (level = "fb").
+#
+# The ids are h735_app's, so one blobly_net project reads either board: 0x7E0/0x7E1 telemetry,
+# 0x7EC..0x7EF trace (h735_app's ecu.toml says why not the docs/telemetry.md defaults).
+[trace]
+bus            = "can0"
+level          = "fb"
+buffer_records = 64
+mode           = "ring"
+pre_pct        = 50
+cmd            = 0x7EC
+rsp            = 0x7ED
+record         = 0x7EE       # ISO-TP dump data (target -> host)
+dump_fc        = 0x7EF       # ISO-TP flow control (host -> target)
+trigger        = { source = "overrun", budget_us = 500 }
+
+[target]
+kind    = "baremetal" # single-core: inline superloop, no spawn/osal, DWT timebase
+tick_ms = 1           # super-loop cadence + the load-accounting idle boundary

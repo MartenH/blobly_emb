@@ -10,10 +10,13 @@
  *   v ... run examples/<x>                       -> SocketCAN (vcan)
  *   v -cflags '-DBLOB_CAN_FDCAN -I<CMSIS inc>'    -> STM32 H7 FDCAN, register-level (no HAL)
  *   v -cflags '-DBLOB_CAN_STHAL -I<ST HAL inc>'   -> STM32 H7 FDCAN over the ST HAL
+ *   v -cflags '-DBLOB_CAN_FLEXCAN -I<hal_nxp inc>' -> S32K358 FlexCAN0, register-level (no RTD)
  *   v -cflags '-DBLOB_CAN_CANIF -I<BSW inc>'      -> AUTOSAR CanIf (CDD)
  */
 #if defined(BLOB_CAN_FDCAN)
 #  include "can_fdcan.c"   /* STM32 H7 FDCAN — bare-metal M_CAN registers (CMSIS, no HAL) */
+#elif defined(BLOB_CAN_FLEXCAN)
+#  include "can_flexcan.c" /* S32K358 FlexCAN0 — bare-metal registers (hal_nxp headers, no RTD) */
 #elif defined(BLOB_CAN_STHAL)
 #  include "can_sthal.c"   /* STM32 H7 FDCAN over the ST HAL (only if you're already on Cube) */
 #elif defined(BLOB_CAN_CANIF)

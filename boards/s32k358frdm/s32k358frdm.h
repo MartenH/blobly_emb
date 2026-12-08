@@ -36,6 +36,12 @@ extern volatile uint32_t g_timebase_fault;
 extern volatile uint32_t g_timebase_fault_reg;
 extern volatile uint32_t g_core_khz;
 
+/* Which step of board_can_clock_pins_init() did not complete (board.c's CAN_FAULT_*), 0 when every
+ * step did; g_can_fault_reg holds the register that stopped it. Any fault leaves FlexCAN0's gate
+ * closed, so blob_can_open() then fails rather than run at a wrong bit time. */
+extern volatile uint32_t g_can_fault;
+extern volatile uint32_t g_can_fault_reg;
+
 /* The boot snapshot, read over SWD (scripts/jlink.sh read <elf> <symbol>). reset.S writes the
  * first four before the C runtime starts; board_clock_init() writes the rest before it changes
  * anything they describe. 0xFFFFFFFF marks a register left unread: its block's clock gate was

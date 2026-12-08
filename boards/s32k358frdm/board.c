@@ -509,3 +509,123 @@ void board_led_set(int led, int rgb) {
 		IP_SIUL2->MSCR[n] = SIUL2_MSCR_OBE_MASK;
 	}
 }
+
+/* THE CAN BUS. FlexCAN0 on J15 through the TJA1043 transceiver, the board's only CAN interface ([UM]
+ * §11, Tables 12-13). board_can_clock_pins_init (boards/common/board.h) sets up what sits around the
+ * controller, which driver/can/can_flexcan.c configures and drives:
+ *
+ * The protocol-engine clock: MC_CGM MUX_3, FlexCAN0..2's FLEXCANA_CLK ([HALC]
+ * Clock_Ip_Data.c:1437-1457, Clock_Ip_Frequency.c:3011-3022), on AIPS_PLAT_CLK / 3 = 40 MHz. MUX_3
+ * offering AIPS_PLAT_CLK is from NXP's generated S32K344 configuration (Zephyr hal_nxp
+ * Clock_Ip_Cfg.c, FLEXCANA on AIPS_PLAT_CLK), NuttX's mr-canhubk3 (the same) and NXP's MCX E31B
+ * driver, a sibling part (fsl_clock.h: MUX_3 takes FIRC, FXOSC or AIPS_PLAT_CLK), until the RM says
+ * it of this one (R8); the selector code, 22, is RTD's ([HALC] Clock_Ip_Data.c:2448-2510). 40 MHz,
+ * not the 80 the port plan's D15 assumed: AIPS_PLAT_CLK is 120 MHz in board_clock_init()'s set
+ * (mux0_dividers_240) and MUX_3's divider takes /1../4 ([HAL] S32K358_MC_CGM.h:614, 2 bits), and
+ * NXP's configurations run FlexCAN at 80 MHz at most, so 120 and 60 are left alone. 40 MHz gives the
+ * H7 boards' bit timing at prescalers 5 (500 kbit/s) and 1 (2 Mbit/s); BLOB_FLEXCAN_PE_HZ in board.mk
+ * states it to the driver, and the assert below holds the two together.
+ *
+ * The gate: PRTN1 COFB2 REQ65 ([HALC] Clock_Ip_Data.c:4023-4037). It is opened only when the clock
+ * is right: on any clock fault AIPS_PLAT_CLK is not 120 MHz, every bit time would be wrong, and a
+ * closed gate makes blob_can_open() fail (it reads the gate) instead.
+ *
+ * The pads ([UM] Tables 12-13; Zephyr hal_nxp's S32K358 289BGA pinctrl and NuttX's s32k344_pinmux.h
+ * agree): CAN0_TX on PTA7 (MSCR 7, SSS 4, output buffer on), CAN0_RX on PTA6 (MSCR 6, input buffer
+ * on, and IMCR 0 = 2, the RM's IMCR512, selecting PTA6 among CAN0_RX's five pads: PTB0 there is the
+ * FS26's chip select and PTF21 D22's red LED). The transceiver's controls are plain GPIO: STB_N on
+ * PTC20, EN on PTC21, both high for Normal mode (TJA1043 data sheet Table 5), STB_N first, each
+ * level written before its output buffer is enabled; ERR_N on PTA11, an input (active low; it shows
+ * the wake-up flag until the fourth dominant-to-recessive edge on TXD, then the bus-failure flag).
+ * Normal mode also needs VBAT, which on this board is the FS26's VSUP boost ([UM] §8: "necessary to
+ * ensure proper operation of the LIN and CAN transceivers"): the board powered through SW5 2-3. */
+#define MUX3_SRC_AIPS_PLAT 22u
+#define CAN_PE_DIV 3u             /* AIPS_PLAT_CLK 120 MHz / 3 */
+#define CAN_PE_HZ (120000000u / CAN_PE_DIV)
+#ifdef BLOB_FLEXCAN_PE_HZ
+_Static_assert(BLOB_FLEXCAN_PE_HZ == CAN_PE_HZ, "board.mk's BLOB_FLEXCAN_PE_HZ is not the clock board.c gives FlexCAN0");
+#endif
+_Static_assert(MC_CGM_MUX_3_CSS_SWIP_MASK == MC_CGM_MUX_0_CSS_SWIP_MASK &&
+                   MC_CGM_MUX_3_CSS_CLK_SW_MASK == MC_CGM_MUX_0_CSS_CLK_SW_MASK &&
+                   MC_CGM_MUX_3_CSC_CLK_SW_MASK == MC_CGM_MUX_0_CSC_CLK_SW_MASK &&
+                   MC_CGM_MUX_3_CSS_SWTRG_MASK == MC_CGM_MUX_0_CSS_SWTRG_MASK &&
+                   MC_CGM_MUX_3_CSS_SWTRG_SHIFT == MC_CGM_MUX_0_CSS_SWTRG_SHIFT &&
+                   MC_CGM_MUX_3_CSC_SELCTL_SHIFT == MC_CGM_MUX_0_CSS_SELSTAT_SHIFT &&
+                   MC_CGM_MUX_3_CSS_SELSTAT_SHIFT == MC_CGM_MUX_0_CSS_SELSTAT_SHIFT &&
+                   MC_CGM_MUX_3_CSC_SELCTL_MASK == MC_CGM_MUX_3_CSS_SELSTAT_MASK,
+               "MC_CGM MUX_3's CSC/CSS bits are not where mux_switch() reads MUX_0's");
+#define PAD_CAN0_RX (0u * 32u + 6u)    /* PTA6 */
+#define PAD_CAN0_TX (0u * 32u + 7u)    /* PTA7 */
+#define PAD_CAN0_ERRN (0u * 32u + 11u) /* PTA11 */
+#define PAD_CAN0_STBN (2u * 32u + 20u) /* PTC20 */
+#define PAD_CAN0_EN (2u * 32u + 21u)   /* PTC21 */
+#define IMCR_CAN0_RX 0u                /* the RM's IMCR512 */
+#define IMCR_CAN0_RX_PTA6 2u
+#define MSCR_SSS_CAN0_TX 4u
+
+/* Which step of board_can_clock_pins_init() did not complete. */
+enum {
+	CAN_FAULT_CLOCK = 1,   /* the core is not on the PLL board_clock_init() set up (reg: MUX_0_CSS) */
+	CAN_FAULT_DIVIDER = 2, /* MUX_3's divider update never completed */
+	CAN_FAULT_MUX = 3,     /* MUX_3 did not switch to AIPS_PLAT_CLK */
+	CAN_FAULT_GATE = 4,    /* FlexCAN0's MC_ME gate never reported running */
+	CAN_FAULT_SIUL2 = 5,   /* SIUL2's gate (the pads) never reported running */
+};
+volatile uint32_t g_can_fault;
+volatile uint32_t g_can_fault_reg;
+
+static void can_fault(uint32_t code, uint32_t reg) {
+	g_can_fault_reg = reg;
+	g_can_fault = code;
+}
+
+/* MUX_3's divider to /div: DIV written, its update waited on, DE set ([HALC]
+ * Clock_Ip_Divider.c:136-228, as mux1_div1 does for MUX_1). */
+static int mux3_div(uint32_t div) {
+	MC_CGM_Type *const cgm = IP_MC_CGM;
+	cgm->MUX_3_DC_0 = (cgm->MUX_3_DC_0 & ~MC_CGM_MUX_3_DC_0_DIV_MASK) | MC_CGM_MUX_3_DC_0_DIV(div - 1u);
+	if (!wait_bits(&cgm->MUX_3_DIV_UPD_STAT, MC_CGM_MUX_3_DIV_UPD_STAT_DIV_STAT_MASK, 0u)) return 0;
+	cgm->MUX_3_DC_0 |= MC_CGM_MUX_3_DC_0_DE_MASK;
+	return 1;
+}
+
+/* One GPIO output pad at a level: the level first, then the output buffer, so the pad never drives
+ * the old one (as board_led_set). */
+static void pad_out(uint32_t n, uint32_t level) {
+	*gpdo(n) = (uint8_t)(level & 1u);
+	IP_SIUL2->MSCR[n] = SIUL2_MSCR_OBE_MASK;
+}
+
+/* board_can_clock_pins_init (boards/common/board.h): MUX_3 in RTD's order (divider, selector), the
+ * gate, then the pads and the transceiver into Normal mode. Call after board_clock_init(), before
+ * blob_can_open(). A step that does not complete is reported in g_can_fault and stops the rest. */
+void board_can_clock_pins_init(void) {
+	MC_ME_Type *const me = IP_MC_ME;
+	if (g_cpu_mhz != 240u) {
+		can_fault(CAN_FAULT_CLOCK, IP_MC_CGM->MUX_0_CSS);
+		return;
+	}
+	if (!mux3_div(CAN_PE_DIV)) {
+		can_fault(CAN_FAULT_DIVIDER, IP_MC_CGM->MUX_3_DIV_UPD_STAT);
+		return;
+	}
+	if (!mux_switch(&IP_MC_CGM->MUX_3_CSC, &IP_MC_CGM->MUX_3_CSS, MC_CGM_MUX_3_CSS_SELSTAT_MASK, MUX3_SRC_AIPS_PLAT)) {
+		can_fault(CAN_FAULT_MUX, IP_MC_CGM->MUX_3_CSS);
+		return;
+	}
+	if (!prtn1_gate_on(&me->PRTN1_COFB2_CLKEN, &me->PRTN1_COFB2_STAT, MC_ME_PRTN1_COFB2_CLKEN_REQ65_MASK)) {
+		can_fault(CAN_FAULT_GATE, me->PRTN1_COFB2_STAT);
+		return;
+	}
+	if (!prtn1_gate_on(&me->PRTN1_COFB1_CLKEN, &me->PRTN1_COFB1_STAT, MC_ME_PRTN1_COFB1_CLKEN_REQ42_MASK)) {
+		can_fault(CAN_FAULT_SIUL2, me->PRTN1_COFB1_STAT);
+		return;
+	}
+	SIUL2_Type *const siul = IP_SIUL2;
+	pad_out(PAD_CAN0_STBN, 1u);
+	pad_out(PAD_CAN0_EN, 1u);
+	siul->MSCR[PAD_CAN0_ERRN] = SIUL2_MSCR_IBE_MASK;
+	siul->MSCR[PAD_CAN0_TX] = SIUL2_MSCR_OBE_MASK | MSCR_SSS_CAN0_TX;
+	siul->MSCR[PAD_CAN0_RX] = SIUL2_MSCR_IBE_MASK;
+	siul->IMCR[IMCR_CAN0_RX] = IMCR_CAN0_RX_PTA6;
+}
