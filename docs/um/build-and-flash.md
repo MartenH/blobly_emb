@@ -2,7 +2,8 @@
 
 The complete bench recipe for the two-core reference (`examples/h755_threadx` on the
 NUCLEO-H755ZI-Q), from a clean checkout to a running node — standalone or behind the
-bootloader — plus the blobly_net side (CLI tools and the GUI). Design docs:
+bootloader — plus the blobly_net side (CLI tools and the GUI). The FRDM-A-S32K358 is
+flashed differently, through a J-Link: section 4. Design docs:
 [../bootloader.md](../bootloader.md), [../nvm.md](../nvm.md),
 [../multi-image.md](../multi-image.md).
 
@@ -10,7 +11,9 @@ bootloader — plus the blobly_net side (CLI tools and the GUI). Design docs:
 
 **Tools** (one-time): the V compiler, `arm-none-eabi-gcc`, `stlink-tools`
 (`st-flash`/`st-util`), `openocd`, `can-utils` (`candump`/`cansend`), and
-`make -C <repo> deps` once for ThreadX + CMSIS.
+`make -C <repo> deps` once for ThreadX + CMSIS (and hal_nxp's S32K358 headers). For the
+S32K358 add SEGGER's J-Link software (`JLinkExe`, `JLinkGDBServerCLExe`; V10.10a on the
+bench, the Linux `.deb` with its udev rule) and `gdb-multiarch`.
 
 **Bench** (every session, WSL): attach the ST-LINK and the CAN adapter, then bring the
 SocketCAN interface up:
@@ -167,6 +170,43 @@ cansend can0 7F0#7073                  # "ps"
 A bare `cansend` without the receiver wastes that response: the shell waits for the
 flow control, times out after ~1 s (ISO-TP N_Bs), and recovers — retry with the
 receiver running. The GUI shell panel does all of this for you.
+
+## 4. The FRDM-A-S32K358 — J-Link, not st-flash
+
+The S32K358 board is flashed, read and debugged only through `scripts/jlink.sh`, over a
+SEGGER J-Link on J9 with **JP11 removed**. Its one image so far is
+`examples/s32k358_bringup`. The board page, [../s32k358.md](../s32k358.md), has the
+wiring, what a connect does to the chip, every refusal and why, and how to restore the
+factory image.
+
+**Bench** (every session, WSL): attach the J-Link with `--auto-attach` and leave it running
+(a J-Link firmware update re-enumerates the probe), and name it:
+
+```sh
+usbipd.exe attach --wsl --busid <id> --auto-attach   # elevated `usbipd bind` once
+export BLOB_S32K358_SERIAL=<S/N>                     # as JLinkExe prints it
+```
+
+**Build, flash, read:**
+
+```sh
+cd examples/s32k358_bringup
+make                                   # build/app.elf
+make flash                             # jlink.sh flash: checks, LoadFile, IVT read back, reset
+../../scripts/jlink.sh read build/app.elf g_blink    # attaches: no halt, no RAM written
+../../scripts/jlink.sh mem 0x4028C000                # 32-bit words, here MC_RGM DES
+```
+
+`jlink.sh` loads only an ELF whose every segment lies inside code-flash block 0
+(0x00400000-0x005FFFFF), and refuses anything else before the probe is touched: UTEST at
+0x1B000000 is one-time programmable and J-Link can program it. It has no erase command.
+
+**Debug:** `make gdbserver` (CM7_0 on localhost:2331), then `make gdb` in another shell,
+which attaches `gdb-multiarch` without a `load` — a load from GDB would write flash around
+jlink.sh's checks.
+
+**On-target test:** `BLOB_S32K358_SERIAL=<S/N> ./bench_test.sh --flash`; without the
+serial, or with that J-Link not on USB, it skips.
 
 ## Debugging the target
 

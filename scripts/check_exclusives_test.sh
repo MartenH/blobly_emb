@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# check_exclusives_test.sh — pins what scripts/check_exclusives.sh must refuse and must pass: two
+# images GCC builds for the Cortex-M7 (a byte __atomic_exchange_n, which compiles to LDREXB/STREXB,
+# and the same code with a plain store), and the forms GCC rarely emits (clrex with no operands, a
+# doubleword, a conditional or .w one) through a fake objdump.
+#
+# Needs the ARM toolchain, so CI runs it in the cross job; without it this exits 2 (SKIP).
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+for t in arm-none-eabi-gcc arm-none-eabi-objdump; do
+	command -v "$t" >/dev/null 2>&1 || { echo "check_exclusives_test: SKIP: $t not found (the cross job runs this)"; exit 2; }
+done
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fail=0
+check() { # check <want exit> <label> <image>...
+	local want=$1 label=$2
+	shift 2
+	"$here/check_exclusives.sh" "$@" >/dev/null 2>"$tmp/err"
+	rc=$?
+	if [ "$rc" != "$want" ]; then
+		echo "FAIL: $label (exit $rc, want $want)"
+		sed 's/^/    /' "$tmp/err"
+		fail=1
+	fi
+}
+cat >"$tmp/swap.c" <<'EOF'
+unsigned char cell;
+unsigned char ioc_swap(unsigned char v) { return __atomic_exchange_n(&cell, v, __ATOMIC_ACQ_REL); }
+void entry(void) { ioc_swap(1); }
+EOF
+cat >"$tmp/plain.c" <<'EOF'
+unsigned char cell;
+unsigned char ioc_swap(unsigned char v) { unsigned char old = cell; cell = v; return old; }
+void entry(void) { ioc_swap(1); }
+EOF
+for s in swap plain; do
+	arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -O2 -ffreestanding \
+		-nostdlib -nostartfiles -Wl,-e,entry -Wl,-Ttext=0x00400000 -o "$tmp/$s.elf" "$tmp/$s.c" \
+		|| { echo "check_exclusives_test: could not build $s.elf"; exit 1; }
+done
+check 1 'a byte __atomic_exchange_n (LDREXB/STREXB)' "$tmp/swap.elf"
+grep -q 'ioc_swap: 0x[0-9a-f]*: ldrexb' "$tmp/err" \
+	|| { echo "FAIL: a hit names its function, address and instruction"; sed 's/^/    /' "$tmp/err"; fail=1; }
+check 0 'the same code with a plain store' "$tmp/plain.elf"
+check 1 'one bad image among clean ones' "$tmp/plain.elf" "$tmp/swap.elf" "$tmp/plain.elf"
+check 2 'no image'
+check 2 'an image that is not there' "$tmp/none.elf"
+
+# the forms GCC rarely emits, as objdump prints them
+fake() { # fake <instruction lines, tab-separated as objdump's>
+	printf '#!/bin/sh\ncat <<"OD_EOF"\n00400000 <f>:\n%s\nOD_EOF\n' "$1" >"$tmp/objdump"
+	chmod +x "$tmp/objdump"
+}
+for insn in $'clrex' $'ldrexd\tr0, r1, [r2]' $'strexheq\tr0, r1, [r2]' $'ldrex.w\tr0, [r1]'; do
+	fake "  400000:	f3bf 8f2f 	$insn"
+	OBJDUMP="$tmp/objdump" check 1 "${insn%%$'\t'*}" "$tmp/plain.elf"
+done
+fake $'  400000:\t4770      \tbx\tlr\n  400002:\tbf00      \tnop'
+OBJDUMP="$tmp/objdump" check 0 'no exclusive access' "$tmp/plain.elf"
+fake $'  400000:\tf8d0 0000 \tldr.w\tr0, [r0]\n  400004:\t4770      \tbx\tlr\t@ strex in a comment'
+OBJDUMP="$tmp/objdump" check 0 'a name in the operands or a comment is not an instruction' "$tmp/plain.elf"
+printf '#!/bin/sh\nexit 1\n' >"$tmp/objdump"
+OBJDUMP="$tmp/objdump" check 2 'an image objdump cannot read is not a clean one' "$tmp/plain.elf"
+[ $fail = 0 ] && echo "check_exclusives_test: ok"
+exit $fail
