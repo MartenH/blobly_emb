@@ -346,7 +346,7 @@ void board_clock_init(void) {
  * Clock_Ip_Data.c:2450, :2454), and NXP's FRDM examples report STMA_CLK at 48 MHz, FIRC ([ACH]
  * uart.mex:291). This puts MUX_1 on FXOSC, the board's 16 MHz crystal, so the count depends on
  * neither the PLL nor the core clock and stays right on every clock-fault path, and on FIRC when
- * FXOSC did not come up, if FIRC runs at 48 MHz (firc_mhz()): no prescaler makes STM_MHZ of 24 or
+ * FXOSC did not come up (its gate closed, or not stable), if FIRC runs at 48 MHz (firc_mhz()): no prescaler makes STM_MHZ of 24 or
  * 3, so then the time base does not start (TIMEBASE_FAULT_FIRC_RATE). That fallback has never run.
  * The STM's prescaler divides by CPS + 1 ([Z] counter_nxp_s32_sys_timer.c:320) to one rate either
  * way, STM_MHZ: a 62.5 ns tick, wrapping every 268 s. FRZ set: the count stops while the core is halted in debug, as CYCCNT does on the H7
@@ -407,7 +407,10 @@ static int mux1_switch(uint32_t src) {
  * cleared, CNT zeroed, CPS and FRZ written and TEN last, as Zephyr starts it ([Z]:336-356). */
 static uint32_t stm_start(void) {
 	MC_CGM_Type *const cgm = IP_MC_CGM;
-	uint32_t on_fxosc = (IP_FXOSC->STAT & FXOSC_STAT_OSC_STAT_MASK) != 0u;
+	/* FXOSC's gate first: board_clock_init() may have stopped on it (CLOCK_FAULT_GATE), and a
+	 * gated read faults */
+	uint32_t on_fxosc = (IP_MC_ME->PRTN1_COFB1_STAT & MC_ME_PRTN1_COFB1_STAT_BLOCK53_MASK) != 0u &&
+	                    (IP_FXOSC->STAT & FXOSC_STAT_OSC_STAT_MASK) != 0u;
 	if (!mux1_div1()) return timebase_fault(TIMEBASE_FAULT_DIVIDER, cgm->MUX_1_DIV_UPD_STAT);
 	if (!on_fxosc || !mux1_switch(MUX1_SRC_FXOSC)) {
 		if (firc_mhz() != 48u) return timebase_fault(TIMEBASE_FAULT_FIRC_RATE, IP_CONFIGURATION_GPR->CONFIG_REG_GPR);
@@ -457,7 +460,7 @@ static void core_khz_measure(void) {
 }
 
 /* board_timebase_init: STM_0 from 0, then the core clock measured against it. Call once, on CM7_0,
- * after board_clock_init(), which starts FXOSC. */
+ * after board_clock_init(), which starts FXOSC (on FIRC if it could not). */
 void board_timebase_init(void) {
 	if (stm_start()) core_khz_measure();
 }
