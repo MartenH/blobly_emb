@@ -4012,7 +4012,7 @@ bus = "can0"
 // joins by NAMING the bus, and its local [someip] endpoint is what that claim resolves
 // to. These pin the rules that differ from CAN — and the ones that must NOT.
 
-// a clean someip system: tcu (.51) and sysnode (.50) on one service, each producing
+// a clean someip system: telem (.51) and sysnode (.50) on one service, each producing
 // what the other consumes. Their interfaces differ ON PURPOSE — that is the carrier.
 fn clean_someip() System {
 	return System{
@@ -4027,7 +4027,7 @@ fn clean_someip() System {
 		]
 		nodes: [
 			Node{
-				name:      'tcu'
+				name:      'telem'
 				buses:     ['backbone']
 				trace:     1
 				has_trace: true
@@ -4197,7 +4197,7 @@ fn test_someip_bus_contract_is_the_service() {
 		signals: [
 			SysSignal{
 				name:     'BenchLoad'
-				producer: 'tcu'
+				producer: 'telem'
 				bus:      'backbone'
 			},
 		]
@@ -4220,7 +4220,7 @@ fn test_someip_signal_without_a_frame_is_error() {
 	s.signals = [
 		SysSignal{
 			name:     'BenchLoad'
-			producer: 'tcu'
+			producer: 'telem'
 			bus:      'backbone'
 			fields:   {
 				'load': 'u8'
@@ -4237,7 +4237,7 @@ fn test_someip_signal_with_its_event_is_accepted() {
 	s.signals = [
 		SysSignal{
 			name:     'BenchLoad'
-			producer: 'tcu'
+			producer: 'telem'
 			bus:      'backbone'
 			fields:   {
 				'load': 'u8'
@@ -4386,7 +4386,7 @@ fn test_someip_third_member_is_error() {
 // two members bringing up the SAME address on one segment is an ARP conflict.
 fn test_someip_duplicate_endpoint_address_is_error() {
 	mut s := clean_someip()
-	s.nodes[1].view.someip_iface = '192.168.0.51' // same as tcu
+	s.nodes[1].view.someip_iface = '192.168.0.51' // same as telem
 	s.nodes[1].view.local_buses = ['192.168.0.51']
 	s.nodes[1].view.produces = {
 		'192.168.0.51': ['LampCmd']
@@ -4404,7 +4404,7 @@ fn test_someip_event_id_mismatch_is_error() {
 	mut s := clean_someip()
 	s.nodes[1].view.sig_frame_id['192.168.0.50|BenchLoad'] = u32(0x8002)
 	e := issue_msgs(validate_system(s))
-	assert e.any(it.contains('event 0x8001 on "tcu"') && it.contains('0x8002 on "sysnode"')), e.str()
+	assert e.any(it.contains('event 0x8001 on "telem"') && it.contains('0x8002 on "sysnode"')), e.str()
 }
 
 fn test_someip_signal_without_an_event_id_is_error() {
@@ -4476,7 +4476,7 @@ fn test_someip_field_mismatch_is_error() {
 	mut s := clean_someip()
 	s.nodes[1].view.sig_fields['192.168.0.50|BenchLoad'] = 'load:u32'
 	e := issue_msgs(validate_system(s))
-	assert e.any(it.contains('fields {load:u8} on "tcu"') && it.contains('{load:u32} on "sysnode"')), e.str()
+	assert e.any(it.contains('fields {load:u8} on "telem"') && it.contains('{load:u32} on "sysnode"')), e.str()
 }
 
 // signal ORDER inside the event sets the packing, so the same set in another order is
@@ -4501,7 +4501,7 @@ fn test_someip_e2e_mismatch_is_error() {
 // they resolve identically, so the duplicate-address guard must not be bypassed.
 fn test_someip_duplicate_address_across_spellings_is_error() {
 	mut s := clean_someip()
-	s.nodes[1].view.someip_iface = '192.168.000.051' // == tcu's .51
+	s.nodes[1].view.someip_iface = '192.168.000.051' // == telem's .51
 	s.nodes[1].view.local_buses = ['192.168.000.051']
 	s.nodes[1].view.produces = {
 		'192.168.000.051': ['LampCmd']
@@ -4648,7 +4648,7 @@ fn test_someip_signal_receive_metadata_is_refused() {
 		signals: [
 			SysSignal{
 				name:     'BenchLoad'
-				producer: 'tcu'
+				producer: 'telem'
 				bus:      'backbone'
 				fields:   {
 					'load':   'u16'

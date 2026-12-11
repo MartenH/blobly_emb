@@ -223,7 +223,7 @@ built yet:
   `bus_sleep`.
 - **Which images.** Every ThreadX image with NM enabled, or with a generated satellite, runs the
   manager: the H755 owners with n = 2, and single-core NM nodes such as sysnode with n = 1. zone_a,
-  whose bus has no NM cluster (sysgen writes its `[nm]` with `enabled = false`), and tcu, which has
+  whose bus has no NM cluster (sysgen writes its `[nm]` with `enabled = false`), and telem, which has
   no NM, run none.
 - **Prepare-sleep.** Every other core takes the command and acknowledges. The core holding the
   journal then writes every core's persistent data, as of that core's acknowledgement, and

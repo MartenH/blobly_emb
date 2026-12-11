@@ -165,7 +165,7 @@ On **rx**, the full envelope is validated against `[someip]` BEFORE anything
 reaches the router: the UDP source must be the configured `peer`'s
 address:port (static endpoints are a *filter*, not just a destination —
 REQ-NET-017). An event with its own `peer` (a node exchanging events with more
-than one member — the bench tool on system_full's `tel`, which hears tcu and
+than one member — the bench tool on system_full's `tel`, which hears telem and
 sysnode) is sent to, and accepted only from, THAT address:port; the filter then
 admits each configured talker and the event's branch holds it to its own, so a
 known talker cannot inject another member's event, and an RPC request is still
@@ -450,7 +450,7 @@ configured method is invocable end to end.
 
 The FULL loom2v pipeline on the H735: `examples/h735_someip` is now generated
 from ecu.toml (the hand-wired netx_glue rung is retired). (`h735_someip` has since been retired
-too: system_full's `tcu` node runs the same generated pipeline from `system.toml` and carries every
+too: system_full's `telem` node runs the same generated pipeline from `system.toml` and carries every
 event it verified, the E2E-protected `BenchCmdSafe` / `BenchSafeStatus` pair included — see the
 bench note below.) What the rung built:
 
@@ -517,14 +517,14 @@ dispatch seam. Single-bus (eth-only) images only for this rung — a CAN comm
 thread would register its shell commands from another execution context.
 
 Bench (H735-DK, `examples/h735_someip/bench_test.sh` — now
-`examples/system_full/nodes/tcu/bench_test.sh` against the tcu, the io hwtest pattern probed
+`examples/system_full/nodes/telem/bench_test.sh` against telem, the io hwtest pattern probed
 from the Windows host): `uptime` answered with the Request ID
 (client+session) mirrored byte-exact, rc ok, live payload; unknown method →
 0x81/`rc_unknown_method`; dead-session request silently dropped; `help` →
 a 107-byte response in one datagram; events streaming throughout.
 **REQ-NET-016 VERIFIED on target** on the H735 (`h735-someip-hwtest`, recorded via
 `BLOB_HWTEST=1 make trace`). That check moved with the example's retirement to
-`tcu-someip-hwtest` and is pending a tcu bench run (the H723 needs its Ethernet cabled), so the
+`telem-someip-hwtest` and is pending a telem bench run (the H723 needs its Ethernet cabled), so the
 ledger reads covered until it runs. REQ-NET-018 stays groundwork-verified at the
 dispatch seam (untagged) until a build really exposes a mutating method.
 

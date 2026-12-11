@@ -246,7 +246,7 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 
 	// A multi-bus node is a ROUTER — its [[route]]s are the whole point — UNLESS it is a plain
 	// LEAF that happens to sit on a CAN bus and a someip segment at once. nodes/tester is
-	// exactly that: it breathes an LED on compute and answers tcu's telemetry on tel, routing
+	// exactly that: it breathes an LED on compute and answers telem's telemetry on tel, routing
 	// nothing between them. The router lowering emits every bus in the CAN/DBC shape and no
 	// [someip] at all, so a leaf like that needs both halves in one file instead (#245 step 3).
 	someip_leaf := sys.is_someip_leaf(node)
@@ -774,7 +774,7 @@ fn generate_someip_node(sys sysmodel.System, node sysmodel.Node, bus sysmodel.Bu
 // someip_sections: the SOME/IP half of a node's wiring — its eth bus, the service contract and
 // the events it produces or consumes. Split out of generate_someip_node because a node can be a
 // member of a someip segment AND sit on a CAN bus: nodes/tester breathes an LED on compute and
-// answers tcu's telemetry on tel, so one generated file carries both halves (#245 step 3, leaf).
+// answers telem's telemetry on tel, so one generated file carries both halves (#245 step 3, leaf).
 // A plain IP host (`someip = false`) has no SOME/IP half: it is an address on the segment only.
 fn someip_sections(sys sysmodel.System, node sysmodel.Node, bus sysmodel.Bus, view sysmodel.NodeView, sig_part SigParts) ![]string {
 	if node.ip_host() {

@@ -31,7 +31,7 @@ period_ms = 500
 
 # The CAN shell (comm/shell) on the comm thread, beside telemetry on the compute bus: the
 # platform's commands only (ps, bmc, stat, uptime, and nm, this being an NM node). Ids clear of
-# the domain's shell on the same bus (0x7F0..0x7F2). A shell over SOME/IP, as tcu's is, needs an
+# the domain's shell on the same bus (0x7F0..0x7F2). A shell over SOME/IP, as telem's is, needs an
 # eth-only image for now: ecumodel refuses one beside CAN buses (docs/someip.md P3).
 [shell]
 bus = "can0"

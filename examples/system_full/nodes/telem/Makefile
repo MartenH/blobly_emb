@@ -1,8 +1,8 @@
-# examples/system_full/nodes/tcu — the H723 telematics/Ethernet node through the
+# examples/system_full/nodes/telem — the H723 telemetry/Ethernet node through the
 # FULL loom2v pipeline (docs/someip.md target rung): ecu.toml -> generated FB thread
 # + SOME/IP eth comm thread over the NetX seam (driver/eth/eth_netx.c) + the H723
 # board driver (boards/h723/eth.c). Its benches: bench_test.sh here (the RPC) and
-# ../../test/tcu_e2e.lua (the E2E-protected receive path).
+# ../../test/telem_e2e.lua (the E2E-protected receive path).
 #
 #   make -C ../../../.. deps      # once: ThreadX + NetX Duo + CMSIS
 #   make flash SERIAL=0029003E3233510639363634
@@ -13,7 +13,7 @@ OBJCOPY  = $(CROSS)objcopy
 SIZE     = $(CROSS)size
 V       ?= v
 REPO     = ../../../..
-NAME    := tcu
+NAME    := telem
 SYSDIR  = $(REPO)/examples/system_full
 # the generators whose output this node's config depends on (mirrors nodes/zone_a)
 GENSRC  = $(wildcard $(REPO)/tools/ecucheck/*.v) $(wildcard $(REPO)/tools/sysgen/*.v) $(wildcard $(REPO)/tools/loom2v/*.v) \
@@ -65,9 +65,9 @@ BSP = $(BOARD_BSP_THREADX) $(LOOM_GLUE_SRCS) $(LOOM_NET_SRCS) $(LOOM_FAULT_SRCS)
 
 all: $(BUILD)/$(NAME).bin
 
-# 0) generate the ThreadX target (gen/ports/sig) from the SYSTEM's lowered config. tcu is a
+# 0) generate the ThreadX target (gen/ports/sig) from the SYSTEM's lowered config. telem is a
 #    dissolved node like every other (#245): system.toml owns its bus, endpoint, signals and
-#    service events, tools/sysgen lowers them into gen-tcu.toml with the authored internals
+#    service events, tools/sysgen lowers them into gen-telem.toml with the authored internals
 #    appended, and loom2v reads THAT — the same shape as nodes/zone_a. The eth bus has no DBC,
 #    so the dbc argument names a file that does not exist and loom2v skips it.
 gen: gen/.stamp

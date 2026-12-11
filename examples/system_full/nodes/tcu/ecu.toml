@@ -1,49 +1,17 @@
-# tcu (H723 Telematics/connectivity node) — the system_full Ethernet node.
-#
-# The 4th system_full node (NUCLEO-H723ZG, added 2026-07-27): a connectivity unit
-# that publishes SOME/IP-over-Ethernet telemetry and answers a command round trip —
-# the eth counterpart of the CAN nodes. The whole thing is config + the H723 board
-# driver (boards/h723/eth.c): the generated loom_gen.v owns the eth comm thread, the
-# shared driver/eth/netx_up.c owns NetX bring-up (eth_netx.c the SOME/IP socket on it — both listed
-# by the generated gen/loom_build.mk), boards/common/iocb.c the byte pool.
-# Its wire shares examples/host_someip's service id 0x0100 (the SOME/IP envelope gate drops a
-# foreign service) and its BenchTelem / BenchCmd / BenchCmdSafe layouts, but is not identical:
-# tcu's BenchEcho mirrors BenchCmd alone (host_someip's sums both levels), tcu adds
-# BenchSafeStatus 0x8005, and it has no BenchEvent / BenchMixed. Its benches: bench_test.sh beside this file (the RPC, REQ-NET-016) and
-# ../../test/tcu_e2e.lua (the E2E-protected receive path, REQ-E2E-002 on eth).
-#
-# DISSOLVED (#245): the bus, the [someip] endpoint, the signals and the service events are the
-# SYSTEM's — declared in system.toml and lowered into gen-tcu.toml by tools/sysgen, exactly as
-# the CAN nodes' wiring is. What is left here is internals: the target, the shell's method
-# binding, the partition and the FB.
+# tcu — the car's connected unit (software update, remote services) as a NODE, declaration
+# only. The real thing is blobly_gw, a Linux box (STM32MP257F-DK) with a repository of its own;
+# nothing here is built, and it is not in the Makefile's NODES. system.toml declares it a plain
+# IP host on the tel segment (`someip = false`): it speaks no SOME/IP — it is a DoIP tester to
+# sysnode and an HTTP client of its backend — so the model gives it an address (host 52 of the
+# subnet, TCU_ADDR in gen-net.env) and nothing else.
+# The model wants every node to have an ecu.toml; this one is the least a node can be, one
+# partition with one thread and no FB.
 #
 # NOTE: no inline comments inside [[...]] tables (vlang/v#27684).
 
-[target]
-kind    = "threadx"
-tick_ms = 1
-
-# The RPC form (docs/someip.md P3): the shell's command line rides method 0x0001 —
-# request in, dispatch on the eth thread, one response datagram out. allow_mutate
-# stays closed (read-class methods only, REQ-NET-018). The bus NAME is the one sysgen
-# emits for a someip member ("eth0"), the same convention the CAN path uses for "can0".
-[shell]
-bus    = "eth0"
-method = 0x0001
-
 [[partition]]
-name    = "app"
-core    = 0
-trusted = false
-  [[partition.thread]]
-  name     = "app_main"
-  priority = 10
+name = "ota"
+core = 0
 
-[[fb]]
-name   = "Bench"
-thread = "app_main"
-  [[fb.handler]]
-  name      = "on_100ms"
-  period_ms = 100
-  reads     = ["LampCmd", "LampCmdSafe"]
-  writes    = ["BenchLoad", "BenchTicks", "EchoVal", "SafeStatus"]
+  [[partition.thread]]
+  name = "agent"

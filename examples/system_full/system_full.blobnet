@@ -54,7 +54,7 @@
 #  bulk / CpuLoad runs; a reset after flashing both starts the dual-core node.)
 #
 # tel (SOME/IP, a row of its own below): blobly_net listens where the boards send their events —
-# the tester node's endpoint, port 30491 (system.toml) — so tcu's BenchTelem and the gateway's
+# the tester node's endpoint, port 30491 (system.toml) — so telem's BenchTelem and the gateway's
 # GwStatus show in the trace and name their senders in the System panel. Under WSL (mirrored
 # networking) Windows drops inbound UDP the PC did not ask for, so the row hears nothing until a
 # Hyper-V firewall rule lets the port in; once, from an elevated PowerShell:
@@ -106,7 +106,7 @@ buses:
     databases:
       - edge.dbc               # resolved against this .blobnet's own dir (blobly_net resolve_asset)
 
-  # --- tel segment: SOME/IP over Ethernet (tcu, the gateway's GwStatus) — listened to, never sent on ---
+  # --- tel segment: SOME/IP over Ethernet (telem, the gateway's GwStatus) — listened to, never sent on ---
   - name: tel
     network: system_full
     adapter: someip

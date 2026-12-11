@@ -176,16 +176,16 @@ per **event**. So membership is credited as reachability only when the wiring ag
 | a shared signal rides the **same event id** on both ends | the receive bridge dispatches on the id, so matching names alone never deliver |
 
 A segment of two is the original shape: each member's `[someip].peer` is the other's
-`<address>:<port>`. On a larger one (system_full's `tel`: tcu, sysnode and the bench
+`<address>:<port>`. On a larger one (system_full's `tel`: telem, sysnode and the bench
 tool) a member's `[someip].peer` is the partner of its first event in `[[frame]]` order,
 and an event exchanged with anybody else carries that partner as its own `peer` — the
-bench tool receives tcu's telemetry and sysnode's `GwStatus`, and the generated bridge
+bench tool receives telem's telemetry and sysnode's `GwStatus`, and the generated bridge
 accepts each only from its producer (loom2v's per-event `peer`, docs/someip.md). The
 COMPOSED model (nodes authoring their own `[someip]`) still holds a segment to two members.
 
 **A node on the segment need not speak SOME/IP.** `endpoint = { host = 52, someip = false }`
 makes it a **plain IP host** there — an address on the network and nothing more (system_full's
-`ota_gw`, the OTA gateway: a DoIP tester and an HTTP client, never a service member). It is not
+`tcu`, the car's connected unit (blobly_gw): a DoIP tester and an HTTP client, never a service member). It is not
 counted as a member: the event and peer rules above skip it, it gives no `port` and gets no
 `[bus.eth0]`/`[someip]`, and its address still follows the segment's `subnet` (and
 `BLOB_NET_SUBNET`) into `gen-net.env`. The marker is explicit on purpose: a member that forgot
