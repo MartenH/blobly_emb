@@ -63,7 +63,8 @@ fn main() {
 	}
 	for n in sys.nodes {
 		nm := if n.has_nm_alloc { '0x' + n.nm.hex() } else { '- (not an NM node)' }
-		println('  node ${n.name}: nm=${nm} trace=${n.trace} buses=${n.buses}')
+		built := if n.built { '' } else { ' (built elsewhere)' }
+		println('  node ${n.name}: nm=${nm} trace=${n.trace} buses=${n.buses}${built}')
 	}
 
 	issues := if dissolved { sysmodel.validate_system_gen(sys) } else { sysmodel.validate_system(sys) }

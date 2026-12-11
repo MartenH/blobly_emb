@@ -156,6 +156,11 @@ no H735 image carries them until sysnode gains a `[shell]` / `[trace]`.
 ## Network management & boot
 
 - ✅ **NM** — sleep/wake, NM-gated COM TX, in-sleep NvM flush choreography
+- ✅ **An NM member built elsewhere** — `built = false` on a `[[node]]` lets a node this repository
+  does not build hold an `nm` allocation (range and uniqueness checked, `[nm]` lowered into its gen
+  file): system_full's `tcu`, blobly_gw's Linux box, on compute's cluster. Its remote services
+  (`RemoteRequest` to the domain, `HeadlightState` back from zone_a) are declared; the domain acting
+  on a request is blobly_gw's PLAN step 5.3
 - ✅ **Bootloader** — persist + boot chain + S3 + P5 asymmetric auth (Ed25519
   signed images, TRNG-gated 0x29), bench-verified on H755
 - 🧭 **Boot P4 dual-bank** · 🧭 **P6 RDP2 lock**

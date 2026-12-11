@@ -1,6 +1,6 @@
 # `examples/system_full` — the reference system (4 ECUs + a CM4 satellite; CAN + Ethernet)
 
-`system_full` is **the one reference system** for the blobly stack: a multi-node automotive system meant to exercise *every* shipped feature on real silicon, so the ~45 single-feature one-off examples can be retired. Every built node is a real **ThreadX** image — the CAN nodes are composed from a single [`system.toml`](system.toml), the Ethernet node is a self-contained SOME/IP endpoint, and the exceptions are deliberate: the `tester` and the `chassis` are **declaration-only** nodes (nothing is built; blobly_net stands in for them), and so is `tcu`, the car's connected unit, which is a Linux box of its own (blobly_gw) declared for its address.
+`system_full` is **the one reference system** for the blobly stack: a multi-node automotive system meant to exercise *every* shipped feature on real silicon, so the ~45 single-feature one-off examples can be retired. Every built node is a real **ThreadX** image — the CAN nodes are composed from a single [`system.toml`](system.toml), the Ethernet node is a self-contained SOME/IP endpoint, and the exceptions are deliberate: the `tester` and the `chassis` are **declaration-only** nodes (nothing is built; blobly_net stands in for them), and so is `tcu`, the car's connected unit, which is a Linux box of its own (blobly_gw) declared for its address on `tel` and for its CAN side on `compute` — an NM node there, and the sender of the remote services' request.
 
 It runs on **four boards** across **two CAN buses + Ethernet**:
 
@@ -41,14 +41,14 @@ It runs on **four boards** across **two CAN buses + Ethernet**:
 
 | Node | Hardware | Role | Bus | In `system.toml`? |
 |---|---|---|---|---|
-| `sysnode` | STM32H735G-DK | Gateway: routes 4 signals `compute` ↔ `edge`; publishes `GwStatus` on `tel`; DoIP entity `0x07A0` at `192.168.77.50`; CAN shell | `compute` (can0/FDCAN1), `edge` (can1/FDCAN2), `tel` (Ethernet) | ✅ |
+| `sysnode` | STM32H735G-DK | Gateway: routes 5 signals `compute` ↔ `edge`; publishes `GwStatus` on `tel`; DoIP entity `0x07A0` at `192.168.77.50`; CAN shell | `compute` (can0/FDCAN1), `edge` (can1/FDCAN2), `tel` (Ethernet) | ✅ |
 | `domain` | NUCLEO-H755ZI-Q (CM7) | Powertrain + persistence + AMP owner; NvM, bulk, trace, shell | `compute` (can0) | ✅ |
 | `domain_m4` | …the H755's **CM4** | `domain`'s co-processor **satellite** (bulk producer + CpuLoad; `DynamicsModel` reads `DynCmd`, `HostLedLevel`, `PtState` and the `DynLedCap` parameter from the CM7 and writes `TorqueEstimate`, `DynEcho`, `DynLed`, `DynPt`, and the persisted `DynKept` with its echo `DynKeptOut`, and tests the `DynCmdRejected` fault); a `[[partition]] image=`, flashed to flash **bank 2** (`0x08100000`) | — (built by `domain`'s gen) | — (a satellite, not a node) |
 | `zone_a` | NUCLEO-H723ZG | Front zone: sensor→limiter FB pipeline + **physical GPIO + PWM**; checks `chassis`'s protected `SafetyCmd` (R5) | `edge` (can1) | ✅ |
 | `telem` | NUCLEO-H723ZG | **Telemetry — SOME/IP-over-Ethernet** at `192.168.77.51` | `tel` (Ethernet) | ✅ |
 | `chassis` | — (nothing built) | **Declaration-only**: an absent edge-bus ECU — produces the E2E-protected `SafetyCmd` for `zone_a` and reads back `SafetyView`; blobly_net restbus-simulates it and breaks it on purpose (`test/rx_faults.blobnet`) | `edge` (can1) | ✅ |
 | `tester` | — (nothing built) | **Declaration-only**: the bench tool as ONE node on BOTH buses — produces `HostLedLevel` on CAN, and is telem's SOME/IP peer (`LampCmd`, `LampCmdSafe`) at `192.168.77.190` — and the receiver of sysnode's `GwStatus`; blobly_net restbus-simulates it | `compute` (can0), `tel` (Ethernet) | ✅ |
-| `tcu` | STM32MP257F-DK (Linux; built in blobly_gw, not here) | **Declaration-only**: the car's connected unit (software update; remote services planned in blobly_gw's PLAN.md) — a DoIP tester to `sysnode` and an HTTP client of its backend, at `192.168.77.52`. A **plain IP host** on `tel` (`someip = false`): no port, no events, nothing lowered; declared so its address is the system's (`TCU_ADDR` in `gen-net.env`, moved by `BLOB_NET_SUBNET`). Its CAN tester side is not declared | `tel` (Ethernet) | ✅ |
+| `tcu` | STM32MP257F-DK (Linux; built in blobly_gw, not here) | **Declaration-only**: the car's connected unit (software update; remote services planned in blobly_gw's PLAN.md) — a DoIP tester to `sysnode` and an HTTP client of its backend, at `192.168.77.52`. A **plain IP host** on `tel` (`someip = false`): no port, no events, nothing lowered there; declared so its address is the system's (`TCU_ADDR` in `gen-net.env`, moved by `BLOB_NET_SUBNET`). On `compute` an **NM node** (`nm = 0x14`, alive `0x514`) that sends `RemoteRequest` and reads `HeadlightState`; `built = false` is what lets a node built elsewhere hold an NM allocation, and its NM runs in blobly_gw | `compute` (can0), `tel` (Ethernet) | ✅ |
 
 ---
 
@@ -73,7 +73,7 @@ The lowering is behaviour-preserving by construction: `telem.bin` built from the
 
 ### The tester is a node
 
-Every real system has a tester on the bus, so `system_full` declares one: `tester` (`nodes/tester/ecu.toml` — a **declaration only**: one FB writing each signal it produces — `HostLedLevel`, `DynCmd` — so the model's single-writer rule has its producer). Nothing is built for it: **blobly_net restbus-simulates it** (`simulation: tester` in the `.blobnet`, keyed on the DBC transmitter name — blobly_net reads `compute.dbc`, never the node) exactly as it would any absent ECU. Nothing in the model knows or cares that the node is "the tool" — no off-system concept, single-writer and reachability hold as for any node. It carries no `nm`: a tester is not an NM node.
+Every real system has a tester on the bus, so `system_full` declares one: `tester` (`nodes/tester/ecu.toml` — a **declaration only**: one FB writing each signal it produces — `HostLedLevel`, `DynCmd` — so the model's single-writer rule has its producer). Nothing is built for it: **blobly_net restbus-simulates it** (`simulation: tester` in the `.blobnet`, keyed on the DBC transmitter name — blobly_net reads `compute.dbc`, never the node) exactly as it would any absent ECU. The model knows only that it is built elsewhere (`built = false`, as for `chassis` and `tcu`) — no off-system concept: single-writer and reachability hold as for any node. It carries no `nm`: a tester is not an NM node.
 
 *(The same is true of `domain_m4`: it's a CM4 **satellite image**, a `[[partition]] image=` inside `domain`'s own config, not a system-level node — so it isn't in `system.toml` either.)*
 
@@ -81,7 +81,7 @@ Every real system has a tester on the bus, so `system_full` declares one: `teste
 
 ## Cross-node signals & gateway routes (the CAN system)
 
-All four routes are **layout-identical** (same signal position/scale/DLC on both buses), so the gateway forwards each as a raw payload copy with an id remap — no decode/re-encode on target.
+All five routes are **layout-identical** (same signal position/scale/DLC on both buses), so the gateway forwards each as a raw payload copy with an id remap — no decode/re-encode on target.
 
 | Signal | Producer | Route (via `sysnode`) | Consumer | Frame ids | Rate |
 |---|---|---|---|---|---|
@@ -95,6 +95,8 @@ All four routes are **layout-identical** (same signal position/scale/DLC on both
 | `DynLed` | `domain` (its CM4: `HostLedLevel` as the CM4 sees it, held to the `DynLedCap` parameter) | — (consumed on `compute`) | `tester` | `0x12B` | 100 ms |
 | `DynKeptOut` | `domain` (its CM4: the persisted `DynKept`, set by a `DynCmd` in `0xFE000000..0xFEFFFFFF`) | — (consumed on `compute`) | `tester` | `0x12C` | 100 ms |
 | `SteeringAngle` | `zone_a` (edge) | `edge` → `compute` | `domain` | `0x132` → `0x125` | 50 ms |
+| `RemoteRequest` | `tcu` (compute; blobly_gw on the car) — a token: 0 none, a new nonzero value a new request ("find my car") | — (consumed on `compute`) | `domain` (declared; not acted on yet) | `0x121` | 100 ms |
+| `HeadlightState` | `zone_a` (edge) — the headlamp as it drives LD1: 1 lit, 0 dark | `edge` → `compute` | `tcu` | `0x135` → `0x136` | 100 ms |
 | `SafetyCmd` | `chassis` (edge; blobly_net on the bench) | — (consumed on `edge`) | `zone_a` | `0x128`, E2E Profile 1 | 50 ms |
 | `SafetyView` | `zone_a` (edge) | — (consumed on `edge`) | `chassis` | `0x134` | 100 ms |
 
@@ -140,7 +142,7 @@ The CAN nodes link the generated comm thread against the shared `boards/common/c
 
 ### The gateway on target
 
-`sysnode`'s comm thread owns both FDCAN buses — it opens `can0` (FDCAN1 = compute) and `can1` (FDCAN2 = edge), arms each instance's Rx interrupt into one wake semaphore, and forwards the 4 resolved routes as a **raw payload copy + id remap**. This works because every route is *layout-identical*; a route whose layouts differ is rejected at gen time (host-only). The forwarded-frame count is the exported `g_fwd_count`, SWD-observable at the bench. Both buses are on the DK's own transceivers: FDCAN1 on `PH13`/`PH14`, FDCAN2 on `PB6`/`PB5` (AF9), clear of the Ethernet RMII pins.
+`sysnode`'s comm thread owns both FDCAN buses — it opens `can0` (FDCAN1 = compute) and `can1` (FDCAN2 = edge), arms each instance's Rx interrupt into one wake semaphore, and forwards the 5 resolved routes as a **raw payload copy + id remap**. This works because every route is *layout-identical*; a route whose layouts differ is rejected at gen time (host-only). The forwarded-frame count is the exported `g_fwd_count`, SWD-observable at the bench. Both buses are on the DK's own transceivers: FDCAN1 on `PH13`/`PH14`, FDCAN2 on `PB6`/`PB5` (AF9), clear of the Ethernet RMII pins.
 
 ### Bench notes
 
