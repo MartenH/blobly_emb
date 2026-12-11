@@ -253,7 +253,7 @@ fn check_dissolved_nodes(s System) []Issue {
 			for sig in s.signals {
 				// ...except on a someip segment the gateway is a member of: that half is lowered by
 				// someip_sections exactly as a leaf's is, so its FBs' events are generated (sysnode
-				// publishes GwStatus on tel). Its CAN-side system signals still are not.
+				// publishes GwStatus on tel). Its CAN signals are generated on its primary bus only.
 				if sb := s.bus_by_name(sig.bus) {
 					if sb.kind == 'someip' && sig.bus in n.buses {
 						continue
@@ -263,10 +263,15 @@ fn check_dissolved_nodes(s System) []Issue {
 					continue
 				}
 				if sig.name in n.view.fb_reads || sig.name in n.view.fb_writes {
+					why := if sig.bus == own_bus {
+						'its comm thread runs there only with [telemetry] enabled and its bus "${own_iface}"'
+					} else {
+						'a gateway\'s own CAN signals are generated only on its primary bus "${own_bus}", where its comm thread runs ([telemetry].bus)'
+					}
 					issues << Issue{
 						severity: .error
 						req:      'REQ-TOPO-006'
-						msg:      'gateway "${n.name}" reads/writes system signal "${sig.name}" on bus "${sig.bus}" via an FB — a gateway\'s own CAN signals are generated only on its primary bus "${own_bus}", where its comm thread runs ([telemetry].bus)'
+						msg:      'gateway "${n.name}" reads/writes system signal "${sig.name}" on bus "${sig.bus}" via an FB — ${why}'
 					}
 				}
 			}

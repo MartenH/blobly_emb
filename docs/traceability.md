@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 392 | 255 | 34 | 103 | 0 |
+| 392 | 257 | 34 | 101 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -353,8 +353,8 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-NET-001 | QM | test | uncovered | — |
 | SYS-REQ-NET-002 | QM | test | uncovered | — |
 | SYS-REQ-PWR-001 | QM | analysis | uncovered | — |
-| SYS-REQ-PWR-002 | QM | test | uncovered | — |
-| SYS-REQ-PWR-003 | QM | test | uncovered | — |
+| SYS-REQ-PWR-002 | QM | test | verified | power_test.v (pass) |
+| SYS-REQ-PWR-003 | QM | test | verified | power_test.v (pass) |
 | SYS-REQ-PWR-004 | QM | test | uncovered | — |
 | SYS-REQ-PWR-005 | QM | test | uncovered | — |
 | SYS-REQ-PWR-006 | QM | test | uncovered | — |
@@ -750,8 +750,8 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-NET-001 | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-NET-002 | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-PWR-001 | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-002 | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-003 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-002 | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
+| SYS-REQ-PWR-003 | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
 | SYS-REQ-PWR-004 | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-PWR-005 | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-PWR-006 | | | | | | | | | | | | | | | | | | | | | | | | |
