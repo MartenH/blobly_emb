@@ -106,7 +106,7 @@ The transitions (proposed; SYS-REQ-PWR-003 names this table):
 
 | from | trigger | to |
 |---|---|---|
-| power-on or reset of the master | (always) | ParkedAwake, the after-run its only reason |
+| power-on or reset of the master | (always) | ParkedAwake, the after-run its only reason, requesting every CAN network |
 | ParkedSleep | a wake source of table A with a reason of table C | ParkedAwake |
 | ParkedSleep, ParkedAwake | unlock, or a door opened | Comfort |
 | Comfort | a start press | Ignition |
@@ -120,10 +120,17 @@ A start press in Driving is ignored, and so is a lock in Ignition or Driving. Th
 so "key present" is not a condition on the bench and no key signal is proposed. The comfort time is
 60 s on the bench (proposed).
 
-**The after-run** is a short ParkedAwake after the last reason ends, the after-run itself not counted: when it elapses the master goes to ParkedSleep and does not start another. A reason that lasts past Comfort (charging, a diagnostic session) keeps ParkedAwake after a lock, and the after-run starts when it ends. It lets late work finish (an NvM
-write, a lamp going off) before the networks are released. The master keeps requesting each CAN
-network that is awake when the after-run begins and requests no other, so a reason that needed no
-network (a battery check) ends with no network woken. Proposed: 5 s on the bench (SYS-REQ-PWR-012).
+**The after-run** is a short ParkedAwake after the last reason ends, the after-run itself not
+counted: when it elapses the master goes to ParkedSleep and does not start another. It lets late work
+finish (an NvM write, a lamp going off) before the networks are released. The master keeps requesting
+each CAN network that is awake when the after-run begins and requests no other, so a reason that
+needed no network (a battery check) ends with no network woken. A reason that lasts past Comfort
+(charging, a diagnostic session) keeps ParkedAwake after a lock, and the after-run starts when it
+ends. Proposed: 5 s on the bench (SYS-REQ-PWR-012).
+
+The after-run that follows power-on or a reset of the master is the exception: no network is awake
+yet, so it requests every CAN network (table A's A0, SYS-REQ-PWR-004), and every node hears the mode
+once after a reset.
 
 **The mode is a frame, not a wire.** There is no terminal 15 on the bench. The master sends the mode
 on every network instead, and every other node acts on what it receives. A node takes the mode only
@@ -276,7 +283,9 @@ awake anyway because zone_a and sysnode request it from boot.
 - **Start:** ParkedSleep. **Trigger:** a tester connects to sysnode on tel and activates routing.
 - **Wakes:** compute, through the diagnostic hold of the first request to sysnode's own server that
   opens a session or owes an answer, though no compute node is needed for it (Q14). Edge, through the
-  routed hold, when the tester addresses zone_a through the gateway.
+  routed hold, when the tester addresses zone_a through the gateway; a route needs the gateway's own
+  unlock first (route security level 1, `comm/diagroute/diagroute.v`), which opens a session on
+  sysnode, so a routed exchange from a fresh connection wakes compute too.
 - **Holds:** the diagnostic hold, while an exchange is in flight or a non-default session lasts (S3
   timer 5000 ms, `nodes/sysnode/ecu.toml:57`).
 - **End:** ParkedSleep after the session ends. **Bench:** blobly_net as the DoIP tester.
@@ -364,7 +373,7 @@ is outside that requirement until the question is answered.
 | A2b | cellular: climate | connected unit (tcu, compute) | compute | ParkedAwake (remote) | none: RemoteRequest has no service field yet |
 | A3 | timer: battery check | power master (sysnode) | no CAN network | ParkedAwake (timer) | a software timer on sysnode (proposed) |
 | A4a | DoIP tester, to the gateway | gateway (sysnode, tel) | compute, through the diagnostic hold (Q14) | ParkedAwake (diagnostics) | blobly_net over DoIP |
-| A4b | DoIP tester, routed to a node on edge | gateway (sysnode, tel) | edge, through the routed hold | ParkedAwake (diagnostics) | blobly_net over DoIP |
+| A4b | DoIP tester, routed to a node on edge | gateway (sysnode, tel) | compute, through the diagnostic hold of the gateway's own unlock (a route needs it, Q14), and edge, through the routed hold | ParkedAwake (diagnostics) | blobly_net over DoIP |
 | A5 | CAN tester | compute | compute (Q5) | ParkedAwake (diagnostics) | blobly_net on the compute wire |
 | A6 | charge plug (optional) | charging node (domain, compute) | compute | ParkedAwake (charging) | `pwr plug` on sysnode (proposed): sysnode wakes compute |
 

@@ -249,7 +249,7 @@ asil = "QM"
 [[req]]
 id = "SYS-REQ-PWR-004"
 title = "Power mode after power-on or reset"
-text = "After power-on or a reset the power master shall enter ParkedAwake with the after-run as its only stay-awake reason."
+text = "After power-on or a reset the power master shall enter ParkedAwake with the after-run as its only stay-awake reason, requesting every CAN network for that after-run."
 status = "draft"
 method = "test"
 asil = "QM"
