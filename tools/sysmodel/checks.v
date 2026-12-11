@@ -179,8 +179,16 @@ fn check_dissolved_nodes(s System) []Issue {
 		if n.built_bad {
 			issues << Issue{
 				severity: .error
-				req:      'REQ-TOPO-005'
+				req:      'REQ-TOPO-004'
 				msg:      'node "${n.name}": `built` must be a boolean — false declares a node nothing here builds'
+			}
+		} else if !n.built && (n.view.is_threadx || n.view.is_baremetal) {
+			// a [target] is an image this repository builds; marking it built elsewhere would
+			// excuse its NM from the runtime checks below while the image still ships
+			issues << Issue{
+				severity: .error
+				req:      'REQ-TOPO-004'
+				msg:      'node "${n.name}": `built = false` beside a [target] in its ecu.toml — a target is an image built here'
 			}
 		}
 		someip_leaf := s.is_someip_leaf(n)
@@ -348,7 +356,7 @@ fn check_dissolved_nodes(s System) []Issue {
 			}
 			continue
 		}
-		if bus.has_nm_cluster && !n.has_nm_alloc && n.view.is_threadx && n.built {
+		if bus.has_nm_cluster && !n.has_nm_alloc && n.view.is_threadx {
 			// The nm-less exemption is for nodes nothing is generated for (a tester, a
 			// declaration-only member). A GENERATED ThreadX member without [nm] would have its
 			// cyclic producers emitted without the nm_up gate (REQ-COM-007) and keep
@@ -372,24 +380,26 @@ fn check_dissolved_nodes(s System) []Issue {
 			// telemetry bus (loom2v injects host NM nowhere), so a host node with a
 			// cluster gets a dead [nm] — its alive never transmits, traffic ungated.
 			// A node built elsewhere (`built = false`) runs its NM there: its allocation
-			// is held to the range here and to uniqueness in check_identity_alloc.
-			if n.built && (!n.view.is_threadx || !n.view.has_telemetry) {
-				issues << Issue{
-					severity: .error
-					req:      'REQ-TOPO-004'
-					msg:      'node "${n.name}": is on an NM cluster but is not a threadx target with a [telemetry] bus — the generated [nm] would have no runtime (a node built elsewhere says `built = false`)'
-				}
-			} else if n.built && !node_has_external(s, n) {
-				// even threadx + telemetry: loom2v runs NM ONLY inside the comm
-				// thread, and emits that thread only when the node has a BRIDGE
-				// (>=1 external signal / ISO-TP / route). Telemetry alone is not a
-				// bridge, so a signal-less cluster member gets a [nm] with no comm
-				// thread — its alive frames never transmit (dead NM), and its COM
-				// tx is never NM-gated.
-				issues << Issue{
-					severity: .error
-					req:      'REQ-TOPO-004'
-					msg:      'node "${n.name}": is on an NM cluster but produces/consumes no system signal — loom2v emits NM only inside the comm thread, which needs a bridge (>=1 external signal); its NM would never transmit'
+			// is held to the range above and to uniqueness in check_identity_alloc.
+			if n.built {
+				if !n.view.is_threadx || !n.view.has_telemetry {
+					issues << Issue{
+						severity: .error
+						req:      'REQ-TOPO-004'
+						msg:      'node "${n.name}": is on an NM cluster but is not a threadx target with a [telemetry] bus — the generated [nm] would have no runtime (a node built elsewhere says `built = false`)'
+					}
+				} else if !node_has_external(s, n) {
+					// even threadx + telemetry: loom2v runs NM ONLY inside the comm
+					// thread, and emits that thread only when the node has a BRIDGE
+					// (>=1 external signal / ISO-TP / route). Telemetry alone is not a
+					// bridge, so a signal-less cluster member gets a [nm] with no comm
+					// thread — its alive frames never transmit (dead NM), and its COM
+					// tx is never NM-gated.
+					issues << Issue{
+						severity: .error
+						req:      'REQ-TOPO-004'
+						msg:      'node "${n.name}": is on an NM cluster but produces/consumes no system signal — loom2v emits NM only inside the comm thread, which needs a bridge (>=1 external signal); its NM would never transmit'
+					}
 				}
 			}
 			// NM ids must fit a standard 11-bit CAN id: the FDCAN backend masks
@@ -3541,6 +3551,13 @@ fn check_composed_unlowered(s System) []Issue {
 				severity: .error
 				req:      'REQ-TOPO-005'
 				msg:      'node "${n.name}": endpoint `someip` is read by sysgen, which runs only on a dissolved system (one declaring signals, routes, frames or endpoints) — a composed segment member authors its own [someip]'
+			}
+		}
+		if n.has_built {
+			issues << Issue{
+				severity: .error
+				req:      'REQ-TOPO-004'
+				msg:      'node "${n.name}": `built` is read only on a dissolved system (one declaring signals, routes, frames or endpoints) — a composed system builds every node it names'
 			}
 		}
 		if n.diag.has_logical {

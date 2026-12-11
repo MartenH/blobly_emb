@@ -117,9 +117,10 @@ pub mut:
 	trace        int
 	has_trace    bool // whether [[node]] declared `trace` (0 is a valid trace id)
 	// `built = false`: a declaration only — this repository builds nothing for the node (a bench
-	// tool blobly_net stands in for, a unit with a repository of its own); built_bad: authored as
-	// something other than a boolean
+	// tool blobly_net stands in for, a unit with a repository of its own); has_built: the key is
+	// there at all; built_bad: authored as something other than a boolean
 	built     bool = true
+	has_built bool
 	built_bad bool
 	// A someip segment has no shared wire: every member answers at its OWN address, so the
 	// endpoint is the NODE's identity, not the bus's (#245). `port` is where this node
@@ -708,6 +709,7 @@ pub fn parse_system(path string) !System {
 				trace:        m_int(m, 'trace')
 			}
 			if bv := m['built'] {
+				node.has_built = true
 				if bv is bool {
 					node.built = bv
 				} else {

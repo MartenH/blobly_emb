@@ -4791,3 +4791,11 @@ fn test_named_alive_resolves_on_the_nodes_own_bus() {
 	assert load_errs.len == 0, load_errs.str()
 	assert sys.nodes[0].view.alive == 0x511, '0x${sys.nodes[0].view.alive.hex()}'
 }
+
+// `built` is lowered nowhere in a composed system, which builds every node it names: refused there
+fn test_built_is_refused_in_a_composed_system() {
+	mut s := clean_system()
+	s.nodes[0].has_built = true
+	s.nodes[0].built = false
+	assert issue_msgs(validate_system(s)).any(it.contains('`built` is read only on a dissolved system'))
+}

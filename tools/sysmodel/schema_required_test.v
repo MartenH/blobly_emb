@@ -276,4 +276,7 @@ fn test_a_node_built_elsewhere_may_hold_an_nm_allocation() {
 	// a value that is not a boolean is refused rather than read as either answer
 	e4 := refused(dir, text.replace_once(alloc, 'nm       = 0x14\nbuilt    = "no"\n'))
 	assert e4.any(it.contains('node "tcu": `built` must be a boolean')), e4.str()
+	// a node with a [target] is an image built here, whatever its [[node]] says
+	e5 := refused(dir, text.replace_once('nm    = 0x12\n', 'nm    = 0x12\nbuilt = false\n'))
+	assert e5.any(it.contains('node "domain": `built = false` beside a [target]')), e5.str()
 }
