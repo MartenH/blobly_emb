@@ -41,7 +41,7 @@ timeout_ms   = 3000
 # segment's network and each member gives only its `host` number: the bench network is this one
 # value, and BLOB_NET_SUBNET=<network>/<prefix> moves the whole system onto another without
 # editing this file (docs/net.md "Moving the bench network"). Rebuild and reflash after a change:
-# the addresses are compiled into the images, the tester's too (tcu sends to it).
+# the addresses are compiled into the images, the tester's too (telem sends to it).
 [bus.tel]
 kind    = "someip"
 service = 0x0100
@@ -247,21 +247,21 @@ to      = "compute"
 [[signal]]
 name   = "BenchLoad"
 fields = { load = "u8" }
-producer = "tcu"
+producer = "telem"
 bus    = "tel"
 frame  = "BenchTelem"
 
 [[signal]]
 name   = "BenchTicks"
 fields = { wraps = "u16", ticks = "u32" }
-producer = "tcu"
+producer = "telem"
 bus    = "tel"
 frame  = "BenchTelem"
 
 [[signal]]
 name   = "EchoVal"
 fields = { level = "u8" }
-producer = "tcu"
+producer = "telem"
 bus    = "tel"
 frame  = "BenchEcho"
 
@@ -296,13 +296,13 @@ tx      = { mode = "event", min_delay_ms = 30 }
 
 # the PROTECTED rx path (REQ-E2E-002 on the SOME/IP receive path, #299): the bench sends a level
 # behind an AUTOSAR E2E Profile 1 trailer (Data ID 0x22, counter@1, CRC@2) with its own 500 ms
-# sender-loss timeout, and tcu reports what it received AND the receive status back on
+# sender-loss timeout, and telem reports what it received AND the receive status back on
 # BenchSafeStatus — level@0, missed u16@1, verdict@3 (an event's fields are laid out by name) —
 # so the bench reads E2E's verdict (ok 1 / timeout 2 / integrity 3) and the frames the sequence
-# showed missing off the wire. The receiver's `status` and `lost` are the bridge's, added to tcu's
+# showed missing off the wire. The receiver's `status` and `lost` are the bridge's, added to telem's
 # copy of LampCmdSafe by sysgen; only `level` is on the wire. SafeStatus names them differently
 # because `status`/`lost` in system.toml mean that bridge-filled metadata, never a payload field.
-# The byte offsets follow from the field NAMES (sorted), and test/tcu_e2e.lua decodes them at fixed
+# The byte offsets follow from the field NAMES (sorted), and test/telem_e2e.lua decodes them at fixed
 # offsets: renaming a field moves its bytes, which test/tel_layout_test.v catches.
 [[signal]]
 name   = "LampCmdSafe"
@@ -314,7 +314,7 @@ frame  = "BenchCmdSafe"
 [[signal]]
 name   = "SafeStatus"
 fields = { level = "u8", verdict = "u8", missed = "u16" }
-producer = "tcu"
+producer = "telem"
 bus    = "tel"
 frame  = "BenchSafeStatus"
 
@@ -333,7 +333,7 @@ signals = ["SafeStatus"]
 tx      = { mode = "event", min_delay_ms = 30 }
 
 # GwUptime: sysnode's own event on the telematics segment (ROADMAP rung 6). The gateway is a
-# member of tel beside tcu — its endpoint below is its one network identity, which its DoIP
+# member of tel beside telem — its endpoint below is its one network identity, which its DoIP
 # server answers at too — and it publishes how long it has been up, once a second, to the
 # bench tool. The segment now has three members, so each EVENT is the point-to-point unit: one
 # producer, one receiver (the one whose FB reads it), and the lowering gives the tester a `peer`
@@ -388,8 +388,8 @@ diag  = { req = 0x7B0, rsp = 0x7B8 }
 trace = 2
 
 # The tester: ONE host node on BOTH buses, never built (blobly_net stands in for it). No nm: not
-# an NM node. On compute it produces HostLedLevel; on the tel segment it is tcu's peer — which is
-# what makes tcu's telemetry RECEIVED by somebody (REQ-TOPO-001) and gives tcu an endpoint to be
+# an NM node. On compute it produces HostLedLevel; on the tel segment it is telem's peer — which is
+# what makes telem's telemetry RECEIVED by somebody (REQ-TOPO-001) and gives telem an endpoint to be
 # reciprocal with, instead of the model special-casing something that lives off-system. It also
 # receives sysnode's GwStatus, so it is the one member with two partners on tel. It is a
 # LEAF on both, not a gateway: nothing routes between CAN and SOME/IP (that needs a translating
@@ -420,12 +420,12 @@ name  = "chassis"
 ecu   = "nodes/chassis/ecu.toml"
 buses = ["edge"]
 
-# The telematics node: SOME/IP-over-Ethernet (#244, #245). No `nm` (not an NM cluster member)
+# The telemetry node: SOME/IP-over-Ethernet (#244, #245). No `nm` (not an NM cluster member)
 # and no `trace` (its observability is the eth rung's). Its endpoint is its identity on the
 # segment — the address it answers at, and the port it listens on.
 [[node]]
-name     = "tcu"
-ecu      = "nodes/tcu/ecu.toml"
+name     = "telem"
+ecu      = "nodes/telem/ecu.toml"
 buses    = ["tel"]
 endpoint = { host = 51, port = 30490 }
 

@@ -414,7 +414,7 @@ Know five things before running it on the bench:
   `BLOB_H735_SERIAL` (an H735 and an H723 report the same chip id). It always flashes and reads
   its frozen trace ring straight out of RAM — the ring arms at boot and the overrun trigger
   freezes it, so it needs only st-flash, no CAN and no OpenOCD.
-- **`system_full/nodes/tcu` flashes only given `BLOB_TCU_SERIAL`** — a tcu-specific variable,
+- **`system_full/nodes/telem` flashes only given `BLOB_TELEM_SERIAL`** — a telem-specific variable,
   because the bench H723 is usually **zone_a**'s board and `make hwtest` passes `--flash` to every
   script; without it the script skips. Set it, and reflash zone_a afterwards for a CAN bench. It
   probes over UDP from the Windows host (powershell.exe, an Ethernet link — the H723's RJ45 must

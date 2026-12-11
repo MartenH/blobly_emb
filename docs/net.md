@@ -177,7 +177,7 @@ The full P1 stack is **verified on the H735-DK**: link + ARP + IPv4 + ICMP, both
 directions, 0% ping loss at ~1 ms RTT (`ping 192.168.0.50` from the host; the
 board pings its gateway). Built then as `examples/h735_net`, a hand-wired image retired in #340:
 the same driver now comes up from config on every networked node (`driver/eth/netx_up.c`,
-`gen/loom_build.mk`'s `LOOM_NET_SRCS`) — sysnode and tcu answer ping on the bench.
+`gen/loom_build.mk`'s `LOOM_NET_SRCS`) — sysnode and telem answer ping on the bench.
 
 - **`boards/h735dk/eth.c` + `eth.h`** — register-level ETH MAC/DMA (RM0468): RCC +
   RMII pin mux (the AF11 table above), `SYSCFG_PMCR` RMII select, LAN8742 soft-reset
@@ -237,8 +237,8 @@ configures and returns — nothing blocks the IP thread.
 ## P2 status — UDP datagram service (2026-07-18, BENCH-VERIFIED)
 
 REQ-NET-005 on silicon, in `examples/h735_net` (retired in #340; the datagram service is now
-exercised by every generated SOME/IP node — `examples/system_full/nodes/tcu/bench_test.sh`
-probes the tcu): a UDP **echo** socket (port 5005,
+exercised by every generated SOME/IP node — `examples/system_full/nodes/telem/bench_test.sh`
+probes the telem): a UDP **echo** socket (port 5005,
 every datagram straight back to its sender — verified round-tripping from a WSL
 host through the Windows NAT) and a 1 Hz **telemetry broadcast** (port 5006, the
 bench counters as a text line to the subnet — the CpuLoad-over-CAN idea carried to
@@ -283,9 +283,9 @@ address are `endpoint = { host = 50, port = 30490 }` (host 50 of the `tel` segme
 below) and
 `doip = { logical = 0x07A0 }` on its `[[node]]` in `examples/system_full/system.toml`;
 sysgen lowers them into its `[doip]` and — because sysnode is now a member of the `tel`
-SOME/IP segment beside tcu — its `[bus.eth0]`/`[someip]` too. It publishes one event
+SOME/IP segment beside telem — its `[bus.eth0]`/`[someip]` too. It publishes one event
 there, `GwStatus` (0x8020, `GwUptime { seconds u32 }`, cyclic 1 s, from the GwHealth FB),
-to the bench tool's endpoint (host 190, port 30491 — the same one tcu sends to), and its
+to the bench tool's endpoint (host 190, port 30491 — the same one telem sends to), and its
 CAN routes are unchanged: nothing routes between CAN and SOME/IP. So the image runs the
 comm thread (routes, NM, the diagnostic server), the eth thread (SOME/IP) and the doip
 threads on one NetX, and its node `ecu.toml` authors none of its network. The tel segment
@@ -320,15 +320,15 @@ differently — set **`BLOB_NET_SUBNET=<network>/<prefix>`** (say in your shell 
 It replaces the segment's `subnet` wherever the system is read (syscheck, sysgen), the node
 images that carry an address record it (`$(call net_sign,gen/net)` in `tools/tools.mk`), so a
 changed value regenerates them, and refusing a value that is not a network is the same rule as
-for the file. The addresses are compiled into the images — the tester's too, since tcu sends to
+for the file. The addresses are compiled into the images — the tester's too, since telem sends to
 it — so the host running blobly_net must be at the tester's host number on that network, and the
 boards must be reflashed after a change.
 
-sysgen writes the result to `gen-net.env` beside system.toml (`SYSNODE_ADDR=…`, `TCU_ADDR=…`,
+sysgen writes the result to `gen-net.env` beside system.toml (`SYSNODE_ADDR=…`, `TELEM_ADDR=…`,
 `TESTER_ADDR=…`, each with its `_PORT`, and `OTA_GW_ADDR=…`, a plain IP host's, with none) on every
 generation — so it states the LAST one, which the flashed images match only if they were built
 since — and the bench scripts read it rather than keep a copy:
-`test/net_env.sh` for the shell, `test/tcu_e2e.lua` and `test/doip_entity.py` directly, and
+`test/net_env.sh` for the shell, `test/telem_e2e.lua` and `test/doip_entity.py` directly, and
 blobly_gw's scripts for the gateway's own address. The two
 `.blobnet` projects (`test/doip_bench.blobnet`, `test/diag_bench.blobnet`) still name sysnode's
 address literally — a project cannot read the system's yet — so a bench on another network edits

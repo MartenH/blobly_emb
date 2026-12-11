@@ -176,10 +176,10 @@ per **event**. So membership is credited as reachability only when the wiring ag
 | a shared signal rides the **same event id** on both ends | the receive bridge dispatches on the id, so matching names alone never deliver |
 
 A segment of two is the original shape: each member's `[someip].peer` is the other's
-`<address>:<port>`. On a larger one (system_full's `tel`: tcu, sysnode and the bench
+`<address>:<port>`. On a larger one (system_full's `tel`: telem, sysnode and the bench
 tool) a member's `[someip].peer` is the partner of its first event in `[[frame]]` order,
 and an event exchanged with anybody else carries that partner as its own `peer` — the
-bench tool receives tcu's telemetry and sysnode's `GwStatus`, and the generated bridge
+bench tool receives telem's telemetry and sysnode's `GwStatus`, and the generated bridge
 accepts each only from its producer (loom2v's per-event `peer`, docs/someip.md). The
 COMPOSED model (nodes authoring their own `[someip]`) still holds a segment to two members.
 

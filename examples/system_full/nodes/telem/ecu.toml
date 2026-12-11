@@ -1,6 +1,6 @@
-# tcu (H723 Telematics/connectivity node) — the system_full Ethernet node.
+# telem (H723 telemetry node) — the system_full Ethernet node.
 #
-# The 4th system_full node (NUCLEO-H723ZG, added 2026-07-27): a connectivity unit
+# The 4th system_full node (NUCLEO-H723ZG, added 2026-07-27): a telemetry node
 # that publishes SOME/IP-over-Ethernet telemetry and answers a command round trip —
 # the eth counterpart of the CAN nodes. The whole thing is config + the H723 board
 # driver (boards/h723/eth.c): the generated loom_gen.v owns the eth comm thread, the
@@ -8,12 +8,12 @@
 # by the generated gen/loom_build.mk), boards/common/iocb.c the byte pool.
 # Its wire shares examples/host_someip's service id 0x0100 (the SOME/IP envelope gate drops a
 # foreign service) and its BenchTelem / BenchCmd / BenchCmdSafe layouts, but is not identical:
-# tcu's BenchEcho mirrors BenchCmd alone (host_someip's sums both levels), tcu adds
+# telem's BenchEcho mirrors BenchCmd alone (host_someip's sums both levels), telem adds
 # BenchSafeStatus 0x8005, and it has no BenchEvent / BenchMixed. Its benches: bench_test.sh beside this file (the RPC, REQ-NET-016) and
-# ../../test/tcu_e2e.lua (the E2E-protected receive path, REQ-E2E-002 on eth).
+# ../../test/telem_e2e.lua (the E2E-protected receive path, REQ-E2E-002 on eth).
 #
 # DISSOLVED (#245): the bus, the [someip] endpoint, the signals and the service events are the
-# SYSTEM's — declared in system.toml and lowered into gen-tcu.toml by tools/sysgen, exactly as
+# SYSTEM's — declared in system.toml and lowered into gen-telem.toml by tools/sysgen, exactly as
 # the CAN nodes' wiring is. What is left here is internals: the target, the shell's method
 # binding, the partition and the FB.
 #

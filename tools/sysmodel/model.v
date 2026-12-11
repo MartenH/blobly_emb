@@ -1593,7 +1593,7 @@ fn v_compiler_noise(t string) bool {
 }
 
 // is_someip_leaf reports whether a node is a member of a someip segment AND sits on exactly one
-// CAN bus, routing nothing between them — nodes/tester: an LED on compute, tcu's peer on tel.
+// CAN bus, routing nothing between them — nodes/tester: an LED on compute, telem's peer on tel.
 //
 // It exists because that shape has to be recognised in FOUR places and they must agree: two
 // dissolution checks (a multi-bus node must otherwise be a route gateway, and a gateway may not

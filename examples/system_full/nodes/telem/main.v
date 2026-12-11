@@ -1,6 +1,6 @@
 module main
 
-// tcu (H723 telematics/eth node) entry. The generated gen/loom_gen.v provides the
+// telem (H723 telemetry/eth node) entry. The generated gen/loom_gen.v provides the
 // FB thread, the SOME/IP eth comm thread (over the NetX seam driver/eth/eth_netx.c)
 // and @[export] tx_application_define. This hand-written, platform-aware main does
 // only the board bring-up then hands control to the ThreadX kernel. crt0.S calls

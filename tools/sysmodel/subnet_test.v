@@ -22,7 +22,7 @@ fn tel_system(subnet string) System {
 				host_raw:     50
 			},
 			Node{
-				name:         'tcu'
+				name:         'telem'
 				buses:        ['tel']
 				has_endpoint: true
 				has_host:     true
@@ -112,7 +112,7 @@ fn test_what_cannot_be_resolved_is_said_once() {
 		match i {
 			0 { b.nodes[1].has_address = true }
 			1 { b.nodes[1] = Node{
-					name:         'tcu'
+					name:         'telem'
 					buses:        ['tel']
 					has_endpoint: true
 					has_address:  true

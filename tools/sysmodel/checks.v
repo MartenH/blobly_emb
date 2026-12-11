@@ -181,7 +181,7 @@ fn check_dissolved_nodes(s System) []Issue {
 			// a multi-bus node is legal as a route GATEWAY (P2) — its extra buses exist to
 			// carry routes — or as a LEAF that is a member of a someip segment as well as one
 			// CAN bus, which the lowering carries as both halves of one file (nodes/tester:
-			// an LED on compute, tcu's peer on tel; #245 step 3). Anything else would have its
+			// an LED on compute, telem's peer on tel; #245 step 3). Anything else would have its
 			// non-primary buses silently unwired, so still reject that.
 			if n.buses.len == 0 || !(is_route_gateway(s, n.name) || someip_leaf) {
 				issues << Issue{
@@ -1251,7 +1251,7 @@ fn check_bus_membership(s System) []Issue {
 }
 
 // EXPLICIT MEMBERSHIP (someip). CAN matches a node to a bus by shared `interface`
-// — every node literally says "can0". Each eth node has its OWN address (tcu
+// — every node literally says "can0". Each eth node has its OWN address (telem
 // 192.168.0.51, sysnode .50), so interface equality cannot express "on the same
 // segment": a someip bus is joined by NAMING it in `buses`, and the system declares
 // who is on what. What the node must then have is a local SOME/IP ENDPOINT
@@ -2643,7 +2643,7 @@ fn carries_struct(s System, sig SysSignal) bool {
 // point-to-point: one producer, one receiver, each the other's peer for it. A segment of two is
 // the original shape (#245); a larger one is several such pairs sharing one service, each member
 // lowered with a `peer` per event whose partner is not its default one (sysnode publishes to the
-// bench beside tcu, rung 6). That is not a simplification of the model, it is what the target can
+// bench beside telem, rung 6). That is not a simplification of the model, it is what the target can
 // express.
 fn check_someip_segment(s System) []Issue {
 	mut issues := []Issue{}
@@ -2684,7 +2684,7 @@ fn check_someip_segment(s System) []Issue {
 		}
 		for n in members {
 			// A segment member MAY also sit on CAN: as a LEAF on one CAN bus (nodes/tester: an LED on
-			// compute, tcu's telemetry on tel), or as a CAN<->CAN route GATEWAY (nodes/sysnode:
+			// compute, telem's telemetry on tel), or as a CAN<->CAN route GATEWAY (nodes/sysnode:
 			// compute<->edge, plus its own events on tel). Both are lowered with both halves. What is
 			// still refused is a member on several CAN buses that routes nothing — check_dissolved_nodes
 			// refuses that shape for every node — and a route that TOUCHES the segment (check_routes):

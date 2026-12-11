@@ -40,7 +40,7 @@ Rungs — each folds a feature-set AND retires the matching examples, one review
    the persisted NvM data (e.g. `DriveMode`), tying the networking node to persistence → retire
    h735_net/someip/doip. *Landed 2026-10-02:* DoIP on sysnode (`[doip]`, #338; declared in
    system.toml, #343), SOME/IP on sysnode (a member of `tel`, #343), and all three examples retired
-   (#342; h735_someip in #348, its E2E receive bench moved to tcu). The NvM-backed DID remains
+   (#342; h735_someip in #348, its E2E receive bench moved to telem). The NvM-backed DID remains
 
 Kept standalone (not features of a running system): `bulk_bench` (host micro-bench), `minimal`,
 and `h735_app` — the one bare-metal target (`[target] kind = "baremetal"`), so the single-core
@@ -187,7 +187,7 @@ the FB never calls a service API.
   every `system_full` CAN node (domain, sysnode, zone_a) runs behind its own. A `[doip]` node's
   bootloader is its DoIP entity too (ThreadX + NetX on the stay path, the application's own network
   seam; REQ-BOOT-019), so sysnode is field-updatable over DoIP as well as CAN. Left: the bench runs
-  (`test/boot_bench.sh`: handoff → 0x29 → flash → new version, `sysnode-doip` included), and tcu
+  (`test/boot_bench.sh`: handoff → 0x29 → flash → new version, `sysnode-doip` included), and telem
   (Ethernet only) behind a DoIP-only bootloader
 - ✅ **R5 target COM checks** (built; bench run pending) — rx deadlines, E2E and SecOC checked on the
   ThreadX comm thread by the host bridge's own templates and `com.RxMonitor` (one rule, against a
@@ -259,7 +259,7 @@ the FB never calls a service API.
   Membership follows the wire: CAN by shared `interface`, someip **explicit** (a node
   names the bus, and its `[someip]` endpoint is held to the system's contract).
   syscheck checks writers/reachability on a someip bus like any other.
-- 🧭 **`tcu` as a system node.** The model is ready; what is open is that the tcu's
+- 🧭 **`telem` as a system node.** The model is ready; what is open is that the telem's
   peer is the **bench tool at .190, not an ECU** — REQ-TOPO-001 wants every
   transmitted signal received by ≥1 node. A system needs a way to say "this endpoint
   is consumed off-system" before the eth node joins `system.toml` as a member.
