@@ -222,9 +222,8 @@ built yet:
   as awake through `prepare_bus_sleep`, so prepare-sleep starts in the pass where NM enters
   `bus_sleep`.
 - **Which images.** Every ThreadX image with NM enabled, or with a generated satellite, runs the
-  manager: the H755 owners with n = 2, and single-core NM nodes such as sysnode with n = 1. zone_a,
-  whose bus has no NM cluster (sysgen writes its `[nm]` with `enabled = false`), and telem, which has
-  no NM, run none.
+  manager: the H755 owners with n = 2, and single-core NM nodes such as sysnode and zone_a (a member
+  of edge's NM cluster) with n = 1. telem, which has no NM, runs none.
 - **Prepare-sleep.** Every other core takes the command and acknowledges. The core holding the
   journal then writes every core's persistent data, as of that core's acknowledgement, and
   acknowledges itself. It lays the clean marker only if every core's data was written.
@@ -240,7 +239,8 @@ built yet:
 
 Step 4 then adds low power: the H735/H723 enter Stop mode with a CAN wake, and on the H755 the CM4
 enters a mode that keeps its state, the CM7 last. A core other than the manager's uses only such
-modes (REQ-ECU-030).
+modes (REQ-ECU-030). What wakes the whole car and when it sleeps is a draft of its own:
+[vehicle-power.md](vehicle-power.md).
 
 ## Reset and power loss
 

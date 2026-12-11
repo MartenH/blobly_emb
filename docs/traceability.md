@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 366 | 255 | 34 | 77 | 0 |
+| 392 | 255 | 34 | 103 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -352,6 +352,32 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-TOPO-001 | QM | analysis | uncovered | — |
 | SYS-REQ-NET-001 | QM | test | uncovered | — |
 | SYS-REQ-NET-002 | QM | test | uncovered | — |
+| SYS-REQ-PWR-001 | QM | analysis | uncovered | — |
+| SYS-REQ-PWR-002 | QM | test | uncovered | — |
+| SYS-REQ-PWR-003 | QM | test | uncovered | — |
+| SYS-REQ-PWR-004 | QM | test | uncovered | — |
+| SYS-REQ-PWR-005 | QM | test | uncovered | — |
+| SYS-REQ-PWR-006 | QM | test | uncovered | — |
+| SYS-REQ-PWR-007 | QM | review | uncovered | — |
+| SYS-REQ-PWR-008 | QM | test | uncovered | — |
+| SYS-REQ-PWR-009 | QM | test | uncovered | — |
+| SYS-REQ-PWR-010 | QM | test | uncovered | — |
+| SYS-REQ-PWR-011 | QM | test | uncovered | — |
+| SYS-REQ-PWR-012 | QM | test | uncovered | — |
+| SYS-REQ-PWR-013 | QM | test | uncovered | — |
+| SYS-REQ-PWR-014 | QM | test | uncovered | — |
+| SYS-REQ-PWR-015 | QM | test | uncovered | — |
+| SYS-REQ-PWR-016 | QM | test | uncovered | — |
+| SYS-REQ-PWR-017 | QM | test | uncovered | — |
+| SYS-REQ-PWR-018 | QM | test | uncovered | — |
+| SYS-REQ-PWR-019 | QM | test | uncovered | — |
+| SYS-REQ-PWR-020 | QM | test | uncovered | — |
+| SYS-REQ-PWR-021 | QM | test | uncovered | — |
+| SYS-REQ-PWR-022 | QM | test | uncovered | — |
+| SYS-REQ-PWR-023 | QM | test | uncovered | — |
+| SYS-REQ-PWR-024 | QM | test | uncovered | — |
+| SYS-REQ-PWR-025 | QM | test | uncovered | — |
+| SYS-REQ-PWR-026 | QM | test | uncovered | — |
 | REQ-TELEM-001 | QM | test | verified | loom_test.v (pass) |
 | REQ-TELEM-002 | QM | test | verified | telem_test.v (pass) |
 | REQ-TELEM-003 | QM | test | verified | loom_test.v (pass) |
@@ -723,6 +749,32 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-TOPO-001 | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-NET-001 | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-NET-002 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-001 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-002 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-003 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-004 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-005 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-006 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-007 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-008 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-009 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-010 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-011 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-012 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-013 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-014 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-015 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-016 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-017 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-018 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-019 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-020 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-021 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-022 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-023 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-024 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-025 | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-026 | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-TELEM-001 | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
 | REQ-TELEM-002 | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
 | REQ-TELEM-003 | | | | | | | | | | | | | | | | | | | ✓ | | | | | |

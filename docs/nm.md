@@ -139,7 +139,8 @@ the gateway wakes that network. sysgen writes no `request`, so a generated gatew
 cluster it is in from boot, as it requests `[nm]`'s; those networks sleep once `nm rel` releases
 them and the other members do. The `nm` shell command answers each instance on a line naming its
 bus, and `nm req` / `nm rel` act on all. Each cluster sleeps on its own: waking one does not wake
-the other (sleep bridging is not built).
+the other (sleep bridging is not built; the options are in the draft
+[vehicle-power.md](vehicle-power.md)).
 
 The legacy host path (`nm_can.Link`, a pull-model Transport binding) is configured per
 network as `[nm.<bus>]` (node_id/tx_id/rx_lo/rx_hi/...), which `cfg2v` turns into
