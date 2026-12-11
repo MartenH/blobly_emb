@@ -58,6 +58,27 @@ Every physical wake source gets a bench stand-in: a `pwr` shell command on sysno
 start button or the charge plug; blobly_net for cellular (the tcu's daemon once it exists) and for a
 tester. Table A lists them.
 
+## Node roles
+
+The requirements name a node by its **role** in the power concept, never by its name. Nodes with
+the same role behave the same way on the bus and in every power mode, so a left and a right door
+ECU are both access nodes and one requirement covers both. A node may have several roles. The rest
+of this page uses system_full's node names, because system_full has one node for most roles.
+
+| role | what it does in the power concept | how many | in system_full |
+|---|---|---|---|
+| power master | decides the power mode and sends it; requests each CAN network that the mode or a reason of table C needs; records each wake | exactly one (SYS-REQ-PWR-001) | sysnode |
+| gateway | is on more than one CAN network; carries a reason from one network to another and holds a network for a routed diagnostic | any | sysnode |
+| access node | reads a door, a handle or a key fob and sends `AccessRequest`; wakes its own network on a local wake | one per door or zone | zone_a |
+| start node | reads the start button and sends `StartRequest` | one | domain |
+| powertrain node | needs its network in Ignition and Driving | any | domain |
+| charging node | reads the charge plug; needs its network while charging | any | domain |
+| connected unit | wakes the car for a remote client; requests a network only while a client holds a lease | any | tcu |
+| Ethernet-only node | is in no CAN NM cluster; sends no cyclic SOME/IP event in ParkedSleep | any | telem |
+
+A node with none of these roles is a plain NM participant. It requests no network of its own and is
+kept awake by the other nodes' NM frames.
+
 ## The power-mode model
 
 ![The vehicle power modes, the transitions between them, and what each mode requests](vehicle-power-modes.drawio.svg)
@@ -322,33 +343,34 @@ is outside that requirement until the question is answered.
 
 | | source | acts at | wakes | mode | bench stand-in |
 |---|---|---|---|---|---|
-| A0 | power-on or reset of the master | sysnode | compute and edge (the after-run) | ParkedAwake (power-on) | power the board or reset it |
-| A1 | door handle, key fob | zone_a (edge) | edge, then compute | Comfort | `pwr unlock` on sysnode (proposed): sysnode wakes both; a zone_a input later (Q10) |
-| A2a | cellular: find my car | tcu (compute) | compute, then edge (Q3) | ParkedAwake (remote) | blobly_net as NM node 0x14; the tcu's daemon once it exists |
-| A2b | cellular: climate | tcu (compute) | compute | ParkedAwake (remote) | none: RemoteRequest has no service field yet |
-| A3 | timer: battery check | sysnode | no CAN network | ParkedAwake (timer) | a software timer on sysnode (proposed) |
-| A4a | DoIP tester, to sysnode | sysnode (tel) | compute, through the diagnostic hold (Q14) | ParkedAwake (diagnostics) | blobly_net over DoIP |
-| A4b | DoIP tester, routed to zone_a | sysnode (tel) | edge, through the routed hold | ParkedAwake (diagnostics) | blobly_net over DoIP |
+| A0 | power-on or reset of the master | power master (sysnode) | compute and edge (the after-run) | ParkedAwake (power-on) | power the board or reset it |
+| A1 | door handle, key fob | access node (zone_a, edge) | edge, then compute | Comfort | `pwr unlock` on sysnode (proposed): sysnode wakes both; a zone_a input later (Q10) |
+| A2a | cellular: find my car | connected unit (tcu, compute) | compute, then edge (Q3) | ParkedAwake (remote) | blobly_net as NM node 0x14; the tcu's daemon once it exists |
+| A2b | cellular: climate | connected unit (tcu, compute) | compute | ParkedAwake (remote) | none: RemoteRequest has no service field yet |
+| A3 | timer: battery check | power master (sysnode) | no CAN network | ParkedAwake (timer) | a software timer on sysnode (proposed) |
+| A4a | DoIP tester, to the gateway | gateway (sysnode, tel) | compute, through the diagnostic hold (Q14) | ParkedAwake (diagnostics) | blobly_net over DoIP |
+| A4b | DoIP tester, routed to a node on edge | gateway (sysnode, tel) | edge, through the routed hold | ParkedAwake (diagnostics) | blobly_net over DoIP |
 | A5 | CAN tester | compute | compute (Q5) | ParkedAwake (diagnostics) | blobly_net on the compute wire |
-| A6 | charge plug (optional) | domain (compute) | compute | ParkedAwake (charging) | `pwr plug` on sysnode (proposed): sysnode wakes compute |
+| A6 | charge plug (optional) | charging node (domain, compute) | compute | ParkedAwake (charging) | `pwr plug` on sysnode (proposed): sysnode wakes compute |
 
 tel has no NM (`comm/nm_udp` exists but is not generated). On the bench it is always up, so no source
 "wakes" it; a DoIP tester or the tcu reaches sysnode through it at any time.
 
 ## Table B: what keeps each network awake
 
-Who requests which network in which mode, and why. A node that is not listed for a network does not
-request it in that mode; it is kept awake passively by the others' NM frames.
+Who requests which network in which mode, and why, by role, with system_full's node after it. A node
+whose role is not listed for a network does not request it in that mode; it is kept awake passively
+by the others' NM frames.
 
 | mode | compute | edge | tel |
 |---|---|---|---|
 | ParkedSleep | nobody | nobody | no cyclic event (Q6); DoIP answered |
-| ParkedAwake | the node that owns each reason of table C; sysnode during the after-run if compute is awake when it begins; the diagnostic hold | sysnode while a reason needs zone_a; sysnode during the after-run if edge is awake when it begins; the routed-DoIP hold | events as the mode says |
-| Comfort | sysnode | sysnode; zone_a (doors, lights) | every event |
-| Ignition | sysnode; domain (powertrain) | sysnode; zone_a | every event |
-| Driving | sysnode; domain | sysnode; zone_a | every event |
+| ParkedAwake | the node that owns each reason of table C; the power master (sysnode) during the after-run if compute is awake when it begins; the diagnostic hold | the power master (sysnode) while a reason needs a node on edge; the power master during the after-run if edge is awake when it begins; the gateway's routed-DoIP hold | events as the mode says |
+| Comfort | the power master (sysnode) | the power master (sysnode); the access nodes (zone_a: doors, lights) | every event |
+| Ignition | the power master (sysnode); the powertrain nodes (domain) | the power master (sysnode); the access nodes (zone_a) | every event |
+| Driving | the power master (sysnode); the powertrain nodes (domain) | the power master (sysnode); the access nodes (zone_a) | every event |
 
-The tcu requests compute only while it holds a lease, in any mode (decided). Otherwise it joins NM
+A connected unit (the tcu) requests a network only while it holds a lease, in any mode (decided). Otherwise it joins NM
 passively: a passive wake of compute does not make it hold the network. What its passive wake sends is
 Q9.
 
@@ -359,12 +381,12 @@ The master requests a network only where the reason's own node does not request 
 
 | reason | starts on | ends on | who requests |
 |---|---|---|---|
-| power-on | the master's power-on or reset | at once: the after-run follows | sysnode, the after-run |
-| remote | an NM frame from 0x14 | no NM frame from 0x14 without the ready-to-sleep bit for `timeout_ms` | the tcu (compute); domain while acting (compute); edge as Q3 decides |
+| power-on | the master's power-on or reset | at once: the after-run follows | the power master (sysnode), the after-run |
+| remote | an NM frame from 0x14 | no NM frame from 0x14 without the ready-to-sleep bit for `timeout_ms` | the connected unit (tcu, compute); the node acting on the request (domain, compute); edge as Q3 decides |
 | timer | the master's timer | the check done | nobody, unless the check finds a reason |
 | diagnostics | a DoIP or CAN request that holds a network | the hold ends (`comm/diag/diag.v:451`) | the diagnostic and routed holds |
-| charging | the plug | the plug removed, or charging done | domain (compute) |
-| the after-run | the last other reason ends, or Comfort ends | its time elapses | sysnode, each network awake when it began |
+| charging | the plug | the plug removed, or charging done | the charging node (domain, compute) |
+| the after-run | the last other reason ends, or Comfort ends | its time elapses | the power master (sysnode), each network awake when it began |
 
 Ending *remote* on the tcu's ready-to-sleep bit needs comm/nm to keep, per remote node, whether its
 last NM frame requested the network and when it was heard. Today `on_frame` keeps only the PN mask and
@@ -572,7 +594,8 @@ over DoIP is itself a wake.
 ## Requirements
 
 The draft requirements are `SYS-REQ-PWR-*` in [`requirements/system.toml`](../requirements/system.toml),
-beside the other system requirements. All are `draft` and QM, and uncovered: they are listed in
+beside the other system requirements. They name roles and networks by kind, never a node or a
+network of system_full; tables A, B and C allocate them to system_full. All are `draft` and QM, and uncovered: they are listed in
 `requirements/gaps.toml` until a verification links to them. None derives from SYS-REQ-NM-001 or
 SYS-REQ-LIFE-002, which are agreed and verified; a draft child would undo that.
 
@@ -583,14 +606,14 @@ SYS-REQ-LIFE-002, which are agreed and verified; a draft child would undo that.
 | SYS-REQ-PWR-003 | the mode changes only by the transitions table |
 | SYS-REQ-PWR-004 | the master starts in ParkedAwake after power-on or reset |
 | SYS-REQ-PWR-005 | the mode sent on every awake CAN network, 100 ms and within 20 ms of a change |
-| SYS-REQ-PWR-006 | the mode published on tel (assumes Q6 a) |
+| SYS-REQ-PWR-006 | the mode published on every SOME/IP network (assumes Q6 a) |
 | SYS-REQ-PWR-007 | a node takes the mode only from the mode frame |
 | SYS-REQ-PWR-008 | the master requests no network in ParkedSleep |
-| SYS-REQ-PWR-009 | a participant requests a network only for a wake source or a reason |
+| SYS-REQ-PWR-009 | a node requests a network only for a wake source or a reason its role has |
 | SYS-REQ-PWR-010 | every CAN network requested in Comfort, Ignition and Driving |
 | SYS-REQ-PWR-011 | in ParkedAwake the master requests only what table C's reasons need |
 | SYS-REQ-PWR-012 | the after-run |
-| SYS-REQ-PWR-013 | the tcu requests compute only under a lease |
+| SYS-REQ-PWR-013 | a connected unit requests a network only under a lease |
 | SYS-REQ-PWR-014 | a wake source wakes exactly the networks table A lists for it |
 | SYS-REQ-PWR-015 | a reason on one network wakes the other network it needs |
 | SYS-REQ-PWR-016 | silence within `repeat_ms + timeout_ms + wait_sleep_ms + 1000 ms` of the last demand |
