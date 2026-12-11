@@ -1846,8 +1846,8 @@ fn test_net_env_lists_each_endpoint_as_resolved() {
 // its address reaches gen-net.env like a member's.
 fn ip_host() sysmodel.Node {
 	return sysmodel.Node{
-		name:         'ota_gw'
-		ecu:          'nodes/ota_gw/ecu.toml'
+		name:         'tcu'
+		ecu:          'nodes/tcu/ecu.toml'
 		buses:        ['tel']
 		endpoint:     '192.168.0.52'
 		has_endpoint: true
@@ -1880,8 +1880,8 @@ fn test_net_env_lists_an_ip_host_without_a_port() {
 	mut sys := tel_system()
 	sys.nodes << ip_host()
 	env := net_env(sys)!
-	assert env.ends_with('BENCH_PORT=30491\nOTA_GW_ADDR=192.168.0.52\n'), env
-	assert !env.contains('OTA_GW_PORT'), env
+	assert env.ends_with('BENCH_PORT=30491\nTCU_ADDR=192.168.0.52\n'), env
+	assert !env.contains('TCU_PORT'), env
 }
 
 // The explicit marker is what lets a port be optional: a member that forgot its port AND its
@@ -1891,7 +1891,7 @@ fn test_a_member_without_port_or_event_is_still_refused() {
 	mut n := ip_host()
 	n.someip = none
 	sys.nodes << n
-	e := seg_errs(sys).filter(it.contains('"ota_gw"'))
+	e := seg_errs(sys).filter(it.contains('"tcu"'))
 	assert e.any(it.contains('has no `port`')), e.str()
 	assert e.any(it.contains('exchanges no event')), e.str()
 }
@@ -1905,7 +1905,7 @@ fn test_an_ip_host_that_claims_more_is_refused() {
 		port_raw: 30492
 		has_port: true
 	}
-	assert seg_errs(port).any(it.contains('"ota_gw"') && it.contains('has a `port` but says `someip = false`')), seg_errs(port).str()
+	assert seg_errs(port).any(it.contains('"tcu"') && it.contains('has a `port` but says `someip = false`')), seg_errs(port).str()
 	// an event it sends or reads: only a member exchanges them
 	mut reads := tel_system()
 	reads.nodes << sysmodel.Node{
@@ -1914,11 +1914,11 @@ fn test_an_ip_host_that_claims_more_is_refused() {
 			fb_reads: ['BenchLoad']
 		}
 	}
-	assert seg_errs(reads).any(it.contains('"ota_gw": reads signal "BenchLoad" on someip bus "tel"')), seg_errs(reads).str()
+	assert seg_errs(reads).any(it.contains('"tcu": reads signal "BenchLoad" on someip bus "tel"')), seg_errs(reads).str()
 	mut sends := tel_system()
 	sends.nodes << ip_host()
-	sends.signals[1].producer = 'ota_gw'
-	assert seg_errs(sends).any(it.contains('"ota_gw": produces signal "LampCmd"')), seg_errs(sends).str()
+	sends.signals[1].producer = 'tcu'
+	assert seg_errs(sends).any(it.contains('"tcu": produces signal "LampCmd"')), seg_errs(sends).str()
 	// the key on a node on no segment says nothing
 	mut off := tel_system()
 	off.buses << sysmodel.Bus{
@@ -1930,14 +1930,14 @@ fn test_an_ip_host_that_claims_more_is_refused() {
 		...ip_host()
 		buses: ['pt']
 	}
-	assert seg_errs(off).any(it.contains('"ota_gw": its endpoint sets `someip` but it is on no someip bus')), seg_errs(off).str()
+	assert seg_errs(off).any(it.contains('"tcu": its endpoint sets `someip` but it is on no someip bus')), seg_errs(off).str()
 	// and an IP host still answers at an address of its own
 	mut dup := tel_system()
 	dup.nodes << sysmodel.Node{
 		...ip_host()
 		endpoint: '192.168.0.51'
 	}
-	assert seg_errs(dup).any(it.contains('nodes "telem" and "ota_gw" both answer at')), seg_errs(dup).str()
+	assert seg_errs(dup).any(it.contains('nodes "telem" and "tcu" both answer at')), seg_errs(dup).str()
 }
 
 // an IP host's address reaches no node gate (nothing is lowered for it), so syscheck judges it as
@@ -1955,7 +1955,7 @@ fn test_an_ip_host_address_is_judged_as_a_host_of_its_subnet() {
 			endpoint:    addr
 			has_address: true
 		}
-		assert seg_errs(sys).any(it.contains('"ota_gw"') && it.contains(want)), '${addr}: ${seg_errs(sys)}'
+		assert seg_errs(sys).any(it.contains('"tcu"') && it.contains(want)), '${addr}: ${seg_errs(sys)}'
 	}
 }
 
@@ -1970,7 +1970,7 @@ fn test_an_ip_host_subnet_keys_are_refused() {
 			n.endpoint_gateway = '192.168.0.254'
 		}
 		sys.nodes << n
-		e := seg_errs(sys).filter(it.contains('"ota_gw"'))
+		e := seg_errs(sys).filter(it.contains('"tcu"'))
 		assert e.len == 1 && e[0].contains('configures a netmask or gateway but says `someip = false`'), '${key}: ${e}'
 	}
 }
@@ -1988,8 +1988,8 @@ fn test_a_lone_member_segment_still_reports_its_nodes() {
 	}
 	e := seg_errs(sys)
 	assert e.any(it.contains('has 1 member(s)')), e.str()
-	assert e.any(it.contains('nodes "telem" and "ota_gw" both answer at')), e.str()
-	assert e.any(it.contains('"ota_gw": is on someip bus "tel" only, and declares `nm`')), e.str()
+	assert e.any(it.contains('nodes "telem" and "tcu" both answer at')), e.str()
+	assert e.any(it.contains('"tcu": is on someip bus "tel" only, and declares `nm`')), e.str()
 }
 
 // a composed system lowers nothing, so `someip` there would look effective and do nothing
@@ -1997,7 +1997,7 @@ fn test_someip_on_a_composed_node_is_refused() {
 	mut sys := tel_system()
 	sys.nodes << ip_host()
 	e := sysmodel.validate_system(sys).filter(it.severity == .error).map(it.msg)
-	assert e.any(it.contains('"ota_gw": endpoint `someip` is read by sysgen')), e.str()
+	assert e.any(it.contains('"tcu": endpoint `someip` is read by sysgen')), e.str()
 }
 
 // both: the same partition map for writers and readers, as these fixtures name one partition per signal.

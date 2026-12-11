@@ -325,7 +325,7 @@ it — so the host running blobly_net must be at the tester's host number on tha
 boards must be reflashed after a change.
 
 sysgen writes the result to `gen-net.env` beside system.toml (`SYSNODE_ADDR=…`, `TELEM_ADDR=…`,
-`TESTER_ADDR=…`, each with its `_PORT`, and `OTA_GW_ADDR=…`, a plain IP host's, with none) on every
+`TESTER_ADDR=…`, each with its `_PORT`, and `TCU_ADDR=…`, a plain IP host's, with none) on every
 generation — so it states the LAST one, which the flashed images match only if they were built
 since — and the bench scripts read it rather than keep a copy:
 `test/net_env.sh` for the shell, `test/telem_e2e.lua` and `test/doip_entity.py` directly, and

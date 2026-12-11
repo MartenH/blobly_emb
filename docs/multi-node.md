@@ -185,7 +185,7 @@ COMPOSED model (nodes authoring their own `[someip]`) still holds a segment to t
 
 **A node on the segment need not speak SOME/IP.** `endpoint = { host = 52, someip = false }`
 makes it a **plain IP host** there — an address on the network and nothing more (system_full's
-`ota_gw`, the OTA gateway: a DoIP tester and an HTTP client, never a service member). It is not
+`tcu`, blobly_gw's gateway: a DoIP tester and an HTTP client, never a service member). It is not
 counted as a member: the event and peer rules above skip it, it gives no `port` and gets no
 `[bus.eth0]`/`[someip]`, and its address still follows the segment's `subnet` (and
 `BLOB_NET_SUBNET`) into `gen-net.env`. The marker is explicit on purpose: a member that forgot
