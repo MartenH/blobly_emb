@@ -257,7 +257,7 @@ asil = "QM"
 [[req]]
 id = "SYS-REQ-PWR-005"
 title = "Power mode on every awake CAN network"
-text = "The power master shall send the current power mode on every CAN network that is awake, every 100 ms, and within 20 ms of a change of mode."
+text = "The power master shall send the current power mode on every CAN network that is awake, every 100 ms, and within 120 ms of a change of mode."
 status = "draft"
 method = "test"
 asil = "QM"

@@ -60,7 +60,7 @@ notes = {'Driving': 'sysnode: compute and edge; domain:\ncompute; zone_a: edge (
 for name, y in Y.items():
     m.text(830, y + 9, 250, 32, notes[name], color=NOTE)
 m.text(20, 590, 1060, 104,
-       'sysnode\'s PowerMaster FB (proposed) decides the mode and sends it: PowerMode on compute and on edge (0x110\n'
+       'sysnode\'s PowerMaster FB (proposed) decides the mode and sends it: PowerMode on compute (0x110) and edge (0x112,\n'
        'proposed) and PowerStatus on tel (event 0x8021 proposed). Other nodes act on the mode and never decide it.\n'
        'The mode is sent in every mode on every awake network, and NM gating stops it at bus sleep; a node that wakes takes\n'
        'the mode from the next frame. After a power-on or reset the master starts in ParkedAwake, the after-run its reason.\n'
@@ -104,7 +104,7 @@ w.line([(945, 450), (945, BUS['tel'])], GREY, arrow=False)
 w.box(1050, 300, 120, 100, 'A2 cellular\n(backend,\nphone app)\nbench:\nblobly_net', 'orange', fs=11)
 w.line([(1050, 350), (1030, 350)])
 # edge member
-w.box(380, 310, 180, 80, 'A1 door, unlock\nbench: pwr unlock on\nsysnode\'s shell\n(proposed)', 'orange', fs=11)
+w.box(380, 310, 180, 80, 'A1 door, unlock\nbench: pwr open on\nsysnode\'s shell\n(proposed)', 'orange', fs=11)
 w.line([(560, 350), (600, 350)])
 w.line([(380, 375), (290, 375)], ORANGE, dashed=True)
 w.box(600, 320, 160, 60, 'zone_a\nH723, NM 0x13', 'plain', fs=11)
@@ -233,16 +233,16 @@ a.box(20, 20, 970, 30, DRAFT, 'orange', bold=True)
 DRV, ZA, GW, DOM = 130, 380, 630, 880
 lanes(a, [DRV, ZA, GW, DOM], ['driver (bench stand-in)', 'zone_a (edge)', 'sysnode (gateway)', 'domain (compute)'],
       70, 790)
-a.box(DRV - 110, 125, 220, 40, 'approaches, pulls the handle\n(bench: pwr unlock on sysnode)', 'orange', fs=11)
+a.box(DRV - 110, 125, 220, 40, 'approaches, pulls the handle\n(bench: pwr open on sysnode)', 'orange', fs=11)
 msg(a, DRV, ZA, 185, 'door handle input')
 a.box(ZA - 110, 205, 220, 40, 'local wake: requests edge;\n0x513, active wake-up bit', 'green', fs=11)
 msg(a, ZA, GW, 265, 'NM 0x513, AccessRequest 0x137', GREEN)
 a.box(GW - 110, 285, 220, 40, 'mode Comfort: requests\ncompute and edge', 'blue', fs=11)
 msg(a, GW, DOM, 345, 'NM 0x511 on compute, active wake', GREEN)
 a.box(DOM - 110, 365, 220, 40, 'passive wake; sends 0x512', fs=11)
-msg(a, GW, ZA, 425, 'PowerMode Comfort (edge 0x110)')
+msg(a, GW, ZA, 425, 'PowerMode Comfort (edge 0x112)')
 msg(a, GW, DOM, 455, 'PowerMode Comfort (compute 0x110)')
-a.box(DRV - 110, 475, 220, 40, 'presses start (bench: pwr start\non sysnode; domain\'s B1 later)', 'orange', fs=11)
+a.box(DRV - 110, 475, 220, 40, 'presses start (bench: pwr push\non sysnode; domain\'s B1 later)', 'orange', fs=11)
 msg(a, DRV, DOM, 535, 'start button')
 msg(a, DOM, GW, 575, 'StartRequest 0x111')
 a.box(GW - 110, 595, 220, 30, 'mode Ignition', 'green', fs=11)
