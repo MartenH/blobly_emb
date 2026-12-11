@@ -4,7 +4,7 @@
 # ThreadX like every other node; sysgen prepends the buses, routes, nm, its SOME/IP half ([bus.eth0],
 # [someip], GwStatus) and its [doip] from system.toml — its endpoint and DoIP entity address are the
 # SYSTEM's — and this file adds the on-target bits. The one FB is GwHealth: the uptime it publishes
-# on tel.
+# on tel. PowerMaster decides the car's power mode and sends it on compute.
 
 # The NvM journal (docs/nvm.md): it keeps each level's 0x27 failed-key count across a power cycle
 # (docs/diagnostics.md §3.1 — a node that performs 0x27 must declare it). Sectors 6 + 7 of the H735's
@@ -128,3 +128,12 @@ thread = "gw_main"
   name      = "on_1000ms"
   period_ms = 1000
   writes    = ["GwUptime"] # trailing comment terminates the nested block (vlang/v#27684)
+
+[[fb]]
+name   = "PowerMaster"
+thread = "gw_main"
+
+  [[fb.handler]]
+  name      = "on_20ms"
+  period_ms = 20
+  writes    = ["PowerMode"] # trailing comment terminates the nested block (vlang/v#27684)

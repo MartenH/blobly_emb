@@ -544,7 +544,8 @@ fn test_a_gateway_member_is_lowered_with_both_halves() {
 	assert out.contains('to     = "eth0"'), out
 }
 
-// ...but the gateway's FB may still not read or write a CAN system signal (not generated yet).
+// ...and its FB may read or write a CAN system signal only on its primary bus, with its comm
+// thread there: this gateway has no telemetry, so not even there.
 fn test_a_gateway_member_fb_on_a_can_signal_is_still_refused() {
 	mut sys := gateway_member_system()
 	sys.signals << sysmodel.SysSignal{
@@ -2006,4 +2007,50 @@ fn both(m map[string]string) SigParts {
 		writer: m
 		reader: m
 	}
+}
+
+// A gateway whose comm thread runs on its primary bus ([telemetry].bus) owns signals there: its
+// FB's are lowered beside the routes, and one on another CAN bus is still refused.
+fn test_a_gateway_owns_signals_on_its_primary_bus() {
+	mut sys := gateway_member_system()
+	sys.nodes[2].view.has_telemetry = true
+	sys.nodes[2].view.telem_bus = 'can0'
+	for name, bus in {
+		'Mode':  'pt'
+		'Other': 'body'
+	} {
+		sys.signals << sysmodel.SysSignal{
+			name:     name
+			producer: 'gw'
+			bus:      bus
+			frame:    '${name}Frame'
+			cycle_ms: 100
+			fields:   {
+				'v': 'u32'
+			}
+		}
+	}
+	sys.signals << sysmodel.SysSignal{
+		name:     'Press'
+		producer: 'pt_node'
+		bus:      'pt'
+		fields:   {
+			'n': 'u32'
+		}
+	}
+	sys.nodes[2].view.fb_writes << 'Mode'
+	sys.nodes[2].view.fb_reads << 'Press'
+	assert !seg_errs(sys).any(it.contains('reads/writes system signal')), seg_errs(sys).str()
+	g := sys.nodes[2]
+	out := generate_gateway_node(sys, g, '[target]\nkind = "threadx"', g.view, both({
+		'Mode':     'gateway'
+		'Press':    'gateway'
+		'GwUptime': 'gateway'
+	})) or { panic(err) }
+	assert out.contains('name   = "Mode"\nfields = { v = "u32" }\nfrom   = "gateway"\nto     = "can0"'), out
+	assert out.contains('name = "ModeFrame"\n  bus  = "can0"'), out
+	assert out.contains('name   = "Press"\nfields = { n = "u32" }\nfrom   = "can0"\nto     = "gateway"'), out
+	assert !out.contains('"Other"'), out
+	sys.nodes[2].view.fb_writes << 'Other'
+	assert seg_errs(sys).any(it.contains('reads/writes system signal "Other" on bus "body"')), seg_errs(sys).str()
 }

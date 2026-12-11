@@ -6,8 +6,9 @@ part (its modes, its flushes, its network management) is in [lifecycle.md](lifec
 [nm.md](nm.md).
 
 > **Status: a draft for discussion.** Nothing on this page beyond what it cites as code exists. The
-> power master, the power modes, the mode frame, the tables, the after-run and the sleep test are all
-> proposals. Every id written as *proposed* is not in `system.toml` or a DBC. The requirements are
+> power master decides the mode with no inputs yet, and sends PowerMode on compute; the inputs, the
+> other frames, the tables' demands, the receivers and the sleep test are all proposals. Every id
+> written as *proposed* is not in `system.toml` or a DBC. The requirements are
 > `SYS-REQ-PWR-*` in [`requirements/system.toml`](../requirements/system.toml), all draft, none
 > verified.
 
@@ -22,7 +23,10 @@ What exists today:
   routed to zone_a is in flight (`tools/loom2v/gen_nm.v:332`).
 - NM-gated transmission: a node in `bus_sleep` sends nothing on its NM bus but its NM frames
   (`tools/loom2v/gen.v:3380-3414`; [nm.md](nm.md), "NM-gated transmission"; REQ-COM-007, draft).
-- No power mode, ignition, door or lock signal anywhere in system_full. No low-power mode on any MCU
+- The power master: `ecu/power` decides the mode (the transitions, the after-run, the comfort time),
+  and sysnode's PowerMaster FB sends it as PowerMode 0x110 on compute, its start value ParkedAwake.
+  It has no inputs yet, so it reads ParkedAwake for the after-run after a reset, then ParkedSleep.
+- No ignition, door or lock signal in system_full. No low-power mode on any MCU
   ([lifecycle.md](lifecycle.md), "Sleep and wake today").
 
 ## The bench constraint
@@ -92,7 +96,7 @@ gateway on the H735G-DK:
 
 domain (the H755, compute only) is an ordinary participant.
 
-The modes (proposed):
+The modes (`ecu/power`):
 
 | mode | meaning | networks |
 |---|---|---|
@@ -102,7 +106,7 @@ The modes (proposed):
 | Ignition | started: powertrain ready, standing | compute and edge |
 | Driving | moving | compute and edge |
 
-The transitions (proposed; SYS-REQ-PWR-003 names this table):
+The transitions (`ecu/power`; SYS-REQ-PWR-003 names this table):
 
 | from | trigger | to |
 |---|---|---|
@@ -118,7 +122,7 @@ The transitions (proposed; SYS-REQ-PWR-003 names this table):
 
 A start press in Driving is ignored, and so is a lock in Ignition or Driving. The bench has no key,
 so "key present" is not a condition on the bench and no key signal is proposed. The comfort time is
-60 s on the bench (proposed).
+60 s on the bench.
 
 **The after-run** is a short ParkedAwake after the last reason ends, the after-run itself not
 counted: when it elapses the master goes to ParkedSleep and does not start another. It lets late work
@@ -149,7 +153,7 @@ from that frame and never derives it from other signals (SYS-REQ-PWR-007).
 The mode is also what would let a node's fault-memory operation cycle follow ignition: zone_a uses
 `cycle = "power"` today because it receives no ignition (`nodes/zone_a/ecu.toml:203-207`).
 
-The proposed signals (none of them is in `system.toml` or a DBC):
+The signals (PowerMode is in `system.toml` and `compute.dbc`; the rest are proposed):
 
 | signal | producer | bus, frame, id | cycle | value |
 |---|---|---|---|---|
@@ -483,8 +487,8 @@ deliberately: NM gating has one edge, `bus_sleep`.
 | generated NM | `[nm]` and `[[nm_bus]]`, a boot request (default true), `nm req/rel` on a shell | `request = false` per node where table B says so; a run-time request from an FB on EVERY node, not only the master: a node's frames are NM-gated, so an input node (zone_a's AccessRequest, domain's StartRequest) must wake its own network before it can send; a shell, or another release path, on zone_a |
 | ECU manager, lifecycle step 3 | planned: `network_busy = g_nm.awake()`, `diag_active` ([lifecycle.md](lifecycle.md)) | on a gateway, `network_busy` from every NM instance, since edge can be awake while compute sleeps (S1, A4b); the `wakeup` flag fed from the recorded wake source; a record of reaching Sleep, read after the next wake |
 | low power, lifecycle step 4 | planned: H735/H723 Stop mode with a CAN wake, then the H755 | wake validation (S12); an RTC or LPTIM wake for the timer (S10) |
-| gateway coordination | one NM instance per cluster; routes wait for their bus; a routed DoIP exchange holds edge | demand per reason (tables B and C); release of both networks together; the keepers per network (SYS-REQ-PWR-020); a gateway's own CAN signals: today a gateway FB may not read or write a CAN system signal (REQ-TOPO-006, `tools/sysmodel/checks.v:233-266`), sysgen lowers none for a gateway, and the comm thread sends and receives an FB's signal on the telemetry bus only (`tools/loom2v/gen.v:4814-4817`, `:4882-4886`). PowerMode, StartRequest, PowerModeE and AccessRequest need all three lifted, the edge pair sent and received on edge's channel and gated by edge's NM instance |
-| power master | nothing | a PowerMaster FB on sysnode: the modes, the inputs, the after-run, the comfort time; the mode frames; the wake record and a DID to read it; PowerStatus on tel |
+| gateway coordination | one NM instance per cluster; routes wait for their bus; a routed DoIP exchange holds edge | demand per reason (tables B and C); release of both networks together; the keepers per network (SYS-REQ-PWR-020); a gateway's own CAN signals off its primary bus: a gateway FB reads and writes CAN system signals on its primary bus, compute, where its comm thread runs (`[telemetry].bus`), and nowhere else (`tools/sysmodel/checks.v`), since the comm thread sends and receives an FB's signal on that bus only (`tools/loom2v/gen.v:4814-4817`, `:4882-4886`). PowerModeE and AccessRequest need it lifted for edge, sent and received on edge's channel and gated by edge's NM instance |
+| power master | `ecu/power`: the modes, the after-run, the comfort time; sysnode's PowerMaster FB sending PowerMode on compute | the inputs; PowerModeE; the wake record and a DID to read it; PowerStatus on tel |
 | receivers | nothing | each node's rule for the mode (what it does in each mode, and when the frame is lost, Q7); telem holding its events in ParkedSleep (Q6 a), which no generated code can do today; domain stating that it needs edge, if Q3 picks (b) |
 | DoIP | diagnostic power mode (0x4003) always answered "ready" (`comm/doip/doip.v:684-688`) | an answer per mode (Q11); a tester address for the tcu (S7) |
 | tcu daemon | planned (designed outside this repository): to send RemoteRequest 0x121 and read HeadlightStateFrame_C 0x136 as NM node 0x14 (`system.toml`, node `tcu`, `built = false`) | an active NM request only while a client holds a lease; no frame on compute, RemoteRequest included, while its NM is in `bus_sleep`; its NM wake before a new token; 8-byte NM frames, since `comm/nm_can` drops shorter ones (`comm/nm_can/module.v:51-61`) |

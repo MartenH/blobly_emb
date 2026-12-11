@@ -317,14 +317,38 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 	}
 	b << ''
 
+	// the CAN signals its FBs produce and consume; a someip leaf's segment traffic is lowered by
+	// someip_sections below
+	b << can_signal_sections(sys, node, bus, iface, view, sig_part, fn [someip_leaf, someip_bus] (sig sysmodel.SysSignal) bool {
+		return !(someip_leaf && sig.bus == someip_bus.name)
+	})!
+
+	// the someip half of a leaf that is also a segment member (tester: compute + tel).
+	if someip_leaf {
+		b << someip_sections(sys, node, someip_bus, view, sig_part)!
+	}
+	b << doip_section(node)
+	b << doip_route_section(sys, node)
+
+	// the authored internals, verbatim and LAST.
+	b << '# --- authored internals (${os.file_name(node_path)}) ---'
+	b << authored.trim_space()
+	b << ''
+	return b.join('\n')
+}
+
+// can_signal_sections lowers the CAN signals a node's FBs produce (tx on `bus`) and consume (rx),
+// each kept only where `keep` says so.
+fn can_signal_sections(sys sysmodel.System, node sysmodel.Node, bus sysmodel.Bus, iface string, view sysmodel.NodeView, sig_part SigParts, keep fn (sysmodel.SysSignal) bool) ![]string {
 	// produced signals (this node is the SysSignal.producer): tx on the bus.
+	mut b := []string{}
 	mut emitted_frames := map[string]bool{}
 	for sig in sys.signals {
 		if sig.producer != node.name {
 			continue
 		}
-		if someip_leaf && sig.bus == someip_bus.name {
-			continue // the segment's own traffic — someip_sections below emits it
+		if !keep(sig) {
+			continue
 		}
 		part := sig_part.writer[sig.name] or { return error('signal "${sig.name}" is produced here but no FB writes it') }
 		b << '[[signal]]'
@@ -358,8 +382,8 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 		if sig.producer == node.name {
 			continue // locally produced (or self-loop) — not a bus rx
 		}
-		if someip_leaf && sig.bus == someip_bus.name {
-			continue // the segment's own traffic — someip_sections below emits it
+		if !keep(sig) {
+			continue
 		}
 		// NOTE: no filter on sig.bus otherwise. A CONSUMER receives on ITS OWN bus, which for a
 		// ROUTED signal is not the bus it was declared on — SteeringAngle originates on edge and
@@ -382,19 +406,7 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 		b << 'to     = "${part}"'
 		b << ''
 	}
-
-	// the someip half of a leaf that is also a segment member (tester: compute + tel).
-	if someip_leaf {
-		b << someip_sections(sys, node, someip_bus, view, sig_part)!
-	}
-	b << doip_section(node)
-	b << doip_route_section(sys, node)
-
-	// the authored internals, verbatim and LAST.
-	b << '# --- authored internals (${os.file_name(node_path)}) ---'
-	b << authored.trim_space()
-	b << ''
-	return b.join('\n')
+	return b
 }
 
 // generate_gateway_node emits a multi-bus GATEWAY node (P2, docs/multi-node.md):
@@ -482,6 +494,11 @@ fn generate_gateway_node(sys sysmodel.System, node sysmodel.Node, authored strin
 		}
 	}
 	b << ''
+	// the signals its own FBs produce and consume on its primary bus, the one its comm thread owns
+	// (sysmodel refuses one on another bus)
+	b << can_signal_sections(sys, node, prim, prim.interface, view, sig_part, fn [prim] (sig sysmodel.SysSignal) bool {
+		return sig.bus == prim.name
+	})!
 	// the resolved routes this gateway carries.
 	for r in sys.routes {
 		if r.gateway != node.name {
