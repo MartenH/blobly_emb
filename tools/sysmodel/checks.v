@@ -176,6 +176,13 @@ fn check_dissolved_nodes(s System) []Issue {
 				msg:      'node "${n.name}": nm 0x${n.nm.hex()} exceeds 0x${nm_key.max:x} — the NM node id is ${nm_key.min}..${nm_key.max}'
 			}
 		}
+		if n.built_bad {
+			issues << Issue{
+				severity: .error
+				req:      'REQ-TOPO-005'
+				msg:      'node "${n.name}": `built` must be a boolean — false declares a node nothing here builds'
+			}
+		}
 		someip_leaf := s.is_someip_leaf(n)
 		if n.buses.len != 1 {
 			// a multi-bus node is legal as a route GATEWAY (P2) — its extra buses exist to
@@ -341,7 +348,7 @@ fn check_dissolved_nodes(s System) []Issue {
 			}
 			continue
 		}
-		if bus.has_nm_cluster && !n.has_nm_alloc && n.view.is_threadx {
+		if bus.has_nm_cluster && !n.has_nm_alloc && n.view.is_threadx && n.built {
 			// The nm-less exemption is for nodes nothing is generated for (a tester, a
 			// declaration-only member). A GENERATED ThreadX member without [nm] would have its
 			// cyclic producers emitted without the nm_up gate (REQ-COM-007) and keep
@@ -364,13 +371,15 @@ fn check_dissolved_nodes(s System) []Issue {
 			// the generated [nm] only has a runtime on the threadx target with a
 			// telemetry bus (loom2v injects host NM nowhere), so a host node with a
 			// cluster gets a dead [nm] — its alive never transmits, traffic ungated.
-			if !n.view.is_threadx || !n.view.has_telemetry {
+			// A node built elsewhere (`built = false`) runs its NM there: its allocation
+			// is held to the range here and to uniqueness in check_identity_alloc.
+			if n.built && (!n.view.is_threadx || !n.view.has_telemetry) {
 				issues << Issue{
 					severity: .error
 					req:      'REQ-TOPO-004'
-					msg:      'node "${n.name}": is on an NM cluster but is not a threadx target with a [telemetry] bus — the generated [nm] would have no runtime'
+					msg:      'node "${n.name}": is on an NM cluster but is not a threadx target with a [telemetry] bus — the generated [nm] would have no runtime (a node built elsewhere says `built = false`)'
 				}
-			} else if !node_has_external(s, n) {
+			} else if n.built && !node_has_external(s, n) {
 				// even threadx + telemetry: loom2v runs NM ONLY inside the comm
 				// thread, and emits that thread only when the node has a BRIDGE
 				// (>=1 external signal / ISO-TP / route). Telemetry alone is not a

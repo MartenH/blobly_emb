@@ -116,6 +116,11 @@ pub mut:
 	diag         Diag
 	trace        int
 	has_trace    bool // whether [[node]] declared `trace` (0 is a valid trace id)
+	// `built = false`: a declaration only — this repository builds nothing for the node (a bench
+	// tool blobly_net stands in for, a unit with a repository of its own); built_bad: authored as
+	// something other than a boolean
+	built     bool = true
+	built_bad bool
 	// A someip segment has no shared wire: every member answers at its OWN address, so the
 	// endpoint is the NODE's identity, not the bus's (#245). `port` is where this node
 	// listens; each member's peer is the other member's endpoint, which is what makes the
@@ -701,6 +706,13 @@ pub fn parse_system(path string) !System {
 				has_trace:    'trace' in m
 				nm_alloc_ok:  cfgschema.system.key('sys_node', 'nm').in_range(nm_raw)
 				trace:        m_int(m, 'trace')
+			}
+			if bv := m['built'] {
+				if bv is bool {
+					node.built = bv
+				} else {
+					node.built_bad = true
+				}
 			}
 			if ev := m['endpoint'] {
 				em := ev.as_map()

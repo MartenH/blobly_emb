@@ -1,11 +1,14 @@
 # tcu — the car's connected unit (software update, remote services) as a NODE, declaration
 # only. The real thing is blobly_gw, a Linux box (STM32MP257F-DK) with a repository of its own;
-# nothing here is built, and it is not in the Makefile's NODES. system.toml declares it a plain
-# IP host on the tel segment (`someip = false`): it speaks no SOME/IP — it is a DoIP tester to
-# sysnode and an HTTP client of its backend — so the model gives it an address (host 52 of the
-# subnet, TCU_ADDR in gen-net.env) and nothing else.
-# The model wants every node to have an ecu.toml; this one is the least a node can be, one
-# partition with one thread and no FB.
+# nothing here is built (`built = false` in system.toml), and it is not in the Makefile's NODES.
+# system.toml puts it on two buses:
+#   - tel, as a plain IP host (`someip = false`): it speaks no SOME/IP — it is a DoIP tester to
+#     sysnode and an HTTP client of its backend — so the model gives it an address there (host 52
+#     of the subnet, TCU_ADDR in gen-net.env) and nothing more.
+#   - compute, as an NM node (`nm = 0x14`) with the CAN half of the remote services: RemoteServices
+#     sends the domain RemoteRequest and reads HeadlightState, the lamp zone_a drives, to confirm
+#     the request's result. The model wants a signal's producer to be a node with one FB writing it
+#     (single-writer, REQ-TOPO-005); blobly_gw's daemon is what writes it on the car.
 #
 # NOTE: no inline comments inside [[...]] tables (vlang/v#27684).
 
@@ -15,3 +18,13 @@ core = 0
 
   [[partition.thread]]
   name = "agent"
+
+[[fb]]
+name   = "RemoteServices"
+thread = "agent"
+
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+  reads     = ["HeadlightState"]
+  writes    = ["RemoteRequest"] # trailing comment terminates the nested block (vlang/v#27684)

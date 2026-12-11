@@ -307,9 +307,9 @@ broadcast address, and an address that is a host of it.
 A someip segment may state its network once — `subnet = "192.168.77.0/24"` on `[bus.tel]` — and
 then each member's `endpoint` gives only its `host` number (`host = 50` is 192.168.77.50); an
 `address` is refused there, since it would not move with the segment. A machine on that network
-that speaks no SOME/IP — system_full's OTA gateway, blobly_gw's Linux box at host 52 — is declared
+that speaks no SOME/IP — system_full's connected unit, blobly_gw's Linux box at host 52 — is declared
 a **plain IP host** on the segment, `endpoint = { host = 52, someip = false }`: no port, no
-events, nothing lowered or built, only an address that moves with the rest (docs/multi-node.md). The subnet's mask is the
+events, nothing lowered for the segment and nothing built, only an address that moves with the rest (docs/multi-node.md). The subnet's mask is the
 nodes' netmask and its `.1` their default gateway (an endpoint with `host` gives neither). `system_full` does this, so its whole bench
 network is that one value: the default, 192.168.77.0/24, suits a dedicated router for the bench —
 a network of its own, which DoIP discovery's broadcast and SOME/IP need anyway, and which stays off

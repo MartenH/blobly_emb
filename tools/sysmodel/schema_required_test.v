@@ -19,6 +19,7 @@ const conditional = {
 	'sys_bus.version':          'kind = "someip" in a dissolved system'
 	'sys_bus_nm.peers':         'a member allocates an `nm` id'
 	'sys_node.nm':              'a threadx member of an NM bus'
+	'sys_node.built':           'the node allocates `nm` and is no threadx target with a [telemetry] bus'
 	'sys_node.diag':            'the node declares `doip`'
 	'sys_endpoint.port':        'the node is on a someip bus'
 	'sys_endpoint.someip':      'the node gives no port and exchanges no event (a plain IP host)'
@@ -133,6 +134,7 @@ fn test_a_required_row_is_exactly_a_key_sysmodel_refuses_to_miss() {
 	drops << Drop{'sys_endpoint.host', 'endpoint = { host = 50, port', 'endpoint = { port'}
 	drops << Drop{'sys_endpoint.port', 'host = 50, port = 30490 }', 'host = 50 }'}
 	drops << Drop{'sys_endpoint.someip', 'host = 52, someip = false }', 'host = 52 }'}
+	drops << Drop{'sys_node.built', 'nm       = 0x14\nbuilt    = false\n', 'nm       = 0x14\n'}
 	drops << Drop{'sys_doip.logical', 'doip     = { logical = 0x07A0, ', 'doip     = { '}
 	drops << Drop{'sys_doip.testers', 'testers = [0x0E00], ', ''}
 	drops << Drop{'sys_doip.allow_bench_key', ', allow_bench_key = true }', ' }'}
@@ -241,4 +243,37 @@ fn test_the_someip_key_is_read_from_the_file() {
 	// a value that is not a boolean is that one error, not also a member with no port or event
 	e := refused(dir, text.replace_once('host = 52, someip = false', 'host = 52, someip = "false"'))
 	assert e == ['node "tcu": endpoint `someip` must be a boolean — false makes the node a plain IP host on its segment'], e.str()
+}
+
+// @verifies REQ-TOPO-004
+// `built = false` is read as the boolean it must be, and lets a node built elsewhere hold an NM
+// allocation: system_full's tcu, a Linux box on compute's cluster. The allocation is still held to
+// the cluster's range and to uniqueness; only the runtime this repository would give it is not asked.
+fn test_a_node_built_elsewhere_may_hold_an_nm_allocation() {
+	dir := fixture_dir()
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	text := os.read_file(os.join_path(@VMODROOT, 'examples', 'system_full', 'system.toml')) or {
+		panic(err)
+	}
+	path := os.join_path(dir, 'system.toml')
+	os.write_file(path, text) or { panic(err) }
+	s := parse_system(path) or { panic(err) }
+	elsewhere := s.nodes.filter(!it.built).map(it.name)
+	assert elsewhere == ['tester', 'chassis', 'tcu'], elsewhere.str()
+	tcu := s.nodes.filter(it.name == 'tcu')[0]
+	assert tcu.has_nm_alloc && tcu.nm == 0x14
+	alloc := 'nm       = 0x14\nbuilt    = false\n'
+	// built here, the same allocation has no runtime
+	e := refused(dir, text.replace_once(alloc, 'nm       = 0x14\n'))
+	assert e.any(it.contains('node "tcu": is on an NM cluster but is not a threadx target')), e.str()
+	// the allocation is still one of the cluster's: unique, and inside its peers
+	e2 := refused(dir, text.replace_once(alloc, 'nm       = 0x12\nbuilt    = false\n'))
+	assert e2.any(it.contains('NM id 0x12 shared by "domain" and "tcu"')), e2.str()
+	e3 := refused(dir, text.replace_once(alloc, 'nm       = 0x40\nbuilt    = false\n'))
+	assert e3.any(it.contains('node "tcu": derived alive id 0x540')), e3.str()
+	// a value that is not a boolean is refused rather than read as either answer
+	e4 := refused(dir, text.replace_once(alloc, 'nm       = 0x14\nbuilt    = "no"\n'))
+	assert e4.any(it.contains('node "tcu": `built` must be a boolean')), e4.str()
 }

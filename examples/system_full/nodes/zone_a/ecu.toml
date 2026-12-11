@@ -7,7 +7,8 @@
 # NOT in system.toml — only the bus-facing signals are the system's.
 #
 # Physical IO (docs/io.md) ties the cross-node signals to real pins on the NUCLEO-H723ZG:
-#   - the domain's HeadlightCmd (compute -> gateway -> here) lights LD1 (PB0).
+#   - the domain's HeadlightCmd (compute -> gateway -> here) lights LD1 (PB0), and what LD1 is
+#     driven to goes back as HeadlightState (here -> gateway -> compute, where tcu reads it).
 #   - the domain's LedLevel (same path), a 0.5 Hz triangle, fades LD3 (PB14) as PWM intensity.
 #   - the user button (PC13) forces a hard SteeringAngle, which rides back edge -> gateway
 #     -> compute — a physical input driving a cross-node signal.
@@ -91,7 +92,7 @@ thread = "front_thread"
   name      = "on_50ms"
   period_ms = 50
   reads     = ["RawSteer", "VehicleSpeed", "HeadlightCmd", "LedLevel", "UserButton", "SteerLimit"]
-  writes    = ["SteeringAngle", "HeadlightLed", "BreathLed"] # trailing comment terminates nested block (vlang/v#27684)
+  writes    = ["SteeringAngle", "HeadlightLed", "HeadlightState", "BreathLed"] # trailing comment terminates nested block (vlang/v#27684)
 
 # SafetyMonitor receives the chassis node's protected SafetyCmd (system.toml; on the bench blobly_net
 # simulates the chassis). The comm thread checks every frame of it — the E2E CRC and counter, and E2E's own 300 ms

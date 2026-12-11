@@ -26,6 +26,9 @@ BO_ 296 SafetyCmdFrame: 8 chassis
 BO_ 308 SafetyViewFrame: 8 zone_a
  SG_ SafetyView : 0|32@1+ (1,0) [0|4294967295] "" chassis
 
+BO_ 309 HeadlightStateFrame: 8 zone_a
+ SG_ HeadlightState : 0|32@1+ (1,0) [0|1] "" sysnode
+
 BA_DEF_ BO_ "GenMsgCycleTime" INT 0 100000;
 BA_DEF_ BO_ "E2ECounterSignal" STRING;
 BA_DEF_ BO_ "E2ECrcSignal" STRING;
@@ -39,6 +42,7 @@ BA_ "GenMsgCycleTime" BO_ 307 100;
 BA_ "GenMsgCycleTime" BO_ 306 50;
 BA_ "GenMsgCycleTime" BO_ 296 50;
 BA_ "GenMsgCycleTime" BO_ 308 100;
+BA_ "GenMsgCycleTime" BO_ 309 100;
 BA_ "E2ECounterSignal" BO_ 296 "SafetyCmdCounter";
 BA_ "E2ECrcSignal" BO_ 296 "SafetyCmdCrc";
 BA_ "E2EProfile" BO_ 296 "P01";
