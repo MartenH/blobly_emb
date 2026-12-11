@@ -113,14 +113,14 @@ The transitions (proposed; SYS-REQ-PWR-003 names this table):
 | Ignition | the vehicle moves | Driving |
 | Driving | standstill | Ignition |
 | Ignition | a start press | Comfort (ignition off) |
-| Comfort | locked, or no door, unlock or start press for the comfort time | ParkedAwake, the after-run its only reason |
+| Comfort | locked, or no door, unlock or start press for the comfort time | ParkedAwake: its reasons of table C kept, the after-run once none is left |
 | ParkedAwake | no reason of table C left and the after-run elapsed | ParkedSleep |
 
 A start press in Driving is ignored, and so is a lock in Ignition or Driving. The bench has no key,
 so "key present" is not a condition on the bench and no key signal is proposed. The comfort time is
 60 s on the bench (proposed).
 
-**The after-run** is a short ParkedAwake after the last reason ends. It lets late work finish (an NvM
+**The after-run** is a short ParkedAwake after the last reason ends, the after-run itself not counted: when it elapses the master goes to ParkedSleep and does not start another. A reason that lasts past Comfort (charging, a diagnostic session) keeps ParkedAwake after a lock, and the after-run starts when it ends. It lets late work finish (an NvM
 write, a lamp going off) before the networks are released. The master keeps requesting each CAN
 network that is awake when the after-run begins and requests no other, so a reason that needed no
 network (a battery check) ends with no network woken. Proposed: 5 s on the bench (SYS-REQ-PWR-012).
@@ -146,7 +146,7 @@ The proposed signals (none of them is in `system.toml` or a DBC):
 |---|---|---|---|---|
 | `PowerMode` | sysnode | compute, `PowerModeFrame`, 0x110 | 100 ms and on change | `mode`: 0 ParkedSleep, 1 ParkedAwake, 2 Comfort, 3 Ignition, 4 Driving |
 | `PowerModeE` | sysnode | edge, `PowerModeFrame_E`, 0x110 | 100 ms and on change | the same |
-| `PowerStatus` | sysnode | tel, SOME/IP event 0x8021 | 1000 ms and on change | mode, the last wake's source and waker, each network's keepers |
+| `PowerStatus` | sysnode | tel, SOME/IP event 0x8021 | 1000 ms outside ParkedSleep, and on change | mode, the last wake's source and waker, each network's keepers |
 | `AccessRequest` | zone_a | edge, `AccessRequestFrame`, 0x137 | on change | 1 unlock, 2 lock (a door or the handle) |
 | `StartRequest` | domain | compute, `StartRequestFrame`, 0x111 | on change | 1 while the start button is pressed; a press is the rising edge |
 
@@ -307,7 +307,9 @@ awake anyway because zone_a and sysnode request it from boot.
 - **Wakes:** compute. A woken node sends an NM frame on entering `repeat_message`; with system_full's
   timings that is one frame. One lost frame, or (under step 4) a wake frame that only woke the MCU,
   would make a healthy node look missing, so a node is missing only after `2 × msg_cycle_ms`
-  (SYS-REQ-PWR-021).
+  (SYS-REQ-PWR-021). That does not remove the false report: a passive participant sends that one
+  frame and then, in `ready_sleep`, none, so if its frame is lost it is reported though healthy. The
+  report is therefore a hint for a tester, never a fault (no DTC).
 - **Holds:** the tcu, until its request times out without a HeadlightState change.
 - **End:** ParkedSleep; the master has recorded the missing node. **Bench:** domain held in reset.
 
@@ -386,7 +388,7 @@ The master requests a network only where the reason's own node does not request 
 | timer | the master's timer | the check done | nobody, unless the check finds a reason |
 | diagnostics | a DoIP or CAN request that holds a network | the hold ends (`comm/diag/diag.v:451`) | the diagnostic and routed holds |
 | charging | the plug | the plug removed, or charging done | the charging node (domain, compute) |
-| the after-run | the last other reason ends, or Comfort ends | its time elapses | the power master (sysnode), each network awake when it began |
+| the after-run | the last other reason ends, or Comfort ends with no other reason | its time elapses; then ParkedSleep, never a second after-run | the power master (sysnode), each network awake when it began |
 
 Ending *remote* on the tcu's ready-to-sleep bit needs comm/nm to keep, per remote node, whether its
 last NM frame requested the network and when it was heard. Today `on_frame` keeps only the PN mask and
@@ -415,8 +417,9 @@ ParkedSleep on it, and it sleeps again after its timeout. The master records eac
 and for an NM wake the node that set the active wake-up bit (SYS-REQ-PWR-018).
 
 **Releasing together.** When the master releases both networks at the end of the after-run, it
-releases them together. With the same timings on both clusters they fall silent within one NM message
-cycle of each other (SYS-REQ-PWR-017). This is the job AUTOSAR gives the NM coordinator; here it is the
+releases them together. With the same timings on both clusters, and nothing else requesting either
+network, they fall silent within one NM message cycle of each other (SYS-REQ-PWR-017). A node that
+keeps requesting one of them (S11) keeps that one awake, as it should. This is the job AUTOSAR gives the NM coordinator; here it is the
 master's.
 
 **Four ways to wake edge for find-my-car (Q3):**
@@ -606,7 +609,7 @@ SYS-REQ-LIFE-002, which are agreed and verified; a draft child would undo that.
 | SYS-REQ-PWR-003 | the mode changes only by the transitions table |
 | SYS-REQ-PWR-004 | the master starts in ParkedAwake after power-on or reset |
 | SYS-REQ-PWR-005 | the mode sent on every awake CAN network, 100 ms and within 20 ms of a change |
-| SYS-REQ-PWR-006 | the mode published on every SOME/IP network (assumes Q6 a) |
+| SYS-REQ-PWR-006 | the mode published on every SOME/IP network, cyclically outside ParkedSleep (assumes Q6 a) |
 | SYS-REQ-PWR-007 | a node takes the mode only from the mode frame |
 | SYS-REQ-PWR-008 | the master requests no network in ParkedSleep |
 | SYS-REQ-PWR-009 | a node requests a network only for a wake source or a reason its role has |
