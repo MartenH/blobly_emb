@@ -27,7 +27,7 @@
 # Exit: 0 = pass, 1 = FAILED, 2 = SKIP (no board/probe host). Flashing requires an explicit
 # BLOB_TELEM_SERIAL — a telem-specific variable, not a chip one: an H723 and an H735 report the same
 # chip id, and the bench H723 is usually zone_a's board, so `make hwtest` (which passes --flash
-# to every script) must not replace zone_a with telem unless the bench asked for a telem.
+# to every script) must not replace zone_a with telem unless the bench asked for telem.
 # Every received datagram is filtered by source == the board's address: sysnode sends its
 # GwStatus to the same tester port.
 #

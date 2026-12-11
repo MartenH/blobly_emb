@@ -517,7 +517,7 @@ dispatch seam. Single-bus (eth-only) images only for this rung — a CAN comm
 thread would register its shell commands from another execution context.
 
 Bench (H735-DK, `examples/h735_someip/bench_test.sh` — now
-`examples/system_full/nodes/telem/bench_test.sh` against the telem, the io hwtest pattern probed
+`examples/system_full/nodes/telem/bench_test.sh` against telem, the io hwtest pattern probed
 from the Windows host): `uptime` answered with the Request ID
 (client+session) mirrored byte-exact, rc ok, live payload; unknown method →
 0x81/`rc_unknown_method`; dead-session request silently dropped; `help` →

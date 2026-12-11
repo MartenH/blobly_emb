@@ -259,7 +259,7 @@ the FB never calls a service API.
   Membership follows the wire: CAN by shared `interface`, someip **explicit** (a node
   names the bus, and its `[someip]` endpoint is held to the system's contract).
   syscheck checks writers/reachability on a someip bus like any other.
-- 🧭 **`telem` as a system node.** The model is ready; what is open is that the telem's
+- 🧭 **`telem` as a system node.** The model is ready; what is open is that telem's
   peer is the **bench tool at .190, not an ECU** — REQ-TOPO-001 wants every
   transmitted signal received by ≥1 node. A system needs a way to say "this endpoint
   is consumed off-system" before the eth node joins `system.toml` as a member.
