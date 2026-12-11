@@ -213,3 +213,219 @@ text = "The ECU shall exchange application data over the network as configured e
 status = "draft"
 method = "test"
 asil = "QM"
+
+# --- Vehicle power (draft) -----------------------------------------------------------------
+# What wakes a system of nodes, what keeps each network awake, when the whole system sleeps. Design
+# and open questions: docs/vehicle-power.md (its tables A, B and C and its transitions table are the
+# ones named below). Every entry is draft: the concept is up for discussion and nothing is built.
+# None is a child of the agreed SYS-REQ-NM-001 / SYS-REQ-LIFE-002, whose verified status a draft
+# child would undo. SYS-REQ-PWR-006 assumes the doc's Q6 (a), -025 Q6 (a) or (b); -014 rules out
+# bridging (Q3 a and d).
+
+[[req]]
+id = "SYS-REQ-PWR-001"
+title = "One power master"
+text = "The system configuration shall name exactly one node as the power master, the node that decides the vehicle power mode."
+status = "draft"
+method = "analysis"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-002"
+title = "The power modes"
+text = "The vehicle power mode shall be one of ParkedSleep, ParkedAwake, Comfort, Ignition and Driving."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-003"
+title = "Power-mode transitions"
+text = "The power master shall change the power mode only by a transition of the transitions table in docs/vehicle-power.md, on that transition's trigger."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-004"
+title = "Power mode after power-on or reset"
+text = "After power-on or a reset the power master shall enter ParkedAwake with the after-run as its only stay-awake reason, requesting every CAN network for that after-run."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-005"
+title = "Power mode on every awake CAN network"
+text = "The power master shall send the current power mode on every CAN network that is awake, every 100 ms, and within 120 ms of a change of mode."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-006"
+title = "Power mode on SOME/IP"
+text = "The power master shall publish the current power mode on every Ethernet network that carries SOME/IP within 20 ms of a change of mode, and every 1000 ms in every mode but ParkedSleep."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-007"
+title = "Power mode taken only from the mode frame"
+text = "A node other than the power master shall take the power mode only from the power-mode frame, never from other signals."
+status = "draft"
+method = "review"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-008"
+title = "No request by the power master in ParkedSleep"
+text = "In ParkedSleep the power master shall request no CAN network."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-009"
+title = "A participant requests a network only for a reason"
+text = "A node other than the power master shall request a CAN network only while it acts on a wake source of table A or holds a reason that table B gives its role on that network in the current mode."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-010"
+title = "Every network requested with an occupant"
+text = "In Comfort, Ignition and Driving the power master shall request every CAN network of the system."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-011"
+title = "ParkedAwake requests by the power master"
+text = "In ParkedAwake the power master shall request a CAN network only while a stay-awake reason of table C needs a node on that network that does not request the network itself, or during the after-run."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-012"
+title = "The after-run"
+text = "When the last stay-awake reason of table C other than the after-run ends, the power master shall stay in ParkedAwake for the after-run time (5 s proposed), requesting every CAN network that is awake when the after-run begins and no other."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-013"
+title = "A connected unit requests only under a lease"
+text = "A connected unit shall request a CAN network only while a client holds a lease, and shall send no frame on a CAN network whose NM it has in bus sleep."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-014"
+title = "A wake source wakes exactly its networks"
+text = "A wake from a source of table A shall wake exactly the CAN networks that table's row lists for that source and case, and no other CAN network; a row whose networks wait on an open question is excluded until it is answered."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-015"
+title = "A reason on one network wakes the network it needs"
+text = "A stay-awake reason that arises on one CAN network and needs a node on another shall wake that other network and keep it awake for as long as the reason lasts."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-016"
+title = "Silence within a bound after the last demand"
+text = "Once the last request for a CAN network ends, the network shall carry no frame from repeat_ms + timeout_ms + wait_sleep_ms + 1000 ms after, as long as nothing requests it again, with the timings of that network's NM configuration and a fixed margin of 1000 ms."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-017"
+title = "Networks released together fall silent together"
+text = "When the power master releases two CAN networks with the same NM timings at the same time and no other node or hold requests either network after that release, the two networks shall fall silent within msg_cycle_ms of each other."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-018"
+title = "Wake recorded"
+text = "The power master shall record, for each wake, its source from table A and, for a wake by NM, the node id that set the active wake-up bit."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-019"
+title = "Wake record readable"
+text = "The power master shall make its last 8 wake records readable by UDS ReadDataByIdentifier at one DID, to be allocated."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-020"
+title = "Stuck-awake node named"
+text = "When a CAN network is still awake later than the bound of SYS-REQ-PWR-016 after the power master released it, the power master shall make readable by UDS ReadDataByIdentifier, at a DID to be allocated, each node whose NM frames on that network lack the ready-to-sleep bit."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-021"
+title = "A node that does not join a wake is reported"
+text = "When a CAN network wakes, the power master shall make readable by UDS ReadDataByIdentifier, at a DID to be allocated, each NM member of that network, other than one that requests only under a lease, that has sent no NM frame within 2 x msg_cycle_ms of the wake, and shall set no DTC for it."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-022"
+title = "A wake during the sleep sequence returns the network to awake"
+text = "A wake source that acts between the power master's release of a CAN network and that network's bus sleep shall return the network to awake without its passing through bus sleep."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-023"
+title = "A wake during the sleep sequence sets its mode"
+text = "When a wake source acts between the power master's release of a CAN network and that network's bus sleep, the power master shall leave ParkedSleep for the mode table A gives that source."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-024"
+title = "CAN networks silent in ParkedSleep"
+text = "In ParkedSleep, once the bound of SYS-REQ-PWR-016 has elapsed since the power master's release and no node has requested a CAN network since, every CAN network shall carry no frame."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-025"
+title = "No cyclic SOME/IP event in ParkedSleep"
+text = "In ParkedSleep no node shall send a cyclic SOME/IP event on any Ethernet network."
+status = "draft"
+method = "test"
+asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-026"
+title = "No programming session outside the parked modes"
+text = "A node shall refuse to start a programming session while the power mode is Comfort, Ignition or Driving."
+status = "draft"
+method = "test"
+asil = "QM"
