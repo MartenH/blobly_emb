@@ -55,7 +55,7 @@ if [ -n "${BLOB_SOMEIP_IP:-}" ]; then
   [ -f ../../gen-net.env ] && . ../../test/net_env.sh
 else
   . ../../test/net_env.sh
-  BOARD_IP=$TELEM_ADDR
+  BOARD_IP=${TELEM_ADDR:?no TELEM_ADDR in gen-net.env — regenerate it: make -C examples/system_full gen}
 fi
 PEER_PORT=${TESTER_PORT:-30491}
 BOARD_PORT=${TELEM_PORT:-30490}

@@ -30,7 +30,7 @@ local function net_env()
   return env
 end
 local net = net_env()
-local to = net.TELEM_ADDR .. ":" .. net.TELEM_PORT
+local to = assert(net.TELEM_ADDR, "no TELEM_ADDR in gen-net.env, regenerate it: make -C examples/system_full gen") .. ":" .. net.TELEM_PORT
 local ctr = 0
 local function safe(level, corrupt, skip)
   ctr = (ctr + 1 + (skip or 0)) % 15
