@@ -175,3 +175,12 @@ fn test_a_start_press_while_moving_is_driving() {
 	m.step(40, Inputs{ ...h, unlocks: 1, starts: 1 }, t)
 	assert m.step(60, Inputs{ ...h, unlocks: 1, starts: 2, moving: true }, t) == .driving
 }
+
+// an unlock on the activation the comfort time ends restarts it
+fn test_an_unlock_as_the_comfort_time_ends_restarts_it() {
+	mut m := started(0)
+	m.step(20, Inputs{ ...h, unlocks: 1 }, t)
+	assert m.step(60020, Inputs{ ...h, unlocks: 2 }, t) == .comfort
+	assert m.step(120019, Inputs{ ...h, unlocks: 2 }, t) == .comfort
+	assert m.step(120020, Inputs{ ...h, unlocks: 2 }, t) == .parked_awake
+}

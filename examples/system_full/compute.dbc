@@ -39,7 +39,7 @@ BO_ 300 DynKeptFrame: 4 domain
  SG_ DynKeptOut : 0|32@1+ (1,0) [0|16777215] "" tester
 
 BO_ 272 PowerModeFrame: 4 sysnode
- SG_ PowerMode : 0|32@1+ (1,0) [0|4] "" domain tcu
+ SG_ PowerMode : 0|32@1+ (1,0) [0|4] "" domain,tcu
 
 BO_ 289 RemoteRequestFrame: 8 tcu
  SG_ RemoteRequest : 0|32@1+ (1,0) [0|4294967295] "" domain

@@ -80,12 +80,12 @@ pub fn (mut m Master) step(now u32, inp Inputs, t Timing) Mode {
 		.comfort {
 			if start {
 				m.mode = .ignition
+			} else if unlock {
+				m.since_ms = now
 			} else if locked || now - m.since_ms >= t.comfort_ms {
 				m.mode = .parked_awake
 				m.after_run = false
 				m.park(now, inp, t)
-			} else if unlock {
-				m.since_ms = now
 			}
 		}
 		.ignition {

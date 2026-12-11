@@ -2053,4 +2053,12 @@ fn test_a_gateway_owns_signals_on_its_primary_bus() {
 	assert !out.contains('"Other"'), out
 	sys.nodes[2].view.fb_writes << 'Other'
 	assert seg_errs(sys).any(it.contains('reads/writes system signal "Other" on bus "body"')), seg_errs(sys).str()
+	// its own frame is not routed: the forwarder hears only what the gateway receives
+	sys.routes << sysmodel.Route{
+		gateway: 'gw'
+		frame:   'ModeFrame'
+		from:    'pt'
+		to:      'body'
+	}
+	assert seg_errs(sys).any(it.contains('"Mode" on "pt" is the gateway\'s own signal')), seg_errs(sys).str()
 }

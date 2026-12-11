@@ -1979,6 +1979,18 @@ fn check_routes(s System, dissolved bool) []Issue {
 				}
 			}
 		}
+		// a forwarder carries what the gateway RECEIVES on `from`; what it sends there itself
+		// never comes back to its own channel, so it would not be forwarded
+		for sig in s.signals {
+			if sig.producer == r.gateway && sig.bus == r.from
+				&& ((r.signal != '' && sig.name == r.signal) || (r.frame != '' && sig.frame == r.frame)) {
+				issues << Issue{
+					severity: .error
+					req:      'REQ-TOPO-006'
+					msg:      'route on "${r.gateway}": "${sig.name}" on "${r.from}" is the gateway\'s own signal — a route forwards what the gateway receives, not what it sends'
+				}
+			}
+		}
 		if (r.frame == '') == (r.signal == '') {
 			issues << Issue{
 				severity: .error
