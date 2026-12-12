@@ -230,11 +230,11 @@ fn check_dissolved_nodes(s System) []Issue {
 					}
 				}
 			}
-			// P2a generates a PURE-routing gateway: its own [[signal]]/[[frame]] wiring
-			// (for FBs it runs that read/write SYSTEM signals) is not emitted yet, so
-			// such an FB would reference undeclared sig.*/port types. Reject until
-			// gateway-local signal emission lands — the routes themselves ARE generated.
-			// (Node-LOCAL io signals are fine; only system signals need the wiring.)
+			// A gateway's FB may read and write a system signal on its primary bus when its comm
+			// thread runs there ([telemetry].bus): sysgen lowers those, and the comm thread sends
+			// and receives an FB's signal on that bus only. One on any other CAN bus is not
+			// generated, so it is refused. (Node-LOCAL io signals are fine; only system signals
+			// need the wiring.)
 			//
 			// A someip LEAF is exempt from the GATEWAY-ONLY rules below: it is not lowered by
 			// the gateway path at all. It goes through generate_node, which emits its own
@@ -247,20 +247,31 @@ fn check_dissolved_nodes(s System) []Issue {
 			// such a bus would then have been lowered with no [nm] at all, transmitting into a
 			// sleeping cluster (codex on #279).
 			if !someip_leaf {
+			own_bus := can_bus_name(s, n)
+			own_iface := if ob := s.bus_by_name(own_bus) { ob.interface } else { '' }
+			own_ok := n.view.has_telemetry && n.view.telem_bus == own_iface
 			for sig in s.signals {
 				// ...except on a someip segment the gateway is a member of: that half is lowered by
 				// someip_sections exactly as a leaf's is, so its FBs' events are generated (sysnode
-				// publishes GwStatus on tel). Its CAN-side system signals still are not.
+				// publishes GwStatus on tel). Its CAN signals are generated on its primary bus only.
 				if sb := s.bus_by_name(sig.bus) {
 					if sb.kind == 'someip' && sig.bus in n.buses {
 						continue
 					}
 				}
+				if sig.bus == own_bus && own_ok {
+					continue
+				}
 				if sig.name in n.view.fb_reads || sig.name in n.view.fb_writes {
+					why := if sig.bus == own_bus {
+						'its comm thread runs there only with [telemetry] enabled and its bus "${own_iface}"'
+					} else {
+						'a gateway\'s own CAN signals are generated only on its primary bus "${own_bus}", where its comm thread runs ([telemetry].bus)'
+					}
 					issues << Issue{
 						severity: .error
 						req:      'REQ-TOPO-006'
-						msg:      'gateway "${n.name}" reads/writes system signal "${sig.name}" via an FB — a gateway that also produces/consumes its own signals is not generated yet (P2); in P2a a gateway may only route'
+						msg:      'gateway "${n.name}" reads/writes system signal "${sig.name}" on bus "${sig.bus}" via an FB — ${why}'
 					}
 				}
 			}
@@ -1965,6 +1976,18 @@ fn check_routes(s System, dissolved bool) []Issue {
 					severity: .error
 					req:      'REQ-TOPO-006'
 					msg:      'route on "${r.gateway}": bus "${b}" is kind = "someip" — routing across a SOME/IP bus is not generated yet (the CAN<->SOME/IP gateway is a later phase)'
+				}
+			}
+		}
+		// a forwarder carries what the gateway RECEIVES on `from`; what it sends there itself
+		// never comes back to its own channel, so it would not be forwarded
+		for sig in s.signals {
+			if sig.producer == r.gateway && sig.bus == r.from
+				&& ((r.signal != '' && sig.name == r.signal) || (r.frame != '' && sig.frame == r.frame)) {
+				issues << Issue{
+					severity: .error
+					req:      'REQ-TOPO-006'
+					msg:      'route on "${r.gateway}": "${sig.name}" on "${r.from}" is the gateway\'s own signal — a route forwards what the gateway receives, not what it sends'
 				}
 			}
 		}

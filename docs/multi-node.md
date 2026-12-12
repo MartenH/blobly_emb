@@ -569,6 +569,10 @@ never raw-forwarded — they translate.
   B→A recirculate it into a flood; an allow-list does not stop it. The validator
   rejects directed per-frame route cycles across gateways before treating the route
   set as a firewall.
+- **A gateway's own CAN signals are on its primary bus.** A gateway FB may read or
+  write a CAN system signal only on the bus its comm thread runs on, `[telemetry].bus`
+  (sysnode's compute), where sysgen lowers it like any node's; on any other bus it is
+  refused, since the comm thread sends and receives an FB's signal on that bus only.
 
 ### NM across a gateway: one instance per cluster
 

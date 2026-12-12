@@ -3181,8 +3181,8 @@ fn test_gateway_with_system_fb_rejected() {
 		from:    'compute'
 		to:      'edge'
 	}
-	assert issue_msgs(validate_system_gen(s)).any(it.contains('gateway "gw"')
-		&& it.contains('may only route'))
+	// it has no comm thread on compute ([telemetry]), so not even its primary bus is its own
+	assert issue_msgs(validate_system_gen(s)).any(it.contains('gateway "gw" reads/writes system signal "Speed"'))
 }
 
 // REQ-TOPO-003 (P2a.2b): a route now TRANSCODES the physical value through the

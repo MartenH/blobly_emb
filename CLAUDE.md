@@ -71,7 +71,8 @@ ecu/    the ECU lifecycle: modes (`decide`, the one rule), init order, and acros
         manager's `Coordinator`, each core's `Participant` and the link between them (link.v:
         lanes, MemLink) — on the H755 its cells are in SRAM4 (docs/xcore.md "The lifecycle");
         start, sleep and reset end to end, built and planned: docs/lifecycle.md; what wakes the
-        whole car and when it sleeps (a draft): docs/vehicle-power.md
+        whole car and when it sleeps (a draft): docs/vehicle-power.md, whose power-mode machine
+        is ecu/power
 tools/  BUILD-TIME only (heap OK): dbc2cfg, cfg2v, loom2v, sigmap, benches, candb
 cmd/    backend harness (threadx_demo)
 ```
