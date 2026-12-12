@@ -153,6 +153,7 @@ Any other key holding a table is read as [`[nm.*]`](#ecu-nm-net).
 | `node` | integer |  | — | 0..255 | this ECU's NM source node id (required when NM is generated) |
 | `pn` | integer |  | `0` |  | the partial networks this node requests (bitmask) |
 | `request` | boolean |  | `true` |  | request the bus from boot |
+| `demand` | string |  | — |  | a CAN signal an FB of this node sends: while its value is not 0 (or before its first publish) every NM instance of the node is requested; replaces the boot request |
 | `msg_cycle_ms` | integer |  | `100` |  | the NM message period while awake (ms) |
 | `timeout_ms` | integer |  | `300` |  | the NM timeout (ms) |
 | `repeat_ms` | integer |  | `200` |  | the repeat-message phase after a wake (ms) |
@@ -824,6 +825,7 @@ A member ECU and its system-owned identities.
 | `ecu` | string | yes | — |  | the node's ecu.toml, relative to system.toml (internals only in a dissolved system) |
 | `buses` | array of strings | yes | `[]` |  | the system buses it sits on; more than one CAN bus makes it a [[route]] gateway |
 | `nm` | integer |  | — | 0..255 | its NM node id (alive = peers lo + nm); absent = not an NM node; required for a ThreadX member of a bus with an NM cluster; on such a bus, a node that is not a ThreadX target with a [telemetry] bus holds one only with `built = false` |
+| `nm_demand` | string |  | — |  | a CAN signal the node's FB sends: every network the node is an NM member of is requested while it is not 0, in place of the boot request (lowered into [nm] demand); needs `nm` |
 | `built` | boolean |  | `true` |  | false: a declaration only — nothing here builds the node (a bench tool blobly_net stands in for, a unit built in a repository of its own); its `nm` is an allocation for its builder, checked for range and uniqueness and lowered into its gen file, with no runtime here. Refused beside a [target] in its ecu.toml (an image built here), and in a composed system |
 | `trace` | integer |  | — |  | its trace node id, unique across the system (checked only, not generated) |
 | `diag` | table → [`[[node]] diag`](#system-sys-diag) |  | — |  | its ISO-TP diagnostic ids, unique across the system by number and format: `{ req, rsp [, ext] }` or `{ addressing = "normal_fixed", sa, ta [, functional_ta] }` — sysgen lowers them into the node's [isotp] where that states no ids, and into a routing gateway's [[doip.route]]; an [isotp] that states its ids must state these (REQ-TOPO-014); required with `doip` |

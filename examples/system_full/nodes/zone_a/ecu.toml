@@ -201,8 +201,8 @@ signal = "SafetyCmd"
 on     = "lost"
 
 # The operation cycle: the power cycle — begun at boot, ended by power-off — rather than the NM
-# default. zone_a is in edge's NM cluster, but sysnode requests that network for as long as it runs
-# and zone_a receives no ignition, so power is what ends a cycle here. The memory is persisted in
+# default. zone_a is in edge's NM cluster, but it requests that network from boot and receives no
+# ignition, so power is what ends a cycle here. The memory is persisted in
 # the journal below, so the cycle power ended is closed at the next boot: pending clears after a
 # passing power cycle, and a confirmed DTC ages over them (docs/diagnostics.md §3.3).
 [fault_memory]

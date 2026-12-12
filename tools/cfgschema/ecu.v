@@ -118,6 +118,7 @@ fn ecu_schema() Schema {
 				k('node', .int).range(0, 255).doc("this ECU's NM source node id (required when NM is generated)"),
 				k('pn', .int).d('0').doc('the partial networks this node requests (bitmask)'),
 				k('request', .boolean).d('true').doc('request the bus from boot'),
+				k('demand', .str).doc('a CAN signal an FB of this node sends: while its value is not 0 (or before its first publish) every NM instance of the node is requested; replaces the boot request'),
 				k('msg_cycle_ms', .int).d('100').doc('the NM message period while awake (ms)'),
 				k('timeout_ms', .int).d('300').doc('the NM timeout (ms)'),
 				k('repeat_ms', .int).d('200').doc('the repeat-message phase after a wake (ms)'),

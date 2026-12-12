@@ -14,18 +14,21 @@ part (its modes, its flushes, its network management) is in [lifecycle.md](lifec
 
 What exists today:
 
-- NM per bus: one cluster on compute and one on edge, each node requesting its network from boot
-  ([nm.md](nm.md); `tools/loom2v/gen_nm.v:267-280`).
+- NM per bus: one cluster on compute and one on edge. domain and zone_a request their network from
+  boot ([nm.md](nm.md)); sysnode requests compute and edge by the mode (below).
 - `nm req` / `nm rel` on the shells of sysnode and domain. zone_a has no shell.
-- Two holds, which wake and keep a network up as a request does (`comm/nm/nm.v:76-83`): the
+- Two holds, which wake and keep a network up as a request does (`comm/nm/nm.v:79-95`): the
   diagnostic hold, while an exchange is in flight or a non-default session lasts
   (`tools/loom2v/gen_diag.v:1231-1235`), and the routed-DoIP hold on edge, while a DoIP exchange
-  routed to zone_a is in flight (`tools/loom2v/gen_nm.v:332`).
+  routed to zone_a is in flight (`tools/loom2v/gen_nm.v:350`).
 - NM-gated transmission: a node in `bus_sleep` sends nothing on its NM bus but its NM frames
   (`tools/loom2v/gen.v:3380-3414`; [nm.md](nm.md), "NM-gated transmission"; REQ-COM-007, draft).
 - The power master: `ecu/power` decides the mode (the transitions, the after-run, the comfort time),
   and sysnode's PowerMaster FB sends it as PowerMode 0x110 on compute, its start value ParkedAwake.
   It has no inputs yet, so it reads ParkedAwake for the after-run after a reset, then ParkedSleep.
+  sysnode's power demand (`nm_demand = "PowerMode"`, [nm.md](nm.md)) requests both networks while
+  the mode is not ParkedSleep and releases both once it is; the shell's `nm req` on sysnode still
+  keeps them up in ParkedSleep, as an operator's override.
 - No ignition, door or lock signal in system_full. No low-power mode on any MCU
   ([lifecycle.md](lifecycle.md), "Sleep and wake today").
 
@@ -253,7 +256,7 @@ without a driver; S11 to S13 are faults.
 ![Find my car through the tcu](vehicle-power-find-my-car.drawio.svg)
 
 Today domain reads RemoteRequest and does not act on it (`nodes/domain/ecu.toml:3-4`), and edge is
-awake anyway because zone_a and sysnode request it from boot.
+awake anyway because zone_a requests it from boot.
 
 ### S6 Remote climate or remote unlock
 
@@ -274,7 +277,7 @@ awake anyway because zone_a and sysnode request it from boot.
   0x0E00 today (`system.toml`, sysnode), and one tester address holds one connection.
 - **Holds:** the tcu holds compute while leased. The diagnostic hold keeps compute up during
   sysnode's own programming session. zone_a is reached through the gateway, and that routed exchange
-  holds edge (`tools/loom2v/gen_nm.v:332`). domain is not routed over DoIP (sysnode's
+  holds edge (`tools/loom2v/gen_nm.v:350`). domain is not routed over DoIP (sysnode's
   `routes = ["zone_a"]`), so the tcu would flash it over CAN on compute, under its lease.
 - **End:** ParkedSleep after the last ECU resets into its new image. When sysnode itself is updated,
   the power master resets and starts again in ParkedAwake (the transitions table).
@@ -348,7 +351,7 @@ validated wakes. This matters only once step 4 exists.
 - **Start:** ParkedSleep decided, compute in `prepare_bus_sleep`. **Trigger:** the tcu wakes compute in
   the last 150 ms.
 - **Wakes:** compute: a request or a received NM frame in `prepare_bus_sleep` returns NM to
-  `repeat_message` (`comm/nm/nm.v:90-114`).
+  `repeat_message` (`comm/nm/nm.v:101-125`).
 - **Holds:** the tcu (lease). The master leaves ParkedSleep for ParkedAwake (SYS-REQ-PWR-022, 023).
 - **End:** as S5. **Bench:** blobly_net times the NM frame of node 0x14 into the 150 ms window.
 
@@ -422,16 +425,15 @@ the repeat-message bit (`comm/nm/frame.v:75-86`).
 
 **The answer table B proposes to Q1.** No node requests its network from boot. Each requests it only
 while table B gives it a reason, and the power master requests what the mode needs. This needs a way
-for an FB (or a generated rule over `PowerMode`) to request and release NM at run time. Today the only
-requests are the boot request and the shell's `nm req`, and the only holds are the diagnostic hold and
-the routed-DoIP hold (`tools/loom2v/gen_nm.v:267-280`, `:332` and `:360-379`;
-`tools/loom2v/gen_diag.v:1235`).
+for an FB (or a generated rule over `PowerMode`) to request and release NM at run time. The master's
+exists: its demand requests every network while the mode is not ParkedSleep ([nm.md](nm.md),
+`demand`). The other nodes have only the boot request and the shell's `nm req`.
 
 ## The gateway: coordinating sleep across compute and edge
 
 **Today.** sysnode runs one NM instance per cluster: `[nm]` on compute and a `[[nm_bus]]` on edge, both
-as node 0x11 ([nm.md](nm.md), "A gateway on several clusters"). Both are requested from boot, and
-`nm req` / `nm rel` act on both. A route onto a bus waits for that bus's instance to be awake and never
+as node 0x11 ([nm.md](nm.md), "A gateway on several clusters"). Both are requested while PowerMode is
+not ParkedSleep, and `nm req` / `nm rel` act on both. A route onto a bus waits for that bus's instance to be awake and never
 wakes it. A DoIP exchange routed to zone_a holds edge. Sleep is not bridged: waking one cluster does
 not wake the other.
 
@@ -467,7 +469,7 @@ one network carries functions that wake separately. Whether it is in scope is Q4
 compute and edge both use `msg_cycle_ms` 1000 and `timeout_ms` 3000 (`system.toml`, `[bus.*.nm]`);
 `repeat_ms` 200 and `wait_sleep_ms` 150 are system.toml's defaults (`tools/cfgschema/system.v:40-41`).
 A node in `ready_sleep` counts the timeout from the last NM frame on the bus, its own included, then
-spends `wait_sleep_ms` in `prepare_bus_sleep` (`comm/nm/nm.v:134-156`). In `repeat_message` a node
+spends `wait_sleep_ms` in `prepare_bus_sleep` (`comm/nm/nm.v:145-167`). In `repeat_message` a node
 sends on entry and then every `msg_cycle_ms`, so a release during `repeat_message` can be followed by
 one more NM frame up to `repeat_ms` later, but only where `repeat_ms` exceeds `msg_cycle_ms`. With
 system_full's timings it cannot, so a network is silent at most 3.15 s after the last demand ends. The
@@ -483,15 +485,15 @@ deliberately: NM gating has one edge, `bus_sleep`.
 
 | piece | exists | needs |
 |---|---|---|
-| `comm/nm` | the state machine; `request`, `release`, `hold`; the CBV with the active wake-up and ready-to-sleep bits; PN bits carried | a requester of its own for the mode's demand, beside the shell's `requested` and the diagnostic `held`, which the diagnostic hold rewrites every pass (`comm/nm/nm.v:31-35`, `tools/loom2v/gen_diag.v:1231-1236`); per remote node, whether it requests and when it was heard (table C, Q3 a); the active waker's source id kept for the wake record; PN filtering if Q3 picks (c) |
-| generated NM | `[nm]` and `[[nm_bus]]`, a boot request (default true), `nm req/rel` on a shell | `request = false` per node where table B says so; a run-time request from an FB on EVERY node, not only the master: a node's frames are NM-gated, so an input node (zone_a's AccessRequest, domain's StartRequest) must wake its own network before it can send; a shell, or another release path, on zone_a |
+| `comm/nm` | the state machine; `request`, `release`, `hold` and the power `demand`, three requesters none of which overrides another; the CBV with the active wake-up and ready-to-sleep bits; PN bits carried | per remote node, whether it requests and when it was heard (table C, Q3 a); the active waker's source id kept for the wake record; PN filtering if Q3 picks (c) |
+| generated NM | `[nm]` and `[[nm_bus]]`, a boot request (default true), `nm req/rel` on a shell; `[nm] demand` (system.toml `nm_demand`): every instance requested while an FB-sent signal is not 0, sysnode's by PowerMode | a demand per network (tables B and C), which replaces "not 0 is every network" once the master has inputs; `request = false` per node where table B says so; a run-time request from an FB on EVERY node, not only the master: a node's frames are NM-gated, so an input node (zone_a's AccessRequest, domain's StartRequest) must wake its own network before it can send; a shell, or another release path, on zone_a |
 | ECU manager, lifecycle step 3 | planned: `network_busy = g_nm.awake()`, `diag_active` ([lifecycle.md](lifecycle.md)) | on a gateway, `network_busy` from every NM instance, since edge can be awake while compute sleeps (S1, A4b); the `wakeup` flag fed from the recorded wake source; a record of reaching Sleep, read after the next wake |
 | low power, lifecycle step 4 | planned: H735/H723 Stop mode with a CAN wake, then the H755 | wake validation (S12); an RTC or LPTIM wake for the timer (S10) |
 | gateway coordination | one NM instance per cluster; routes wait for their bus; a routed DoIP exchange holds edge | demand per reason (tables B and C); release of both networks together; the keepers per network (SYS-REQ-PWR-020); a gateway's own CAN signals off its primary bus: a gateway FB reads and writes CAN system signals on its primary bus, compute, where its comm thread runs (`[telemetry].bus`), and nowhere else (`tools/sysmodel/checks.v`), since the comm thread sends and receives an FB's signal on that bus only (`tools/loom2v/gen.v:4814-4817`, `:4882-4886`). PowerModeE and AccessRequest need it lifted for edge, sent and received on edge's channel and gated by edge's NM instance |
 | power master | `ecu/power`: the modes, the after-run, the comfort time; sysnode's PowerMaster FB sending PowerMode on compute | the inputs; PowerModeE; the wake record and a DID to read it; PowerStatus on tel |
 | receivers | nothing | each node's rule for the mode (what it does in each mode, and when the frame is lost, Q7); telem holding its events in ParkedSleep (Q6 a), which no generated code can do today; domain stating that it needs edge, if Q3 picks (b) |
 | DoIP | diagnostic power mode (0x4003) always answered "ready" (`comm/doip/doip.v:684-688`) | an answer per mode (Q11); a tester address for the tcu (S7) |
-| tcu daemon | planned (designed outside this repository): to send RemoteRequest 0x121 and read HeadlightStateFrame_C 0x136 as NM node 0x14 (`system.toml`, node `tcu`, `built = false`) | an active NM request only while a client holds a lease; no frame on compute, RemoteRequest included, while its NM is in `bus_sleep`; its NM wake before a new token; 8-byte NM frames, since `comm/nm_can` drops shorter ones (`comm/nm_can/module.v:51-61`) |
+| tcu daemon | planned (designed outside this repository): to send RemoteRequest 0x121 and read HeadlightStateFrame_C 0x136 as NM node 0x14 (`system.toml`, node `tcu`, `built = false`) | an active NM request only while a client holds a lease; no frame on compute, RemoteRequest included, while its NM is in `bus_sleep`; its NM wake before a new token; 8-byte NM frames, since `comm/nm_can` drops shorter ones (`comm/nm_can/module.v:52-62`) |
 | blobly_net | reads NM per wire (state, keepers, who woke the bus); simulates an NM node it can release and request | the system sleep test below; an NM frame with the active wake-up bit for a simulated node (its control bit vector is always 0x00 today) |
 
 ## The system-level sleep test (planned)
@@ -598,7 +600,7 @@ one, a node that kept Comfort keeps requesting its network if the master stops s
 **Q9. What does the tcu's NM send on a passive wake?** Decided: it requests compute only while a
 client holds a lease and otherwise joins passively. Open: whether a passive wake sends a
 repeat-message frame, as comm/nm does (with system_full's timings one frame, since `repeat_ms` 200 is
-under `msg_cycle_ms` 1000; `comm/nm/nm.v:118-126`), and whether it uses system.toml's NM timings. Its
+under `msg_cycle_ms` 1000; `comm/nm/nm.v:129-137`), and whether it uses system.toml's NM timings. Its
 frames must be 8 bytes either way.
 
 **Q10. Where are the door and the start button?** zone_a's B1 (PC13) already forces SteeringAngle

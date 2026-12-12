@@ -176,6 +176,9 @@ fn check_dissolved_nodes(s System) []Issue {
 				msg:      'node "${n.name}": nm 0x${n.nm.hex()} exceeds 0x${nm_key.max:x} — the NM node id is ${nm_key.min}..${nm_key.max}'
 			}
 		}
+		if n.nm_demand != '' {
+			issues << nm_demand_issues(s, n)
+		}
 		if n.built_bad {
 			issues << Issue{
 				severity: .error
@@ -451,6 +454,32 @@ fn node_has_external(s System, n Node) bool {
 // can_bus_name: the node's first non-someip bus, or buses[0] if it has none. A segment carries
 // no NM, no telemetry and no comm thread, so every CAN-side rule must be judged against the CAN
 // bus regardless of the order the buses were declared in.
+// nm_demand_issues: why a node's nm_demand would request nothing — it needs an NM member built
+// here, on a bus with an NM cluster, demanding by a CAN signal it produces
+fn nm_demand_issues(s System, n Node) []Issue {
+	pre := 'node "${n.name}": nm_demand "${n.nm_demand}"'
+	mut why := []string{}
+	if !n.has_nm_alloc {
+		why << 'needs `nm` — a node that is no NM member has no network to request'
+	} else if b := s.bus_by_name(can_bus_name(s, n)) {
+		if !b.has_nm_cluster {
+			why << 'needs an NM cluster on bus "${b.name}" — without one the node\'s [nm] is disabled'
+		}
+	}
+	if n.has_built && !n.built {
+		why << 'is lowered into an image built here, and nothing here builds this node (built = false)'
+	}
+	if !s.signals.any(it.name == n.nm_demand && it.producer == n.name
+		&& (s.bus_by_name(it.bus) or { Bus{} }).kind != 'someip') {
+		why << 'is not a CAN [[signal]] this node produces — the demand is read from the cell its FB writes'
+	}
+	return why.map(Issue{
+		severity: .error
+		req:      'REQ-TOPO-004'
+		msg:      '${pre} ${it}'
+	})
+}
+
 fn can_bus_name(s System, n Node) string {
 	for bn in n.buses {
 		bus := s.bus_by_name(bn) or { continue }
@@ -3574,6 +3603,13 @@ fn check_composed_unlowered(s System) []Issue {
 				severity: .error
 				req:      'REQ-TOPO-005'
 				msg:      'node "${n.name}": endpoint `someip` is read by sysgen, which runs only on a dissolved system (one declaring signals, routes, frames or endpoints) — a composed segment member authors its own [someip]'
+			}
+		}
+		if n.nm_demand != '' {
+			issues << Issue{
+				severity: .error
+				req:      'REQ-TOPO-004'
+				msg:      'node "${n.name}": `nm_demand` on a [[node]] is lowered by sysgen, which runs only on a dissolved system (one declaring signals, routes, frames or endpoints) — in a composed system author [nm] demand in the node\'s ecu.toml'
 			}
 		}
 		if n.has_built {

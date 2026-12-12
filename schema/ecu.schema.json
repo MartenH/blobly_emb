@@ -117,6 +117,7 @@
         "node": {"type": "integer", "minimum": 0, "maximum": 255, "description": "this ECU's NM source node id (required when NM is generated)"},
         "pn": {"type": "integer", "default": 0, "description": "the partial networks this node requests (bitmask) Default: 0."},
         "request": {"type": "boolean", "default": true, "description": "request the bus from boot Default: true."},
+        "demand": {"type": "string", "description": "a CAN signal an FB of this node sends: while its value is not 0 (or before its first publish) every NM instance of the node is requested; replaces the boot request"},
         "msg_cycle_ms": {"type": "integer", "default": 100, "description": "the NM message period while awake (ms) Default: 100."},
         "timeout_ms": {"type": "integer", "default": 300, "description": "the NM timeout (ms) Default: 300."},
         "repeat_ms": {"type": "integer", "default": 200, "description": "the repeat-message phase after a wake (ms) Default: 200."},
