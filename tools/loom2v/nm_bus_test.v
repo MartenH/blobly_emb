@@ -161,7 +161,9 @@ fn test_a_demand_requests_every_instance_from_its_signal() {
 		assert d >= 0 && d < p, v
 	}
 	assert tx.contains('g_nm_can1.hold(t1, g_droute.active_bus() == 1)')
-	assert !nm_module_init(m).join('\n').contains('.request(')
+	init := nm_module_init(m).join('\n')
+	assert !init.contains('.request(')
+	assert init.contains('g_nm.demand(C.board_now_us(), true)') && init.contains('g_nm_can1.demand(C.board_now_us(), true)')
 	assert nm_demand_refusal(m, {
 		'PowerMode': true
 	}) == ''

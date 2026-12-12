@@ -4800,10 +4800,35 @@ fn test_built_is_refused_in_a_composed_system() {
 	assert issue_msgs(validate_system(s)).any(it.contains('`built` is read only on a dissolved system'))
 }
 
-fn test_nm_demand_needs_nm() {
+// sysnode demanding by Speed, which it produces on compute, a bus with an NM cluster
+fn demand_system() System {
 	mut s := clean_system()
+	s.buses[0].has_nm_cluster = true
+	s.signals << SysSignal{
+		name:     'Speed'
+		producer: 'sysnode'
+		bus:      'compute'
+	}
 	s.nodes[0].nm_demand = 'Speed'
+	return s
+}
+
+fn test_nm_demand_is_a_signal_of_an_nm_member_built_here() {
+	s := demand_system()
+	assert nm_demand_issues(s, s.nodes[0]) == []
 	assert !check_dissolved_nodes(s).any(it.msg.contains('nm_demand'))
-	s.nodes[0].has_nm_alloc = false
-	assert check_dissolved_nodes(s).any(it.msg.contains('nm_demand "Speed" needs `nm`'))
+	assert check_composed_unlowered(s).any(it.msg.contains('`nm_demand` on a [[node]] is lowered by sysgen'))
+	mut d := demand_system()
+	d.nodes[0].nm_demand = 'Rpm'
+	assert nm_demand_issues(d, d.nodes[0])[0].msg.contains('is not a CAN [[signal]] this node produces')
+	d = demand_system()
+	d.nodes[0].has_nm_alloc = false
+	assert nm_demand_issues(d, d.nodes[0])[0].msg.contains('needs `nm`')
+	d = demand_system()
+	d.buses[0].has_nm_cluster = false
+	assert nm_demand_issues(d, d.nodes[0])[0].msg.contains('needs an NM cluster on bus "compute"')
+	d = demand_system()
+	d.nodes[0].has_built = true
+	d.nodes[0].built = false
+	assert nm_demand_issues(d, d.nodes[0])[0].msg.contains('built = false')
 }

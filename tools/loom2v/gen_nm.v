@@ -268,7 +268,9 @@ fn nm_module_init(m Model) []string {
 	g << '\t\trepeat_us:     ${u64(m.nm.repeat_ms) * 1000}'
 	g << '\t\twait_sleep_us: ${u64(m.nm.wait_ms) * 1000}'
 	g << '\t})'
-	if m.nm.request && m.nm.demand == '' {
+	if m.nm.demand != '' {
+		g << '\tg_nm.demand(C.board_now_us(), true) // [nm] demand: requested until ${m.nm.demand} is published'
+	} else if m.nm.request {
 		g << "\tg_nm.request(C.board_now_us()) // this ECU's COM needs the bus from boot ([nm] request)"
 	}
 	for b in m.nm.buses {
@@ -279,7 +281,9 @@ fn nm_module_init(m Model) []string {
 		g << '\t\trepeat_us:     ${u64(b.repeat_ms) * 1000}'
 		g << '\t\twait_sleep_us: ${u64(b.wait_ms) * 1000}'
 		g << '\t})'
-		if b.request && m.nm.demand == '' {
+		if m.nm.demand != '' {
+			g << '\t${v}.demand(C.board_now_us(), true)'
+		} else if b.request {
 			g << '\t${v}.request(C.board_now_us())'
 		}
 	}
