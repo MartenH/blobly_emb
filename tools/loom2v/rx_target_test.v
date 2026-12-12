@@ -655,7 +655,7 @@ fn test_a_demand_on_an_internal_signal() {
 		return dbc
 	})
 	assert code == 0, out
-	assert glue.contains('u32(outp.load_cmd.iters), u32(0)) // [nm] demand'), glue
+	assert glue.contains('if outp.load_cmd.iters != 0 { u32(1) } else { u32(0) }, u32(0)) // [nm] demand'), glue
 	assert glue.contains('&nd_a, &nd_b) != 0 && nd_a != 0 // [nm] demand: LoadCmd not 0, its start value 0 until published'), glue
 	assert !glue.contains('g_nm.demand(C.board_now_us(), true)') && !glue.contains('g_nm.request(C.board_now_us()) // this ECU'), glue
 	c2, o2, _ := rt_generate_dbc('nm_rx_demand', fn (src string) string {

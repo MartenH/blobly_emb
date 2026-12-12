@@ -193,3 +193,37 @@ fn test_a_demand_requests_every_instance_from_its_signal() {
 		'PowerMode': true
 	}).contains('needs the comm thread')
 }
+
+fn test_a_demand_has_one_owner_writer_thread() {
+	p := PartMap{
+		external: {
+			'sat': true
+		}
+	}
+	one := [FbRW{
+		name:   'A'
+		thread: 't1'
+		writes: ['D']
+	}, FbRW{
+		name:   'B'
+		thread: 't1'
+		writes: ['D']
+	}]
+	assert nm_demand_owned(one, p, 'D')
+	assert !nm_demand_owned(one, p, 'E')
+	mut two := one.clone()
+	two << FbRW{
+		name:   'C'
+		thread: 't2'
+		writes: ['D']
+	}
+	assert !nm_demand_owned(two, p, 'D')
+	mut sat := one.clone()
+	sat << FbRW{
+		name:   'S'
+		part:   'sat'
+		thread: 'ts'
+		writes: ['D']
+	}
+	assert !nm_demand_owned(sat, p, 'D')
+}

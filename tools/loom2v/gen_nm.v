@@ -399,9 +399,27 @@ fn nm_demand_refusal(m Model, comm_thread bool, cells map[string]bool) string {
 		return 'loom2v: [nm] demand "${m.nm.demand}" needs the comm thread, which runs NM — this image has none'
 	}
 	if m.nm.demand !in cells {
-		return 'loom2v: [nm] demand "${m.nm.demand}" is neither a CAN signal an FB on the comm thread\'s core sends nor a node-internal signal an FB there writes — the demand is read from the IOC cell that FB writes (a satellite core\'s is not one, nor a persisted signal\'s)'
+		return 'loom2v: [nm] demand "${m.nm.demand}" is neither a CAN signal an FB on the comm thread\'s core sends nor a node-internal signal one thread there writes — the demand is read from the IOC cell that FB writes (a satellite core\'s is not one, nor a persisted signal\'s, nor one two threads write)'
 	}
 	return ''
+}
+
+// nm_demand_owned: the demand is written by FBs on exactly one owner thread and by no satellite FB,
+// so its IOC cell has the one producer it allows.
+fn nm_demand_owned(fbs []FbRW, p PartMap, sig string) bool {
+	mut threads := []string{}
+	for fb in fbs {
+		if sig !in fb.writes {
+			continue
+		}
+		if p.external[fb.part] or { false } {
+			return false
+		}
+		if fb.thread !in threads {
+			threads << fb.thread
+		}
+	}
+	return threads.len == 1
 }
 
 fn nm_manifest_frames(m Model) []string {

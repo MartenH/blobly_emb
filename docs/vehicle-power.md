@@ -16,16 +16,17 @@ part (its modes, its flushes, its network management) is in [lifecycle.md](lifec
 What exists today:
 
 - NM per bus: one cluster on compute and one on edge. sysnode requests compute and edge by the mode
-  (below); domain requests compute and zone_a edge by the mode they receive, as table B says. No
-  node requests a network from boot ([nm.md](nm.md), `demand`), so the car sleeps after the
-  master's after-run unless something wakes it.
+  (below), from power-on, since its start mode is ParkedAwake; domain requests compute and zone_a
+  edge by the mode they receive, as table B says, and nothing before they receive one
+  ([nm.md](nm.md), `demand`). So the car sleeps after the master's after-run unless something
+  wakes it.
 - `nm req` / `nm rel` on the shells of sysnode and domain. zone_a has no shell.
 - Two holds, which wake and keep a network up as a request does (`comm/nm/nm.v:79-95`): the
   diagnostic hold, while an exchange is in flight or a non-default session lasts
   (`tools/loom2v/gen_diag.v:1231-1235`), and the routed-DoIP hold on edge, while a DoIP exchange
   routed to zone_a is in flight (`tools/loom2v/gen_nm.v:364`).
 - NM-gated transmission: a node in `bus_sleep` sends nothing on its NM bus but its NM frames
-  (`tools/loom2v/gen.v:3397-3439`; [nm.md](nm.md), "NM-gated transmission"; REQ-COM-007, draft).
+  (`tools/loom2v/gen.v:3399-3441`; [nm.md](nm.md), "NM-gated transmission"; REQ-COM-007, draft).
 - The power master: `ecu/power` decides the mode (the transitions, the after-run, the comfort time),
   and sysnode's PowerMaster FB sends it as PowerMode 0x110 on compute and PowerModeE 0x112 on edge,
   each with the start value ParkedAwake.
@@ -149,7 +150,7 @@ from that frame and never derives it from other signals (SYS-REQ-PWR-007).
 
 - It is sent every 100 ms on each CAN network that is awake, in every mode, ParkedSleep included,
   and a new mode is on the wire within 120 ms of the change (SYS-REQ-PWR-005): the comm thread sends
-  an FB's CAN signal cyclically and in no other mode (`tools/loom2v/gen.v:4861-4866`), so a change
+  an FB's CAN signal cyclically and in no other mode (`tools/loom2v/gen.v:4864-4869`), so a change
   waits for the next cycle, plus the FB's period and the comm thread's pass. NM gating stops it at `bus_sleep`, as it stops every
   other frame.
 - It is not an NM frame and keeps no network awake. This is a property of the design, not a
@@ -182,7 +183,7 @@ signals are on its comm thread's channels").
 A request is a count, not a level. The master reads its inputs on its period and a received signal
 keeps only its latest value, so a press shorter than that period would be missed as a level, and two
 equal requests in a row would look like one. A request is a change of the count. A frame carries
-one 32-bit field because that is what the comm thread sends from an FB (`tools/loom2v/gen.v:4844-4850`).
+one 32-bit field because that is what the comm thread sends from an FB (`tools/loom2v/gen.v:4847-4853`).
 
 The master reads a count only while its sender is heard, and what a silence (the sender's network
 asleep, its frame timed out) does to the last count depends on whether the request wakes a network
@@ -443,8 +444,9 @@ Ending *remote* on the tcu's ready-to-sleep bit needs comm/nm to keep, per remot
 last NM frame requested the network and when it was heard. Today `on_frame` keeps only the PN mask and
 the repeat-message bit (`comm/nm/frame.v:75-86`).
 
-**Table B's answer to Q1.** No node requests its network from boot. Each requests it only while
-table B gives it a reason, and the power master requests what the mode needs. Each node's request is
+**Table B's answer to Q1.** No participant requests its network from boot. Each requests it only
+while table B gives it a reason, and the power master requests what the mode needs, from power-on
+by its start mode, ParkedAwake, until its after-run ends in ParkedSleep. Each node's request is
 its NM `demand` ([nm.md](nm.md)): the master's requests every network while the mode is not
 ParkedSleep; domain's and zone_a's is a node-internal signal, `NmDemand`, that an FB writes from the
 mode it receives by its role (`ecu/power`, `Role.needs`): domain's PowertrainCtrl requests compute in
@@ -620,9 +622,9 @@ an NM frame with the Car Wake Up bit.
 Options: (a) the PowerStatus event carries the mode, and telem and sysnode hold their cyclic events in
 ParkedSleep (proposed); (b) UDP NM on tel (`comm/nm_udp`), as its own phase; (c) tel never sleeps on
 the bench. SYS-REQ-PWR-006 and 025 assume (a) or (b). Under (a) a SOME/IP event has one receiver in
-system.toml (`tools/sysmodel/checks.v:2878-2894`), so the bench tester and telem each need an event
+system.toml (`tools/sysmodel/checks.v:2879-2895`), so the bench tester and telem each need an event
 of their own, and telem, whose shell is served to the tester, may not take a second partner today
-(`checks.v:2922-2932`).
+(`checks.v:2923-2933`).
 
 **Q7. What does a node do when the mode frame stops?** Options: hold the last mode for three cycles,
 then (a) treat the car as ParkedAwake, or (b) keep the last mode while its own network is awake. A
