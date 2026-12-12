@@ -12,7 +12,8 @@ import driver.can
 // The state machine (comm/nm) is transport-agnostic; this file only packs/unpacks the 8-byte
 // PDU onto CAN frames. Application demand arrives via request()/release() — direct calls on
 // the comm thread that owns the module: at boot when `request` in `[nm]` (or the instance's
-// `[[nm_bus]]`) says so, and the shell's `nm req|rel`. No other thread calls them.
+// `[[nm_bus]]`) says so, and the shell's `nm req|rel`. A platform service holds the bus with
+// hold(), and the node's power demand ([nm] demand) with demand(). No other thread calls them.
 pub const endpoints = [
 	com.Endpoint{
 		name:  'peers'
@@ -89,6 +90,10 @@ pub fn (mut m NmModule) release() {
 // of the application's request and release.
 pub fn (mut m NmModule) hold(now u64, on bool) {
 	m.sm.hold(now, on)
+}
+
+pub fn (mut m NmModule) demand(now u64, on bool) {
+	m.sm.demand(now, on)
 }
 
 // awake reports whether the network is up (anything but bus_sleep) — the

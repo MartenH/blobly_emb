@@ -33,6 +33,9 @@ pub mut:
 	// a platform service needs the bus (the diagnostic server mid-exchange): a request of its own,
 	// so neither the application's request nor its release touches it
 	held bool
+	// the node's power demand ([nm] demand): a request of its own, set every comm pass, which
+	// neither the application's release nor a hold touches
+	demanded bool
 	active_woke    bool // did WE wake the network (local request) vs passively (rx)?
 	// per remote node, its latest partial-network request (replaced, not OR-ed,
 	// and expired when the node goes silent) — see frame.v.
@@ -74,17 +77,25 @@ pub fn (mut n Nm) request(now u64) {
 // hold: a platform service needs the bus awake while `on` — the diagnostic server with an
 // exchange in flight or a non-default session, as a diagnostic session keeps an ECU's network up.
 pub fn (mut n Nm) hold(now u64, on bool) {
-	if on && !n.held {
-		n.held = true
+	n.held = n.level(now, n.held, on)
+}
+
+// demand: the node's power demand needs the bus while `on`.
+pub fn (mut n Nm) demand(now u64, on bool) {
+	n.demanded = n.level(now, n.demanded, on)
+}
+
+// level: a requester that is set while `on`; it wakes the bus as it rises.
+fn (mut n Nm) level(now u64, was bool, on bool) bool {
+	if on && !was {
 		n.wake_for_request(now)
-	} else if !on {
-		n.held = false
 	}
+	return on
 }
 
 // wanted: somebody on this node needs the bus.
 fn (n Nm) wanted() bool {
-	return n.requested || n.held
+	return n.requested || n.held || n.demanded
 }
 
 fn (mut n Nm) wake_for_request(now u64) {

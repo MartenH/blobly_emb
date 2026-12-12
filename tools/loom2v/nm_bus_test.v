@@ -67,10 +67,11 @@ fn test_the_instance_reads_and_sends_on_its_bus() {
 	assert rx.contains('g_nm_can1.on_peers(C.board_now_us(), *rx)')
 	assert nm_bus_rx_arm(m, 'can2') == []
 	assert nm_bus_rx_arm(m, 'can0') == [] // [nm]'s own arm is in the telemetry bus's drain
-	tx := nm_produce_drain(m).join('\n')
+	tx := nm_produce_drain(m, -1).join('\n')
 	assert tx.contains('for ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {')
 	assert tx.contains('for ch_can1.tx_ready() && g_nm_can1.produce(t1, mut nm_txf) {')
 	assert !tx.contains('g_nm_can1.hold') // no routed exchange on can1
+	assert !tx.contains('demand')
 	assert nm_module_globals(m).join('\n').contains('g_nm_can1 nm_can.NmModule')
 	init := nm_module_init(m).join('\n')
 	assert init.contains('g_nm_can1.init(u8(0x11), u32(0x611), u64(0), nm.Timings{')
@@ -101,7 +102,7 @@ fn test_a_routed_exchange_holds_the_instance_up() {
 			rx_id: 0x7C8
 		}]
 	}
-	tx := nm_produce_drain(m).join('\n')
+	tx := nm_produce_drain(m, -1).join('\n')
 	hold := tx.index('g_nm_can1.hold(t1, g_droute.active_bus() == 1)') or { -1 }
 	produce := tx.index('g_nm_can1.produce(') or { -1 }
 	assert hold >= 0 && hold < produce // held before the tick that announces the wake
@@ -137,4 +138,34 @@ fn test_an_instance_is_refused_what_its_receivers_would_misread() {
 	m = two_cluster_gateway()
 	m.nm.buses[0].bus = 'can0'
 	assert nm_buses_refusal(m).contains('is the telemetry bus')
+}
+
+// [nm] demand: every instance is requested while the signal is not 0, in place of the boot request
+fn test_a_demand_requests_every_instance_from_its_signal() {
+	mut m := two_cluster_gateway()
+	m.nm.demand = 'PowerMode'
+	m.doip = DoipCfg{
+		on:     true
+		routes: [DoipRoute{
+			node:  'zone'
+			bus:   'can1'
+			tx_id: 0x7C0
+			rx_id: 0x7C8
+		}]
+	}
+	tx := nm_produce_drain(m, 3).join('\n')
+	assert tx.contains('nm_demand := C.ioc_get_ever(3, &nd_a, &nd_b) == 0 || nd_a != 0')
+	for v in ['g_nm', 'g_nm_can1'] {
+		d := tx.index('${v}.demand(t1, nm_demand)') or { -1 }
+		p := tx.index('${v}.produce(') or { -1 }
+		assert d >= 0 && d < p, v
+	}
+	assert tx.contains('g_nm_can1.hold(t1, g_droute.active_bus() == 1)')
+	assert !nm_module_init(m).join('\n').contains('.request(')
+	assert nm_demand_refusal(m, {
+		'PowerMode': true
+	}) == ''
+	assert nm_demand_refusal(m, {
+		'Other': true
+	}).contains('[nm] demand "PowerMode" is not a CAN signal an FB of this node sends')
 }

@@ -14,8 +14,8 @@ part (its modes, its flushes, its network management) is in [lifecycle.md](lifec
 
 What exists today:
 
-- NM per bus: one cluster on compute and one on edge, each node requesting its network from boot
-  ([nm.md](nm.md); `tools/loom2v/gen_nm.v:267-280`).
+- NM per bus: one cluster on compute and one on edge. domain and zone_a request their network from
+  boot ([nm.md](nm.md)); sysnode requests compute and edge by the mode (below).
 - `nm req` / `nm rel` on the shells of sysnode and domain. zone_a has no shell.
 - Two holds, which wake and keep a network up as a request does (`comm/nm/nm.v:76-83`): the
   diagnostic hold, while an exchange is in flight or a non-default session lasts
@@ -26,6 +26,9 @@ What exists today:
 - The power master: `ecu/power` decides the mode (the transitions, the after-run, the comfort time),
   and sysnode's PowerMaster FB sends it as PowerMode 0x110 on compute, its start value ParkedAwake.
   It has no inputs yet, so it reads ParkedAwake for the after-run after a reset, then ParkedSleep.
+  sysnode's power demand (`nm_demand = "PowerMode"`, [nm.md](nm.md)) requests both networks while
+  the mode is not ParkedSleep and releases both once it is; the shell's `nm req` on sysnode still
+  keeps them up in ParkedSleep, as an operator's override.
 - No ignition, door or lock signal in system_full. No low-power mode on any MCU
   ([lifecycle.md](lifecycle.md), "Sleep and wake today").
 
@@ -253,7 +256,7 @@ without a driver; S11 to S13 are faults.
 ![Find my car through the tcu](vehicle-power-find-my-car.drawio.svg)
 
 Today domain reads RemoteRequest and does not act on it (`nodes/domain/ecu.toml:3-4`), and edge is
-awake anyway because zone_a and sysnode request it from boot.
+awake anyway because zone_a requests it from boot.
 
 ### S6 Remote climate or remote unlock
 
@@ -422,16 +425,15 @@ the repeat-message bit (`comm/nm/frame.v:75-86`).
 
 **The answer table B proposes to Q1.** No node requests its network from boot. Each requests it only
 while table B gives it a reason, and the power master requests what the mode needs. This needs a way
-for an FB (or a generated rule over `PowerMode`) to request and release NM at run time. Today the only
-requests are the boot request and the shell's `nm req`, and the only holds are the diagnostic hold and
-the routed-DoIP hold (`tools/loom2v/gen_nm.v:267-280`, `:332` and `:360-379`;
-`tools/loom2v/gen_diag.v:1235`).
+for an FB (or a generated rule over `PowerMode`) to request and release NM at run time. The master's
+exists: its demand requests every network while the mode is not ParkedSleep ([nm.md](nm.md),
+`demand`). The other nodes have only the boot request and the shell's `nm req`.
 
 ## The gateway: coordinating sleep across compute and edge
 
 **Today.** sysnode runs one NM instance per cluster: `[nm]` on compute and a `[[nm_bus]]` on edge, both
-as node 0x11 ([nm.md](nm.md), "A gateway on several clusters"). Both are requested from boot, and
-`nm req` / `nm rel` act on both. A route onto a bus waits for that bus's instance to be awake and never
+as node 0x11 ([nm.md](nm.md), "A gateway on several clusters"). Both are requested while PowerMode is
+not ParkedSleep, and `nm req` / `nm rel` act on both. A route onto a bus waits for that bus's instance to be awake and never
 wakes it. A DoIP exchange routed to zone_a holds edge. Sleep is not bridged: waking one cluster does
 not wake the other.
 
@@ -483,8 +485,8 @@ deliberately: NM gating has one edge, `bus_sleep`.
 
 | piece | exists | needs |
 |---|---|---|
-| `comm/nm` | the state machine; `request`, `release`, `hold`; the CBV with the active wake-up and ready-to-sleep bits; PN bits carried | a requester of its own for the mode's demand, beside the shell's `requested` and the diagnostic `held`, which the diagnostic hold rewrites every pass (`comm/nm/nm.v:31-35`, `tools/loom2v/gen_diag.v:1231-1236`); per remote node, whether it requests and when it was heard (table C, Q3 a); the active waker's source id kept for the wake record; PN filtering if Q3 picks (c) |
-| generated NM | `[nm]` and `[[nm_bus]]`, a boot request (default true), `nm req/rel` on a shell | `request = false` per node where table B says so; a run-time request from an FB on EVERY node, not only the master: a node's frames are NM-gated, so an input node (zone_a's AccessRequest, domain's StartRequest) must wake its own network before it can send; a shell, or another release path, on zone_a |
+| `comm/nm` | the state machine; `request`, `release`, `hold` and the power `demand`, three requesters none of which overrides another; the CBV with the active wake-up and ready-to-sleep bits; PN bits carried | per remote node, whether it requests and when it was heard (table C, Q3 a); the active waker's source id kept for the wake record; PN filtering if Q3 picks (c) |
+| generated NM | `[nm]` and `[[nm_bus]]`, a boot request (default true), `nm req/rel` on a shell; `[nm] demand` (system.toml `nm_demand`): every instance requested while an FB-sent signal is not 0, sysnode's by PowerMode | a demand per network (tables B and C), which replaces "not 0 is every network" once the master has inputs; `request = false` per node where table B says so; a run-time request from an FB on EVERY node, not only the master: a node's frames are NM-gated, so an input node (zone_a's AccessRequest, domain's StartRequest) must wake its own network before it can send; a shell, or another release path, on zone_a |
 | ECU manager, lifecycle step 3 | planned: `network_busy = g_nm.awake()`, `diag_active` ([lifecycle.md](lifecycle.md)) | on a gateway, `network_busy` from every NM instance, since edge can be awake while compute sleeps (S1, A4b); the `wakeup` flag fed from the recorded wake source; a record of reaching Sleep, read after the next wake |
 | low power, lifecycle step 4 | planned: H735/H723 Stop mode with a CAN wake, then the H755 | wake validation (S12); an RTC or LPTIM wake for the timer (S10) |
 | gateway coordination | one NM instance per cluster; routes wait for their bus; a routed DoIP exchange holds edge | demand per reason (tables B and C); release of both networks together; the keepers per network (SYS-REQ-PWR-020); a gateway's own CAN signals off its primary bus: a gateway FB reads and writes CAN system signals on its primary bus, compute, where its comm thread runs (`[telemetry].bus`), and nowhere else (`tools/sysmodel/checks.v`), since the comm thread sends and receives an FB's signal on that bus only (`tools/loom2v/gen.v:4814-4817`, `:4882-4886`). PowerModeE and AccessRequest need it lifted for edge, sent and received on edge's channel and gated by edge's NM instance |

@@ -3356,7 +3356,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 							// below reflects THIS pass's state — otherwise the producers get one
 							// free frame past the sleep boundary (codex on emb#135).
 							glue << diag_target_nm_hold(m)
-							glue << nm_produce_drain(m)
+							glue << nm_produce_drain(m, ioc_idx[m.nm.demand] or { -1 })
 						}
 						.cycle {
 							glue << fault_target_cycle(m, 't1', '\t\t')
@@ -4928,6 +4928,10 @@ fn main() {
 			}
 		}
 		validate_diag_live_dids(m, tx_cells)
+		nr := nm_demand_refusal(m, tx_cells)
+		if nr != '' {
+			panic(nr)
+		}
 		// [nvm]: each persistent signal stages through its own intra-core IOC
 		// cell (single-writer wait-free — the proven transport, reused).
 		for sname in m.nvm_names {

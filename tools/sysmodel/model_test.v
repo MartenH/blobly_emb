@@ -4799,3 +4799,11 @@ fn test_built_is_refused_in_a_composed_system() {
 	s.nodes[0].built = false
 	assert issue_msgs(validate_system(s)).any(it.contains('`built` is read only on a dissolved system'))
 }
+
+fn test_nm_demand_needs_nm() {
+	mut s := clean_system()
+	s.nodes[0].nm_demand = 'Speed'
+	assert !check_dissolved_nodes(s).any(it.msg.contains('nm_demand'))
+	s.nodes[0].has_nm_alloc = false
+	assert check_dissolved_nodes(s).any(it.msg.contains('nm_demand "Speed" needs `nm`'))
+}

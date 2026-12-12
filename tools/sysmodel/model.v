@@ -113,6 +113,7 @@ pub mut:
 	nm           u32  // NM node id allocated by system.toml (node id 0 is valid)
 	has_nm_alloc bool // whether [[node]] declared `nm` at all (0 != absent)
 	nm_alloc_ok  bool // whether the allocated `nm` is in loom2v's 0..255 range
+	nm_demand    string // [nm] demand: the signal whose value requests the node's networks
 	diag         Diag
 	trace        int
 	has_trace    bool // whether [[node]] declared `trace` (0 is a valid trace id)
@@ -706,6 +707,7 @@ pub fn parse_system(path string) !System {
 				has_nm_alloc: 'nm' in m
 				has_trace:    'trace' in m
 				nm_alloc_ok:  cfgschema.system.key('sys_node', 'nm').in_range(nm_raw)
+				nm_demand:    m_str(m, 'nm_demand')
 				trace:        m_int(m, 'trace')
 			}
 			if bv := m['built'] {

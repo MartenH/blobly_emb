@@ -176,6 +176,13 @@ fn check_dissolved_nodes(s System) []Issue {
 				msg:      'node "${n.name}": nm 0x${n.nm.hex()} exceeds 0x${nm_key.max:x} — the NM node id is ${nm_key.min}..${nm_key.max}'
 			}
 		}
+		if n.nm_demand != '' && !n.has_nm_alloc {
+			issues << Issue{
+				severity: .error
+				req:      'REQ-TOPO-004'
+				msg:      'node "${n.name}": nm_demand "${n.nm_demand}" needs `nm` — a node that is no NM member has no network to request'
+			}
+		}
 		if n.built_bad {
 			issues << Issue{
 				severity: .error
