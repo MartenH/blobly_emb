@@ -165,3 +165,28 @@ fn test_an_unknown_display_key_is_refused() {
 	code, out, _, _ := gen_display('key', false, '\n[display]\nui = "screen.c"\nfps = 30\n')
 	assert code != 0 && out.contains('[display] unknown key "fps"'), out
 }
+
+// [display] reads: the screen's own cell of a signal — the FB that writes the signal publishes
+// there too, and the screen's build is told the cell's index
+fn test_a_signal_the_screen_reads_gets_a_cell_of_its_own() {
+	code, out, glue, mk := gen_display('reads', false, display_section + 'reads = ["Workload"]\n')
+	assert code == 0, out
+	pubs := glue.split_into_lines().filter(it.contains('// [display] reads'))
+	assert pubs.len == 1, pubs.str()
+	cell := pubs[0].all_after('C.ioc_pub(').all_before(',')
+	assert pubs[0].contains('outp.workload.'), pubs[0]
+	assert mk.contains('LOOM_DISPLAY_DEFS = \$(DISPLAY_CFLAGS) -DDISPLAY_SIG_WORKLOAD=${cell}\n'), mk
+	// a cell of its own: no other publish or read in the image uses it
+	others := glue.split_into_lines().filter(!it.contains('// [display] reads')
+		&& (it.contains('C.ioc_pub(${cell},') || it.contains('C.ioc_get(${cell},')
+		|| it.contains('C.ioc_get_ever(${cell},')))
+	assert others.len == 0, others.str()
+}
+
+fn test_a_signal_the_screen_cannot_read_is_refused() {
+	code, out, _, _ := gen_display('nosig', false, display_section + 'reads = ["Nothing"]\n')
+	assert code != 0 && out.contains('[display] reads "Nothing": no such signal'), out
+	// a received signal: no FB of this image writes it
+	code2, out2, _, _ := gen_display('rx', false, display_section + 'reads = ["Command"]\n')
+	assert code2 != 0 && out2.contains('[display] reads "Command": the screen reads a signal that FBs'), out2
+}

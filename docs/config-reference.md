@@ -512,6 +512,7 @@ A local screen: one more ThreadX thread (boards/<board>/display.c, docs/display.
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
 | `ui` | string | yes | — |  | the node's screen (ui_create, ui_update): a C file relative to the node |
+| `reads` | array of strings |  | `[]` |  | the signals the screen reads, each through an IOC cell of its own: one value (bool, u8, u16 or u32) that FBs on one thread of the image write |
 
 <a id="ecu-did"></a>
 

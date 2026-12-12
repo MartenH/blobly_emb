@@ -7,7 +7,8 @@ drives it from **one more thread** that owns the LCD, the touch panel and the gr
 
 ```toml
 [display]
-ui = "display_ui.c"   # the node's screen: ui_create() and ui_update(), C, beside its ecu.toml
+ui    = "display_ui.c"   # the node's screen: ui_create() and ui_update(), C, beside its ecu.toml
+reads = ["PowerMode"]    # optional: the signals the screen shows
 ```
 
 ```
@@ -36,8 +37,24 @@ Along the bottom of every tab runs an **LED chaser strip**: two rows of dots wit
 one dot per tick at 10 Hz, compute → edge on top and edge → compute below. Motion meant to be
 discrete reads well at 10 Hz, where a gliding one stutters.
 
-**Signals are the next step.** The IOC channels are single-reader, so a signal reaches the display
-through a channel of its own, allocated by loom2v.
+Over the tabs, for three seconds, a **greeting**: "Welcome" when the vehicle power mode reaches
+Comfort or above from a parked mode, "Goodbye" when it returns to one
+([vehicle-power.md](vehicle-power.md)). It is the 20 pt font drawn at 2.5×; a 48 pt font of its own
+is 97 KB of flash.
+
+**A signal reaches the screen through a cell of its own** (`reads`). An IOC cell has one reader,
+so loom2v allocates one more cell per signal named, the FB that writes the signal publishes there
+too, and the screen's build gets the cell's index as `DISPLAY_SIG_<NAME>`:
+
+```c
+void ioc_get(int i, unsigned *a, unsigned *b);   /* boards/common/comm_glue.c */
+
+unsigned mode, unused;
+ioc_get(DISPLAY_SIG_POWER_MODE, &mode, &unused);  /* 0 until its first publish */
+```
+
+A signal the screen reads is one value (a bool, u8, u16 or u32) that FBs on one thread of the
+image write; anything else is refused by name. A received signal is not one yet.
 
 **CPU is sampled** (`boards/h735dk/cpuprof.c`). TIM7 interrupts ~9973 times a second, at the
 highest priority, and records what the core was doing at that instant:

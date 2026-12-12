@@ -1,6 +1,6 @@
 /* sysnode's screen ([display], boards/h735dk/display.h): the gateway's own status, read from state
- * the node already keeps — nothing here is a signal (that is the next step: signals reach the
- * display through IOC channels of their own). Three tabs:
+ * the node already keeps, and one signal, PowerMode, through the screen's own cell of it
+ * ([display] reads). Three tabs:
  *   Overview  uptime, the whole core's CPU, the display's frame rate and touch controller
  *   Threads   every ThreadX thread and the interrupts, with the last second's CPU of each
  *   Buses     compute and edge CAN, Ethernet and DoIP
@@ -8,6 +8,8 @@
  * compute -> edge on top, edge -> compute below, like frames routed both ways. Motion meant to be
  * discrete reads well at 10 Hz where a gliding one would stutter, and each tick recolours only a
  * dozen 6-pixel dots (drifting blobs measured 51% of the core; the strip costs a few percent).
+ * Over all of it, for three seconds, a greeting: "Welcome" when the power mode reaches Comfort or
+ * above from a parked mode, "Goodbye" when it returns to one (docs/vehicle-power.md).
  *
  * Every read is of a single-writer word or a read-only register: the CPU figures (display.c, from
  * cpuprof.c's samples), the FB overrun count (comm_glue.c's load cells), the link and DoIP flags the
@@ -24,6 +26,7 @@
 
 /* no header declares these (comm_glue.c, driver/eth/doip_netx.c) */
 unsigned load_sum_overruns(void);
+void ioc_get(int i, unsigned *a, unsigned *b);
 int doip_net_ready(void);
 int doip_stream_open(void);
 
@@ -133,6 +136,47 @@ static void strip(lv_obj_t *scr) {
 	lv_timer_create(strip_tick, 100, 0); /* 10 Hz */
 }
 
+#define GREET_MS     3000u
+#define MODE_COMFORT 2u /* power.Mode: the car is in use from Comfort up, parked below it */
+
+static lv_obj_t *g_greet, *g_greet_lbl;
+static uint32_t g_in_use, g_greet_on, g_greet_end;
+
+/* the greeting: one word over the whole screen, on the top layer, hidden until the mode moves */
+static void greet(void) {
+	g_greet = lv_obj_create(lv_layer_top());
+	lv_obj_remove_style_all(g_greet);
+	lv_obj_set_size(g_greet, LV_PCT(100), LV_PCT(100));
+	lv_obj_set_style_bg_color(g_greet, lv_color_hex(COL_BLUE), 0);
+	lv_obj_set_style_bg_opa(g_greet, LV_OPA_COVER, 0);
+	g_greet_lbl = lv_label_create(g_greet);
+	/* the 20 pt font drawn at 2.5x: a 48 pt font of its own is 97 KB of flash */
+	lv_obj_set_style_text_font(g_greet_lbl, &lv_font_montserrat_20, 0);
+	lv_obj_set_style_transform_scale(g_greet_lbl, 640, 0);
+	lv_obj_set_style_transform_pivot_x(g_greet_lbl, LV_PCT(50), 0);
+	lv_obj_set_style_transform_pivot_y(g_greet_lbl, LV_PCT(50), 0);
+	lv_obj_set_style_text_color(g_greet_lbl, lv_color_hex(COL_CARD), 0);
+	lv_obj_center(g_greet_lbl);
+	lv_obj_add_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* PowerMode until its first publish reads 0, ParkedSleep: no greeting at power-on */
+static void greet_update(void) {
+	unsigned mode, unused;
+	ioc_get(DISPLAY_SIG_POWER_MODE, &mode, &unused);
+	uint32_t now = (uint32_t)(board_now_us() / 1000u), in_use = mode >= MODE_COMFORT;
+	if (in_use != g_in_use) {
+		g_in_use = in_use;
+		lv_label_set_text(g_greet_lbl, in_use ? "Welcome" : "Goodbye");
+		lv_obj_remove_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
+		g_greet_on = 1;
+		g_greet_end = now + GREET_MS;
+	} else if (g_greet_on && (int32_t)(now - g_greet_end) >= 0) {
+		lv_obj_add_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
+		g_greet_on = 0;
+	}
+}
+
 static lv_obj_t *page(lv_obj_t *tab) {
 	lv_obj_set_style_bg_opa(tab, LV_OPA_TRANSP, 0);
 	lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_COLUMN);
@@ -211,6 +255,7 @@ void ui_create(void) {
 	g_doip = lv_label_create(c);
 
 	strip(scr);
+	greet();
 }
 
 static void can_update(int i, FDCAN_GlobalTypeDef *f) {
@@ -259,6 +304,7 @@ static void threads_update(void) {
 }
 
 void ui_update(void) {
+	greet_update();
 	uint32_t s = (uint32_t)(board_now_us() / 1000000u);
 	if (s != g_last_s) {
 		g_last_s = s;
