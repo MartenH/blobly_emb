@@ -34,7 +34,7 @@ static int codec_write(uint16_t reg, uint16_t v) {
 }
 
 static void sleep_ms(uint32_t ms) {
-	tx_thread_sleep(ms * TX_TIMER_TICKS_PER_SECOND / 1000u + 1u);
+	tx_thread_sleep(ms + 1u); /* this board's tick is 1 ms (display.c sleeps by it too) */
 }
 
 /* The codec's start-up for playback on the headphone output, as its vendor's driver does it:
@@ -60,6 +60,7 @@ static const struct { uint16_t reg, val, wait_ms; } codec_seq[] = {
 };
 
 int audio_init(void) {
+	g_ok = 0;
 	/* the kernel clock is PLL2_P, which board_can_clock_pins_init starts */
 	if ((RCC->CR & RCC_CR_PLL2RDY) == 0u || (RCC->PLLCFGR & RCC_PLLCFGR_DIVP2EN) == 0u) return 0;
 	uint8_t reg[2] = { 0, 0 }, id[2] = { 0, 0 };
