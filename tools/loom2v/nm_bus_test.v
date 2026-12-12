@@ -159,6 +159,10 @@ fn test_an_instance_is_refused_what_its_receivers_would_misread() {
 fn test_a_demand_requests_every_instance_from_its_signal() {
 	mut m := two_cluster_gateway()
 	m.nm.demand = 'PowerMode'
+	m.sig_of['PowerMode'] = SigInfo{
+		name:     'PowerMode'
+		dbc_init: [u8(1), 0, 0, 0] // its start value, ParkedAwake
+	}
 	m.doip = DoipCfg{
 		on:     true
 		routes: [DoipRoute{
@@ -184,8 +188,42 @@ fn test_a_demand_requests_every_instance_from_its_signal() {
 	}) == ''
 	assert nm_demand_refusal(m, true, {
 		'Other': true
-	}).contains('[nm] demand "PowerMode" is not a CAN signal an FB on the comm thread\'s core sends')
+	}).contains('[nm] demand "PowerMode" is neither a CAN signal an FB on the comm thread\'s core sends nor a node-internal signal')
 	assert nm_demand_refusal(m, false, {
 		'PowerMode': true
 	}).contains('needs the comm thread')
+}
+
+fn test_a_demand_has_one_owner_writer_thread() {
+	p := PartMap{
+		external: {
+			'sat': true
+		}
+	}
+	one := [FbRW{
+		name:   'A'
+		thread: 't1'
+		writes: ['D']
+	}, FbRW{
+		name:   'B'
+		thread: 't1'
+		writes: ['D']
+	}]
+	assert nm_demand_owned(one, p, 'D')
+	assert !nm_demand_owned(one, p, 'E')
+	mut two := one.clone()
+	two << FbRW{
+		name:   'C'
+		thread: 't2'
+		writes: ['D']
+	}
+	assert !nm_demand_owned(two, p, 'D')
+	mut sat := one.clone()
+	sat << FbRW{
+		name:   'S'
+		part:   'sat'
+		thread: 'ts'
+		writes: ['D']
+	}
+	assert !nm_demand_owned(sat, p, 'D')
 }

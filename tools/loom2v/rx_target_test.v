@@ -645,3 +645,31 @@ fn test_a_signal_on_a_route_bus_rides_its_channel() {
 	assert c4 != 0
 	assert o4.contains('rx frame 0x123') && o4.contains('a frame the comm thread receives is received on one bus'), o4
 }
+
+// [nm] demand on a node-internal signal: the FB that writes it publishes a cell the comm thread
+// reads, and the network is not requested before the first publish (its start value, 0)
+fn test_a_demand_on_an_internal_signal() {
+	code, out, glue := rt_generate_dbc('nm_local_demand', fn (src string) string {
+		return src.replace('peers = [0x500, 0x53F] # the cluster', 'demand = "LoadCmd"\npeers = [0x500, 0x53F] # the cluster')
+	}, '', fn (dbc string) string {
+		return dbc
+	})
+	assert code == 0, out
+	assert glue.contains('if outp.load_cmd.iters != 0 { u32(1) } else { u32(0) }, u32(0)) // [nm] demand'), glue
+	assert glue.contains('&nd_a, &nd_b) != 0 && nd_a != 0 // [nm] demand: LoadCmd not 0, its start value 0 until published'), glue
+	assert !glue.contains('g_nm.demand(C.board_now_us(), true)') && !glue.contains('g_nm.request(C.board_now_us()) // this ECU'), glue
+	c2, o2, _ := rt_generate_dbc('nm_rx_demand', fn (src string) string {
+		return src.replace('peers = [0x500, 0x53F] # the cluster', 'demand = "Command"\npeers = [0x500, 0x53F] # the cluster')
+	}, '', fn (dbc string) string {
+		return dbc
+	})
+	assert c2 != 0
+	assert o2.contains('[nm] demand "Command" is neither a CAN signal'), o2
+	c3, o3, _ := rt_generate_dbc('nm_valid_demand', fn (src string) string {
+		return src.replace('peers = [0x500, 0x53F] # the cluster', 'demand = "LoadCmd"\npeers = [0x500, 0x53F] # the cluster').replace('fields = { iters = "u32" }', 'fields = { valid = "bool" }')
+	}, '', fn (dbc string) string {
+		return dbc
+	})
+	assert c3 != 0
+	assert o3.contains('[nm] demand "LoadCmd" is neither a CAN signal'), o3
+}

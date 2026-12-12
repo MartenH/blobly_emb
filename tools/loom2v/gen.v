@@ -1672,6 +1672,7 @@ mut:
 	bulk      []BulkPoolCfg
 	fb_reads    map[string]int      // signal -> how many FB handlers read it
 	fb_reads_owner map[string]int   // signal -> how many FBs on THIS image read it (owner cells are for them)
+	nm_demand_owned bool // the [nm] demand is written on one owner thread and on no satellite (gen_nm.v)
 	fb_reads_by map[string][]string // fb -> the signals its handlers read
 }
 
@@ -1935,6 +1936,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		fb_reads_by:  fb_reads_of(doc)
 		fb_reads_owner: fb_reads_owner(fb_rws, part)
 	}
+	m.nm_demand_owned = nm_demand_owned(fb_rws, part, m.nm.demand)
 	// owner -> satellite channels: needs the built model (which received frames are checked)
 	xd := xdown_derive(m.sig_names, m.sig_of, m.params, m.part, fb_rws, rx_checked_msgs(m), m.eth) or {
 		panic('loom2v: ${err}')
@@ -4120,6 +4122,17 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 							}
 							glue << '\tC.ioc_pub(${ioc_idx[wn]}, ${f0}, ${f1}) // persist staging'
 						}
+						if image_part == '' && si.persist == '' && wn == m.nm.demand {
+							if idx := ioc_idx[wn] {
+								v := 'outp.${snake(wn)}.${snake(si.val_field)}'
+								dexpr := if si.val_type == 'bool' {
+									'if ${v} { u32(1) } else { u32(0) }'
+								} else {
+									'if ${v} != 0 { u32(1) } else { u32(0) }'
+								}
+								glue << '\tC.ioc_pub(${idx}, ${dexpr}, u32(0)) // [nm] demand'
+							}
+						}
 						if image_part == '' && wn in m.xdown_off {
 							glue << '\txdown_pub_${snake(wn)}(outp.${snake(wn)}) // and to the satellite readers'
 						}
@@ -4971,6 +4984,14 @@ fn main() {
 			}
 		}
 		validate_diag_live_dids(m, tx_cells)
+		// [nm] demand on a node-internal signal an FB on this core writes: a cell for the demand
+		if dsi := m.sig_of[m.nm.demand] {
+			if dsi.local && !dsi.remote && dsi.persist == '' && dsi.val_field != '' && m.nm_demand_owned
+				&& m.nm.demand !in ioc_idx {
+				ioc_idx[m.nm.demand] = ioc_idx.len
+				tx_cells[m.nm.demand] = true
+			}
+		}
 		// [nvm]: each persistent signal stages through its own intra-core IOC
 		// cell (single-writer wait-free — the proven transport, reused).
 		for sname in m.nvm_names {

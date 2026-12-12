@@ -278,9 +278,10 @@ fn nm_module_init(m Model) []string {
 	g << '\t\trepeat_us:     ${u64(m.nm.repeat_ms) * 1000}'
 	g << '\t\twait_sleep_us: ${u64(m.nm.wait_ms) * 1000}'
 	g << '\t})'
-	if m.nm.demand != '' {
-		g << '\tg_nm.demand(C.board_now_us(), true) // [nm] demand: requested until ${m.nm.demand} is published'
-	} else if m.nm.request {
+	start := nm_demand_at_start(m)
+	if start {
+		g << '\tg_nm.demand(C.board_now_us(), true) // [nm] demand: ${m.nm.demand} starts not 0'
+	} else if m.nm.demand == '' && m.nm.request {
 		g << "\tg_nm.request(C.board_now_us()) // this ECU's COM needs the bus from boot ([nm] request)"
 	}
 	for b in m.nm.buses {
@@ -291,9 +292,9 @@ fn nm_module_init(m Model) []string {
 		g << '\t\trepeat_us:     ${u64(b.repeat_ms) * 1000}'
 		g << '\t\twait_sleep_us: ${u64(b.wait_ms) * 1000}'
 		g << '\t})'
-		if m.nm.demand != '' {
+		if start {
 			g << '\t${v}.demand(C.board_now_us(), true)'
-		} else if b.request {
+		} else if m.nm.demand == '' && b.request {
 			g << '\t${v}.request(C.board_now_us())'
 		}
 	}
@@ -343,7 +344,11 @@ fn nm_produce_drain(m Model, demand_cell int) []string {
 	if m.nm.demand != '' {
 		g << '\t\tmut nd_a := u32(0)'
 		g << '\t\tmut nd_b := u32(0)'
-		g << '\t\tnm_demand := C.ioc_get_ever(${demand_cell}, &nd_a, &nd_b) == 0 || nd_a != 0 // [nm] demand: ${m.nm.demand} not 0, or not yet published'
+		if nm_demand_at_start(m) {
+			g << '\t\tnm_demand := C.ioc_get_ever(${demand_cell}, &nd_a, &nd_b) == 0 || nd_a != 0 // [nm] demand: ${m.nm.demand} not 0, its start value until published'
+		} else {
+			g << '\t\tnm_demand := C.ioc_get_ever(${demand_cell}, &nd_a, &nd_b) != 0 && nd_a != 0 // [nm] demand: ${m.nm.demand} not 0, its start value 0 until published'
+		}
 		g << '\t\tg_nm.demand(t1, nm_demand)'
 	}
 	g << '\t\tfor ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {'
@@ -366,19 +371,55 @@ fn nm_produce_drain(m Model, demand_cell int) []string {
 	return g
 }
 
+// nm_demand_at_start: whether [nm] demand's signal is not 0 before its FB first publishes it — a
+// CAN signal's start value is its DBC message's initial bytes 0..3 (the value field the comm
+// thread's producer encodes there), a node-internal signal's is 0.
+fn nm_demand_at_start(m Model) bool {
+	si := m.sig_of[m.nm.demand] or { return false }
+	if si.local {
+		return false
+	}
+	mut v := u32(0)
+	for i in 0 .. 4 {
+		if i < si.dbc_init.len {
+			v |= u32(si.dbc_init[i]) << (8 * i)
+		}
+	}
+	return v != 0
+}
+
 // nm_demand_refusal: why [nm] demand cannot be read on this image ('' when it can) — the comm
-// thread reads it from the IOC cell an FB on its own core writes for it to transmit.
-fn nm_demand_refusal(m Model, comm_thread bool, tx_cells map[string]bool) string {
+// thread reads it from the IOC cell an FB on its own core writes: a CAN signal it transmits, or a
+// node-internal signal published for the demand alone (`cells`).
+fn nm_demand_refusal(m Model, comm_thread bool, cells map[string]bool) string {
 	if m.nm.demand == '' {
 		return ''
 	}
 	if !comm_thread {
 		return 'loom2v: [nm] demand "${m.nm.demand}" needs the comm thread, which runs NM — this image has none'
 	}
-	if m.nm.demand !in tx_cells {
-		return 'loom2v: [nm] demand "${m.nm.demand}" is not a CAN signal an FB on the comm thread\'s core sends — the demand is read from the IOC cell that FB writes (a satellite core\'s is not one)'
+	if m.nm.demand !in cells {
+		return 'loom2v: [nm] demand "${m.nm.demand}" is neither a CAN signal an FB on the comm thread\'s core sends nor a node-internal signal one thread there writes — the demand is read from the IOC cell that FB writes (a satellite core\'s is not one, nor a persisted signal\'s, nor one two threads write, nor one with no value field)'
 	}
 	return ''
+}
+
+// nm_demand_owned: the demand is written by FBs on exactly one owner thread and by no satellite FB,
+// so its IOC cell has the one producer it allows.
+fn nm_demand_owned(fbs []FbRW, p PartMap, sig string) bool {
+	mut threads := []string{}
+	for fb in fbs {
+		if sig !in fb.writes {
+			continue
+		}
+		if p.external[fb.part] or { false } {
+			return false
+		}
+		if fb.thread !in threads {
+			threads << fb.thread
+		}
+	}
+	return threads.len == 1
 }
 
 fn nm_manifest_frames(m Model) []string {

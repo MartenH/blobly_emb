@@ -106,7 +106,7 @@ alive = 0x512          # this node's NM id (default: peers base + node)
 peers = [0x500, 0x53F] # the cluster's NM id range (inclusive)
 pn    = 0              # partial networks this node requests (bitmask) (REQ-NM-010)
 request = true         # request the bus from boot (release via `nm rel`)
-demand  = "PowerMode"  # optional: requested while this FB-sent signal is not 0, instead of from boot
+demand  = "PowerMode"  # optional: requested while this signal an FB writes is not 0, instead of from boot
 msg_cycle_ms  = 100    # periodic NM message while awake     (REQ-NM-008)
 timeout_ms    = 300    # no-demand time before sleeping      (REQ-NM-006)
 repeat_ms     = 200    # repeat-message phase after wake     (REQ-NM-007)
@@ -115,12 +115,15 @@ wait_sleep_ms = 150    # prepare_bus_sleep grace period
 
 A node's network is requested by three sources, none of which overrides another: the application's
 request (`request` at boot, the shell's `nm req` / `nm rel`), a platform service's hold (the
-diagnostic server, a routed DoIP exchange) and the node's power demand. `demand` names a CAN signal
-an FB of this node sends from the comm thread; every comm pass, every NM instance of the node
-(`[nm]` and each `[[nm_bus]]`) is requested while its value is not 0, and before its first publish.
-A node with a `demand` has no boot request. In a system, `nm_demand` on a `[[node]]` lowers to it;
-system_full's sysnode, the power master, requests compute and edge while `PowerMode` is not
-ParkedSleep ([vehicle-power.md](vehicle-power.md)).
+diagnostic server, a routed DoIP exchange) and the node's power demand. `demand` names a signal an FB
+on the comm thread's core writes: a CAN signal it sends, or a node-internal signal (not persisted),
+which the FB then also publishes for the comm thread. Every comm pass, every NM instance of the node
+(`[nm]` and each `[[nm_bus]]`) is requested while its value is not 0; before the FB first publishes
+it, by its start value (a CAN signal's from the DBC, an internal signal's 0). A node with a `demand`
+has no boot request. In a system, `nm_demand` on a `[[node]]` lowers to it. In system_full sysnode,
+the power master, requests compute and edge while `PowerMode` is not ParkedSleep; domain and zone_a
+request their network by an internal `NmDemand` their FB writes from the mode they receive
+([vehicle-power.md](vehicle-power.md), table B).
 
 ### A gateway on several clusters (`[[nm_bus]]`)
 

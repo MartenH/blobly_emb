@@ -100,7 +100,7 @@ test("routed through sysnode, zone_a's route sends 64-byte frames", function()
   g:session(0x03)
   g:security_access(0x01)
   g:retarget(zone_a.logical)
-  bus.recv(zone_a.bus, 0)
+  while bus.recv(zone_a.bus, 0) do end -- the earlier tests' frames to zone_a
   check.nrc(0x13, function() g:raw(padded(500)) end) -- the gateway's 520 holds it: forwarded whole
   local ff = expect(zone_a.bus, zone_a.req, 1000)
   check.equal(#ff.data, 64, "the gateway's first frame to zone_a: 64 bytes")

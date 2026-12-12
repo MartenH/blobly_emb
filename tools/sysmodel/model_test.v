@@ -4906,7 +4906,12 @@ fn test_nm_demand_is_a_signal_of_an_nm_member_built_here() {
 	assert check_composed_unlowered(s).any(it.msg.contains('`nm_demand` on a [[node]] is lowered by sysgen'))
 	mut d := demand_system()
 	d.nodes[0].nm_demand = 'Rpm'
-	assert nm_demand_issues(d, d.nodes[0])[0].msg.contains('is not a CAN [[signal]] this node produces')
+	assert nm_demand_issues(d, d.nodes[0])[0].msg.contains('is neither a CAN [[signal]] this node produces nor a node-internal signal its FB writes')
+	// a node-internal signal its FB writes, and not one no FB writes
+	d.nodes[0].view.local_signals << 'Rpm'
+	assert nm_demand_issues(d, d.nodes[0])[0].msg.contains('is neither a CAN [[signal]]')
+	d.nodes[0].view.fb_writes << 'Rpm'
+	assert nm_demand_issues(d, d.nodes[0]) == []
 	d = demand_system()
 	d.nodes[0].has_nm_alloc = false
 	assert nm_demand_issues(d, d.nodes[0])[0].msg.contains('needs `nm`')

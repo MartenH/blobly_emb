@@ -42,6 +42,12 @@ name = "HostLed"
 fields = { duty = "u32" }
 to   = "io"
 
+# NmDemand: whether domain requests compute — not 0 while PowertrainCtrl says the mode needs it. The
+# node's NM reads it (system.toml `nm_demand`) in place of a request from boot.
+[[signal]]
+name   = "NmDemand"
+fields = { need = "u32" }
+
 # DriveMode: a persisted powertrain calibration ("now") — restored before the first control tick,
 # journaled change-gated on the comm thread, flushed + marked clean at the NM sleep edge
 # (docs/nvm.md). This node's demo persistence signal; PowertrainCtrl reads and updates it.
@@ -85,8 +91,8 @@ thread = "fast"
   [[fb.handler]]
   name      = "on_50ms"
   period_ms = 50
-  reads     = ["SteeringAngle", "TorqueEstimate", "DriveMode", "HostLedLevel", "RemoteRequest"]
-  writes    = ["VehicleSpeed", "HeadlightCmd", "LedLevel", "HostLed", "DriveMode", "PtState"] # trailing comment terminates nested block (vlang/v#27684)
+  reads     = ["SteeringAngle", "TorqueEstimate", "DriveMode", "HostLedLevel", "RemoteRequest", "PowerMode"]
+  writes    = ["VehicleSpeed", "HeadlightCmd", "LedLevel", "HostLed", "DriveMode", "PtState", "NmDemand"] # trailing comment terminates nested block (vlang/v#27684)
 
 [target]
 kind    = "threadx"
