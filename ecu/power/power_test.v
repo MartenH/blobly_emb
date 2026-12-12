@@ -177,6 +177,19 @@ fn test_a_silence_keeps_the_last_count() {
 	assert m.step(20500, Inputs{ ...h, unlocks: 5 }, t) == .comfort
 }
 
+// a start press made while the start node is not heard (its network asleep) does not start the car
+// when the node is heard again; the next press does
+fn test_a_start_press_made_in_a_silence_is_not_held() {
+	mut m := Master{}
+	m.step(0, Inputs{ ...h, starts: 3 }, t)
+	m.step(5000, Inputs{ ...h, starts: 3 }, t)
+	assert m.mode == .parked_sleep
+	m.step(9000, Inputs{ access_heard: true }, t)
+	assert m.step(9500, Inputs{ access_heard: true, unlocks: 1 }, t) == .comfort
+	assert m.step(9600, Inputs{ ...h, unlocks: 1, starts: 4 }, t) == .comfort
+	assert m.step(9620, Inputs{ ...h, unlocks: 1, starts: 5 }, t) == .ignition
+}
+
 fn test_a_lock_and_an_unlock_in_one_step_are_a_lock() {
 	mut m := started(0)
 	assert m.step(20, Inputs{ ...h, unlocks: 1, locks: 1 }, t) == .parked_awake

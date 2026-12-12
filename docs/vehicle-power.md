@@ -175,11 +175,19 @@ keeps only its latest value, so a press shorter than that period would be missed
 equal requests in a row would look like one. A request is a change of the count. A frame carries
 one 32-bit field because that is what the comm thread sends from an FB (`tools/loom2v/gen.v:4806-4812`).
 
-The master reads a count only while its sender is heard. Through a silence (the sender's network
-asleep, its frame timed out) the last count heard stands: the unlock that wakes the car is the first
-count after one and is a request (S1), and a sender that returns with the count it had asks nothing.
+The master reads a count only while its sender is heard, and what a silence (the sender's network
+asleep, its frame timed out) does to the last count depends on whether the request wakes a network
+(`ecu/power`, `Count.take`):
+
+- An access request does. The last count heard stands through the silence: the unlock that wakes
+  the car is the first count after one and is a request (S1), and an access node that returns with
+  the count it had asks nothing. A node that was reset in the silence and returns with that same
+  count is not told from one that sent nothing.
+- A start press does not, so one made in a silence is old by the time it is heard. Counting starts
+  again with the first count heard after the silence.
+
 The first count the master hears from a sender, as after its own reset, and a count back at 0 (the
-sender reset), are where counting starts (`ecu/power`, `Count.take`).
+sender reset), are where counting starts.
 
 The ids are free today. On compute the DBC uses 0x120, 0x121, 0x123..0x127, 0x129..0x12C, 0x136 and
 0x140..0x144; on edge 0x128 and 0x130..0x135. Both buses also carry NM at 0x500..0x53F and
