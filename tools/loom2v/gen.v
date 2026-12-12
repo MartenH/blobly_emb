@@ -4928,10 +4928,6 @@ fn main() {
 			}
 		}
 		validate_diag_live_dids(m, tx_cells)
-		nr := nm_demand_refusal(m, tx_cells)
-		if nr != '' {
-			panic(nr)
-		}
 		// [nvm]: each persistent signal stages through its own intra-core IOC
 		// cell (single-writer wait-free — the proven transport, reused).
 		for sname in m.nvm_names {
@@ -4946,6 +4942,10 @@ fn main() {
 				ioc_idx[p.name] = ioc_idx.len
 			}
 		}
+	}
+	nr := nm_demand_refusal(m, comm_thread_on, tx_cells)
+	if nr != '' {
+		panic(nr)
 	}
 	// io points on the ThreadX target: the io thread and the FB thread(s) are different
 	// kernel threads, so every io signal crosses through the same target IOC pool — one

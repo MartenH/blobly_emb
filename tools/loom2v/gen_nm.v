@@ -356,13 +356,19 @@ fn nm_produce_drain(m Model, demand_cell int) []string {
 	return g
 }
 
-// nm_demand_refusal: why [nm] demand cannot be read on this image ('' when it can) — its value is
-// read from the IOC cell the comm thread transmits it from.
-fn nm_demand_refusal(m Model, tx_cells map[string]bool) string {
-	if m.nm.demand == '' || m.nm.demand in tx_cells {
+// nm_demand_refusal: why [nm] demand cannot be read on this image ('' when it can) — the comm
+// thread reads it from the IOC cell an FB on its own core writes for it to transmit.
+fn nm_demand_refusal(m Model, comm_thread bool, tx_cells map[string]bool) string {
+	if m.nm.demand == '' {
 		return ''
 	}
-	return 'loom2v: [nm] demand "${m.nm.demand}" is not a CAN signal an FB of this node sends from the comm thread — the demand is read from its IOC cell'
+	if !comm_thread {
+		return 'loom2v: [nm] demand "${m.nm.demand}" needs the comm thread, which runs NM — this image has none'
+	}
+	if m.nm.demand !in tx_cells {
+		return 'loom2v: [nm] demand "${m.nm.demand}" is not a CAN signal an FB on the comm thread\'s core sends — the demand is read from the IOC cell that FB writes (a satellite core\'s is not one)'
+	}
+	return ''
 }
 
 fn nm_manifest_frames(m Model) []string {

@@ -164,10 +164,13 @@ fn test_a_demand_requests_every_instance_from_its_signal() {
 	init := nm_module_init(m).join('\n')
 	assert !init.contains('.request(')
 	assert init.contains('g_nm.demand(C.board_now_us(), true)') && init.contains('g_nm_can1.demand(C.board_now_us(), true)')
-	assert nm_demand_refusal(m, {
+	assert nm_demand_refusal(m, true, {
 		'PowerMode': true
 	}) == ''
-	assert nm_demand_refusal(m, {
+	assert nm_demand_refusal(m, true, {
 		'Other': true
-	}).contains('[nm] demand "PowerMode" is not a CAN signal an FB of this node sends')
+	}).contains('[nm] demand "PowerMode" is not a CAN signal an FB on the comm thread\'s core sends')
+	assert nm_demand_refusal(m, false, {
+		'PowerMode': true
+	}).contains('needs the comm thread')
 }
