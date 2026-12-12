@@ -7,7 +7,7 @@ import ports
 const power_tick_ms = u32(20)
 
 // PowerMaster: the car's power mode (docs/vehicle-power.md), decided by ecu/power and sent on
-// compute as PowerMode. Its clock is its own activations, one per 20 ms.
+// compute as PowerMode and on edge as PowerModeE. Its clock is its own activations, one per 20 ms.
 pub struct PowerMaster {
 pub mut:
 	m   power.Master
@@ -21,6 +21,9 @@ pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.Power
 		after_run_ms: 5000
 	})
 	out.power_mode = sig.PowerMode{
+		mode: u32(mode)
+	}
+	out.power_mode_e = sig.PowerModeE{
 		mode: u32(mode)
 	}
 }

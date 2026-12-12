@@ -6,7 +6,7 @@ part (its modes, its flushes, its network management) is in [lifecycle.md](lifec
 [nm.md](nm.md).
 
 > **Status: a draft for discussion.** Nothing on this page beyond what it cites as code exists. The
-> power master decides the mode with no inputs yet, and sends PowerMode on compute; the inputs, the
+> power master decides the mode with no inputs yet, and sends it as PowerMode on compute and PowerModeE on edge; the inputs, the
 > other frames, the tables' demands, the receivers and the sleep test are all proposals. Every id
 > written as *proposed* is not in `system.toml` or a DBC. The requirements are
 > `SYS-REQ-PWR-*` in [`requirements/system.toml`](../requirements/system.toml), all draft.
@@ -20,11 +20,12 @@ What exists today:
 - Two holds, which wake and keep a network up as a request does (`comm/nm/nm.v:79-95`): the
   diagnostic hold, while an exchange is in flight or a non-default session lasts
   (`tools/loom2v/gen_diag.v:1231-1235`), and the routed-DoIP hold on edge, while a DoIP exchange
-  routed to zone_a is in flight (`tools/loom2v/gen_nm.v:350`).
+  routed to zone_a is in flight (`tools/loom2v/gen_nm.v:360`).
 - NM-gated transmission: a node in `bus_sleep` sends nothing on its NM bus but its NM frames
-  (`tools/loom2v/gen.v:3380-3414`; [nm.md](nm.md), "NM-gated transmission"; REQ-COM-007, draft).
+  (`tools/loom2v/gen.v:3397-3439`; [nm.md](nm.md), "NM-gated transmission"; REQ-COM-007, draft).
 - The power master: `ecu/power` decides the mode (the transitions, the after-run, the comfort time),
-  and sysnode's PowerMaster FB sends it as PowerMode 0x110 on compute, its start value ParkedAwake.
+  and sysnode's PowerMaster FB sends it as PowerMode 0x110 on compute and PowerModeE 0x112 on edge,
+  each with the start value ParkedAwake.
   It has no inputs yet, so it reads ParkedAwake for the after-run after a reset, then ParkedSleep.
   sysnode's power demand (`nm_demand = "PowerMode"`, [nm.md](nm.md)) requests both networks while
   the mode is not ParkedSleep and releases both once it is; the shell's `nm req` on sysnode still
@@ -145,7 +146,7 @@ from that frame and never derives it from other signals (SYS-REQ-PWR-007).
 
 - It is sent every 100 ms on each CAN network that is awake, in every mode, ParkedSleep included,
   and a new mode is on the wire within 120 ms of the change (SYS-REQ-PWR-005): the comm thread sends
-  an FB's CAN signal cyclically and in no other mode (`tools/loom2v/gen.v:4822-4826`), so a change
+  an FB's CAN signal cyclically and in no other mode (`tools/loom2v/gen.v:4851-4856`), so a change
   waits for the next cycle, plus the FB's period and the comm thread's pass. NM gating stops it at `bus_sleep`, as it stops every
   other frame.
 - It is not an NM frame and keeps no network awake. This is a property of the design, not a
@@ -156,7 +157,8 @@ from that frame and never derives it from other signals (SYS-REQ-PWR-007).
 The mode is also what would let a node's fault-memory operation cycle follow ignition: zone_a uses
 `cycle = "power"` today because it receives no ignition (`nodes/zone_a/ecu.toml:203-207`).
 
-The signals (PowerMode is in `system.toml` and `compute.dbc`; the rest are proposed):
+The signals (PowerMode is in `system.toml` and `compute.dbc`, PowerModeE in `system.toml` and
+`edge.dbc`; the rest are proposed):
 
 | signal | producer | bus, frame, id | cycle | value |
 |---|---|---|---|---|
@@ -170,13 +172,14 @@ Two signals carry the mode because a signal on CAN has one producer, one bus and
 (`tools/cfgschema/system.v:45`). They have two ids because sysnode's DBC is the merge of compute's and
 edge's, and the merge refuses one id with two names (`tools/dbcmerge/gen.v:72-86`). A route cannot stand in for the edge copy: a route needs compute
 awake, and the edge copy must go out when only edge is awake (S1, before compute wakes). So sysnode
-produces a signal on edge itself and receives AccessRequest there, which a gateway does not do today
-(the table of what each piece needs).
+sends PowerModeE on edge itself, on its comm thread's edge channel and gated by its NM instance on
+edge, and will receive AccessRequest there ([multi-node.md](multi-node.md), "A gateway's own CAN
+signals are on its comm thread's channels").
 
 A request is a count, not a level. The master reads its inputs on its period and a received signal
 keeps only its latest value, so a press shorter than that period would be missed as a level, and two
 equal requests in a row would look like one. A request is a change of the count. A frame carries
-one 32-bit field because that is what the comm thread sends from an FB (`tools/loom2v/gen.v:4806-4812`).
+one 32-bit field because that is what the comm thread sends from an FB (`tools/loom2v/gen.v:4834-4840`).
 
 The master reads a count only while its sender is heard, and what a silence (the sender's network
 asleep, its frame timed out) does to the last count depends on whether the request wakes a network
@@ -192,10 +195,10 @@ asleep, its frame timed out) does to the last count depends on whether the reque
 The first count the master hears from a sender, as after its own reset, and a count back at 0 (the
 sender reset), are where counting starts.
 
-The ids are free today. On compute the DBC uses 0x120, 0x121, 0x123..0x127, 0x129..0x12C, 0x136 and
-0x140..0x144; on edge 0x128 and 0x130..0x135. Both buses also carry NM at 0x500..0x53F and
-diagnostics, telemetry, trace and shell frames at 0x7A0..0x7F6. No frame uses 0x100..0x11F on either
-bus, and 0x137 is free on edge. 0x112 is PowerModeE. The tel event follows GwStatus (0x8020).
+The proposed ids are free today. On compute the DBC uses 0x110 (PowerMode), 0x120, 0x121, 0x123..0x127,
+0x129..0x12C, 0x136 and 0x140..0x144; on edge 0x112 (PowerModeE), 0x128 and 0x130..0x135. Both buses
+also carry NM at 0x500..0x53F and diagnostics, telemetry, trace and shell frames at 0x7A0..0x7F6.
+0x111 is free on compute and 0x137 on edge. The tel event follows GwStatus (0x8020).
 
 **The power master's inputs on the bench.** A shell command on sysnode, `pwr open|lock|push|plug|pull`
 (proposed: unlock, lock, a start press, the charge plug in and out), stands in for every input that
@@ -291,7 +294,7 @@ awake anyway because zone_a requests it from boot.
   0x0E00 today (`system.toml`, sysnode), and one tester address holds one connection.
 - **Holds:** the tcu holds compute while leased. The diagnostic hold keeps compute up during
   sysnode's own programming session. zone_a is reached through the gateway, and that routed exchange
-  holds edge (`tools/loom2v/gen_nm.v:350`). domain is not routed over DoIP (sysnode's
+  holds edge (`tools/loom2v/gen_nm.v:360`). domain is not routed over DoIP (sysnode's
   `routes = ["zone_a"]`), so the tcu would flash it over CAN on compute, under its lease.
 - **End:** ParkedSleep after the last ECU resets into its new image. When sysnode itself is updated,
   the power master resets and starts again in ParkedAwake (the transitions table).
@@ -503,8 +506,8 @@ deliberately: NM gating has one edge, `bus_sleep`.
 | generated NM | `[nm]` and `[[nm_bus]]`, a boot request (default true), `nm req/rel` on a shell; `[nm] demand` (system.toml `nm_demand`): every instance requested while an FB-sent signal is not 0, sysnode's by PowerMode | a demand per network (tables B and C), which replaces "not 0 is every network" once the master has inputs; `request = false` per node where table B says so; a run-time request from an FB on EVERY node, not only the master: a node's frames are NM-gated, so an input node (zone_a's AccessRequest, domain's StartRequest) must wake its own network before it can send; a shell, or another release path, on zone_a |
 | ECU manager, lifecycle step 3 | planned: `network_busy = g_nm.awake()`, `diag_active` ([lifecycle.md](lifecycle.md)) | on a gateway, `network_busy` from every NM instance, since edge can be awake while compute sleeps (S1, A4b); the `wakeup` flag fed from the recorded wake source; a record of reaching Sleep, read after the next wake |
 | low power, lifecycle step 4 | planned: H735/H723 Stop mode with a CAN wake, then the H755 | wake validation (S12); an RTC or LPTIM wake for the timer (S10) |
-| gateway coordination | one NM instance per cluster; routes wait for their bus; a routed DoIP exchange holds edge | demand per reason (tables B and C); release of both networks together; the keepers per network (SYS-REQ-PWR-020); a gateway's own CAN signals off its primary bus: a gateway FB reads and writes CAN system signals on its primary bus, compute, where its comm thread runs (`[telemetry].bus`), and nowhere else (`tools/sysmodel/checks.v`), since the comm thread sends and receives an FB's signal on that bus only (`tools/loom2v/gen.v:4814-4817`, `:4882-4886`). PowerModeE and AccessRequest need it lifted for edge, sent and received on edge's channel and gated by edge's NM instance |
-| power master | `ecu/power`: the modes, the after-run, the comfort time; sysnode's PowerMaster FB sending PowerMode on compute | the inputs; PowerModeE; the wake record and a DID to read it; PowerStatus on tel |
+| gateway coordination | one NM instance per cluster; routes wait for their bus; a routed DoIP exchange holds edge; a gateway FB's own CAN signals on its primary bus and on the buses it routes on, each sent on that bus's channel and gated by the NM instance there | demand per reason (tables B and C); release of both networks together; the keepers per network (SYS-REQ-PWR-020); a received frame with a COM receive check (a deadline, E2E) on edge: the check runs on compute only, so AccessRequest is received there without one |
+| power master | `ecu/power`: the modes, the after-run, the comfort time; sysnode's PowerMaster FB sending PowerMode on compute and PowerModeE on edge | the inputs; the wake record and a DID to read it; PowerStatus on tel |
 | receivers | nothing | each node's rule for the mode (what it does in each mode, and when the frame is lost, Q7); telem holding its events in ParkedSleep (Q6 a), which no generated code can do today; domain stating that it needs edge, if Q3 picks (b) |
 | DoIP | diagnostic power mode (0x4003) always answered "ready" (`comm/doip/doip.v:684-688`) | an answer per mode (Q11); a tester address for the tcu (S7) |
 | tcu daemon | planned (designed outside this repository): to send RemoteRequest 0x121 and read HeadlightStateFrame_C 0x136 as NM node 0x14 (`system.toml`, node `tcu`, `built = false`) | an active NM request only while a client holds a lease; no frame on compute, RemoteRequest included, while its NM is in `bus_sleep`; its NM wake before a new token; 8-byte NM frames, since `comm/nm_can` drops shorter ones (`comm/nm_can/module.v:52-62`) |
@@ -600,9 +603,9 @@ an NM frame with the Car Wake Up bit.
 Options: (a) the PowerStatus event carries the mode, and telem and sysnode hold their cyclic events in
 ParkedSleep (proposed); (b) UDP NM on tel (`comm/nm_udp`), as its own phase; (c) tel never sleeps on
 the bench. SYS-REQ-PWR-006 and 025 assume (a) or (b). Under (a) a SOME/IP event has one receiver in
-system.toml (`tools/sysmodel/checks.v:2799-2831`), so the bench tester and telem each need an event
+system.toml (`tools/sysmodel/checks.v:2876-2892`), so the bench tester and telem each need an event
 of their own, and telem, whose shell is served to the tester, may not take a second partner today
-(`checks.v:2861-2870`).
+(`checks.v:2920-2930`).
 
 **Q7. What does a node do when the mode frame stops?** Options: hold the last mode for three cycles,
 then (a) treat the car as ParkedAwake, or (b) keep the last mode while its own network is awake. A

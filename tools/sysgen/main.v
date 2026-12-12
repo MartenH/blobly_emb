@@ -500,11 +500,18 @@ fn generate_gateway_node(sys sysmodel.System, node sysmodel.Node, authored strin
 		}
 	}
 	b << ''
-	// the signals its own FBs produce and consume on its primary bus, the one its comm thread owns
-	// (sysmodel refuses one on another bus)
-	b << can_signal_sections(sys, node, prim, prim.interface, view, sig_part, fn [prim] (sig sysmodel.SysSignal) bool {
-		return sig.bus == prim.name
-	})!
+	// the signals its own FBs produce and consume, per CAN bus: its primary bus, where its comm
+	// thread runs, and the buses it routes on, where that thread opens a channel (sysmodel refuses
+	// one on any other bus)
+	for bn in node.buses {
+		bus := sys.bus_by_name(bn) or { continue }
+		if bus.kind == 'someip' {
+			continue
+		}
+		b << can_signal_sections(sys, node, bus, bus.interface, view, sig_part, fn [bus] (sig sysmodel.SysSignal) bool {
+			return sig.bus == bus.name
+		})!
+	}
 	// the resolved routes this gateway carries.
 	for r in sys.routes {
 		if r.gateway != node.name {

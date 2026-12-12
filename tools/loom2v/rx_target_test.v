@@ -596,3 +596,52 @@ fn test_a_standard_and_an_extended_frame_of_one_number_are_two_frames() {
 	assert ext_arm.contains('C.ioc_pub('), glue
 	assert std_arm.all_after('C.ioc_pub(').all_before(',') != ext_arm.all_after('C.ioc_pub(').all_before(','), 'one cell for two frames'
 }
+
+// on_route_bus: the fixture with a second bus, can1, that a signal route crosses, and Workload sent
+// and Command received there
+fn on_route_bus(src string) string {
+	return src.replace('[bus.can0]\ninterface = "vcan0"\nfd        = false\ncore      = 0\n',
+		'[bus.can0]\ninterface = "vcan0"\nfd        = false\ncore      = 0\n\n[bus.can1]\ninterface = "vcan1"\nfd        = false\ncore      = 0\n').replace('name = "Workload"\nfields = { v = "u32" }\nfrom = "app"\nto   = "can0"',
+		'name = "Workload"\nfields = { v = "u32" }\nfrom = "app"\nto   = "can1"').replace('name = "WorkloadFrame"\nbus  = "can0"',
+		'name = "WorkloadFrame"\nbus  = "can1"').replace('name = "Command"\nfields = { code = "u32" }\nfrom = "can0"',
+		'name = "Command"\nfields = { code = "u32" }\nfrom = "can1"') +
+		'\n[[route]]\nsignal = "Fwd"\nfrom = { bus = "can1", frame = "FwdFrame" }\nto   = { bus = "can0", frame = "FwdFrameC" }\n'
+}
+
+fn with_fwd_frame(dbc string) string {
+	return dbc.replace('BO_ 512 WorkloadFrame:', 'BO_ 300 FwdFrame: 8 Tester\n SG_ Fwd : 0|32@1+ (1,0) [0|100] "" SUT\n\nBO_ 301 FwdFrameC: 8 SUT\n SG_ Fwd : 0|32@1+ (1,0) [0|100] "" Tester\n\nBO_ 512 WorkloadFrame:')
+}
+
+// A gateway's comm thread sends and receives an FB's signal on a bus it routes on, through that
+// bus's channel: the send there, the receive in that bus's drain. A received frame there with a COM
+// receive check is refused, as is a signal on a bus the comm thread has no channel on.
+fn test_a_signal_on_a_route_bus_rides_its_channel() {
+	code, out, glue := rt_generate_dbc('route_bus', on_route_bus, '', with_fwd_frame)
+	assert code == 0, out
+	assert glue.contains('mut ch_can1 := can.Channel{}'), glue
+	assert glue.contains('t1 - last_tx_workload >= u64(100000) && ch_can1.tx_ready() {'), glue
+	assert glue.contains('if ch_can1.send(tf) {'), glue
+	drain := glue.all_after('for ch_can1.recv(mut rx) { // route bus can1').all_before('\n\t\t}\n')
+	assert drain.contains('if rx.id == u32(0x123) && rx.len == 4 && rx.ext == false { // cmd_frame'), drain
+	telem := glue.all_after('for ch.recv(mut rx) {').all_before('for ch_can1.recv(mut rx)')
+	assert !telem.contains('// cmd_frame'), telem
+	c2, o2, _ := rt_generate_dbc('route_bus_checked', fn (src string) string {
+		return with_status(on_route_bus(src))
+	}, '', with_fwd_frame)
+	assert c2 != 0
+	assert o2.contains('on route bus "can1" has a COM receive check'), o2
+	c3, o3, _ := rt_generate_dbc('route_bus_none', fn (src string) string {
+		return on_route_bus(src).replace('to   = "can1"', 'to   = "can2"').replace('[bus.can1]',
+			'[bus.can2]\ninterface = "vcan2"\nfd        = false\ncore      = 0\n\n[bus.can1]')
+	}, '', with_fwd_frame)
+	assert c3 != 0
+	assert o3.contains('TX signal "Workload" is on bus "can2"') && o3.contains('the buses it routes on (can1)'), o3
+	// one frame id received on both buses
+	c4, o4, _ := rt_generate_dbc('route_bus_twice', fn (src string) string {
+		return on_route_bus(src) + '\n[[signal]]\nname = "Command2"\nfields = { code = "u32" }\nfrom = "can0"\nto   = "app"\ntransport = "double"\n'
+	}, '', fn (dbc string) string {
+		return with_fwd_frame(dbc).replace('BO_ 512 WorkloadFrame:', 'BO_ 291 CmdFrameB: 4 Tester\n SG_ Command2 : 0|32@1+ (1,0) [0|4294967295] "" SUT\n\nBO_ 512 WorkloadFrame:')
+	})
+	assert c4 != 0
+	assert o4.contains('rx frame 0x123') && o4.contains('a frame the comm thread receives is received on one bus'), o4
+}
