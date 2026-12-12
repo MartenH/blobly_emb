@@ -217,7 +217,8 @@ asil = "QM"
 # --- Vehicle power (draft) -----------------------------------------------------------------
 # What wakes a system of nodes, what keeps each network awake, when the whole system sleeps. Design
 # and open questions: docs/vehicle-power.md (its tables A, B and C and its transitions table are the
-# ones named below). Every entry is draft: the concept is up for discussion and nothing is built.
+# ones named below). Every entry is draft: the concept is up for discussion, and of it only the
+# mode machine (ecu/power) and the mode frame on one network are built.
 # None is a child of the agreed SYS-REQ-NM-001 / SYS-REQ-LIFE-002, whose verified status a draft
 # child would undo. SYS-REQ-PWR-006 assumes the doc's Q6 (a), -025 Q6 (a) or (b); -014 rules out
 # bridging (Q3 a and d).

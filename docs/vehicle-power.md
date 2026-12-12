@@ -9,8 +9,8 @@ part (its modes, its flushes, its network management) is in [lifecycle.md](lifec
 > power master decides the mode with no inputs yet, and sends PowerMode on compute; the inputs, the
 > other frames, the tables' demands, the receivers and the sleep test are all proposals. Every id
 > written as *proposed* is not in `system.toml` or a DBC. The requirements are
-> `SYS-REQ-PWR-*` in [`requirements/system.toml`](../requirements/system.toml), all draft, none
-> verified.
+> `SYS-REQ-PWR-*` in [`requirements/system.toml`](../requirements/system.toml), all draft.
+> SYS-REQ-PWR-002 and 003 are verified by `ecu/power`'s unit tests, the others by nothing yet.
 
 What exists today:
 
@@ -177,6 +177,20 @@ A request is a count, not a level. The master reads its inputs on its period and
 keeps only its latest value, so a press shorter than that period would be missed as a level, and two
 equal requests in a row would look like one. A request is a change of the count. A frame carries
 one 32-bit field because that is what the comm thread sends from an FB (`tools/loom2v/gen.v:4806-4812`).
+
+The master reads a count only while its sender is heard, and what a silence (the sender's network
+asleep, its frame timed out) does to the last count depends on whether the request wakes a network
+(`ecu/power`, `Count.take`):
+
+- An access request does. The last count heard stands through the silence: the unlock that wakes
+  the car is the first count after one and is a request (S1), and an access node that returns with
+  the count it had asks nothing. A node that was reset in the silence and returns with that same
+  count is not told from one that sent nothing.
+- A start press does not, so one made in a silence is old by the time it is heard. Counting starts
+  again with the first count heard after the silence.
+
+The first count the master hears from a sender, as after its own reset, and a count back at 0 (the
+sender reset), are where counting starts.
 
 The ids are free today. On compute the DBC uses 0x120, 0x121, 0x123..0x127, 0x129..0x12C, 0x136 and
 0x140..0x144; on edge 0x128 and 0x130..0x135. Both buses also carry NM at 0x500..0x53F and
@@ -532,7 +546,8 @@ simulated node, so compute would never be silent. The test reads NM through blob
 | requirement | check |
 |---|---|
 | SYS-REQ-PWR-001 | syscheck (analysis): one power master named |
-| SYS-REQ-PWR-002, 003, 004, 005 | step 6 |
+| SYS-REQ-PWR-002, 003 | `ecu/power`'s unit tests (the mode machine); step 6 on the wire |
+| SYS-REQ-PWR-004, 005 | step 6 |
 | SYS-REQ-PWR-006 | step 6, on tel (needs Q6) |
 | SYS-REQ-PWR-007 | review of each receiver's FB |
 | SYS-REQ-PWR-008, 009, 010, 011, 012 | step 7 (012: step 1's after-run) |
@@ -629,8 +644,9 @@ session is answered with no hold, so reading the wake record over DoIP wakes not
 
 The draft requirements are `SYS-REQ-PWR-*` in [`requirements/system.toml`](../requirements/system.toml),
 beside the other system requirements. They name roles and networks by kind, never a node or a
-network of system_full; tables A, B and C allocate them to system_full. All are `draft` and QM, and uncovered: they are listed in
-`requirements/gaps.toml` until a verification links to them. None derives from SYS-REQ-NM-001 or
+network of system_full; tables A, B and C allocate them to system_full. All are `draft` and QM.
+SYS-REQ-PWR-002 and 003 are verified by `ecu/power`'s unit tests. The others are uncovered: they are
+listed in `requirements/gaps.toml` until a verification links to them. None derives from SYS-REQ-NM-001 or
 SYS-REQ-LIFE-002, which are agreed and verified; a draft child would undo that.
 
 | id | what |
