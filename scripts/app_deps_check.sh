@@ -41,6 +41,19 @@ fail=0
 other_archive='--eval=override c_archive=$(call c_signed,$(1))$(1) $@ $(filter-out %.sig,$^) && :'
 tmpf=$(mktemp) || exit 1
 tref=$(mktemp) || exit 1
+# A question holds the generated makefile old (-o): make remakes an included makefile even under -q,
+# so a question that made tools/tools.mk newer rebuilt the generators and regenerated the image to
+# answer it (~15 s), and only the target's own record and signature are asked about here.
+HOLD="-o gen/.stamp"
+# The questions ask how tools/tools.mk's rules behave, and every image is made by the same rules:
+# each kind of target is asked of the first image that has one (DEPS_ALL=1: of every image). Every
+# image's records are still checked to exist, and every Makefile's rules for their shape, above.
+declare -A asked
+first() {
+	[ "${DEPS_ALL:-}" = 1 ] && return 0
+	[ -z "${asked[$1]:-}" ] || return 1
+	asked[$1]=1
+}
 # A what-if with another flag rewrites the signatures make reads (tools/tools.mk c_sign writes one
 # whenever it differs), and writing the old text back would make it NEWER than what it signs: keep
 # them, with their times, and put them back after asking — on any exit too, so an interrupted run
@@ -61,7 +74,7 @@ trap 'sigs_back; rm -f "$tmpf" "$tref"' EXIT
 # settle <dir> <target>: the target current again once what a probe changed is put back — rebuilt
 # only if it is not, since under V3 each rebuild is a transpile of a whole image
 settle() {
-	make -C "$1" -q "$2" >/dev/null 2>&1 || make -C "$1" "$2" >/dev/null 2>&1 \
+	make -C "$1" -q $HOLD "$2" >/dev/null 2>&1 || make -C "$1" "$2" >/dev/null 2>&1 \
 		|| { echo "app_deps_check: $1/$2 rebuild failed"; fail=1; }
 }
 # touch_asks <dir> <target> <file>: <file> made newer leaves <target> out of date; the file's time
@@ -70,7 +83,7 @@ touch_asks() {
 	local d=$1 t=$2 f=$3
 	touch -r "$f" "$tref"
 	touch "$f"
-	if make -C "$d" -q "$t" >/dev/null 2>&1; then
+	if make -C "$d" -q $HOLD "$t" >/dev/null 2>&1; then
 		echo "app_deps_check: touching $f leaves $d/$t up to date — a dependency is missing"
 		fail=1
 	fi
@@ -80,7 +93,7 @@ touch_asks() {
 # make's answer for <dir> <target> with the extra make arguments: stale, current, or (reported) none
 ask() {
 	local d=$1 t=$2; shift 2
-	make -C "$d" -q "$@" "$t" >/dev/null 2>&1
+	make -C "$d" -q $HOLD "$@" "$t" >/dev/null 2>&1
 	case $? in
 		1) echo stale ;;
 		0) echo current ;;
@@ -148,12 +161,16 @@ for mk in examples/*/Makefile examples/*/nodes/*/Makefile; do
 	for c in "$d"/build/app.c "$d"/build/canfd.c "$d"/build/boot/boot.c; do
 		[ -f "$c" ] || continue
 		rel=${c#"$d"/}
+		if ! first "$rel"; then
+			[ -f "$c.d" ] || { echo "app_deps_check: $c built without its record ($c.d)"; fail=1; }
+			continue
+		fi
 		make -C "$d" "$rel" >/dev/null 2>&1 || { echo "app_deps_check: $c does not build"; fail=1; continue; }
 		[ -f "$c.d" ] || { echo "app_deps_check: $c built without its record ($c.d)"; fail=1; continue; }
-		make -C "$d" -q "$rel" >/dev/null 2>&1 || { echo "app_deps_check: $c out of date after a build"; fail=1; continue; }
+		make -C "$d" -q $HOLD "$rel" >/dev/null 2>&1 || { echo "app_deps_check: $c out of date after a build"; fail=1; continue; }
 		# without its record the C is not current, whatever its age
 		rm -f "$c.d"
-		if make -C "$d" -q "$rel" >/dev/null 2>&1; then
+		if make -C "$d" -q $HOLD "$rel" >/dev/null 2>&1; then
 			echo "app_deps_check: $c without its record reads as up to date"
 			fail=1
 		fi
@@ -161,7 +178,7 @@ for mk in examples/*/Makefile examples/*/nodes/*/Makefile; do
 		# how V runs is an input: another define leaves the C out of date (asking rewrites the
 		# signature, which is put back after)
 		sigs_keep "$d"
-		if make -C "$d" -q "$rel" LOOM_VDEFS="-d app_deps_check" VDBG="-d app_deps_check" BOOT_VDEFS="-d app_deps_check" >/dev/null 2>&1; then
+		if make -C "$d" -q $HOLD "$rel" LOOM_VDEFS="-d app_deps_check" VDBG="-d app_deps_check" BOOT_VDEFS="-d app_deps_check" >/dev/null 2>&1; then
 			echo "app_deps_check: $c ignores a change of V flags"
 			fail=1
 		fi
@@ -274,6 +291,10 @@ for mk in $cmks; do
 		[ -d "$d/build/$a" ] || continue
 		o=$(cd "$d" && find "build/$a" -name '*.o' | sort | head -1)
 		[ -n "$o" ] || continue
+		if ! first "$a"; then
+			[ -f "$d/$o.d" ] || { echo "app_deps_check: $d/$o built without its record"; fail=1; }
+			continue
+		fi
 		make -C "$d" "$o" >/dev/null 2>&1 || { echo "app_deps_check: $d/$o does not build"; fail=1; continue; }
 		[ -f "$d/$o.d" ] || { echo "app_deps_check: $d/$o built without its record"; fail=1; continue; }
 		current "$d" "$o" || { echo "app_deps_check: $d/$o out of date after a build"; fail=1; continue; }
@@ -308,12 +329,18 @@ for mk in $cmks; do
 	for t in "$d"/build/*.elf "$d"/build/app.o "$d"/build/boot/boot.elf; do
 		[ -f "$t" ] || continue
 		rel=${t#"$d"/}
+		k=$rel
+		case $rel in build/boot/*) ;; *.elf) k=elf ;; esac
+		if ! first "$k:$boot"; then
+			[ -f "$t.d" ] || { echo "app_deps_check: $t built without its record ($t.d)"; fail=1; }
+			continue
+		fi
 		make -C "$d" "$rel" >/dev/null 2>&1 || { echo "app_deps_check: $t does not build"; fail=1; continue; }
 		[ -f "$t.d" ] || { echo "app_deps_check: $t built without its record ($t.d)"; fail=1; continue; }
-		make -C "$d" -q "$rel" >/dev/null 2>&1 || { echo "app_deps_check: $t out of date after a build"; fail=1; continue; }
+		make -C "$d" -q $HOLD "$rel" >/dev/null 2>&1 || { echo "app_deps_check: $t out of date after a build"; fail=1; continue; }
 		# without its record the target is not current, whatever its age
 		rm -f "$t.d"
-		if make -C "$d" -q "$rel" >/dev/null 2>&1; then
+		if make -C "$d" -q $HOLD "$rel" >/dev/null 2>&1; then
 			echo "app_deps_check: $t without its record reads as up to date"
 			fail=1
 		fi
@@ -344,7 +371,7 @@ for mk in $cmks; do
 		done
 		flags_check "$d" "$rel" "$t.sig" "${held[@]}"
 		for h in $bm $bh $rule; do
-			make -C "$d" -q "${old[@]}" -W "$h" "$rel" >/dev/null 2>&1
+			make -C "$d" -q $HOLD "${old[@]}" -W "$h" "$rel" >/dev/null 2>&1
 			case $? in
 				1) ;;
 				0) echo "app_deps_check: an edit to $h leaves $t up to date — a dependency is missing"; fail=1 ;;
