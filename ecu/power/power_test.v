@@ -226,3 +226,50 @@ fn test_a_role_requests_its_network_by_the_mode() {
 		assert Role.access.needs(v) == (v >= 2 && v <= 4), v.str()
 	}
 }
+
+// the stand-in's value: count `n` in bits 8..31, the request in bits 0..7
+fn bench(n u32, r Bench) u32 {
+	return n << 8 | u32(r)
+}
+
+fn test_the_stand_in_drives_the_daily_cycle() {
+	mut s := StandIn{}
+	mut m := Master{}
+	assert m.step(0, s.take(0), t) == .parked_awake
+	assert m.step(5000, s.take(0), t) == .parked_sleep
+	assert m.step(5020, s.take(bench(1, .open)), t) == .comfort
+	assert m.step(5040, s.take(bench(2, .push)), t) == .ignition
+	assert m.step(5060, s.take(bench(3, .move)), t) == .driving
+	assert m.step(5080, s.take(bench(4, .stop)), t) == .ignition
+	assert m.step(5100, s.take(bench(5, .push)), t) == .comfort
+	assert m.step(5120, s.take(bench(6, .lock)), t) == .parked_awake
+	assert m.step(10120, s.take(bench(6, .lock)), t) == .parked_sleep
+}
+
+fn test_a_stand_in_frame_sent_twice_is_one_request() {
+	mut s := StandIn{}
+	mut m := started(0)
+	assert m.step(20, s.take(bench(9, .open)), t) == .comfort
+	// the same frame again is no second start press, whatever its request says
+	assert m.step(40, s.take(bench(9, .push)), t) == .comfort
+	assert s.starts == 0
+}
+
+fn test_the_stand_in_takes_no_request_from_count_0_or_an_unknown_one() {
+	mut s := StandIn{}
+	assert s.take(u32(Bench.open)).unlocks == 0
+	assert s.take(bench(1, .open) + 200).unlocks == 0
+	// the unknown request used its count
+	assert s.take(bench(1, .open)).unlocks == 0
+	assert s.take(bench(2, .open)).unlocks == 1
+}
+
+fn test_the_stand_in_plug_is_the_charging_reason_until_pulled() {
+	mut s := StandIn{}
+	mut m := started(0)
+	m.step(5000, s.take(0), t)
+	assert m.step(5020, s.take(bench(1, .plug)), t) == .parked_awake
+	assert m.step(900000, s.take(bench(1, .plug)), t) == .parked_awake
+	assert m.step(900020, s.take(bench(2, .pull)), t) == .parked_awake
+	assert m.step(905020, s.take(bench(2, .pull)), t) == .parked_sleep
+}

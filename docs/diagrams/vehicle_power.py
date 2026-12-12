@@ -93,7 +93,7 @@ w.box(380, 110, 170, 60, 'A5 CAN tester\nblobly_net (no NM:\nhow it wakes is Q5)
 w.line([(465, 170), (465, BUS['compute'])], ORANGE, dashed=True)
 w.box(600, 110, 160, 60, 'domain\nH755, NM 0x12', 'plain', fs=11)
 w.line([(680, 170), (680, BUS['compute'])], GREEN)
-w.box(790, 110, 160, 60, 'A6 charge plug\n(no hardware;\nshell stand-in)', 'orange', fs=11)
+w.box(790, 110, 160, 60, 'A6 charge plug\n(no hardware;\nPowerInput plug)', 'orange', fs=11)
 w.line([(790, 140), (760, 140)])
 w.line([(870, 110), (870, 92), (215, 92), (215, 170)], ORANGE, dashed=True)
 # tcu: compute and tel
@@ -104,7 +104,7 @@ w.line([(945, 450), (945, BUS['tel'])], GREY, arrow=False)
 w.box(1050, 300, 120, 100, 'A2 cellular\n(backend,\nphone app)\nbench:\nblobly_net', 'orange', fs=11)
 w.line([(1050, 350), (1030, 350)])
 # edge member
-w.box(380, 310, 180, 80, 'A1 door, unlock\nbench: pwr open on\nsysnode\'s shell\n(proposed)', 'orange', fs=11)
+w.box(380, 310, 180, 80, 'A1 door, unlock\nbench: PowerInput\nopen, a frame\nfrom the tester', 'orange', fs=11)
 w.line([(560, 350), (600, 350)])
 w.line([(380, 375), (290, 375)], ORANGE, dashed=True)
 w.box(600, 320, 160, 60, 'zone_a\nH723, NM 0x13', 'plain', fs=11)
@@ -120,8 +120,8 @@ w.line([(120, 400), (140, 400)])
 w.text(20, 650, 1140, 86,
        'Green: the node a source acts at requests its own network, which wakes it actively (active wake-up bit set).\n'
        'Blue dashed: sysnode then requests what the mode or the reason needs on the other network (table B, proposed).\n'
-       'Orange: the source, and the bench stand-in where there is no hardware. Orange dashed: a pwr command on sysnode\'s\n'
-       'shell stands in, so on the bench sysnode wakes the networks itself. Grey: an attachment to tel, which has no NM.',
+       'Orange: the source, and the bench stand-in where there is no hardware. Orange dashed: the tester\'s PowerInput\n'
+       'frame stands in, so on the bench sysnode wakes the networks itself. Grey: an attachment to tel, which has no NM.',
        fs=11, color=NOTE, valign='top')
 w.write(f'{out}/vehicle-power-wake.drawio.svg')
 
@@ -233,7 +233,7 @@ a.box(20, 20, 970, 30, DRAFT, 'orange', bold=True)
 DRV, ZA, GW, DOM = 130, 380, 630, 880
 lanes(a, [DRV, ZA, GW, DOM], ['driver (bench stand-in)', 'zone_a (edge)', 'sysnode (gateway)', 'domain (compute)'],
       70, 790)
-a.box(DRV - 110, 125, 220, 40, 'approaches, pulls the handle\n(bench: pwr open on sysnode)', 'orange', fs=11)
+a.box(DRV - 110, 125, 220, 40, 'approaches, pulls the handle\n(bench: PowerInput open)', 'orange', fs=11)
 msg(a, DRV, ZA, 185, 'door handle input')
 a.box(ZA - 110, 205, 220, 40, 'local wake: requests edge;\n0x513, active wake-up bit', 'green', fs=11)
 msg(a, ZA, GW, 265, 'NM 0x513, AccessRequest 0x137', GREEN)
@@ -242,7 +242,7 @@ msg(a, GW, DOM, 345, 'NM 0x511 on compute, active wake', GREEN)
 a.box(DOM - 110, 365, 220, 40, 'passive wake; sends 0x512', fs=11)
 msg(a, GW, ZA, 425, 'PowerMode Comfort (edge 0x112)')
 msg(a, GW, DOM, 455, 'PowerMode Comfort (compute 0x110)')
-a.box(DRV - 110, 475, 220, 40, 'presses start (bench: pwr push\non sysnode; domain\'s B1 later)', 'orange', fs=11)
+a.box(DRV - 110, 475, 220, 40, 'presses start (bench: PowerInput\npush; domain\'s B1 later)', 'orange', fs=11)
 msg(a, DRV, DOM, 535, 'start button')
 msg(a, DOM, GW, 575, 'StartRequest 0x111')
 a.box(GW - 110, 595, 220, 30, 'mode Ignition', 'green', fs=11)
@@ -253,9 +253,9 @@ a.box(GW - 110, 745, 220, 30, 'mode Driving', 'green', fs=11)
 a.box(20, 790, 970, 30, 'In Ignition and Driving: sysnode requests compute and edge, domain compute, zone_a edge (table B)',
       'green', fs=11)
 a.text(20, 835, 970, 100,
-       'Every id here but 0x120 and the NM ids is a proposal (AccessRequest, StartRequest, PowerMode). The door stand-in is a\n'
-       'sysnode shell command until zone_a has an input for it (Q10): on the bench sysnode, not zone_a, wakes both networks,\n'
-       'and this sequence is the target design. zone_a\'s PC13 button already forces SteeringAngle.\n'
-       'VehicleSpeed is a toy value that is never 0 today (nodes/domain/app/powertrain.v), so standstill needs a stand-in too.',
+       'AccessRequest and StartRequest are proposals. The stand-in for the door, the start press and the car moving is the\n'
+       'tester\'s PowerInput frame until the nodes have inputs for them (Q10): on the bench sysnode, not zone_a, wakes both\n'
+       'networks, and this sequence is the target design. zone_a\'s PC13 button already forces SteeringAngle.\n'
+       'VehicleSpeed is a toy value that is never 0 today (nodes/domain/app/powertrain.v), so moving is a request too.',
        fs=11, color=NOTE, valign='top')
 a.write(f'{out}/vehicle-power-drive.drawio.svg')

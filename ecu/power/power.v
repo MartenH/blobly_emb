@@ -169,3 +169,58 @@ fn (mut m Master) park(now u32, inp Inputs, t Timing) {
 		m.after_run = false
 	}
 }
+
+// Bench is one request of the bench stand-in, a frame the tester sends for every input that has
+// no hardware (docs/vehicle-power.md, "The power master's inputs on the bench").
+pub enum Bench as u8 {
+	open = 1 // an unlock, or a door opened
+	lock = 2
+	push = 3 // a start press
+	plug = 4 // the charge plug in: the charging reason of table C
+	pull = 5 // the charge plug out
+	move = 6 // the vehicle moves
+	stop = 7 // standstill
+}
+
+// reason_charging is the charging reason's bit in Inputs.reasons.
+pub const reason_charging = u32(1)
+
+// StandIn is the master's inputs as the bench stand-in's requests made them.
+pub struct StandIn {
+pub mut:
+	count   u32 // of the last request taken
+	unlocks u32
+	locks   u32
+	starts  u32
+	moving  bool
+	reasons u32
+}
+
+// take reads the stand-in's value, a Bench request in bits 0..7 and a count in bits 8..31, and
+// returns the master's inputs. A count that is not 0 and differs from the last one taken is one
+// request, so a frame sent twice is one, and 0 (no frame received yet) is none.
+pub fn (mut s StandIn) take(v u32) Inputs {
+	count := v >> 8
+	if count != 0 && count != s.count {
+		s.count = count
+		match v & 0xFF {
+			u32(Bench.open) { s.unlocks++ }
+			u32(Bench.lock) { s.locks++ }
+			u32(Bench.push) { s.starts++ }
+			u32(Bench.plug) { s.reasons |= reason_charging }
+			u32(Bench.pull) { s.reasons &= ~reason_charging }
+			u32(Bench.move) { s.moving = true }
+			u32(Bench.stop) { s.moving = false }
+			else {}
+		}
+	}
+	return Inputs{
+		unlocks:      s.unlocks
+		locks:        s.locks
+		access_heard: true
+		starts:       s.starts
+		start_heard:  true
+		moving:       s.moving
+		reasons:      s.reasons
+	}
+}
