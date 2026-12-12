@@ -105,8 +105,8 @@ plays replaces it. sysnode's two phrases (`greeting_pcm.h`: "All systems ready" 
 "Systems offline" on the farewell) are 2.75 s, 86 KB of flash.
 
 A node that calls `audio_init` uses SAI1 on PF6..PF9, pins the board also brings out on STMod+
-pins 1-4, Pmod pins 1-4 and Arduino D10-D13: nothing may be connected there. A node that does
-not call it links none of this.
+pins 1-4, Pmod pins 1-4 and Arduino D10-D13: nothing may be connected there, and an image with a
+display refuses an io point on them. A node that does not call it links none of the driver.
 
 ## Memory
 

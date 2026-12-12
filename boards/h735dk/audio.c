@@ -1,11 +1,13 @@
 /* STM32H735G-DK audio out (audio.h): a WM8994 codec on I2C4, fed by SAI1 block B (PF6 data, PF7
  * master clock, PF8 bit clock, PF9 frame sync) from DMA2 stream 1.
  *
- * Clock: PLL2_P = 12.31 MHz (board.c) / 3 = the codec's master clock, 4.103 MHz = 256 x 16.03 kHz.
+ * Clock: PLL2_P = 24.62 MHz (board.c) / 6 = the codec's master clock, 4.103 MHz = 256 x 16.03 kHz
+ * (an even division, so the master clock's duty cycle is 50%).
  * Frame: I2S, 64 bit clocks, two 32-bit slots. A slot's first 16 bits are the codec's timeslot 0,
  * which this routes to the headphone output; the rest are sent as 0. A clip is mono: the interface
- * sends each sample in both slots, left and right. The master clock runs from audio_init on (the
- * codec's start-up needs it); bit clock and frame sync run from the first clip on.
+ * sends each sample in both slots, left and right. Data and frame sync change on the bit clock's
+ * falling edge; the codec samples them on its rising edge. The master clock runs from audio_init
+ * on (the codec's start-up needs it); bit clock and frame sync run from the first clip on.
  */
 #include <stm32h735xx.h>
 #include "tx_api.h"
@@ -58,6 +60,13 @@ static const struct { uint16_t reg, val, wait_ms; } codec_seq[] = {
 };
 
 int audio_init(void) {
+	/* the kernel clock is PLL2_P, which board_can_clock_pins_init starts */
+	if ((RCC->CR & RCC_CR_PLL2RDY) == 0u || (RCC->PLLCFGR & RCC_PLLCFGR_DIVP2EN) == 0u) return 0;
+	uint8_t reg[2] = { 0, 0 }, id[2] = { 0, 0 };
+	if (!i2c4_xfer(CODEC_ADDR, reg, 2, id, 2)) return 0;
+	audio_codec_id = ((uint32_t)id[0] << 8) | id[1];
+	if (audio_codec_id != CODEC_ID) return 0;
+
 	/* SAI1's kernel clock = PLL2_P; pins PF6..PF9 = AF6 */
 	RCC->D2CCIP1R = (RCC->D2CCIP1R & ~RCC_D2CCIP1R_SAI1SEL_Msk) | (1u << RCC_D2CCIP1R_SAI1SEL_Pos);
 	RCC->APB2ENR |= RCC_APB2ENR_SAI1EN;
@@ -72,19 +81,15 @@ int audio_init(void) {
 		uint32_t sh = (p & 7u) * 4u;
 		GPIOF->AFR[p >> 3] = (GPIOF->AFR[p >> 3] & ~(0xFu << sh)) | (6u << sh);
 	}
-	/* master transmitter, 16-bit data, mono, master clock = kernel clock / 3, running from here on */
-	SAI->CR1 = (4u << SAI_xCR1_DS_Pos) | SAI_xCR1_MONO | SAI_xCR1_OUTDRIV | (3u << SAI_xCR1_MCKDIV_Pos)
-	         | SAI_xCR1_MCKEN;
-	SAI->CR2 = 1u; /* FIFO threshold 1/4 */
+	/* master transmitter, 16-bit data, mono, master clock = kernel clock / 6, running from here on */
+	SAI->CR1 = (4u << SAI_xCR1_DS_Pos) | SAI_xCR1_CKSTR | SAI_xCR1_MONO | SAI_xCR1_OUTDRIV
+	         | (6u << SAI_xCR1_MCKDIV_Pos) | SAI_xCR1_MCKEN;
+	SAI->CR2 = 4u; /* ask for data whenever the FIFO is not full: 8 samples (0.5 ms) of reserve */
 	/* 64-bit frame, 32 of them the left half; frame sync = channel side, low = left, one bit early */
 	SAI->FRCR = 63u | (31u << SAI_xFRCR_FSALL_Pos) | SAI_xFRCR_FSDEF | SAI_xFRCR_FSOFF;
 	SAI->SLOTR = (2u << SAI_xSLOTR_SLOTSZ_Pos) | (1u << SAI_xSLOTR_NBSLOT_Pos) | (3u << SAI_xSLOTR_SLOTEN_Pos);
 	DMA_MUX->CCR = DMA_REQ_SAI1_B;
 
-	uint8_t reg[2] = { 0, 0 }, id[2] = { 0, 0 };
-	if (!i2c4_xfer(CODEC_ADDR, reg, 2, id, 2)) return 0;
-	audio_codec_id = ((uint32_t)id[0] << 8) | id[1];
-	if (audio_codec_id != CODEC_ID) return 0;
 	for (unsigned i = 0; i < sizeof codec_seq / sizeof codec_seq[0]; i++) {
 		if (!codec_write(codec_seq[i].reg, codec_seq[i].val)) return 0;
 		if (codec_seq[i].wait_ms) sleep_ms(codec_seq[i].wait_ms);
