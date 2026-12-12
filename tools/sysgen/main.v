@@ -291,6 +291,9 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 	if node.has_nm_alloc {
 		b << '[nm]'
 		b << 'node  = 0x${node.nm.hex()}'
+		if node.nm_demand != '' {
+			b << 'demand = "${node.nm_demand}"'
+		}
 		if bus.has_nm_cluster {
 			b << 'alive = 0x${(bus.nm_peers_lo + node.nm).hex()}'
 			b << 'peers = [0x${bus.nm_peers_lo.hex()}, 0x${bus.nm_peers_hi.hex()}]'
@@ -449,6 +452,9 @@ fn generate_gateway_node(sys sysmodel.System, node sysmodel.Node, authored strin
 	if node.has_nm_alloc {
 		b << '[nm]'
 		b << 'node  = 0x${node.nm.hex()}'
+		if node.nm_demand != '' {
+			b << 'demand = "${node.nm_demand}"'
+		}
 		if prim.has_nm_cluster {
 			// NM runs INSIDE the comm thread, on the telemetry bus — [nm].bus only labels
 			// the manifest, it does not move the tx (checks.v). So the gateway's telemetry

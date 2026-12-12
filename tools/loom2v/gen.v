@@ -3356,7 +3356,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 							// below reflects THIS pass's state — otherwise the producers get one
 							// free frame past the sleep boundary (codex on emb#135).
 							glue << diag_target_nm_hold(m)
-							glue << nm_produce_drain(m)
+							glue << nm_produce_drain(m, ioc_idx[m.nm.demand] or { -1 })
 						}
 						.cycle {
 							glue << fault_target_cycle(m, 't1', '\t\t')
@@ -4942,6 +4942,10 @@ fn main() {
 				ioc_idx[p.name] = ioc_idx.len
 			}
 		}
+	}
+	nr := nm_demand_refusal(m, comm_thread_on, tx_cells)
+	if nr != '' {
+		panic(nr)
 	}
 	// io points on the ThreadX target: the io thread and the FB thread(s) are different
 	// kernel threads, so every io signal crosses through the same target IOC pool — one

@@ -106,11 +106,21 @@ alive = 0x512          # this node's NM id (default: peers base + node)
 peers = [0x500, 0x53F] # the cluster's NM id range (inclusive)
 pn    = 0              # partial networks this node requests (bitmask) (REQ-NM-010)
 request = true         # request the bus from boot (release via `nm rel`)
+demand  = "PowerMode"  # optional: requested while this FB-sent signal is not 0, instead of from boot
 msg_cycle_ms  = 100    # periodic NM message while awake     (REQ-NM-008)
 timeout_ms    = 300    # no-demand time before sleeping      (REQ-NM-006)
 repeat_ms     = 200    # repeat-message phase after wake     (REQ-NM-007)
 wait_sleep_ms = 150    # prepare_bus_sleep grace period
 ```
+
+A node's network is requested by three sources, none of which overrides another: the application's
+request (`request` at boot, the shell's `nm req` / `nm rel`), a platform service's hold (the
+diagnostic server, a routed DoIP exchange) and the node's power demand. `demand` names a CAN signal
+an FB of this node sends from the comm thread; every comm pass, every NM instance of the node
+(`[nm]` and each `[[nm_bus]]`) is requested while its value is not 0, and before its first publish.
+A node with a `demand` has no boot request. In a system, `nm_demand` on a `[[node]]` lowers to it;
+system_full's sysnode, the power master, requests compute and edge while `PowerMode` is not
+ParkedSleep ([vehicle-power.md](vehicle-power.md)).
 
 ### A gateway on several clusters (`[[nm_bus]]`)
 
@@ -136,8 +146,8 @@ bus's instance to be awake, as a forward onto the telemetry bus waits for `[nm]`
 exchange there HOLDS the instance up while it is in flight (`hold`, the source the diagnostic
 server is for `[nm]`), so for an instance with `request = false` a tester reaching a node behind
 the gateway wakes that network. sysgen writes no `request`, so a generated gateway requests every
-cluster it is in from boot, as it requests `[nm]`'s; those networks sleep once `nm rel` releases
-them and the other members do. The `nm` shell command answers each instance on a line naming its
+cluster it is in from boot, as it requests `[nm]`'s, unless it has an `nm_demand`; those networks
+sleep once the gateway releases them and the other members do. The `nm` shell command answers each instance on a line naming its
 bus, and `nm req` / `nm rel` act on all. Each cluster sleeps on its own: waking one does not wake
 the other (sleep bridging is not built; the options are in the draft
 [vehicle-power.md](vehicle-power.md)).

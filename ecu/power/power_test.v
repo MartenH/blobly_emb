@@ -213,3 +213,8 @@ fn test_an_unlock_as_the_comfort_time_ends_restarts_it() {
 	assert m.step(120019, Inputs{ ...h, unlocks: 2 }, t) == .comfort
 	assert m.step(120020, Inputs{ ...h, unlocks: 2 }, t) == .parked_awake
 }
+
+// sysnode's NM demand ([nm] demand = "PowerMode") releases its networks at 0
+fn test_parked_sleep_is_0() {
+	assert u32(Mode.parked_sleep) == 0
+}

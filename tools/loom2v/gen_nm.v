@@ -8,8 +8,8 @@ module main
 import toml
 import comm.nm_can
 
-const nm_config_keys = ['enabled', 'bus', 'node', 'pn', 'request', 'msg_cycle_ms', 'timeout_ms',
-	'repeat_ms', 'wait_sleep_ms']
+const nm_config_keys = ['enabled', 'bus', 'node', 'pn', 'request', 'demand', 'msg_cycle_ms',
+	'timeout_ms', 'repeat_ms', 'wait_sleep_ms']
 
 const nm_bus_keys = ['bus', 'pn', 'request', 'msg_cycle_ms', 'timeout_ms', 'repeat_ms', 'wait_sleep_ms',
 	'alive', 'peers']
@@ -21,6 +21,9 @@ mut:
 	node     u8
 	pn       u64
 	request  bool = true // request the bus at boot (this ECU's COM needs it up)
+	// a signal an FB of this node sends: every NM instance is requested while it is not 0
+	// (or before its first publish), in place of the boot request
+	demand   string
 	alive_id u32
 	peers_lo u32 = 0x500
 	peers_hi u32 = 0x53F
@@ -210,6 +213,7 @@ fn parse_nm_primary(doc toml.Doc, dbc string) NmCfg {
 	t.node = u8(node)
 	t.pn = u64((sm['pn'] or { toml.Any(0) }).int())
 	t.request = (sm['request'] or { toml.Any(true) }).bool()
+	t.demand = (sm['demand'] or { toml.Any('') }).string()
 	t.cycle_ms = u32((sm['msg_cycle_ms'] or { toml.Any(100) }).int())
 	t.timeout_ms = u32((sm['timeout_ms'] or { toml.Any(300) }).int())
 	t.repeat_ms = u32((sm['repeat_ms'] or { toml.Any(200) }).int())
@@ -264,7 +268,9 @@ fn nm_module_init(m Model) []string {
 	g << '\t\trepeat_us:     ${u64(m.nm.repeat_ms) * 1000}'
 	g << '\t\twait_sleep_us: ${u64(m.nm.wait_ms) * 1000}'
 	g << '\t})'
-	if m.nm.request {
+	if m.nm.demand != '' {
+		g << '\tg_nm.demand(C.board_now_us(), true) // [nm] demand: requested until ${m.nm.demand} is published'
+	} else if m.nm.request {
 		g << "\tg_nm.request(C.board_now_us()) // this ECU's COM needs the bus from boot ([nm] request)"
 	}
 	for b in m.nm.buses {
@@ -275,7 +281,9 @@ fn nm_module_init(m Model) []string {
 		g << '\t\trepeat_us:     ${u64(b.repeat_ms) * 1000}'
 		g << '\t\twait_sleep_us: ${u64(b.wait_ms) * 1000}'
 		g << '\t})'
-		if b.request {
+		if m.nm.demand != '' {
+			g << '\t${v}.demand(C.board_now_us(), true)'
+		} else if b.request {
 			g << '\t${v}.request(C.board_now_us())'
 		}
 	}
@@ -315,18 +323,28 @@ fn nm_gate(m Model) string {
 	return ''
 }
 
-fn nm_produce_drain(m Model) []string {
+// nm_produce_drain: each instance's demand and holds, then its frames out. `demand_cell` is the
+// IOC cell of [nm] demand's signal.
+fn nm_produce_drain(m Model, demand_cell int) []string {
 	if !m.nm.on {
 		return []string{}
 	}
-	mut g := [
-		'\t\tfor ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {',
-		'\t\t\tch.send(nm_txf)',
-		'\t\t}',
-	]
+	mut g := []string{}
+	if m.nm.demand != '' {
+		g << '\t\tmut nd_a := u32(0)'
+		g << '\t\tmut nd_b := u32(0)'
+		g << '\t\tnm_demand := C.ioc_get_ever(${demand_cell}, &nd_a, &nd_b) == 0 || nd_a != 0 // [nm] demand: ${m.nm.demand} not 0, or not yet published'
+		g << '\t\tg_nm.demand(t1, nm_demand)'
+	}
+	g << '\t\tfor ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {'
+	g << '\t\t\tch.send(nm_txf)'
+	g << '\t\t}'
 	for b in m.nm.buses {
 		v := nm_var(b)
 		ch := gw_var(b.bus, m.telem.bus)
+		if m.nm.demand != '' {
+			g << '\t\t${v}.demand(t1, nm_demand)'
+		}
 		if routes_on(m) && m.doip.routes.any(it.bus == b.bus) {
 			// a routed exchange on this bus holds its network up, as a diagnostic one holds [nm]'s
 			g << '\t\t${v}.hold(t1, g_droute.active_bus() == ${route_bus_index(b.bus)}) // routed exchange in flight'
@@ -336,6 +354,21 @@ fn nm_produce_drain(m Model) []string {
 		g << '\t\t}'
 	}
 	return g
+}
+
+// nm_demand_refusal: why [nm] demand cannot be read on this image ('' when it can) — the comm
+// thread reads it from the IOC cell an FB on its own core writes for it to transmit.
+fn nm_demand_refusal(m Model, comm_thread bool, tx_cells map[string]bool) string {
+	if m.nm.demand == '' {
+		return ''
+	}
+	if !comm_thread {
+		return 'loom2v: [nm] demand "${m.nm.demand}" needs the comm thread, which runs NM — this image has none'
+	}
+	if m.nm.demand !in tx_cells {
+		return 'loom2v: [nm] demand "${m.nm.demand}" is not a CAN signal an FB on the comm thread\'s core sends — the demand is read from the IOC cell that FB writes (a satellite core\'s is not one)'
+	}
+	return ''
 }
 
 fn nm_manifest_frames(m Model) []string {

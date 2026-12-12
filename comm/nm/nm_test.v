@@ -140,3 +140,29 @@ fn test_a_hold_keeps_the_network_up_independently_of_the_request() {
 	assert n.state == .repeat_message
 	assert n.awake()
 }
+
+// the power demand is a requester of its own: a release or a hold dropping does not end it
+fn test_a_demand_is_a_requester_of_its_own() {
+	mut n := Nm{
+		cfg: timings()
+	}
+	n.demand(0, true)
+	assert n.state == .repeat_message
+	assert n.active_woke
+	n.tick(200)
+	assert n.state == .normal_operation
+	n.demand(210, true) // set again every pass: no new repeat_message
+	assert n.state == .normal_operation
+	n.hold(220, true)
+	n.hold(230, false)
+	n.release()
+	n.tick(300)
+	assert n.state == .normal_operation, 'a release or a hold dropped the demand'
+	n.demand(350, false)
+	n.tick(400)
+	assert n.state == .ready_sleep
+	n.tick(800)
+	assert n.state == .prepare_bus_sleep
+	n.demand(850, true)
+	assert n.state == .repeat_message
+}

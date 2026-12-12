@@ -409,11 +409,14 @@ tx      = { mode = "cyclic", cycle_ms = 1000 }
 # answers come back from that address. A tester reaches it only once it holds sysnode's own unlock
 # (route_level, default 1 — REQ-NET-020): over IP, reachability alone changes nothing behind the
 # gateway either.
+# `nm_demand`: sysnode is the power master (docs/vehicle-power.md) — it requests compute and edge
+# while PowerMode is not ParkedSleep, and releases both once it is.
 [[node]]
 name     = "sysnode"
 ecu      = "nodes/sysnode/ecu.toml"
 buses    = ["compute", "edge", "tel"]
 nm       = 0x11
+nm_demand = "PowerMode"
 diag     = { req = 0x7A0, rsp = 0x7A8 }
 trace    = 1
 endpoint = { host = 50, port = 30490 }
