@@ -55,3 +55,4 @@ BA_ "E2EProfile" BO_ 296 "P01";
 BA_ "E2EDataId" BO_ 296 85;
 BA_ "E2ETimeout" BO_ 296 300;
 BA_ "GenSigStartValue" SG_ 274 PowerModeE 1;
+VAL_ 274 PowerModeE 0 "ParkedSleep" 1 "ParkedAwake" 2 "Comfort" 3 "Ignition" 4 "Driving" ;
