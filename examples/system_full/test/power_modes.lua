@@ -28,7 +28,7 @@ local function mode()
   local f = expect(CH, 0x110, 500)
   return decode(CH, f.id, f.data, f.ext).PowerMode
 end
--- the mode within `ms`, or the failure
+-- waits about `ms` for the mode: a wait's bound, not a timing check
 local function becomes(want, ms)
   local t0, m = now_ms(), nil
   repeat
@@ -44,9 +44,10 @@ local function stays(want, ms)
     check.equal(mode(), want, "PowerMode")
   until now_ms() - t0 > ms
 end
--- any mode to ParkedSleep, the charge plug out
+-- any mode to ParkedSleep, the charge plug out and the car standing
 local function park()
   request(PULL)
+  request(STOP)
   for _ = 1, 4 do
     local m = mode()
     if m == DRIVING then request(STOP); becomes(IGNITION, 500)
