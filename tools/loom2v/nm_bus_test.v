@@ -138,6 +138,21 @@ fn test_an_instance_is_refused_what_its_receivers_would_misread() {
 	m = two_cluster_gateway()
 	m.nm.buses[0].bus = 'can0'
 	assert nm_buses_refusal(m).contains('is the telemetry bus')
+	// the node's own signal on can1, inside its peer range; outside it, or on can0, it is not
+	m = two_cluster_gateway()
+	m.sig_names = ['ModeE']
+	m.sig_of['ModeE'] = SigInfo{
+		name:     'ModeE'
+		external: true
+		bus:      'can1'
+		dbc_id:   0x612
+	}
+	assert nm_buses_refusal(m).contains('signal "ModeE" (frame 0x612) is in [[nm_bus]] "can1"\'s peer range')
+	m.sig_of['ModeE'] = SigInfo{
+		...m.sig_of['ModeE']
+		dbc_id: 0x112
+	}
+	assert nm_buses_refusal(m) == ''
 }
 
 // [nm] demand: every instance is requested while the signal is not 0, in place of the boot request

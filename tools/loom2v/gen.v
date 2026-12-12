@@ -630,6 +630,11 @@ fn gw_var(bus string, telem_bus string) string {
 	return if bus == telem_bus { 'ch' } else { 'ch_${snake(bus)}' }
 }
 
+// route_buses_text: the route buses for a message, or that there are none
+fn route_buses_text(buses []string) string {
+	return if buses.len == 0 { 'none: it routes on no bus' } else { buses.join(', ') }
+}
+
 // gateway_extra_buses lists the route buses OTHER than the telem bus (which is already
 // `ch`), in first-seen order across the routes — deterministic, so the generated channel
 // set is stable across runs.
@@ -4775,6 +4780,7 @@ fn main() {
 		rx_checked := rx_checked_msgs(m)
 		// the buses besides [telemetry].bus the comm thread opens a channel on (its route buses)
 		gw_buses := gateway_extra_buses(m)
+		mut rx_bus_of := map[int]string{} // frame_id_key -> the bus a received frame is received on
 		// Which signals FB handlers read vs write. An rx signal READ by an FB flows through the
 		// target IOC pool (6b-2b); an rx signal WRITTEN by an FB is a config error (an input isn't
 		// written). Everything else external is still deferred (rejected below).
@@ -4836,7 +4842,7 @@ fn main() {
 				if si.bus != m.telem.bus && (si.remote || si.bus !in gw_buses) {
 					panic('loom2v: [target] kind="threadx" comm thread: TX signal "${sname}" is on bus ' +
 						'"${si.bus}", but the comm thread sends an FB\'s signal on [telemetry].bus ' +
-						'"${m.telem.bus}" and, from this core, on the buses it routes on (${gw_buses})')
+						'"${m.telem.bus}" and, from this core, on the buses it routes on (${route_buses_text(gw_buses)})')
 				}
 				if (m.frames.e2e_on[si.dbc_msg] or { false }) || (m.frames.secoc_on[si.dbc_msg] or { false }) {
 					panic('loom2v: [target] kind="threadx" comm thread: TX message "${si.dbc_msg}" has ' +
@@ -4905,13 +4911,22 @@ fn main() {
 			if si.bus != m.telem.bus && si.bus !in gw_buses {
 				panic('loom2v: [target] kind="threadx" comm thread: rx signal "${sname}" is on bus ' +
 					'"${si.bus}", but the comm thread receives an FB\'s signal on [telemetry].bus ' +
-					'"${m.telem.bus}" and on the buses it routes on (${gw_buses})')
+					'"${m.telem.bus}" and on the buses it routes on (${route_buses_text(gw_buses)})')
 			}
 			if si.bus != m.telem.bus && si.dbc_msg in rx_checked {
 				panic('loom2v: [target] kind="threadx" comm thread: rx message "${si.dbc_msg}" on route ' +
 					'bus "${si.bus}" has a COM receive check (deadline / E2E / SecOC), which runs on ' +
 					'[telemetry].bus "${m.telem.bus}" only — not generated yet')
 			}
+			// the lean receive keys a frame by its id and width alone (its arm, its IOC cell), so one
+			// frame received on two buses would reach one bus's drain only
+			fk := frame_id_key(si.dbc_id, si.dbc_ext)
+			if (rx_bus_of[fk] or { si.bus }) != si.bus {
+				panic('loom2v: [target] kind="threadx" comm thread: rx frame 0x${si.dbc_id.hex()} ("${si.dbc_msg}") ' +
+					'is received on bus "${rx_bus_of[fk]}" and on bus "${si.bus}" — a frame the comm thread ' +
+					'receives is received on one bus')
+			}
+			rx_bus_of[fk] = si.bus
 			// a frame the COM receive rule checks crosses to its FBs whole, through the byte IOC
 			// (gen_rx_target.v) — none of the lean copy's limits below apply to it
 			if si.dbc_msg in rx_checked {

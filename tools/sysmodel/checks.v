@@ -264,12 +264,13 @@ fn check_dissolved_nodes(s System) []Issue {
 					}
 				}
 				// its comm thread opens a channel on each bus it routes on, beside the primary one
-				on_channel := sig.bus == own_bus || gateway_route_bus(s, n, sig.bus)
+				on_channel := sig.bus == own_bus
+					|| (sig.bus in n.buses && gateway_route_bus(s, n, sig.bus))
 				if on_channel && own_ok {
 					continue
 				}
 				if sig.name in n.view.fb_reads || sig.name in n.view.fb_writes {
-					why := if !own_ok {
+					why := if on_channel {
 						'its comm thread runs only with [telemetry] enabled on its primary bus "${own_iface}"'
 					} else {
 						'a gateway\'s own CAN signals are generated on its primary bus "${own_bus}" and on the buses it routes on, where its comm thread opens a channel'
@@ -534,17 +535,20 @@ pub fn gateway_nm_memberships(s System, n Node) []NmMembership {
 }
 
 // gateway_route_bus reports whether gateway `n` carries traffic on bus `bn` — a route from or to
-// it, or a DoIP-routed node on it — so its comm thread opens a channel there.
+// it, or a DoIP-routed node reached on it — so its comm thread opens a channel there.
 fn gateway_route_bus(s System, n Node, bn string) bool {
 	for r in s.routes {
 		if r.gateway == n.name && (r.from == bn || r.to == bn) {
 			return true
 		}
 	}
+	// a DoIP route is lowered onto the one bus routed_bus picks, the only one its channel opens on
 	for rn in n.doip_routes {
 		if t := s.node_by_name(rn) {
-			if bn in t.buses {
-				return true
+			if rb := s.routed_bus(n, t) {
+				if rb.name == bn {
+					return true
+				}
 			}
 		}
 	}

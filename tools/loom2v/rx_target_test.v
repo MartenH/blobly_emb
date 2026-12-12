@@ -635,5 +635,13 @@ fn test_a_signal_on_a_route_bus_rides_its_channel() {
 			'[bus.can2]\ninterface = "vcan2"\nfd        = false\ncore      = 0\n\n[bus.can1]')
 	}, '', with_fwd_frame)
 	assert c3 != 0
-	assert o3.contains('TX signal "Workload" is on bus "can2"') && o3.contains('the buses it routes on ([\'can1\'])'), o3
+	assert o3.contains('TX signal "Workload" is on bus "can2"') && o3.contains('the buses it routes on (can1)'), o3
+	// one frame id received on both buses
+	c4, o4, _ := rt_generate_dbc('route_bus_twice', fn (src string) string {
+		return on_route_bus(src) + '\n[[signal]]\nname = "Command2"\nfields = { code = "u32" }\nfrom = "can0"\nto   = "app"\ntransport = "double"\n'
+	}, '', fn (dbc string) string {
+		return with_fwd_frame(dbc).replace('BO_ 512 WorkloadFrame:', 'BO_ 291 CmdFrameB: 4 Tester\n SG_ Command2 : 0|32@1+ (1,0) [0|4294967295] "" SUT\n\nBO_ 512 WorkloadFrame:')
+	})
+	assert c4 != 0
+	assert o4.contains('rx frame 0x123') && o4.contains('a frame the comm thread receives is received on one bus'), o4
 }

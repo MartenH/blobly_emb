@@ -3241,6 +3241,36 @@ fn test_gateway_own_signal_on_its_route_bus() {
 	assert e2.any(it.contains('"ModeE"') && it.contains('[telemetry] enabled')), e2.str()
 }
 
+// A DoIP route opens the gateway's channel on the one bus it reaches the routed node on, its
+// diagnostic server's bus, and on no other bus that node is on.
+fn test_a_doip_route_bus_is_the_routed_nodes_diagnostic_bus() {
+	mut s := clean_dissolved()
+	for i, bn in ['edge', 'body'] {
+		s.buses << Bus{
+			name:      bn
+			kind:      'can'
+			interface: 'can${i + 1}'
+		}
+	}
+	gw := Node{
+		name:        'gw'
+		buses:       ['compute', 'edge', 'body']
+		doip_routes: ['z']
+	}
+	s.nodes << gw
+	s.nodes << Node{
+		name:  'z'
+		buses: ['edge', 'body']
+		view:  NodeView{
+			isotp_conns: [IsotpConn{
+				iface: 'can1'
+			}]
+		}
+	}
+	assert gateway_route_bus(s, gw, 'edge')
+	assert !gateway_route_bus(s, gw, 'body')
+}
+
 // REQ-TOPO-003 (P2a.2b): a route now TRANSCODES the physical value through the
 // destination producer, so a differing destination SG_ WIDTH is accepted (the raw-
 // copy width-equality requirement is gone; range containment is checked loom2v-side).

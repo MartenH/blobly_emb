@@ -110,7 +110,8 @@ fn parse_nm_buses(doc toml.Doc, prim NmCfg) []NmBusCfg {
 
 // validate_nm_buses: each [[nm_bus]] is on a bus the comm thread drives besides its own — a route
 // or DoIP-route bus of this gateway — and never on [nm]'s; its ids are 11-bit, its alive id is in
-// its range, and no forward onto that bus lands in the range, where every receiver reads NM
+// its range, and no forward onto that bus, and no signal of the node's on it, lands in the range,
+// where every receiver reads NM
 fn validate_nm_buses(m Model) {
 	why := nm_buses_refusal(m)
 	if why != '' {
@@ -138,6 +139,15 @@ fn nm_buses_refusal(m Model) string {
 			if r.to_bus == b.bus && !r.to_ext && u32(r.to_id) >= b.peers_lo
 				&& u32(r.to_id) <= b.peers_hi {
 				return 'route ${r.from_bus} 0x${r.from_id.hex()} -> ${r.to_bus} 0x${r.to_id.hex()} lands in [[nm_bus]] "${b.bus}"\'s peer range [0x${b.peers_lo.hex()}, 0x${b.peers_hi.hex()}] — every NM receiver there would read it as an alive frame'
+			}
+		}
+		// the node's own signals on that bus: one sent there is read as an alive frame, one received
+		// there is taken by the instance first
+		for sn in m.sig_names {
+			si := m.sig_of[sn] or { continue }
+			if si.external && si.bus == b.bus && !si.dbc_ext && u32(si.dbc_id) >= b.peers_lo
+				&& u32(si.dbc_id) <= b.peers_hi {
+				return 'signal "${sn}" (frame 0x${si.dbc_id.hex()}) is in [[nm_bus]] "${b.bus}"\'s peer range [0x${b.peers_lo.hex()}, 0x${b.peers_hi.hex()}] — every NM node there reads that id as an alive frame'
 			}
 		}
 	}
