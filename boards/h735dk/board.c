@@ -139,16 +139,18 @@ void board_can_clock_pins_init(void) {
 		if (t >= 4000000u) board_clock_fault();
 	}
 	/* FDCAN kernel clock from PLL2_Q = 80 MHz (was HSE 25 MHz, which cannot make a 2 Mbit FD data
-	 * phase: 25 MHz / 2 Mbit needs DBRP*DTQ = 12.5, non-integer). PLL2 is otherwise unused. HSE 25
+	 * phase: 25 MHz / 2 Mbit needs DBRP*DTQ = 12.5, non-integer). HSE 25
 	 * /DIVM2=5 = 5 MHz ref, xN2=64 = 320 MHz VCO (wide range), /Q2=4 = 80 MHz. A common 80 MHz FDCAN
 	 * kernel across every FD node makes the nominal + data bit timing (board.mk) identical, so
 	 * sample points match by construction. The H7 PLLs have no spread-spectrum modulator, and no
-	 * FRACN is needed (integer). P2/R2 are left at a valid value with their DIV disabled. */
+	 * FRACN is needed (integer). PLL2_P = 320 / 26 = 12.31 MHz is the audio interface's kernel
+	 * clock (audio.c): an output can only be enabled while the PLL is off, so it is enabled here
+	 * for every image. R2 is left at a valid value with its DIV disabled. */
 	RCC->PLLCKSELR = (RCC->PLLCKSELR & ~RCC_PLLCKSELR_DIVM2_Msk) | (5u << RCC_PLLCKSELR_DIVM2_Pos);
 	RCC->PLLCFGR = (RCC->PLLCFGR & ~(RCC_PLLCFGR_PLL2RGE_Msk | RCC_PLLCFGR_PLL2VCOSEL | RCC_PLLCFGR_PLL2FRACEN))
-	             | RCC_PLLCFGR_PLL2RGE_1 /* 0b10: 4-8 MHz ref */ | RCC_PLLCFGR_DIVQ2EN;
+	             | RCC_PLLCFGR_PLL2RGE_1 /* 0b10: 4-8 MHz ref */ | RCC_PLLCFGR_DIVQ2EN | RCC_PLLCFGR_DIVP2EN;
 	RCC->PLL2DIVR = ((64u - 1u) << RCC_PLL2DIVR_N2_Pos) | ((4u - 1u) << RCC_PLL2DIVR_Q2_Pos)
-	              | ((2u - 1u) << RCC_PLL2DIVR_P2_Pos) | ((2u - 1u) << RCC_PLL2DIVR_R2_Pos);
+	              | ((26u - 1u) << RCC_PLL2DIVR_P2_Pos) | ((2u - 1u) << RCC_PLL2DIVR_R2_Pos);
 	RCC->CR |= RCC_CR_PLL2ON;
 	for (uint32_t t = 0; (RCC->CR & RCC_CR_PLL2RDY) == 0u; t++) {
 		if (t >= 4000000u) board_clock_fault(); /* PLL2 didn't lock -> FDCAN kernel unusable */

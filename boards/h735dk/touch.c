@@ -44,8 +44,8 @@ static int i2c_wait(uint32_t flag) {
 	return 1;
 }
 
-/* i2c_xfer: write `nw` bytes, then (if nr) read `nr` bytes with a repeated start. */
-static int i2c_xfer(uint8_t addr, const uint8_t *w, uint32_t nw, uint8_t *r, uint32_t nr) {
+/* i2c4_xfer (touch.h): write `nw` bytes, then (if nr) read `nr` bytes with a repeated start. */
+int i2c4_xfer(uint8_t addr, const uint8_t *w, uint32_t nw, uint8_t *r, uint32_t nr) {
 	I2C4->ICR = I2C_ICR_STOPCF | I2C_ICR_NACKCF;
 	I2C4->CR2 = ((uint32_t)addr << 1) | (nw << I2C_CR2_NBYTES_Pos) | (nr ? 0u : I2C_CR2_AUTOEND) | I2C_CR2_START;
 	for (uint32_t i = 0; i < nw; i++) {
@@ -68,7 +68,7 @@ static int i2c_xfer(uint8_t addr, const uint8_t *w, uint32_t nw, uint8_t *r, uin
 
 static int gt_read(uint16_t reg, uint8_t *r, uint32_t n) {
 	uint8_t w[2] = { (uint8_t)(reg >> 8), (uint8_t)reg };
-	return i2c_xfer(g_addr, w, 2, r, n);
+	return i2c4_xfer(g_addr, w, 2, r, n);
 }
 
 static void i2c4_init(void) {
@@ -109,7 +109,7 @@ int touch_init(void) {
 	}
 	uint8_t reg = 0xA8u, id = 0; /* FT5336 chip vendor id: 0x51 */
 	g_addr = 0x38u;
-	if (i2c_xfer(g_addr, &reg, 1, &id, 1)) {
+	if (i2c4_xfer(g_addr, &reg, 1, &id, 1)) {
 		touch_ft_id = id;
 		return g_chip = TOUCH_FT5336;
 	}
@@ -131,11 +131,11 @@ int touch_read(int *x, int *y) {
 				g_y = touch_raw_y * LCD_H / g_max_y;
 			}
 			uint8_t clr[3] = { 0x81u, 0x4Eu, 0u };
-			(void)i2c_xfer(g_addr, clr, 3, 0, 0);
+			(void)i2c4_xfer(g_addr, clr, 3, 0, 0);
 		}
 	} else if (g_chip == TOUCH_FT5336) {
 		uint8_t reg = 0x02u, p[5] = { 0 };
-		int ok = i2c_xfer(g_addr, &reg, 1, p, 5);
+		int ok = i2c4_xfer(g_addr, &reg, 1, p, 5);
 		if (ok) {
 			touch_polls_ok++;
 			for (int k = 0; k < 5; k++) touch_last[k] = p[k];

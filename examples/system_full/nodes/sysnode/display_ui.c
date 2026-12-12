@@ -21,6 +21,8 @@
 #include "board.h"
 #include "display.h"
 #include "display_gen.h"
+#include "audio.h"
+#include "greeting_pcm.h"
 #include "touch.h"
 #include "netx_up.h"
 #include "lvgl.h"
@@ -159,6 +161,7 @@ static void greet(void) {
 	lv_obj_set_style_text_color(g_greet_lbl, lv_color_hex(COL_CARD), 0);
 	lv_obj_center(g_greet_lbl);
 	lv_obj_add_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
+	(void)audio_init(); /* no codec: the greeting is shown and not spoken */
 }
 
 /* PowerMode until its first publish reads 0, ParkedSleep: no greeting at power-on */
@@ -169,6 +172,8 @@ static void greet_update(void) {
 	if (in_use != g_in_use) {
 		g_in_use = in_use;
 		lv_label_set_text(g_greet_lbl, in_use ? "Welcome" : "Goodbye");
+		if (in_use) audio_play(pcm_ready, sizeof pcm_ready / sizeof pcm_ready[0]);
+		else audio_play(pcm_offline, sizeof pcm_offline / sizeof pcm_offline[0]);
 		lv_obj_remove_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
 		g_greet_on = 1;
 		g_greet_end = now + GREET_MS;

@@ -1,5 +1,5 @@
 # boards/h735dk/display.mk — the H735-DK display ([display] in ecu.toml): LVGL as a pinned archive,
-# and the board's display sources (display.c's thread, the LCD, touch and HyperRAM drivers).
+# and the board's display sources (display.c's thread, the LCD, touch, HyperRAM and audio drivers).
 # Included by gen/loom_build.mk when the node declares [display], after board.mk; the including
 # Makefile adds $(DISPLAY_SRCS) and $(LVGL_A) to its link and $(DISPLAY_CFLAGS) to its CFLAGS, and
 # provides the screen (ui_create / ui_update, boards/h735dk/display.h) in its own C.
@@ -8,7 +8,7 @@
 LVGL           = $(REPO)/third_party/lvgl
 DISPLAY_CFLAGS = -DLV_CONF_INCLUDE_SIMPLE -I$(LVGL)
 DISPLAY_SRCS   = $(BOARD_DIR)/display.c $(BOARD_DIR)/lcd.c $(BOARD_DIR)/touch.c $(BOARD_DIR)/hyperram.c \
-                 $(BOARD_DIR)/cpuprof.c
+                 $(BOARD_DIR)/cpuprof.c $(BOARD_DIR)/audio.c
 LVGL_A         = $(BUILD)/lvgl.a
 # LVGL ships code for other platforms and for options this board's lv_conf.h turns off: host and OS
 # display drivers, other chips' GPU backends, the image/font decoder libraries, the alternative stdlib

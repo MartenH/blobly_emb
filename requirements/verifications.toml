@@ -785,6 +785,20 @@ verifies = []
 approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), framebuffer over SWD"
 date = "2026-12-12"
 
+# Sound on silicon (docs/display.md "Sound"): sysnode's greeting spoken through the board's codec.
+# Over SWD: the codec's ID register read 0x8994, PLL2_P and SAI1's clock selection as board.c and
+# audio.c set them, the DMA stream counting a clip down at the sample rate with no transfer error.
+# By ear, the maintainer on a powered speaker on the green jack: the greeting after the bench
+# stand-in's open. Run by the coding agent on the maintainer's bench.
+# EVIDENCE, NOT A VERIFICATION: no display requirement exists yet.
+[[review]]
+id = "display-sound-on-target-sysnode"
+method = "review"
+context = "h735/ThreadX"
+verifies = []
+approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), SWD and by ear"
+date = "2026-12-12"
+
 # LVGL's DMA2D draw backend measured on the same board and left off (docs/display.md "DMA2D: measured,
 # not used"): a forced full-screen redraw 14.9 ms with it against 14.8 ms without, the steady load 7.5%
 # both; 64 KiB fills/reads, D-cache off — DMA2D write to HyperRAM 174 MB/s (AXI SRAM 549), CPU write
