@@ -218,3 +218,11 @@ fn test_an_unlock_as_the_comfort_time_ends_restarts_it() {
 fn test_parked_sleep_is_0() {
 	assert u32(Mode.parked_sleep) == 0
 }
+
+// table B: a participant requests its network by the mode it receives, and by its role
+fn test_a_role_requests_its_network_by_the_mode() {
+	for v in u32(0) .. 6 {
+		assert Role.powertrain.needs(v) == (v == 3 || v == 4), v.str()
+		assert Role.access.needs(v) == (v >= 2 && v <= 4), v.str()
+	}
+}

@@ -5,7 +5,7 @@
 # edits it here too — a project cannot read the system's addresses yet.
 project:
   name: system_full — DoIP bench
-  version: 1
+  version: 13               # 13: a simulated node's `nm:` (the workshop node below)
 
 channels:
   - name: sysnode
@@ -17,3 +17,21 @@ channels:
   - name: compute
     type: can
     interface: cansub:e5a16adf/2@500000
+    builtin_uds: false        # the workshop node below serves no diagnostics
+    simulation:
+      # workshop: a tester holding this network awake, as a workshop tester does — an NM node at
+      # 0x53F (NID 0x3F, an id no ECU of the system has) requesting it every cycle. The ECUs request
+      # their networks by the power mode (docs/vehicle-power.md, table B), so without it the car
+      # sleeps after the power master's after-run and a test finds the bus silent.
+      - name: workshop
+        nm: { id: 0x53F, nid: 0x3F }
+
+  # edge, only so the workshop node holds it: zone_a, which sysnode routes to, answers on edge
+  - name: edge
+    type: can
+    interface: cansub:e5a16adf/1@500000/2000000
+    builtin_uds: false        # the workshop node below serves no diagnostics
+    simulation:
+      # workshop: as on compute
+      - name: workshop
+        nm: { id: 0x53F, nid: 0x3F }

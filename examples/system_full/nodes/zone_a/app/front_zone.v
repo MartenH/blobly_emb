@@ -1,5 +1,6 @@
 module app
 
+import ecu.power
 import ports
 
 // SteerSensor sweeps a raw steering angle and publishes it on the node-local RawSteer signal.
@@ -167,4 +168,12 @@ fn (mut fb RoutineRunner) calibration(inp ports.RoutineRunnerIn, mut out ports.R
 fn put_u16(mut rec [2]u8, v u16) {
 	rec[0] = u8(v >> 8)
 	rec[1] = u8(v)
+}
+
+// AccessNode is zone_a's part in the power concept as an access node: it requests edge in Comfort,
+// Ignition and Driving (docs/vehicle-power.md, table B).
+pub struct AccessNode {}
+
+pub fn (mut fb AccessNode) on_50ms(inp ports.AccessNodeIn, mut out ports.AccessNodeOut) {
+	out.nm_demand.need = if power.Role.access.needs(inp.power_mode_e.mode) { u32(1) } else { u32(0) }
 }

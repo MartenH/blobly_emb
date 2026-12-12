@@ -4120,6 +4120,16 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 							}
 							glue << '\tC.ioc_pub(${ioc_idx[wn]}, ${f0}, ${f1}) // persist staging'
 						}
+						if image_part == '' && si.persist == '' && wn == m.nm.demand {
+							if idx := ioc_idx[wn] {
+								dexpr := if si.val_type == 'bool' {
+									'if outp.${snake(wn)}.${snake(si.val_field)} { u32(1) } else { u32(0) }'
+								} else {
+									'u32(outp.${snake(wn)}.${snake(si.val_field)})'
+								}
+								glue << '\tC.ioc_pub(${idx}, ${dexpr}, u32(0)) // [nm] demand'
+							}
+						}
 						if image_part == '' && wn in m.xdown_off {
 							glue << '\txdown_pub_${snake(wn)}(outp.${snake(wn)}) // and to the satellite readers'
 						}
@@ -4971,6 +4981,14 @@ fn main() {
 			}
 		}
 		validate_diag_live_dids(m, tx_cells)
+		// [nm] demand on a node-internal signal an FB on this core writes: a cell for the demand
+		if dsi := m.sig_of[m.nm.demand] {
+			if dsi.local && !dsi.remote && dsi.persist == '' && written_count[m.nm.demand] > 0
+				&& m.nm.demand !in ioc_idx {
+				ioc_idx[m.nm.demand] = ioc_idx.len
+				tx_cells[m.nm.demand] = true
+			}
+		}
 		// [nvm]: each persistent signal stages through its own intra-core IOC
 		// cell (single-writer wait-free — the proven transport, reused).
 		for sname in m.nvm_names {

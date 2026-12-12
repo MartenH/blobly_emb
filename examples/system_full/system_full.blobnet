@@ -73,7 +73,7 @@
 #     BLOBLY_PROJECT=/path/to/blobly_emb/examples/system_full/system_full.blobnet ./scripts/run_gui.sh
 project:
   name: system_full — 2-bus ThreadX gateway
-  version: 5               # 5: the `someip` row (an older build would open its address as CAN)
+  version: 13              # 13: a simulated node's `nm:` (the workshop node below); 5: the `someip` row
 
 buses:
   # --- compute bus: domain (H755) <-> gateway (H735 FDCAN1) ---
@@ -90,6 +90,12 @@ buses:
     # red LD3 as PWM — the mirror of LedLevel, which the H755 breathes to the H723 through the
     # gateway. "tester" is the DBC transmitter of HostLedFrame.
     simulation:
+      # workshop: a tester holding compute awake, as a workshop tester does — an NM node at
+      # 0x53F (NID 0x3F, an id no ECU of the system has) requesting it every cycle. The ECUs request
+      # their networks by the power mode (docs/vehicle-power.md, table B), so without it the car
+      # sleeps after the power master's after-run and a test finds the bus silent.
+      - name: workshop
+        nm: { id: 0x53F, nid: 0x3F }
       - name: tester
         signals:
           - { name: HostLedLevel, type: sine, offset: 500, amplitude: 500, freq: 0.5 }

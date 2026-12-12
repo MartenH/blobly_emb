@@ -459,7 +459,8 @@ fn node_has_external(s System, n Node) bool {
 // no NM, no telemetry and no comm thread, so every CAN-side rule must be judged against the CAN
 // bus regardless of the order the buses were declared in.
 // nm_demand_issues: why a node's nm_demand would request nothing — it needs an NM member built
-// here, on a bus with an NM cluster, demanding by a CAN signal it produces
+// here, on a bus with an NM cluster, demanding by a CAN signal it produces or an internal signal its
+// FB writes
 fn nm_demand_issues(s System, n Node) []Issue {
 	pre := 'node "${n.name}": nm_demand "${n.nm_demand}"'
 	mut why := []string{}
@@ -474,8 +475,9 @@ fn nm_demand_issues(s System, n Node) []Issue {
 		why << 'is lowered into an image built here, and nothing here builds this node (built = false)'
 	}
 	if !s.signals.any(it.name == n.nm_demand && it.producer == n.name
-		&& (s.bus_by_name(it.bus) or { Bus{} }).kind != 'someip') {
-		why << 'is not a CAN [[signal]] this node produces — the demand is read from the cell its FB writes'
+		&& (s.bus_by_name(it.bus) or { Bus{} }).kind != 'someip')
+		&& !(n.nm_demand in n.view.local_signals && n.nm_demand in n.view.fb_writes) {
+		why << 'is neither a CAN [[signal]] this node produces nor a node-internal signal its FB writes — the demand is read from the cell its FB writes'
 	}
 	return why.map(Issue{
 		severity: .error

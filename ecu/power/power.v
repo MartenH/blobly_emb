@@ -13,6 +13,22 @@ pub enum Mode as u8 {
 	driving      = 4
 }
 
+// Role is a participant's part in the power concept, by which it requests its own network (table B
+// of docs/vehicle-power.md). The power master's requests follow the mode it decides.
+pub enum Role as u8 {
+	powertrain // its network in Ignition and Driving
+	access     // its network in Comfort, Ignition and Driving
+}
+
+// needs says whether a node of role `r` requests its network while the mode frame carries `v`. A
+// value that is no mode requests nothing.
+pub fn (r Role) needs(v u32) bool {
+	return match r {
+		.powertrain { v == u32(Mode.ignition) || v == u32(Mode.driving) }
+		.access { v == u32(Mode.comfort) || v == u32(Mode.ignition) || v == u32(Mode.driving) }
+	}
+}
+
 // Inputs is what the master sees on one step. A request is a count that moves once per request, so
 // a press shorter than the master's period is not missed and two equal requests are two. A count is
 // read only on a step its sender is heard (`access_heard`, `start_heard`): the value is the one
