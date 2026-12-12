@@ -44,17 +44,20 @@ is 97 KB of flash.
 
 **A signal reaches the screen through a cell of its own** (`reads`). An IOC cell has one reader,
 so loom2v allocates one more cell per signal named, the FB that writes the signal publishes there
-too, and the screen's build gets the cell's index as `DISPLAY_SIG_<NAME>`:
+too, and the generated `gen/display_gen.h` gives the screen the cell's index as `DISPLAY_SIG_<NAME>`:
 
 ```c
+#include "display_gen.h"
 void ioc_get(int i, unsigned *a, unsigned *b);   /* boards/common/comm_glue.c */
 
 unsigned mode, unused;
 ioc_get(DISPLAY_SIG_POWER_MODE, &mode, &unused);  /* 0 until its first publish */
 ```
 
-A signal the screen reads is one value (a bool, u8, u16 or u32) that FBs on one thread of the
-image write; anything else is refused by name. A received signal is not one yet.
+A signal the screen reads has one field (a bool, u8, u16 or u32) and is written by FBs on one
+thread of the image; anything else is refused by name. A received signal is not one yet. The
+screen gets the value as the FB wrote it: a 0x2F control of the signal, and the saturation to its
+frame's range, apply on the way to the bus and do not reach the screen.
 
 **CPU is sampled** (`boards/h735dk/cpuprof.c`). TIM7 interrupts ~9973 times a second, at the
 highest priority, and records what the core was doing at that instant:

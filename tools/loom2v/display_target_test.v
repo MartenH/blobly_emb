@@ -24,21 +24,33 @@ fn without_trace(src string) string {
 // gen_display runs loom2v on the fixture (its [trace] cut unless keep_trace) with `extra`
 // appended; returns the exit code, the output, the glue and gen/loom_build.mk.
 fn gen_display(name string, keep_trace bool, extra string) (int, string, string, string) {
+	src := os.read_file(os.join_path(display_fixture, 'ecu.toml')) or { panic(err) }
+	code, out, glue, mk, _ := gen_display_from(name, (if keep_trace { src } else { without_trace(src) }) + extra)
+	return code, out, glue, mk
+}
+
+// gen_display_from runs loom2v on `cfg`; returns the same and gen/display_gen.h.
+fn gen_display_from(name string, cfg string) (int, string, string, string, string) {
 	tmp := os.join_path(os.temp_dir(), 'display_target_${name}_${os.getpid()}')
 	defer {
 		os.rmdir_all(tmp) or {}
 	}
 	os.mkdir_all(tmp) or { panic(err) }
-	src := os.read_file(os.join_path(display_fixture, 'ecu.toml')) or { panic(err) }
 	ecu := os.join_path(tmp, 'ecu.toml')
-	os.write_file(ecu, (if keep_trace { src } else { without_trace(src) }) + extra) or { panic(err) }
+	os.write_file(ecu, cfg) or { panic(err) }
 	dbc := os.join_path(tmp, 'bus.dbc')
 	os.cp(os.join_path(display_fixture, 'bus.dbc'), dbc) or { panic(err) }
 	glue := os.join_path(tmp, 'gen.v')
 	r := os.exec([display_loom2v(), ecu, dbc, os.join_path(tmp, 'sig.v'), os.join_path(tmp, 'ports.v'),
 		glue, os.join_path(tmp, 'manifest.csv')])
 	return r.exit_code, r.output, os.read_file(glue) or { '' }, os.read_file(os.join_path(tmp,
-		'loom_build.mk')) or { '' }
+		'loom_build.mk')) or { '' }, os.read_file(os.join_path(tmp, 'display_gen.h')) or { '' }
+}
+
+// display_cfg: the fixture without its [trace], a display, and `reads`
+fn display_cfg(reads string) string {
+	src := os.read_file(os.join_path(display_fixture, 'ecu.toml')) or { panic(err) }
+	return without_trace(src) + display_section + 'reads = ${reads}\n'
 }
 
 // created_prios: the priority of every thread tx_application_define creates through
@@ -167,15 +179,17 @@ fn test_an_unknown_display_key_is_refused() {
 }
 
 // [display] reads: the screen's own cell of a signal — the FB that writes the signal publishes
-// there too, and the screen's build is told the cell's index
+// there too, and gen/display_gen.h tells the screen the cell's index
 fn test_a_signal_the_screen_reads_gets_a_cell_of_its_own() {
-	code, out, glue, mk := gen_display('reads', false, display_section + 'reads = ["Workload"]\n')
+	code, out, glue, mk, h := gen_display_from('reads', display_cfg('["Workload"]'))
 	assert code == 0, out
 	pubs := glue.split_into_lines().filter(it.contains('// [display] reads'))
 	assert pubs.len == 1, pubs.str()
 	cell := pubs[0].all_after('C.ioc_pub(').all_before(',')
 	assert pubs[0].contains('outp.workload.'), pubs[0]
-	assert mk.contains('LOOM_DISPLAY_DEFS = \$(DISPLAY_CFLAGS) -DDISPLAY_SIG_WORKLOAD=${cell}\n'), mk
+	assert h.contains('\n#define DISPLAY_SIG_WORKLOAD ${cell}\n'), h
+	// the index is the screen's alone: a cell that moves does not change the image's CFLAGS
+	assert mk.contains('LOOM_DISPLAY_DEFS = \$(DISPLAY_CFLAGS)\n'), mk
 	// a cell of its own: no other publish or read in the image uses it
 	others := glue.split_into_lines().filter(!it.contains('// [display] reads')
 		&& (it.contains('C.ioc_pub(${cell},') || it.contains('C.ioc_get(${cell},')
@@ -184,9 +198,13 @@ fn test_a_signal_the_screen_reads_gets_a_cell_of_its_own() {
 }
 
 fn test_a_signal_the_screen_cannot_read_is_refused() {
-	code, out, _, _ := gen_display('nosig', false, display_section + 'reads = ["Nothing"]\n')
+	code, out, _, _, _ := gen_display_from('nosig', display_cfg('["Nothing"]'))
 	assert code != 0 && out.contains('[display] reads "Nothing": no such signal'), out
 	// a received signal: no FB of this image writes it
-	code2, out2, _, _ := gen_display('rx', false, display_section + 'reads = ["Command"]\n')
+	code2, out2, _, _, _ := gen_display_from('rx', display_cfg('["Command"]'))
 	assert code2 != 0 && out2.contains('[display] reads "Command": the screen reads a signal that FBs'), out2
+	// two fields: a cell of the screen's carries one
+	two := display_cfg('["LoadCmd"]').replace('fields = { iters = "u32" }', 'fields = { iters = "u32", extra = "u16" }')
+	code3, out3, _, _, _ := gen_display_from('two', two)
+	assert code3 != 0 && out3.contains('[display] reads "LoadCmd": the screen reads a signal of one field'), out3
 }

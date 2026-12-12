@@ -20,6 +20,7 @@
 #include "tx_api.h"
 #include "board.h"
 #include "display.h"
+#include "display_gen.h"
 #include "touch.h"
 #include "netx_up.h"
 #include "lvgl.h"
