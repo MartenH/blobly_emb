@@ -569,10 +569,14 @@ never raw-forwarded — they translate.
   B→A recirculate it into a flood; an allow-list does not stop it. The validator
   rejects directed per-frame route cycles across gateways before treating the route
   set as a firewall.
-- **A gateway's own CAN signals are on its primary bus.** A gateway FB may read or
-  write a CAN system signal only on the bus its comm thread runs on, `[telemetry].bus`
-  (sysnode's compute), where sysgen lowers it like any node's; on any other bus it is
-  refused, since the comm thread sends and receives an FB's signal on that bus only.
+- **A gateway's own CAN signals are on its comm thread's channels.** A gateway FB may
+  read or write a CAN system signal on the bus its comm thread runs on, `[telemetry].bus`
+  (sysnode's compute), and on each bus it routes on, where the comm thread opens a channel
+  too (sysnode's edge: PowerModeE). sysgen lowers each on its own bus; the comm thread
+  sends it on that bus's channel, gated by the NM instance there, and receives it in that
+  bus's drain. On any other bus it is refused. A received frame with a COM receive check
+  (a deadline, E2E, SecOC) is checked on `[telemetry].bus` only, so one on a route bus is
+  refused at generation.
 
 ### NM across a gateway: one instance per cluster
 

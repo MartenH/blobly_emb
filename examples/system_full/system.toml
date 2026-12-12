@@ -172,6 +172,16 @@ bus      = "compute"
 frame    = "PowerModeFrame"
 cycle_ms = 100
 
+# PowerModeE: the same mode on edge, which sysnode sends itself: the mode must reach edge while
+# compute sleeps, which a route from compute cannot do.
+[[signal]]
+name     = "PowerModeE"
+fields   = { mode = "u32" }
+producer = "sysnode"
+bus      = "edge"
+frame    = "PowerModeFrame_E"
+cycle_ms = 100
+
 # HeadlightState: the headlamp as zone_a drives it (LD1, PB0) — 1 lit, 0 dark. Routed back to
 # compute, where the connected unit reads a request's result off the lamp, not off the command.
 [[signal]]

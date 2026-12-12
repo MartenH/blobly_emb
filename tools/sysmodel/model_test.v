@@ -3185,6 +3185,62 @@ fn test_gateway_with_system_fb_rejected() {
 	assert issue_msgs(validate_system_gen(s)).any(it.contains('gateway "gw" reads/writes system signal "Speed"'))
 }
 
+// A gateway with its comm thread on its primary bus may send and receive its own signals on a bus
+// it routes on, where the comm thread opens a channel; on a bus it routes nothing on it may not.
+fn test_gateway_own_signal_on_its_route_bus() {
+	mut s := clean_dissolved()
+	for bn in ['edge', 'body'] {
+		s.buses << Bus{
+			name:      bn
+			interface: if bn == 'edge' { 'can1' } else { 'can2' }
+		}
+	}
+	s.nodes << Node{
+		name:         'gw'
+		buses:        ['compute', 'edge', 'body']
+		nm:           0x15
+		has_nm_alloc: true
+		nm_alloc_ok:  true
+		trace:        4
+		view:         NodeView{
+			has_telemetry: true
+			telem_bus:     'can0'
+			fb_writes:     ['ModeE']
+			fb_reads:      ['Speed', 'Door']
+		}
+	}
+	s.signals << SysSignal{
+		name:     'ModeE'
+		producer: 'gw'
+		bus:      'edge'
+		fields:   {
+			'mode': 'u32'
+		}
+	}
+	s.signals << SysSignal{
+		name:     'Door'
+		producer: 'zone'
+		bus:      'body'
+		fields:   {
+			'open': 'u32'
+		}
+	}
+	s.routes << Route{
+		gateway: 'gw'
+		signal:  'Rpm'
+		from:    'compute'
+		to:      'edge'
+	}
+	e := issue_msgs(validate_system_gen(s)).filter(it.contains('gateway "gw" reads/writes'))
+	assert !e.any(it.contains('"ModeE"')), e.str()
+	assert !e.any(it.contains('"Speed"')), e.str()
+	assert e.any(it.contains('"Door" on bus "body"') && it.contains('the buses it routes on')), e.str()
+	// without its comm thread on the primary bus, none of them
+	s.nodes[s.nodes.len - 1].view.has_telemetry = false
+	e2 := issue_msgs(validate_system_gen(s)).filter(it.contains('gateway "gw" reads/writes'))
+	assert e2.any(it.contains('"ModeE"') && it.contains('[telemetry] enabled')), e2.str()
+}
+
 // REQ-TOPO-003 (P2a.2b): a route now TRANSCODES the physical value through the
 // destination producer, so a differing destination SG_ WIDTH is accepted (the raw-
 // copy width-equality requirement is gone; range containment is checked loom2v-side).

@@ -234,8 +234,9 @@ fn check_dissolved_nodes(s System) []Issue {
 				}
 			}
 			// A gateway's FB may read and write a system signal on its primary bus when its comm
-			// thread runs there ([telemetry].bus): sysgen lowers those, and the comm thread sends
-			// and receives an FB's signal on that bus only. One on any other CAN bus is not
+			// thread runs there ([telemetry].bus), and on each bus it routes on, where the comm
+			// thread opens a channel too: sysgen lowers those, and the comm thread sends and
+			// receives an FB's signal on that bus's channel. One on any other CAN bus is not
 			// generated, so it is refused. (Node-LOCAL io signals are fine; only system signals
 			// need the wiring.)
 			//
@@ -256,20 +257,22 @@ fn check_dissolved_nodes(s System) []Issue {
 			for sig in s.signals {
 				// ...except on a someip segment the gateway is a member of: that half is lowered by
 				// someip_sections exactly as a leaf's is, so its FBs' events are generated (sysnode
-				// publishes GwStatus on tel). Its CAN signals are generated on its primary bus only.
+				// publishes GwStatus on tel).
 				if sb := s.bus_by_name(sig.bus) {
 					if sb.kind == 'someip' && sig.bus in n.buses {
 						continue
 					}
 				}
-				if sig.bus == own_bus && own_ok {
+				// its comm thread opens a channel on each bus it routes on, beside the primary one
+				on_channel := sig.bus == own_bus || gateway_route_bus(s, n, sig.bus)
+				if on_channel && own_ok {
 					continue
 				}
 				if sig.name in n.view.fb_reads || sig.name in n.view.fb_writes {
-					why := if sig.bus == own_bus {
-						'its comm thread runs there only with [telemetry] enabled and its bus "${own_iface}"'
+					why := if !own_ok {
+						'its comm thread runs only with [telemetry] enabled on its primary bus "${own_iface}"'
 					} else {
-						'a gateway\'s own CAN signals are generated only on its primary bus "${own_bus}", where its comm thread runs ([telemetry].bus)'
+						'a gateway\'s own CAN signals are generated on its primary bus "${own_bus}" and on the buses it routes on, where its comm thread opens a channel'
 					}
 					issues << Issue{
 						severity: .error

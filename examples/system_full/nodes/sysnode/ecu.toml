@@ -136,4 +136,4 @@ thread = "gw_main"
   [[fb.handler]]
   name      = "on_20ms"
   period_ms = 20
-  writes    = ["PowerMode"] # trailing comment terminates the nested block (vlang/v#27684)
+  writes    = ["PowerMode", "PowerModeE"] # trailing comment terminates the nested block (vlang/v#27684)

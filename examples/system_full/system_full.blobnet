@@ -18,6 +18,7 @@
 #     0x126 LedLevelFrame     (domain)   ─┘         └─► 0x133 LedLevelFrame_E     on edge
 #     0x125 SteeringFrame_C   ◄── gateway forwards zone_a's steering here
 #     0x136 HeadlightStateFrame_C ◄── gateway forwards zone_a's headlamp state here
+#     0x110 PowerModeFrame    (sysnode)  ── the power mode (docs/vehicle-power.md)
 #     0x121 RemoteRequestFrame (tcu)    ── the connected unit's remote request (blobly_gw sends it;
 #                                           nothing on this bench does yet)
 #     0x514 tcu's NM alive frame        ── blobly_gw's, when it is on the bus
@@ -32,6 +33,7 @@
 #     0x132 SteeringFrame     (zone_a)   ──── gateway ───► 0x125 on compute
 #     0x135 HeadlightStateFrame (zone_a) ── gateway ───► 0x136 on compute
 #     0x130 / 0x131 / 0x133  ◄── gateway forwards domain's speed / headlight / led level here
+#     0x112 PowerModeFrame_E  (sysnode)  ── the power mode, sent by the gateway itself
 #     0x7E4/0x7E5 zone_a telemetry (raw)
 #
 # The closed loop is visible: watch 0x125 (SteeringAngle on compute) climb past 90 and

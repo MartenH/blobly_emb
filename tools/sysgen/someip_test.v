@@ -2009,9 +2009,9 @@ fn both(m map[string]string) SigParts {
 	}
 }
 
-// A gateway whose comm thread runs on its primary bus ([telemetry].bus) owns signals there: its
-// FB's are lowered beside the routes, and one on another CAN bus is still refused.
-fn test_a_gateway_owns_signals_on_its_primary_bus() {
+// A gateway whose comm thread runs on its primary bus ([telemetry].bus) owns signals there and on
+// the buses it routes on: its FB's are lowered beside the routes, each on its own bus.
+fn test_a_gateway_owns_signals_on_its_primary_and_route_buses() {
 	mut sys := gateway_member_system()
 	sys.nodes[2].view.has_telemetry = true
 	sys.nodes[2].view.telem_bus = 'can0'
@@ -2039,20 +2039,22 @@ fn test_a_gateway_owns_signals_on_its_primary_bus() {
 		}
 	}
 	sys.nodes[2].view.fb_writes << 'Mode'
+	sys.nodes[2].view.fb_writes << 'Other'
 	sys.nodes[2].view.fb_reads << 'Press'
 	assert !seg_errs(sys).any(it.contains('reads/writes system signal')), seg_errs(sys).str()
 	g := sys.nodes[2]
 	out := generate_gateway_node(sys, g, '[target]\nkind = "threadx"', g.view, both({
 		'Mode':     'gateway'
+		'Other':    'gateway'
 		'Press':    'gateway'
 		'GwUptime': 'gateway'
 	})) or { panic(err) }
 	assert out.contains('name   = "Mode"\nfields = { v = "u32" }\nfrom   = "gateway"\nto     = "can0"'), out
 	assert out.contains('name = "ModeFrame"\n  bus  = "can0"'), out
 	assert out.contains('name   = "Press"\nfields = { n = "u32" }\nfrom   = "can0"\nto     = "gateway"'), out
-	assert !out.contains('"Other"'), out
-	sys.nodes[2].view.fb_writes << 'Other'
-	assert seg_errs(sys).any(it.contains('reads/writes system signal "Other" on bus "body"')), seg_errs(sys).str()
+	// on the bus it routes on, its own channel there
+	assert out.contains('name   = "Other"\nfields = { v = "u32" }\nfrom   = "gateway"\nto     = "can1"'), out
+	assert out.contains('name = "OtherFrame"\n  bus  = "can1"'), out
 	// its own frame is not routed: the forwarder hears only what the gateway receives
 	sys.routes << sysmodel.Route{
 		gateway: 'gw'

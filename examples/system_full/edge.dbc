@@ -29,13 +29,18 @@ BO_ 308 SafetyViewFrame: 8 zone_a
 BO_ 309 HeadlightStateFrame: 8 zone_a
  SG_ HeadlightState : 0|32@1+ (1,0) [0|1] "" sysnode
 
+BO_ 274 PowerModeFrame_E: 4 sysnode
+ SG_ PowerModeE : 0|32@1+ (1,0) [0|4] "" zone_a
+
 BA_DEF_ BO_ "GenMsgCycleTime" INT 0 100000;
 BA_DEF_ BO_ "E2ECounterSignal" STRING;
 BA_DEF_ BO_ "E2ECrcSignal" STRING;
 BA_DEF_ BO_ "E2EProfile" STRING;
 BA_DEF_ BO_ "E2EDataId" INT 0 65535;
 BA_DEF_ BO_ "E2ETimeout" INT 0 65535;
+BA_DEF_ SG_ "GenSigStartValue" INT 0 2147483647;
 BA_DEF_DEF_ "GenMsgCycleTime" 0;
+BA_DEF_DEF_ "GenSigStartValue" 0;
 BA_ "GenMsgCycleTime" BO_ 304 100;
 BA_ "GenMsgCycleTime" BO_ 305 100;
 BA_ "GenMsgCycleTime" BO_ 307 100;
@@ -43,8 +48,10 @@ BA_ "GenMsgCycleTime" BO_ 306 50;
 BA_ "GenMsgCycleTime" BO_ 296 50;
 BA_ "GenMsgCycleTime" BO_ 308 100;
 BA_ "GenMsgCycleTime" BO_ 309 100;
+BA_ "GenMsgCycleTime" BO_ 274 100;
 BA_ "E2ECounterSignal" BO_ 296 "SafetyCmdCounter";
 BA_ "E2ECrcSignal" BO_ 296 "SafetyCmdCrc";
 BA_ "E2EProfile" BO_ 296 "P01";
 BA_ "E2EDataId" BO_ 296 85;
 BA_ "E2ETimeout" BO_ 296 300;
+BA_ "GenSigStartValue" SG_ 274 PowerModeE 1;
