@@ -15,13 +15,12 @@ pub enum Mode as u8 {
 
 // Inputs is what the master sees on one step. A request is a count that moves once per request, so
 // a press shorter than the master's period is not missed and two equal requests are two. A count is
-// a request only once its sender has been heard (`access_heard`, `start_heard`): the first value
-// heard, and a count back to 0 (its sender reset), are where counting starts, not requests.
+// read only on a step its sender is heard (`access_heard`, `start_heard`): Count.take.
 pub struct Inputs {
 pub:
 	unlocks      u32 // an unlock, or a door opened
 	locks        u32
-	access_heard bool // unlocks and locks are their sender's
+	access_heard bool // unlocks and locks are their sender's on this step
 	starts       u32  // a start press
 	start_heard  bool
 	moving       bool
@@ -41,27 +40,49 @@ pub mut:
 	mode      Mode
 	after_run bool // in ParkedAwake's after-run
 	since_ms  u32  // when the comfort time or the after-run began
-	seen      Inputs
+	unlocks   Count
+	locks     Count
+	starts    Count
 	started   bool
+}
+
+// Count is a request count as its sender last said it.
+pub struct Count {
+pub mut:
+	n     u32
+	heard bool // its sender has been heard
+}
+
+// take reads this step's count and says whether it is a new request. A count is read only while
+// its sender is heard: through a silence (the sender's network asleep, its frame timed out) the
+// last one stands, so the request that ends the silence counts and a sender that returns with the
+// same count asks nothing. The first count heard, and a count back at 0 (its sender reset), are
+// where counting starts, not requests.
+fn (mut c Count) take(n u32, heard bool) bool {
+	if !heard {
+		return false
+	}
+	request := c.heard && n != c.n && n != 0
+	c.n = n
+	c.heard = true
+	return request
 }
 
 // step applies one activation's inputs at `now` and returns the mode. The transitions are the
 // transitions table of docs/vehicle-power.md (SYS-REQ-PWR-003).
 pub fn (mut m Master) step(now u32, inp Inputs, t Timing) Mode {
+	// a lock and an unlock in one step: the lock wins
+	locked := m.locks.take(inp.locks, inp.access_heard)
+	unlock := m.unlocks.take(inp.unlocks, inp.access_heard) && !locked
+	start := m.starts.take(inp.starts, inp.start_heard)
 	if !m.started {
-		// a count held before a reset is not a request
+		// a count held before a reset is first heard here, so it is not a request
 		m.started = true
-		m.seen = inp
 		m.mode = .parked_awake
 		m.begin_after_run(now)
 		m.park(now, inp, t)
 		return m.mode
 	}
-	// a lock and an unlock in one step: the lock wins
-	locked := moved(m.seen.locks, m.seen.access_heard, inp.locks, inp.access_heard)
-	unlock := !locked && moved(m.seen.unlocks, m.seen.access_heard, inp.unlocks, inp.access_heard)
-	start := moved(m.seen.starts, m.seen.start_heard, inp.starts, inp.start_heard)
-	m.seen = inp
 	match m.mode {
 		.parked_sleep {
 			if unlock {
@@ -102,11 +123,6 @@ pub fn (mut m Master) step(now u32, inp Inputs, t Timing) Mode {
 		}
 	}
 	return m.mode
-}
-
-// moved says whether a count is a new request.
-fn moved(was u32, was_heard bool, now u32, heard bool) bool {
-	return was_heard && heard && now != was && now != 0
 }
 
 fn (mut m Master) enter_comfort(now u32) {
