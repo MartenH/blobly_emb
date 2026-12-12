@@ -665,4 +665,11 @@ fn test_a_demand_on_an_internal_signal() {
 	})
 	assert c2 != 0
 	assert o2.contains('[nm] demand "Command" is neither a CAN signal'), o2
+	c3, o3, _ := rt_generate_dbc('nm_valid_demand', fn (src string) string {
+		return src.replace('peers = [0x500, 0x53F] # the cluster', 'demand = "LoadCmd"\npeers = [0x500, 0x53F] # the cluster').replace('fields = { iters = "u32" }', 'fields = { valid = "bool" }')
+	}, '', fn (dbc string) string {
+		return dbc
+	})
+	assert c3 != 0
+	assert o3.contains('[nm] demand "LoadCmd" is neither a CAN signal'), o3
 }

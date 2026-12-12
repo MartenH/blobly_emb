@@ -4986,7 +4986,7 @@ fn main() {
 		validate_diag_live_dids(m, tx_cells)
 		// [nm] demand on a node-internal signal an FB on this core writes: a cell for the demand
 		if dsi := m.sig_of[m.nm.demand] {
-			if dsi.local && !dsi.remote && dsi.persist == '' && m.nm_demand_owned
+			if dsi.local && !dsi.remote && dsi.persist == '' && dsi.val_field != '' && m.nm_demand_owned
 				&& m.nm.demand !in ioc_idx {
 				ioc_idx[m.nm.demand] = ioc_idx.len
 				tx_cells[m.nm.demand] = true
