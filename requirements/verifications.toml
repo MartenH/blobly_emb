@@ -772,6 +772,19 @@ verifies = []
 approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), display by eye and SWD"
 date = "2026-10-06"
 
+# [display] reads on silicon (docs/display.md): sysnode's screen reading PowerMode through its own
+# IOC cell. The visible framebuffer read over SWD: "Welcome" after the bench stand-in's open
+# (PowerMode 2), the tabs again past three seconds, "Goodbye" after its lock (PowerMode 1), the tabs
+# again; test/power_modes.lua 5/5 on the same image. Run by the coding agent on the maintainer's bench.
+# EVIDENCE, NOT A VERIFICATION: no display requirement exists yet.
+[[review]]
+id = "display-reads-on-target-sysnode"
+method = "review"
+context = "h735/ThreadX"
+verifies = []
+approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), framebuffer over SWD"
+date = "2026-12-12"
+
 # LVGL's DMA2D draw backend measured on the same board and left off (docs/display.md "DMA2D: measured,
 # not used"): a forced full-screen redraw 14.9 ms with it against 14.8 ms without, the steady load 7.5%
 # both; 64 KiB fills/reads, D-cache off — DMA2D write to HyperRAM 174 MB/s (AXI SRAM 549), CPU write

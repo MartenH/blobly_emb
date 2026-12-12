@@ -284,6 +284,7 @@ fn ecu_schema() Schema {
 		]),
 		tbl('display', '[display]', 'A local screen: one more ThreadX thread (boards/<board>/display.c, docs/display.md).', [
 			req('ui', .str).doc("the node's screen (ui_create, ui_update): a C file relative to the node"),
+			k('reads', .str_arr).d('[]').doc('the signals the screen reads, each through an IOC cell of its own: a signal of one field (bool, u8, u16 or u32) that FBs on one thread of the image write'),
 		]),
 		tbl('boot', '[boot]', 'The node runs behind the bootloader (docs/bootloader.md).', [
 			req('image_key', .str).doc('the image-signing PUBLIC key, 64 hex (Ed25519)'),

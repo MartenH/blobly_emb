@@ -465,7 +465,8 @@
       "description": "A local screen: one more ThreadX thread (boards/<board>/display.c, docs/display.md).",
       "type": "object",
       "properties": {
-        "ui": {"type": "string", "description": "the node's screen (ui_create, ui_update): a C file relative to the node"}
+        "ui": {"type": "string", "description": "the node's screen (ui_create, ui_update): a C file relative to the node"},
+        "reads": {"type": "array", "items": {"type": "string"}, "description": "the signals the screen reads, each through an IOC cell of its own: a signal of one field (bool, u8, u16 or u32) that FBs on one thread of the image write Default: []."}
       },
       "required": ["ui"],
       "additionalProperties": false

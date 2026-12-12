@@ -404,9 +404,9 @@ fn nm_demand_refusal(m Model, comm_thread bool, cells map[string]bool) string {
 	return ''
 }
 
-// nm_demand_owned: the demand is written by FBs on exactly one owner thread and by no satellite FB,
-// so its IOC cell has the one producer it allows.
-fn nm_demand_owned(fbs []FbRW, p PartMap, sig string) bool {
+// one_owner_thread_writes: the signal is written by FBs on exactly one owner thread and by no
+// satellite FB, so an IOC cell of it ([nm] demand's, a [display] read's) has the one producer it allows.
+fn one_owner_thread_writes(fbs []FbRW, p PartMap, sig string) bool {
 	mut threads := []string{}
 	for fb in fbs {
 		if sig !in fb.writes {

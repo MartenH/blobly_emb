@@ -209,15 +209,15 @@ fn test_a_demand_has_one_owner_writer_thread() {
 		thread: 't1'
 		writes: ['D']
 	}]
-	assert nm_demand_owned(one, p, 'D')
-	assert !nm_demand_owned(one, p, 'E')
+	assert one_owner_thread_writes(one, p, 'D')
+	assert !one_owner_thread_writes(one, p, 'E')
 	mut two := one.clone()
 	two << FbRW{
 		name:   'C'
 		thread: 't2'
 		writes: ['D']
 	}
-	assert !nm_demand_owned(two, p, 'D')
+	assert !one_owner_thread_writes(two, p, 'D')
 	mut sat := one.clone()
 	sat << FbRW{
 		name:   'S'
@@ -225,5 +225,5 @@ fn test_a_demand_has_one_owner_writer_thread() {
 		thread: 'ts'
 		writes: ['D']
 	}
-	assert !nm_demand_owned(sat, p, 'D')
+	assert !one_owner_thread_writes(sat, p, 'D')
 }

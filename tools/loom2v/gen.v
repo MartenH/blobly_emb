@@ -1936,7 +1936,8 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		fb_reads_by:  fb_reads_of(doc)
 		fb_reads_owner: fb_reads_owner(fb_rws, part)
 	}
-	m.nm_demand_owned = nm_demand_owned(fb_rws, part, m.nm.demand)
+	m.nm_demand_owned = one_owner_thread_writes(fb_rws, part, m.nm.demand)
+	display_reads_check(m.display, m.sig_of, fb_rws, part)
 	// owner -> satellite channels: needs the built model (which received frames are checked)
 	xd := xdown_derive(m.sig_names, m.sig_of, m.params, m.part, fb_rws, rx_checked_msgs(m), m.eth) or {
 		panic('loom2v: ${err}')
@@ -4105,6 +4106,9 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				for w in writes {
 					wn := w.string()
 					si := m.sig_of[wn] or { SigInfo{} }
+					if didx := ioc_idx[display_cell_key(wn)] {
+						glue << display_pub_line(si, wn, didx)
+					}
 					if rt := routine_res_of(m, wn) {
 						glue << routine_write_lines(m, rt) // a routine's result (gen_routine.v)
 						continue
@@ -5020,9 +5024,13 @@ fn main() {
 			ioc_idx[pt.name] = ioc_idx.len
 		}
 	}
+	// [display] reads: a cell per signal, read by the display thread alone
+	for s in m.display.reads {
+		ioc_idx[display_cell_key(s)] = ioc_idx.len
+	}
 	if ioc_idx.len > ioc_pool_n {
 		panic('loom2v: [target] kind="threadx": ${ioc_idx.len} signals need target IOC ' +
-			'cells (rx-to-FB, FB-to-tx, persist staging, parameters, io points), but the pool ' +
+			'cells (rx-to-FB, FB-to-tx, persist staging, parameters, io points, display signals), but the pool ' +
 			'(comm_glue.c IOC_POOL_N) ' +
 			'has ${ioc_pool_n} — raise both together or reduce signals')
 	}
@@ -5264,6 +5272,10 @@ fn main() {
 			os.write_file(hpath, xcore_gen_h(m).join('\n') + '\n') or {
 				panic('write ${hpath}: ${err}')
 			}
+		}
+		if m.display.on {
+			dpath := os.join_path(os.dir(args[5]), 'display_gen.h')
+			os.write_file(dpath, display_gen_h(m, ioc_idx).join('\n') + '\n') or { panic('write ${dpath}: ${err}') }
 		}
 		mut boot_mk := ''
 		if m.boot.on {
