@@ -456,7 +456,7 @@ diag  = { req = 0x7B0, rsp = 0x7B8 }
 trace = 2
 
 # The tester: ONE host node on BOTH buses, never built (blobly_net stands in for it, `built =
-# false`). No nm: not an NM node. On compute it produces HostLedLevel; on the tel segment it is telem's peer — which is
+# false`). No nm: not an NM node. On compute it produces HostLedLevel, and DynCmd and PowerInput when a test sends them; on the tel segment it is telem's peer — which is
 # what makes telem's telemetry RECEIVED by somebody (REQ-TOPO-001) and gives telem an endpoint to be
 # reciprocal with, instead of the model special-casing something that lives off-system. It also
 # receives sysnode's GwStatus, so it is the one member with two partners on tel. It is a

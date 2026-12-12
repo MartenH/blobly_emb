@@ -1,9 +1,9 @@
 -- @project diag_bench.blobnet
 -- The power master's modes on the wire (docs/vehicle-power.md): this script, as the tester, sends
 -- the bench stand-in PowerInput (PowerInputFrame 0x113: a request in bits 0..7, a count in bits
--- 8..31) and reads the mode sysnode sends as PowerMode (0x110) on compute. It drives every
--- transition of the transitions table the stand-in reaches: the daily cycle, the after-run, and
--- the charging reason.
+-- 8..31) and reads the mode sysnode sends as PowerMode (0x110) on compute: the daily cycle, the
+-- after-run, an unlock during it, and the charging reason. The comfort time (60 s) is left to
+-- ecu/power's unit tests.
 -- Bench only (sysnode flashed, compute on the CANsub), so not in CI. diag_bench.blobnet's workshop
 -- NM node keeps compute awake, so PowerMode is on the wire in ParkedSleep too.
 --   make -C examples/system_full/nodes/sysnode flash SERIAL=<H735 sn>
@@ -15,11 +15,13 @@ local SLEEP, AWAKE, COMFORT, IGNITION, DRIVING = 0, 1, 2, 3, 4
 local OPEN, LOCK, PUSH, PLUG, PULL, MOVE, STOP = 1, 2, 3, 4, 5, 6, 7
 local AFTER_RUN_MS = 5000
 
--- a count the master has not taken: nonzero, different every run, counted up per request
+-- a count the master has not taken: nonzero, different every run, counted up per request. The
+-- master keeps the latest frame of its 20 ms period, so the next request waits out two of them.
 local count = math.floor(now_ms()) % 0xFFFF00 + 1
 local function request(r)
   count = count + 1
   bus.send_message(CH, "PowerInputFrame", { PowerInput = count * 256 + r })
+  sleep_ms(50)
 end
 local function mode()
   while bus.recv(CH, 0) do end
@@ -65,21 +67,26 @@ test("the daily cycle: unlock, start, drive, stop, ignition off, lock", function
   request(LOCK); becomes(AWAKE, 500)
 end)
 
-test("the after-run ends in ParkedSleep", function()
+test("the after-run ends in ParkedSleep, and an unlock during it is Comfort", function()
+  park()
+  request(OPEN); becomes(COMFORT, 500)
+  request(LOCK); becomes(AWAKE, 500)
+  request(OPEN); becomes(COMFORT, 500)
+  request(LOCK); becomes(AWAKE, 500)
   stays(AWAKE, AFTER_RUN_MS - 1500)
   becomes(SLEEP, 2500)
 end)
 
 test("a frame sent twice is one request", function()
+  park()
   request(OPEN); becomes(COMFORT, 500)
   -- the same count again, as a start press: not taken
   bus.send_message(CH, "PowerInputFrame", { PowerInput = count * 256 + PUSH })
   stays(COMFORT, 500)
-  request(LOCK); becomes(AWAKE, 500)
-  becomes(SLEEP, AFTER_RUN_MS + 1000)
 end)
 
 test("the charge plug holds ParkedAwake until it is pulled", function()
+  park()
   request(PLUG); becomes(AWAKE, 500)
   stays(AWAKE, AFTER_RUN_MS + 1500)
   request(PULL)
@@ -88,6 +95,7 @@ test("the charge plug holds ParkedAwake until it is pulled", function()
 end)
 
 test("a lock and a start press while driving change nothing", function()
+  park()
   request(OPEN); becomes(COMFORT, 500)
   request(PUSH); becomes(IGNITION, 500)
   request(MOVE); becomes(DRIVING, 500)

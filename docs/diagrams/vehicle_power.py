@@ -253,9 +253,9 @@ a.box(GW - 110, 745, 220, 30, 'mode Driving', 'green', fs=11)
 a.box(20, 790, 970, 30, 'In Ignition and Driving: sysnode requests compute and edge, domain compute, zone_a edge (table B)',
       'green', fs=11)
 a.text(20, 835, 970, 100,
-       'Every id here but 0x120 and the NM ids is a proposal (AccessRequest, StartRequest, PowerMode). The door stand-in is a\n'
-       'sysnode shell command until zone_a has an input for it (Q10): on the bench sysnode, not zone_a, wakes both networks,\n'
-       'and this sequence is the target design. zone_a\'s PC13 button already forces SteeringAngle.\n'
-       'VehicleSpeed is a toy value that is never 0 today (nodes/domain/app/powertrain.v), so standstill needs a stand-in too.',
+       'AccessRequest and StartRequest are proposals. The stand-in for the door, the start press and the car moving is the\n'
+       'tester\'s PowerInput frame until the nodes have inputs for them (Q10): on the bench sysnode, not zone_a, wakes both\n'
+       'networks, and this sequence is the target design. zone_a\'s PC13 button already forces SteeringAngle.\n'
+       'VehicleSpeed is a toy value that is never 0 today (nodes/domain/app/powertrain.v), so moving is a request too.',
        fs=11, color=NOTE, valign='top')
 a.write(f'{out}/vehicle-power-drive.drawio.svg')
