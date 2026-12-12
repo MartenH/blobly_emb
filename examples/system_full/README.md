@@ -23,6 +23,7 @@ It runs on **four boards** across **two CAN buses + Ethernet**:
 | Two-core **trace** (thread/ISR/FB, one timeline) | `domain` | ✅ |
 | CAN **shell** (`bulkperf`, `ps`, `bmc`) | `domain` | ✅ |
 | CAN **shell** on the gateway (`ps`, `bmc`, `stat`, `nm`, `uptime`; compute bus 0x7F4 in / 0x7F5 out / 0x7F6 fc) | `sysnode` | ✅ bench 2026-12-06: `test/shell_sysnode.lua` (help, uptime, nm, ps over the CANsub) |
+| **Vehicle power mode** ([docs/vehicle-power.md](../../docs/vehicle-power.md)): the power master decides it from the bench stand-in `PowerInput` (0x113, sent by a test) and sends it as `PowerMode` on compute and `PowerModeE` on edge; the nodes request their networks by it | `sysnode` (+ `domain`, `zone_a`) | ✅ bench 2026-12-12: `test/power_modes.lua` (the daily cycle, the after-run, the charge plug, read off compute) |
 | **Load FBs**: 20 FBs on the CM7 and 10 on the CM4 pass a hop count from `HostLedLevel` along a chain that stays on one core, goes down to the CM4 twice and comes back up three times, and leaves on five frames (`LoadOutA..E`, 0x140–0x144) — signals flowing for the per-core load `ps` prints | `domain` + `domain_m4` | ✅ (`test/load_fbs.lua`; busy CM7 10.3 %, CM4 15.2 % with its ART cache on, 46.3 % off) |
 | Network Management (coordinated sleep/wake + NvM flush) | `compute` bus | ✅ |
 | Node-local FB→FB signalling (intra-thread cell) | `zone_a` | ✅ |
@@ -73,7 +74,7 @@ The lowering is behaviour-preserving by construction: `telem.bin` built from the
 
 ### The tester is a node
 
-Every real system has a tester on the bus, so `system_full` declares one: `tester` (`nodes/tester/ecu.toml` — a **declaration only**: one FB writing each signal it produces — `HostLedLevel`, `DynCmd` — so the model's single-writer rule has its producer). Nothing is built for it: **blobly_net restbus-simulates it** (`simulation: tester` in the `.blobnet`, keyed on the DBC transmitter name — blobly_net reads `compute.dbc`, never the node) exactly as it would any absent ECU. The model knows only that it is built elsewhere (`built = false`, as for `chassis` and `tcu`) — no off-system concept: single-writer and reachability hold as for any node. It carries no `nm`: a tester is not an NM node.
+Every real system has a tester on the bus, so `system_full` declares one: `tester` (`nodes/tester/ecu.toml` — a **declaration only**: one FB writing each signal it produces — `HostLedLevel`, `DynCmd`, `PowerInput` — so the model's single-writer rule has its producer). Nothing is built for it: **blobly_net restbus-simulates it** (`simulation: tester` in the `.blobnet`, keyed on the DBC transmitter name — blobly_net reads `compute.dbc`, never the node) exactly as it would any absent ECU. The model knows only that it is built elsewhere (`built = false`, as for `chassis` and `tcu`) — no off-system concept: single-writer and reachability hold as for any node. It carries no `nm`: a tester is not an NM node.
 
 *(The same is true of `domain_m4`: it's a CM4 **satellite image**, a `[[partition]] image=` inside `domain`'s own config, not a system-level node — so it isn't in `system.toml` either.)*
 

@@ -172,6 +172,17 @@ bus      = "compute"
 frame    = "PowerModeFrame"
 cycle_ms = 100
 
+# PowerInput: the bench stand-in for the power master's inputs that have no hardware
+# (docs/vehicle-power.md): a request in bits 0..7 (1 open, 2 lock, 3 push, 4 plug, 5 pull, 6 move,
+# 7 stop) and a count in bits 8..31; a new count is one request. No cycle_ms and no
+# GenMsgCycleTime: a test sends it, a simulated tester stays silent.
+[[signal]]
+name     = "PowerInput"
+fields   = { request = "u32" }
+producer = "tester"
+bus      = "compute"
+frame    = "PowerInputFrame"
+
 # PowerModeE: the same mode on edge, which sysnode sends itself: the mode must reach edge while
 # compute sleeps, which a route from compute cannot do.
 [[signal]]
