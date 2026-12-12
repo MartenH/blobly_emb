@@ -242,9 +242,26 @@ jobs:
     # requires this check by name.
     name: cross • bare-metal STM32H7 images (+ the _vinit gate)
     runs-on: ubuntu-24.04 # pinned like the host job above
-    timeout-minutes: 75 # ~40 min on V3 (the cross builds and the dependency checks most of it), more when apt is slow; a hung job otherwise holds an account-wide slot for 6 h
+    timeout-minutes: 75 # ~25 min on V3 with the dependency checks (18 of it), ~5 without, more when apt is slow; a hung job otherwise holds an account-wide slot for 6 h
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # the merge commit and its first parent, the base: what the PR changes
+
+      # The dependency checks below ask whether make rebuilds what an edit changed: a property of
+      # the build rules, not of the code, which a fresh build here never depends on. ~18 of this
+      # job's minutes, so on a PR they run only when it touches those rules; every push to main
+      # runs them.
+      - name: Does this change touch the build rules?
+        id: rules
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ]; then echo touched=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          changed=$(git diff --name-only HEAD^1 HEAD) || exit 1
+          if printf '%s\n' "$changed" | grep -qE '(^|/)Makefile[^/]*$|\.mk$|^scripts/(app_deps_check|boot_deps_check|vdeps|build_tool)\.sh$|^\.github/workflows/ci\.yml$'; then
+            echo touched=true >> "$GITHUB_OUTPUT"
+          else
+            echo touched=false >> "$GITHUB_OUTPUT"
+          fi
 
       # PINNED to the V3 commit in .v-version, built from source with the vlang/vc bootstrap
       # pinned in .vc-version — kept the pair blobly_net pins, so one ~/v builds both repos. No V
@@ -362,10 +379,12 @@ jobs:
       # A [boot] node's bootloader is remade when a header or a textually included backend changes
       # (boot/boot.mk takes them from the compiler's dependency output). Asks make, after the builds.
       - name: The bootloaders track every source (scripts/boot_deps_check.sh)
+        if: steps.rules.outputs.touched == 'true'
         run: scripts/boot_deps_check.sh
 
       # Every image's generated C (app.c, a bootloader's boot.c) is remade when a V module it compiles
       # in changes: its dependencies are V's own -dump-files (tools/tools.mk v_deps), never a hand
       # list of module directories. Asks make, after the builds.
       - name: The images track every V source (scripts/app_deps_check.sh)
+        if: steps.rules.outputs.touched == 'true'
         run: scripts/app_deps_check.sh

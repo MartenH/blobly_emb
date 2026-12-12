@@ -151,7 +151,7 @@ prerequisites (no record, remade), `$(call v_sign,$(BUILD)/app.c,$(TRANSPILE_FLA
 version, the rule's flags with its defines, `$(VFLAGS)`: a signature rewritten only when it changes,
 as `tool_sig` is for tools), V run with exactly `$(TRANSPILE_FLAGS)` and `$(call v_dump,$@)`, `$(call v_deps,$@)` after it (a failed record removes
 the C), `-include $(BUILD)/app.c.d` (`tools.mk`, `scripts/vdeps.sh`, the writer `build_tool.sh`
-shares) — never a hand list of module directories; `scripts/app_deps_check.sh` (CI cross job) pins
+shares) — never a hand list of module directories; `scripts/app_deps_check.sh` (CI cross job, on a PR only when it touches a Makefile, a `.mk` or these scripts; on every push to main) pins
 the rule's shape, that `tools.mk` is included before it, and asks make each way it can go stale
 (a module, the recording rule, a missing record, another define).
 And for what the C COMPILER reads (#375): every rule that runs it — an image's ELF, an `app.o`, a
