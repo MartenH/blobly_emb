@@ -54,7 +54,7 @@ fn display_reads_check(d DisplayCfg, sig_of map[string]SigInfo, fbs []FbRW, p Pa
 		if s in d.reads[..i] {
 			panic('loom2v: [display] reads "${s}" twice')
 		}
-		if si.fields.len != 1 || si.val_type !in ['bool', 'u8', 'u16', 'u32'] {
+		if si.fields.len != 1 || si.fields[0].typ !in ['bool', 'u8', 'u16', 'u32'] {
 			panic('loom2v: [display] reads "${s}": the screen reads a signal of one field, a bool, u8, u16 or u32')
 		}
 		if !one_owner_thread_writes(fbs, p, s) {
@@ -65,8 +65,8 @@ fn display_reads_check(d DisplayCfg, sig_of map[string]SigInfo, fbs []FbRW, p Pa
 
 // display_pub_line: the write of signal `wn` published to the screen's cell too
 fn display_pub_line(si SigInfo, wn string, idx int) string {
-	v := 'outp.${snake(wn)}.${snake(si.val_field)}'
-	expr := if si.val_type == 'bool' { 'if ${v} { u32(1) } else { u32(0) }' } else { 'u32(${v})' }
+	v := 'outp.${snake(wn)}.${snake(si.fields[0].name)}'
+	expr := if si.fields[0].typ == 'bool' { 'if ${v} { u32(1) } else { u32(0) }' } else { 'u32(${v})' }
 	return '\tC.ioc_pub(${idx}, ${expr}, u32(0)) // [display] reads'
 }
 
