@@ -26,7 +26,8 @@ int audio_playing(void);
 /* audio_off: the codec powered down (outputs muted, then its software reset, which leaves every
  * block off), the audio interface's clock stopped and its pins analog, until the next audio_init.
  * Called after an audio_init, so the codec is written with its master clock running. A clip still
- * playing is cut. */
-void audio_off(void);
+ * playing is cut. 1 when the codec took every write; 0 when it did not, the clock then left running
+ * for another try. */
+int audio_off(void);
 
 #endif

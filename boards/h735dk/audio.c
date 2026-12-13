@@ -130,11 +130,14 @@ int audio_playing(void) {
 	return g_ok && (DMA_STREAM->CR & DMA_SxCR_EN) != 0u;
 }
 
-void audio_off(void) {
+int audio_off(void) {
 	if (g_ok) sai_stop();
 	g_ok = 0;
 	for (unsigned i = 0; i < sizeof codec_off_seq / sizeof codec_off_seq[0]; i++) {
-		if (!codec_write(codec_off_seq[i].reg, codec_off_seq[i].val)) break; /* no codec */
+		if (!codec_write(codec_off_seq[i].reg, codec_off_seq[i].val)) {
+			codec_note_pm1();
+			return 0;
+		}
 	}
 	codec_note_pm1();
 	/* the master clock last, once the codec is written */
@@ -143,6 +146,7 @@ void audio_off(void) {
 		RCC->APB2ENR &= ~RCC_APB2ENR_SAI1EN;
 		for (uint32_t p = 6; p <= 9; p++) GPIOF->MODER |= 3u << (p * 2u); /* analog: driven by nothing */
 	}
+	return 1;
 }
 
 void audio_play(const int16_t *pcm, uint32_t n) {

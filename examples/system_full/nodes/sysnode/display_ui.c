@@ -140,11 +140,12 @@ static void strip(lv_obj_t *scr) {
 }
 
 #define GREET_MS     3000u
+#define AUDIO_TRIES  3u /* of the codec's power change, per change of the car's use */
 #define MODE_COMFORT 2u /* power.Mode, bits 0..7 of PowerMode: the car is in use from Comfort up, parked below it */
 
 static lv_obj_t *g_greet, *g_greet_lbl;
 static uint32_t g_in_use, g_greet_on, g_greet_end;
-static int g_audio_up; /* the codec powered: brought up at start, then while the car is in use */
+static uint32_t g_audio_up, g_audio_tries; /* the codec powered: at start, then while the car is in use */
 
 /* the greeting: one word over the whole screen, on the top layer, hidden until the mode moves */
 static void greet(void) {
@@ -164,21 +165,22 @@ static void greet(void) {
 	lv_obj_add_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
 	/* at start, whatever a reset left the codec in, so its power-down runs on a known codec. No
 	 * codec: the greeting is shown and not spoken */
-	(void)audio_init();
-	g_audio_up = 1;
+	g_audio_up = (uint32_t)audio_init();
 }
 
 /* PowerMode until its first publish reads 0, ParkedSleep: no greeting at power-on */
 static void greet_update(void) {
 	unsigned mode, unused;
 	ioc_get(DISPLAY_SIG_POWER_MODE, &mode, &unused);
-	uint32_t now = (uint32_t)(board_now_us() / 1000u), in_use = (mode & 0xFFu) >= MODE_COMFORT;
+	uint32_t in_use = (mode & 0xFFu) >= MODE_COMFORT;
 	/* the codec up as the car comes into use (0.4 s, before its greeting), down once it is parked
-	 * and the farewell has played */
-	if (in_use && !g_audio_up) {
-		(void)audio_init();
-		g_audio_up = 1;
+	 * and the farewell has played; a change that fails is tried again, a few times */
+	if (in_use != g_in_use) g_audio_tries = 0;
+	if (in_use && !g_audio_up && g_audio_tries < AUDIO_TRIES) {
+		g_audio_tries++;
+		g_audio_up = (uint32_t)audio_init();
 	}
+	uint32_t now = (uint32_t)(board_now_us() / 1000u);
 	if (in_use != g_in_use) {
 		g_in_use = in_use;
 		lv_label_set_text(g_greet_lbl, in_use ? "Welcome" : "Goodbye");
@@ -191,9 +193,9 @@ static void greet_update(void) {
 		lv_obj_add_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
 		g_greet_on = 0;
 	}
-	if (!in_use && g_audio_up && !audio_playing()) {
-		audio_off();
-		g_audio_up = 0;
+	if (!in_use && g_audio_up && g_audio_tries < AUDIO_TRIES && !audio_playing()) {
+		g_audio_tries++;
+		g_audio_up = audio_off() ? 0u : 1u;
 	}
 }
 
