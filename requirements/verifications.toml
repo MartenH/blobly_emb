@@ -106,7 +106,10 @@ verifies = ["REQ-IO-018", "REQ-IO-021"]
 # The one-core manager (lifecycle step 3b) by hand on the H735 (sysnode, flashed behind its
 # bootloader), 2026-12-03: g_life read over SWD at its exported symbol, n=1, limit 1000000, mode Run,
 # the Run command (boot 1, wake 0, seq 2) acknowledged by core 0 (acked=1), failed=0, unwritten=0 —
-# Run commanded at 193 us on the threads' clock (from the kernel start). Off `verifies` for
+# Run commanded at 193 us on the threads' clock (from the kernel start). Again 2026-12-13 on sysnode
+# and on zone_a (H723), an NM node on edge: each n=1, mode Run, the Run command (boot 1, wake 0,
+# seq 2) acknowledged, failed=0; test/power_modes.lua 5/5, diag_nodes.lua 11/11 and
+# param_zone_a.lua 5/5 on those images. Off `verifies` for
 # the same reason (REQ-ECU-007 is verified by life_gen_test.v and lifecycle_gen_test.v).
 [[check]]
 id = "domain-io-point-trace-hwtest"
