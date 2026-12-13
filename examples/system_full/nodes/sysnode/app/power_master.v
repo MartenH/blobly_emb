@@ -31,8 +31,12 @@ pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.Power
 	fb.now += power_tick_ms
 	bench := fb.bench.take(inp.power_input.request)
 	remote := if inp.nm_heard.lo & (u32(1) << remote_nid) != 0 { power.reason_remote } else { u32(0) }
-	// a session or an owed answer since the last activation, however short, moved the count
-	diag := if inp.diag_engaged.passes != fb.engaged { power.reason_diagnostics } else { u32(0) }
+	// engaged now, or since the last activation however briefly (the count moved)
+	diag := if inp.diag_engaged.now != 0 || inp.diag_engaged.passes != fb.engaged {
+		power.reason_diagnostics
+	} else {
+		u32(0)
+	}
 	fb.engaged = inp.diag_engaged.passes
 	seen := power.Inputs{
 		...bench

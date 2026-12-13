@@ -1239,13 +1239,15 @@ fn diag_target_nm_hold(m Model) []string {
 	return ['\t\tg_nm.hold(t1, g_diag.active()) // a diagnostic exchange or session keeps the bus up']
 }
 
-// diag_engaged_pub: [uds] engaged — the passes the diagnostic server has been engaged, counted, to
-// its cell (`cell`, -1 for none).
+// diag_engaged_pub: [uds] engaged — the passes the diagnostic server has been engaged, counted, and
+// whether it is engaged now, to its cell (`cell`, -1 for none).
 fn diag_engaged_pub(m Model, cell int) []string {
 	if cell < 0 || m.isotp_conns.len == 0 {
 		return []string{}
 	}
-	return ['\t\tC.ioc_pub(${cell}, g_diag.count_engaged(), 0) // [uds] engaged: ${m.uds.engaged}']
+	return [
+		'\t\tC.ioc_pub(${cell}, g_diag.count_engaged(), if g_diag.engaged() { u32(1) } else { u32(0) }) // [uds] engaged: ${m.uds.engaged}',
+	]
 }
 
 // diag_target_produce: the answer in flight, tx_ready-gated like every producer, and ahead of all of

@@ -3,14 +3,15 @@ module main
 import toml
 
 // [uds] engaged: the comm thread publishes the passes the diagnostic server is engaged, counted,
-// beside NM's tick; an FB reads its one field; refused without a diagnostic server
+// and whether it is engaged now, beside NM's tick; an FB reads both fields; refused without a
+// diagnostic server
 fn test_engaged_is_published_and_read() {
 	mut m := Model{}
 	m.uds.engaged = 'DiagEngaged'
 	si := SigInfo{
 		name:   'DiagEngaged'
 		local:  true
-		fields: [SigField{'passes', 'u32'}]
+		fields: [SigField{'passes', 'u32'}, SigField{'now', 'u32'}]
 	}
 	m.sig_of['DiagEngaged'] = si
 	reader := FbRW{
@@ -24,16 +25,19 @@ fn test_engaged_is_published_and_read() {
 	assert diag_engaged_pub(m, 4) == []string{}
 	m.isotp_conns = [IsotpConn{}]
 	assert comm_pub_refusal(m, pb, [reader], PartMap{}) == none
-	assert diag_engaged_pub(m, 4) == ['\t\tC.ioc_pub(4, g_diag.count_engaged(), 0) // [uds] engaged: DiagEngaged']
+	assert diag_engaged_pub(m, 4) == [
+		'\t\tC.ioc_pub(4, g_diag.count_engaged(), if g_diag.engaged() { u32(1) } else { u32(0) }) // [uds] engaged: DiagEngaged',
+	]
 	assert diag_engaged_pub(m, -1) == []string{}
 	rd := comm_pub_read(si, pb, 4).join('\n')
 	assert rd.contains('C.ioc_get(4, &diag_engaged_a, &diag_engaged_b) // [uds] engaged')
 	assert rd.contains('inp.diag_engaged.passes = diag_engaged_a')
+	assert rd.contains('inp.diag_engaged.now = diag_engaged_b')
 	m.sig_of['DiagEngaged'] = SigInfo{
 		...si
-		fields: [SigField{'a', 'u32'}, SigField{'b', 'u32'}]
+		fields: [SigField{'passes', 'u32'}]
 	}
-	assert comm_pub_refusal(m, pb, [reader], PartMap{}) or { '' }.contains('one u32 field')
+	assert comm_pub_refusal(m, pb, [reader], PartMap{}) or { '' }.contains('two u32 fields')
 	doc := toml.parse_text('[uds]\nengaged = "DiagEngaged"\n') or { panic(err) }
 	assert parse_uds(doc).engaged == 'DiagEngaged'
 }

@@ -144,11 +144,12 @@ param = "SteerLimit"            # §3.4
 write = { session = ["extended"], security = 1 }
 ```
 
-`engaged` names a node-internal signal with one `u32` field, written by no FB: every comm pass the
-comm thread adds one to it while the server is engaged — a non-default session open, or an answer
-owed after a responsePending — counted from start and wrapping. An FB that reads it sees an
-engagement that began and ended between two of its activations as a count that moved; an exchange
-in the default session alone does not move it. system_full's power master reads it for the
+`engaged` names a node-internal signal with two `u32` fields, written by no FB: every comm pass the
+comm thread adds one to the first while the server is engaged — a non-default session open, or an
+answer owed after a responsePending — counted from start and wrapping, and sets the second to 1
+while it is engaged, 0 otherwise. An FB that reads it sees an engagement that began and ended
+between two of its activations as a count that moved; an exchange in the default session alone
+moves neither. system_full's power master reads it for the
 diagnostics reason ([vehicle-power.md](vehicle-power.md), table C).
 
 #### The service table

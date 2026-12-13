@@ -1,7 +1,7 @@
 module main
 
 // CommPub: a node-internal signal the comm thread writes for the FBs of its core that read it —
-// [nm] requesters (two u32 fields) or [uds] engaged (one).
+// [nm] requesters or [uds] engaged, two u32 fields each.
 struct CommPub {
 	section string
 	key     string
@@ -17,7 +17,7 @@ fn comm_pubs(m Model) []CommPub {
 		r << CommPub{'nm', 'requesters', m.nm.requesters, 2, 'two u32 fields (node ids 0..31, then 32..63)'}
 	}
 	if m.uds.engaged != '' {
-		r << CommPub{'uds', 'engaged', m.uds.engaged, 1, 'one u32 field (the passes engaged, counted)'}
+		r << CommPub{'uds', 'engaged', m.uds.engaged, 2, 'two u32 fields (the passes engaged, counted, then 1 while engaged)'}
 	}
 	return r
 }

@@ -149,12 +149,12 @@ from   = "gateway"
 to     = "gateway"
 
 # DiagEngaged: how many comm passes the diagnostic server has been engaged — a non-default session
-# open or an answer owed — counted from start. The comm thread writes it ([uds] engaged); the
-# PowerMaster reads it for the diagnostics reason, which holds while it moves. No FB writes it, so
-# its partition is named.
+# open or an answer owed — counted from start, and 1 in `now` while it is engaged. The comm thread
+# writes it ([uds] engaged); the PowerMaster reads it for the diagnostics reason, which holds while
+# the server is engaged or the count moved. No FB writes it, so its partition is named.
 [[signal]]
 name   = "DiagEngaged"
-fields = { passes = "u32" }
+fields = { passes = "u32", now = "u32" }
 from   = "gateway"
 to     = "gateway"
 
