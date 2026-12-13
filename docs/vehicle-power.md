@@ -490,7 +490,9 @@ platform service holds up this pass, `NmHeld` ([nm.md](nm.md), `holds`) — comp
 diagnostic server has an exchange in flight or a non-default session, edge while a DoIP exchange
 routed to zone_a is in flight — and the reason holds while any bit is set. A diagnostic session at
 another node (a CAN tester at domain, table A's A5) holds that node's network, which domain does
-itself, but is no reason the master sees: the mode stays as it was.
+itself, but is no reason the master sees: the mode stays as it was. An exchange in the default
+session holds compute too while it is in flight (a multi-frame answer), so even a single read at the
+master, such as a periodic identity poll, is the reason for that time, and the after-run follows it.
 
 **Table B's answer to Q1.** No participant requests its network from boot. Each requests it only
 while table B gives it a reason, and the power master requests what the mode needs, from power-on

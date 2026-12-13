@@ -347,6 +347,8 @@ fn nm_gate(m Model) string {
 // nm_produce_drain: each instance's demand and holds, then its frames out, and [nm]'s requesters
 // to their cell (`req_cell`, -1 for none). `demand_cell` is the IOC cell of [nm] demand's signal: its value requests an instance by that instance's bit (bit 0
 // [nm]'s, bit n the n-th [[nm_bus]]'s), and its `keep` field, when it has one, keeps one that is up.
+// `held_cell` is [nm] holds' cell (-1 for none): after every instance's holds and frames, the
+// instances held this pass, a bit each as the demand numbers them.
 fn nm_produce_drain(m Model, demand_cell int, req_cell int, held_cell int) []string {
 	if !m.nm.on {
 		return []string{}

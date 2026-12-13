@@ -219,7 +219,11 @@ test("a diagnostic session at the master holds ParkedAwake for the diagnostics r
     stays(AWAKE, AFTER_RUN_MS - 1500)
     nm.expect_asleep(CH, AFTER_RUN_MS + 4000)
   end)
-  if g then pcall(function() g:keep_alive(0) end) end
+  if g then
+    pcall(function() g:keep_alive(0) end)
+    pcall(function() g:session(0x01) end)
+    pcall(function() g:close() end)
+  end
   pcall(nm.request, CH); pcall(nm.request, "edge")
   if not ok then error(err, 0) end
 end)

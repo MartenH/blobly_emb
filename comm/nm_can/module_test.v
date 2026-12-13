@@ -120,6 +120,16 @@ fn test_keep_holds_a_network_that_is_up() {
 	assert m.state() == .ready_sleep
 }
 
+// held answers whether a platform service holds the network this pass
+fn test_held_follows_the_hold() {
+	mut m := mk()
+	assert !m.held()
+	m.hold(0, true)
+	assert m.held() && m.awake()
+	m.hold(10, false)
+	assert !m.held()
+}
+
 fn test_demand_wakes_and_releases() {
 	mut m := mk()
 	mut f := can.Frame{}
