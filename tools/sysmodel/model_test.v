@@ -4923,6 +4923,11 @@ fn test_nm_requesters_is_a_node_internal_signal_no_fb_writes() {
 	d.nodes[0].nm_requesters = ['NmHeard']
 	d.nodes[0].has_nm_alloc = false
 	assert nm_requesters_issues(d, d.nodes[0])[0].msg.contains('needs `nm`')
+	// a node-level fault is said once, however many entries name a signal
+	d.nodes[0].view.local_signals << 'NmHeardE'
+	d.nodes[0].nm_requesters = ['NmHeard', 'NmHeardE']
+	assert nm_requesters_issues(d, d.nodes[0]).filter(it.msg.contains('needs `nm`')).len == 1
+	assert check_composed_unlowered(d).any(it.msg.contains('author [nm] requesters and each [[nm_bus]]\'s requesters'))
 }
 
 fn test_nm_demand_is_a_signal_of_an_nm_member_built_here() {

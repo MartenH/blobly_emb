@@ -247,10 +247,11 @@ local function status_of(p)
 end
 -- the first PowerStatus within about `ms` that `want` accepts
 local function status_until(want, ms, what)
-  local sysnode, t0, last = sysnode_endpoint(), now_ms(), nil
+  local sysnode, t0, last, size = sysnode_endpoint(), now_ms(), nil, nil
   repeat
     local heard = someip.send(sysnode, { { service = 0x0100, method = 0x8010, payload = "\0" } }, { window_ms = 1200 })
     for _, m in ipairs(heard) do
+      if m.method == 0x8021 and #m.payload ~= 12 then size = #m.payload end
       if m.method == 0x8021 and #m.payload == 12 then
         last = status_of(m.payload)
         if want(last) then return last end
@@ -259,7 +260,8 @@ local function status_until(want, ms, what)
   until now_ms() - t0 > ms
   check.truthy(false, "PowerStatus never showed " .. what .. (last and string.format(
     " (last: mode %d, reasons %d, demand %d, keep %d, compute 0x%X, edge 0x%X)", last.mode,
-    last.reasons, last.demand, last.keep, last.compute, last.edge) or " (none heard)"))
+    last.reasons, last.demand, last.keep, last.compute, last.edge) or size and string.format(
+    " (heard a %d-byte PowerStatus, not 12: is sysnode's image current?)", size) or " (none heard)"))
 end
 local DOMAIN_NID, ZONE_A_NID = 0x12, 0x13
 test("PowerStatus on tel says the mode, the master's demand and who requests each network", function()

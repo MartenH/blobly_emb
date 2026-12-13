@@ -486,15 +486,23 @@ fn nm_demand_issues(s System, n Node) []Issue {
 fn nm_requesters_issues(s System, n Node) []Issue {
 	mut out := []Issue{}
 	if n.nm_requesters_bad {
-		return [nm_requesters_issue(n, 'nm_requesters must be a list of signal names, one per NM cluster in nm_demand\'s bit order')]
+		return [
+			nm_requesters_issue(n, 'nm_requesters must be a list of signal names, one per NM cluster in nm_demand\'s bit order — ["NmHeard"] for the first CAN bus\'s alone'),
+		]
+	}
+	if n.nm_requesters.all(it == '') {
+		return out
 	}
 	member := nm_member_issues(s, n)
+	for w in member {
+		out << nm_requesters_issue(n, 'nm_requesters ${w}')
+	}
 	clusters := 1 + gateway_nm_memberships(s, n).len
 	for i, name in n.nm_requesters {
 		if name == '' {
 			continue
 		}
-		mut why := member.clone()
+		mut why := []string{}
 		if member.len == 0 && i >= clusters {
 			why << 'is entry ${i}, and the node is a member of ${clusters} NM cluster${if clusters == 1 { '' } else { 's' }} — entry n is the n-th after its first CAN bus with a cluster'
 		}
@@ -3669,10 +3677,15 @@ fn check_composed_unlowered(s System) []Issue {
 			'nm_requesters': if n.nm_requesters.len > 0 || n.nm_requesters_bad { 'set' } else { '' }
 		} {
 			if v != '' {
+				where := if key == 'nm_requesters' {
+					'[nm] requesters and each [[nm_bus]]\'s requesters'
+				} else {
+					'[nm] demand'
+				}
 				issues << Issue{
 					severity: .error
 					req:      'REQ-TOPO-004'
-					msg:      'node "${n.name}": `${key}` on a [[node]] is lowered by sysgen, which runs only on a dissolved system (one declaring signals, routes, frames or endpoints) — in a composed system author [nm] ${key.all_after('nm_')} in the node\'s ecu.toml'
+					msg:      'node "${n.name}": `${key}` on a [[node]] is lowered by sysgen, which runs only on a dissolved system (one declaring signals, routes, frames or endpoints) — in a composed system author ${where} in the node\'s ecu.toml'
 				}
 			}
 		}
