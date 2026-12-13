@@ -38,6 +38,12 @@ fn test_engaged_is_published_and_read() {
 		fields: [SigField{'passes', 'u32'}]
 	}
 	assert comm_pub_refusal(m, pb, [reader], PartMap{}) or { '' }.contains('two u32 fields')
+	m.sig_of['DiagEngaged'] = si
+	m.nm.on = true
+	m.nm.requesters = 'DiagEngaged'
+	for p in comm_pubs(m) {
+		assert comm_pub_refusal(m, p, [reader], PartMap{}) or { '' }.contains('each needs a signal of its own')
+	}
 	doc := toml.parse_text('[uds]\nengaged = "DiagEngaged"\n') or { panic(err) }
 	assert parse_uds(doc).engaged == 'DiagEngaged'
 }

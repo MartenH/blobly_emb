@@ -58,6 +58,11 @@ fn comm_pub_refusal(m Model, pb CommPub, fbs []FbRW, p PartMap) ?string {
 	if pb.section == 'uds' && m.isotp_conns.len == 0 {
 		return '${pre} needs the diagnostic server ([isotp]) — nothing publishes it otherwise'
 	}
+	for o in comm_pubs(m) {
+		if o.name == name && o.key != pb.key {
+			return '${pre} is also [${o.section}] ${o.key} — each needs a signal of its own'
+		}
+	}
 	si := m.sig_of[name] or { return '${pre} is not a signal of this node' }
 	if !si.local || si.remote || si.persist != '' || si.fields.len != pb.fields
 		|| si.fields.any(it.typ != 'u32') {
