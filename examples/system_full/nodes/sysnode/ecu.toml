@@ -138,6 +138,15 @@ thread = "gw_main"
 name   = "NmDemand"
 fields = { request = "u32", keep = "u32" }
 
+# NmHeard: the compute nodes whose NM frames request the network, a bit per node id (0..31 in `lo`,
+# 32..63 in `hi`). The node's NM writes it (system.toml `nm_requesters`); the PowerMaster reads the
+# connected unit's bit for the remote reason. No FB writes it, so its partition is named.
+[[signal]]
+name   = "NmHeard"
+fields = { lo = "u32", hi = "u32" }
+from   = "gateway"
+to     = "gateway"
+
 [[fb]]
 name   = "PowerMaster"
 thread = "gw_main"
@@ -145,5 +154,5 @@ thread = "gw_main"
   [[fb.handler]]
   name      = "on_20ms"
   period_ms = 20
-  reads     = ["PowerInput"]
+  reads     = ["PowerInput", "NmHeard"]
   writes    = ["PowerMode", "PowerModeE", "NmDemand"] # trailing comment terminates the nested block (vlang/v#27684)

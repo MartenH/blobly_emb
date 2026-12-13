@@ -1937,6 +1937,9 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		fb_reads_owner: fb_reads_owner(fb_rws, part)
 	}
 	m.nm_demand_owned = one_owner_thread_writes(fb_rws, part, m.nm.demand)
+	if rr := nm_requesters_refusal(m, fb_rws, part) {
+		panic(rr)
+	}
 	display_reads_check(m.display, m.sig_of, fb_rws, part)
 	// owner -> satellite channels: needs the built model (which received frames are checked)
 	xd := xdown_derive(m.sig_names, m.sig_of, m.params, m.part, fb_rws, rx_checked_msgs(m), m.eth) or {
@@ -3376,7 +3379,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 							// below reflects THIS pass's state — otherwise the producers get one
 							// free frame past the sleep boundary (codex on emb#135).
 							glue << diag_target_nm_hold(m)
-							glue << nm_produce_drain(m, ioc_idx[m.nm.demand] or { -1 })
+							glue << nm_produce_drain(m, ioc_idx[m.nm.demand] or { -1 }, ioc_idx[m.nm.requesters] or {
+								-1
+							})
 						}
 						.cycle {
 							glue << fault_target_cycle(m, 't1', '\t\t')
@@ -4020,6 +4025,12 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						// whatever the owner side holds it in (a local cell, an IOC cell, a byte IOC),
 						// or a parameter param_pub hands down
 						glue << xdown_read_lines(m, rn)
+						continue
+					}
+					if image_part == '' && rn == m.nm.requesters {
+						glue << nm_requesters_read(si, rn, ioc_idx[rn] or {
+							panic('loom2v: [nm] requesters "${rn}" has no IOC cell on this image')
+						})
 						continue
 					}
 					if p := param_of(m, rn) {
@@ -4992,6 +5003,11 @@ fn main() {
 				tx_cells[m.nm.demand] = true
 			}
 		}
+		// [nm] requesters: a cell the comm thread writes for the FBs that read it
+		if m.nm.requesters != '' && m.nm.requesters !in ioc_idx
+			&& (m.fb_reads_owner[m.nm.requesters] or { 0 }) > 0 {
+			ioc_idx[m.nm.requesters] = ioc_idx.len
+		}
 		// [nvm]: each persistent signal stages through its own intra-core IOC
 		// cell (single-writer wait-free — the proven transport, reused).
 		for sname in m.nvm_names {
@@ -5010,6 +5026,9 @@ fn main() {
 	nr := nm_demand_refusal(m, comm_thread_on, tx_cells)
 	if nr != '' {
 		panic(nr)
+	}
+	if m.nm.requesters != '' && !comm_thread_on {
+		panic('loom2v: [nm] requesters "${m.nm.requesters}" needs the comm thread, which runs NM — this image has none')
 	}
 	// io points on the ThreadX target: the io thread and the FB thread(s) are different
 	// kernel threads, so every io signal crosses through the same target IOC pool — one

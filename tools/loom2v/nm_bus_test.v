@@ -67,7 +67,7 @@ fn test_the_instance_reads_and_sends_on_its_bus() {
 	assert rx.contains('g_nm_can1.on_peers(C.board_now_us(), *rx)')
 	assert nm_bus_rx_arm(m, 'can2') == []
 	assert nm_bus_rx_arm(m, 'can0') == [] // [nm]'s own arm is in the telemetry bus's drain
-	tx := nm_produce_drain(m, -1).join('\n')
+	tx := nm_produce_drain(m, -1, -1).join('\n')
 	assert tx.contains('for ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {')
 	assert tx.contains('for ch_can1.tx_ready() && g_nm_can1.produce(t1, mut nm_txf) {')
 	assert !tx.contains('g_nm_can1.hold') // no routed exchange on can1
@@ -102,7 +102,7 @@ fn test_a_routed_exchange_holds_the_instance_up() {
 			rx_id: 0x7C8
 		}]
 	}
-	tx := nm_produce_drain(m, -1).join('\n')
+	tx := nm_produce_drain(m, -1, -1).join('\n')
 	hold := tx.index('g_nm_can1.hold(t1, g_droute.active_bus() == 1)') or { -1 }
 	produce := tx.index('g_nm_can1.produce(') or { -1 }
 	assert hold >= 0 && hold < produce // held before the tick that announces the wake
@@ -173,7 +173,7 @@ fn test_a_demand_requests_each_instance_by_its_bit() {
 			rx_id: 0x7C8
 		}]
 	}
-	tx := nm_produce_drain(m, 3).join('\n')
+	tx := nm_produce_drain(m, 3, -1).join('\n')
 	assert tx.contains('if C.ioc_get_ever(3, &nd_a, &nd_b) == 0 {') && tx.contains('nd_a = u32(3)')
 	assert !tx.contains('.keep(')
 	for v, bit in {
@@ -211,7 +211,7 @@ fn test_a_demand_with_a_keep_field_keeps_each_instance_by_its_bit() {
 		fields:    [SigField{'request', 'u32'}, SigField{'keep', 'u32'}]
 	}
 	m.sig_of['NmDemand'] = si
-	tx := nm_produce_drain(m, 5).join('\n')
+	tx := nm_produce_drain(m, 5, -1).join('\n')
 	assert tx.contains('nd_a = u32(0)')
 	for v, bit in {
 		'g_nm':      1
@@ -243,6 +243,51 @@ fn test_a_demand_with_a_keep_field_keeps_each_instance_by_its_bit() {
 	assert nm_keep_field(one) == ''
 	assert nm_demand_word(one, 'NmDemand', 'need') == 'if outp.nm_demand.need { u32(1) } else { u32(0) }'
 	assert nm_demand_word(one, 'NmDemand', '') == 'u32(0)'
+}
+
+// [nm] requesters: the comm thread publishes [nm]'s requesting nodes after its frames, and an FB
+// reads the signal's two fields from the cell's two words
+fn test_requesters_are_published_and_read() {
+	mut m := two_cluster_gateway()
+	m.nm.requesters = 'NmHeard'
+	si := SigInfo{
+		name:   'NmHeard'
+		local:  true
+		fields: [SigField{'lo', 'u32'}, SigField{'hi', 'u32'}]
+	}
+	m.sig_of['NmHeard'] = si
+	tx := nm_produce_drain(m, -1, 7).join('\n')
+	p := tx.index('g_nm.produce(') or { -1 }
+	r := tx.index('nm_req := g_nm.requesters(t1)') or { -1 }
+	assert p >= 0 && p < r, tx
+	assert tx.contains('C.ioc_pub(7, u32(nm_req), u32(nm_req >> 32))')
+	assert !nm_produce_drain(m, -1, -1).join('\n').contains('requesters')
+	rd := nm_requesters_read(si, 'NmHeard', 7).join('\n')
+	assert rd.contains('C.ioc_get(7, &nm_heard_a, &nm_heard_b)')
+	assert rd.contains('inp.nm_heard.lo = nm_heard_a') && rd.contains('inp.nm_heard.hi = nm_heard_b')
+	// read by an FB of this core, written by none: accepted
+	reader := FbRW{
+		name:  'Master'
+		part:  'app'
+		reads: ['NmHeard']
+	}
+	part := PartMap{}
+	assert nm_requesters_refusal(m, [reader], part) == none
+	assert nm_requesters_refusal(m, [], part) or { '' }.contains('is read by no FB')
+	assert nm_requesters_refusal(m, [reader, FbRW{
+		name:   'Other'
+		writes: ['NmHeard']
+	}], part) or { '' }.contains('is written by FB "Other"')
+	mut sat := PartMap{}
+	sat.external['app'] = true
+	assert nm_requesters_refusal(m, [reader], sat) or { '' }.contains('on another core')
+	m.sig_of['NmHeard'] = SigInfo{
+		...si
+		fields: [SigField{'lo', 'u32'}]
+	}
+	assert nm_requesters_refusal(m, [reader], part) or { '' }.contains('two u32 fields')
+	m.nm.requesters = 'Nothing'
+	assert nm_requesters_refusal(m, [reader], part) or { '' }.contains('is not a signal of this node')
 }
 
 fn test_a_demand_has_one_owner_writer_thread() {

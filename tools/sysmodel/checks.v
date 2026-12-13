@@ -179,6 +179,9 @@ fn check_dissolved_nodes(s System) []Issue {
 		if n.nm_demand != '' {
 			issues << nm_demand_issues(s, n)
 		}
+		if n.nm_requesters != '' {
+			issues << nm_requesters_issues(s, n)
+		}
 		if n.built_bad {
 			issues << Issue{
 				severity: .error
@@ -463,7 +466,37 @@ fn node_has_external(s System, n Node) bool {
 // FB writes. Where that internal signal may live (written on one owner-core thread, not persisted)
 // is loom2v's rule, said when the node is generated (gen_nm.v nm_demand_refusal).
 fn nm_demand_issues(s System, n Node) []Issue {
-	pre := 'node "${n.name}": nm_demand "${n.nm_demand}"'
+	mut why := nm_member_issues(s, n)
+	if !s.signals.any(it.name == n.nm_demand && it.producer == n.name
+		&& (s.bus_by_name(it.bus) or { Bus{} }).kind != 'someip')
+		&& !(n.nm_demand in n.view.local_signals && n.nm_demand in n.view.fb_writes) {
+		why << 'is neither a CAN [[signal]] this node produces nor a node-internal signal its FB writes — the demand is read from the cell its FB writes'
+	}
+	return why.map(Issue{
+		severity: .error
+		req:      'REQ-TOPO-004'
+		msg:      'node "${n.name}": nm_demand "${n.nm_demand}" ${it}'
+	})
+}
+
+// nm_requesters_issues: why a node's nm_requesters would carry nothing — it needs an NM member
+// built here, on a bus with an NM cluster, and a node-internal signal no FB writes, since the
+// node's NM writes it. Its fields and readers are loom2v's rule (gen_nm.v nm_requesters_refusal).
+fn nm_requesters_issues(s System, n Node) []Issue {
+	mut why := nm_member_issues(s, n)
+	if n.nm_requesters !in n.view.local_signals || n.nm_requesters in n.view.fb_writes {
+		why << 'is not a node-internal signal that no FB writes — the node\'s NM writes it'
+	}
+	return why.map(Issue{
+		severity: .error
+		req:      'REQ-TOPO-004'
+		msg:      'node "${n.name}": nm_requesters "${n.nm_requesters}" ${it}'
+	})
+}
+
+// nm_member_issues: why a node's [nm] would not run — no `nm`, no NM cluster on its CAN bus, or
+// not built here.
+fn nm_member_issues(s System, n Node) []string {
 	mut why := []string{}
 	if !n.has_nm_alloc {
 		why << 'needs `nm` — a node that is no NM member has no network to request'
@@ -475,16 +508,7 @@ fn nm_demand_issues(s System, n Node) []Issue {
 	if n.has_built && !n.built {
 		why << 'is lowered into an image built here, and nothing here builds this node (built = false)'
 	}
-	if !s.signals.any(it.name == n.nm_demand && it.producer == n.name
-		&& (s.bus_by_name(it.bus) or { Bus{} }).kind != 'someip')
-		&& !(n.nm_demand in n.view.local_signals && n.nm_demand in n.view.fb_writes) {
-		why << 'is neither a CAN [[signal]] this node produces nor a node-internal signal its FB writes — the demand is read from the cell its FB writes'
-	}
-	return why.map(Issue{
-		severity: .error
-		req:      'REQ-TOPO-004'
-		msg:      '${pre} ${it}'
-	})
+	return why
 }
 
 fn can_bus_name(s System, n Node) string {
@@ -3615,11 +3639,16 @@ fn check_composed_unlowered(s System) []Issue {
 				msg:      'node "${n.name}": endpoint `someip` is read by sysgen, which runs only on a dissolved system (one declaring signals, routes, frames or endpoints) — a composed segment member authors its own [someip]'
 			}
 		}
-		if n.nm_demand != '' {
-			issues << Issue{
-				severity: .error
-				req:      'REQ-TOPO-004'
-				msg:      'node "${n.name}": `nm_demand` on a [[node]] is lowered by sysgen, which runs only on a dissolved system (one declaring signals, routes, frames or endpoints) — in a composed system author [nm] demand in the node\'s ecu.toml'
+		for key, v in {
+			'nm_demand':     n.nm_demand
+			'nm_requesters': n.nm_requesters
+		} {
+			if v != '' {
+				issues << Issue{
+					severity: .error
+					req:      'REQ-TOPO-004'
+					msg:      'node "${n.name}": `${key}` on a [[node]] is lowered by sysgen, which runs only on a dissolved system (one declaring signals, routes, frames or endpoints) — in a composed system author [nm] ${key.all_after('nm_')} in the node\'s ecu.toml'
+				}
 			}
 		}
 		if n.has_built {

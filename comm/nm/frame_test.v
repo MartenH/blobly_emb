@@ -107,6 +107,40 @@ fn test_partial_network_demand() {
 	assert !n.pn_demanded(0, 5, 0)
 }
 
+// a remote node requests the network while its last frame, heard within the timeout, has its
+// ready-to-sleep bit clear
+fn test_requesters_are_the_nodes_whose_last_frame_requests() {
+	mut n := Nm{
+		cfg: tcfg
+	}
+	n.on_frame(0, Frame{
+		nid: 0x14
+	})
+	n.on_frame(0, Frame{
+		nid: 0x12
+		cbv: cbv_ready_to_sleep
+	})
+	n.on_frame(0, Frame{
+		nid: 64 // past the mask: not in it
+	})
+	assert n.requesters(0) == u64(1) << 0x14
+	n.on_frame(10, Frame{
+		nid: 0x14
+		cbv: cbv_ready_to_sleep
+	})
+	n.on_frame(10, Frame{
+		nid: 0x12
+	})
+	assert n.requesters(10) == u64(1) << 0x12
+	assert n.requesters(10 + tcfg.timeout_us) == u64(1) << 0x12
+	assert n.requesters(11 + tcfg.timeout_us) == 0, 'a silent node still requests'
+	n.on_frame(20, Frame{
+		nid: 0x3F
+	})
+	n.enter(.bus_sleep, 30)
+	assert n.requesters(30) == 0
+}
+
 // REQ-NM-005: NM reports its current network state.
 fn test_reports_state() {
 	mut n := Nm{

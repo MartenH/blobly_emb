@@ -255,6 +255,10 @@ pub enum Bench as u8 {
 // reason_charging is the charging reason's bit in Inputs.reasons.
 pub const reason_charging = u32(1)
 
+// reason_remote is the remote reason's bit in Inputs.reasons: the connected unit requests its
+// network, and holds it itself.
+pub const reason_remote = u32(2)
+
 // StandIn is the master's inputs as the bench stand-in's requests made them.
 pub struct StandIn {
 pub mut:

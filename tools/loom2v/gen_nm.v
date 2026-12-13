@@ -8,7 +8,7 @@ module main
 import toml
 import comm.nm_can
 
-const nm_config_keys = ['enabled', 'bus', 'node', 'pn', 'request', 'demand', 'msg_cycle_ms',
+const nm_config_keys = ['enabled', 'bus', 'node', 'pn', 'request', 'demand', 'requesters', 'msg_cycle_ms',
 	'timeout_ms', 'repeat_ms', 'wait_sleep_ms']
 
 const nm_bus_keys = ['bus', 'pn', 'request', 'msg_cycle_ms', 'timeout_ms', 'repeat_ms', 'wait_sleep_ms',
@@ -24,6 +24,10 @@ mut:
 	// a signal an FB of this node sends: every NM instance is requested while it is not 0
 	// (or before its first publish), in place of the boot request
 	demand   string
+	// a node-internal signal the comm thread writes and FBs read: the remote nodes requesting
+	// [nm]'s network, a bit per node id (comm/nm requesters), ids 0..31 in its first field and
+	// 32..63 in its second
+	requesters string
 	alive_id u32
 	peers_lo u32 = 0x500
 	peers_hi u32 = 0x53F
@@ -224,6 +228,7 @@ fn parse_nm_primary(doc toml.Doc, dbc string) NmCfg {
 	t.pn = u64((sm['pn'] or { toml.Any(0) }).int())
 	t.request = (sm['request'] or { toml.Any(true) }).bool()
 	t.demand = (sm['demand'] or { toml.Any('') }).string()
+	t.requesters = (sm['requesters'] or { toml.Any('') }).string()
 	t.cycle_ms = u32((sm['msg_cycle_ms'] or { toml.Any(100) }).int())
 	t.timeout_ms = u32((sm['timeout_ms'] or { toml.Any(300) }).int())
 	t.repeat_ms = u32((sm['repeat_ms'] or { toml.Any(200) }).int())
@@ -334,10 +339,10 @@ fn nm_gate(m Model) string {
 	return ''
 }
 
-// nm_produce_drain: each instance's demand and holds, then its frames out. `demand_cell` is the
-// IOC cell of [nm] demand's signal: its value requests an instance by that instance's bit (bit 0
+// nm_produce_drain: each instance's demand and holds, then its frames out, and [nm]'s requesters
+// to their cell (`req_cell`, -1 for none). `demand_cell` is the IOC cell of [nm] demand's signal: its value requests an instance by that instance's bit (bit 0
 // [nm]'s, bit n the n-th [[nm_bus]]'s), and its `keep` field, when it has one, keeps one that is up.
-fn nm_produce_drain(m Model, demand_cell int) []string {
+fn nm_produce_drain(m Model, demand_cell int, req_cell int) []string {
 	if !m.nm.on {
 		return []string{}
 	}
@@ -358,6 +363,10 @@ fn nm_produce_drain(m Model, demand_cell int) []string {
 	g << '\t\tfor ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {'
 	g << '\t\t\tch.send(nm_txf)'
 	g << '\t\t}'
+	if req_cell >= 0 {
+		g << '\t\tnm_req := g_nm.requesters(t1)'
+		g << '\t\tC.ioc_pub(${req_cell}, u32(nm_req), u32(nm_req >> 32)) // [nm] requesters: ${m.nm.requesters}'
+	}
 	for i, b in m.nm.buses {
 		v := nm_var(b)
 		ch := gw_var(b.bus, m.telem.bus)
@@ -442,6 +451,50 @@ fn nm_demand_refusal(m Model, comm_thread bool, cells map[string]bool) string {
 		return 'loom2v: [nm] demand "${m.nm.demand}" is neither a CAN signal an FB on the comm thread\'s core sends nor a node-internal signal one thread there writes — the demand is read from the IOC cell that FB writes (a satellite core\'s is not one, nor a persisted signal\'s, nor one two threads write, nor one with no value field)'
 	}
 	return ''
+}
+
+// nm_requesters_read: an FB's input from [nm] requesters' cell `idx`, its two fields from the
+// cell's two words.
+fn nm_requesters_read(si SigInfo, rn string, idx int) []string {
+	v := snake(rn)
+	return [
+		'\tmut ${v}_a := u32(0)',
+		'\tmut ${v}_b := u32(0)',
+		'\tC.ioc_get(${idx}, &${v}_a, &${v}_b) // [nm] requesters',
+		'\tinp.${v}.${snake(si.fields[0].name)} = ${v}_a',
+		'\tinp.${v}.${snake(si.fields[1].name)} = ${v}_b',
+	]
+}
+
+// nm_requesters_refusal: why [nm] requesters cannot be written (none when it can) — a
+// node-internal signal of two u32 fields that FBs of the comm thread's core read and none writes.
+fn nm_requesters_refusal(m Model, fbs []FbRW, p PartMap) ?string {
+	name := m.nm.requesters
+	if name == '' || !m.nm.on {
+		return none
+	}
+	pre := 'loom2v: [nm] requesters "${name}"'
+	si := m.sig_of[name] or { return '${pre} is not a signal of this node' }
+	if !si.local || si.remote || si.persist != '' || si.fields.len != 2
+		|| si.fields.any(it.typ != 'u32') {
+		return '${pre} must be a node-internal signal of two u32 fields (node ids 0..31, then 32..63), not persisted'
+	}
+	mut read := false
+	for fb in fbs {
+		if name in fb.writes {
+			return '${pre} is written by FB "${fb.name}" — the comm thread writes it'
+		}
+		if name in fb.reads {
+			if p.external[fb.part] or { false } {
+				return '${pre} is read by FB "${fb.name}" on another core — only the comm thread\'s core reads it'
+			}
+			read = true
+		}
+	}
+	if !read {
+		return '${pre} is read by no FB'
+	}
+	return none
 }
 
 // one_owner_thread_writes: the signal is written by FBs on exactly one owner thread and by no

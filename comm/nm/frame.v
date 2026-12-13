@@ -77,15 +77,16 @@ pub fn (mut n Nm) on_frame(now u64, f Frame) {
 	// only bytes 2..7 of a PN-info frame are a PN mask; otherwise this node
 	// requests nothing — record an empty mask so its old request decays.
 	mask := if f.cbv & cbv_pn_info != 0 { f.pn } else { u64(0) }
-	n.set_pn(f.nid, mask, now)
+	n.set_pn(f.nid, mask, f.cbv & cbv_ready_to_sleep == 0, now)
 	if f.cbv & cbv_repeat_msg_request != 0 && n.state != .repeat_message {
 		n.enter(.repeat_message, now)
 	}
 }
 
-// set_pn records node `nid`'s latest PN request, REPLACING any previous one from
-// the same node (so a cleared request actually clears) and stamping the time.
-fn (mut n Nm) set_pn(nid u8, mask u64, now u64) {
+// set_pn records node `nid`'s latest PN request and whether it requests the network,
+// REPLACING any previous one from the same node (so a cleared request actually clears) and
+// stamping the time.
+fn (mut n Nm) set_pn(nid u8, mask u64, req bool, now u64) {
 	if nid == 0 {
 		return
 	}
@@ -93,6 +94,7 @@ fn (mut n Nm) set_pn(nid u8, mask u64, now u64) {
 	for i in 0 .. max_nm_nodes {
 		if n.pn_nid[i] == nid {
 			n.pn_mask[i] = mask
+			n.pn_req[i] = req
 			n.pn_seen[i] = now
 			return
 		}
@@ -103,8 +105,22 @@ fn (mut n Nm) set_pn(nid u8, mask u64, now u64) {
 	if free_slot >= 0 {
 		n.pn_nid[free_slot] = nid
 		n.pn_mask[free_slot] = mask
+		n.pn_req[free_slot] = req
 		n.pn_seen[free_slot] = now
 	}
+}
+
+// requesters is the remote nodes that request the network at `now`, bit `nid` for node id `nid`
+// (0..63): a node whose last NM frame, heard within the NM timeout, had its ready-to-sleep bit
+// clear. A node that goes silent or sends ready-to-sleep stops counting. Ids past 63 are not in it.
+pub fn (n Nm) requesters(now u64) u64 {
+	mut r := u64(0)
+	for i in 0 .. max_nm_nodes {
+		if n.pn_nid[i] != 0 && n.pn_nid[i] < 64 && n.pn_req[i] && now - n.pn_seen[i] <= n.cfg.timeout_us {
+			r |= u64(1) << u64(n.pn_nid[i])
+		}
+	}
+	return r
 }
 
 // pn_demanded reports whether partial network `idx` (0..47) is requested at `now`

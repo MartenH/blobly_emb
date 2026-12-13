@@ -118,6 +118,7 @@ fn ecu_schema() Schema {
 				k('node', .int).range(0, 255).doc("this ECU's NM source node id (required when NM is generated)"),
 				k('pn', .int).d('0').doc('the partial networks this node requests (bitmask)'),
 				k('request', .boolean).d('true').doc('request the bus from boot'),
+				k('requesters', .str).doc("a node-internal signal of two u32 fields that FBs of the comm thread's core read and none writes: the comm thread writes [nm]'s remote nodes requesting the network into it, a bit per node id (0..31 the first field, 32..63 the second) — a node whose last NM frame, heard within the timeout, has its ready-to-sleep bit clear"),
 				k('demand', .str).doc('a CAN signal an FB of this node sends, or a node-internal signal one writes: each NM instance of the node is requested while its bit of the value is set (bit 0 [nm], bit n the n-th [[nm_bus]]), and kept up by its bit of a node-internal signal\'s `keep` field if it is up as that bit rises; replaces the boot request'),
 				k('msg_cycle_ms', .int).d('100').doc('the NM message period while awake (ms)'),
 				k('timeout_ms', .int).d('300').doc('the NM timeout (ms)'),
