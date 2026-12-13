@@ -90,19 +90,24 @@ generated build includes `boards/$(BOARD)/display.mk`, and a board without one s
 ## Sound
 
 The board's audio codec plays a clip on the **green jack** (CN10), a headphone-level output:
-headphones or a powered speaker. A screen calls two functions (`boards/h735dk/audio.h`), both
+headphones or a powered speaker. A screen calls three functions (`boards/h735dk/audio.h`), all
 from the display thread, since the codec shares I2C4 with the touch controller:
 
 ```c
 #include "audio.h"
-audio_init();                 /* in ui_create: codec and audio interface up, about 0.4 s */
-audio_play(pcm, n);           /* in ui_update: n 16-bit mono samples at 16 kHz, returns at once */
+audio_init();                 /* codec and audio interface up, about 0.4 s */
+audio_play(pcm, n);           /* n 16-bit mono samples at 16 kHz, returns at once */
+audio_off();                  /* codec powered down, the interface's clocks stopped, until audio_init */
 ```
 
 A clip is a `const int16_t` array in the image, at most 65535 samples (4 s), ending in silence.
 `audio_play` starts a DMA transfer straight from flash and returns; a clip started while another
 plays replaces it. sysnode's two phrases (`greeting_pcm.h`: "All systems ready" on the greeting,
-"Systems offline" on the farewell) are 2.75 s, 86 KB of flash.
+"Systems offline" on the farewell) are 2.75 s, 86 KB of flash. sysnode's screen powers the codec
+by the power mode: up as the car leaves ParkedSleep, before its greeting, so the greeting is
+spoken 0.4 s after the mode changes; down in ParkedSleep once the farewell has played. Until the
+mode's first publish it leaves the codec as it is. `audio_codec_pm1`, read over SWD, is the codec's
+power register as last set: 0x0303 up, 0 down.
 
 A node that calls `audio_init` uses SAI1 on PF6..PF9, pins the board also brings out on STMod+
 pins 1-4, Pmod pins 1-4 and Arduino D10-D13: nothing may be connected there, and an image with a

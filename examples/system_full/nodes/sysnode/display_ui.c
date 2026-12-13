@@ -30,6 +30,7 @@
 /* no header declares these (comm_glue.c, driver/eth/doip_netx.c) */
 unsigned load_sum_overruns(void);
 void ioc_get(int i, unsigned *a, unsigned *b);
+int ioc_get_ever(int i, unsigned *a, unsigned *b);
 int doip_net_ready(void);
 int doip_stream_open(void);
 
@@ -140,10 +141,16 @@ static void strip(lv_obj_t *scr) {
 }
 
 #define GREET_MS     3000u
-#define MODE_COMFORT 2u /* power.Mode, bits 0..7 of PowerMode: the car is in use from Comfort up, parked below it */
+#define MODE_PARKED_SLEEP 0u /* power.Mode, bits 0..7 of PowerMode */
+#define MODE_COMFORT      2u /* the car is in use from Comfort up, parked below it */
 
 static lv_obj_t *g_greet, *g_greet_lbl;
 static uint32_t g_in_use, g_greet_on, g_greet_end;
+
+/* the codec: as a reset left it until the mode's first publish, then powered while the car is
+ * awake and down in ParkedSleep */
+enum { AUDIO_UNKNOWN, AUDIO_UP, AUDIO_DOWN };
+static int g_audio;
 
 /* the greeting: one word over the whole screen, on the top layer, hidden until the mode moves */
 static void greet(void) {
@@ -161,14 +168,21 @@ static void greet(void) {
 	lv_obj_set_style_text_color(g_greet_lbl, lv_color_hex(COL_CARD), 0);
 	lv_obj_center(g_greet_lbl);
 	lv_obj_add_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
-	(void)audio_init(); /* no codec: the greeting is shown and not spoken */
 }
 
-/* PowerMode until its first publish reads 0, ParkedSleep: no greeting at power-on */
+/* PowerMode until its first publish reads 0, ParkedSleep: no greeting at power-on, and the codec
+ * left as it is */
 static void greet_update(void) {
 	unsigned mode, unused;
-	ioc_get(DISPLAY_SIG_POWER_MODE, &mode, &unused);
+	int ever = ioc_get_ever(DISPLAY_SIG_POWER_MODE, &mode, &unused);
 	uint32_t now = (uint32_t)(board_now_us() / 1000u), in_use = (mode & 0xFFu) >= MODE_COMFORT;
+	int asleep = (mode & 0xFFu) == MODE_PARKED_SLEEP;
+	/* up as the car leaves ParkedSleep (0.4 s, before its greeting); down in it once the farewell,
+	 * which the greeting outlasts, has played. No codec: the greeting is shown and not spoken */
+	if (ever && !asleep && g_audio != AUDIO_UP) {
+		(void)audio_init();
+		g_audio = AUDIO_UP;
+	}
 	if (in_use != g_in_use) {
 		g_in_use = in_use;
 		lv_label_set_text(g_greet_lbl, in_use ? "Welcome" : "Goodbye");
@@ -180,6 +194,10 @@ static void greet_update(void) {
 	} else if (g_greet_on && (int32_t)(now - g_greet_end) >= 0) {
 		lv_obj_add_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
 		g_greet_on = 0;
+	}
+	if (ever && asleep && g_audio != AUDIO_DOWN && !g_greet_on) {
+		audio_off();
+		g_audio = AUDIO_DOWN;
 	}
 }
 

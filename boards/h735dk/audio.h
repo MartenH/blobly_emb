@@ -1,7 +1,7 @@
 /* STM32H735G-DK audio out: the codec's headphone output, the green jack (CN10).
  *
  * The codec is on I2C4 with the touch controller, so both calls are the display thread's: a
- * screen calls audio_init from ui_create and audio_play from ui_update. SAI1 drives the audio
+ * screen calls audio_init, audio_play and audio_off from ui_create and ui_update. SAI1 drives the audio
  * pins (PF6..PF9), which the board shares with STMod+ pins 1-4, Pmod pins 1-4 and Arduino
  * D10-D13: nothing may be connected there on a node that calls audio_init, and a display image
  * refuses an io point on them (display.c board_display_pin). */
@@ -19,5 +19,10 @@ int audio_init(void);
  * playing. Returns at once: `pcm` is read while it plays, so it stays valid (a const array), and
  * it ends in silence, since once it has played the interface repeats its last sample or sends 0. */
 void audio_play(const int16_t *pcm, uint32_t n);
+
+/* audio_off: the codec powered down (outputs muted, then its software reset, which leaves every
+ * block off) and the audio interface's clocks stopped, until the next audio_init. A clip still
+ * playing is cut. */
+void audio_off(void);
 
 #endif
