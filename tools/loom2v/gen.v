@@ -3928,7 +3928,8 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						// owner) is not a cross-thread local signal on this image
 						if rsi.local && (sig_writer_thr[r.string()] or { '' }) != fb_thr[cname]
 							&& !(image_part != '' && xdown_fb_input(m, r.string()))
-							&& !(image_part == '' && rsi.remote) {
+							&& !(image_part == '' && rsi.remote)
+							&& !(image_part == '' && r.string() == m.nm.requesters) {
 							panic('loom2v: local signal "${r.string()}" is written on thread ' +
 								'"${sig_writer_thr[r.string()]}" but read by fb "${cname}" on thread ' +
 								'"${fb_thr[cname]}" — cross-thread signals need the IOC fan-out (not ' +

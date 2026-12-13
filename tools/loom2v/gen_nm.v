@@ -205,6 +205,7 @@ fn parse_nm_primary(doc toml.Doc, dbc string) NmCfg {
 		return t
 	}
 	t.on = (sm['enabled'] or { toml.Any(true) }).bool()
+	t.requesters = (sm['requesters'] or { toml.Any('') }).string()
 	if !t.on {
 		return t
 	}
@@ -228,7 +229,6 @@ fn parse_nm_primary(doc toml.Doc, dbc string) NmCfg {
 	t.pn = u64((sm['pn'] or { toml.Any(0) }).int())
 	t.request = (sm['request'] or { toml.Any(true) }).bool()
 	t.demand = (sm['demand'] or { toml.Any('') }).string()
-	t.requesters = (sm['requesters'] or { toml.Any('') }).string()
 	t.cycle_ms = u32((sm['msg_cycle_ms'] or { toml.Any(100) }).int())
 	t.timeout_ms = u32((sm['timeout_ms'] or { toml.Any(300) }).int())
 	t.repeat_ms = u32((sm['repeat_ms'] or { toml.Any(200) }).int())

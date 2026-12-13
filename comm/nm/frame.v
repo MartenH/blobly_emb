@@ -98,7 +98,8 @@ fn (mut n Nm) set_pn(nid u8, mask u64, req bool, now u64) {
 			n.pn_seen[i] = now
 			return
 		}
-		if free_slot < 0 && n.pn_nid[i] == 0 {
+		// an empty slot, or one whose node went silent past the timeout
+		if free_slot < 0 && (n.pn_nid[i] == 0 || now - n.pn_seen[i] > n.cfg.timeout_us) {
 			free_slot = i
 		}
 	}

@@ -287,6 +287,10 @@ fn test_requesters_are_published_and_read() {
 		reads:  ['NmHeard']
 		thread: 'aux'
 	}], part) or { '' }.contains('one reader context')
+	off := parse_nm(toml.parse_text('[nm]\nenabled = false\nrequesters = "NmHeard"\n') or {
+		panic(err)
+	}, '')
+	assert !off.on && off.requesters == 'NmHeard' // read, so its refusal below is reached
 	m.nm.on = false
 	assert nm_requesters_refusal(m, [reader], part) or { '' }.contains('needs NM on')
 	m.nm.on = true

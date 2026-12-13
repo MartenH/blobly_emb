@@ -141,6 +141,27 @@ fn test_requesters_are_the_nodes_whose_last_frame_requests() {
 	assert n.requesters(30) == 0
 }
 
+// a node heard after every slot has been taken gets the slot of one silent past the timeout
+fn test_a_silent_node_s_slot_is_taken_by_a_new_one() {
+	mut n := Nm{
+		cfg: tcfg
+	}
+	for i in 1 .. max_nm_nodes + 1 {
+		n.on_frame(0, Frame{
+			nid: u8(i)
+		})
+	}
+	n.on_frame(1, Frame{
+		nid: 63
+	})
+	assert n.requesters(1) & (u64(1) << 63) == 0, 'no slot while every node is heard'
+	later := 1 + tcfg.timeout_us
+	n.on_frame(later, Frame{
+		nid: 63
+	})
+	assert n.requesters(later) == u64(1) << 63
+}
+
 // REQ-NM-005: NM reports its current network state.
 fn test_reports_state() {
 	mut n := Nm{
