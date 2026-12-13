@@ -266,6 +266,12 @@ fn test_power_on_with_a_reason_held_wakes_every_network_once() {
 		request: 3
 	}
 	assert ask(mut m, 1000, Inputs{ ...h, reasons: charging }) == Demand{}
+	// a reason that begins as that time ends has its own network alone
+	m = Master{}
+	ask(mut m, 0, h)
+	assert ask(mut m, 1000, Inputs{ ...h, reasons: charging }) == Demand{
+		request: 1
+	}
 }
 
 // table B and SYS-REQ-PWR-012: every network from Comfort to Driving; the after-run that follows

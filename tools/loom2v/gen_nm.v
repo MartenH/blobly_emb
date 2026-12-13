@@ -388,7 +388,7 @@ fn nm_demand_bit(i int) u32 {
 // signal's second word, a bit per instance as its value: an instance that is up as its bit rises
 // is kept up while it is set, and none is woken.
 fn nm_keep_field(si SigInfo) string {
-	if si.local && si.val_field != 'keep' && si.fields.any(it.name == 'keep') {
+	if si.local && si.fields.any(it.name == 'keep') {
 		return 'keep'
 	}
 	return ''
@@ -434,6 +434,9 @@ fn nm_demand_refusal(m Model, comm_thread bool, cells map[string]bool) string {
 	}
 	if !comm_thread {
 		return 'loom2v: [nm] demand "${m.nm.demand}" needs the comm thread, which runs NM — this image has none'
+	}
+	if (m.sig_of[m.nm.demand] or { SigInfo{} }).val_field == 'keep' {
+		return 'loom2v: [nm] demand "${m.nm.demand}": its first field is named `keep` — the first field is the networks requested, and `keep` names the field after it, the networks kept while they are up'
 	}
 	if m.nm.demand !in cells {
 		return 'loom2v: [nm] demand "${m.nm.demand}" is neither a CAN signal an FB on the comm thread\'s core sends nor a node-internal signal one thread there writes — the demand is read from the IOC cell that FB writes (a satellite core\'s is not one, nor a persisted signal\'s, nor one two threads write, nor one with no value field)'

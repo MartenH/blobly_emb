@@ -232,6 +232,14 @@ fn test_a_demand_with_a_keep_field_keeps_each_instance_by_its_bit() {
 		val_type:  'bool'
 		fields:    [SigField{'need', 'bool'}]
 	}
+	// `keep` as the first field would be read as the requests: refused
+	m.sig_of['NmDemand'] = SigInfo{
+		...si
+		val_field: 'keep'
+	}
+	assert nm_demand_refusal(m, true, {
+		'NmDemand': true
+	}).contains('its first field is named `keep`')
 	assert nm_keep_field(one) == ''
 	assert nm_demand_word(one, 'NmDemand', 'need') == 'if outp.nm_demand.need { u32(1) } else { u32(0) }'
 	assert nm_demand_word(one, 'NmDemand', '') == 'u32(0)'

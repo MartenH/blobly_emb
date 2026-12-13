@@ -76,7 +76,8 @@ pub mut:
 	locks     Count
 	starts    Count
 	started   bool
-	asked     bool // the networks were asked of after power-on
+	boot      bool // within the wake time of power-on: every network is requested
+	boot_at   u32
 	held      u32 // the reasons held when the networks were last asked
 	wake      u32 // the networks requested for a reason that began
 	wake_at   u32 // since when
@@ -121,6 +122,8 @@ pub fn (mut m Master) step(now u32, inp Inputs, t Timing) Mode {
 		m.mode = .parked_awake
 		m.begin_after_run(now)
 		m.power_on = true
+		m.boot = true
+		m.boot_at = now
 		m.park(now, inp, t)
 		return m.mode
 	}
@@ -216,20 +219,17 @@ pub:
 pub fn (mut m Master) demand(now u32, reasons u32, n Nets) Demand {
 	began := reasons & ~m.held
 	m.held = reasons
-	if !m.asked {
-		m.asked = true
-		m.wake = n.every
-		m.wake_at = now
-	} else if began & reason_charging != 0 {
-		m.wake |= n.charging
+	if began & reason_charging != 0 {
+		m.wake = n.charging
 		m.wake_at = now
 	} else if now - m.wake_at >= n.wake_ms {
 		m.wake = 0
 	}
+	m.boot = m.boot && now - m.boot_at < n.wake_ms
 	if m.mode == .parked_sleep {
 		return Demand{}
 	}
-	if m.mode != .parked_awake || (m.after_run && m.power_on) {
+	if m.mode != .parked_awake || (m.after_run && m.power_on) || m.boot {
 		return Demand{
 			request: n.every
 		}
