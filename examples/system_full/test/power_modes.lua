@@ -230,23 +230,16 @@ end)
 
 -- PowerStatus on tel (system.toml PowerStatusEvent 0x8021, each second and on a change), heard at
 -- the tester's endpoint: compute u32 LE @0 (the compute nodes requesting the network, bit n NM node
--- n), demand @4, keep @5 (bit 0 compute, bit 1 edge), mode @6, reasons @7. Each read sends sysnode
--- a datagram first, since a WSL bench hears an endpoint only once it has sent to it. The addresses
--- are sysgen's gen-net.env (make -C examples/system_full gen).
-local function net_env()
-  local dir = (debug.getinfo(1, "S").source:match("^@(.*)[/\\]") or ".") .. "/.."
-  local f = assert(io.open(dir .. "/gen-net.env"),
-    "no gen-net.env beside system.toml — run: make -C examples/system_full gen")
-  local env = {}
-  for line in f:lines() do
-    local k, v = line:match("^([%w_]+)=(.*)$")
-    if k then env[k] = v end
-  end
-  f:close()
-  return env
+-- n), demand @4, keep @5 (bit 0 compute, bit 1 edge), mode @6, reasons @7 (test/tel_layout_test.v
+-- pins them). Each read first sends sysnode a datagram, since a WSL bench hears an endpoint only once
+-- it has sent to it; sysnode's tel endpoint only sends, and counts it among its drops. The
+-- addresses are sysgen's gen-net.env.
+local function sysnode_endpoint()
+  local net = dofile((debug.getinfo(1, "S").source:match("^@(.*)[/\\]") or ".") .. "/net_env.lua")
+  assert(net.SYSNODE_ADDR and net.SYSNODE_PORT,
+    "no SYSNODE_ADDR in gen-net.env, regenerate it: make -C examples/system_full gen")
+  return net.SYSNODE_ADDR .. ":" .. net.SYSNODE_PORT
 end
-local net = net_env()
-local SYSNODE = net.SYSNODE_ADDR .. ":" .. net.SYSNODE_PORT
 local function status_of(p)
   local b = { string.byte(p, 1, 8) }
   return { compute = b[1] + b[2] * 256 + b[3] * 65536 + b[4] * 16777216, demand = b[5], keep = b[6],
@@ -254,9 +247,9 @@ local function status_of(p)
 end
 -- the first PowerStatus within about `ms` that `want` accepts
 local function status_until(want, ms, what)
-  local t0, last = now_ms(), nil
+  local sysnode, t0, last = sysnode_endpoint(), now_ms(), nil
   repeat
-    local heard = someip.send(SYSNODE, { { service = 0x0100, method = 0x8010, payload = "\0" } }, { window_ms = 1200 })
+    local heard = someip.send(sysnode, { { service = 0x0100, method = 0x8010, payload = "\0" } }, { window_ms = 1200 })
     for _, m in ipairs(heard) do
       if m.method == 0x8021 and #m.payload == 8 then
         last = status_of(m.payload)

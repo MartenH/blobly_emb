@@ -434,7 +434,7 @@ signals = ["PowerStatus"]
 tx      = { mode = "mixed", cycle_ms = 1000, min_delay_ms = 100 }
 
 # --- Node declarations ---
-# sysnode: the compute<->edge gateway AND a member of the tel segment (its GwStatus event), and
+# sysnode: the compute<->edge gateway AND a member of the tel segment (its GwStatus and PowerStatus events), and
 # its diagnostic server is reachable over DoIP at the same address. `endpoint` is the node's one
 # network identity — SOME/IP listens on its port, DoIP on ISO 13400's — and `doip` names the
 # entity address a tester routes to (its CAN request id, for the bench's memory). Both are lowered
