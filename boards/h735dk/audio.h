@@ -20,6 +20,9 @@ int audio_init(void);
  * it ends in silence, since once it has played the interface repeats its last sample or sends 0. */
 void audio_play(const int16_t *pcm, uint32_t n);
 
+/* audio_ready: 1 from a successful audio_init until audio_off: audio_play plays. */
+int audio_ready(void);
+
 /* audio_playing: 1 while a clip is being sent to the codec. */
 int audio_playing(void);
 

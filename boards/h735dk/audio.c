@@ -126,6 +126,10 @@ static const struct { uint16_t reg, val; } codec_off_seq[] = {
 	{ 0x0000, 0x0000 }, /* software reset: every block off */
 };
 
+int audio_ready(void) {
+	return g_ok;
+}
+
 int audio_playing(void) {
 	return g_ok && (DMA_STREAM->CR & DMA_SxCR_EN) != 0u;
 }

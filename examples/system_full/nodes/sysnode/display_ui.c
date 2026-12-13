@@ -146,6 +146,8 @@ static void strip(lv_obj_t *scr) {
 static lv_obj_t *g_greet, *g_greet_lbl;
 static uint32_t g_in_use, g_greet_on, g_greet_end;
 static uint32_t g_audio_up, g_audio_tries; /* the codec powered: at start, then while the car is in use */
+static const int16_t *g_clip;                /* the greeting's clip, until the codec can play it */
+static uint32_t g_clip_n;
 
 /* the greeting: one word over the whole screen, on the top layer, hidden until the mode moves */
 static void greet(void) {
@@ -176,16 +178,16 @@ static void greet_update(void) {
 	/* the codec up as the car comes into use (0.4 s, before its greeting), down once it is parked
 	 * and the farewell has played; a change that fails is tried again, a few times */
 	if (in_use != g_in_use) g_audio_tries = 0;
-	if (in_use && !g_audio_up && g_audio_tries < AUDIO_TRIES) {
+	if (in_use && !audio_ready() && g_audio_tries < AUDIO_TRIES) {
 		g_audio_tries++;
-		g_audio_up = (uint32_t)audio_init();
+		if (audio_init()) g_audio_up = 1;
 	}
 	uint32_t now = (uint32_t)(board_now_us() / 1000u);
 	if (in_use != g_in_use) {
 		g_in_use = in_use;
 		lv_label_set_text(g_greet_lbl, in_use ? "Welcome" : "Goodbye");
-		if (in_use) audio_play(pcm_ready, sizeof pcm_ready / sizeof pcm_ready[0]);
-		else audio_play(pcm_offline, sizeof pcm_offline / sizeof pcm_offline[0]);
+		g_clip = in_use ? pcm_ready : pcm_offline;
+		g_clip_n = in_use ? sizeof pcm_ready / sizeof pcm_ready[0] : sizeof pcm_offline / sizeof pcm_offline[0];
 		lv_obj_remove_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
 		g_greet_on = 1;
 		g_greet_end = now + GREET_MS;
@@ -193,6 +195,8 @@ static void greet_update(void) {
 		lv_obj_add_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
 		g_greet_on = 0;
 	}
+	if (g_clip && audio_ready()) audio_play(g_clip, g_clip_n);
+	if (audio_ready() || !in_use) g_clip = 0; /* played, or a farewell the codec cannot play */
 	if (!in_use && g_audio_up && g_audio_tries < AUDIO_TRIES && !audio_playing()) {
 		g_audio_tries++;
 		g_audio_up = audio_off() ? 0u : 1u;
