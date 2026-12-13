@@ -42,10 +42,12 @@ pub mut:
 	kept    bool
 	active_woke    bool // did WE wake the network (local request) vs passively (rx)?
 	// per remote node, its latest partial-network request (replaced, not OR-ed,
-	// and expired when the node goes silent) — see frame.v.
+	// and expired when the node goes silent) and whether its last frame requested the
+	// network (its ready-to-sleep bit clear) — see frame.v.
 	pn_nid  [max_nm_nodes]u8
 	pn_mask [max_nm_nodes]u64
 	pn_seen [max_nm_nodes]u64
+	pn_req  [max_nm_nodes]bool
 	tx_armed       bool // a transmission is due as soon as we tick
 	last_tx_us     u64
 	last_activity_us u64 // last NM message tx OR rx — the inactivity timer base
@@ -68,6 +70,7 @@ fn (mut n Nm) enter(s State, now u64) {
 			n.pn_nid[i] = 0
 			n.pn_mask[i] = 0
 			n.pn_seen[i] = 0
+			n.pn_req[i] = false
 		}
 	}
 }
@@ -89,12 +92,17 @@ pub fn (mut n Nm) demand(now u64, on bool) {
 	n.demanded = n.level(now, n.demanded, on)
 }
 
-// keep: the node's power demand needs the bus to stay up while `on`, if it is in network mode as
-// `on` rises; a bus asleep or on its way to sleep is left there.
+// keep: the node's power demand needs the bus to stay up while `on`, if it is awake (not in
+// bus_sleep) as `on` rises; a bus asleep is left there. From prepare_bus_sleep the bus goes back to
+// repeat_message without this node becoming its waker: a keep wakes nothing.
 pub fn (mut n Nm) keep(now u64, on bool) {
-	if on && !n.keep_on && n.state != .bus_sleep && n.state != .prepare_bus_sleep {
+	if on && !n.keep_on && n.state != .bus_sleep {
 		n.kept = true
-		n.wake_for_request(now)
+		if n.state == .prepare_bus_sleep {
+			n.enter(.repeat_message, now)
+		} else {
+			n.wake_for_request(now)
+		}
 	}
 	n.keep_on = on
 	n.kept = n.kept && on

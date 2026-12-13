@@ -107,6 +107,61 @@ fn test_partial_network_demand() {
 	assert !n.pn_demanded(0, 5, 0)
 }
 
+// a remote node requests the network while its last frame, heard within the timeout, has its
+// ready-to-sleep bit clear
+fn test_requesters_are_the_nodes_whose_last_frame_requests() {
+	mut n := Nm{
+		cfg: tcfg
+	}
+	n.on_frame(0, Frame{
+		nid: 0x14
+	})
+	n.on_frame(0, Frame{
+		nid: 0x12
+		cbv: cbv_ready_to_sleep
+	})
+	n.on_frame(0, Frame{
+		nid: 64 // past the mask: not in it
+	})
+	assert n.requesters(0) == u64(1) << 0x14
+	n.on_frame(10, Frame{
+		nid: 0x14
+		cbv: cbv_ready_to_sleep
+	})
+	n.on_frame(10, Frame{
+		nid: 0x12
+	})
+	assert n.requesters(10) == u64(1) << 0x12
+	assert n.requesters(10 + tcfg.timeout_us) == u64(1) << 0x12
+	assert n.requesters(11 + tcfg.timeout_us) == 0, 'a silent node still requests'
+	n.on_frame(20, Frame{
+		nid: 0x3F
+	})
+	n.enter(.bus_sleep, 30)
+	assert n.requesters(30) == 0
+}
+
+// a node heard after every slot has been taken gets the slot of one silent past the timeout
+fn test_a_silent_node_s_slot_is_taken_by_a_new_one() {
+	mut n := Nm{
+		cfg: tcfg
+	}
+	for i in 1 .. max_nm_nodes + 1 {
+		n.on_frame(0, Frame{
+			nid: u8(i)
+		})
+	}
+	n.on_frame(1, Frame{
+		nid: 63
+	})
+	assert n.requesters(1) & (u64(1) << 63) == 0, 'no slot while every node is heard'
+	later := 1 + tcfg.timeout_us
+	n.on_frame(later, Frame{
+		nid: 63
+	})
+	assert n.requesters(later) == u64(1) << 63
+}
+
 // REQ-NM-005: NM reports its current network state.
 fn test_reports_state() {
 	mut n := Nm{

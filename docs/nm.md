@@ -107,6 +107,7 @@ peers = [0x500, 0x53F] # the cluster's NM id range (inclusive)
 pn    = 0              # partial networks this node requests (bitmask) (REQ-NM-010)
 request = true         # request the bus from boot (release via `nm rel`)
 demand  = "NmDemand"   # optional: requested while this signal's bit for the network is set, instead of from boot
+requesters = "NmHeard" # optional: the remote nodes whose NM frames request the network, for an FB
 msg_cycle_ms  = 100    # periodic NM message while awake     (REQ-NM-008)
 timeout_ms    = 300    # no-demand time before sleeping      (REQ-NM-006)
 repeat_ms     = 200    # repeat-message phase after wake     (REQ-NM-007)
@@ -124,15 +125,24 @@ from the DBC, an internal signal's 0). A node with one network writes 1 or 0. A 
 has no boot request. In a system, `nm_demand` on a `[[node]]` lowers to it.
 
 A node-internal demand signal may have a second field, named `keep`, with the same bits. An instance
-whose `keep` bit rises while its network is up (`repeat_message`, `normal_operation` or
-`ready_sleep`) is kept up while the bit is set, as a request keeps it; one whose network is asleep or
-in `prepare_bus_sleep` is left there, and the bit wakes nothing later. It is how a node holds the
+whose `keep` bit rises while its network is not in `bus_sleep` is kept up while the bit is set, as a
+request keeps it (from `prepare_bus_sleep` it goes back to `repeat_message`, so a keep that begins
+as the last remote request times out still holds); one whose network is asleep is left there, and
+the bit wakes nothing later. It is how a node holds the
 networks that are awake without waking the others.
+
+`requesters` names a node-internal signal (not persisted, written by no FB, read by an FB on the
+comm thread's core) of two `u32` fields, `lo` and `hi`. Every comm pass the comm thread publishes
+into it the remote nodes of `[nm]`'s cluster whose last NM frame, heard within `timeout_ms`, did not
+carry the ready-to-sleep bit: bit n of `lo` is NID n, bit n of `hi` NID 32 + n. NID 0 and a NID of
+64 or more are not reported, nor a node heard while 32 others are, each within `timeout_ms`. A frame without the bit counts as a request, as this NM sends it: a
+node that does not request the network sets the bit, in `repeat_message` too. In a system, `nm_requesters` on a `[[node]]` lowers to it.
 
 In system_full sysnode, the power master, writes `NmDemand` with both fields from the mode and its
 reasons (compute is bit 0, edge bit 1); domain and zone_a request their network by an internal
 `NmDemand` their FB writes from the mode frame they receive ([vehicle-power.md](vehicle-power.md),
-tables B and C).
+tables B and C). sysnode reads `NmHeard` for the remote reason: the connected unit (NID 0x14)
+requesting compute.
 
 ### A gateway on several clusters (`[[nm_bus]]`)
 

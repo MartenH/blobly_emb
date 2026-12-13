@@ -3,7 +3,7 @@
 -- the bench stand-in PowerInput (PowerInputFrame 0x113: a request in bits 0..7, a count in bits
 -- 8..31) and reads the mode sysnode sends as PowerMode (0x110) on compute (the mode in bits 0..7,
 -- the reasons held in bits 8..15): the daily cycle, the after-run, an unlock during it, the
--- charging reason, and who keeps each network awake. The comfort time (60 s) is left to ecu/power's
+-- charging and remote reasons, and who keeps each network awake. The comfort time (60 s) is left to ecu/power's
 -- unit tests.
 -- Bench only (sysnode flashed, compute on the CANsub), so not in CI. diag_bench.blobnet's workshop
 -- NM node keeps compute awake, so PowerMode is on the wire in ParkedSleep too.
@@ -30,7 +30,7 @@ local function word()
   return decode(CH, f.id, f.data, f.ext).PowerMode
 end
 local function mode() return word() % 256 end
-local CHARGING = 1 -- a reason's bit, in bits 8..15 of the frame
+local CHARGING, REMOTE = 1, 2 -- a reason's bit, in bits 8..15 of the frame
 local function reasons() return math.floor(word() / 256) % 256 end
 -- waits about `ms` for the mode: a wait's bound, not a timing check
 local function becomes(want, ms)
@@ -115,12 +115,18 @@ end)
 -- ECUs alone keep the car awake, and takes them again at the end. A node that stops requesting
 -- leaves the listener's keepers its NM timeout later, which KEEPERS_MS allows for.
 local KEEPERS_MS = 5000
+-- the workshop node lets both networks go once the listener has heard them awake, so a reading
+-- from before the workshop's last request is not taken for the networks asleep
+local function let_go()
+  nm.expect_state(CH, "awake", KEEPERS_MS); nm.expect_state("edge", "awake", KEEPERS_MS)
+  nm.release(CH); nm.release("edge")
+  nm.expect_asleep(CH, 5000); nm.expect_asleep("edge", 5000)
+end
 test("each network is kept awake by the nodes the mode and the reason name", function()
   park()
   nm.listen(CH); nm.listen("edge")
   local ok, err = pcall(function()
-    nm.release(CH); nm.release("edge")
-    nm.expect_asleep(CH, 5000); nm.expect_asleep("edge", 5000)
+    let_go()
     -- the charge plug: the master wakes compute and domain holds it from then; edge sleeps on
     request(PLUG)
     nm.expect_state(CH, "awake", KEEPERS_MS, { "domain" })
@@ -143,6 +149,45 @@ test("each network is kept awake by the nodes the mode and the reason name", fun
     nm.expect_state("edge", "awake", KEEPERS_MS, { "sysnode" })
     nm.expect_asleep(CH, AFTER_RUN_MS + 4000); nm.expect_asleep("edge", 4000)
   end)
+  pcall(nm.request, CH); pcall(nm.request, "edge")
+  if not ok then error(err, 0) end
+end)
+
+-- Table C's remote reason: this script stands in for the connected unit, NM node 0x14 (tcu), and
+-- sends its NM frame (0x514: the NID, then the control bit vector) every 500 ms. While it requests
+-- compute the master holds ParkedAwake with the remote reason and wakes nothing; the reason ends on
+-- the ready-to-sleep bit, or on the NM timeout once the frame stops, and the after-run follows.
+local TCU_ASKS, TCU_READY = "\20\0\0\0\0\0\0\0", "\20\8\0\0\0\0\0\0"
+test("the connected unit's request holds ParkedAwake for the remote reason", function()
+  park()
+  nm.listen(CH); nm.listen("edge")
+  local tcu
+  local ok, err = pcall(function()
+    let_go()
+    -- ended by the ready-to-sleep bit
+    tcu = bus.send_cyclic(CH, 0x514, TCU_ASKS, 500)
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "tcu" })
+    becomes(AWAKE, 500)
+    check.equal(reasons(), REMOTE, "the reasons in the frame")
+    check.equal(nm.reading("edge", 300).state, "asleep", "edge for the remote reason")
+    stays(AWAKE, AFTER_RUN_MS + 1500)
+    tcu:update(TCU_READY)
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode" })
+    check.equal(reasons(), 0, "the reasons in the frame")
+    tcu:stop(); tcu = nil
+    nm.expect_asleep(CH, AFTER_RUN_MS + 4000)
+    check.equal(nm.reading("edge", 300).state, "asleep", "edge in the after-run")
+    -- ended by silence: the after-run's keep holds compute as its NM times out
+    tcu = bus.send_cyclic(CH, 0x514, TCU_ASKS, 500)
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "tcu" })
+    becomes(AWAKE, 500)
+    check.equal(reasons(), REMOTE, "the reasons in the frame")
+    tcu:stop(); tcu = nil
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode" })
+    check.equal(reasons(), 0, "the reasons in the frame")
+    nm.expect_asleep(CH, AFTER_RUN_MS + 4000)
+  end)
+  if tcu then pcall(function() tcu:stop() end) end
   pcall(nm.request, CH); pcall(nm.request, "edge")
   if not ok then error(err, 0) end
 end)

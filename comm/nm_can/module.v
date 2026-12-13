@@ -100,6 +100,11 @@ pub fn (mut m NmModule) keep(now u64, on bool) {
 	m.sm.keep(now, on)
 }
 
+// requesters is the remote nodes requesting the network, a bit per node id (comm/nm).
+pub fn (m &NmModule) requesters(now u64) u64 {
+	return m.sm.requesters(now)
+}
+
 // awake reports whether the network is up (anything but bus_sleep) — the
 // producer gate for NM-gated COM tx (REQ-COM-007).
 pub fn (m &NmModule) awake() bool {

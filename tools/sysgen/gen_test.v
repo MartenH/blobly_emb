@@ -172,12 +172,16 @@ fn test_gateway_nm_no_misleading_bus_line() {
 	assert out.contains('alive = 0x511') && out.contains('peers = [0x500, 0x53f]'), 'gateway NM cluster emitted:\n${out}'
 	assert !out.contains('bus   = "can0"'), 'no misleading [nm].bus line:\n${out}'
 	assert !out.contains('demand')
-	// nm_demand is lowered into [nm], whose demand requests every instance ([[nm_bus]] too)
+	// nm_demand is lowered into [nm], whose demand requests the instances by their bits
 	mut d := sys
 	d.nodes[0].nm_demand = 'PowerMode'
 	dout := generate_node(d, d.nodes[0]) or { panic(err) }
 	assert dout.contains('[nm]\nnode  = 0x11\ndemand = "PowerMode"\n'), dout
 	assert dout.count('demand') == 1, dout
+	// nm_requesters is lowered into [nm] beside it
+	d.nodes[0].nm_requesters = 'NmHeard'
+	rout := generate_node(d, d.nodes[0]) or { panic(err) }
+	assert rout.contains('demand = "PowerMode"\nrequesters = "NmHeard"\n'), rout
 }
 
 // REQ-TOPO-006: a routed signal absent from the destination DBC is a generation

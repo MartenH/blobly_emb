@@ -153,6 +153,7 @@ Any other key holding a table is read as [`[nm.*]`](#ecu-nm-net).
 | `node` | integer |  | — | 0..255 | this ECU's NM source node id (required when NM is generated) |
 | `pn` | integer |  | `0` |  | the partial networks this node requests (bitmask) |
 | `request` | boolean |  | `true` |  | request the bus from boot |
+| `requesters` | string |  | — |  | a node-internal signal of two u32 fields that FBs of the comm thread's core read and none writes: the comm thread writes [nm]'s remote nodes requesting the network into it, a bit per node id (0..31 the first field, 32..63 the second) — a node whose last NM frame, heard within the timeout, has its ready-to-sleep bit clear |
 | `demand` | string |  | — |  | a CAN signal an FB of this node sends, or a node-internal signal one writes: each NM instance of the node is requested while its bit of the value is set (bit 0 [nm], bit n the n-th [[nm_bus]]), and kept up by its bit of a node-internal signal's `keep` field if it is up as that bit rises; replaces the boot request |
 | `msg_cycle_ms` | integer |  | `100` |  | the NM message period while awake (ms) |
 | `timeout_ms` | integer |  | `300` |  | the NM timeout (ms) |
@@ -826,6 +827,7 @@ A member ECU and its system-owned identities.
 | `ecu` | string | yes | — |  | the node's ecu.toml, relative to system.toml (internals only in a dissolved system) |
 | `buses` | array of strings | yes | `[]` |  | the system buses it sits on; more than one CAN bus makes it a [[route]] gateway |
 | `nm` | integer |  | — | 0..255 | its NM node id (alive = peers lo + nm); absent = not an NM node; required for a ThreadX member of a bus with an NM cluster; on such a bus, a node that is not a ThreadX target with a [telemetry] bus holds one only with `built = false` |
+| `nm_requesters` | string |  | — |  | a node-internal signal of two u32 fields that the node's FBs read and none writes: its NM writes the remote nodes requesting its first CAN bus's network, a bit per node id (0..31 the first field, 32..63 the second) (lowered into [nm] requesters); needs `nm` |
 | `nm_demand` | string |  | — |  | a CAN signal the node's FB sends, or a node-internal signal its FB writes: each network the node is an NM member of is requested while its bit is set (bit 0 its first CAN bus, bit n the n-th after it with an NM cluster), in place of the boot request (lowered into [nm] demand); needs `nm` |
 | `built` | boolean |  | `true` |  | false: a declaration only — nothing here builds the node (a bench tool blobly_net stands in for, a unit built in a repository of its own); its `nm` is an allocation for its builder, checked for range and uniqueness and lowered into its gen file, with no runtime here. Refused beside a [target] in its ecu.toml (an image built here), and in a composed system |
 | `trace` | integer |  | — |  | its trace node id, unique across the system (checked only, not generated) |
