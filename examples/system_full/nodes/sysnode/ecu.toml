@@ -1,10 +1,11 @@
 # sysnode (H735-DK) — Central Gateway. The comm thread owns both FDCAN buses and forwards the
-# resolved routes (raw copy + id remap); the eth thread publishes the gateway's own event on the
+# resolved routes (raw copy + id remap); the eth thread publishes the gateway's own events on the
 # telematics segment, and the doip thread carries its diagnostic server over Ethernet. It runs
 # ThreadX like every other node; sysgen prepends the buses, routes, nm, its SOME/IP half ([bus.eth0],
-# [someip], GwStatus) and its [doip] from system.toml — its endpoint and DoIP entity address are the
+# [someip], GwStatus, PowerStatusEvent) and its [doip] from system.toml — its endpoint and DoIP entity address are the
 # SYSTEM's — and this file adds the on-target bits. The one FB is GwHealth: the uptime it publishes
-# on tel. PowerMaster decides the car's power mode and sends it on compute.
+# on tel. PowerMaster decides the car's power mode and sends it on compute and edge, and with its
+# demand on tel as PowerStatus.
 
 # The NvM journal (docs/nvm.md): it keeps each level's 0x27 failed-key count across a power cycle
 # (docs/diagnostics.md §3.1 — a node that performs 0x27 must declare it). Sectors 6 + 7 of the H735's
@@ -41,8 +42,8 @@ fc  = 0x7F6
 
 # The diagnostic server (docs/diagnostics.md): UDS (ISO 14229) — [uds] — carried over ISO-TP — [isotp] —
 # on the ids system.toml allocates this node (diag = { req = 0x7A0, rsp = 0x7A8 }), on the compute
-# bus (can0) with its functional id. Its one signal (GwUptime) rides SOME/IP, not a DID, so its DIDs
-# identify it and nothing is live. 0x27 as on domain: a TRNG seed, and on this BENCH node blobly_net's
+# bus (can0) with its functional id. Its signals on tel (GwUptime, PowerStatus) ride SOME/IP, not a
+# DID, so its DIDs identify it and nothing is live. 0x27 as on domain: a TRNG seed, and on this BENCH node blobly_net's
 # public reference key by name. Reachable over DoIP, so system.toml's `doip` names that
 # posture too (allow_bench_key, REQ-NET-012).
 #
@@ -166,4 +167,4 @@ thread = "gw_main"
   name      = "on_20ms"
   period_ms = 20
   reads     = ["PowerInput", "NmHeard", "DiagEngaged"]
-  writes    = ["PowerMode", "PowerModeE", "NmDemand"] # trailing comment terminates the nested block (vlang/v#27684)
+  writes    = ["PowerMode", "PowerModeE", "NmDemand", "PowerStatus"] # trailing comment terminates the nested block (vlang/v#27684)

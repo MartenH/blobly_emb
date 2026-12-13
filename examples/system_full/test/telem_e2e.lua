@@ -17,19 +17,7 @@
 -- 0x22, AUTOSAR E2E Profile 1, 500 ms timeout. BenchSafeStatus 0x8005 carries back
 -- { level@0, missed@1 (u16 LE), verdict@3 }: verdict 1 ok, 2 timeout, 3 integrity; missed = the
 -- frames the E2E sequence showed missing.
-local function net_env()
-  local dir = (debug.getinfo(1, "S").source:match("^@(.*)[/\\]") or ".") .. "/.."
-  local f = assert(io.open(dir .. "/gen-net.env"),
-    "no gen-net.env beside system.toml — run: make -C examples/system_full gen")
-  local env = {}
-  for line in f:lines() do
-    local k, v = line:match("^([%w_]+)=(.*)$")
-    if k then env[k] = v end
-  end
-  f:close()
-  return env
-end
-local net = net_env()
+local net = dofile((debug.getinfo(1, "S").source:match("^@(.*)[/\\]") or ".") .. "/net_env.lua")
 local to = assert(net.TELEM_ADDR, "no TELEM_ADDR in gen-net.env, regenerate it: make -C examples/system_full gen") .. ":" .. net.TELEM_PORT
 local ctr = 0
 local function safe(level, corrupt, skip)

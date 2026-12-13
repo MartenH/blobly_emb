@@ -841,6 +841,20 @@ verifies = []
 approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, NM read by blobly_net on both wires, sysnode reached over DoIP"
 date = "2026-12-13"
 
+# PowerStatus on tel (docs/vehicle-power.md, the signals): sysnode flashed (domain and zone_a as for
+# power-remote-on-target-system-full), test/power_modes.lua 9/9. Its last test reads PowerStatus
+# (0x8021) at the tester's endpoint: in ParkedSleep no demand and no keep; in Comfort a request for
+# both networks; in Ignition domain's NM node among the compute requesters; in the after-run a keep
+# for both networks, no request and no reason. Run by the coding agent on the maintainer's bench.
+# EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
+[[review]]
+id = "power-status-on-target-system-full"
+method = "review"
+context = "h735 + h755 + h723/ThreadX"
+verifies = []
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, PowerStatus read by blobly_net on tel"
+date = "2026-12-13"
+
 # Sound on silicon (docs/display.md "Sound"): sysnode's greeting spoken through the board's codec.
 # Over SWD: the codec's ID register read 0x8994, PLL2_P and SAI1's clock selection as board.c and
 # audio.c set them, the DMA stream counting a clip down at the sample rate with no transfer error.

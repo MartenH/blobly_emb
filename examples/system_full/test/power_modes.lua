@@ -3,8 +3,8 @@
 -- the bench stand-in PowerInput (PowerInputFrame 0x113: a request in bits 0..7, a count in bits
 -- 8..31) and reads the mode sysnode sends as PowerMode (0x110) on compute (the mode in bits 0..7,
 -- the reasons held in bits 8..15): the daily cycle, the after-run, an unlock during it, the
--- charging, remote and diagnostics reasons, and who keeps each network awake. The comfort time (60 s) is left to ecu/power's
--- unit tests.
+-- charging, remote and diagnostics reasons, who keeps each network awake, and PowerStatus on tel.
+-- The comfort time (60 s) is left to ecu/power's unit tests.
 -- Bench only (sysnode flashed, compute on the CANsub), so not in CI. diag_bench.blobnet's workshop
 -- NM node keeps compute awake, so PowerMode is on the wire in ParkedSleep too.
 --   make -C examples/system_full/nodes/sysnode flash SERIAL=<H735 sn>
@@ -226,4 +226,59 @@ test("a diagnostic session at the master holds ParkedAwake for the diagnostics r
   end
   pcall(nm.request, CH); pcall(nm.request, "edge")
   if not ok then error(err, 0) end
+end)
+
+-- PowerStatus on tel (system.toml PowerStatusEvent 0x8021, each second and on a change), heard at
+-- the tester's endpoint: compute u32 LE @0 (the compute nodes requesting the network, bit n NM node
+-- n), demand @4, keep @5 (bit 0 compute, bit 1 edge), mode @6, reasons @7 (test/tel_layout_test.v
+-- pins them). Each read first sends sysnode a datagram, since a WSL bench hears an endpoint only once
+-- it has sent to it; sysnode's tel endpoint only sends, and counts it among its drops. The
+-- addresses are sysgen's gen-net.env.
+local function sysnode_endpoint()
+  local net = dofile((debug.getinfo(1, "S").source:match("^@(.*)[/\\]") or ".") .. "/net_env.lua")
+  assert(net.SYSNODE_ADDR and net.SYSNODE_PORT,
+    "no SYSNODE_ADDR in gen-net.env, regenerate it: make -C examples/system_full gen")
+  return net.SYSNODE_ADDR .. ":" .. net.SYSNODE_PORT
+end
+local function status_of(p)
+  local b = { string.byte(p, 1, 8) }
+  return { compute = b[1] + b[2] * 256 + b[3] * 65536 + b[4] * 16777216, demand = b[5], keep = b[6],
+    mode = b[7], reasons = b[8] }
+end
+-- the first PowerStatus within about `ms` that `want` accepts
+local function status_until(want, ms, what)
+  local sysnode, t0, last = sysnode_endpoint(), now_ms(), nil
+  repeat
+    local heard = someip.send(sysnode, { { service = 0x0100, method = 0x8010, payload = "\0" } }, { window_ms = 1200 })
+    for _, m in ipairs(heard) do
+      if m.method == 0x8021 and #m.payload == 8 then
+        last = status_of(m.payload)
+        if want(last) then return last end
+      end
+    end
+  until now_ms() - t0 > ms
+  check.truthy(false, "PowerStatus never showed " .. what .. (last and string.format(
+    " (last: mode %d, reasons %d, demand %d, keep %d, compute 0x%X)", last.mode, last.reasons,
+    last.demand, last.keep, last.compute) or " (none heard)"))
+end
+local DOMAIN_NID = 0x12
+test("PowerStatus on tel says the mode, the master's demand and who requests compute", function()
+  park()
+  local s = status_until(function(t) return t.mode == SLEEP end, 3000, "ParkedSleep")
+  check.equal(s.demand, 0, "the demand in ParkedSleep")
+  check.equal(s.keep, 0, "the keep in ParkedSleep")
+  request(OPEN); becomes(COMFORT, 500)
+  s = status_until(function(t) return t.mode == COMFORT end, 3000, "Comfort")
+  check.equal(s.demand, 3, "the demand in Comfort: both networks")
+  -- Ignition: the powertrain node (domain) requests compute
+  request(PUSH); becomes(IGNITION, 500)
+  status_until(function(t) return t.mode == IGNITION and t.compute & (1 << DOMAIN_NID) ~= 0 end,
+    KEEPERS_MS, "domain requesting compute in Ignition")
+  -- ignition off and a lock: the after-run keeps both networks and requests none
+  request(PUSH); request(LOCK); becomes(AWAKE, 500)
+  s = status_until(function(t) return t.mode == AWAKE end, 3000, "the after-run")
+  check.equal(s.demand, 0, "the demand in the after-run")
+  check.equal(s.keep, 3, "the keep in the after-run: both networks")
+  check.equal(s.reasons, 0, "the reasons in the after-run")
+  becomes(SLEEP, AFTER_RUN_MS + 1000)
 end)

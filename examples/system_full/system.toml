@@ -414,8 +414,27 @@ id      = 0x8020
 signals = ["GwUptime"]
 tx      = { mode = "cyclic", cycle_ms = 1000 }
 
+# PowerStatus: the power master's state on the telematics segment (docs/vehicle-power.md), each
+# second and on a change: the mode and the reasons held (as in PowerMode), what the master asks of
+# its networks (`demand` requests, `keep` keeps: bit 0 compute, bit 1 edge), and the compute nodes
+# whose NM frames request the network (`compute`: bit n is NM node n, 0..31). Laid out by field
+# name: compute u32 LE @0, demand @4, keep @5, mode @6, reasons @7.
+[[signal]]
+name     = "PowerStatus"
+fields   = { mode = "u8", reasons = "u8", demand = "u8", keep = "u8", compute = "u32" }
+producer = "sysnode"
+bus      = "tel"
+frame    = "PowerStatusEvent"
+
+[[frame]]
+name    = "PowerStatusEvent"
+bus     = "tel"
+id      = 0x8021
+signals = ["PowerStatus"]
+tx      = { mode = "mixed", cycle_ms = 1000, min_delay_ms = 100 }
+
 # --- Node declarations ---
-# sysnode: the compute<->edge gateway AND a member of the tel segment (its GwStatus event), and
+# sysnode: the compute<->edge gateway AND a member of the tel segment (its GwStatus and PowerStatus events), and
 # its diagnostic server is reachable over DoIP at the same address. `endpoint` is the node's one
 # network identity — SOME/IP listens on its port, DoIP on ISO 13400's — and `doip` names the
 # entity address a tester routes to (its CAN request id, for the bench's memory). Both are lowered

@@ -7,8 +7,8 @@ part (its modes, its flushes, its network management) is in [lifecycle.md](lifec
 
 > **Status: a draft for discussion.** Nothing on this page beyond what it cites as code exists. The
 > power master decides the mode from the bench stand-in's requests (PowerInput, a frame the tester sends) and
-> sends it as PowerMode on compute and PowerModeE on edge, and requests its networks by the mode and
-> the after-run (tables B and C);
+> sends it as PowerMode on compute and PowerModeE on edge, and as part of PowerStatus on tel, and
+> requests its networks by the mode and the after-run (tables B and C);
 > domain and zone_a request their networks by the mode frame they receive. The inputs' own frames
 > (AccessRequest, StartRequest), the other frames, the reasons of table C but charging, remote and diagnostics, the receivers' other rules and the sleep test are all proposals. Every id
 > written as *proposed* is not in `system.toml` or a DBC. The requirements are
@@ -189,13 +189,13 @@ The mode is also what would let a node's fault-memory operation cycle follow ign
 `cycle = "power"` today because it receives no ignition (`nodes/zone_a/ecu.toml:203-207`).
 
 The signals (PowerMode and PowerInput are in `system.toml` and `compute.dbc`, PowerModeE in
-`system.toml` and `edge.dbc`; the rest are proposed):
+`system.toml` and `edge.dbc`, PowerStatus in `system.toml`; the rest are proposed):
 
 | signal | producer | bus, frame, id | cycle | value |
 |---|---|---|---|---|
 | `PowerMode` | sysnode | compute, `PowerModeFrame`, 0x110 | 100 ms | bits 0..7 the mode: 0 ParkedSleep, 1 ParkedAwake, 2 Comfort, 3 Ignition, 4 Driving; bits 8..15 the reasons of table C held now: bit 8 charging, bit 9 remote, bit 10 diagnostics |
 | `PowerModeE` | sysnode | edge, `PowerModeFrame_E`, 0x112 | 100 ms | the same |
-| `PowerStatus` | sysnode | tel, SOME/IP event 0x8021 | 1000 ms outside ParkedSleep, and on change | mode, the last wake's source and waker, each network's keepers |
+| `PowerStatus` | sysnode | tel, SOME/IP event 0x8021 (`PowerStatusEvent`) | 1000 ms and on a change, at most one per 100 ms; in ParkedSleep too, since nothing generated can hold an event by the mode (Q6) | built: `compute` u32 LE @0, the compute nodes whose NM frames request the network (bit n NM node n, 0..31); `demand` @4 and `keep` @5, what the master asks of its networks (bit 0 compute, bit 1 edge); `mode` @6; `reasons` @7, as in PowerMode. Proposed: the last wake's source and waker, and edge's keepers |
 | `PowerInput` | the tester (a test sends it) | compute, `PowerInputFrame`, 0x113 | none: sent per request | bits 0..7: 1 open, 2 lock, 3 push, 4 plug, 5 pull, 6 move, 7 stop; bits 8..31: a count of requests |
 | `AccessRequest` | zone_a | edge, `AccessRequestFrame`, 0x137 | 100 ms | bits 0..7: 1 unlock, 2 lock (a door or the handle); bits 8..31: a count of requests |
 | `StartRequest` | domain | compute, `StartRequestFrame`, 0x111 | 100 ms | a count of start presses |
@@ -581,7 +581,7 @@ deliberately: NM gating has one edge, `bus_sleep`.
 | ECU manager, lifecycle step 3 | planned: `network_busy = g_nm.awake()`, `diag_active` ([lifecycle.md](lifecycle.md)) | on a gateway, `network_busy` from every NM instance, since edge can be awake while compute sleeps (S1, A4b); the `wakeup` flag fed from the recorded wake source; a record of reaching Sleep, read after the next wake |
 | low power, lifecycle step 4 | planned: H735/H723 Stop mode with a CAN wake, then the H755 | wake validation (S12); an RTC or LPTIM wake for the timer (S10) |
 | gateway coordination | one NM instance per cluster; routes wait for their bus; a routed DoIP exchange holds edge; a gateway FB's own CAN signals on its primary bus and on the buses it routes on, each sent on that bus's channel and gated by the NM instance there; the master's request per network | the master's request for a reason whose node is on another network (Q3); release of both networks together; the keepers per network (SYS-REQ-PWR-020); a received frame with a COM receive check (a deadline, E2E) on edge: the check runs on compute only, so AccessRequest is received there without one |
-| power master | `ecu/power`: the modes, the after-run, the comfort time, its request and keep per network; sysnode's PowerMaster FB sending the mode and the reasons held as PowerMode on compute and PowerModeE on edge; its inputs from the bench stand-in PowerInput; the remote reason from `NmHeard`, the diagnostics reason from `DiagEngaged` (`[uds] engaged`) | a diagnostics reason for a session at another node (A5 at domain) and for a route that outlasts the gateway's session; the inputs' own frames (AccessRequest, StartRequest); the wake record and a DID to read it; PowerStatus on tel |
+| power master | `ecu/power`: the modes, the after-run, the comfort time, its request and keep per network; sysnode's PowerMaster FB sending the mode and the reasons held as PowerMode on compute and PowerModeE on edge, and with its demand and compute's keepers as PowerStatus on tel; its inputs from the bench stand-in PowerInput; the remote reason from `NmHeard`, the diagnostics reason from `DiagEngaged` (`[uds] engaged`) | a diagnostics reason for a session at another node (A5 at domain) and for a route that outlasts the gateway's session; the inputs' own frames (AccessRequest, StartRequest); the wake record and a DID to read it; in PowerStatus, the last wake's source and waker and edge's keepers (sysnode's NM publishes the requesters of compute only) |
 | receivers | nothing | each node's rule for the mode (what it does in each mode, and when the frame is lost, Q7); telem holding its events in ParkedSleep (Q6 a), which no generated code can do today; domain stating that it needs edge, if Q3 picks (b) |
 | DoIP | diagnostic power mode (0x4003) always answered "ready" (`comm/doip/doip.v:684-688`) | an answer per mode (Q11); a tester address for the tcu (S7) |
 | tcu daemon | planned (designed outside this repository): to send RemoteRequest 0x121 and read HeadlightStateFrame_C 0x136 as NM node 0x14 (`system.toml`, node `tcu`, `built = false`) | an active NM request only while a client holds a lease, and the ready-to-sleep bit in every NM frame it sends otherwise, `repeat_message` included, since the master reads a frame without it as the remote reason; no frame on compute, RemoteRequest included, while its NM is in `bus_sleep`; its NM wake before a new token; 8-byte NM frames, since `comm/nm_can` drops shorter ones (`comm/nm_can/module.v:52-62`) |
