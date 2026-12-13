@@ -437,13 +437,13 @@ verifies = ["REQ-NET-019", "REQ-NET-020"]
 approved_by = "Claude (coding agent) on Marten Hildell's bench — routed reads 1.4-1.7 ms, NACK 0x06 before the unlock and on a new connection, zone_a reprogrammed through sysnode in 3.0 s (v404 -> 1 -> 2 -> 1)"
 date = "2026-10-10"
 
-# The SOME/IP RPC on system_full's tcu (NUCLEO-H723, 192.168.0.51); --flash needs
-# BLOB_TCU_SERIAL and replaces whatever that H723 holds (zone_a, on a CAN bench) with tcu.
+# The SOME/IP RPC on system_full's telem (NUCLEO-H723, 192.168.0.51); --flash needs
+# BLOB_TELEM_SERIAL and replaces whatever that H723 holds (zone_a, on a CAN bench) with telem.
 [[check]]
-id = "tcu-someip-hwtest"
+id = "telem-someip-hwtest"
 method = "test"
 context = "h723/target"
-command = "sh -c 'if [ -z \"$BLOB_HWTEST\" ]; then exit 2; fi; exec examples/system_full/nodes/tcu/bench_test.sh --flash'"
+command = "sh -c 'if [ -z \"$BLOB_HWTEST\" ]; then exit 2; fi; exec examples/system_full/nodes/telem/bench_test.sh --flash'"
 skip_exit = 2 # exit 2 = disabled/no-board/no-probe-host -> pending; 1 = a real FAIL
 verifies = ["REQ-NET-016"]
 
@@ -777,6 +777,33 @@ verifies = []
 approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), display by eye and SWD"
 date = "2026-10-06"
 
+# [display] reads on silicon (docs/display.md): sysnode's screen reading PowerMode through its own
+# IOC cell. The visible framebuffer read over SWD: "Welcome" after the bench stand-in's open
+# (PowerMode 2), the tabs again past three seconds, "Goodbye" after its lock (PowerMode 1), the tabs
+# again; test/power_modes.lua 5/5 on the same image. Run by the coding agent on the maintainer's bench.
+# EVIDENCE, NOT A VERIFICATION: no display requirement exists yet.
+[[review]]
+id = "display-reads-on-target-sysnode"
+method = "review"
+context = "h735/ThreadX"
+verifies = []
+approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), framebuffer over SWD"
+date = "2026-12-12"
+
+# Sound on silicon (docs/display.md "Sound"): sysnode's greeting spoken through the board's codec.
+# Over SWD: the codec's ID register read 0x8994, PLL2_P and SAI1's clock selection as board.c and
+# audio.c set them, the DMA stream counting a clip down at the sample rate with no transfer error.
+# By ear, the maintainer on a powered speaker on the green jack: the greeting after the bench
+# stand-in's open. Run by the coding agent on the maintainer's bench.
+# EVIDENCE, NOT A VERIFICATION: no display requirement exists yet.
+[[review]]
+id = "display-sound-on-target-sysnode"
+method = "review"
+context = "h735/ThreadX"
+verifies = []
+approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), SWD and by ear"
+date = "2026-12-12"
+
 # LVGL's DMA2D draw backend measured on the same board and left off (docs/display.md "DMA2D: measured,
 # not used"): a forced full-screen redraw 14.9 ms with it against 14.8 ms without, the steady load 7.5%
 # both; 64 KiB fills/reads, D-cache off — DMA2D write to HyperRAM 174 MB/s (AXI SRAM 549), CPU write
@@ -902,3 +929,51 @@ context = "h755/threadx"
 verifies = ["REQ-DIAG-033"]
 approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full domain, zone_a, sysnode vs CANsub.4"
 date = "2026-11-17"
+
+# The FlexCAN backend's contract (S32K358 port, PR 2): driver/can/can_flexcan.c, behind
+# -DBLOB_CAN_FLEXCAN in can_backend.c, presents can_port.h's eight functions on FlexCAN0 as
+# can_fdcan.c does on M_CAN — open (classic or CAN-FD, refusing an instance the board does not
+# have), send, tx_ready, tx_idle (the wire: no transmit message buffer still pending), recv (the
+# enhanced Rx FIFO, polled, 11- and 29-bit, RTR dropped), rx_overruns (ERFSR.ERFOVF events),
+# busoff_recoveries and close. It owns the controller, so it implements bus-off recovery itself
+# (REQ-CAN-DRV-009: FlexCAN's automatic recovery, counted when a poll finds ESR1.FLTCONF out of
+# bus-off after BOFFINT or a bus-off FLTCONF was seen), and close aborts what is pending, turns
+# automatic recovery off and sets MCR.MDIS, so recovery cannot undo it. To be read against can_port.h and can_fdcan.c and signed by
+# the reviewer; approved_by stays empty until then.
+[[review]]
+id = "s32k358-flexcan-contract"
+method = "review"
+context = "s32k358/FlexCAN"
+verifies = ["REQ-CAN-DRV-006"]
+approved_by = "" # set to the reviewer's name to mark REQ-CAN-DRV-006 verified in this context
+date = ""
+
+# On-target REGRESSION TEST for the FlexCAN backend on the FRDM-A-S32K358 (port PR 2), in two parts:
+# examples/s32k358_can/bench_test.sh flashes the CAN check image and reads it over SWD — among the
+# board checks, blob_can_open refusing an instance the board does not have (REQ-CAN-DRV-005) — and
+# test/can_bench.sh then asks it from J15 through blobly_net (can_check.lua): a burst while the image
+# reads nothing counted in rx_overruns (REQ-CAN-DRV-008), and 11- and 29-bit frames echoed with their
+# width, classic and on the CAN-FD leg. That last is REQ-CAN-DRV-010's silicon regression, kept off
+# `verifies`: can_test.v verifies 010 on the host, and a check pending without a board would mark it
+# only covered. Gated on BLOB_HWTEST, as every hwtest check is; can_bench.sh also skips (exit 2)
+# without BLOB_S32K358_CAN, the adapter J15 is wired to.
+[[check]]
+id = "s32k358-can-hwtest"
+method = "test"
+context = "s32k358/bare-metal"
+command = "sh -c 'if [ -z \"$BLOB_HWTEST\" ]; then exit 2; fi; examples/s32k358_can/bench_test.sh --flash && exec examples/s32k358_can/test/can_bench.sh'"
+skip_exit = 2 # exit 2 = disabled/no-board/no-adapter -> pending; 1 = a real hardware FAIL
+verifies = ["REQ-CAN-DRV-005", "REQ-CAN-DRV-008"]
+
+# Bus-off recovery and the deliberate close on the same image (REQ-CAN-DRV-009): can_bench.sh
+# --busoff asks for CANH to be shorted to CANL on J15 twice, by hand, so this runs only when the
+# person at the bench also sets BLOB_S32K358_SHORT. The first short must be recovered from and
+# counted; the second, with the image's stall close armed, closes the channel, and nothing goes out
+# for its 5 s.
+[[check]]
+id = "s32k358-can-busoff-hwtest"
+method = "test"
+context = "s32k358/bare-metal"
+command = "sh -c 'if [ -z \"$BLOB_HWTEST\" ] || [ -z \"$BLOB_S32K358_SHORT\" ]; then exit 2; fi; examples/s32k358_can/bench_test.sh --flash && exec examples/s32k358_can/test/can_bench.sh --busoff'"
+skip_exit = 2 # exit 2 = disabled/no short at hand/no board -> pending; 1 = a real hardware FAIL
+verifies = ["REQ-CAN-DRV-009"]

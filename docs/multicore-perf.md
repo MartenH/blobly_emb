@@ -75,7 +75,7 @@ does identical work). The reader doesn't *lock* either; it reads, then checks
 whether the writer moved underneath it (`seq0 != seq1`, or `seq0` odd) and redoes
 the copy if so. Consistency is **reader-detected, not writer-enforced**: the writer
 may stomp the buffer mid-copy and the reader simply notices and copies again, so it
-never returns torn data (the only undetectable tear would need 2³² writes during one
+never returns torn data (the only undetectable tear would need 2³¹ writes during one
 copy — never). One reader retrying never affects the writer or the other readers.
 
 That is what makes seqlock the **fan-out** transport (one writer, *N* readers): all
@@ -186,10 +186,12 @@ So the requirement ladder:
 | triple | the above **+ a cross-core global exclusive monitor** for the region |
 
 **Rule of thumb:** on a multicore target whose shared SRAM has no global monitor,
-keep saturating-writer channels on a **HW transport** (HW semaphore / mailbox — the
-interconnect *is* the arbiter; see below) rather than the triple buffer. seqlock and
-double stay valid because they never take an exclusive lock. This is one more reason
-the transport is per-channel config resolved by the OSAL, not baked into app code.
+keep cross-core channels off the triple buffer. The H755's cores do not arbitrate
+`LDREX`/`STREX` against each other (162 torn reads in 200k), so its cross-core signals
+ride **`xioc`** ([`boards/common/xioc.h`](../boards/common/xioc.h)): sequence-stamped
+slots written with plain stores, no exclusive access, derived from where the FBs sit
+rather than configured ([`xcore.md`](xcore.md)). seqlock and double stay valid because
+they never take an exclusive lock.
 
 ## Measured (host, 2 pinned cores, 64-byte non-scalar record, 1 s/side)
 
@@ -197,7 +199,7 @@ the transport is per-channel config resolved by the OSAL, not baked into app cod
  saturated writer (worst case):
   seqlock 1x  :   216200 reads  (4625.35 ns/op)  torn=0        <- reader spins on retries
   double 2x   :  6404140 reads  ( 156.15 ns/op)  torn=612686   <- laps reader -> tears
-  triple 3x   :  6701371 reads  ( 149.22 ns/op)  torn=0        <- wait-free, always safe
+  triple 3x   :  6701371 reads  ( 149.22 ns/op)  torn=0        <- wait-free, tear-free on this host†
  paced writer @100us (realistic "signals at intervals"):
   seqlock 1x  : 30073529 reads  (  33.25 ns/op)  torn=0
   double 2x   : 28127863 reads  (  35.55 ns/op)  torn=0
@@ -266,7 +268,7 @@ would add ~180 KB code, ~255 KB `.bss`, ~1.6 MB Pss, and ~15 marker threads — 
 of which a no-alloc runtime needs.) `make cfile` keeps the generated C the compiler
 used (`bin/app.c`, ~32k lines / 1.4 MB) for inspection.
 
-## Hardware transports (target backends, same API)
+## Hardware transports (not built)
 
 Real automotive MCUs provide dedicated IPC hardware that maps onto the same
 per-channel transport slot — so you get isolation/throughput **without** the
@@ -278,24 +280,23 @@ software memory cost:
 | **Inter-core DMA** | fills the inactive **2× double** buffer, then flips | the DMA engine moves the payload; cores spend ~0 cycles copying. Wins for **large** records and frees CPU. |
 | **HW mailbox / messaging unit** (NXP MU, ST IPCC, TI IPC) | small fixed message + **doorbell IRQ** | best for **events/commands** and as the *notify* half: replace a polling `acquire` with an interrupt when new data lands. |
 
-These are selected per channel in `config/ecu.toml` (`[[ioc]] transport = ...`)
-and resolved by the OSAL's target backend; the seqlock/double/triple shared-
-memory backends above are the host/sim defaults and the fallback on parts
-without the peripheral.
+None of these is built. `[[signal]] transport` in `config/ecu.toml` accepts `hw_sem`,
+`dma` and `mailbox`, and the generators (`tools/cfg2v`, `tools/loom2v`) treat each as
+`double`.
 
 ## Cache coherency & placement (target reality)
 
 Many multicore automotive parts are **not** fully cache-coherent across cores.
 IOC shared memory must therefore live in a non-cached shared SRAM region (or be
-explicitly cache-maintained). HW mailbox/DMA transports sidestep this because the
+explicitly cache-maintained). HW mailbox/DMA transports would sidestep this because the
 peripheral, not a shared cache line, carries the data. The OSAL backend owns this
 placement; app/comm code is unaffected.
 
 ## Notes
 
-The seqlock/double/triple algorithms above are the **host/sim** backends and the
-fallback on parts without IPC hardware; the per-channel transport choice is config
-(`[[ioc]] transport = …` in `config/ecu.toml`) and is resolved by the OSAL backend,
+The seqlock/double/triple algorithms above are the **host/sim** backends; the
+per-channel transport choice is config (`[[signal]] transport = …` in
+`config/ecu.toml`) and the generators pick the OSAL call for it,
 so app/comm code never sees which scheme a channel uses. On a non-cache-coherent
 target the shared slots must live in non-cached shared SRAM (see *Cache coherency*
 above); the math (permutation of buffers, single atomic index) is unchanged.

@@ -42,18 +42,32 @@ void Reset_Handler(void) {
  * all on Default_Handler. The FDCAN driver is polled (blob_can_recv drains the Rx FIFO), so no
  * peripheral IRQ is armed — but the table still spans the part's full range, so a line that
  * does fire lands here rather than on whatever follows the table. VECTOR_IRQS is the part's
- * highest IRQn + 1, checked against the CMSIS IRQn_Type enum by tools/vectab/vectab_test.v. */
+ * highest IRQn + 1, checked against the part's IRQn_Type enum by tools/vectab/vectab_test.v
+ * (the CMSIS device header's for an STM32, hal_nxp's S32K358_COMMON.h for the S32K358). */
 #if defined(STM32H723xx) || defined(STM32H725xx) || defined(STM32H730xx) || defined(STM32H733xx) || defined(STM32H735xx)
 #define VECTOR_IRQS 163 /* RM0468: IRQ0..IRQ162 (TIM24) */
 #elif defined(STM32H745xx) || defined(STM32H755xx)
 #define VECTOR_IRQS 150 /* RM0399: IRQ0..IRQ149 (WAKEUP_PIN) */
+#elif defined(S32K358)
+#define VECTOR_IRQS 233 /* hal_nxp S32K358_COMMON.h: IRQ0..IRQ232 (GMAC0_SIUC), NUMBER_OF_INT_VECTORS 249 */
 #else
-#error "startup.c: no VECTOR_IRQS for this part — add it from the part's CMSIS IRQn_Type enum"
+#error "startup.c: no VECTOR_IRQS for this part — add it from the IRQn_Type enum of the part's device header"
+#endif
+
+/* The reset slot holds Reset_Handler, or the board's own pre-C entry when its board.mk defines
+ * BOARD_RESET_ENTRY=<symbol>. The S32K358's (boards/s32k358frdm/reset.S) initialises the ECC of
+ * SRAM and the TCMs with 64-bit stores before anything stores narrower, as RTD's startup does, and
+ * then branches to Reset_Handler. It must be a Thumb function symbol, so the slot gets bit 0. */
+#ifdef BOARD_RESET_ENTRY
+extern void BOARD_RESET_ENTRY(void);
+#define RESET_ENTRY BOARD_RESET_ENTRY
+#else
+#define RESET_ENTRY Reset_Handler
 #endif
 
 __attribute__((section(".isr_vector"), used)) void (*const g_pfnVectors[16 + VECTOR_IRQS])(void) = {
     (void (*)(void)) & _estack, /* 0x00 initial SP            */
-    Reset_Handler,              /* 0x04 reset                 */
+    RESET_ENTRY,                /* 0x04 reset                 */
     Default_Handler,            /* NMI                        */
     Default_Handler,            /* HardFault                  */
     Default_Handler,            /* MemManage                  */

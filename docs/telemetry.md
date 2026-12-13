@@ -147,14 +147,37 @@ Every record names its entity with one `entity_id` (`kind<<14 | id`); the manife
 **14-bit id within each kind** to a name / core / period. Threads and fb.handlers are numbered
 here (thread_id 0 reserved for idle); **ISRs need no manifest row — the id *is* the raw hardware
 vector**, and blobly_net can label known vectors from a small optional table. blobly_net loads
-this manifest next to the DBC, so the target never sends strings and the map can't drift — one
-source of truth.
+this manifest next to the DBC, so the target never sends strings — one source of truth.
+
+That one source is per BUILD, though, and a host holds whichever copy its project points at. A
+manifest generated before the image was — system_full's domain before its 30 load FBs (#434) —
+names three handlers where the image records 33: ids 3–32 come out as "handler N", and ids 1 and 2
+are labelled with the names they had before, which is worse, because those look right. So the
+manifest carries an **identity** and the image reports the one it was generated with
+(REQ-TRACE-012):
+
+- loom2v hashes the manifest's rows — FNV-1a (32-bit) over every line that is neither blank nor a
+  `#` comment, each followed by a newline, leaving out the identity's own row — and writes the hash
+  as the first row of the `# trace frames` section, `ident,0x<8 hex>,-`. A host that does not know
+  the row reads it as a frame it does not use. A manifest with no trace section has no row: its
+  image has nothing that answers.
+- the generated runner gives the module that hash and the manifest's handler-row count at
+  startup (`TraceModule.set_ident`), and the module answers **`op_ident`** (8) with both, whatever
+  the core mask says (one manifest describes every core of the node) and without touching a ring.
+- the host compares the two before it names a lane: the same identity is the manifest of this
+  image; another is not, and the counts say by how much. An image from before `op_ident` answers it
+  `bad_opcode` (1) — only when the core mask names one of its cores, like any command it does not
+  know, so the host sends the cores its manifest lists — and a module never told its identity
+  `unsupported` (2). A host asks before it freezes the ring and waits for the answer: the module
+  holds one response, and a runner that drains several commands in one pass keeps the last.
 
 > **Decision — shared manifest over runtime announce.** A self-describing target (send a
 > handler-table frame at startup) is more robust to a host/target manifest mismatch and
 > supports hot-attach, but costs bus traffic, a string protocol, and a second identity
 > path. Recommendation: **shared manifest**; add an *optional* announce frame later only
-> if field mismatches bite.
+> if field mismatches bite. They did (the domain case above), and the answer is the identity
+> check, not the announce: four bytes on request say whether the host's names are this image's,
+> and the names stay in the file.
 
 ## What we measure: two clocks
 
@@ -261,11 +284,11 @@ Two report styles, both fed by the per-handler stats:
 Each `Scheduler` owns its **own** trace buffer, written **only** by that core's loop —
 **one writer per buffer**, so it never violates the SPSC/IOC isolation invariant. There
 is **no** single shared buffer that multiple cores write (that would need locks and could
-corrupt record order). Read-out is **IOC-mediated, never a direct cross-core read**: the
-producing partition hands its stopped buffer (or successive chunks of it) to the bus core
-over an `osal.ioc_*` channel, and the bus core streams from that. This holds the "cross-
-core data flows only through IOC" invariant — on an MPU/ThreadX target the bus core has
-no mapping to another partition's RAM, and immutability-after-stop doesn't grant one.
+corrupt record order). Read-out only **reads** a stopped ring: on the host,
+where the partitions share one address space, the bus core copies the stopped ring
+(`load_remote_buffer`); on the H755 it posts a request in the SRAM4 dtrace handoff
+(`boards/h755zi/xcore.h`), the satellite core snapshots its own ring there, and the bus core
+imports that snapshot (`TraceModule.load_remote`). No MPU is configured on any target.
 Records carry the global `handler_id`, so cores never need a shared index.
 
 **Capture modes** — the per-core buffer depth is **configured** (`[trace] buffer_records`),
@@ -352,6 +375,7 @@ b7    count_delta (u8, saturating)   invocations since the previous stat frame
 
 ```
 b0    opcode          1 arm | 2 start | 3 stop | 4 reset | 5 set_push | 6 dump | 7 status
+                      | 8 ident (the manifest the image was generated with; answered below)
 b1    arg0            set_push kind (0 stats | 1 records) / capture mode
 b2-3  period_ms       (u16) for set_push
 b4-5  handler_filter  (u16) 0xFFFF = all, else a handler_id. handler_id now being a u16,
@@ -363,9 +387,9 @@ b6-7  core_mask       (u16) bit i = core i; one cmd addresses several cores at o
 ```
 
 A **multi-core dump** is one `dump` with several `core_mask` bits set. The bus core owns
-the fan-out: for each selected core it imports that core's frozen window over shared
-memory (never a direct cross-core ring read — the recording invariant), sends the
-TraceRsp, then streams that core's blocks. One command, all selected cores, ascending
+the fan-out: for each selected core it imports that core's frozen window (on the H755 the
+snapshot that core wrote into the SRAM4 handoff; on the host a copy of the stopped ring, see
+Recording above), sends the TraceRsp, then streams that core's blocks. One command, all selected cores, ascending
 core order.
 
 **The block stream (multi-block dump).** A core's window travels as a SEQUENCE of
@@ -398,6 +422,15 @@ b2    state (low nibble)  0 idle | 1 capturing | 2 full | 3 frozen
 b3-4  records_used    (u16)
 b5-6  capacity        (u16)
 b7    core
+```
+
+The answer to `ident` (8) is laid out differently, since it reports the node and not a ring:
+
+```
+b0    opcode_echo     8
+b1    result          0 ok | 1 bad_opcode (an image from before op_ident) | 2 unsupported (no identity)
+b2-5  identity        (u32) the manifest's `ident` row: FNV-1a of its rows (see Identity above)
+b6-7  handlers        (u16) the manifest's fb.handler rows — the handler ids the image can record
 ```
 
 `b2` packs both fields: `state = b2 & 0x0F`, `cause = b2 >> 4`. A decoder that only wants the state
@@ -679,4 +712,4 @@ their phase lands, so nothing is marked covered prematurely:
    filter* on `kind`, not a different format — one no-alloc array, one decoder, one dump format.
 7. **Multi-core dump framing**: **decided** — `core_mask` in TraceCmd fans out; per-core
    self-describing ISO-TP blocks (block-header record + records), in ascending core order,
-   each pulled over IOC by the bus core.
+   each imported by the bus core as Recording describes.

@@ -4,7 +4,8 @@
 # threads: thread,id,name,core,prio  (id 0 reserved = idle; prio - = no RTOS prio)
 thread,1,app_main,1,10
 thread,2,comm_can0,0,-
-# trace frames: frame,id,bus
+# trace frames: frame,id,bus  (ident,<identity>,- = what the image answers op_ident with)
+ident,0xc90e136c,-
 cmd,0x7e2,can1
 rsp,0x7e3,can1
 record,0x7e5,can1

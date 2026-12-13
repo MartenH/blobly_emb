@@ -12,7 +12,8 @@
  * the app's startup (MX_FDCANx_Init, called from main.v before gen.run); this
  * backend only starts/stops the peripheral and moves frames. recv() polls Rx
  * FIFO0, matching the bridge's polled tick — no ISR needed for first bring-up
- * (switch to the IRQ + can_ring.h path later for lower latency). */
+ * (for lower latency an Rx IRQ only has to wake the polling thread, as
+ * boards/common/comm_glue.c does for can_fdcan.c; the frames stay in FIFO0). */
 
 extern FDCAN_HandleTypeDef hfdcan1;
 extern FDCAN_HandleTypeDef hfdcan2;

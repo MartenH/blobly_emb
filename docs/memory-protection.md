@@ -49,6 +49,7 @@ region — application code physically cannot touch the bus.
 
 1. ThreadX OSAL backend: map each partition onto a ThreadX module (MPU-isolated)
    or an MMU/MPU-guarded thread group, pinned to its core.
-2. Generate the MPU region table above directly from `[[partition]]` + `[[ioc]]`.
+2. Generate the MPU region table above directly from `[[partition]]` + the cross-partition
+   `[[signal]]` entries (each one an IOC channel).
 3. IOC becomes a lock-free seqlock in a shared MPU region (the host shim already
    uses that algorithm), so no cross-domain locks are ever needed.

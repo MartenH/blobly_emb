@@ -246,7 +246,7 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 
 	// A multi-bus node is a ROUTER — its [[route]]s are the whole point — UNLESS it is a plain
 	// LEAF that happens to sit on a CAN bus and a someip segment at once. nodes/tester is
-	// exactly that: it breathes an LED on compute and answers tcu's telemetry on tel, routing
+	// exactly that: it breathes an LED on compute and answers telem's telemetry on tel, routing
 	// nothing between them. The router lowering emits every bus in the CAN/DBC shape and no
 	// [someip] at all, so a leaf like that needs both halves in one file instead (#245 step 3).
 	someip_leaf := sys.is_someip_leaf(node)
@@ -291,6 +291,9 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 	if node.has_nm_alloc {
 		b << '[nm]'
 		b << 'node  = 0x${node.nm.hex()}'
+		if node.nm_demand != '' {
+			b << 'demand = "${node.nm_demand}"'
+		}
 		if bus.has_nm_cluster {
 			b << 'alive = 0x${(bus.nm_peers_lo + node.nm).hex()}'
 			b << 'peers = [0x${bus.nm_peers_lo.hex()}, 0x${bus.nm_peers_hi.hex()}]'
@@ -317,14 +320,38 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 	}
 	b << ''
 
+	// the CAN signals its FBs produce and consume; a someip leaf's segment traffic is lowered by
+	// someip_sections below
+	b << can_signal_sections(sys, node, bus, iface, view, sig_part, fn [someip_leaf, someip_bus] (sig sysmodel.SysSignal) bool {
+		return !(someip_leaf && sig.bus == someip_bus.name)
+	})!
+
+	// the someip half of a leaf that is also a segment member (tester: compute + tel).
+	if someip_leaf {
+		b << someip_sections(sys, node, someip_bus, view, sig_part)!
+	}
+	b << doip_section(node)
+	b << doip_route_section(sys, node)
+
+	// the authored internals, verbatim and LAST.
+	b << '# --- authored internals (${os.file_name(node_path)}) ---'
+	b << authored.trim_space()
+	b << ''
+	return b.join('\n')
+}
+
+// can_signal_sections lowers the CAN signals a node's FBs produce (tx on `bus`) and consume (rx),
+// each kept only where `keep` says so.
+fn can_signal_sections(sys sysmodel.System, node sysmodel.Node, bus sysmodel.Bus, iface string, view sysmodel.NodeView, sig_part SigParts, keep fn (sysmodel.SysSignal) bool) ![]string {
 	// produced signals (this node is the SysSignal.producer): tx on the bus.
+	mut b := []string{}
 	mut emitted_frames := map[string]bool{}
 	for sig in sys.signals {
 		if sig.producer != node.name {
 			continue
 		}
-		if someip_leaf && sig.bus == someip_bus.name {
-			continue // the segment's own traffic — someip_sections below emits it
+		if !keep(sig) {
+			continue
 		}
 		part := sig_part.writer[sig.name] or { return error('signal "${sig.name}" is produced here but no FB writes it') }
 		b << '[[signal]]'
@@ -358,8 +385,8 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 		if sig.producer == node.name {
 			continue // locally produced (or self-loop) — not a bus rx
 		}
-		if someip_leaf && sig.bus == someip_bus.name {
-			continue // the segment's own traffic — someip_sections below emits it
+		if !keep(sig) {
+			continue
 		}
 		// NOTE: no filter on sig.bus otherwise. A CONSUMER receives on ITS OWN bus, which for a
 		// ROUTED signal is not the bus it was declared on — SteeringAngle originates on edge and
@@ -382,24 +409,12 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 		b << 'to     = "${part}"'
 		b << ''
 	}
-
-	// the someip half of a leaf that is also a segment member (tester: compute + tel).
-	if someip_leaf {
-		b << someip_sections(sys, node, someip_bus, view, sig_part)!
-	}
-	b << doip_section(node)
-	b << doip_route_section(sys, node)
-
-	// the authored internals, verbatim and LAST.
-	b << '# --- authored internals (${os.file_name(node_path)}) ---'
-	b << authored.trim_space()
-	b << ''
-	return b.join('\n')
+	return b
 }
 
 // generate_gateway_node emits a multi-bus GATEWAY node (P2, docs/multi-node.md):
 // one [bus.*] per bus (each carrying its own DBC — a gateway speaks >1 contract),
-// the [nm] scoped to the primary bus (a per-bus-NM gateway is a later P2 item),
+// the [nm] on the primary bus and a [[nm_bus]] per other bus with an NM cluster,
 // any signals it itself produces/consumes, then the RESOLVED [[route]]s (source ->
 // destination interface + the concrete src/dst DBC frames). Its authored internals
 // come last, as always.
@@ -431,12 +446,15 @@ fn generate_gateway_node(sys sysmodel.System, node sysmodel.Node, authored strin
 		}
 		b << ''
 	}
-	// identity: NM scoped to the PRIMARY bus — the first CAN bus, since a segment carries no NM
-	// (multi-instance NM across a gateway's clusters is a later P2 item — docs/multi-node.md).
+	// identity: [nm] on the PRIMARY bus — the first CAN bus, since a segment carries no NM — and
+	// an instance per other cluster ([[nm_bus]], docs/multi-node.md).
 	prim := sys.bus_by_name(prim_name) or { return error('gateway has no CAN bus') }
 	if node.has_nm_alloc {
 		b << '[nm]'
 		b << 'node  = 0x${node.nm.hex()}'
+		if node.nm_demand != '' {
+			b << 'demand = "${node.nm_demand}"'
+		}
 		if prim.has_nm_cluster {
 			// NM runs INSIDE the comm thread, on the telemetry bus — [nm].bus only labels
 			// the manifest, it does not move the tx (checks.v). So the gateway's telemetry
@@ -459,8 +477,41 @@ fn generate_gateway_node(sys sysmodel.System, node sysmodel.Node, authored strin
 		} else {
 			b << 'enabled = false'
 		}
+		// each other CAN bus with a cluster: an instance of its own on that bus's channel
+		for nm in sysmodel.gateway_nm_memberships(sys, node) {
+			sb := sys.bus_by_name(nm.bus) or { continue }
+			b << ''
+			b << '[[nm_bus]]'
+			b << 'bus   = "${sb.interface}"'
+			b << 'alive = 0x${nm.alive.hex()}'
+			b << 'peers = [0x${nm.lo.hex()}, 0x${nm.hi.hex()}]'
+			if sb.nm_msg_cycle_ms > 0 {
+				b << 'msg_cycle_ms = ${sb.nm_msg_cycle_ms}'
+			}
+			if sb.nm_timeout_ms > 0 {
+				b << 'timeout_ms = ${sb.nm_timeout_ms}'
+			}
+			if sb.nm_repeat_ms > 0 {
+				b << 'repeat_ms = ${sb.nm_repeat_ms}'
+			}
+			if sb.nm_wait_sleep_ms > 0 {
+				b << 'wait_sleep_ms = ${sb.nm_wait_sleep_ms}'
+			}
+		}
 	}
 	b << ''
+	// the signals its own FBs produce and consume, per CAN bus: its primary bus, where its comm
+	// thread runs, and the buses it routes on, where that thread opens a channel (sysmodel refuses
+	// one on any other bus)
+	for bn in node.buses {
+		bus := sys.bus_by_name(bn) or { continue }
+		if bus.kind == 'someip' {
+			continue
+		}
+		b << can_signal_sections(sys, node, bus, bus.interface, view, sig_part, fn [bus] (sig sysmodel.SysSignal) bool {
+			return sig.bus == bus.name
+		})!
+	}
 	// the resolved routes this gateway carries.
 	for r in sys.routes {
 		if r.gateway != node.name {
@@ -753,7 +804,7 @@ fn generate_someip_node(sys sysmodel.System, node sysmodel.Node, bus sysmodel.Bu
 // someip_sections: the SOME/IP half of a node's wiring — its eth bus, the service contract and
 // the events it produces or consumes. Split out of generate_someip_node because a node can be a
 // member of a someip segment AND sit on a CAN bus: nodes/tester breathes an LED on compute and
-// answers tcu's telemetry on tel, so one generated file carries both halves (#245 step 3, leaf).
+// answers telem's telemetry on tel, so one generated file carries both halves (#245 step 3, leaf).
 // A plain IP host (`someip = false`) has no SOME/IP half: it is an address on the segment only.
 fn someip_sections(sys sysmodel.System, node sysmodel.Node, bus sysmodel.Bus, view sysmodel.NodeView, sig_part SigParts) ![]string {
 	if node.ip_host() {

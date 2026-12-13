@@ -32,7 +32,7 @@ fn bare_backtrace() string {
 // __malloc: there is no heap on target (docs/no-alloc.md), so an allocation fails and V's own
 // out-of-memory path panics
 @[export: '__malloc']
-fn bare_malloc(_ usize) voidptr {
+fn bare_malloc(_ uint) voidptr {
 	return unsafe { nil }
 }
 
@@ -42,17 +42,17 @@ fn bare_malloc(_ usize) voidptr {
 // heap the linker script does not give. Defined here, the image links without newlib's
 // allocator; anything that does call them gets nil and V's out-of-memory panic.
 @[export: 'malloc']
-fn libc_malloc(_ usize) voidptr {
+fn libc_malloc(_ uint) voidptr {
 	return unsafe { nil }
 }
 
 @[export: 'calloc']
-fn libc_calloc(_ usize, _ usize) voidptr {
+fn libc_calloc(_ uint, _ uint) voidptr {
 	return unsafe { nil }
 }
 
 @[export: 'realloc']
-fn libc_realloc(_ voidptr, _ usize) voidptr {
+fn libc_realloc(_ voidptr, _ uint) voidptr {
 	return unsafe { nil }
 }
 

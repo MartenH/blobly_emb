@@ -113,9 +113,16 @@ pub mut:
 	nm           u32  // NM node id allocated by system.toml (node id 0 is valid)
 	has_nm_alloc bool // whether [[node]] declared `nm` at all (0 != absent)
 	nm_alloc_ok  bool // whether the allocated `nm` is in loom2v's 0..255 range
+	nm_demand    string // [nm] demand: the signal whose value requests the node's networks
 	diag         Diag
 	trace        int
 	has_trace    bool // whether [[node]] declared `trace` (0 is a valid trace id)
+	// `built = false`: a declaration only — this repository builds nothing for the node (a bench
+	// tool blobly_net stands in for, a unit with a repository of its own); has_built: the key is
+	// there at all; built_bad: authored as something other than a boolean
+	built     bool = true
+	has_built bool
+	built_bad bool
 	// A someip segment has no shared wire: every member answers at its OWN address, so the
 	// endpoint is the NODE's identity, not the bus's (#245). `port` is where this node
 	// listens; each member's peer is the other member's endpoint, which is what makes the
@@ -504,6 +511,7 @@ pub mut:
 	routine_errors   []string
 	authored_frames  bool
 	authored_routes  bool
+	authored_nm_bus  bool // an [[nm_bus]]: sysgen writes a gateway's from its system memberships
 }
 
 // System — the whole parsed system.toml plus each node's loaded view.
@@ -699,7 +707,16 @@ pub fn parse_system(path string) !System {
 				has_nm_alloc: 'nm' in m
 				has_trace:    'trace' in m
 				nm_alloc_ok:  cfgschema.system.key('sys_node', 'nm').in_range(nm_raw)
+				nm_demand:    m_str(m, 'nm_demand')
 				trace:        m_int(m, 'trace')
+			}
+			if bv := m['built'] {
+				node.has_built = true
+				if bv is bool {
+					node.built = bv
+				} else {
+					node.built_bad = true
+				}
 			}
 			if ev := m['endpoint'] {
 				em := ev.as_map()
@@ -1173,6 +1190,9 @@ pub fn parse_node_view(doc toml.Doc) NodeView {
 		}
 	}
 	v.authored_routes = v.has_route
+	if nv := doc.value_opt('nm_bus') {
+		v.authored_nm_bus = nv.array().len > 0
+	}
 	// [[fb]] handlers' reads/writes = the node's signal intent, attributed to the
 	// partition hosting each FB (thread -> partition). The generator derives the
 	// tx/rx wiring from these + each SysSignal's producer.
@@ -1589,7 +1609,7 @@ fn v_compiler_noise(t string) bool {
 }
 
 // is_someip_leaf reports whether a node is a member of a someip segment AND sits on exactly one
-// CAN bus, routing nothing between them — nodes/tester: an LED on compute, tcu's peer on tel.
+// CAN bus, routing nothing between them — nodes/tester: an LED on compute, telem's peer on tel.
 //
 // It exists because that shape has to be recognised in FOUR places and they must agree: two
 // dissolution checks (a multi-bus node must otherwise be a route gateway, and a gateway may not

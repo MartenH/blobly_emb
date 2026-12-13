@@ -176,17 +176,17 @@ per **event**. So membership is credited as reachability only when the wiring ag
 | a shared signal rides the **same event id** on both ends | the receive bridge dispatches on the id, so matching names alone never deliver |
 
 A segment of two is the original shape: each member's `[someip].peer` is the other's
-`<address>:<port>`. On a larger one (system_full's `tel`: tcu, sysnode and the bench
+`<address>:<port>`. On a larger one (system_full's `tel`: telem, sysnode and the bench
 tool) a member's `[someip].peer` is the partner of its first event in `[[frame]]` order,
 and an event exchanged with anybody else carries that partner as its own `peer` — the
-bench tool receives tcu's telemetry and sysnode's `GwStatus`, and the generated bridge
+bench tool receives telem's telemetry and sysnode's `GwStatus`, and the generated bridge
 accepts each only from its producer (loom2v's per-event `peer`, docs/someip.md). The
 COMPOSED model (nodes authoring their own `[someip]`) still holds a segment to two members.
 
 **A node on the segment need not speak SOME/IP.** `endpoint = { host = 52, someip = false }`
 makes it a **plain IP host** there — an address on the network and nothing more (system_full's
-`ota_gw`, the OTA gateway: a DoIP tester and an HTTP client, never a service member). It is not
-counted as a member: the event and peer rules above skip it, it gives no `port` and gets no
+`tcu`, the car's connected unit (blobly_gw): a DoIP tester and an HTTP client, never a service member; its CAN half
+on compute is wiring like any leaf's). It is not counted as a member: the event and peer rules above skip it, it gives no `port` and gets no
 `[bus.eth0]`/`[someip]`, and its address still follows the segment's `subnet` (and
 `BLOB_NET_SUBNET`) into `gen-net.env`. The marker is explicit on purpose: a member that forgot
 its port and its events is still refused for both, never read as a host. syscheck refuses a
@@ -569,14 +569,24 @@ never raw-forwarded — they translate.
   B→A recirculate it into a flood; an allow-list does not stop it. The validator
   rejects directed per-frame route cycles across gateways before treating the route
   set as a firewall.
+- **A gateway's own CAN signals are on its comm thread's channels.** A gateway FB may
+  read or write a CAN system signal on the bus its comm thread runs on, `[telemetry].bus`
+  (sysnode's compute), and on each bus it routes on, where the comm thread opens a channel
+  too (sysnode's edge: PowerModeE). sysgen lowers each on its own bus; the comm thread
+  sends it on that bus's channel, gated by the NM instance there, and receives it in that
+  bus's drain. On any other bus it is refused. A received frame with a COM receive check
+  (a deadline, E2E, SecOC) is checked on `[telemetry].bus` only, so one on a route bus is
+  refused at generation.
 
-### NM across a gateway needs one instance per cluster
+### NM across a gateway: one instance per cluster
 
-A gateway that is an NM member of two clusters needs **one NM state machine per
-bus**; today the schema/runtime accept a single `[nm]` and `checks.v` scopes a
-gateway to one bus. So per-bus NM on a gateway is an explicit P2 item
-(multi-instance NM generation). Until it lands, P2a/P2b scope NM to the gateway's
-primary bus; a two-cluster sleep-coordinating gateway waits on that generation.
+A gateway that is an NM member of two clusters runs **one NM state machine per
+bus**: `[nm]` on its primary (telemetry) bus and a `[[nm_bus]]` instance on each
+other route bus with a cluster, which sysgen lowers from system.toml
+([nm.md](nm.md) "A gateway on several clusters"). `checks.v` requires the primary
+bus to be a cluster too, the other bus to carry one of the gateway's routes (its
+comm thread opens a channel only there) and the gateway's alive id to land in that
+cluster's range. system_full runs it: sysnode reports in on compute and on edge.
 Cross-bus *sleep bridging* (wake on A wakes B) remains a later decision on top.
 
 ### Sub-phasing (signal route first — it is ordinary COM)

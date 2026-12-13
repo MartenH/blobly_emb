@@ -5,13 +5,12 @@ module fault
 // A DTC that declares `freeze` DIDs gets a SNAPSHOT at the occurrence that finds it without one.
 // What it holds is DEFINED as the declared DIDs' values AT STORAGE — read from the diagnostic
 // server's own DID table, the values 0x22 returns, in the owner pass that consumes the qualifying
-// report (capture, called in that same pass) — as AUTOSAR's Dem captures a freeze frame when it
-// processes the event, not at detection. So it describes the conditions at most one owner-pass
-// interval after the report was published (on a ThreadX target the comm loop's wait: 10 ticks,
-// 10 ms at tick_ms = 1, plus the pass itself), not the qualifying dispatch: a producer that
-// dispatches several times meanwhile has moved its outputs on. The values are not carried in the
-// report — a snapshot is far larger than the 64-byte report cell. One snapshot per DTC
-// (ISO 14229-1 snapshot record 0x01), kept until the DTC is cleared, ages out, heals before
+// report (capture, called in that same pass), not at detection. So it describes the conditions at
+// most one owner-pass interval after the report was published (on a ThreadX target the comm loop's
+// wait: 10 ticks, 10 ms at tick_ms = 1, plus the pass itself), not the qualifying dispatch: a
+// producer that dispatches several times meanwhile has moved its outputs on. The values are not
+// carried in the report — a snapshot is far larger than the 64-byte report cell. One snapshot per
+// DTC (ISO 14229-1 snapshot record 0x01), kept until the DTC is cleared, ages out, heals before
 // confirming, or is displaced; a later occurrence does not overwrite it — the first failure is the
 // evidence a workshop wants.
 //

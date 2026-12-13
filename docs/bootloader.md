@@ -176,7 +176,7 @@ restarts both cores. Bench check: with the boot in programming mode, `st-flash r
 `0x38000008` (the release cell) reads 0. A CAN field update does NOT refresh the CM4 image — it is flashed over SWD (`make -C
 nodes/domain_m4 flash`), as before (non-goal: multi-image orchestration).
 
-**tcu** (H723, Ethernet only) has no CAN, so no CAN bootloader reaches it: it does not declare
+**telem** (H723, Ethernet only) has no CAN, so no CAN bootloader reaches it: it does not declare
 `[boot]` yet. The DoIP binding (below) is what it needs; what is left is a diagnostic server on a
 node with no `[isotp]`, and a boot with no bus to open.
 

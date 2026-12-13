@@ -25,7 +25,8 @@
 /* ---- cross-thread signal IOC pool (wait-free triple buffer, ioc.h) ---------------------
  * A small indexed pool loom2v assigns cells out of, so a signal crosses threads without a
  * lock (the blobly IOC invariant): a bus->app rx signal decoded by the comm thread, an app->bus
- * signal it encodes, persist staging, a parameter, and the io thread's points. V can't express
+ * signal it encodes, persist staging, a parameter, the io thread's points, and a signal a
+ * [display] screen reads. V can't express
  * the atomics/volatile, so it calls these scalar wrappers by cell index; loom2v wires which index
  * carries which signal. A cell is ~65 B of RAM.
  *
@@ -49,7 +50,7 @@ void ioc_pub(int i, unsigned a, unsigned b) {
  * first fresh flag — ioc_get and ioc_get_ever alike, so a plain read of a cell (a DID refresh on
  * the comm thread) cannot eat the one publish the ever gate is waiting for. Per-cell, written only
  * by the cell's one reader thread (each cell has exactly ONE: io thread for outputs, FB thread for
- * inputs, comm thread for TX signals) — disjoint bytes, no race. */
+ * inputs, comm thread for TX signals, display thread for its screen's) — disjoint bytes, no race. */
 static unsigned char g_ioc_seen[IOC_POOL_N];
 /* One ioc_read per logical read (it advances the reader's private slot), both fields out. */
 void ioc_get(int i, unsigned *a, unsigned *b) {

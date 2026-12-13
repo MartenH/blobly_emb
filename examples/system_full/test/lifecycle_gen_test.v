@@ -3,8 +3,8 @@ module main
 // @verifies REQ-ECU-007
 // Which system_full images run the ECU manager, as their builds generate them (gen_life.v): an
 // image that can sleep runs it — domain across its two cores, its CM4 image (domain_m4) taking
-// part, and sysnode, an NM node, on its one core through the same Coordinator and Participant —
-// while zone_a (NM disabled) and tcu (no NM) run none. sysgen lowers the system into a private
+// part, and sysnode and zone_a, NM nodes, each on its one core through the same Coordinator and
+// Participant — while telem (no NM) runs none. sysgen lowers the system into a private
 // copy, then loom2v runs on each node with the DBC its Makefile gives it.
 import os
 import tools.sysmodel
@@ -66,11 +66,9 @@ fn test_the_images_that_can_sleep_run_the_manager() {
 	sysnode := life_node(dir, 'sysnode', merged)
 	assert sysnode.contains('g_life = ecu.new_coordinator(1, u64(1000000), u32(1), 0)'), 'sysnode: its one core'
 	assert !sysnode.contains('xcore_')
-	for node, dbc in {
-		'zone_a': os.join_path(dir, 'edge.dbc')
-		'tcu':    os.join_path(dir, 'nodes', 'tcu', 'bus.dbc')
-	} {
-		g := life_node(dir, node, dbc)
-		assert !g.contains('import ecu') && !g.contains('g_life'), '${node} cannot sleep: no manager'
-	}
+	zone := life_node(dir, 'zone_a', os.join_path(dir, 'edge.dbc'))
+	assert zone.contains('g_life = ecu.new_coordinator(1, u64(1000000), u32(1), 0)'), 'zone_a: its one core'
+	assert !zone.contains('xcore_')
+	telem := life_node(dir, 'telem', os.join_path(dir, 'nodes', 'telem', 'bus.dbc'))
+	assert !telem.contains('import ecu') && !telem.contains('g_life'), 'telem cannot sleep: no manager'
 }

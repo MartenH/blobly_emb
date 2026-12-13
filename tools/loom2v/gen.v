@@ -630,6 +630,11 @@ fn gw_var(bus string, telem_bus string) string {
 	return if bus == telem_bus { 'ch' } else { 'ch_${snake(bus)}' }
 }
 
+// route_buses_text: the route buses for a message, or that there are none
+fn route_buses_text(buses []string) string {
+	return if buses.len == 0 { 'none: it routes on no bus' } else { buses.join(', ') }
+}
+
 // gateway_extra_buses lists the route buses OTHER than the telem bus (which is already
 // `ch`), in first-seen order across the routes — deterministic, so the generated channel
 // set is stable across runs.
@@ -665,11 +670,12 @@ fn gateway_extra_buses(m Model) []string {
 // raw_ident routes reach here (parse-time + emit-time guards), so the layouts are identical.
 fn gateway_forward_arms(m Model, src_bus string) []string {
 	mut out := []string{}
-	// NM gate: a gateway with NM enabled must stay SILENT on its MANAGED bus while asleep — a
-	// forward is a TX, so it obeys the same REQ-COM-007 rule as every cyclic producer. NM runs on
+	// NM gate: a gateway with NM enabled must stay SILENT on a MANAGED bus while asleep — a
+	// forward is a TX, so it obeys the same REQ-COM-007 rule as every cyclic producer. [nm] runs on
 	// the comm thread's own channel `ch`, opened on m.telem.bus (the `[nm].bus` field is only a
-	// manifest label), so the gate applies ONLY to a forward whose DESTINATION is m.telem.bus; a
-	// route to any other bus is untouched (that bus is not in this node's NM cluster).
+	// manifest label), and a [[nm_bus]] instance on its route bus's channel, so the gate applies to a
+	// forward whose DESTINATION is one of those buses (nm_route_gate); a route to any other bus is
+	// untouched (that bus is in none of this node's NM clusters).
 	// Forwards are REACTIVE (they fire only on an arriving source frame) and run inside the Rx
 	// drain, before this pass's g_nm.produce(); we gate on the COMMITTED state (g_nm.awake())
 	// rather than restructure the drain into a post-tick forward FIFO. In a coordinated sleep the
@@ -679,7 +685,7 @@ fn gateway_forward_arms(m Model, src_bus string) []string {
 		if r.from_bus != src_bus {
 			continue
 		}
-		route_gate := if m.nm.on && r.to_bus == m.telem.bus { 'g_nm.awake() && ' } else { '' }
+		route_gate := nm_route_gate(m, r.to_bus)
 		dst := gw_var(r.to_bus, m.telem.bus)
 		out << '\t\t\tif rx.id == u32(0x${r.from_id.hex()}) && rx.len == ${r.from_dlc} && rx.ext == ${r.from_ext} { // route ${r.signal}: ${r.from_bus} -> ${r.to_bus} 0x${r.to_id.hex()}'
 		out << '\t\t\t\tmut ff := can.Frame{'
@@ -700,6 +706,49 @@ fn gateway_forward_arms(m Model, src_bus string) []string {
 		out << '\t\t\t}'
 	}
 	return out
+}
+
+// rx_lean_arms: in the drain of `bus`, an arm per received frame an FB reads on that bus — the
+// lean whole-frame decode into the frame's IOC cell, and to a satellite reader's channel.
+fn rx_lean_arms(m Model, rx_sigs []SigInfo, msg_ioc_idx map[int]int, bus string) []string {
+	mut glue := []string{}
+	for si in rx_sigs {
+		if si.bus != bus {
+			continue
+		}
+		// Gate on the DBC DLC too: recv reuses the frame and copies only the bytes that
+		// arrived, so a short same-id frame would leave stale high bytes in the decode.
+		glue << '\t\t\tif rx.id == u32(0x${si.dbc_id.hex()}) && rx.len == ${si.dbc_dlc} && rx.ext == ${si.dbc_ext} { // ${si.dbc_msg}'
+		glue << '\t\t\t\tg_rx_count++'
+		glue << '\t\t\t\tg_rx_last = u32(rx.data[0]) | (u32(rx.data[1]) << 8) | (u32(rx.data[2]) << 16) | (u32(rx.data[3]) << 24)'
+		if idx := msg_ioc_idx[frame_id_key(si.dbc_id, si.dbc_ext)] {
+			// This message carries an FB-read signal (keyed by its frame, id and width, so it fires even when
+			// the de-duped representative is a different, un-read signal): publish the decoded
+			// value (byte-0 scalar) into its IOC cell so the app thread picks it up wait-free
+			// — while 0x28 has reception on.
+			if m.isotp_conns.len > 0 {
+				glue << '\t\t\t\tif st.rxg.on {'
+				glue << '\t\t\t\t\tC.ioc_pub(${idx}, g_rx_last, u32(0))'
+				glue << '\t\t\t\t}'
+			} else {
+				glue << '\t\t\t\tC.ioc_pub(${idx}, g_rx_last, u32(0))'
+			}
+		}
+		// a satellite FB reads it: the same decoded value to its owner->satellite
+		// channel, under the same reception gate (gen_xdown.v)
+		dpub := xdown_lean_pub(m, si.dbc_id, si.dbc_ext)
+		if dpub != '' {
+			if m.isotp_conns.len > 0 {
+				glue << '\t\t\t\tif st.rxg.on {'
+				glue << '\t\t\t\t\t${dpub}'
+				glue << '\t\t\t\t}'
+			} else {
+				glue << '\t\t\t\t${dpub}'
+			}
+		}
+		glue << '\t\t\t}'
+	}
+	return glue
 }
 
 // route_reencode_lines: a SIGNAL route on the target comm thread — the value decoded from the source
@@ -1623,6 +1672,7 @@ mut:
 	bulk      []BulkPoolCfg
 	fb_reads    map[string]int      // signal -> how many FB handlers read it
 	fb_reads_owner map[string]int   // signal -> how many FBs on THIS image read it (owner cells are for them)
+	nm_demand_owned bool // the [nm] demand is written on one owner thread and on no satellite (gen_nm.v)
 	fb_reads_by map[string][]string // fb -> the signals its handlers read
 }
 
@@ -1886,6 +1936,8 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		fb_reads_by:  fb_reads_of(doc)
 		fb_reads_owner: fb_reads_owner(fb_rws, part)
 	}
+	m.nm_demand_owned = one_owner_thread_writes(fb_rws, part, m.nm.demand)
+	display_reads_check(m.display, m.sig_of, fb_rws, part)
 	// owner -> satellite channels: needs the built model (which received frames are checked)
 	xd := xdown_derive(m.sig_names, m.sig_of, m.params, m.part, fb_rws, rx_checked_msgs(m), m.eth) or {
 		panic('loom2v: ${err}')
@@ -1899,6 +1951,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	m.xdown_total = xd.total
 	fault_xcore_derive(mut m)
 	validate_signal_routes_model(m, doc)
+	validate_nm_buses(m)
 	validate_uds(m)
 	validate_live_dids(m)
 	validate_io_controls(m)
@@ -3293,39 +3346,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 						glue << '\t\t// CONSUMER: drain the Rx FIFO (non-blocking); account each external rx frame'
 						glue << '\t\tfor ${doip_route_gate(m, m.telem.bus)}ch.recv(mut rx) {'
 						glue << doip_route_arm(m, m.telem.bus)
-						for si in rx_sigs {
-							// Gate on the DBC DLC too: recv reuses the frame and copies only the bytes that
-							// arrived, so a short same-id frame would leave stale high bytes in the decode.
-							glue << '\t\t\tif rx.id == u32(0x${si.dbc_id.hex()}) && rx.len == ${si.dbc_dlc} && rx.ext == ${si.dbc_ext} { // ${si.dbc_msg}'
-							glue << '\t\t\t\tg_rx_count++'
-							glue << '\t\t\t\tg_rx_last = u32(rx.data[0]) | (u32(rx.data[1]) << 8) | (u32(rx.data[2]) << 16) | (u32(rx.data[3]) << 24)'
-							if idx := msg_ioc_idx[frame_id_key(si.dbc_id, si.dbc_ext)] {
-								// This message carries an FB-read signal (keyed by its frame, id and width, so it fires even when
-								// the de-duped representative is a different, un-read signal): publish the decoded
-								// value (byte-0 scalar) into its IOC cell so the app thread picks it up wait-free
-								// — while 0x28 has reception on.
-								if m.isotp_conns.len > 0 {
-									glue << '\t\t\t\tif st.rxg.on {'
-									glue << '\t\t\t\t\tC.ioc_pub(${idx}, g_rx_last, u32(0))'
-									glue << '\t\t\t\t}'
-								} else {
-									glue << '\t\t\t\tC.ioc_pub(${idx}, g_rx_last, u32(0))'
-								}
-							}
-							// a satellite FB reads it: the same decoded value to its owner->satellite
-							// channel, under the same reception gate (gen_xdown.v)
-							dpub := xdown_lean_pub(m, si.dbc_id, si.dbc_ext)
-							if dpub != '' {
-								if m.isotp_conns.len > 0 {
-									glue << '\t\t\t\tif st.rxg.on {'
-									glue << '\t\t\t\t\t${dpub}'
-									glue << '\t\t\t\t}'
-								} else {
-									glue << '\t\t\t\t${dpub}'
-								}
-							}
-							glue << '\t\t\t}'
-						}
+						glue << rx_lean_arms(m, rx_sigs, msg_ioc_idx, m.telem.bus)
 						glue << rx_target_arms(m)
 						glue << trace_rx_arms(m, part)
 					glue << shell_rx_arms(m)
@@ -3343,6 +3364,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 						for b in gw_extra {
 							glue << '\t\tfor ${doip_route_gate(m, b)}ch_${snake(b)}.recv(mut rx) { // route bus ${b}'
 							glue << doip_route_arm(m, b)
+							glue << nm_bus_rx_arm(m, b)
+							glue << rx_lean_arms(m, rx_sigs, msg_ioc_idx, b)
 							glue << gateway_forward_arms(m, b)
 							glue << '\t\t}'
 						}
@@ -3353,7 +3376,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 							// below reflects THIS pass's state — otherwise the producers get one
 							// free frame past the sleep boundary (codex on emb#135).
 							glue << diag_target_nm_hold(m)
-							glue << nm_produce_drain(m)
+							glue << nm_produce_drain(m, ioc_idx[m.nm.demand] or { -1 })
 						}
 						.cycle {
 							glue << fault_target_cycle(m, 't1', '\t\t')
@@ -3407,8 +3430,16 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					idx := ioc_idx[si.name] or { 0 }
 					glue << '\t\t// PRODUCER: external tx signal "${si.name}" — read the FB-published IOC'
 					glue << '\t\t// cell, encode the value (LE at byte 0), and send it cyclically (tx_ready-gated).'
-					tx_gate := if m.nm.on { 'nm_up && ' } else { '' }
-					glue << '\t\tif ${tx_gate}${diag_tx_gate(m)}t1 - last_tx_${snake(si.name)} >= u64(${cyc}) && ch.tx_ready() {'
+					// on [telemetry].bus, [nm]'s post-tick state; on a route bus, its own instance's
+					tx_gate := if si.bus != m.telem.bus {
+						nm_route_gate(m, si.bus)
+					} else if m.nm.on {
+						'nm_up && '
+					} else {
+						''
+					}
+					chv := gw_var(si.bus, m.telem.bus)
+					glue << '\t\tif ${tx_gate}${diag_tx_gate(m)}t1 - last_tx_${snake(si.name)} >= u64(${cyc}) && ${chv}.tx_ready() {'
 					glue << '\t\t\tlast_tx_${snake(si.name)} = t1'
 					glue << '\t\t\tmut tv_a := u32(0)'
 					glue << '\t\t\tmut tv_b := u32(0)'
@@ -3427,10 +3458,10 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 						glue << '\t\t\ttv_io_on, tv_io_v := g_diag.server.io_held(${k}) // 0x2F'
 						mut enc := ['\t\t\t\ttv_pub := if tv_io_on { u32(tv_io_v) } else { tv_a }']
 						enc << lane_encode_lines(si, 0, si.val_type, 'tv_pub', 'tf', 'tf_sat', '\t\t\t\t')
-						glue << tx_send_lines(si, 'tf', 'tf_sat', 'C.ioc_get_ever(${idx}, &tv_a, &tv_b) != 0 || tv_io_on',
+						glue << tx_send_lines(si, chv, 'tf', 'tf_sat', 'C.ioc_get_ever(${idx}, &tv_a, &tv_b) != 0 || tv_io_on',
 							enc, '\t\t\t')
 					} else {
-						glue << tx_send_lines(si, 'tf', 'tf_sat', 'C.ioc_get_ever(${idx}, &tv_a, &tv_b) != 0',
+						glue << tx_send_lines(si, chv, 'tf', 'tf_sat', 'C.ioc_get_ever(${idx}, &tv_a, &tv_b) != 0',
 							lane_encode_lines(si, 0, si.val_type, 'tv_a', 'tf', 'tf_sat', '\t\t\t\t'), '\t\t\t')
 					}
 					glue << '\t\t}'
@@ -4077,6 +4108,9 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				for w in writes {
 					wn := w.string()
 					si := m.sig_of[wn] or { SigInfo{} }
+					if didx := ioc_idx[display_cell_key(wn)] {
+						glue << display_pub_line(si, wn, didx)
+					}
 					if rt := routine_res_of(m, wn) {
 						glue << routine_write_lines(m, rt) // a routine's result (gen_routine.v)
 						continue
@@ -4093,6 +4127,17 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 								'u32(0)'
 							}
 							glue << '\tC.ioc_pub(${ioc_idx[wn]}, ${f0}, ${f1}) // persist staging'
+						}
+						if image_part == '' && si.persist == '' && wn == m.nm.demand {
+							if idx := ioc_idx[wn] {
+								v := 'outp.${snake(wn)}.${snake(si.val_field)}'
+								dexpr := if si.val_type == 'bool' {
+									'if ${v} { u32(1) } else { u32(0) }'
+								} else {
+									'if ${v} != 0 { u32(1) } else { u32(0) }'
+								}
+								glue << '\tC.ioc_pub(${idx}, ${dexpr}, u32(0)) // [nm] demand'
+							}
 						}
 						if image_part == '' && wn in m.xdown_off {
 							glue << '\txdown_pub_${snake(wn)}(outp.${snake(wn)}) // and to the satellite readers'
@@ -4752,6 +4797,9 @@ fn main() {
 		validate_diag_threadx(m)
 		validate_rx_target(m)
 		rx_checked := rx_checked_msgs(m)
+		// the buses besides [telemetry].bus the comm thread opens a channel on (its route buses)
+		gw_buses := gateway_extra_buses(m)
+		mut rx_bus_of := map[int]string{} // frame_id_key -> the bus a received frame is received on
 		// Which signals FB handlers read vs write. An rx signal READ by an FB flows through the
 		// target IOC pool (6b-2b); an rx signal WRITTEN by an FB is a config error (an input isn't
 		// written). Everything else external is still deferred (rejected below).
@@ -4810,9 +4858,10 @@ fn main() {
 						'unsigned little-endian 32-bit value at bit 0 (factor 1, offset 0); other layouts ' +
 						'need the DBC codec on target — not generated yet')
 				}
-				if si.bus != m.telem.bus {
+				if si.bus != m.telem.bus && (si.remote || si.bus !in gw_buses) {
 					panic('loom2v: [target] kind="threadx" comm thread: TX signal "${sname}" is on bus ' +
-						'"${si.bus}", but the comm thread owns only [telemetry].bus "${m.telem.bus}"')
+						'"${si.bus}", but the comm thread sends an FB\'s signal on [telemetry].bus ' +
+						'"${m.telem.bus}" and, from this core, on the buses it routes on (${route_buses_text(gw_buses)})')
 				}
 				if (m.frames.e2e_on[si.dbc_msg] or { false }) || (m.frames.secoc_on[si.dbc_msg] or { false }) {
 					panic('loom2v: [target] kind="threadx" comm thread: TX message "${si.dbc_msg}" has ' +
@@ -4878,11 +4927,25 @@ fn main() {
 				panic('loom2v: [target] kind="threadx" comm thread: rx signal "${sname}" is WRITTEN by an ' +
 					'FB handler — an rx (bus -> app) signal is an input; drop the handler write')
 			}
-			if si.bus != m.telem.bus {
+			if si.bus != m.telem.bus && si.bus !in gw_buses {
 				panic('loom2v: [target] kind="threadx" comm thread: rx signal "${sname}" is on bus ' +
-					'"${si.bus}", but the comm thread owns only [telemetry].bus "${m.telem.bus}" — a per-bus ' +
-					'comm owner is not generated yet (phase 6b-2 lean cut = one bus)')
+					'"${si.bus}", but the comm thread receives an FB\'s signal on [telemetry].bus ' +
+					'"${m.telem.bus}" and on the buses it routes on (${route_buses_text(gw_buses)})')
 			}
+			if si.bus != m.telem.bus && si.dbc_msg in rx_checked {
+				panic('loom2v: [target] kind="threadx" comm thread: rx message "${si.dbc_msg}" on route ' +
+					'bus "${si.bus}" has a COM receive check (deadline / E2E / SecOC), which runs on ' +
+					'[telemetry].bus "${m.telem.bus}" only — not generated yet')
+			}
+			// the lean receive keys a frame by its id and width alone (its arm, its IOC cell), so one
+			// frame received on two buses would reach one bus's drain only
+			fk := frame_id_key(si.dbc_id, si.dbc_ext)
+			if (rx_bus_of[fk] or { si.bus }) != si.bus {
+				panic('loom2v: [target] kind="threadx" comm thread: rx frame 0x${si.dbc_id.hex()} ("${si.dbc_msg}") ' +
+					'is received on bus "${rx_bus_of[fk]}" and on bus "${si.bus}" — a frame the comm thread ' +
+					'receives is received on one bus')
+			}
+			rx_bus_of[fk] = si.bus
 			// a frame the COM receive rule checks crosses to its FBs whole, through the byte IOC
 			// (gen_rx_target.v) — none of the lean copy's limits below apply to it
 			if si.dbc_msg in rx_checked {
@@ -4927,6 +4990,14 @@ fn main() {
 			}
 		}
 		validate_diag_live_dids(m, tx_cells)
+		// [nm] demand on a node-internal signal an FB on this core writes: a cell for the demand
+		if dsi := m.sig_of[m.nm.demand] {
+			if dsi.local && !dsi.remote && dsi.persist == '' && dsi.val_field != '' && m.nm_demand_owned
+				&& m.nm.demand !in ioc_idx {
+				ioc_idx[m.nm.demand] = ioc_idx.len
+				tx_cells[m.nm.demand] = true
+			}
+		}
 		// [nvm]: each persistent signal stages through its own intra-core IOC
 		// cell (single-writer wait-free — the proven transport, reused).
 		for sname in m.nvm_names {
@@ -4942,6 +5013,10 @@ fn main() {
 			}
 		}
 	}
+	nr := nm_demand_refusal(m, comm_thread_on, tx_cells)
+	if nr != '' {
+		panic(nr)
+	}
 	// io points on the ThreadX target: the io thread and the FB thread(s) are different
 	// kernel threads, so every io signal crosses through the same target IOC pool — one
 	// cell per point, allocated after the comm/persist cells (docs/io.md; the host io
@@ -4951,9 +5026,13 @@ fn main() {
 			ioc_idx[pt.name] = ioc_idx.len
 		}
 	}
+	// [display] reads: a cell per signal, read by the display thread alone
+	for s in m.display.reads {
+		ioc_idx[display_cell_key(s)] = ioc_idx.len
+	}
 	if ioc_idx.len > ioc_pool_n {
 		panic('loom2v: [target] kind="threadx": ${ioc_idx.len} signals need target IOC ' +
-			'cells (rx-to-FB, FB-to-tx, persist staging, parameters, io points), but the pool ' +
+			'cells (rx-to-FB, FB-to-tx, persist staging, parameters, io points, display signals), but the pool ' +
 			'(comm_glue.c IOC_POOL_N) ' +
 			'has ${ioc_pool_n} — raise both together or reduce signals')
 	}
@@ -4989,6 +5068,15 @@ fn main() {
 	if tctx.on() {
 		bridge_bus_list << tctx.owner_bus
 	}
+	// --- trace manifest: the identity tables blobly_net loads to resolve an entity_id back to a
+	//     name (emit_manifest). Built here, before any runner is emitted, because the image
+	//     reports which manifest it was generated with (op_ident): its hash is baked into the
+	//     runner and written as the manifest's `ident` row. Built whether or not it is written:
+	//     it is also where the recorder's thread-table bound is enforced. ---
+	man_rows := emit_manifest(m, doc, ecu, comm_thread_on, single_part, bridge_bus_list)
+	m.trace.ident = manifest_ident(man_rows)
+	m.trace.ident_handlers = manifest_handler_rows(man_rows)
+	man := with_ident_row(man_rows, m.trace.ident)
 
 	if m.telem.on {
 		if bc := doc.value('bus').as_map()[m.telem.bus] {
@@ -5187,6 +5275,10 @@ fn main() {
 				panic('write ${hpath}: ${err}')
 			}
 		}
+		if m.display.on {
+			dpath := os.join_path(os.dir(args[5]), 'display_gen.h')
+			os.write_file(dpath, display_gen_h(m, ioc_idx).join('\n') + '\n') or { panic('write ${dpath}: ${err}') }
+		}
 		mut boot_mk := ''
 		if m.boot.on {
 			// the node's bootloader: its config header, and the build of it (boot/boot.mk), which
@@ -5214,10 +5306,7 @@ fn main() {
 	//     partition, written into its own example directory by THIS run. ---
 	emit_satellite_images(m, doc, producers, ecu)
 
-	// --- trace manifest (optional arg 6): the identity tables blobly_net loads to resolve
-	//     an entity_id back to a name (emit_manifest). Built whether or not it is written: it
-	//     is also where the recorder's thread-table bound is enforced. ---
-	man := emit_manifest(m, doc, ecu, comm_thread_on, single_part, bridge_bus_list)
+	// --- trace manifest (optional arg 6), built above ---
 	if args.len >= 7 {
 		os.write_file(args[6], man.join('\n') + '\n') or { panic('write ${args[6]}: ${err}') }
 	}
@@ -6583,6 +6672,11 @@ fn diag_ids_refused(m Model, dbc string, bus string, table string, ext bool, ids
 		}
 		if m.nm.on && nm_bus == bus && ((id >= m.nm.peers_lo && id <= m.nm.peers_hi) || id == m.nm.alive_id) {
 			panic('${what} in the [nm] peer range / alive id on bus "${bus}"')
+		}
+		if nb := nm_bus_on(m, bus) {
+			if (id >= nb.peers_lo && id <= nb.peers_hi) || id == nb.alive_id {
+				panic('${what} in the [[nm_bus]] peer range / alive id on bus "${bus}"')
+			}
 		}
 		if m.shell.on && !shell_on_eth(m) && shell_bus == bus
 			&& (id == m.shell.in_id || id == m.shell.fc_id || id == m.shell.out_id) {

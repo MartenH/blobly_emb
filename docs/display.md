@@ -7,7 +7,8 @@ drives it from **one more thread** that owns the LCD, the touch panel and the gr
 
 ```toml
 [display]
-ui = "display_ui.c"   # the node's screen: ui_create() and ui_update(), C, beside its ecu.toml
+ui    = "display_ui.c"   # the node's screen: ui_create() and ui_update(), C, beside its ecu.toml
+reads = ["PowerMode"]    # optional: the signals the screen shows
 ```
 
 ```
@@ -21,7 +22,7 @@ make flash                   # in the node's directory, as before
 |---|---|---|
 | the thread | generated (`tools/loom2v/gen_display.v`) | `display_thread_create(prio)` in `tx_application_define`, at a priority **below every other thread** of the image, the DoIP threads included |
 | the platform | `boards/h735dk/display.c` | LVGL, the double buffering, touch polling; calls the node's `ui_create` once and `ui_update` every pass (at most 20 ms apart) |
-| the drivers | `boards/h735dk/lcd.c`, `touch.c`, `hyperram.c` | the LTDC, the FT5336/GT911 touch controller over I2C4, the 16 MB HyperRAM on OCTOSPI2: register-level, no HAL, pins and timings from ST's `stm32h735g-dk-bsp` |
+| the drivers | `boards/h735dk/lcd.c`, `touch.c`, `hyperram.c`, `audio.c` | the LTDC, the FT5336/GT911 touch controller over I2C4, the 16 MB HyperRAM on OCTOSPI2, the WM8994 audio codec ([Sound](#sound)): register-level, no HAL, pins and timings from ST's `stm32h735g-dk-bsp` |
 | the build | `boards/h735dk/display.mk`, included by `gen/loom_build.mk` | LVGL as a pinned archive (`-O2`), the sources above, the node's `ui` file, as `LOOM_DISPLAY_SRCS` and `LOOM_DISPLAY_DEFS`. Only an image with `[display]` gets them, and only the Makefiles of a board with a `display.mk` (today the H735-DK's) list them |
 | the screen | the node (`ui = …`) | hand-written C against LVGL's API |
 
@@ -36,8 +37,27 @@ Along the bottom of every tab runs an **LED chaser strip**: two rows of dots wit
 one dot per tick at 10 Hz, compute → edge on top and edge → compute below. Motion meant to be
 discrete reads well at 10 Hz, where a gliding one stutters.
 
-**Signals are the next step.** The IOC channels are single-reader, so a signal reaches the display
-through a channel of its own, allocated by loom2v.
+Over the tabs, for three seconds, a **greeting**: "Welcome" when the vehicle power mode reaches
+Comfort or above from a parked mode, "Goodbye" when it returns to one
+([vehicle-power.md](vehicle-power.md)). It is the 20 pt font drawn at 2.5×; a 48 pt font of its own
+is 97 KB of flash. A phrase is spoken with it ([Sound](#sound)).
+
+**A signal reaches the screen through a cell of its own** (`reads`). An IOC cell has one reader,
+so loom2v allocates one more cell per signal named, the FB that writes the signal publishes there
+too, and the generated `gen/display_gen.h` gives the screen the cell's index as `DISPLAY_SIG_<NAME>`:
+
+```c
+#include "display_gen.h"
+void ioc_get(int i, unsigned *a, unsigned *b);   /* boards/common/comm_glue.c */
+
+unsigned mode, unused;
+ioc_get(DISPLAY_SIG_POWER_MODE, &mode, &unused);  /* 0 until its first publish */
+```
+
+A signal the screen reads has one field (a bool, u8, u16 or u32) and is written by FBs on one
+thread of the image; anything else is refused by name. A received signal is not one yet. The
+screen gets the value as the FB wrote it: a 0x2F control of the signal, and the saturation to its
+frame's range, apply on the way to the bus and do not reach the screen.
 
 **CPU is sampled** (`boards/h735dk/cpuprof.c`). TIM7 interrupts ~9973 times a second, at the
 highest priority, and records what the core was doing at that instant:
@@ -66,6 +86,27 @@ generated build includes `boards/$(BOARD)/display.mk`, and a board without one s
   thread's id and caps their number. Nothing deeper conflicts, since the profiler does not use the
   trace hooks. Adding a manifest row and a `trace_bind_thread` call is the follow-up.
 - **On a non-ThreadX target**, and **on a node with a satellite image**.
+
+## Sound
+
+The board's audio codec plays a clip on the **green jack** (CN10), a headphone-level output:
+headphones or a powered speaker. A screen calls two functions (`boards/h735dk/audio.h`), both
+from the display thread, since the codec shares I2C4 with the touch controller:
+
+```c
+#include "audio.h"
+audio_init();                 /* in ui_create: codec and audio interface up, about 0.4 s */
+audio_play(pcm, n);           /* in ui_update: n 16-bit mono samples at 16 kHz, returns at once */
+```
+
+A clip is a `const int16_t` array in the image, at most 65535 samples (4 s), ending in silence.
+`audio_play` starts a DMA transfer straight from flash and returns; a clip started while another
+plays replaces it. sysnode's two phrases (`greeting_pcm.h`: "All systems ready" on the greeting,
+"Systems offline" on the farewell) are 2.75 s, 86 KB of flash.
+
+A node that calls `audio_init` uses SAI1 on PF6..PF9, pins the board also brings out on STMod+
+pins 1-4, Pmod pins 1-4 and Arduino D10-D13: nothing may be connected there, and an image with a
+display refuses an io point on them. A node that does not call it links none of the driver.
 
 ## Memory
 

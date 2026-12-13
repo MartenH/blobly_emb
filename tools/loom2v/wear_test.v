@@ -92,14 +92,16 @@ fn wt_generate(name string, extra string) (int, string) {
 	return r.exit_code, r.output
 }
 
-// wear_report: the wear lines of a generator's output.
+// wear_report: the wear lines of a generator's output. A refusal is a panic, and the lines V prints
+// after its message (`     at: gen_wear.v:342 in ...`, `v hash:`) are not the report's.
 fn wear_report(out string) []string {
 	mut lines := []string{}
 	mut on := false
 	for l in out.split_into_lines() {
 		if l.contains('[nvm] wear') {
 			on = true
-		} else if on && !l.starts_with('loom2v:   ') && !l.starts_with('  ') {
+		} else if on && ((!l.starts_with('loom2v:   ') && !l.starts_with('  '))
+			|| l.trim_space().starts_with('at: ')) {
 			on = false
 		}
 		if on {
@@ -261,13 +263,14 @@ fn test_system_full_lasts_and_its_numbers_are_printed() {
 	assert share(d, 'fault memory status image (12 B = 1 records)').starts_with('88 records/h'), d.join('\n')
 	assert share(d, 'fault memory snapshots').starts_with('16 records/h'), d.join('\n')
 	assert share(d, 'parameters (1)').starts_with('1 records/h'), d.join('\n')
-	// zone_a: a power-cycle node — its persisted fault memory, its parameter, its resets' markers
+	// zone_a: an NM node on edge's cluster — its persisted fault memory, its parameter, and a clean
+	// marker for each reset, sleep edge and fault-memory write that can land in bus sleep
 	z := reports['zone_a'] or { []string{} }
-	assert z.len > 0 && z[0].contains('289 records/h') && z[0].contains('16.1 years'), z.join('\n')
-	assert share(z, 'fault memory status image (42 B = 3 records)').starts_with('267 records/h'), z.join('\n')
+	assert z.len > 0 && z[0].contains('545 records/h') && z[0].contains('17.1 years'), z.join('\n')
+	assert share(z, 'fault memory status image (42 B = 3 records)').starts_with('366 records/h'), z.join('\n')
 	assert share(z, 'fault memory snapshots').starts_with('16 records/h'), z.join('\n')
 	assert share(z, 'parameters (1)').starts_with('1 records/h'), z.join('\n')
-	assert share(z, 'clean markers').starts_with('1 records/h'), z.join('\n')
+	assert share(z, 'clean markers').starts_with('158 records/h'), z.join('\n')
 	assert share(z, 'the 0x27 state (10 B = 1 record)').starts_with('4 records/h'), z.join('\n')
 	// sysnode: the 0x27 state its gates bring is its journal's one writer, on an NM node — each
 	// state write may land in bus sleep and lay a clean marker

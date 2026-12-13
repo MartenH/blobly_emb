@@ -15,7 +15,8 @@ thread,5,tx_system_timer,0,0
 thread,1,m4_app,1,11
 thread,2,m4_stress,1,12
 thread,3,tx_system_timer,1,0
-# trace frames: frame,id,bus
+# trace frames: frame,id,bus  (ident,<identity>,- = what the image answers op_ident with)
+ident,0x3e1f33d0,-
 cmd,0x7e2,can0
 rsp,0x7e3,can0
 record,0x7e5,can0

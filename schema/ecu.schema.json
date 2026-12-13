@@ -10,6 +10,7 @@
     "trace": {"allOf": [{"$ref": "#/definitions/trace"}], "description": "the trace ring and its dump protocol (docs/telemetry.md)"},
     "shell": {"allOf": [{"$ref": "#/definitions/shell"}], "description": "the command shell over CAN or SOME/IP"},
     "nm": {"allOf": [{"$ref": "#/definitions/nm"}], "description": "network management: the module's endpoint bindings and timings"},
+    "nm_bus": {"type": "array", "items": {"$ref": "#/definitions/nm_bus"}, "description": "a gateway's NM instance on another of its CAN buses' clusters"},
     "nvm": {"allOf": [{"$ref": "#/definitions/nvm"}], "description": "the NvM journal: persisted signals and its wear check (docs/nvm.md)"},
     "target": {"allOf": [{"$ref": "#/definitions/target"}], "description": "what the node is built for: host (absent), bare metal or ThreadX"},
     "someip": {"allOf": [{"$ref": "#/definitions/someip"}], "description": "the SOME/IP service identity and static endpoints (docs/someip.md)"},
@@ -116,6 +117,7 @@
         "node": {"type": "integer", "minimum": 0, "maximum": 255, "description": "this ECU's NM source node id (required when NM is generated)"},
         "pn": {"type": "integer", "default": 0, "description": "the partial networks this node requests (bitmask) Default: 0."},
         "request": {"type": "boolean", "default": true, "description": "request the bus from boot Default: true."},
+        "demand": {"type": "string", "description": "a CAN signal an FB of this node sends: while its value is not 0 (or before its first publish) every NM instance of the node is requested; replaces the boot request"},
         "msg_cycle_ms": {"type": "integer", "default": 100, "description": "the NM message period while awake (ms) Default: 100."},
         "timeout_ms": {"type": "integer", "default": 300, "description": "the NM timeout (ms) Default: 300."},
         "repeat_ms": {"type": "integer", "default": 200, "description": "the repeat-message phase after a wake (ms) Default: 200."},
@@ -140,6 +142,24 @@
         "repeat_ms": {"type": "integer", "default": 0, "description": "the repeat-message phase (ms) Default: 0."},
         "wait_sleep_ms": {"type": "integer", "default": 0, "description": "the prepare-bus-sleep wait (ms) Default: 0."}
       },
+      "additionalProperties": false
+    },
+    "nm_bus": {
+      "title": "[[nm_bus]]",
+      "description": "A gateway's NM instance on another of its route buses, beside [nm]'s on the telemetry bus: [nm].node in that bus's cluster, its frames read and sent on that bus. Needs [nm]. A routed DoIP exchange on the bus holds it awake.",
+      "type": "object",
+      "properties": {
+        "bus": {"type": "string", "description": "the route bus ([bus.<name>]) the instance runs on; not the telemetry bus"},
+        "pn": {"type": "integer", "default": 0, "description": "the partial networks this node requests there (bitmask) Default: 0."},
+        "request": {"type": "boolean", "default": true, "description": "request that bus from boot Default: true."},
+        "msg_cycle_ms": {"type": "integer", "default": 100, "description": "the NM message period while awake (ms) Default: 100."},
+        "timeout_ms": {"type": "integer", "default": 300, "description": "the NM timeout (ms) Default: 300."},
+        "repeat_ms": {"type": "integer", "default": 200, "description": "the repeat-message phase after a wake (ms) Default: 200."},
+        "wait_sleep_ms": {"type": "integer", "default": 150, "description": "the prepare-bus-sleep wait (ms) Default: 150."},
+        "alive": {"type": ["integer", "string"], "description": "this node's NM frame id there (an id: a DBC name is refused); default peers lo + [nm].node"},
+        "peers": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2, "description": "[lo, hi] — that cluster's NM frame ids Default: [0x500, 0x53F]."}
+      },
+      "required": ["bus"],
       "additionalProperties": false
     },
     "nvm": {
@@ -271,7 +291,7 @@
         "fields": {"type": "object", "additionalProperties": {"type": "string"}, "description": "field name -> type, the signal's struct; a received signal may add `status = \"RxStatus\"`, and one from an E2E frame needs it and `lost = \"u16\"` or `\"u32\"` (the bridge fills both)"},
         "from": {"type": "string", "description": "the producer: a partition, thread, bus or \"io\"; left out, the partition of the fb that writes it (REQ-INV-007)"},
         "to": {"type": "string", "description": "the consumer: a partition, thread, bus or \"io\"; left out, the partition of an fb that reads it (REQ-INV-007)"},
-        "transport": {"type": "string", "enum": ["double", "triple", "seqlock", "dma", "hw_sem", "mailbox"], "default": "double", "description": "the IOC buffer between partitions (derived for io signals); the hardware ones are target backends, double on host Default: \"double\"."},
+        "transport": {"type": "string", "enum": ["double", "triple", "seqlock", "dma", "hw_sem", "mailbox"], "default": "double", "description": "the IOC buffer between partitions on host (derived for io signals); dma, hw_sem and mailbox have no backend and build as double. On target every cross-thread cell is the triple buffer, xioc across cores Default: \"double\"."},
         "persist": {"type": "string", "enum": ["now", "shutdown"], "description": "keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md)"},
         "nvm_id": {"type": "integer", "minimum": 0, "maximum": 65534, "default": 0, "description": "pins the NvM record id (0 = derived; only to resolve a reported collision) Default: 0."}
       },
@@ -445,7 +465,8 @@
       "description": "A local screen: one more ThreadX thread (boards/<board>/display.c, docs/display.md).",
       "type": "object",
       "properties": {
-        "ui": {"type": "string", "description": "the node's screen (ui_create, ui_update): a C file relative to the node"}
+        "ui": {"type": "string", "description": "the node's screen (ui_create, ui_update): a C file relative to the node"},
+        "reads": {"type": "array", "items": {"type": "string"}, "description": "the signals the screen reads, each through an IOC cell of its own: a signal of one field (bool, u8, u16 or u32) that FBs on one thread of the image write Default: []."}
       },
       "required": ["ui"],
       "additionalProperties": false

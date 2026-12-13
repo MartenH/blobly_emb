@@ -3,7 +3,7 @@ module app
 import sig
 import ports
 
-// Bench: the H723 telematics node's FB — quantized counters on the cyclic E2E-protected
+// Bench: the H723 telemetry node's FB — quantized counters on the cyclic E2E-protected
 // SOME/IP frame (BenchTelem, the same layout as host_someip's), the BenchCmd level mirrored on
 // the echo, and the E2E-protected command's verdict reported on BenchSafeStatus
 // (docs/someip.md target rung).

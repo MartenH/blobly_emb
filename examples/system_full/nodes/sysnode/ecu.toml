@@ -4,7 +4,7 @@
 # ThreadX like every other node; sysgen prepends the buses, routes, nm, its SOME/IP half ([bus.eth0],
 # [someip], GwStatus) and its [doip] from system.toml — its endpoint and DoIP entity address are the
 # SYSTEM's — and this file adds the on-target bits. The one FB is GwHealth: the uptime it publishes
-# on tel.
+# on tel. PowerMaster decides the car's power mode and sends it on compute.
 
 # The NvM journal (docs/nvm.md): it keeps each level's 0x27 failed-key count across a power cycle
 # (docs/diagnostics.md §3.1 — a node that performs 0x27 must declare it). Sectors 6 + 7 of the H735's
@@ -28,6 +28,16 @@ bus       = "can0"
 id        = 0x7E0
 detail_id = 0x7E1
 period_ms = 500
+
+# The CAN shell (comm/shell) on the comm thread, beside telemetry on the compute bus: the
+# platform's commands only (ps, bmc, stat, uptime, and nm, this being an NM node). Ids clear of
+# the domain's shell on the same bus (0x7F0..0x7F2). A shell over SOME/IP, as telem's is, needs an
+# eth-only image for now: ecumodel refuses one beside CAN buses (docs/someip.md P3).
+[shell]
+bus = "can0"
+in  = 0x7F4
+out = 0x7F5
+fc  = 0x7F6
 
 # The diagnostic server (docs/diagnostics.md): UDS (ISO 14229) — [uds] — carried over ISO-TP — [isotp] —
 # on the ids system.toml allocates this node (diag = { req = 0x7A0, rsp = 0x7A8 }), on the compute
@@ -78,10 +88,12 @@ stmin_ms      = 0
 
 # The H735-DK's 4.3" touch LCD as the gateway's local status screen: one more ThreadX thread, below
 # every other one, that owns the LCD, the touch panel and LVGL (boards/h735dk/display.c). The screen
-# itself — uptime, CPU, both CAN controllers, Ethernet and DoIP — is display_ui.c. Its build needs
-# LVGL: `make -C ../../../.. deps-lvgl` once.
+# itself — uptime, CPU, both CAN controllers, Ethernet and DoIP — is display_ui.c. It reads PowerMode,
+# for its greeting when the car is entered and left. Its build needs LVGL:
+# `make -C ../../../.. deps-lvgl` once.
 [display]
-ui = "display_ui.c"
+ui    = "display_ui.c"
+reads = ["PowerMode"]
 
 # The same server is reachable over DoIP (ISO 13400) on the H735's Ethernet — TCP and UDP 13400 —
 # declared in system.toml (the node's `endpoint` + `doip`) and lowered into [doip]. One server, so a
@@ -118,3 +130,13 @@ thread = "gw_main"
   name      = "on_1000ms"
   period_ms = 1000
   writes    = ["GwUptime"] # trailing comment terminates the nested block (vlang/v#27684)
+
+[[fb]]
+name   = "PowerMaster"
+thread = "gw_main"
+
+  [[fb.handler]]
+  name      = "on_20ms"
+  period_ms = 20
+  reads     = ["PowerInput"]
+  writes    = ["PowerMode", "PowerModeE"] # trailing comment terminates the nested block (vlang/v#27684)

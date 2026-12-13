@@ -123,6 +123,11 @@ fn check_partial_no_wiring(s System) []Issue {
 		if n.view.has_nm {
 			authored << 'a [nm]'
 		}
+		// sysgen writes a gateway's [[nm_bus]] from gateway_nm_memberships; an authored one would
+		// be a second instance on that bus, or a transmitter no membership check sees
+		if n.view.authored_nm_bus {
+			authored << 'a [[nm_bus]]'
+		}
 		// The lowering emits its own [someip], and the authored file is appended VERBATIM
 		// after it — two tables of the same name, which sysgen only discovers after syscheck
 		// has called the system valid. This is the migration path #245 itself creates.
@@ -171,12 +176,30 @@ fn check_dissolved_nodes(s System) []Issue {
 				msg:      'node "${n.name}": nm 0x${n.nm.hex()} exceeds 0x${nm_key.max:x} — the NM node id is ${nm_key.min}..${nm_key.max}'
 			}
 		}
+		if n.nm_demand != '' {
+			issues << nm_demand_issues(s, n)
+		}
+		if n.built_bad {
+			issues << Issue{
+				severity: .error
+				req:      'REQ-TOPO-004'
+				msg:      'node "${n.name}": `built` must be a boolean — false declares a node nothing here builds'
+			}
+		} else if !n.built && (n.view.is_threadx || n.view.is_baremetal) {
+			// a [target] is an image this repository builds; marking it built elsewhere would
+			// excuse its NM from the runtime checks below while the image still ships
+			issues << Issue{
+				severity: .error
+				req:      'REQ-TOPO-004'
+				msg:      'node "${n.name}": `built = false` beside a [target] in its ecu.toml — a target is an image built here'
+			}
+		}
 		someip_leaf := s.is_someip_leaf(n)
 		if n.buses.len != 1 {
 			// a multi-bus node is legal as a route GATEWAY (P2) — its extra buses exist to
 			// carry routes — or as a LEAF that is a member of a someip segment as well as one
 			// CAN bus, which the lowering carries as both halves of one file (nodes/tester:
-			// an LED on compute, tcu's peer on tel; #245 step 3). Anything else would have its
+			// an LED on compute, telem's peer on tel; #245 step 3). Anything else would have its
 			// non-primary buses silently unwired, so still reject that.
 			if n.buses.len == 0 || !(is_route_gateway(s, n.name) || someip_leaf) {
 				issues << Issue{
@@ -187,8 +210,8 @@ fn check_dissolved_nodes(s System) []Issue {
 				continue
 			}
 			// gateway: every bus it names must be declared (each carries a route or
-			// its own signals); NM is scoped to the primary bus buses[0] below (a
-			// per-bus-NM gateway is a later P2 item, docs/multi-node.md).
+			// its own signals); [nm] runs on the primary bus and an instance per other
+			// cluster beside it (below, docs/multi-node.md).
 			mut seen_bus := map[string]bool{}
 			for bn in n.buses {
 				if seen_bus[bn] {
@@ -210,11 +233,12 @@ fn check_dissolved_nodes(s System) []Issue {
 					}
 				}
 			}
-			// P2a generates a PURE-routing gateway: its own [[signal]]/[[frame]] wiring
-			// (for FBs it runs that read/write SYSTEM signals) is not emitted yet, so
-			// such an FB would reference undeclared sig.*/port types. Reject until
-			// gateway-local signal emission lands — the routes themselves ARE generated.
-			// (Node-LOCAL io signals are fine; only system signals need the wiring.)
+			// A gateway's FB may read and write a system signal on its primary bus when its comm
+			// thread runs there ([telemetry].bus), and on each bus it routes on, where the comm
+			// thread opens a channel too: sysgen lowers those, and the comm thread sends and
+			// receives an FB's signal on that bus's channel. One on any other CAN bus is not
+			// generated, so it is refused. (Node-LOCAL io signals are fine; only system signals
+			// need the wiring.)
 			//
 			// A someip LEAF is exempt from the GATEWAY-ONLY rules below: it is not lowered by
 			// the gateway path at all. It goes through generate_node, which emits its own
@@ -227,20 +251,34 @@ fn check_dissolved_nodes(s System) []Issue {
 			// such a bus would then have been lowered with no [nm] at all, transmitting into a
 			// sleeping cluster (codex on #279).
 			if !someip_leaf {
+			own_bus := can_bus_name(s, n)
+			own_iface := if ob := s.bus_by_name(own_bus) { ob.interface } else { '' }
+			own_ok := n.view.has_telemetry && n.view.telem_bus == own_iface
 			for sig in s.signals {
 				// ...except on a someip segment the gateway is a member of: that half is lowered by
 				// someip_sections exactly as a leaf's is, so its FBs' events are generated (sysnode
-				// publishes GwStatus on tel). Its CAN-side system signals still are not.
+				// publishes GwStatus on tel).
 				if sb := s.bus_by_name(sig.bus) {
 					if sb.kind == 'someip' && sig.bus in n.buses {
 						continue
 					}
 				}
+				// its comm thread opens a channel on each bus it routes on, beside the primary one
+				on_channel := sig.bus == own_bus
+					|| (sig.bus in n.buses && gateway_route_bus(s, n, sig.bus))
+				if on_channel && own_ok {
+					continue
+				}
 				if sig.name in n.view.fb_reads || sig.name in n.view.fb_writes {
+					why := if on_channel {
+						'its comm thread runs only with [telemetry] enabled on its primary bus "${own_iface}"'
+					} else {
+						'a gateway\'s own CAN signals are generated on its primary bus "${own_bus}" and on the buses it routes on, where its comm thread opens a channel'
+					}
 					issues << Issue{
 						severity: .error
 						req:      'REQ-TOPO-006'
-						msg:      'gateway "${n.name}" reads/writes system signal "${sig.name}" via an FB — a gateway that also produces/consumes its own signals is not generated yet (P2); in P2a a gateway may only route'
+						msg:      'gateway "${n.name}" reads/writes system signal "${sig.name}" on bus "${sig.bus}" via an FB — ${why}'
 					}
 				}
 			}
@@ -271,20 +309,54 @@ fn check_dissolved_nodes(s System) []Issue {
 					msg:      'gateway "${n.name}" is a bare-metal target — a route needs a comm bridge, which bare-metal has no runtime for (use a threadx or host target)'
 				}
 			}
-			// the generator emits ONE NM instance, scoped to the primary bus buses[0].
-			// A cluster on a SECONDARY bus would need a second NM instance (multi-instance
-			// NM is a later P2 item) — until then the gateway would route/transmit on the
-			// secondary network without participating in its sleep/wake. Reject it.
+			// a cluster on a SECONDARY bus gets an NM instance of its own ([[nm_bus]]), beside
+			// [nm] and on the channel the comm thread opens for that bus's routes
+			prim_nm := if pb := s.bus_by_name(gw_prim) { pb.has_nm_cluster } else { false }
 			for bn in n.buses {
 				if bn == gw_prim {
 					continue
 				}
 				sb := s.bus_by_name(bn) or { continue }
-				if sb.has_nm_cluster {
+				if !sb.has_nm_cluster {
+					continue
+				}
+				if !n.has_nm_alloc {
+					if n.view.is_threadx {
+						issues << Issue{
+							severity: .error
+							req:      'REQ-TOPO-004'
+							msg:      'gateway "${n.name}": a threadx member of NM-managed bus "${bn}" must allocate `nm` — generated without it, its forwards onto that bus would ignore coordinated sleep'
+						}
+					}
+					continue
+				}
+				if !prim_nm {
 					issues << Issue{
 						severity: .error
 						req:      'REQ-TOPO-004'
-						msg:      'gateway "${n.name}": secondary bus "${bn}" declares an NM cluster, but the generator emits only ONE NM instance (on the primary bus "${gw_prim}") — a per-bus-NM gateway is a later P2 item'
+						msg:      'gateway "${n.name}": bus "${bn}" declares an NM cluster but its primary bus "${gw_prim}" has none — the other clusters\' instances run beside [nm], which runs on the primary bus'
+					}
+				}
+				if !gateway_route_bus(s, n, bn) {
+					issues << Issue{
+						severity: .error
+						req:      'REQ-TOPO-004'
+						msg:      'gateway "${n.name}": bus "${bn}" declares an NM cluster but carries none of its routes — its comm thread opens no channel there to run that cluster\'s NM on'
+					}
+				}
+				alive := sb.nm_peers_lo + n.nm
+				if alive < sb.nm_peers_lo || alive > sb.nm_peers_hi {
+					issues << Issue{
+						severity: .error
+						req:      'REQ-TOPO-004'
+						msg:      'gateway "${n.name}": derived alive id 0x${alive.hex()} on bus "${bn}" (peers base + nm 0x${n.nm.hex()}) is outside its cluster range [0x${sb.nm_peers_lo.hex()},0x${sb.nm_peers_hi.hex()}]'
+					}
+				}
+				if sb.nm_peers_hi > 0x7ff || alive > 0x7ff {
+					issues << Issue{
+						severity: .error
+						req:      'REQ-TOPO-004'
+						msg:      'gateway "${n.name}": NM peer range/alive on bus "${bn}" exceeds 0x7ff (11-bit CAN) — the FDCAN backend masks id & 0x7ff'
 					}
 				}
 			}
@@ -325,23 +397,27 @@ fn check_dissolved_nodes(s System) []Issue {
 			// the generated [nm] only has a runtime on the threadx target with a
 			// telemetry bus (loom2v injects host NM nowhere), so a host node with a
 			// cluster gets a dead [nm] — its alive never transmits, traffic ungated.
-			if !n.view.is_threadx || !n.view.has_telemetry {
-				issues << Issue{
-					severity: .error
-					req:      'REQ-TOPO-004'
-					msg:      'node "${n.name}": is on an NM cluster but is not a threadx target with a [telemetry] bus — the generated [nm] would have no runtime'
-				}
-			} else if !node_has_external(s, n) {
-				// even threadx + telemetry: loom2v runs NM ONLY inside the comm
-				// thread, and emits that thread only when the node has a BRIDGE
-				// (>=1 external signal / ISO-TP / route). Telemetry alone is not a
-				// bridge, so a signal-less cluster member gets a [nm] with no comm
-				// thread — its alive frames never transmit (dead NM), and its COM
-				// tx is never NM-gated.
-				issues << Issue{
-					severity: .error
-					req:      'REQ-TOPO-004'
-					msg:      'node "${n.name}": is on an NM cluster but produces/consumes no system signal — loom2v emits NM only inside the comm thread, which needs a bridge (>=1 external signal); its NM would never transmit'
+			// A node built elsewhere (`built = false`) runs its NM there: its allocation
+			// is held to the range above and to uniqueness in check_identity_alloc.
+			if n.built {
+				if !n.view.is_threadx || !n.view.has_telemetry {
+					issues << Issue{
+						severity: .error
+						req:      'REQ-TOPO-004'
+						msg:      'node "${n.name}": is on an NM cluster but is not a threadx target with a [telemetry] bus — the generated [nm] would have no runtime (a node built elsewhere says `built = false`)'
+					}
+				} else if !node_has_external(s, n) {
+					// even threadx + telemetry: loom2v runs NM ONLY inside the comm
+					// thread, and emits that thread only when the node has a BRIDGE
+					// (>=1 external signal / ISO-TP / route). Telemetry alone is not a
+					// bridge, so a signal-less cluster member gets a [nm] with no comm
+					// thread — its alive frames never transmit (dead NM), and its COM
+					// tx is never NM-gated.
+					issues << Issue{
+						severity: .error
+						req:      'REQ-TOPO-004'
+						msg:      'node "${n.name}": is on an NM cluster but produces/consumes no system signal — loom2v emits NM only inside the comm thread, which needs a bridge (>=1 external signal); its NM would never transmit'
+					}
 				}
 			}
 			// NM ids must fit a standard 11-bit CAN id: the FDCAN backend masks
@@ -382,6 +458,35 @@ fn node_has_external(s System, n Node) bool {
 // can_bus_name: the node's first non-someip bus, or buses[0] if it has none. A segment carries
 // no NM, no telemetry and no comm thread, so every CAN-side rule must be judged against the CAN
 // bus regardless of the order the buses were declared in.
+// nm_demand_issues: why a node's nm_demand would request nothing — it needs an NM member built
+// here, on a bus with an NM cluster, demanding by a CAN signal it produces or an internal signal its
+// FB writes. Where that internal signal may live (written on one owner-core thread, not persisted)
+// is loom2v's rule, said when the node is generated (gen_nm.v nm_demand_refusal).
+fn nm_demand_issues(s System, n Node) []Issue {
+	pre := 'node "${n.name}": nm_demand "${n.nm_demand}"'
+	mut why := []string{}
+	if !n.has_nm_alloc {
+		why << 'needs `nm` — a node that is no NM member has no network to request'
+	} else if b := s.bus_by_name(can_bus_name(s, n)) {
+		if !b.has_nm_cluster {
+			why << 'needs an NM cluster on bus "${b.name}" — without one the node\'s [nm] is disabled'
+		}
+	}
+	if n.has_built && !n.built {
+		why << 'is lowered into an image built here, and nothing here builds this node (built = false)'
+	}
+	if !s.signals.any(it.name == n.nm_demand && it.producer == n.name
+		&& (s.bus_by_name(it.bus) or { Bus{} }).kind != 'someip')
+		&& !(n.nm_demand in n.view.local_signals && n.nm_demand in n.view.fb_writes) {
+		why << 'is neither a CAN [[signal]] this node produces nor a node-internal signal its FB writes — the demand is read from the cell its FB writes'
+	}
+	return why.map(Issue{
+		severity: .error
+		req:      'REQ-TOPO-004'
+		msg:      '${pre} ${it}'
+	})
+}
+
 fn can_bus_name(s System, n Node) string {
 	for bn in n.buses {
 		bus := s.bus_by_name(bn) or { continue }
@@ -390,6 +495,67 @@ fn can_bus_name(s System, n Node) string {
 		}
 	}
 	return if n.buses.len > 0 { n.buses[0] } else { '' }
+}
+
+// NmMembership: a cluster a node reports in on beside its own [nm] — its bus, its alive id there and
+// the cluster's range
+pub struct NmMembership {
+pub:
+	bus   string
+	alive u32
+	lo    u32
+	hi    u32
+}
+
+// gateway_nm_memberships: the clusters on a gateway's other CAN buses it runs an instance on
+// ([[nm_bus]], which sysgen writes from these) — the [nm] on its primary bus is its view's
+pub fn gateway_nm_memberships(s System, n Node) []NmMembership {
+	if !n.has_nm_alloc || !is_route_gateway(s, n.name) {
+		return []NmMembership{}
+	}
+	prim_name := can_bus_name(s, n)
+	prim := s.bus_by_name(prim_name) or { return []NmMembership{} }
+	if !prim.has_nm_cluster {
+		return []NmMembership{}
+	}
+	mut out := []NmMembership{}
+	for bn in n.buses {
+		if bn == prim_name {
+			continue
+		}
+		sb := s.bus_by_name(bn) or { continue }
+		if sb.kind == 'someip' || !sb.has_nm_cluster {
+			continue
+		}
+		out << NmMembership{
+			bus:   bn
+			alive: sb.nm_peers_lo + n.nm
+			lo:    sb.nm_peers_lo
+			hi:    sb.nm_peers_hi
+		}
+	}
+	return out
+}
+
+// gateway_route_bus reports whether gateway `n` carries traffic on bus `bn` — a route from or to
+// it, or a DoIP-routed node reached on it — so its comm thread opens a channel there.
+fn gateway_route_bus(s System, n Node, bn string) bool {
+	for r in s.routes {
+		if r.gateway == n.name && (r.from == bn || r.to == bn) {
+			return true
+		}
+	}
+	// a DoIP route is lowered onto the one bus routed_bus picks, the only one its channel opens on
+	for rn in n.doip_routes {
+		if t := s.node_by_name(rn) {
+			if rb := s.routed_bus(n, t) {
+				if rb.name == bn {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 fn is_route_gateway(s System, name string) bool {
@@ -1154,7 +1320,7 @@ fn check_bus_membership(s System) []Issue {
 }
 
 // EXPLICIT MEMBERSHIP (someip). CAN matches a node to a bus by shared `interface`
-// — every node literally says "can0". Each eth node has its OWN address (tcu
+// — every node literally says "can0". Each eth node has its OWN address (telem
 // 192.168.0.51, sysnode .50), so interface equality cannot express "on the same
 // segment": a someip bus is joined by NAMING it in `buses`, and the system declares
 // who is on what. What the node must then have is a local SOME/IP ENDPOINT
@@ -1852,6 +2018,18 @@ fn check_routes(s System, dissolved bool) []Issue {
 				}
 			}
 		}
+		// a forwarder carries what the gateway RECEIVES on `from`; what it sends there itself
+		// never comes back to its own channel, so it would not be forwarded
+		for sig in s.signals {
+			if sig.producer == r.gateway && sig.bus == r.from
+				&& ((r.signal != '' && sig.name == r.signal) || (r.frame != '' && sig.frame == r.frame)) {
+				issues << Issue{
+					severity: .error
+					req:      'REQ-TOPO-006'
+					msg:      'route on "${r.gateway}": "${sig.name}" on "${r.from}" is the gateway\'s own signal — a route forwards what the gateway receives, not what it sends'
+				}
+			}
+		}
 		if (r.frame == '') == (r.signal == '') {
 			issues << Issue{
 				severity: .error
@@ -2546,7 +2724,7 @@ fn carries_struct(s System, sig SysSignal) bool {
 // point-to-point: one producer, one receiver, each the other's peer for it. A segment of two is
 // the original shape (#245); a larger one is several such pairs sharing one service, each member
 // lowered with a `peer` per event whose partner is not its default one (sysnode publishes to the
-// bench beside tcu, rung 6). That is not a simplification of the model, it is what the target can
+// bench beside telem, rung 6). That is not a simplification of the model, it is what the target can
 // express.
 fn check_someip_segment(s System) []Issue {
 	mut issues := []Issue{}
@@ -2587,7 +2765,7 @@ fn check_someip_segment(s System) []Issue {
 		}
 		for n in members {
 			// A segment member MAY also sit on CAN: as a LEAF on one CAN bus (nodes/tester: an LED on
-			// compute, tcu's telemetry on tel), or as a CAN<->CAN route GATEWAY (nodes/sysnode:
+			// compute, telem's telemetry on tel), or as a CAN<->CAN route GATEWAY (nodes/sysnode:
 			// compute<->edge, plus its own events on tel). Both are lowered with both halves. What is
 			// still refused is a member on several CAN buses that routes nothing — check_dissolved_nodes
 			// refuses that shape for every node — and a route that TOUCHES the segment (check_routes):
@@ -3435,6 +3613,20 @@ fn check_composed_unlowered(s System) []Issue {
 				severity: .error
 				req:      'REQ-TOPO-005'
 				msg:      'node "${n.name}": endpoint `someip` is read by sysgen, which runs only on a dissolved system (one declaring signals, routes, frames or endpoints) — a composed segment member authors its own [someip]'
+			}
+		}
+		if n.nm_demand != '' {
+			issues << Issue{
+				severity: .error
+				req:      'REQ-TOPO-004'
+				msg:      'node "${n.name}": `nm_demand` on a [[node]] is lowered by sysgen, which runs only on a dissolved system (one declaring signals, routes, frames or endpoints) — in a composed system author [nm] demand in the node\'s ecu.toml'
+			}
+		}
+		if n.has_built {
+			issues << Issue{
+				severity: .error
+				req:      'REQ-TOPO-004'
+				msg:      'node "${n.name}": `built` is read only on a dissolved system (one declaring signals, routes, frames or endpoints) — a composed system builds every node it names'
 			}
 		}
 		if n.diag.has_logical {

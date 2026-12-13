@@ -9,12 +9,12 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 55 | 6 | 4051 | 91.7% | 94.4% |
+| 56 | 6 | 4109 | 91.8% | 94.5% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
 | bcrypto/ed25519.v | 293 | 287 | 98.0% | 99.3% |
-| bcrypto/sha512.v | 65 | 65 | 100.0% | 100.0% |
+| bcrypto/sha512.v | 66 | 66 | 100.0% | 100.0% |
 | boot/boot.v | 38 | 37 | 97.4% | 97.4% |
 | boot/bufs/bufs.v | 6 | 6 | 100.0% | 100.0% |
 | boot/link.v | 3 | 0 | 0.0% | 100.0% |
@@ -39,8 +39,8 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/isotp/addressing.v | 2 | 2 | 100.0% | 100.0% |
 | comm/isotp/isotp.v | 174 | 173 | 99.4% | 100.0% |
 | comm/nm/frame.v | 31 | 28 | 90.3% | 93.5% |
-| comm/nm/nm.v | 35 | 32 | 91.4% | 94.3% |
-| comm/nm_can/module.v | 19 | 17 | 89.5% | 89.5% |
+| comm/nm/nm.v | 36 | 33 | 91.7% | 94.4% |
+| comm/nm_can/module.v | 20 | 18 | 90.0% | 90.0% |
 | comm/nm_can/nm_can.v | 12 | 11 | 91.7% | 91.7% |
 | comm/nm_udp/nm_udp.v | 13 | 13 | 100.0% | 100.0% |
 | comm/param/param.v | 97 | 88 | 90.7% | 90.7% |
@@ -48,10 +48,10 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/shell/shell.v | 81 | 69 | 85.2% | 85.2% |
 | comm/someip/someip.v | 61 | 59 | 96.7% | 96.7% |
 | comm/telem/telem.v | 38 | 26 | 68.4% | 68.4% |
-| comm/trace/capture.v | 53 | 46 | 86.8% | 86.8% |
-| comm/trace/control.v | 36 | 36 | 100.0% | 100.0% |
-| comm/trace/module.v | 80 | 73 | 91.3% | 91.3% |
-| comm/trace/multicore.v | 31 | 28 | 90.3% | 90.3% |
+| comm/trace/capture.v | 52 | 45 | 86.5% | 86.5% |
+| comm/trace/control.v | 47 | 47 | 100.0% | 100.0% |
+| comm/trace/module.v | 87 | 80 | 92.0% | 92.0% |
+| comm/trace/multicore.v | 32 | 29 | 90.6% | 90.6% |
 | comm/trace/trace.v | 128 | 121 | 94.5% | 94.5% |
 | comm/uds/auth.v | 81 | 80 | 98.8% | 98.8% |
 | comm/uds/io_control.v | 52 | 50 | 96.2% | 96.2% |
@@ -66,11 +66,12 @@ drops below what is recorded here, and CI fails when this file is stale.
 | driver/doipnet/netx_d_freestanding.v | — | — | not built | not built |
 | driver/eth/eth.v | 7 | 0 | 0.0% | 0.0% |
 | driver/io/io.v | 13 | 12 | 92.3% | 92.3% |
-| ecu/coordinator.v | 46 | 44 | 95.7% | 95.7% |
+| ecu/coordinator.v | 38 | 36 | 94.7% | 94.7% |
 | ecu/init.v | 12 | 12 | 100.0% | 100.0% |
 | ecu/lifecycle.v | 4 | 4 | 100.0% | 100.0% |
 | ecu/link.v | 24 | 24 | 100.0% | 100.0% |
 | ecu/modes.v | 13 | 13 | 100.0% | 100.0% |
+| ecu/power/power.v | 45 | 45 | 100.0% | 100.0% |
 | loom/loom.v | 48 | 40 | 83.3% | 83.3% |
 | nvm/journal.v | 374 | 331 | 88.5% | 89.6% |
 | wdg/sentinel.v | 16 | 16 | 100.0% | 100.0% |

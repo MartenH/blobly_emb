@@ -16,8 +16,9 @@ rationale (`no-alloc.md`, `memory-protection.md`, `multicore-perf.md`,
 `communication.md`, `can-tp.md` — ISO-TP on CAN: what of ISO 15765-2 is implemented and the choices the standard leaves open — `diagnostics.md` — the fault-memory / diagnostic-server
 plan (#286–#288) — `autosar-comparison.md` — which RTE/COM
 patterns we keep, plan, or skip — `ways-of-working.md` — how many teams + a
-weekly DBC stay in sync via the signal-name contract — and `porting.md` — the
-CAN/OSAL backend seam for a new target).
+weekly DBC stay in sync via the signal-name contract — `porting.md` — the
+board layer and the CAN/OSAL backend seam for a new target — and `s32k358.md` — the
+FRDM-A-S32K358, its J-Link and its bench results).
 
 ## Layout
 
@@ -59,12 +60,19 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — emitted 
         block length lowered to it, REQ-CAN-TP-025 — and a request up to its node's ([[doip.route]]
         max_message; longer is NACK 0x04), REQ-CAN-TP-023, sent at its node's frame length ([[doip.route]]
         tx_dl, REQ-CAN-TP-026); docs/net.md)
-driver/ driver port: can — SocketCAN (host) / ST FDCAN HAL / AUTOSAR CanIf (CDD); see docs/porting.md
+driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boards') / ST FDCAN HAL /
+        AUTOSAR CanIf (CDD); see docs/porting.md
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP)
+boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
+        and clocks. Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
+        S32K358, bare metal so far, J-Link through scripts/jlink.sh: docs/s32k358.md); common/ holds
+        what they share (startup.c, the ThreadX glue, board.h)
 ecu/    the ECU lifecycle: modes (`decide`, the one rule), init order, and across cores the ECU
         manager's `Coordinator`, each core's `Participant` and the link between them (link.v:
         lanes, MemLink) — on the H755 its cells are in SRAM4 (docs/xcore.md "The lifecycle");
-        start, sleep and reset end to end, built and planned: docs/lifecycle.md
+        start, sleep and reset end to end, built and planned: docs/lifecycle.md; what wakes the
+        whole car and when it sleeps (a draft): docs/vehicle-power.md, whose power-mode machine
+        is ecu/power
 tools/  BUILD-TIME only (heap OK): dbc2cfg, cfg2v, loom2v, sigmap, benches, candb
 cmd/    backend harness (threadx_demo)
 ```
@@ -93,8 +101,11 @@ subnet.v), which is how `system_full`'s bench network (192.168.77.0/24) is ONE v
 environment variable `BLOB_NET_SUBNET` replaces it per bench, the images that carry an address
 record it (`net_sign` in `tools/tools.mk`), and sysgen writes the result to `gen-net.env`, which the
 bench scripts read instead of keeping a copy (docs/net.md "Moving the bench network"). A node on
-the segment that speaks no SOME/IP (system_full's OTA gateway) is a plain IP host, `someip = false`
-on its endpoint: an address that moves with the rest, no port, nothing lowered (docs/multi-node.md).
+the segment that speaks no SOME/IP (system_full's connected unit, `tcu`) is a plain IP host,
+`someip = false` on its endpoint: an address that moves with the rest, no port, nothing lowered for
+the segment (docs/multi-node.md). A node built elsewhere says `built = false` on its `[[node]]`
+(the tester, the chassis, `tcu`); that is what lets it hold an `nm` allocation — checked for range and
+uniqueness and lowered into its gen file, with no runtime here (`tcu` on compute, its NM blobly_gw's).
 
 ## Build & test
 
@@ -111,9 +122,11 @@ make bench                                  # IOC transport + Loom dispatch benc
 ```
 
 **The vector tables are checked against the silicon** (#360): `tools/vectab/vectab_test.v` reads
-each part's `IRQn_Type` enum from its CMSIS header and requires every vector table a `board.mk`
-links (`boards/common/vectors_h72x.S`, `vectors_h75x.S`, the bare `startup.c`) to span the part's
-full range, each handler at IRQn + 16. It needs `make deps-cmsis` before `v test tools`.
+each part's `IRQn_Type` enum from its device header (ST's CMSIS header for an STM32H7, hal_nxp's
+`S32K358_COMMON.h` for the S32K358) and requires every vector table a `board.mk` links
+(`boards/common/vectors_h72x.S`, `vectors_h75x.S`, the bare `startup.c`) to span the part's full
+range, each handler at IRQn + 16. It needs `make deps-cmsis` before `v test tools`; deps-cmsis
+fetches the NXP headers too (`make deps-s32k3`, pinned, sparse).
 
 **A Makefile never runs a repo tool with `v run`** (#313, #333): `v run` names its binary after
 the tool's SOURCE path and deletes it on exit, so a `make -j` over a system's nodes, or two
@@ -138,7 +151,7 @@ prerequisites (no record, remade), `$(call v_sign,$(BUILD)/app.c,$(TRANSPILE_FLA
 version, the rule's flags with its defines, `$(VFLAGS)`: a signature rewritten only when it changes,
 as `tool_sig` is for tools), V run with exactly `$(TRANSPILE_FLAGS)` and `$(call v_dump,$@)`, `$(call v_deps,$@)` after it (a failed record removes
 the C), `-include $(BUILD)/app.c.d` (`tools.mk`, `scripts/vdeps.sh`, the writer `build_tool.sh`
-shares) — never a hand list of module directories; `scripts/app_deps_check.sh` (CI cross job) pins
+shares) — never a hand list of module directories; `scripts/app_deps_check.sh` (CI cross job, on a PR only when it touches a Makefile, a `.mk` or these scripts; on every push to main) pins
 the rule's shape, that `tools.mk` is included before it, and asks make each way it can go stale
 (a module, the recording rule, a missing record, another define).
 And for what the C COMPILER reads (#375): every rule that runs it — an image's ELF, an `app.o`, a
@@ -253,9 +266,24 @@ Note the
 host still fills absent manifest frame rows with 0x7E2..0x7E6 defaults (#252 item 2), so "no rows"
 does not yet read as "no trace" on the blobly_net side.
 
-**Also gated now:** the STM32H7 cross builds — **every image, ThreadX and NetX Duo included** —
-in their own CI job: apt's `gcc-arm-none-eabi` plus `make deps` (all three sources, about ten
-seconds of cloning), then 16 images in a few minutes — 13 applications and the bootloaders of the three `[boot]` nodes (the loop visits 15 directories: `system_full/` and `system_io/` build their nodes). Two passes, generate-then-build: a
+**The manifest carries an identity the image reports** (REQ-TRACE-012): loom2v hashes the
+manifest's rows (FNV-1a 32, `manifest_ident`), writes it as the `ident,0x…,-` row at the head of
+`# trace frames`, and bakes it with the `# fb.handlers` row count into every trace runner
+(`set_ident` after the `TraceModule` init, all five shapes); `op_ident` (8) is answered by the
+module from any core mask, never by a ring. A manifest is a build artifact like the ELF: one
+generated before the image it is read with names lanes by the old numbering (domain after #434
+read "handler 3..32"), and only this makes that visible. `trace_ident_test.v` holds every
+committed trace example's manifest, ident row and runner to the same value.
+
+**Also gated now:** the cross builds, the STM32H7 boards' and the S32K358's — **every image, ThreadX
+and NetX Duo included** — in their own CI job (still named `cross • bare-metal STM32H7 images`,
+since branch protection requires that name): apt's `gcc-arm-none-eabi` plus `make deps` (its
+sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 18 images in
+a few minutes (16 STM32H7, 2 S32K358) — 15 applications and the bootloaders of the three `[boot]`
+nodes (the loop visits 17 directories: `system_full/` and `system_io/` build their nodes). An
+S32K358 image also goes through `scripts/check_exclusives.sh` (no LDREX/STREX/CLREX: the part does
+not support them), and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
+Two passes, generate-then-build: a
 satellite image like `h755_m4_app` has no `gen` target because its OWNER's generation writes the
 `xcore_gen.h` it includes, so a from-clean build in directory order reaches it first and fails. Each one ends in
 **`scripts/lint_vinit.sh`**, which the example Makefiles invoke and which can only run on the
@@ -314,8 +342,8 @@ journal sectors 6 + 7, `boards/h735dk/bootmap.h`), its journal holding the 0x27 
 every node that performs 0x27 (or 0x29, whose failed proofs it counts too) declares `[nvm]` (docs/diagnostics.md §3.1); a bench H735 whose boot
 predates that map needs `make flash` (boot included) and sectors 6 + 7 erased once.
 
-**CI pins the V compiler, and it is V3**: the commit in `.v-version` (today master `5f7d4d0`, the newest
-commit with a vc bootstrap generated from it once vlang/v#30964 and #30972 had merged; vlang/v#30552,
+**CI pins the V compiler, and it is V3**: the commit in `.v-version` (today master `26dcf9e`, the V that
+MartenH/v-imgui is pinned to, with a vc bootstrap built with it; vlang/v#30552,
 in every pin since `0535623`, leaves the errno accessor to a `-target-libc-headers` target, where
 every master commit since vlang/v#30215 had declared it beside newlib's `int *` and none built the
 firmware), built from source with
@@ -329,7 +357,7 @@ Source builds broke before (2026-09-08,
 master's own `unknown module builder`) because `make` cloned vc's default branch; with the
 bootstrap pinned and `make local=1` nothing moves under it. Bump both pins together, here and in
 blobly_net, and re-run the
-full local gate on the new compiler — the host suite AND the 16 cross images. Run the host suite with
+full local gate on the new compiler — the host suite AND the 18 cross images. Run the host suite with
 `make unit`: V3's test runner allows one parallel job per 8 GB, three on a 32 GB machine, while a
 compile here peaks near 1 GB, so `make unit` sets `VJOBS` to the core count (CI sets 4). Your local V does
 **not** have to match the pin, but it usually explains a local/CI disagreement — `make v-pin`
@@ -376,7 +404,7 @@ Makefile above them, so the old glob never reached them. Each script flashes its
 asserting over SWD, so running the group reflashes whatever is attached; a script exits 2 (SKIP)
 when its board is absent, so a partial bench still passes for what IS present.
 
-Know four things before running it on the bench:
+Know five things before running it on the bench:
 
 - **`examples/system_full/nodes/domain` flashes TWO banks** — on the CM7's, its bootloader at
   `0x08000000` and the factory app image at `0x08020000` (`make flash` = boot-flash); its CM4
@@ -392,11 +420,19 @@ Know four things before running it on the bench:
   `BLOB_H735_SERIAL` (an H735 and an H723 report the same chip id). It always flashes and reads
   its frozen trace ring straight out of RAM — the ring arms at boot and the overrun trigger
   freezes it, so it needs only st-flash, no CAN and no OpenOCD.
-- **`system_full/nodes/tcu` flashes only given `BLOB_TCU_SERIAL`** — a tcu-specific variable,
+- **`system_full/nodes/telem` flashes only given `BLOB_TELEM_SERIAL`** — a telem-specific variable,
   because the bench H723 is usually **zone_a**'s board and `make hwtest` passes `--flash` to every
   script; without it the script skips. Set it, and reflash zone_a afterwards for a CAN bench. It
   probes over UDP from the Windows host (powershell.exe, an Ethernet link — the H723's RJ45 must
   be on the LAN), binding the tester's port and sending first.
+- **`examples/s32k358_can` and `examples/s32k358_app` flash the FRDM-A-S32K358 only given
+  `BLOB_S32K358_SERIAL`** (the J-Link's S/N, decimal), through `scripts/jlink.sh` alone. Each skips
+  when the variable is unset, when that J-Link is not on USB, or when the chip does not read part
+  358. That part check is itself a J-Link session running SEGGER's S32K3 script, not yet known to
+  be harmless to another board, so never set the variable to a probe wired to anything else. Each
+  overwrites the factory image at 0x00400000; `docs/s32k358.md` says how to restore it. Their bus
+  checks (`test/can_bench.sh`, `test/bus_bench.sh`) are separate scripts, run by hand with J15 on
+  the adapter `BLOB_S32K358_CAN` names; `make hwtest` runs only the SWD ones.
 
 The two H755 scripts need no CAN adapter, but they need DIFFERENT SWD tooling, so install both:
 
@@ -407,10 +443,38 @@ The two H755 scripts need no CAN adapter, but they need DIFFERENT SWD tooling, s
   DMA1 registers and the IOC cells. A missing OpenOCD fails that half of `make hwtest` with nothing
   to do with the board.
 
+The S32K358 needs a third tool: a SEGGER **J-Link** (`JLinkExe`, `JLinkGDBServerCLExe`; V10.10a on
+the bench), never st-flash, and only through `scripts/jlink.sh`. `docs/s32k358.md` has the detail
+and the sources:
+
+- **`BLOB_S32K358_SERIAL`** names the probe on every call, because it moves between boards.
+- **JP11 out**, the J-Link on J9 through SEGGER's 19-pin adapter. Fitted, JP11 powers the board's
+  OpenSDA, which holds the SWD lines, and the debug port does not answer at all.
+- **usbipd with `--auto-attach`**, left running (`usbipd.exe attach --wsl --busid <id>
+  --auto-attach`). A J-Link firmware update re-enumerates the probe, and without it Windows keeps
+  the probe and the update fails.
+- **A default connect writes RAM**: SEGGER's S32K3 script fills ECC RAM with 0xDEADBEEF (32 KB of
+  ITCM, 32 KB of DTCM, 16 KB at 0x20400000) and halts the core. An image keeps nothing there, and
+  jlink.sh's `probe`, `read` and `mem` attach instead (`ForceAttachTarget=1`: no halt, no fill;
+  `SetRestartOnClose = 0`: a halted core stays halted when the session closes).
+- **What it refuses** (exit 2, before the probe is touched): anything but an ARM ELF, a segment
+  outside board.mk's `JLINK_FLASH_RANGE` (code-flash block 0), an image without its IVT, flash or
+  reset through a core other than CM7_0. UTEST is one-time programmable and J-Link has programmed
+  it since V8.28; the SBAF/HSE firmware lies above block 0. There is no erase command. It trusts no
+  exit status alone: a session passes only on its log.
+- **The DWT counts only while a J-Link is attached.** J-Link writes DEMCR 0 when a session ends,
+  so TRCENA is clear and CYCCNT stops (reading 0 to the image) until the next connect resumes it
+  (seen on the bench). So the board's `board_now_us()` runs on STM_0, on the 16 MHz crystal, not
+  on CYCCNT; anything timed from CYCCNT on this board (trace_hooks.c, the shell's `bmc`) is wrong
+  once the probe lets go.
+- **One session at a time.** Every jlink.sh call holds a per-probe lock, but two sessions'
+  scripts still interleave their calls: never drive the J-Link from two sessions at once, as
+  with st-flash.
+
 Plain **`v test .` at the repo root looks broken** — it walks into `.claude/worktrees/` and runs
 duplicate copies of every example e2e test concurrently. Test the real tree instead
 (`make deps-cmsis && v -cc cc -nocache -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples`), which is
-what CI does.
+what CI does. deps-cmsis brings hal_nxp's S32K358 headers too, which `tools/vectab` reads.
 
 ### Commit identity (enforced)
 

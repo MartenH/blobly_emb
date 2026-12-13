@@ -22,7 +22,7 @@ fn tel_system(subnet string) System {
 				host_raw:     50
 			},
 			Node{
-				name:         'tcu'
+				name:         'telem'
 				buses:        ['tel']
 				has_endpoint: true
 				has_host:     true
@@ -112,7 +112,7 @@ fn test_what_cannot_be_resolved_is_said_once() {
 		match i {
 			0 { b.nodes[1].has_address = true }
 			1 { b.nodes[1] = Node{
-					name:         'tcu'
+					name:         'telem'
 					buses:        ['tel']
 					has_endpoint: true
 					has_address:  true
@@ -147,7 +147,7 @@ fn test_a_subnet_no_member_reads_is_refused() {
 fn with_ip_host() System {
 	mut s := tel_system('192.168.77.0/24')
 	s.nodes << Node{
-		name:         'ota_gw'
+		name:         'tcu'
 		buses:        ['tel']
 		has_endpoint: true
 		has_host:     true

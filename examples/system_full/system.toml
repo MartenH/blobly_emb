@@ -14,7 +14,8 @@ dbc       = "compute.dbc"
 # Network management cluster on the compute bus: the domain node persists DriveMode ([nvm]),
 # and the NM prepare-bus-sleep edge is the flush/mark-clean quiet point (docs/nvm.md). Enabling
 # NM here gives every compute-bus node a coordinated sleep/wake + the NvM shutdown choreography.
-# Alive ids = 0x500 + node (sysnode 0x511, domain 0x512) — clear of the app/telemetry/shell ids.
+# Alive ids = 0x500 + node (sysnode 0x511, domain 0x512, tcu 0x514) — clear of the app/telemetry/shell
+# ids.
 [bus.compute.nm]
 peers        = [0x500, 0x53F]
 msg_cycle_ms = 1000
@@ -26,6 +27,14 @@ fd        = true
 bitrate   = 500000
 dbc       = "edge.dbc"
 
+# ... and on the edge bus: zone_a and the gateway's second NM instance (sysnode's [[nm_bus]]) report
+# in there, alive = 0x500 + node (sysnode 0x511, zone_a 0x513), so each edge node's NM frame says it
+# is alive, as compute's do.
+[bus.edge.nm]
+peers        = [0x500, 0x53F]
+msg_cycle_ms = 1000
+timeout_ms   = 3000
+
 # The telematics segment: SOME/IP over Ethernet. Its contract is a SERVICE (id + interface
 # version) the way a CAN bus's is a DBC, and — because there is no DBC — the EVENTS are declared
 # here too, as [[frame]]s further down (#245). Members answer at their own addresses, so each
@@ -33,7 +42,7 @@ dbc       = "edge.dbc"
 # segment's network and each member gives only its `host` number: the bench network is this one
 # value, and BLOB_NET_SUBNET=<network>/<prefix> moves the whole system onto another without
 # editing this file (docs/net.md "Moving the bench network"). Rebuild and reflash after a change:
-# the addresses are compiled into the images, the tester's too (tcu sends to it).
+# the addresses are compiled into the images, the tester's too (telem sends to it).
 [bus.tel]
 kind    = "someip"
 service = 0x0100
@@ -140,6 +149,60 @@ bus      = "edge"
 frame    = "SteeringFrame"
 cycle_ms = 50
 
+# RemoteRequest: a remote service the car's connected unit (tcu) asks the domain for — today the
+# one request is "find my car", which flashes the headlights. The value is a token: 0 is no
+# request, and a nonzero value differing from the last one heard is a new request, so a frame
+# repeated every cycle asks once, and a sender that stops leaves nothing in progress.
+[[signal]]
+name     = "RemoteRequest"
+fields   = { token = "u32" }
+producer = "tcu"
+bus      = "compute"
+frame    = "RemoteRequestFrame"
+cycle_ms = 100
+
+# PowerMode: the car's power mode as the power master (sysnode) decides it (docs/vehicle-power.md):
+# 0 ParkedSleep, 1 ParkedAwake, 2 Comfort, 3 Ignition, 4 Driving. Its start value is ParkedAwake,
+# the mode at power-on.
+[[signal]]
+name     = "PowerMode"
+fields   = { mode = "u32" }
+producer = "sysnode"
+bus      = "compute"
+frame    = "PowerModeFrame"
+cycle_ms = 100
+
+# PowerInput: the bench stand-in for the power master's inputs that have no hardware
+# (docs/vehicle-power.md): a request in bits 0..7 (1 open, 2 lock, 3 push, 4 plug, 5 pull, 6 move,
+# 7 stop) and a count in bits 8..31; a new count is one request. No cycle_ms and no
+# GenMsgCycleTime: a test sends it, a simulated tester stays silent.
+[[signal]]
+name     = "PowerInput"
+fields   = { request = "u32" }
+producer = "tester"
+bus      = "compute"
+frame    = "PowerInputFrame"
+
+# PowerModeE: the same mode on edge, which sysnode sends itself: the mode must reach edge while
+# compute sleeps, which a route from compute cannot do.
+[[signal]]
+name     = "PowerModeE"
+fields   = { mode = "u32" }
+producer = "sysnode"
+bus      = "edge"
+frame    = "PowerModeFrame_E"
+cycle_ms = 100
+
+# HeadlightState: the headlamp as zone_a drives it (LD1, PB0) — 1 lit, 0 dark. Routed back to
+# compute, where the connected unit reads a request's result off the lamp, not off the command.
+[[signal]]
+name     = "HeadlightState"
+fields   = { on = "u32" }
+producer = "zone_a"
+bus      = "edge"
+frame    = "HeadlightStateFrame"
+cycle_ms = 100
+
 # SafetyCmd: a protected command the chassis node sends zone_a on edge — the received-signal checks
 # on a ThreadX target (docs/diagnostics.md §3.2). SafetyCmdFrame carries AUTOSAR E2E Profile 1 (Data
 # ID 0x55, CRC byte 2, counter byte 3) and its receiver's 300 ms sender-loss timeout, all in edge.dbc
@@ -231,6 +294,12 @@ signal  = "SteeringAngle"
 from    = "edge"
 to      = "compute"
 
+[[route]]
+gateway = "sysnode"
+signal  = "HeadlightState"
+from    = "edge"
+to      = "compute"
+
 
 # --- The telematics segment's signals + the events that carry them (#245) ---
 # Byte for byte as examples/host_someip: load u8@0, ticks u32@1 LE, wraps u16@5,
@@ -239,21 +308,21 @@ to      = "compute"
 [[signal]]
 name   = "BenchLoad"
 fields = { load = "u8" }
-producer = "tcu"
+producer = "telem"
 bus    = "tel"
 frame  = "BenchTelem"
 
 [[signal]]
 name   = "BenchTicks"
 fields = { wraps = "u16", ticks = "u32" }
-producer = "tcu"
+producer = "telem"
 bus    = "tel"
 frame  = "BenchTelem"
 
 [[signal]]
 name   = "EchoVal"
 fields = { level = "u8" }
-producer = "tcu"
+producer = "telem"
 bus    = "tel"
 frame  = "BenchEcho"
 
@@ -288,13 +357,13 @@ tx      = { mode = "event", min_delay_ms = 30 }
 
 # the PROTECTED rx path (REQ-E2E-002 on the SOME/IP receive path, #299): the bench sends a level
 # behind an AUTOSAR E2E Profile 1 trailer (Data ID 0x22, counter@1, CRC@2) with its own 500 ms
-# sender-loss timeout, and tcu reports what it received AND the receive status back on
+# sender-loss timeout, and telem reports what it received AND the receive status back on
 # BenchSafeStatus — level@0, missed u16@1, verdict@3 (an event's fields are laid out by name) —
 # so the bench reads E2E's verdict (ok 1 / timeout 2 / integrity 3) and the frames the sequence
-# showed missing off the wire. The receiver's `status` and `lost` are the bridge's, added to tcu's
+# showed missing off the wire. The receiver's `status` and `lost` are the bridge's, added to telem's
 # copy of LampCmdSafe by sysgen; only `level` is on the wire. SafeStatus names them differently
 # because `status`/`lost` in system.toml mean that bridge-filled metadata, never a payload field.
-# The byte offsets follow from the field NAMES (sorted), and test/tcu_e2e.lua decodes them at fixed
+# The byte offsets follow from the field NAMES (sorted), and test/telem_e2e.lua decodes them at fixed
 # offsets: renaming a field moves its bytes, which test/tel_layout_test.v catches.
 [[signal]]
 name   = "LampCmdSafe"
@@ -306,7 +375,7 @@ frame  = "BenchCmdSafe"
 [[signal]]
 name   = "SafeStatus"
 fields = { level = "u8", verdict = "u8", missed = "u16" }
-producer = "tcu"
+producer = "telem"
 bus    = "tel"
 frame  = "BenchSafeStatus"
 
@@ -325,7 +394,7 @@ signals = ["SafeStatus"]
 tx      = { mode = "event", min_delay_ms = 30 }
 
 # GwUptime: sysnode's own event on the telematics segment (ROADMAP rung 6). The gateway is a
-# member of tel beside tcu — its endpoint below is its one network identity, which its DoIP
+# member of tel beside telem — its endpoint below is its one network identity, which its DoIP
 # server answers at too — and it publishes how long it has been up, once a second, to the
 # bench tool. The segment now has three members, so each EVENT is the point-to-point unit: one
 # producer, one receiver (the one whose FB reads it), and the lowering gives the tester a `peer`
@@ -361,27 +430,34 @@ tx      = { mode = "cyclic", cycle_ms = 1000 }
 # answers come back from that address. A tester reaches it only once it holds sysnode's own unlock
 # (route_level, default 1 — REQ-NET-020): over IP, reachability alone changes nothing behind the
 # gateway either.
+# `nm_demand`: sysnode is the power master (docs/vehicle-power.md) — it requests compute and edge
+# while PowerMode is not ParkedSleep, and releases both once it is.
 [[node]]
 name     = "sysnode"
 ecu      = "nodes/sysnode/ecu.toml"
 buses    = ["compute", "edge", "tel"]
 nm       = 0x11
+nm_demand = "PowerMode"
 diag     = { req = 0x7A0, rsp = 0x7A8 }
 trace    = 1
 endpoint = { host = 50, port = 30490 }
 doip     = { logical = 0x07A0, testers = [0x0E00], routes = ["zone_a"], allow_bench_key = true }
 
+# `nm_demand`: domain, the powertrain node, requests compute in Ignition and Driving, by the mode it
+# receives (docs/vehicle-power.md, table B); zone_a below, the access node, requests edge in Comfort,
+# Ignition and Driving. Neither requests its network from boot.
 [[node]]
 name  = "domain"
 ecu   = "nodes/domain/ecu.toml"
 buses = ["compute"]
 nm    = 0x12
+nm_demand = "NmDemand"
 diag  = { req = 0x7B0, rsp = 0x7B8 }
 trace = 2
 
-# The tester: ONE host node on BOTH buses, never built (blobly_net stands in for it). No nm: not
-# an NM node. On compute it produces HostLedLevel; on the tel segment it is tcu's peer — which is
-# what makes tcu's telemetry RECEIVED by somebody (REQ-TOPO-001) and gives tcu an endpoint to be
+# The tester: ONE host node on BOTH buses, never built (blobly_net stands in for it, `built =
+# false`). No nm: not an NM node. On compute it produces HostLedLevel, and DynCmd and PowerInput when a test sends them; on the tel segment it is telem's peer — which is
+# what makes telem's telemetry RECEIVED by somebody (REQ-TOPO-001) and gives telem an endpoint to be
 # reciprocal with, instead of the model special-casing something that lives off-system. It also
 # receives sysnode's GwStatus, so it is the one member with two partners on tel. It is a
 # LEAF on both, not a gateway: nothing routes between CAN and SOME/IP (that needs a translating
@@ -390,6 +466,7 @@ trace = 2
 name     = "tester"
 ecu      = "nodes/tester/ecu.toml"
 buses    = ["compute", "tel"]
+built    = false
 diag     = { req = 0x7D0, rsp = 0x7D8 }
 endpoint = { host = 190, port = 30491 }
 
@@ -400,36 +477,44 @@ name  = "zone_a"
 ecu   = "nodes/zone_a/ecu.toml"
 buses = ["edge"]
 nm    = 0x13
+nm_demand = "NmDemand"
 diag  = { req = 0x7C0, rsp = 0x7C8, logical = 0x07C0 }
 trace = 3
 
 # chassis: an edge-bus ECU that is not on the bench — a declaration only (nodes/chassis/ecu.toml),
 # nothing is built; blobly_net restbus-simulates it (test/rx_faults.blobnet), as it does the tester
-# on compute, and breaks its frames on purpose to exercise zone_a's receive checks. No `nm`: edge
-# runs no NM cluster.
+# on compute, and breaks its frames on purpose to exercise zone_a's receive checks. No `nm`: a
+# declaration only, so not a member of edge's NM cluster.
 [[node]]
 name  = "chassis"
 ecu   = "nodes/chassis/ecu.toml"
 buses = ["edge"]
+built = false
 
-# The telematics node: SOME/IP-over-Ethernet (#244, #245). No `nm` (not an NM cluster member)
+# The telemetry node: SOME/IP-over-Ethernet (#244, #245). No `nm` (not an NM cluster member)
 # and no `trace` (its observability is the eth rung's). Its endpoint is its identity on the
 # segment — the address it answers at, and the port it listens on.
 [[node]]
-name     = "tcu"
-ecu      = "nodes/tcu/ecu.toml"
+name     = "telem"
+ecu      = "nodes/telem/ecu.toml"
 buses    = ["tel"]
 endpoint = { host = 51, port = 30490 }
 
-# The OTA gateway: a Linux box of its own (blobly_gw, an STM32MP257F-DK) — a declaration only
-# (nodes/ota_gw/ecu.toml), nothing is built here. It is on the bench network but speaks no SOME/IP:
-# a DoIP tester to sysnode and an HTTP client of its backend, so `someip = false` makes it a plain
-# IP host on tel — no port, no events, no [someip] lowered. Declaring it puts its address where
-# every other one is: host 52 of the segment's subnet, moved by BLOB_NET_SUBNET with the rest, and
-# OTA_GW_ADDR in gen-net.env, which blobly_gw's scripts read. Its CAN tester side (on compute) is
-# not declared.
+# The car's connected unit, the TCU: a Linux box of its own (blobly_gw, an STM32MP257F-DK) that
+# updates every node's software and offers the car's remote services — a declaration only
+# (nodes/tcu/ecu.toml, `built = false`), nothing is built here. It sits on two buses as a leaf on
+# each, routing nothing between them:
+#   - tel, where it speaks no SOME/IP: a DoIP tester to sysnode and an HTTP client of its backend,
+#     so `someip = false` makes it a plain IP host — no port, no events, no [someip] lowered. Its
+#     address is where every other one is: host 52 of the segment's subnet, moved by
+#     BLOB_NET_SUBNET with the rest, and TCU_ADDR in gen-net.env, which blobly_gw's scripts read.
+#   - compute, where it is an NM node (alive 0x514: it wakes the bus for a remote request) and
+#     sends RemoteRequest to the domain and reads back HeadlightState, the lamp zone_a drives.
+#     Its NM runs in blobly_gw; `built = false` is what lets a non-ThreadX node hold an `nm` here.
 [[node]]
-name     = "ota_gw"
-ecu      = "nodes/ota_gw/ecu.toml"
-buses    = ["tel"]
+name     = "tcu"
+ecu      = "nodes/tcu/ecu.toml"
+buses    = ["compute", "tel"]
+nm       = 0x14
+built    = false
 endpoint = { host = 52, someip = false }

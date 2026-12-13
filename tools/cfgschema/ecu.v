@@ -16,6 +16,7 @@ fn ecu_schema() Schema {
 				sub('trace', .tbl, 'trace').doc('the trace ring and its dump protocol (docs/telemetry.md)'),
 				sub('shell', .tbl, 'shell').doc('the command shell over CAN or SOME/IP'),
 				sub('nm', .tbl, 'nm').doc("network management: the module's endpoint bindings and timings"),
+				sub('nm_bus', .arr, 'nm_bus').doc("a gateway's NM instance on another of its CAN buses' clusters"),
 				sub('nvm', .tbl, 'nvm').doc('the NvM journal: persisted signals and its wear check (docs/nvm.md)'),
 				sub('target', .tbl, 'target').doc('what the node is built for: host (absent), bare metal or ThreadX'),
 				sub('someip', .tbl, 'someip').doc('the SOME/IP service identity and static endpoints (docs/someip.md)'),
@@ -117,6 +118,7 @@ fn ecu_schema() Schema {
 				k('node', .int).range(0, 255).doc("this ECU's NM source node id (required when NM is generated)"),
 				k('pn', .int).d('0').doc('the partial networks this node requests (bitmask)'),
 				k('request', .boolean).d('true').doc('request the bus from boot'),
+				k('demand', .str).doc('a CAN signal an FB of this node sends: while its value is not 0 (or before its first publish) every NM instance of the node is requested; replaces the boot request'),
 				k('msg_cycle_ms', .int).d('100').doc('the NM message period while awake (ms)'),
 				k('timeout_ms', .int).d('300').doc('the NM timeout (ms)'),
 				k('repeat_ms', .int).d('200').doc('the repeat-message phase after a wake (ms)'),
@@ -125,6 +127,17 @@ fn ecu_schema() Schema {
 				k('peers', .id_range).d('[0x500, 0x53F]').doc("[lo, hi] — the cluster's NM frame ids"),
 			]
 		},
+		tbl('nm_bus', '[[nm_bus]]', "A gateway's NM instance on another of its route buses, beside [nm]'s on the telemetry bus: [nm].node in that bus's cluster, its frames read and sent on that bus. Needs [nm]. A routed DoIP exchange on the bus holds it awake.", [
+			req('bus', .str).doc('the route bus ([bus.<name>]) the instance runs on; not the telemetry bus'),
+			k('pn', .int).d('0').doc('the partial networks this node requests there (bitmask)'),
+			k('request', .boolean).d('true').doc('request that bus from boot'),
+			k('msg_cycle_ms', .int).d('100').doc('the NM message period while awake (ms)'),
+			k('timeout_ms', .int).d('300').doc('the NM timeout (ms)'),
+			k('repeat_ms', .int).d('200').doc('the repeat-message phase after a wake (ms)'),
+			k('wait_sleep_ms', .int).d('150').doc('the prepare-bus-sleep wait (ms)'),
+			k('alive', .id).doc("this node's NM frame id there (an id: a DBC name is refused); default peers lo + [nm].node"),
+			k('peers', .id_range).d('[0x500, 0x53F]').doc("[lo, hi] — that cluster's NM frame ids"),
+		]),
 		tbl('nm_net', '[nm.*]', "The LEGACY per-network NM block (cfg2v's gen.nm_<bus>_* constants), beside the module bindings of [nm].", [
 			k('node_id', .int).d('0').doc('the source node id'),
 			k('tx_id', .int).d('0').doc("this node's NM tx id"),
@@ -209,7 +222,7 @@ fn ecu_schema() Schema {
 			k('from', .str).doc('the producer: a partition, thread, bus or "io"; left out, the partition of the fb that writes it (REQ-INV-007)'),
 			k('to', .str).doc('the consumer: a partition, thread, bus or "io"; left out, the partition of an fb that reads it (REQ-INV-007)'),
 			k('transport', .str).d('"double"').one_of(['double', 'triple', 'seqlock', 'dma', 'hw_sem',
-				'mailbox']).doc('the IOC buffer between partitions (derived for io signals); the hardware ones are target backends, double on host'),
+				'mailbox']).doc('the IOC buffer between partitions on host (derived for io signals); dma, hw_sem and mailbox have no backend and build as double. On target every cross-thread cell is the triple buffer, xioc across cores'),
 			k('persist', .str).one_of(['now', 'shutdown']).doc('keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md)'),
 			k('nvm_id', .int).d('0').range(0, 0xFFFE).doc('pins the NvM record id (0 = derived; only to resolve a reported collision)'),
 		]),
@@ -271,6 +284,7 @@ fn ecu_schema() Schema {
 		]),
 		tbl('display', '[display]', 'A local screen: one more ThreadX thread (boards/<board>/display.c, docs/display.md).', [
 			req('ui', .str).doc("the node's screen (ui_create, ui_update): a C file relative to the node"),
+			k('reads', .str_arr).d('[]').doc('the signals the screen reads, each through an IOC cell of its own: a signal of one field (bool, u8, u16 or u32) that FBs on one thread of the image write'),
 		]),
 		tbl('boot', '[boot]', 'The node runs behind the bootloader (docs/bootloader.md).', [
 			req('image_key', .str).doc('the image-signing PUBLIC key, 64 hex (Ed25519)'),

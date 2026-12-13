@@ -1,12 +1,12 @@
--- Bench suite for tcu's E2E-protected SOME/IP receive path (REQ-E2E-002 on eth, emb #299), driven
--- by blobly_net over the LAN — tcu (the NUCLEO-H723) at TCU_ADDR, this host at the bench
--- tester's endpoint TESTER_ADDR:TESTER_PORT, tcu's peer (it accepts and answers only that
+-- Bench suite for telem's E2E-protected SOME/IP receive path (REQ-E2E-002 on eth, emb #299), driven
+-- by blobly_net over the LAN — telem (the NUCLEO-H723) at TELEM_ADDR, this host at the bench
+-- tester's endpoint TESTER_ADDR:TESTER_PORT, telem's peer (it accepts and answers only that
 -- endpoint). The addresses are sysgen's gen-net.env beside system.toml — the last generation's
 -- (the segment subnet, or BLOB_NET_SUBNET), which the flashed images must match; `make -C
 -- examples/system_full gen` writes it:
 --
 --   BLOBLY_NET=/path/to/blobly_net; v -enable-globals \
---     run $BLOBLY_NET/cmd/script/run.v examples/system_full/test/tcu_e2e.lua
+--     run $BLOBLY_NET/cmd/script/run.v examples/system_full/test/telem_e2e.lua
 --
 -- Give the board ~15 s after a flash or reset: NetX and the PHY link come up first, and a run
 -- before that hears nothing at all. The first leg SENDS before anything listens, which a WSL
@@ -30,7 +30,7 @@ local function net_env()
   return env
 end
 local net = net_env()
-local to = net.TCU_ADDR .. ":" .. net.TCU_PORT
+local to = assert(net.TELEM_ADDR, "no TELEM_ADDR in gen-net.env, regenerate it: make -C examples/system_full gen") .. ":" .. net.TELEM_PORT
 local ctr = 0
 local function safe(level, corrupt, skip)
   ctr = (ctr + 1 + (skip or 0)) % 15

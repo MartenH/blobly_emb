@@ -2,7 +2,7 @@ module main
 
 // The tel segment's E2E command / status pair, as BOTH ends lower it from system.toml. An event's
 // payload is laid out by ecumodel.eth_layouts — signals in list order, fields NAME-SORTED — so
-// renaming a SafeStatus field moves its bytes. tcu_e2e.lua decodes BenchSafeStatus and builds
+// renaming a SafeStatus field moves its bytes. telem_e2e.lua decodes BenchSafeStatus and builds
 // BenchCmdSafe at fixed offsets; this pins those offsets to what the generator derives from the
 // committed system.toml, so a rename fails here and not on the bench.
 import os
@@ -40,13 +40,13 @@ fn cells(layout []ecumodel.EthLayoutCell, frame string) []Cell {
 	})
 }
 
-// what tcu_e2e.lua reads: level byte 1, missed bytes 2..3 (LE), verdict byte 4 (Lua is 1-based)
+// what telem_e2e.lua reads: level byte 1, missed bytes 2..3 (LE), verdict byte 4 (Lua is 1-based)
 const safe_status = [Cell{'level', 0, 1}, Cell{'missed', 1, 2}, Cell{'verdict', 3, 1}]
-// what tcu_e2e.lua sends: level at 0, the E2E counter at 1 and CRC at 2 (system.toml's e2e)
+// what telem_e2e.lua sends: level at 0, the E2E counter at 1 and CRC at 2 (system.toml's e2e)
 const cmd_safe = [Cell{'level', 0, 1}]
 
 fn test_both_ends_lower_the_layout_the_bench_decodes() {
-	for node in ['tcu', 'tester'] {
+	for node in ['telem', 'tester'] {
 		layout := lowered(node)
 		assert cells(layout, 'BenchSafeStatus') == safe_status, '${node}: BenchSafeStatus'
 		assert cells(layout, 'BenchCmdSafe') == cmd_safe, '${node}: BenchCmdSafe'

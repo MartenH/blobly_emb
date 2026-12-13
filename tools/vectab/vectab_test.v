@@ -3,23 +3,74 @@ module main
 import os
 
 // Every vector table an image links covers EVERY interrupt its part defines, each handler at
-// its IRQn + 16, checked against the part's CMSIS device header rather than against a comment
+// its IRQn + 16, checked against the part's device header rather than against a comment
 // in the table. The gap this pins (#360): the shared table stopped at IRQ149, the H72x/H73x run
 // to IRQ162, so FDCAN3's handler was referenced by nothing, --gc-sections deleted it, and the
 // first frame on a third bus would have made the core fetch a vector past the end of the table.
 
 const repo = @VMODROOT
 const cmsis = os.join_path(repo, 'third_party', 'cmsis_device_h7', 'Include')
+const hal_nxp = os.join_path(repo, 'third_party', 'hal_nxp', 's32', 'drivers', 's32k3', 'BaseNXP',
+	'header')
 // the default handler of each kind of table: every slot not named for its interrupt holds it
 const asm_default = '__tx_BadHandler'
 const table_markers = ['.section .vectors', 'section(".isr_vector")']
 
+// Family: the parts a board may name, told apart by the prefix of the define it passes, and where
+// each part's IRQn_Type enum is read from. `can` is an interrupt every part of the family has,
+// so a header that parses but is not a device header of that family is refused.
+struct Family {
+	prefix string // the part's define starts with it: STM32H735xx, S32K358
+	dir    string // the family's device headers
+	lower  bool   // the header is named for the part in lower case
+	suffix string // what follows the part in the header's name
+	can    string
+}
+
+const families = [
+	// ST's CMSIS device headers (make deps-cmsis): stm32h735xx.h
+	Family{
+		prefix: 'STM32H'
+		dir:    cmsis
+		lower:  true
+		suffix: '.h'
+		can:    'FDCAN1_IT0_IRQn'
+	},
+	// NXP's, from hal_nxp (make deps-s32k3, which deps-cmsis runs): S32K358_COMMON.h holds the
+	// IRQn_Type; S32K358.h only includes the peripheral headers
+	Family{
+		prefix: 'S32K3'
+		dir:    hal_nxp
+		lower:  false
+		suffix: '_COMMON.h'
+		can:    'FlexCAN0_0_IRQn'
+	},
+]
+
+// family_of: the family a define names a part of, none for any other define
+fn family_of(define string) ?Family {
+	for f in families {
+		if define.starts_with(f.prefix) {
+			return f
+		}
+	}
+	return none
+}
+
+fn is_part(define string) bool {
+	family_of(define) or { return false }
+	return true
+}
+
 // device_irqs: the part's peripheral interrupts (IRQn >= 0) by number, read from the IRQn_Type
-// enum of its CMSIS device header. `part` is the define a board passes, e.g. STM32H735xx.
+// enum of its device header. `part` is the define a board passes, e.g. STM32H735xx or S32K358.
+// Both families' enums share the CMSIS shape this reads: every enumerator `<name>_IRQn = <n>`,
+// the core exceptions negative, no preprocessor line inside, gaps where no interrupt is wired.
 fn device_irqs(part string) map[int]string {
-	hdr := os.join_path(cmsis, part.to_lower() + '.h')
+	f := family_of(part) or { panic('${part}: no family in this test names that part') }
+	hdr := os.join_path(f.dir, (if f.lower { part.to_lower() } else { part }) + f.suffix)
 	src := os.read_file(hdr) or {
-		panic('${hdr}: ${err} — the CMSIS device headers are a dependency of this test: run `make deps-cmsis`')
+		panic('${hdr}: ${err} — the device headers are a dependency of this test: run `make deps-cmsis`')
 	}
 	end := src.index('} IRQn_Type;') or { panic('${hdr}: no IRQn_Type enum') }
 	body := src[..end].all_after_last('typedef enum')
@@ -40,6 +91,12 @@ fn device_irqs(part string) map[int]string {
 		}
 	}
 	assert out.len > 100, '${hdr}: read only ${out.len} interrupts'
+	assert f.can in out.values(), '${hdr}: no ${f.can} — not a ${f.prefix} device header'
+	// NXP's header also states the table's length; the enum must agree with it
+	if src.contains('#define NUMBER_OF_INT_VECTORS ') {
+		total := src.all_after('#define NUMBER_OF_INT_VECTORS ').fields()[0].int()
+		assert total == 16 + max_irq(out) + 1, '${hdr}: NUMBER_OF_INT_VECTORS ${total}, the enum runs to IRQ${max_irq(out)}'
+	}
 	return out
 }
 
@@ -54,7 +111,8 @@ fn max_irq(irqs map[int]string) int {
 }
 
 // handler_of: the handler a CMSIS interrupt name is served by (FDCAN3_IT0_IRQn ->
-// FDCAN3_IT0_IRQHandler), the naming ST's own startup files use
+// FDCAN3_IT0_IRQHandler), the naming ST's own startup files use. It is this repo's rule for
+// every part, an S32K358 handler included (FlexCAN0_1_IRQn -> FlexCAN0_1_IRQHandler).
 fn handler_of(irqn string) string {
 	return irqn.trim_string_right('IRQn') + 'IRQHandler'
 }
@@ -96,7 +154,7 @@ fn c_irq_lines(path string) map[string]int {
 	for raw in src.split_into_lines() {
 		l := raw.trim_space()
 		if l.starts_with('#if ') || l.starts_with('#elif ') {
-			parts = l.split('defined(').filter(it.starts_with('STM32')).map(it.all_before(')'))
+			parts = l.split('defined(').map(it.all_before(')')).filter(is_part(it))
 		} else if l.starts_with('#define VECTOR_IRQS ') {
 			for p in parts {
 				out[p] = l.all_after('#define VECTOR_IRQS ').trim_space().int()
@@ -157,15 +215,15 @@ fn table_uses() []Use {
 			'BOARD_BSP_CM4_BARE':    'BOARD_DEFS_CM4'
 		} {
 			files := vars[list] or { continue }
-			parts := (vars[defs] or { '' }).fields().filter(it.starts_with('-DSTM32H')).map(it[2..])
-			assert parts.len == 1, '${mk}: ${defs} names ${parts.len} STM32 parts'
+			parts := (vars[defs] or { '' }).fields().filter(it.starts_with('-D')).map(it[2..]).filter(is_part(it))
+			assert parts.len == 1, '${mk}: ${defs} names ${parts.len} parts: ${parts}'
 			tables := files.fields().map(it.replace('$(BOARD_COMMON)', 'boards/common').replace('$(BOARD_DIR)',
 				'boards/${b}')).filter(has_table(os.join_path(repo, it)))
 			assert tables.len == 1, '${mk}: ${list} links ${tables.len} vector tables: ${tables}'
 			out << Use{b, list, tables[0], parts[0]}
 		}
 	}
-	assert out.len >= 8, 'found only ${out.len} board vector tables'
+	assert out.len >= 9, 'found only ${out.len} board vector tables'
 	return out
 }
 

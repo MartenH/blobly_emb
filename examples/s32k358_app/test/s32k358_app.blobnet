@@ -1,0 +1,22 @@
+# The FRDM-A-S32K358's J15 bus, for examples/s32k358_app: one classic row at the image's rate
+# (500 kbit/s: boards/s32k358frdm/board.mk; the image opens FlexCAN0 classic), the image's database
+# (CpuLoad on 0x7E0, LoadDetail on 0x7E1) and its trace manifest (TraceCmd 0x7EC ... dump flow
+# control 0x7EF), so the GUI's Trace Chart and the Signals panel read the board as cpuload.lua does.
+# The address is the bench's CANsub channel wired to J15; bus_bench.sh attaches the row to
+# $BLOB_S32K358_CAN instead, which is how a bench with J15 on another adapter runs it.
+project:
+  name: s32k358_app — J15 bench
+  version: 2
+
+buses:
+  - name: CAN
+    network: s32k358
+    adapter: cansub
+    address: e5a16adf/3
+    protocol: can
+    bitrate: 500000
+    mode: normal
+    enabled: true
+    manifest: ../gen/trace-manifest.csv
+    databases:
+      - ../bus.dbc

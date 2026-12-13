@@ -3,7 +3,7 @@ REPO := .
 # every repo tool a target runs is built once into bin/ (tools/tools.mk), never `v run` (#333)
 include tools/tools.mk
 
-.PHONY: example run-example list check deps deps-cmsis deps-lvgl trace trace-check coverage coverage-check lint vcan clean demo demo-threadx bench v-pin unit
+.PHONY: example run-example list check deps deps-cmsis deps-s32k3 deps-lvgl trace trace-check coverage coverage-check lint vcan clean demo demo-threadx bench v-pin unit
 
 # ---- Examples ---------------------------------------------------------------
 # Each example is a self-contained app under examples/<NAME>/ with its own
@@ -59,15 +59,36 @@ config-docs: $(TOOL_cfgdoc)
 # both are checked out at a pin).
 # Pinned too: tools/vectab/vectab_test.v (a host unit test) checks the vector tables against the
 # device headers' IRQn_Type, so an upstream header change must not fail an unrelated PR (#360).
+# It reads the S32K358's IRQn_Type too, so deps-cmsis fetches that part's headers as well
+# (deps-s32k3, below): every place that runs vectab fetches deps-cmsis first.
 CMSIS_DEVICE_H7_PIN ?= 81db1ec63cdc191fae1565b772da3ea5aa29a683
 CMSIS_CORE_PIN      ?= afc5ca6af0a49232fde7eb4548dd0962d119ce14
-deps-cmsis:
+deps-cmsis: deps-s32k3
 	@mkdir -p third_party
 	@[ -d third_party/cmsis_device_h7 ] || git clone -q --depth 1 https://github.com/STMicroelectronics/cmsis_device_h7 third_party/cmsis_device_h7
 	@cd third_party/cmsis_device_h7 && git checkout -q $(CMSIS_DEVICE_H7_PIN) 2>/dev/null || (git fetch -q --depth 1 origin $(CMSIS_DEVICE_H7_PIN) && git checkout -q $(CMSIS_DEVICE_H7_PIN))
 	@[ -d third_party/cmsis_core ]       || git clone -q --depth 1 https://github.com/STMicroelectronics/cmsis_core       third_party/cmsis_core
 	@cd third_party/cmsis_core && git checkout -q $(CMSIS_CORE_PIN) 2>/dev/null || (git fetch -q --depth 1 origin $(CMSIS_CORE_PIN) && git checkout -q $(CMSIS_CORE_PIN))
 	@echo "CMSIS headers ready under third_party/ (bare-metal cross builds)"
+
+# hal_nxp: NXP's register headers for the S32K358 (boards/s32k358frdm), and none of its drivers.
+# The one public source of them under BSD-3-Clause: every BaseNXP file carries the SPDX tag, and an
+# NXP author added the S32K358 set in hal_nxp 79f18b0f ("Based on RTD 3.0.0"). RTD's own copies are
+# under NXP's LA_OPT licence (object code only), so the headers come from here. Pinned and fetched
+# sparse and blob-less like LVGL, about 4 MB: the S32K358 headers, the two BaseNXP type headers
+# S32K358_COMMON.h includes (BasicTypes.h, which includes PlatformTypes.h), the licence, and
+# s32/README, which states it. core_cm7.h still comes from cmsis_core.
+HAL_NXP_PIN ?= 76ba66a66edccd8b15a47ed371bb12625a4e3128
+HAL_NXP_S32K3 = s32/drivers/s32k3/BaseNXP
+deps-s32k3:
+	@mkdir -p third_party/hal_nxp
+	@cd third_party/hal_nxp && { [ -d .git ] || git init -q; }
+	@cd third_party/hal_nxp && git sparse-checkout set --no-cone /LICENSE.BSD-3 /s32/README \
+	  '/$(HAL_NXP_S32K3)/header/S32K358.h' '/$(HAL_NXP_S32K3)/header/S32K358_*.h' \
+	  '/$(HAL_NXP_S32K3)/include/BasicTypes.h' '/$(HAL_NXP_S32K3)/include/PlatformTypes.h'
+	@cd third_party/hal_nxp && [ "$$(git rev-parse -q --verify HEAD 2>/dev/null)" = "$(HAL_NXP_PIN)" ] || \
+	  { git fetch -q --depth 1 --filter=blob:none https://github.com/zephyrproject-rtos/hal_nxp $(HAL_NXP_PIN) && git checkout -q FETCH_HEAD; }
+	@echo "hal_nxp S32K358 headers ($(HAL_NXP_PIN)) ready under third_party/hal_nxp (S32K358 builds, tools/vectab)"
 
 # LVGL: the graphics library a [display] node's display thread runs (docs/display.md; today
 # sysnode). OPTIONAL — not part of `deps`; only a display node needs it. Pinned to the v9.6.0 tag's
@@ -87,7 +108,7 @@ deps: deps-cmsis
 	@cd third_party/threadx && git checkout -q $(THREADX_PIN) 2>/dev/null || (git fetch --quiet origin && git checkout -q $(THREADX_PIN))
 	@[ -d third_party/netxduo/.git ]     || git clone https://github.com/eclipse-threadx/netxduo third_party/netxduo
 	@cd third_party/netxduo && git checkout -q $(NETXDUO_PIN) 2>/dev/null || (git fetch --quiet origin && git checkout -q $(NETXDUO_PIN))
-	@echo "CMSIS headers + ThreadX ($(THREADX_PIN)) + NetX Duo ($(NETXDUO_PIN)) ready under third_party/ (device cross-builds only)"
+	@echo "CMSIS + hal_nxp headers + ThreadX ($(THREADX_PIN)) + NetX Duo ($(NETXDUO_PIN)) ready under third_party/ (device cross-builds only)"
 
 # ThreadX is pinned so the M7 kernel + execution-change hooks are reproducible across machines.
 THREADX_PIN ?= 44d7c95c582d415c4ad84527180b29c93c3bf664

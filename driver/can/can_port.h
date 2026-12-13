@@ -8,6 +8,8 @@
  * platform provides ONE implementation, selected at build time in can_backend.c:
  *
  *   (default)          host / sim    SocketCAN over vcan      (can_socket.c)
+ *   -DBLOB_CAN_FDCAN   STM32 H7      FDCAN, registers         (can_fdcan.c)
+ *   -DBLOB_CAN_FLEXCAN S32K358       FlexCAN0, registers      (can_flexcan.c)
  *   -DBLOB_CAN_STHAL   STM32 H7      FDCAN via ST HAL         (can_sthal.c)
  *   -DBLOB_CAN_CANIF   AUTOSAR ECU   above CanIf as a CDD     (can_canif.c)
  *
@@ -16,10 +18,13 @@
  * Frames are fixed-size value types and all buffers are static — no heap.
  *
  * The contract is POLLED on purpose: the whole bridge is tick-driven, so
- * recv() returns the next queued frame or "none". Callback-driven stacks
- * (AUTOSAR CanIf RxIndication, an FDCAN Rx ISR) adapt by pushing into a
- * single-producer/single-consumer ring (can_ring.h) that recv() drains — so
- * application code never runs in ISR/BSW context. */
+ * recv() returns the next queued frame or "none". A callback-driven stack
+ * (AUTOSAR CanIf RxIndication) adapts by pushing into a
+ * single-producer/single-consumer ring (can_ring.h) that recv() drains. The
+ * FDCAN backends' recv() reads the hardware Rx FIFO0 itself (the FlexCAN one its
+ * enhanced Rx FIFO); a board's FDCAN
+ * Rx ISR (boards/common/comm_glue.c) only wakes the comm thread, the frame
+ * staying in the FIFO — so application code never runs in ISR/BSW context. */
 
 /* per-frame format flags for blob_can_send/recv (the `flags` arg): */
 #define BLOB_CAN_FLAG_FD  1 /* CAN-FD frame (canfd_frame / FDF) vs classic */

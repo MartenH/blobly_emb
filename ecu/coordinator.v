@@ -3,9 +3,9 @@ module ecu
 // Coordinator — the ECU manager's side of the lifecycle across cores. It decides the
 // ECU mode by `decide` and carries each change out as a COMMAND that every participating
 // core acknowledges once it has done its part; the manager's own core is a participant
-// like any other. How the command and the acknowledgements travel is the board's (a
-// shared-memory cell, a queue in-process); this file is only the rules. No-alloc: value
-// types, a bitmask per core.
+// like any other. How the command and the acknowledgements travel is the board's (xioc_n
+// channels in shared memory on the H755; in-process, link.v's MemLink, single-writer
+// latest-value cells); this file is only the rules. No-alloc: value types, a bitmask per core.
 
 pub const max_cores = 8
 

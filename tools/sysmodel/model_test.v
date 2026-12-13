@@ -3181,8 +3181,94 @@ fn test_gateway_with_system_fb_rejected() {
 		from:    'compute'
 		to:      'edge'
 	}
-	assert issue_msgs(validate_system_gen(s)).any(it.contains('gateway "gw"')
-		&& it.contains('may only route'))
+	// it has no comm thread on compute ([telemetry]), so not even its primary bus is its own
+	assert issue_msgs(validate_system_gen(s)).any(it.contains('gateway "gw" reads/writes system signal "Speed"'))
+}
+
+// A gateway with its comm thread on its primary bus may send and receive its own signals on a bus
+// it routes on, where the comm thread opens a channel; on a bus it routes nothing on it may not.
+fn test_gateway_own_signal_on_its_route_bus() {
+	mut s := clean_dissolved()
+	for bn in ['edge', 'body'] {
+		s.buses << Bus{
+			name:      bn
+			interface: if bn == 'edge' { 'can1' } else { 'can2' }
+		}
+	}
+	s.nodes << Node{
+		name:         'gw'
+		buses:        ['compute', 'edge', 'body']
+		nm:           0x15
+		has_nm_alloc: true
+		nm_alloc_ok:  true
+		trace:        4
+		view:         NodeView{
+			has_telemetry: true
+			telem_bus:     'can0'
+			fb_writes:     ['ModeE']
+			fb_reads:      ['Speed', 'Door']
+		}
+	}
+	s.signals << SysSignal{
+		name:     'ModeE'
+		producer: 'gw'
+		bus:      'edge'
+		fields:   {
+			'mode': 'u32'
+		}
+	}
+	s.signals << SysSignal{
+		name:     'Door'
+		producer: 'zone'
+		bus:      'body'
+		fields:   {
+			'open': 'u32'
+		}
+	}
+	s.routes << Route{
+		gateway: 'gw'
+		signal:  'Rpm'
+		from:    'compute'
+		to:      'edge'
+	}
+	e := issue_msgs(validate_system_gen(s)).filter(it.contains('gateway "gw" reads/writes'))
+	assert !e.any(it.contains('"ModeE"')), e.str()
+	assert !e.any(it.contains('"Speed"')), e.str()
+	assert e.any(it.contains('"Door" on bus "body"') && it.contains('the buses it routes on')), e.str()
+	// without its comm thread on the primary bus, none of them
+	s.nodes[s.nodes.len - 1].view.has_telemetry = false
+	e2 := issue_msgs(validate_system_gen(s)).filter(it.contains('gateway "gw" reads/writes'))
+	assert e2.any(it.contains('"ModeE"') && it.contains('[telemetry] enabled')), e2.str()
+}
+
+// A DoIP route opens the gateway's channel on the one bus it reaches the routed node on, its
+// diagnostic server's bus, and on no other bus that node is on.
+fn test_a_doip_route_bus_is_the_routed_nodes_diagnostic_bus() {
+	mut s := clean_dissolved()
+	for i, bn in ['edge', 'body'] {
+		s.buses << Bus{
+			name:      bn
+			kind:      'can'
+			interface: 'can${i + 1}'
+		}
+	}
+	gw := Node{
+		name:        'gw'
+		buses:       ['compute', 'edge', 'body']
+		doip_routes: ['z']
+	}
+	s.nodes << gw
+	s.nodes << Node{
+		name:  'z'
+		buses: ['edge', 'body']
+		view:  NodeView{
+			isotp_conns: [IsotpConn{
+				iface: 'can1'
+			}]
+		}
+	}
+	assert gateway_route_bus(s, gw, 'edge')
+	assert !gateway_route_bus(s, gw, 'body')
 }
 
 // REQ-TOPO-003 (P2a.2b): a route now TRANSCODES the physical value through the
@@ -3553,10 +3639,8 @@ fn test_route_dest_multiplexed_rejected() {
 	assert issue_msgs(validate_system_gen(s)).any(it.contains('multiplexed')), issue_msgs(validate_system_gen(s)).str()
 }
 
-// REQ-TOPO-004 (codex #164 r2): a gateway whose SECONDARY bus declares an NM
-// cluster is rejected — the generator emits only one NM instance (primary bus);
-// multi-instance NM is a later P2 item.
-fn test_gateway_secondary_nm_cluster_rejected() {
+// gw_two_clusters: gateway `a` routing compute -> edge, both buses NM clusters, zone a member of edge
+fn gw_two_clusters() System {
 	mut s := clean_dissolved()
 	s.buses << Bus{
 		name:           'edge'
@@ -3565,7 +3649,7 @@ fn test_gateway_secondary_nm_cluster_rejected() {
 		nm_peers_lo:    0x600
 		nm_peers_hi:    0x63f
 	}
-	s.nodes[0].buses = ['compute', 'edge'] // gateway; edge (secondary) has a cluster
+	s.nodes[0].buses = ['compute', 'edge']
 	s.nodes << Node{
 		name:         'zone'
 		buses:        ['edge']
@@ -3574,7 +3658,11 @@ fn test_gateway_secondary_nm_cluster_rejected() {
 		nm_alloc_ok:  true
 		trace:        4
 		view:         NodeView{
-			fb_reads: ['Speed']
+			fb_reads:      ['Speed']
+			is_threadx:    true
+			has_telemetry: true
+			telem_bus:     'can1'
+			telem_id:      0x7e4
 		}
 	}
 	s.routes << Route{
@@ -3583,8 +3671,54 @@ fn test_gateway_secondary_nm_cluster_rejected() {
 		from:    'compute'
 		to:      'edge'
 	}
-	assert issue_msgs(validate_system_gen(s)).any(it.contains('secondary bus')
-		&& it.contains('NM cluster'))
+	return s
+}
+
+fn secondary_nm_issues(s System) []string {
+	return validate_system_gen(s).filter(it.req == 'REQ-TOPO-004').map(it.msg)
+}
+
+// REQ-TOPO-004: a gateway's SECONDARY bus may declare an NM cluster — sysgen gives it an instance
+// of its own ([[nm_bus]]) on the route bus's channel.
+fn test_gateway_secondary_nm_cluster_accepted() {
+	s := gw_two_clusters()
+	assert secondary_nm_issues(s) == []
+	// the membership sysgen writes as [[nm_bus]] and syscheck holds the bus's frames to
+	assert gateway_nm_memberships(s, s.nodes[0]) == [
+		NmMembership{
+			bus:   'edge'
+			alive: 0x600 + s.nodes[0].nm
+			lo:    0x600
+			hi:    0x63f
+		},
+	]
+	assert gateway_nm_memberships(s, s.nodes[1]) == [] // a leaf: its one cluster is its [nm]
+}
+
+// ... on a bus it routes on, with its primary bus a cluster too, and its alive id in range
+fn test_gateway_secondary_nm_cluster_rules() {
+	mut no_route := gw_two_clusters()
+	no_route.routes.clear()
+	no_route.routes << Route{
+		gateway: 'a'
+		signal:  'Speed'
+		from:    'compute'
+		to:      'third'
+	}
+	no_route.buses << Bus{
+		name:      'third'
+		interface: 'can2'
+	}
+	no_route.nodes[0].buses = ['compute', 'edge', 'third']
+	assert secondary_nm_issues(no_route).any(it.contains('carries none of its routes'))
+
+	mut no_prim := gw_two_clusters()
+	no_prim.buses[0].has_nm_cluster = false
+	assert secondary_nm_issues(no_prim).any(it.contains('primary bus "compute" has none'))
+
+	mut narrow := gw_two_clusters()
+	narrow.buses[1].nm_peers_hi = 0x610 // 0x600 + 0x11 = 0x611 lands past it
+	assert secondary_nm_issues(narrow).any(it.contains('outside its cluster range'))
 }
 
 // REQ-TOPO-011: routes that form a bus cycle for one signal are rejected (the
@@ -3681,6 +3815,14 @@ fn test_dissolved_partial_authors_route() {
 	s.nodes[0].view.authored_routes = true
 	assert issue_msgs(validate_system_gen(s)).any(it.contains('authors bus wiring')
 		&& it.contains('[[route]]'))
+}
+
+// REQ-TOPO-005: so is an [[nm_bus]] authored in a partial — sysgen writes the gateway's own.
+fn test_dissolved_partial_authors_nm_bus() {
+	mut s := clean_dissolved()
+	s.nodes[0].view.authored_nm_bus = true
+	assert issue_msgs(validate_system_gen(s)).any(it.contains('authors bus wiring')
+		&& it.contains('[[nm_bus]]'))
 }
 
 // REQ-TOPO-005: a partial node that authors bus wiring (bypasses the checks).
@@ -3956,7 +4098,7 @@ bus = "can0"
 // joins by NAMING the bus, and its local [someip] endpoint is what that claim resolves
 // to. These pin the rules that differ from CAN — and the ones that must NOT.
 
-// a clean someip system: tcu (.51) and sysnode (.50) on one service, each producing
+// a clean someip system: telem (.51) and sysnode (.50) on one service, each producing
 // what the other consumes. Their interfaces differ ON PURPOSE — that is the carrier.
 fn clean_someip() System {
 	return System{
@@ -3971,7 +4113,7 @@ fn clean_someip() System {
 		]
 		nodes: [
 			Node{
-				name:      'tcu'
+				name:      'telem'
 				buses:     ['backbone']
 				trace:     1
 				has_trace: true
@@ -4141,7 +4283,7 @@ fn test_someip_bus_contract_is_the_service() {
 		signals: [
 			SysSignal{
 				name:     'BenchLoad'
-				producer: 'tcu'
+				producer: 'telem'
 				bus:      'backbone'
 			},
 		]
@@ -4164,7 +4306,7 @@ fn test_someip_signal_without_a_frame_is_error() {
 	s.signals = [
 		SysSignal{
 			name:     'BenchLoad'
-			producer: 'tcu'
+			producer: 'telem'
 			bus:      'backbone'
 			fields:   {
 				'load': 'u8'
@@ -4181,7 +4323,7 @@ fn test_someip_signal_with_its_event_is_accepted() {
 	s.signals = [
 		SysSignal{
 			name:     'BenchLoad'
-			producer: 'tcu'
+			producer: 'telem'
 			bus:      'backbone'
 			fields:   {
 				'load': 'u8'
@@ -4330,7 +4472,7 @@ fn test_someip_third_member_is_error() {
 // two members bringing up the SAME address on one segment is an ARP conflict.
 fn test_someip_duplicate_endpoint_address_is_error() {
 	mut s := clean_someip()
-	s.nodes[1].view.someip_iface = '192.168.0.51' // same as tcu
+	s.nodes[1].view.someip_iface = '192.168.0.51' // same as telem
 	s.nodes[1].view.local_buses = ['192.168.0.51']
 	s.nodes[1].view.produces = {
 		'192.168.0.51': ['LampCmd']
@@ -4348,7 +4490,7 @@ fn test_someip_event_id_mismatch_is_error() {
 	mut s := clean_someip()
 	s.nodes[1].view.sig_frame_id['192.168.0.50|BenchLoad'] = u32(0x8002)
 	e := issue_msgs(validate_system(s))
-	assert e.any(it.contains('event 0x8001 on "tcu"') && it.contains('0x8002 on "sysnode"')), e.str()
+	assert e.any(it.contains('event 0x8001 on "telem"') && it.contains('0x8002 on "sysnode"')), e.str()
 }
 
 fn test_someip_signal_without_an_event_id_is_error() {
@@ -4420,7 +4562,7 @@ fn test_someip_field_mismatch_is_error() {
 	mut s := clean_someip()
 	s.nodes[1].view.sig_fields['192.168.0.50|BenchLoad'] = 'load:u32'
 	e := issue_msgs(validate_system(s))
-	assert e.any(it.contains('fields {load:u8} on "tcu"') && it.contains('{load:u32} on "sysnode"')), e.str()
+	assert e.any(it.contains('fields {load:u8} on "telem"') && it.contains('{load:u32} on "sysnode"')), e.str()
 }
 
 // signal ORDER inside the event sets the packing, so the same set in another order is
@@ -4445,7 +4587,7 @@ fn test_someip_e2e_mismatch_is_error() {
 // they resolve identically, so the duplicate-address guard must not be bypassed.
 fn test_someip_duplicate_address_across_spellings_is_error() {
 	mut s := clean_someip()
-	s.nodes[1].view.someip_iface = '192.168.000.051' // == tcu's .51
+	s.nodes[1].view.someip_iface = '192.168.000.051' // == telem's .51
 	s.nodes[1].view.local_buses = ['192.168.000.051']
 	s.nodes[1].view.produces = {
 		'192.168.000.051': ['LampCmd']
@@ -4592,7 +4734,7 @@ fn test_someip_signal_receive_metadata_is_refused() {
 		signals: [
 			SysSignal{
 				name:     'BenchLoad'
-				producer: 'tcu'
+				producer: 'telem'
 				bus:      'backbone'
 				fields:   {
 					'load':   'u16'
@@ -4734,4 +4876,50 @@ fn test_named_alive_resolves_on_the_nodes_own_bus() {
 	load_errs := sys.load_nodes()
 	assert load_errs.len == 0, load_errs.str()
 	assert sys.nodes[0].view.alive == 0x511, '0x${sys.nodes[0].view.alive.hex()}'
+}
+
+// `built` is lowered nowhere in a composed system, which builds every node it names: refused there
+fn test_built_is_refused_in_a_composed_system() {
+	mut s := clean_system()
+	s.nodes[0].has_built = true
+	s.nodes[0].built = false
+	assert issue_msgs(validate_system(s)).any(it.contains('`built` is read only on a dissolved system'))
+}
+
+// sysnode demanding by Speed, which it produces on compute, a bus with an NM cluster
+fn demand_system() System {
+	mut s := clean_system()
+	s.buses[0].has_nm_cluster = true
+	s.signals << SysSignal{
+		name:     'Speed'
+		producer: 'sysnode'
+		bus:      'compute'
+	}
+	s.nodes[0].nm_demand = 'Speed'
+	return s
+}
+
+fn test_nm_demand_is_a_signal_of_an_nm_member_built_here() {
+	s := demand_system()
+	assert nm_demand_issues(s, s.nodes[0]) == []
+	assert !check_dissolved_nodes(s).any(it.msg.contains('nm_demand'))
+	assert check_composed_unlowered(s).any(it.msg.contains('`nm_demand` on a [[node]] is lowered by sysgen'))
+	mut d := demand_system()
+	d.nodes[0].nm_demand = 'Rpm'
+	assert nm_demand_issues(d, d.nodes[0])[0].msg.contains('is neither a CAN [[signal]] this node produces nor a node-internal signal its FB writes')
+	// a node-internal signal its FB writes, and not one no FB writes
+	d.nodes[0].view.local_signals << 'Rpm'
+	assert nm_demand_issues(d, d.nodes[0])[0].msg.contains('is neither a CAN [[signal]]')
+	d.nodes[0].view.fb_writes << 'Rpm'
+	assert nm_demand_issues(d, d.nodes[0]) == []
+	d = demand_system()
+	d.nodes[0].has_nm_alloc = false
+	assert nm_demand_issues(d, d.nodes[0])[0].msg.contains('needs `nm`')
+	d = demand_system()
+	d.buses[0].has_nm_cluster = false
+	assert nm_demand_issues(d, d.nodes[0])[0].msg.contains('needs an NM cluster on bus "compute"')
+	d = demand_system()
+	d.nodes[0].has_built = true
+	d.nodes[0].built = false
+	assert nm_demand_issues(d, d.nodes[0])[0].msg.contains('built = false')
 }

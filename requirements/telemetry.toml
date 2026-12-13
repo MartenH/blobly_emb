@@ -117,3 +117,16 @@ status = "draft"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-OBS-002"
+
+# A host names every lane of a dump from the manifest it holds, and nothing in a record says which
+# build that manifest came from: a manifest older than the image names the wrong handler under a
+# plausible name and leaves the newer ids unnamed, and the chart looks correct. So the image says
+# which manifest it was generated with, and the host compares before it trusts the names.
+[[req]]
+id = "REQ-TRACE-012"
+title = "Manifest identity on request"
+text = "On request, the ECU shall report an identity of the trace manifest its image was generated with, and the number of fb.handler identities that manifest names, so a host can tell whether the manifest it holds names this image's threads and fb.handlers before it labels a dump from it."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-OBS-002"

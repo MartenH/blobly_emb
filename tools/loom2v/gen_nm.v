@@ -8,8 +8,11 @@ module main
 import toml
 import comm.nm_can
 
-const nm_config_keys = ['enabled', 'bus', 'node', 'pn', 'request', 'msg_cycle_ms', 'timeout_ms',
-	'repeat_ms', 'wait_sleep_ms']
+const nm_config_keys = ['enabled', 'bus', 'node', 'pn', 'request', 'demand', 'msg_cycle_ms',
+	'timeout_ms', 'repeat_ms', 'wait_sleep_ms']
+
+const nm_bus_keys = ['bus', 'pn', 'request', 'msg_cycle_ms', 'timeout_ms', 'repeat_ms', 'wait_sleep_ms',
+	'alive', 'peers']
 
 struct NmCfg {
 mut:
@@ -18,6 +21,9 @@ mut:
 	node     u8
 	pn       u64
 	request  bool = true // request the bus at boot (this ECU's COM needs it up)
+	// a signal an FB of this node sends: every NM instance is requested while it is not 0
+	// (or before its first publish), in place of the boot request
+	demand   string
 	alive_id u32
 	peers_lo u32 = 0x500
 	peers_hi u32 = 0x53F
@@ -26,9 +32,159 @@ mut:
 	timeout_ms u32 = 300
 	repeat_ms  u32 = 200
 	wait_ms    u32 = 150
+	// a gateway's instances on its other NM clusters ([[nm_bus]])
+	buses []NmBusCfg
+}
+
+// NmBusCfg is a gateway's NM instance on another of its CAN buses ([[nm_bus]]): [nm]'s node id in
+// that bus's cluster, its frames read in that bus's drain and sent on that bus's channel.
+struct NmBusCfg {
+mut:
+	bus        string
+	pn         u64
+	request    bool = true
+	alive_id   u32
+	peers_lo   u32 = 0x500
+	peers_hi   u32 = 0x53F
+	cycle_ms   u32 = 100
+	timeout_ms u32 = 300
+	repeat_ms  u32 = 200
+	wait_ms    u32 = 150
 }
 
 fn parse_nm(doc toml.Doc, dbc string) NmCfg {
+	mut t := parse_nm_primary(doc, dbc)
+	t.buses = parse_nm_buses(doc, t)
+	return t
+}
+
+// parse_nm_buses reads [[nm_bus]]: an instance per further cluster, [nm] required and on.
+fn parse_nm_buses(doc toml.Doc, prim NmCfg) []NmBusCfg {
+	arr := (doc.value_opt('nm_bus') or { return []NmBusCfg{} }).array()
+	if arr.len > 0 && !prim.on {
+		panic('loom2v: [[nm_bus]] needs [nm] — an instance on another bus takes [nm].node')
+	}
+	mut out := []NmBusCfg{}
+	for v in arr {
+		sm := v.as_map()
+		for k, _ in sm {
+			if k !in nm_bus_keys {
+				panic('loom2v: [[nm_bus]] unknown key "${k}" — keys: ${nm_bus_keys}')
+			}
+		}
+		mut b := NmBusCfg{
+			bus:        (sm['bus'] or { panic('loom2v: [[nm_bus]] needs bus = <a [bus.*] name>') }).string()
+			pn:         u64((sm['pn'] or { toml.Any(0) }).int())
+			request:    (sm['request'] or { toml.Any(true) }).bool()
+			cycle_ms:   u32((sm['msg_cycle_ms'] or { toml.Any(100) }).int())
+			timeout_ms: u32((sm['timeout_ms'] or { toml.Any(300) }).int())
+			repeat_ms:  u32((sm['repeat_ms'] or { toml.Any(200) }).int())
+			wait_ms:    u32((sm['wait_sleep_ms'] or { toml.Any(150) }).int())
+		}
+		if pv := sm['peers'] {
+			pa := pv.array()
+			if pa.len != 2 {
+				panic('loom2v: [[nm_bus]] "${b.bus}": peers must be an inclusive range [lo, hi]')
+			}
+			b.peers_lo = u32(pa[0].int())
+			b.peers_hi = u32(pa[1].int())
+			if b.peers_hi < b.peers_lo {
+				panic('loom2v: [[nm_bus]] "${b.bus}": peers range is inverted (hi < lo)')
+			}
+		}
+		// an id: a DBC name would be looked up in the DBC loom2v reads, the primary bus's
+		b.alive_id = b.peers_lo + u32(prim.node)
+		if av := sm['alive'] {
+			if av is string {
+				panic('loom2v: [[nm_bus]] "${b.bus}": alive is an id — "${av}" would be looked up in the primary bus\'s DBC, not that bus\'s')
+			}
+			b.alive_id = u32(av.int())
+		}
+		if out.any(it.bus == b.bus) {
+			panic('loom2v: [[nm_bus]] bus "${b.bus}" is listed more than once')
+		}
+		out << b
+	}
+	return out
+}
+
+// validate_nm_buses: each [[nm_bus]] is on a bus the comm thread drives besides its own — a route
+// or DoIP-route bus of this gateway — and never on [nm]'s; its ids are 11-bit, its alive id is in
+// its range, and no forward onto that bus, and no signal of the node's on it, lands in the range,
+// where every receiver reads NM
+fn validate_nm_buses(m Model) {
+	why := nm_buses_refusal(m)
+	if why != '' {
+		panic('loom2v: ${why}')
+	}
+}
+
+// nm_buses_refusal: the first [[nm_bus]] validate_nm_buses refuses, '' for none
+fn nm_buses_refusal(m Model) string {
+	extra := gateway_extra_buses(m)
+	for b in m.nm.buses {
+		if b.bus == m.telem.bus {
+			return '[[nm_bus]] bus "${b.bus}" is the telemetry bus, where [nm] runs'
+		}
+		if b.bus !in extra {
+			return '[[nm_bus]] bus "${b.bus}" is not a bus this gateway routes on — the comm thread opens a channel only for its route buses (${extra})'
+		}
+		if b.peers_hi > 0x7FF {
+			return '[[nm_bus]] "${b.bus}": peers [0x${b.peers_lo.hex()}, 0x${b.peers_hi.hex()}] exceed 0x7ff — NM frames are 11-bit'
+		}
+		if b.alive_id < b.peers_lo || b.alive_id > b.peers_hi {
+			return '[[nm_bus]] "${b.bus}": alive 0x${b.alive_id.hex()} is outside its peers [0x${b.peers_lo.hex()}, 0x${b.peers_hi.hex()}]'
+		}
+		for r in m.routes {
+			if r.to_bus == b.bus && !r.to_ext && u32(r.to_id) >= b.peers_lo
+				&& u32(r.to_id) <= b.peers_hi {
+				return 'route ${r.from_bus} 0x${r.from_id.hex()} -> ${r.to_bus} 0x${r.to_id.hex()} lands in [[nm_bus]] "${b.bus}"\'s peer range [0x${b.peers_lo.hex()}, 0x${b.peers_hi.hex()}] — every NM receiver there would read it as an alive frame'
+			}
+		}
+		// the node's own signals on that bus: one sent there is read as an alive frame, one received
+		// there is taken by the instance first
+		for sn in m.sig_names {
+			si := m.sig_of[sn] or { continue }
+			if si.external && si.bus == b.bus && !si.dbc_ext && u32(si.dbc_id) >= b.peers_lo
+				&& u32(si.dbc_id) <= b.peers_hi {
+				return 'signal "${sn}" (frame 0x${si.dbc_id.hex()}) is in [[nm_bus]] "${b.bus}"\'s peer range [0x${b.peers_lo.hex()}, 0x${b.peers_hi.hex()}] — every NM node there reads that id as an alive frame'
+			}
+		}
+	}
+	return ''
+}
+
+// nm_var: the instance's global
+fn nm_var(b NmBusCfg) string {
+	return 'g_nm_${snake(b.bus)}'
+}
+
+// nm_bus_on: the instance on `bus`, none for a bus without one ([nm]'s own bus included)
+fn nm_bus_on(m Model, bus string) ?NmBusCfg {
+	if !m.nm.on {
+		return none
+	}
+	for b in m.nm.buses {
+		if b.bus == bus {
+			return b
+		}
+	}
+	return none
+}
+
+// nm_route_gate: the guard of a frame this node sends onto `bus` (a route, a routed exchange):
+// the committed state of the NM instance on that bus, none where the bus has none
+fn nm_route_gate(m Model, bus string) string {
+	if m.nm.on && bus == m.telem.bus {
+		return 'g_nm.awake() && '
+	}
+	if b := nm_bus_on(m, bus) {
+		return '${nm_var(b)}.awake() && '
+	}
+	return ''
+}
+
+fn parse_nm_primary(doc toml.Doc, dbc string) NmCfg {
 	mut t := NmCfg{}
 	ncfg := doc.value_opt('nm') or { return t }
 	full := ncfg.as_map()
@@ -67,6 +223,7 @@ fn parse_nm(doc toml.Doc, dbc string) NmCfg {
 	t.node = u8(node)
 	t.pn = u64((sm['pn'] or { toml.Any(0) }).int())
 	t.request = (sm['request'] or { toml.Any(true) }).bool()
+	t.demand = (sm['demand'] or { toml.Any('') }).string()
 	t.cycle_ms = u32((sm['msg_cycle_ms'] or { toml.Any(100) }).int())
 	t.timeout_ms = u32((sm['timeout_ms'] or { toml.Any(300) }).int())
 	t.repeat_ms = u32((sm['repeat_ms'] or { toml.Any(200) }).int())
@@ -103,7 +260,11 @@ fn nm_module_globals(m Model) []string {
 	if !m.nm.on {
 		return []string{}
 	}
-	return ['\tg_nm nm_can.NmModule']
+	mut g := ['\tg_nm nm_can.NmModule']
+	for b in m.nm.buses {
+		g << '\t${nm_var(b)} nm_can.NmModule // [[nm_bus]] ${b.bus}'
+	}
+	return g
 }
 
 fn nm_module_init(m Model) []string {
@@ -117,8 +278,25 @@ fn nm_module_init(m Model) []string {
 	g << '\t\trepeat_us:     ${u64(m.nm.repeat_ms) * 1000}'
 	g << '\t\twait_sleep_us: ${u64(m.nm.wait_ms) * 1000}'
 	g << '\t})'
-	if m.nm.request {
+	start := nm_demand_at_start(m)
+	if start {
+		g << '\tg_nm.demand(C.board_now_us(), true) // [nm] demand: ${m.nm.demand} starts not 0'
+	} else if m.nm.demand == '' && m.nm.request {
 		g << "\tg_nm.request(C.board_now_us()) // this ECU's COM needs the bus from boot ([nm] request)"
+	}
+	for b in m.nm.buses {
+		v := nm_var(b)
+		g << '\t${v}.init(u8(0x${m.nm.node.hex()}), u32(0x${b.alive_id.hex()}), u64(${b.pn}), nm.Timings{ // [[nm_bus]] ${b.bus}'
+		g << '\t\tmsg_cycle_us:  ${u64(b.cycle_ms) * 1000}'
+		g << '\t\ttimeout_us:    ${u64(b.timeout_ms) * 1000}'
+		g << '\t\trepeat_us:     ${u64(b.repeat_ms) * 1000}'
+		g << '\t\twait_sleep_us: ${u64(b.wait_ms) * 1000}'
+		g << '\t})'
+		if start {
+			g << '\t${v}.demand(C.board_now_us(), true)'
+		} else if m.nm.demand == '' && b.request {
+			g << '\t${v}.request(C.board_now_us())'
+		}
 	}
 	g << '\tmut nm_txf := can.Frame{}'
 	return g
@@ -137,6 +315,16 @@ fn nm_rx_arms(m Model) []string {
 	]
 }
 
+// nm_bus_rx_arm: in the drain of route bus `bus`, the cluster arm of the instance there
+fn nm_bus_rx_arm(m Model, bus string) []string {
+	b := nm_bus_on(m, bus) or { return []string{} }
+	return [
+		'\t\t\tif rx.id >= u32(0x${b.peers_lo.hex()}) && rx.id <= u32(0x${b.peers_hi.hex()}) && !rx.ext { // [[nm_bus]] ${bus} cluster NM',
+		'\t\t\t\t${nm_var(b)}.on_peers(C.board_now_us(), *rx)',
+		'\t\t\t}',
+	]
+}
+
 // nm_gate: the producer-side guard expression for REQ-COM-007 (empty without [nm]).
 // NM's own drain never uses it — the state machine owns its wire behaviour.
 fn nm_gate(m Model) string {
@@ -146,15 +334,92 @@ fn nm_gate(m Model) string {
 	return ''
 }
 
-fn nm_produce_drain(m Model) []string {
+// nm_produce_drain: each instance's demand and holds, then its frames out. `demand_cell` is the
+// IOC cell of [nm] demand's signal.
+fn nm_produce_drain(m Model, demand_cell int) []string {
 	if !m.nm.on {
 		return []string{}
 	}
-	return [
-		'\t\tfor ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {',
-		'\t\t\tch.send(nm_txf)',
-		'\t\t}',
-	]
+	mut g := []string{}
+	if m.nm.demand != '' {
+		g << '\t\tmut nd_a := u32(0)'
+		g << '\t\tmut nd_b := u32(0)'
+		if nm_demand_at_start(m) {
+			g << '\t\tnm_demand := C.ioc_get_ever(${demand_cell}, &nd_a, &nd_b) == 0 || nd_a != 0 // [nm] demand: ${m.nm.demand} not 0, its start value until published'
+		} else {
+			g << '\t\tnm_demand := C.ioc_get_ever(${demand_cell}, &nd_a, &nd_b) != 0 && nd_a != 0 // [nm] demand: ${m.nm.demand} not 0, its start value 0 until published'
+		}
+		g << '\t\tg_nm.demand(t1, nm_demand)'
+	}
+	g << '\t\tfor ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {'
+	g << '\t\t\tch.send(nm_txf)'
+	g << '\t\t}'
+	for b in m.nm.buses {
+		v := nm_var(b)
+		ch := gw_var(b.bus, m.telem.bus)
+		if m.nm.demand != '' {
+			g << '\t\t${v}.demand(t1, nm_demand)'
+		}
+		if routes_on(m) && m.doip.routes.any(it.bus == b.bus) {
+			// a routed exchange on this bus holds its network up, as a diagnostic one holds [nm]'s
+			g << '\t\t${v}.hold(t1, g_droute.active_bus() == ${route_bus_index(b.bus)}) // routed exchange in flight'
+		}
+		g << '\t\tfor ${ch}.tx_ready() && ${v}.produce(t1, mut nm_txf) { // [[nm_bus]] ${b.bus}'
+		g << '\t\t\t${ch}.send(nm_txf)'
+		g << '\t\t}'
+	}
+	return g
+}
+
+// nm_demand_at_start: whether [nm] demand's signal is not 0 before its FB first publishes it — a
+// CAN signal's start value is its DBC message's initial bytes 0..3 (the value field the comm
+// thread's producer encodes there), a node-internal signal's is 0.
+fn nm_demand_at_start(m Model) bool {
+	si := m.sig_of[m.nm.demand] or { return false }
+	if si.local {
+		return false
+	}
+	mut v := u32(0)
+	for i in 0 .. 4 {
+		if i < si.dbc_init.len {
+			v |= u32(si.dbc_init[i]) << (8 * i)
+		}
+	}
+	return v != 0
+}
+
+// nm_demand_refusal: why [nm] demand cannot be read on this image ('' when it can) — the comm
+// thread reads it from the IOC cell an FB on its own core writes: a CAN signal it transmits, or a
+// node-internal signal published for the demand alone (`cells`).
+fn nm_demand_refusal(m Model, comm_thread bool, cells map[string]bool) string {
+	if m.nm.demand == '' {
+		return ''
+	}
+	if !comm_thread {
+		return 'loom2v: [nm] demand "${m.nm.demand}" needs the comm thread, which runs NM — this image has none'
+	}
+	if m.nm.demand !in cells {
+		return 'loom2v: [nm] demand "${m.nm.demand}" is neither a CAN signal an FB on the comm thread\'s core sends nor a node-internal signal one thread there writes — the demand is read from the IOC cell that FB writes (a satellite core\'s is not one, nor a persisted signal\'s, nor one two threads write, nor one with no value field)'
+	}
+	return ''
+}
+
+// one_owner_thread_writes: the signal is written by FBs on exactly one owner thread and by no
+// satellite FB, so an IOC cell of it ([nm] demand's, a [display] read's) has the one producer it allows.
+fn one_owner_thread_writes(fbs []FbRW, p PartMap, sig string) bool {
+	mut threads := []string{}
+	for fb in fbs {
+		if sig !in fb.writes {
+			continue
+		}
+		if p.external[fb.part] or { false } {
+			return false
+		}
+		if fb.thread !in threads {
+			threads << fb.thread
+		}
+	}
+	return threads.len == 1
 }
 
 fn nm_manifest_frames(m Model) []string {
@@ -162,12 +427,18 @@ fn nm_manifest_frames(m Model) []string {
 		return []string{}
 	}
 	nbus := if m.nm.bus != '' { m.nm.bus } else { m.telem.bus }
-	return [
+	mut out := [
 		'# nm frames: frame,id,bus',
 		'alive,0x${m.nm.alive_id.hex()},${nbus}',
 		'peers_lo,0x${m.nm.peers_lo.hex()},${nbus}',
 		'peers_hi,0x${m.nm.peers_hi.hex()},${nbus}',
 	]
+	for b in m.nm.buses {
+		out << 'alive,0x${b.alive_id.hex()},${b.bus}'
+		out << 'peers_lo,0x${b.peers_lo.hex()},${b.bus}'
+		out << 'peers_hi,0x${b.peers_hi.hex()},${b.bus}'
+	}
+	return out
 }
 
 // nm_shell_fns / nm_shell_register: the `nm` shell command (state; nm req|rel) — shell and NM
@@ -176,20 +447,33 @@ fn nm_shell_fns(m Model) []string {
 	if !m.nm.on || !m.shell.on {
 		return []string{}
 	}
-	return [
+	mut out := [
 		'',
 		'fn shell_nm_cmd(args &u8, args_len int, now u64, mut rsp shell.Rsp) {',
 		'\tif args_len >= 3 && unsafe { args[0] } == `r` && unsafe { args[1] } == `e` {',
 		'\t\tif unsafe { args[2] } == `q` {',
 		'\t\t\tg_nm.request(now)',
-		'\t\t} else {',
-		'\t\t\tg_nm.release()',
-		'\t\t}',
-		'\t}',
-		'\trsp.write(g_nm.state_str())',
-		'\trsp.nl()',
-		'}',
 	]
+	for b in m.nm.buses {
+		out << '\t\t\t${nm_var(b)}.request(now)'
+	}
+	out << '\t\t} else {'
+	out << '\t\t\tg_nm.release()'
+	for b in m.nm.buses {
+		out << '\t\t\t${nm_var(b)}.release()'
+	}
+	out << '\t\t}'
+	out << '\t}'
+	out << '\trsp.write(g_nm.state_str())'
+	out << '\trsp.nl()'
+	// a gateway's other clusters, each on a line of its own naming its bus
+	for b in m.nm.buses {
+		out << "\trsp.write('${b.bus} ')"
+		out << '\trsp.write(${nm_var(b)}.state_str())'
+		out << '\trsp.nl()'
+	}
+	out << '}'
+	return out
 }
 
 fn nm_shell_register(m Model) []string {

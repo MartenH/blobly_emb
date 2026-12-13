@@ -1,5 +1,6 @@
 module app
 
+import ecu.power
 import ports
 
 pub struct PowertrainCtrl {
@@ -41,4 +42,7 @@ pub fn (mut fb PowertrainCtrl) on_50ms(inp ports.PowertrainCtrlIn, mut out ports
 	// that mixed two publishes shows as DynPt = 0xFFFFFFFF on the bus.
 	out.pt_state.seq = fb.ticks
 	out.pt_state.inv = ~fb.ticks
+	// domain is the powertrain node of the power concept: it requests compute in Ignition and
+	// Driving (docs/vehicle-power.md, table B)
+	out.nm_demand.need = if power.Role.powertrain.needs(inp.power_mode.mode) { u32(1) } else { u32(0) }
 }

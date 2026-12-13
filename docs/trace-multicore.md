@@ -20,7 +20,7 @@
 > The design writeup for the multi-core trace-codegen phase, extending the inline single-core path
 > from #54/#55/#56. **P3a is shipped** — `examples/trace_multicore` (two partitions, cores 0+1): a
 > single dump command streams each core's window as self-describing blocks (multi-block with a
-> continuation more-flag since emb#116), coherent single-writer
+> continuation more-flag since emb#116), coherent
 > cross-core freeze, decoded natively by blobly_net. **P3b (comm thread visible) is shipped** — the
 > per-bus COM bridge is a traced `comm_<bus>` thread (`examples/trace_comm`), different-bus reusing
 > the P3a owner; same-bus (piggyback) is the remaining follow-up. **P3c-0 (bare-metal single-core
@@ -152,7 +152,7 @@ Deliverable: a `trace_multicore` example (2 partitions, cores 0+1, fb-only) that
 > **Shipped:** the different-bus slice (§4.3) — `examples/trace_comm` (an app FB on core 1 + a
 > `VehicleSpeed` external signal → a `comm_can0` bridge on core 0 + a dedicated trace bus `can1`).
 > The bridge loop is instrumented as a traced comm thread (ring + THREAD/idle spans per drain cycle
-> + a `comm_can0` manifest row + the P3a single-writer coordination), and `partition_trace` on `can1`
+> + a `comm_can0` manifest row + the P3a shared freeze), and `partition_trace` on `can1`
 > reads its ring — verified on vcan: the dump shows a `comm_can0` lane beside the app lanes. The
 > **same-bus** piggyback case (§4.3) is the remaining follow-up.
 
@@ -166,8 +166,8 @@ The bridge loop today is `partition_<bb>()` ([gen.v:1141](../tools/loom2v/gen.v)
 running `io_<bb>_10ms` (the COM drain) every 10 ms, structurally the same shape as a traced app
 partition. So instrument it with the **exact P3a machinery**:
 
-- Give it a per-core ring in the `run()`-owned registry (its core = `bus_core[bb]`), a `TraceCapture`
-  (with its own `trig_slot`, `thread_id`, `id_base`), and the `trace_capture` hook.
+- Give it a per-core ring in the `run()`-owned registry (its core = `bus_core[bb]`), a `trace.Capture`
+  (its `id_base` the thread id it records), and the `trace.thread_hook` hook.
 - Bracket the drain like a traced app partition: a **THREAD record per busy iteration**
   (`new_thread(comm_tid, reason_yield, start, dt)`, `dt` = time in COM/codec/ISO-TP this cycle) +
   an IDLE record for the gap. Granularity = **per drain cycle** (decision §6.3); refine on the target.
@@ -175,9 +175,10 @@ partition. So instrument it with the **exact P3a machinery**:
   threads (extend the `# threads` emission at [gen.v](../tools/loom2v/gen.v) to also walk the bridges).
 - No FBs, so it emits only THREAD/idle — which is why `thread` (no fb) becomes a valid level here.
 
-The bridge participates in the P3a single-writer coordination unchanged: its capture hook bumps its
-own trigger counter on an overrun (a comm cycle over budget), and it applies routed arm/stop/reset/
-freeze commands to its OWN ring in its loop.
+The bridge participates in the P3a shared freeze unchanged: a comm cycle over budget trips its ring
+and raises the shared `trace.FreezeSync`, and its hook observes the freeze once per drain span
+(`Capture.note_thread`). As the dump owner it applies the host's commands in its loop
+(`on_cmd_multicore`).
 
 ### 4.2 Core + ring model
 
@@ -286,14 +287,15 @@ This depends on the ThreadX port work and is the natural place to stop for now �
    `run()` (fixed arrays on its frame, which outlives the joined partitions) and passed by pointer —
    no globals, no heap. A dedicated MPU-isolated trace region is a target concern (P3c).
 
-   *Update (as shipped in #57): the coordination is fully **single-writer** on the host — the owner
-   never mutates a remote ring. arm/stop/reset are ROUTED to the owning partition via a per-core
-   `osal.scratch` command cell (which that partition applies to its own ring), the reply is a
-   read-only `status_rsp`, and an overrun freeze is fanned in via a per-core trigger counter (edge-
-   detected, snapshotted on arm) then out as a freeze command. The one remaining direct access is the
-   owner **reading** each frozen ring for the `pack_block` dump — safe on the host (shared memory,
-   producer quiesced), and the IOC-chunked read-out that replaces it is deferred to **P3c** (on the
-   target's MPU a direct remote read is impossible).*
+   *As shipped (§3; `comm/trace/multicore.v`, `capture.v`): the freeze is one shared
+   `trace.FreezeSync` word — its generation written by the owner alone, raised by compare-and-swap
+   from any core's hook and observed once per dispatch. A re-arm addressing the satellite is posted
+   (`FreezeSync.rearm`); the satellite restarts its own ring and acknowledges (`ack`), and until then
+   a stop or dump addressed to it is answered `busy`. The owner reaches the satellite's ring directly
+   in two ways: a host stop writes its state, and a dump **reads** the frozen ring to import it
+   (`load_remote_buffer`) — safe on the host (shared memory, producer quiesced). On the H755
+   target no remote ring is read: the owner posts a request in the dtrace handoff (`xcore.h`, §6b)
+   and the satellite snapshots its own ring there for `load_remote`.*
 
 3. **THREAD-record granularity (P3b): per bridge drain cycle** first; refine on the target where the
    real switch hooks give true boundaries.

@@ -196,7 +196,7 @@ int xcore_poll(int i, uint32_t *a, uint32_t *b) {
 }
 
 /* shell_m4sig — the `m4sig` command: the M4 FB's signal off cross-core IOC slot 0.
- * ioc_read is the reader half of the same triple buffer the M4 writes: wait-free,
+ * xioc_read is the reader half of the same xioc slot the M4 writes: wait-free,
  * latest-complete-value. n advances 100/s while the M4's 10 ms handler runs. */
 static char *xcore_str(char *p, char *end, const char *s2) {
     while (*s2 && p < end) *p++ = *s2++;

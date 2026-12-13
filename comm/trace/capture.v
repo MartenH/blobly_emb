@@ -3,12 +3,21 @@ module trace
 // The shared freeze cells are written from more than one thread, so every access goes through
 // atomics — a plain load can be hoisted out of the hook by an optimising build and a plain store
 // reordered past the ring trigger, and "aligned is single-copy atomic" says nothing about either.
-// The operations are V's OWN portable atomic ABI (sync.stdatomic's C.atomic_load_u32 /
-// C.atomic_store_u32 / C.atomic_compare_exchange_strong_u32, seq_cst — carried by V's
-// compiler-compat headers for every C backend V supports), not a compiler-private symbol, so this
-// layer stays platform-independent (codex #271 r5). Lock-free inline on host and ARMv7-M; the
-// import exists to bring that header in — nothing else of the module is used.
+// Loads and stores are V's OWN portable atomic ABI (sync.stdatomic's C.atomic_load_u32 /
+// C.atomic_store_u32, seq_cst — carried by V's compiler-compat headers for every C backend V
+// supports), not a compiler-private symbol, so this layer stays platform-independent (codex #271
+// r5); the import exists to bring that header in — nothing else of the module is used. The one
+// compare-and-swap goes through boards/common/blob_cas.h instead: V's compiles to an LDREX/STREX
+// loop on Cortex-M, which the S32K358 does not support (docs/s32k358.md), so blob_cas_u32 masks
+// interrupts there and is the compiler's atomic on the host. Including a header makes V3 take it
+// to declare the module's C functions (comm/bulk/bulk.v says how), so the include is anchored at
+// the v.mod root and blob_cas_u32 declared beside it.
 import sync.stdatomic as _
+
+#flag -I @VMODROOT/boards/common
+#include "blob_cas.h"
+
+fn C.blob_cas_u32(p &u32, expected u32, desired u32) bool
 
 // FreezeSync is the system-wide freeze of a multi-core trace (docs/trace-multicore.md §3), made
 // GENERATION-AWARE (#273). Caller-owned (the generated runner keeps it in run(), which outlives
@@ -265,8 +274,7 @@ fn (mut t Capture) sync_freeze(this_ring_tripped bool) {
 		return
 	}
 	if this_ring_tripped {
-		mut expected := t.gen << 1
-		C.atomic_compare_exchange_strong_u32(voidptr(&t.freeze.word), &expected, (t.gen << 1) | 1)
+		C.blob_cas_u32(&t.freeze.word, t.gen << 1, (t.gen << 1) | 1)
 		return
 	}
 	if C.atomic_load_u32(voidptr(&t.freeze.word)) == ((t.gen << 1) | 1) {

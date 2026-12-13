@@ -106,11 +106,54 @@ alive = 0x512          # this node's NM id (default: peers base + node)
 peers = [0x500, 0x53F] # the cluster's NM id range (inclusive)
 pn    = 0              # partial networks this node requests (bitmask) (REQ-NM-010)
 request = true         # request the bus from boot (release via `nm rel`)
+demand  = "PowerMode"  # optional: requested while this signal an FB writes is not 0, instead of from boot
 msg_cycle_ms  = 100    # periodic NM message while awake     (REQ-NM-008)
 timeout_ms    = 300    # no-demand time before sleeping      (REQ-NM-006)
 repeat_ms     = 200    # repeat-message phase after wake     (REQ-NM-007)
 wait_sleep_ms = 150    # prepare_bus_sleep grace period
 ```
+
+A node's network is requested by three sources, none of which overrides another: the application's
+request (`request` at boot, the shell's `nm req` / `nm rel`), a platform service's hold (the
+diagnostic server, a routed DoIP exchange) and the node's power demand. `demand` names a signal an FB
+on the comm thread's core writes: a CAN signal it sends, or a node-internal signal (not persisted),
+which the FB then also publishes for the comm thread. Every comm pass, every NM instance of the node
+(`[nm]` and each `[[nm_bus]]`) is requested while its value is not 0; before the FB first publishes
+it, by its start value (a CAN signal's from the DBC, an internal signal's 0). A node with a `demand`
+has no boot request. In a system, `nm_demand` on a `[[node]]` lowers to it. In system_full sysnode,
+the power master, requests compute and edge while `PowerMode` is not ParkedSleep; domain and zone_a
+request their network by an internal `NmDemand` their FB writes from the mode they receive
+([vehicle-power.md](vehicle-power.md), table B).
+
+### A gateway on several clusters (`[[nm_bus]]`)
+
+A gateway whose other route bus is an NM cluster too runs one more `NmModule` per such bus, beside
+`[nm]`'s on the telemetry bus: `[nm].node` in that bus's cluster, its NM frames read in that bus's
+drain and its own sent on that bus's channel. sysgen writes one `[[nm_bus]]` per cluster from
+system.toml (`[bus.<name>.nm]`); the keys are `[nm]`'s, less `node` and `enabled`:
+
+```toml
+[[nm_bus]]
+bus   = "can1"         # a route bus of this gateway, not the telemetry bus    REQUIRED
+alive = 0x511          # an id (default: peers base + [nm].node)
+peers = [0x500, 0x53F]
+msg_cycle_ms = 1000
+timeout_ms   = 3000
+```
+
+`alive` is an id, never a DBC name: the DBC loom2v reads is the primary bus's. Its range is 11-bit,
+and a route onto that bus landing in it is refused, since every receiver there reads the range as NM.
+
+What the gateway sends onto that bus — a route's forward, a routed DoIP exchange — waits for that
+bus's instance to be awake, as a forward onto the telemetry bus waits for `[nm]`'s. A routed DoIP
+exchange there HOLDS the instance up while it is in flight (`hold`, the source the diagnostic
+server is for `[nm]`), so for an instance with `request = false` a tester reaching a node behind
+the gateway wakes that network. sysgen writes no `request`, so a generated gateway requests every
+cluster it is in from boot, as it requests `[nm]`'s, unless it has an `nm_demand`; those networks
+sleep once the gateway releases them and the other members do. The `nm` shell command answers each instance on a line naming its
+bus, and `nm req` / `nm rel` act on all. Each cluster sleeps on its own: waking one does not wake
+the other (sleep bridging is not built; the options are in the draft
+[vehicle-power.md](vehicle-power.md)).
 
 The legacy host path (`nm_can.Link`, a pull-model Transport binding) is configured per
 network as `[nm.<bus>]` (node_id/tx_id/rx_lo/rx_hi/...), which `cfg2v` turns into

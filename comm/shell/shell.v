@@ -15,7 +15,8 @@ import driver.can
 //   1. read-only hardware/kernel globals (DWT counters, the ThreadX thread list): direct reads;
 //   2. comm-thread-owned modules (trace): direct calls — same thread, no locks;
 //   3. other threads' data: read their PUBLISHED slots (single-writer scratch / IOC);
-//   4. mutating another thread: a request via the mode mailbox / IOC — never a direct poke.
+//   4. mutating another thread: a request in an IOC/xioc cell that thread reads, stamped with a
+//      sequence number it takes once (comm/uds/routine.v's request cell) — never a direct poke.
 // A handler must be bounded and non-blocking: it runs inside the bus owner's loop.
 pub const endpoints = [
 	com.Endpoint{

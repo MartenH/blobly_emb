@@ -1,0 +1,19 @@
+# The FRDM-A-S32K358's J15 bus, for examples/s32k358_can's tester (can_check.lua):
+# one CAN-FD row at the image's rates (500 kbit/s nominal, a 2 Mbit/s data phase:
+# boards/s32k358frdm/board.mk), which carries the classic frames the image sends while open classic
+# as well. The address is the bench's CANsub channel wired to J15; can_bench.sh attaches the row to
+# $BLOB_S32K358_CAN instead, which is how a bench with J15 on another adapter runs it.
+project:
+  name: s32k358_can — J15 bench
+  version: 2
+
+buses:
+  - name: CAN
+    network: s32k358
+    adapter: cansub
+    address: e5a16adf/3
+    protocol: canfd
+    bitrate: 500000
+    data_bitrate: 2000000
+    mode: normal
+    enabled: true

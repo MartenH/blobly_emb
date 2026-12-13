@@ -353,7 +353,7 @@ fn lane_send_lines(si SigInfo, lanes []string, have string, ind string) []string
 	for j, lane in lanes {
 		enc << lane_encode_lines(si, j, si.fields[j].typ, lane, 'xcore_txf', 'xcore_sat', ind + '\t')
 	}
-	g << tx_send_lines(si, 'xcore_txf', 'xcore_sat', have, enc, ind)
+	g << tx_send_lines(si, 'ch', 'xcore_txf', 'xcore_sat', have, enc, ind)
 	return g
 }
 
@@ -361,13 +361,13 @@ fn lane_send_lines(si SigInfo, lanes []string, have string, ind string) []string
 // value encoded only once `have` says one exists (`enc`, counting saturations in `satv`), the send,
 // the saturations counted once the driver took it. The ONE body an owner FB's frame and a
 // satellite's are sent by (REQ-PLACE-005).
-fn tx_send_lines(si SigInfo, fr string, satv string, have string, enc []string, ind string) []string {
+fn tx_send_lines(si SigInfo, chv string, fr string, satv string, have string, enc []string, ind string) []string {
 	mut g := pdu_init_lines(si, fr, ind)
 	g << '${ind}mut ${satv} := u32(0)'
 	g << '${ind}if ${have} {'
 	g << enc
 	g << '${ind}}'
-	g << '${ind}if ch.send(${fr}) {'
+	g << '${ind}if ${chv}.send(${fr}) {'
 	g << '${ind}\ttx_sat.add(${satv})'
 	g << '${ind}}'
 	return g

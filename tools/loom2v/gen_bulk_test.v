@@ -73,9 +73,9 @@ fn test_cross_core_pool_lives_in_shared_window() {
 	assert !a.contains('g_bulk_lidar_arena')
 	// generated code stays board-agnostic: it externs the platform seam, never includes a board header
 	assert !a.contains('#include "xcore.h"')
-	assert a.contains('fn C.xcore_bulk_base() usize')
+	assert a.contains('fn C.xcore_bulk_base() uint')
 	// first (and only) cross-core pool sits at offset 0 from the base
-	assert a.contains('voidptr(C.xcore_bulk_base() + usize(0))')
+	assert a.contains('voidptr(C.xcore_bulk_base() + uint(0))')
 	// the public wrappers still exist and route through the shared ptr
 	assert a.contains('pub fn bulk_lidar_init()')
 	assert a.contains('bulk.init(bulk_lidar_ptr()')
@@ -104,8 +104,8 @@ fn test_cross_core_pools_pack_32b_aligned_in_order() {
 	off1 := (bulk_bytes(1, 50) + 31) & ~31
 	assert off1 % 32 == 0
 	a := emit_bulk_glue(pools, pm, '').join('\n')
-	assert a.contains('voidptr(C.xcore_bulk_base() + usize(${off0}))')
-	assert a.contains('voidptr(C.xcore_bulk_base() + usize(${off1}))')
+	assert a.contains('voidptr(C.xcore_bulk_base() + uint(${off0}))')
+	assert a.contains('voidptr(C.xcore_bulk_base() + uint(${off1}))')
 }
 
 fn test_satellite_emits_only_its_shared_pools_at_the_owner_offset() {
@@ -136,10 +136,10 @@ fn test_satellite_emits_only_its_shared_pools_at_the_owner_offset() {
 	assert sat.contains('pub fn bulk_shared_valid()')
 	assert !sat.contains('pub fn bulk_shared_init()')
 	assert !sat.contains('pub fn bulk_shared_loan()')
-	assert sat.contains('fn C.xcore_bulk_base() usize')
+	assert sat.contains('fn C.xcore_bulk_base() uint')
 	assert !sat.contains('#include "xcore.h"')
 	// ...at the SAME offset the owner computed (0 — 'local' is intra-core, not in the window)...
-	assert sat.contains('voidptr(C.xcore_bulk_base() + usize(0))')
+	assert sat.contains('voidptr(C.xcore_bulk_base() + uint(0))')
 	// ...and NEVER the owner's intra-core global.
 	assert !sat.contains('g_bulk_local_arena')
 	assert !sat.contains('bulk_local_init')
@@ -281,8 +281,8 @@ fn test_owner_and_satellite_agree_on_a_nonzero_shared_offset() {
 	owner := emit_bulk_glue(pools, pm, '').join('\n')
 	sat := emit_bulk_glue(pools, pm, 'cool').join('\n')
 	// owner and satellite derive 'second' at the SAME non-zero offset
-	assert owner.contains('voidptr(C.xcore_bulk_base() + usize(${off1}))')
-	assert sat.contains('voidptr(C.xcore_bulk_base() + usize(${off1}))')
+	assert owner.contains('voidptr(C.xcore_bulk_base() + uint(${off1}))')
+	assert sat.contains('voidptr(C.xcore_bulk_base() + uint(${off1}))')
 	// the satellite emits ONLY 'second' (it is not an endpoint of 'first')
 	assert sat.contains('bulk_second_ptr')
 	assert !sat.contains('bulk_first')

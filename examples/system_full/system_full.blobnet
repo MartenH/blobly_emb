@@ -1,7 +1,7 @@
 # Watch the system_full 2-bus ThreadX gateway on REAL hardware, live in blobly_net.
 #
 # THE SYSTEM (3 boards, all generated from examples/system_full/system.toml):
-#   sysnode (STM32H735-DK)  — the gateway: owns both FDCAN buses, forwards 4 routes
+#   sysnode (STM32H735-DK)  — the gateway: owns both FDCAN buses, forwards 5 routes
 #   domain  (NUCLEO-H755ZI) — produces VehicleSpeed + HeadlightCmd + LedLevel on the compute bus;
 #                             fades its red LD3 with HostLedLevel from the tester node (0x127),
 #                             which THIS TOOL simulates on the bench
@@ -17,15 +17,25 @@
 #     0x123 HeadlightCmdFrame (domain)   ─┤  copies ├─► 0x131 HeadlightCmdFrame_E on edge
 #     0x126 LedLevelFrame     (domain)   ─┘         └─► 0x133 LedLevelFrame_E     on edge
 #     0x125 SteeringFrame_C   ◄── gateway forwards zone_a's steering here
+#     0x136 HeadlightStateFrame_C ◄── gateway forwards zone_a's headlamp state here
+#     0x110 PowerModeFrame    (sysnode)  ── the power mode (docs/vehicle-power.md)
+#     0x113 PowerInputFrame   (tester)   ── the power master's bench inputs, no cycle: the simulation
+#                                           below never sends it; test/power_modes.lua does
+#     0x121 RemoteRequestFrame (tcu)    ── the connected unit's remote request (blobly_gw sends it;
+#                                           nothing on this bench does yet)
+#     0x514 tcu's NM alive frame        ── blobly_gw's, when it is on the bus
 #     0x124 DynCmdFrame       (tester)   ── E2E-protected, no cycle: the simulation below never
 #                                           sends it; test/xcore_domain.lua does, on diag_bench.blobnet
 #     0x129 DynEchoFrame      (domain)   ── the H755 CM4 echoing DynCmd, handed down by the CM7
 #     0x12A DynPtFrame        (domain)   ── the CM4 reporting the CM7's PtState.seq (0xFFFFFFFF = torn)
 #     0x12B DynLedFrame       (domain)   ── the CM4 reporting HostLedLevel, decoded once for both cores
 #     0x7E0/0x7E1 sysnode telemetry, 0x7E2/0x7E3 domain telemetry (raw — not in the DBC)
+#     0x7F0/0x7F1/0x7F2 domain shell, 0x7F4/0x7F5/0x7F6 sysnode shell (in/out/fc, raw)
 #   edge bus (SocketCAN can1):
 #     0x132 SteeringFrame     (zone_a)   ──── gateway ───► 0x125 on compute
+#     0x135 HeadlightStateFrame (zone_a) ── gateway ───► 0x136 on compute
 #     0x130 / 0x131 / 0x133  ◄── gateway forwards domain's speed / headlight / led level here
+#     0x112 PowerModeFrame_E  (sysnode)  ── the power mode, sent by the gateway itself
 #     0x7E4/0x7E5 zone_a telemetry (raw)
 #
 # The closed loop is visible: watch 0x125 (SteeringAngle on compute) climb past 90 and
@@ -52,12 +62,20 @@
 # (the H755 needs BOTH banks — without domain_m4 on bank 2 the CM4 is dead and no cross-core
 #  bulk / CpuLoad runs; a reset after flashing both starts the dual-core node.)
 #
+# tel (SOME/IP, a row of its own below): blobly_net listens where the boards send their events —
+# the tester node's endpoint, port 30491 (system.toml) — so telem's BenchTelem and the gateway's
+# GwStatus show in the trace and name their senders in the System panel. Under WSL (mirrored
+# networking) Windows drops inbound UDP the PC did not ask for, so the row hears nothing until a
+# Hyper-V firewall rule lets the port in; once, from an elevated PowerShell:
+#     New-NetFirewallHyperVRule -Name blobly-someip-30491 -DisplayName "blobly_net SOME/IP 30491" `
+#       -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol UDP -LocalPorts 30491
+#
 # RUN (from the blobly_net repo — point BLOBLY_PROJECT at your blobly_emb checkout; the DBC
 # paths above are relative to THIS file, so any checkout works):
 #     BLOBLY_PROJECT=/path/to/blobly_emb/examples/system_full/system_full.blobnet ./scripts/run_gui.sh
 project:
   name: system_full — 2-bus ThreadX gateway
-  version: 2
+  version: 13              # 13: a simulated node's `nm:` (the workshop node below); 5: the `someip` row
 
 buses:
   # --- compute bus: domain (H755) <-> gateway (H735 FDCAN1) ---
@@ -74,6 +92,12 @@ buses:
     # red LD3 as PWM — the mirror of LedLevel, which the H755 breathes to the H723 through the
     # gateway. "tester" is the DBC transmitter of HostLedFrame.
     simulation:
+      # workshop: a tester holding compute awake, as a workshop tester does — an NM node at
+      # 0x53F (NID 0x3F, an id no ECU of the system has) requesting it every cycle. The ECUs request
+      # their networks by the power mode (docs/vehicle-power.md, table B), so without it the car
+      # sleeps after the power master's after-run and a test finds the bus silent.
+      - name: workshop
+        nm: { id: 0x53F, nid: 0x3F }
       - name: tester
         signals:
           - { name: HostLedLevel, type: sine, offset: 500, amplitude: 500, freq: 0.5 }
@@ -96,3 +120,11 @@ buses:
     enabled: true
     databases:
       - edge.dbc               # resolved against this .blobnet's own dir (blobly_net resolve_asset)
+
+  # --- tel segment: SOME/IP over Ethernet (telem, the gateway's GwStatus) — listened to, never sent on ---
+  - name: tel
+    network: system_full
+    adapter: someip
+    address: "0.0.0.0:30491"   # the tester node's endpoint port (system.toml), on every address
+    mode: normal
+    enabled: true

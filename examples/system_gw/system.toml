@@ -9,8 +9,8 @@
 #   make gen-system SYSTEM=examples/system_gw/system.toml   # sysgen -> gen-<node>.toml
 #   make syscheck   SYSTEM=examples/system_gw/system.toml   # cross-node + route checks
 #
-# NM is scoped out of P2a: a gateway that is an NM member of two clusters needs
-# one NM instance per bus (a later P2 item), so the buses declare no cluster here.
+# No NM here: the buses declare no cluster. A gateway on two clusters runs an NM
+# instance on each (docs/nm.md "A gateway on several clusters"); system_full does.
 
 [bus.compute]
 interface = "can0"

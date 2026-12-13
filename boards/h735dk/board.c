@@ -139,16 +139,18 @@ void board_can_clock_pins_init(void) {
 		if (t >= 4000000u) board_clock_fault();
 	}
 	/* FDCAN kernel clock from PLL2_Q = 80 MHz (was HSE 25 MHz, which cannot make a 2 Mbit FD data
-	 * phase: 25 MHz / 2 Mbit needs DBRP*DTQ = 12.5, non-integer). PLL2 is otherwise unused. HSE 25
+	 * phase: 25 MHz / 2 Mbit needs DBRP*DTQ = 12.5, non-integer). HSE 25
 	 * /DIVM2=5 = 5 MHz ref, xN2=64 = 320 MHz VCO (wide range), /Q2=4 = 80 MHz. A common 80 MHz FDCAN
 	 * kernel across every FD node makes the nominal + data bit timing (board.mk) identical, so
 	 * sample points match by construction. The H7 PLLs have no spread-spectrum modulator, and no
-	 * FRACN is needed (integer). P2/R2 are left at a valid value with their DIV disabled. */
+	 * FRACN is needed (integer). PLL2_P = 320 / 13 = 24.62 MHz is the audio interface's kernel
+	 * clock (audio.c): an output can only be enabled while the PLL is off, so it is enabled here
+	 * for every image. R2 is left at a valid value with its DIV disabled. */
 	RCC->PLLCKSELR = (RCC->PLLCKSELR & ~RCC_PLLCKSELR_DIVM2_Msk) | (5u << RCC_PLLCKSELR_DIVM2_Pos);
 	RCC->PLLCFGR = (RCC->PLLCFGR & ~(RCC_PLLCFGR_PLL2RGE_Msk | RCC_PLLCFGR_PLL2VCOSEL | RCC_PLLCFGR_PLL2FRACEN))
-	             | RCC_PLLCFGR_PLL2RGE_1 /* 0b10: 4-8 MHz ref */ | RCC_PLLCFGR_DIVQ2EN;
+	             | RCC_PLLCFGR_PLL2RGE_1 /* 0b10: 4-8 MHz ref */ | RCC_PLLCFGR_DIVQ2EN | RCC_PLLCFGR_DIVP2EN;
 	RCC->PLL2DIVR = ((64u - 1u) << RCC_PLL2DIVR_N2_Pos) | ((4u - 1u) << RCC_PLL2DIVR_Q2_Pos)
-	              | ((2u - 1u) << RCC_PLL2DIVR_P2_Pos) | ((2u - 1u) << RCC_PLL2DIVR_R2_Pos);
+	              | ((13u - 1u) << RCC_PLL2DIVR_P2_Pos) | ((2u - 1u) << RCC_PLL2DIVR_R2_Pos);
 	RCC->CR |= RCC_CR_PLL2ON;
 	for (uint32_t t = 0; (RCC->CR & RCC_CR_PLL2RDY) == 0u; t++) {
 		if (t >= 4000000u) board_clock_fault(); /* PLL2 didn't lock -> FDCAN kernel unusable */
@@ -196,7 +198,7 @@ void board_can_clock_pins_init(void) {
 /* Platform pin-ownership table (board.h, docs/io.md "pins are exclusive"): pads this
  * board already assigned — an io point re-muxing one would silently kill CAN, the
  * debugger, or the PHY. Port index 0=A..10=K (the io_stm32.c parse). */
-/* board_display_pin: 1 for a pad the display owns (display.c: LCD, touch I2C4, HyperRAM) — only in
+/* board_display_pin: 1 for a pad the display owns (display.c: LCD, touch I2C4, HyperRAM, audio) — only in
  * an image that links the display; this weak default answers for every other image. A separate
  * symbol from display.c's strong one, as ETH_IRQHandler's is below. */
 __attribute__((weak)) int board_display_pin(int port, int pin) {
@@ -206,7 +208,7 @@ __attribute__((weak)) int board_display_pin(int port, int pin) {
 }
 
 int board_io_pin_reserved(int port, int pin) {
-	if (board_display_pin(port, pin)) return 1;                     /* [display]: LCD, touch, HyperRAM */
+	if (board_display_pin(port, pin)) return 1;                     /* [display]: LCD, touch, HyperRAM, audio */
 	if (port == 7 && (pin == 0 || pin == 1)) return 1;   /* PH0/PH1: HSE pair — the PLL AND FDCAN clock source */
 	if (port == 1 && pin == 3) return 1;                 /* PB3: SWO */
 	if (port == 0 && (pin == 13 || pin == 14)) return 1;            /* PA13/PA14: SWD */
@@ -219,8 +221,8 @@ int board_io_pin_reserved(int port, int pin) {
 }
 
 /* board_io_pwm_map: pin -> (timer base, channel, AF number, timer kernel clock).
- * The driver (driver/io/io_stm32.c) programs the timer from this; a pad without a
- * mapping fails cfg (REQ-IO-022). DRY-CODED from the datasheet AF table, bench-
+ * The driver (driver/io/io_stm32.c) programs the timer from this at blob_io_init; a pad
+ * without a mapping fails that init, a startup fault (REQ-IO-022). DRY-CODED from the datasheet AF table, bench-
  * pending. Timer kernel clock: the APB timers run at 2x their APBx clock when the
  * APB prescaler is > 1 (this board's clock tree) — confirm the exact value on the
  * bench for a precise carrier. Extend the table as points need pads. */

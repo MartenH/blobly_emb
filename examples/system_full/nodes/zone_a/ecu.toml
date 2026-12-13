@@ -7,7 +7,8 @@
 # NOT in system.toml — only the bus-facing signals are the system's.
 #
 # Physical IO (docs/io.md) ties the cross-node signals to real pins on the NUCLEO-H723ZG:
-#   - the domain's HeadlightCmd (compute -> gateway -> here) lights LD1 (PB0).
+#   - the domain's HeadlightCmd (compute -> gateway -> here) lights LD1 (PB0), and what LD1 is
+#     driven to goes back as HeadlightState (here -> gateway -> compute, where tcu reads it).
 #   - the domain's LedLevel (same path), a 0.5 Hz triangle, fades LD3 (PB14) as PWM intensity.
 #   - the user button (PC13) forces a hard SteeringAngle, which rides back edge -> gateway
 #     -> compute — a physical input driving a cross-node signal.
@@ -71,6 +72,12 @@ fields = { deg = "u32" }
 from   = "front"
 to     = "front"
 
+# NmDemand: whether zone_a requests edge — not 0 while AccessNode says the mode needs it. The
+# node's NM reads it (system.toml `nm_demand`) in place of a request from boot.
+[[signal]]
+name   = "NmDemand"
+fields = { need = "u32" }
+
 # ORDER MATTERS: SteerSensor must stay declared BEFORE SteerLimiter. Same-thread, same-period
 # handlers run in declaration order, so the sensor writes RawSteer before the limiter reads it in
 # the SAME tick; swapping these two [[fb]] blocks would silently add a one-tick lag.
@@ -91,7 +98,7 @@ thread = "front_thread"
   name      = "on_50ms"
   period_ms = 50
   reads     = ["RawSteer", "VehicleSpeed", "HeadlightCmd", "LedLevel", "UserButton", "SteerLimit"]
-  writes    = ["SteeringAngle", "HeadlightLed", "BreathLed"] # trailing comment terminates nested block (vlang/v#27684)
+  writes    = ["SteeringAngle", "HeadlightLed", "HeadlightState", "BreathLed"] # trailing comment terminates nested block (vlang/v#27684)
 
 # SafetyMonitor receives the chassis node's protected SafetyCmd (system.toml; on the bench blobly_net
 # simulates the chassis). The comm thread checks every frame of it — the E2E CRC and counter, and E2E's own 300 ms
@@ -107,6 +114,19 @@ thread = "front_thread"
   period_ms = 50
   reads     = ["SafetyCmd"]
   writes    = ["SafetyView"] # trailing comment terminates nested block (vlang/v#27684)
+
+# AccessNode: zone_a as the access node of the power concept (docs/vehicle-power.md, table B): it
+# requests edge while the mode it receives is Comfort, Ignition or Driving, and not otherwise. Its
+# door and handle inputs (AccessRequest) are not built yet.
+[[fb]]
+name   = "AccessNode"
+thread = "front_thread"
+
+  [[fb.handler]]
+  name      = "on_50ms"
+  period_ms = 50
+  reads     = ["PowerModeE"]
+  writes    = ["NmDemand"] # trailing comment terminates nested block (vlang/v#27684)
 
 # RoutineRunner runs the two routines below (RoutineControl 0x31, docs/diagnostics.md §3.1): it reads
 # each routine's request — what the diagnostic server on the comm thread asks — and writes its result.
@@ -199,8 +219,9 @@ dtc    = 0xC46401                      # frames missing from the command's E2E s
 signal = "SafetyCmd"
 on     = "lost"
 
-# The operation cycle: zone_a is in no NM cluster (the edge bus runs none) and receives no ignition,
-# so the cycle is the power cycle — begun at boot, ended by power-off. The memory is persisted in
+# The operation cycle: the power cycle — begun at boot, ended by power-off — rather than the NM
+# default. zone_a is in edge's NM cluster, but it requests that network by the power mode and acts on
+# no ignition, so power is what ends a cycle here. The memory is persisted in
 # the journal below, so the cycle power ended is closed at the next boot: pending clears after a
 # passing power cycle, and a confirmed DTC ages over them (docs/diagnostics.md §3.3).
 [fault_memory]

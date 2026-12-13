@@ -7,7 +7,7 @@
 # may sit on one CAN bus (REQ-TOPO-005), so its role on edge is this bench's, not the system's.
 project:
   name: system_full — diagnostic bench
-  version: 2
+  version: 13               # 13: a simulated node's `nm:` (the workshop node below)
 
 buses:
   - name: compute
@@ -20,6 +20,14 @@ buses:
     enabled: true
     databases:
       - ../compute.dbc
+    builtin_uds: false        # the workshop node below serves no diagnostics
+    simulation:
+      # workshop: a tester holding this network awake, as a workshop tester does — an NM node at
+      # 0x53F (NID 0x3F, an id no ECU of the system has) requesting it every cycle. The ECUs request
+      # their networks by the power mode (docs/vehicle-power.md, table B), so without it the car
+      # sleeps after the power master's after-run and a test finds the bus silent.
+      - name: workshop
+        nm: { id: 0x53F, nid: 0x3F }
 
   - name: edge
     network: system_full
@@ -32,6 +40,11 @@ buses:
     enabled: true
     databases:
       - ../edge.dbc
+    builtin_uds: false        # the workshop node below serves no diagnostics
+    simulation:
+      # workshop: as on compute
+      - name: workshop
+        nm: { id: 0x53F, nid: 0x3F }
 
   # sysnode's DoIP entity (system.toml: host 50 of the tel subnet, logical 0x07A0, tester 0x0E00) —
   # its application's and, after a handoff over DoIP, its bootloader's (boot_handoff.lua

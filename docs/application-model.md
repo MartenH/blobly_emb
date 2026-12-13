@@ -123,7 +123,7 @@ code, in `ecu.toml`, and is mapped to its DBC signal:
 
 ```
 in.vehicle_speed   (FB code)
-  └─ "VehicleSpeed" (ecu.toml signal + [[ioc]] channel)
+  └─ "VehicleSpeed" (ecu.toml signal + IOC channel)
        └─ DBC Powertrain.VehicleSpeed  (frame 0x100, bits 16|12, x0.1 km/h)
 ```
 
@@ -229,7 +229,7 @@ resolved in the generated glue:
 | Signal connects… | Generated glue uses | FB code |
 |---|---|---|
 | FB → FB, same partition | a local cell (direct memory, no sync) | identical |
-| FB → FB, different cores | IOC channel (transport per `[[ioc]]`) | identical |
+| FB → FB, different cores | IOC channel (`[[signal]] transport`; between the H755's cores, `xioc`) | identical |
 | FB ↔ communication bus | COM codec + driver (CAN/LIN/…) | identical |
 
 Because the FB code is identical in all three cases, you can move an FB to another

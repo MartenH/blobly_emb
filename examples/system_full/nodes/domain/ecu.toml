@@ -1,9 +1,9 @@
 # domain (H755 dual-core) — Powertrain & Dynamics + persistence.
 #
 #   CM7 (core 0, "powertrain") — PowertrainCtrl: reads SteeringAngle (from zone_a via the
-#     gateway) + the CM4's TorqueEstimate; writes VehicleSpeed + HeadlightCmd + PtState (down to
-#     the CM4); owns DriveMode, a persisted calibration that survives resets (NvM journal,
-#     docs/nvm.md).
+#     gateway) + the CM4's TorqueEstimate + tcu's RemoteRequest (declared; not acted on yet);
+#     writes VehicleSpeed + HeadlightCmd + PtState (down to the CM4); owns DriveMode, a persisted
+#     calibration that survives resets (NvM journal, docs/nvm.md).
 #   CM4 (core 1, "dynamics")   — DynamicsModel co-processor: a high-rate torque estimate
 #     published cross-core (xioc) to the control loop, PLUS a bulk model-detail stream the CM7
 #     platform consumes. bulkperf (shell) bursts that stream to measure raw cross-core throughput.
@@ -41,6 +41,12 @@ core = 0
 name = "HostLed"
 fields = { duty = "u32" }
 to   = "io"
+
+# NmDemand: whether domain requests compute — not 0 while PowertrainCtrl says the mode needs it. The
+# node's NM reads it (system.toml `nm_demand`) in place of a request from boot.
+[[signal]]
+name   = "NmDemand"
+fields = { need = "u32" }
 
 # DriveMode: a persisted powertrain calibration ("now") — restored before the first control tick,
 # journaled change-gated on the comm thread, flushed + marked clean at the NM sleep edge
@@ -85,8 +91,8 @@ thread = "fast"
   [[fb.handler]]
   name      = "on_50ms"
   period_ms = 50
-  reads     = ["SteeringAngle", "TorqueEstimate", "DriveMode", "HostLedLevel"]
-  writes    = ["VehicleSpeed", "HeadlightCmd", "LedLevel", "HostLed", "DriveMode", "PtState"] # trailing comment terminates nested block (vlang/v#27684)
+  reads     = ["SteeringAngle", "TorqueEstimate", "DriveMode", "HostLedLevel", "RemoteRequest", "PowerMode"]
+  writes    = ["VehicleSpeed", "HeadlightCmd", "LedLevel", "HostLed", "DriveMode", "PtState", "NmDemand"] # trailing comment terminates nested block (vlang/v#27684)
 
 [target]
 kind    = "threadx"

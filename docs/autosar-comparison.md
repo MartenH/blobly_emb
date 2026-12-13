@@ -15,7 +15,7 @@ lock-free, no-alloc — and skips the rest.
 | Pattern | AUTOSAR (RTE / COM) | blobly | Status |
 |---|---|---|---|
 | Implicit sender-receiver — coherent input snapshot in, outputs committed out | `Rte_IRead` / `Rte_IWrite` | Loom snapshots the In ports before the handler, publishes Out after | ✅ have (it's the core model) |
-| Last-is-best data semantics | S/R "data" element | IOC seqlock / double / triple | ✅ have |
+| Last-is-best data semantics | S/R "data" element | IOC: seqlock / double / triple per signal on the host; on a target the triple buffer between threads, xioc across cores | ✅ have |
 | Typed ports | PortInterface / data elements | generated `In`/`Out` port structs | ✅ have |
 | Periodic trigger | `TimingEvent` | `[[fb.handler]] period_ms` (the `on_<period>` name is convention, not syntax) | ✅ have |
 | Per-runnable private state | Inter-Runnable Variables (IRV) | the FB's private struct | ✅ have |
@@ -33,7 +33,7 @@ lock-free, no-alloc — and skips the rest.
 | Mode management (gate handlers / reconfigure by ECU state) | ModeDeclarationGroup, `ModeSwitchEvent` | — (only NM sleep/wake) | 🔜 planned |
 | End-to-end protection (CRC + alive counter) | E2E library / transformer | `comm/e2e`: **AUTOSAR E2E Profiles 1 and 5** (P01 in Data ID mode BOTH), per-frame `[[frame]].e2e` or the DBC's E2E attributes | ✅ have — P01 and P05 bit-exact, pinned by vectors from an independent implementation; interoperable on CAN frames (P01 up to its 30 bytes, P05 on CAN-FD too). P02, P04, P07 and later (incl. the SOME/IP transformer profiles; a SOME/IP trailer is P01) and the other Data ID modes are not implemented (#305) |
 | Authenticated messaging (MAC + freshness, anti-replay) | **SecOC** | `comm/secoc` (AES-128 **CMAC** + freshness), per-frame `[[frame]].secoc` | ✅ have |
-| Transformer chain — serialize, then protect, on the data path | Transformers (`SomeIpXf` / `ComXf` → `E2EXf` → SecOC), `handleOutOfRange` on the data | a FIXED chain the generator emits per frame: the codec (DBC on CAN, the SOME/IP layout on eth) → E2E → SecOC (SecOC on CAN only) on tx, the reverse on rx (only an authentic frame reaches the E2E check) | ✅ have the chain — no configurable or custom transformers (skip), and out-of-range values are not saturated today (#306) |
+| Transformer chain — serialize, then protect, on the data path | Transformers (`SomeIpXf` / `ComXf` → `E2EXf` → SecOC), `handleOutOfRange` on the data | a FIXED chain the generator emits per frame: the codec (DBC on CAN, the SOME/IP layout on eth) → E2E → SecOC (SecOC on CAN only) on tx, the reverse on rx (only an authentic frame reaches the E2E check) | ✅ have the chain — no configurable or custom transformers (skip); a sent value outside its DBC signal's range is saturated to the nearest end, not wrapped, unless the DBC's VAL_ table names it (#306, [communication.md](communication.md)) |
 | Synchronous service call between components | Client-Server (`Rte_Call`) | — | 🚫 skip |
 | RTE-managed critical sections | ExclusiveArea | — | 🚫 skip (by design) |
 | Multiple instantiation, connector remap, port-defined arg values | RTE config surface | — | 🚫 skip |
@@ -72,8 +72,12 @@ lock-free, no-alloc — and skips the rest.
   shared-window + req/ack handshake, generated). The constraint is our own, not
   AUTOSAR's: FBs stay driver-free, so the endpoint gets declared and the platform
   keeps the link. See [um/move-data.md](um/move-data.md).
-- **Mode management.** There's no general ECU-mode concept yet (NM gives sleep/wake
-  only). It's lean to add — a *mode* is just a signal the Loom consults before
+- **Mode management.** The ECU modes exist — Startup, Run, PrepareSleep, Sleep and
+  Shutdown, one rule (`ecu.decide`) — and an image that owns a generated satellite
+  runs `ecu.Coordinator` across its cores, which today only takes the ECU from Startup
+  to Run; bus sleep and wake follow NM ([lifecycle.md](lifecycle.md)). Nothing gates
+  on the ECU mode: FB threads dispatch whatever the mode, and no image uses `ecu.ModeGroup`.
+  Gating is lean to add — a *mode* is just a signal the Loom consults before
   dispatch, gating which handlers run and which TX modes apply. Missing because no
   example has needed state-dependent behaviour yet.
 - **E2E protection.** ✅ **done.** Signals had validity but no integrity; `comm/e2e`

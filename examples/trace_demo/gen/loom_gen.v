@@ -57,6 +57,7 @@ pub fn run(chp can.Channel) {
 	// produce yields the response + dump stream.
 	mut tm := trace.new_module(u32(0x7e3), u32(0x7e5), 0, false,
 		trace.new_buffer(&g_run_ring[0], 64, .ring, 50))
+	tm.set_ident(u32(0x2a5aae87), 3) // op_ident: the manifest this image was generated with
 	mut cap := tm.capture(0, 500, osal.now_us())
 	sched.set_trace_hook(trace.fb_hook, &cap)
 	tm.arm() // record from startup, like every other runner: a flight recorder that waits

@@ -18,9 +18,16 @@
  *                      there the boot's serve loop is the thread that answers the mailbox.
  *   doip_mb_*        — the mailbox that carries one request to the comm thread and its answer back:
  *                      the server has ONE owner thread. The doip thread posts and waits; the comm
- *                      thread serves it at the top of its next pass, woken (comm_wake). One mutex
- *                      covers the buffers; the comm thread only ever tries it, so it never blocks on
- *                      the network. Sequence numbers keep a late answer from being read as the next.
+ *                      thread serves it at the top of its next pass, woken (comm_wake). A mutex
+ *                      covers the buffers: mb_mutex, and a gateway's route channel (doip_rt_*) has
+ *                      its own, rt_mutex — both priority-inheriting (TX_INHERIT). Taking a request
+ *                      never waits: the comm thread tries the mutex (TX_NO_WAIT) and, while the doip
+ *                      thread holds it, leaves the request to its next pass. Its drop checks, pushes
+ *                      and routed answers take the mutex normally (TX_WAIT_FOREVER), waiting at most
+ *                      for the doip thread's short critical section — a copy or a sequence update,
+ *                      never a network call; its acknowledgement checks read the TCP state under
+ *                      NetX's own IP mutex (nx_ip_protection). Sequence numbers keep a late answer
+ *                      from being read as the next.
  *
  * All memory static (REQ-NET-001/002). */
 #include "tx_api.h"

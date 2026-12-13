@@ -39,6 +39,7 @@ The sections of an ecu.toml. Only what the node declares is generated; every sec
 | `trace` | table → [`[trace]`](#ecu-trace) |  | — |  | the trace ring and its dump protocol (docs/telemetry.md) |
 | `shell` | table → [`[shell]`](#ecu-shell) |  | — |  | the command shell over CAN or SOME/IP |
 | `nm` | table → [`[nm]`](#ecu-nm) |  | — |  | network management: the module's endpoint bindings and timings |
+| `nm_bus` | array of tables → [`[[nm_bus]]`](#ecu-nm-bus) |  | — |  | a gateway's NM instance on another of its CAN buses' clusters |
 | `nvm` | table → [`[nvm]`](#ecu-nvm) |  | — |  | the NvM journal: persisted signals and its wear check (docs/nvm.md) |
 | `target` | table → [`[target]`](#ecu-target) |  | — |  | what the node is built for: host (absent), bare metal or ThreadX |
 | `someip` | table → [`[someip]`](#ecu-someip) |  | — |  | the SOME/IP service identity and static endpoints (docs/someip.md) |
@@ -152,6 +153,7 @@ Any other key holding a table is read as [`[nm.*]`](#ecu-nm-net).
 | `node` | integer |  | — | 0..255 | this ECU's NM source node id (required when NM is generated) |
 | `pn` | integer |  | `0` |  | the partial networks this node requests (bitmask) |
 | `request` | boolean |  | `true` |  | request the bus from boot |
+| `demand` | string |  | — |  | a CAN signal an FB of this node sends: while its value is not 0 (or before its first publish) every NM instance of the node is requested; replaces the boot request |
 | `msg_cycle_ms` | integer |  | `100` |  | the NM message period while awake (ms) |
 | `timeout_ms` | integer |  | `300` |  | the NM timeout (ms) |
 | `repeat_ms` | integer |  | `200` |  | the repeat-message phase after a wake (ms) |
@@ -176,6 +178,24 @@ The LEGACY per-network NM block (cfg2v's gen.nm_<bus>_* constants), beside the m
 | `timeout_ms` | integer |  | `0` |  | the NM timeout (ms) |
 | `repeat_ms` | integer |  | `0` |  | the repeat-message phase (ms) |
 | `wait_sleep_ms` | integer |  | `0` |  | the prepare-bus-sleep wait (ms) |
+
+<a id="ecu-nm-bus"></a>
+
+### `[[nm_bus]]`
+
+A gateway's NM instance on another of its route buses, beside [nm]'s on the telemetry bus: [nm].node in that bus's cluster, its frames read and sent on that bus. Needs [nm]. A routed DoIP exchange on the bus holds it awake.
+
+| key | type | required | default | allowed | description |
+|---|---|---|---|---|---|
+| `bus` | string | yes | — |  | the route bus ([bus.<name>]) the instance runs on; not the telemetry bus |
+| `pn` | integer |  | `0` |  | the partial networks this node requests there (bitmask) |
+| `request` | boolean |  | `true` |  | request that bus from boot |
+| `msg_cycle_ms` | integer |  | `100` |  | the NM message period while awake (ms) |
+| `timeout_ms` | integer |  | `300` |  | the NM timeout (ms) |
+| `repeat_ms` | integer |  | `200` |  | the repeat-message phase after a wake (ms) |
+| `wait_sleep_ms` | integer |  | `150` |  | the prepare-bus-sleep wait (ms) |
+| `alive` | CAN id or DBC message name |  | — |  | this node's NM frame id there (an id: a DBC name is refused); default peers lo + [nm].node |
+| `peers` | [lo, hi] of integers |  | `[0x500, 0x53F]` |  | [lo, hi] — that cluster's NM frame ids |
 
 <a id="ecu-nvm"></a>
 
@@ -312,7 +332,7 @@ A typed signal from one endpoint to another: a partition, a thread, a bus, or "i
 | `fields` | table of strings | yes | — |  | field name -> type, the signal's struct; a received signal may add `status = "RxStatus"`, and one from an E2E frame needs it and `lost = "u16"` or `"u32"` (the bridge fills both) |
 | `from` | string |  | — |  | the producer: a partition, thread, bus or "io"; left out, the partition of the fb that writes it (REQ-INV-007) |
 | `to` | string |  | — |  | the consumer: a partition, thread, bus or "io"; left out, the partition of an fb that reads it (REQ-INV-007) |
-| `transport` | string |  | `"double"` | `"double"`, `"triple"`, `"seqlock"`, `"dma"`, `"hw_sem"`, `"mailbox"` | the IOC buffer between partitions (derived for io signals); the hardware ones are target backends, double on host |
+| `transport` | string |  | `"double"` | `"double"`, `"triple"`, `"seqlock"`, `"dma"`, `"hw_sem"`, `"mailbox"` | the IOC buffer between partitions on host (derived for io signals); dma, hw_sem and mailbox have no backend and build as double. On target every cross-thread cell is the triple buffer, xioc across cores |
 | `persist` | string |  | — | `"now"`, `"shutdown"` | keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md) |
 | `nvm_id` | integer |  | `0` | 0..65534 | pins the NvM record id (0 = derived; only to resolve a reported collision) |
 
@@ -492,6 +512,7 @@ A local screen: one more ThreadX thread (boards/<board>/display.c, docs/display.
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
 | `ui` | string | yes | — |  | the node's screen (ui_create, ui_update): a C file relative to the node |
+| `reads` | array of strings |  | `[]` |  | the signals the screen reads, each through an IOC cell of its own: a signal of one field (bool, u8, u16 or u32) that FBs on one thread of the image write |
 
 <a id="ecu-did"></a>
 
@@ -804,7 +825,9 @@ A member ECU and its system-owned identities.
 | `name` | string | yes | — |  | identifier, unique; the node's generated config is gen-<name>.toml |
 | `ecu` | string | yes | — |  | the node's ecu.toml, relative to system.toml (internals only in a dissolved system) |
 | `buses` | array of strings | yes | `[]` |  | the system buses it sits on; more than one CAN bus makes it a [[route]] gateway |
-| `nm` | integer |  | — | 0..255 | its NM node id (alive = peers lo + nm); absent = not an NM node; required for a ThreadX member of a bus with an NM cluster |
+| `nm` | integer |  | — | 0..255 | its NM node id (alive = peers lo + nm); absent = not an NM node; required for a ThreadX member of a bus with an NM cluster; on such a bus, a node that is not a ThreadX target with a [telemetry] bus holds one only with `built = false` |
+| `nm_demand` | string |  | — |  | a CAN signal the node's FB sends, or a node-internal signal its FB writes: every network the node is an NM member of is requested while it is not 0, in place of the boot request (lowered into [nm] demand); needs `nm` |
+| `built` | boolean |  | `true` |  | false: a declaration only — nothing here builds the node (a bench tool blobly_net stands in for, a unit built in a repository of its own); its `nm` is an allocation for its builder, checked for range and uniqueness and lowered into its gen file, with no runtime here. Refused beside a [target] in its ecu.toml (an image built here), and in a composed system |
 | `trace` | integer |  | — |  | its trace node id, unique across the system (checked only, not generated) |
 | `diag` | table → [`[[node]] diag`](#system-sys-diag) |  | — |  | its ISO-TP diagnostic ids, unique across the system by number and format: `{ req, rsp [, ext] }` or `{ addressing = "normal_fixed", sa, ta [, functional_ta] }` — sysgen lowers them into the node's [isotp] where that states no ids, and into a routing gateway's [[doip.route]]; an [isotp] that states its ids must state these (REQ-TOPO-014); required with `doip` |
 | `endpoint` | table → [`[[node]] endpoint`](#system-sys-endpoint) |  | — |  | its network identity: the address SOME/IP and DoIP answer at; required on a someip bus member (a plain IP host on the segment too) and on a DoIP entity |

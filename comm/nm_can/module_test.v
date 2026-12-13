@@ -100,3 +100,17 @@ fn test_passive_wake() {
 	assert m.produce(5000, mut f)
 	assert f.data[1] & nm.cbv_active_wakeup == 0 // woken by the bus, not by us
 }
+
+// the power demand wakes the module and, dropped, lets it go to ready_sleep
+fn test_demand_wakes_and_releases() {
+	mut m := mk()
+	mut f := can.Frame{}
+	m.demand(0, true)
+	assert m.produce(0, mut f)
+	m.produce(t_cycle, mut f)
+	m.produce(t_repeat, mut f)
+	assert m.state() == .normal_operation
+	m.demand(t_repeat + t_cycle, false)
+	m.produce(t_repeat + t_cycle, mut f)
+	assert m.state() == .ready_sleep
+}

@@ -149,8 +149,9 @@ fn validate_doip_routes(m Model) {
 				panic('${where}: its ids 0x${r.tx_id.hex()} / 0x${r.rx_id.hex()} (${id_format(r.ext)}) are this node\'s own [isotp] ids on bus "${r.bus}"')
 			}
 		}
-		// a routed exchange neither holds the network awake nor wakes it, and would transmit on a
-		// bus NM has put to sleep: not supported on the bus this node runs NM on
+		// a routed exchange neither holds [nm]'s network awake nor wakes it (the diagnostic server
+		// holds that one), and would transmit on a bus NM has put to sleep: not supported on the bus
+		// this node runs [nm] on. A [[nm_bus]] instance is held by the exchange (nm_produce_drain).
 		nm_bus := if m.target.threadx || m.nm.bus == '' { m.telem.bus } else { m.nm.bus }
 		if m.nm.on && r.bus == nm_bus {
 			panic('${where}: bus "${r.bus}" is the bus this node runs NM on — a routed exchange would neither hold nor wake the network; route to nodes on a bus without NM')
@@ -249,7 +250,17 @@ fn doip_route_produce(m Model) []string {
 			continue
 		}
 		done[r.bus] = true
-		g << '\t\t\t${route_bus_index(r.bus)} { g_droute.pump(t1, mut ${gw_var(r.bus, m.telem.bus)}) }'
+		// on a bus with its own NM instance, once that instance is up (the exchange holds it)
+		gate := nm_route_gate(m, r.bus).trim_string_right(' && ')
+		if gate == '' {
+			g << '\t\t\t${route_bus_index(r.bus)} { g_droute.pump(t1, mut ${gw_var(r.bus, m.telem.bus)}) }'
+		} else {
+			g << '\t\t\t${route_bus_index(r.bus)} {'
+			g << '\t\t\t\tif ${gate} {'
+			g << '\t\t\t\t\tg_droute.pump(t1, mut ${gw_var(r.bus, m.telem.bus)})'
+			g << '\t\t\t\t}'
+			g << '\t\t\t}'
+		}
 	}
 	g << '\t\t\telse {}'
 	g << '\t\t}'

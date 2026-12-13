@@ -191,7 +191,7 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 		// The cross-core region base comes from a PLATFORM seam, exactly like xcore_pub/xcore_ioc_init:
 		// generated code externs it and the board's glue C provides it (from xcore.h's XCORE_BULK_ADDR
 		// on the H755). Generated code never includes a board header — it stays board-agnostic.
-		g << 'fn C.xcore_bulk_base() usize // cross-core bulk region base (board glue; H755 = XCORE_BULK_ADDR)'
+		g << 'fn C.xcore_bulk_base() uint // cross-core bulk region base (board glue; H755 = XCORE_BULK_ADDR)'
 	}
 	g << ''
 
@@ -205,7 +205,7 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 			// SAME pointer from the platform base. One side (the producer image) calls _init; the
 			// other polls _valid() before first use (bulk.h attach handshake).
 			g << 'fn bulk_${p.name}_ptr() &C.bulk_t {'
-			g << '\treturn &C.bulk_t(voidptr(C.xcore_bulk_base() + usize(${xcore_off[p.name]})))'
+			g << '\treturn &C.bulk_t(voidptr(C.xcore_bulk_base() + uint(${xcore_off[p.name]})))'
 			g << '}'
 		} else {
 			g << '@[aligned: 32]'

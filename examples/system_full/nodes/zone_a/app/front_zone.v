@@ -1,5 +1,6 @@
 module app
 
+import ecu.power
 import ports
 
 // SteerSensor sweeps a raw steering angle and publishes it on the node-local RawSteer signal.
@@ -54,8 +55,11 @@ pub fn (mut fb SteerLimiter) on_50ms(inp ports.SteerLimiterIn, mut out ports.Ste
 		.passed
 	}
 	// the domain's HeadlightCmd (compute -> gateway -> here) drives a real LED (PB0):
-	// a cross-node command reaching a physical pin.
-	out.headlight_led.on = inp.headlight_cmd.mode != 0
+	// a cross-node command reaching a physical pin. The lamp's state goes back to compute as
+	// HeadlightState, so a remote request's result is read off the lamp, not off the command.
+	lit := inp.headlight_cmd.mode != 0
+	out.headlight_led.on = lit
+	out.headlight_state.on = if lit { u32(1) } else { u32(0) }
 	// the domain's LedLevel (0..1000 permille, a 0.5 Hz triangle) drives LD3 (PB14) as PWM
 	// duty: a cross-node signal you can watch fade on the pin.
 	out.breath_led.duty = inp.led_level.permille
@@ -164,4 +168,12 @@ fn (mut fb RoutineRunner) calibration(inp ports.RoutineRunnerIn, mut out ports.R
 fn put_u16(mut rec [2]u8, v u16) {
 	rec[0] = u8(v >> 8)
 	rec[1] = u8(v)
+}
+
+// AccessNode is zone_a's part in the power concept as an access node: it requests edge in Comfort,
+// Ignition and Driving (docs/vehicle-power.md, table B).
+pub struct AccessNode {}
+
+pub fn (mut fb AccessNode) on_50ms(inp ports.AccessNodeIn, mut out ports.AccessNodeOut) {
+	out.nm_demand.need = if power.Role.access.needs(inp.power_mode_e.mode) { u32(1) } else { u32(0) }
 }

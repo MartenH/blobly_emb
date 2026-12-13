@@ -67,10 +67,10 @@ carries the tests of REQ-ECU-001..005 and runs in no image.
 **What is wired today.** Every image that can sleep runs the ECU manager: a ThreadX target that owns
 a generated satellite (a partition with an `image`) or runs NM (`life_on`,
 [`tools/loom2v/gen_life.v`](../tools/loom2v/gen_life.v)). That is the H755 owners, such as domain
-and `examples/h755_threadx`, with n = 2, and single-core NM nodes, such as sysnode and system_io's
-two nodes, with n = 1: the same Coordinator and Participant, with no cell. On one core the boot
-identity is the constant 1, since nothing crosses a boot in-process. zone_a (its `[nm]` disabled),
-tcu (no NM) and bare-metal nodes run none. The generated demand is the constant
+and `examples/h755_threadx`, with n = 2, and single-core NM nodes, such as sysnode, zone_a and
+system_io's two nodes, with n = 1: the same Coordinator and Participant, with no cell. On one core
+the boot identity is the constant 1, since nothing crosses a boot in-process. telem (no NM) and
+bare-metal nodes run none. The generated demand is the constant
 `{init_done: true, app_busy: true}`, so the manager takes the ECU from Startup to Run and then has
 nothing to do. Nothing reads `g_life.mode` or `g_life.failed`
 except a debugger over SWD, and FB threads dispatch whatever the mode. `ecu.InitSeq` (the
@@ -117,10 +117,11 @@ A ThreadX node, such as `examples/system_full` sysnode on the H735:
    waits up to 10 ticks (a received frame wakes it early; every tick while a transition waits) and
    steps the manager.
 7. **The FB threads** run once every thread above them has blocked: the comm thread, the eth thread
-   (which shares its priority) and, on a node with `[[io.gpio]]`, the io thread just below it. Each
-   FB thread takes its restored values, initialises its fault reporting, registers its handlers, sets
-   its up flag (on an NM node) and dispatches every tick. Once every FB thread's flag is set, the
-   manager's core acknowledges startup and the manager commands Run.
+   (which shares its priority) and, on a node with io points (`[[io.gpio]]`, `[[io.adc]]` or
+   `[[io.pwm]]`), the io thread just below it. Each FB thread takes its restored values, initialises
+   its fault reporting, registers its handlers, sets its up flag (on an NM node) and dispatches every
+   tick. Once every FB thread's flag is set, the manager's core acknowledges startup and the manager
+   commands Run.
 
 The eth thread runs once the comm thread blocks, since it has no time slice. No hardware watchdog
 runs anywhere in this sequence, and an exception (HardFault, NMI) hangs rather than resets: both
@@ -238,9 +239,8 @@ already runs on the images below, and its rules for the write exist (`others_ack
   as awake through `prepare_bus_sleep`, so prepare-sleep starts in the pass where NM enters
   `bus_sleep`.
 - **Which images** (built). Every ThreadX image with NM enabled, or with a generated satellite, runs
-  the manager: the H755 owners with n = 2, and single-core NM nodes such as sysnode with n = 1.
-  zone_a, whose bus has no NM cluster (sysgen writes its `[nm]` with `enabled = false`), and tcu,
-  which has no NM, run none.
+  the manager: the H755 owners with n = 2, and single-core NM nodes such as sysnode and zone_a (a
+  member of edge's NM cluster) with n = 1. telem, which has no NM, runs none.
 - **Prepare-sleep.** Every other core takes the command and acknowledges. The core holding the
   journal then writes every core's persistent data, as of that core's acknowledgement, and
   acknowledges itself. It lays the clean marker only if every core's data was written.
@@ -256,7 +256,8 @@ already runs on the images below, and its rules for the write exist (`others_ack
 
 Step 4 then adds low power: the H735/H723 enter Stop mode with a CAN wake, and on the H755 the CM4
 enters a mode that keeps its state, the CM7 last. A core other than the manager's uses only such
-modes (REQ-ECU-030).
+modes (REQ-ECU-030). What wakes the whole car and when it sleeps is a draft of its own:
+[vehicle-power.md](vehicle-power.md).
 
 ## Reset and power loss
 
