@@ -317,7 +317,7 @@ fn test_a_reason_has_its_network_woken_then_left_to_its_node() {
 }
 
 // table C: the remote and diagnostics reasons hold ParkedAwake, and their own node (the connected
-// unit; the holds) keeps the network up, so the master requests nothing for them until the after-run
+// unit; the master's diagnostic hold) keeps the network up, so the master requests nothing for them until the after-run
 fn test_a_reason_its_own_node_holds_is_given_no_request() {
 	for r in [reason_remote, reason_diagnostics] {
 		mut m := Master{}

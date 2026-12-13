@@ -182,9 +182,6 @@ fn test_gateway_nm_no_misleading_bus_line() {
 	d.nodes[0].nm_requesters = 'NmHeard'
 	rout := generate_node(d, d.nodes[0]) or { panic(err) }
 	assert rout.contains('demand = "PowerMode"\nrequesters = "NmHeard"\n'), rout
-	d.nodes[0].nm_holds = 'NmHeld'
-	hout := generate_node(d, d.nodes[0]) or { panic(err) }
-	assert hout.contains('requesters = "NmHeard"\nholds = "NmHeld"\n'), hout
 }
 
 // REQ-TOPO-006: a routed signal absent from the destination DBC is a generation

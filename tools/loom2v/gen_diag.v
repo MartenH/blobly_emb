@@ -25,6 +25,9 @@ mut:
 	// the 0x27 key on a target: 'reference' = blobly_net's public bench key, opted into by name;
 	// '' = the OEM's diag_sa_key_ok, which the node's glue must supply (no default is linked)
 	security_key string
+	// a node-internal signal the comm thread writes and FBs read: how many passes the server has
+	// been engaged (a non-default session open or an answer owed), counted from start (wrapping)
+	engaged string
 	// how a level is unlocked: 'seed_key' (0x27, the default) or 'authentication' (0x29)
 	access string
 	// access = 'authentication': per level, the tester's Ed25519 public key (32 bytes), and whether
@@ -267,6 +270,7 @@ fn parse_uds(doc toml.Doc) UdsCfg {
 		security_attempts: int((um['security_attempts'] or { toml.Any(0) }).int())
 		security_delay_ms: int((um['security_delay_ms'] or { toml.Any(0) }).int())
 		security_key:      (um['security_key'] or { toml.Any('') }).string()
+		engaged:           (um['engaged'] or { toml.Any('') }).string()
 		access:            (um['access'] or { toml.Any('seed_key') }).string()
 		table:             'services' in um
 	}
@@ -1233,6 +1237,15 @@ fn diag_target_nm_hold(m Model) []string {
 		return []string{}
 	}
 	return ['\t\tg_nm.hold(t1, g_diag.active()) // a diagnostic exchange or session keeps the bus up']
+}
+
+// diag_engaged_pub: [uds] engaged — the passes the diagnostic server has been engaged, counted, to
+// its cell (`cell`, -1 for none).
+fn diag_engaged_pub(m Model, cell int) []string {
+	if cell < 0 || m.isotp_conns.len == 0 {
+		return []string{}
+	}
+	return ['\t\tC.ioc_pub(${cell}, g_diag.count_engaged(), 0) // [uds] engaged: ${m.uds.engaged}']
 }
 
 // diag_target_produce: the answer in flight, tx_ready-gated like every producer, and ahead of all of

@@ -119,6 +119,7 @@ s3_ms             = 5000        # session timeout (default 5000)
 security_attempts = 3           # 0x27 wrong keys before the lockout (default 3)
 security_delay_ms = 10000       # 0x27 lockout delay (default 10000)
 security_key      = "reference" # a target only: blobly_net's bench key; absent = the OEM's diag_sa_key_ok
+# engaged         = "DiagEngaged"             # publish the passes the server is engaged, for an FB
 # access          = "authentication"          # unlock with 0x29 instead of 0x27 (default "seed_key")
 # auth_keys       = { "1" = "reference" }     # with it: per level, the tester's Ed25519 public key
 
@@ -142,6 +143,13 @@ id    = 0x0110
 param = "SteerLimit"            # §3.4
 write = { session = ["extended"], security = 1 }
 ```
+
+`engaged` names a node-internal signal with one `u32` field, written by no FB: every comm pass the
+comm thread adds one to it while the server is engaged — a non-default session open, or an answer
+owed after a responsePending — counted from start and wrapping. An FB that reads it sees an
+engagement that began and ended between two of its activations as a count that moved; an exchange
+in the default session alone does not move it. system_full's power master reads it for the
+diagnostics reason ([vehicle-power.md](vehicle-power.md), table C).
 
 #### The service table
 

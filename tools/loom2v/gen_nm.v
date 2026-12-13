@@ -8,7 +8,7 @@ module main
 import toml
 import comm.nm_can
 
-const nm_config_keys = ['enabled', 'bus', 'node', 'pn', 'request', 'demand', 'requesters', 'holds', 'msg_cycle_ms',
+const nm_config_keys = ['enabled', 'bus', 'node', 'pn', 'request', 'demand', 'requesters', 'msg_cycle_ms',
 	'timeout_ms', 'repeat_ms', 'wait_sleep_ms']
 
 const nm_bus_keys = ['bus', 'pn', 'request', 'msg_cycle_ms', 'timeout_ms', 'repeat_ms', 'wait_sleep_ms',
@@ -28,10 +28,6 @@ mut:
 	// [nm]'s network, a bit per node id (comm/nm requesters), ids 0..31 in its first field and
 	// 32..63 in its second
 	requesters string
-	// a node-internal signal the comm thread writes and FBs read: how many passes a platform
-	// service (a diagnostic exchange or session, a routed exchange) has held any of the node's NM
-	// instances up, counted from start (wrapping) — it moves while one is held
-	holds    string
 	alive_id u32
 	peers_lo u32 = 0x500
 	peers_hi u32 = 0x53F
@@ -210,7 +206,6 @@ fn parse_nm_primary(doc toml.Doc, dbc string) NmCfg {
 	}
 	t.on = (sm['enabled'] or { toml.Any(true) }).bool()
 	t.requesters = (sm['requesters'] or { toml.Any('') }).string()
-	t.holds = (sm['holds'] or { toml.Any('') }).string()
 	if !t.on {
 		return t
 	}
@@ -347,10 +342,7 @@ fn nm_gate(m Model) string {
 // nm_produce_drain: each instance's demand and holds, then its frames out, and [nm]'s requesters
 // to their cell (`req_cell`, -1 for none). `demand_cell` is the IOC cell of [nm] demand's signal: its value requests an instance by that instance's bit (bit 0
 // [nm]'s, bit n the n-th [[nm_bus]]'s), and its `keep` field, when it has one, keeps one that is up.
-// `held_cell` is [nm] holds' cell (-1 for none): after every instance's holds and frames, how many
-// passes any instance has been held, counted from start (wrapping), so a reader sampling less often
-// than the comm pass sees a hold that began and ended in between.
-fn nm_produce_drain(m Model, demand_cell int, req_cell int, held_cell int) []string {
+fn nm_produce_drain(m Model, demand_cell int, req_cell int) []string {
 	if !m.nm.on {
 		return []string{}
 	}
@@ -391,13 +383,6 @@ fn nm_produce_drain(m Model, demand_cell int, req_cell int, held_cell int) []str
 		g << '\t\tfor ${ch}.tx_ready() && ${v}.produce(t1, mut nm_txf) { // [[nm_bus]] ${b.bus}'
 		g << '\t\t\t${ch}.send(nm_txf)'
 		g << '\t\t}'
-	}
-	if held_cell >= 0 {
-		mut sum := ['g_nm.held_passes()']
-		for b in m.nm.buses {
-			sum << '${nm_var(b)}.held_passes()'
-		}
-		g << '\t\tC.ioc_pub(${held_cell}, ${sum.join(' + ')}, 0) // [nm] holds: ${m.nm.holds}'
 	}
 	return g
 }
@@ -466,88 +451,6 @@ fn nm_demand_refusal(m Model, comm_thread bool, cells map[string]bool) string {
 		return 'loom2v: [nm] demand "${m.nm.demand}" is neither a CAN signal an FB on the comm thread\'s core sends nor a node-internal signal one thread there writes — the demand is read from the IOC cell that FB writes (a satellite core\'s is not one, nor a persisted signal\'s, nor one two threads write, nor one with no value field)'
 	}
 	return ''
-}
-
-// NmPub: a node-internal signal the comm thread writes for the FBs of its core that read it:
-// [nm] requesters (two u32 fields) or [nm] holds (one).
-struct NmPub {
-	key    string
-	name   string
-	fields int
-	what   string
-}
-
-// nm_pubs: the node's NM signals the comm thread writes.
-fn nm_pubs(m Model) []NmPub {
-	mut r := []NmPub{}
-	if m.nm.requesters != '' {
-		r << NmPub{'requesters', m.nm.requesters, 2, 'two u32 fields (node ids 0..31, then 32..63)'}
-	}
-	if m.nm.holds != '' {
-		r << NmPub{'holds', m.nm.holds, 1, 'one u32 field (the passes held, counted)'}
-	}
-	return r
-}
-
-// nm_pub_of: the NM signal the comm thread writes named `name`, if it is one.
-fn nm_pub_of(m Model, name string) ?NmPub {
-	for p in nm_pubs(m) {
-		if p.name == name {
-			return p
-		}
-	}
-	return none
-}
-
-// nm_pub_read: an FB's input from an NM signal's cell `idx`, its fields from the cell's words.
-fn nm_pub_read(si SigInfo, pb NmPub, idx int) []string {
-	v := snake(pb.name)
-	mut g := [
-		'\tmut ${v}_a := u32(0)',
-		'\tmut ${v}_b := u32(0)',
-		'\tC.ioc_get(${idx}, &${v}_a, &${v}_b) // [nm] ${pb.key}',
-	]
-	for i, f in si.fields {
-		g << '\tinp.${v}.${snake(f.name)} = ${v}_${if i == 0 { 'a' } else { 'b' }}'
-	}
-	return g
-}
-
-// nm_pub_refusal: why an NM signal the comm thread writes cannot be (none when it can) — a
-// node-internal signal of its fields that FBs of one thread on the comm thread's core read and
-// none writes.
-fn nm_pub_refusal(m Model, pb NmPub, fbs []FbRW, p PartMap) ?string {
-	name := pb.name
-	pre := 'loom2v: [nm] ${pb.key} "${name}"'
-	if !m.nm.on {
-		return '${pre} needs NM on — nothing publishes it otherwise'
-	}
-	si := m.sig_of[name] or { return '${pre} is not a signal of this node' }
-	if !si.local || si.remote || si.persist != '' || si.fields.len != pb.fields
-		|| si.fields.any(it.typ != 'u32') {
-		return '${pre} must be a node-internal signal of ${pb.what}, not persisted'
-	}
-	mut read := false
-	mut thr := ''
-	for fb in fbs {
-		if name in fb.writes {
-			return '${pre} is written by FB "${fb.name}" — the comm thread writes it'
-		}
-		if name in fb.reads {
-			if p.external[fb.part] or { false } {
-				return '${pre} is read by FB "${fb.name}" on another core — only the comm thread\'s core reads it'
-			}
-			if read && thr != fb.thread {
-				return '${pre} is read on threads "${thr}" and "${fb.thread}" — its cell has one reader context; read it on one thread'
-			}
-			read = true
-			thr = fb.thread
-		}
-	}
-	if !read {
-		return '${pre} is read by no FB'
-	}
-	return none
 }
 
 // one_owner_thread_writes: the signal is written by FBs on exactly one owner thread and by no

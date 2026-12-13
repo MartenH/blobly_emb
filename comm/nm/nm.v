@@ -33,9 +33,6 @@ pub mut:
 	// a platform service needs the bus (the diagnostic server mid-exchange): a request of its own,
 	// so neither the application's request nor its release touches it
 	held bool
-	// the calls of `hold` that held the bus, counted from start (wrapping): a reader that samples
-	// less often than the hold is set sees that it was held in between
-	held_passes u32
 	// the node's power demand ([nm] demand): a request of its own, set every comm pass, which
 	// neither the application's release nor a hold touches
 	demanded bool
@@ -88,9 +85,6 @@ pub fn (mut n Nm) request(now u64) {
 // exchange in flight or a non-default session, as a diagnostic session keeps an ECU's network up.
 pub fn (mut n Nm) hold(now u64, on bool) {
 	n.held = n.level(now, n.held, on)
-	if on {
-		n.held_passes++
-	}
 }
 
 // demand: the node's power demand needs the bus while `on`.

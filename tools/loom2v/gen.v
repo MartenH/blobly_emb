@@ -1937,8 +1937,8 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		fb_reads_owner: fb_reads_owner(fb_rws, part)
 	}
 	m.nm_demand_owned = one_owner_thread_writes(fb_rws, part, m.nm.demand)
-	for pb in nm_pubs(m) {
-		if rr := nm_pub_refusal(m, pb, fb_rws, part) {
+	for pb in comm_pubs(m) {
+		if rr := comm_pub_refusal(m, pb, fb_rws, part) {
 			panic(rr)
 		}
 	}
@@ -3381,9 +3381,10 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 							// below reflects THIS pass's state — otherwise the producers get one
 							// free frame past the sleep boundary (codex on emb#135).
 							glue << diag_target_nm_hold(m)
+							glue << diag_engaged_pub(m, ioc_idx[m.uds.engaged] or { -1 })
 							glue << nm_produce_drain(m, ioc_idx[m.nm.demand] or { -1 }, ioc_idx[m.nm.requesters] or {
 								-1
-							}, ioc_idx[m.nm.holds] or { -1 })
+							})
 						}
 						.cycle {
 							glue << fault_target_cycle(m, 't1', '\t\t')
@@ -3931,7 +3932,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						if rsi.local && (sig_writer_thr[r.string()] or { '' }) != fb_thr[cname]
 							&& !(image_part != '' && xdown_fb_input(m, r.string()))
 							&& !(image_part == '' && rsi.remote)
-							&& !(image_part == '' && nm_pubs(m).any(it.name == r.string())) {
+							&& !(image_part == '' && comm_pubs(m).any(it.name == r.string())) {
 							panic('loom2v: local signal "${r.string()}" is written on thread ' +
 								'"${sig_writer_thr[r.string()]}" but read by fb "${cname}" on thread ' +
 								'"${fb_thr[cname]}" — cross-thread signals need the IOC fan-out (not ' +
@@ -4031,9 +4032,9 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						continue
 					}
 					if image_part == '' {
-						if pb := nm_pub_of(m, rn) {
-							glue << nm_pub_read(si, pb, ioc_idx[rn] or {
-								panic('loom2v: [nm] ${pb.key} "${rn}" has no IOC cell on this image')
+						if pb := comm_pub_of(m, rn) {
+							glue << comm_pub_read(si, pb, ioc_idx[rn] or {
+								panic('loom2v: [${pb.section}] ${pb.key} "${rn}" has no IOC cell on this image')
 							})
 							continue
 						}
@@ -5008,8 +5009,8 @@ fn main() {
 				tx_cells[m.nm.demand] = true
 			}
 		}
-		// [nm] requesters and holds: a cell each the comm thread writes for the FBs that read it
-		for pb in nm_pubs(m) {
+		// [nm] requesters, [uds] engaged: a cell each the comm thread writes for the FBs that read it
+		for pb in comm_pubs(m) {
 			if pb.name !in ioc_idx && (m.fb_reads_owner[pb.name] or { 0 }) > 0 {
 				ioc_idx[pb.name] = ioc_idx.len
 			}
@@ -5033,9 +5034,9 @@ fn main() {
 	if nr != '' {
 		panic(nr)
 	}
-	for pb in nm_pubs(m) {
+	for pb in comm_pubs(m) {
 		if !comm_thread_on {
-			panic('loom2v: [nm] ${pb.key} "${pb.name}" needs the comm thread, which runs NM — this image has none')
+			panic('loom2v: [${pb.section}] ${pb.key} "${pb.name}" needs the comm thread — this image has none')
 		}
 	}
 	// io points on the ThreadX target: the io thread and the FB thread(s) are different

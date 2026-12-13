@@ -120,17 +120,6 @@ fn test_keep_holds_a_network_that_is_up() {
 	assert m.state() == .ready_sleep
 }
 
-// held_passes counts the passes a platform service held the network
-fn test_held_passes_counts_the_holds() {
-	mut m := mk()
-	assert m.held_passes() == 0
-	m.hold(0, true)
-	m.hold(10, true)
-	assert m.held_passes() == 2 && m.awake()
-	m.hold(20, false)
-	assert m.held_passes() == 2
-}
-
 fn test_demand_wakes_and_releases() {
 	mut m := mk()
 	mut f := can.Frame{}

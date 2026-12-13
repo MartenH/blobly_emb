@@ -259,8 +259,8 @@ pub const reason_charging = u32(1)
 // network, and holds it itself.
 pub const reason_remote = u32(2)
 
-// reason_diagnostics is the diagnostics reason's bit in Inputs.reasons: a diagnostic exchange or
-// session, or a routed one, holds the master's networks, and the hold keeps them up.
+// reason_diagnostics is the diagnostics reason's bit in Inputs.reasons: the master's own diagnostic
+// server is engaged (a session open or an answer owed), and its diagnostic hold keeps the network up.
 pub const reason_diagnostics = u32(4)
 
 // StandIn is the master's inputs as the bench stand-in's requests made them.

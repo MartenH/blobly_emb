@@ -115,7 +115,6 @@ pub mut:
 	nm_alloc_ok  bool // whether the allocated `nm` is in loom2v's 0..255 range
 	nm_demand    string // [nm] demand: the signal whose value requests the node's networks
 	nm_requesters string // [nm] requesters: the node-internal signal its NM writes for its FBs
-	nm_holds      string // [nm] holds: the node-internal signal its NM writes its held instances into
 	diag         Diag
 	trace        int
 	has_trace    bool // whether [[node]] declared `trace` (0 is a valid trace id)
@@ -711,7 +710,6 @@ pub fn parse_system(path string) !System {
 				nm_alloc_ok:  cfgschema.system.key('sys_node', 'nm').in_range(nm_raw)
 				nm_demand:    m_str(m, 'nm_demand')
 				nm_requesters: m_str(m, 'nm_requesters')
-				nm_holds:      m_str(m, 'nm_holds')
 				trace:        m_int(m, 'trace')
 			}
 			if bv := m['built'] {

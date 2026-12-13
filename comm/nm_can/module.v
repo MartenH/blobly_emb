@@ -105,12 +105,6 @@ pub fn (m &NmModule) requesters(now u64) u64 {
 	return m.sm.requesters(now)
 }
 
-// held_passes is how many passes a platform service has held the network up (comm/nm `hold`),
-// counted from start, wrapping.
-pub fn (m &NmModule) held_passes() u32 {
-	return m.sm.held_passes
-}
-
 // awake reports whether the network is up (anything but bus_sleep) — the
 // producer gate for NM-gated COM tx (REQ-COM-007).
 pub fn (m &NmModule) awake() bool {

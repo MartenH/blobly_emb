@@ -318,14 +318,18 @@ fn test_active_while_an_exchange_or_a_session_is_open() {
 	assert !c.active()
 	c.on_frame(0, sf(rx, [u8(0x10), 0x03]))
 	assert c.active() // a request waiting
+	assert !c.engaged() && c.count_engaged() == 0 // an exchange alone is not engaged
 	c.serve()
 	mut f := can.Frame{}
 	assert c.produce(0, mut f)
 	assert c.active() // the extended session stays open
+	assert c.engaged() && c.count_engaged() == 1
+	assert c.count_engaged() == 2
 	c.on_frame(0, sf(rx, [u8(0x10), 0x01]))
 	c.serve()
 	assert c.produce(0, mut f)
 	assert !c.active()
+	assert !c.engaged() && c.count_engaged() == 2
 }
 
 // a short frame's tail is whatever the owner's reused frame held last: never read as request bytes

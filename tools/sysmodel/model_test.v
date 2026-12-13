@@ -4899,22 +4899,20 @@ fn demand_system() System {
 	return s
 }
 
-// nm_requesters and nm_holds: a node-internal signal of an NM member built here, which no FB writes
-fn test_nm_written_signals_are_node_internal_no_fb_writes() {
+// nm_requesters: a node-internal signal of an NM member built here, which no FB writes
+fn test_nm_requesters_is_a_node_internal_signal_no_fb_writes() {
 	mut d := demand_system()
 	d.nodes[0].nm_demand = ''
 	d.nodes[0].nm_requesters = 'NmHeard'
-	d.nodes[0].nm_holds = 'NmHeld'
-	assert nm_written_issues(d, d.nodes[0], 'nm_requesters', 'NmHeard')[0].msg.contains('nm_requesters "NmHeard" is not a node-internal signal that no FB writes')
+	assert nm_requesters_issues(d, d.nodes[0])[0].msg.contains('nm_requesters "NmHeard" is not a node-internal signal that no FB writes')
 	d.nodes[0].view.local_signals << 'NmHeard'
-	assert nm_written_issues(d, d.nodes[0], 'nm_requesters', 'NmHeard') == []
+	assert nm_requesters_issues(d, d.nodes[0]) == []
 	assert check_composed_unlowered(d).any(it.msg.contains('`nm_requesters` on a [[node]] is lowered by sysgen') && it.msg.contains('author [nm] requesters'))
-	assert check_composed_unlowered(d).any(it.msg.contains('`nm_holds` on a [[node]] is lowered by sysgen') && it.msg.contains('author [nm] holds'))
 	d.nodes[0].view.fb_writes << 'NmHeard'
-	assert nm_written_issues(d, d.nodes[0], 'nm_requesters', 'NmHeard')[0].msg.contains('no FB writes')
+	assert nm_requesters_issues(d, d.nodes[0])[0].msg.contains('no FB writes')
 	d.nodes[0].view.fb_writes = []
 	d.nodes[0].has_nm_alloc = false
-	assert nm_written_issues(d, d.nodes[0], 'nm_holds', 'NmHeld')[0].msg.contains('needs `nm`')
+	assert nm_requesters_issues(d, d.nodes[0])[0].msg.contains('needs `nm`')
 }
 
 fn test_nm_demand_is_a_signal_of_an_nm_member_built_here() {
