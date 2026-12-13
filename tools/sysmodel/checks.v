@@ -481,7 +481,7 @@ fn nm_demand_issues(s System, n Node) []Issue {
 
 // nm_requesters_issues: why a node's nm_requesters would carry nothing — it needs an NM member
 // built here, on a bus with an NM cluster, and a node-internal signal no FB writes, since the
-// node's NM writes it. Its fields and readers are loom2v's rule (gen_nm.v nm_requesters_refusal).
+// node's NM writes it. Its fields and readers are loom2v's rule (gen_commpub.v comm_pub_refusal).
 fn nm_requesters_issues(s System, n Node) []Issue {
 	mut why := nm_member_issues(s, n)
 	if n.nm_requesters !in n.view.local_signals || n.nm_requesters in n.view.fb_writes {

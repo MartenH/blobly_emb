@@ -58,6 +58,7 @@ s3_ms             = 5000
 security_attempts = 3
 security_delay_ms = 3000
 security_key      = "reference"
+engaged           = "DiagEngaged" # the PowerMaster's diagnostics reason
 
 [uds.services]
 "0x10" = {}                            # DiagnosticSessionControl
@@ -147,6 +148,16 @@ fields = { lo = "u32", hi = "u32" }
 from   = "gateway"
 to     = "gateway"
 
+# DiagEngaged: how many comm passes the diagnostic server has been engaged — a non-default session
+# open or an answer owed — counted from start, and 1 in `now` while it is engaged. The comm thread
+# writes it ([uds] engaged); the PowerMaster reads it for the diagnostics reason, which holds while
+# the server is engaged or the count moved. No FB writes it, so its partition is named.
+[[signal]]
+name   = "DiagEngaged"
+fields = { passes = "u32", now = "u32" }
+from   = "gateway"
+to     = "gateway"
+
 [[fb]]
 name   = "PowerMaster"
 thread = "gw_main"
@@ -154,5 +165,5 @@ thread = "gw_main"
   [[fb.handler]]
   name      = "on_20ms"
   period_ms = 20
-  reads     = ["PowerInput", "NmHeard"]
+  reads     = ["PowerInput", "NmHeard", "DiagEngaged"]
   writes    = ["PowerMode", "PowerModeE", "NmDemand"] # trailing comment terminates the nested block (vlang/v#27684)

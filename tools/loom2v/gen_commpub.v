@@ -1,0 +1,92 @@
+module main
+
+// CommPub: a node-internal signal the comm thread writes for the FBs of its core that read it —
+// [nm] requesters or [uds] engaged, two u32 fields each.
+struct CommPub {
+	section string
+	key     string
+	name    string
+	fields  int
+	what    string
+}
+
+// comm_pubs: the node's signals the comm thread writes for its FBs.
+fn comm_pubs(m Model) []CommPub {
+	mut r := []CommPub{}
+	if m.nm.requesters != '' {
+		r << CommPub{'nm', 'requesters', m.nm.requesters, 2, 'two u32 fields (node ids 0..31, then 32..63)'}
+	}
+	if m.uds.engaged != '' {
+		r << CommPub{'uds', 'engaged', m.uds.engaged, 2, 'two u32 fields (the passes engaged, counted, then 1 while engaged)'}
+	}
+	return r
+}
+
+// comm_pub_of: the signal the comm thread writes named `name`, if it is one.
+fn comm_pub_of(m Model, name string) ?CommPub {
+	for p in comm_pubs(m) {
+		if p.name == name {
+			return p
+		}
+	}
+	return none
+}
+
+// comm_pub_read: an FB's input from such a signal's cell `idx`, its fields from the cell's words.
+fn comm_pub_read(si SigInfo, pb CommPub, idx int) []string {
+	v := snake(pb.name)
+	mut g := [
+		'\tmut ${v}_a := u32(0)',
+		'\tmut ${v}_b := u32(0)',
+		'\tC.ioc_get(${idx}, &${v}_a, &${v}_b) // [${pb.section}] ${pb.key}',
+	]
+	for i, f in si.fields {
+		g << '\tinp.${v}.${snake(f.name)} = ${v}_${if i == 0 { 'a' } else { 'b' }}'
+	}
+	return g
+}
+
+// comm_pub_refusal: why a signal the comm thread writes cannot be (none when it can) — its source
+// present, a node-internal signal of its fields that FBs of one thread on the comm thread's core
+// read and none writes.
+fn comm_pub_refusal(m Model, pb CommPub, fbs []FbRW, p PartMap) ?string {
+	name := pb.name
+	pre := 'loom2v: [${pb.section}] ${pb.key} "${name}"'
+	if pb.section == 'nm' && !m.nm.on {
+		return '${pre} needs NM on — nothing publishes it otherwise'
+	}
+	if pb.section == 'uds' && m.isotp_conns.len == 0 {
+		return '${pre} needs the diagnostic server ([isotp]) — nothing publishes it otherwise'
+	}
+	for o in comm_pubs(m) {
+		if o.name == name && o.key != pb.key {
+			return '${pre} is also [${o.section}] ${o.key} — each needs a signal of its own'
+		}
+	}
+	si := m.sig_of[name] or { return '${pre} is not a signal of this node' }
+	if !si.local || si.remote || si.persist != '' || si.fields.len != pb.fields
+		|| si.fields.any(it.typ != 'u32') {
+		return '${pre} must be a node-internal signal of ${pb.what}, not persisted'
+	}
+	mut read := false
+	mut thr := ''
+	for fb in fbs {
+		if name in fb.writes {
+			return '${pre} is written by FB "${fb.name}" — the comm thread writes it'
+		}
+		if name in fb.reads {
+			if p.external[fb.part] or { false } {
+				return '${pre} is read by FB "${fb.name}" on another core — only the comm thread\'s core reads it'
+			}
+			if read && thr != fb.thread {
+				return '${pre} is read on threads "${thr}" and "${fb.thread}" — its cell has one reader context; read it on one thread'
+			}
+			read = true
+			thr = fb.thread
+		}
+	}
+	if !read {
+		return '${pre} is read by no FB'
+	}
+	return none
+}

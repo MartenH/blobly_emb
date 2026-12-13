@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 56 | 6 | 4145 | 91.9% | 94.5% |
+| 56 | 6 | 4148 | 91.9% | 94.6% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -27,7 +27,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/com/encode.v | 12 | 12 | 100.0% | 100.0% |
 | comm/com/endpoint.v | — | — | not built | not built |
 | comm/com/rxmon.v | 36 | 36 | 100.0% | 100.0% |
-| comm/diag/diag.v | 114 | 109 | 95.6% | 95.6% |
+| comm/diag/diag.v | 117 | 112 | 95.7% | 95.7% |
 | comm/diag/step.v | 36 | 35 | 97.2% | 97.2% |
 | comm/diagroute/diagroute.v | 171 | 162 | 94.7% | 94.7% |
 | comm/doip/doip.v | 201 | 194 | 96.5% | 96.5% |

@@ -453,58 +453,6 @@ fn nm_demand_refusal(m Model, comm_thread bool, cells map[string]bool) string {
 	return ''
 }
 
-// nm_requesters_read: an FB's input from [nm] requesters' cell `idx`, its two fields from the
-// cell's two words.
-fn nm_requesters_read(si SigInfo, rn string, idx int) []string {
-	v := snake(rn)
-	return [
-		'\tmut ${v}_a := u32(0)',
-		'\tmut ${v}_b := u32(0)',
-		'\tC.ioc_get(${idx}, &${v}_a, &${v}_b) // [nm] requesters',
-		'\tinp.${v}.${snake(si.fields[0].name)} = ${v}_a',
-		'\tinp.${v}.${snake(si.fields[1].name)} = ${v}_b',
-	]
-}
-
-// nm_requesters_refusal: why [nm] requesters cannot be written (none when it can) — a
-// node-internal signal of two u32 fields that FBs of the comm thread's core read and none writes.
-fn nm_requesters_refusal(m Model, fbs []FbRW, p PartMap) ?string {
-	name := m.nm.requesters
-	if name == '' {
-		return none
-	}
-	pre := 'loom2v: [nm] requesters "${name}"'
-	if !m.nm.on {
-		return '${pre} needs NM on — nothing publishes it otherwise'
-	}
-	si := m.sig_of[name] or { return '${pre} is not a signal of this node' }
-	if !si.local || si.remote || si.persist != '' || si.fields.len != 2
-		|| si.fields.any(it.typ != 'u32') {
-		return '${pre} must be a node-internal signal of two u32 fields (node ids 0..31, then 32..63), not persisted'
-	}
-	mut read := false
-	mut thr := ''
-	for fb in fbs {
-		if name in fb.writes {
-			return '${pre} is written by FB "${fb.name}" — the comm thread writes it'
-		}
-		if name in fb.reads {
-			if p.external[fb.part] or { false } {
-				return '${pre} is read by FB "${fb.name}" on another core — only the comm thread\'s core reads it'
-			}
-			if read && thr != fb.thread {
-				return '${pre} is read on threads "${thr}" and "${fb.thread}" — its cell has one reader context; read it on one thread'
-			}
-			read = true
-			thr = fb.thread
-		}
-	}
-	if !read {
-		return '${pre} is read by no FB'
-	}
-	return none
-}
-
 // one_owner_thread_writes: the signal is written by FBs on exactly one owner thread and by no
 // satellite FB, so an IOC cell of it ([nm] demand's, a [display] read's) has the one producer it allows.
 fn one_owner_thread_writes(fbs []FbRW, p PartMap, sig string) bool {

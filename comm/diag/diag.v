@@ -52,6 +52,8 @@ mut:
 	// ANY answer: no reset, whichever transport asked for it, may overtake an executed request's
 	// answer
 	remote_owns bool
+	// the passes count_engaged found the connection engaged
+	engaged_passes u32
 	// the other transport's requests and the reset they may have asked for: uds.RemoteReset, the
 	// rule the bootloader keeps too (a reset is due only once no network answer is in flight; a
 	// failed bus transfer cannot cancel a network reset; a drop cancels one only while its answer
@@ -449,7 +451,23 @@ fn (mut c Connection) answer_lost() {
 // open — while it is, the owner keeps its network awake (a session must not sleep under the tester,
 // nor an answer be stranded).
 pub fn (c &Connection) active() bool {
-	return !c.link.idle() || c.server.pending() || c.server.session != uds.session_default
+	return !c.link.idle() || c.engaged()
+}
+
+// engaged: a non-default session is open or an answer is owed — what outlasts an exchange; an
+// exchange in flight alone is not.
+pub fn (c &Connection) engaged() bool {
+	return c.server.pending() || c.server.session != uds.session_default
+}
+
+// count_engaged counts this pass if the connection is engaged and returns the passes counted from
+// start (wrapping), so a reader that samples less often than the owner's pass sees an engagement
+// that began and ended in between.
+pub fn (mut c Connection) count_engaged() u32 {
+	if c.engaged() {
+		c.engaged_passes++
+	}
+	return c.engaged_passes
 }
 
 // reset_due is the ECUReset kind — or uds.reset_into_boot, the programming handoff, which the owner

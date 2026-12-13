@@ -316,26 +316,28 @@ fn test_a_reason_has_its_network_woken_then_left_to_its_node() {
 	assert ask(mut m, 95020, h) == Demand{}
 }
 
-// table C: the remote reason holds ParkedAwake, and the connected unit holds its network itself,
-// so the master requests nothing for it until the after-run
-fn test_the_remote_reason_is_held_by_its_own_node() {
-	mut m := Master{}
-	ask(mut m, 0, h)
-	ask(mut m, 5000, h)
-	assert m.mode == .parked_sleep
-	remote := Inputs{
-		...h
-		reasons: reason_remote
+// table C: the remote and diagnostics reasons hold ParkedAwake, and their own node (the connected
+// unit; the master's diagnostic hold) keeps the network up, so the master requests nothing for them until the after-run
+fn test_a_reason_its_own_node_holds_is_given_no_request() {
+	for r in [reason_remote, reason_diagnostics] {
+		mut m := Master{}
+		ask(mut m, 0, h)
+		ask(mut m, 5000, h)
+		assert m.mode == .parked_sleep
+		held := Inputs{
+			...h
+			reasons: r
+		}
+		assert ask(mut m, 9000, held) == Demand{}
+		assert m.mode == .parked_awake
+		assert ask(mut m, 60000, held) == Demand{}
+		assert !Role.charging.needs(word(.parked_awake, r))
+		assert ask(mut m, 60020, h) == Demand{
+			keep: 3
+		}
+		assert ask(mut m, 65020, h) == Demand{}
+		assert m.mode == .parked_sleep
 	}
-	assert ask(mut m, 9000, remote) == Demand{}
-	assert m.mode == .parked_awake
-	assert ask(mut m, 60000, remote) == Demand{}
-	assert !Role.charging.needs(word(.parked_awake, reason_remote))
-	assert ask(mut m, 60020, h) == Demand{
-		keep: 3
-	}
-	assert ask(mut m, 65020, h) == Demand{}
-	assert m.mode == .parked_sleep
 }
 
 // the stand-in's value: count `n` in bits 8..31, the request in bits 0..7

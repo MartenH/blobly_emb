@@ -825,6 +825,22 @@ verifies = []
 approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, NM read by blobly_net on both wires"
 date = "2026-12-13"
 
+# Table C's diagnostics reason on silicon (docs/vehicle-power.md, table C): sysnode flashed (domain
+# and zone_a as for power-remote-on-target-system-full), test/power_modes.lua 8/8. Its last test
+# releases the workshop NM node and opens a DoIP connection to sysnode on tel, enters the extended
+# session and keeps it alive with tester present: compute awake, kept by sysnode alone (its
+# diagnostic hold), the mode ParkedAwake with the diagnostics reason (1025), edge asleep, held past
+# the after-run time; back to the default session the reason ends, the after-run holds compute, then
+# it sleeps. Run by the coding agent on the maintainer's bench.
+# EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
+[[review]]
+id = "power-diagnostics-on-target-system-full"
+method = "review"
+context = "h735 + h755 + h723/ThreadX"
+verifies = []
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, NM read by blobly_net on both wires, sysnode reached over DoIP"
+date = "2026-12-13"
+
 # Sound on silicon (docs/display.md "Sound"): sysnode's greeting spoken through the board's codec.
 # Over SWD: the codec's ID register read 0x8994, PLL2_P and SAI1's clock selection as board.c and
 # audio.c set them, the DMA stream counting a clip down at the sample rate with no transfer error.

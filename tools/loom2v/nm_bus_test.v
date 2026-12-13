@@ -262,7 +262,8 @@ fn test_requesters_are_published_and_read() {
 	assert p >= 0 && p < r, tx
 	assert tx.contains('C.ioc_pub(7, u32(nm_req), u32(nm_req >> 32))')
 	assert !nm_produce_drain(m, -1, -1).join('\n').contains('requesters')
-	rd := nm_requesters_read(si, 'NmHeard', 7).join('\n')
+	pb := comm_pubs(m)[0]
+	rd := comm_pub_read(si, pb, 7).join('\n')
 	assert rd.contains('C.ioc_get(7, &nm_heard_a, &nm_heard_b)')
 	assert rd.contains('inp.nm_heard.lo = nm_heard_a') && rd.contains('inp.nm_heard.hi = nm_heard_b')
 	// read by an FB of this core, written by none: accepted
@@ -272,16 +273,16 @@ fn test_requesters_are_published_and_read() {
 		reads: ['NmHeard']
 	}
 	part := PartMap{}
-	assert nm_requesters_refusal(m, [reader], part) == none
-	assert nm_requesters_refusal(m, [], part) or { '' }.contains('is read by no FB')
-	assert nm_requesters_refusal(m, [reader, FbRW{
+	assert comm_pub_refusal(m, pb, [reader], part) == none
+	assert comm_pub_refusal(m, pb, [], part) or { '' }.contains('is read by no FB')
+	assert comm_pub_refusal(m, pb, [reader, FbRW{
 		name:   'Other'
 		writes: ['NmHeard']
 	}], part) or { '' }.contains('is written by FB "Other"')
 	mut sat := PartMap{}
 	sat.external['app'] = true
-	assert nm_requesters_refusal(m, [reader], sat) or { '' }.contains('on another core')
-	assert nm_requesters_refusal(m, [reader, FbRW{
+	assert comm_pub_refusal(m, pb, [reader], sat) or { '' }.contains('on another core')
+	assert comm_pub_refusal(m, pb, [reader, FbRW{
 		name:   'Aux'
 		part:   'app'
 		reads:  ['NmHeard']
@@ -292,15 +293,15 @@ fn test_requesters_are_published_and_read() {
 	}, '')
 	assert !off.on && off.requesters == 'NmHeard' // read, so its refusal below is reached
 	m.nm.on = false
-	assert nm_requesters_refusal(m, [reader], part) or { '' }.contains('needs NM on')
+	assert comm_pub_refusal(m, pb, [reader], part) or { '' }.contains('needs NM on')
 	m.nm.on = true
 	m.sig_of['NmHeard'] = SigInfo{
 		...si
 		fields: [SigField{'lo', 'u32'}]
 	}
-	assert nm_requesters_refusal(m, [reader], part) or { '' }.contains('two u32 fields')
+	assert comm_pub_refusal(m, pb, [reader], part) or { '' }.contains('two u32 fields')
 	m.nm.requesters = 'Nothing'
-	assert nm_requesters_refusal(m, [reader], part) or { '' }.contains('is not a signal of this node')
+	assert comm_pub_refusal(m, comm_pubs(m)[0], [reader], part) or { '' }.contains('is not a signal of this node')
 }
 
 fn test_a_demand_has_one_owner_writer_thread() {

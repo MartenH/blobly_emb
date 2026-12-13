@@ -17,22 +17,30 @@ const remote_nid = u32(0x14)
 // PowerMaster: the car's power mode (docs/vehicle-power.md), decided by ecu/power and sent, with
 // the reasons held, on compute as PowerMode and on edge as PowerModeE; and what the master asks of
 // its networks, NmDemand, which the node's NM reads. Its clock is its own activations, one per
-// 20 ms. Its inputs are the bench stand-in's requests, PowerInput, and the compute nodes that
-// request the network, NmHeard.
+// 20 ms. Its inputs are the bench stand-in's requests, PowerInput, the compute nodes that
+// request the network, NmHeard, and the passes its diagnostic server has been engaged, DiagEngaged.
 pub struct PowerMaster {
 pub mut:
-	m     power.Master
-	bench power.StandIn
-	now   u32
+	m       power.Master
+	bench   power.StandIn
+	now     u32
+	engaged u32 // DiagEngaged as last read
 }
 
 pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.PowerMasterOut) {
 	fb.now += power_tick_ms
 	bench := fb.bench.take(inp.power_input.request)
 	remote := if inp.nm_heard.lo & (u32(1) << remote_nid) != 0 { power.reason_remote } else { u32(0) }
+	// engaged now, or since the last activation however briefly (the count moved)
+	diag := if inp.diag_engaged.now != 0 || inp.diag_engaged.passes != fb.engaged {
+		power.reason_diagnostics
+	} else {
+		u32(0)
+	}
+	fb.engaged = inp.diag_engaged.passes
 	seen := power.Inputs{
 		...bench
-		reasons: bench.reasons | remote
+		reasons: bench.reasons | remote | diag
 	}
 	mode := fb.m.step(fb.now, seen, power.Timing{
 		comfort_ms:   60000
