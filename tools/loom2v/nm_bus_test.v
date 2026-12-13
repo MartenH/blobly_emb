@@ -281,6 +281,15 @@ fn test_requesters_are_published_and_read() {
 	mut sat := PartMap{}
 	sat.external['app'] = true
 	assert nm_requesters_refusal(m, [reader], sat) or { '' }.contains('on another core')
+	assert nm_requesters_refusal(m, [reader, FbRW{
+		name:   'Aux'
+		part:   'app'
+		reads:  ['NmHeard']
+		thread: 'aux'
+	}], part) or { '' }.contains('one reader context')
+	m.nm.on = false
+	assert nm_requesters_refusal(m, [reader], part) or { '' }.contains('needs NM on')
+	m.nm.on = true
 	m.sig_of['NmHeard'] = SigInfo{
 		...si
 		fields: [SigField{'lo', 'u32'}]

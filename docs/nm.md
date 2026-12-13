@@ -134,8 +134,9 @@ networks that are awake without waking the others.
 `requesters` names a node-internal signal (not persisted, written by no FB, read by an FB on the
 comm thread's core) of two `u32` fields, `lo` and `hi`. Every comm pass the comm thread publishes
 into it the remote nodes of `[nm]`'s cluster whose last NM frame, heard within `timeout_ms`, did not
-carry the ready-to-sleep bit: bit n of `lo` is NID n, bit n of `hi` NID 32 + n. A NID of 64 or more
-is not reported. In a system, `nm_requesters` on a `[[node]]` lowers to it.
+carry the ready-to-sleep bit: bit n of `lo` is NID n, bit n of `hi` NID 32 + n. NID 0 and a NID of
+64 or more are not reported. A frame without the bit counts as a request, as this NM sends it: a
+node that does not request the network sets the bit, in `repeat_message` too. In a system, `nm_requesters` on a `[[node]]` lowers to it.
 
 In system_full sysnode, the power master, writes `NmDemand` with both fields from the mode and its
 reasons (compute is bit 0, edge bit 1); domain and zone_a request their network by an internal

@@ -470,16 +470,20 @@ fn nm_requesters_read(si SigInfo, rn string, idx int) []string {
 // node-internal signal of two u32 fields that FBs of the comm thread's core read and none writes.
 fn nm_requesters_refusal(m Model, fbs []FbRW, p PartMap) ?string {
 	name := m.nm.requesters
-	if name == '' || !m.nm.on {
+	if name == '' {
 		return none
 	}
 	pre := 'loom2v: [nm] requesters "${name}"'
+	if !m.nm.on {
+		return '${pre} needs NM on — nothing publishes it otherwise'
+	}
 	si := m.sig_of[name] or { return '${pre} is not a signal of this node' }
 	if !si.local || si.remote || si.persist != '' || si.fields.len != 2
 		|| si.fields.any(it.typ != 'u32') {
 		return '${pre} must be a node-internal signal of two u32 fields (node ids 0..31, then 32..63), not persisted'
 	}
 	mut read := false
+	mut thr := ''
 	for fb in fbs {
 		if name in fb.writes {
 			return '${pre} is written by FB "${fb.name}" — the comm thread writes it'
@@ -488,7 +492,11 @@ fn nm_requesters_refusal(m Model, fbs []FbRW, p PartMap) ?string {
 			if p.external[fb.part] or { false } {
 				return '${pre} is read by FB "${fb.name}" on another core — only the comm thread\'s core reads it'
 			}
+			if read && thr != fb.thread {
+				return '${pre} is read on threads "${thr}" and "${fb.thread}" — its cell has one reader context; read it on one thread'
+			}
 			read = true
+			thr = fb.thread
 		}
 	}
 	if !read {

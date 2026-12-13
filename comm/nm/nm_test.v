@@ -163,8 +163,9 @@ fn test_a_keep_holds_a_network_that_is_up_and_wakes_none() {
 	assert n.state == .ready_sleep
 	n.tick(1300)
 	assert n.state == .prepare_bus_sleep
-	n.keep(1310, true) // on its way to sleep, still awake: kept
+	n.keep(1310, true) // on its way to sleep, still awake: kept, and not as its waker
 	assert n.state == .repeat_message
+	assert !n.active_woke
 	n.keep(1320, false)
 	n.tick(1600)
 	n.tick(2000)

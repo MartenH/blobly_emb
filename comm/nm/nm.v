@@ -93,11 +93,16 @@ pub fn (mut n Nm) demand(now u64, on bool) {
 }
 
 // keep: the node's power demand needs the bus to stay up while `on`, if it is awake (not in
-// bus_sleep) as `on` rises; a bus asleep is left there.
+// bus_sleep) as `on` rises; a bus asleep is left there. From prepare_bus_sleep the bus goes back to
+// repeat_message without this node becoming its waker: a keep wakes nothing.
 pub fn (mut n Nm) keep(now u64, on bool) {
 	if on && !n.keep_on && n.state != .bus_sleep {
 		n.kept = true
-		n.wake_for_request(now)
+		if n.state == .prepare_bus_sleep {
+			n.enter(.repeat_message, now)
+		} else {
+			n.wake_for_request(now)
+		}
 	}
 	n.keep_on = on
 	n.kept = n.kept && on
