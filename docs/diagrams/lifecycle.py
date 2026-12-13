@@ -78,12 +78,12 @@ for y0, y1 in [(580, 595), (649, 664)]:
 s.box(490, 715, 200, 30, 'loop: wait up to 10 ticks, pass', 'green', fs=11)
 s.line([(590, 704), (590, 715)])
 s.line([(690, 730), (705, 730), (705, 677), (720, 677)])
-s.box(720, 650, 200, 54, 'once comm blocks: seed the\nrestored cells, fault init,\nregister the handlers', fs=11)
+s.box(720, 638, 200, 66, 'once comm blocks: seed the\nrestored cells, fault init,\nregister the handlers; then\nits up flag (an NM node)', fs=11)
 s.box(720, 715, 200, 30, 'dispatch, sleep one tick', 'green', fs=11)
 s.line([(820, 704), (820, 715)])
-s.text(720, 80, 220, 120,
+s.text(720, 80, 220, 145,
        'No watchdog runs yet, and an\nexception hangs rather than resets\n(lifecycle step 5).\n\n'
-       'No ECU manager runs on one core\ntoday: it needs a generated\nsatellite image.',
+       'On an NM node the ECU manager\nruns with n = 1: boot() creates\nit, the comm thread steps it each\npass, and it commands Run once\nevery FB thread is up.',
        fs=11, color='#333333', valign='top')
 s.text(490, 80, 220, 140,
        'The eth thread shares comm\'s\npriority and runs once comm\nblocks. A bare-metal node has\nno boot manager, no boot()\nand no kernel: blob_entry\nopens CAN and calls gen.run().',

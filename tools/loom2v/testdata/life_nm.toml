@@ -1,0 +1,67 @@
+# A one-core ThreadX node with NM and no satellite (tools/loom2v/life_gen_test.v): it can sleep, so
+# it runs the ECU manager on its one core. Without its [nm] it runs none.
+[import]
+dbc = "bus.dbc"
+
+[bus.can0]
+interface = "vcan0"
+fd        = false
+core      = 0
+
+[target]
+kind    = "threadx"
+tick_ms = 1
+
+[telemetry]
+enabled   = true
+bus       = "can0"
+id        = 0x7E0
+detail_id = 0x7E1
+period_ms = 500
+
+[nm]
+node  = 0x11
+alive = 0x511
+peers = [0x500, 0x53f]
+
+[[partition]]
+name    = "app"
+core    = 0
+trusted = true
+
+  [[partition.thread]]
+  name     = "ctrl"
+  priority = 11
+
+  [[partition.thread]]
+  name     = "slow"
+  priority = 12
+
+[[fb]]
+name   = "Watch"
+thread = "ctrl"
+
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  writes    = ["Workload"] # trailing comment terminates the nested parse (vlang/v#27684)
+
+[[fb]]
+name   = "Tally"
+thread = "slow"
+
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+
+[[signal]]
+name = "Workload"
+fields = { v = "u32" }
+from = "app"
+to   = "can0"
+transport = "double"
+
+[[frame]]
+name = "WorkloadFrame"
+bus  = "can0"
+tx   = { mode = "cyclic", cycle_ms = 100 }

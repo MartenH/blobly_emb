@@ -121,7 +121,8 @@ that stays for programming retracts this ACK too (`boot_park_satellite`).
   independently-clocked records land on one timeline (the measured offset + error bound). See
   [trace-multicore.md](trace-multicore.md).
 - **The lifecycle** (the whole start, sleep and reset sequence on one core and on several:
-  [lifecycle.md](lifecycle.md)). The ECU manager (`ecu.Coordinator`, on the owner) commands each transition —
+  [lifecycle.md](lifecycle.md); a one-core NM node runs the same manager with no cell). The ECU
+  manager (`ecu.Coordinator`, on the owner) commands each transition —
   startup, Run, and in later steps prepare-sleep, sleep and shutdown — to every core and completes
   it once each has acknowledged (REQ-ECU-009/010); `ecu/link.v` encodes a command as 4 lanes
   {boot, wake, seq, mode} and an acknowledgement as 3 {boot, wake, seq}. The command channel sits in
