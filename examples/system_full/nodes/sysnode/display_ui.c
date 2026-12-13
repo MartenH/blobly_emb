@@ -145,7 +145,8 @@ static void strip(lv_obj_t *scr) {
 
 static lv_obj_t *g_greet, *g_greet_lbl;
 static uint32_t g_in_use, g_greet_on, g_greet_end;
-static uint32_t g_audio_up, g_audio_tries; /* the codec powered: at start, then while the car is in use */
+/* the codec possibly powered — from any bring-up, a failed one included — until a power-down took */
+static uint32_t g_audio_up, g_audio_tries;
 static const int16_t *g_clip;                /* the greeting's clip, until the codec can play it */
 static uint32_t g_clip_n;
 
@@ -167,7 +168,8 @@ static void greet(void) {
 	lv_obj_add_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
 	/* at start, whatever a reset left the codec in, so its power-down runs on a known codec. No
 	 * codec: the greeting is shown and not spoken */
-	g_audio_up = (uint32_t)audio_init();
+	g_audio_up = 1;
+	(void)audio_init();
 }
 
 /* PowerMode until its first publish reads 0, ParkedSleep: no greeting at power-on */
@@ -180,7 +182,8 @@ static void greet_update(void) {
 	if (in_use != g_in_use) g_audio_tries = 0;
 	if (in_use && !audio_ready() && g_audio_tries < AUDIO_TRIES) {
 		g_audio_tries++;
-		if (audio_init()) g_audio_up = 1;
+		g_audio_up = 1;
+		(void)audio_init();
 	}
 	uint32_t now = (uint32_t)(board_now_us() / 1000u);
 	if (in_use != g_in_use) {
