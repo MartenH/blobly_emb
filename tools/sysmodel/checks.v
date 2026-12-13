@@ -179,8 +179,13 @@ fn check_dissolved_nodes(s System) []Issue {
 		if n.nm_demand != '' {
 			issues << nm_demand_issues(s, n)
 		}
-		if n.nm_requesters != '' {
-			issues << nm_requesters_issues(s, n)
+		for key, v in {
+			'nm_requesters': n.nm_requesters
+			'nm_holds':      n.nm_holds
+		} {
+			if v != '' {
+				issues << nm_written_issues(s, n, key, v)
+			}
 		}
 		if n.built_bad {
 			issues << Issue{
@@ -479,18 +484,19 @@ fn nm_demand_issues(s System, n Node) []Issue {
 	})
 }
 
-// nm_requesters_issues: why a node's nm_requesters would carry nothing — it needs an NM member
-// built here, on a bus with an NM cluster, and a node-internal signal no FB writes, since the
-// node's NM writes it. Its fields and readers are loom2v's rule (gen_nm.v nm_requesters_refusal).
-fn nm_requesters_issues(s System, n Node) []Issue {
+// nm_written_issues: why a signal a node's NM writes for its FBs (nm_requesters, nm_holds) would
+// carry nothing — it needs an NM member built here, on a bus with an NM cluster, and a
+// node-internal signal no FB writes, since the node's NM writes it. Its fields and readers are
+// loom2v's rule (gen_nm.v nm_pub_refusal).
+fn nm_written_issues(s System, n Node, key string, sig string) []Issue {
 	mut why := nm_member_issues(s, n)
-	if n.nm_requesters !in n.view.local_signals || n.nm_requesters in n.view.fb_writes {
+	if sig !in n.view.local_signals || sig in n.view.fb_writes {
 		why << 'is not a node-internal signal that no FB writes — the node\'s NM writes it'
 	}
 	return why.map(Issue{
 		severity: .error
 		req:      'REQ-TOPO-004'
-		msg:      'node "${n.name}": nm_requesters "${n.nm_requesters}" ${it}'
+		msg:      'node "${n.name}": ${key} "${sig}" ${it}'
 	})
 }
 
@@ -3642,6 +3648,7 @@ fn check_composed_unlowered(s System) []Issue {
 		for key, v in {
 			'nm_demand':     n.nm_demand
 			'nm_requesters': n.nm_requesters
+			'nm_holds':      n.nm_holds
 		} {
 			if v != '' {
 				issues << Issue{

@@ -3,7 +3,7 @@
 -- the bench stand-in PowerInput (PowerInputFrame 0x113: a request in bits 0..7, a count in bits
 -- 8..31) and reads the mode sysnode sends as PowerMode (0x110) on compute (the mode in bits 0..7,
 -- the reasons held in bits 8..15): the daily cycle, the after-run, an unlock during it, the
--- charging and remote reasons, and who keeps each network awake. The comfort time (60 s) is left to ecu/power's
+-- charging, remote and diagnostics reasons, and who keeps each network awake. The comfort time (60 s) is left to ecu/power's
 -- unit tests.
 -- Bench only (sysnode flashed, compute on the CANsub), so not in CI. diag_bench.blobnet's workshop
 -- NM node keeps compute awake, so PowerMode is on the wire in ParkedSleep too.
@@ -188,6 +188,38 @@ test("the connected unit's request holds ParkedAwake for the remote reason", fun
     nm.expect_asleep(CH, AFTER_RUN_MS + 4000)
   end)
   if tcu then pcall(function() tcu:stop() end) end
+  pcall(nm.request, CH); pcall(nm.request, "edge")
+  if not ok then error(err, 0) end
+end)
+
+-- Table C's diagnostics reason: a DoIP tester (this script, on tel) holds sysnode in its extended
+-- session, kept alive with tester present. sysnode's diagnostic hold wakes compute and keeps it up,
+-- and the master holds ParkedAwake with the diagnostics reason, requesting nothing for it; the
+-- session's end ends the reason, and the after-run follows.
+local DIAGNOSTICS = 4
+test("a diagnostic session at the master holds ParkedAwake for the diagnostics reason", function()
+  park()
+  nm.listen(CH); nm.listen("edge")
+  local g
+  local ok, err = pcall(function()
+    let_go()
+    g = uds.open("sysnode_ip")
+    g:session(0x03)
+    g:keep_alive(2000)
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode" })
+    becomes(AWAKE, 500)
+    check.equal(reasons(), DIAGNOSTICS, "the reasons in the frame")
+    check.equal(nm.reading("edge", 300).state, "asleep", "edge for a session at the master")
+    stays(AWAKE, AFTER_RUN_MS + 1500)
+    check.equal(reasons(), DIAGNOSTICS, "the reasons in the frame")
+    g:keep_alive(0)
+    g:session(0x01)
+    sleep_ms(300)
+    check.equal(reasons(), 0, "the reasons in the frame")
+    stays(AWAKE, AFTER_RUN_MS - 1500)
+    nm.expect_asleep(CH, AFTER_RUN_MS + 4000)
+  end)
+  if g then pcall(function() g:keep_alive(0) end) end
   pcall(nm.request, CH); pcall(nm.request, "edge")
   if not ok then error(err, 0) end
 end)

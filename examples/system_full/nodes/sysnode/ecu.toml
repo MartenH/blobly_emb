@@ -147,6 +147,15 @@ fields = { lo = "u32", hi = "u32" }
 from   = "gateway"
 to     = "gateway"
 
+# NmHeld: the node's CAN networks a diagnostic exchange or session (compute, bit 0) or a routed
+# one (edge, bit 1) holds up. The node's NM writes it (system.toml `nm_holds`); the PowerMaster
+# reads it for the diagnostics reason. No FB writes it, so its partition is named.
+[[signal]]
+name   = "NmHeld"
+fields = { held = "u32" }
+from   = "gateway"
+to     = "gateway"
+
 [[fb]]
 name   = "PowerMaster"
 thread = "gw_main"
@@ -154,5 +163,5 @@ thread = "gw_main"
   [[fb.handler]]
   name      = "on_20ms"
   period_ms = 20
-  reads     = ["PowerInput", "NmHeard"]
+  reads     = ["PowerInput", "NmHeard", "NmHeld"]
   writes    = ["PowerMode", "PowerModeE", "NmDemand"] # trailing comment terminates the nested block (vlang/v#27684)

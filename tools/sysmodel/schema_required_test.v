@@ -141,6 +141,7 @@ fn test_a_required_row_is_exactly_a_key_sysmodel_refuses_to_miss() {
 	drops << Drop{'sys_doip.routes', 'routes = ["zone_a"], ', ''}
 	drops << Drop{'sys_node.nm_demand', 'nm_demand = "NmDemand"\n', ''}
 	drops << Drop{'sys_node.nm_requesters', 'nm_requesters = "NmHeard"\n', ''}
+	drops << Drop{'sys_node.nm_holds', 'nm_holds = "NmHeld"\n', ''}
 	drops << Drop{'sys_diag.logical', 'rsp = 0x7C8, logical = 0x07C0 }', 'rsp = 0x7C8 }'}
 	drops << Drop{'sys_diag.req', 'diag     = { req = 0x7A0, rsp', 'diag     = { rsp'}
 	drops << Drop{'sys_diag.rsp', 'req = 0x7A0, rsp = 0x7A8 }', 'req = 0x7A0 }'}

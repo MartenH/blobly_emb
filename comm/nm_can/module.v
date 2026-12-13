@@ -105,6 +105,11 @@ pub fn (m &NmModule) requesters(now u64) u64 {
 	return m.sm.requesters(now)
 }
 
+// held reports whether a platform service holds the network up this pass (comm/nm `hold`).
+pub fn (m &NmModule) held() bool {
+	return m.sm.held
+}
+
 // awake reports whether the network is up (anything but bus_sleep) — the
 // producer gate for NM-gated COM tx (REQ-COM-007).
 pub fn (m &NmModule) awake() bool {

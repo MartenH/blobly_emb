@@ -163,7 +163,7 @@ cycle_ms = 100
 
 # PowerMode: the car's power mode as the power master (sysnode) decides it (docs/vehicle-power.md),
 # in bits 0..7: 0 ParkedSleep, 1 ParkedAwake, 2 Comfort, 3 Ignition, 4 Driving. Bits 8..15 are the
-# stay-awake reasons held now (bit 8 charging, bit 9 remote). Its start value is ParkedAwake, the mode at power-on.
+# stay-awake reasons held now (bit 8 charging, bit 9 remote, bit 10 diagnostics). Its start value is ParkedAwake, the mode at power-on.
 [[signal]]
 name     = "PowerMode"
 fields   = { state = "u32" }
@@ -434,6 +434,8 @@ tx      = { mode = "cyclic", cycle_ms = 1000 }
 # it asks of compute (bit 0) and edge (bit 1) into NmDemand, by the mode and its reasons.
 # `nm_requesters`: its NM writes the compute nodes requesting the network into NmHeard, which the
 # PowerMaster reads for the remote reason (the tcu, NM node 0x14).
+# `nm_holds`: its NM writes which of its networks a diagnostic exchange or session, or a routed
+# one, holds up into NmHeld, which the PowerMaster reads for the diagnostics reason.
 [[node]]
 name     = "sysnode"
 ecu      = "nodes/sysnode/ecu.toml"
@@ -441,6 +443,7 @@ buses    = ["compute", "edge", "tel"]
 nm       = 0x11
 nm_demand = "NmDemand"
 nm_requesters = "NmHeard"
+nm_holds = "NmHeld"
 diag     = { req = 0x7A0, rsp = 0x7A8 }
 trace    = 1
 endpoint = { host = 50, port = 30490 }
