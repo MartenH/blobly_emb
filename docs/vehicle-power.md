@@ -7,9 +7,10 @@ part (its modes, its flushes, its network management) is in [lifecycle.md](lifec
 
 > **Status: a draft for discussion.** Nothing on this page beyond what it cites as code exists. The
 > power master decides the mode from the bench stand-in's requests (PowerInput, a frame the tester sends) and
-> sends it as PowerMode on compute and PowerModeE on edge;
-> domain and zone_a request their networks by the mode they receive (table B). The inputs' own frames
-> (AccessRequest, StartRequest), the other frames, the reasons of table C but charging, the master's demand per network, the receivers' other rules and the sleep test are all proposals. Every id
+> sends it as PowerMode on compute and PowerModeE on edge, and requests its networks by the mode and
+> the after-run (tables B and C);
+> domain and zone_a request their networks by the mode frame they receive. The inputs' own frames
+> (AccessRequest, StartRequest), the other frames, the reasons of table C but charging, the receivers' other rules and the sleep test are all proposals. Every id
 > written as *proposed* is not in `system.toml` or a DBC. The requirements are
 > `SYS-REQ-PWR-*` in [`requirements/system.toml`](../requirements/system.toml), all draft.
 > SYS-REQ-PWR-002 and 003 are verified by `ecu/power`'s unit tests, the others by nothing yet.
@@ -17,8 +18,8 @@ part (its modes, its flushes, its network management) is in [lifecycle.md](lifec
 What exists today:
 
 - NM per bus: one cluster on compute and one on edge. sysnode requests compute and edge by the mode
-  (below), from power-on, since its start mode is ParkedAwake; domain requests compute and zone_a
-  edge by the mode they receive, as table B says, and nothing before they receive one
+  and the after-run (below), from power-on; domain requests compute and zone_a
+  edge by the mode frame they receive, as tables B and C say, and nothing before they receive one
   ([nm.md](nm.md), `demand`). So the car sleeps after the master's after-run unless something
   wakes it.
 - `nm req` / `nm rel` on the shells of sysnode and domain. zone_a has no shell.
@@ -34,9 +35,9 @@ What exists today:
   Its inputs are the bench stand-in's requests, PowerInput 0x113 on compute, which a test sends
   ("The power master's inputs on the bench"). With none it reads ParkedAwake for the after-run
   after a reset, then ParkedSleep.
-  sysnode's power demand (`nm_demand = "PowerMode"`, [nm.md](nm.md)) requests both networks while
-  the mode is not ParkedSleep and releases both once it is; the shell's `nm req` on sysnode still
-  keeps them up in ParkedSleep, as an operator's override.
+  sysnode's power demand (`nm_demand = "NmDemand"`, [nm.md](nm.md)) is what `ecu/power` asks of
+  each network ("The master's requests", below); the shell's `nm req` on sysnode still keeps both up
+  in ParkedSleep, as an operator's override.
 - No ignition, door or lock signal in system_full. No low-power mode on any MCU
   ([lifecycle.md](lifecycle.md), "Sleep and wake today").
 
@@ -147,6 +148,23 @@ The after-run that follows power-on or a reset of the master is the exception: n
 yet, so it requests every CAN network (table A's A0, SYS-REQ-PWR-004), and every node hears the mode
 once after a reset.
 
+**The master's requests** (`ecu/power`, `Master.demand`; tables B and C). The master asks two things
+of each CAN network, and its NM reads both ([nm.md](nm.md), `demand`): a *request* wakes the network
+and holds it; a *keep* holds it only if it is awake when the keep begins, and wakes nothing.
+
+- Comfort, Ignition, Driving, and the after-run that follows power-on: a request for every network.
+- Any other after-run: a keep for every network, which holds exactly those awake as it begins.
+- ParkedAwake with a reason: nothing, since the reason's own node requests its network. The node
+  learns of the reason from the mode frame, so for the wake time after a reason begins (1 s on the
+  bench) the master requests that node's networks: the frame reaches the node, and the node holds
+  the network from then. On the bench this also stands in for the node's own wake, since the plug is
+  a frame to the master and not an input of domain. So a charging node that is reset while charging
+  does not get its network back on the bench: nothing wakes it again until the plug is pulled and
+  put in. In a car its own plug input does.
+- Power-on or a reset of the master: every network for the wake time, whatever else holds, so every
+  node hears the mode once even where a reason held then leaves no after-run.
+- ParkedSleep: nothing.
+
 **The mode is a frame, not a wire.** There is no terminal 15 on the bench. The master sends the mode
 on every network instead, and every other node acts on what it receives. A node takes the mode only
 from that frame and never derives it from other signals (SYS-REQ-PWR-007).
@@ -169,7 +187,7 @@ The signals (PowerMode and PowerInput are in `system.toml` and `compute.dbc`, Po
 
 | signal | producer | bus, frame, id | cycle | value |
 |---|---|---|---|---|
-| `PowerMode` | sysnode | compute, `PowerModeFrame`, 0x110 | 100 ms | `mode`: 0 ParkedSleep, 1 ParkedAwake, 2 Comfort, 3 Ignition, 4 Driving |
+| `PowerMode` | sysnode | compute, `PowerModeFrame`, 0x110 | 100 ms | bits 0..7 the mode: 0 ParkedSleep, 1 ParkedAwake, 2 Comfort, 3 Ignition, 4 Driving; bits 8..15 the reasons of table C held now: bit 8 charging |
 | `PowerModeE` | sysnode | edge, `PowerModeFrame_E`, 0x112 | 100 ms | the same |
 | `PowerStatus` | sysnode | tel, SOME/IP event 0x8021 | 1000 ms outside ParkedSleep, and on change | mode, the last wake's source and waker, each network's keepers |
 | `PowerInput` | the tester (a test sends it) | compute, `PowerInputFrame`, 0x113 | none: sent per request | bits 0..7: 1 open, 2 lock, 3 push, 4 plug, 5 pull, 6 move, 7 stop; bits 8..31: a count of requests |
@@ -421,7 +439,7 @@ is outside that requirement until the question is answered.
 | A4a | DoIP tester, to the gateway | gateway (sysnode, tel) | compute, through the diagnostic hold (Q14) | ParkedAwake (diagnostics) | blobly_net over DoIP |
 | A4b | DoIP tester, routed to a node on edge | gateway (sysnode, tel) | compute, through the diagnostic hold of the gateway's own unlock (a route needs it, Q14), and edge, through the routed hold | ParkedAwake (diagnostics) | blobly_net over DoIP |
 | A5 | CAN tester | compute | compute (Q5) | ParkedAwake (diagnostics) | blobly_net on the compute wire |
-| A6 | charge plug (optional) | charging node (domain, compute) | compute | ParkedAwake (charging) | `PowerInput plug`: sysnode wakes compute, and edge too until its demand is per network |
+| A6 | charge plug (optional) | charging node (domain, compute) | compute | ParkedAwake (charging) | `PowerInput plug`: sysnode wakes compute for the wake time, and domain holds it from then |
 
 tel has no NM (`comm/nm_udp` exists but is not generated). On the bench it is always up, so no source
 "wakes" it; a DoIP tester or the tcu reaches sysnode through it at any time.
@@ -465,10 +483,11 @@ the repeat-message bit (`comm/nm/frame.v:75-86`).
 **Table B's answer to Q1.** No participant requests its network from boot. Each requests it only
 while table B gives it a reason, and the power master requests what the mode needs, from power-on
 by its start mode, ParkedAwake, until its after-run ends in ParkedSleep. Each node's request is
-its NM `demand` ([nm.md](nm.md)): the master's requests every network while the mode is not
-ParkedSleep; domain's and zone_a's is a node-internal signal, `NmDemand`, that an FB writes from the
-mode it receives by its role (`ecu/power`, `Role.needs`): domain's PowertrainCtrl requests compute in
-Ignition and Driving, zone_a's AccessNode edge in Comfort, Ignition and Driving. A node that has not
+its NM `demand` ([nm.md](nm.md)), a node-internal signal, `NmDemand`, that an FB writes: the
+master's as "The master's requests" says; domain's and zone_a's from the mode frame they receive, by
+their roles (`ecu/power`, `Role.needs`): domain's PowertrainCtrl requests compute in Ignition and
+Driving, and while the frame carries the charging reason; zone_a's AccessNode edge in Comfort,
+Ignition and Driving. A node that has not
 received the mode requests nothing. What a node does when the mode frame stops is Q7: today it keeps
 the last mode it received, so a node in Comfort whose master stops sending keeps requesting.
 
@@ -483,8 +502,8 @@ frame and `wait_sleep_ms`.
 ## The gateway: coordinating sleep across compute and edge
 
 **Today.** sysnode runs one NM instance per cluster: `[nm]` on compute and a `[[nm_bus]]` on edge, both
-as node 0x11 ([nm.md](nm.md), "A gateway on several clusters"). Both are requested while PowerMode is
-not ParkedSleep, and `nm req` / `nm rel` act on both. A route onto a bus waits for that bus's instance to be awake and never
+as node 0x11 ([nm.md](nm.md), "A gateway on several clusters"). Each is requested as the power master
+asks ("The master's requests"), and `nm req` / `nm rel` act on both. A route onto a bus waits for that bus's instance to be awake and never
 wakes it. A DoIP exchange routed to zone_a holds edge. Sleep is not bridged: waking one cluster does
 not wake the other.
 
@@ -536,12 +555,12 @@ deliberately: NM gating has one edge, `bus_sleep`.
 
 | piece | exists | needs |
 |---|---|---|
-| `comm/nm` | the state machine; `request`, `release`, `hold` and the power `demand`, three requesters none of which overrides another; the CBV with the active wake-up and ready-to-sleep bits; PN bits carried | per remote node, whether it requests and when it was heard (table C, Q3 a); the active waker's source id kept for the wake record; PN filtering if Q3 picks (c) |
-| generated NM | `[nm]` and `[[nm_bus]]`, a boot request (default true), `nm req/rel` on a shell; `[nm] demand` (system.toml `nm_demand`): every instance requested while a signal an FB writes is not 0 (a CAN signal it sends, or a node-internal one), in place of the boot request: sysnode's by PowerMode, domain's and zone_a's by `NmDemand` (table B) | a demand per network on a gateway (tables B and C), which replaces "not 0 is every network"; an input node (zone_a's AccessRequest, domain's StartRequest) raising its demand before it sends, since its frames are NM-gated |
+| `comm/nm` | the state machine; `request`, `release`, `hold` and the power `demand`, three requesters none of which overrides another; the demand's `keep`, which holds a network that is up and wakes none; the CBV with the active wake-up and ready-to-sleep bits; PN bits carried | per remote node, whether it requests and when it was heard (table C, Q3 a); the active waker's source id kept for the wake record; PN filtering if Q3 picks (c) |
+| generated NM | `[nm]` and `[[nm_bus]]`, a boot request (default true), `nm req/rel` on a shell; `[nm] demand` (system.toml `nm_demand`): each instance requested while its bit of a signal an FB writes is set (a CAN signal it sends, or a node-internal one, whose `keep` field keeps the instances that are up), in place of the boot request: sysnode's, domain's and zone_a's by `NmDemand` (tables B and C) | an input node (zone_a's AccessRequest, domain's StartRequest) raising its demand before it sends, since its frames are NM-gated |
 | ECU manager, lifecycle step 3 | planned: `network_busy = g_nm.awake()`, `diag_active` ([lifecycle.md](lifecycle.md)) | on a gateway, `network_busy` from every NM instance, since edge can be awake while compute sleeps (S1, A4b); the `wakeup` flag fed from the recorded wake source; a record of reaching Sleep, read after the next wake |
 | low power, lifecycle step 4 | planned: H735/H723 Stop mode with a CAN wake, then the H755 | wake validation (S12); an RTC or LPTIM wake for the timer (S10) |
-| gateway coordination | one NM instance per cluster; routes wait for their bus; a routed DoIP exchange holds edge; a gateway FB's own CAN signals on its primary bus and on the buses it routes on, each sent on that bus's channel and gated by the NM instance there | demand per reason (tables B and C); release of both networks together; the keepers per network (SYS-REQ-PWR-020); a received frame with a COM receive check (a deadline, E2E) on edge: the check runs on compute only, so AccessRequest is received there without one |
-| power master | `ecu/power`: the modes, the after-run, the comfort time; sysnode's PowerMaster FB sending PowerMode on compute and PowerModeE on edge; its inputs from the bench stand-in PowerInput | the inputs' own frames (AccessRequest, StartRequest); the wake record and a DID to read it; PowerStatus on tel |
+| gateway coordination | one NM instance per cluster; routes wait for their bus; a routed DoIP exchange holds edge; a gateway FB's own CAN signals on its primary bus and on the buses it routes on, each sent on that bus's channel and gated by the NM instance there; the master's request per network | the master's request for a reason whose node is on another network (Q3); release of both networks together; the keepers per network (SYS-REQ-PWR-020); a received frame with a COM receive check (a deadline, E2E) on edge: the check runs on compute only, so AccessRequest is received there without one |
+| power master | `ecu/power`: the modes, the after-run, the comfort time, its request and keep per network; sysnode's PowerMaster FB sending the mode and the reasons held as PowerMode on compute and PowerModeE on edge; its inputs from the bench stand-in PowerInput | the inputs' own frames (AccessRequest, StartRequest); the wake record and a DID to read it; PowerStatus on tel |
 | receivers | nothing | each node's rule for the mode (what it does in each mode, and when the frame is lost, Q7); telem holding its events in ParkedSleep (Q6 a), which no generated code can do today; domain stating that it needs edge, if Q3 picks (b) |
 | DoIP | diagnostic power mode (0x4003) always answered "ready" (`comm/doip/doip.v:684-688`) | an answer per mode (Q11); a tester address for the tcu (S7) |
 | tcu daemon | planned (designed outside this repository): to send RemoteRequest 0x121 and read HeadlightStateFrame_C 0x136 as NM node 0x14 (`system.toml`, node `tcu`, `built = false`) | an active NM request only while a client holds a lease; no frame on compute, RemoteRequest included, while its NM is in `bus_sleep`; its NM wake before a new token; 8-byte NM frames, since `comm/nm_can` drops shorter ones (`comm/nm_can/module.v:52-62`) |
@@ -601,9 +620,9 @@ which keeps both networks awake. The test reads NM through blobly_net's NM liste
 | SYS-REQ-PWR-025 | step 1, on tel (needs Q6) |
 | SYS-REQ-PWR-026 | step 10 |
 
-Table B is built for the participants (domain, zone_a), and the master has its inputs through the
-bench stand-in. Its demand per network and the reasons of table C but charging are not built: it
-requests every CAN network while the mode is not ParkedSleep.
+Table B is built for the participants (domain, zone_a) and for the master, which has its inputs
+through the bench stand-in. The reasons of table C but charging are not built, nor is a request by
+the master for a reason whose node is on another network than the reason's own.
 
 ## Open questions
 

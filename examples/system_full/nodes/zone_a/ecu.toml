@@ -72,7 +72,7 @@ fields = { deg = "u32" }
 from   = "front"
 to     = "front"
 
-# NmDemand: whether zone_a requests edge — not 0 while AccessNode says the mode needs it. The
+# NmDemand: whether zone_a requests edge — 1 while AccessNode says the mode needs it. The
 # node's NM reads it (system.toml `nm_demand`) in place of a request from boot.
 [[signal]]
 name   = "NmDemand"

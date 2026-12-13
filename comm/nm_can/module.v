@@ -96,6 +96,10 @@ pub fn (mut m NmModule) demand(now u64, on bool) {
 	m.sm.demand(now, on)
 }
 
+pub fn (mut m NmModule) keep(now u64, on bool) {
+	m.sm.keep(now, on)
+}
+
 // awake reports whether the network is up (anything but bus_sleep) — the
 // producer gate for NM-gated COM tx (REQ-COM-007).
 pub fn (m &NmModule) awake() bool {

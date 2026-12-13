@@ -6,9 +6,14 @@ import ports
 
 const power_tick_ms = u32(20)
 
-// PowerMaster: the car's power mode (docs/vehicle-power.md), decided by ecu/power and sent on
-// compute as PowerMode and on edge as PowerModeE. Its clock is its own activations, one per 20 ms.
-// Its inputs are the bench stand-in's requests, PowerInput.
+// the node's CAN networks as its NM demand numbers them: compute is [nm]'s, edge the first [[nm_bus]]'s
+const net_compute = u32(1)
+const net_edge = u32(2)
+
+// PowerMaster: the car's power mode (docs/vehicle-power.md), decided by ecu/power and sent, with
+// the reasons held, on compute as PowerMode and on edge as PowerModeE; and what the master asks of
+// its networks, NmDemand, which the node's NM reads. Its clock is its own activations, one per
+// 20 ms. Its inputs are the bench stand-in's requests, PowerInput.
 pub struct PowerMaster {
 pub mut:
 	m     power.Master
@@ -18,14 +23,24 @@ pub mut:
 
 pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.PowerMasterOut) {
 	fb.now += power_tick_ms
-	mode := fb.m.step(fb.now, fb.bench.take(inp.power_input.request), power.Timing{
+	seen := fb.bench.take(inp.power_input.request)
+	mode := fb.m.step(fb.now, seen, power.Timing{
 		comfort_ms:   60000
 		after_run_ms: 5000
 	})
+	ask := fb.m.demand(fb.now, seen.reasons, power.Nets{
+		every:    net_compute | net_edge
+		charging: net_compute // domain's
+		wake_ms:  1000
+	})
 	out.power_mode = sig.PowerMode{
-		mode: u32(mode)
+		state: power.word(mode, seen.reasons)
 	}
 	out.power_mode_e = sig.PowerModeE{
-		mode: u32(mode)
+		state: power.word(mode, seen.reasons)
+	}
+	out.nm_demand = sig.NmDemand{
+		request: ask.request
+		keep:    ask.keep
 	}
 }

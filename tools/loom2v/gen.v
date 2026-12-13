@@ -4130,13 +4130,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						}
 						if image_part == '' && si.persist == '' && wn == m.nm.demand {
 							if idx := ioc_idx[wn] {
-								v := 'outp.${snake(wn)}.${snake(si.val_field)}'
-								dexpr := if si.val_type == 'bool' {
-									'if ${v} { u32(1) } else { u32(0) }'
-								} else {
-									'if ${v} != 0 { u32(1) } else { u32(0) }'
-								}
-								glue << '\tC.ioc_pub(${idx}, ${dexpr}, u32(0)) // [nm] demand'
+								glue << '\tC.ioc_pub(${idx}, ${nm_demand_word(si, wn, si.val_field)}, ${nm_demand_word(si, wn, nm_keep_field(si))}) // [nm] demand'
 							}
 						}
 						if image_part == '' && wn in m.xdown_off {

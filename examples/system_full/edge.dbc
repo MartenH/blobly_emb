@@ -30,7 +30,7 @@ BO_ 309 HeadlightStateFrame: 8 zone_a
  SG_ HeadlightState : 0|32@1+ (1,0) [0|1] "" sysnode
 
 BO_ 274 PowerModeFrame_E: 4 sysnode
- SG_ PowerModeE : 0|32@1+ (1,0) [0|4] "" zone_a
+ SG_ PowerModeE : 0|32@1+ (1,0) [0|65535] "" zone_a
 
 BA_DEF_ BO_ "GenMsgCycleTime" INT 0 100000;
 BA_DEF_ BO_ "E2ECounterSignal" STRING;
@@ -55,4 +55,4 @@ BA_ "E2EProfile" BO_ 296 "P01";
 BA_ "E2EDataId" BO_ 296 85;
 BA_ "E2ETimeout" BO_ 296 300;
 BA_ "GenSigStartValue" SG_ 274 PowerModeE 1;
-VAL_ 274 PowerModeE 0 "ParkedSleep" 1 "ParkedAwake" 2 "Comfort" 3 "Ignition" 4 "Driving" ;
+VAL_ 274 PowerModeE 0 "ParkedSleep" 1 "ParkedAwake" 2 "Comfort" 3 "Ignition" 4 "Driving" 257 "ParkedAwake, charging" 258 "Comfort, charging" 259 "Ignition, charging" 260 "Driving, charging" ;

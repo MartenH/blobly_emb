@@ -42,7 +42,7 @@ name = "HostLed"
 fields = { duty = "u32" }
 to   = "io"
 
-# NmDemand: whether domain requests compute — not 0 while PowertrainCtrl says the mode needs it. The
+# NmDemand: whether domain requests compute — 1 while PowertrainCtrl says the mode frame needs it. The
 # node's NM reads it (system.toml `nm_demand`) in place of a request from boot.
 [[signal]]
 name   = "NmDemand"

@@ -131,6 +131,13 @@ thread = "gw_main"
   period_ms = 1000
   writes    = ["GwUptime"] # trailing comment terminates the nested block (vlang/v#27684)
 
+# NmDemand: what the power master asks of the node's CAN networks, a bit each (bit 0 compute, bit 1
+# edge): `request` wakes a network and holds it, `keep` holds one that is awake as its bit rises and
+# wakes none. The node's NM reads it (system.toml `nm_demand`) in place of a request from boot.
+[[signal]]
+name   = "NmDemand"
+fields = { request = "u32", keep = "u32" }
+
 [[fb]]
 name   = "PowerMaster"
 thread = "gw_main"
@@ -139,4 +146,4 @@ thread = "gw_main"
   name      = "on_20ms"
   period_ms = 20
   reads     = ["PowerInput"]
-  writes    = ["PowerMode", "PowerModeE"] # trailing comment terminates the nested block (vlang/v#27684)
+  writes    = ["PowerMode", "PowerModeE", "NmDemand"] # trailing comment terminates the nested block (vlang/v#27684)

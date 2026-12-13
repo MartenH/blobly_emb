@@ -141,6 +141,32 @@ fn test_a_hold_keeps_the_network_up_independently_of_the_request() {
 	assert n.awake()
 }
 
+// a keep holds a network that is up as it rises and never wakes one
+fn test_a_keep_holds_a_network_that_is_up_and_wakes_none() {
+	mut n := Nm{
+		cfg: timings()
+	}
+	n.keep(0, true)
+	assert n.state == .bus_sleep, 'a keep woke the bus'
+	n.on_rx(10) // woken by another node while the keep is asked: not kept
+	n.tick(250)
+	assert n.state == .ready_sleep
+	n.keep(260, false)
+	n.keep(270, true) // rises in network mode: kept
+	assert n.state == .normal_operation
+	n.keep(280, true)
+	n.tick(900)
+	assert n.state == .normal_operation, 'a kept network went towards sleep'
+	n.keep(910, false)
+	n.tick(920)
+	assert n.state == .ready_sleep
+	n.tick(1300)
+	assert n.state == .prepare_bus_sleep
+	n.keep(1310, true) // on its way to sleep: left there
+	n.tick(1320)
+	assert n.state == .prepare_bus_sleep
+}
+
 // the power demand is a requester of its own: a release or a hold dropping does not end it
 fn test_a_demand_is_a_requester_of_its_own() {
 	mut n := Nm{

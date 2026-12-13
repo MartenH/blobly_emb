@@ -155,13 +155,14 @@ fn test_an_instance_is_refused_what_its_receivers_would_misread() {
 	assert nm_buses_refusal(m) == ''
 }
 
-// [nm] demand: every instance is requested while the signal is not 0, in place of the boot request
-fn test_a_demand_requests_every_instance_from_its_signal() {
+// [nm] demand: each instance is requested while its bit of the signal is set, in place of the boot
+// request
+fn test_a_demand_requests_each_instance_by_its_bit() {
 	mut m := two_cluster_gateway()
 	m.nm.demand = 'PowerMode'
 	m.sig_of['PowerMode'] = SigInfo{
 		name:     'PowerMode'
-		dbc_init: [u8(1), 0, 0, 0] // its start value, ParkedAwake
+		dbc_init: [u8(3), 0, 0, 0] // its start value: both instances
 	}
 	m.doip = DoipCfg{
 		on:     true
@@ -173,9 +174,13 @@ fn test_a_demand_requests_every_instance_from_its_signal() {
 		}]
 	}
 	tx := nm_produce_drain(m, 3).join('\n')
-	assert tx.contains('nm_demand := C.ioc_get_ever(3, &nd_a, &nd_b) == 0 || nd_a != 0')
-	for v in ['g_nm', 'g_nm_can1'] {
-		d := tx.index('${v}.demand(t1, nm_demand)') or { -1 }
+	assert tx.contains('if C.ioc_get_ever(3, &nd_a, &nd_b) == 0 {') && tx.contains('nd_a = u32(3)')
+	assert !tx.contains('.keep(')
+	for v, bit in {
+		'g_nm':      1
+		'g_nm_can1': 2
+	} {
+		d := tx.index('${v}.demand(t1, nd_a & ${bit} != 0)') or { -1 }
 		p := tx.index('${v}.produce(') or { -1 }
 		assert d >= 0 && d < p, v
 	}
@@ -192,6 +197,52 @@ fn test_a_demand_requests_every_instance_from_its_signal() {
 	assert nm_demand_refusal(m, false, {
 		'PowerMode': true
 	}).contains('needs the comm thread')
+}
+
+// a node-internal demand signal's `keep` field: each instance kept by its bit, after its demand
+fn test_a_demand_with_a_keep_field_keeps_each_instance_by_its_bit() {
+	mut m := two_cluster_gateway()
+	m.nm.demand = 'NmDemand'
+	si := SigInfo{
+		name:      'NmDemand'
+		local:     true
+		val_field: 'request'
+		val_type:  'u32'
+		fields:    [SigField{'request', 'u32'}, SigField{'keep', 'u32'}]
+	}
+	m.sig_of['NmDemand'] = si
+	tx := nm_produce_drain(m, 5).join('\n')
+	assert tx.contains('nd_a = u32(0)')
+	for v, bit in {
+		'g_nm':      1
+		'g_nm_can1': 2
+	} {
+		d := tx.index('${v}.demand(t1, nd_a & ${bit} != 0)') or { -1 }
+		k := tx.index('${v}.keep(t1, nd_b & ${bit} != 0)') or { -1 }
+		p := tx.index('${v}.produce(') or { -1 }
+		assert d >= 0 && d < k && k < p, v
+	}
+	assert !nm_module_init(m).join('\n').contains('.demand(')
+	assert nm_demand_word(si, 'NmDemand', 'request') == 'u32(outp.nm_demand.request)'
+	assert nm_demand_word(si, 'NmDemand', nm_keep_field(si)) == 'u32(outp.nm_demand.keep)'
+	// a signal with no `keep` field, and a flag for a value: the second word is 0
+	one := SigInfo{
+		...si
+		val_field: 'need'
+		val_type:  'bool'
+		fields:    [SigField{'need', 'bool'}]
+	}
+	// `keep` as the first field would be read as the requests: refused
+	m.sig_of['NmDemand'] = SigInfo{
+		...si
+		val_field: 'keep'
+	}
+	assert nm_demand_refusal(m, true, {
+		'NmDemand': true
+	}).contains('its first field is named `keep`')
+	assert nm_keep_field(one) == ''
+	assert nm_demand_word(one, 'NmDemand', 'need') == 'if outp.nm_demand.need { u32(1) } else { u32(0) }'
+	assert nm_demand_word(one, 'NmDemand', '') == 'u32(0)'
 }
 
 fn test_a_demand_has_one_owner_writer_thread() {

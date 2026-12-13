@@ -647,7 +647,8 @@ fn test_a_signal_on_a_route_bus_rides_its_channel() {
 }
 
 // [nm] demand on a node-internal signal: the FB that writes it publishes a cell the comm thread
-// reads, and the network is not requested before the first publish (its start value, 0)
+// reads its instance's bit of, and the network is not requested before the first publish (its
+// start value, 0)
 fn test_a_demand_on_an_internal_signal() {
 	code, out, glue := rt_generate_dbc('nm_local_demand', fn (src string) string {
 		return src.replace('peers = [0x500, 0x53F] # the cluster', 'demand = "LoadCmd"\npeers = [0x500, 0x53F] # the cluster')
@@ -655,8 +656,9 @@ fn test_a_demand_on_an_internal_signal() {
 		return dbc
 	})
 	assert code == 0, out
-	assert glue.contains('if outp.load_cmd.iters != 0 { u32(1) } else { u32(0) }, u32(0)) // [nm] demand'), glue
-	assert glue.contains('&nd_a, &nd_b) != 0 && nd_a != 0 // [nm] demand: LoadCmd not 0, its start value 0 until published'), glue
+	assert glue.contains('u32(outp.load_cmd.iters), u32(0)) // [nm] demand'), glue
+	assert glue.contains('&nd_a, &nd_b) == 0 { // [nm] demand: LoadCmd, its start value until published\n\t\t\tnd_a = u32(0)'), glue
+	assert glue.contains('g_nm.demand(t1, nd_a & 1 != 0)') && !glue.contains('.keep('), glue
 	assert !glue.contains('g_nm.demand(C.board_now_us(), true)') && !glue.contains('g_nm.request(C.board_now_us()) // this ECU'), glue
 	c2, o2, _ := rt_generate_dbc('nm_rx_demand', fn (src string) string {
 		return src.replace('peers = [0x500, 0x53F] # the cluster', 'demand = "Command"\npeers = [0x500, 0x53F] # the cluster')
