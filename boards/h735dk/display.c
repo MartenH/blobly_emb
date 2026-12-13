@@ -143,7 +143,7 @@ static void display_entry(ULONG arg) {
 }
 
 /* the pads this image's display owns, for board_io_pin_reserved (board.c): an io point on one
- * would silently take the LCD, the touch panel or the framebuffers away. Port 0=A..7=H. */
+ * would silently take the LCD, the touch panel, the framebuffers or the sound away. Port 0=A..7=H. */
 int board_display_pin(int port, int pin) {
 	static const uint16_t owned[8] = {
 		[0] = (1u << 3) | (1u << 4) | (1u << 6) | (1u << 8),                          /* PA: LCD */
@@ -151,7 +151,7 @@ int board_display_pin(int port, int pin) {
 		[2] = (1u << 6) | (1u << 7),                                                  /* PC: LCD */
 		[3] = (1u << 0) | (1u << 3) | (1u << 6) | (1u << 10),                         /* PD: LCD, DISP_CTRL */
 		[4] = (1u << 0) | (1u << 1) | (1u << 11) | (1u << 12) | (1u << 13) | (1u << 15), /* PE: LCD, DISP_EN */
-		[5] = 0x000Fu | (1u << 4) | (1u << 12) | (1u << 14) | (1u << 15),            /* PF: HyperRAM, I2C4 */
+		[5] = 0x000Fu | (1u << 4) | 0x03C0u | (1u << 12) | (1u << 14) | (1u << 15),  /* PF: HyperRAM, audio (PF6..PF9), I2C4 */
 		[6] = (1u << 0) | (1u << 1) | (1u << 7) | (1u << 10) | (1u << 11) | (1u << 12) | (1u << 14)
 		    | (1u << 15),                                                             /* PG: HyperRAM, LCD, backlight */
 		[7] = (1u << 3) | (1u << 4) | (1u << 8) | (1u << 9) | (1u << 10) | (1u << 11) | (1u << 15), /* PH: LCD */
