@@ -68,5 +68,6 @@ pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.Power
 		demand:  u8(ask.request)
 		keep:    u8(ask.keep)
 		compute: inp.nm_heard.lo
+		edge:    inp.nm_heard_e.lo
 	}
 }

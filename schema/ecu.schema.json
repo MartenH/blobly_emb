@@ -153,6 +153,7 @@
         "bus": {"type": "string", "description": "the route bus ([bus.<name>]) the instance runs on; not the telemetry bus"},
         "pn": {"type": "integer", "default": 0, "description": "the partial networks this node requests there (bitmask) Default: 0."},
         "request": {"type": "boolean", "default": true, "description": "request that bus from boot Default: true."},
+        "requesters": {"type": "string", "description": "as [nm] requesters, for this instance's network: a node-internal signal of two u32 fields that FBs of the comm thread's core read and none writes, the remote nodes requesting that network a bit per node id; a signal of its own"},
         "msg_cycle_ms": {"type": "integer", "default": 100, "description": "the NM message period while awake (ms) Default: 100."},
         "timeout_ms": {"type": "integer", "default": 300, "description": "the NM timeout (ms) Default: 300."},
         "repeat_ms": {"type": "integer", "default": 200, "description": "the repeat-message phase after a wake (ms) Default: 200."},

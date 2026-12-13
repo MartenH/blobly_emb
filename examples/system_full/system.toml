@@ -416,12 +416,11 @@ tx      = { mode = "cyclic", cycle_ms = 1000 }
 
 # PowerStatus: the power master's state on the telematics segment (docs/vehicle-power.md), each
 # second and on a change: the mode and the reasons held (as in PowerMode), what the master asks of
-# its networks (`demand` requests, `keep` keeps: bit 0 compute, bit 1 edge), and the compute nodes
-# whose NM frames request the network (`compute`: bit n is NM node n, 0..31). Laid out by field
-# name: compute u32 LE @0, demand @4, keep @5, mode @6, reasons @7.
+# its networks (`demand` requests, `keep` keeps: bit 0 compute, bit 1 edge), and the nodes whose NM
+# frames request each network (`compute` and `edge`: bit n is NM node n, 0..31).
 [[signal]]
 name     = "PowerStatus"
-fields   = { mode = "u8", reasons = "u8", demand = "u8", keep = "u8", compute = "u32" }
+fields   = { mode = "u8", reasons = "u8", demand = "u8", keep = "u8", compute = "u32", edge = "u32" }
 producer = "sysnode"
 bus      = "tel"
 frame    = "PowerStatusEvent"
@@ -451,15 +450,16 @@ tx      = { mode = "mixed", cycle_ms = 1000, min_delay_ms = 100 }
 # gateway either.
 # `nm_demand`: sysnode is the power master (docs/vehicle-power.md) — its PowerMaster FB writes what
 # it asks of compute (bit 0) and edge (bit 1) into NmDemand, by the mode and its reasons.
-# `nm_requesters`: its NM writes the compute nodes requesting the network into NmHeard, which the
-# PowerMaster reads for the remote reason (the tcu, NM node 0x14).
+# `nm_requesters`: its NM writes the nodes requesting each network, compute's into NmHeard, which the
+# PowerMaster reads for the remote reason (the tcu, NM node 0x14), and edge's into NmHeardE; both
+# reach PowerStatus.
 [[node]]
 name     = "sysnode"
 ecu      = "nodes/sysnode/ecu.toml"
 buses    = ["compute", "edge", "tel"]
 nm       = 0x11
 nm_demand = "NmDemand"
-nm_requesters = "NmHeard"
+nm_requesters = ["NmHeard", "NmHeardE"]
 diag     = { req = 0x7A0, rsp = 0x7A8 }
 trace    = 1
 endpoint = { host = 50, port = 30490 }

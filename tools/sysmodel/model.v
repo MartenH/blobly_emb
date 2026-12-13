@@ -114,7 +114,10 @@ pub mut:
 	has_nm_alloc bool // whether [[node]] declared `nm` at all (0 != absent)
 	nm_alloc_ok  bool // whether the allocated `nm` is in loom2v's 0..255 range
 	nm_demand    string // [nm] demand: the signal whose value requests the node's networks
-	nm_requesters string // [nm] requesters: the node-internal signal its NM writes for its FBs
+	// [nm] and each [[nm_bus]]'s requesters: per NM cluster in nm_demand's bit order, the
+	// node-internal signal that cluster's NM writes for its FBs ('' none)
+	nm_requesters     []string
+	nm_requesters_bad bool // `nm_requesters` is not a list of strings
 	diag         Diag
 	trace        int
 	has_trace    bool // whether [[node]] declared `trace` (0 is a valid trace id)
@@ -709,7 +712,6 @@ pub fn parse_system(path string) !System {
 				has_trace:    'trace' in m
 				nm_alloc_ok:  cfgschema.system.key('sys_node', 'nm').in_range(nm_raw)
 				nm_demand:    m_str(m, 'nm_demand')
-				nm_requesters: m_str(m, 'nm_requesters')
 				trace:        m_int(m, 'trace')
 			}
 			if bv := m['built'] {
@@ -776,6 +778,14 @@ pub fn parse_system(path string) !System {
 			}
 			for b in (m['buses'] or { toml.Any([]toml.Any{}) }).array() {
 				node.buses << b.string()
+			}
+			if rv := m['nm_requesters'] {
+				names := if rv is []toml.Any { rv } else { []toml.Any{} }
+				if rv is []toml.Any && names.all(it is string) {
+					node.nm_requesters = names.map(it.string())
+				} else {
+					node.nm_requesters_bad = true
+				}
 			}
 			if dm := m['diag'] {
 				d := dm.as_map()

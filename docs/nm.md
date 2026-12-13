@@ -134,15 +134,17 @@ networks that are awake without waking the others.
 `requesters` names a node-internal signal (not persisted, written by no FB, read by an FB on the
 comm thread's core) of two `u32` fields, `lo` and `hi`. Every comm pass the comm thread publishes
 into it the remote nodes of `[nm]`'s cluster whose last NM frame, heard within `timeout_ms`, did not
-carry the ready-to-sleep bit: bit n of `lo` is NID n, bit n of `hi` NID 32 + n. NID 0 and a NID of
+carry the ready-to-sleep bit: bit n of `lo` is NID n, bit n of `hi` NID 32 + n. A `[[nm_bus]]`'s
+`requesters` does the same for its cluster. NID 0 and a NID of
 64 or more are not reported, nor a node heard while 32 others are, each within `timeout_ms`. A frame without the bit counts as a request, as this NM sends it: a
-node that does not request the network sets the bit, in `repeat_message` too. In a system, `nm_requesters` on a `[[node]]` lowers to it.
+node that does not request the network sets the bit, in `repeat_message` too. In a system, `nm_requesters` on a `[[node]]` is a list, a signal per cluster in `nm_demand`'s bit order (`""` for none): the first lowers to `[nm]`'s, the n-th after it to the n-th `[[nm_bus]]`'s.
 
 In system_full sysnode, the power master, writes `NmDemand` with both fields from the mode and its
 reasons (compute is bit 0, edge bit 1); domain and zone_a request their network by an internal
 `NmDemand` their FB writes from the mode frame they receive ([vehicle-power.md](vehicle-power.md),
 tables B and C). sysnode reads `NmHeard` for the remote reason: the connected unit (NID 0x14)
-requesting compute.
+requesting compute. Its `[[nm_bus]]` on edge publishes `NmHeardE`, and the master sends both in
+PowerStatus.
 
 ### A gateway on several clusters (`[[nm_bus]]`)
 
@@ -158,6 +160,7 @@ alive = 0x511          # an id (default: peers base + [nm].node)
 peers = [0x500, 0x53F]
 msg_cycle_ms = 1000
 timeout_ms   = 3000
+requesters   = "NmHeardE" # optional: as [nm]'s, for this cluster, a signal of its own
 ```
 
 `alive` is an id, never a DBC name: the DBC loom2v reads is the primary bus's. Its range is 11-bit,

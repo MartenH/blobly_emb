@@ -46,8 +46,8 @@ const safe_status = [Cell{'level', 0, 1}, Cell{'missed', 1, 2}, Cell{'verdict', 
 // what telem_e2e.lua sends: level at 0, the E2E counter at 1 and CRC at 2 (system.toml's e2e)
 const cmd_safe = [Cell{'level', 0, 1}]
 // what power_modes.lua reads of PowerStatus: compute bytes 1..4 (LE), then demand, keep, mode, reasons
-const power_status = [Cell{'compute', 0, 4}, Cell{'demand', 4, 1}, Cell{'keep', 5, 1},
-	Cell{'mode', 6, 1}, Cell{'reasons', 7, 1}]
+const power_status = [Cell{'compute', 0, 4}, Cell{'demand', 4, 1}, Cell{'edge', 5, 4},
+	Cell{'keep', 9, 1}, Cell{'mode', 10, 1}, Cell{'reasons', 11, 1}]
 
 fn test_both_ends_lower_the_layout_the_bench_decodes() {
 	for node in ['telem', 'tester'] {

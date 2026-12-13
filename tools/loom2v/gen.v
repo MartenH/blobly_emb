@@ -3382,9 +3382,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 							// free frame past the sleep boundary (codex on emb#135).
 							glue << diag_target_nm_hold(m)
 							glue << diag_engaged_pub(m, ioc_idx[m.uds.engaged] or { -1 })
-							glue << nm_produce_drain(m, ioc_idx[m.nm.demand] or { -1 }, ioc_idx[m.nm.requesters] or {
-								-1
-							})
+							glue << nm_produce_drain(m, ioc_idx[m.nm.demand] or { -1 }, ioc_idx)
 						}
 						.cycle {
 							glue << fault_target_cycle(m, 't1', '\t\t')

@@ -11,8 +11,8 @@ import comm.nm_can
 const nm_config_keys = ['enabled', 'bus', 'node', 'pn', 'request', 'demand', 'requesters', 'msg_cycle_ms',
 	'timeout_ms', 'repeat_ms', 'wait_sleep_ms']
 
-const nm_bus_keys = ['bus', 'pn', 'request', 'msg_cycle_ms', 'timeout_ms', 'repeat_ms', 'wait_sleep_ms',
-	'alive', 'peers']
+const nm_bus_keys = ['bus', 'pn', 'request', 'requesters', 'msg_cycle_ms', 'timeout_ms', 'repeat_ms',
+	'wait_sleep_ms', 'alive', 'peers']
 
 struct NmCfg {
 mut:
@@ -47,6 +47,9 @@ mut:
 	bus        string
 	pn         u64
 	request    bool = true
+	// a node-internal signal the comm thread writes and FBs read: the remote nodes requesting this
+	// instance's network, as [nm] requesters
+	requesters string
 	alive_id   u32
 	peers_lo   u32 = 0x500
 	peers_hi   u32 = 0x53F
@@ -80,6 +83,7 @@ fn parse_nm_buses(doc toml.Doc, prim NmCfg) []NmBusCfg {
 			bus:        (sm['bus'] or { panic('loom2v: [[nm_bus]] needs bus = <a [bus.*] name>') }).string()
 			pn:         u64((sm['pn'] or { toml.Any(0) }).int())
 			request:    (sm['request'] or { toml.Any(true) }).bool()
+			requesters: (sm['requesters'] or { toml.Any('') }).string()
 			cycle_ms:   u32((sm['msg_cycle_ms'] or { toml.Any(100) }).int())
 			timeout_ms: u32((sm['timeout_ms'] or { toml.Any(300) }).int())
 			repeat_ms:  u32((sm['repeat_ms'] or { toml.Any(200) }).int())
@@ -339,10 +343,10 @@ fn nm_gate(m Model) string {
 	return ''
 }
 
-// nm_produce_drain: each instance's demand and holds, then its frames out, and [nm]'s requesters
-// to their cell (`req_cell`, -1 for none). `demand_cell` is the IOC cell of [nm] demand's signal: its value requests an instance by that instance's bit (bit 0
+// nm_produce_drain: each instance's demand and holds, then its frames out, and its requesters to
+// their signal's cell in `cells` (none without one). `demand_cell` is the IOC cell of [nm] demand's signal: its value requests an instance by that instance's bit (bit 0
 // [nm]'s, bit n the n-th [[nm_bus]]'s), and its `keep` field, when it has one, keeps one that is up.
-fn nm_produce_drain(m Model, demand_cell int, req_cell int) []string {
+fn nm_produce_drain(m Model, demand_cell int, cells map[string]int) []string {
 	if !m.nm.on {
 		return []string{}
 	}
@@ -363,10 +367,7 @@ fn nm_produce_drain(m Model, demand_cell int, req_cell int) []string {
 	g << '\t\tfor ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {'
 	g << '\t\t\tch.send(nm_txf)'
 	g << '\t\t}'
-	if req_cell >= 0 {
-		g << '\t\tnm_req := g_nm.requesters(t1)'
-		g << '\t\tC.ioc_pub(${req_cell}, u32(nm_req), u32(nm_req >> 32)) // [nm] requesters: ${m.nm.requesters}'
-	}
+	g << nm_requesters_pub('g_nm', m.nm.requesters, cells, '[nm]')
 	for i, b in m.nm.buses {
 		v := nm_var(b)
 		ch := gw_var(b.bus, m.telem.bus)
@@ -383,8 +384,20 @@ fn nm_produce_drain(m Model, demand_cell int, req_cell int) []string {
 		g << '\t\tfor ${ch}.tx_ready() && ${v}.produce(t1, mut nm_txf) { // [[nm_bus]] ${b.bus}'
 		g << '\t\t\t${ch}.send(nm_txf)'
 		g << '\t\t}'
+		g << nm_requesters_pub(v, b.requesters, cells, '[[nm_bus]] ${b.bus}')
 	}
 	return g
+}
+
+// nm_requesters_pub: instance `v`'s requesting nodes into `name`'s cell, nothing without one.
+fn nm_requesters_pub(v string, name string, cells map[string]int, what string) []string {
+	if name == '' {
+		return []string{}
+	}
+	cell := cells[name] or { return []string{} }
+	r := '${v.all_after('g_')}_req'
+	return ['\t\t${r} := ${v}.requesters(t1)',
+		'\t\tC.ioc_pub(${cell}, u32(${r}), u32(${r} >> 32)) // ${what} requesters: ${name}']
 }
 
 // nm_demand_bit: the bit of [nm] demand's value that requests NM instance `i` (0 [nm]'s, n the

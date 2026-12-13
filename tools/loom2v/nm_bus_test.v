@@ -67,7 +67,7 @@ fn test_the_instance_reads_and_sends_on_its_bus() {
 	assert rx.contains('g_nm_can1.on_peers(C.board_now_us(), *rx)')
 	assert nm_bus_rx_arm(m, 'can2') == []
 	assert nm_bus_rx_arm(m, 'can0') == [] // [nm]'s own arm is in the telemetry bus's drain
-	tx := nm_produce_drain(m, -1, -1).join('\n')
+	tx := nm_produce_drain(m, -1, map[string]int{}).join('\n')
 	assert tx.contains('for ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {')
 	assert tx.contains('for ch_can1.tx_ready() && g_nm_can1.produce(t1, mut nm_txf) {')
 	assert !tx.contains('g_nm_can1.hold') // no routed exchange on can1
@@ -102,7 +102,7 @@ fn test_a_routed_exchange_holds_the_instance_up() {
 			rx_id: 0x7C8
 		}]
 	}
-	tx := nm_produce_drain(m, -1, -1).join('\n')
+	tx := nm_produce_drain(m, -1, map[string]int{}).join('\n')
 	hold := tx.index('g_nm_can1.hold(t1, g_droute.active_bus() == 1)') or { -1 }
 	produce := tx.index('g_nm_can1.produce(') or { -1 }
 	assert hold >= 0 && hold < produce // held before the tick that announces the wake
@@ -173,7 +173,7 @@ fn test_a_demand_requests_each_instance_by_its_bit() {
 			rx_id: 0x7C8
 		}]
 	}
-	tx := nm_produce_drain(m, 3, -1).join('\n')
+	tx := nm_produce_drain(m, 3, map[string]int{}).join('\n')
 	assert tx.contains('if C.ioc_get_ever(3, &nd_a, &nd_b) == 0 {') && tx.contains('nd_a = u32(3)')
 	assert !tx.contains('.keep(')
 	for v, bit in {
@@ -211,7 +211,7 @@ fn test_a_demand_with_a_keep_field_keeps_each_instance_by_its_bit() {
 		fields:    [SigField{'request', 'u32'}, SigField{'keep', 'u32'}]
 	}
 	m.sig_of['NmDemand'] = si
-	tx := nm_produce_drain(m, 5, -1).join('\n')
+	tx := nm_produce_drain(m, 5, map[string]int{}).join('\n')
 	assert tx.contains('nd_a = u32(0)')
 	for v, bit in {
 		'g_nm':      1
@@ -256,12 +256,14 @@ fn test_requesters_are_published_and_read() {
 		fields: [SigField{'lo', 'u32'}, SigField{'hi', 'u32'}]
 	}
 	m.sig_of['NmHeard'] = si
-	tx := nm_produce_drain(m, -1, 7).join('\n')
+	tx := nm_produce_drain(m, -1, {
+		'NmHeard': 7
+	}).join('\n')
 	p := tx.index('g_nm.produce(') or { -1 }
 	r := tx.index('nm_req := g_nm.requesters(t1)') or { -1 }
 	assert p >= 0 && p < r, tx
 	assert tx.contains('C.ioc_pub(7, u32(nm_req), u32(nm_req >> 32))')
-	assert !nm_produce_drain(m, -1, -1).join('\n').contains('requesters')
+	assert !nm_produce_drain(m, -1, map[string]int{}).join('\n').contains('requesters')
 	pb := comm_pubs(m)[0]
 	rd := comm_pub_read(si, pb, 7).join('\n')
 	assert rd.contains('C.ioc_get(7, &nm_heard_a, &nm_heard_b)')
@@ -302,6 +304,44 @@ fn test_requesters_are_published_and_read() {
 	assert comm_pub_refusal(m, pb, [reader], part) or { '' }.contains('two u32 fields')
 	m.nm.requesters = 'Nothing'
 	assert comm_pub_refusal(m, comm_pubs(m)[0], [reader], part) or { '' }.contains('is not a signal of this node')
+}
+
+// a [[nm_bus]]'s requesters: published after that instance's frames, from that instance, to
+// their own cell; one signal for two instances is refused
+fn test_a_bus_instance_publishes_its_own_requesters() {
+	b := parse_nm(toml.parse_text('[nm]\nnode = 0x11\nrequesters = "NmHeard"\n\n[[nm_bus]]\nbus = "can1"\nrequesters = "NmHeardE"\n') or {
+		panic(err)
+	}, '')
+	assert b.buses[0].requesters == 'NmHeardE'
+	mut m := two_cluster_gateway()
+	m.nm.requesters = 'NmHeard'
+	m.nm.buses[0].requesters = 'NmHeardE'
+	tx := nm_produce_drain(m, -1, {
+		'NmHeard':  7
+		'NmHeardE': 8
+	}).join('\n')
+	p := tx.index('g_nm_can1.produce(') or { -1 }
+	r := tx.index('nm_can1_req := g_nm_can1.requesters(t1)') or { -1 }
+	assert p >= 0 && p < r, tx
+	assert tx.contains('C.ioc_pub(8, u32(nm_can1_req), u32(nm_can1_req >> 32))')
+	assert tx.contains('C.ioc_pub(7, u32(nm_req), u32(nm_req >> 32))')
+	pubs := comm_pubs(m)
+	assert pubs.len == 2 && pubs[1].name == 'NmHeardE' && pubs[1].section == 'nm_bus "can1"'
+	for n in ['NmHeard', 'NmHeardE'] {
+		m.sig_of[n] = SigInfo{
+			name:   n
+			local:  true
+			fields: [SigField{'lo', 'u32'}, SigField{'hi', 'u32'}]
+		}
+	}
+	reader := FbRW{
+		name:  'Master'
+		part:  'app'
+		reads: ['NmHeard', 'NmHeardE']
+	}
+	assert comm_pub_refusal(m, pubs[1], [reader], PartMap{}) == none
+	m.nm.buses[0].requesters = 'NmHeard'
+	assert comm_pub_refusal(m, comm_pubs(m)[1], [reader], PartMap{}) or { '' }.contains('is also [nm] requesters')
 }
 
 fn test_a_demand_has_one_owner_writer_thread() {

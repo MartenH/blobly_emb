@@ -132,6 +132,7 @@ fn ecu_schema() Schema {
 			req('bus', .str).doc('the route bus ([bus.<name>]) the instance runs on; not the telemetry bus'),
 			k('pn', .int).d('0').doc('the partial networks this node requests there (bitmask)'),
 			k('request', .boolean).d('true').doc('request that bus from boot'),
+			k('requesters', .str).doc("as [nm] requesters, for this instance's network: a node-internal signal of two u32 fields that FBs of the comm thread's core read and none writes, the remote nodes requesting that network a bit per node id; a signal of its own"),
 			k('msg_cycle_ms', .int).d('100').doc('the NM message period while awake (ms)'),
 			k('timeout_ms', .int).d('300').doc('the NM timeout (ms)'),
 			k('repeat_ms', .int).d('200').doc('the repeat-message phase after a wake (ms)'),
