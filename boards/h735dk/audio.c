@@ -25,12 +25,21 @@
 #define DMA_REQ_SAI1_B 88u
 #define DMA_FLAGS   (0x3Du << 6)     /* stream 1's flags in LISR / LIFCR */
 
-volatile uint32_t audio_codec_id; /* bench diagnostic, read over SWD: the codec's ID register */
+volatile uint32_t audio_codec_id;  /* bench diagnostic, read over SWD: the codec's ID register */
+/* bench diagnostic: the codec's power management 1 register as last set — 0x0303 up (bias, VMID
+ * and the headphone outputs), 0 down, 0xFFFF when it did not answer */
+volatile uint32_t audio_codec_pm1;
 static int g_ok;
 
 static int codec_write(uint16_t reg, uint16_t v) {
 	uint8_t w[4] = { (uint8_t)(reg >> 8), (uint8_t)reg, (uint8_t)(v >> 8), (uint8_t)v };
 	return i2c4_xfer(CODEC_ADDR, w, 4, 0, 0);
+}
+
+/* the codec's power management 1 register, read back for the bench diagnostic */
+static void codec_note_pm1(void) {
+	uint8_t reg[2] = { 0x00, 0x01 }, v[2] = { 0xFF, 0xFF };
+	audio_codec_pm1 = i2c4_xfer(CODEC_ADDR, reg, 2, v, 2) ? ((uint32_t)v[0] << 8) | v[1] : 0xFFFFu;
 }
 
 static void sleep_ms(uint32_t ms) {
@@ -95,18 +104,59 @@ int audio_init(void) {
 		if (!codec_write(codec_seq[i].reg, codec_seq[i].val)) return 0;
 		if (codec_seq[i].wait_ms) sleep_ms(codec_seq[i].wait_ms);
 	}
+	codec_note_pm1();
 	return g_ok = 1;
 }
 
-void audio_play(const int16_t *pcm, uint32_t n) {
-	if (!g_ok || n == 0u) return;
-	if (n > 65535u) n = 65535u;
-	/* stop what is playing: the interface ends its frame, the stream its transfer */
+/* the interface's frame ended and the stream's transfer stopped */
+static void sai_stop(void) {
 	uint64_t t0 = board_now_us();
 	SAI->CR1 &= ~(SAI_xCR1_SAIEN | SAI_xCR1_DMAEN);
 	DMA_STREAM->CR &= ~DMA_SxCR_EN;
 	while (((SAI->CR1 & SAI_xCR1_SAIEN) || (DMA_STREAM->CR & DMA_SxCR_EN)) && board_now_us() - t0 < STOP_US) {
 	}
+}
+
+/* The codec's power-down, as its vendor's driver does it: the paths muted, the headphone mix and
+ * the DACs off, then the software reset. */
+static const struct { uint16_t reg, val; } codec_off_seq[] = {
+	{ 0x0420, 0x0200 }, /* timeslot 0 muted */
+	{ 0x002D, 0x0000 }, { 0x002E, 0x0000 }, /* DAC1 off the headphone amplifier */
+	{ 0x0005, 0x0000 }, /* timeslot 0 and DAC1 off */
+	{ 0x0000, 0x0000 }, /* software reset: every block off */
+};
+
+int audio_ready(void) {
+	return g_ok;
+}
+
+int audio_playing(void) {
+	return g_ok && (DMA_STREAM->CR & DMA_SxCR_EN) != 0u;
+}
+
+int audio_off(void) {
+	if (g_ok) sai_stop();
+	g_ok = 0;
+	for (unsigned i = 0; i < sizeof codec_off_seq / sizeof codec_off_seq[0]; i++) {
+		if (!codec_write(codec_off_seq[i].reg, codec_off_seq[i].val)) {
+			codec_note_pm1();
+			return 0;
+		}
+	}
+	codec_note_pm1();
+	/* the master clock last, once the codec is written */
+	if (RCC->APB2ENR & RCC_APB2ENR_SAI1EN) {
+		SAI->CR1 = 0u;
+		RCC->APB2ENR &= ~RCC_APB2ENR_SAI1EN;
+		for (uint32_t p = 6; p <= 9; p++) GPIOF->MODER |= 3u << (p * 2u); /* analog: driven by nothing */
+	}
+	return 1;
+}
+
+void audio_play(const int16_t *pcm, uint32_t n) {
+	if (!g_ok || n == 0u) return;
+	if (n > 65535u) n = 65535u;
+	sai_stop(); /* what is playing */
 	SAI->CR2 |= SAI_xCR2_FFLUSH;
 	SAI->CLRFR = 0x77u;
 	DMA2->LIFCR = DMA_FLAGS;

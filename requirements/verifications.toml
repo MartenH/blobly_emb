@@ -855,6 +855,21 @@ verifies = []
 approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), SWD and by ear"
 date = "2026-12-12"
 
+# The codec powered while the car is in use (docs/display.md "Sound"): sysnode flashed, the mode
+# driven by the bench stand-in PowerInput. Over SWD: parked after start, the codec's power register
+# 0 (audio_codec_pm1, read back over I2C); after an open, 0x0303, SAI1's clock on, and the greeting
+# clip started on the re-initialised codec ran to its end (the stream's count at 0, its
+# transfer-complete flag set); 3.3 s after a lock, still ParkedAwake, the farewell played to its
+# end, the register 0, SAI1's clock off and PF6..PF9 analog. Not heard. Run by the coding agent on the maintainer's bench.
+# EVIDENCE, NOT A VERIFICATION: no display requirement exists yet.
+[[review]]
+id = "display-codec-sleep-on-target-sysnode"
+method = "review"
+context = "h735/ThreadX"
+verifies = []
+approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), SWD"
+date = "2026-12-13"
+
 # LVGL's DMA2D draw backend measured on the same board and left off (docs/display.md "DMA2D: measured,
 # not used"): a forced full-screen redraw 14.9 ms with it against 14.8 ms without, the steady load 7.5%
 # both; 64 KiB fills/reads, D-cache off — DMA2D write to HyperRAM 174 MB/s (AXI SRAM 549), CPU write
