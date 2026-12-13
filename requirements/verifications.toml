@@ -793,6 +793,22 @@ verifies = []
 approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), framebuffer over SWD"
 date = "2026-12-12"
 
+# The power master's requests on silicon (docs/vehicle-power.md "The master's requests"): sysnode,
+# domain and zone_a flashed, test/power_modes.lua 6/6. Its last test releases the bench's workshop NM
+# node and reads who sends NM frames: both networks asleep; after the stand-in's plug compute awake,
+# kept by domain alone, and edge asleep; after its pull compute kept by sysnode alone for the
+# after-run, edge asleep, then compute asleep; in Comfort compute kept by sysnode and edge by sysnode
+# and zone_a; in Ignition compute by sysnode and domain; after a lock both by sysnode alone, then
+# both asleep. Run by the coding agent on the maintainer's bench.
+# EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
+[[review]]
+id = "power-demand-on-target-system-full"
+method = "review"
+context = "h735 + h755 + h723/ThreadX"
+verifies = []
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, NM read by blobly_net on both wires"
+date = "2026-12-13"
+
 # Sound on silicon (docs/display.md "Sound"): sysnode's greeting spoken through the board's codec.
 # Over SWD: the codec's ID register read 0x8994, PLL2_P and SAI1's clock selection as board.c and
 # audio.c set them, the DMA stream counting a clip down at the sample rate with no transfer error.

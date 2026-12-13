@@ -140,7 +140,7 @@ static void strip(lv_obj_t *scr) {
 }
 
 #define GREET_MS     3000u
-#define MODE_COMFORT 2u /* power.Mode: the car is in use from Comfort up, parked below it */
+#define MODE_COMFORT 2u /* power.Mode, bits 0..7 of PowerMode: the car is in use from Comfort up, parked below it */
 
 static lv_obj_t *g_greet, *g_greet_lbl;
 static uint32_t g_in_use, g_greet_on, g_greet_end;
@@ -168,7 +168,7 @@ static void greet(void) {
 static void greet_update(void) {
 	unsigned mode, unused;
 	ioc_get(DISPLAY_SIG_POWER_MODE, &mode, &unused);
-	uint32_t now = (uint32_t)(board_now_us() / 1000u), in_use = mode >= MODE_COMFORT;
+	uint32_t now = (uint32_t)(board_now_us() / 1000u), in_use = (mode & 0xFFu) >= MODE_COMFORT;
 	if (in_use != g_in_use) {
 		g_in_use = in_use;
 		lv_label_set_text(g_greet_lbl, in_use ? "Welcome" : "Goodbye");

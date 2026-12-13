@@ -161,12 +161,12 @@ bus      = "compute"
 frame    = "RemoteRequestFrame"
 cycle_ms = 100
 
-# PowerMode: the car's power mode as the power master (sysnode) decides it (docs/vehicle-power.md):
-# 0 ParkedSleep, 1 ParkedAwake, 2 Comfort, 3 Ignition, 4 Driving. Its start value is ParkedAwake,
-# the mode at power-on.
+# PowerMode: the car's power mode as the power master (sysnode) decides it (docs/vehicle-power.md),
+# in bits 0..7: 0 ParkedSleep, 1 ParkedAwake, 2 Comfort, 3 Ignition, 4 Driving. Bits 8..15 are the
+# stay-awake reasons held now (bit 8 charging). Its start value is ParkedAwake, the mode at power-on.
 [[signal]]
 name     = "PowerMode"
-fields   = { mode = "u32" }
+fields   = { state = "u32" }
 producer = "sysnode"
 bus      = "compute"
 frame    = "PowerModeFrame"
@@ -187,7 +187,7 @@ frame    = "PowerInputFrame"
 # compute sleeps, which a route from compute cannot do.
 [[signal]]
 name     = "PowerModeE"
-fields   = { mode = "u32" }
+fields   = { state = "u32" }
 producer = "sysnode"
 bus      = "edge"
 frame    = "PowerModeFrame_E"
@@ -430,21 +430,21 @@ tx      = { mode = "cyclic", cycle_ms = 1000 }
 # answers come back from that address. A tester reaches it only once it holds sysnode's own unlock
 # (route_level, default 1 — REQ-NET-020): over IP, reachability alone changes nothing behind the
 # gateway either.
-# `nm_demand`: sysnode is the power master (docs/vehicle-power.md) — it requests compute and edge
-# while PowerMode is not ParkedSleep, and releases both once it is.
+# `nm_demand`: sysnode is the power master (docs/vehicle-power.md) — its PowerMaster FB writes what
+# it asks of compute (bit 0) and edge (bit 1) into NmDemand, by the mode and its reasons.
 [[node]]
 name     = "sysnode"
 ecu      = "nodes/sysnode/ecu.toml"
 buses    = ["compute", "edge", "tel"]
 nm       = 0x11
-nm_demand = "PowerMode"
+nm_demand = "NmDemand"
 diag     = { req = 0x7A0, rsp = 0x7A8 }
 trace    = 1
 endpoint = { host = 50, port = 30490 }
 doip     = { logical = 0x07A0, testers = [0x0E00], routes = ["zone_a"], allow_bench_key = true }
 
-# `nm_demand`: domain, the powertrain node, requests compute in Ignition and Driving, by the mode it
-# receives (docs/vehicle-power.md, table B); zone_a below, the access node, requests edge in Comfort,
+# `nm_demand`: domain, the powertrain and charging node, requests compute in Ignition and Driving
+# and while charging, by the mode frame it receives (docs/vehicle-power.md, tables B and C); zone_a below, the access node, requests edge in Comfort,
 # Ignition and Driving. Neither requests its network from boot.
 [[node]]
 name  = "domain"

@@ -214,17 +214,100 @@ fn test_an_unlock_as_the_comfort_time_ends_restarts_it() {
 	assert m.step(120020, Inputs{ ...h, unlocks: 2 }, t) == .parked_awake
 }
 
-// sysnode's NM demand ([nm] demand = "PowerMode") releases its networks at 0
-fn test_parked_sleep_is_0() {
-	assert u32(Mode.parked_sleep) == 0
-}
-
 // table B: a participant requests its network by the mode it receives, and by its role
 fn test_a_role_requests_its_network_by_the_mode() {
 	for v in u32(0) .. 6 {
 		assert Role.powertrain.needs(v) == (v == 3 || v == 4), v.str()
 		assert Role.access.needs(v) == (v >= 2 && v <= 4), v.str()
+		assert !Role.charging.needs(v)
 	}
+}
+
+// the mode frame carries the reasons beside the mode: the charging node requests by its reason,
+// and a role that requests by the mode reads the mode alone
+fn test_the_mode_frame_carries_the_reasons() {
+	v := word(.parked_awake, charging)
+	assert v == 0x101 && mode_of(v) == 1
+	assert Role.charging.needs(v) && !Role.powertrain.needs(v) && !Role.access.needs(v)
+	assert Role.powertrain.needs(word(.driving, 0)) && !Role.charging.needs(word(.driving, 0))
+}
+
+const nets = Nets{
+	every:    3
+	charging: 1
+	wake_ms:  1000
+}
+
+// one step and what the master then asks of its networks
+fn ask(mut m Master, now u32, inp Inputs) Demand {
+	m.step(now, inp, t)
+	return m.demand(now, inp.reasons, nets)
+}
+
+// SYS-REQ-PWR-004: the after-run that follows power-on requests every network; ParkedSleep none
+fn test_power_on_requests_every_network_until_parked_sleep() {
+	mut m := Master{}
+	assert ask(mut m, 0, h) == Demand{
+		request: 3
+	}
+	assert ask(mut m, 4999, h) == Demand{
+		request: 3
+	}
+	assert ask(mut m, 5000, h) == Demand{}
+}
+
+// a reason held at power-on leaves no after-run: every network is still requested, for the wake time
+fn test_power_on_with_a_reason_held_wakes_every_network_once() {
+	mut m := Master{}
+	assert ask(mut m, 0, Inputs{ ...h, reasons: charging }) == Demand{
+		request: 3
+	}
+	assert ask(mut m, 999, Inputs{ ...h, reasons: charging }) == Demand{
+		request: 3
+	}
+	assert ask(mut m, 1000, Inputs{ ...h, reasons: charging }) == Demand{}
+}
+
+// table B and SYS-REQ-PWR-012: every network from Comfort to Driving; the after-run that follows
+// keeps what is awake and wakes nothing
+fn test_the_mode_requests_every_network_and_its_after_run_keeps_them() {
+	mut m := Master{}
+	ask(mut m, 0, h)
+	assert ask(mut m, 5000, h) == Demand{}
+	assert ask(mut m, 5020, Inputs{ ...h, unlocks: 1 }) == Demand{
+		request: 3
+	}
+	assert ask(mut m, 5040, Inputs{ ...h, unlocks: 1, starts: 1 }) == Demand{
+		request: 3
+	}
+	m.step(5060, Inputs{ ...h, unlocks: 1, starts: 2 }, t)
+	assert ask(mut m, 5080, Inputs{ ...h, unlocks: 1, starts: 2, locks: 1 }) == Demand{
+		keep: 3
+	}
+	assert ask(mut m, 10079, Inputs{ ...h, unlocks: 1, starts: 2, locks: 1 }) == Demand{
+		keep: 3
+	}
+	assert ask(mut m, 10080, Inputs{ ...h, unlocks: 1, starts: 2, locks: 1 }) == Demand{}
+}
+
+// table C and SYS-REQ-PWR-011: a reason's own node requests its network; the master requests it
+// only for the wake time from the reason's start, then nothing until the after-run
+fn test_a_reason_has_its_network_woken_then_left_to_its_node() {
+	mut m := Master{}
+	ask(mut m, 0, h)
+	ask(mut m, 5000, h)
+	assert ask(mut m, 9000, Inputs{ ...h, reasons: charging }) == Demand{
+		request: 1
+	}
+	assert ask(mut m, 9999, Inputs{ ...h, reasons: charging }) == Demand{
+		request: 1
+	}
+	assert ask(mut m, 10000, Inputs{ ...h, reasons: charging }) == Demand{}
+	assert ask(mut m, 90000, Inputs{ ...h, reasons: charging }) == Demand{}
+	assert ask(mut m, 90020, h) == Demand{
+		keep: 3
+	}
+	assert ask(mut m, 95020, h) == Demand{}
 }
 
 // the stand-in's value: count `n` in bits 8..31, the request in bits 0..7

@@ -36,6 +36,10 @@ pub mut:
 	// the node's power demand ([nm] demand): a request of its own, set every comm pass, which
 	// neither the application's release nor a hold touches
 	demanded bool
+	// the power demand's keep: a request that never wakes the bus — `kept` is whether the network
+	// was up as the keep (`keep_on`) rose
+	keep_on bool
+	kept    bool
 	active_woke    bool // did WE wake the network (local request) vs passively (rx)?
 	// per remote node, its latest partial-network request (replaced, not OR-ed,
 	// and expired when the node goes silent) — see frame.v.
@@ -85,6 +89,17 @@ pub fn (mut n Nm) demand(now u64, on bool) {
 	n.demanded = n.level(now, n.demanded, on)
 }
 
+// keep: the node's power demand needs the bus to stay up while `on`, if it is in network mode as
+// `on` rises; a bus asleep or on its way to sleep is left there.
+pub fn (mut n Nm) keep(now u64, on bool) {
+	if on && !n.keep_on && n.state != .bus_sleep && n.state != .prepare_bus_sleep {
+		n.kept = true
+		n.wake_for_request(now)
+	}
+	n.keep_on = on
+	n.kept = n.kept && on
+}
+
 // level: a requester that is set while `on`; it wakes the bus as it rises.
 fn (mut n Nm) level(now u64, was bool, on bool) bool {
 	if on && !was {
@@ -95,7 +110,7 @@ fn (mut n Nm) level(now u64, was bool, on bool) bool {
 
 // wanted: somebody on this node needs the bus.
 fn (n Nm) wanted() bool {
-	return n.requested || n.held || n.demanded
+	return n.requested || n.held || n.demanded || n.kept
 }
 
 fn (mut n Nm) wake_for_request(now u64) {

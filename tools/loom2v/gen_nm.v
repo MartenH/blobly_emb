@@ -279,12 +279,12 @@ fn nm_module_init(m Model) []string {
 	g << '\t\twait_sleep_us: ${u64(m.nm.wait_ms) * 1000}'
 	g << '\t})'
 	start := nm_demand_at_start(m)
-	if start {
-		g << '\tg_nm.demand(C.board_now_us(), true) // [nm] demand: ${m.nm.demand} starts not 0'
+	if start & 1 != 0 {
+		g << '\tg_nm.demand(C.board_now_us(), true) // [nm] demand: ${m.nm.demand} starts with its bit set'
 	} else if m.nm.demand == '' && m.nm.request {
 		g << "\tg_nm.request(C.board_now_us()) // this ECU's COM needs the bus from boot ([nm] request)"
 	}
-	for b in m.nm.buses {
+	for i, b in m.nm.buses {
 		v := nm_var(b)
 		g << '\t${v}.init(u8(0x${m.nm.node.hex()}), u32(0x${b.alive_id.hex()}), u64(${b.pn}), nm.Timings{ // [[nm_bus]] ${b.bus}'
 		g << '\t\tmsg_cycle_us:  ${u64(b.cycle_ms) * 1000}'
@@ -292,7 +292,7 @@ fn nm_module_init(m Model) []string {
 		g << '\t\trepeat_us:     ${u64(b.repeat_ms) * 1000}'
 		g << '\t\twait_sleep_us: ${u64(b.wait_ms) * 1000}'
 		g << '\t})'
-		if start {
+		if start & nm_demand_bit(i + 1) != 0 {
 			g << '\t${v}.demand(C.board_now_us(), true)'
 		} else if m.nm.demand == '' && b.request {
 			g << '\t${v}.request(C.board_now_us())'
@@ -335,30 +335,37 @@ fn nm_gate(m Model) string {
 }
 
 // nm_produce_drain: each instance's demand and holds, then its frames out. `demand_cell` is the
-// IOC cell of [nm] demand's signal.
+// IOC cell of [nm] demand's signal: its value requests an instance by that instance's bit (bit 0
+// [nm]'s, bit n the n-th [[nm_bus]]'s), and its `keep` field, when it has one, keeps one that is up.
 fn nm_produce_drain(m Model, demand_cell int) []string {
 	if !m.nm.on {
 		return []string{}
 	}
 	mut g := []string{}
+	keep := nm_keep_field(m.sig_of[m.nm.demand] or { SigInfo{} }) != ''
 	if m.nm.demand != '' {
 		g << '\t\tmut nd_a := u32(0)'
 		g << '\t\tmut nd_b := u32(0)'
-		if nm_demand_at_start(m) {
-			g << '\t\tnm_demand := C.ioc_get_ever(${demand_cell}, &nd_a, &nd_b) == 0 || nd_a != 0 // [nm] demand: ${m.nm.demand} not 0, its start value until published'
-		} else {
-			g << '\t\tnm_demand := C.ioc_get_ever(${demand_cell}, &nd_a, &nd_b) != 0 && nd_a != 0 // [nm] demand: ${m.nm.demand} not 0, its start value 0 until published'
+		g << '\t\tif C.ioc_get_ever(${demand_cell}, &nd_a, &nd_b) == 0 { // [nm] demand: ${m.nm.demand}, its start value until published'
+		g << '\t\t\tnd_a = u32(${nm_demand_at_start(m)})'
+		g << '\t\t\tnd_b = 0'
+		g << '\t\t}'
+		g << '\t\tg_nm.demand(t1, nd_a & 1 != 0)'
+		if keep {
+			g << '\t\tg_nm.keep(t1, nd_b & 1 != 0)'
 		}
-		g << '\t\tg_nm.demand(t1, nm_demand)'
 	}
 	g << '\t\tfor ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {'
 	g << '\t\t\tch.send(nm_txf)'
 	g << '\t\t}'
-	for b in m.nm.buses {
+	for i, b in m.nm.buses {
 		v := nm_var(b)
 		ch := gw_var(b.bus, m.telem.bus)
 		if m.nm.demand != '' {
-			g << '\t\t${v}.demand(t1, nm_demand)'
+			g << '\t\t${v}.demand(t1, nd_a & ${nm_demand_bit(i + 1)} != 0)'
+		}
+		if keep {
+			g << '\t\t${v}.keep(t1, nd_b & ${nm_demand_bit(i + 1)} != 0)'
 		}
 		if routes_on(m) && m.doip.routes.any(it.bus == b.bus) {
 			// a routed exchange on this bus holds its network up, as a diagnostic one holds [nm]'s
@@ -371,13 +378,43 @@ fn nm_produce_drain(m Model, demand_cell int) []string {
 	return g
 }
 
-// nm_demand_at_start: whether [nm] demand's signal is not 0 before its FB first publishes it — a
-// CAN signal's start value is its DBC message's initial bytes 0..3 (the value field the comm
-// thread's producer encodes there), a node-internal signal's is 0.
-fn nm_demand_at_start(m Model) bool {
-	si := m.sig_of[m.nm.demand] or { return false }
+// nm_demand_bit: the bit of [nm] demand's value that requests NM instance `i` (0 [nm]'s, n the
+// n-th [[nm_bus]]'s).
+fn nm_demand_bit(i int) u32 {
+	return u32(1) << u32(i)
+}
+
+// nm_keep_field: the demand signal's `keep` field ('' when it has none) — a node-internal
+// signal's second word, a bit per instance as its value: an instance that is up as its bit rises
+// is kept up while it is set, and none is woken.
+fn nm_keep_field(si SigInfo) string {
+	if si.local && si.val_field != 'keep' && si.fields.any(it.name == 'keep') {
+		return 'keep'
+	}
+	return ''
+}
+
+// nm_demand_word: one word of the demand's cell from the field `field` of the FB's output `wn`
+// (0 for no field).
+fn nm_demand_word(si SigInfo, wn string, field string) string {
+	if field == '' {
+		return 'u32(0)'
+	}
+	v := 'outp.${snake(wn)}.${snake(field)}'
+	typ := si.fields.filter(it.name == field)[0] or { SigField{} }.typ
+	if typ == 'bool' {
+		return 'if ${v} { u32(1) } else { u32(0) }'
+	}
+	return 'u32(${v})'
+}
+
+// nm_demand_at_start: [nm] demand's value before its FB first publishes it — a CAN signal's start
+// value is its DBC message's initial bytes 0..3 (the value field the comm thread's producer
+// encodes there), a node-internal signal's is 0.
+fn nm_demand_at_start(m Model) u32 {
+	si := m.sig_of[m.nm.demand] or { return 0 }
 	if si.local {
-		return false
+		return 0
 	}
 	mut v := u32(0)
 	for i in 0 .. 4 {
@@ -385,7 +422,7 @@ fn nm_demand_at_start(m Model) bool {
 			v |= u32(si.dbc_init[i]) << (8 * i)
 		}
 	}
-	return v != 0
+	return v
 }
 
 // nm_demand_refusal: why [nm] demand cannot be read on this image ('' when it can) — the comm

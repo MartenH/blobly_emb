@@ -13,19 +13,33 @@ pub enum Mode as u8 {
 	driving      = 4
 }
 
-// Role is a participant's part in the power concept, by which it requests its own network (table B
-// of docs/vehicle-power.md). The power master's requests follow the mode it decides.
+// word is the mode frame's value: the mode in bits 0..7 and the stay-awake reasons of table C held
+// now in bits 8..15, a bit each as in Inputs.reasons.
+pub fn word(m Mode, reasons u32) u32 {
+	return u32(m) | (reasons & 0xFF) << 8
+}
+
+// mode_of is the mode in a mode frame's value.
+pub fn mode_of(v u32) u32 {
+	return v & 0xFF
+}
+
+// Role is a participant's part in the power concept, by which it requests its own network (tables
+// B and C of docs/vehicle-power.md). The power master's requests follow the mode it decides.
 pub enum Role as u8 {
 	powertrain // its network in Ignition and Driving
 	access     // its network in Comfort, Ignition and Driving
+	charging   // its network while the charging reason is held
 }
 
 // needs says whether a node of role `r` requests its network while the mode frame carries `v`. A
-// value that is no mode requests nothing.
+// value whose mode is none requests nothing by the mode.
 pub fn (r Role) needs(v u32) bool {
+	mode := mode_of(v)
 	return match r {
-		.powertrain { v == u32(Mode.ignition) || v == u32(Mode.driving) }
-		.access { v == u32(Mode.comfort) || v == u32(Mode.ignition) || v == u32(Mode.driving) }
+		.powertrain { mode == u32(Mode.ignition) || mode == u32(Mode.driving) }
+		.access { mode == u32(Mode.comfort) || mode == u32(Mode.ignition) || mode == u32(Mode.driving) }
+		.charging { (v >> 8) & reason_charging != 0 }
 	}
 }
 
@@ -56,11 +70,16 @@ pub struct Master {
 pub mut:
 	mode      Mode
 	after_run bool // in ParkedAwake's after-run
+	power_on  bool // that after-run is the one that follows power-on or a reset
 	since_ms  u32  // when the comfort time or the after-run began
 	unlocks   Count
 	locks     Count
 	starts    Count
 	started   bool
+	asked     bool // the networks were asked of after power-on
+	held      u32 // the reasons held when the networks were last asked
+	wake      u32 // the networks requested for a reason that began
+	wake_at   u32 // since when
 }
 
 // Count is a request count as its sender last said it.
@@ -101,6 +120,7 @@ pub fn (mut m Master) step(now u32, inp Inputs, t Timing) Mode {
 		m.started = true
 		m.mode = .parked_awake
 		m.begin_after_run(now)
+		m.power_on = true
 		m.park(now, inp, t)
 		return m.mode
 	}
@@ -154,6 +174,7 @@ fn (mut m Master) enter_comfort(now u32) {
 
 fn (mut m Master) begin_after_run(now u32) {
 	m.after_run = true
+	m.power_on = false
 	m.since_ms = now
 }
 
@@ -167,6 +188,55 @@ fn (mut m Master) park(now u32, inp Inputs, t Timing) {
 	} else if now - m.since_ms >= t.after_run_ms {
 		m.mode = .parked_sleep
 		m.after_run = false
+	}
+}
+
+// Nets is the master's CAN networks, one bit each, as its NM demand numbers them.
+pub struct Nets {
+pub:
+	every    u32
+	charging u32 // the charging node's
+	wake_ms  u32 // how long a reason that begins has its node's networks requested
+}
+
+// Demand is what the master asks of its CAN networks: `request` wakes a network and holds it,
+// `keep` holds one that is awake as its bit rises and wakes none.
+pub struct Demand {
+pub:
+	request u32
+	keep    u32
+}
+
+// demand is what the master asks after a step that held `reasons` (tables B and C): every network
+// in Comfort, Ignition and Driving and in the after-run that follows power-on; in any other
+// after-run each network awake as it begins; nothing in ParkedSleep. A reason that begins has its
+// node's networks requested for `wake_ms`, so that node hears the mode frame naming the reason and
+// requests them itself from then; power-on has every network requested for as long, so every node
+// hears the mode once though a reason held then leaves no after-run to request them.
+pub fn (mut m Master) demand(now u32, reasons u32, n Nets) Demand {
+	began := reasons & ~m.held
+	m.held = reasons
+	if !m.asked {
+		m.asked = true
+		m.wake = n.every
+		m.wake_at = now
+	} else if began & reason_charging != 0 {
+		m.wake |= n.charging
+		m.wake_at = now
+	} else if now - m.wake_at >= n.wake_ms {
+		m.wake = 0
+	}
+	if m.mode == .parked_sleep {
+		return Demand{}
+	}
+	if m.mode != .parked_awake || (m.after_run && m.power_on) {
+		return Demand{
+			request: n.every
+		}
+	}
+	return Demand{
+		request: m.wake
+		keep:    if m.after_run { n.every } else { u32(0) }
 	}
 }
 

@@ -175,5 +175,5 @@ fn put_u16(mut rec [2]u8, v u16) {
 pub struct AccessNode {}
 
 pub fn (mut fb AccessNode) on_50ms(inp ports.AccessNodeIn, mut out ports.AccessNodeOut) {
-	out.nm_demand.need = if power.Role.access.needs(inp.power_mode_e.mode) { u32(1) } else { u32(0) }
+	out.nm_demand.need = if power.Role.access.needs(inp.power_mode_e.state) { u32(1) } else { u32(0) }
 }

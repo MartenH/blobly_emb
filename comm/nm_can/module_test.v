@@ -102,6 +102,24 @@ fn test_passive_wake() {
 }
 
 // the power demand wakes the module and, dropped, lets it go to ready_sleep
+// a keep holds a network that is up and wakes none
+fn test_keep_holds_a_network_that_is_up() {
+	mut m := mk()
+	mut f := can.Frame{}
+	m.keep(0, true)
+	assert !m.awake()
+	m.keep(0, false)
+	m.demand(0, true)
+	m.produce(t_repeat, mut f)
+	m.keep(t_repeat, true)
+	m.demand(t_repeat + t_cycle, false)
+	m.produce(t_repeat + t_cycle, mut f)
+	assert m.state() == .normal_operation
+	m.keep(t_repeat + 2 * t_cycle, false)
+	m.produce(t_repeat + 2 * t_cycle, mut f)
+	assert m.state() == .ready_sleep
+}
+
 fn test_demand_wakes_and_releases() {
 	mut m := mk()
 	mut f := can.Frame{}
