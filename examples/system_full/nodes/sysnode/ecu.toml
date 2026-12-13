@@ -147,12 +147,13 @@ fields = { lo = "u32", hi = "u32" }
 from   = "gateway"
 to     = "gateway"
 
-# NmHeld: the node's CAN networks a diagnostic exchange or session (compute, bit 0) or a routed
-# one (edge, bit 1) holds up. The node's NM writes it (system.toml `nm_holds`); the PowerMaster
-# reads it for the diagnostics reason. No FB writes it, so its partition is named.
+# NmHeld: how many comm passes a diagnostic exchange or session (on compute) or a routed one (on
+# edge) has held a network up, counted from start. The node's NM writes it (system.toml
+# `nm_holds`); the PowerMaster reads it for the diagnostics reason, which holds while it moves. No FB
+# writes it, so its partition is named.
 [[signal]]
 name   = "NmHeld"
-fields = { held = "u32" }
+fields = { passes = "u32" }
 from   = "gateway"
 to     = "gateway"
 

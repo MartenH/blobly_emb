@@ -28,9 +28,9 @@ mut:
 	// [nm]'s network, a bit per node id (comm/nm requesters), ids 0..31 in its first field and
 	// 32..63 in its second
 	requesters string
-	// a node-internal signal the comm thread writes and FBs read: the node's NM instances held
-	// up by a platform service (a diagnostic exchange or session, a routed exchange), a bit per
-	// instance as [nm] demand numbers them
+	// a node-internal signal the comm thread writes and FBs read: how many passes a platform
+	// service (a diagnostic exchange or session, a routed exchange) has held any of the node's NM
+	// instances up, counted from start (wrapping) — it moves while one is held
 	holds    string
 	alive_id u32
 	peers_lo u32 = 0x500
@@ -347,8 +347,9 @@ fn nm_gate(m Model) string {
 // nm_produce_drain: each instance's demand and holds, then its frames out, and [nm]'s requesters
 // to their cell (`req_cell`, -1 for none). `demand_cell` is the IOC cell of [nm] demand's signal: its value requests an instance by that instance's bit (bit 0
 // [nm]'s, bit n the n-th [[nm_bus]]'s), and its `keep` field, when it has one, keeps one that is up.
-// `held_cell` is [nm] holds' cell (-1 for none): after every instance's holds and frames, the
-// instances held this pass, a bit each as the demand numbers them.
+// `held_cell` is [nm] holds' cell (-1 for none): after every instance's holds and frames, how many
+// passes any instance has been held, counted from start (wrapping), so a reader sampling less often
+// than the comm pass sees a hold that began and ended in between.
 fn nm_produce_drain(m Model, demand_cell int, req_cell int, held_cell int) []string {
 	if !m.nm.on {
 		return []string{}
@@ -392,16 +393,11 @@ fn nm_produce_drain(m Model, demand_cell int, req_cell int, held_cell int) []str
 		g << '\t\t}'
 	}
 	if held_cell >= 0 {
-		g << '\t\tmut nm_held := u32(0) // [nm] holds: ${m.nm.holds}'
-		g << '\t\tif g_nm.held() {'
-		g << '\t\t\tnm_held |= ${nm_demand_bit(0)}'
-		g << '\t\t}'
-		for i, b in m.nm.buses {
-			g << '\t\tif ${nm_var(b)}.held() {'
-			g << '\t\t\tnm_held |= ${nm_demand_bit(i + 1)}'
-			g << '\t\t}'
+		mut sum := ['g_nm.held_passes()']
+		for b in m.nm.buses {
+			sum << '${nm_var(b)}.held_passes()'
 		}
-		g << '\t\tC.ioc_pub(${held_cell}, nm_held, 0)'
+		g << '\t\tC.ioc_pub(${held_cell}, ${sum.join(' + ')}, 0) // [nm] holds: ${m.nm.holds}'
 	}
 	return g
 }
@@ -488,7 +484,7 @@ fn nm_pubs(m Model) []NmPub {
 		r << NmPub{'requesters', m.nm.requesters, 2, 'two u32 fields (node ids 0..31, then 32..63)'}
 	}
 	if m.nm.holds != '' {
-		r << NmPub{'holds', m.nm.holds, 1, 'one u32 field (a bit per NM instance)'}
+		r << NmPub{'holds', m.nm.holds, 1, 'one u32 field (the passes held, counted)'}
 	}
 	return r
 }

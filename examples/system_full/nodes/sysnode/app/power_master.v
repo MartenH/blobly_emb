@@ -18,19 +18,22 @@ const remote_nid = u32(0x14)
 // the reasons held, on compute as PowerMode and on edge as PowerModeE; and what the master asks of
 // its networks, NmDemand, which the node's NM reads. Its clock is its own activations, one per
 // 20 ms. Its inputs are the bench stand-in's requests, PowerInput, the compute nodes that
-// request the network, NmHeard, and the networks a diagnostic hold keeps up, NmHeld.
+// request the network, NmHeard, and the passes a diagnostic hold has kept a network up, NmHeld.
 pub struct PowerMaster {
 pub mut:
 	m     power.Master
 	bench power.StandIn
 	now   u32
+	held  u32 // NmHeld as last read
 }
 
 pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.PowerMasterOut) {
 	fb.now += power_tick_ms
 	bench := fb.bench.take(inp.power_input.request)
 	remote := if inp.nm_heard.lo & (u32(1) << remote_nid) != 0 { power.reason_remote } else { u32(0) }
-	diag := if inp.nm_held.held != 0 { power.reason_diagnostics } else { u32(0) }
+	// a hold since the last activation, however short, moved the count
+	diag := if inp.nm_held.passes != fb.held { power.reason_diagnostics } else { u32(0) }
+	fb.held = inp.nm_held.passes
 	seen := power.Inputs{
 		...bench
 		reasons: bench.reasons | remote | diag

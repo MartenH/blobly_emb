@@ -105,9 +105,10 @@ pub fn (m &NmModule) requesters(now u64) u64 {
 	return m.sm.requesters(now)
 }
 
-// held reports whether a platform service holds the network up this pass (comm/nm `hold`).
-pub fn (m &NmModule) held() bool {
-	return m.sm.held
+// held_passes is how many passes a platform service has held the network up (comm/nm `hold`),
+// counted from start, wrapping.
+pub fn (m &NmModule) held_passes() u32 {
+	return m.sm.held_passes
 }
 
 // awake reports whether the network is up (anything but bus_sleep) — the

@@ -485,10 +485,11 @@ requested the network and when it was heard, and the comm thread publishes the n
 now as a node-internal signal, `NmHeard` ([nm.md](nm.md), `requesters`), which the PowerMaster FB
 reads. The reason holds while node 0x14's bit is set.
 
-It sees *diagnostics* the same way: the comm thread publishes which of the master's NM instances a
-platform service holds up this pass, `NmHeld` ([nm.md](nm.md), `holds`) — compute while sysnode's
+It sees *diagnostics* the same way: the comm thread counts the passes a platform service holds one
+of the master's networks up, `NmHeld` ([nm.md](nm.md), `holds`) — compute while sysnode's
 diagnostic server has an exchange in flight or a non-default session, edge while a DoIP exchange
-routed to zone_a is in flight — and the reason holds while any bit is set. A diagnostic session at
+routed to zone_a is in flight — and the reason holds while the count has moved since the master's
+last activation, so a hold shorter than its 20 ms period is seen too. A diagnostic session at
 another node (a CAN tester at domain, table A's A5) holds that node's network, which domain does
 itself, but is no reason the master sees: the mode stays as it was. An exchange in the default
 session holds compute too while it is in flight (a multi-frame answer), so even a single read at the

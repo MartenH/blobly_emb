@@ -108,7 +108,7 @@ pn    = 0              # partial networks this node requests (bitmask) (REQ-NM-0
 request = true         # request the bus from boot (release via `nm rel`)
 demand  = "NmDemand"   # optional: requested while this signal's bit for the network is set, instead of from boot
 requesters = "NmHeard" # optional: the remote nodes whose NM frames request the network, for an FB
-holds   = "NmHeld"     # optional: the node's instances a platform service holds up, for an FB
+holds   = "NmHeld"     # optional: the passes a platform service held the node's instances up, for an FB
 msg_cycle_ms  = 100    # periodic NM message while awake     (REQ-NM-008)
 timeout_ms    = 300    # no-demand time before sleeping      (REQ-NM-006)
 repeat_ms     = 200    # repeat-message phase after wake     (REQ-NM-007)
@@ -141,7 +141,9 @@ node that does not request the network sets the bit, in `repeat_message` too. In
 
 `holds` names a node-internal signal of the same kind with one `u32` field. Every comm pass, after the
 holds of the pass (the diagnostic server's on `[nm]`, a routed DoIP exchange's on a `[[nm_bus]]`), the
-comm thread publishes into it which instances are held, a bit per instance as `demand` numbers them.
+comm thread publishes into it how many passes any instance has been held, counted from start and
+wrapping. It moves while one is held, so an FB that runs less often than the comm pass sees a hold
+that began and ended between two of its activations.
 In a system, `nm_holds` on a `[[node]]` lowers to it.
 
 In system_full sysnode, the power master, writes `NmDemand` with both fields from the mode and its

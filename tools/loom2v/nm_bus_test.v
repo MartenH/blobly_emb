@@ -304,29 +304,27 @@ fn test_requesters_are_published_and_read() {
 	assert nm_pub_refusal(m, nm_pubs(m)[0], [reader], part) or { '' }.contains('is not a signal of this node')
 }
 
-// [nm] holds: the comm thread publishes which instances a platform service holds, a bit per
-// instance as [nm] demand numbers them, after the holds of the pass; an FB reads its one field
+// [nm] holds: the comm thread publishes the passes a platform service has held any instance,
+// counted, after the holds of the pass; an FB reads its one field
 fn test_holds_are_published_and_read() {
 	mut m := two_cluster_gateway()
 	m.nm.holds = 'NmHeld'
 	si := SigInfo{
 		name:   'NmHeld'
 		local:  true
-		fields: [SigField{'held', 'u32'}]
+		fields: [SigField{'passes', 'u32'}]
 	}
 	m.sig_of['NmHeld'] = si
 	tx := nm_produce_drain(m, -1, -1, 4).join('\n')
 	last := tx.index('g_nm_can1.produce(') or { -1 } // the last instance's holds are applied before it
-	pubd := tx.index('C.ioc_pub(4, nm_held, 0)') or { -1 }
+	pubd := tx.index('C.ioc_pub(4, g_nm.held_passes() + g_nm_can1.held_passes(), 0)') or { -1 }
 	assert last >= 0 && last < pubd, tx
-	assert tx.contains('if g_nm.held() {\n\t\t\tnm_held |= 1\n')
-	assert tx.contains('if g_nm_can1.held() {\n\t\t\tnm_held |= 2\n')
-	assert !nm_produce_drain(m, -1, -1, -1).join('\n').contains('nm_held')
+	assert !nm_produce_drain(m, -1, -1, -1).join('\n').contains('held_passes')
 	pb := nm_pubs(m)[0]
 	assert pb.key == 'holds'
 	rd := nm_pub_read(si, pb, 4).join('\n')
 	assert rd.contains('C.ioc_get(4, &nm_held_a, &nm_held_b) // [nm] holds')
-	assert rd.contains('inp.nm_held.held = nm_held_a') && !rd.contains('nm_held_b\n\tinp')
+	assert rd.contains('inp.nm_held.passes = nm_held_a') && !rd.contains('nm_held_b\n\tinp')
 	reader := FbRW{
 		name:  'Master'
 		part:  'app'
