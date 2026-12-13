@@ -166,4 +166,4 @@ thread = "gw_main"
   name      = "on_20ms"
   period_ms = 20
   reads     = ["PowerInput", "NmHeard", "DiagEngaged"]
-  writes    = ["PowerMode", "PowerModeE", "NmDemand"] # trailing comment terminates the nested block (vlang/v#27684)
+  writes    = ["PowerMode", "PowerModeE", "NmDemand", "PowerStatus"] # trailing comment terminates the nested block (vlang/v#27684)

@@ -15,8 +15,9 @@ const net_edge = u32(2)
 const remote_nid = u32(0x14)
 
 // PowerMaster: the car's power mode (docs/vehicle-power.md), decided by ecu/power and sent, with
-// the reasons held, on compute as PowerMode and on edge as PowerModeE; and what the master asks of
-// its networks, NmDemand, which the node's NM reads. Its clock is its own activations, one per
+// the reasons held, on compute as PowerMode and on edge as PowerModeE; what the master asks of its
+// networks, NmDemand, which the node's NM reads; and both, with the compute nodes requesting
+// compute, as PowerStatus on tel. Its clock is its own activations, one per
 // 20 ms. Its inputs are the bench stand-in's requests, PowerInput, the compute nodes that
 // request the network, NmHeard, and the passes its diagnostic server has been engaged, DiagEngaged.
 pub struct PowerMaster {
@@ -60,5 +61,12 @@ pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.Power
 	out.nm_demand = sig.NmDemand{
 		request: ask.request
 		keep:    ask.keep
+	}
+	out.power_status = sig.PowerStatus{
+		mode:    u8(mode)
+		reasons: u8(seen.reasons)
+		demand:  u8(ask.request)
+		keep:    u8(ask.keep)
+		compute: inp.nm_heard.lo
 	}
 }
