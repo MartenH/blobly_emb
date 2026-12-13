@@ -40,8 +40,8 @@ What exists today:
   sysnode's power demand (`nm_demand = "NmDemand"`, [nm.md](nm.md)) is what `ecu/power` asks of
   each network ("The master's requests", below); the shell's `nm req` on sysnode still keeps both up
   in ParkedSleep, as an operator's override.
-  sysnode's screen greets the car's use and its end, and powers its audio codec down in ParkedSleep
-  ([display.md](display.md), "Sound").
+  sysnode's screen greets the car's use and its end, and powers its audio codec only while the car
+  is in use ([display.md](display.md), "Sound").
 - No ignition, door or lock signal in system_full. No low-power mode on any MCU
   ([lifecycle.md](lifecycle.md), "Sleep and wake today").
 

@@ -20,8 +20,12 @@ int audio_init(void);
  * it ends in silence, since once it has played the interface repeats its last sample or sends 0. */
 void audio_play(const int16_t *pcm, uint32_t n);
 
+/* audio_playing: 1 while a clip is being sent to the codec. */
+int audio_playing(void);
+
 /* audio_off: the codec powered down (outputs muted, then its software reset, which leaves every
- * block off) and the audio interface's clocks stopped, until the next audio_init. A clip still
+ * block off), the audio interface's clock stopped and its pins analog, until the next audio_init.
+ * Called after an audio_init, so the codec is written with its master clock running. A clip still
  * playing is cut. */
 void audio_off(void);
 
