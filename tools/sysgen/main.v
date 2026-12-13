@@ -294,8 +294,8 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 		if node.nm_demand != '' {
 			b << 'demand = "${node.nm_demand}"'
 		}
-		if node.nm_requesters != '' {
-			b << 'requesters = "${node.nm_requesters}"'
+		if node.nm_requesters.len > 0 && node.nm_requesters[0] != '' {
+			b << 'requesters = "${node.nm_requesters[0]}"'
 		}
 		if bus.has_nm_cluster {
 			b << 'alive = 0x${(bus.nm_peers_lo + node.nm).hex()}'
@@ -458,8 +458,8 @@ fn generate_gateway_node(sys sysmodel.System, node sysmodel.Node, authored strin
 		if node.nm_demand != '' {
 			b << 'demand = "${node.nm_demand}"'
 		}
-		if node.nm_requesters != '' {
-			b << 'requesters = "${node.nm_requesters}"'
+		if node.nm_requesters.len > 0 && node.nm_requesters[0] != '' {
+			b << 'requesters = "${node.nm_requesters[0]}"'
 		}
 		if prim.has_nm_cluster {
 			// NM runs INSIDE the comm thread, on the telemetry bus — [nm].bus only labels
@@ -484,13 +484,18 @@ fn generate_gateway_node(sys sysmodel.System, node sysmodel.Node, authored strin
 			b << 'enabled = false'
 		}
 		// each other CAN bus with a cluster: an instance of its own on that bus's channel
-		for nm in sysmodel.gateway_nm_memberships(sys, node) {
+		for i, nm in sysmodel.gateway_nm_memberships(sys, node) {
 			sb := sys.bus_by_name(nm.bus) or { continue }
 			b << ''
 			b << '[[nm_bus]]'
 			b << 'bus   = "${sb.interface}"'
 			b << 'alive = 0x${nm.alive.hex()}'
 			b << 'peers = [0x${nm.lo.hex()}, 0x${nm.hi.hex()}]'
+			if req := node.nm_requesters[i + 1] {
+				if req != '' {
+					b << 'requesters = "${req}"'
+				}
+			}
 			if sb.nm_msg_cycle_ms > 0 {
 				b << 'msg_cycle_ms = ${sb.nm_msg_cycle_ms}'
 			}

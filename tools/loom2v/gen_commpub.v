@@ -1,7 +1,7 @@
 module main
 
 // CommPub: a node-internal signal the comm thread writes for the FBs of its core that read it —
-// [nm] requesters or [uds] engaged, two u32 fields each.
+// [nm] or a [[nm_bus]]'s requesters, or [uds] engaged, two u32 fields each.
 struct CommPub {
 	section string
 	key     string
@@ -10,11 +10,18 @@ struct CommPub {
 	what    string
 }
 
+const nm_req_fields = 'two u32 fields (node ids 0..31, then 32..63)'
+
 // comm_pubs: the node's signals the comm thread writes for its FBs.
 fn comm_pubs(m Model) []CommPub {
 	mut r := []CommPub{}
 	if m.nm.requesters != '' {
-		r << CommPub{'nm', 'requesters', m.nm.requesters, 2, 'two u32 fields (node ids 0..31, then 32..63)'}
+		r << CommPub{'nm', 'requesters', m.nm.requesters, 2, nm_req_fields}
+	}
+	for b in m.nm.buses {
+		if b.requesters != '' {
+			r << CommPub{'nm_bus "${b.bus}"', 'requesters', b.requesters, 2, nm_req_fields}
+		}
 	}
 	if m.uds.engaged != '' {
 		r << CommPub{'uds', 'engaged', m.uds.engaged, 2, 'two u32 fields (the passes engaged, counted, then 1 while engaged)'}
@@ -52,14 +59,14 @@ fn comm_pub_read(si SigInfo, pb CommPub, idx int) []string {
 fn comm_pub_refusal(m Model, pb CommPub, fbs []FbRW, p PartMap) ?string {
 	name := pb.name
 	pre := 'loom2v: [${pb.section}] ${pb.key} "${name}"'
-	if pb.section == 'nm' && !m.nm.on {
+	if pb.section.starts_with('nm') && !m.nm.on {
 		return '${pre} needs NM on — nothing publishes it otherwise'
 	}
 	if pb.section == 'uds' && m.isotp_conns.len == 0 {
 		return '${pre} needs the diagnostic server ([isotp]) — nothing publishes it otherwise'
 	}
 	for o in comm_pubs(m) {
-		if o.name == name && o.key != pb.key {
+		if o.name == name && (o.section != pb.section || o.key != pb.key) {
 			return '${pre} is also [${o.section}] ${o.key} — each needs a signal of its own'
 		}
 	}

@@ -229,9 +229,9 @@ test("a diagnostic session at the master holds ParkedAwake for the diagnostics r
 end)
 
 -- PowerStatus on tel (system.toml PowerStatusEvent 0x8021, each second and on a change), heard at
--- the tester's endpoint: compute u32 LE @0 (the compute nodes requesting the network, bit n NM node
--- n), demand @4, keep @5 (bit 0 compute, bit 1 edge), mode @6, reasons @7 (test/tel_layout_test.v
--- pins them). Each read first sends sysnode a datagram, since a WSL bench hears an endpoint only once
+-- the tester's endpoint: compute u32 LE @0 and edge u32 LE @5 (the nodes requesting each network,
+-- bit n NM node n), demand @4, keep @9 (bit 0 compute, bit 1 edge), mode @10, reasons @11
+-- (test/tel_layout_test.v pins them). Each read first sends sysnode a datagram, since a WSL bench hears an endpoint only once
 -- it has sent to it; sysnode's tel endpoint only sends, and counts it among its drops. The
 -- addresses are sysgen's gen-net.env.
 local function sysnode_endpoint()
@@ -241,34 +241,38 @@ local function sysnode_endpoint()
   return net.SYSNODE_ADDR .. ":" .. net.SYSNODE_PORT
 end
 local function status_of(p)
-  local b = { string.byte(p, 1, 8) }
-  return { compute = b[1] + b[2] * 256 + b[3] * 65536 + b[4] * 16777216, demand = b[5], keep = b[6],
-    mode = b[7], reasons = b[8] }
+  local b = { string.byte(p, 1, 12) }
+  local function u32(i) return b[i] + b[i + 1] * 256 + b[i + 2] * 65536 + b[i + 3] * 16777216 end
+  return { compute = u32(1), demand = b[5], edge = u32(6), keep = b[10], mode = b[11], reasons = b[12] }
 end
 -- the first PowerStatus within about `ms` that `want` accepts
 local function status_until(want, ms, what)
-  local sysnode, t0, last = sysnode_endpoint(), now_ms(), nil
+  local sysnode, t0, last, size = sysnode_endpoint(), now_ms(), nil, nil
   repeat
     local heard = someip.send(sysnode, { { service = 0x0100, method = 0x8010, payload = "\0" } }, { window_ms = 1200 })
     for _, m in ipairs(heard) do
-      if m.method == 0x8021 and #m.payload == 8 then
+      if m.method == 0x8021 and #m.payload ~= 12 then size = #m.payload end
+      if m.method == 0x8021 and #m.payload == 12 then
         last = status_of(m.payload)
         if want(last) then return last end
       end
     end
   until now_ms() - t0 > ms
   check.truthy(false, "PowerStatus never showed " .. what .. (last and string.format(
-    " (last: mode %d, reasons %d, demand %d, keep %d, compute 0x%X)", last.mode, last.reasons,
-    last.demand, last.keep, last.compute) or " (none heard)"))
+    " (last: mode %d, reasons %d, demand %d, keep %d, compute 0x%X, edge 0x%X)", last.mode,
+    last.reasons, last.demand, last.keep, last.compute, last.edge) or size and string.format(
+    " (heard a %d-byte PowerStatus, not 12: is sysnode's image current?)", size) or " (none heard)"))
 end
-local DOMAIN_NID = 0x12
-test("PowerStatus on tel says the mode, the master's demand and who requests compute", function()
+local DOMAIN_NID, ZONE_A_NID = 0x12, 0x13
+test("PowerStatus on tel says the mode, the master's demand and who requests each network", function()
   park()
   local s = status_until(function(t) return t.mode == SLEEP end, 3000, "ParkedSleep")
   check.equal(s.demand, 0, "the demand in ParkedSleep")
   check.equal(s.keep, 0, "the keep in ParkedSleep")
   request(OPEN); becomes(COMFORT, 500)
-  s = status_until(function(t) return t.mode == COMFORT end, 3000, "Comfort")
+  -- Comfort: the access node (zone_a) requests edge
+  s = status_until(function(t) return t.mode == COMFORT and t.edge & (1 << ZONE_A_NID) ~= 0 end,
+    KEEPERS_MS, "zone_a requesting edge in Comfort")
   check.equal(s.demand, 3, "the demand in Comfort: both networks")
   -- Ignition: the powertrain node (domain) requests compute
   request(PUSH); becomes(IGNITION, 500)

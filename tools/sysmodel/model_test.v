@@ -4903,7 +4903,7 @@ fn demand_system() System {
 fn test_nm_requesters_is_a_node_internal_signal_no_fb_writes() {
 	mut d := demand_system()
 	d.nodes[0].nm_demand = ''
-	d.nodes[0].nm_requesters = 'NmHeard'
+	d.nodes[0].nm_requesters = ['NmHeard']
 	assert nm_requesters_issues(d, d.nodes[0])[0].msg.contains('nm_requesters "NmHeard" is not a node-internal signal that no FB writes')
 	d.nodes[0].view.local_signals << 'NmHeard'
 	assert nm_requesters_issues(d, d.nodes[0]) == []
@@ -4911,8 +4911,23 @@ fn test_nm_requesters_is_a_node_internal_signal_no_fb_writes() {
 	d.nodes[0].view.fb_writes << 'NmHeard'
 	assert nm_requesters_issues(d, d.nodes[0])[0].msg.contains('no FB writes')
 	d.nodes[0].view.fb_writes = []
+	// one per cluster: a second entry for a node with one cluster, a signal named twice, not a list
+	d.nodes[0].nm_requesters = ['', 'NmHeard']
+	assert nm_requesters_issues(d, d.nodes[0])[0].msg.contains('is entry 1, and the node is a member of 1 NM cluster ')
+	d.nodes[0].nm_requesters = ['NmHeard', 'NmHeard']
+	assert nm_requesters_issues(d, d.nodes[0]).any(it.msg.contains('is named for two NM clusters'))
+	d.nodes[0].nm_requesters = []
+	d.nodes[0].nm_requesters_bad = true
+	assert nm_requesters_issues(d, d.nodes[0])[0].msg.contains('must be a list of signal names')
+	d.nodes[0].nm_requesters_bad = false
+	d.nodes[0].nm_requesters = ['NmHeard']
 	d.nodes[0].has_nm_alloc = false
 	assert nm_requesters_issues(d, d.nodes[0])[0].msg.contains('needs `nm`')
+	// a node-level fault is said once, however many entries name a signal
+	d.nodes[0].view.local_signals << 'NmHeardE'
+	d.nodes[0].nm_requesters = ['NmHeard', 'NmHeardE']
+	assert nm_requesters_issues(d, d.nodes[0]).filter(it.msg.contains('needs `nm`')).len == 1
+	assert check_composed_unlowered(d).any(it.msg.contains('author [nm] requesters and each [[nm_bus]]\'s requesters'))
 }
 
 fn test_nm_demand_is_a_signal_of_an_nm_member_built_here() {
