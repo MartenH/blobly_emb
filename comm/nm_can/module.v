@@ -108,7 +108,7 @@ pub fn (m &NmModule) requesters(now u64) u64 {
 // wakes is the network's wakes since start and the latest one's active waker (comm/nm), this
 // node's id when it woke the network itself: the two words of [nm] wakes.
 pub fn (m &NmModule) wakes() (u32, u32) {
-	return m.sm.wakes, u32(m.sm.woken_by(m.node_id))
+	return m.sm.wakes, m.sm.woken_by(m.node_id)
 }
 
 // awake reports whether the network is up (anything but bus_sleep) — the

@@ -313,17 +313,23 @@ pub enum Source as u8 {
 	diagnostics = 5 // A4, A5
 	charging    = 6 // A6
 	network     = 7 // another node woke the network, for no reason the master holds
-	node        = 8 // this node woke it, for no reason the master holds (the shell's `nm req`)
+	node        = 8 // this node woke it, for no reason the master holds (its shell's `nm req`, or a diagnostic exchange that opens no session)
 }
 
+// a waker word as an NM instance publishes it (comm/nm `woken_by`): bits 0..7 a node id, with
+// `waker_own` when this node woke the network, `waker_named` when that node's NM frame carried the
+// active wake-up bit, neither while no frame has
+pub const waker_own = u32(0x100)
+pub const waker_named = u32(0x200)
+
 // woke_for is the source of a wake of one of the master's networks, read once the master has seen
-// what the wake's comm pass published: `own` when this node woke the network, `remote` when the
-// connected unit did, and the reasons held. This node wakes a network for the master's demand (the
+// what the wake's comm pass published: its waker word, the connected unit's NM node id, and the
+// reasons held. This node wakes a network for the master's demand (the
 // power-on, the mode, a reason) or its diagnostic hold; another node for its own reason, of which
 // the master knows the connected unit's.
-pub fn (m Master) woke_for(own bool, remote bool, reasons u32) Source {
-	if !own {
-		return if remote { Source.remote } else { Source.network }
+pub fn (m Master) woke_for(waker u32, remote_nid u32, reasons u32) Source {
+	if waker & waker_own == 0 {
+		return if waker == waker_named | remote_nid { Source.remote } else { Source.network }
 	}
 	return if m.boot {
 		Source.power_on

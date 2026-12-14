@@ -74,8 +74,9 @@ pub fn (n Nm) build_frame(node_id u8, pn_local u64) Frame {
 // calls this on reception of an NM-range frame.
 pub fn (mut n Nm) on_frame(now u64, f Frame) {
 	n.on_rx(now)
-	if f.cbv & cbv_active_wakeup != 0 && !n.active_woke && n.waker == 0 {
+	if f.cbv & cbv_active_wakeup != 0 && !n.active_woke && !n.named {
 		n.waker = f.nid
+		n.named = true
 	}
 	// only bytes 2..7 of a PN-info frame are a PN mask; otherwise this node
 	// requests nothing — record an empty mask so its old request decays.

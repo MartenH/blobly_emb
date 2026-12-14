@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 56 | 6 | 4157 | 91.9% | 94.6% |
+| 56 | 6 | 4158 | 91.9% | 94.6% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -38,7 +38,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/fault/persist.v | 212 | 204 | 96.2% | 96.2% |
 | comm/isotp/addressing.v | 2 | 2 | 100.0% | 100.0% |
 | comm/isotp/isotp.v | 174 | 173 | 99.4% | 100.0% |
-| comm/nm/frame.v | 38 | 35 | 92.1% | 94.7% |
+| comm/nm/frame.v | 39 | 37 | 94.9% | 97.4% |
 | comm/nm/nm.v | 46 | 44 | 95.7% | 95.7% |
 | comm/nm_can/module.v | 23 | 21 | 91.3% | 91.3% |
 | comm/nm_can/nm_can.v | 12 | 11 | 91.7% | 91.7% |

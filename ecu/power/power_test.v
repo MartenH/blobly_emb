@@ -393,16 +393,17 @@ fn test_a_wake_is_named_by_its_source() {
 	mut m := Master{}
 	m.step(0, Inputs{}, t)
 	m.demand(0, 0, nets)
-	assert m.woke_for(true, false, 0) == .power_on
+	assert m.woke_for(waker_own | 0x11, 0x14, 0) == .power_on
 	m.demand(2000, 0, nets) // past the wake time
-	assert m.woke_for(true, false, 0) == .node
-	assert m.woke_for(true, false, reason_diagnostics) == .diagnostics
-	assert m.woke_for(true, false, reason_charging | reason_diagnostics) == .charging
-	assert m.woke_for(true, false, reason_remote) == .remote
-	assert m.woke_for(false, true, 0) == .remote
-	assert m.woke_for(false, false, reason_charging) == .network
+	assert m.woke_for(waker_own | 0x11, 0x14, 0) == .node
+	assert m.woke_for(waker_own | 0x11, 0x14, reason_diagnostics) == .diagnostics
+	assert m.woke_for(waker_own | 0x11, 0x14, reason_charging | reason_diagnostics) == .charging
+	assert m.woke_for(waker_own | 0x11, 0x14, reason_remote) == .remote
+	assert m.woke_for(waker_named | 0x14, 0x14, 0) == .remote
+	assert m.woke_for(0, 0x14, 0) == .network // no frame named a waker
+	assert m.woke_for(waker_named | 0x00, 0x14, reason_charging) == .network
 	m.mode = .comfort
-	assert m.woke_for(true, false, reason_charging) == .access
+	assert m.woke_for(waker_own | 0x11, 0x14, reason_charging) == .access
 }
 
 // the log keeps the last four wakes, newest first (SYS-REQ-PWR-019)

@@ -208,7 +208,7 @@ fn test_wakes_are_counted_with_their_waker() {
 		cfg: timings()
 	}
 	n.demand(0, true)
-	assert n.wakes == 1 && n.woken_by(0x11) == 0x11
+	assert n.wakes == 1 && n.woken_by(0x11) == waker_own | 0x11
 	n.demand(10, false)
 	n.tick(200)
 	n.tick(600)
@@ -216,9 +216,9 @@ fn test_wakes_are_counted_with_their_waker() {
 	assert n.state == .bus_sleep && n.woken_by(0x11) == 0
 	n.on_frame(800, Frame{ nid: 0x12, cbv: cbv_ready_to_sleep })
 	assert n.wakes == 2 && n.woken_by(0x11) == 0, 'a frame without the bit named a waker'
-	n.on_frame(810, Frame{ nid: 0x14, cbv: cbv_active_wakeup })
+	n.on_frame(810, Frame{ nid: 0x00, cbv: cbv_active_wakeup }) // node 0 is a waker, not none
 	n.on_frame(820, Frame{ nid: 0x13, cbv: cbv_active_wakeup })
-	assert n.wakes == 2 && n.woken_by(0x11) == 0x14
+	assert n.wakes == 2 && n.woken_by(0x11) == waker_named | 0x00
 	n.tick(1000)
 	n.tick(1400)
 	assert n.state == .prepare_bus_sleep
@@ -229,5 +229,5 @@ fn test_wakes_are_counted_with_their_waker() {
 	n.tick(2100)
 	assert n.state == .prepare_bus_sleep
 	n.request(2110) // a request in the sleep sequence is a wake
-	assert n.wakes == 3 && n.woken_by(0x11) == 0x11
+	assert n.wakes == 3 && n.woken_by(0x11) == waker_own | 0x11
 }

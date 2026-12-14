@@ -43,9 +43,10 @@ pub mut:
 	active_woke    bool // did WE wake the network (local request) vs passively (rx)?
 	// the network's wakes since start, counted as it leaves bus_sleep or prepare_bus_sleep for a
 	// request or a frame (a keep wakes nothing), and the node whose frame first carried the active
-	// wake-up bit since the last of them (0: none yet, or this node woke it)
+	// wake-up bit since the last of them, while `named`
 	wakes u32
 	waker u8
+	named bool
 	// per remote node, its latest partial-network request (replaced, not OR-ed,
 	// and expired when the node goes silent) and whether its last frame requested the
 	// network (its ready-to-sleep bit clear) — see frame.v.
@@ -71,7 +72,7 @@ fn (mut n Nm) enter(s State, now u64) {
 	n.tx_armed = s == .repeat_message || s == .normal_operation
 	if s == .bus_sleep {
 		n.active_woke = false // clear wake cause + remote PN demand once asleep
-		n.waker = 0
+		n.named = false
 		for i in 0 .. max_nm_nodes {
 			n.pn_nid[i] = 0
 			n.pn_mask[i] = 0
@@ -158,13 +159,25 @@ pub fn (mut n Nm) on_rx(now u64) {
 // woke counts a wake; its waker is not known yet.
 fn (mut n Nm) woke() {
 	n.wakes++
-	n.waker = 0
+	n.named = false
 }
 
-// woken_by is the latest wake's active waker: `own` (this node's id) when this node woke the
-// network, else the node whose frame first carried the active wake-up bit since, 0 for none.
-pub fn (n Nm) woken_by(own u8) u8 {
-	return if n.active_woke { own } else { n.waker }
+// the waker word's flags (`woken_by`): this node woke the network, or another node's frame
+// carried the active wake-up bit; bits 0..7 are that node's id
+pub const waker_own = u32(0x100)
+pub const waker_named = u32(0x200)
+
+// woken_by is the latest wake's active waker: `own` (this node's id) with `waker_own` when this
+// node woke the network, else the node whose frame first carried the active wake-up bit since
+// with `waker_named`, 0 while none has.
+pub fn (n Nm) woken_by(own u8) u32 {
+	return if n.active_woke {
+		waker_own | own
+	} else if n.named {
+		waker_named | n.waker
+	} else {
+		0
+	}
 }
 
 // tick advances the state machine. Returns true if an NM message should be

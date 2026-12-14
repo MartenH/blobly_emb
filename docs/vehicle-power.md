@@ -543,24 +543,24 @@ and for an NM wake the node that set the active wake-up bit (SYS-REQ-PWR-018).
 Built. Each NM instance of sysnode counts its network's wakes and names the latest one's active waker
 (`nm_wakes`, [nm.md](nm.md)): sysnode when it woke the network, else the node whose NM frame first
 carried the active wake-up bit, none while no frame has. The master notes a wake one activation (20
-ms) after it sees the count move, once every cell of that comm pass has been read, and names its
-source (SYS-REQ-PWR-018, `ecu/power` `woke_for`):
+ms) after it sees the count move, once every cell of that comm pass has been read, with the waker
+known by then, and names its source (SYS-REQ-PWR-018, `ecu/power` `woke_for`):
 
 | source | code | when |
 |---|---|---|
 | power-on (A0) | 1 | sysnode woke it within the wake time of power-on |
 | access (A1) | 2 | sysnode woke it in Comfort, Ignition or Driving |
 | remote (A2) | 3 | the connected unit (NM node 0x14) woke it, or sysnode did for the remote reason |
-| diagnostics (A4, A5) | 5 | sysnode woke it with the diagnostics reason held (its diagnostic hold) |
+| diagnostics (A4, A5) | 5 | sysnode woke it with the diagnostics reason held (a session open or an answer owed) |
 | charging (A6) | 6 | sysnode woke it with the charging reason held |
 | network | 7 | another node woke it, for no reason the master holds |
-| node | 8 | sysnode woke it for no reason the master holds (the shell's `nm req`) |
+| node | 8 | sysnode woke it for no reason the master holds (its shell's `nm req`, or a diagnostic exchange that opens no session) |
 
 4 is the timer's (A3) once it exists. Networks that wake together with one waker are one record. The
 last four are DID 0x0110 (SYS-REQ-PWR-019), readable in every session, so a read wakes nothing: eight
 bytes, the newest record first, two bytes each. The first byte holds the networks woken (bit 4
 compute, bit 5 edge) and the source (bits 0..3); the second the active waker's NM node id, 0 for
-none. A record of 0000 is empty.
+none, so a wake by NM node 0 reads as none. A record of 0000 is empty.
 
 **Releasing together.** When the master releases both networks at the end of the after-run, it
 releases them together. With the same timings on both clusters, and nothing else requesting either

@@ -143,9 +143,9 @@ node that does not request the network sets the bit, in `repeat_message` too. In
 `wakes` names a signal of the same kind, of two `u32` fields. Every comm pass the comm thread
 publishes into the first the network's wakes since start, counted as it leaves `bus_sleep` or
 `prepare_bus_sleep` for this node's request, hold or demand or for a received NM frame (a `keep`
-wakes nothing), and into the second the latest wake's active waker: this node's NID when it woke
-the network, else the NID of the first frame since the wake that carried the active wake-up bit, 0
-while none has. A `[[nm_bus]]`'s `wakes` does the same for its cluster, and `nm_wakes` on a
+wakes nothing), and into the second the latest wake's active waker: this node's NID with bit 8 set
+when it woke the network, else the NID of the first frame since the wake that carried the active
+wake-up bit with bit 9 set, 0 while none has (`comm/nm` `woken_by`, `waker_own`, `waker_named`). A `[[nm_bus]]`'s `wakes` does the same for its cluster, and `nm_wakes` on a
 `[[node]]` lowers as `nm_requesters` does.
 
 In system_full sysnode, the power master, writes `NmDemand` with both fields from the mode and its

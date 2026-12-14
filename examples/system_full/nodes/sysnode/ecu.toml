@@ -174,7 +174,8 @@ from   = "gateway"
 to     = "gateway"
 
 # NmWoke, NmWokeE: the compute and the edge network's wakes, counted, and the latest one's active
-# waker (this node's id when it woke the network). The node's NM writes them (system.toml
+# waker (an NM node id, bit 8 set when this node woke the network, bit 9 when another node's
+# frame named it). The node's NM writes them (system.toml
 # `nm_wakes`); the PowerMaster keeps the wake record from them.
 [[signal]]
 name   = "NmWoke"

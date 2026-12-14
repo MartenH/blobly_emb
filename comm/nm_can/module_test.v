@@ -108,7 +108,7 @@ fn test_wakes_name_their_waker() {
 	mut m := mk()
 	m.request(0)
 	n, by := m.wakes()
-	assert n == 1 && by == 0x12
+	assert n == 1 && by == nm.waker_own | 0x12
 }
 
 // the power demand wakes the module and, dropped, lets it go to ready_sleep

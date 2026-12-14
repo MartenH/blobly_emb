@@ -14,9 +14,6 @@ const net_edge = u32(2)
 // reason holds
 const remote_nid = u32(0x14)
 
-// this node's NM node id (system.toml node "sysnode"): the waker of a network it woke
-const own_nid = u32(0x11)
-
 // PowerMaster: the car's power mode (docs/vehicle-power.md), decided by ecu/power and sent, with
 // the reasons held, on compute as PowerMode and on edge as PowerModeE; what the master asks of its
 // networks, NmDemand, which the node's NM reads; and both, with the compute nodes requesting
@@ -95,14 +92,14 @@ fn (mut fb PowerMaster) record(inp ports.PowerMasterIn, reasons u32) {
 			continue
 		}
 		w := wakers[i]
-		src := fb.m.woke_for(w == own_nid, w == remote_nid, reasons)
+		src := fb.m.woke_for(w, remote_nid, reasons)
 		mut with := nets[i]
 		for j in i + 1 .. 2 {
 			if fb.woke & nets[j] != 0 && wakers[j] == w {
 				with |= nets[j]
 			}
 		}
-		fb.log.note(with, src, w)
+		fb.log.note(with, src, w & 0xFF)
 		done |= with
 	}
 	fb.woke = 0
