@@ -302,3 +302,55 @@ pub fn (mut s StandIn) take(v u32) Inputs {
 		reasons:      s.reasons
 	}
 }
+
+// Source is a wake's source as the wake record names it (SYS-REQ-PWR-018): a row of table A, or
+// a wake the master holds no reason for. 4 is kept for the timer (A3) once it exists.
+pub enum Source as u8 {
+	none        = 0 // an empty record
+	power_on    = 1 // A0
+	access      = 2 // A1
+	remote      = 3 // A2: the connected unit
+	diagnostics = 5 // A4, A5
+	charging    = 6 // A6
+	network     = 7 // another node woke the network, for no reason the master holds
+	node        = 8 // this node woke it, for no reason the master holds (the shell's `nm req`)
+}
+
+// woke_for is the source of a wake of one of the master's networks, read once the master has seen
+// what the wake's comm pass published: `own` when this node woke the network, `remote` when the
+// connected unit did, and the reasons held. This node wakes a network for the master's demand (the
+// power-on, the mode, a reason) or its diagnostic hold; another node for its own reason, of which
+// the master knows the connected unit's.
+pub fn (m Master) woke_for(own bool, remote bool, reasons u32) Source {
+	if !own {
+		return if remote { Source.remote } else { Source.network }
+	}
+	return if m.boot {
+		Source.power_on
+	} else if m.mode == .comfort || m.mode == .ignition || m.mode == .driving {
+		Source.access
+	} else if reasons & reason_charging != 0 {
+		Source.charging
+	} else if reasons & reason_diagnostics != 0 {
+		Source.diagnostics
+	} else if reasons & reason_remote != 0 {
+		Source.remote
+	} else {
+		Source.node
+	}
+}
+
+// WakeLog is the master's last four wakes (SYS-REQ-PWR-018, 019), newest in the top 16 bits, a
+// record each: the networks woken in bits 12..15 (as Nets numbers them), the source in bits 8..11
+// and the active waker's NM node id in bits 0..7 (0 when no NM frame of the wake carried the active
+// wake-up bit). Read as a big-endian u64, the newest record is its first two bytes.
+pub struct WakeLog {
+pub mut:
+	word u64
+}
+
+// note records a wake of the networks `nets` from `s`, woken by `waker`.
+pub fn (mut l WakeLog) note(nets u32, s Source, waker u32) {
+	r := u64(nets & 0xF) << 12 | u64(u32(s) & 0xF) << 8 | u64(waker & 0xFF)
+	l.word = l.word >> 16 | r << 48
+}

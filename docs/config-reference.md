@@ -154,6 +154,7 @@ Any other key holding a table is read as [`[nm.*]`](#ecu-nm-net).
 | `pn` | integer |  | `0` |  | the partial networks this node requests (bitmask) |
 | `request` | boolean |  | `true` |  | request the bus from boot |
 | `requesters` | string |  | — |  | a node-internal signal of two u32 fields that FBs of the comm thread's core read and none writes: the comm thread writes [nm]'s remote nodes requesting the network into it, a bit per node id (0..31 the first field, 32..63 the second) — a node whose last NM frame, heard within the timeout, has its ready-to-sleep bit clear |
+| `wakes` | string |  | — |  | a node-internal signal of two u32 fields that FBs of the comm thread's core read and none writes: the comm thread writes [nm]'s network's wakes into it, counted from start as the network leaves bus sleep or prepare bus sleep for a request or an NM frame, then the latest one's active waker — this node's id when it woke the network, else the node whose NM frame first carried the active wake-up bit, 0 for none |
 | `demand` | string |  | — |  | a CAN signal an FB of this node sends, or a node-internal signal one writes: each NM instance of the node is requested while its bit of the value is set (bit 0 [nm], bit n the n-th [[nm_bus]]), and kept up by its bit of a node-internal signal's `keep` field if it is up as that bit rises; replaces the boot request |
 | `msg_cycle_ms` | integer |  | `100` |  | the NM message period while awake (ms) |
 | `timeout_ms` | integer |  | `300` |  | the NM timeout (ms) |
@@ -192,6 +193,7 @@ A gateway's NM instance on another of its route buses, beside [nm]'s on the tele
 | `pn` | integer |  | `0` |  | the partial networks this node requests there (bitmask) |
 | `request` | boolean |  | `true` |  | request that bus from boot |
 | `requesters` | string |  | — |  | as [nm] requesters, for this instance's network: a node-internal signal of two u32 fields that FBs of the comm thread's core read and none writes, the remote nodes requesting that network a bit per node id; a signal of its own |
+| `wakes` | string |  | — |  | as [nm] wakes, for this instance's network; a signal of its own |
 | `msg_cycle_ms` | integer |  | `100` |  | the NM message period while awake (ms) |
 | `timeout_ms` | integer |  | `300` |  | the NM timeout (ms) |
 | `repeat_ms` | integer |  | `200` |  | the repeat-message phase after a wake (ms) |
@@ -830,6 +832,7 @@ A member ECU and its system-owned identities.
 | `buses` | array of strings | yes | `[]` |  | the system buses it sits on; more than one CAN bus makes it a [[route]] gateway |
 | `nm` | integer |  | — | 0..255 | its NM node id (alive = peers lo + nm); absent = not an NM node; required for a ThreadX member of a bus with an NM cluster; on such a bus, a node that is not a ThreadX target with a [telemetry] bus holds one only with `built = false` |
 | `nm_requesters` | array of strings |  | — |  | per NM cluster the node is a member of, in nm_demand's bit order (its first CAN bus, then each after it with an NM cluster), a node-internal signal of two u32 fields that the node's FBs read and none writes: that cluster's NM writes the remote nodes requesting its network, a bit per node id (0..31 the first field, 32..63 the second); "" for none (lowered into [nm] requesters and each [[nm_bus]]'s); needs `nm` |
+| `nm_wakes` | array of strings |  | — |  | per NM cluster the node is a member of, in nm_demand's bit order, as nm_requesters: a node-internal signal of two u32 fields that the node's FBs read and none writes, into which that cluster's NM writes its network's wakes, counted, then the latest one's active waker; "" for none (lowered into [nm] wakes and each [[nm_bus]]'s); needs `nm` |
 | `nm_demand` | string |  | — |  | a CAN signal the node's FB sends, or a node-internal signal its FB writes: each network the node is an NM member of is requested while its bit is set (bit 0 its first CAN bus, bit n the n-th after it with an NM cluster), in place of the boot request (lowered into [nm] demand); needs `nm` |
 | `built` | boolean |  | `true` |  | false: a declaration only — nothing here builds the node (a bench tool blobly_net stands in for, a unit built in a repository of its own); its `nm` is an allocation for its builder, checked for range and uniqueness and lowered into its gen file, with no runtime here. Refused beside a [target] in its ecu.toml (an image built here), and in a composed system |
 | `trace` | integer |  | — |  | its trace node id, unique across the system (checked only, not generated) |

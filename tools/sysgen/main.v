@@ -294,8 +294,13 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 		if node.nm_demand != '' {
 			b << 'demand = "${node.nm_demand}"'
 		}
-		if node.nm_requesters.len > 0 && node.nm_requesters[0] != '' {
-			b << 'requesters = "${node.nm_requesters[0]}"'
+		for key, l in {
+			'requesters': node.nm_requesters
+			'wakes':      node.nm_wakes
+		} {
+			if l.at(0) != '' {
+				b << '${key} = "${l.at(0)}"'
+			}
 		}
 		if bus.has_nm_cluster {
 			b << 'alive = 0x${(bus.nm_peers_lo + node.nm).hex()}'
@@ -458,8 +463,13 @@ fn generate_gateway_node(sys sysmodel.System, node sysmodel.Node, authored strin
 		if node.nm_demand != '' {
 			b << 'demand = "${node.nm_demand}"'
 		}
-		if node.nm_requesters.len > 0 && node.nm_requesters[0] != '' {
-			b << 'requesters = "${node.nm_requesters[0]}"'
+		for key, l in {
+			'requesters': node.nm_requesters
+			'wakes':      node.nm_wakes
+		} {
+			if l.at(0) != '' {
+				b << '${key} = "${l.at(0)}"'
+			}
 		}
 		if prim.has_nm_cluster {
 			// NM runs INSIDE the comm thread, on the telemetry bus — [nm].bus only labels
@@ -491,9 +501,12 @@ fn generate_gateway_node(sys sysmodel.System, node sysmodel.Node, authored strin
 			b << 'bus   = "${sb.interface}"'
 			b << 'alive = 0x${nm.alive.hex()}'
 			b << 'peers = [0x${nm.lo.hex()}, 0x${nm.hi.hex()}]'
-			if req := node.nm_requesters[i + 1] {
-				if req != '' {
-					b << 'requesters = "${req}"'
+			for key, l in {
+				'requesters': node.nm_requesters
+				'wakes':      node.nm_wakes
+			} {
+				if l.at(i + 1) != '' {
+					b << '${key} = "${l.at(i + 1)}"'
 				}
 			}
 			if sb.nm_msg_cycle_ms > 0 {

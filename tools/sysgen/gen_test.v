@@ -179,18 +179,28 @@ fn test_gateway_nm_no_misleading_bus_line() {
 	assert dout.contains('[nm]\nnode  = 0x11\ndemand = "PowerMode"\n'), dout
 	assert dout.count('demand') == 1, dout
 	// nm_requesters is lowered into [nm] beside it
-	d.nodes[0].nm_requesters = ['NmHeard']
+	d.nodes[0].nm_requesters = sysmodel.NmSignals{
+		names: ['NmHeard']
+	}
+	d.nodes[0].nm_wakes = sysmodel.NmSignals{
+		names: ['NmWoke']
+	}
 	rout := generate_node(d, d.nodes[0]) or { panic(err) }
-	assert rout.contains('demand = "PowerMode"\nrequesters = "NmHeard"\n'), rout
+	assert rout.contains('demand = "PowerMode"\nrequesters = "NmHeard"\nwakes = "NmWoke"\n'), rout
 	// the second entry is edge's: lowered into that cluster's [[nm_bus]]
 	d.buses = sys.buses.clone()
 	d.buses[1].has_nm_cluster = true
 	d.buses[1].nm_peers_lo = 0x600
 	d.buses[1].nm_peers_hi = 0x63f
-	d.nodes[0].nm_requesters = ['', 'NmHeardE']
+	d.nodes[0].nm_requesters = sysmodel.NmSignals{
+		names: ['', 'NmHeardE']
+	}
+	d.nodes[0].nm_wakes = sysmodel.NmSignals{
+		names: ['', 'NmWokeE']
+	}
 	eout := generate_node(d, d.nodes[0]) or { panic(err) }
 	assert !eout.contains('requesters = "NmHeard"\n'), eout
-	assert eout.contains('[[nm_bus]]\nbus   = "can1"\nalive = 0x611\npeers = [0x600, 0x63f]\nrequesters = "NmHeardE"\n'), eout
+	assert eout.contains('[[nm_bus]]\nbus   = "can1"\nalive = 0x611\npeers = [0x600, 0x63f]\nrequesters = "NmHeardE"\nwakes = "NmWokeE"\n'), eout
 }
 
 // REQ-TOPO-006: a routed signal absent from the destination DBC is a generation

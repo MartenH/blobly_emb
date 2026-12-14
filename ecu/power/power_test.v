@@ -386,3 +386,34 @@ fn test_the_stand_in_plug_is_the_charging_reason_until_pulled() {
 	assert m.step(900020, s.take(bench(2, .pull)), t) == .parked_awake
 	assert m.step(905020, s.take(bench(2, .pull)), t) == .parked_sleep
 }
+
+// a wake is named by who woke the network and why: this node for the power-on, the mode or a
+// reason, another node for its own reason (SYS-REQ-PWR-018)
+fn test_a_wake_is_named_by_its_source() {
+	mut m := Master{}
+	m.step(0, Inputs{}, t)
+	m.demand(0, 0, nets)
+	assert m.woke_for(true, false, 0) == .power_on
+	m.demand(2000, 0, nets) // past the wake time
+	assert m.woke_for(true, false, 0) == .node
+	assert m.woke_for(true, false, reason_diagnostics) == .diagnostics
+	assert m.woke_for(true, false, reason_charging | reason_diagnostics) == .charging
+	assert m.woke_for(true, false, reason_remote) == .remote
+	assert m.woke_for(false, true, 0) == .remote
+	assert m.woke_for(false, false, reason_charging) == .network
+	m.mode = .comfort
+	assert m.woke_for(true, false, reason_charging) == .access
+}
+
+// the log keeps the last four wakes, newest first (SYS-REQ-PWR-019)
+fn test_the_wake_log_keeps_the_last_four() {
+	mut l := WakeLog{}
+	l.note(3, .power_on, 0x11)
+	assert l.word == u64(0x3111) << 48
+	l.note(1, .remote, 0x14)
+	l.note(2, .network, 0)
+	l.note(1, .diagnostics, 0x11)
+	assert l.word == 0x1511_2700_1314_3111
+	l.note(3, .access, 0x11)
+	assert l.word == 0x3211_1511_2700_1314
+}

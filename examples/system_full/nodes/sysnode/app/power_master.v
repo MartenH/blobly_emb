@@ -14,18 +14,25 @@ const net_edge = u32(2)
 // reason holds
 const remote_nid = u32(0x14)
 
+// this node's NM node id (system.toml node "sysnode"): the waker of a network it woke
+const own_nid = u32(0x11)
+
 // PowerMaster: the car's power mode (docs/vehicle-power.md), decided by ecu/power and sent, with
 // the reasons held, on compute as PowerMode and on edge as PowerModeE; what the master asks of its
 // networks, NmDemand, which the node's NM reads; and both, with the compute nodes requesting
 // compute, as PowerStatus on tel. Its clock is its own activations, one per
 // 20 ms. Its inputs are the bench stand-in's requests, PowerInput, the compute nodes that
 // request the network, NmHeard, and the passes its diagnostic server has been engaged, DiagEngaged.
+// From its networks' wakes, NmWoke and NmWokeE, it keeps the wake record, WakeRecord.
 pub struct PowerMaster {
 pub mut:
 	m       power.Master
 	bench   power.StandIn
 	now     u32
 	engaged u32 // DiagEngaged as last read
+	wakes   [2]u32 // each network's wake count as last read
+	woke    u32 // the networks whose count moved at the last activation, recorded at this one
+	log     power.WakeLog
 }
 
 pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.PowerMasterOut) {
@@ -52,6 +59,10 @@ pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.Power
 		charging: net_compute // domain's
 		wake_ms:  1000
 	})
+	fb.record(inp, seen.reasons)
+	out.wake_record = sig.WakeRecord{
+		last: fb.log.word
+	}
 	out.power_mode = sig.PowerMode{
 		state: power.word(mode, seen.reasons)
 	}
@@ -69,5 +80,36 @@ pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.Power
 		keep:    u8(ask.keep)
 		compute: inp.nm_heard.lo
 		edge:    inp.nm_heard_e.lo
+	}
+}
+
+// record notes the wakes seen at the last activation, now that every cell of their comm pass has
+// been read, a record per source and waker; then the networks whose count moved since.
+fn (mut fb PowerMaster) record(inp ports.PowerMasterIn, reasons u32) {
+	nets := [net_compute, net_edge]!
+	wakers := [inp.nm_woke.waker, inp.nm_woke_e.waker]!
+	counts := [inp.nm_woke.count, inp.nm_woke_e.count]!
+	mut done := u32(0)
+	for i in 0 .. 2 {
+		if fb.woke & nets[i] == 0 || done & nets[i] != 0 {
+			continue
+		}
+		w := wakers[i]
+		src := fb.m.woke_for(w == own_nid, w == remote_nid, reasons)
+		mut with := nets[i]
+		for j in i + 1 .. 2 {
+			if fb.woke & nets[j] != 0 && wakers[j] == w {
+				with |= nets[j]
+			}
+		}
+		fb.log.note(with, src, w)
+		done |= with
+	}
+	fb.woke = 0
+	for i in 0 .. 2 {
+		if counts[i] != fb.wakes[i] {
+			fb.woke |= nets[i]
+			fb.wakes[i] = counts[i]
+		}
 	}
 }

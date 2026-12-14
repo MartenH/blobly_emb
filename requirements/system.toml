@@ -370,7 +370,7 @@ asil = "QM"
 [[req]]
 id = "SYS-REQ-PWR-019"
 title = "Wake record readable"
-text = "The power master shall make its last 8 wake records readable by UDS ReadDataByIdentifier at one DID, to be allocated."
+text = "The power master shall make its last 4 wake records readable by UDS ReadDataByIdentifier at one DID."
 status = "draft"
 method = "test"
 asil = "QM"

@@ -117,6 +117,13 @@ id    = 0x0102
 bytes = "00"
 write = { session = ["extended"], security = 1 }
 
+# the wake record: the power master's last four wakes, newest first, two bytes each — the networks
+# woken (bit 4 compute, bit 5 edge) and the source in the first, the active waker's NM node id in the
+# second (docs/vehicle-power.md, "The wake record"). Read in any session, so reading it wakes nothing.
+[[did]]
+id     = 0x0110
+signal = "WakeRecord"
+
 [[partition]]
 name = "gateway"
 core = 0
@@ -166,6 +173,26 @@ fields = { passes = "u32", now = "u32" }
 from   = "gateway"
 to     = "gateway"
 
+# NmWoke, NmWokeE: the compute and the edge network's wakes, counted, and the latest one's active
+# waker (this node's id when it woke the network). The node's NM writes them (system.toml
+# `nm_wakes`); the PowerMaster keeps the wake record from them.
+[[signal]]
+name   = "NmWoke"
+fields = { count = "u32", waker = "u32" }
+from   = "gateway"
+to     = "gateway"
+
+[[signal]]
+name   = "NmWokeE"
+fields = { count = "u32", waker = "u32" }
+from   = "gateway"
+to     = "gateway"
+
+# WakeRecord: the PowerMaster's last four wakes (ecu/power WakeLog), which DID 0x0110 reads.
+[[signal]]
+name   = "WakeRecord"
+fields = { last = "u64" }
+
 [[fb]]
 name   = "PowerMaster"
 thread = "gw_main"
@@ -173,5 +200,5 @@ thread = "gw_main"
   [[fb.handler]]
   name      = "on_20ms"
   period_ms = 20
-  reads     = ["PowerInput", "NmHeard", "NmHeardE", "DiagEngaged"]
-  writes    = ["PowerMode", "PowerModeE", "NmDemand", "PowerStatus"] # trailing comment terminates the nested block (vlang/v#27684)
+  reads     = ["PowerInput", "NmHeard", "NmHeardE", "NmWoke", "NmWokeE", "DiagEngaged"]
+  writes    = ["PowerMode", "PowerModeE", "NmDemand", "PowerStatus", "WakeRecord"] # trailing comment terminates the nested block (vlang/v#27684)

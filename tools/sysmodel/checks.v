@@ -179,9 +179,8 @@ fn check_dissolved_nodes(s System) []Issue {
 		if n.nm_demand != '' {
 			issues << nm_demand_issues(s, n)
 		}
-		if n.nm_requesters.len > 0 || n.nm_requesters_bad {
-			issues << nm_requesters_issues(s, n)
-		}
+		issues << nm_signals_issues(s, n, 'nm_requesters', n.nm_requesters)
+		issues << nm_signals_issues(s, n, 'nm_wakes', n.nm_wakes)
 		if n.built_bad {
 			issues << Issue{
 				severity: .error
@@ -479,26 +478,26 @@ fn nm_demand_issues(s System, n Node) []Issue {
 	})
 }
 
-// nm_requesters_issues: why a node's nm_requesters would carry nothing — a list of signals, one per
-// NM cluster the node is a member of in nm_demand's bit order, of an NM member built here, each a
-// node-internal signal no FB writes, since that cluster's NM writes it, and named once. Its fields
-// and readers are loom2v's rule (gen_commpub.v comm_pub_refusal).
-fn nm_requesters_issues(s System, n Node) []Issue {
+// nm_signals_issues: why a node's nm_requesters or nm_wakes (`key`) would carry nothing — a list of
+// signals, one per NM cluster the node is a member of in nm_demand's bit order, of an NM member
+// built here, each a node-internal signal no FB writes, since that cluster's NM writes it, and named
+// once. Its fields and readers are loom2v's rule (gen_commpub.v comm_pub_refusal).
+fn nm_signals_issues(s System, n Node, key string, l NmSignals) []Issue {
 	mut out := []Issue{}
-	if n.nm_requesters_bad {
+	if l.bad {
 		return [
-			nm_requesters_issue(n, 'nm_requesters must be a list of signal names, one per NM cluster in nm_demand\'s bit order — ["NmHeard"] for the first CAN bus\'s alone'),
+			nm_signals_issue(n, '${key} must be a list of signal names, one per NM cluster in nm_demand\'s bit order — ["Sig"] for the first CAN bus\'s alone'),
 		]
 	}
-	if n.nm_requesters.all(it == '') {
+	if l.names.all(it == '') {
 		return out
 	}
 	member := nm_member_issues(s, n)
 	for w in member {
-		out << nm_requesters_issue(n, 'nm_requesters ${w}')
+		out << nm_signals_issue(n, '${key} ${w}')
 	}
 	clusters := 1 + gateway_nm_memberships(s, n).len
-	for i, name in n.nm_requesters {
+	for i, name in l.names {
 		if name == '' {
 			continue
 		}
@@ -509,17 +508,17 @@ fn nm_requesters_issues(s System, n Node) []Issue {
 		if name !in n.view.local_signals || name in n.view.fb_writes {
 			why << 'is not a node-internal signal that no FB writes — the node\'s NM writes it'
 		}
-		if n.nm_requesters[..i].contains(name) {
+		if l.names[..i].contains(name) {
 			why << 'is named for two NM clusters — each writes a signal of its own'
 		}
 		for w in why {
-			out << nm_requesters_issue(n, 'nm_requesters "${name}" ${w}')
+			out << nm_signals_issue(n, '${key} "${name}" ${w}')
 		}
 	}
 	return out
 }
 
-fn nm_requesters_issue(n Node, msg string) Issue {
+fn nm_signals_issue(n Node, msg string) Issue {
 	return Issue{
 		severity: .error
 		req:      'REQ-TOPO-004'
@@ -3674,13 +3673,15 @@ fn check_composed_unlowered(s System) []Issue {
 		}
 		for key, v in {
 			'nm_demand':     n.nm_demand
-			'nm_requesters': if n.nm_requesters.len > 0 || n.nm_requesters_bad { 'set' } else { '' }
+			'nm_requesters': if n.nm_requesters.set() { 'set' } else { '' }
+			'nm_wakes':      if n.nm_wakes.set() { 'set' } else { '' }
 		} {
 			if v != '' {
-				where := if key == 'nm_requesters' {
-					'[nm] requesters and each [[nm_bus]]\'s requesters'
-				} else {
+				sub := key.all_after('nm_')
+				where := if key == 'nm_demand' {
 					'[nm] demand'
+				} else {
+					'[nm] ${sub} and each [[nm_bus]]\'s ${sub}'
 				}
 				issues << Issue{
 					severity: .error

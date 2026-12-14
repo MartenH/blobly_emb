@@ -4899,35 +4899,40 @@ fn demand_system() System {
 	return s
 }
 
-// nm_requesters: a node-internal signal of an NM member built here, which no FB writes
+// nm_requesters, nm_wakes: a node-internal signal per NM cluster of an NM member built here, which
+// no FB writes
 fn test_nm_requesters_is_a_node_internal_signal_no_fb_writes() {
 	mut d := demand_system()
 	d.nodes[0].nm_demand = ''
-	d.nodes[0].nm_requesters = ['NmHeard']
-	assert nm_requesters_issues(d, d.nodes[0])[0].msg.contains('nm_requesters "NmHeard" is not a node-internal signal that no FB writes')
+	rq := fn (d System, names []string, bad bool) []Issue {
+		return nm_signals_issues(d, d.nodes[0], 'nm_requesters', NmSignals{ names: names, bad: bad })
+	}
+	assert rq(d, ['NmHeard'], false)[0].msg.contains('nm_requesters "NmHeard" is not a node-internal signal that no FB writes')
 	d.nodes[0].view.local_signals << 'NmHeard'
-	assert nm_requesters_issues(d, d.nodes[0]) == []
+	assert rq(d, ['NmHeard'], false) == []
+	d.nodes[0].nm_requesters = NmSignals{
+		names: ['NmHeard']
+	}
 	assert check_composed_unlowered(d).any(it.msg.contains('`nm_requesters` on a [[node]] is lowered by sysgen') && it.msg.contains('author [nm] requesters'))
 	d.nodes[0].view.fb_writes << 'NmHeard'
-	assert nm_requesters_issues(d, d.nodes[0])[0].msg.contains('no FB writes')
+	assert rq(d, ['NmHeard'], false)[0].msg.contains('no FB writes')
 	d.nodes[0].view.fb_writes = []
 	// one per cluster: a second entry for a node with one cluster, a signal named twice, not a list
-	d.nodes[0].nm_requesters = ['', 'NmHeard']
-	assert nm_requesters_issues(d, d.nodes[0])[0].msg.contains('is entry 1, and the node is a member of 1 NM cluster ')
-	d.nodes[0].nm_requesters = ['NmHeard', 'NmHeard']
-	assert nm_requesters_issues(d, d.nodes[0]).any(it.msg.contains('is named for two NM clusters'))
-	d.nodes[0].nm_requesters = []
-	d.nodes[0].nm_requesters_bad = true
-	assert nm_requesters_issues(d, d.nodes[0])[0].msg.contains('must be a list of signal names')
-	d.nodes[0].nm_requesters_bad = false
-	d.nodes[0].nm_requesters = ['NmHeard']
+	assert rq(d, ['', 'NmHeard'], false)[0].msg.contains('is entry 1, and the node is a member of 1 NM cluster ')
+	assert rq(d, ['NmHeard', 'NmHeard'], false).any(it.msg.contains('is named for two NM clusters'))
+	assert rq(d, [], true)[0].msg.contains('nm_requesters must be a list of signal names')
 	d.nodes[0].has_nm_alloc = false
-	assert nm_requesters_issues(d, d.nodes[0])[0].msg.contains('needs `nm`')
+	assert rq(d, ['NmHeard'], false)[0].msg.contains('needs `nm`')
 	// a node-level fault is said once, however many entries name a signal
 	d.nodes[0].view.local_signals << 'NmHeardE'
-	d.nodes[0].nm_requesters = ['NmHeard', 'NmHeardE']
-	assert nm_requesters_issues(d, d.nodes[0]).filter(it.msg.contains('needs `nm`')).len == 1
+	assert rq(d, ['NmHeard', 'NmHeardE'], false).filter(it.msg.contains('needs `nm`')).len == 1
 	assert check_composed_unlowered(d).any(it.msg.contains('author [nm] requesters and each [[nm_bus]]\'s requesters'))
+	// nm_wakes is read by the same rule
+	assert nm_signals_issues(d, d.nodes[0], 'nm_wakes', NmSignals{ names: ['NmWoke'] })[0].msg.contains('nm_wakes needs `nm`')
+	d.nodes[0].nm_wakes = NmSignals{
+		bad: true
+	}
+	assert check_composed_unlowered(d).any(it.msg.contains('`nm_wakes` on a [[node]]') && it.msg.contains('author [nm] wakes and each [[nm_bus]]\'s wakes'))
 }
 
 fn test_nm_demand_is_a_signal_of_an_nm_member_built_here() {

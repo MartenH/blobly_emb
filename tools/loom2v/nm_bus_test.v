@@ -344,6 +344,30 @@ fn test_a_bus_instance_publishes_its_own_requesters() {
 	assert comm_pub_refusal(m, comm_pubs(m)[1], [reader], PartMap{}) or { '' }.contains('is also [nm] requesters')
 }
 
+// each instance publishes its wakes and their waker after its frames, into a signal of its own
+fn test_each_instance_publishes_its_wakes() {
+	b := parse_nm(toml.parse_text('[nm]\nnode = 0x11\nwakes = "NmWoke"\n\n[[nm_bus]]\nbus = "can1"\nwakes = "NmWokeE"\n') or {
+		panic(err)
+	}, '')
+	assert b.wakes == 'NmWoke' && b.buses[0].wakes == 'NmWokeE'
+	mut m := two_cluster_gateway()
+	m.nm.wakes = 'NmWoke'
+	m.nm.buses[0].wakes = 'NmWokeE'
+	tx := nm_produce_drain(m, -1, {
+		'NmWoke':  3
+		'NmWokeE': 4
+	}).join('\n')
+	p := tx.index('g_nm_can1.produce(') or { -1 }
+	w := tx.index('nm_can1_wk, nm_can1_wk_by := g_nm_can1.wakes()') or { -1 }
+	assert p >= 0 && p < w, tx
+	assert tx.contains('C.ioc_pub(3, nm_wk, nm_wk_by)')
+	assert tx.contains('C.ioc_pub(4, nm_can1_wk, nm_can1_wk_by)')
+	pubs := comm_pubs(m)
+	assert pubs.len == 2 && pubs.all(it.key == 'wakes') && pubs[1].section == 'nm_bus "can1"'
+	m.nm.requesters = 'NmWoke'
+	assert comm_pub_refusal(m, comm_pubs(m)[0], [], PartMap{}) or { '' }.contains('is also [nm] wakes')
+}
+
 fn test_a_demand_has_one_owner_writer_thread() {
 	p := PartMap{
 		external: {

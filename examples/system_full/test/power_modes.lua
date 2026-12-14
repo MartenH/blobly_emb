@@ -3,7 +3,8 @@
 -- the bench stand-in PowerInput (PowerInputFrame 0x113: a request in bits 0..7, a count in bits
 -- 8..31) and reads the mode sysnode sends as PowerMode (0x110) on compute (the mode in bits 0..7,
 -- the reasons held in bits 8..15): the daily cycle, the after-run, an unlock during it, the
--- charging, remote and diagnostics reasons, who keeps each network awake, and PowerStatus on tel.
+-- charging, remote and diagnostics reasons, who keeps each network awake, the wake record, and
+-- PowerStatus on tel.
 -- The comfort time (60 s) is left to ecu/power's unit tests.
 -- Bench only (sysnode flashed, compute on the CANsub), so not in CI. diag_bench.blobnet's workshop
 -- NM node keeps compute awake, so PowerMode is on the wire in ParkedSleep too.
@@ -111,6 +112,23 @@ test("a lock and a start press while driving change nothing", function()
   park()
 end)
 
+-- The wake record (DID 0x0110 at sysnode, read over DoIP on tel in the default session, which wakes
+-- nothing): the master's last four wakes, newest first, two bytes each — the networks woken (bit 4
+-- compute, bit 5 edge) and the source, then the active waker's NM node id.
+local COMPUTE, EDGE = 1, 2
+local W_ACCESS, W_REMOTE, W_CHARGING = 2, 3, 6
+local SYSNODE_NID, TCU_NID = 0x11, 0x14
+local function newest_wake(nets, source, waker, what)
+  local g = uds.open("sysnode_ip")
+  local ok, d = pcall(function() return g:read_did(0x0110) end)
+  pcall(function() g:close() end)
+  if not ok then error(d, 0) end
+  check.equal(#d, 8, "the wake record's size (is sysnode's image current?)")
+  local hi, lo = d:byte(1), d:byte(2)
+  check.equal(string.format("nets %d, source %d, waker 0x%02X", hi // 16, hi % 16, lo),
+    string.format("nets %d, source %d, waker 0x%02X", nets, source, waker), "the newest wake: " .. what)
+end
+
 -- Tables B and C by who sends NM frames: the bench's workshop node lets both networks go, so the
 -- ECUs alone keep the car awake, and takes them again at the end. A node that stops requesting
 -- leaves the listener's keepers its NM timeout later, which KEEPERS_MS allows for.
@@ -130,6 +148,7 @@ test("each network is kept awake by the nodes the mode and the reason name", fun
     -- the charge plug: the master wakes compute and domain holds it from then; edge sleeps on
     request(PLUG)
     nm.expect_state(CH, "awake", KEEPERS_MS, { "domain" })
+    newest_wake(COMPUTE, W_CHARGING, SYSNODE_NID, "the charge plug")
     check.equal(nm.reading("edge", 300).state, "asleep", "edge while charging")
     -- the plug out: the after-run keeps compute, which is awake, and wakes no other
     request(PULL)
@@ -140,6 +159,7 @@ test("each network is kept awake by the nodes the mode and the reason name", fun
     request(OPEN)
     nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode" })
     nm.expect_state("edge", "awake", KEEPERS_MS, { "sysnode", "zone_a" })
+    newest_wake(COMPUTE | EDGE, W_ACCESS, SYSNODE_NID, "an unlock")
     -- Ignition: the powertrain node too
     request(PUSH)
     nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode", "domain" })
@@ -154,10 +174,11 @@ test("each network is kept awake by the nodes the mode and the reason name", fun
 end)
 
 -- Table C's remote reason: this script stands in for the connected unit, NM node 0x14 (tcu), and
--- sends its NM frame (0x514: the NID, then the control bit vector) every 500 ms. While it requests
+-- sends its NM frame (0x514: the NID, then the control bit vector, with the active wake-up bit as
+-- the node that woke compute) every 500 ms. While it requests
 -- compute the master holds ParkedAwake with the remote reason and wakes nothing; the reason ends on
 -- the ready-to-sleep bit, or on the NM timeout once the frame stops, and the after-run follows.
-local TCU_ASKS, TCU_READY = "\20\0\0\0\0\0\0\0", "\20\8\0\0\0\0\0\0"
+local TCU_ASKS, TCU_READY = "\20\16\0\0\0\0\0\0", "\20\24\0\0\0\0\0\0"
 test("the connected unit's request holds ParkedAwake for the remote reason", function()
   park()
   nm.listen(CH); nm.listen("edge")
@@ -170,6 +191,7 @@ test("the connected unit's request holds ParkedAwake for the remote reason", fun
     becomes(AWAKE, 500)
     check.equal(reasons(), REMOTE, "the reasons in the frame")
     check.equal(nm.reading("edge", 300).state, "asleep", "edge for the remote reason")
+    newest_wake(COMPUTE, W_REMOTE, TCU_NID, "the connected unit's NM frame")
     stays(AWAKE, AFTER_RUN_MS + 1500)
     tcu:update(TCU_READY)
     nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode" })

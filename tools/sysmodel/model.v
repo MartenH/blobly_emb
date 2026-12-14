@@ -114,10 +114,10 @@ pub mut:
 	has_nm_alloc bool // whether [[node]] declared `nm` at all (0 != absent)
 	nm_alloc_ok  bool // whether the allocated `nm` is in loom2v's 0..255 range
 	nm_demand    string // [nm] demand: the signal whose value requests the node's networks
-	// [nm] and each [[nm_bus]]'s requesters: per NM cluster in nm_demand's bit order, the
-	// node-internal signal that cluster's NM writes for its FBs ('' none)
-	nm_requesters     []string
-	nm_requesters_bad bool // `nm_requesters` is not a list of strings
+	// [nm] and each [[nm_bus]]'s requesters and wakes: per NM cluster in nm_demand's bit order,
+	// the node-internal signal that cluster's NM writes for its FBs
+	nm_requesters NmSignals
+	nm_wakes      NmSignals
 	diag         Diag
 	trace        int
 	has_trace    bool // whether [[node]] declared `trace` (0 is a valid trace id)
@@ -779,14 +779,8 @@ pub fn parse_system(path string) !System {
 			for b in (m['buses'] or { toml.Any([]toml.Any{}) }).array() {
 				node.buses << b.string()
 			}
-			if rv := m['nm_requesters'] {
-				names := if rv is []toml.Any { rv } else { []toml.Any{} }
-				if rv is []toml.Any && names.all(it is string) {
-					node.nm_requesters = names.map(it.string())
-				} else {
-					node.nm_requesters_bad = true
-				}
-			}
+			node.nm_requesters = nm_signals_of(m, 'nm_requesters')
+			node.nm_wakes = nm_signals_of(m, 'nm_wakes')
 			if dm := m['diag'] {
 				d := dm.as_map()
 				sys.note_unknown(d, 'sys_diag', '${where} diag')
@@ -2006,4 +2000,34 @@ fn hex_u8(s string) int {
 		return -1
 	}
 	return int(h.parse_uint(16, 8) or { return -1 })
+}
+
+// NmSignals is a [[node]]'s list of signals its NM writes, one per NM cluster in nm_demand's bit
+// order ('' none): `nm_requesters` or `nm_wakes`.
+pub struct NmSignals {
+pub mut:
+	names []string
+	bad   bool // the key is not a list of strings
+}
+
+// set: the key was given.
+pub fn (l NmSignals) set() bool {
+	return l.names.len > 0 || l.bad
+}
+
+// at is the signal of the i-th NM cluster, '' for none.
+pub fn (l NmSignals) at(i int) string {
+	return l.names[i] or { '' }
+}
+
+fn nm_signals_of(m map[string]toml.Any, key string) NmSignals {
+	rv := m[key] or { return NmSignals{} }
+	if rv is []toml.Any && rv.all(it is string) {
+		return NmSignals{
+			names: rv.map(it.string())
+		}
+	}
+	return NmSignals{
+		bad: true
+	}
 }

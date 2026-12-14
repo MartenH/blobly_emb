@@ -200,3 +200,34 @@ fn test_a_demand_is_a_requester_of_its_own() {
 	n.demand(850, true)
 	assert n.state == .repeat_message
 }
+
+// a wake is counted as the network leaves bus_sleep or prepare_bus_sleep, for a request or a frame,
+// and its waker is this node, or the first node whose frame carries the active wake-up bit
+fn test_wakes_are_counted_with_their_waker() {
+	mut n := Nm{
+		cfg: timings()
+	}
+	n.demand(0, true)
+	assert n.wakes == 1 && n.woken_by(0x11) == 0x11
+	n.demand(10, false)
+	n.tick(200)
+	n.tick(600)
+	n.tick(760)
+	assert n.state == .bus_sleep && n.woken_by(0x11) == 0
+	n.on_frame(800, Frame{ nid: 0x12, cbv: cbv_ready_to_sleep })
+	assert n.wakes == 2 && n.woken_by(0x11) == 0, 'a frame without the bit named a waker'
+	n.on_frame(810, Frame{ nid: 0x14, cbv: cbv_active_wakeup })
+	n.on_frame(820, Frame{ nid: 0x13, cbv: cbv_active_wakeup })
+	assert n.wakes == 2 && n.woken_by(0x11) == 0x14
+	n.tick(1000)
+	n.tick(1400)
+	assert n.state == .prepare_bus_sleep
+	n.keep(1410, true) // a keep returns the network to repeat_message: not a wake
+	assert n.wakes == 2
+	n.keep(1420, false)
+	n.tick(1700)
+	n.tick(2100)
+	assert n.state == .prepare_bus_sleep
+	n.request(2110) // a request in the sleep sequence is a wake
+	assert n.wakes == 3 && n.woken_by(0x11) == 0x11
+}

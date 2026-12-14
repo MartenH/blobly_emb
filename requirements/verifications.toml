@@ -869,6 +869,21 @@ verifies = []
 approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, PowerStatus read by blobly_net on tel"
 date = "2026-12-13"
 
+# The wake record (docs/vehicle-power.md, "The wake record"): sysnode flashed with its NM publishing
+# NmWoke and NmWokeE and the PowerMaster keeping the last four wakes at DID 0x0110 (domain and
+# zone_a as for power-remote-on-target-system-full), test/power_modes.lua 9/9. Read over DoIP in the
+# default session: the charge plug's wake of compute is charging by sysnode (0x11), an unlock's of
+# both networks one access record by sysnode, and the stand-in connected unit's NM frame with the
+# active wake-up bit a remote wake by 0x14. Run by the coding agent on the maintainer's bench.
+# EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
+[[review]]
+id = "wake-record-on-target-system-full"
+method = "review"
+context = "h735 + h755 + h723/ThreadX"
+verifies = []
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, the wake record read by blobly_net over DoIP"
+date = "2026-12-14"
+
 # Sound on silicon (docs/display.md "Sound"): sysnode's greeting spoken through the board's codec.
 # Over SWD: the codec's ID register read 0x8994, PLL2_P and SAI1's clock selection as board.c and
 # audio.c set them, the DMA stream counting a clip down at the sample rate with no transfer error.

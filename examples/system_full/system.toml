@@ -452,7 +452,8 @@ tx      = { mode = "mixed", cycle_ms = 1000, min_delay_ms = 100 }
 # it asks of compute (bit 0) and edge (bit 1) into NmDemand, by the mode and its reasons.
 # `nm_requesters`: its NM writes the nodes requesting each network, compute's into NmHeard, which the
 # PowerMaster reads for the remote reason (the tcu, NM node 0x14), and edge's into NmHeardE; both
-# reach PowerStatus.
+# reach PowerStatus. `nm_wakes`: each network's wakes and their active waker, compute's into NmWoke
+# and edge's into NmWokeE, from which the PowerMaster keeps the wake record.
 [[node]]
 name     = "sysnode"
 ecu      = "nodes/sysnode/ecu.toml"
@@ -460,6 +461,7 @@ buses    = ["compute", "edge", "tel"]
 nm       = 0x11
 nm_demand = "NmDemand"
 nm_requesters = ["NmHeard", "NmHeardE"]
+nm_wakes = ["NmWoke", "NmWokeE"]
 diag     = { req = 0x7A0, rsp = 0x7A8 }
 trace    = 1
 endpoint = { host = 50, port = 30490 }
