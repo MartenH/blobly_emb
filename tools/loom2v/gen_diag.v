@@ -1254,9 +1254,9 @@ fn uds_ready_refusal(m Model, fbs []FbRW, p PartMap) ?string {
 		return '${pre} is an io point — its cell is the io thread\'s to read, and a cell has one reader'
 	}
 	si := m.sig_of[name] or { return '${pre} is not a signal of this node' }
-	if !si.local || si.remote || si.persist != '' || si.val_field == ''
+	if !si.local || si.remote || si.persist != '' || si.fields.len != 1
 		|| (did_value_width(si.val_type) or { 8 }) > 4 {
-		return '${pre} must be a node-internal signal, not persisted, whose value is a bool or an integer of at most 32 bits'
+		return '${pre} must be a node-internal signal, not persisted, of one field, a bool or an integer of at most 32 bits'
 	}
 	if !one_owner_thread_writes(fbs, p, name) {
 		return '${pre} must be written by FBs of one thread on the comm thread\'s core — its cell has one producer'

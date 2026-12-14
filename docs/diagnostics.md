@@ -153,7 +153,7 @@ between two of its activations as a count that moved; an exchange in the default
 moves neither. system_full's power master reads it for the
 diagnostics reason ([vehicle-power.md](vehicle-power.md), table C).
 
-`ready` names a node-internal signal of one value field (a bool or an integer of at most 32 bits)
+`ready` names a node-internal signal of one field (a bool or an integer of at most 32 bits)
 that FBs of one thread on the comm thread's core write, on a ThreadX target: whether the vehicle's
 power mode allows diagnostics that change the node. The comm thread reads it from its cell every
 pass; while it is 0 the programming handoff (0x10 02, `[boot]`) is refused with conditionsNotCorrect
