@@ -1673,9 +1673,10 @@ mut:
 	fb_reads    map[string]int      // signal -> how many FB handlers read it
 	fb_reads_owner map[string]int   // signal -> how many FBs on THIS image read it (owner cells are for them)
 	nm_demand_owned bool // the [nm] demand is written on one owner thread and on no satellite (gen_nm.v)
-	// the node-internal signals a live [[did]] reads that one owner thread writes: on the target a
-	// cell the comm thread reads, its value in both words (low, then high)
-	did_cells map[string]bool
+	// the node-internal signals the comm thread reads that one owner thread writes, a live [[did]]'s
+	// and [uds] ready: on the target a cell the comm thread reads, its value in both words (low, then
+	// high)
+	comm_reads map[string]bool
 	fb_reads_by map[string][]string // fb -> the signals its handlers read
 }
 
@@ -1944,8 +1945,14 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		si := m.sig_of[d.signal] or { continue }
 		if si.local && !si.remote && si.persist == '' && d.signal != m.nm.demand
 			&& one_owner_thread_writes(fb_rws, part, d.signal) {
-			m.did_cells[d.signal] = true
+			m.comm_reads[d.signal] = true
 		}
+	}
+	if m.uds.ready != '' {
+		if r := uds_ready_refusal(m, fb_rws, part) {
+			panic(r)
+		}
+		m.comm_reads[m.uds.ready] = true
 	}
 	for pb in comm_pubs(m) {
 		if rr := comm_pub_refusal(m, pb, fb_rws, part) {
@@ -3340,7 +3347,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					match step {
 						.housekeep {
 							glue << routine_target_results(m)
-							glue << diag_target_housekeep(m)
+							glue << diag_target_housekeep(m, ioc_idx)
 						}
 						.open {
 							glue << rx_target_top(m)
@@ -4158,12 +4165,12 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 								glue << '\tC.ioc_pub(${idx}, ${nm_demand_word(si, wn, si.val_field)}, ${nm_demand_word(si, wn, nm_keep_field(si))}) // [nm] demand'
 							}
 						}
-						if image_part == '' && wn in m.did_cells {
+						if image_part == '' && wn in m.comm_reads {
 							if idx := ioc_idx[wn] {
 								v := 'outp.${snake(wn)}.${snake(si.val_field)}'
 								lo := if si.val_type == 'bool' { 'if ${v} { u32(1) } else { u32(0) }' } else { 'u32(${v})' }
 								hi := if (did_value_width(si.val_type) or { 0 }) > 4 { 'u32(${v} >> 32)' } else { 'u32(0)' }
-								glue << '\tC.ioc_pub(${idx}, ${lo}, ${hi}) // [[did]]: the comm thread reads it'
+								glue << '\tC.ioc_pub(${idx}, ${lo}, ${hi}) // the comm thread reads it ([[did]], [uds] ready)'
 							}
 						}
 						if image_part == '' && wn in m.xdown_off {
@@ -5016,11 +5023,14 @@ fn main() {
 				}
 			}
 		}
-		// a live DID's node-internal signal: a cell the owner FB publishes and the comm thread reads
-		for name, _ in m.did_cells {
+		// a node-internal signal the comm thread reads (a live DID's, [uds] ready): a cell the owner FB
+		// publishes
+		for name, _ in m.comm_reads {
 			if name !in ioc_idx {
 				ioc_idx[name] = ioc_idx.len
 				tx_cells[name] = true
+			} else if name == m.uds.ready {
+				panic('loom2v: [uds] ready "${name}" is read through a cell on another thread already — the comm thread must be its one reader')
 			}
 		}
 		validate_diag_live_dids(m, tx_cells)

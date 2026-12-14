@@ -28,6 +28,10 @@ mut:
 	// a node-internal signal the comm thread writes and FBs read: how many passes the server has
 	// been engaged (a non-default session open or an answer owed), counted from start (wrapping)
 	engaged string
+	// a node-internal signal FBs of one owner thread write and the comm thread reads: while its value
+	// is 0 the vehicle's power mode does not allow diagnostics that change the node, so DoIP's
+	// diagnostic power mode answers "not ready" and the programming handoff is refused (0x22)
+	ready string
 	// how a level is unlocked: 'seed_key' (0x27, the default) or 'authentication' (0x29)
 	access string
 	// access = 'authentication': per level, the tester's Ed25519 public key (32 bytes), and whether
@@ -271,6 +275,7 @@ fn parse_uds(doc toml.Doc) UdsCfg {
 		security_delay_ms: int((um['security_delay_ms'] or { toml.Any(0) }).int())
 		security_key:      (um['security_key'] or { toml.Any('') }).string()
 		engaged:           (um['engaged'] or { toml.Any('') }).string()
+		ready:             (um['ready'] or { toml.Any('') }).string()
 		access:            (um['access'] or { toml.Any('seed_key') }).string()
 		table:             'services' in um
 	}
@@ -832,7 +837,7 @@ fn validate_diag_live_dids(m Model, tx_cells map[string]bool) {
 		// a transmitted signal's cell carries one 32-bit word (the lean encode's), so a wider value
 		// has no home in it; a node-internal signal's carries two
 		vt := (m.sig_of[d.signal] or { SigInfo{} }).val_type
-		if (did_value_width(vt) or { 0 }) > 4 && d.signal !in m.did_cells {
+		if (did_value_width(vt) or { 0 }) > 4 && d.signal !in m.comm_reads {
 			panic('loom2v: [target] kind="threadx": [[did]] 0x${d.id.hex()} reads "${d.signal}", a ${vt}, but ' +
 				'its IOC cell on the target carries 32 bits — a live DID there is at most 32 bits wide')
 		}
@@ -1079,6 +1084,11 @@ fn diag_target_c_decls(m Model) []string {
 		g << 'fn C.boot_handoff_ok() int'
 		g << 'fn C.boot_image_version() u32'
 	}
+	if m.uds.ready != '' {
+		// the readiness the comm thread keeps for the handoff and the doip thread (comm_glue.c)
+		g << 'fn C.power_ready_set(int)'
+		g << 'fn C.power_ready_get() int'
+	}
 	return g
 }
 
@@ -1187,20 +1197,71 @@ fn boot_target_init(m Model) []string {
 	]
 }
 
-// boot_target_fns: the conditions seam as the server calls it
+// boot_target_fns: the conditions seam as the server calls it — the board's conditions, and with
+// [uds] ready the readiness too (SYS-REQ-PWR-026); and the readiness as the doip thread asks it
 fn boot_target_fns(m Model) []string {
-	if !m.boot.on {
-		return []string{}
+	mut g := []string{}
+	if m.boot.on {
+		ok := if m.uds.ready != '' {
+			'C.boot_handoff_ok() != 0 && C.power_ready_get() != 0'
+		} else {
+			'C.boot_handoff_ok() != 0'
+		}
+		g << ['', 'fn boot_handoff_ok_v() bool {', '\treturn ${ok}', '}']
 	}
-	return ['', 'fn boot_handoff_ok_v() bool {', '\treturn C.boot_handoff_ok() != 0', '}']
+	if m.uds.ready != '' && m.doip.on {
+		g << ['', 'fn power_ready_v() bool { // [uds] ready, for DoIP\'s diagnostic power mode',
+			'\treturn C.power_ready_get() != 0', '}']
+	}
+	return g
 }
 
-// diag_target_housekeep: the top of every pass, before the drain.
-fn diag_target_housekeep(m Model) []string {
+// diag_target_housekeep: the top of every pass, before the drain; with [uds] ready, the readiness
+// read from its cell (ready until an FB has published it: nothing has said otherwise).
+fn diag_target_housekeep(m Model, ioc_idx map[string]int) []string {
 	if m.isotp_conns.len == 0 {
 		return []string{}
 	}
-	return ['\t\tg_diag.housekeep(C.board_now_us())']
+	mut g := ['\t\tg_diag.housekeep(C.board_now_us())']
+	if m.uds.ready != '' {
+		cell := ioc_idx[m.uds.ready] or { panic('loom2v: [uds] ready "${m.uds.ready}" has no IOC cell') }
+		g << [
+			'\t\tmut uds_rdy := u32(0)',
+			'\t\tmut uds_rdy_b := u32(0)',
+			'\t\tC.power_ready_set(if C.ioc_get_ever(${cell}, &uds_rdy, &uds_rdy_b) == 0 || uds_rdy != 0 { 1 } else { 0 }) // [uds] ready: ${m.uds.ready}',
+		]
+	}
+	return g
+}
+
+// uds_ready_refusal: why [uds] ready cannot be read as the node is configured, if it cannot
+fn uds_ready_refusal(m Model, fbs []FbRW, p PartMap) ?string {
+	name := m.uds.ready
+	pre := 'loom2v: [uds] ready "${name}"'
+	if !m.target.threadx {
+		return '${pre} is read on a [target] kind="threadx" node only — its comm thread reads it'
+	}
+	if m.isotp_conns.len == 0 {
+		return '${pre} needs the diagnostic server ([isotp]) — nothing reads it otherwise'
+	}
+	if !m.boot.on && !m.doip.on {
+		return '${pre} gates the programming handoff ([boot]) and DoIP\'s diagnostic power mode ([doip]), and this node has neither'
+	}
+	if name == m.nm.demand {
+		return '${pre} is also [nm] demand — each needs a signal of its own'
+	}
+	if m.io_points.any(it.name == name) {
+		return '${pre} is an io point — its cell is the io thread\'s to read, and a cell has one reader'
+	}
+	si := m.sig_of[name] or { return '${pre} is not a signal of this node' }
+	if !si.local || si.remote || si.persist != '' || si.fields.len != 1
+		|| (did_value_width(si.val_type) or { 8 }) > 4 {
+		return '${pre} must be a node-internal signal, not persisted, of one field, a bool or an integer of at most 32 bits'
+	}
+	if !one_owner_thread_writes(fbs, p, name) {
+		return '${pre} must be written by FBs of one thread on the comm thread\'s core — its cell has one producer'
+	}
+	return none
 }
 
 // diag_target_rx_arm: the connection's share of the drain. A request is served where it completes

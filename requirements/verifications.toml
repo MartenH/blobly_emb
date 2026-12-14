@@ -869,6 +869,21 @@ verifies = []
 approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, PowerStatus read by blobly_net on tel"
 date = "2026-12-13"
 
+# DoIP's diagnostic power mode on sysnode ([uds] ready, docs/vehicle-power.md Q11): sysnode flashed
+# with the PowerMaster writing PowerReady, a UDP 0x4003 request to its entity each second while a
+# blobly_net script sent the bench stand-in's unlock and, 12 s later, its lock. Every request was
+# answered 0x4004: 0x01 ready while parked, 0x00 not ready from the unlock (Comfort) to the lock,
+# 0x01 again after it. test/power_modes.lua 10/10 on the same image. Run by the coding agent on the
+# maintainer's bench. EVIDENCE, NOT A VERIFICATION: blobly_net's scripts send no 0x4003, so no
+# committed test asks it on the target.
+[[review]]
+id = "doip-power-mode-on-target-system-full"
+method = "review"
+context = "h735/ThreadX"
+verifies = []
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, 0x4003 over UDP from the bench host"
+date = "2026-12-14"
+
 # The wake record (docs/vehicle-power.md, "The wake record"): sysnode flashed with its NM publishing
 # NmWoke and NmWokeE and the PowerMaster keeping the last four wakes at DID 0x0110 (domain and
 # zone_a as for power-remote-on-target-system-full), test/power_modes.lua 9/9. Read over DoIP in the

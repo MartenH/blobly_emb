@@ -1,10 +1,11 @@
 -- @project diag_bench.blobnet
+-- @verifies SYS-REQ-PWR-026
 -- The power master's modes on the wire (docs/vehicle-power.md): this script, as the tester, sends
 -- the bench stand-in PowerInput (PowerInputFrame 0x113: a request in bits 0..7, a count in bits
 -- 8..31) and reads the mode sysnode sends as PowerMode (0x110) on compute (the mode in bits 0..7,
 -- the reasons held in bits 8..15): the daily cycle, the after-run, an unlock during it, the
--- charging, remote and diagnostics reasons, who keeps each network awake, the wake record, and
--- PowerStatus on tel.
+-- charging, remote and diagnostics reasons, who keeps each network awake, the wake record, the
+-- programming handoff refused outside the parked modes, and PowerStatus on tel.
 -- The comfort time (60 s) is left to ecu/power's unit tests.
 -- Bench only (sysnode flashed, compute on the CANsub), so not in CI. diag_bench.blobnet's workshop
 -- NM node keeps compute awake, so PowerMode is on the wire in ParkedSleep too.
@@ -110,6 +111,35 @@ test("a lock and a start press while driving change nothing", function()
   request(LOCK); stays(DRIVING, 300)
   request(PUSH); stays(DRIVING, 300)
   park()
+end)
+
+-- SYS-REQ-PWR-026: sysnode refuses the programming handoff (0x10 02) with conditionsNotCorrect in
+-- Comfort, Ignition and Driving, its gates met (the extended session, level 1). Asked in no parked
+-- mode, since there it is granted and the node resets into its bootloader. DoIP's diagnostic power
+-- mode (0x4003), "not ready" there too, is not asked here: blobly_net's scripts send no 0x4003
+-- (requirements/verifications.toml, doip-power-mode-on-target-system-full).
+test("the programming handoff is refused outside the parked modes", function()
+  park()
+  local g
+  local ok, err = pcall(function()
+    g = uds.open("sysnode_ip")
+    g:session(0x03)
+    g:keep_alive(2000)
+    g:security_access(1)
+    request(OPEN); becomes(COMFORT, 500)
+    check.nrc(0x22, function() g:raw("\x10\x02") end)
+    request(PUSH); becomes(IGNITION, 500)
+    check.nrc(0x22, function() g:raw("\x10\x02") end)
+    request(MOVE); becomes(DRIVING, 500)
+    check.nrc(0x22, function() g:raw("\x10\x02") end)
+  end)
+  if g then
+    pcall(function() g:keep_alive(0) end)
+    pcall(function() g:session(0x01) end)
+    pcall(function() g:close() end)
+  end
+  park()
+  if not ok then error(err, 0) end
 end)
 
 -- The wake record (DID 0x0110 at sysnode, read over DoIP on tel in the default session, which wakes

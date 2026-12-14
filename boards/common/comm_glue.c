@@ -75,6 +75,15 @@ int ioc_get_ever(int i, unsigned *a, unsigned *b) {
     return g_ioc_seen[i];
 }
 
+/* ---- [uds] ready ------------------------------------------------------------------------
+ * The node's readiness for diagnostics that change it (the vehicle's power mode allows them): the
+ * comm thread writes it every pass from the cell an FB publishes, and reads it for the programming
+ * handoff; the doip thread reads it for the diagnostic power mode. One writer, one word: VOLATILE
+ * so neither reader keeps a stale copy. 1 until the comm thread has written it. */
+static volatile int g_power_ready = 1;
+void power_ready_set(int r) { g_power_ready = r; }
+int power_ready_get(void) { return g_power_ready; }
+
 /* ---- Loom-load cells (telemetry) -------------------------------------------------------
  * Each publishing thread owns ONE slot (single writer): a one-thread image's FB thread
  * writes slot 0 through the load_pub alias, a multi-thread image's FB threads write their

@@ -356,7 +356,7 @@ checker and writer (`tools/doipcfg`) serves loom2v (`[doip]`), syscheck (a node'
 | 0x0007 alive check request | answered 0x0008 with the entity's address (the spec sends this request the other way; answered as a liveness probe) | silence |
 | 0x0008 alive check response | accepted, no reply (2-byte payload) | silence |
 | 0x4001 entity status | 0x4002: node type 0x01 (node), or 0x00 (gateway) on a node that routes (`[[doip.route]]`), max sockets 1, open sockets 1, max data size 4 + the node's `[isotp] max_message` (524 at the default 520) | 0x4002, open sockets 0 or 1 |
-| 0x4003 diagnostic power mode | 0x4004: 0x01 ready | 0x4004 |
+| 0x4003 diagnostic power mode | 0x4004: 0x01 ready, or 0x00 not ready while the node's `[uds] ready` signal is 0 ([diagnostics.md](diagnostics.md)) | 0x4004 |
 | 0x0001..0x0003 identification | NACK 0x01 | the announcement (0xFF/0x00 version pattern accepted for these only) |
 | 0x8001 diagnostic message | as before (acks 0x8002/0x8003) | silence |
 | anything else | generic NACK 0x01 | silence |

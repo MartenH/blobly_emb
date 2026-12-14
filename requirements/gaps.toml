@@ -106,7 +106,6 @@ uncovered = [
 	"SYS-REQ-PWR-023",
 	"SYS-REQ-PWR-024",
 	"SYS-REQ-PWR-025",
-	"SYS-REQ-PWR-026",
 ]
 
 # Above QM (ASIL A-D) and not verified — uncovered, pending or failed.

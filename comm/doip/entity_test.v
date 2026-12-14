@@ -199,6 +199,24 @@ fn test_entity_status_and_power_mode_over_tcp() {
 	assert resp[3] == 0x00 && resp[8] == 0x04
 }
 
+fn never_ready() bool {
+	return false
+}
+
+// the ready seam answers the diagnostic power mode, over TCP and UDP alike (SYS-REQ-PWR-026)
+fn test_the_power_mode_follows_the_ready_seam() {
+	mut s := entity()
+	s.ready = never_ready
+	mut inb := [max_msg]u8{}
+	mut resp := [max_msg]u8{}
+	n := frame(&inb[0], 0x4003, []u8{})
+	assert s.feed(&inb[0], n, &resp[0], max_msg) == 9
+	assert resp[3] == 0x04 && resp[8] == 0x00 // not ready
+	eid := [u8(0x02), 0xAA, 0xBB, 0xCC, 0xDD, 0xEE]
+	assert s.udp_response(&inb[0], n, &eid[0], 0, &resp[0]) == 9
+	assert resp[3] == 0x04 && resp[8] == 0x00
+}
+
 fn test_entity_status_and_power_mode_over_udp() {
 	s := entity()
 	eid := [u8(0x02), 0xAA, 0xBB, 0xCC, 0xDD, 0xEE]

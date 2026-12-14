@@ -108,10 +108,11 @@ const ra_source_differs = u8(0x02) // this socket is already registered to anoth
 const ra_unsupported_type = u8(0x06) // an activation type this entity does not serve
 const ra_ok = u8(0x10)
 
-// entity status: node type "DoIP gateway" (it routes to nodes behind it) or "DoIP node"; power
-// mode "ready"
+// entity status: node type "DoIP gateway" (it routes to nodes behind it) or "DoIP node"; the
+// diagnostic power mode "ready" or "not ready"
 const node_type_gateway = u8(0x00)
 const node_type_node = u8(0x01)
+const power_not_ready = u8(0x00)
 const power_ready = u8(0x01)
 
 // diagnostic-message NACK codes
@@ -141,6 +142,9 @@ pub mut:
 	vin         [17]u8
 	uds         uds.Server // answers unless serve.answer is set
 	serve       Serve
+	// the diagnostic power mode (0x4003): false answers "not ready", while the vehicle's power
+	// mode does not allow diagnostics that change the node; nil answers "ready"
+	ready fn () bool = unsafe { nil }
 	// a diagnostic message to this address is a functional request (0 = default_functional_addr)
 	functional_addr u16
 	// assembly buffer: TCP chunks accumulate here until a message completes — msg_len(max_uds)
@@ -683,10 +687,10 @@ fn (s &Server) info_response(ptype u16, open int, resp &u8, at int) int {
 			return o + 7
 		}
 		else {
-			// diagnostic power mode: a running node is ready for diagnostics
+			// diagnostic power mode: a running node is ready unless its ready seam says not
 			o := put_header(resp, at, pt_power_resp, 1)
 			unsafe {
-				resp[o] = power_ready
+				resp[o] = if s.ready == nil || s.ready() { power_ready } else { power_not_ready }
 			}
 			return o + 1
 		}
