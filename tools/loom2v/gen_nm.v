@@ -24,9 +24,9 @@ mut:
 	// a signal an FB of this node sends: every NM instance is requested while it is not 0
 	// (or before its first publish), in place of the boot request
 	demand   string
-	// a node-internal signal the comm thread writes and FBs read: the remote nodes requesting
-	// [nm]'s network, a bit per node id (comm/nm requesters), ids 0..31 in its first field and
-	// 32..63 in its second
+	// a node-internal signal the comm thread writes and FBs read: the nodes requesting [nm]'s
+	// network, this node included while it requests it, a bit per node id (nm_can requesters), ids
+	// 0..31 in its first field and 32..63 in its second
 	requesters string
 	// a node-internal signal the comm thread writes and FBs read: [nm]'s network's wakes since
 	// start in its first field, the latest one's active waker in its second (comm/nm)
@@ -50,7 +50,7 @@ mut:
 	bus        string
 	pn         u64
 	request    bool = true
-	// a node-internal signal the comm thread writes and FBs read: the remote nodes requesting this
+	// a node-internal signal the comm thread writes and FBs read: the nodes requesting this
 	// instance's network, as [nm] requesters
 	requesters string
 	wakes      string // as [nm] wakes, for this instance's network
@@ -412,6 +412,22 @@ fn nm_requesters_pub(v string, name string, cells map[string]int, what string) [
 // n-th [[nm_bus]]'s).
 fn nm_demand_bit(i int) u32 {
 	return u32(1) << u32(i)
+}
+
+// nm_sig_consts: for a node with [nm] demand, `sig.nm_sleep_ms`, per NM instance in the demand's bit
+// order, repeat_ms + timeout_ms + wait_sleep_ms as the instance runs: the NM part of the sleep
+// bound an FB that asks for the networks judges them by (SYS-REQ-PWR-016). A fixed array, so the
+// const is a static initializer and never needs _vinit.
+fn nm_sig_consts(m Model) []string {
+	if !m.nm.on || m.nm.demand == '' {
+		return []string{}
+	}
+	mut v := ['u32(${m.nm.repeat_ms + m.nm.timeout_ms + m.nm.wait_ms})']
+	for b in m.nm.buses {
+		v << '${b.repeat_ms + b.timeout_ms + b.wait_ms}'
+	}
+	return ['', '// per NM instance, in [nm] demand\'s bit order: repeat_ms + timeout_ms + wait_sleep_ms (docs/nm.md)',
+		'pub const nm_sleep_ms = [${v.join(', ')}]!']
 }
 
 // nm_keep_field: the demand signal's `keep` field ('' when it has none) — a node-internal

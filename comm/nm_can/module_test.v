@@ -91,6 +91,29 @@ fn test_peer_traffic_holds_awake_echo_does_not() {
 	assert m.state() == .prepare_bus_sleep // echo ignored -> timed out
 }
 
+// requesters names this node while it requests the network, beside the remote nodes
+fn test_requesters_name_this_node_while_it_requests() {
+	mut m := mk()
+	m.on_peers(0, peer_frame(0x507))
+	assert m.requesters(0) == u64(1) << 0x07
+	m.request(0)
+	assert m.requesters(0) == u64(1) << 0x07 | u64(1) << 0x12
+	m.release()
+	m.hold(0, true)
+	assert m.requesters(0) & (u64(1) << 0x12) != 0, 'a hold'
+	m.hold(0, false)
+	assert m.requesters(0) == u64(1) << 0x07
+	mut anon := NmModule{}
+	anon.init(0, 0x500, 0, nm.Timings{
+		msg_cycle_us:  t_cycle
+		timeout_us:    t_timeout
+		repeat_us:     t_repeat
+		wait_sleep_us: t_wait
+	})
+	anon.request(0)
+	assert anon.requesters(0) == 0, 'no own bit without a node id'
+}
+
 // a peer frame wakes a sleeping node passively: it announces WITHOUT active-wakeup (REQ-NM-004).
 fn test_passive_wake() {
 	mut m := mk()

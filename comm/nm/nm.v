@@ -123,8 +123,9 @@ fn (mut n Nm) level(now u64, was bool, on bool) bool {
 	return on
 }
 
-// wanted: somebody on this node needs the bus.
-fn (n Nm) wanted() bool {
+// requesting reports whether somebody on this node needs the bus (a request, a hold, the demand or
+// its keep): exactly when this node's NM frames lack the ready-to-sleep bit.
+pub fn (n &Nm) requesting() bool {
 	return n.requested || n.held || n.demanded || n.kept
 }
 
@@ -188,26 +189,26 @@ pub fn (mut n Nm) tick(now u64) bool {
 		.repeat_message {
 			tx = n.tx_due(now)
 			if now - n.state_since_us >= n.cfg.repeat_us {
-				n.enter(if n.wanted() { State.normal_operation } else { State.ready_sleep },
+				n.enter(if n.requesting() { State.normal_operation } else { State.ready_sleep },
 					now)
 			}
 		}
 		.normal_operation {
 			tx = n.tx_due(now)
-			if !n.wanted() {
+			if !n.requesting() {
 				n.enter(.ready_sleep, now)
 			}
 		}
 		.ready_sleep {
 			// silent: kept awake only by others' NM traffic
-			if n.wanted() {
+			if n.requesting() {
 				n.enter(.normal_operation, now)
 			} else if now - n.last_activity_us >= n.cfg.timeout_us {
 				n.enter(.prepare_bus_sleep, now)
 			}
 		}
 		.prepare_bus_sleep {
-			if n.wanted() {
+			if n.requesting() {
 				n.enter(.repeat_message, now)
 			} else if now - n.state_since_us >= n.cfg.wait_sleep_us {
 				n.enter(.bus_sleep, now)

@@ -14,10 +14,6 @@ const net_edge = u32(2)
 // reason holds
 const remote_nid = u32(0x14)
 
-// the sleep bound of SYS-REQ-PWR-016 on both networks: repeat_ms + timeout_ms + wait_sleep_ms +
-// 1000 ms (200 + 3000 + 150 + 1000, system.toml's NM timings)
-const sleep_bound_ms = u32(4350)
-
 // PowerMaster: the car's power mode (docs/vehicle-power.md), decided by ecu/power and sent, with
 // the reasons held, on compute as PowerMode and on edge as PowerModeE; what the master asks of its
 // networks, NmDemand, which the node's NM reads; and both, with the compute nodes requesting
@@ -77,7 +73,7 @@ pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.Power
 		u64(inp.nm_heard_e.lo) | u64(inp.nm_heard_e.hi) << 32,
 		u64(0),
 		u64(0),
-	]!, sleep_bound_ms)
+	]!, [sig.nm_sleep_ms[0], sig.nm_sleep_ms[1], u32(0), 0]!)
 	out.keepers = sig.Keepers{
 		nodes: fb.keepers.named[0]
 	}

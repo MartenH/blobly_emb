@@ -4579,6 +4579,7 @@ fn main() {
 	// [[signal]] -> the model, then emit the `sig` module.
 	mut signals := emit_signals(m.sig_of, m.sig_names, ecu)
 	signals << param_sig_structs(m)
+	signals << nm_sig_consts(m)
 	routine_sig_header(m, mut signals)
 	signals << routine_sig_structs(m)
 

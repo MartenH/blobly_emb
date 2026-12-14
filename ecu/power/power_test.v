@@ -488,45 +488,66 @@ fn test_only_a_parked_mode_is_ready() {
 	assert !ready(.comfort) && !ready(.ignition) && !ready(.driving)
 }
 
+// system_full's NM timings on every network: 200 + 3000 + 150 ms, a bound of 4350 ms
+const nm_sleep = [u32(3350), 3350, 3350, 3350]!
+
 fn test_the_keepers_are_named_past_the_bound_after_the_release() {
 	mut k := Keepers{}
 	stuck := [u64(1) << 63, u64(1) << 0x13, 0, 0]!
-	k.note(0, 3, stuck, 4350) // both asked of
-	k.note(4349, 0, stuck, 4350)
+	k.note(0, 3, stuck, nm_sleep) // both asked of
+	k.note(20, 0, stuck, nm_sleep) // released: the bound counts from here
+	k.note(4369, 0, stuck, nm_sleep)
 	assert k.named == [u64(0), 0, 0, 0]!, 'within the bound nobody is named'
-	k.note(4350, 0, stuck, 4350)
+	k.note(4370, 0, stuck, nm_sleep)
 	assert k.named == stuck
-	k.note(4370, 0, [u64(1) << 63 | u64(1) << 0x12, u64(1) << 0x13, 0, 0]!, 4350)
+	k.note(4390, 0, [u64(1) << 63 | u64(1) << 0x12, u64(1) << 0x13, 0, 0]!, nm_sleep)
 	assert k.named[0] == u64(1) << 63 | u64(1) << 0x12, 'a node that joins while the network is requested'
 	// compute asked of again: its names stay, nothing more is added; edge is still judged
-	k.note(5000, 1, [u64(1), u64(1) << 0x13 | 1, 0, 0]!, 4350)
+	k.note(5000, 1, [u64(1), u64(1) << 0x13 | 1, 0, 0]!, nm_sleep)
 	assert k.named[0] == u64(1) << 63 | u64(1) << 0x12
 	assert k.named[1] == u64(1) << 0x13 | 1
 	// the next judgment of compute starts afresh
-	k.note(9349, 0, [u64(0), 0, 0, 0]!, 4350)
+	k.note(5020, 0, [u64(0), 0, 0, 0]!, nm_sleep)
+	k.note(9369, 0, [u64(0), 0, 0, 0]!, nm_sleep)
 	assert k.named[0] != 0
-	k.note(9350, 0, [u64(0), 0, 0, 0]!, 4350)
+	k.note(9370, 0, [u64(0), 0, 0, 0]!, nm_sleep)
 	assert k.named[0] == 0, 'a judgment with nobody requesting names nobody'
 }
 
 fn test_a_node_that_wakes_the_network_after_the_judgment_is_not_named() {
 	mut k := Keepers{}
-	k.note(0, 1, [u64(0), 0, 0, 0]!, 4350)
-	k.note(4350, 0, [u64(1) << 63, 0, 0, 0]!, 4350)
-	k.note(4370, 0, [u64(0), 0, 0, 0]!, 4350) // the stuck node let go and the network slept
-	k.note(90000, 0, [u64(1) << 0x13, 0, 0, 0]!, 4350) // a node wakes it the next morning
+	k.note(0, 1, [u64(0), 0, 0, 0]!, nm_sleep)
+	k.note(20, 0, [u64(1) << 63, 0, 0, 0]!, nm_sleep)
+	k.note(4370, 0, [u64(1) << 63, 0, 0, 0]!, nm_sleep)
+	k.note(4390, 0, [u64(0), 0, 0, 0]!, nm_sleep) // the stuck node let go and the network slept
+	k.note(90000, 0, [u64(1) << 0x13, 0, 0, 0]!, nm_sleep) // a node wakes it the next morning
 	assert k.named[0] == u64(1) << 63
 }
 
 fn test_a_network_held_for_a_reason_is_not_judged() {
 	mut k := Keepers{}
 	held := [u64(1) << 0x12, u64(1) << 0x13, 0, 0]!
-	k.note(0, 3, held, 4350)
-	k.note(60000, 1, held, 4350) // the charging reason holds compute
+	k.note(0, 3, held, nm_sleep)
+	k.note(20, 1, held, nm_sleep) // the charging reason holds compute
+	k.note(60000, 1, held, nm_sleep)
 	assert k.named[0] == 0, "the reason's node holds its network"
 	assert k.named[1] == u64(1) << 0x13, 'edge, held by no reason, is judged'
-	k.note(64349, 0, held, 4350)
+	k.note(60020, 0, held, nm_sleep) // the reason ends
+	k.note(64369, 0, held, nm_sleep)
 	assert k.named[0] == 0, 'the bound counts from the reason'
-	k.note(64350, 0, held, 4350)
+	k.note(64370, 0, held, nm_sleep)
+	assert k.named[0] == u64(1) << 0x12
+}
+
+fn test_each_network_is_judged_by_its_own_bound() {
+	mut k := Keepers{}
+	heard := [u64(1) << 0x12, u64(1) << 0x13, 0, 0]!
+	bounds := [u32(3350), 1350, 0, 0]!
+	k.note(0, 3, heard, bounds)
+	k.note(20, 0, heard, bounds)
+	k.note(2370, 0, heard, bounds)
+	assert k.named[0] == 0, 'compute within its 4350 ms'
+	assert k.named[1] == u64(1) << 0x13, 'edge past its 2350 ms'
+	k.note(4370, 0, heard, bounds)
 	assert k.named[0] == u64(1) << 0x12
 }
