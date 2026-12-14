@@ -317,8 +317,8 @@ local function status_until(want, ms, what)
     end
   until now_ms() - t0 > ms
   check.truthy(false, "PowerStatus never showed " .. what .. (last and string.format(
-    " (last: mode %d, reasons %d, demand %d, keep %d, compute 0x%X, edge 0x%X)", last.mode,
-    last.reasons, last.demand, last.keep, last.compute, last.edge) or size and string.format(
+    " (last: mode %d, reasons %d, demand %d, keep %d, compute 0x%X, edge 0x%X, wake 0x%04X)", last.mode,
+    last.reasons, last.demand, last.keep, last.compute, last.edge, last.wake) or size and string.format(
     " (heard a %d-byte PowerStatus, not 14: is sysnode's image current?)", size) or " (none heard)"))
 end
 local DOMAIN_NID, ZONE_A_NID = 0x12, 0x13
