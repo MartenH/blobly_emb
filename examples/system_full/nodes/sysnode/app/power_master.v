@@ -70,7 +70,9 @@ pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.Power
 		power.WakeSeen{},
 		power.WakeSeen{},
 	]!, remote_nid)
-	fb.keepers.note(fb.now, ask.request | ask.keep, seen.reasons, [
+	// every reason's node is on compute: domain charging, the connected unit, the diagnostic hold
+	held := if seen.reasons != 0 { net_compute } else { u32(0) }
+	fb.keepers.note(fb.now, ask.request | ask.keep | held, [
 		u64(inp.nm_heard.lo) | u64(inp.nm_heard.hi) << 32,
 		u64(inp.nm_heard_e.lo) | u64(inp.nm_heard_e.hi) << 32,
 		u64(0),

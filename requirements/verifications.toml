@@ -916,9 +916,10 @@ date = "2026-12-14"
 # The keepers (docs/vehicle-power.md, S11): sysnode flashed with the PowerMaster naming the nodes
 # still requesting a network it released past the sleep bound at DIDs 0x0111 and 0x0112 (domain and
 # zone_a as for power-remote-on-target-system-full), test/power_modes.lua 11/11. Read over DoIP in
-# the default session: the bench's workshop NM node (NID 0x3F) named on both networks 4.35 s after
-# the after-run ends; still named in Comfort after it lets go; nobody named once the next release
-# passes the bound. Run by the coding agent on the maintainer's bench.
+# the default session: nobody named after a release the ECUs follow; the bench's workshop NM node
+# (NID 0x3F) not named for waking both networks after that judgment, then named on both once it held
+# them past the next release by the bound (not before), and still named in Comfort. Run by the
+# coding agent on the maintainer's bench.
 # EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
 [[review]]
 id = "power-keepers-on-target-system-full"

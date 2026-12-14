@@ -395,14 +395,15 @@ wakes edge for it.
 - **Wakes:** nothing; the network never sleeps.
 - **Holds:** the stuck node. Its NM frames keep coming without the ready-to-sleep bit
   (`comm/nm/frame.v:58-60`), so it is named by its source id.
-- **End:** the power master names the keeper (SYS-REQ-PWR-020) and forces nothing (Q13 a). Once it
-  has asked nothing of a network and held no reason for the sleep bound (4350 ms, SYS-REQ-PWR-016),
-  it names every node then requesting that network, a bit per NM node id: DID 0x0111 for compute and
-  0x0112 for edge, each a big-endian u64, read in any session (`ecu/power` `Keepers`). The names stay
-  through the next unlock and are replaced when the next release passes the bound, so a tester reads
-  last night's keeper the morning after. While a reason is held nothing is named, since the reason's
-  node holds its network itself (table C); so while the charging reason holds compute, a node keeping
-  edge awake is not named either.
+- **End:** the power master names the keeper (SYS-REQ-PWR-020) and forces nothing (Q13 a). Once a
+  network has been neither asked of by the master nor held by a reason's node for the sleep bound
+  (4350 ms, SYS-REQ-PWR-016), it is judged: the nodes requesting it then, and any that join them
+  while it stays requested, are named, a bit per NM node id (`ecu/power` `Keepers`). DID 0x0111
+  holds compute's, 0x0112 edge's, each a big-endian u64, read in any session. The judgment ends at
+  the first moment nobody requests the network, so a node that wakes it later (the next unlock) is
+  not named. The names stay until the next judgment begins, so a tester reads last night's keeper
+  the morning after. Every reason's node is on compute (domain charging, the tcu, the master's
+  diagnostic hold), so a held reason keeps compute from being judged and not edge.
 - **Bench:** blobly_net simulating an NM node that never releases, as the bench projects' workshop
   node does (below).
 

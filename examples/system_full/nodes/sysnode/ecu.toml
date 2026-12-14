@@ -209,6 +209,10 @@ fields = { last = "u64" }
 # PowerReady: the power mode allows diagnostics that change the node (ParkedAwake, ParkedSleep).
 # The PowerMaster writes it; the comm thread reads it ([uds] ready): DoIP's diagnostic power mode
 # answers "not ready" and the programming handoff is refused while it is false (SYS-REQ-PWR-026).
+[[signal]]
+name   = "PowerReady"
+fields = { ready = "bool" }
+
 # Keepers, KeepersE: the PowerMaster's keepers of compute and edge (ecu/power Keepers), which
 # DIDs 0x0111 and 0x0112 read.
 [[signal]]
@@ -218,10 +222,6 @@ fields = { nodes = "u64" }
 [[signal]]
 name   = "KeepersE"
 fields = { nodes = "u64" }
-
-[[signal]]
-name   = "PowerReady"
-fields = { ready = "bool" }
 
 [[fb]]
 name   = "PowerMaster"

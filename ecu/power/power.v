@@ -452,33 +452,49 @@ fn (w WakeTaker) source(i int, word u32, remote_nid u32) Source {
 }
 
 // Keepers names the nodes that keep a network awake after the master released it (SYS-REQ-PWR-020).
-// Once the master has asked nothing of a network (no request, no keep) and held no reason for the
-// sleep bound (SYS-REQ-PWR-016), a judgment of that network begins: every node requesting it from
-// then on is named, until the master asks of it or holds a reason again. The names stay readable
-// after that, until the next judgment begins. While a reason is held nothing is judged, since the
-// reason's node holds its network itself (table C).
+// Once a network has been neither asked of by the master (no request, no keep) nor held by a
+// reason's node for the sleep bound (SYS-REQ-PWR-016), it is judged: the nodes requesting it then
+// are named, and any that join them while it stays requested. The judgment ends at the first
+// activation nobody requests it, so a node that wakes it later is not named. The names stay
+// readable until the next judgment begins.
 pub struct Keepers {
 mut:
-	quiet_at [4]u32 // when the master last asked of the network or held a reason
-	judging  [4]bool
+	quiet_at [4]u32 // when the network was last asked of or held
+	phase    [4]Phase
 pub mut:
 	named [4]u64 // per network, a bit per NM node id (0..63)
 }
 
-// note reads one activation at `now`: `asked` the networks the master's demand requests or keeps
-// (a bit each, as Nets numbers them), the reasons held, and per network the nodes whose NM frames
-// request it (`heard[i]` for bit i).
-pub fn (mut k Keepers) note(now u32, asked u32, reasons u32, heard [4]u64, bound_ms u32) {
+enum Phase as u8 {
+	waiting // for the bound
+	judging
+	judged
+}
+
+// note reads one activation at `now`: `kept` the networks the master's demand requests or keeps,
+// or a held reason's node holds (a bit each, as Nets numbers them), and per network the nodes whose
+// NM frames request it (`heard[i]` for bit i).
+pub fn (mut k Keepers) note(now u32, kept u32, heard [4]u64, bound_ms u32) {
 	for i in 0 .. heard.len {
-		if asked & (u32(1) << i) != 0 || reasons != 0 {
+		if kept & (u32(1) << i) != 0 {
 			k.quiet_at[i] = now
-			k.judging[i] = false
-		} else if now - k.quiet_at[i] >= bound_ms {
-			if !k.judging[i] {
-				k.judging[i] = true
-				k.named[i] = 0
+			k.phase[i] = .waiting
+			continue
+		}
+		match k.phase[i] {
+			.waiting {
+				if now - k.quiet_at[i] >= bound_ms {
+					k.named[i] = heard[i]
+					k.phase[i] = if heard[i] != 0 { Phase.judging } else { Phase.judged }
+				}
 			}
-			k.named[i] |= heard[i]
+			.judging {
+				if heard[i] == 0 {
+					k.phase[i] = .judged
+				}
+				k.named[i] |= heard[i]
+			}
+			.judged {}
 		}
 	}
 }

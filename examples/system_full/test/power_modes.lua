@@ -288,9 +288,11 @@ end)
 
 -- SYS-REQ-PWR-020: the nodes still requesting a network the master released are named at DID
 -- 0x0111 (compute) and 0x0112 (edge) once the release is older than the sleep bound (4350 ms), a
--- bit per NM node id, read as a big-endian u64. The workshop node (NID 0x3F) never releases, so it
--- is named on both. The names stay through the next unlock, and a judgment that finds nobody
--- clears them. Read in the default session, so the read holds nothing.
+-- bit per NM node id, read as a big-endian u64; the judgment ends once nobody requests the network.
+-- First a release the ECUs alone follow, which names nobody; then the workshop node (NID 0x3F)
+-- wakes both networks after that judgment, and is not named, and holds them through the next
+-- release, and is named, on both, only once the bound has passed. The names stay through the next
+-- unlock. Read in the default session, so the read holds nothing.
 local BOUND_MS = 4350
 local WORKSHOP, NOBODY = "80 00 00 00 00 00 00 00", "00 00 00 00 00 00 00 00"
 local function hex(d)
@@ -303,27 +305,41 @@ local function keepers()
   if not ok then error(c, 0) end
   return hex(c) .. " / " .. hex(e)
 end
+local function both(k) return k .. " / " .. k end
 -- waits about `ms` for both networks' keepers to read `want`
 local function keepers_become(want, ms, what)
   local t0, k = now_ms(), nil
   repeat
     k = keepers()
-    if k == want .. " / " .. want then return end
-    sleep_ms(500)
+    if k == both(want) then return end
+    sleep_ms(250)
   until now_ms() - t0 > ms
-  check.equal(k, want .. " / " .. want, "the keepers of compute / edge: " .. what)
+  check.equal(k, both(want), "the keepers of compute / edge: " .. what)
 end
 test("a node that keeps a network awake past the sleep bound is named", function()
   park()
-  keepers_become(WORKSHOP, BOUND_MS + 2000, "the workshop node")
   nm.listen(CH); nm.listen("edge")
   local ok, err = pcall(function()
     let_go()
     request(OPEN); becomes(COMFORT, 500)
-    check.equal(keepers(), WORKSHOP .. " / " .. WORKSHOP, "the keepers in Comfort")
     request(LOCK)
     nm.expect_asleep(CH, AFTER_RUN_MS + 4000); nm.expect_asleep("edge", 4000)
-    keepers_become(NOBODY, BOUND_MS + 2000, "nobody")
+    keepers_become(NOBODY, BOUND_MS + 2000, "a release the ECUs follow")
+    -- woken after the judgment: not named
+    nm.request(CH); nm.request("edge")
+    nm.expect_state(CH, "awake", KEEPERS_MS); nm.expect_state("edge", "awake", KEEPERS_MS)
+    check.equal(keepers(), both(NOBODY), "the keepers once the workshop node woke both")
+    -- held through the next release: named once the bound has passed
+    request(OPEN); becomes(COMFORT, 500)
+    request(LOCK); becomes(AWAKE, 500); becomes(SLEEP, AFTER_RUN_MS + 1000)
+    local released = now_ms()
+    check.equal(keepers(), both(NOBODY), "the keepers within the bound")
+    keepers_become(WORKSHOP, BOUND_MS + 2000, "the workshop node")
+    check.truthy(now_ms() - released >= BOUND_MS - 1000,
+      string.format("named %.0f ms after ParkedSleep was seen, not past the bound", now_ms() - released))
+    request(OPEN); becomes(COMFORT, 500)
+    check.equal(keepers(), both(WORKSHOP), "the keepers in Comfort")
+    request(LOCK); becomes(AWAKE, 500)
   end)
   pcall(nm.request, CH); pcall(nm.request, "edge")
   if not ok then error(err, 0) end
