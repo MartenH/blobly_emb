@@ -58,7 +58,7 @@ security level its row names (unlocked by 0x27, or by 0x29 on an authenticating 
 | Feature | Host bridge | ThreadX target |
 |---|---|---|
 | The server: sessions, gating, constant DIDs, functional requests | yes | yes |
-| Live DIDs (an integer or bool value, never a float) | any such signal | only a signal this node transmits on CAN from an owner FB, or a value an FB on a generated satellite core writes; at most 32 bits |
+| Live DIDs (an integer or bool value, never a float) | any such signal | a signal this node transmits on CAN from an owner FB, or a value an FB on a generated satellite core writes, at most 32 bits; or a node-internal signal FBs of one owner thread write, at most 64 |
 | 0x27 key | blobly_net's reference key | the board's `diag_sa_key_ok` (no default is linked), or the reference key by name for a bench (`security_key = "reference"`); seed from the board's TRNG |
 | 0x29 keys | `auth_keys`; the challenge from the reference generator | `auth_keys`; the challenge from the board's TRNG; a 16 KB comm stack for the verifier |
 | 0x11 | returns the diagnostic state to power-on | resets the MCU once the answer is on the wire |
@@ -938,8 +938,8 @@ param_status = true                         # one byte per parameter: 0 default,
 - responsePending (0x78) for anything but a routine.
 
 **Not built yet**:
-- live DIDs on a target's inputs (a live DID there reads only what the node transmits, or a
-  satellite's value);
+- live DIDs on a target's inputs (a live DID there reads only what the node transmits, a
+  satellite's value, or a node-internal signal one owner thread writes);
 - an operation-cycle signal on a target;
 - faults in a multi-thread partition or a hand-written satellite;
 - parameters on the host bridge, and a coding record behind one DID;

@@ -20,12 +20,15 @@ const remote_nid = u32(0x14)
 // compute, as PowerStatus on tel. Its clock is its own activations, one per
 // 20 ms. Its inputs are the bench stand-in's requests, PowerInput, the compute nodes that
 // request the network, NmHeard, and the passes its diagnostic server has been engaged, DiagEngaged.
+// From its networks' wakes, NmWoke and NmWokeE, it keeps the wake record, WakeRecord.
 pub struct PowerMaster {
 pub mut:
 	m       power.Master
 	bench   power.StandIn
 	now     u32
 	engaged u32 // DiagEngaged as last read
+	asked   u32 // the networks the last activation's demand requested
+	wakes   power.WakeTaker
 }
 
 pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.PowerMasterOut) {
@@ -52,6 +55,18 @@ pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.Power
 		charging: net_compute // domain's
 		wake_ms:  1000
 	})
+	// a wake seen now was made by what the comm thread read of the last demand
+	asked := fb.asked | ask.request
+	fb.asked = ask.request
+	fb.wakes.take(fb.now, [
+		power.WakeSeen{inp.nm_woke.count, inp.nm_woke.waker, fb.m.own_source(asked & net_compute != 0, seen.reasons)},
+		power.WakeSeen{inp.nm_woke_e.count, inp.nm_woke_e.waker, fb.m.own_source(asked & net_edge != 0, seen.reasons)},
+		power.WakeSeen{},
+		power.WakeSeen{},
+	]!, remote_nid)
+	out.wake_record = sig.WakeRecord{
+		last: fb.wakes.log.word
+	}
 	out.power_mode = sig.PowerMode{
 		state: power.word(mode, seen.reasons)
 	}

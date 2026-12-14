@@ -302,3 +302,145 @@ pub fn (mut s StandIn) take(v u32) Inputs {
 		reasons:      s.reasons
 	}
 }
+
+// Source is a wake's source as the wake record names it (SYS-REQ-PWR-018): a row of table A, or
+// a wake the master holds no reason for. 4 is kept for the timer (A3) once it exists.
+pub enum Source as u8 {
+	none        = 0 // an empty record
+	power_on    = 1 // A0
+	access      = 2 // A1
+	remote      = 3 // A2: the connected unit
+	diagnostics = 5 // A4, A5
+	charging    = 6 // A6
+	network     = 7 // another node woke the network, for no reason the master holds
+	node        = 8 // this node woke it, for no reason the master holds (its shell's `nm req`, or a diagnostic exchange that opens no session)
+}
+
+// a waker word as an NM instance publishes it (comm/nm `woken_by`): bits 0..7 a node id, with
+// `waker_own` when this node woke the network, `waker_named` when that node's NM frame carried the
+// active wake-up bit, neither while no frame has
+pub const waker_own = u32(0x100)
+pub const waker_named = u32(0x200)
+
+// own_source is the source of a wake this node made of one of the master's networks, named as
+// the master sees it: `demanded` when the master's demand requested that network, and the reasons
+// held. A demand wakes for the power-on, the mode or the charging reason; anything else this node
+// woke is its diagnostic hold, while the diagnostics reason is held, else no reason the master holds.
+pub fn (m Master) own_source(demanded bool, reasons u32) Source {
+	if demanded {
+		if m.boot {
+			return .power_on
+		}
+		if m.mode == .comfort || m.mode == .ignition || m.mode == .driving {
+			return .access
+		}
+		if reasons & reason_charging != 0 {
+			return .charging
+		}
+	}
+	return if reasons & reason_diagnostics != 0 { Source.diagnostics } else { Source.node }
+}
+
+// WakeLog is the master's last four wakes (SYS-REQ-PWR-018, 019), newest in the top 16 bits, a
+// record each: the networks woken in bits 12..15 (as Nets numbers them), the source in bits 8..11
+// and the active waker's NM node id in bits 0..7 (0 when no NM frame of the wake carried the active
+// wake-up bit). Read as a big-endian u64, the newest record is its first two bytes.
+pub struct WakeLog {
+pub mut:
+	word u64
+}
+
+// note records a wake of the networks `nets` from `s`, woken by `waker`.
+pub fn (mut l WakeLog) note(nets u32, s Source, waker u32) {
+	r := u64(nets & 0xF) << 12 | u64(u32(s) & 0xF) << 8 | u64(waker & 0xFF)
+	l.word = l.word >> 16 | r << 48
+}
+
+// waker_wait_ms is how long a wake the master has seen waits for an NM frame to name its active
+// waker before it is recorded with none: an NM message cycle
+pub const waker_wait_ms = u32(1000)
+
+// WakeSeen is one of the master's networks as its NM published it: its wake count, the latest
+// wake's waker word, and the source the master would name a wake this node made of it now
+// (`own_source`).
+pub struct WakeSeen {
+pub:
+	count u32
+	waker u32
+	own   Source
+}
+
+// a wake seen and not yet recorded: its source were this node its waker, and when it was seen
+struct Pending {
+	on  bool
+	own Source
+	at  u32
+}
+
+// WakeTaker turns the wake counts the master reads into its wake record. A network whose count
+// moved is pending, with the source named as it was seen; the pending wakes are recorded once an
+// activation sees no count move (so wakes of one comm pass read in two activations are one) and
+// each has a named waker, or `waker_wait_ms` has passed. Those with one waker and source are one
+// record; records go in the order their wakes were seen, in network order within an activation.
+pub struct WakeTaker {
+mut:
+	counts [4]u32
+	pend   [4]Pending
+pub mut:
+	log WakeLog
+}
+
+// take reads the networks at `now` (bit i of a record's networks is seen[i], a network the master
+// does not have left zero); `remote_nid` is the connected unit's NM node id, whose wake is the
+// remote source.
+pub fn (mut w WakeTaker) take(now u32, seen [4]WakeSeen, remote_nid u32) {
+	mut moved := false
+	for i in 0 .. seen.len {
+		if seen[i].count != w.counts[i] {
+			w.counts[i] = seen[i].count
+			if !w.pend[i].on {
+				w.pend[i] = Pending{true, seen[i].own, now}
+			}
+			moved = true
+		}
+	}
+	if moved {
+		return
+	}
+	for i in 0 .. seen.len {
+		if w.pend[i].on && seen[i].waker == 0 && now - w.pend[i].at < waker_wait_ms {
+			return
+		}
+	}
+	for {
+		mut first := -1
+		for i in 0 .. seen.len {
+			if w.pend[i].on && (first < 0 || w.pend[i].at < w.pend[first].at) {
+				first = i
+			}
+		}
+		if first < 0 {
+			return
+		}
+		by := seen[first].waker
+		src := w.source(first, by, remote_nid)
+		mut woken := u32(0)
+		for i in 0 .. seen.len {
+			if w.pend[i].on && seen[i].waker == by && w.source(i, by, remote_nid) == src {
+				woken |= u32(1) << i
+				w.pend[i] = Pending{}
+			}
+		}
+		w.log.note(woken, src, by)
+	}
+}
+
+fn (w WakeTaker) source(i int, word u32, remote_nid u32) Source {
+	return if word & waker_own != 0 {
+		w.pend[i].own
+	} else if word == waker_named | remote_nid {
+		Source.remote
+	} else {
+		Source.network
+	}
+}

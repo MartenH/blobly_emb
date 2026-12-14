@@ -117,8 +117,9 @@ fn test_the_comm_thread_serves_the_connection_in_order() {
 	assert glue.contains('if nm_up && g_diag.server.tx_enabled() && t1 - last_tx_workload >= u64(100000) && ch.tx_ready() {'), glue
 }
 
-// a live DID reads what the node transmits, from the cell the comm thread already reads; an input's
-// cell is its FB's (one reader per cell) and an internal signal has no cell on the comm thread
+// a live DID reads what the node transmits, from the cell the comm thread already reads, or a
+// node-internal signal FBs of one owner thread write, from a cell of its own; an input's cell is its
+// FB's (one reader per cell)
 fn test_a_live_did_reads_only_the_nodes_own_outputs() {
 	live := '
 [[did]]
@@ -130,11 +131,31 @@ signal = "Workload"
 	assert glue.contains('fn diag_refresh_diag(mut srv uds.Server) {')
 	assert glue.contains('g_diag.refresh = diag_refresh_diag')
 	assert glue.contains('C.ioc_get(0, &v_1, &v_1_b) // Workload')
-	for sig in ['Command', 'LoadCmd'] {
-		c2, o2, _ := generate('live_${sig}', diag_conn + live.replace('Workload', sig))
-		assert c2 != 0, 'loom2v accepted a live DID on ${sig}'
-		assert o2.contains('reads only what this node TRANSMITS'), o2
-	}
+	c2, o2, _ := generate('live_Command', diag_conn + live.replace('Workload', 'Command'))
+	assert c2 != 0, 'loom2v accepted a live DID on an input'
+	assert o2.contains('reads only what this node TRANSMITS'), o2
+	c3, o3, g3 := generate('live_LoadCmd', diag_conn + live.replace('Workload', 'LoadCmd'))
+	assert c3 == 0, o3
+	assert g3.contains('C.ioc_get(2, &v_1, &v_1_b) // LoadCmd'), g3
+	assert g3.contains('C.ioc_pub(2, u32(outp.load_cmd.iters), u32(0)) // [[did]]: the comm thread reads it'), g3
+}
+
+// a node-internal signal's cell carries both its words, so a 64-bit one is a live DID on the target
+fn test_a_live_did_reads_a_wide_internal_signal_from_both_words() {
+	field := 'fields = { iters = "u32" }'
+	code, out, glue := generate_edited('wide_internal', fn [field] (src string) string {
+		assert src.contains(field), 'the fixture LoadCmd changed shape — update this test'
+		return src.replace(field, 'fields = { iters = "u64" }')
+	}, diag_conn + '
+[[did]]
+id     = 0xF1A0
+signal = "LoadCmd"
+')
+	assert code == 0, out
+	assert glue.contains('u32(outp.load_cmd.iters), u32(outp.load_cmd.iters >> 32)) // [[did]]'), glue
+	assert glue.contains('v_1_w := u64(v_1_b) << 32 | u64(v_1) // low word, then high'), glue
+	assert glue.contains('srv.dids[1].data[0] = u8(v_1_w >> 56)'), glue
+	assert glue.contains('srv.dids[1].len = 8'), glue
 }
 
 // 0x27 on the target: the levels a DID gate names, the [uds] limits, the board's TRNG seed

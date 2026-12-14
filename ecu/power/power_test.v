@@ -386,3 +386,98 @@ fn test_the_stand_in_plug_is_the_charging_reason_until_pulled() {
 	assert m.step(900020, s.take(bench(2, .pull)), t) == .parked_awake
 	assert m.step(905020, s.take(bench(2, .pull)), t) == .parked_sleep
 }
+
+// a wake this node made is named by the master's demand and the reasons it holds
+// (SYS-REQ-PWR-018)
+fn test_an_own_wake_is_named_by_the_demand_and_the_reasons() {
+	mut m := Master{}
+	m.step(0, Inputs{}, t)
+	m.demand(0, 0, nets)
+	assert m.own_source(true, 0) == .power_on
+	assert m.own_source(false, 0) == .node // the shell's request in the power-on window
+	m.demand(2000, 0, nets) // past the wake time
+	assert m.own_source(true, reason_charging) == .charging
+	assert m.own_source(true, reason_charging | reason_diagnostics) == .charging
+	assert m.own_source(false, reason_charging) == .node // a network the charging reason does not request
+	assert m.own_source(false, reason_charging | reason_diagnostics) == .diagnostics
+	assert m.own_source(true, reason_remote) == .node
+	m.mode = .comfort
+	assert m.own_source(true, reason_charging) == .access
+}
+
+fn own(c u32, s Source) WakeSeen {
+	return WakeSeen{c, waker_own | 0x11, s}
+}
+
+// seen is the master's networks, the rest left zero
+fn seen(a ...WakeSeen) [4]WakeSeen {
+	mut r := [4]WakeSeen{}
+	for i, x in a {
+		r[i] = x
+	}
+	return r
+}
+
+fn named(c u32, nid u32) WakeSeen {
+	return WakeSeen{c, waker_named | nid, .node}
+}
+
+// a wake is recorded once no count moves and its waker is named: wakes read in two activations
+// are one record, another node's is remote or network by its waker (SYS-REQ-PWR-018)
+fn test_the_taker_records_a_wake_once_it_is_whole() {
+	mut w := WakeTaker{}
+	w.take(0, seen(own(0, .node), own(0, .node)), 0x14)
+	assert w.log.word == 0
+	w.take(20, seen(own(0, .access), own(1, .access)), 0x14) // edge's count read before compute's moved
+	w.take(40, seen(own(1, .access), own(1, .access)), 0x14)
+	assert w.log.word == 0
+	w.take(60, seen(own(1, .access), own(1, .access)), 0x14)
+	assert w.log.word == u64(0x3211) << 48
+	w.take(80, seen(named(2, 0x14), own(1, .node)), 0x14)
+	w.take(100, seen(named(2, 0x14), own(1, .node)), 0x14)
+	assert w.log.word >> 48 == 0x1314
+	w.take(120, seen(named(3, 0x00), own(1, .node)), 0x14)
+	w.take(140, seen(named(3, 0x00), own(1, .node)), 0x14)
+	assert w.log.word >> 48 == 0x1700 // NM node 0 is not the connected unit
+}
+
+// a wake waits for an NM frame to name its waker, and is recorded with none once it has waited
+// an NM message cycle
+fn test_the_taker_waits_for_the_waker() {
+	mut w := WakeTaker{}
+	w.take(0, seen(WakeSeen{1, 0, .node}), 0x14)
+	w.take(20, seen(WakeSeen{1, 0, .node}), 0x14)
+	assert w.log.word == 0
+	w.take(40, seen(named(1, 0x14)), 0x14) // the active waker's frame came after the one that woke it
+	assert w.log.word >> 48 == 0x1314
+	w.take(60, seen(WakeSeen{2, 0, .node}), 0x14)
+	w.take(60 + waker_wait_ms - 20, seen(WakeSeen{2, 0, .node}), 0x14)
+	assert w.log.word >> 48 == 0x1314
+	w.take(60 + waker_wait_ms, seen(WakeSeen{2, 0, .node}), 0x14)
+	assert w.log.word >> 48 == 0x1700
+}
+
+// wakes are recorded in the order they were seen, one record per waker and source
+fn test_the_taker_keeps_the_order_and_splits_by_source() {
+	mut w := WakeTaker{}
+	w.take(0, seen(WakeSeen{0, 0, .node}, WakeSeen{1, 0, .node}), 0x14) // edge woke first
+	w.take(20, seen(WakeSeen{1, 0, .node}, WakeSeen{1, 0, .node}), 0x14)
+	w.take(40, seen(named(1, 0x14), named(1, 0x13)), 0x14)
+	assert w.log.word >> 32 == 0x1314_2713 // compute's, newest, then edge's
+	w.take(60, seen(own(2, .charging), own(2, .node)), 0x14)
+	w.take(80, seen(own(2, .charging), own(2, .node)), 0x14)
+	assert w.log.word >> 32 == 0x2811_1611
+}
+
+// the log keeps the last four wakes, newest first (SYS-REQ-PWR-019)
+fn test_the_wake_log_keeps_the_last_four() {
+	mut l := WakeLog{}
+	l.note(3, .power_on, 0x11)
+	assert l.word == u64(0x3111) << 48
+	l.note(1, .remote, 0x14)
+	l.note(2, .network, 0)
+	l.note(1, .diagnostics, 0x11)
+	assert l.word == 0x1511_2700_1314_3111
+	l.note(3, .access, 0x11)
+	assert l.word == 0x3211_1511_2700_1314
+}

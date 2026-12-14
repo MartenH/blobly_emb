@@ -1,7 +1,7 @@
 module main
 
 // CommPub: a node-internal signal the comm thread writes for the FBs of its core that read it —
-// [nm] or a [[nm_bus]]'s requesters, or [uds] engaged, two u32 fields each.
+// [nm] or a [[nm_bus]]'s requesters or wakes, or [uds] engaged, two u32 fields each.
 struct CommPub {
 	section string
 	key     string
@@ -11,6 +11,7 @@ struct CommPub {
 }
 
 const nm_req_fields = 'two u32 fields (node ids 0..31, then 32..63)'
+const nm_wake_fields = "two u32 fields (the network's wakes, counted, then the latest one's active waker)"
 
 // comm_pubs: the node's signals the comm thread writes for its FBs.
 fn comm_pubs(m Model) []CommPub {
@@ -18,9 +19,15 @@ fn comm_pubs(m Model) []CommPub {
 	if m.nm.requesters != '' {
 		r << CommPub{'nm', 'requesters', m.nm.requesters, 2, nm_req_fields}
 	}
+	if m.nm.wakes != '' {
+		r << CommPub{'nm', 'wakes', m.nm.wakes, 2, nm_wake_fields}
+	}
 	for b in m.nm.buses {
 		if b.requesters != '' {
 			r << CommPub{'nm_bus "${b.bus}"', 'requesters', b.requesters, 2, nm_req_fields}
+		}
+		if b.wakes != '' {
+			r << CommPub{'nm_bus "${b.bus}"', 'wakes', b.wakes, 2, nm_wake_fields}
 		}
 	}
 	if m.uds.engaged != '' {

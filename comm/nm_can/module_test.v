@@ -99,6 +99,16 @@ fn test_passive_wake() {
 	assert m.state() == .repeat_message
 	assert m.produce(5000, mut f)
 	assert f.data[1] & nm.cbv_active_wakeup == 0 // woken by the bus, not by us
+	n, by := m.wakes()
+	assert n == 1 && by == 0 // the peer's frame did not carry the active wake-up bit
+}
+
+// the wakes and their waker, this node's id when it woke the network
+fn test_wakes_name_their_waker() {
+	mut m := mk()
+	m.request(0)
+	n, by := m.wakes()
+	assert n == 1 && by == nm.waker_own | 0x12
 }
 
 // the power demand wakes the module and, dropped, lets it go to ready_sleep

@@ -8,10 +8,10 @@ module main
 import toml
 import comm.nm_can
 
-const nm_config_keys = ['enabled', 'bus', 'node', 'pn', 'request', 'demand', 'requesters', 'msg_cycle_ms',
+const nm_config_keys = ['enabled', 'bus', 'node', 'pn', 'request', 'demand', 'requesters', 'wakes', 'msg_cycle_ms',
 	'timeout_ms', 'repeat_ms', 'wait_sleep_ms']
 
-const nm_bus_keys = ['bus', 'pn', 'request', 'requesters', 'msg_cycle_ms', 'timeout_ms', 'repeat_ms',
+const nm_bus_keys = ['bus', 'pn', 'request', 'requesters', 'wakes', 'msg_cycle_ms', 'timeout_ms', 'repeat_ms',
 	'wait_sleep_ms', 'alive', 'peers']
 
 struct NmCfg {
@@ -28,6 +28,9 @@ mut:
 	// [nm]'s network, a bit per node id (comm/nm requesters), ids 0..31 in its first field and
 	// 32..63 in its second
 	requesters string
+	// a node-internal signal the comm thread writes and FBs read: [nm]'s network's wakes since
+	// start in its first field, the latest one's active waker in its second (comm/nm)
+	wakes    string
 	alive_id u32
 	peers_lo u32 = 0x500
 	peers_hi u32 = 0x53F
@@ -50,6 +53,7 @@ mut:
 	// a node-internal signal the comm thread writes and FBs read: the remote nodes requesting this
 	// instance's network, as [nm] requesters
 	requesters string
+	wakes      string // as [nm] wakes, for this instance's network
 	alive_id   u32
 	peers_lo   u32 = 0x500
 	peers_hi   u32 = 0x53F
@@ -84,6 +88,7 @@ fn parse_nm_buses(doc toml.Doc, prim NmCfg) []NmBusCfg {
 			pn:         u64((sm['pn'] or { toml.Any(0) }).int())
 			request:    (sm['request'] or { toml.Any(true) }).bool()
 			requesters: (sm['requesters'] or { toml.Any('') }).string()
+			wakes:      (sm['wakes'] or { toml.Any('') }).string()
 			cycle_ms:   u32((sm['msg_cycle_ms'] or { toml.Any(100) }).int())
 			timeout_ms: u32((sm['timeout_ms'] or { toml.Any(300) }).int())
 			repeat_ms:  u32((sm['repeat_ms'] or { toml.Any(200) }).int())
@@ -210,6 +215,7 @@ fn parse_nm_primary(doc toml.Doc, dbc string) NmCfg {
 	}
 	t.on = (sm['enabled'] or { toml.Any(true) }).bool()
 	t.requesters = (sm['requesters'] or { toml.Any('') }).string()
+	t.wakes = (sm['wakes'] or { toml.Any('') }).string()
 	if !t.on {
 		return t
 	}
@@ -343,8 +349,8 @@ fn nm_gate(m Model) string {
 	return ''
 }
 
-// nm_produce_drain: each instance's demand and holds, then its frames out, and its requesters to
-// their signal's cell in `cells` (none without one). `demand_cell` is the IOC cell of [nm] demand's signal: its value requests an instance by that instance's bit (bit 0
+// nm_produce_drain: each instance's demand and holds, then its frames out, and its requesters and
+// wakes to their signals' cells in `cells` (none without one). `demand_cell` is the IOC cell of [nm] demand's signal: its value requests an instance by that instance's bit (bit 0
 // [nm]'s, bit n the n-th [[nm_bus]]'s), and its `keep` field, when it has one, keeps one that is up.
 fn nm_produce_drain(m Model, demand_cell int, cells map[string]int) []string {
 	if !m.nm.on {
@@ -368,6 +374,7 @@ fn nm_produce_drain(m Model, demand_cell int, cells map[string]int) []string {
 	g << '\t\t\tch.send(nm_txf)'
 	g << '\t\t}'
 	g << nm_requesters_pub('g_nm', m.nm.requesters, cells, '[nm]')
+	g << nm_wakes_pub('g_nm', m.nm.wakes, cells, '[nm]')
 	for i, b in m.nm.buses {
 		v := nm_var(b)
 		ch := gw_var(b.bus, m.telem.bus)
@@ -385,6 +392,7 @@ fn nm_produce_drain(m Model, demand_cell int, cells map[string]int) []string {
 		g << '\t\t\t${ch}.send(nm_txf)'
 		g << '\t\t}'
 		g << nm_requesters_pub(v, b.requesters, cells, '[[nm_bus]] ${b.bus}')
+		g << nm_wakes_pub(v, b.wakes, cells, '[[nm_bus]] ${b.bus}')
 	}
 	return g
 }
@@ -543,4 +551,15 @@ fn nm_shell_register(m Model) []string {
 		return []string{}
 	}
 	return ["\tg_sh.register('nm', 'NM state; nm req|rel', shell_nm_cmd)"]
+}
+
+// nm_wakes_pub: instance `v`'s wakes and their waker into `name`'s cell, nothing without one.
+fn nm_wakes_pub(v string, name string, cells map[string]int, what string) []string {
+	if name == '' {
+		return []string{}
+	}
+	cell := cells[name] or { return []string{} }
+	w := '${v.all_after('g_')}_wk'
+	return ['\t\t${w}, ${w}_by := ${v}.wakes()',
+		'\t\tC.ioc_pub(${cell}, ${w}, ${w}_by) // ${what} wakes: ${name}']
 }

@@ -825,12 +825,14 @@ fn validate_diag_live_dids(m Model, tx_cells map[string]bool) {
 		if d.signal !in tx_cells && d.signal !in m.xcore_xw_off {
 			panic('loom2v: [target] kind="threadx": [[did]] 0x${d.id.hex()} reads signal "${d.signal}", ' +
 				'but on the target a live DID reads only what this node TRANSMITS on CAN from an owner FB, ' +
-				'or what an FB on a generated satellite writes (its IOC cell is the comm thread\'s to read; ' +
-				'an input\'s cell is its FB\'s, and a cell has one reader)')
+				'a node-internal signal FBs of one owner thread write, or what an FB on a generated ' +
+				'satellite writes (its IOC cell is the comm thread\'s to read; an input\'s cell is its ' +
+				'FB\'s, and a cell has one reader)')
 		}
-		// the cell carries one 32-bit word (the lean encode's), so a wider value has no home in it
+		// a transmitted signal's cell carries one 32-bit word (the lean encode's), so a wider value
+		// has no home in it; a node-internal signal's carries two
 		vt := (m.sig_of[d.signal] or { SigInfo{} }).val_type
-		if (did_value_width(vt) or { 0 }) > 4 {
+		if (did_value_width(vt) or { 0 }) > 4 && d.signal !in m.did_cells {
 			panic('loom2v: [target] kind="threadx": [[did]] 0x${d.id.hex()} reads "${d.signal}", a ${vt}, but ' +
 				'its IOC cell on the target carries 32 bits — a live DID there is at most 32 bits wide')
 		}
@@ -869,7 +871,12 @@ fn diag_target_fns(m Model, ioc_idx map[string]int) []string {
 			continue
 		}
 		g << '\tC.ioc_get(${cell}, &${v}, &${v}_b) // ${did.signal}'
-		g << did_encode_lines(idx, if si.val_type == 'bool' { '${v} != 0' } else { v }, si.val_type, '\t')
+		mut val := if si.val_type == 'bool' { '${v} != 0' } else { v }
+		if (did_value_width(si.val_type) or { 0 }) > 4 {
+			g << '\t${v}_w := u64(${v}_b) << 32 | u64(${v}) // low word, then high'
+			val = '${v}_w'
+		}
+		g << did_encode_lines(idx, val, si.val_type, '\t')
 	}
 	g << '}'
 	return g

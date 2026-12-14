@@ -1673,6 +1673,9 @@ mut:
 	fb_reads    map[string]int      // signal -> how many FB handlers read it
 	fb_reads_owner map[string]int   // signal -> how many FBs on THIS image read it (owner cells are for them)
 	nm_demand_owned bool // the [nm] demand is written on one owner thread and on no satellite (gen_nm.v)
+	// the node-internal signals a live [[did]] reads that one owner thread writes: on the target a
+	// cell the comm thread reads, its value in both words (low, then high)
+	did_cells map[string]bool
 	fb_reads_by map[string][]string // fb -> the signals its handlers read
 }
 
@@ -1937,6 +1940,13 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		fb_reads_owner: fb_reads_owner(fb_rws, part)
 	}
 	m.nm_demand_owned = one_owner_thread_writes(fb_rws, part, m.nm.demand)
+	for d in m.dids {
+		si := m.sig_of[d.signal] or { continue }
+		if si.local && !si.remote && si.persist == '' && d.signal != m.nm.demand
+			&& one_owner_thread_writes(fb_rws, part, d.signal) {
+			m.did_cells[d.signal] = true
+		}
+	}
 	for pb in comm_pubs(m) {
 		if rr := comm_pub_refusal(m, pb, fb_rws, part) {
 			panic(rr)
@@ -4148,6 +4158,14 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 								glue << '\tC.ioc_pub(${idx}, ${nm_demand_word(si, wn, si.val_field)}, ${nm_demand_word(si, wn, nm_keep_field(si))}) // [nm] demand'
 							}
 						}
+						if image_part == '' && wn in m.did_cells {
+							if idx := ioc_idx[wn] {
+								v := 'outp.${snake(wn)}.${snake(si.val_field)}'
+								lo := if si.val_type == 'bool' { 'if ${v} { u32(1) } else { u32(0) }' } else { 'u32(${v})' }
+								hi := if (did_value_width(si.val_type) or { 0 }) > 4 { 'u32(${v} >> 32)' } else { 'u32(0)' }
+								glue << '\tC.ioc_pub(${idx}, ${lo}, ${hi}) // [[did]]: the comm thread reads it'
+							}
+						}
 						if image_part == '' && wn in m.xdown_off {
 							glue << '\txdown_pub_${snake(wn)}(outp.${snake(wn)}) // and to the satellite readers'
 						}
@@ -4998,6 +5016,13 @@ fn main() {
 				}
 			}
 		}
+		// a live DID's node-internal signal: a cell the owner FB publishes and the comm thread reads
+		for name, _ in m.did_cells {
+			if name !in ioc_idx {
+				ioc_idx[name] = ioc_idx.len
+				tx_cells[name] = true
+			}
+		}
 		validate_diag_live_dids(m, tx_cells)
 		// [nm] demand on a node-internal signal an FB on this core writes: a cell for the demand
 		if dsi := m.sig_of[m.nm.demand] {
@@ -5007,7 +5032,7 @@ fn main() {
 				tx_cells[m.nm.demand] = true
 			}
 		}
-		// [nm] requesters, [uds] engaged: a cell each the comm thread writes for the FBs that read it
+		// [nm] requesters and wakes, [uds] engaged: a cell each the comm thread writes for the FBs that read it
 		for pb in comm_pubs(m) {
 			if pb.name !in ioc_idx && (m.fb_reads_owner[pb.name] or { 0 }) > 0 {
 				ioc_idx[pb.name] = ioc_idx.len
