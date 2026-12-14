@@ -487,3 +487,36 @@ fn test_only_a_parked_mode_is_ready() {
 	assert ready(.parked_sleep) && ready(.parked_awake)
 	assert !ready(.comfort) && !ready(.ignition) && !ready(.driving)
 }
+
+fn test_the_keepers_are_named_past_the_bound_after_the_release() {
+	mut k := Keepers{}
+	stuck := [u64(1) << 63, u64(1) << 0x13, 0, 0]!
+	k.note(0, 3, 0, stuck, 4350) // asked of both
+	k.note(4349, 0, 0, stuck, 4350)
+	assert k.named == [u64(0), 0, 0, 0]!, 'within the bound nobody is named'
+	k.note(4350, 0, 0, stuck, 4350)
+	assert k.named == stuck
+	k.note(4370, 0, 0, [u64(1) << 0x12, 0, 0, 0]!, 4350)
+	assert k.named[0] == u64(1) << 63 | u64(1) << 0x12, 'a node heard later in the judgment is named too'
+	// asked again: the names stay, nothing more is added
+	k.note(5000, 1, 0, [u64(1), u64(1), 0, 0]!, 4350)
+	assert k.named[0] == u64(1) << 63 | u64(1) << 0x12
+	assert k.named[1] == u64(1) << 0x13 | 1, 'edge, not asked, is still judged'
+	// the next judgment of compute starts afresh
+	k.note(9349, 0, 0, [u64(0), 0, 0, 0]!, 4350)
+	assert k.named[0] != 0
+	k.note(9350, 0, 0, [u64(0), 0, 0, 0]!, 4350)
+	assert k.named[0] == 0, 'a judgment with nobody requesting names nobody'
+}
+
+fn test_a_held_reason_judges_nothing() {
+	mut k := Keepers{}
+	held := [u64(1) << 0x12, 0, 0, 0]!
+	k.note(0, 0, reason_charging, held, 4350)
+	k.note(60000, 0, reason_charging, held, 4350)
+	assert k.named[0] == 0, "the reason's node holds its network"
+	k.note(64349, 0, 0, held, 4350)
+	assert k.named[0] == 0, 'the bound counts from the reason'
+	k.note(64350, 0, 0, held, 4350)
+	assert k.named[0] == u64(1) << 0x12
+}

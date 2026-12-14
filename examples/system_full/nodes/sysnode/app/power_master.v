@@ -14,6 +14,10 @@ const net_edge = u32(2)
 // reason holds
 const remote_nid = u32(0x14)
 
+// the sleep bound of SYS-REQ-PWR-016 on both networks: repeat_ms + timeout_ms + wait_sleep_ms +
+// 1000 ms (200 + 3000 + 150 + 1000, system.toml's NM timings)
+const sleep_bound_ms = u32(4350)
+
 // PowerMaster: the car's power mode (docs/vehicle-power.md), decided by ecu/power and sent, with
 // the reasons held, on compute as PowerMode and on edge as PowerModeE; what the master asks of its
 // networks, NmDemand, which the node's NM reads; and both, with the compute nodes requesting
@@ -21,6 +25,7 @@ const remote_nid = u32(0x14)
 // 20 ms. Its inputs are the bench stand-in's requests, PowerInput, the compute nodes that
 // request the network, NmHeard, and the passes its diagnostic server has been engaged, DiagEngaged.
 // From its networks' wakes, NmWoke and NmWokeE, it keeps the wake record, WakeRecord.
+// It names the nodes still requesting a network it released, Keepers and KeepersE.
 pub struct PowerMaster {
 pub mut:
 	m       power.Master
@@ -29,6 +34,7 @@ pub mut:
 	engaged u32 // DiagEngaged as last read
 	asked   u32 // the networks the last activation's demand requested
 	wakes   power.WakeTaker
+	keepers power.Keepers
 }
 
 pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.PowerMasterOut) {
@@ -64,6 +70,18 @@ pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.Power
 		power.WakeSeen{},
 		power.WakeSeen{},
 	]!, remote_nid)
+	fb.keepers.note(fb.now, ask.request | ask.keep, seen.reasons, [
+		u64(inp.nm_heard.lo) | u64(inp.nm_heard.hi) << 32,
+		u64(inp.nm_heard_e.lo) | u64(inp.nm_heard_e.hi) << 32,
+		u64(0),
+		u64(0),
+	]!, sleep_bound_ms)
+	out.keepers = sig.Keepers{
+		nodes: fb.keepers.named[0]
+	}
+	out.keepers_e = sig.KeepersE{
+		nodes: fb.keepers.named[1]
+	}
 	out.wake_record = sig.WakeRecord{
 		last: fb.wakes.log.word
 	}
