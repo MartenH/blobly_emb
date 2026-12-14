@@ -416,11 +416,13 @@ tx      = { mode = "cyclic", cycle_ms = 1000 }
 
 # PowerStatus: the power master's state on the telematics segment (docs/vehicle-power.md), each
 # second and on a change: the mode and the reasons held (as in PowerMode), what the master asks of
-# its networks (`demand` requests, `keep` keeps: bit 0 compute, bit 1 edge), and the nodes whose NM
-# frames request each network (`compute` and `edge`: bit n is NM node n, 0..31).
+# its networks (`demand` requests, `keep` keeps: bit 0 compute, bit 1 edge), the nodes whose NM
+# frames request each network (`compute` and `edge`: bit n is NM node n, 0..31), and the newest
+# wake record (`wake`: the networks woken in bits 12..15, the source in bits 8..11, the active
+# waker's NM node id in bits 0..7, as DID 0x0110's first two bytes; 0 before the first).
 [[signal]]
 name     = "PowerStatus"
-fields   = { mode = "u8", reasons = "u8", demand = "u8", keep = "u8", compute = "u32", edge = "u32" }
+fields   = { mode = "u8", reasons = "u8", demand = "u8", keep = "u8", compute = "u32", edge = "u32", wake = "u16" }
 producer = "sysnode"
 bus      = "tel"
 frame    = "PowerStatusEvent"

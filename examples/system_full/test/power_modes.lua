@@ -148,13 +148,18 @@ end)
 local COMPUTE, EDGE = 1, 2
 local W_ACCESS, W_REMOTE, W_CHARGING = 2, 3, 6
 local SYSNODE_NID, TCU_NID = 0x11, 0x14
-local function newest_wake(nets, source, waker, what)
+-- the newest record, as a 16-bit value: the networks and the source in the high byte, the waker low
+local function newest_record()
   local g = uds.open("sysnode_ip")
   local ok, d = pcall(function() return g:read_did(0x0110) end)
   pcall(function() g:close() end)
   if not ok then error(d, 0) end
   check.equal(#d, 8, "the wake record's size (is sysnode's image current?)")
-  local hi, lo = d:byte(1), d:byte(2)
+  return d:byte(1) * 256 + d:byte(2)
+end
+local function newest_wake(nets, source, waker, what)
+  local r = newest_record()
+  local hi, lo = r // 256, r % 256
   check.equal(string.format("nets %d, source %d, waker 0x%02X", hi // 16, hi % 16, lo),
     string.format("nets %d, source %d, waker 0x%02X", nets, source, waker), "the newest wake: " .. what)
 end
@@ -282,8 +287,8 @@ end)
 
 -- PowerStatus on tel (system.toml PowerStatusEvent 0x8021, each second and on a change), heard at
 -- the tester's endpoint: compute u32 LE @0 and edge u32 LE @5 (the nodes requesting each network,
--- bit n NM node n), demand @4, keep @9 (bit 0 compute, bit 1 edge), mode @10, reasons @11
--- (test/tel_layout_test.v pins them). Each read first sends sysnode a datagram, since a WSL bench hears an endpoint only once
+-- bit n NM node n), demand @4, keep @9 (bit 0 compute, bit 1 edge), mode @10, reasons @11, the
+-- newest wake record u16 LE @12 (test/tel_layout_test.v pins them). Each read first sends sysnode a datagram, since a WSL bench hears an endpoint only once
 -- it has sent to it; sysnode's tel endpoint only sends, and counts it among its drops. The
 -- addresses are sysgen's gen-net.env.
 local function sysnode_endpoint()
@@ -293,9 +298,10 @@ local function sysnode_endpoint()
   return net.SYSNODE_ADDR .. ":" .. net.SYSNODE_PORT
 end
 local function status_of(p)
-  local b = { string.byte(p, 1, 12) }
+  local b = { string.byte(p, 1, 14) }
   local function u32(i) return b[i] + b[i + 1] * 256 + b[i + 2] * 65536 + b[i + 3] * 16777216 end
-  return { compute = u32(1), demand = b[5], edge = u32(6), keep = b[10], mode = b[11], reasons = b[12] }
+  return { compute = u32(1), demand = b[5], edge = u32(6), keep = b[10], mode = b[11], reasons = b[12],
+    wake = b[13] + b[14] * 256 }
 end
 -- the first PowerStatus within about `ms` that `want` accepts
 local function status_until(want, ms, what)
@@ -303,20 +309,20 @@ local function status_until(want, ms, what)
   repeat
     local heard = someip.send(sysnode, { { service = 0x0100, method = 0x8010, payload = "\0" } }, { window_ms = 1200 })
     for _, m in ipairs(heard) do
-      if m.method == 0x8021 and #m.payload ~= 12 then size = #m.payload end
-      if m.method == 0x8021 and #m.payload == 12 then
+      if m.method == 0x8021 and #m.payload ~= 14 then size = #m.payload end
+      if m.method == 0x8021 and #m.payload == 14 then
         last = status_of(m.payload)
         if want(last) then return last end
       end
     end
   until now_ms() - t0 > ms
   check.truthy(false, "PowerStatus never showed " .. what .. (last and string.format(
-    " (last: mode %d, reasons %d, demand %d, keep %d, compute 0x%X, edge 0x%X)", last.mode,
-    last.reasons, last.demand, last.keep, last.compute, last.edge) or size and string.format(
-    " (heard a %d-byte PowerStatus, not 12: is sysnode's image current?)", size) or " (none heard)"))
+    " (last: mode %d, reasons %d, demand %d, keep %d, compute 0x%X, edge 0x%X, wake 0x%04X)", last.mode,
+    last.reasons, last.demand, last.keep, last.compute, last.edge, last.wake) or size and string.format(
+    " (heard a %d-byte PowerStatus, not 14: is sysnode's image current?)", size) or " (none heard)"))
 end
 local DOMAIN_NID, ZONE_A_NID = 0x12, 0x13
-test("PowerStatus on tel says the mode, the master's demand and who requests each network", function()
+test("PowerStatus on tel says the mode, the master's demand, who requests each network and the last wake", function()
   park()
   local s = status_until(function(t) return t.mode == SLEEP end, 3000, "ParkedSleep")
   check.equal(s.demand, 0, "the demand in ParkedSleep")
@@ -336,5 +342,9 @@ test("PowerStatus on tel says the mode, the master's demand and who requests eac
   check.equal(s.demand, 0, "the demand in the after-run")
   check.equal(s.keep, 3, "the keep in the after-run: both networks")
   check.equal(s.reasons, 0, "the reasons in the after-run")
+  -- nothing wakes in the after-run, so the status's wake is the record's newest
+  check.equal(string.format("0x%04X", s.wake), string.format("0x%04X", newest_record()),
+    "PowerStatus's wake against DID 0x0110")
+  check.truthy(s.wake ~= 0, "a wake since power-on")
   becomes(SLEEP, AFTER_RUN_MS + 1000)
 end)

@@ -87,5 +87,6 @@ pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.Power
 		keep:    u8(ask.keep)
 		compute: inp.nm_heard.lo
 		edge:    inp.nm_heard_e.lo
+		wake:    u16(fb.wakes.log.word >> 48) // the newest record
 	}
 }

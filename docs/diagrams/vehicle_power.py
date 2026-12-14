@@ -8,7 +8,7 @@ from drawio import Diagram
 out = sys.argv[1]
 GREEN, RED, BLUE, GREY, ORANGE = '#2d6a2d', '#b85450', '#6c8ebf', '#666666', '#a05f00'
 NOTE = '#333333'
-DRAFT = 'PROPOSED, a draft for discussion: nothing here is built.'
+DRAFT = 'A draft for discussion; what is built is listed under "What exists today".'
 
 
 def lanes(d, xs, titles, top, bottom, w=220):
@@ -60,8 +60,8 @@ notes = {'Driving': 'sysnode: compute and edge; domain:\ncompute; zone_a: edge (
 for name, y in Y.items():
     m.text(830, y + 9, 250, 32, notes[name], color=NOTE)
 m.text(20, 590, 1060, 104,
-       'sysnode\'s PowerMaster FB (proposed) decides the mode and sends it: PowerMode on compute (0x110) and edge (0x112,\n'
-       'proposed) and PowerStatus on tel (event 0x8021 proposed). Other nodes act on the mode and never decide it.\n'
+       'sysnode\'s PowerMaster FB decides the mode and sends it: PowerMode on compute (0x110) and edge (0x112), and\n'
+       'PowerStatus on tel (event 0x8021), the newest wake with it. Other nodes act on the mode and never decide it.\n'
        'The mode is sent in every mode on every awake network, and NM gating stops it at bus sleep; a node that wakes takes\n'
        'the mode from the next frame. After a power-on or reset the master starts in ParkedAwake, the after-run its reason.\n'
        'A wake during the sleep sequence returns NM to awake (comm/nm) and the master to the mode that source asks for.\n'
