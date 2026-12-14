@@ -566,6 +566,9 @@ fn doip_target_create(m Model) []string {
 		g << '\tg_doip.n_act_types = ${p.types.len}'
 	}
 	g << '\tg_doip.serve.answer = doipnet.answer // the comm thread\'s server, across the mailbox'
+	if m.uds.ready != '' {
+		g << '\tg_doip.ready = power_ready_v // [uds] ready: the diagnostic power mode'
+	}
 	g << '\tg_doip.bind(&g_doip_buf[0], ${doip_max_uds(m)}) // the UDS limit: [isotp] max_message'
 	g << '\tC.doip_mb_init(&g_doip_req[0], ${doip_max_uds(m)}, &g_doip_resp[0], ${doip_max_uds(m)})'
 	if routes_on(m) {

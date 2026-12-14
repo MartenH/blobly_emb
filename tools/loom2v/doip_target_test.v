@@ -773,3 +773,13 @@ fn test_a_routes_collisions_are_judged_in_its_format() {
 		assert c11 != 0 && o11.contains('[[doip.route]] "zone_a" ${want}'), o11
 	}
 }
+
+// [uds] ready on a DoIP node: the entity answers its diagnostic power mode from the readiness the
+// comm thread keeps (Q11, SYS-REQ-PWR-026)
+fn test_the_power_mode_follows_the_ready_signal() {
+	code, out, glue := generate('ready', doip_conn.replace('[uds.services]', '[uds]\nready = "LoadCmd"\n\n[uds.services]'))
+	assert code == 0, out
+	assert glue.contains('g_doip.ready = power_ready_v'), glue
+	assert glue.contains('fn power_ready_v() bool'), glue
+	assert glue.contains('return C.power_ready_get() != 0'), glue
+}

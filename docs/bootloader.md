@@ -94,7 +94,8 @@ the handoff instead of refusing it:
    sessions, 0x33 below its level; absent, the extended session with no level) — then by the
    application's **conditions seam** `boot_handoff_ok()` (REQ-BOOT-015: weak in
    `boards/common/boot_handoff.c`, allowing; an application overrides it in its own glue and
-   answers conditionsNotCorrect, 0x22). A `[doip]` node must put a level on the row (REQ-NET-012).
+   answers conditionsNotCorrect, 0x22) — and, with `[uds] ready`, on that signal being nonzero
+   ([diagnostics.md](diagnostics.md)). A `[doip]` node must put a level on the row (REQ-NET-012).
 2. **Answered first**: the positive `50 02` with the P2/P2* record — the bootloader's own
    (`uds.session_answer` is one statement for both servers, pinned by a test) — and
    `reset_req = uds.reset_into_boot` recorded. The application's session does not change: if the

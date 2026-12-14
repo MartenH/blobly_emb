@@ -137,7 +137,7 @@ signal = "Workload"
 	c3, o3, g3 := generate('live_LoadCmd', diag_conn + live.replace('Workload', 'LoadCmd'))
 	assert c3 == 0, o3
 	assert g3.contains('C.ioc_get(2, &v_1, &v_1_b) // LoadCmd'), g3
-	assert g3.contains('C.ioc_pub(2, u32(outp.load_cmd.iters), u32(0)) // [[did]]: the comm thread reads it'), g3
+	assert g3.contains('C.ioc_pub(2, u32(outp.load_cmd.iters), u32(0)) // the comm thread reads it ([[did]], [uds] ready)'), g3
 }
 
 // a node-internal signal's cell carries both its words, so a 64-bit one is a live DID on the target
@@ -152,7 +152,7 @@ id     = 0xF1A0
 signal = "LoadCmd"
 ')
 	assert code == 0, out
-	assert glue.contains('u32(outp.load_cmd.iters), u32(outp.load_cmd.iters >> 32)) // [[did]]'), glue
+	assert glue.contains('u32(outp.load_cmd.iters), u32(outp.load_cmd.iters >> 32)) // the comm thread reads it'), glue
 	assert glue.contains('v_1_w := u64(v_1_b) << 32 | u64(v_1) // low word, then high'), glue
 	assert glue.contains('srv.dids[1].data[0] = u8(v_1_w >> 56)'), glue
 	assert glue.contains('srv.dids[1].len = 8'), glue
@@ -1373,4 +1373,19 @@ fn test_an_auth_key_equal_to_the_image_key_is_refused() {
 	handoff := '\n[uds]\naccess = "authentication"\nauth_keys = { "1" = "${other_key}" }\n\n[uds.services]\n"0x10" = {}\n"0x10 02" = { security = 1 }\n"0x22" = {}\n"0x29" = {}\n"0x3E" = {}\n'
 	code, out, _ := generate('auth_image_key', handoff + boot_conn)
 	assert code != 0 && out.contains('is the [boot] image_key'), out
+}
+
+// [uds] ready: the comm thread reads the node-internal signal an FB publishes every pass, keeps it
+// for the doip thread, and refuses the programming handoff while it is 0 (SYS-REQ-PWR-026, the build
+// half: the bench's power_modes.lua sees the refusal)
+fn test_the_handoff_waits_for_the_ready_signal() {
+	code, out, glue := generate('ready', boot_conn + '\n[uds]\nready = "LoadCmd"\n')
+	assert code == 0, out
+	assert glue.contains('u32(outp.load_cmd.iters), u32(0)) // the comm thread reads it'), glue
+	assert glue.contains('&uds_rdy, &uds_rdy_b) == 0 || uds_rdy != 0 { 1 } else { 0 }) // [uds] ready: LoadCmd'), glue
+	assert glue.contains('return C.boot_handoff_ok() != 0 && C.power_ready_get() != 0'), glue
+	assert !glue.contains('power_ready_v'), 'no DoIP, no power mode to answer'
+	c2, o2, _ := generate('ready_input', boot_conn + '\n[uds]\nready = "Command"\n')
+	assert c2 != 0, 'loom2v accepted a received signal as [uds] ready'
+	assert o2.contains('[uds] ready "Command" must be a node-internal signal'), o2
 }

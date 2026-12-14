@@ -481,3 +481,9 @@ fn test_the_wake_log_keeps_the_last_four() {
 	l.note(3, .access, 0x11)
 	assert l.word == 0x3211_1511_2700_1314
 }
+
+// only a parked mode is ready for diagnostics that change a node (SYS-REQ-PWR-026)
+fn test_only_a_parked_mode_is_ready() {
+	assert ready(.parked_sleep) && ready(.parked_awake)
+	assert !ready(.comfort) && !ready(.ignition) && !ready(.driving)
+}

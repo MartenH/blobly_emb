@@ -303,6 +303,12 @@ pub fn (mut s StandIn) take(v u32) Inputs {
 	}
 }
 
+// ready is whether the power mode allows diagnostics that change a node, a programming session
+// above all: a parked mode, never Comfort, Ignition or Driving (SYS-REQ-PWR-026, Q11).
+pub fn ready(m Mode) bool {
+	return m == .parked_awake || m == .parked_sleep
+}
+
 // Source is a wake's source as the wake record names it (SYS-REQ-PWR-018): a row of table A, or
 // a wake the master holds no reason for. 4 is kept for the timer (A3) once it exists.
 pub enum Source as u8 {

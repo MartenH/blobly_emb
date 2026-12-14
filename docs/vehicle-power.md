@@ -41,7 +41,9 @@ What exists today:
   each network ("The master's requests", below); the shell's `nm req` on sysnode still keeps both up
   in ParkedSleep, as an operator's override.
   The master keeps a record of its networks' last four wakes, readable at DID 0x0110 ("The wake
-  record").
+  record"). It tells sysnode's diagnostic server whether the mode is a parked one (`[uds] ready`,
+  [diagnostics.md](diagnostics.md)): outside them the programming handoff is refused and DoIP's
+  diagnostic power mode answers "not ready" (SYS-REQ-PWR-026, Q11).
   sysnode's screen greets the car's use and its end, and powers its audio codec only while the car
   is in use ([display.md](display.md), "Sound").
 - No ignition, door or lock signal in system_full. No low-power mode on any MCU
@@ -346,8 +348,10 @@ wakes edge for it.
   `routes = ["zone_a"]`), so the tcu would flash it over CAN on compute, under its lease.
 - **End:** ParkedSleep after the last ECU resets into its new image. When sysnode itself is updated,
   the power master resets and starts again in ParkedAwake (the transitions table).
-- **Rule:** an update never starts in Comfort, Ignition or Driving (SYS-REQ-PWR-026). DoIP's
-  diagnostic power mode is where a tester would learn that (Q11).
+- **Rule:** an update never starts in Comfort, Ignition or Driving (SYS-REQ-PWR-026): sysnode
+  refuses the programming handoff there with conditionsNotCorrect, and DoIP's diagnostic power mode
+  answers "not ready", where a tester learns it before it tries (Q11). Built for sysnode's own
+  server; domain and zone_a do not hear the mode yet for it.
 - **Bench:** blobly_net's flash over DoIP; the tcu's update agent once it exists.
 
 ### S8 Workshop tester on DoIP
@@ -610,9 +614,9 @@ deliberately: NM gating has one edge, `bus_sleep`.
 | ECU manager, lifecycle step 3 | planned: `network_busy = g_nm.awake()`, `diag_active` ([lifecycle.md](lifecycle.md)) | on a gateway, `network_busy` from every NM instance, since edge can be awake while compute sleeps (S1, A4b); the `wakeup` flag fed from the recorded wake source; a record of reaching Sleep, read after the next wake |
 | low power, lifecycle step 4 | planned: H735/H723 Stop mode with a CAN wake, then the H755 | wake validation (S12); an RTC or LPTIM wake for the timer (S10) |
 | gateway coordination | one NM instance per cluster; routes wait for their bus; a routed DoIP exchange holds edge; a gateway FB's own CAN signals on its primary bus and on the buses it routes on, each sent on that bus's channel and gated by the NM instance there; the master's request per network | the master's request for a reason whose node is on another network (Q3); release of both networks together; naming a network's keepers once it is awake past the bound (SYS-REQ-PWR-020; who requests each network is in PowerStatus already); a received frame with a COM receive check (a deadline, E2E) on edge: the check runs on compute only, so AccessRequest is received there without one |
-| power master | `ecu/power`: the modes, the after-run, the comfort time, its request and keep per network; sysnode's PowerMaster FB sending the mode and the reasons held as PowerMode on compute and PowerModeE on edge, and with its demand and each network's requesters as PowerStatus on tel; its inputs from the bench stand-in PowerInput; the remote reason from `NmHeard`, the diagnostics reason from `DiagEngaged` (`[uds] engaged`); the wake record from `NmWoke` and `NmWokeE`, read at DID 0x0110 | a diagnostics reason for a session at another node (A5 at domain) and for a route that outlasts the gateway's session; the inputs' own frames (AccessRequest, StartRequest); in PowerStatus, the last wake's source and waker |
+| power master | `ecu/power`: the modes, the after-run, the comfort time, its request and keep per network; sysnode's PowerMaster FB sending the mode and the reasons held as PowerMode on compute and PowerModeE on edge, and with its demand and each network's requesters as PowerStatus on tel; its inputs from the bench stand-in PowerInput; the remote reason from `NmHeard`, the diagnostics reason from `DiagEngaged` (`[uds] engaged`); the wake record from `NmWoke` and `NmWokeE`, read at DID 0x0110; whether the mode is a parked one, `PowerReady` (`[uds] ready`), which refuses the programming handoff and answers DoIP's diagnostic power mode | a diagnostics reason for a session at another node (A5 at domain) and for a route that outlasts the gateway's session; the inputs' own frames (AccessRequest, StartRequest); in PowerStatus, the last wake's source and waker |
 | receivers | nothing | each node's rule for the mode (what it does in each mode, and when the frame is lost, Q7); telem holding its events in ParkedSleep (Q6 a), which no generated code can do today; domain stating that it needs edge, if Q3 picks (b) |
-| DoIP | diagnostic power mode (0x4003) always answered "ready" (`comm/doip/doip.v:684-688`) | an answer per mode (Q11); a tester address for the tcu (S7) |
+| DoIP | diagnostic power mode (0x4003) answered "not ready" outside the parked modes at sysnode (`[uds] ready`, Q11) | a tester address for the tcu (S7) |
 | tcu daemon | planned (designed outside this repository): to send RemoteRequest 0x121 and read HeadlightStateFrame_C 0x136 as NM node 0x14 (`system.toml`, node `tcu`, `built = false`) | an active NM request only while a client holds a lease, and the ready-to-sleep bit in every NM frame it sends otherwise, `repeat_message` included, since the master reads a frame without it as the remote reason; no frame on compute, RemoteRequest included, while its NM is in `bus_sleep`; its NM wake before a new token; 8-byte NM frames, since `comm/nm_can` drops shorter ones (`comm/nm_can/module.v:52-62`) |
 | blobly_net | reads NM per wire (state, keepers, who woke the bus); simulates an NM node it can release and request | the system sleep test below; an NM frame with the active wake-up bit for a simulated node (its control bit vector is always 0x00 today) |
 
@@ -732,8 +736,8 @@ frames must be 8 bytes either way.
 (`nodes/zone_a/app/front_zone.v:40-46`), and the H723 has no second button. Options: another pin on
 zone_a, a long press on PC13, or the tester's PowerInput frame for now (built).
 
-**Q11. What does DoIP's diagnostic power mode answer?** Decided: "not ready" in Comfort, Ignition and
-Driving. Today always "ready". Options: "ready" in every
+**Q11. What does DoIP's diagnostic power mode answer?** Decided and built: "not ready" in Comfort,
+Ignition and Driving (`[uds] ready`). Options: "ready" in every
 mode, or "not ready" in Comfort, Ignition and Driving, which is how a tester would learn of
 SYS-REQ-PWR-026 before it tries.
 

@@ -60,6 +60,7 @@ security_attempts = 3
 security_delay_ms = 3000
 security_key      = "reference"
 engaged           = "DiagEngaged" # the PowerMaster's diagnostics reason
+ready             = "PowerReady"  # the PowerMaster's word: a parked mode (SYS-REQ-PWR-026)
 
 [uds.services]
 "0x10" = {}                            # DiagnosticSessionControl
@@ -194,6 +195,13 @@ to     = "gateway"
 name   = "WakeRecord"
 fields = { last = "u64" }
 
+# PowerReady: the power mode allows diagnostics that change the node (ParkedAwake, ParkedSleep).
+# The PowerMaster writes it; the comm thread reads it ([uds] ready): DoIP's diagnostic power mode
+# answers "not ready" and the programming handoff is refused while it is false (SYS-REQ-PWR-026).
+[[signal]]
+name   = "PowerReady"
+fields = { ready = "bool" }
+
 [[fb]]
 name   = "PowerMaster"
 thread = "gw_main"
@@ -202,4 +210,4 @@ thread = "gw_main"
   name      = "on_20ms"
   period_ms = 20
   reads     = ["PowerInput", "NmHeard", "NmHeardE", "NmWoke", "NmWokeE", "DiagEngaged"]
-  writes    = ["PowerMode", "PowerModeE", "NmDemand", "PowerStatus", "WakeRecord"] # trailing comment terminates the nested block (vlang/v#27684)
+  writes    = ["PowerMode", "PowerModeE", "NmDemand", "PowerStatus", "WakeRecord", "PowerReady"] # trailing comment terminates the nested block (vlang/v#27684)

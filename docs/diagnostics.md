@@ -120,6 +120,7 @@ security_attempts = 3           # 0x27 wrong keys before the lockout (default 3)
 security_delay_ms = 10000       # 0x27 lockout delay (default 10000)
 security_key      = "reference" # a target only: blobly_net's bench key; absent = the OEM's diag_sa_key_ok
 # engaged         = "DiagEngaged"             # publish the passes the server is engaged, for an FB
+# ready           = "PowerReady"              # a target only: 0 refuses the handoff, DoIP says "not ready"
 # access          = "authentication"          # unlock with 0x29 instead of 0x27 (default "seed_key")
 # auth_keys       = { "1" = "reference" }     # with it: per level, the tester's Ed25519 public key
 
@@ -151,6 +152,14 @@ while it is engaged, 0 otherwise. An FB that reads it sees an engagement that be
 between two of its activations as a count that moved; an exchange in the default session alone
 moves neither. system_full's power master reads it for the
 diagnostics reason ([vehicle-power.md](vehicle-power.md), table C).
+
+`ready` names a node-internal signal of one value field (a bool or an integer of at most 32 bits)
+that FBs of one thread on the comm thread's core write, on a ThreadX target: whether the vehicle's
+power mode allows diagnostics that change the node. The comm thread reads it from its cell every
+pass; while it is 0 the programming handoff (0x10 02, `[boot]`) is refused with conditionsNotCorrect
+(0x22) after its other gates, and DoIP's diagnostic power mode (0x4003) answers "not ready" (0x00).
+Until an FB has written it the node is ready. system_full's power master writes it from the mode,
+ready in ParkedSleep and ParkedAwake only (SYS-REQ-PWR-026, [vehicle-power.md](vehicle-power.md)).
 
 #### The service table
 
@@ -316,7 +325,7 @@ unanswered**.
   tester goes on to 0x29 without asking twice. The answer is the application's, on both transports:
   a DoIP connection dies with the reset and could never receive an answer the bootloader owed.
 - The handoff is gated on the application's own conditions (`boot_handoff_ok`, a weak seam that
-  allows by default); failing answers 0x22.
+  allows by default) and, with `[uds] ready`, on that signal; failing answers 0x22.
 - The bootloader's 0x29 is its own profile (01 challenge, 02 proof, [bootloader.md](bootloader.md));
   an application with `access = "authentication"` serves ISO's 05 / 06 (above). Both verify an
   Ed25519 signature, the bootloader's over the bare challenge and the application's over its

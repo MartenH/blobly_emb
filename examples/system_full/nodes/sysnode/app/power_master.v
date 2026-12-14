@@ -67,6 +67,9 @@ pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.Power
 	out.wake_record = sig.WakeRecord{
 		last: fb.wakes.log.word
 	}
+	out.power_ready = sig.PowerReady{
+		ready: power.ready(mode)
+	}
 	out.power_mode = sig.PowerMode{
 		state: power.word(mode, seen.reasons)
 	}
