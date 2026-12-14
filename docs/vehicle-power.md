@@ -542,21 +542,23 @@ and for an NM wake the node that set the active wake-up bit (SYS-REQ-PWR-018).
 
 Built. Each NM instance of sysnode counts its network's wakes and names the latest one's active waker
 (`nm_wakes`, [nm.md](nm.md)): sysnode when it woke the network, else the node whose NM frame first
-carried the active wake-up bit, none while no frame has. The master notes a wake one activation (20
-ms) after it sees the count move, once every cell of that comm pass has been read, with the waker
-known by then, and names its source (SYS-REQ-PWR-018, `ecu/power` `woke_for`):
+carried the active wake-up bit, none while no frame has. The master names a wake its node made by
+its demand and the reasons it holds as it sees the count move (`ecu/power` `own_source`), and
+records the wakes it has seen once an activation sees no count move and each has a named waker, or
+after an NM message cycle with none (`WakeTaker`, SYS-REQ-PWR-018):
 
 | source | code | when |
 |---|---|---|
-| power-on (A0) | 1 | sysnode woke it within the wake time of power-on |
-| access (A1) | 2 | sysnode woke it in Comfort, Ignition or Driving |
-| remote (A2) | 3 | the connected unit (NM node 0x14) woke it, or sysnode did for the remote reason |
-| diagnostics (A4, A5) | 5 | sysnode woke it with the diagnostics reason held (a session open or an answer owed) |
-| charging (A6) | 6 | sysnode woke it with the charging reason held |
+| power-on (A0) | 1 | sysnode's demand woke it within the wake time of power-on |
+| access (A1) | 2 | sysnode's demand woke it in Comfort, Ignition or Driving |
+| remote (A2) | 3 | the connected unit (NM node 0x14) woke it |
+| diagnostics (A4, A5) | 5 | sysnode woke it, not for its demand, with the diagnostics reason held (a session open or an answer owed): its diagnostic or routed hold |
+| charging (A6) | 6 | sysnode's demand woke it with the charging reason held |
 | network | 7 | another node woke it, for no reason the master holds |
 | node | 8 | sysnode woke it for no reason the master holds (its shell's `nm req`, or a diagnostic exchange that opens no session) |
 
-4 is the timer's (A3) once it exists. Networks that wake together with one waker are one record. The
+4 is the timer's (A3) once it exists. Networks recorded together with one waker and source are one
+record, and records go in the order their wakes were seen. The
 last four are DID 0x0110 (SYS-REQ-PWR-019), readable in every session, so a read wakes nothing: eight
 bytes, the newest record first, two bytes each. The first byte holds the networks woken (bit 4
 compute, bit 5 edge) and the source (bits 0..3); the second the active waker's NM node id, 0 for
