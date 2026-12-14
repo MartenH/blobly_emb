@@ -455,12 +455,12 @@ fn (w WakeTaker) source(i int, word u32, remote_nid u32) Source {
 pub const sleep_margin_ms = u32(1000)
 
 // Keepers names the nodes that keep a network awake after the master released it (SYS-REQ-PWR-020).
-// Once a network has been neither asked of by the master (no request, no keep) nor held by a
-// reason's node for the sleep bound (SYS-REQ-PWR-016: its NM repeat, timeout and wait-sleep times,
-// and sleep_margin_ms), it is judged: the nodes requesting it then
-// are named, and any that join them while it stays requested. The judgment ends at the first
-// activation nobody requests it, so a node that wakes it later is not named. The names stay
-// readable until the next judgment begins.
+// A network neither asked of by the master (no request, no keep) nor held by a reason's node is
+// judged: once it has been so for the sleep bound (SYS-REQ-PWR-016: its NM repeat, timeout and
+// wait-sleep times, and sleep_margin_ms), the nodes requesting it then are named, and any that join
+// them while it stays requested. The judgment ends at the first activation nobody requests it,
+// within the bound or past it, so a node that wakes it later is not named; one that ends within the
+// bound names nobody. The names stay readable until the next judgment ends.
 pub struct Keepers {
 mut:
 	quiet_at [4]u32 // the first activation the network was neither asked of nor held
@@ -491,9 +491,12 @@ pub fn (mut k Keepers) note(now u32, kept u32, heard [4]u64, nm_sleep_ms [4]u32)
 				k.phase[i] = .waiting
 			}
 			.waiting {
-				if now - k.quiet_at[i] >= nm_sleep_ms[i] + sleep_margin_ms {
+				if heard[i] == 0 {
+					k.named[i] = 0
+					k.phase[i] = .judged
+				} else if now - k.quiet_at[i] >= nm_sleep_ms[i] + sleep_margin_ms {
 					k.named[i] = heard[i]
-					k.phase[i] = if heard[i] != 0 { Phase.judging } else { Phase.judged }
+					k.phase[i] = .judging
 				}
 			}
 			.judging {

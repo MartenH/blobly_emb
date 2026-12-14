@@ -288,7 +288,8 @@ end)
 
 -- SYS-REQ-PWR-020: the nodes still requesting a network the master released are named at DID
 -- 0x0111 (compute) and 0x0112 (edge) once the release is older than the sleep bound (4350 ms), a
--- bit per NM node id, read as a big-endian u64; the judgment ends once nobody requests the network.
+-- bit per NM node id, read as a big-endian u64; the judgment ends once nobody requests the network,
+-- within the bound (naming nobody) or past it.
 -- First a release the ECUs alone follow, which names nobody; then the workshop node (NID 0x3F)
 -- wakes both networks after that judgment, and is not named, and holds them through the next
 -- release, and is named, on both: not yet 3650 ms after ParkedSleep was seen (past the NM timings,

@@ -395,19 +395,24 @@ wakes edge for it.
 - **Wakes:** nothing; the network never sleeps.
 - **Holds:** the stuck node. Its NM frames keep coming without the ready-to-sleep bit
   (`comm/nm/frame.v:58-60`), so it is named by its source id.
-- **End:** the power master names the keeper (SYS-REQ-PWR-020) and forces nothing (Q13 a). Once a
-  network has been neither asked of by the master nor held by a reason's node for the sleep bound
-  (SYS-REQ-PWR-016: the network's NM repeat, timeout and wait-sleep times, generated as
-  `sig.nm_sleep_ms`, plus 1000 ms; 4350 ms on both networks here), it is judged: the nodes
-  requesting it then, and any that join them while it stays requested, are named, a bit per NM node id (`ecu/power` `Keepers`). DID 0x0111
-  holds compute's, 0x0112 edge's, each a big-endian u64, read in any session. The judgment ends at
-  the first moment nobody requests the network, so a node that wakes it later (the next unlock) is
-  not named. The names stay until the next judgment begins, so a tester reads last night's keeper
-  the morning after. A held reason keeps the networks its own nodes request (table C) from being
-  judged: compute for every reason (domain charging, the tcu, the master's diagnostic hold), and
-  edge too for diagnostics (the routed hold). The master names itself (0x11) when it keeps a network
-  it released: the shell's `nm req`, a routed exchange on edge after the session ended, or a CAN
-  exchange in the default session in flight during a judgment.
+- **End:** the power master names the keeper (SYS-REQ-PWR-020) and forces nothing (Q13 a). A
+  network neither asked of by the master nor held by a reason's node is judged: once it has been so
+  for the sleep bound (SYS-REQ-PWR-016: the network's NM repeat, timeout and wait-sleep times,
+  generated as `sig.nm_sleep_ms`, plus 1000 ms; 4350 ms on both networks here), the nodes
+  requesting it then, and any that join them while it stays requested, are named, a bit per NM node
+  id (`ecu/power` `Keepers`). DID 0x0111 holds compute's, 0x0112 edge's, each a big-endian u64, read
+  in any session. The judgment ends at the first moment nobody requests the network, within the
+  bound or past it, so a node that wakes it later (the next unlock, or a wake within the bound after
+  everybody let go) is not named, and a judgment that ends within the bound names nobody. The names
+  stay until the next judgment ends, so a tester reads last night's keeper the morning after. A held
+  reason keeps the networks its own nodes may request (table C) from being judged until it ends:
+  compute for every reason (domain charging, the tcu, the master's diagnostic hold), and edge too
+  for diagnostics, since a tester the session lets through the route reaches a node on edge at any
+  moment while it lasts (the routed hold, and the routed node's own session). A node keeping edge
+  awake for nothing of the session is named once the session has ended and the bound passed. The
+  master names itself (0x11) when it keeps a network it released: the shell's `nm req`, a routed
+  exchange on edge after the session ended, or a CAN exchange in the default session in flight
+  during a judgment.
 - **Bench:** blobly_net simulating an NM node that never releases, as the bench projects' workshop
   node does (below).
 

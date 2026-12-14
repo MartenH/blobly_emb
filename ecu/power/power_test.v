@@ -506,12 +506,22 @@ fn test_the_keepers_are_named_past_the_bound_after_the_release() {
 	k.note(5000, 1, [u64(1), u64(1) << 0x13 | 1, 0, 0]!, nm_sleep)
 	assert k.named[0] == u64(1) << 63 | u64(1) << 0x12
 	assert k.named[1] == u64(1) << 0x13 | 1
-	// the next judgment of compute starts afresh
-	k.note(5020, 0, [u64(0), 0, 0, 0]!, nm_sleep)
-	k.note(9369, 0, [u64(0), 0, 0, 0]!, nm_sleep)
-	assert k.named[0] != 0
-	k.note(9370, 0, [u64(0), 0, 0, 0]!, nm_sleep)
-	assert k.named[0] == 0, 'a judgment with nobody requesting names nobody'
+	// the next judgment of compute starts afresh: its names stay while somebody requests it
+	k.note(5020, 0, [u64(1), 0, 0, 0]!, nm_sleep)
+	k.note(5040, 0, [u64(1), 0, 0, 0]!, nm_sleep)
+	assert k.named[0] == u64(1) << 63 | u64(1) << 0x12
+	k.note(5060, 0, [u64(0), 0, 0, 0]!, nm_sleep)
+	assert k.named[0] == 0, 'a judgment that ends within the bound names nobody'
+}
+
+fn test_a_node_that_wakes_the_network_within_the_bound_after_it_was_let_go_is_not_named() {
+	mut k := Keepers{}
+	k.note(0, 1, [u64(1) << 0x12, 0, 0, 0]!, nm_sleep)
+	k.note(20, 0, [u64(1) << 0x12, 0, 0, 0]!, nm_sleep)
+	k.note(1000, 0, [u64(0), 0, 0, 0]!, nm_sleep) // everybody let go: the network sleeps
+	k.note(4000, 0, [u64(1) << 63, 0, 0, 0]!, nm_sleep) // a node wakes it afresh
+	k.note(4380, 0, [u64(1) << 63, 0, 0, 0]!, nm_sleep)
+	assert k.named[0] == 0
 }
 
 fn test_a_node_that_wakes_the_network_after_the_judgment_is_not_named() {
