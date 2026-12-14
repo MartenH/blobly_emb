@@ -107,7 +107,7 @@ peers = [0x500, 0x53F] # the cluster's NM id range (inclusive)
 pn    = 0              # partial networks this node requests (bitmask) (REQ-NM-010)
 request = true         # request the bus from boot (release via `nm rel`)
 demand  = "NmDemand"   # optional: requested while this signal's bit for the network is set, instead of from boot
-requesters = "NmHeard" # optional: the remote nodes whose NM frames request the network, for an FB
+requesters = "NmHeard" # optional: the nodes whose NM frames request the network, for an FB
 wakes      = "NmWoke"  # optional: the network's wakes, counted, and the latest one's active waker, for an FB
 msg_cycle_ms  = 100    # periodic NM message while awake     (REQ-NM-008)
 timeout_ms    = 300    # no-demand time before sleeping      (REQ-NM-006)
@@ -134,8 +134,10 @@ networks that are awake without waking the others.
 
 `requesters` names a node-internal signal (not persisted, written by no FB, read by an FB on the
 comm thread's core) of two `u32` fields, `lo` and `hi`. Every comm pass the comm thread publishes
-into it the remote nodes of `[nm]`'s cluster whose last NM frame, heard within `timeout_ms`, did not
-carry the ready-to-sleep bit: bit n of `lo` is NID n, bit n of `hi` NID 32 + n. A `[[nm_bus]]`'s
+into it the nodes of `[nm]`'s cluster whose NM frames request the network: each remote node whose
+last NM frame, heard within `timeout_ms`, did not carry the ready-to-sleep bit, and this node while
+it requests the network (a request, a hold, the demand or its keep: `comm/nm` `requesting`, when its
+own frames lack the bit). Bit n of `lo` is NID n, bit n of `hi` NID 32 + n. A `[[nm_bus]]`'s
 `requesters` does the same for its cluster. NID 0 and a NID of
 64 or more are not reported, nor a node heard while 32 others are, each within `timeout_ms`. A frame without the bit counts as a request, as this NM sends it: a
 node that does not request the network sets the bit, in `repeat_message` too. In a system, `nm_requesters` on a `[[node]]` is a list, a signal per cluster in `nm_demand`'s bit order (`""` for none): the first lowers to `[nm]`'s, the n-th after it to the n-th `[[nm_bus]]`'s.
@@ -148,12 +150,17 @@ when it woke the network, else the NID of the first frame since the wake that ca
 wake-up bit with bit 9 set, 0 while none has (`comm/nm` `woken_by`, `waker_own`, `waker_named`). A `[[nm_bus]]`'s `wakes` does the same for its cluster, and `nm_wakes` on a
 `[[node]]` lowers as `nm_requesters` does.
 
+A node with a `demand` also gets `sig.nm_sleep_ms`, a fixed array with an entry per NM instance in
+the demand's bit order: `repeat_ms + timeout_ms + wait_sleep_ms` as that instance runs, defaults
+included. It is the NM part of the sleep bound an FB judges its networks by
+([vehicle-power.md](vehicle-power.md), S11).
+
 In system_full sysnode, the power master, writes `NmDemand` with both fields from the mode and its
 reasons (compute is bit 0, edge bit 1); domain and zone_a request their network by an internal
 `NmDemand` their FB writes from the mode frame they receive ([vehicle-power.md](vehicle-power.md),
 tables B and C). sysnode reads `NmHeard` for the remote reason: the connected unit (NID 0x14)
 requesting compute. Its `[[nm_bus]]` on edge publishes `NmHeardE`, and the master sends both in
-PowerStatus. From `NmWoke` and `NmWokeE` it keeps the wake record ([vehicle-power.md](vehicle-power.md),
+PowerStatus and names from them the nodes keeping a network it released ([vehicle-power.md](vehicle-power.md), S11). From `NmWoke` and `NmWokeE` it keeps the wake record ([vehicle-power.md](vehicle-power.md),
 "The wake record").
 
 ### A gateway on several clusters (`[[nm_bus]]`)

@@ -125,6 +125,17 @@ write = { session = ["extended"], security = 1 }
 id     = 0x0110
 signal = "WakeRecord"
 
+# the keepers: the nodes still requesting compute (0x0111) and edge (0x0112) once the power master
+# released the network longer than the sleep bound ago, a bit per NM node id, bit 63 first
+# (docs/vehicle-power.md, "A node that never releases"). Read in any session.
+[[did]]
+id     = 0x0111
+signal = "Keepers"
+
+[[did]]
+id     = 0x0112
+signal = "KeepersE"
+
 [[partition]]
 name = "gateway"
 core = 0
@@ -202,6 +213,16 @@ fields = { last = "u64" }
 name   = "PowerReady"
 fields = { ready = "bool" }
 
+# Keepers, KeepersE: the PowerMaster's keepers of compute and edge (ecu/power Keepers), which
+# DIDs 0x0111 and 0x0112 read.
+[[signal]]
+name   = "Keepers"
+fields = { nodes = "u64" }
+
+[[signal]]
+name   = "KeepersE"
+fields = { nodes = "u64" }
+
 [[fb]]
 name   = "PowerMaster"
 thread = "gw_main"
@@ -210,4 +231,4 @@ thread = "gw_main"
   name      = "on_20ms"
   period_ms = 20
   reads     = ["PowerInput", "NmHeard", "NmHeardE", "NmWoke", "NmWokeE", "DiagEngaged"]
-  writes    = ["PowerMode", "PowerModeE", "NmDemand", "PowerStatus", "WakeRecord", "PowerReady"] # trailing comment terminates the nested block (vlang/v#27684)
+  writes    = ["PowerMode", "PowerModeE", "NmDemand", "PowerStatus", "WakeRecord", "PowerReady", "Keepers", "KeepersE"] # trailing comment terminates the nested block (vlang/v#27684)

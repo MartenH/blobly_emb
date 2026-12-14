@@ -401,3 +401,14 @@ fn test_a_demand_has_one_owner_writer_thread() {
 	}
 	assert !one_owner_thread_writes(sat, p, 'D')
 }
+
+// a node with a demand gets each instance's NM part of the sleep bound, in the demand's bit order
+fn test_the_demand_gets_each_instance_s_nm_sleep() {
+	mut m := two_cluster_gateway()
+	assert nm_sig_consts(m) == [], 'no demand, no const'
+	m.nm.demand = 'NmDemand'
+	m.nm.timeout_ms = 3000
+	m.nm.buses[0].timeout_ms = 2000
+	m.nm.buses[0].wait_ms = 50
+	assert nm_sig_consts(m).last() == 'pub const nm_sleep_ms = [u32(3350), 2250]!'
+}

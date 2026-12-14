@@ -1,11 +1,12 @@
 -- @project diag_bench.blobnet
--- @verifies SYS-REQ-PWR-026
+-- @verifies SYS-REQ-PWR-020, SYS-REQ-PWR-026
 -- The power master's modes on the wire (docs/vehicle-power.md): this script, as the tester, sends
 -- the bench stand-in PowerInput (PowerInputFrame 0x113: a request in bits 0..7, a count in bits
 -- 8..31) and reads the mode sysnode sends as PowerMode (0x110) on compute (the mode in bits 0..7,
 -- the reasons held in bits 8..15): the daily cycle, the after-run, an unlock during it, the
 -- charging, remote and diagnostics reasons, who keeps each network awake, the wake record, the
--- programming handoff refused outside the parked modes, and PowerStatus on tel.
+-- programming handoff refused outside the parked modes, the nodes named for keeping a released
+-- network awake, and PowerStatus on tel.
 -- The comfort time (60 s) is left to ecu/power's unit tests.
 -- Bench only (sysnode flashed, compute on the CANsub), so not in CI. diag_bench.blobnet's workshop
 -- NM node keeps compute awake, so PowerMode is on the wire in ParkedSleep too.
@@ -281,6 +282,86 @@ test("a diagnostic session at the master holds ParkedAwake for the diagnostics r
     pcall(function() g:session(0x01) end)
     pcall(function() g:close() end)
   end
+  pcall(nm.request, CH); pcall(nm.request, "edge")
+  if not ok then error(err, 0) end
+end)
+
+-- SYS-REQ-PWR-020: the nodes still requesting a network the master released are named at DID
+-- 0x0111 (compute) and 0x0112 (edge) once the release is older than the sleep bound (4350 ms), a
+-- bit per NM node id, read as a big-endian u64; the judgment ends once nobody requests the network,
+-- within the bound (naming nobody) or past it.
+-- First a release the ECUs alone follow, which names nobody; then the workshop node (NID 0x3F)
+-- wakes both networks after that judgment, and is not named, and holds them through the next
+-- release, and is named, on both: not yet 3650 ms after ParkedSleep was seen (past the NM timings,
+-- 3350 ms, short of the bound), and within 2 s after. The names stay through the next unlock. sysnode's own request past a release (its shell's nm req) names sysnode. Read in the
+-- default session, so the read holds nothing.
+local BOUND_MS = 4350 -- sysnode's sig.nm_sleep_ms (200 + 3000 + 150) and 1000 ms: a copy for the bench
+local WORKSHOP, NOBODY = "80 00 00 00 00 00 00 00", "00 00 00 00 00 00 00 00"
+local WORKSHOP_AND_SYSNODE = "80 00 00 00 00 02 00 00" -- 0x3F and 0x11
+-- a command to sysnode's CAN shell on compute (0x7F4, its answer ISO-TP on 0x7F5, our flow control
+-- on 0x7F6: test/shell_sysnode.lua)
+local function shell(cmd)
+  local tp = isotp.open(CH, { tx = 0x7F6, rx = 0x7F5 })
+  local ok, r = pcall(function() bus.send(CH, 0x7F4, cmd); return tp:recv(1500) end)
+  tp:close()
+  if not ok then error(r, 0) end
+  check.truthy(r ~= nil, "sysnode's shell answered " .. cmd)
+end
+local function hex(d)
+  return (d:gsub(".", function(ch) return string.format("%02X ", ch:byte()) end)):sub(1, -2)
+end
+-- both networks' keepers, read at `at` (now_ms) or now on a connection opened before
+local function keepers(at)
+  local g = uds.open("sysnode_ip")
+  local ok, c, e = pcall(function()
+    if at then sleep_ms(math.max(0, at - now_ms())) end
+    return g:read_did(0x0111), g:read_did(0x0112)
+  end)
+  pcall(function() g:close() end)
+  if not ok then error(c, 0) end
+  return hex(c) .. " / " .. hex(e)
+end
+local function both(k) return k .. " / " .. k end
+-- waits about `ms` for both networks' keepers to read `want`
+local function keepers_become(want, ms, what)
+  local t0, k = now_ms(), nil
+  repeat
+    k = keepers()
+    if k == both(want) then return end
+    sleep_ms(250)
+  until now_ms() - t0 > ms
+  check.equal(k, both(want), "the keepers of compute / edge: " .. what)
+end
+test("a node that keeps a network awake past the sleep bound is named", function()
+  park()
+  nm.listen(CH); nm.listen("edge")
+  local ok, err = pcall(function()
+    let_go()
+    request(OPEN); becomes(COMFORT, 500)
+    request(LOCK)
+    local locked = now_ms()
+    nm.expect_asleep(CH, AFTER_RUN_MS + 4000); nm.expect_asleep("edge", 4000)
+    -- the networks sleep before the bound has passed: wait out the release and the bound
+    sleep_ms(math.max(0, locked + AFTER_RUN_MS + BOUND_MS + 500 - now_ms()))
+    check.equal(keepers(), both(NOBODY), "the keepers of a release the ECUs follow")
+    -- woken after the judgment: not named
+    nm.request(CH); nm.request("edge")
+    nm.expect_state(CH, "awake", KEEPERS_MS); nm.expect_state("edge", "awake", KEEPERS_MS)
+    check.equal(keepers(), both(NOBODY), "the keepers once the workshop node woke both")
+    -- held through the next release: named once the bound has passed
+    request(OPEN); becomes(COMFORT, 500)
+    request(LOCK); becomes(AWAKE, 500); becomes(SLEEP, AFTER_RUN_MS + 1000)
+    local released = now_ms()
+    check.equal(keepers(released + BOUND_MS - 700), both(NOBODY), "the keepers short of the bound")
+    keepers_become(WORKSHOP, 2000, "the workshop node")
+    request(OPEN); becomes(COMFORT, 500)
+    check.equal(keepers(), both(WORKSHOP), "the keepers in Comfort")
+    -- the master's own request past the release (the shell's nm req, on both networks): named too
+    shell("nm req")
+    request(LOCK); becomes(AWAKE, 500); becomes(SLEEP, AFTER_RUN_MS + 1000)
+    keepers_become(WORKSHOP_AND_SYSNODE, BOUND_MS + 2000, "the workshop node and sysnode")
+  end)
+  pcall(shell, "nm rel")
   pcall(nm.request, CH); pcall(nm.request, "edge")
   if not ok then error(err, 0) end
 end)

@@ -450,3 +450,62 @@ fn (w WakeTaker) source(i int, word u32, remote_nid u32) Source {
 		Source.network
 	}
 }
+
+// sleep_margin_ms is the sleep bound's fixed margin, beside the network's NM timings (SYS-REQ-PWR-016)
+pub const sleep_margin_ms = u32(1000)
+
+// Keepers names the nodes that keep a network awake after the master released it (SYS-REQ-PWR-020).
+// A network neither asked of by the master (no request, no keep) nor held by a reason's node is
+// judged: once it has been so for the sleep bound (SYS-REQ-PWR-016: its NM repeat, timeout and
+// wait-sleep times, and sleep_margin_ms), the nodes requesting it then are named, and any that join
+// them while it stays requested. The judgment ends at the first activation nobody requests it,
+// within the bound or past it, so a node that wakes it later is not named; one that ends within the
+// bound names nobody. The names stay readable until the next judgment ends.
+pub struct Keepers {
+mut:
+	quiet_at [4]u32 // the first activation the network was neither asked of nor held
+	phase    [4]Phase
+pub mut:
+	named [4]u64 // per network, a bit per NM node id (0..63)
+}
+
+enum Phase as u8 {
+	kept    // asked of or held
+	waiting // for the bound
+	judging
+	judged
+}
+
+// note reads one activation at `now`: `kept` the networks the master's demand requests or keeps,
+// or a held reason's node holds (a bit each, as Nets numbers them), per network the nodes whose NM
+// frames request it (`heard[i]` for bit i), and per network repeat_ms + timeout_ms + wait_sleep_ms.
+pub fn (mut k Keepers) note(now u32, kept u32, heard [4]u64, nm_sleep_ms [4]u32) {
+	for i in 0 .. heard.len {
+		if kept & (u32(1) << i) != 0 {
+			k.phase[i] = .kept
+			continue
+		}
+		match k.phase[i] {
+			.kept {
+				k.quiet_at[i] = now
+				k.phase[i] = .waiting
+			}
+			.waiting {
+				if heard[i] == 0 {
+					k.named[i] = 0
+					k.phase[i] = .judged
+				} else if now - k.quiet_at[i] >= nm_sleep_ms[i] + sleep_margin_ms {
+					k.named[i] = heard[i]
+					k.phase[i] = .judging
+				}
+			}
+			.judging {
+				if heard[i] == 0 {
+					k.phase[i] = .judged
+				}
+				k.named[i] |= heard[i]
+			}
+			.judged {}
+		}
+	}
+}

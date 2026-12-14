@@ -53,6 +53,28 @@ fn test_ready_to_sleep_indication() {
 	assert n.build_frame(7, 0).cbv & cbv_ready_to_sleep != 0 // released
 }
 
+// requesting follows every requester of this node, and a frame's ready-to-sleep bit is its negation
+fn test_requesting_is_a_frame_without_ready_to_sleep() {
+	mut n := Nm{
+		cfg: tcfg
+	}
+	assert !n.requesting()
+	n.hold(0, true)
+	assert n.requesting() && n.build_frame(7, 0).cbv & cbv_ready_to_sleep == 0
+	n.hold(0, false)
+	assert !n.requesting() && n.build_frame(7, 0).cbv & cbv_ready_to_sleep != 0
+	n.demand(0, true)
+	assert n.requesting()
+	n.keep(0, true)
+	n.demand(0, false)
+	assert n.requesting(), 'the keep holds a network that is up'
+	n.keep(0, false)
+	n.request(0)
+	assert n.requesting()
+	n.release()
+	assert !n.requesting()
+}
+
 // REQ-NM-009: receiving a repeat-message request re-syncs us to repeat_message.
 fn test_rmr_resync() {
 	mut n := Nm{

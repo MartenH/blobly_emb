@@ -100,9 +100,14 @@ pub fn (mut m NmModule) keep(now u64, on bool) {
 	m.sm.keep(now, on)
 }
 
-// requesters is the remote nodes requesting the network, a bit per node id (comm/nm).
+// requesters is the nodes requesting the network, a bit per node id: the remote ones (comm/nm) and
+// this node while it requests it.
 pub fn (m &NmModule) requesters(now u64) u64 {
-	return m.sm.requesters(now)
+	mut r := m.sm.requesters(now)
+	if m.node_id != 0 && m.node_id < 64 && m.sm.requesting() {
+		r |= u64(1) << m.node_id
+	}
+	return r
 }
 
 // wakes is the network's wakes since start and the latest one's active waker (comm/nm), this

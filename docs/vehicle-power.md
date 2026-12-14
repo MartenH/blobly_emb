@@ -41,7 +41,8 @@ What exists today:
   each network ("The master's requests", below); the shell's `nm req` on sysnode still keeps both up
   in ParkedSleep, as an operator's override.
   The master keeps a record of its networks' last four wakes, readable at DID 0x0110 ("The wake
-  record"). It tells sysnode's diagnostic server whether the mode is a parked one (`[uds] ready`,
+  record"), and names the nodes still requesting a network it released longer than the sleep bound
+  ago, at DIDs 0x0111 (compute) and 0x0112 (edge) (SYS-REQ-PWR-020, S11). It tells sysnode's diagnostic server whether the mode is a parked one (`[uds] ready`,
   [diagnostics.md](diagnostics.md)): outside them the programming handoff is refused and DoIP's
   diagnostic power mode answers "not ready" (SYS-REQ-PWR-026, Q11).
   sysnode's screen greets the car's use and its end, and powers its audio codec only while the car
@@ -394,8 +395,24 @@ wakes edge for it.
 - **Wakes:** nothing; the network never sleeps.
 - **Holds:** the stuck node. Its NM frames keep coming without the ready-to-sleep bit
   (`comm/nm/frame.v:58-60`), so it is named by its source id.
-- **End:** the power master reports the keeper after the sleep bound (SYS-REQ-PWR-020). Whether it then
-  forces sleep is Q13; as drafted it only reports.
+- **End:** the power master names the keeper (SYS-REQ-PWR-020) and forces nothing (Q13 a). A
+  network neither asked of by the master nor held by a reason's node is judged: once it has been so
+  for the sleep bound (SYS-REQ-PWR-016: the network's NM repeat, timeout and wait-sleep times,
+  generated as `sig.nm_sleep_ms`, plus 1000 ms; 4350 ms on both networks here), the nodes
+  requesting it then, and any that join them while it stays requested, are named, a bit per NM node
+  id (`ecu/power` `Keepers`). DID 0x0111 holds compute's, 0x0112 edge's, each a big-endian u64, read
+  in any session. The judgment ends at the first moment nobody requests the network, within the
+  bound or past it, so a node that wakes it later (the next unlock, or a wake within the bound after
+  everybody let go) is not named, and a judgment that ends within the bound names nobody. The names
+  stay until the next judgment ends, so a tester reads last night's keeper the morning after. A held
+  reason keeps the networks its own nodes may request (table C) from being judged until it ends:
+  compute for every reason (domain charging, the tcu, the master's diagnostic hold), and edge too
+  for diagnostics, since a tester the session lets through the route reaches a node on edge at any
+  moment while it lasts (the routed hold, and the routed node's own session). A node keeping edge
+  awake for nothing of the session is named once the session has ended and the bound passed. The
+  master names itself (0x11) when it keeps a network it released: the shell's `nm req`, a routed
+  exchange on edge after the session ended, or a CAN exchange in the default session in flight
+  during a judgment.
 - **Bench:** blobly_net simulating an NM node that never releases, as the bench projects' workshop
   node does (below).
 
@@ -490,8 +507,8 @@ The master requests a network only where the reason's own node does not request 
 
 The master sees *remote* through its NM: comm/nm keeps, per remote node, whether its last NM frame
 requested the network and when it was heard, and the comm thread publishes the nodes that request
-now as a node-internal signal, `NmHeard` ([nm.md](nm.md), `requesters`), which the PowerMaster FB
-reads. The reason holds while node 0x14's bit is set. Its NM on edge publishes edge's requesters as
+now, sysnode itself included while it requests, as a node-internal signal, `NmHeard` ([nm.md](nm.md),
+`requesters`), which the PowerMaster FB reads. The reason holds while node 0x14's bit is set. Its NM on edge publishes edge's requesters as
 `NmHeardE` the same way, which the master sends in PowerStatus.
 
 It sees *diagnostics* from its own diagnostic server: the comm thread counts the passes the server
@@ -610,12 +627,12 @@ deliberately: NM gating has one edge, `bus_sleep`.
 
 | piece | exists | needs |
 |---|---|---|
-| `comm/nm` | the state machine; `request`, `release`, `hold` and the power `demand`, three requesters none of which overrides another; the demand's `keep`, which holds a network that is up and wakes none; the CBV with the active wake-up and ready-to-sleep bits; PN bits carried; per remote node, whether its last frame requested the network and when it was heard (`requesters`); the network's wakes and the latest one's active waker (`wakes`) | PN filtering if Q3 picks (c) |
-| generated NM | `[nm]` and `[[nm_bus]]`, a boot request (default true), `nm req/rel` on a shell; `[nm] demand` (system.toml `nm_demand`): each instance requested while its bit of a signal an FB writes is set (a CAN signal it sends, or a node-internal one, whose `keep` field keeps the instances that are up), in place of the boot request: sysnode's, domain's and zone_a's by `NmDemand` (tables B and C); `[nm]` and each `[[nm_bus]]`'s `requesters` (system.toml `nm_requesters`, one signal per cluster): the remote nodes requesting that network, published for an FB, sysnode's `NmHeard` (compute) and `NmHeardE` (edge); `[nm]` and each `[[nm_bus]]`'s `wakes` (system.toml `nm_wakes`): that network's wakes and their active waker, sysnode's `NmWoke` and `NmWokeE` | an input node (zone_a's AccessRequest, domain's StartRequest) raising its demand before it sends, since its frames are NM-gated |
+| `comm/nm` | the state machine; `request`, `release`, `hold` and the power `demand`, three requesters none of which overrides another; the demand's `keep`, which holds a network that is up and wakes none; the CBV with the active wake-up and ready-to-sleep bits; PN bits carried; per remote node, whether its last frame requested the network and when it was heard (`requesters`), and whether this node requests it (`requesting`); the network's wakes and the latest one's active waker (`wakes`) | PN filtering if Q3 picks (c) |
+| generated NM | `[nm]` and `[[nm_bus]]`, a boot request (default true), `nm req/rel` on a shell; `[nm] demand` (system.toml `nm_demand`): each instance requested while its bit of a signal an FB writes is set (a CAN signal it sends, or a node-internal one, whose `keep` field keeps the instances that are up), in place of the boot request: sysnode's, domain's and zone_a's by `NmDemand` (tables B and C); `[nm]` and each `[[nm_bus]]`'s `requesters` (system.toml `nm_requesters`, one signal per cluster): the nodes requesting that network, this node included while it requests it, published for an FB, sysnode's `NmHeard` (compute) and `NmHeardE` (edge); `[nm]` and each `[[nm_bus]]`'s `wakes` (system.toml `nm_wakes`): that network's wakes and their active waker, sysnode's `NmWoke` and `NmWokeE`; with a demand, each instance's NM part of the sleep bound as `sig.nm_sleep_ms` | an input node (zone_a's AccessRequest, domain's StartRequest) raising its demand before it sends, since its frames are NM-gated |
 | ECU manager, lifecycle step 3 | planned: `network_busy = g_nm.awake()`, `diag_active` ([lifecycle.md](lifecycle.md)) | on a gateway, `network_busy` from every NM instance, since edge can be awake while compute sleeps (S1, A4b); the `wakeup` flag fed from the recorded wake source; a record of reaching Sleep, read after the next wake |
 | low power, lifecycle step 4 | planned: H735/H723 Stop mode with a CAN wake, then the H755 | wake validation (S12); an RTC or LPTIM wake for the timer (S10) |
-| gateway coordination | one NM instance per cluster; routes wait for their bus; a routed DoIP exchange holds edge; a gateway FB's own CAN signals on its primary bus and on the buses it routes on, each sent on that bus's channel and gated by the NM instance there; the master's request per network | the master's request for a reason whose node is on another network (Q3); release of both networks together; naming a network's keepers once it is awake past the bound (SYS-REQ-PWR-020; who requests each network is in PowerStatus already); a received frame with a COM receive check (a deadline, E2E) on edge: the check runs on compute only, so AccessRequest is received there without one |
-| power master | `ecu/power`: the modes, the after-run, the comfort time, its request and keep per network; sysnode's PowerMaster FB sending the mode and the reasons held as PowerMode on compute and PowerModeE on edge, and with its demand and each network's requesters as PowerStatus on tel; its inputs from the bench stand-in PowerInput; the remote reason from `NmHeard`, the diagnostics reason from `DiagEngaged` (`[uds] engaged`); the wake record from `NmWoke` and `NmWokeE`, read at DID 0x0110; whether the mode is a parked one, `PowerReady` (`[uds] ready`), which refuses the programming handoff and answers DoIP's diagnostic power mode | a diagnostics reason for a session at another node (A5 at domain) and for a route that outlasts the gateway's session; the inputs' own frames (AccessRequest, StartRequest) |
+| gateway coordination | one NM instance per cluster; routes wait for their bus; a routed DoIP exchange holds edge; a gateway FB's own CAN signals on its primary bus and on the buses it routes on, each sent on that bus's channel and gated by the NM instance there; the master's request per network | the master's request for a reason whose node is on another network (Q3); release of both networks together; a received frame with a COM receive check (a deadline, E2E) on edge: the check runs on compute only, so AccessRequest is received there without one |
+| power master | `ecu/power`: the modes, the after-run, the comfort time, its request and keep per network; sysnode's PowerMaster FB sending the mode and the reasons held as PowerMode on compute and PowerModeE on edge, and with its demand and each network's requesters as PowerStatus on tel; its inputs from the bench stand-in PowerInput; the remote reason from `NmHeard`, the diagnostics reason from `DiagEngaged` (`[uds] engaged`); the wake record from `NmWoke` and `NmWokeE`, read at DID 0x0110; the keepers of a network it released, read at DIDs 0x0111 and 0x0112 (SYS-REQ-PWR-020); whether the mode is a parked one, `PowerReady` (`[uds] ready`), which refuses the programming handoff and answers DoIP's diagnostic power mode | a diagnostics reason for a session at another node (A5 at domain) and for a route that outlasts the gateway's session; the inputs' own frames (AccessRequest, StartRequest) |
 | receivers | nothing | each node's rule for the mode (what it does in each mode, and when the frame is lost, Q7); telem holding its events in ParkedSleep (Q6 a), which no generated code can do today; domain stating that it needs edge, if Q3 picks (b) |
 | DoIP | diagnostic power mode (0x4003) answered "not ready" outside the parked modes at sysnode (`[uds] ready`, Q11) | a tester address for the tcu (S7) |
 | tcu daemon | planned (designed outside this repository): to send RemoteRequest 0x121 and read HeadlightStateFrame_C 0x136 as NM node 0x14 (`system.toml`, node `tcu`, `built = false`) | an active NM request only while a client holds a lease, and the ready-to-sleep bit in every NM frame it sends otherwise, `repeat_message` included, since the master reads a frame without it as the remote reason; no frame on compute, RemoteRequest included, while its NM is in `bus_sleep`; its NM wake before a new token; 8-byte NM frames, since `comm/nm_can` drops shorter ones (`comm/nm_can/module.v:52-62`) |

@@ -913,6 +913,24 @@ verifies = []
 approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, PowerStatus read by blobly_net on tel and DID 0x0110 over DoIP"
 date = "2026-12-14"
 
+# The keepers (docs/vehicle-power.md, S11): sysnode flashed with the PowerMaster naming the nodes
+# still requesting a network it released past the sleep bound at DIDs 0x0111 and 0x0112 (domain and
+# zone_a as for power-remote-on-target-system-full), test/power_modes.lua 11/11. Read over DoIP in
+# the default session: nobody named after a release the ECUs follow; the bench's workshop NM node
+# (NID 0x3F) not named for waking both networks after that judgment, then, holding them through the
+# next release, not named 3650 ms after ParkedSleep was seen (past the NM timings, short of the
+# bound) and named on both within 2 s after, and still named in Comfort; with sysnode's
+# shell nm req held past the next release, sysnode (0x11) named beside it. Run by the coding agent
+# on the maintainer's bench.
+# EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
+[[review]]
+id = "power-keepers-on-target-system-full"
+method = "review"
+context = "h735 + h755 + h723/ThreadX"
+verifies = []
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, DIDs 0x0111 and 0x0112 read by blobly_net over DoIP"
+date = "2026-12-15"
+
 # Sound on silicon (docs/display.md "Sound"): sysnode's greeting spoken through the board's codec.
 # Over SWD: the codec's ID register read 0x8994, PLL2_P and SAI1's clock selection as board.c and
 # audio.c set them, the DMA stream counting a clip down at the sample rate with no transfer error.

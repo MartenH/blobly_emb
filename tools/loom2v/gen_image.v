@@ -275,6 +275,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 		// types (REQ-INV-007)
 		mut isig := emit_signals(m.sig_of, m.sig_names, ecu)
 		isig << param_sig_structs(m)
+		isig << nm_sig_consts(m)
 		routine_sig_header(m, mut isig)
 		isig << routine_sig_structs(m)
 		write_out(os.join_path(img, 'sig/signals_gen.v'), isig)
