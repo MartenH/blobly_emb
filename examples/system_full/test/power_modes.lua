@@ -291,8 +291,8 @@ end)
 -- bit per NM node id, read as a big-endian u64; the judgment ends once nobody requests the network.
 -- First a release the ECUs alone follow, which names nobody; then the workshop node (NID 0x3F)
 -- wakes both networks after that judgment, and is not named, and holds them through the next
--- release, and is named, on both, only once the bound has passed. The names stay through the next
--- unlock. sysnode's own request past a release (its shell's nm req) names sysnode. Read in the
+-- release, and is named, on both: not yet 3650 ms after ParkedSleep was seen (past the NM timings,
+-- 3350 ms, short of the bound), and within 2 s after. The names stay through the next unlock. sysnode's own request past a release (its shell's nm req) names sysnode. Read in the
 -- default session, so the read holds nothing.
 local BOUND_MS = 4350 -- sysnode's sig.nm_sleep_ms (200 + 3000 + 150) and 1000 ms: a copy for the bench
 local WORKSHOP, NOBODY = "80 00 00 00 00 00 00 00", "00 00 00 00 00 00 00 00"
@@ -309,9 +309,13 @@ end
 local function hex(d)
   return (d:gsub(".", function(ch) return string.format("%02X ", ch:byte()) end)):sub(1, -2)
 end
-local function keepers()
+-- both networks' keepers, read at `at` (now_ms) or now on a connection opened before
+local function keepers(at)
   local g = uds.open("sysnode_ip")
-  local ok, c, e = pcall(function() return g:read_did(0x0111), g:read_did(0x0112) end)
+  local ok, c, e = pcall(function()
+    if at then sleep_ms(math.max(0, at - now_ms())) end
+    return g:read_did(0x0111), g:read_did(0x0112)
+  end)
   pcall(function() g:close() end)
   if not ok then error(c, 0) end
   return hex(c) .. " / " .. hex(e)
@@ -347,10 +351,8 @@ test("a node that keeps a network awake past the sleep bound is named", function
     request(OPEN); becomes(COMFORT, 500)
     request(LOCK); becomes(AWAKE, 500); becomes(SLEEP, AFTER_RUN_MS + 1000)
     local released = now_ms()
-    check.equal(keepers(), both(NOBODY), "the keepers within the bound")
-    keepers_become(WORKSHOP, BOUND_MS + 2000, "the workshop node")
-    check.truthy(now_ms() - released >= BOUND_MS - 1000,
-      string.format("named %.0f ms after ParkedSleep was seen, not past the bound", now_ms() - released))
+    check.equal(keepers(released + BOUND_MS - 700), both(NOBODY), "the keepers short of the bound")
+    keepers_become(WORKSHOP, 2000, "the workshop node")
     request(OPEN); becomes(COMFORT, 500)
     check.equal(keepers(), both(WORKSHOP), "the keepers in Comfort")
     -- the master's own request past the release (the shell's nm req, on both networks): named too

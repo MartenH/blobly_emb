@@ -66,8 +66,12 @@ pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.Power
 		power.WakeSeen{},
 		power.WakeSeen{},
 	]!, remote_nid)
-	// every reason's node is on compute: domain charging, the connected unit, the diagnostic hold
-	held := if seen.reasons != 0 { net_compute } else { u32(0) }
+	// what a held reason's own nodes request (table C): compute for every reason (domain charging,
+	// the connected unit, the diagnostic hold), edge too for diagnostics (the routed hold)
+	mut held := if seen.reasons != 0 { net_compute } else { u32(0) }
+	if seen.reasons & power.reason_diagnostics != 0 {
+		held |= net_edge
+	}
 	fb.keepers.note(fb.now, ask.request | ask.keep | held, [
 		u64(inp.nm_heard.lo) | u64(inp.nm_heard.hi) << 32,
 		u64(inp.nm_heard_e.lo) | u64(inp.nm_heard_e.hi) << 32,

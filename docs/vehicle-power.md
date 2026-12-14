@@ -403,10 +403,11 @@ wakes edge for it.
   holds compute's, 0x0112 edge's, each a big-endian u64, read in any session. The judgment ends at
   the first moment nobody requests the network, so a node that wakes it later (the next unlock) is
   not named. The names stay until the next judgment begins, so a tester reads last night's keeper
-  the morning after. Every reason's node is on compute (domain charging, the tcu, the master's
-  diagnostic hold), so a held reason keeps compute from being judged and not edge. The master names
-  itself (0x11) when it keeps a network it released: the shell's `nm req`, a routed exchange on
-  edge, or a CAN exchange in the default session in flight during a judgment.
+  the morning after. A held reason keeps the networks its own nodes request (table C) from being
+  judged: compute for every reason (domain charging, the tcu, the master's diagnostic hold), and
+  edge too for diagnostics (the routed hold). The master names itself (0x11) when it keeps a network
+  it released: the shell's `nm req`, a routed exchange on edge after the session ended, or a CAN
+  exchange in the default session in flight during a judgment.
 - **Bench:** blobly_net simulating an NM node that never releases, as the bench projects' workshop
   node does (below).
 
