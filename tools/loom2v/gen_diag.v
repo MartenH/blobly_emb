@@ -1244,6 +1244,15 @@ fn uds_ready_refusal(m Model, fbs []FbRW, p PartMap) ?string {
 	if m.isotp_conns.len == 0 {
 		return '${pre} needs the diagnostic server ([isotp]) — nothing reads it otherwise'
 	}
+	if !m.boot.on && !m.doip.on {
+		return '${pre} gates the programming handoff ([boot]) and DoIP\'s diagnostic power mode ([doip]), and this node has neither'
+	}
+	if name == m.nm.demand {
+		return '${pre} is also [nm] demand — each needs a signal of its own'
+	}
+	if m.io_points.any(it.name == name) {
+		return '${pre} is an io point — its cell is the io thread\'s to read, and a cell has one reader'
+	}
 	si := m.sig_of[name] or { return '${pre} is not a signal of this node' }
 	if !si.local || si.remote || si.persist != '' || si.val_field == ''
 		|| (did_value_width(si.val_type) or { 8 }) > 4 {

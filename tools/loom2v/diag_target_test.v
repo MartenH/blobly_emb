@@ -1388,4 +1388,7 @@ fn test_the_handoff_waits_for_the_ready_signal() {
 	c2, o2, _ := generate('ready_input', boot_conn + '\n[uds]\nready = "Command"\n')
 	assert c2 != 0, 'loom2v accepted a received signal as [uds] ready'
 	assert o2.contains('[uds] ready "Command" must be a node-internal signal'), o2
+	c3, o3, _ := generate('ready_alone', diag_conn + '\n[uds]\nready = "LoadCmd"\n')
+	assert c3 != 0, 'loom2v accepted [uds] ready on a node with nothing to gate'
+	assert o3.contains('and this node has neither'), o3
 }

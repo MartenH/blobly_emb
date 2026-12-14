@@ -115,7 +115,9 @@ end)
 
 -- SYS-REQ-PWR-026: sysnode refuses the programming handoff (0x10 02) with conditionsNotCorrect in
 -- Comfort, Ignition and Driving, its gates met (the extended session, level 1). Asked in no parked
--- mode, since there it is granted and the node resets into its bootloader.
+-- mode, since there it is granted and the node resets into its bootloader. DoIP's diagnostic power
+-- mode (0x4003), "not ready" there too, is not asked here: blobly_net's scripts send no 0x4003
+-- (requirements/verifications.toml, doip-power-mode-on-target-system-full).
 test("the programming handoff is refused outside the parked modes", function()
   park()
   local g

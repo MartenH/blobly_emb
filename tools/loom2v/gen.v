@@ -5029,6 +5029,8 @@ fn main() {
 			if name !in ioc_idx {
 				ioc_idx[name] = ioc_idx.len
 				tx_cells[name] = true
+			} else if name == m.uds.ready {
+				panic('loom2v: [uds] ready "${name}" is read through a cell on another thread already — the comm thread must be its one reader')
 			}
 		}
 		validate_diag_live_dids(m, tx_cells)
