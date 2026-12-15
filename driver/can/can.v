@@ -40,8 +40,10 @@ const flag_ext = 2
 
 pub struct Channel {
 mut:
-	sock int = -1
-	fd   bool // CAN-FD (canfd_frame) vs classic (can_frame) on the wire
+	sock  int = -1
+	fd    bool // CAN-FD (canfd_frame) vs classic (can_frame) on the wire
+	rx_n  u32  // frames recv has returned, wrapping
+	rx_id u32  // the last one's id, bit 31 set for a 29-bit one
 }
 
 // open binds the channel to an interface (e.g. 'vcan0'). Returns false on failure.
@@ -92,9 +94,17 @@ pub fn (mut c Channel) recv(mut f Frame) bool {
 		for i in 0 .. if len > max_dlc { max_dlc } else { len } {
 			f.data[i] = data[i]
 		}
+		c.rx_n++
+		c.rx_id = if (flags & flag_ext) != 0 { id | 0x8000_0000 } else { id }
 	}
 	f.ext = (flags & flag_ext) != 0
 	return ok
+}
+
+// rx_seen is the frames recv has returned (wrapping) and the last one's id, bit 31 set
+// for a 29-bit one: what a status screen reads to tell a silent bus from one somebody still talks on.
+pub fn (c Channel) rx_seen() (u32, u32) {
+	return c.rx_n, c.rx_id
 }
 
 // rx_overruns is the number of Rx-overrun EVENTS the driver has seen since open — each

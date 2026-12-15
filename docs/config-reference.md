@@ -519,6 +519,7 @@ A local screen: one more ThreadX thread (boards/<board>/display.c, docs/display.
 |---|---|---|---|---|---|
 | `ui` | string | yes | — |  | the node's screen (ui_create, ui_update): a C file relative to the node |
 | `reads` | array of strings |  | `[]` |  | the signals the screen reads, each through an IOC cell of its own: a signal of one field (bool, u8, u16 or u32) that FBs on one thread of the image write |
+| `nm` | boolean |  | `false` |  | each NM instance's requesters, state and the frames heard on it asleep, through IOC cells of the screen's own; needs [nm] |
 
 <a id="ecu-did"></a>
 

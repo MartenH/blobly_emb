@@ -60,8 +60,11 @@
 #define LV_USE_STDLIB_SPRINTF LV_STDLIB_BUILTIN
 
 #if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
-/** Size of the pool `lv_malloc()` allocates from. Needs to be at least 2kB (2048). */
-#define LV_MEM_SIZE 65536
+/** Size of the pool `lv_malloc()` allocates from. Needs to be at least 2kB (2048).
+ *  128 KB in the AXI SRAM (lv_attr.h): a screen's objects, and the layer a transformed widget is
+ *  drawn through (sysnode's scaled announcement takes about 37 KB of it; a layer that does not fit
+ *  is skipped without a word). */
+#define LV_MEM_SIZE 131072
 
 /** Place the pool at a fixed address instead of allocating it as a normal array.
  *  0: unused.

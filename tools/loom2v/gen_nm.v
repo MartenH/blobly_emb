@@ -314,6 +314,7 @@ fn nm_module_init(m Model) []string {
 		}
 	}
 	g << '\tmut nm_txf := can.Frame{}'
+	g << display_nm_decls(m)
 	return g
 }
 
@@ -375,6 +376,7 @@ fn nm_produce_drain(m Model, demand_cell int, cells map[string]int) []string {
 	g << '\t\t}'
 	g << nm_requesters_pub('g_nm', m.nm.requesters, cells, '[nm]')
 	g << nm_wakes_pub('g_nm', m.nm.wakes, cells, '[nm]')
+	g << display_nm_pub(m, 0, 'g_nm', 'ch', nm_requesters_var('g_nm', m.nm.requesters, cells), cells)
 	for i, b in m.nm.buses {
 		v := nm_var(b)
 		ch := gw_var(b.bus, m.telem.bus)
@@ -393,19 +395,27 @@ fn nm_produce_drain(m Model, demand_cell int, cells map[string]int) []string {
 		g << '\t\t}'
 		g << nm_requesters_pub(v, b.requesters, cells, '[[nm_bus]] ${b.bus}')
 		g << nm_wakes_pub(v, b.wakes, cells, '[[nm_bus]] ${b.bus}')
+		g << display_nm_pub(m, i + 1, v, ch, nm_requesters_var(v, b.requesters, cells), cells)
 	}
 	return g
 }
 
+// nm_requesters_var: the variable nm_requesters_pub declares for instance `v`, '' when it declares none
+fn nm_requesters_var(v string, name string, cells map[string]int) string {
+	if name == '' || name !in cells {
+		return ''
+	}
+	return '${v.all_after('g_')}_req'
+}
+
 // nm_requesters_pub: instance `v`'s requesting nodes into `name`'s cell, nothing without one.
 fn nm_requesters_pub(v string, name string, cells map[string]int, what string) []string {
-	if name == '' {
+	r := nm_requesters_var(v, name, cells)
+	if r == '' {
 		return []string{}
 	}
-	cell := cells[name] or { return []string{} }
-	r := '${v.all_after('g_')}_req'
 	return ['\t\t${r} := ${v}.requesters(t1)',
-		'\t\tC.ioc_pub(${cell}, u32(${r}), u32(${r} >> 32)) // ${what} requesters: ${name}']
+		'\t\tC.ioc_pub(${cells[name]}, u32(${r}), u32(${r} >> 32)) // ${what} requesters: ${name}']
 }
 
 // nm_demand_bit: the bit of [nm] demand's value that requests NM instance `i` (0 [nm]'s, n the

@@ -13,12 +13,22 @@ import toml
 // `reads` names the signals the screen shows. An IOC cell has one reader, so each gets a cell of
 // its own beside whatever else carries the signal: the FB that writes it publishes there too, and
 // the screen reads it with ioc_get(DISPLAY_SIG_<NAME>, ...), the cell's index from gen/display_gen.h.
-const display_keys = ['ui', 'reads']
+//
+// `nm = true` gives the screen each NM instance of the node ([nm], then each [[nm_bus]]) through two
+// cells of its own the comm thread publishes every tick, after the instance's NM work: the nodes
+// requesting the network (nm_can requesters: ids 0..31 in the first word, 32..63 in the second),
+// and its state (comm/nm State) with, in the first word's bits 8..31, the frames the instance's
+// channel has received since the pass the network fell asleep (0 while it is awake), and the last
+// received frame's id in the second (bit 31 a 29-bit id, can.Channel rx_seen). Counted here, on the
+// comm thread, so a frame the screen's slower reads fall between still counts: anything received
+// while asleep is somebody still talking on a network that went to sleep.
+const display_keys = ['ui', 'reads', 'nm']
 
 struct DisplayCfg {
 	on    bool
 	ui    string   // the node's screen, a C file relative to its directory
 	reads []string // the signals the screen reads, each through a cell of its own
+	nm    bool     // each NM instance's requesters, state and frames heard asleep, through cells of its own
 }
 
 fn parse_display(doc toml.Doc) DisplayCfg {
@@ -34,16 +44,72 @@ fn parse_display(doc toml.Doc) DisplayCfg {
 		panic('loom2v: [display] ui = "${ui}": a C file name relative to the node, without spaces')
 	}
 	reads := if r := dm['reads'] { r.array().map(it.string()) } else { []string{} }
+	nm := (dm['nm'] or { toml.Any(false) }).bool()
 	return DisplayCfg{
 		on:    true
 		ui:    ui
 		reads: reads
+		nm:    nm
 	}
 }
 
 // display_cell_key: the key of a display signal's cell among the image's IOC cells
 fn display_cell_key(sig string) string {
 	return 'display:${sig}'
+}
+
+// display_nm_key: the key of NM instance `i`'s cell `what` ('req' or 'state') among the image's IOC
+// cells — instance 0 is [nm]'s, n the n-th [[nm_bus]]'s
+fn display_nm_key(i int, what string) string {
+	return 'display:nm:${i}:${what}'
+}
+
+// display_nm_buses: the bus of each NM instance the screen shows, [nm]'s first
+fn display_nm_buses(m Model) []string {
+	if !m.display.nm {
+		return []string{}
+	}
+	mut b := [m.telem.bus]
+	for nb in m.nm.buses {
+		b << nb.bus
+	}
+	return b
+}
+
+// display_nm_decls: before the comm thread's loop, per NM instance, the receive count at the pass
+// its network last fell asleep and whether it was asleep at the last pass
+fn display_nm_decls(m Model) []string {
+	mut g := []string{}
+	for i, _ in display_nm_buses(m) {
+		g << '\tmut dn${i}_base := u32(0) // [display] nm: frames received when the network last fell asleep'
+		g << '\tmut dn${i}_slept := false'
+	}
+	return g
+}
+
+// display_nm_pub: NM instance `i` (`v`, on channel `ch`) into the screen's two cells, `req` the
+// variable already holding its requesters, '' when none does
+fn display_nm_pub(m Model, i int, v string, ch string, req string, cells map[string]int) []string {
+	if !m.display.nm {
+		return []string{}
+	}
+	mut g := []string{}
+	r := if req != '' { req } else { 'dn${i}_req' }
+	if req == '' {
+		g << '\t\t${r} := ${v}.requesters(t1)'
+	}
+	n := 'dn${i}_n'
+	id := 'dn${i}_id'
+	asleep := 'dn${i}_asleep'
+	g << '\t\tC.ioc_pub(${cells[display_nm_key(i, 'req')]}, u32(${r}), u32(${r} >> 32)) // [display] nm: requesters'
+	g << '\t\t${n}, ${id} := ${ch}.rx_seen()'
+	g << '\t\t${asleep} := ${v}.state() == .bus_sleep'
+	g << '\t\tif ${asleep} && !dn${i}_slept {'
+	g << '\t\t\tdn${i}_base = ${n}'
+	g << '\t\t}'
+	g << '\t\tdn${i}_slept = ${asleep}'
+	g << '\t\tC.ioc_pub(${cells[display_nm_key(i, 'state')]}, u32(${v}.state()) | (if ${asleep} { (${n} - dn${i}_base) << 8 } else { u32(0) }), ${id}) // [display] nm: state, frames heard asleep, the last id'
+	return g
 }
 
 // display_reads_check: a signal the screen reads is one value an FB thread of this image writes —
@@ -85,6 +151,9 @@ fn display_check(m Model) {
 	}
 	if has_satellite(m) {
 		panic('loom2v: [display] on a node with a satellite image: not supported yet')
+	}
+	if m.display.nm && !m.nm.on {
+		panic('loom2v: [display] nm = true needs [nm]: the screen shows the node\'s NM instances')
 	}
 }
 
@@ -155,6 +224,26 @@ fn display_gen_h(m Model, ioc_idx map[string]int) []string {
 	for s in m.display.reads {
 		h << '#define DISPLAY_SIG_${snake(s).to_upper()} ${ioc_idx[display_cell_key(s)]}'
 	}
+	buses := display_nm_buses(m)
+	if buses.len > 0 {
+		req := []string{len: buses.len, init: ioc_idx[display_nm_key(index, 'req')].str()}
+		st := []string{len: buses.len, init: ioc_idx[display_nm_key(index, 'state')].str()}
+		h << '/* [display] nm: each NM instance, [nm]\'s first — its bus, its requesters\' cell (ids 0..31, 32..63),'
+		h << ' * its state\'s cell (state | frames received since it fell asleep << 8, the last id with bit 31 for a'
+		h << ' * 29-bit one) */'
+		h << '#define DISPLAY_NM_N ${buses.len}'
+		h << '#define DISPLAY_NM_BUSES { ${buses.map('"${it}"').join(', ')} }'
+		h << '#define DISPLAY_NM_REQ_CELLS { ${req.join(', ')} }'
+		h << '#define DISPLAY_NM_STATE_CELLS { ${st.join(', ')} }'
+		for i, name in display_nm_states {
+			h << '#define DISPLAY_NM_${name.to_upper()} ${i}'
+		}
+	}
 	h << '#endif'
 	return h
 }
+
+// display_nm_states: comm/nm State in its order — the values of a [display] nm state cell's
+// bits 0..7, pinned against comm/nm by display_target_test.v
+const display_nm_states = ['bus_sleep', 'repeat_message', 'normal_operation', 'ready_sleep',
+	'prepare_bus_sleep']
