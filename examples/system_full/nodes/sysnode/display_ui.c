@@ -5,7 +5,9 @@
  *             requesting it, or, asleep, how long it has been silent and any frame still heard on it
  *   Overview  uptime, the whole core's CPU, the display's frame rate and touch controller
  *   Threads   every ThreadX thread and the interrupts, with the last second's CPU of each
- *   Buses     compute and edge CAN, Ethernet and DoIP
+ *   Buses     compute and edge CAN side by side, Ethernet and DoIP, and that tel has no NM
+ * Every tab but Threads fits its 214-pixel page in any state, no label longer than two lines;
+ * Threads scrolls.
  * Under every tab, an LED chaser strip: two rows of dots, a comet hopping one dot per tick at 10 Hz —
  * compute -> edge on top, edge -> compute below, like frames routed both ways. Motion meant to be
  * discrete reads well at 10 Hz where a gliding one would stutter, and each tick recolours only a
@@ -77,6 +79,17 @@ static lv_obj_t *card(lv_obj_t *parent, const char *title) {
 	lv_label_set_text(t, title);
 	lv_obj_set_style_text_color(t, lv_color_hex(COL_MUTED), 0);
 	return c;
+}
+
+/* cards side by side, each given flex grow 1, sharing the page's width */
+static lv_obj_t *row(lv_obj_t *page) {
+	lv_obj_t *r = lv_obj_create(page);
+	lv_obj_remove_style_all(r);
+	lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+	lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+	lv_obj_set_style_pad_column(r, 6, 0);
+	lv_obj_set_scrollable(r, false);
+	return r;
 }
 
 /* a value line: the larger font, so the numbers read at a glance */
@@ -474,17 +487,12 @@ void ui_create(void) {
 	lv_obj_set_width(g_status, CARD_TEXT_W);
 	g_start = power_button(c, "Start", COL_GREEN, PRESS_START, -(BTN_W + 6));
 	g_stop = power_button(c, "Stop", COL_RED, PRESS_STOP, 0);
-	lv_obj_t *row = lv_obj_create(sys);
-	lv_obj_remove_style_all(row);
-	lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-	lv_obj_set_style_pad_column(row, 6, 0);
-	lv_obj_set_scrollable(row, false);
+	lv_obj_t *r = row(sys);
 	static const char *const buses[DISPLAY_NM_N] = DISPLAY_NM_BUSES;
 	for (int i = 0; i < DISPLAY_NM_N; i++) {
 		char title[32];
 		lv_snprintf(title, sizeof title, "%s  |  %s", net_name[i], buses[i]);
-		c = card(row, title);
+		c = card(r, title);
 		lv_obj_set_flex_grow(c, 1);
 		lv_obj_set_style_pad_hor(c, 6, 0); /* "requested by sysnode, zone_a" on one line */
 		g_net[i].state = value(c);
@@ -492,9 +500,6 @@ void ui_create(void) {
 		lv_obj_set_width(g_net[i].detail, LV_PCT(100));
 		lv_label_set_text(g_net[i].detail, "");
 	}
-	lv_obj_t *tel = lv_label_create(sys);
-	lv_label_set_text(tel, "tel (Ethernet) is not managed by NM");
-	lv_obj_set_style_text_color(tel, lv_color_hex(COL_MUTED), 0);
 
 	c = card(ov, "sysnode  |  Central Gateway");
 	g_uptime = value(c);
@@ -520,8 +525,10 @@ void ui_create(void) {
 	lv_table_set_cell_value(g_threads, 0, 2, "CPU");
 
 	static const char *const names[2] = { "CAN compute (FDCAN1)", "CAN edge (FDCAN2)" };
+	r = row(bus);
 	for (int i = 0; i < 2; i++) {
-		c = card(bus, names[i]);
+		c = card(r, names[i]);
+		lv_obj_set_flex_grow(c, 1);
 		g_can[i].state = value(c);
 		g_can[i].counters = lv_label_create(c);
 		lv_label_set_text(g_can[i].counters, "");
@@ -529,6 +536,9 @@ void ui_create(void) {
 	c = card(bus, "Ethernet / DoIP");
 	g_link = lv_label_create(c);
 	g_doip = lv_label_create(c);
+	lv_obj_t *tel = lv_label_create(c);
+	lv_label_set_text(tel, "tel (Ethernet) is not managed by NM");
+	lv_obj_set_style_text_color(tel, lv_color_hex(COL_MUTED), 0);
 
 	strip(scr);
 	greet();
