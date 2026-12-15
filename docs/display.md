@@ -48,8 +48,8 @@ Over the tabs, for three seconds, an **announcement** ([vehicle-power.md](vehicl
 - "All systems ready" when the car is in Ignition or above and every node it needs requests its
   network: sysnode and domain on compute, sysnode and zone_a on edge.
 - "Systems offline" when, after the car was in use, both networks have been asleep for two seconds
-  and nothing was heard on them meanwhile. If something was, nothing is said, and the System tab
-  shows what talked. It is not said at power-on.
+  and nothing was heard on either since it fell asleep. If something was, nothing is said, and the
+  System tab shows what talked. It is not said at power-on.
 
 It is the 20 pt font drawn at 2×; a 40 pt font of its own would be about 70 KB of flash. A phrase is
 spoken with it ([Sound](#sound)).

@@ -12,8 +12,8 @@
  * dozen 6-pixel dots (drifting blobs measured 51% of the core; the strip costs a few percent).
  * Over all of it, for three seconds, an announcement: "All systems ready" when the car is in
  * Ignition or above and every node it needs requests its network, "Systems offline" when, after the
- * car was in use, both networks have been asleep for two seconds and nothing was heard on them
- * meanwhile (docs/vehicle-power.md).
+ * car was in use, both networks have been asleep for two seconds and nothing was heard on either
+ * since it fell asleep (docs/vehicle-power.md).
  *
  * Every read is of a single-writer word or a read-only register: the CPU figures (display.c, from
  * cpuprof.c's samples), the FB overrun count (comm_glue.c's load cells), the link and DoIP flags the
@@ -149,7 +149,7 @@ static void strip(lv_obj_t *scr) {
 #define AUDIO_TRIES   3u /* of the codec's power change, per change of the car's use */
 #define MODE_COMFORT  2u /* power.Mode, bits 0..7 of PowerMode: the car is in use from Comfort up, parked below it */
 #define MODE_IGNITION 3u
-#define QUIET_MS      2000u /* both networks asleep this long: the car's use has ended; silent too: offline */
+#define QUIET_MS      2000u /* both networks asleep this long: the car's use has ended */
 
 static lv_obj_t *g_greet, *g_greet_lbl;
 static uint32_t g_greet_on, g_greet_end, g_ready;
@@ -192,7 +192,8 @@ static void announce(const char *text, const int16_t *clip, uint32_t n, uint32_t
 }
 
 /* the announcements and the codec's power. The car's use ends once both networks have been asleep
- * for QUIET_MS (`ended`): the farewell is said if nothing was heard on them meanwhile (`offline`),
+ * for QUIET_MS (`ended`): the farewell is said if nothing was heard on either since it fell asleep
+ * (`offline`),
  * and the codec goes down either way, so a node still talking cannot keep it up. PowerMode until its
  * first publish reads 0, ParkedSleep: "Systems offline" is not said at power-on */
 static void greet_update(uint32_t mode, uint32_t ready, uint32_t ended, uint32_t offline, uint32_t now) {
@@ -367,7 +368,7 @@ static void power_show(uint32_t mode, uint32_t ready, uint32_t offline) {
 		lv_snprintf(t, sizeof t, mode >> 8 & 7u ? "parked, kept awake" : "going offline");
 		for (int i = 0; i < DISPLAY_NM_N; i++)
 			if (g_net[i].asleep && g_net[i].heard) {
-				lv_snprintf(t, sizeof t, "%s asleep, still heard", net_name[i]);
+				lv_snprintf(t, sizeof t, "%s heard while asleep", net_name[i]);
 				col = COL_RED;
 			}
 	}
@@ -536,7 +537,7 @@ void ui_update(void) {
 		net_read(i, now);
 		ready &= (g_net[i].req & need[i]) == need[i];
 		ended &= g_net[i].asleep && now - g_net[i].slept >= QUIET_MS;
-		offline &= g_net[i].asleep && now - g_net[i].quiet_since >= QUIET_MS;
+		offline &= g_net[i].asleep && now - g_net[i].slept >= QUIET_MS && !g_net[i].heard;
 	}
 	greet_update(mode, ready, ended, offline, now);
 	power_show(mode, ready, offline);
