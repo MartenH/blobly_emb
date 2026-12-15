@@ -305,16 +305,7 @@ pub fn (mut s StandIn) take(v u32) Inputs {
 	count := v >> 8
 	if count != 0 && count != s.count {
 		s.count = count
-		match v & 0xFF {
-			u32(Bench.open) { s.unlocks++ }
-			u32(Bench.lock) { s.locks++ }
-			u32(Bench.push) { s.starts++ }
-			u32(Bench.plug) { s.reasons |= reason_charging }
-			u32(Bench.pull) { s.reasons &= ~reason_charging }
-			u32(Bench.move) { s.moving = true }
-			u32(Bench.stop) { s.moving = false }
-			else {}
-		}
+		s.request(v & 0xFF)
 	}
 	return Inputs{
 		unlocks:      s.unlocks
@@ -325,6 +316,61 @@ pub fn (mut s StandIn) take(v u32) Inputs {
 		moving:       s.moving
 		reasons:      s.reasons
 	}
+}
+
+// request applies one request, a Bench value; any other value is none.
+pub fn (mut s StandIn) request(r u32) {
+	match r {
+		u32(Bench.open) { s.unlocks++ }
+		u32(Bench.lock) { s.locks++ }
+		u32(Bench.push) { s.starts++ }
+		u32(Bench.plug) { s.reasons |= reason_charging }
+		u32(Bench.pull) { s.reasons &= ~reason_charging }
+		u32(Bench.move) { s.moving = true }
+		u32(Bench.stop) { s.moving = false }
+		else {}
+	}
+}
+
+// Press is a press of a Start or Stop button: the screen's on the power master (docs/display.md).
+pub enum Press as u8 {
+	start = 1 // to Ignition
+	stop  = 2 // to a parked mode
+}
+
+// Button is a Start and Stop button as the master reads it: the last press, held until the mode
+// it asks for is reached. A press is a count, as a stand-in request is.
+pub struct Button {
+pub mut:
+	count u32 // of the last press taken
+	want  u32 // a Press, 0 for none
+}
+
+// next reads the button's value, a Press in bits 0..7 and a count in bits 8..31, and returns the
+// stand-in request that moves mode `m` one transition toward the last press: Start is an unlock,
+// then a start press; Stop a start press, then a lock. None once the press is reached, and a press
+// the mode cannot reach (Stop while driving) is dropped.
+pub fn (mut b Button) next(v u32, m Mode) ?Bench {
+	count := v >> 8
+	if count != 0 && count != b.count {
+		b.count = count
+		b.want = v & 0xFF
+	}
+	if b.want == u32(Press.start) {
+		match m {
+			.parked_sleep, .parked_awake { return .open }
+			.comfort { return .push }
+			else {}
+		}
+	} else if b.want == u32(Press.stop) {
+		match m {
+			.ignition { return .push }
+			.comfort { return .lock }
+			else {}
+		}
+	}
+	b.want = 0
+	return none
 }
 
 // ready is whether the power mode allows diagnostics that change a node, a programming session

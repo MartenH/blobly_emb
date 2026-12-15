@@ -18,14 +18,17 @@ const remote_nid = u32(0x14)
 // the reasons held, on compute as PowerMode and on edge as PowerModeE; what the master asks of its
 // networks, NmDemand, which the node's NM reads; and both, with the compute nodes requesting
 // compute, as PowerStatus on tel. Its clock is its own activations, one per
-// 20 ms. Its inputs are the bench stand-in's requests, PowerInput, the compute nodes that
-// request the network, NmHeard, and the passes its diagnostic server has been engaged, DiagEngaged.
+// 20 ms. Its inputs are the bench stand-in's requests, PowerInput, the screen's Start and Stop,
+// PowerButton, which the stand-in takes as the requests that reach the press one step at a time,
+// the compute nodes that request the network, NmHeard, and the passes its diagnostic server has
+// been engaged, DiagEngaged.
 // From its networks' wakes, NmWoke and NmWokeE, it keeps the wake record, WakeRecord.
 // It names the nodes still requesting a network it released, Keepers and KeepersE.
 pub struct PowerMaster {
 pub mut:
 	m       power.Master
 	bench   power.StandIn
+	button  power.Button
 	now     u32
 	engaged u32 // DiagEngaged as last read
 	asked   u32 // the networks the last activation's demand requested
@@ -35,6 +38,9 @@ pub mut:
 
 pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.PowerMasterOut) {
 	fb.now += power_tick_ms
+	if r := fb.button.next(inp.power_button.request, fb.m.mode) {
+		fb.bench.request(u32(r))
+	}
 	bench := fb.bench.take(inp.power_input.request)
 	remote := if inp.nm_heard.lo & (u32(1) << remote_nid) != 0 { power.reason_remote } else { u32(0) }
 	// engaged now, or since the last activation however briefly (the count moved)

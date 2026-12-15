@@ -1,8 +1,8 @@
 /* sysnode's screen ([display], boards/h735dk/display.h): the gateway's own status, read from state
  * the node already keeps, the power mode through the screen's own cell of PowerMode ([display]
  * reads), and both NM networks through cells of the screen's own ([display] nm). Four tabs:
- *   System    the power mode, and per NM network its state, the nodes requesting it, or, asleep,
- *             how long it has been silent and any frame still heard on it
+ *   System    the power mode with Start and Stop, and per NM network its state, the nodes
+ *             requesting it, or, asleep, how long it has been silent and any frame still heard on it
  *   Overview  uptime, the whole core's CPU, the display's frame rate and touch controller
  *   Threads   every ThreadX thread and the interrupts, with the last second's CPU of each
  *   Buses     compute and edge CAN, Ethernet and DoIP
@@ -18,7 +18,8 @@
  * Every read is of a single-writer word or a read-only register: the CPU figures (display.c, from
  * cpuprof.c's samples), the FB overrun count (comm_glue.c's load cells), the link and DoIP flags the
  * net threads write, the IOC cells, and the FDCANs' PSR/ECR — whose read-to-clear fields (LEC, CEL)
- * the CAN driver does not use; it reads PSR.BO alone.
+ * the CAN driver does not use; it reads PSR.BO alone. Its one write is PowerButton's cell, which no
+ * other thread writes.
  */
 #include <stm32h735xx.h>
 #include <string.h>
@@ -35,6 +36,7 @@
 /* no header declares these (comm_glue.c, driver/eth/doip_netx.c) */
 unsigned load_sum_overruns(void);
 void ioc_get(int i, unsigned *a, unsigned *b);
+void ioc_pub(int i, unsigned a, unsigned b);
 int doip_net_ready(void);
 int doip_stream_open(void);
 
@@ -259,6 +261,51 @@ static net_t g_net[DISPLAY_NM_N];
 static lv_obj_t *g_mode, *g_status;
 static shown_t g_shown_mode, g_shown_status;
 
+/* Start and Stop, at the right of the power card. A press is ecu/power's Press with a new count,
+ * written to PowerButton through the screen's own cell ([display] writes); the PowerMaster turns it
+ * into the requests that reach it, one transition a step: Start an unlock, then a start press; Stop
+ * a start press, then a lock. */
+#define PRESS_START 1u
+#define PRESS_STOP  2u
+#define BTN_W       76
+#define BTN_H       60
+#define CARD_TEXT_W (480 - 2 * 6 - 2 * 8 - 2 * BTN_W - 14) /* the screen less the page's and the card's padding, the buttons and their gaps */
+static lv_obj_t *g_start, *g_stop;
+static uint32_t g_shown_buttons = 0xFFFFFFFFu;
+
+static void press(lv_event_t *e) {
+	static uint32_t count; /* 24 bits, never 0: 0 is no press */
+	count = count >= 0xFFFFFFu ? 1u : count + 1u;
+	ioc_pub(DISPLAY_OUT_POWER_BUTTON, count << 8 | (uint32_t)(uintptr_t)lv_event_get_user_data(e), 0);
+}
+
+static lv_obj_t *power_button(lv_obj_t *card, const char *text, uint32_t col, uint32_t p, int32_t x) {
+	lv_obj_t *b = lv_button_create(card);
+	lv_obj_set_ignore_layout(b, true);
+	lv_obj_set_size(b, BTN_W, BTN_H);
+	lv_obj_align(b, LV_ALIGN_RIGHT_MID, x, 0);
+	lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
+	lv_obj_set_style_bg_color(b, lv_color_hex(COL_TRACK), LV_STATE_DISABLED);
+	lv_obj_set_style_text_color(b, lv_color_hex(COL_CARD), 0);
+	lv_obj_set_style_text_color(b, lv_color_hex(COL_MUTED), LV_STATE_DISABLED);
+	lv_obj_set_style_shadow_width(b, 0, 0);
+	lv_obj_add_event_cb(b, press, LV_EVENT_CLICKED, (void *)(uintptr_t)p);
+	lv_obj_t *l = lv_label_create(b);
+	lv_label_set_text(l, text);
+	lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0);
+	lv_obj_center(l);
+	return b;
+}
+
+/* Start below Ignition; Stop in Comfort and Ignition. In Driving neither: the car stops first. */
+static void buttons_show(uint32_t m) {
+	uint32_t on = (m < MODE_IGNITION ? 1u : 0u) | (m == MODE_COMFORT || m == MODE_IGNITION ? 2u : 0u);
+	if (on == g_shown_buttons) return;
+	g_shown_buttons = on;
+	lv_obj_set_state(g_start, LV_STATE_DISABLED, !(on & 1u));
+	lv_obj_set_state(g_stop, LV_STATE_DISABLED, !(on & 2u));
+}
+
 static const char *node_name(uint32_t id) {
 	for (uint32_t i = 0; i < sizeof nm_nodes / sizeof nm_nodes[0]; i++)
 		if (nm_nodes[i].id == id) return nm_nodes[i].name;
@@ -421,6 +468,12 @@ void ui_create(void) {
 	g_mode = value(c);
 	g_status = lv_label_create(c);
 	lv_label_set_text(g_status, "");
+	lv_obj_set_width(g_mode, CARD_TEXT_W);
+	lv_obj_set_width(g_status, CARD_TEXT_W);
+	lv_label_set_long_mode(g_mode, LV_LABEL_LONG_MODE_DOTS);
+	lv_label_set_long_mode(g_status, LV_LABEL_LONG_MODE_DOTS);
+	g_start = power_button(c, "Start", COL_GREEN, PRESS_START, -(BTN_W + 6));
+	g_stop = power_button(c, "Stop", COL_RED, PRESS_STOP, 0);
 	lv_obj_t *row = lv_obj_create(sys);
 	lv_obj_remove_style_all(row);
 	lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
@@ -539,6 +592,7 @@ void ui_update(void) {
 	}
 	greet_update(mode, ready, ended, offline, now);
 	power_show(mode, ready, offline);
+	buttons_show(mode & 0xFFu);
 	for (int i = 0; i < DISPLAY_NM_N; i++) net_show(i, now);
 	uint32_t s = (uint32_t)(board_now_us() / 1000000u);
 	if (s != g_last_s) {

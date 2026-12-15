@@ -251,3 +251,38 @@ fn test_display_nm_without_nm_is_refused() {
 	code, out, _, _, _ := gen_display_from('nonmtable', without_table(display_cfg('[]'), 'nm') + 'nm = true\n')
 	assert code != 0 && out.contains('[display] nm = true needs [nm]'), out
 }
+
+// display_writes_cfg: the fixture with a display that writes `writes`, a node-internal signal Btn
+// of one u32 field, and LoadMid reading `reads`
+fn display_writes_cfg(writes string, reads string) string {
+	cfg := display_cfg('[]').replace('  name      = "on_20ms"\n  period_ms = 20\n', '  name      = "on_20ms"\n  period_ms = 20\n  reads     = ${reads}\n')
+	return cfg + 'writes = ${writes}\n\n[[signal]]\nname   = "Btn"\nfields = { press = "u32" }\nfrom   = "app"\nto     = "app"\n'
+}
+
+// [display] writes: a cell the screen publishes and the FB that reads the signal reads, named in
+// gen/display_gen.h, which nothing else in the image publishes or reads
+fn test_a_signal_the_screen_writes_reaches_its_fb_through_a_cell_of_its_own() {
+	code, out, glue, _, h := gen_display_from('writes', display_writes_cfg('["Btn"]', '["Btn"]'))
+	assert code == 0, out
+	reads := glue.split_into_lines().filter(it.contains('// [display] writes'))
+	assert reads.len == 1, reads.str()
+	cell := reads[0].all_after('C.ioc_get(').all_before(',')
+	assert glue.contains('inp.btn.press = btn_a'), glue
+	assert h.contains('\n#define DISPLAY_OUT_BTN ${cell} '), h
+	others := glue.split_into_lines().filter(!it.contains('// [display] writes')
+		&& (it.contains('C.ioc_pub(${cell},') || it.contains('C.ioc_get(${cell},')
+		|| it.contains('C.ioc_get_ever(${cell},')))
+	assert others.len == 0, others.str()
+}
+
+fn test_a_signal_the_screen_cannot_write_is_refused() {
+	code, out, _, _, _ := gen_display_from('unread', display_writes_cfg('["Btn"]', '[]'))
+	assert code != 0 && out.contains('[display] writes "Btn" is read by no FB'), out
+	code2, out2, _, _, _ := gen_display_from('fbwrites', display_writes_cfg('["LoadCmd"]', '[]'))
+	assert code2 != 0 && out2.contains('[display] writes "LoadCmd" is written by FB "Governor" — the screen writes it'), out2
+	code3, out3, _, _, _ := gen_display_from('twice', display_writes_cfg('["Btn", "Btn"]', '["Btn"]'))
+	assert code3 != 0 && out3.contains('[display] writes "Btn" twice'), out3
+	two := display_writes_cfg('["Btn"]', '["Btn"]').replace('fields = { press = "u32" }', 'fields = { press = "u16" }')
+	code4, out4, _, _, _ := gen_display_from('u16', two)
+	assert code4 != 0 && out4.contains('[display] writes "Btn" must be a node-internal signal of one u32 field'), out4
+}
