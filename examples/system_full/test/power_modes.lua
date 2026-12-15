@@ -449,24 +449,29 @@ test("a receiver that loses the power-mode frame stops requesting its network", 
   end
   park()
   nm.listen(CH); nm.listen("edge")
-  local halted = false
+  -- once the halt command has run, the reset runs too, whatever either says
+  local halting, reset_ok = false, true
   local ok, err = pcall(function()
     let_go()
     request(OPEN); becomes(COMFORT, 500)
     request(PUSH); becomes(IGNITION, 500)
     nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode", "domain" })
     nm.expect_state("edge", "awake", KEEPERS_MS, { "sysnode", "zone_a" })
+    halting = true
     check.truthy(os.execute(halt), "the halt command failed: " .. halt)
-    halted = true
     -- the deadline, then NM's timeout and wait-sleep from the last NM frame, and a margin
     nm.expect_asleep(CH, 5000); nm.expect_asleep("edge", 5000)
   end)
-  if halted then
-    pcall(function() check.truthy(os.execute(reset), "the reset command failed: " .. reset) end)
+  if halting then
+    reset_ok = os.execute(reset)
     sleep_ms(2000) -- sysnode boots and sends the mode it kept
   end
   pcall(nm.request, CH); pcall(nm.request, "edge")
   if not ok then error(err, 0) end
-  -- reset in Ignition, sysnode keeps it (SYS-REQ-PWR-004, Q15)
-  becomes(IGNITION, 500)
+  check.truthy(reset_ok, "the reset command failed, sysnode may be halted: " .. reset)
+  -- reset in Ignition, sysnode keeps it (SYS-REQ-PWR-004, Q15); the bench is left parked either way
+  local kept, why = pcall(becomes, IGNITION, 500)
+  local parked, perr = pcall(park)
+  if not kept then error(why, 0) end
+  if not parked then error(perr, 0) end
 end)

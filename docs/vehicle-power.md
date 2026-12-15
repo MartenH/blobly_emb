@@ -14,7 +14,8 @@ part (its modes, its flushes, its network management) is in [lifecycle.md](lifec
 > written as *proposed* is not in `system.toml` or a DBC. The requirements are
 > `SYS-REQ-PWR-*` in [`requirements/system.toml`](../requirements/system.toml), all draft.
 > SYS-REQ-PWR-002 and 003 are verified by `ecu/power`'s unit tests; 004, 020, 026 and 027 are covered
-> by `power_modes.lua`, which passes on the bench, and the others by nothing yet.
+> by `power_modes.lua`, which passes on the bench (027's halt test given commands that halt and
+> reset sysnode), and the others by nothing yet.
 
 What exists today:
 
