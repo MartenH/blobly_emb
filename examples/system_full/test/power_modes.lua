@@ -396,11 +396,12 @@ test("a receiver that loses the power-mode frame stops requesting its network", 
   end)
   if halted then
     pcall(function() check.truthy(os.execute(reset), "the reset command failed: " .. reset) end)
+    sleep_ms(2000) -- sysnode boots and sends the mode it kept
   end
   pcall(nm.request, CH); pcall(nm.request, "edge")
   if not ok then error(err, 0) end
-  -- reset in Ignition, sysnode keeps it and sends it again (SYS-REQ-PWR-004, Q15)
-  becomes(IGNITION, 2000)
+  -- reset in Ignition, sysnode keeps it (SYS-REQ-PWR-004, Q15)
+  becomes(IGNITION, 500)
 end)
 
 -- PowerStatus on tel (system.toml PowerStatusEvent 0x8021, each second and on a change), heard at

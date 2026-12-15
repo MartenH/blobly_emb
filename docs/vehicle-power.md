@@ -135,7 +135,7 @@ The transitions (`ecu/power`; SYS-REQ-PWR-003 names this table):
 
 | from | trigger | to |
 |---|---|---|
-| power-on of the master, or its reset in a parked mode | (always) | ParkedAwake, the after-run its only reason, requesting every CAN network |
+| power-on of the master, or its reset in a parked mode | (always) | ParkedAwake, the after-run its only reason, requesting every CAN network; with a reason of table C held then, that reason, every network requested for the wake time |
 | a reset of the master in Comfort, Ignition or Driving | (always) | the same mode, the comfort time begun again (Q15) |
 | ParkedSleep | a wake source of table A with a reason of table C | ParkedAwake |
 | ParkedSleep, ParkedAwake | unlock, or a door opened | Comfort |
@@ -192,8 +192,9 @@ from that frame and never derives it from other signals (SYS-REQ-PWR-007).
   other frame.
 - It is not an NM frame and keeps no network awake. This is a property of the design, not a
   requirement of its own.
-- A node that wakes takes the mode from the next frame it receives. After a reset the master starts
-  in ParkedAwake and says so, so a participant that kept an old mode is corrected.
+- A node that wakes takes the mode from the next frame it receives. After power-on, or a reset in a
+  parked mode, the master starts in ParkedAwake and says so; reset in Comfort, Ignition or Driving,
+  it sends the mode it kept (Q15). Either way a participant that kept an old mode is corrected.
 - A receiver judges it by a receive deadline of 300 ms, three cycles (`rx_timeout_ms` on the
   system.toml signal), counted only while its network is awake and its reception is on. Past it the
   node keeps the last mode and requests nothing by it (Q7, SYS-REQ-PWR-027).
@@ -710,7 +711,7 @@ which keeps both networks awake. The test reads NM through blobly_net's NM liste
    active wake-up bit.
 6. **The mode on the wire.** PowerMode on each awake wire every 100 ms, the new mode within 120 ms of
    each PowerInput request, and every transition of the transitions table driven through PowerInput. After a
-   reset of sysnode, ParkedAwake.
+   reset of sysnode in a parked mode, ParkedAwake; in Comfort, Ignition or Driving, that mode.
 7. **Who requests, per mode.** In each mode, the NM frames without the ready-to-sleep bit come from the
    nodes table B lists and from no other, sysnode's 0x511 included.
 8. **Released together.** The two wires fall silent within `msg_cycle_ms` of each other.
