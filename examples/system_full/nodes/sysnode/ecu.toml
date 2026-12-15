@@ -68,7 +68,6 @@ ready             = "PowerReady"  # the PowerMaster's word: a parked mode (SYS-R
 "0x11" = { sessions = ["extended"], security = 1 }   # ECUReset
 "0x22" = {}                            # ReadDataByIdentifier
 "0x27" = {}                            # SecurityAccess (its default: the extended session)
-"0x28" = { security = 1 }              # CommunicationControl: stops its application frames, the power-mode frames among them (Q7's bench lever); NM goes on
 "0x2E" = {}                            # WriteDataByIdentifier (each DID's own gates on top)
 "0x3E" = {}                            # TesterPresent
 

@@ -367,51 +367,36 @@ test("a node that keeps a network awake past the sleep bound is named", function
 end)
 
 -- SYS-REQ-PWR-027 (Q7): a receiver judges the power-mode frame by a 300 ms deadline, and past it
--- stops requesting its network by the mode; NM keeps the network up while another node requests
--- it. A 0x28 at the master (transmission off, normal messages) stops its application frames, the
--- two power-mode frames among them, and leaves its NM frames. In Ignition the master requests both
--- networks itself, so both stay awake and only domain and zone_a leave the keepers (their NM
--- frames stop at the deadline, and the listener lets them go its NM timeout later); with the frames
--- back, both request again.
-local function no_mode_frame(ms)
-  sleep_ms(150) -- a frame on its way when the 0x28 was answered
-  while bus.recv(CH, 0) do end
-  while bus.recv("edge", 0) do end
-  local t0 = now_ms()
-  while now_ms() - t0 < ms do
-    local f = bus.recv(CH, 25)
-    if f and f.id == 0x110 then error("PowerMode on compute with the master's transmission off", 0) end
-    f = bus.recv("edge", 25)
-    if f and f.id == 0x112 then error("PowerModeE on edge with the master's transmission off", 0) end
-  end
-end
+-- stops requesting its network by the mode. The master is halted in Ignition, so its power-mode
+-- frames and its NM frames stop together: domain and zone_a stop requesting at the deadline, and
+-- with the workshop node released nobody requests either network, so both sleep by NM's own
+-- timers. A receiver that kept requesting by its last mode would hold them awake for ever.
+-- Runs only when BLOB_SYSNODE_HALT names a command that halts sysnode's core (openocd's `halt`
+-- through the H735's ST-Link, say) and BLOB_SYSNODE_RESET one that resets it
+-- (st-flash --serial <H735 sn> reset).
 test("a receiver that loses the power-mode frame stops requesting its network", function()
+  local halt, reset = os.getenv("BLOB_SYSNODE_HALT"), os.getenv("BLOB_SYSNODE_RESET")
+  if halt == nil or halt == "" or reset == nil or reset == "" then
+    log("skipped: set BLOB_SYSNODE_HALT and BLOB_SYSNODE_RESET to commands that halt and reset sysnode")
+    return
+  end
   park()
   nm.listen(CH); nm.listen("edge")
-  local g
+  local halted = false
   local ok, err = pcall(function()
     let_go()
     request(OPEN); becomes(COMFORT, 500)
     request(PUSH); becomes(IGNITION, 500)
     nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode", "domain" })
     nm.expect_state("edge", "awake", KEEPERS_MS, { "sysnode", "zone_a" })
-    g = uds.open("sysnode_ip")
-    g:session(0x03)
-    g:security_access(1)
-    g:keep_alive(2000)
-    check.equal(hex(g:raw("\x28\x01\xF1")), "68 01", "0x28: transmission off")
-    no_mode_frame(500)
-    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode" })
-    nm.expect_state("edge", "awake", KEEPERS_MS, { "sysnode" })
-    check.equal(hex(g:raw("\x28\x00\xF1")), "68 00", "0x28: transmission on")
-    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode", "domain" })
-    nm.expect_state("edge", "awake", KEEPERS_MS, { "sysnode", "zone_a" })
+    check.truthy(os.execute(halt), "the halt command failed: " .. halt)
+    halted = true
+    -- the deadline, then NM's timeout and wait-sleep from the last NM frame, and a margin
+    nm.expect_asleep(CH, 5000); nm.expect_asleep("edge", 5000)
   end)
-  if g then
-    pcall(function() g:raw("\x28\x00\xF1") end)
-    pcall(function() g:keep_alive(0) end)
-    pcall(function() g:session(0x01) end)
-    pcall(function() g:close() end)
+  if halted then
+    pcall(function() check.truthy(os.execute(reset), "the reset command failed: " .. reset) end)
+    sleep_ms(2000) -- sysnode boots into the after-run and sends its mode again
   end
   pcall(nm.request, CH); pcall(nm.request, "edge")
   if not ok then error(err, 0) end

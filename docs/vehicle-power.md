@@ -695,7 +695,7 @@ which keeps both networks awake. The test reads NM through blobly_net's NM liste
 | SYS-REQ-PWR-024 | step 1 |
 | SYS-REQ-PWR-025 | step 1, on tel (needs Q6) |
 | SYS-REQ-PWR-026 | step 10 |
-| SYS-REQ-PWR-027 | `ecu/power`'s unit test (the rule); `test/power_modes.lua` (a 0x28 at the master stops its frames) |
+| SYS-REQ-PWR-027 | `ecu/power`'s unit test (the rule); `test/power_modes.lua` (the master halted in Ignition: both networks sleep by NM once the receivers stop requesting) |
 
 Table B is built for the participants (domain, zone_a) and for the master, which has its inputs
 through the bench stand-in. The reasons of table C but charging, remote and diagnostics are not built, nor is a request by
