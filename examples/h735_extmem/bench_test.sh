@@ -24,9 +24,9 @@ SERIAL=$BLOB_H735_SERIAL
 PROBE=$(st-info --probe 2>&1) || { echo "FAIL: st-info --probe failed (infrastructure)"; exit 1; }
 grep -q "$SERIAL" <<<"$PROBE" || { echo "SKIP: ST-LINK $SERIAL not attached — on-target test not run"; exit 2; }
 
-TMP=$(mktemp -d)
+mkdir -p build
 echo "building + flashing h735_extmem ..."
-make all >"$TMP/build.log" 2>&1 || { echo "FAIL: build error:"; tail -15 "$TMP/build.log"; exit 1; }
+make all >build/bench.log 2>&1 || { echo "FAIL: build error:"; tail -15 build/bench.log; exit 1; }
 ADDR=$(arm-none-eabi-nm "$ELF" | awk '$3 == "g_extmem" {print "0x"$1; exit}')
 [ -n "$ADDR" ] || { echo "FAIL: could not resolve g_extmem in $ELF"; exit 1; }
 st-flash --serial "$SERIAL" write "$BIN" 0x08000000 >/dev/null 2>&1 || { echo "FAIL: flash error"; exit 1; }
@@ -38,9 +38,9 @@ N=14
 DONE=0
 for _ in $(seq 40); do
   sleep 0.5
-  st-flash --serial "$SERIAL" read "$TMP/rd" "$ADDR" $((N * 4)) >/dev/null 2>&1 \
+  st-flash --serial "$SERIAL" read build/extmem.rd "$ADDR" $((N * 4)) >/dev/null 2>&1 \
     || { echo "FAIL: SWD read failed (infrastructure)"; exit 1; }
-  mapfile -t W < <(od -An -tu4 -v -w4 "$TMP/rd" | tr -d ' ')
+  mapfile -t W < <(od -An -tu4 -v -w4 build/extmem.rd | tr -d ' ')
   [ "${#W[@]}" = "$N" ] || { echo "FAIL: short SWD read (infrastructure)"; exit 1; }
   [ "${W[0]}" = $((0x444F4E45)) ] && { DONE=1; break; }
 done
@@ -57,7 +57,7 @@ check "NOR flash: id, and 8-line DTR answers" "${W[7]}"
 check "NOR flash: last 64 KB block erased, reads 0xFF" "${W[8]}"
 check "NOR flash: block programmed, reads back" "${W[9]}"
 check "NOR flash: initialised again from 8-line DTR, still reads back" "${W[10]}"
-echo "  (NOR flash erase ${W[11]} us, program ${W[12]} us, mapped read ${W[13]} kB/s)"
+echo "  (NOR flash block erase ${W[11]} us, program ${W[12]} us, each with its read-back; mapped read ${W[13]} kB/s)"
 
 [ "$rc" = 0 ] && echo "PASS: both external memories" || echo "FAILED"
 exit $rc

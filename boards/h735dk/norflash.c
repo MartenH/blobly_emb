@@ -66,7 +66,7 @@ static int wait_sr(uint32_t mask, int want) {
 	}
 }
 
-/* end whatever the controller is doing (the mapped window, a read's surplus bytes): idle after it */
+/* end whatever the controller is doing (the mapped window, a command cut short): idle after it */
 static int bus_idle(void) {
 	if (OCTOSPI1->SR & OCTOSPI_SR_BUSY) OCTOSPI1->CR |= OCTOSPI_CR_ABORT;
 	if (wait_sr(OCTOSPI_SR_BUSY, 0) != 0) return -1;
@@ -91,8 +91,9 @@ static int command(uint32_t ccr, uint32_t dummy, uint32_t instr, uint32_t addr, 
 		if (in) in[i] = *dr;
 		else *dr = out[i];
 	}
+	/* ES0491 2.8.9: a short read by DQS can receive surplus bytes; an abort right after it drops them */
+	if (in && (ccr & OCTOSPI_CCR_DQSE)) OCTOSPI1->CR |= OCTOSPI_CR_ABORT;
 	if (wait_sr(OCTOSPI_SR_TCF, 1) != 0) return -1;
-	/* ES0491 2.8.9: a short read by DQS can receive surplus bytes; bus_idle's abort drops them */
 	return bus_idle();
 }
 
@@ -186,8 +187,9 @@ int norflash_init(void) {
 	wait_us(NOR_REG_US);
 
 	OCTOSPI1->DCR2 = (NOR_PRESCALER - 1u) << OCTOSPI_DCR2_PRESCALER_Pos;
-	/* an idle status that can also be set: the part answers in the new mode (a dead bus reads the
-	 * same both times) */
+	/* write enable off, then on: the part answers in the new mode (a dead bus reads the same both
+	 * times) */
+	if (command(DTR_CMD, 0u, 0x04FBu, 0u, 0, 0, 0u) != 0) return -1; /* write disable */
 	if (status(&sr) != 0 || (sr & (NOR_SR_WIP | NOR_SR_WEL)) != 0u || write_enable() != 0) return -1;
 	if (command(DTR_CMD, 0u, 0x04FBu, 0u, 0, 0, 0u) != 0) return -1; /* write disable */
 	return map();
@@ -195,9 +197,8 @@ int norflash_init(void) {
 
 int norflash_erase(uint32_t off) {
 	if (off >= NORFLASH_SIZE || (off % NORFLASH_BLOCK) != 0u) return -1;
-	int ok = write_enable() == 0 && command(DTR_CMD | DTR_ADDR, 0u, 0xDC23u, off, 0, 0, 0u) == 0
-	      && wait_ready(NOR_ERASE_US) == 0;
-	if (map() != 0 || !ok) return -1; /* readable again whatever the erase said */
+	if (write_enable() != 0 || command(DTR_CMD | DTR_ADDR, 0u, 0xDC23u, off, 0, 0, 0u) != 0
+	    || wait_ready(NOR_ERASE_US) != 0 || map() != 0) return -1;
 	const volatile uint32_t *m = (const volatile uint32_t *)(NORFLASH_BASE + off);
 	for (uint32_t i = 0; i < NORFLASH_BLOCK / 4u; i++) {
 		if (m[i] != 0xFFFFFFFFu) return -1;
@@ -207,16 +208,16 @@ int norflash_erase(uint32_t off) {
 
 int norflash_program(uint32_t off, const uint8_t *src, uint32_t len) {
 	if (off > NORFLASH_SIZE || len > NORFLASH_SIZE - off || ((off | len) & 1u) != 0u) return -1;
-	int ok = 1;
 	/* a page at a time, the first up to its page's end: a command wraps inside its page */
-	for (uint32_t done = 0; ok && done < len;) {
+	for (uint32_t done = 0; done < len;) {
 		uint32_t n = NOR_PAGE - (off + done) % NOR_PAGE;
 		if (n > len - done) n = len - done;
-		ok = write_enable() == 0 && command(DTR_CMD | DTR_ADDR | DTR_DATA, 0u, 0x12EDu, off + done, src + done, 0, n) == 0
-		  && wait_ready(NOR_PROGRAM_US) == 0;
+		if (write_enable() != 0
+		    || command(DTR_CMD | DTR_ADDR | DTR_DATA, 0u, 0x12EDu, off + done, src + done, 0, n) != 0
+		    || wait_ready(NOR_PROGRAM_US) != 0) return -1;
 		done += n;
 	}
-	if (map() != 0 || !ok) return -1; /* readable again whatever the program said */
+	if (map() != 0) return -1;
 	const volatile uint8_t *m = (const volatile uint8_t *)(NORFLASH_BASE + off);
 	for (uint32_t i = 0; i < len; i++) {
 		if (m[i] != src[i]) return -1;

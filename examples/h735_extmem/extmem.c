@@ -1,5 +1,6 @@
 /* Tests the H735-DK's external memories and leaves the result in g_extmem (README.md). */
 #include <stdint.h>
+#include <stm32h735xx.h>
 #include "board.h"
 #include "hyperram.h"
 #include "norflash.h"
@@ -44,17 +45,22 @@ static int ram_words(void) {
 	return 1;
 }
 
-/* a byte or halfword write must leave the rest of its word alone (the bus masks by RWDS) */
+/* a byte or halfword write must leave the rest of its word alone (the bus masks by RWDS). The
+ * barriers keep the core from merging it with the word write before it. */
 static int ram_bytes(void) {
 	volatile uint32_t *w = (volatile uint32_t *)HYPERRAM_BASE;
 	for (uint32_t b = 0; b < 4u; b++) {
 		*w = 0xFFFFFFFFu;
+		__DSB();
 		((volatile uint8_t *)w)[b] = 0x00u;
+		__DSB();
 		if (*w != ~(0xFFu << (b * 8u))) return 0;
 	}
 	for (uint32_t h = 0; h < 2u; h++) {
 		*w = 0u;
+		__DSB();
 		((volatile uint16_t *)w)[h] = 0xFFFFu;
+		__DSB();
 		if (*w != 0xFFFFu << (h * 16u)) return 0;
 	}
 	return 1;

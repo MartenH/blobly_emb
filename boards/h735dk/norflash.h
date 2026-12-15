@@ -4,7 +4,9 @@
  *
  * One owner: the three calls take no lock, so only one thread makes them. They block (an erase for
  * up to a second), and while an erase or a program runs the mapped window cannot be read: an access
- * there is a bus error. An offset is from the start of the part, not an address. */
+ * there is a bus error. It stays closed if the part does not finish (an erase or a program past its
+ * time limit): norflash_init resets the part and opens it again. An offset is from the start of the
+ * part, not an address. */
 #ifndef BOARD_NORFLASH_H
 #define BOARD_NORFLASH_H
 #include <stdint.h>

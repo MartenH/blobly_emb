@@ -64,7 +64,7 @@ The only thing an example needs from the main repo is the path back to it
 These build with `arm-none-eabi-gcc` (`make -C ../.. deps` for CMSIS and, for the
 S32K358, hal_nxp's headers) and flash to a real board — register-level drivers, no HAL,
 no RTOS. They transpile V `-freestanding` and enter `blob_entry()` from a minimal
-`startup.c`. The STM32H7 images flash with st-flash; the S32K358 images only through
+`startup.c` (`h735_extmem` is C alone). The STM32H7 images flash with st-flash; the S32K358 images only through
 `scripts/jlink.sh` and a SEGGER J-Link ([../docs/s32k358.md](../docs/s32k358.md)).
 
 | Example | Board | What it shows |

@@ -15,7 +15,8 @@ BLOB_H735_SERIAL=<serial> ./bench_test.sh --flash
 ```
 
 It overwrites the start of the internal flash, and the **last 64 KB block** of the NOR flash. The
-rest of the NOR flash is not touched.
+rest of the NOR flash is not touched. On the system_full bench that board is sysnode's: reflash it
+afterwards, bootloader included (`make flash` in `examples/system_full/nodes/sysnode`).
 
 ## Using them in a node
 
