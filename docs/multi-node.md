@@ -237,7 +237,8 @@ hand-written satellite was absorbed by the emitter. What splits:
   (no more "both ends declare the shared signal");
 - each reader's **receive deadline**: a CAN signal's `rx_timeout_ms` becomes an rx `[[frame]]` for
   the frame carrying it on the reader's bus, and `status = "RxStatus"` on the reader's signal (a
-  received E2E frame gets `status` and `lost` from its DBC attributes);
+  received E2E frame gets `status` and `lost` from its DBC attributes). Not lowered yet, so refused:
+  a deadline on a routed signal, and one a threadx reader would judge off its telemetry bus;
 - the **routes** — a cross-node signal whose producer and consumers sit on
   *different buses* has its gateway route **derived** (frame forward if the ids
   are 1:1, signal decode-re-encode if the DBCs differ). You declare the signal and

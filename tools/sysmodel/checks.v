@@ -788,13 +788,33 @@ fn check_signals_dissolved(s System) []Issue {
 				issues << Issue{
 					severity: .error
 					req:      'REQ-TOPO-001'
-					msg:      'signal "${sig.name}": rx_timeout_ms ${sig.rx_timeout_raw} is not a deadline in ms (${to_key.min}..${to_key.max})'
+					msg:      'signal "${sig.name}": rx_timeout_ms ${sig.rx_timeout_text} is not a deadline in ms (${to_key.min}..${to_key.max})'
+				}
+			} else if s.routes.any(it.signal == sig.name || (it.frame == sig.frame && it.from == sig.bus)) {
+				issues << Issue{
+					severity: .error
+					req:      'REQ-TOPO-001'
+					msg:      'signal "${sig.name}": rx_timeout_ms on a routed signal is not lowered — a reader on another bus receives the gateway\'s frame, whose cadence the deadline is not checked against'
 				}
 			} else if sig.rx_timeout_raw <= effective_cycle_ms(sig.cycle_ms) {
 				issues << Issue{
 					severity: .error
 					req:      'REQ-TOPO-001'
 					msg:      'signal "${sig.name}": rx_timeout_ms ${sig.rx_timeout_raw} is not longer than its cycle (${effective_cycle_ms(sig.cycle_ms)} ms) — it would fire between healthy frames'
+				}
+			}
+			// a ThreadX reader runs a COM receive check on its [telemetry].bus only (loom2v)
+			if bus := s.bus_by_name(sig.bus) {
+				for n in s.nodes {
+					iface := local_can_iface(n, bus)
+					if n.name != sig.producer && n.view.is_threadx && sig.name in n.view.fb_reads
+						&& n.view.telem_bus != iface {
+						issues << Issue{
+							severity: .error
+							req:      'REQ-TOPO-001'
+							msg:      'signal "${sig.name}": node "${n.name}" receives it on ${iface}, but a threadx node runs its receive deadline on [telemetry].bus "${n.view.telem_bus}" only — not generated yet'
+						}
+					}
 				}
 			}
 		}

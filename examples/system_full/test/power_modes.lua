@@ -376,10 +376,13 @@ end)
 local function no_mode_frame(ms)
   sleep_ms(150) -- a frame on its way when the 0x28 was answered
   while bus.recv(CH, 0) do end
+  while bus.recv("edge", 0) do end
   local t0 = now_ms()
   while now_ms() - t0 < ms do
-    local f = bus.recv(CH, 50)
-    if f and f.id == 0x110 then error("PowerMode on the wire with the master's transmission off", 0) end
+    local f = bus.recv(CH, 25)
+    if f and f.id == 0x110 then error("PowerMode on compute with the master's transmission off", 0) end
+    f = bus.recv("edge", 25)
+    if f and f.id == 0x112 then error("PowerModeE on edge with the master's transmission off", 0) end
   end
 end
 test("a receiver that loses the power-mode frame stops requesting its network", function()

@@ -905,7 +905,7 @@ A cross-node signal, declared exactly once: who produces it, on which bus and in
 | `bus` | string | yes | — |  | the system bus it rides |
 | `frame` | string | yes | — |  | CAN: the DBC message carrying it (sent by the producer); someip: the [[frame]] event carrying it |
 | `cycle_ms` | integer |  | `100` |  | CAN tx cadence (ms); signals sharing a frame must agree; refused on someip (the [[frame]] tx says it) |
-| `rx_timeout_ms` | integer |  | — | 1..2147483 | CAN: the receive deadline of the frame carrying it, at every node whose FBs read it (lowered into its rx [[frame]], with `status = "RxStatus"` on the signal); counted only while the receiver's network is awake and its reception on (REQ-COM-009); longer than the cycle; signals sharing a frame must agree; absent = none; refused on someip (the [[frame]] e2e timeout_ms says it) |
+| `rx_timeout_ms` | integer |  | — | 1..2147483 | CAN: the receive deadline of the frame carrying it, at every node whose FBs read it (lowered into its rx [[frame]], with `status = "RxStatus"` on the signal); counted only while the receiver's network is awake and its reception on (REQ-COM-009); longer than the cycle; signals sharing a frame must agree; refused on a routed signal and where a threadx reader would judge it off its [telemetry].bus; absent = none; refused on someip (the [[frame]] e2e timeout_ms says it) |
 
 <a id="system-sys-frame"></a>
 
