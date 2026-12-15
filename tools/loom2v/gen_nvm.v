@@ -866,7 +866,7 @@ fn nvm_read_lines(m Model, cell int, sname string, va string, vb string, ind str
 // cell's default.
 fn nvm_sat_restore_lines(m Model, doc toml.Doc, thr string) []string {
 	mut g := []string{}
-	wthr := nvm_writer_thr(m, doc)
+	wthr := cell_writer_thr(m, doc)
 	for sname in m.xdown_names {
 		if !(m.xdown_persist[sname] or { false }) || (wthr[sname] or { '' }) != thr {
 			continue
@@ -1046,9 +1046,9 @@ fn nvm_manifest(m Model) []string {
 	return g
 }
 
-// nvm_writer_thr: which thread owns each persistent signal's cell (the writer
-// FB's thread) — restore targets that thread's state struct.
-fn nvm_writer_thr(m Model, doc toml.Doc) map[string]string {
+// cell_writer_thr: which thread owns each persistent or retained signal's cell (the writer FB's
+// thread) — restore targets that thread's state struct.
+fn cell_writer_thr(m Model, doc toml.Doc) map[string]string {
 	mut out := map[string]string{}
 	for fb in ecumodel.toml_arr(doc, 'fb') {
 		fm := fb.as_map()
@@ -1056,7 +1056,8 @@ fn nvm_writer_thr(m Model, doc toml.Doc) map[string]string {
 		thr := m.part.fb_thread[fbname] or { '' }
 		for h in (fm['handler'] or { toml.Any([]toml.Any{}) }).array() {
 			for w in (h.as_map()['writes'] or { toml.Any([]toml.Any{}) }).array() {
-				if (m.sig_of[w.string()] or { SigInfo{} }).persist != '' {
+				wsi := m.sig_of[w.string()] or { SigInfo{} }
+				if wsi.persist != '' || wsi.retain {
 					out[w.string()] = thr
 				}
 			}

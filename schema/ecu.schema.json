@@ -297,7 +297,8 @@
         "to": {"type": "string", "description": "the consumer: a partition, thread, bus or \"io\"; left out, the partition of an fb that reads it (REQ-INV-007)"},
         "transport": {"type": "string", "enum": ["double", "triple", "seqlock", "dma", "hw_sem", "mailbox"], "default": "double", "description": "the IOC buffer between partitions on host (derived for io signals); dma, hw_sem and mailbox have no backend and build as double. On target every cross-thread cell is the triple buffer, xioc across cores Default: \"double\"."},
         "persist": {"type": "string", "enum": ["now", "shutdown"], "description": "keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md)"},
-        "nvm_id": {"type": "integer", "minimum": 0, "maximum": 65534, "default": 0, "description": "pins the NvM record id (0 = derived; only to resolve a reported collision) Default: 0."}
+        "nvm_id": {"type": "integer", "minimum": 0, "maximum": 65534, "default": 0, "description": "pins the NvM record id (0 = derived; only to resolve a reported collision) Default: 0."},
+        "retain": {"type": "boolean", "default": false, "description": "kept across a reset, lost at power-on: a node-internal signal of u32 fields an FB writes, restored before the first dispatch (ThreadX; the board keep cell, boards/common/keep.c) Default: false."}
       },
       "required": ["name", "fields"],
       "additionalProperties": false

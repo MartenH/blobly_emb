@@ -21,7 +21,7 @@ const remote_nid = u32(0x14)
 // 20 ms. Its inputs are the bench stand-in's requests, PowerInput, the screen's Start and Stop,
 // PowerButton, which the stand-in takes as the requests that reach the press one step at a time,
 // the compute nodes that request the network, NmHeard, and the passes its diagnostic server has
-// been engaged, DiagEngaged.
+// been engaged, DiagEngaged. What it kept before a reset, PowerKept, is where it starts.
 // From its networks' wakes, NmWoke and NmWokeE, it keeps the wake record, WakeRecord.
 // It names the nodes still requesting a network it released, Keepers and KeepersE.
 pub struct PowerMaster {
@@ -38,6 +38,7 @@ pub mut:
 
 pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.PowerMasterOut) {
 	fb.now += power_tick_ms
+	fb.m.resume(fb.now, inp.power_kept.word, mut fb.bench)
 	if r := fb.button.next(inp.power_button.request, fb.m.mode) {
 		fb.bench.request(u32(r))
 	}
@@ -92,6 +93,9 @@ pub fn (mut fb PowerMaster) on_20ms(inp ports.PowerMasterIn, mut out ports.Power
 	}
 	out.wake_record = sig.WakeRecord{
 		last: fb.wakes.log.word
+	}
+	out.power_kept = sig.PowerKept{
+		word: power.keep_word(mode, fb.bench)
 	}
 	out.power_ready = sig.PowerReady{
 		ready: power.ready(mode)

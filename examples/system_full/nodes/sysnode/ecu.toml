@@ -236,6 +236,13 @@ fields = { nodes = "u64" }
 name   = "KeepersE"
 fields = { nodes = "u64" }
 
+# PowerKept: what the PowerMaster keeps across a reset (ecu/power keep_word): the car in use keeps
+# its mode, and the bench stand-in its levels; a power-on keeps nothing (SYS-REQ-PWR-004, Q15).
+[[signal]]
+name   = "PowerKept"
+fields = { word = "u32" }
+retain = true
+
 [[fb]]
 name   = "PowerMaster"
 thread = "gw_main"
@@ -243,5 +250,5 @@ thread = "gw_main"
   [[fb.handler]]
   name      = "on_20ms"
   period_ms = 20
-  reads     = ["PowerInput", "PowerButton", "NmHeard", "NmHeardE", "NmWoke", "NmWokeE", "DiagEngaged"]
-  writes    = ["PowerMode", "PowerModeE", "NmDemand", "PowerStatus", "WakeRecord", "PowerReady", "Keepers", "KeepersE"] # trailing comment terminates the nested block (vlang/v#27684)
+  reads     = ["PowerInput", "PowerButton", "NmHeard", "NmHeardE", "NmWoke", "NmWokeE", "DiagEngaged", "PowerKept"]
+  writes    = ["PowerMode", "PowerModeE", "NmDemand", "PowerStatus", "WakeRecord", "PowerReady", "Keepers", "KeepersE", "PowerKept"] # trailing comment terminates the nested block (vlang/v#27684)
