@@ -121,6 +121,7 @@ fn test_a_required_row_is_exactly_a_key_sysmodel_refuses_to_miss() {
 	for k in ['name', 'fields', 'producer', 'bus', 'frame', 'cycle_ms'] {
 		drops << line('sys_signal.${k}', '[[signal]]', k, text)
 	}
+	drops << Drop{'sys_signal.rx_timeout_ms', 'frame         = "PowerModeFrame"\ncycle_ms      = 100\nrx_timeout_ms = 300\n', 'frame         = "PowerModeFrame"\ncycle_ms      = 100\n'}
 	for k in ['name', 'ecu', 'buses', 'nm', 'trace', 'diag', 'endpoint', 'doip'] {
 		drops << line('sys_node.${k}', '[[node]]', k, text)
 	}

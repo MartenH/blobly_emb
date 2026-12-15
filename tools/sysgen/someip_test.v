@@ -416,6 +416,15 @@ fn test_a_signal_level_cadence_on_someip_is_refused() {
 	assert seg_errs(sys).any(it.contains('the EVENT is what transmits')), seg_errs(sys).str()
 }
 
+// The receiver judges the EVENT by its E2E timeout, so a signal-level receive deadline is refused
+// as a signal-level cadence is.
+fn test_a_signal_level_receive_deadline_on_someip_is_refused() {
+	mut sys := tel_system()
+	sys.signals[0].has_rx_timeout = true
+	sys.signals[0].rx_timeout_raw = 300
+	assert seg_errs(sys).any(it.contains('carries rx_timeout_ms on a someip bus')), seg_errs(sys).str()
+}
+
 // An event id must carry the EVENT CLASS bit, not merely fit 16 bits: a signal frame is an
 // event, and the generated gate says so — checking only the width let syscheck report OK on a
 // config sysgen then refused (codex on #245 r4).

@@ -415,6 +415,85 @@ thread = "t"
 	assert !plain.contains('RxStatus') && !plain.contains('lost'), out
 }
 
+// a receive deadline (`rx_timeout_ms`, Q7) reaches every reader: `status` on the signal and one rx
+// [[frame]] per frame carrying it; E2E keeps its `lost`; a signal without one gets neither
+fn test_a_can_receiver_of_a_signal_with_a_deadline_gets_its_status_and_frame() {
+	dir := os.join_path(os.temp_dir(), 'sysgen_rxdl_${os.getpid()}')
+	os.mkdir_all(dir) or { panic(err) }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	os.write_file(os.join_path(dir, 'edge.dbc'), 'VERSION ""\nBU_: src zone\n' +
+		'BO_ 272 ModeFrame: 8 src\n SG_ ModeA : 0|16@1+ (1,0) [0|0] "" zone\n SG_ ModeB : 16|16@1+ (1,0) [0|0] "" zone\n' +
+		'BO_ 296 CmdFrame: 8 src\n SG_ Cmd : 0|16@1+ (1,0) [0|1000] "" zone\n SG_ CmdCrc : 16|8@1+ (1,0) [0|255] "" zone\n SG_ CmdCtr : 24|4@1+ (1,0) [0|15] "" zone\n' +
+		'BO_ 297 PlainFrame: 8 src\n SG_ Plain : 0|32@1+ (1,0) [0|0] "" zone\n' +
+		'BA_DEF_ BO_ "E2ECounterSignal" STRING;\nBA_DEF_ BO_ "E2ECrcSignal" STRING;\nBA_DEF_ BO_ "E2EProfile" STRING;\nBA_DEF_ BO_ "E2EDataId" INT 0 65535;\nBA_DEF_ BO_ "E2ETimeout" INT 0 65535;\n' +
+		'BA_ "E2ECounterSignal" BO_ 296 "CmdCtr";\nBA_ "E2ECrcSignal" BO_ 296 "CmdCrc";\nBA_ "E2EProfile" BO_ 296 "P01";\nBA_ "E2EDataId" BO_ 296 85;\nBA_ "E2ETimeout" BO_ 296 300;\n') or {
+		panic(err)
+	}
+	os.write_file(os.join_path(dir, 'zone.toml'), '
+[[partition]]
+name = "front"
+core = 0
+
+  [[partition.thread]]
+  name = "t"
+
+[[fb]]
+name   = "Mon"
+thread = "t"
+
+  [[fb.handler]]
+  name      = "on_50ms"
+  period_ms = 50
+  reads     = ["ModeA", "ModeB", "Cmd", "Plain"] # trailing comment terminates the nested block (vlang/v#27684)
+') or {
+		panic(err)
+	}
+	sig := fn (name string, frame string, deadline int) sysmodel.SysSignal {
+		return sysmodel.SysSignal{
+			name:           name
+			fields:         {
+				'v': 'u32'
+			}
+			producer:       'src'
+			bus:            'edge'
+			frame:          frame
+			has_rx_timeout: deadline > 0
+			rx_timeout_raw: deadline
+			rx_timeout_ms:  deadline
+		}
+	}
+	sys := sysmodel.System{
+		dir:     dir
+		buses:   [sysmodel.Bus{
+			name:      'edge'
+			interface: 'can1'
+			dbc:       'edge.dbc'
+		}]
+		nodes:   [sysmodel.Node{
+			name:  'zone'
+			ecu:   'zone.toml'
+			buses: ['edge']
+		}]
+		signals: [sig('ModeA', 'ModeFrame', 300), sig('ModeB', 'ModeFrame', 300),
+			sig('Cmd', 'CmdFrame', 400), sig('Plain', 'PlainFrame', 0)]
+	}
+	out := generate_node(sys, sys.nodes[0]) or { panic(err) }
+	for name in ['ModeA', 'ModeB'] {
+		assert out.all_after('name   = "${name}"').all_before('[[').contains('status = "RxStatus"'), out
+	}
+	assert !out.all_after('name   = "ModeA"').all_before('[[').contains('lost'), out
+	assert out.count('name = "ModeFrame"') == 1, out
+	assert out.all_after('name = "ModeFrame"').all_before('\n\n').contains('rx   = { timeout_ms = 300 }'), out
+	cmd := out.all_after('name   = "Cmd"').all_before('[[')
+	assert cmd.contains('status = "RxStatus"') && cmd.contains('lost = "u32"'), out
+	assert out.all_after('name = "CmdFrame"').all_before('\n\n').contains('rx   = { timeout_ms = 400 }'), out
+	plain := out.all_after('name   = "Plain"').all_before('[[')
+	assert !plain.contains('RxStatus'), out
+	assert !out.contains('name = "PlainFrame"'), out
+}
+
 // two-image node for the partition tests: `own` is the owner image, `sat` a satellite image.
 fn two_image_node(dir string, fbs []string) sysmodel.System {
 	os.write_file(os.join_path(dir, 'compute.dbc'), 'VERSION ""\nBU_: dom src\n' +

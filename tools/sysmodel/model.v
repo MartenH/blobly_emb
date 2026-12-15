@@ -236,6 +236,13 @@ pub mut:
 	// transmits), and testing `> 0` let an explicit `cycle_ms = -1` through to be discarded
 	// silently by a lowering that never emits the field (codex on #245).
 	has_cycle_ms bool
+	// the receive deadline at every reader, as authored: its presence, its value and whether it
+	// is an integer (sysmodel checks it before sysgen lowers `rx_timeout_ms`)
+	has_rx_timeout  bool
+	rx_timeout_raw  i64
+	rx_timeout_int  bool = true
+	rx_timeout_text string // as authored, for a refusal of a value that is not an integer
+	rx_timeout_ms   int
 }
 
 // SysFrame — a PDU the SYSTEM owns. On a CAN bus the layout comes from the DBC, so a signal
@@ -688,6 +695,13 @@ pub fn parse_system(path string) !System {
 				frame:    m_str(m, 'frame')
 				cycle_ms:     m_int(m, 'cycle_ms')
 				has_cycle_ms: 'cycle_ms' in m
+			}
+			if 'rx_timeout_ms' in m {
+				sig.has_rx_timeout = true
+				sig.rx_timeout_raw = (m['rx_timeout_ms'] or { toml.Any(0) }).i64()
+				sig.rx_timeout_int = m_is_int(m, 'rx_timeout_ms')
+				sig.rx_timeout_text = (m['rx_timeout_ms'] or { toml.Any(0) }).string()
+				sig.rx_timeout_ms = m_int(m, 'rx_timeout_ms')
 			}
 			if fm := m['fields'] {
 				for fname, ftype in fm.as_map() {

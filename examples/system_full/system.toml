@@ -164,13 +164,16 @@ cycle_ms = 100
 # PowerMode: the car's power mode as the power master (sysnode) decides it (docs/vehicle-power.md),
 # in bits 0..7: 0 ParkedSleep, 1 ParkedAwake, 2 Comfort, 3 Ignition, 4 Driving. Bits 8..15 are the
 # stay-awake reasons held now (bit 8 charging, bit 9 remote, bit 10 diagnostics). Its start value is ParkedAwake, the mode at power-on.
+# A receiver judges it by a 300 ms deadline, three cycles: past it the node keeps the last mode for
+# its functions and stops requesting its network by it (Q7, SYS-REQ-PWR-027).
 [[signal]]
-name     = "PowerMode"
-fields   = { state = "u32" }
-producer = "sysnode"
-bus      = "compute"
-frame    = "PowerModeFrame"
-cycle_ms = 100
+name          = "PowerMode"
+fields        = { state = "u32" }
+producer      = "sysnode"
+bus           = "compute"
+frame         = "PowerModeFrame"
+cycle_ms      = 100
+rx_timeout_ms = 300
 
 # PowerInput: the bench stand-in for the power master's inputs that have no hardware
 # (docs/vehicle-power.md): a request in bits 0..7 (1 open, 2 lock, 3 push, 4 plug, 5 pull, 6 move,
@@ -184,14 +187,15 @@ bus      = "compute"
 frame    = "PowerInputFrame"
 
 # PowerModeE: the same mode on edge, which sysnode sends itself: the mode must reach edge while
-# compute sleeps, which a route from compute cannot do.
+# compute sleeps, which a route from compute cannot do. Judged by the same deadline as PowerMode.
 [[signal]]
-name     = "PowerModeE"
-fields   = { state = "u32" }
-producer = "sysnode"
-bus      = "edge"
-frame    = "PowerModeFrame_E"
-cycle_ms = 100
+name          = "PowerModeE"
+fields        = { state = "u32" }
+producer      = "sysnode"
+bus           = "edge"
+frame         = "PowerModeFrame_E"
+cycle_ms      = 100
+rx_timeout_ms = 300
 
 # HeadlightState: the headlamp as zone_a drives it (LD1, PB0) — 1 lit, 0 dark. Routed back to
 # compute, where the connected unit reads a request's result off the lamp, not off the command.

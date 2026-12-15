@@ -47,6 +47,7 @@ fn system_schema() Schema {
 				k('bus', .str).required_by_model().doc('the system bus it rides'),
 				k('frame', .str).required_by_model().doc('CAN: the DBC message carrying it (sent by the producer); someip: the [[frame]] event carrying it'),
 				k('cycle_ms', .int).d('100').doc('CAN tx cadence (ms); signals sharing a frame must agree; refused on someip (the [[frame]] tx says it)'),
+				k('rx_timeout_ms', .int).range(1, 2147483).doc('CAN: the receive deadline of the frame carrying it, at every node whose FBs read it (lowered into its rx [[frame]], with `status = "RxStatus"` on the signal); counted only while the receiver\'s network is awake and its reception on (REQ-COM-009); longer than the cycle; signals sharing a frame must agree; refused on a routed signal and where a threadx reader would judge it off its [telemetry].bus; absent = none; refused on someip (the [[frame]] e2e timeout_ms says it)'),
 			]),
 			tbl('sys_node', '[[node]]', 'A member ECU and its system-owned identities.', [
 				k('name', .str).required_by_model().doc("identifier, unique; the node's generated config is gen-<name>.toml"),

@@ -43,6 +43,30 @@ pub fn (r Role) needs(v u32) bool {
 	}
 }
 
+// Received is the power-mode frame as a participant keeps it (Q7, SYS-REQ-PWR-027): the last value
+// received and whether the frame is current, i.e. within its receive deadline. Past the deadline
+// the value is kept for the node's functions and requests nothing; NM keeps the network up while
+// another node requests it. The next frame makes it current again.
+pub struct Received {
+pub mut:
+	word    u32 // the last value received current; 0 before any
+	current bool
+}
+
+// take steps it by the frame's receive status: `current` is that status being ok.
+pub fn (mut r Received) take(v u32, current bool) {
+	if current {
+		r.word = v
+	}
+	r.current = current
+}
+
+// requests says whether a node of role `role` requests its network by the mode: only while the
+// frame is current.
+pub fn (r Received) requests(role Role) bool {
+	return r.current && role.needs(r.word)
+}
+
 // Inputs is what the master sees on one step. A request is a count that moves once per request, so
 // a press shorter than the master's period is not missed and two equal requests are two. A count is
 // read only on a step its sender is heard (`access_heard`, `start_heard`): the value is the one

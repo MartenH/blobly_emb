@@ -171,9 +171,13 @@ fn put_u16(mut rec [2]u8, v u16) {
 }
 
 // AccessNode is zone_a's part in the power concept as an access node: it requests edge in Comfort,
-// Ignition and Driving (docs/vehicle-power.md, table B).
-pub struct AccessNode {}
+// Ignition and Driving (docs/vehicle-power.md, table B), while the power-mode frame is current.
+pub struct AccessNode {
+pub mut:
+	mode power.Received // the power-mode frame as received (Q7)
+}
 
 pub fn (mut fb AccessNode) on_50ms(inp ports.AccessNodeIn, mut out ports.AccessNodeOut) {
-	out.nm_demand.need = if power.Role.access.needs(inp.power_mode_e.state) { u32(1) } else { u32(0) }
+	fb.mode.take(inp.power_mode_e.state, inp.power_mode_e.status == .ok)
+	out.nm_demand.need = if fb.mode.requests(.access) { u32(1) } else { u32(0) }
 }

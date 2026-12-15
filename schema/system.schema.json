@@ -124,7 +124,8 @@
         "producer": {"type": "string", "description": "the node that transmits it; must be on `bus` and have an FB that writes it"},
         "bus": {"type": "string", "description": "the system bus it rides"},
         "frame": {"type": "string", "description": "CAN: the DBC message carrying it (sent by the producer); someip: the [[frame]] event carrying it"},
-        "cycle_ms": {"type": "integer", "default": 100, "description": "CAN tx cadence (ms); signals sharing a frame must agree; refused on someip (the [[frame]] tx says it) Default: 100."}
+        "cycle_ms": {"type": "integer", "default": 100, "description": "CAN tx cadence (ms); signals sharing a frame must agree; refused on someip (the [[frame]] tx says it) Default: 100."},
+        "rx_timeout_ms": {"type": "integer", "minimum": 1, "maximum": 2147483, "description": "CAN: the receive deadline of the frame carrying it, at every node whose FBs read it (lowered into its rx [[frame]], with `status = \"RxStatus\"` on the signal); counted only while the receiver's network is awake and its reception on (REQ-COM-009); longer than the cycle; signals sharing a frame must agree; refused on a routed signal and where a threadx reader would judge it off its [telemetry].bus; absent = none; refused on someip (the [[frame]] e2e timeout_ms says it)"}
       },
       "required": ["name", "fields", "producer", "bus", "frame"],
       "additionalProperties": false

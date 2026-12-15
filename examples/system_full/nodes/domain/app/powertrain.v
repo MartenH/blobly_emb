@@ -7,6 +7,7 @@ pub struct PowertrainCtrl {
 pub mut:
 	ticks u32
 	acc   u32 = 1
+	mode  power.Received // the power-mode frame as received (Q7)
 }
 
 pub fn (mut fb PowertrainCtrl) on_50ms(inp ports.PowertrainCtrlIn, mut out ports.PowertrainCtrlOut) {
@@ -43,7 +44,8 @@ pub fn (mut fb PowertrainCtrl) on_50ms(inp ports.PowertrainCtrlIn, mut out ports
 	out.pt_state.seq = fb.ticks
 	out.pt_state.inv = ~fb.ticks
 	// domain is the powertrain and the charging node of the power concept: it requests compute in
-	// Ignition and Driving, and while charging (docs/vehicle-power.md, tables B and C)
-	pm := inp.power_mode.state
-	out.nm_demand.need = if power.Role.powertrain.needs(pm) || power.Role.charging.needs(pm) { u32(1) } else { u32(0) }
+	// Ignition and Driving, and while charging (docs/vehicle-power.md, tables B and C), while the
+	// power-mode frame is current
+	fb.mode.take(inp.power_mode.state, inp.power_mode.status == .ok)
+	out.nm_demand.need = if fb.mode.requests(.powertrain) || fb.mode.requests(.charging) { u32(1) } else { u32(0) }
 }

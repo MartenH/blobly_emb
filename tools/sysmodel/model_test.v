@@ -3065,6 +3065,89 @@ fn test_dissolved_frame_effective_cycle_conflict() {
 		&& it.contains('effective'))
 }
 
+// REQ-TOPO-001: a receive deadline is whole milliseconds in range and longer than the cycle, or
+// it fires between healthy frames; 300 on a 100 ms frame is accepted.
+fn test_dissolved_receive_deadline_is_checked() {
+	cases := [
+		RxDeadlineCase{0, '0', true, 'rx_timeout_ms 0 is not a deadline in ms'},
+		RxDeadlineCase{3000000, '3000000', true, 'is not a deadline in ms'},
+		RxDeadlineCase{300, '300.5', false, 'rx_timeout_ms 300.5 is not a deadline in ms'},
+		RxDeadlineCase{100, '100', true, 'is not longer than its cycle (100 ms)'},
+		RxDeadlineCase{300, '300', true, ''},
+	]
+	for c in cases {
+		mut s := clean_dissolved()
+		s.signals[0].has_rx_timeout = true
+		s.signals[0].rx_timeout_raw = c.raw
+		s.signals[0].rx_timeout_int = c.is_int
+		s.signals[0].rx_timeout_text = c.text
+		s.signals[0].rx_timeout_ms = int(c.raw)
+		msgs := issue_msgs(validate_system_gen(s)).filter(it.contains('rx_timeout_ms'))
+		if c.want == '' {
+			assert msgs.len == 0, '${c}: ${msgs}'
+		} else {
+			assert msgs.any(it.contains(c.want)), '${c}: ${msgs}'
+		}
+	}
+	// a routed signal, or one whose frame a route carries, is refused
+	for r in [Route{
+		gateway: 'a'
+		signal:  'Speed'
+		from:    'compute'
+		to:      'edge'
+	}, Route{
+		gateway: 'a'
+		frame:   'SpeedFrame'
+		from:    'compute'
+		to:      'edge'
+	}] {
+		mut s := clean_dissolved()
+		s.signals[0].has_rx_timeout = true
+		s.signals[0].rx_timeout_raw = 300
+		s.signals[0].rx_timeout_ms = 300
+		s.routes << r
+		assert issue_msgs(validate_system_gen(s)).any(it.contains('rx_timeout_ms on a routed signal is not lowered')), '${r}'
+	}
+	// a threadx reader judges a deadline on its telemetry bus only
+	mut s := clean_dissolved()
+	s.signals[0].has_rx_timeout = true
+	s.signals[0].rx_timeout_raw = 300
+	s.signals[0].rx_timeout_ms = 300
+	reader := s.nodes.filter('Speed' in it.view.fb_reads && it.name != s.signals[0].producer)[0].name
+	for mut n in s.nodes {
+		if n.name == reader {
+			n.view.is_threadx = true
+			n.view.telem_bus = 'can7'
+		}
+	}
+	assert issue_msgs(validate_system_gen(s)).any(it.contains('node "${reader}" receives it on can0, but a threadx node runs its receive deadline on [telemetry].bus "can7" only')), issue_msgs(validate_system_gen(s)).str()
+}
+
+struct RxDeadlineCase {
+	raw    i64
+	text   string
+	is_int bool
+	want   string
+}
+
+// REQ-TOPO-001: signals sharing a frame share its receive deadline, its absence included.
+fn test_dissolved_frame_deadline_conflict() {
+	mut s := clean_dissolved()
+	s.signals[0].producer = 'a'
+	s.signals[1].producer = 'a'
+	s.signals[1].frame = 'SpeedFrame'
+	s.signals[1].has_rx_timeout = true
+	s.signals[1].rx_timeout_raw = 300
+	s.signals[1].rx_timeout_ms = 300
+	s.nodes[0].view.fb_writes = ['Speed', 'Rpm']
+	s.nodes[1].view.fb_writes = []
+	assert issue_msgs(validate_system_gen(s)).any(it.contains('disagree on rx_timeout_ms (0 vs 300')), issue_msgs(validate_system_gen(s)).str()
+	s.signals[0].has_rx_timeout = true
+	s.signals[0].rx_timeout_raw = 300
+	s.signals[0].rx_timeout_ms = 300
+	assert !issue_msgs(validate_system_gen(s)).any(it.contains('rx_timeout_ms')), issue_msgs(validate_system_gen(s)).str()
+}
+
 // REQ-TOPO-001: two signals in one DBC frame from different producers contend.
 fn test_dissolved_frame_owner_collision() {
 	mut s := clean_dissolved()
@@ -4046,7 +4129,7 @@ fn test_dissolved_receive_metadata_refused() {
 			'kph': 'u16'
 			meta:  if meta == 'status' { 'RxStatus' } else { 'u16' }
 		}
-		assert issue_msgs(validate_system_gen(s)).any(it.contains('is not lowered from system.toml yet')), issue_msgs(validate_system_gen(s)).str()
+		assert issue_msgs(validate_system_gen(s)).any(it.contains('is not authored in system.toml')), issue_msgs(validate_system_gen(s)).str()
 	}
 }
 
@@ -4743,7 +4826,7 @@ fn test_someip_signal_receive_metadata_is_refused() {
 			},
 		]
 	}
-	assert issue_msgs(check_signals_dissolved(s)).any(it.contains('is not lowered from system.toml yet')), issue_msgs(check_signals_dissolved(s)).str()
+	assert issue_msgs(check_signals_dissolved(s)).any(it.contains('is not authored in system.toml')), issue_msgs(check_signals_dissolved(s)).str()
 }
 
 // a receiver's `status` (RxStatus) is the bridge's and never on the wire: it stays out of the
