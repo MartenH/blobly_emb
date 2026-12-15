@@ -62,7 +62,7 @@ jobs:
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
       #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
-      #   cross — the 18 cross images (16 STM32H7, 2 S32K358), 15 applications and 3 bootloaders (the loop in the cross job below visits 17 directories; system_full/ and system_io/ build their nodes)
+      #   cross — the 19 cross images (17 STM32H7, 2 S32K358), 16 applications and 3 bootloaders (the loop in the cross job below visits 18 directories; system_full/ and system_io/ build their nodes)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
 
@@ -272,7 +272,7 @@ jobs:
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
       #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
-      #   cross — the 18 cross images (16 STM32H7, 2 S32K358), 15 applications and 3 bootloaders (the loop in the cross job below visits 17 directories; system_full/ and system_io/ build their nodes)
+      #   cross — the 19 cross images (17 STM32H7, 2 S32K358), 16 applications and 3 bootloaders (the loop in the cross job below visits 18 directories; system_full/ and system_io/ build their nodes)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
 
