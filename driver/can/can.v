@@ -50,6 +50,8 @@ mut:
 pub fn (mut c Channel) open(ifname string, fd_mode bool) bool {
 	c.sock = C.blob_can_open(&char(ifname.str), if fd_mode { 1 } else { 0 })
 	c.fd = fd_mode
+	c.rx_n = 0
+	c.rx_id = 0
 	return c.sock >= 0
 }
 

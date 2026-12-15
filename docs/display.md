@@ -47,8 +47,9 @@ discrete reads well at 10 Hz, where a gliding one stutters.
 Over the tabs, for three seconds, an **announcement** ([vehicle-power.md](vehicle-power.md)):
 - "All systems ready" when the car is in Ignition or above and every node it needs requests its
   network: sysnode and domain on compute, sysnode and zone_a on edge.
-- "Systems offline" when, after the car was in use, both networks are asleep and have been silent
-  for two seconds. Nothing is announced at power-on.
+- "Systems offline" when, after the car was in use, both networks have been asleep for two seconds
+  and nothing was heard on them meanwhile. If something was, nothing is said, and the System tab
+  shows what talked. It is not said at power-on.
 
 It is the 20 pt font drawn at 2×; a 40 pt font of its own would be about 70 KB of flash. A phrase is
 spoken with it ([Sound](#sound)).
@@ -130,8 +131,8 @@ A clip is a `const int16_t` array in the image, at most 65535 samples (4 s), end
 `audio_play` starts a DMA transfer straight from flash and returns; a clip started while another
 plays replaces it. sysnode's two phrases (`greeting_pcm.h`: "All systems ready" and "Systems
 offline", with the announcements) are 2.75 s, 86 KB of flash. sysnode's screen powers the codec
-from the car's use until the system has gone offline: up as the mode reaches Comfort, well before
-"All systems ready"; down once both networks are asleep and the farewell has played. It brings the
+from the car's use until its end: up as the mode reaches Comfort, well before "All systems ready";
+down once both networks have been asleep for two seconds and the farewell, if said, has played. It brings the
 codec up once at start too, whatever a reset left it in, so its power-down always runs on a known
 codec. `audio_codec_pm1`, read over SWD, is the codec's power
 register as last set: 0x0303 up, 0 down.
