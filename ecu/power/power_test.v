@@ -1,6 +1,6 @@
 module power
 
-// @verifies SYS-REQ-PWR-002 SYS-REQ-PWR-003 SYS-REQ-PWR-027
+// @verifies SYS-REQ-PWR-002 SYS-REQ-PWR-003 SYS-REQ-PWR-004 SYS-REQ-PWR-027
 
 const t = Timing{
 	comfort_ms:   60000
@@ -638,4 +638,77 @@ fn test_each_network_is_judged_by_its_own_bound() {
 	assert k.named[1] == u64(1) << 0x13, 'edge past its 2350 ms'
 	k.note(4370, 0, heard, bounds)
 	assert k.named[0] == u64(1) << 0x12
+}
+
+// SYS-REQ-PWR-004 and Q15: a reset with the car in use keeps its mode; a parked one, or nothing
+// kept (a power-on), is power-on
+fn test_a_reset_keeps_a_mode_in_use_and_power_on_does_not() {
+	for mode in [Mode.comfort, .ignition, .driving] {
+		mut s := StandIn{
+			moving: mode == .driving
+		}
+		mut m := Master{}
+		m.resume(500, keep_word(mode, s), mut s)
+		assert m.step(520, s.take(0), t) == mode
+		assert !m.after_run
+		// a wake the reset makes is named as power-on's, and every network is requested
+		assert m.own_source(true, 0) == .power_on
+		assert m.demand(520, 0, Nets{ every: 3, wake_ms: 1000 }).request == 3
+		m.demand(1520, 0, Nets{ every: 3, wake_ms: 1000 })
+		assert m.own_source(true, 0) == .access
+	}
+	for kept in [u32(0), keep_word(.parked_awake, StandIn{}), keep_word(.parked_sleep, StandIn{}), 9] {
+		mut s := StandIn{}
+		mut m := Master{}
+		m.resume(500, kept, mut s)
+		assert m.step(520, s.take(0), t) == .parked_awake
+		assert m.boot && m.after_run && m.power_on
+	}
+}
+
+fn test_a_reset_keeps_the_stand_in_levels() {
+	mut s := StandIn{}
+	s.request(u32(Bench.plug))
+	s.request(u32(Bench.move))
+	mut r := StandIn{}
+	mut m := Master{}
+	m.resume(0, keep_word(.driving, s), mut r)
+	assert r.reasons == reason_charging && r.moving
+	assert m.step(20, r.take(0), t) == .driving
+	// a parked mode keeps the levels too: the charging reason holds ParkedAwake from power-on
+	mut p := StandIn{}
+	mut q := Master{}
+	q.resume(0, keep_word(.parked_awake, s), mut p)
+	assert q.step(20, p.take(0), t) == .parked_awake
+	assert !q.after_run
+}
+
+fn test_the_comfort_time_begins_again_after_a_reset() {
+	mut s := StandIn{}
+	mut m := Master{}
+	m.resume(1000, keep_word(.comfort, s), mut s)
+	assert m.step(60999, s.take(0), t) == .comfort
+	assert m.step(61000, s.take(0), t) == .parked_awake
+}
+
+fn test_resume_does_nothing_once_the_master_has_stepped() {
+	mut s := StandIn{}
+	mut m := started(0)
+	m.resume(20, keep_word(.driving, StandIn{ moving: true }), mut s)
+	assert m.mode == .parked_awake && !s.moving
+}
+
+// counts held before a reset are first heard after it, so they are not requests in a kept mode
+// either
+fn test_counts_after_a_reset_into_a_kept_mode_are_not_requests() {
+	mut s := StandIn{}
+	mut m := Master{}
+	m.resume(0, keep_word(.comfort, s), mut s)
+	inp := Inputs{
+		...h
+		starts: 3
+		locks:  2
+	}
+	assert m.step(20, inp, t) == .comfort
+	assert m.step(40, inp, t) == .comfort
 }

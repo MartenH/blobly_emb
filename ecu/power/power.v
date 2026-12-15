@@ -193,6 +193,33 @@ pub fn (mut m Master) step(now u32, inp Inputs, t Timing) Mode {
 	return m.mode
 }
 
+// keep_word is what the master keeps across a reset (Q15): the mode in bits 0..7, and the
+// stand-in's levels, its reasons in bits 8..15 and `moving` in bit 16.
+pub fn keep_word(m Mode, s StandIn) u32 {
+	return u32(m) | (s.reasons & 0xFF) << 8 | (if s.moving { u32(1) << 16 } else { u32(0) })
+}
+
+// resume is the start after a reset, given the word kept before it, 0 when nothing was kept (a
+// power-on). The stand-in's levels come back. The car in use, Comfort, Ignition or Driving, stays
+// in its mode with the comfort time begun again, and a wake its networks make now is the reset's
+// (A0); anything else is power-on, the first step's. Nothing once the master has stepped
+// (SYS-REQ-PWR-004).
+pub fn (mut m Master) resume(now u32, kept u32, mut s StandIn) {
+	if m.started {
+		return
+	}
+	s.reasons = (kept >> 8) & 0xFF
+	s.moving = kept & (u32(1) << 16) != 0
+	mode := kept & 0xFF
+	if mode == u32(Mode.comfort) || mode == u32(Mode.ignition) || mode == u32(Mode.driving) {
+		m.started = true
+		m.mode = unsafe { Mode(mode) }
+		m.since_ms = now
+		m.boot = true
+		m.boot_at = now
+	}
+}
+
 fn (mut m Master) enter_comfort(now u32) {
 	m.mode = .comfort
 	m.after_run = false

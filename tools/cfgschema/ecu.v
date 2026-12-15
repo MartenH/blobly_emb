@@ -229,6 +229,7 @@ fn ecu_schema() Schema {
 				'mailbox']).doc('the IOC buffer between partitions on host (derived for io signals); dma, hw_sem and mailbox have no backend and build as double. On target every cross-thread cell is the triple buffer, xioc across cores'),
 			k('persist', .str).one_of(['now', 'shutdown']).doc('keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md)'),
 			k('nvm_id', .int).d('0').range(0, 0xFFFE).doc('pins the NvM record id (0 = derived; only to resolve a reported collision)'),
+			k('retain', .boolean).d('false').doc('kept across a reset, lost at power-on: a node-internal signal of u32 fields an FB writes, restored before the first dispatch (ThreadX; the board keep cell, boards/common/keep.c)'),
 		]),
 		tbl('frame', '[[frame]]', 'Per-frame COM settings. CAN: the DBC message `name` and its tx / rx / E2E / SecOC. eth: a SOME/IP event, its id and signals.', [
 			req('name', .str).doc('CAN: the DBC message; eth: the event (PascalCase)'),

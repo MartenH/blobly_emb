@@ -44,6 +44,12 @@
 #define BOOTCELL_INFO_ADDR 0x38000FF0u /* boot -> app: reason, bl version */
 #define BOOTCELL_INFO_MAGIC 0x46495442u /* 'BTIF' */
 
+/* The keep cell (boards/common/keep.c): the words a [[signal]] retain keeps across a reset, below
+ * the handshake cells in the same SRAM4 — a power-on fills them with garbage too, which each slot's
+ * magic and check refuse. */
+#define KEEP_ADDR 0x38000F80u
+#define KEEP_WORDS 16u /* to 0x38000FC0 */
+
 /* boot_info reasons */
 #define BOOT_REASON_NORMAL 0u
 #define BOOT_REASON_PROGRAMMED 1u /* app was (re)flashed this cycle */

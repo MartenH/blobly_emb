@@ -57,6 +57,7 @@ mut:
 	// initial value (candb init_payload, REQ-COM-011) — the bytes every emitter starts the frame with
 	fields    []SigField // the signal's fields in declaration order (for the `sig` struct emit)
 	persist   string // '' | 'now' | 'shutdown' — restored + journaled by the platform
+	retain    bool   // kept across a reset, lost at power-on (gen_keep.v)
 	nvm_id    u16 // explicit schema-identity pin (0 = derive by hash); see gen_nvm.v
 	remote    bool // `from` is a partition on ANOTHER image (external/imaged) — the crossing
 	// rides an xioc slot (gen_xcore.v); derived in build_model, never configured. SMP note:
@@ -383,6 +384,7 @@ fn parse_signals(doc toml.Doc, dbc string, buses map[string]bool, eth string) (m
 			name:      name
 			transport: transport
 			persist:   (m['persist'] or { toml.Any('') }).string()
+			retain:    (m['retain'] or { toml.Any(false) }).bool()
 			nvm_id:    parse_nvm_id(name, schema_int(m, 'signal', 'nvm_id', 0, 'signal "${name}"'))
 			from:      from
 			to:        to
@@ -1662,6 +1664,10 @@ mut:
 	nvm       NvmCfg
 	nvm_names []string
 	nvm_ids   map[string]u16
+	// retained signals (gen_keep.v): names in declaration order, each slot's word offset and id
+	keep_names []string
+	keep_off   map[string]int
+	keep_id    map[string]u32
 	// the persisted fault memory's journal blocks (derive_fault_nvm): its status image, and each
 	// fault's snapshot (0 = the fault has no `freeze`)
 	fault_status_id u16
@@ -2702,6 +2708,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << 'fn C.xcore_clocks_ready() // release the parked satellite: final HCLK + HSEM en + XCORE_CLK_MAGIC (xcore.h)'
 			}
 			glue << nvm_c_decls(m)
+			glue << keep_c_decls(m)
 			glue << xcore_trace_c_decls(m)
 			glue << emit_bulk_service_decls(m.bulk, m.part, '') // owner-side cross-core bulk service
 			if comm_thread_on && m.part.image.len > 0 {
@@ -2902,7 +2909,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << 'fn run_${thr}() {'
 				glue << '\tg_st_${thr} = Thread_${thr}_state{} // the FB field defaults, at entry: bss is all zero'
 				glue << '\tmut st := &g_st_${thr}'
-				glue << nvm_restore_lines(m, nvm_writer_thr(m, doc), thr, true)
+				glue << nvm_restore_lines(m, cell_writer_thr(m, doc), thr, true)
+				glue << keep_restore_lines(m, cell_writer_thr(m, doc), thr, true)
 				glue << '\tmut sched := &g_sched_${thr} // module-sized: lives in bss, not this lifetime frame'
 				for r in all_regs['${part}/${thr}'] or { []string{} } {
 					glue << r
@@ -3004,7 +3012,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 		glue << '\tg_st_${part} = Partition_${part}_state{} // the FB field defaults, at entry: bss is all zero'
 		glue << '\tmut st := &g_st_${part}'
 		if m.target.threadx {
-			glue << nvm_restore_lines(m, nvm_writer_thr(m, doc), '', false)
+			glue << nvm_restore_lines(m, cell_writer_thr(m, doc), '', false)
+			glue << keep_restore_lines(m, cell_writer_thr(m, doc), '', false)
 			for fb in fault_local_fbs(m) {
 				glue << fault_init_lines(m, fb)
 			}
@@ -4149,6 +4158,9 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 					}
 					if si.local {
 						glue << '\tst.cell_${snake(wn)} = outp.${snake(wn)} // local'
+						if image_part == '' && keep_on(m) && wn in m.keep_off {
+							glue << keep_save_line(m, wn)
+						}
 						if si.persist != '' && image_part == '' && wn in ioc_idx {
 							// persistent: stage the new value for the comm thread's
 							// journal service (wait-free ioc cell, single writer)
@@ -4465,6 +4477,7 @@ fn main() {
 	// Single parse pass: ecu.toml + bus.dbc -> the Model. The emit code below reads from `m`
 	// (rebound to the existing locals so it stays unchanged). (Step (a): parse -> model.)
 	mut m := build_model(doc, dbc)
+	derive_keep(mut m, doc)
 	m.nvm_names, m.nvm_ids = derive_nvm(mut m, doc)
 	m.sa_block_id = derive_sa_nvm(m)
 	m.fault_status_id, m.fault_snap_ids, m.fault_snap_ids_b = derive_fault_nvm(m)
@@ -6483,6 +6496,9 @@ fn glue_build_lines(glue []string, doip bool) string {
 	}
 	if nvm_glue_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/nvm_map.c'
+	}
+	if keep_glue_syms.any(declared[it]) {
+		srcs << r'$(REPO)/boards/common/keep.c'
 	}
 	if flash_driver_syms.any(declared[it]) {
 		srcs << r'$(BOARD_FLASH)'

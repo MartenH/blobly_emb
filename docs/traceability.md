@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 393 | 257 | 37 | 99 | 0 |
+| 393 | 257 | 38 | 98 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -355,7 +355,7 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-PWR-001 | QM | analysis | uncovered | — |
 | SYS-REQ-PWR-002 | QM | test | verified | power_test.v (pass) |
 | SYS-REQ-PWR-003 | QM | test | verified | power_test.v (pass) |
-| SYS-REQ-PWR-004 | QM | test | uncovered | — |
+| SYS-REQ-PWR-004 | QM | test | covered | power_modes.lua (pending), power_test.v (pass) |
 | SYS-REQ-PWR-005 | QM | test | uncovered | — |
 | SYS-REQ-PWR-006 | QM | test | uncovered | — |
 | SYS-REQ-PWR-007 | QM | review | uncovered | — |
@@ -753,7 +753,7 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-PWR-001 | | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-PWR-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
 | SYS-REQ-PWR-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| SYS-REQ-PWR-004 | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-004 | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | |
 | SYS-REQ-PWR-005 | | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-PWR-006 | | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-PWR-007 | | | | | | | | | | | | | | | | | | | | | | | | | |

@@ -47,7 +47,7 @@ for i in range(4):
 # the master's power-on or reset
 pa = Y['ParkedAwake'] + BH / 2
 m.line([(820, pa), (BX + BW, pa)], ORANGE)
-m.text(648, pa - 22, 170, 14, 'power-on or reset', align='right', color=ORANGE)
+m.text(628, pa - 22, 190, 14, 'power-on, or a reset parked', align='right', color=ORANGE)
 # unlock straight from ParkedSleep
 ps, cf = Y['ParkedSleep'] + BH / 2, Y['Comfort'] + BH / 2
 m.line([(BX, ps), (150, ps), (150, cf), (BX, cf)], GREEN)
@@ -63,7 +63,8 @@ m.text(20, 590, 1060, 104,
        'sysnode\'s PowerMaster FB decides the mode and sends it: PowerMode on compute (0x110) and edge (0x112), and\n'
        'PowerStatus on tel (event 0x8021), the newest wake with it. Other nodes act on the mode and never decide it.\n'
        'The mode is sent in every mode on every awake network, and NM gating stops it at bus sleep; a node that wakes takes\n'
-       'the mode from the next frame. After a power-on or reset the master starts in ParkedAwake, the after-run its reason.\n'
+       'the mode from the next frame. After a power-on, or a reset parked, the master starts in ParkedAwake, the after-run its\n'
+       'reason; reset in Comfort, Ignition or Driving, it keeps that mode (Q15).\n'
        'A wake during the sleep sequence returns NM to awake (comm/nm) and the master to the mode that source asks for.\n'
        'The after-run (5 s proposed) keeps requesting each network awake when it begins, and no other, before the release.',
        fs=11, color=NOTE, valign='top')

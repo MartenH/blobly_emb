@@ -163,6 +163,10 @@ fn test_the_glue_defines_every_symbol_the_generator_declares() {
 	for sym in nvm_glue_syms {
 		assert sym in nvm_defs, 'boards/common/nvm_map.c does not define ${sym}'
 	}
+	keep_defs := c_definitions(glue_src('keep.c'))
+	for sym in keep_glue_syms {
+		assert sym in keep_defs, 'boards/common/keep.c does not define ${sym}'
+	}
 	mut bm := Model{}
 	bm.boot.on = true
 	bm.isotp_conns = [IsotpConn{}]
@@ -214,6 +218,8 @@ fn test_no_c_file_redefines_the_glue() {
 	assert 'boot_handoff_request' in glue && 'boot_handoff_ok' !in glue
 	glue << c_definitions(glue_src('nvm_map.c'))
 	assert 'nvm_map_a' in glue
+	glue << c_definitions(glue_src('keep.c'))
+	assert 'keep_save' in glue
 	mut files := []string{}
 	for mk in threadx_makefiles() {
 		files << os.walk_ext(os.dir(mk), '.c')
@@ -226,6 +232,7 @@ fn test_no_c_file_redefines_the_glue() {
 			|| f.ends_with(os.join_path('boards', 'common', 'boot_handoff.c'))
 			|| f.ends_with(os.join_path('boards', 'common', 'boot_net.c')) // the bootloader's image, never the glue's
 			|| f.ends_with(os.join_path('boards', 'common', 'nvm_map.c'))
+			|| f.ends_with(os.join_path('boards', 'common', 'keep.c'))
 			|| f.contains('/build/') {
 			continue
 		}

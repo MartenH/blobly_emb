@@ -250,7 +250,7 @@ asil = "QM"
 [[req]]
 id = "SYS-REQ-PWR-004"
 title = "Power mode after power-on or reset"
-text = "After power-on or a reset the power master shall enter ParkedAwake with the after-run as its only stay-awake reason, requesting every CAN network for that after-run."
+text = "After power-on, or a reset in ParkedSleep or ParkedAwake, the power master shall enter ParkedAwake and request every CAN network: for the after-run, its only stay-awake reason, or, when a stay-awake reason is held at the start, for the wake time. After a reset in Comfort, Ignition or Driving it shall keep that mode."
 status = "draft"
 method = "test"
 asil = "QM"

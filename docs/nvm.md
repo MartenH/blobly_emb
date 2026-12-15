@@ -86,6 +86,29 @@ Explicit "save now" flows (end-of-line calibration, configuration writes) are NO
 FB work — they are the diagnostic path: a writable DID bound to the same storage
 (the `[[did]]` machinery exists; binding lands in a later phase).
 
+### Kept across a reset only: `retain`
+
+A signal marked `retain = true` is kept across a reset and lost at power-on: restored before its
+writer's first activation, as a persistent one is, from RAM that a system reset leaves alone, never
+from flash. For state that must ride through a reset but must not outlive the car being switched
+off, such as the power master's mode (docs/vehicle-power.md, Q15):
+
+```toml
+[[signal]]
+name   = "PowerKept"
+fields = { word = "u32" }
+retain = true
+```
+
+The board's keep cell holds it (`boards/common/keep.c`, the board's `bootmap.h` `KEEP_ADDR` and
+`KEEP_WORDS`: 16 words in D3 SRAM4 on the H735). Each retained signal takes a slot of its fields and
+three words: a magic, an id naming the signal and its fields, and a check. A power-on leaves garbage
+there, which they refuse (a supply dip that leaves the RAM intact counts as a reset), and a slot an image of another layout left is not read; then the signal
+starts at its default. A slot is written after each activation of its writer, only when the value
+changes. The generator refuses a retained signal that is also persistent, one that is not
+node-internal or that no FB writes, one on a satellite partition, a field that is not `u32`, and
+signals that do not fit the cell. On a host target nothing is kept: a process start is a power-on.
+
 ## Lifecycle
 
 - **Restore**: at boot, the generated thread init seeds each persistent signal's
