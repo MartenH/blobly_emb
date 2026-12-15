@@ -413,8 +413,9 @@ fn test_the_demand_gets_each_instance_s_nm_sleep() {
 	assert nm_sig_consts(m).last() == 'pub const nm_sleep_ms = [u32(3350), 2250]!'
 }
 
-// [display] nm: each instance's requesters and its state with the frames its channel received go
-// to the screen's two cells after the instance's own NM work, reusing a requesters word already read
+// [display] nm: each instance's requesters and its state with the frames its channel received since
+// the pass it fell asleep go to the screen's two cells after the instance's own NM work, reusing a
+// requesters word already read; the count it fell asleep at is kept across passes
 fn test_the_screen_gets_each_instance_after_its_nm_work() {
 	mut m := two_cluster_gateway()
 	m.display = DisplayCfg{
@@ -436,14 +437,21 @@ fn test_the_screen_gets_each_instance_after_its_nm_work() {
 	assert tx.contains('dn0_req := g_nm.requesters(t1)'), tx
 	assert tx.contains('C.ioc_pub(20, u32(dn0_req), u32(dn0_req >> 32))'), tx
 	assert tx.contains('dn0_n, dn0_id := ch.rx_seen()'), tx
-	assert tx.contains('C.ioc_pub(21, u32(g_nm.state()) | (dn0_n << 8), dn0_id)'), tx
+	assert tx.contains('dn0_asleep := g_nm.state() == .bus_sleep'), tx
+	assert tx.contains('if dn0_asleep && !dn0_slept {\n\t\t\tdn0_base = dn0_n\n\t\t}\n\t\tdn0_slept = dn0_asleep'), tx
+	assert tx.contains('C.ioc_pub(21, u32(g_nm.state()) | (if dn0_asleep { (dn0_n - dn0_base) << 8 } else { u32(0) }), dn0_id)'), tx
 	p0 := tx.index('g_nm.produce(') or { -1 }
 	assert p0 >= 0 && p0 < (tx.index('C.ioc_pub(21,') or { -1 }), tx
 	// [[nm_bus]] can1: its requesters already read for NmHeardE, read once
 	assert tx.count('g_nm_can1.requesters(t1)') == 1, tx
 	assert tx.contains('C.ioc_pub(22, u32(nm_can1_req), u32(nm_can1_req >> 32))'), tx
 	assert tx.contains('dn1_n, dn1_id := ch_can1.rx_seen()'), tx
-	assert tx.contains('C.ioc_pub(23, u32(g_nm_can1.state()) | (dn1_n << 8), dn1_id)'), tx
+	assert tx.contains('dn1_asleep := g_nm_can1.state() == .bus_sleep'), tx
+	assert tx.contains('C.ioc_pub(23, u32(g_nm_can1.state()) | (if dn1_asleep { (dn1_n - dn1_base) << 8 } else { u32(0) }), dn1_id)'), tx
+	init := nm_module_init(m).join('\n')
+	for v in ['dn0_base := u32(0)', 'dn0_slept := false', 'dn1_base := u32(0)', 'dn1_slept := false'] {
+		assert init.contains('mut ${v}'), init
+	}
 	p1 := tx.index('g_nm_can1.produce(') or { -1 }
 	assert p1 >= 0 && p1 < (tx.index('C.ioc_pub(23,') or { -1 }), tx
 	m.display = DisplayCfg{
@@ -451,5 +459,6 @@ fn test_the_screen_gets_each_instance_after_its_nm_work() {
 		ui: 'screen.c'
 	}
 	assert !nm_produce_drain(m, -1, cells).join('\n').contains('[display]')
+	assert !nm_module_init(m).join('\n').contains('dn0_')
 	assert display_nm_buses(m) == []
 }

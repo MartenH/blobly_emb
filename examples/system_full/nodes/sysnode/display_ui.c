@@ -35,7 +35,6 @@
 /* no header declares these (comm_glue.c, driver/eth/doip_netx.c) */
 unsigned load_sum_overruns(void);
 void ioc_get(int i, unsigned *a, unsigned *b);
-int ioc_get_ever(int i, unsigned *a, unsigned *b);
 int doip_net_ready(void);
 int doip_stream_open(void);
 
@@ -211,7 +210,7 @@ static void greet_update(uint32_t mode, uint32_t ready, uint32_t ended, uint32_t
 	}
 	if (ready && !g_ready) announce("All systems ready", pcm_ready, sizeof pcm_ready / sizeof pcm_ready[0], now);
 	g_ready = ready;
-	if (ended && g_was_on) {
+	if (ended && g_was_on && (mode & 0xFFu) < MODE_COMFORT) {
 		if (offline) announce("Systems offline", pcm_offline, sizeof pcm_offline / sizeof pcm_offline[0], now);
 		g_was_on = 0;
 	}
@@ -250,10 +249,10 @@ typedef struct {
 	shown_t shown[2];
 	uint64_t req;          /* the nodes requesting the network, a bit per NM node id */
 	uint32_t st;           /* comm/nm State */
-	uint32_t asleep, last_n;
-	uint32_t slept;        /* ms: the network fell asleep */
-	uint32_t quiet_since;  /* ms: the network fell asleep, or a frame was last heard on it asleep */
-	uint32_t heard, heard_id; /* frames heard since it fell asleep, the last one's id */
+	uint32_t asleep;
+	uint32_t slept;        /* ms: the screen saw the network asleep */
+	uint32_t quiet_since;  /* ms: since then, or a frame was last heard on it asleep */
+	uint32_t heard, heard_id; /* frames received since it fell asleep (the comm thread's count), the last one's id */
 } net_t;
 
 static net_t g_net[DISPLAY_NM_N];
@@ -275,30 +274,29 @@ static void show(lv_obj_t *l, shown_t *s, const char *t, uint32_t col) {
 	lv_obj_set_style_text_color(l, lv_color_hex(col), 0);
 }
 
-/* network `i`'s two cells: a frame received while it stays asleep is somebody still talking on it.
+/* network `i`'s two cells: a frame received while it is asleep is somebody still talking on it.
  * Until the comm thread first publishes them, it reads as asleep with nothing heard. */
 static void net_read(int i, uint32_t now) {
 	static const int req_cell[DISPLAY_NM_N] = DISPLAY_NM_REQ_CELLS, st_cell[DISPLAY_NM_N] = DISPLAY_NM_STATE_CELLS;
 	net_t *n = &g_net[i];
 	unsigned ra, rb, sa, sb;
 	ioc_get(req_cell[i], &ra, &rb);
-	int published = ioc_get_ever(st_cell[i], &sa, &sb);
-	uint32_t count = sa >> 8;
+	ioc_get(st_cell[i], &sa, &sb);
+	uint32_t heard = sa >> 8;
 	n->req = (uint64_t)rb << 32 | ra;
 	n->st = sa & 0xFFu;
 	if (n->st != DISPLAY_NM_BUS_SLEEP) {
 		n->asleep = 0;
-	} else if (!n->asleep || !published) {
+		heard = 0;
+	} else if (!n->asleep) {
 		n->asleep = 1;
-		n->heard = 0;
 		n->slept = now;
 		n->quiet_since = now;
-	} else if (count != n->last_n) {
-		n->heard += (count - n->last_n) & 0xFFFFFFu;
-		n->heard_id = sb;
+	} else if (heard != n->heard) {
 		n->quiet_since = now;
 	}
-	n->last_n = count;
+	if (heard) n->heard_id = sb; /* the last frame received is one since the network fell asleep */
+	n->heard = heard;
 }
 
 /* "requested by sysnode, domain": a node the table does not name by its id */

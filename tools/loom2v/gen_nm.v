@@ -314,6 +314,7 @@ fn nm_module_init(m Model) []string {
 		}
 	}
 	g << '\tmut nm_txf := can.Frame{}'
+	g << display_nm_decls(m)
 	return g
 }
 

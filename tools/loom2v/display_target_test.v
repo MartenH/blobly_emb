@@ -220,11 +220,12 @@ fn test_a_signal_the_screen_cannot_read_is_refused() {
 fn test_the_screen_gets_the_nm_instance_through_cells_of_its_own() {
 	code, out, glue, _, h := gen_display_from('nm', display_cfg('[]') + 'nm = true\n')
 	assert code == 0, out
-	pubs := glue.split_into_lines().filter(it.contains('// [display] nm:'))
+	pubs := glue.split_into_lines().filter(it.contains('// [display] nm:') && it.contains('C.ioc_pub('))
 	assert pubs.len == 2, pubs.str()
 	req := pubs[0].all_after('C.ioc_pub(').all_before(',')
 	st := pubs[1].all_after('C.ioc_pub(').all_before(',')
-	assert pubs[1].contains('u32(g_nm.state()) | (dn0_n << 8), dn0_id)'), pubs[1]
+	assert pubs[1].contains('u32(g_nm.state()) | (if dn0_asleep { (dn0_n - dn0_base) << 8 } else { u32(0) }), dn0_id)'), pubs[1]
+	assert glue.contains('mut dn0_base := u32(0)') && glue.contains('mut dn0_slept := false')
 	assert h.contains('\n#define DISPLAY_NM_N 1\n'), h
 	assert h.contains('\n#define DISPLAY_NM_REQ_CELLS { ${req} }\n'), h
 	assert h.contains('\n#define DISPLAY_NM_STATE_CELLS { ${st} }\n'), h

@@ -71,15 +71,15 @@ ioc_get(DISPLAY_SIG_POWER_MODE, &mode, &unused);  /* 0 until its first publish *
 `[[nm_bus]]`'s, every pass, after that instance's NM work:
 - the nodes requesting the network, a bit per NM node id (ids 0..31 in the first word, 32..63 in
   the second), this node included while it requests it;
-- the NM state in bits 0..7, the frames the instance's channel has received since it opened in bits
-  8..31 (wrapping), and the last one's id in the second word, bit 31 set for a 29-bit one
-  (`can.Channel.rx_seen`).
+- the NM state in bits 0..7; in bits 8..31 the frames the instance's channel has received since the
+  pass the network fell asleep, 0 while it is awake; and the last received frame's id in the second
+  word, bit 31 set for a 29-bit one (`can.Channel.rx_seen`). The comm thread counts them, so a frame
+  that falls between two of the screen's reads still counts.
 
 `gen/display_gen.h` names them: `DISPLAY_NM_N`, `DISPLAY_NM_BUSES`, `DISPLAY_NM_REQ_CELLS`,
 `DISPLAY_NM_STATE_CELLS` (arrays in instance order) and the states, `DISPLAY_NM_BUS_SLEEP` (0) to
-`DISPLAY_NM_PREPARE_BUS_SLEEP` (4). The count moving while the state stays `bus_sleep` is a frame
-heard on a network that is asleep. An NM frame that wakes the network does not count as one: it is
-published with the state it woke.
+`DISPLAY_NM_PREPARE_BUS_SLEEP` (4). A count above 0 is a frame heard on a network that is asleep.
+An NM frame that wakes the network does not count as one: it is published with the state it woke.
 
 A signal the screen reads has one field (a bool, u8, u16 or u32) and is written by FBs on one
 thread of the image; anything else is refused by name. A received signal is not one yet. The

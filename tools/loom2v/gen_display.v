@@ -17,17 +17,18 @@ import toml
 // `nm = true` gives the screen each NM instance of the node ([nm], then each [[nm_bus]]) through two
 // cells of its own the comm thread publishes every tick, after the instance's NM work: the nodes
 // requesting the network (nm_can requesters: ids 0..31 in the first word, 32..63 in the second),
-// and its state (comm/nm State) with the frames the instance's channel has received since open in
-// the first word's bits 8..31 (wrapping) and the last one's id in the second (bit 31 a 29-bit id,
-// can.Channel rx_seen). A frame received while the state stays bus_sleep is somebody still talking
-// on a network that went to sleep.
+// and its state (comm/nm State) with, in the first word's bits 8..31, the frames the instance's
+// channel has received since the pass the network fell asleep (0 while it is awake), and the last
+// received frame's id in the second (bit 31 a 29-bit id, can.Channel rx_seen). Counted here, on the
+// comm thread, so a frame the screen's slower reads fall between still counts: anything received
+// while asleep is somebody still talking on a network that went to sleep.
 const display_keys = ['ui', 'reads', 'nm']
 
 struct DisplayCfg {
 	on    bool
 	ui    string   // the node's screen, a C file relative to its directory
 	reads []string // the signals the screen reads, each through a cell of its own
-	nm    bool     // each NM instance's requesters, state and received frames, through cells of its own
+	nm    bool     // each NM instance's requesters, state and frames heard asleep, through cells of its own
 }
 
 fn parse_display(doc toml.Doc) DisplayCfg {
@@ -75,6 +76,17 @@ fn display_nm_buses(m Model) []string {
 	return b
 }
 
+// display_nm_decls: before the comm thread's loop, per NM instance, the receive count at the pass
+// its network last fell asleep and whether it was asleep at the last pass
+fn display_nm_decls(m Model) []string {
+	mut g := []string{}
+	for i, _ in display_nm_buses(m) {
+		g << '\tmut dn${i}_base := u32(0) // [display] nm: frames received when the network last fell asleep'
+		g << '\tmut dn${i}_slept := false'
+	}
+	return g
+}
+
 // display_nm_pub: NM instance `i` (`v`, on channel `ch`) into the screen's two cells, `req` the
 // variable already holding its requesters, '' when none does
 fn display_nm_pub(m Model, i int, v string, ch string, req string, cells map[string]int) []string {
@@ -88,9 +100,15 @@ fn display_nm_pub(m Model, i int, v string, ch string, req string, cells map[str
 	}
 	n := 'dn${i}_n'
 	id := 'dn${i}_id'
+	asleep := 'dn${i}_asleep'
 	g << '\t\tC.ioc_pub(${cells[display_nm_key(i, 'req')]}, u32(${r}), u32(${r} >> 32)) // [display] nm: requesters'
 	g << '\t\t${n}, ${id} := ${ch}.rx_seen()'
-	g << '\t\tC.ioc_pub(${cells[display_nm_key(i, 'state')]}, u32(${v}.state()) | (${n} << 8), ${id}) // [display] nm: state, frames received, the last id'
+	g << '\t\t${asleep} := ${v}.state() == .bus_sleep'
+	g << '\t\tif ${asleep} && !dn${i}_slept {'
+	g << '\t\t\tdn${i}_base = ${n}'
+	g << '\t\t}'
+	g << '\t\tdn${i}_slept = ${asleep}'
+	g << '\t\tC.ioc_pub(${cells[display_nm_key(i, 'state')]}, u32(${v}.state()) | (if ${asleep} { (${n} - dn${i}_base) << 8 } else { u32(0) }), ${id}) // [display] nm: state, frames heard asleep, the last id'
 	return g
 }
 
@@ -211,7 +229,8 @@ fn display_gen_h(m Model, ioc_idx map[string]int) []string {
 		req := []string{len: buses.len, init: ioc_idx[display_nm_key(index, 'req')].str()}
 		st := []string{len: buses.len, init: ioc_idx[display_nm_key(index, 'state')].str()}
 		h << '/* [display] nm: each NM instance, [nm]\'s first — its bus, its requesters\' cell (ids 0..31, 32..63),'
-		h << ' * its state\'s cell (state | frames received << 8, the last id with bit 31 for a 29-bit one) */'
+		h << ' * its state\'s cell (state | frames received since it fell asleep << 8, the last id with bit 31 for a'
+		h << ' * 29-bit one) */'
 		h << '#define DISPLAY_NM_N ${buses.len}'
 		h << '#define DISPLAY_NM_BUSES { ${buses.map('"${it}"').join(', ')} }'
 		h << '#define DISPLAY_NM_REQ_CELLS { ${req.join(', ')} }'
