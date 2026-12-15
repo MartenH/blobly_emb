@@ -14,7 +14,8 @@ part (its modes, its flushes, its network management) is in [lifecycle.md](lifec
 > written as *proposed* is not in `system.toml` or a DBC. The requirements are
 > `SYS-REQ-PWR-*` in [`requirements/system.toml`](../requirements/system.toml), all draft.
 > SYS-REQ-PWR-002 and 003 are verified by `ecu/power`'s unit tests; 004, 020, 026 and 027 are covered
-> by tests that have not yet run on the bench, and the others by nothing yet.
+> by `power_modes.lua`, which passes on the bench (027's halt test given commands that halt and
+> reset sysnode), and the others by nothing yet.
 
 What exists today:
 
@@ -849,7 +850,8 @@ The draft requirements are `SYS-REQ-PWR-*` in [`requirements/system.toml`](../re
 beside the other system requirements. They name roles and networks by kind, never a node or a
 network of system_full; tables A, B and C allocate them to system_full. All are `draft` and QM.
 SYS-REQ-PWR-002 and 003 are verified by `ecu/power`'s unit tests. 004, 020, 026 and 027 are covered
-by `power_modes.lua`, whose bench run is not recorded yet. The others are uncovered: they are
+by `power_modes.lua`, which passed on the bench on 2026-12-15 (`requirements/verifications.toml`); the
+trace counts it pending, since it runs no bench test. The others are uncovered: they are
 listed in `requirements/gaps.toml` until a verification links to them. None derives from SYS-REQ-NM-001 or
 SYS-REQ-LIFE-002, which are agreed and verified; a draft child would undo that.
 

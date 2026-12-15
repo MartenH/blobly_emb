@@ -6,10 +6,12 @@
 -- the reasons held in bits 8..15): the daily cycle, the after-run, an unlock during it, the
 -- charging, remote and diagnostics reasons, who keeps each network awake, the wake record, the
 -- programming handoff refused outside the parked modes, the nodes named for keeping a released
--- network awake, a receiver that loses the power-mode frame, and PowerStatus on tel.
+-- network awake, PowerStatus on tel, and a receiver that loses the power-mode frame.
 -- The comfort time (60 s) is left to ecu/power's unit tests.
 -- Bench only (sysnode flashed, compute on the CANsub), so not in CI. diag_bench.blobnet's workshop
--- NM node keeps compute awake, so PowerMode is on the wire in ParkedSleep too.
+-- NM node keeps compute awake, so PowerMode is on the wire in ParkedSleep too. No other tester may
+-- address the nodes meanwhile: domain sends an NM frame with each answer, and past a release the
+-- master names it.
 --   make -C examples/system_full/nodes/sysnode flash SERIAL=<H735 sn>
 --   BLOBLY_NET=/path/to/blobly_net; v -enable-globals \
 --     run $BLOBLY_NET/cmd/script/run.v examples/system_full/test/power_modes.lua
@@ -366,44 +368,6 @@ test("a node that keeps a network awake past the sleep bound is named", function
   if not ok then error(err, 0) end
 end)
 
--- SYS-REQ-PWR-027 (Q7): a receiver judges the power-mode frame by a 300 ms deadline, and past it
--- stops requesting its network by the mode. The master is halted in Ignition, so its power-mode
--- frames and its NM frames stop together: domain and zone_a stop requesting at the deadline, and
--- with the workshop node released nobody requests either network, so both sleep by NM's own
--- timers. A receiver that kept requesting by its last mode would hold them awake for ever.
--- Runs only when BLOB_SYSNODE_HALT names a command that halts sysnode's core (openocd's `halt`
--- through the H735's ST-Link, say) and BLOB_SYSNODE_RESET one that resets it
--- (st-flash --serial <H735 sn> reset).
-test("a receiver that loses the power-mode frame stops requesting its network", function()
-  local halt, reset = os.getenv("BLOB_SYSNODE_HALT"), os.getenv("BLOB_SYSNODE_RESET")
-  if halt == nil or halt == "" or reset == nil or reset == "" then
-    log("skipped: set BLOB_SYSNODE_HALT and BLOB_SYSNODE_RESET to commands that halt and reset sysnode")
-    return
-  end
-  park()
-  nm.listen(CH); nm.listen("edge")
-  local halted = false
-  local ok, err = pcall(function()
-    let_go()
-    request(OPEN); becomes(COMFORT, 500)
-    request(PUSH); becomes(IGNITION, 500)
-    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode", "domain" })
-    nm.expect_state("edge", "awake", KEEPERS_MS, { "sysnode", "zone_a" })
-    check.truthy(os.execute(halt), "the halt command failed: " .. halt)
-    halted = true
-    -- the deadline, then NM's timeout and wait-sleep from the last NM frame, and a margin
-    nm.expect_asleep(CH, 5000); nm.expect_asleep("edge", 5000)
-  end)
-  if halted then
-    pcall(function() check.truthy(os.execute(reset), "the reset command failed: " .. reset) end)
-    sleep_ms(2000) -- sysnode boots and sends the mode it kept
-  end
-  pcall(nm.request, CH); pcall(nm.request, "edge")
-  if not ok then error(err, 0) end
-  -- reset in Ignition, sysnode keeps it (SYS-REQ-PWR-004, Q15)
-  becomes(IGNITION, 500)
-end)
-
 -- PowerStatus on tel (system.toml PowerStatusEvent 0x8021, each second and on a change), heard at
 -- the tester's endpoint: compute u32 LE @0 and edge u32 LE @5 (the nodes requesting each network,
 -- bit n NM node n), demand @4, keep @9 (bit 0 compute, bit 1 edge), mode @10, reasons @11, the
@@ -466,4 +430,48 @@ test("PowerStatus on tel says the mode, the master's demand, who requests each n
     "PowerStatus's wake against DID 0x0110")
   check.truthy(s.wake ~= 0, "a wake since power-on")
   becomes(SLEEP, AFTER_RUN_MS + 1000)
+end)
+
+-- SYS-REQ-PWR-027 (Q7): a receiver judges the power-mode frame by a 300 ms deadline, and past it
+-- stops requesting its network by the mode. The master is halted in Ignition, so its power-mode
+-- frames and its NM frames stop together: domain and zone_a stop requesting at the deadline, and
+-- with the workshop node released nobody requests either network, so both sleep by NM's own
+-- timers. A receiver that kept requesting by its last mode would hold them awake for ever.
+-- Runs only when BLOB_SYSNODE_HALT names a command that halts sysnode's core (openocd's `halt`
+-- through the H735's ST-Link, say) and BLOB_SYSNODE_RESET one that resets it
+-- (st-flash --serial <H735 sn> reset). It runs last: after the reset, sysnode answers on tel only
+-- once its ARP query for the tester is answered, which on a WSL bench takes seconds.
+test("a receiver that loses the power-mode frame stops requesting its network", function()
+  local halt, reset = os.getenv("BLOB_SYSNODE_HALT"), os.getenv("BLOB_SYSNODE_RESET")
+  if halt == nil or halt == "" or reset == nil or reset == "" then
+    log("skipped: set BLOB_SYSNODE_HALT and BLOB_SYSNODE_RESET to commands that halt and reset sysnode")
+    return
+  end
+  park()
+  nm.listen(CH); nm.listen("edge")
+  -- once the halt command has run, the reset runs too, whatever either says
+  local halting, reset_ok = false, true
+  local ok, err = pcall(function()
+    let_go()
+    request(OPEN); becomes(COMFORT, 500)
+    request(PUSH); becomes(IGNITION, 500)
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode", "domain" })
+    nm.expect_state("edge", "awake", KEEPERS_MS, { "sysnode", "zone_a" })
+    halting = true
+    check.truthy(os.execute(halt), "the halt command failed: " .. halt)
+    -- the deadline, then NM's timeout and wait-sleep from the last NM frame, and a margin
+    nm.expect_asleep(CH, 5000); nm.expect_asleep("edge", 5000)
+  end)
+  if halting then
+    reset_ok = os.execute(reset)
+    sleep_ms(2000) -- sysnode boots and sends the mode it kept
+  end
+  pcall(nm.request, CH); pcall(nm.request, "edge")
+  if not ok then error(err, 0) end
+  check.truthy(reset_ok, "the reset command failed, sysnode may be halted: " .. reset)
+  -- reset in Ignition, sysnode keeps it (SYS-REQ-PWR-004, Q15); the bench is left parked either way
+  local kept, why = pcall(becomes, IGNITION, 500)
+  local parked, perr = pcall(park)
+  if not kept then error(why, 0) end
+  if not parked then error(perr, 0) end
 end)

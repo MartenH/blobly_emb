@@ -931,6 +931,24 @@ verifies = []
 approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, DIDs 0x0111 and 0x0112 read by blobly_net over DoIP"
 date = "2026-12-15"
 
+# The master halted and reset (docs/vehicle-power.md, Q7 and Q15): sysnode, domain, domain's CM4 and
+# zone_a flashed from main at 5f7a685 (sysnode's PowerKept a retained signal),
+# test/power_modes.lua 12/12 with BLOB_SYSNODE_HALT (openocd's halt through the H735's ST-Link) and
+# BLOB_SYSNODE_RESET (st-flash reset). sysnode halted in Ignition: domain and zone_a stopped
+# requesting at the mode frame's deadline and both networks slept by NM, each within 5 s; reset,
+# sysnode sent Ignition again within 2 s. Probed alone, a reset in Ignition and one in Comfort each
+# read the same mode back 1.6 s after the reset command. Run with the bench's second
+# tester stopped, since domain sends an NM frame with each answer. Run by the coding agent on the
+# maintainer's bench.
+# EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
+[[review]]
+id = "power-halt-reset-on-target-system-full"
+method = "review"
+context = "h735 + h755 + h723/ThreadX"
+verifies = []
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, PowerMode and NM read by blobly_net on compute and edge"
+date = "2026-12-15"
+
 # Sound on silicon (docs/display.md "Sound"): sysnode's greeting spoken through the board's codec.
 # Over SWD: the codec's ID register read 0x8994, PLL2_P and SAI1's clock selection as board.c and
 # audio.c set them, the DMA stream counting a clip down at the sample rate with no transfer error.
