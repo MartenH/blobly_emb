@@ -379,18 +379,14 @@ static void net_show(int i, uint32_t now) {
 	show(n->detail, &n->shown[1], d, dcol);
 }
 
-/* the Power card: the mode with the reasons it holds, and what the system as a whole is doing */
+/* the Power card: the mode alone on its line, beside the buttons, and below it what the system as a
+ * whole is doing; in a parked mode that is the reasons that keep it awake */
 static void power_show(uint32_t mode, uint32_t ready, uint32_t offline) {
 	static const char *const reason[] = { "charging", "remote", "diagnostics" };
 	char t[48];
 	uint32_t m = mode & 0xFFu, col = COL_MUTED;
-	int k = m < 5 ? lv_snprintf(t, sizeof t, "%s", mode_name[m]) : lv_snprintf(t, sizeof t, "mode %u", (unsigned)m);
-	const char *sep = ": ";
-	for (uint32_t r = 0; r < 3 && k < (int)sizeof t; r++) {
-		if (!(mode >> (8u + r) & 1u)) continue;
-		k += lv_snprintf(t + k, sizeof t - (size_t)k, "%s%s", sep, reason[r]);
-		sep = ", ";
-	}
+	if (m < 5) lv_snprintf(t, sizeof t, "%s", mode_name[m]);
+	else lv_snprintf(t, sizeof t, "mode %u", (unsigned)m);
 	show(g_mode, &g_shown_mode, t, COL_TEXT);
 	if (ready) {
 		lv_snprintf(t, sizeof t, "All systems ready");
@@ -410,7 +406,13 @@ static void power_show(uint32_t mode, uint32_t ready, uint32_t offline) {
 		lv_snprintf(t, sizeof t, "in use");
 		col = COL_TEXT;
 	} else {
-		lv_snprintf(t, sizeof t, mode >> 8 & 7u ? "parked, kept awake" : "going offline");
+		int k = lv_snprintf(t, sizeof t, mode >> 8 & 7u ? "kept awake" : "going offline");
+		const char *sep = ": ";
+		for (uint32_t r = 0; r < 3 && k < (int)sizeof t; r++) {
+			if (!(mode >> (8u + r) & 1u)) continue;
+			k += lv_snprintf(t + k, sizeof t - (size_t)k, "%s%s", sep, reason[r]);
+			sep = ", ";
+		}
 		for (int i = 0; i < DISPLAY_NM_N; i++)
 			if (g_net[i].asleep && g_net[i].heard) {
 				lv_snprintf(t, sizeof t, "%s heard while asleep", net_name[i]);
@@ -470,8 +472,6 @@ void ui_create(void) {
 	lv_label_set_text(g_status, "");
 	lv_obj_set_width(g_mode, CARD_TEXT_W);
 	lv_obj_set_width(g_status, CARD_TEXT_W);
-	lv_label_set_long_mode(g_mode, LV_LABEL_LONG_MODE_DOTS);
-	lv_label_set_long_mode(g_status, LV_LABEL_LONG_MODE_DOTS);
 	g_start = power_button(c, "Start", COL_GREEN, PRESS_START, -(BTN_W + 6));
 	g_stop = power_button(c, "Stop", COL_RED, PRESS_STOP, 0);
 	lv_obj_t *row = lv_obj_create(sys);

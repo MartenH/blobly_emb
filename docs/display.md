@@ -30,9 +30,9 @@ make flash                   # in the node's directory, as before
 
 **Only the display thread calls LVGL.** It reads what the node already publishes: single-writer
 words and read-only registers. sysnode's screen has four tabs:
-- **System:** the power mode with the reasons it holds and a **Start** and a **Stop** button (below),
-  what the system as a whole is doing
-  ("waiting for domain on compute", "All systems ready", "Systems offline"), and per NM network,
+- **System:** the power mode with a **Start** and a **Stop** button (below), what the system as a
+  whole is doing ("waiting for domain on compute", "All systems ready", "Systems offline", and in a
+  parked mode the reasons that keep it awake), and per NM network,
   compute and edge, its state and the nodes requesting it, or, asleep, how long it has been silent.
   A frame heard on a network that is asleep turns it red, with how many and the last one's id: the
   boards cannot power off on the bench (their transceivers stay powered), so this is how the bench
@@ -58,8 +58,8 @@ spoken with it ([Sound](#sound)).
 
 **Start and Stop** run the car from the screen, so the system can be brought up and put to sleep
 with nothing else on the bench. Start goes to Ignition: an unlock, then a start press. Stop goes to a
-parked mode: a start press, then a lock, after which the master's after-run ends in ParkedSleep and
-the networks fall asleep. The power master makes the requests, one transition per step
+parked mode: a start press, then a lock. Once no stay-awake reason is held (the System tab shows
+any), the master's after-run ends in ParkedSleep and the networks fall asleep. The power master makes the requests, one transition per step
 (`ecu/power`'s `Button`), the same requests the bench's PowerInput frame makes
 ([vehicle-power.md](vehicle-power.md)). Start is offered below Ignition. Stop is offered in Comfort
 and Ignition, and in Driving neither is: the car stops first.

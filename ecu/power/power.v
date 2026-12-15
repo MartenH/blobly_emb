@@ -339,7 +339,8 @@ pub enum Press as u8 {
 }
 
 // Button is a Start and Stop button as the master reads it: the last press, held until the mode
-// it asks for is reached. A press is a count, as a stand-in request is.
+// it asks for is reached, which takes two steps. A stand-in request in between does not end it.
+// A press is a count, as a stand-in request is.
 pub struct Button {
 pub mut:
 	count u32 // of the last press taken
