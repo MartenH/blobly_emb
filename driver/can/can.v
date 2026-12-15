@@ -42,7 +42,7 @@ pub struct Channel {
 mut:
 	sock  int = -1
 	fd    bool // CAN-FD (canfd_frame) vs classic (can_frame) on the wire
-	rx_n  u32  // frames recv returned since open, wrapping
+	rx_n  u32  // frames recv has returned, wrapping
 	rx_id u32  // the last one's id, bit 31 set for a 29-bit one
 }
 
@@ -50,8 +50,6 @@ mut:
 pub fn (mut c Channel) open(ifname string, fd_mode bool) bool {
 	c.sock = C.blob_can_open(&char(ifname.str), if fd_mode { 1 } else { 0 })
 	c.fd = fd_mode
-	c.rx_n = 0
-	c.rx_id = 0
 	return c.sock >= 0
 }
 
@@ -103,7 +101,7 @@ pub fn (mut c Channel) recv(mut f Frame) bool {
 	return ok
 }
 
-// rx_seen is the frames recv has returned since open (wrapping) and the last one's id, bit 31 set
+// rx_seen is the frames recv has returned (wrapping) and the last one's id, bit 31 set
 // for a 29-bit one: what a status screen reads to tell a silent bus from one somebody still talks on.
 pub fn (c Channel) rx_seen() (u32, u32) {
 	return c.rx_n, c.rx_id
