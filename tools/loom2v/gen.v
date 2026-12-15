@@ -5086,6 +5086,11 @@ fn main() {
 	for s in m.display.reads {
 		ioc_idx[display_cell_key(s)] = ioc_idx.len
 	}
+	// [display] nm: two cells per NM instance, the comm thread their one writer
+	for i, _ in display_nm_buses(m) {
+		ioc_idx[display_nm_key(i, 'req')] = ioc_idx.len
+		ioc_idx[display_nm_key(i, 'state')] = ioc_idx.len
+	}
 	if ioc_idx.len > ioc_pool_n {
 		panic('loom2v: [target] kind="threadx": ${ioc_idx.len} signals need target IOC ' +
 			'cells (rx-to-FB, FB-to-tx, persist staging, parameters, io points, display signals), but the pool ' +

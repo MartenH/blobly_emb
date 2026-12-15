@@ -45,8 +45,10 @@ What exists today:
   ago, at DIDs 0x0111 (compute) and 0x0112 (edge) (SYS-REQ-PWR-020, S11). It tells sysnode's diagnostic server whether the mode is a parked one (`[uds] ready`,
   [diagnostics.md](diagnostics.md)): outside them the programming handoff is refused and DoIP's
   diagnostic power mode answers "not ready" (SYS-REQ-PWR-026, Q11).
-  sysnode's screen greets the car's use and its end, and powers its audio codec only while the car
-  is in use ([display.md](display.md), "Sound").
+  sysnode's screen shows the mode and each network's NM state, the nodes requesting it and any
+  frame heard while it is asleep. It announces "All systems ready" in Ignition once every node
+  requests its network and "Systems offline" once both networks have gone quiet after use, and
+  powers its audio codec from the car's use until then ([display.md](display.md)).
 - No ignition, door or lock signal in system_full. No low-power mode on any MCU
   ([lifecycle.md](lifecycle.md), "Sleep and wake today").
 

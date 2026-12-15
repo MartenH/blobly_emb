@@ -1,5 +1,6 @@
 module main
 
+import comm.nm
 import os
 import tools.sysmodel
 
@@ -16,7 +17,12 @@ fn display_loom2v() string {
 
 // without_trace: the fixture's config with its [trace] table cut (it runs to the next table)
 fn without_trace(src string) string {
-	start := src.index('\n[trace]\n') or { panic('fixture has no [trace]') }
+	return without_table(src, 'trace')
+}
+
+// without_table: `src` with its [name] table cut (it runs to the next table)
+fn without_table(src string, name string) string {
+	start := src.index('\n[${name}]\n') or { panic('fixture has no [${name}]') }
 	end := src.index_after('\n[', start + 1) or { src.len }
 	return src[..start] + src[end..]
 }
@@ -207,4 +213,40 @@ fn test_a_signal_the_screen_cannot_read_is_refused() {
 	two := display_cfg('["LoadCmd"]').replace('fields = { iters = "u32" }', 'fields = { iters = "u32", extra = "u16" }')
 	code3, out3, _, _, _ := gen_display_from('two', two)
 	assert code3 != 0 && out3.contains('[display] reads "LoadCmd": the screen reads a signal of one field'), out3
+}
+
+// [display] nm: the node's NM instance through two cells of the screen's own, which the comm thread
+// writes and nothing else reads or writes, named in gen/display_gen.h with comm/nm's states
+fn test_the_screen_gets_the_nm_instance_through_cells_of_its_own() {
+	code, out, glue, _, h := gen_display_from('nm', display_cfg('[]') + 'nm = true\n')
+	assert code == 0, out
+	pubs := glue.split_into_lines().filter(it.contains('// [display] nm:'))
+	assert pubs.len == 2, pubs.str()
+	req := pubs[0].all_after('C.ioc_pub(').all_before(',')
+	st := pubs[1].all_after('C.ioc_pub(').all_before(',')
+	assert pubs[1].contains('u32(g_nm.state()) | (dn0_n << 8), dn0_id)'), pubs[1]
+	assert h.contains('\n#define DISPLAY_NM_N 1\n'), h
+	assert h.contains('\n#define DISPLAY_NM_REQ_CELLS { ${req} }\n'), h
+	assert h.contains('\n#define DISPLAY_NM_STATE_CELLS { ${st} }\n'), h
+	for cell in [req, st] {
+		others := glue.split_into_lines().filter(!it.contains('// [display] nm:')
+			&& (it.contains('C.ioc_pub(${cell},') || it.contains('C.ioc_get(${cell},')
+			|| it.contains('C.ioc_get_ever(${cell},')))
+		assert others.len == 0, others.str()
+	}
+	states := [nm.State.bus_sleep, .repeat_message, .normal_operation, .ready_sleep, .prepare_bus_sleep]
+	assert display_nm_states.len == states.len
+	for s in states {
+		assert display_nm_states[int(s)] == s.str()
+		assert h.contains('\n#define DISPLAY_NM_${s.str().to_upper()} ${int(s)}\n'), h
+	}
+	// without the key, nothing of it
+	code2, out2, glue2, _, h2 := gen_display_from('nonm', display_cfg('[]'))
+	assert code2 == 0, out2
+	assert !glue2.contains('[display] nm') && !h2.contains('DISPLAY_NM'), h2
+}
+
+fn test_display_nm_without_nm_is_refused() {
+	code, out, _, _, _ := gen_display_from('nonmtable', without_table(display_cfg('[]'), 'nm') + 'nm = true\n')
+	assert code != 0 && out.contains('[display] nm = true needs [nm]'), out
 }

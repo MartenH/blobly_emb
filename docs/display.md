@@ -9,6 +9,7 @@ drives it from **one more thread** that owns the LCD, the touch panel and the gr
 [display]
 ui    = "display_ui.c"   # the node's screen: ui_create() and ui_update(), C, beside its ecu.toml
 reads = ["PowerMode"]    # optional: the signals the screen shows
+nm    = true             # optional: each NM network's state, requesters and the frames heard on it
 ```
 
 ```
@@ -27,7 +28,13 @@ make flash                   # in the node's directory, as before
 | the screen | the node (`ui = …`) | hand-written C against LVGL's API |
 
 **Only the display thread calls LVGL.** It reads what the node already publishes: single-writer
-words and read-only registers. sysnode's screen has three tabs:
+words and read-only registers. sysnode's screen has four tabs:
+- **System:** the power mode with the reasons it holds, what the system as a whole is doing
+  ("waiting for domain on compute", "All systems ready", "Systems offline"), and per NM network,
+  compute and edge, its state and the nodes requesting it, or, asleep, how long it has been silent.
+  A frame heard on a network that is asleep turns it red, with how many and the last one's id: the
+  boards cannot power off on the bench (their transceivers stay powered), so this is how the bench
+  shows that everything went quiet, and what did not. tel, the Ethernet segment, has no NM.
 - **Overview:** uptime, the whole core's CPU, and the display's frame rate.
 - **Threads:** every ThreadX thread with its priority and last-second CPU, busiest first, plus the
   interrupts.
@@ -37,10 +44,14 @@ Along the bottom of every tab runs an **LED chaser strip**: two rows of dots wit
 one dot per tick at 10 Hz, compute → edge on top and edge → compute below. Motion meant to be
 discrete reads well at 10 Hz, where a gliding one stutters.
 
-Over the tabs, for three seconds, a **greeting**: "Welcome" when the vehicle power mode reaches
-Comfort or above from a parked mode, "Goodbye" when it returns to one
-([vehicle-power.md](vehicle-power.md)). It is the 20 pt font drawn at 2.5×; a 48 pt font of its own
-is 97 KB of flash. A phrase is spoken with it ([Sound](#sound)).
+Over the tabs, for three seconds, an **announcement** ([vehicle-power.md](vehicle-power.md)):
+- "All systems ready" when the car is in Ignition or above and every node it needs requests its
+  network: sysnode and domain on compute, sysnode and zone_a on edge.
+- "Systems offline" when, after the car was in use, both networks are asleep and have been silent
+  for two seconds. Nothing is announced at power-on.
+
+It is the 20 pt font drawn at 2×; a 40 pt font of its own would be about 70 KB of flash. A phrase is
+spoken with it ([Sound](#sound)).
 
 **A signal reaches the screen through a cell of its own** (`reads`). An IOC cell has one reader,
 so loom2v allocates one more cell per signal named, the FB that writes the signal publishes there
@@ -53,6 +64,21 @@ void ioc_get(int i, unsigned *a, unsigned *b);   /* boards/common/comm_glue.c */
 unsigned mode, unused;
 ioc_get(DISPLAY_SIG_POWER_MODE, &mode, &unused);  /* 0 until its first publish */
 ```
+
+**The NM networks reach the screen through cells of their own** (`nm = true`, which needs
+`[nm]`). The comm thread publishes two cells per NM instance, `[nm]`'s and then each
+`[[nm_bus]]`'s, every pass, after that instance's NM work:
+- the nodes requesting the network, a bit per NM node id (ids 0..31 in the first word, 32..63 in
+  the second), this node included while it requests it;
+- the NM state in bits 0..7, the frames the instance's channel has received since it opened in bits
+  8..31 (wrapping), and the last one's id in the second word, bit 31 set for a 29-bit one
+  (`can.Channel.rx_seen`).
+
+`gen/display_gen.h` names them: `DISPLAY_NM_N`, `DISPLAY_NM_BUSES`, `DISPLAY_NM_REQ_CELLS`,
+`DISPLAY_NM_STATE_CELLS` (arrays in instance order) and the states, `DISPLAY_NM_BUS_SLEEP` (0) to
+`DISPLAY_NM_PREPARE_BUS_SLEEP` (4). The count moving while the state stays `bus_sleep` is a frame
+heard on a network that is asleep. An NM frame that wakes the network does not count as one: it is
+published with the state it woke.
 
 A signal the screen reads has one field (a bool, u8, u16 or u32) and is written by FBs on one
 thread of the image; anything else is refused by name. A received signal is not one yet. The
@@ -102,12 +128,12 @@ audio_off();                  /* codec powered down, the interface's clocks stop
 
 A clip is a `const int16_t` array in the image, at most 65535 samples (4 s), ending in silence.
 `audio_play` starts a DMA transfer straight from flash and returns; a clip started while another
-plays replaces it. sysnode's two phrases (`greeting_pcm.h`: "All systems ready" on the greeting,
-"Systems offline" on the farewell) are 2.75 s, 86 KB of flash. sysnode's screen powers the codec
-while the car is in use: up as the mode reaches Comfort, before its greeting, so the greeting is
-spoken 0.4 s after the mode changes; down once the car is parked (ParkedAwake, ParkedSleep) and the
-farewell has played. It brings the codec up once at start too, whatever a reset left it in, so its
-power-down always runs on a known codec. `audio_codec_pm1`, read over SWD, is the codec's power
+plays replaces it. sysnode's two phrases (`greeting_pcm.h`: "All systems ready" and "Systems
+offline", with the announcements) are 2.75 s, 86 KB of flash. sysnode's screen powers the codec
+from the car's use until the system has gone offline: up as the mode reaches Comfort, well before
+"All systems ready"; down once both networks are asleep and the farewell has played. It brings the
+codec up once at start too, whatever a reset left it in, so its power-down always runs on a known
+codec. `audio_codec_pm1`, read over SWD, is the codec's power
 register as last set: 0x0303 up, 0 down.
 
 A node that calls `audio_init` uses SAI1 on PF6..PF9, pins the board also brings out on STMod+
@@ -119,7 +145,7 @@ display refuses an io point on them. A node that does not call it links none of 
 | what | where | why |
 |---|---|---|
 | two framebuffers, 255 KB each | HyperRAM, 0x70000000 / 0x70040000 | double buffering; the AXI SRAM holds one at most |
-| the thread's stack (16 KB) and LVGL's pool (64 KB) | AXI SRAM, `.axisram` (`threadx.ld`) | out of the DTCM the real-time threads use. The pool is a fixed static array LVGL allocates from itself, owned by the one display thread: the bounded-pool exception in docs/no-alloc.md, not a heap |
+| the thread's stack (16 KB) and LVGL's pool (128 KB) | AXI SRAM, `.axisram` (`threadx.ld`) | out of the DTCM the real-time threads use. The pool is a fixed static array LVGL allocates from itself, owned by the one display thread: the bounded-pool exception in docs/no-alloc.md, not a heap |
 | LVGL code and fonts | flash, about 360 KB | sysnode went from 87 KB to 448 KB of its ~894 KB app slot |
 
 If the HyperRAM fails its self-test at start, the display thread leaves the panel off and reports

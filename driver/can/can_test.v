@@ -88,3 +88,26 @@ fn test_the_identifier_format_survives_the_channel() {
 	assert rx.recv(mut f)
 	assert f.id == 0x7B0 && !f.ext && f.len == 12
 }
+
+// rx_seen: the frames recv returned and the last one's id, bit 31 for a 29-bit one; the sending
+// end counts nothing
+fn test_the_channel_counts_what_it_received() {
+	mut tx, mut rx := pair(false)
+	defer {
+		tx.close()
+		rx.close()
+	}
+	n0, id0 := rx.rx_seen()
+	assert n0 == 0 && id0 == 0
+	assert tx.send(frame(0x512, false, 8))
+	assert tx.send(frame(0x18DA_F110, true, 8))
+	mut f := Frame{}
+	assert rx.recv(mut f)
+	n1, id1 := rx.rx_seen()
+	assert n1 == 1 && id1 == 0x512
+	assert rx.recv(mut f)
+	n2, id2 := rx.rx_seen()
+	assert n2 == 2 && id2 == 0x8000_0000 | 0x18DA_F110
+	n3, _ := tx.rx_seen()
+	assert n3 == 0
+}

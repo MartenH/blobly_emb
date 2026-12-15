@@ -412,3 +412,44 @@ fn test_the_demand_gets_each_instance_s_nm_sleep() {
 	m.nm.buses[0].wait_ms = 50
 	assert nm_sig_consts(m).last() == 'pub const nm_sleep_ms = [u32(3350), 2250]!'
 }
+
+// [display] nm: each instance's requesters and its state with the frames its channel received go
+// to the screen's two cells after the instance's own NM work, reusing a requesters word already read
+fn test_the_screen_gets_each_instance_after_its_nm_work() {
+	mut m := two_cluster_gateway()
+	m.display = DisplayCfg{
+		on: true
+		ui: 'screen.c'
+		nm: true
+	}
+	assert display_nm_buses(m) == ['can0', 'can1']
+	m.nm.buses[0].requesters = 'NmHeardE'
+	cells := {
+		'NmHeardE':                    3
+		display_nm_key(0, 'req'):   20
+		display_nm_key(0, 'state'): 21
+		display_nm_key(1, 'req'):   22
+		display_nm_key(1, 'state'): 23
+	}
+	tx := nm_produce_drain(m, -1, cells).join('\n')
+	// [nm]: no requesters signal, so the screen reads its own word
+	assert tx.contains('dn0_req := g_nm.requesters(t1)'), tx
+	assert tx.contains('C.ioc_pub(20, u32(dn0_req), u32(dn0_req >> 32))'), tx
+	assert tx.contains('dn0_n, dn0_id := ch.rx_seen()'), tx
+	assert tx.contains('C.ioc_pub(21, u32(g_nm.state()) | (dn0_n << 8), dn0_id)'), tx
+	p0 := tx.index('g_nm.produce(') or { -1 }
+	assert p0 >= 0 && p0 < (tx.index('C.ioc_pub(21,') or { -1 }), tx
+	// [[nm_bus]] can1: its requesters already read for NmHeardE, read once
+	assert tx.count('g_nm_can1.requesters(t1)') == 1, tx
+	assert tx.contains('C.ioc_pub(22, u32(nm_can1_req), u32(nm_can1_req >> 32))'), tx
+	assert tx.contains('dn1_n, dn1_id := ch_can1.rx_seen()'), tx
+	assert tx.contains('C.ioc_pub(23, u32(g_nm_can1.state()) | (dn1_n << 8), dn1_id)'), tx
+	p1 := tx.index('g_nm_can1.produce(') or { -1 }
+	assert p1 >= 0 && p1 < (tx.index('C.ioc_pub(23,') or { -1 }), tx
+	m.display = DisplayCfg{
+		on: true
+		ui: 'screen.c'
+	}
+	assert !nm_produce_drain(m, -1, cells).join('\n').contains('[display]')
+	assert display_nm_buses(m) == []
+}
