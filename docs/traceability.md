@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 392 | 257 | 36 | 99 | 0 |
+| 393 | 257 | 37 | 99 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -378,6 +378,7 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-PWR-024 | QM | test | uncovered | — |
 | SYS-REQ-PWR-025 | QM | test | uncovered | — |
 | SYS-REQ-PWR-026 | QM | test | covered | power_modes.lua (pending) |
+| SYS-REQ-PWR-027 | QM | test | covered | power_modes.lua (pending), power_test.v (pass) |
 | REQ-TELEM-001 | QM | test | verified | loom_test.v (pass) |
 | REQ-TELEM-002 | QM | test | verified | telem_test.v (pass) |
 | REQ-TELEM-003 | QM | test | verified | loom_test.v (pass) |
@@ -775,6 +776,7 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-PWR-024 | | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-PWR-025 | | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-PWR-026 | | | | | | | | | | | | | | | | | | | · | | | | | | |
+| SYS-REQ-PWR-027 | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | |
 | REQ-TELEM-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
 | REQ-TELEM-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
 | REQ-TELEM-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |

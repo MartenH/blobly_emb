@@ -430,3 +430,11 @@ text = "A node shall refuse to start a programming session while the power mode 
 status = "draft"
 method = "test"
 asil = "QM"
+
+[[req]]
+id = "SYS-REQ-PWR-027"
+title = "A lost power-mode frame ends the request it made"
+text = "A node that receives the power mode shall judge the power-mode frame by a receive deadline of 300 ms, counted only while its network is awake and its reception is on. Past the deadline it shall keep the last power mode received for its functions and shall stop requesting its network by the power mode, until the next power-mode frame is received."
+status = "draft"
+method = "test"
+asil = "QM"

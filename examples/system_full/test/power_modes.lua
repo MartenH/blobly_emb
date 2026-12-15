@@ -1,12 +1,12 @@
 -- @project diag_bench.blobnet
--- @verifies SYS-REQ-PWR-020, SYS-REQ-PWR-026
+-- @verifies SYS-REQ-PWR-020, SYS-REQ-PWR-026, SYS-REQ-PWR-027
 -- The power master's modes on the wire (docs/vehicle-power.md): this script, as the tester, sends
 -- the bench stand-in PowerInput (PowerInputFrame 0x113: a request in bits 0..7, a count in bits
 -- 8..31) and reads the mode sysnode sends as PowerMode (0x110) on compute (the mode in bits 0..7,
 -- the reasons held in bits 8..15): the daily cycle, the after-run, an unlock during it, the
 -- charging, remote and diagnostics reasons, who keeps each network awake, the wake record, the
 -- programming handoff refused outside the parked modes, the nodes named for keeping a released
--- network awake, and PowerStatus on tel.
+-- network awake, a receiver that loses the power-mode frame, and PowerStatus on tel.
 -- The comfort time (60 s) is left to ecu/power's unit tests.
 -- Bench only (sysnode flashed, compute on the CANsub), so not in CI. diag_bench.blobnet's workshop
 -- NM node keeps compute awake, so PowerMode is on the wire in ParkedSleep too.
@@ -362,6 +362,54 @@ test("a node that keeps a network awake past the sleep bound is named", function
     keepers_become(WORKSHOP_AND_SYSNODE, BOUND_MS + 2000, "the workshop node and sysnode")
   end)
   pcall(shell, "nm rel")
+  pcall(nm.request, CH); pcall(nm.request, "edge")
+  if not ok then error(err, 0) end
+end)
+
+-- SYS-REQ-PWR-027 (Q7): a receiver judges the power-mode frame by a 300 ms deadline, and past it
+-- stops requesting its network by the mode; NM keeps the network up while another node requests
+-- it. A 0x28 at the master (transmission off, normal messages) stops its application frames, the
+-- two power-mode frames among them, and leaves its NM frames. In Ignition the master requests both
+-- networks itself, so both stay awake and only domain and zone_a leave the keepers (their NM
+-- frames stop at the deadline, and the listener lets them go its NM timeout later); with the frames
+-- back, both request again.
+local function no_mode_frame(ms)
+  sleep_ms(150) -- a frame on its way when the 0x28 was answered
+  while bus.recv(CH, 0) do end
+  local t0 = now_ms()
+  while now_ms() - t0 < ms do
+    local f = bus.recv(CH, 50)
+    if f and f.id == 0x110 then error("PowerMode on the wire with the master's transmission off", 0) end
+  end
+end
+test("a receiver that loses the power-mode frame stops requesting its network", function()
+  park()
+  nm.listen(CH); nm.listen("edge")
+  local g
+  local ok, err = pcall(function()
+    let_go()
+    request(OPEN); becomes(COMFORT, 500)
+    request(PUSH); becomes(IGNITION, 500)
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode", "domain" })
+    nm.expect_state("edge", "awake", KEEPERS_MS, { "sysnode", "zone_a" })
+    g = uds.open("sysnode_ip")
+    g:session(0x03)
+    g:security_access(1)
+    g:keep_alive(2000)
+    check.equal(hex(g:raw("\x28\x01\xF1")), "68 01", "0x28: transmission off")
+    no_mode_frame(500)
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode" })
+    nm.expect_state("edge", "awake", KEEPERS_MS, { "sysnode" })
+    check.equal(hex(g:raw("\x28\x00\xF1")), "68 00", "0x28: transmission on")
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode", "domain" })
+    nm.expect_state("edge", "awake", KEEPERS_MS, { "sysnode", "zone_a" })
+  end)
+  if g then
+    pcall(function() g:raw("\x28\x00\xF1") end)
+    pcall(function() g:keep_alive(0) end)
+    pcall(function() g:session(0x01) end)
+    pcall(function() g:close() end)
+  end
   pcall(nm.request, CH); pcall(nm.request, "edge")
   if not ok then error(err, 0) end
 end)

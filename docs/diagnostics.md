@@ -692,7 +692,9 @@ silences: reception switched off by 0x28, or on a ThreadX node with NM the netwo
 (REQ-COM-009). During a silence no deadline fires, the gap the next frame closes is not loss, and
 every deadline restarts when it ends. A frame that arrives while asleep is published. The host
 bridge and the comm thread emit the same receive code (`tools/loom2v/gen_rx.v`). A receive deadline
-is armed at start, so a sender absent from boot still reaches `timeout`.
+is armed at start, so a sender absent from boot still reaches `timeout`. In a dissolved system a CAN
+frame's deadline is its system.toml signal's `rx_timeout_ms`, lowered into each reader with the
+signal's `status` (a node's ecu.toml declares no `[[frame]]` there).
 
 **The comm pass has one order**, because a 0x28, an NM wake and an expired deadline each change
 state inside a pass and must take effect before anything they govern is judged: housekeep (the

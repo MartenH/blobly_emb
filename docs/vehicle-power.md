@@ -189,6 +189,9 @@ from that frame and never derives it from other signals (SYS-REQ-PWR-007).
   requirement of its own.
 - A node that wakes takes the mode from the next frame it receives. After a reset the master starts
   in ParkedAwake and says so, so a participant that kept an old mode is corrected.
+- A receiver judges it by a receive deadline of 300 ms, three cycles (`rx_timeout_ms` on the
+  system.toml signal), counted only while its network is awake and its reception is on. Past it the
+  node keeps the last mode and requests nothing by it (Q7, SYS-REQ-PWR-027).
 
 The mode is also what would let a node's fault-memory operation cycle follow ignition: zone_a uses
 `cycle = "power"` today because it receives no ignition (`nodes/zone_a/ecu.toml:203-207`).
@@ -198,8 +201,8 @@ The signals (PowerMode and PowerInput are in `system.toml` and `compute.dbc`, Po
 
 | signal | producer | bus, frame, id | cycle | value |
 |---|---|---|---|---|
-| `PowerMode` | sysnode | compute, `PowerModeFrame`, 0x110 | 100 ms | bits 0..7 the mode: 0 ParkedSleep, 1 ParkedAwake, 2 Comfort, 3 Ignition, 4 Driving; bits 8..15 the reasons of table C held now: bit 8 charging, bit 9 remote, bit 10 diagnostics |
-| `PowerModeE` | sysnode | edge, `PowerModeFrame_E`, 0x112 | 100 ms | the same |
+| `PowerMode` | sysnode | compute, `PowerModeFrame`, 0x110 | 100 ms; received with a 300 ms deadline | bits 0..7 the mode: 0 ParkedSleep, 1 ParkedAwake, 2 Comfort, 3 Ignition, 4 Driving; bits 8..15 the reasons of table C held now: bit 8 charging, bit 9 remote, bit 10 diagnostics |
+| `PowerModeE` | sysnode | edge, `PowerModeFrame_E`, 0x112 | 100 ms; received with a 300 ms deadline | the same |
 | `PowerStatus` | sysnode | tel, SOME/IP event 0x8021 (`PowerStatusEvent`) | 1000 ms and on a change, at most one per 100 ms; in ParkedSleep too, since nothing generated can hold an event by the mode (Q6) | built: `compute` u32 LE @0 and `edge` u32 LE @5, the nodes whose NM frames request each network (bit n NM node n, 0..31); `demand` @4 and `keep` @9, what the master asks of its networks (bit 0 compute, bit 1 edge); `mode` @10; `reasons` @11, as in PowerMode; `wake` u16 LE @12, the newest wake record ("The wake record") |
 | `PowerInput` | the tester (a test sends it) | compute, `PowerInputFrame`, 0x113 | none: sent per request | bits 0..7: 1 open, 2 lock, 3 push, 4 plug, 5 pull, 6 move, 7 stop; bits 8..31: a count of requests |
 | `AccessRequest` | zone_a | edge, `AccessRequestFrame`, 0x137 | 100 ms | bits 0..7: 1 unlock, 2 lock (a door or the handle); bits 8..31: a count of requests |
@@ -533,8 +536,9 @@ master's as "The master's requests" says; domain's and zone_a's from the mode fr
 their roles (`ecu/power`, `Role.needs`): domain's PowertrainCtrl requests compute in Ignition and
 Driving, and while the frame carries the charging reason; zone_a's AccessNode edge in Comfort,
 Ignition and Driving. A node that has not
-received the mode requests nothing. What a node does when the mode frame stops is Q7: today it keeps
-the last mode it received, so a node in Comfort whose master stops sending keeps requesting.
+received the mode requests nothing, and a node requests by the mode only while the power-mode frame
+is current: past its receive deadline it keeps the last mode for its functions and requests nothing by
+it (Q7, `ecu/power`'s `Received`).
 
 **The bench keeps the car awake with a tester.** The bench projects (`test/diag_bench.blobnet`,
 `test/doip_bench.blobnet`, `test/rx_faults.blobnet`, and compute in `system_full.blobnet`) simulate
@@ -633,7 +637,7 @@ deliberately: NM gating has one edge, `bus_sleep`.
 | low power, lifecycle step 4 | planned: H735/H723 Stop mode with a CAN wake, then the H755 | wake validation (S12); an RTC or LPTIM wake for the timer (S10) |
 | gateway coordination | one NM instance per cluster; routes wait for their bus; a routed DoIP exchange holds edge; a gateway FB's own CAN signals on its primary bus and on the buses it routes on, each sent on that bus's channel and gated by the NM instance there; the master's request per network | the master's request for a reason whose node is on another network (Q3); release of both networks together; a received frame with a COM receive check (a deadline, E2E) on edge: the check runs on compute only, so AccessRequest is received there without one |
 | power master | `ecu/power`: the modes, the after-run, the comfort time, its request and keep per network; sysnode's PowerMaster FB sending the mode and the reasons held as PowerMode on compute and PowerModeE on edge, and with its demand and each network's requesters as PowerStatus on tel; its inputs from the bench stand-in PowerInput; the remote reason from `NmHeard`, the diagnostics reason from `DiagEngaged` (`[uds] engaged`); the wake record from `NmWoke` and `NmWokeE`, read at DID 0x0110; the keepers of a network it released, read at DIDs 0x0111 and 0x0112 (SYS-REQ-PWR-020); whether the mode is a parked one, `PowerReady` (`[uds] ready`), which refuses the programming handoff and answers DoIP's diagnostic power mode | a diagnostics reason for a session at another node (A5 at domain) and for a route that outlasts the gateway's session; the inputs' own frames (AccessRequest, StartRequest) |
-| receivers | nothing | each node's rule for the mode (what it does in each mode, and when the frame is lost, Q7); telem holding its events in ParkedSleep (Q6 a), which no generated code can do today; domain stating that it needs edge, if Q3 picks (b) |
+| receivers | domain's PowertrainCtrl and zone_a's AccessNode request their network by the mode while the power-mode frame is current, and keep the last mode past its 300 ms deadline (`ecu/power`'s `Received`, Q7); the deadline from system.toml's `rx_timeout_ms` | each node's functions by the mode; telem holding its events in ParkedSleep (Q6 a), which no generated code can do today; domain stating that it needs edge, if Q3 picks (b) |
 | DoIP | diagnostic power mode (0x4003) answered "not ready" outside the parked modes at sysnode (`[uds] ready`, Q11) | a tester address for the tcu (S7) |
 | tcu daemon | planned (designed outside this repository): to send RemoteRequest 0x121 and read HeadlightStateFrame_C 0x136 as NM node 0x14 (`system.toml`, node `tcu`, `built = false`) | an active NM request only while a client holds a lease, and the ready-to-sleep bit in every NM frame it sends otherwise, `repeat_message` included, since the master reads a frame without it as the remote reason; no frame on compute, RemoteRequest included, while its NM is in `bus_sleep`; its NM wake before a new token; 8-byte NM frames, since `comm/nm_can` drops shorter ones (`comm/nm_can/module.v:52-62`) |
 | blobly_net | reads NM per wire (state, keepers, who woke the bus); simulates an NM node it can release and request | the system sleep test below; an NM frame with the active wake-up bit for a simulated node (its control bit vector is always 0x00 today) |
@@ -691,6 +695,7 @@ which keeps both networks awake. The test reads NM through blobly_net's NM liste
 | SYS-REQ-PWR-024 | step 1 |
 | SYS-REQ-PWR-025 | step 1, on tel (needs Q6) |
 | SYS-REQ-PWR-026 | step 10 |
+| SYS-REQ-PWR-027 | `ecu/power`'s unit test (the rule); `test/power_modes.lua` (a 0x28 at the master stops its frames) |
 
 Table B is built for the participants (domain, zone_a) and for the master, which has its inputs
 through the bench stand-in. The reasons of table C but charging, remote and diagnostics are not built, nor is a request by
@@ -736,10 +741,18 @@ system.toml (`tools/sysmodel/checks.v:2879-2895`), so the bench tester and telem
 of their own, and telem, whose shell is served to the tester, may not take a second partner today
 (`checks.v:2923-2933`).
 
-**Q7. What does a node do when the mode frame stops?** Decided: (b), with a bound. Options: hold the last mode for three cycles,
-then (a) treat the car as ParkedAwake, or (b) keep the last mode while its own network is awake. A
-moving-car function must never fall to a parked mode on a lost frame. Option (b) needs a bound: without
-one, a node that kept Comfort keeps requesting its network if the master stops sending.
+**Q7. What does a node do when the power-mode frame stops?** Decided and built: (b), with the frame's
+receive deadline as its bound. A receiver judges the frame by a 300 ms deadline, three cycles,
+counted only while its network is awake and its reception is on (`rx_timeout_ms` on the system.toml
+signal, lowered into each reader's rx `[[frame]]` and its `status`). Past it the node keeps the last
+mode for its functions, so a moving-car function never falls to a parked mode on a lost frame, and
+stops requesting its network by the mode (SYS-REQ-PWR-027). NM does the rest: the network stays up
+while another node requests it, and sleeps its NM timeout and `wait_sleep_ms` after the last request
+ends, so a master back within about 2.5 s rides through, and a later one wakes the networks with its
+own start (SYS-REQ-PWR-004). The kept mode lasts until the next frame, through a bus sleep too;
+forgetting it at a wake belongs to lifecycle step 3. No DTC is set for the lost frame. The options
+were: hold the last mode for three cycles, then (a) treat the car as ParkedAwake, or (b) keep the last
+mode while its own network is awake.
 
 **Q8. What tells Ignition from Driving on the bench?** Decided: the stand-in's `move` and `stop`
 requests. VehicleSpeed is never 0 today; a speed that follows a stand-in input was the other option.
@@ -772,6 +785,14 @@ a diagnostic session excepted or bounded too.
 sysnode's diagnostic hold, though no compute node is needed. Options: (a) keep it, and say so (table
 A's A4a); (b) a DoIP exchange at the master holds no CAN network. Either way a read in the default
 session is answered with no hold, so reading the wake record over DoIP wakes nothing.
+
+**Q15. What happens when the master resets while the car moves?** Open. SYS-REQ-PWR-004 starts a
+reset master in ParkedAwake, and the master cannot tell Ignition or Driving by itself, so every
+receiver takes a parked mode from the next frame and both networks fall silent after the after-run
+and the sleep bound while the car moves. No receiver rule prevents it: Q7 acts only on a frame that
+stops. Options: (a) the master keeps the mode across a reset (a record that survives it, checked at
+start); (b) the master holds its requests after a reset until an input confirms the mode; (c) each
+node that must stay up while the car moves reads an ignition input of its own, as production cars do.
 
 ## Requirements
 
@@ -810,6 +831,7 @@ SYS-REQ-LIFE-002, which are agreed and verified; a draft child would undo that.
 | SYS-REQ-PWR-024 | no CAN frame in ParkedSleep once the bound has elapsed |
 | SYS-REQ-PWR-025 | no cyclic SOME/IP event in ParkedSleep (assumes Q6 a or b) |
 | SYS-REQ-PWR-026 | no programming session in Comfort, Ignition or Driving |
+| SYS-REQ-PWR-027 | a lost power-mode frame ends the request it made, the mode kept |
 
 Deliberately not requirements yet: that the mode frame keeps no network awake (a property of the
 design), the comfort time (a row of PWR-003's table), wake validation (step 4) and a maximum time

@@ -406,8 +406,10 @@ fn can_signal_sections(sys sysmodel.System, node sysmodel.Node, bus sysmodel.Bus
 		// both, so an E2E timeout never reaches the FB as a healthy-looking zero and a skipped
 		// sequence reaches it at all (REQ-E2E-002)
 		mut rx_fields := sig.fields.clone()
-		if protected[sig.name] {
+		if protected[sig.name] || sig.has_rx_timeout {
 			rx_fields['status'] = 'RxStatus'
+		}
+		if protected[sig.name] {
 			rx_fields['lost'] = 'u32'
 		}
 		b << '[[signal]]'
@@ -416,6 +418,19 @@ fn can_signal_sections(sys sysmodel.System, node sysmodel.Node, bus sysmodel.Bus
 		b << 'from   = "${iface}"'
 		b << 'to     = "${part}"'
 		b << ''
+		// a receive deadline (`rx_timeout_ms`): the frame carrying it on THIS node's bus is judged
+		// by it, once per frame (loom2v keys the deadline by frame name)
+		if sig.has_rx_timeout {
+			fname := frame_of_signal(sys, bus, sig.name) or { return error('signal "${sig.name}": ${err}') }
+			if fname !in emitted_frames {
+				emitted_frames[fname] = true
+				b << '  [[frame]]'
+				b << '  name = "${fname}"'
+				b << '  bus  = "${iface}"'
+				b << '  rx   = { timeout_ms = ${sig.rx_timeout_ms} } # trailing comment terminates the nested [[frame]] parse (vlang/v#27684)'
+				b << ''
+			}
+		}
 	}
 	return b
 }

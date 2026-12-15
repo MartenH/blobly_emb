@@ -1,6 +1,6 @@
 module power
 
-// @verifies SYS-REQ-PWR-002 SYS-REQ-PWR-003
+// @verifies SYS-REQ-PWR-002 SYS-REQ-PWR-003 SYS-REQ-PWR-027
 
 const t = Timing{
 	comfort_ms:   60000
@@ -221,6 +221,25 @@ fn test_a_role_requests_its_network_by_the_mode() {
 		assert Role.access.needs(v) == (v >= 2 && v <= 4), v.str()
 		assert !Role.charging.needs(v)
 	}
+}
+
+// Q7: a receiver requests by the power-mode frame only while it is current; past its deadline the
+// mode is kept for the node's functions and requests nothing, and the next frame requests again
+fn test_a_receiver_keeps_the_mode_and_stops_requesting_past_its_deadline() {
+	mut r := Received{}
+	assert !r.requests(.access) && !r.requests(.powertrain) && r.word == 0
+	r.take(0, false) // never received: a deadline before any frame
+	assert !r.requests(.access) && r.word == 0
+	r.take(word(.comfort, 0), true)
+	assert r.requests(.access) && !r.requests(.powertrain)
+	r.take(0, false) // past the deadline the published value is 0
+	assert !r.requests(.access) && r.word == word(.comfort, 0)
+	r.take(word(.driving, 0), true)
+	assert r.requests(.powertrain) && r.requests(.access)
+	r.take(word(.parked_awake, charging), true)
+	assert r.requests(.charging)
+	r.take(0, false)
+	assert !r.requests(.charging) && Role.charging.needs(r.word)
 }
 
 // the mode frame carries the reasons beside the mode: the charging node requests by its reason,

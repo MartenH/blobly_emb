@@ -713,6 +713,8 @@ fn check_signals_dissolved(s System) []Issue {
 	issues << check_someip_signal_frames(s)
 	mut frame_owner := map[string]string{} // (bus, frame) -> producer node
 	mut frame_cycle := map[string]int{}    // (bus, frame) -> cycle_ms
+	mut frame_deadline := map[string]i64{} // (bus, frame) -> rx_timeout_ms, 0 = none
+	to_key := cfgschema.system.key('sys_signal', 'rx_timeout_ms')
 	for sig in s.signals {
 		// loom2v's external bridge serializes only ONE value field per DBC signal,
 		// so a cross-node signal carries EXACTLY ONE field (a multi-field codec is
@@ -736,14 +738,13 @@ fn check_signals_dissolved(s System) []Issue {
 			}
 			if fname == 'status' || fname == 'lost' {
 				// receive metadata is not AUTHORED in system.toml: the producer's generated tx
-				// signal and a generated frame without E2E would each reject or mis-carry it. Where
-				// the lowering knows it applies — a received E2E frame, someip or CAN (its DBC's E2E
-				// attributes) — sysgen adds `status` and `lost` to the receiving node itself;
-				// elsewhere it is declared in the consuming node's ecu.toml.
+				// signal would reject or mis-carry it. sysgen adds it to each receiving node itself:
+				// `status` where the frame has a receive deadline (`rx_timeout_ms`) or E2E, `lost`
+				// where it has E2E (a someip event's, or a CAN frame's DBC attributes).
 				issues << Issue{
 					severity: .error
 					req:      'REQ-TOPO-001'
-					msg:      'signal "${sig.name}": `${fname}` (receive status / lost count) is not lowered from system.toml yet — declare it on the received signal in the consuming node\'s ecu.toml'
+					msg:      'signal "${sig.name}": `${fname}` (receive status / lost count) is not authored in system.toml — each receiver gets `status` from the signal\'s `rx_timeout_ms` or its frame\'s E2E, and `lost` from E2E'
 				}
 				continue
 			}
@@ -778,6 +779,23 @@ fn check_signals_dissolved(s System) []Issue {
 				severity: .error
 				req:      'REQ-TOPO-001'
 				msg:      'signal "${sig.name}": has ${n_value} value fields — a cross-node signal on a CAN bus carries exactly one (plus the receiving bridge\'s `status` / `lost`), because a DBC signal is a scalar'
+			}
+		}
+		// a CAN receive deadline: whole milliseconds in range, longer than the frame's cycle, or
+		// it fires between healthy frames (a someip signal's is refused in check_someip_signal_frames)
+		if sig.has_rx_timeout && !carries_struct(s, sig) {
+			if !sig.rx_timeout_int || !to_key.in_range(sig.rx_timeout_raw) {
+				issues << Issue{
+					severity: .error
+					req:      'REQ-TOPO-001'
+					msg:      'signal "${sig.name}": rx_timeout_ms ${sig.rx_timeout_raw} is not a deadline in ms (${to_key.min}..${to_key.max})'
+				}
+			} else if sig.rx_timeout_raw <= effective_cycle_ms(sig.cycle_ms) {
+				issues << Issue{
+					severity: .error
+					req:      'REQ-TOPO-001'
+					msg:      'signal "${sig.name}": rx_timeout_ms ${sig.rx_timeout_raw} is not longer than its cycle (${effective_cycle_ms(sig.cycle_ms)} ms) — it would fire between healthy frames'
+				}
 			}
 		}
 		// the producer must be a declared node on the signal's bus
@@ -861,9 +879,19 @@ fn check_signals_dissolved(s System) []Issue {
 				if frame_cycle[key] == 0 {
 					frame_cycle[key] = eff
 				}
+				// the deadline is the frame's too: loom2v keys it by frame name
+				dl := if sig.has_rx_timeout { sig.rx_timeout_raw } else { i64(0) }
+				if dl != frame_deadline[key] {
+					issues << Issue{
+						severity: .error
+						req:      'REQ-TOPO-001'
+						msg:      'frame "${sig.frame}" on bus "${sig.bus}": signals disagree on rx_timeout_ms (${frame_deadline[key]} vs ${dl}, 0 = none) — a frame has one receive deadline'
+					}
+				}
 			} else {
 				frame_owner[key] = sig.producer
 				frame_cycle[key] = effective_cycle_ms(sig.cycle_ms)
+				frame_deadline[key] = if sig.has_rx_timeout { sig.rx_timeout_raw } else { i64(0) }
 			}
 		}
 		// reachability: does anyone read it? (a produced-but-unconsumed signal).
@@ -2629,6 +2657,13 @@ fn check_someip_signal_frames(s System) []Issue {
 					severity: .error
 					req:      'REQ-TOPO-003'
 					msg:      'signal "${sg}": carries cycle_ms on a someip bus — the EVENT is what transmits, so declare the cadence in frame "${fr.name}"\'s `tx` table'
+				}
+			}
+			if sig.has_rx_timeout {
+				issues << Issue{
+					severity: .error
+					req:      'REQ-TOPO-003'
+					msg:      'signal "${sg}": carries rx_timeout_ms on a someip bus — the receiver judges the EVENT, by frame "${fr.name}"\'s e2e timeout_ms'
 				}
 			}
 		}
