@@ -29,6 +29,9 @@ prepare_bus_sleep ◀──(timeout, no rx)── ready_sleep ◀─────
    └──────────────▶ bus_sleep                        │ (kept awake by others' rx)
 ```
 
+How the vehicle power modes request a network through this machine, and what happens when the power
+master is lost, is in [vehicle-power.md](vehicle-power.md), "How the power modes and NM fit together".
+
 `tick(now)` advances the machine and returns `true` when an NM frame should be
 sent; `request`/`release`/`on_rx` are the inputs. `hold` is a second, independent request for a platform
 service: the diagnostic server holds the network while an exchange is in flight or a non-default

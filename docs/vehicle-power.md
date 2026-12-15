@@ -266,6 +266,40 @@ on a zone ECU. Hardware stand-ins come later: zone_a's door input (Q10) and doma
 PC13 for start. B1 is PC13 on the H755 board
 (`boards/h755zi/board.mk:26`), and domain uses no pin but PB14 (`nodes/domain/ecu.toml:30-38`).
 
+## How the power modes and NM fit together
+
+![The power-mode layers, from the master's mode to NM gating, and the NM state machine they drive](vehicle-power-nm.drawio.svg)
+
+The power mode and NM are two layers that meet in one place: a node's requesters.
+
+- **The mode sets requesters, never an NM state.** The master turns the mode into its demand per
+  network: a request wakes the network and holds it, a keep only holds it. A receiver requests its own
+  network while the mode needs its role (`ecu/power`'s `Received`). NM ([nm.md](nm.md)) decides when
+  the network sleeps. A node with no requester set goes to `ready_sleep` and stops sending NM frames.
+  The network sleeps `timeout_ms` after the last NM frame on it, then `wait_sleep_ms` in
+  `prepare_bus_sleep`.
+- **The power-mode frame keeps nothing awake.** It is an application frame. Only NM frames hold a
+  network up, and NM gating stops the mode frame with every other application frame at `bus_sleep`.
+- **A node's NM frames say whether it requests.** While any of its requesters is set, its NM frames
+  lack the ready-to-sleep bit: the power demand or keep, a request from boot or the shell, the
+  diagnostic hold. That is what makes it a keeper of the network (SYS-REQ-PWR-020).
+- **The receive deadline follows NM.** A receiver judges the mode frame by its 300 ms deadline only
+  while its network is awake and its reception is on. At `bus_sleep` the deadline pauses, and a wake
+  restarts it (REQ-COM-009). A normal sleep is therefore never read as a lost frame, and the last mode
+  sent before it, ParkedSleep, asks nothing of a receiver anyway.
+
+**When the master is lost (Q7).** Its NM frames and its power-mode frames stop together. 300 ms after
+the last mode frame each receiver keeps the last mode for its functions and releases its request. It
+goes to `ready_sleep` and sends no more NM frames. With nobody requesting, the network sleeps by NM's
+own timers: with system_full's timings, about 2.3 to 3.5 s after the master went silent (the deadline,
+then `timeout_ms` 3000 from the last NM frame, then `wait_sleep_ms` 150). Without the deadline a
+receiver would go on requesting by its last mode and hold the network up for ever. When only the mode
+frames are lost and the master still requests the network, the network stays awake and the receivers
+leave the keepers.
+
+**One difference from AUTOSAR.** There, application frames stop at prepare bus sleep. Here they stop at
+`bus_sleep`, 150 ms later, so NM gating has one edge ("The timeline of going to sleep").
+
 ## Scenarios
 
 Each scenario gives a trigger, a start mode, what wakes, who holds which network and why, an end

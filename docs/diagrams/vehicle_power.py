@@ -259,3 +259,92 @@ a.text(20, 835, 970, 100,
        'VehicleSpeed is a toy value that is never 0 today (nodes/domain/app/powertrain.v), so moving is a request too.',
        fs=11, color=NOTE, valign='top')
 a.write(f'{out}/vehicle-power-drive.drawio.svg')
+
+# ---- 6. the power modes and NM ----
+n = Diagram('vehicle-power-nm', 'How the power modes and NM fit together', 1120, 820)
+LX, LW = 100, 430
+layers = [
+    (70, 56, 'sysnode\'s PowerMaster (ecu/power): the mode, and its demand per\n'
+             'network: a request wakes the network and holds it, a keep only holds', 'blue'),
+    (166, 40, 'the power-mode frame: PowerMode 0x110 on compute, PowerModeE\n'
+              '0x112 on edge, every 100 ms. Not an NM frame: it keeps nothing awake', 'yellow'),
+    (246, 56, 'each receiver (domain, zone_a; ecu/power Received): requests its\n'
+              'network while the frame is current and the mode needs its role;\n'
+              'past the 300 ms deadline it keeps the last mode and requests nothing', 'green'),
+    (342, 56, 'each node\'s requesters, per network: the power demand and keep,\n'
+              'a request (boot, the shell\'s nm req), the diagnostic hold.\n'
+              'While any is set, its NM frames lack the ready-to-sleep bit', 'plain'),
+    (438, 40, 'one NM state machine per network and node (comm/nm), the\n'
+              'same in every node: the states on the right', 'plain'),
+    (518, 56, 'NM gating: in bus_sleep a node sends nothing but NM, the power-mode\n'
+              'frame included; reception deadlines pause, and restart on the wake', 'grey'),
+]
+for y, h, label, pal in layers:
+    n.box(LX, y, LW, h, label, pal, fs=11)
+for (y0, h0, _, _), (y1, _, _, _) in zip(layers, layers[1:]):
+    n.line([(LX + LW / 2, y0 + h0), (LX + LW / 2, y1)])
+# the master's own demand goes to its own requesters
+n.line([(LX, 98), (40, 98), (40, 370), (LX, 370)], BLUE)
+n.text(46, 210, 50, 40, 'its own\ndemand', color=BLUE)
+# the state machine
+SW, SH = 170, 44
+ST = {'bus_sleep': (560, 80, 'grey'), 'repeat_message': (850, 80, 'green'),
+      'normal_operation': (850, 250, 'green'), 'ready_sleep': (850, 420, 'yellow'),
+      'prepare_bus_sleep': (560, 420, 'orange')}
+for name, (x, y, pal) in ST.items():
+    n.box(x, y, SW, SH, name, pal, bold=True)
+
+
+def edge(a, b):
+    return ST[a][0], ST[a][1], ST[b][0], ST[b][1]
+
+
+bx, by = ST['bus_sleep'][:2]
+rx, ry = ST['repeat_message'][:2]
+nx, ny = ST['normal_operation'][:2]
+sx, sy = ST['ready_sleep'][:2]
+px, py = ST['prepare_bus_sleep'][:2]
+n.line([(bx + SW, by + 16), (rx, ry + 16)], GREEN)
+n.text(bx + SW + 4, by - 30, rx - bx - SW - 8, 26, 'a requester set, or\nan NM frame heard', align='center',
+       color=GREEN)
+n.line([(rx + 60, ry + SH), (nx + 60, ny)], GREEN)
+n.text(rx + 66, ry + SH + 40, 100, 26, 'repeat_ms elapsed,\na requester set', color=GREEN)
+n.line([(rx + SW, ry + 22), (rx + SW + 14, ry + 22), (sx + SW + 14, sy + 22), (sx + SW, sy + 22)], BLUE)
+n.text(rx + SW + 20, ny + 60, 70, 70, 'repeat_ms\nelapsed,\nnothing\nrequests', color=BLUE)
+n.line([(nx + 50, ny + SH), (sx + 50, sy)], BLUE)
+n.text(nx - 126, ny + SH + 50, 170, 14, 'nothing requests', align='right', color=BLUE)
+n.line([(sx + 106, sy), (nx + 106, ny + SH)], GREEN)
+n.text(nx + 112, ny + SH + 90, 62, 26, 'a requester\nset', color=GREEN)
+n.line([(sx, sy + 22), (px + SW, py + 22)], ORANGE)
+n.text(px + SW + 4, py + 26, sx - px - SW - 8, 26, 'timeout_ms with no NM\nframe on the bus', align='center',
+       color=ORANGE)
+n.line([(px + 50, py), (bx + 50, by + SH)], GREY)
+n.text(bx + 56, 200, 120, 14, 'wait_sleep_ms elapsed', color=GREY)
+n.line([(px + 120, py), (rx + 20, ry + SH)], GREEN)
+n.text(px + 56, py - 130, 110, 26, 'a requester set, or\nan NM frame heard', color=GREEN)
+n.text(rx - 10, ry - 20, SW + 20, 14, 'sends NM frames', align='center', color=NOTE)
+n.text(nx + 70, ny - 30, SW - 70, 26, 'sends NM\nframes', color=NOTE)
+n.text(sx - 10, sy + SH + 4, SW + 40, 26, 'silent; awake while another\nnode\'s NM frames come', align='center',
+       color=NOTE)
+n.text(px - 10, py + SH + 4, SW + 20, 26, 'silent; application\nframes still go', align='center', color=NOTE)
+n.text(bx - 10, by - 20, SW + 20, 14, 'nothing sent but NM', align='center', color=NOTE)
+n.box(560, 520, 520, 54, 'In repeat_message and normal_operation a node sends an NM frame on entry and\n'
+      'every msg_cycle_ms. The mode never sets an NM state: it sets a requester,\n'
+      'and NM decides when the network sleeps.', 'plain', fs=11)
+# Q7, and a normal sleep
+n.box(20, 600, 1060, 26, 'The master lost (Q7): its NM frames and its power-mode frames stop together', 'orange',
+      bold=True, fs=11)
+n.text(20, 632, 1060, 60,
+       '1. 300 ms after the last power-mode frame each receiver keeps the last mode for its functions and releases its request.\n'
+       '2. Each goes normal_operation -> ready_sleep and sends no more NM frames. 3. With nobody requesting, every node counts\n'
+       'timeout_ms from the last NM frame on the bus, spends wait_sleep_ms in prepare_bus_sleep, and reaches bus_sleep, about\n'
+       '2.3 to 3.5 s after the master went silent. A receiver that kept requesting by its last mode would hold it for ever.',
+       fs=11, color=NOTE, valign='top')
+n.text(20, 702, 1060, 110,
+       'A normal sleep: the master releases its networks at the end of the after-run. The last mode sent was ParkedSleep, which\n'
+       'asks nothing of a receiver, so no receiver is requesting when its network reaches bus_sleep; the deadline pauses there\n'
+       'with the frame. While the master still requests a network, a receiver that lost the frame leaves the keepers and the\n'
+       'network stays awake. system_full: msg_cycle_ms 1000, timeout_ms 3000; repeat_ms 200, wait_sleep_ms 150 (the defaults).\n'
+       'Unlike AUTOSAR, application frames go on through prepare_bus_sleep and stop at bus_sleep: NM gating has one edge.',
+       fs=11, color=NOTE, valign='top')
+n.write(f'{out}/vehicle-power-nm.drawio.svg')
