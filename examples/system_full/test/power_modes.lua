@@ -1,5 +1,5 @@
 -- @project diag_bench.blobnet
--- @verifies SYS-REQ-PWR-020, SYS-REQ-PWR-026, SYS-REQ-PWR-027
+-- @verifies SYS-REQ-PWR-004, SYS-REQ-PWR-020, SYS-REQ-PWR-026, SYS-REQ-PWR-027
 -- The power master's modes on the wire (docs/vehicle-power.md): this script, as the tester, sends
 -- the bench stand-in PowerInput (PowerInputFrame 0x113: a request in bits 0..7, a count in bits
 -- 8..31) and reads the mode sysnode sends as PowerMode (0x110) on compute (the mode in bits 0..7,
@@ -396,10 +396,11 @@ test("a receiver that loses the power-mode frame stops requesting its network", 
   end)
   if halted then
     pcall(function() check.truthy(os.execute(reset), "the reset command failed: " .. reset) end)
-    sleep_ms(2000) -- sysnode boots into the after-run and sends its mode again
   end
   pcall(nm.request, CH); pcall(nm.request, "edge")
   if not ok then error(err, 0) end
+  -- reset in Ignition, sysnode keeps it and sends it again (SYS-REQ-PWR-004, Q15)
+  becomes(IGNITION, 2000)
 end)
 
 -- PowerStatus on tel (system.toml PowerStatusEvent 0x8021, each second and on a change), heard at

@@ -94,6 +94,9 @@ fn test_a_signal_the_keep_cell_cannot_hold_is_refused() {
 	code4, out4, _, _ := gen_keep('bus', keep_cfg('[]', '').replace('name = "Command"\n',
 		'name = "Command"\nretain = true\n'))
 	assert code4 != 0 && out4.contains('retained signal "Command" is not node-internal'), out4
+	code6, out6, _, _ := gen_keep('bare', keep_cfg('["Kept"]', kept_sig('Kept', '{ a = "u32" }', '')).replace('kind    = "threadx"',
+		'kind    = "baremetal"'))
+	assert code6 != 0 && out6.contains('a retained signal needs [target] kind = "threadx"'), out6
 	wide := '{ a = "u32", b = "u32", c = "u32", d = "u32", e = "u32", f = "u32", g = "u32", h = "u32", i = "u32", j = "u32", k = "u32", l = "u32", m = "u32", n = "u32" }'
 	code5, out5, _, _ := gen_keep_from('wide', '["Kept"]', kept_sig('Kept', wide, ''))
 	assert code5 != 0 && out5.contains('take 17 words of the keep cell, which holds 16'), out5

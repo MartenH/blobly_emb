@@ -18,6 +18,10 @@ const keep_glue_syms = ['keep_load', 'keep_save']
 // with another layout left is not read.
 fn derive_keep(mut m Model, doc toml.Doc) {
 	wthr := cell_writer_thr(m, doc)
+	if m.target.on && !m.target.threadx && m.sig_names.any((m.sig_of[it] or { SigInfo{} }).retain) {
+		panic('loom2v: a retained signal needs [target] kind = "threadx" — the keep cell is restored ' +
+			'and saved by the ThreadX glue')
+	}
 	mut off := 0
 	for sname in m.sig_names {
 		si := m.sig_of[sname] or { continue }

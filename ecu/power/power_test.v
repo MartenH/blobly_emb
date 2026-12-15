@@ -1,6 +1,6 @@
 module power
 
-// @verifies SYS-REQ-PWR-002 SYS-REQ-PWR-003 SYS-REQ-PWR-027
+// @verifies SYS-REQ-PWR-002 SYS-REQ-PWR-003 SYS-REQ-PWR-004 SYS-REQ-PWR-027
 
 const t = Timing{
 	comfort_ms:   60000
@@ -650,7 +650,12 @@ fn test_a_reset_keeps_a_mode_in_use_and_power_on_does_not() {
 		mut m := Master{}
 		m.resume(500, keep_word(mode, s), mut s)
 		assert m.step(520, s.take(0), t) == mode
-		assert !m.boot && !m.after_run
+		assert !m.after_run
+		// a wake the reset makes is named as power-on's, and every network is requested
+		assert m.own_source(true, 0) == .power_on
+		assert m.demand(520, 0, Nets{ every: 3, wake_ms: 1000 }).request == 3
+		m.demand(1520, 0, Nets{ every: 3, wake_ms: 1000 })
+		assert m.own_source(true, 0) == .access
 	}
 	for kept in [u32(0), keep_word(.parked_awake, StandIn{}), keep_word(.parked_sleep, StandIn{}), 9] {
 		mut s := StandIn{}

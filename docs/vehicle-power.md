@@ -13,7 +13,8 @@ part (its modes, its flushes, its network management) is in [lifecycle.md](lifec
 > (AccessRequest, StartRequest), the other frames, the reasons of table C but charging, remote and diagnostics, the receivers' other rules and the sleep test are all proposals. Every id
 > written as *proposed* is not in `system.toml` or a DBC. The requirements are
 > `SYS-REQ-PWR-*` in [`requirements/system.toml`](../requirements/system.toml), all draft.
-> SYS-REQ-PWR-002 and 003 are verified by `ecu/power`'s unit tests, the others by nothing yet.
+> SYS-REQ-PWR-002 and 003 are verified by `ecu/power`'s unit tests; 004, 020, 026 and 027 are covered
+> by tests that have not yet run on the bench, and the others by nothing yet.
 
 What exists today:
 
@@ -505,7 +506,7 @@ is outside that requirement until the question is answered.
 
 | | source | acts at | wakes | mode | bench stand-in |
 |---|---|---|---|---|---|
-| A0 | power-on of the master, or its reset in a parked mode | power master (sysnode) | compute and edge (the after-run) | ParkedAwake (power-on) | power the board or reset it |
+| A0 | power-on or reset of the master | power master (sysnode) | compute and edge (the after-run, or the mode a reset kept) | ParkedAwake (power-on); after a reset in Comfort, Ignition or Driving that mode (Q15) | power the board or reset it |
 | A1 | door handle, key fob | access node (zone_a, edge) | edge, then compute | Comfort | `PowerInput open`: sysnode wakes both; a zone_a input later (Q10) |
 | A2a | cellular: find my car | connected unit (tcu, compute) | compute, then edge (Q3) | ParkedAwake (remote) | blobly_net as NM node 0x14; the tcu's daemon once it exists |
 | A2b | cellular: climate | connected unit (tcu, compute) | compute | ParkedAwake (remote) | none: RemoteRequest has no service field yet |
@@ -586,8 +587,8 @@ it (Q7, `ecu/power`'s `Received`).
 `test/doip_bench.blobnet`, `test/rx_faults.blobnet`, and compute in `system_full.blobnet`) simulate
 a workshop node: an NM node at 0x53F (NID 0x3F, an id no ECU has) that requests each network it is on
 every cycle, Q5's option (a). Every node wakes on its frame and sends its application frames, so a
-test needs no wake step first. Without it both networks fall silent about 7.8 s after a reset of the
-master (measured on the bench): the 5 s after-run, then the timeout counted from the master's last NM
+test needs no wake step first. Without it both networks fall silent about 7.8 s after the master's
+power-on, or its reset in a parked mode (measured on the bench): the 5 s after-run, then the timeout counted from the master's last NM
 frame and `wait_sleep_ms`.
 
 ## The gateway: coordinating sleep across compute and edge
@@ -722,7 +723,7 @@ which keeps both networks awake. The test reads NM through blobly_net's NM liste
 |---|---|
 | SYS-REQ-PWR-001 | syscheck (analysis): one power master named |
 | SYS-REQ-PWR-002, 003 | `ecu/power`'s unit tests (the mode machine); step 6 on the wire |
-| SYS-REQ-PWR-004 | `ecu/power`'s unit tests (the start); step 6, and a reset of sysnode in Driving on the bench |
+| SYS-REQ-PWR-004 | `ecu/power`'s unit tests (the start); `power_modes.lua`'s halt test, a reset of sysnode in Ignition on the bench; step 6 |
 | SYS-REQ-PWR-005 | step 6 |
 | SYS-REQ-PWR-006 | step 6, on tel (needs Q6) |
 | SYS-REQ-PWR-007 | review of each receiver's FB |
@@ -846,7 +847,8 @@ up while the car moves reads an ignition input of its own, as production cars do
 The draft requirements are `SYS-REQ-PWR-*` in [`requirements/system.toml`](../requirements/system.toml),
 beside the other system requirements. They name roles and networks by kind, never a node or a
 network of system_full; tables A, B and C allocate them to system_full. All are `draft` and QM.
-SYS-REQ-PWR-002 and 003 are verified by `ecu/power`'s unit tests. The others are uncovered: they are
+SYS-REQ-PWR-002 and 003 are verified by `ecu/power`'s unit tests. 004, 020, 026 and 027 are covered
+by `power_modes.lua`, whose bench run is not recorded yet. The others are uncovered: they are
 listed in `requirements/gaps.toml` until a verification links to them. None derives from SYS-REQ-NM-001 or
 SYS-REQ-LIFE-002, which are agreed and verified; a draft child would undo that.
 
