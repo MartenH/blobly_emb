@@ -94,11 +94,13 @@ stmin_ms      = 0
 # itself — the power mode and both NM networks, uptime, CPU, both CAN controllers, Ethernet and DoIP
 # — is display_ui.c. It reads PowerMode, and with `nm` each network's requesters, NM state and the
 # frames heard on it, so it shows a network that went to sleep and anything still talking on it.
+# Its Start and Stop buttons write PowerButton for the PowerMaster.
 # Its build needs LVGL: `make -C ../../../.. deps-lvgl` once.
 [display]
-ui    = "display_ui.c"
-reads = ["PowerMode"]
-nm    = true
+ui     = "display_ui.c"
+reads  = ["PowerMode"]
+writes = ["PowerButton"]
+nm     = true
 
 # The same server is reachable over DoIP (ISO 13400) on the H735's Ethernet — TCP and UDP 13400 —
 # declared in system.toml (the node's `endpoint` + `doip`) and lowered into [doip]. One server, so a
@@ -187,6 +189,15 @@ fields = { passes = "u32", now = "u32" }
 from   = "gateway"
 to     = "gateway"
 
+# PowerButton: the screen's Start and Stop (ecu/power Button), a Press in bits 0..7 and a count of
+# presses in bits 8..31. The screen writes it ([display] writes); the PowerMaster reads it. No FB
+# writes it, so its partition is named.
+[[signal]]
+name   = "PowerButton"
+fields = { request = "u32" }
+from   = "gateway"
+to     = "gateway"
+
 # NmWoke, NmWokeE: the compute and the edge network's wakes, counted, and the latest one's active
 # waker (an NM node id, bit 8 set when this node woke the network, bit 9 when another node's
 # frame named it). The node's NM writes them (system.toml
@@ -232,5 +243,5 @@ thread = "gw_main"
   [[fb.handler]]
   name      = "on_20ms"
   period_ms = 20
-  reads     = ["PowerInput", "NmHeard", "NmHeardE", "NmWoke", "NmWokeE", "DiagEngaged"]
+  reads     = ["PowerInput", "PowerButton", "NmHeard", "NmHeardE", "NmWoke", "NmWokeE", "DiagEngaged"]
   writes    = ["PowerMode", "PowerModeE", "NmDemand", "PowerStatus", "WakeRecord", "PowerReady", "Keepers", "KeepersE"] # trailing comment terminates the nested block (vlang/v#27684)

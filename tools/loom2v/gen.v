@@ -5045,7 +5045,7 @@ fn main() {
 		}
 		// [nm] requesters and wakes, [uds] engaged: a cell each the comm thread writes for the FBs that read it
 		for pb in comm_pubs(m) {
-			if pb.name !in ioc_idx && (m.fb_reads_owner[pb.name] or { 0 }) > 0 {
+			if pb.by == comm_writer && pb.name !in ioc_idx && (m.fb_reads_owner[pb.name] or { 0 }) > 0 {
 				ioc_idx[pb.name] = ioc_idx.len
 			}
 		}
@@ -5069,7 +5069,7 @@ fn main() {
 		panic(nr)
 	}
 	for pb in comm_pubs(m) {
-		if !comm_thread_on {
+		if pb.by == comm_writer && !comm_thread_on {
 			panic('loom2v: [${pb.section}] ${pb.key} "${pb.name}" needs the comm thread — this image has none')
 		}
 	}
@@ -5085,6 +5085,10 @@ fn main() {
 	// [display] reads: a cell per signal, read by the display thread alone
 	for s in m.display.reads {
 		ioc_idx[display_cell_key(s)] = ioc_idx.len
+	}
+	// [display] writes: a cell per signal, the screen its one writer, the FBs that read it its readers
+	for s in m.display.writes {
+		ioc_idx[s] = ioc_idx.len
 	}
 	// [display] nm: two cells per NM instance, the comm thread their one writer
 	for i, _ in display_nm_buses(m) {

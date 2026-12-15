@@ -406,6 +406,65 @@ fn test_the_stand_in_plug_is_the_charging_reason_until_pulled() {
 	assert m.step(905020, s.take(bench(2, .pull)), t) == .parked_sleep
 }
 
+// the button's value: count `n` in bits 8..31, the press in bits 0..7
+fn press(n u32, p Press) u32 {
+	return n << 8 | u32(p)
+}
+
+// the request the button gives, 0 for none
+fn next_of(mut b Button, v u32, m Mode) u32 {
+	r := b.next(v, m) or { return 0 }
+	return u32(r)
+}
+
+// one activation of the master FB: the button's request to the stand-in, then the step
+fn fb_step(mut m Master, mut s StandIn, mut b Button, now u32, v u32) Mode {
+	if r := b.next(v, m.mode) {
+		s.request(u32(r))
+	}
+	return m.step(now, s.take(0), t)
+}
+
+fn test_start_and_stop_move_the_mode_one_transition_a_step() {
+	mut s := StandIn{}
+	mut b := Button{}
+	mut m := Master{}
+	assert fb_step(mut m, mut s, mut b, 0, 0) == .parked_awake
+	assert fb_step(mut m, mut s, mut b, 5000, 0) == .parked_sleep
+	assert fb_step(mut m, mut s, mut b, 5020, press(1, .start)) == .comfort
+	assert fb_step(mut m, mut s, mut b, 5040, press(1, .start)) == .ignition
+	assert fb_step(mut m, mut s, mut b, 5060, press(1, .start)) == .ignition
+	assert s.unlocks == 1 && s.starts == 1 && b.want == 0
+	assert fb_step(mut m, mut s, mut b, 5080, press(2, .stop)) == .comfort
+	assert fb_step(mut m, mut s, mut b, 5100, press(2, .stop)) == .parked_awake
+	assert fb_step(mut m, mut s, mut b, 10100, press(2, .stop)) == .parked_sleep
+	assert s.starts == 2 && s.locks == 1 && b.want == 0
+}
+
+fn test_a_press_is_a_new_count_and_ends_where_its_mode_is() {
+	mut b := Button{}
+	assert next_of(mut b, u32(Press.start), .parked_sleep) == 0
+	assert next_of(mut b, press(1, .start), .ignition) == 0
+	// reached, so the same count asks nothing again
+	assert next_of(mut b, press(1, .start), .parked_sleep) == 0
+	assert next_of(mut b, press(2, .start), .parked_awake) == u32(Bench.open)
+	assert next_of(mut b, press(3, .stop), .parked_sleep) == 0
+	assert next_of(mut b, press(4, .start), .driving) == 0
+}
+
+fn test_stop_while_driving_is_dropped() {
+	mut b := Button{}
+	assert next_of(mut b, press(1, .stop), .driving) == 0
+	assert next_of(mut b, press(1, .stop), .ignition) == 0
+}
+
+fn test_a_later_press_replaces_the_one_under_way() {
+	mut b := Button{}
+	assert next_of(mut b, press(1, .start), .parked_sleep) == u32(Bench.open)
+	assert next_of(mut b, press(2, .stop), .comfort) == u32(Bench.lock)
+	assert next_of(mut b, press(2, .stop), .parked_awake) == 0
+}
+
 // a wake this node made is named by the master's demand and the reasons it holds
 // (SYS-REQ-PWR-018)
 fn test_an_own_wake_is_named_by_the_demand_and_the_reasons() {

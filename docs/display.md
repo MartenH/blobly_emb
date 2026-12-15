@@ -7,9 +7,10 @@ drives it from **one more thread** that owns the LCD, the touch panel and the gr
 
 ```toml
 [display]
-ui    = "display_ui.c"   # the node's screen: ui_create() and ui_update(), C, beside its ecu.toml
-reads = ["PowerMode"]    # optional: the signals the screen shows
-nm    = true             # optional: each NM network's state, requesters and the frames heard on it
+ui     = "display_ui.c"    # the node's screen: ui_create() and ui_update(), C, beside its ecu.toml
+reads  = ["PowerMode"]     # optional: the signals the screen shows
+writes = ["PowerButton"]   # optional: the signals the screen writes for FBs (a button's press)
+nm     = true              # optional: each NM network's state, requesters and the frames heard on it
 ```
 
 ```
@@ -29,8 +30,9 @@ make flash                   # in the node's directory, as before
 
 **Only the display thread calls LVGL.** It reads what the node already publishes: single-writer
 words and read-only registers. sysnode's screen has four tabs:
-- **System:** the power mode with the reasons it holds, what the system as a whole is doing
-  ("waiting for domain on compute", "All systems ready", "Systems offline"), and per NM network,
+- **System:** the power mode with a **Start** and a **Stop** button (below), what the system as a
+  whole is doing ("waiting for domain on compute", "All systems ready", "Systems offline", and in a
+  parked mode the reasons that keep it awake), and per NM network,
   compute and edge, its state and the nodes requesting it, or, asleep, how long it has been silent.
   A frame heard on a network that is asleep turns it red, with how many and the last one's id: the
   boards cannot power off on the bench (their transceivers stay powered), so this is how the bench
@@ -54,6 +56,14 @@ Over the tabs, for three seconds, an **announcement** ([vehicle-power.md](vehicl
 It is the 20 pt font drawn at 2×; a 40 pt font of its own would be about 70 KB of flash. A phrase is
 spoken with it ([Sound](#sound)).
 
+**Start and Stop** run the car from the screen, so the system can be brought up and put to sleep
+with nothing else on the bench. Start goes to Ignition: an unlock, then a start press. Stop goes to a
+parked mode: a start press, then a lock. Once no stay-awake reason is held (the System tab shows
+any), the master's after-run ends in ParkedSleep and the networks fall asleep. The power master makes the requests, one transition per step
+(`ecu/power`'s `Button`), the same requests the bench's PowerInput frame makes
+([vehicle-power.md](vehicle-power.md)). Start is offered below Ignition. Stop is offered in Comfort
+and Ignition, and in Driving neither is: the car stops first.
+
 **A signal reaches the screen through a cell of its own** (`reads`). An IOC cell has one reader,
 so loom2v allocates one more cell per signal named, the FB that writes the signal publishes there
 too, and the generated `gen/display_gen.h` gives the screen the cell's index as `DISPLAY_SIG_<NAME>`:
@@ -64,6 +74,18 @@ void ioc_get(int i, unsigned *a, unsigned *b);   /* boards/common/comm_glue.c */
 
 unsigned mode, unused;
 ioc_get(DISPLAY_SIG_POWER_MODE, &mode, &unused);  /* 0 until its first publish */
+```
+
+**A signal the screen writes reaches its FBs through a cell of its own** (`writes`). It is a
+node-internal signal of one u32 field that FBs of one thread read and none writes. The screen is
+its one writer, and `gen/display_gen.h` gives the cell's index as `DISPLAY_OUT_<NAME>`. sysnode's
+buttons write PowerButton: the press (1 Start, 2 Stop) in bits 0..7 and a count of presses in bits
+8..31, so two presses of one button are two.
+
+```c
+void ioc_pub(int i, unsigned a, unsigned b);     /* boards/common/comm_glue.c */
+
+ioc_pub(DISPLAY_OUT_POWER_BUTTON, count << 8 | press, 0);
 ```
 
 **The NM networks reach the screen through cells of their own** (`nm = true`, which needs

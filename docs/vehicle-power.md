@@ -46,7 +46,7 @@ What exists today:
   [diagnostics.md](diagnostics.md)): outside them the programming handoff is refused and DoIP's
   diagnostic power mode answers "not ready" (SYS-REQ-PWR-026, Q11).
   sysnode's screen shows the mode and each network's NM state, the nodes requesting it and any
-  frame heard while it is asleep. It announces "All systems ready" in Ignition once every node
+  frame heard while it is asleep, and its Start and Stop buttons drive the mode. It announces "All systems ready" in Ignition once every node
   requests its network and "Systems offline" once both networks have gone quiet after use, and
   powers its audio codec from the car's use until both networks sleep ([display.md](display.md)).
 - No ignition, door or lock signal in system_full. No low-power mode on any MCU
@@ -264,8 +264,10 @@ receives it while compute is in `bus_sleep`, since reception is not gated by NM,
 makes requests the networks. The tester is not an NM node, so its frame wakes nothing by itself.
 The requests feed the master's inputs directly, so AccessRequest and StartRequest are exercised
 only once hardware stand-ins send them. This is a stand-in: on a real car a door is a local input
-on a zone ECU. Hardware stand-ins come later: zone_a's door input (Q10) and domain's B1 button on
-PC13 for start. B1 is PC13 on the H755 board
+on a zone ECU. sysnode's screen has a Start and a Stop button that make the same requests from
+the master itself: Start an unlock, then a start press; Stop a start press, then a lock, one per
+step (`ecu/power`'s `Button`, [display.md](display.md)). Hardware stand-ins come later: zone_a's
+door input (Q10) and domain's B1 button on PC13 for start. B1 is PC13 on the H755 board
 (`boards/h755zi/board.mk:26`), and domain uses no pin but PB14 (`nodes/domain/ecu.toml:30-38`).
 
 ## How the power modes and NM fit together

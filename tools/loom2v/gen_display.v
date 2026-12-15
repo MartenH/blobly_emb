@@ -22,13 +22,18 @@ import toml
 // received frame's id in the second (bit 31 a 29-bit id, can.Channel rx_seen). Counted here, on the
 // comm thread, so a frame the screen's slower reads fall between still counts: anything received
 // while asleep is somebody still talking on a network that went to sleep.
-const display_keys = ['ui', 'reads', 'nm']
+//
+// `writes` names the signals the screen writes, a u32 each, for the FBs of one thread that read
+// them: a cell per signal that the screen publishes with ioc_pub(DISPLAY_OUT_<NAME>, value, 0), the
+// FBs read as the comm thread's [uds] engaged (gen_commpub.v). A touch on a button is one.
+const display_keys = ['ui', 'reads', 'writes', 'nm']
 
 struct DisplayCfg {
-	on    bool
-	ui    string   // the node's screen, a C file relative to its directory
-	reads []string // the signals the screen reads, each through a cell of its own
-	nm    bool     // each NM instance's requesters, state and frames heard asleep, through cells of its own
+	on     bool
+	ui     string   // the node's screen, a C file relative to its directory
+	reads  []string // the signals the screen reads, each through a cell of its own
+	writes []string // the signals the screen writes for FBs, each through a cell of its own
+	nm     bool     // each NM instance's requesters, state and frames heard asleep, through cells of its own
 }
 
 fn parse_display(doc toml.Doc) DisplayCfg {
@@ -44,12 +49,14 @@ fn parse_display(doc toml.Doc) DisplayCfg {
 		panic('loom2v: [display] ui = "${ui}": a C file name relative to the node, without spaces')
 	}
 	reads := if r := dm['reads'] { r.array().map(it.string()) } else { []string{} }
+	writes := if w := dm['writes'] { w.array().map(it.string()) } else { []string{} }
 	nm := (dm['nm'] or { toml.Any(false) }).bool()
 	return DisplayCfg{
-		on:    true
-		ui:    ui
-		reads: reads
-		nm:    nm
+		on:     true
+		ui:     ui
+		reads:  reads
+		writes: writes
+		nm:     nm
 	}
 }
 
@@ -223,6 +230,9 @@ fn display_gen_h(m Model, ioc_idx map[string]int) []string {
 		'#define DISPLAY_GEN_H']
 	for s in m.display.reads {
 		h << '#define DISPLAY_SIG_${snake(s).to_upper()} ${ioc_idx[display_cell_key(s)]}'
+	}
+	for s in m.display.writes {
+		h << '#define DISPLAY_OUT_${snake(s).to_upper()} ${ioc_idx[s]} /* [display] writes: ioc_pub(cell, value, 0) */'
 	}
 	buses := display_nm_buses(m)
 	if buses.len > 0 {
