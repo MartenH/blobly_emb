@@ -70,7 +70,7 @@ no RTOS. They transpile V `-freestanding` and enter `blob_entry()` from a minima
 | Example | Board | What it shows |
 |---------|-------|---------------|
 | [`h735_app`](h735_app/) | STM32H735G-DK | **FBs + Loom + telemetry** on silicon: scheduled function blocks + per-core CPU load streamed as a CpuLoad frame (`0x7E0`), watchable live in blobly_net |
-| [`h735_extmem`](h735_extmem/) | STM32H735G-DK | the board's external memories, in C: the 16 MB HyperRAM and the 64 MB octal NOR flash tested and timed, the result read over SWD. **The NOR flash driver has not run on a board yet** |
+| [`h735_extmem`](h735_extmem/) | STM32H735G-DK | the board's external memories, in C: the 16 MB HyperRAM and the 64 MB octal NOR flash tested and timed, the result read over SWD |
 | [`h755_canfd`](h755_canfd/) | STM32H755 Nucleo | two-bus FDCAN echo (the driver made multi-device) |
 | [`s32k358_app`](s32k358_app/) | FRDM-A-S32K358 | h735_app on the S32K358: **FBs + Loom + telemetry** generated from `ecu.toml`, CpuLoad on FlexCAN0 (`0x7E0`) and the trace runner; flashed and checked over SWD through `scripts/jlink.sh` |
 | [`s32k358_can`](s32k358_can/) | FRDM-A-S32K358 | the CAN check image: the board bring-up (CM7_0 at 240 MHz, read over SWD while it runs) with FlexCAN0 echoing a tester on J15, so blobly_net can ask what the CAN driver promises |

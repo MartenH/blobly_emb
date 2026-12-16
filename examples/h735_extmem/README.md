@@ -5,10 +5,10 @@ A bare-metal C image that tests both memories beside the chip, and the script th
 | memory | part | bus | mapped at | driver |
 |---|---|---|---|---|
 | 16 MB HyperRAM | S70KL1281 | OCTOSPI2, 8-line DTR, 91.7 MHz | 0x70000000 | `boards/h735dk/hyperram.c` |
-| 64 MB NOR flash | MX25LM51245G | OCTOSPI1, 8-line DTR, 91.7 MHz | 0x90000000 | `boards/h735dk/norflash.c` |
+| 64 MB NOR flash | MX25LM51245G | OCTOSPI1, 8-line DTR, 68.75 MHz | 0x90000000 | `boards/h735dk/norflash.c` |
 
-**Status: the HyperRAM runs on the bench (docs/display.md). The NOR flash driver is written from
-ST's sources and has not run on a board yet.** This image is its first test:
+Both pass on the bench. Measured by this image, D-cache off: HyperRAM 174 MB/s written, 150 MB/s
+read; NOR flash 137 MB/s read, about 0.24 s to erase a 64 KB block and 43 ms to program it.
 
 ```sh
 BLOB_H735_SERIAL=<serial> ./bench_test.sh --flash
@@ -33,7 +33,7 @@ Link the driver's `.c` file, call its init, and use the mapped address.
 The checks run in order, so the first failure says where to look:
 
 - **The id is not 0xC2853A:** the pins, or the one-line start at 25 MHz.
-- **The id is right, 8-line DTR does not answer:** the mode switch, or `NOR_DUMMY_REG` (5, as ST's
-  component has it).
+- **The id is right, 8-line DTR does not answer:** the mode switch, `NOR_DUMMY_REG` (5, as ST's
+  component has it), or the clock: above 68.75 MHz the part ignored write enable (`NOR_PRESCALER`).
 - **The erase or program check fails:** `NOR_DUMMY_READ` (20, the part's power-on setting), or the
   clock. Raise `NOR_PRESCALER` to tell them apart.

@@ -423,7 +423,7 @@ Know five things before running it on the bench:
 - **`h735_extmem` flashes the same board**, given the same `BLOB_H735_SERIAL`, and also erases and
   writes the last 64 KB of its external NOR flash. It tests both external memories
   (`boards/h735dk/hyperram.c`, `norflash.c`) and reads the result over SWD. Reflash sysnode
-  afterwards here too, bootloader included. The NOR flash driver has not run on a board yet.
+  afterwards here too, bootloader included.
 - **`system_full/nodes/telem` flashes only given `BLOB_TELEM_SERIAL`** — a telem-specific variable,
   because the bench H723 is usually **zone_a**'s board and `make hwtest` passes `--flash` to every
   script; without it the script skips. Set it, and reflash zone_a afterwards for a CAN bench. It

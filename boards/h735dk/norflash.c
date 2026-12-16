@@ -2,8 +2,8 @@
  *
  * Pins, commands and the reset sequence follow ST's stm32h735g-dk BSP (stm32h735g_discovery_ospi.c)
  * and its MX25LM51245G component. Two deliberate differences:
- *   - the clock is HCLK3 = 275 MHz / 3 = 91.7 MHz, as the HyperRAM's (hyperram.c): the two OCTOSPIs
- *     share one kernel clock selection, and the BSP's PLL2 is this board's FDCAN clock;
+ *   - the clock is HCLK3 = 275 MHz / 4 = 68.75 MHz: the two OCTOSPIs share one kernel clock
+ *     selection, HCLK3 for the HyperRAM (hyperram.c), and the BSP's PLL2 is this board's FDCAN clock;
  *   - array reads keep the part's power-on 20 dummy clocks, its longest setting, where the BSP
  *     programs 6: Zephyr's STM32 driver names that setting for 66 MHz.
  * "ES0491" is ST's errata sheet for this part.
@@ -12,7 +12,9 @@
 #include "board.h"
 #include "norflash.h"
 
-#define NOR_PRESCALER      3u   /* 275 / 3 = 91.7 MHz */
+/* 275 / 4 = 68.75 MHz. At / 3 and / 2 the part reads fine but ignores a command without data, write
+ * enable first of all (measured: 0 of 20 taken, 20 of 20 at / 4 to / 8). */
+#define NOR_PRESCALER      4u
 #define NOR_PRESCALER_SPI  11u  /* 25 MHz for the 1-line start, which has no DQS to sample by */
 #define NOR_DUMMY_READ     20u  /* array read (the part's power-on setting) */
 #define NOR_DUMMY_REG      5u   /* register read in 8-line DTR */
