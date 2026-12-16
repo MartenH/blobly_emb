@@ -12,8 +12,8 @@
 #include "board.h"
 #include "norflash.h"
 
-/* 275 / 4 = 68.75 MHz. At / 3 and / 2 the part reads fine but ignores a command without data, write
- * enable first of all (measured: 0 of 20 taken, 20 of 20 at / 4 to / 8). */
+/* 275 / 4 = 68.75 MHz. At / 3 the part answers register reads but ignores write enable and write
+ * disable (measured: 0 of 20 taken at / 2 and / 3, 20 of 20 at / 4 to / 8). */
 #define NOR_PRESCALER      4u
 #define NOR_PRESCALER_SPI  11u  /* 25 MHz for the 1-line start, which has no DQS to sample by */
 #define NOR_DUMMY_READ     20u  /* array read (the part's power-on setting) */
