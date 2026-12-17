@@ -17,9 +17,13 @@
 
 extern uint32_t norflash_id; /* as norflash_init read it: 0xC2853A (manufacturer, type, density) */
 
-/* norflash_init: reset the part, check its id, switch it to 8-line DTR and map it. Takes about
- * 0.1 s (the part's reset). Call after board_timebase_init and before the kernel starts: it changes
- * RCC registers the display thread's hyperram_init changes too. Returns 0, or -1: not usable. */
+/* norflash_init: reset the part, check its id, switch it to 8-line DTR and map it. Takes 0.14 s, the
+ * waits for the reset and the switch. Returns 0, or -1: not usable.
+ *
+ * Call it first from tx_application_define (in a bare-metal image, after board_timebase_init). Any
+ * earlier, the cycle counter it waits on is still off after a power-on, and it would never return.
+ * Once threads run, one that changes the same RCC and GPIO registers at that moment (the display
+ * thread: its start-up, its audio) can undo this change, or lose its own. */
 int norflash_init(void);
 
 /* norflash_erase: erase the block at `off` (a multiple of NORFLASH_BLOCK) and check it reads 0xFF.
