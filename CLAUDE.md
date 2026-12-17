@@ -278,9 +278,9 @@ committed trace example's manifest, ident row and runner to the same value.
 **Also gated now:** the cross builds, the STM32H7 boards' and the S32K358's — **every image, ThreadX
 and NetX Duo included** — in their own CI job (still named `cross • bare-metal STM32H7 images`,
 since branch protection requires that name): apt's `gcc-arm-none-eabi` plus `make deps` (its
-sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 18 images in
-a few minutes (16 STM32H7, 2 S32K358) — 15 applications and the bootloaders of the three `[boot]`
-nodes (the loop visits 17 directories: `system_full/` and `system_io/` build their nodes). An
+sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 19 images in
+a few minutes (17 STM32H7, 2 S32K358) — 16 applications and the bootloaders of the three `[boot]`
+nodes (the loop visits 18 directories: `system_full/` and `system_io/` build their nodes). An
 S32K358 image also goes through `scripts/check_exclusives.sh` (no LDREX/STREX/CLREX: the part does
 not support them), and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
 Two passes, generate-then-build: a
@@ -357,7 +357,7 @@ Source builds broke before (2026-09-08,
 master's own `unknown module builder`) because `make` cloned vc's default branch; with the
 bootstrap pinned and `make local=1` nothing moves under it. Bump both pins together, here and in
 blobly_net, and re-run the
-full local gate on the new compiler — the host suite AND the 18 cross images. Run the host suite with
+full local gate on the new compiler — the host suite AND the 19 cross images. Run the host suite with
 `make unit`: V3's test runner allows one parallel job per 8 GB, three on a 32 GB machine, while a
 compile here peaks near 1 GB, so `make unit` sets `VJOBS` to the core count (CI sets 4). Your local V does
 **not** have to match the pin, but it usually explains a local/CI disagreement — `make v-pin`
@@ -420,6 +420,10 @@ Know five things before running it on the bench:
   `BLOB_H735_SERIAL` (an H735 and an H723 report the same chip id). It always flashes and reads
   its frozen trace ring straight out of RAM — the ring arms at boot and the overrun trigger
   freezes it, so it needs only st-flash, no CAN and no OpenOCD.
+- **`h735_extmem` flashes the same board**, given the same `BLOB_H735_SERIAL`, and also erases and
+  writes the last 64 KB of its external NOR flash. It tests both external memories
+  (`boards/h735dk/hyperram.c`, `norflash.c`) and reads the result over SWD. Reflash sysnode
+  afterwards here too, bootloader included.
 - **`system_full/nodes/telem` flashes only given `BLOB_TELEM_SERIAL`** — a telem-specific variable,
   because the bench H723 is usually **zone_a**'s board and `make hwtest` passes `--flash` to every
   script; without it the script skips. Set it, and reflash zone_a afterwards for a CAN bench. It

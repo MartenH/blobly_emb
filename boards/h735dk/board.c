@@ -217,6 +217,13 @@ int board_io_pin_reserved(int port, int pin) {
 	if (port == 0 && (pin == 1 || pin == 2 || pin == 7)) return 1;  /* PA1/2/7: RMII REF_CLK/MDIO/CRS_DV (eth.c) */
 	if (port == 1 && (pin == 11 || pin == 12 || pin == 13)) return 1; /* PB11/12/13: RMII TX_EN/TXD0/TXD1 */
 	if (port == 2 && (pin == 1 || pin == 4 || pin == 5)) return 1;  /* PC1/4/5: RMII MDC/RXD0/RXD1 */
+	/* the octal NOR flash (norflash.c), wired to these pads whether or not an image uses it */
+	if (port == 1 && pin == 2) return 1;                            /* PB2: DQS */
+	if (port == 3 && (pin == 4 || pin == 5 || pin == 7)) return 1;  /* PD4/5/7: IO4/IO5/IO7 */
+	if (port == 3 && (pin >= 11 && pin <= 13)) return 1;            /* PD11/12/13: IO0/IO1/IO3 */
+	if (port == 4 && pin == 2) return 1;                            /* PE2: IO2 */
+	if (port == 5 && pin == 10) return 1;                           /* PF10: CLK */
+	if (port == 6 && (pin == 6 || pin == 9)) return 1;              /* PG6/PG9: NCS/IO6 */
 	return 0;
 }
 
