@@ -36,6 +36,13 @@ fn bare_malloc(_ uint) voidptr {
 	return unsafe { nil }
 }
 
+// __malloc_align: the aligned allocation V's memdup_align asks for, failing like __malloc. V
+// calls it with no declaration, so this export is its prototype as well as its definition
+@[export: '__malloc_align']
+fn bare_malloc_align(_ uint, _ uint) voidptr {
+	return unsafe { nil }
+}
+
 // The C library's allocator, with no heap behind it. V3's panic path names malloc, realloc and
 // free (it records a panic for `recover`, which a target never reaches: v_panic goes to
 // bare_panic when no recover frame is open), and newlib's own malloc would pull in _sbrk and a

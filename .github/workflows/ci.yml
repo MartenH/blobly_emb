@@ -82,9 +82,9 @@ jobs:
       # tests. coverage-check fails on a test failure or on a drop the committed docs/coverage.md
       # does not record; the porcelain check fails when the file is stale either way, so a drop
       # or a gain lands only as a diff the review sees. Measured identical across runs and job
-      # counts. tools/ runs plain: it is not image code, and -no-skip-unused miscompiles its
-      # loom2v tests on the pinned V (an unqualified `seed_len` in comm/diag's generated C;
-      # vlang/v#31391 — fold tools/ into the instrumented run once .v-version is past it).
+      # counts. tools/ runs plain: it is not image code. The pinned V compiles its loom2v tests
+      # under -no-skip-unused (vlang/v#31391 is fixed in it); folding tools/ into the
+      # instrumented run is #507.
       - name: Unit tests + coverage ratchet (make coverage-check)
         run: |
           make coverage-check
