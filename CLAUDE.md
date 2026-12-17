@@ -212,7 +212,7 @@ value, and on the file being stale, so a drop lands only as a diff the review se
 `-no-skip-unused` is required — without it V drops a function no test calls from the build, and
 the report cannot tell "not tested" from "not built". Points are joined by LINE across builds,
 since each test build instruments a file with its own point list. Statement level only: V
-records no branches. About 40 s with four jobs. The run sets `VTOOLS_NO_CACHE=1`: the pinned V
+records no branches. About 50 s with four jobs, the runner build included. The run sets `VTOOLS_NO_CACHE=1`: the pinned V
 builds `v test`'s own runner with `-prod` for each set of test flags and caches it, and the fresh
 coverage directory of every run is a new set (vlang/v 8f41bbfc63; vlang/v#34573 leaves it out),
 so cached it would cost about 40 s more per run and leave a runner binary in `~/.cache/v/tools`;
