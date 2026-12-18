@@ -78,6 +78,15 @@ void boot_park_satellite(void) {
 void boot_park_satellite(void) {}
 #endif
 
+/* boot_slot_guard: the boot manager's memory-mapped reads of the slot lie between a call with 1
+ * and a call with 0, which returns 1 when what was read can be trusted. Nothing to do where a
+ * torn flash word reads as data (the STM32H7 boards: the image's CRC then fails). A board whose
+ * flash ends such a read in a fault has its own (boards/s32k358frdm/flash_c40.c). */
+__attribute__((weak)) int boot_slot_guard(int on) {
+	(void)on;
+	return 1;
+}
+
 /* boot_jump_app: VTOR -> the app's vector table, MSP from its word 0, jump to its reset vector. */
 void boot_jump_app(void) {
 	volatile uint32_t *vt = (volatile uint32_t *)APP_VECTORS;

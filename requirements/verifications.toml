@@ -1201,13 +1201,33 @@ date = "2026-12-18"
 # there 12 s later (item 0: REQ-BOOT-001, REQ-BOOT-002); with a valid one it starts it (item 10);
 # a request made as 0x10 02 ends (boot_handoff_request, then the image's reset, through GDB)
 # survives the reset and is taken (REQ-BOOT-003), and with no tester the boot manager resets into
-# the application after its session and stay window, 10 s (REQ-BOOT-014). Not shown: a download
-# (the flash driver writes data flash only, and the board has no source for the 0x29 challenge).
-# Results: docs/s32k358.md "PR 8". `make hwtest` runs the script.
+# the application after its session and stay window, 10 s (REQ-BOOT-014). A download is the next
+# entry's. Results: docs/s32k358.md "PR 8". `make hwtest` runs the script.
 [[review]]
 id = "s32k358-boot-chain"
 method = "review"
 context = "s32k358/boot"
 verifies = ["REQ-BOOT-001", "REQ-BOOT-002", "REQ-BOOT-003", "REQ-BOOT-014"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
+date = "2026-12-18"
+
+# The S32K358 boot manager writing the application slot, on the FRDM-A-S32K358:
+# examples/s32k358_threadx/boot_flash_bench.sh --flash, its functions called through GDB. The
+# driver refuses the boot manager's own region, CM7_2's image and everything else outside the
+# slot, with no operation started (item 1: REQ-BOOT-008). With a segment of the application's
+# image made unreadable, as a program cut by a reset can leave one, the boot manager still reaches
+# its serve loop after a reset and finds no application (item 3), and the erase of the next
+# download makes the segment readable again: one interruption of the many REQ-BOOT-004 names, and
+# with no bus to reach it over, so that requirement stays a gap. A download through the boot manager's own
+# server takes the image in 135 blocks, each acknowledged, leaves the valid mark erased until the
+# check has passed and writes it then (item 4: REQ-BOOT-005); after 0x11 the application it
+# programmed runs. The debugger stands in for the tester (no bus on this bench) and for the 0x29
+# unlock (no entropy on this chip), so REQ-BOOT-016 is not shown, and no program was cut by a real
+# reset. Results: docs/s32k358.md "PR 8". Run by hand: it needs the board.
+[[review]]
+id = "s32k358-boot-flash"
+method = "review"
+context = "s32k358/bootflash"
+verifies = ["REQ-BOOT-005", "REQ-BOOT-008"]
 approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
 date = "2026-12-18"

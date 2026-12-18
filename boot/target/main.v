@@ -27,6 +27,7 @@ fn C.boot_info_normal()
 fn C.boot_info_programmed()
 fn C.boot_info_no_app()
 fn C.boot_jump_app()
+fn C.boot_slot_guard(on int) int
 fn C.boot_sys_reset()
 fn C.boot_app_base() u32
 fn C.boot_app_size() u32
@@ -106,7 +107,11 @@ fn entry() {
 	g_requested = C.boot_take_request(&g_handoff) != 0
 	// slot-bounded: a bit-rotted/torn header can keep the valid mark while its length field
 	// points past the app region — check_image_slot rejects that before crc32 walks off flash
-	g_app_ok = boot.check_image_slot(unsafe { &u8(app_base) }, app_size) // memory-mapped flash
+	// memory-mapped flash, read under the board's guard: where a torn word faults a read, the
+	// check still returns, and a read that failed makes its verdict no
+	C.boot_slot_guard(1)
+	checked := boot.check_image_slot(unsafe { &u8(app_base) }, app_size)
+	g_app_ok = C.boot_slot_guard(0) != 0 && checked
 	if boot.decide(g_requested, g_app_ok) == .run_app {
 		C.boot_info_normal()
 		C.boot_jump_app() // never returns; nothing was initialized
@@ -157,8 +162,8 @@ fn entry() {
 	g_prog.add_did(0xF180, &bl[0], 2)
 	state := [u8(if g_app_ok { 1 } else { 0 })]!
 	g_prog.add_did(0xF181, &state[0], 1)
-	hdr := boot.parse_header(unsafe { &u8(app_base) })
-	ver := if g_app_ok { hdr.sw_version } else { u32(0) } // a version that cannot run is no version
+	// the header is read only where the check found the image whole: a torn one may not be readable
+	ver := if g_app_ok { boot.parse_header(unsafe { &u8(app_base) }).sw_version } else { u32(0) } // a version that cannot run is no version
 	vb := [u8(ver >> 24), u8(ver >> 16), u8(ver >> 8), u8(ver)]!
 	g_prog.add_did(0xF195, &vb[0], 4)
 	serve() // never returns: the serve loop, on its transports (the serve_*_boot_doip.v variant)

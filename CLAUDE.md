@@ -67,7 +67,8 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         and clocks. Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
         S32K358: ThreadX on both cores; CM7_0 starts CM7_2, whose images link the same board.c with
         -DBOARD_SATELLITE; the NvM journal in the C40 data flash behind flash_c40.c, which
-        refuses every address but data-flash sectors 1..15, host-tested by tools/c40; J-Link
+        refuses every address but data-flash sectors 1..15 and, in the boot manager's image, the
+        application slot (written from RAM), host-tested by tools/c40 in both builds; J-Link
         through scripts/jlink.sh: docs/s32k358.md); common/ holds
         what they share (startup.c, the ThreadX glue, board.h)
 ecu/    the ECU lifecycle: modes (`decide`, the one rule), init order, and across cores the ECU
