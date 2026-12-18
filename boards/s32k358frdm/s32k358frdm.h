@@ -42,6 +42,33 @@ extern volatile uint32_t g_core_khz;
 extern volatile uint32_t g_can_fault;
 extern volatile uint32_t g_can_fault_reg;
 
+/* The second core (board.c, THE SECOND CORE). board_core2_start: CM7_0 starts CM7_2 at the vector
+ * table at `vtor`, in CM7_2's own image; call once per boot, after board_clock_init() and
+ * board_timebase_init(), since CM7_2 takes both as it finds them. g_core2_fault names the step that
+ * did not complete (board.c's CORE2_FAULT_*), 0 when CM7_2 runs; g_core2_fault_reg holds the
+ * register it stopped on. */
+void board_core2_start(uint32_t vtor);
+/* where CM7_2's image puts its vector table: the start of its flash (bare_cm7_2.ld asserts it) */
+#define BOARD_SAT_VTOR 0x00480000u
+extern volatile uint32_t g_core2_fault;
+extern volatile uint32_t g_core2_fault_reg;
+
+/* CM7_2's board init, in place of board_clock_init() and board_timebase_init(), which are CM7_0's:
+ * its I-cache on, CM7_0's time base taken as it runs (board_now_us() then reads it, on CM7_0's
+ * epoch) and g_cpu_mhz and g_core_khz set for this core. A time base CM7_0 did not start reads as
+ * TIMEBASE_FAULT_NOT_STARTED in g_timebase_fault. Only in an image built with BOARD_SATELLITE
+ * (board.mk BOARD_DEFS_SAT). */
+void board_sat_init(void);
+
+/* The doorbell between the two cores (board.c, THE DOORBELL): board_doorbell_ring() raises MSCM's
+ * core-to-core interrupt 0 on the other core, whose INT0_IRQHandler counts it. board_doorbell_init()
+ * enables this core's and clears PRIMASK. g_doorbell_rung counts the rings this core sent,
+ * g_doorbell_taken the ones it took. */
+void board_doorbell_init(void);
+void board_doorbell_ring(void);
+extern volatile uint32_t g_doorbell_rung;
+extern volatile uint32_t g_doorbell_taken;
+
 /* The boot snapshot, read over SWD (scripts/jlink.sh read <elf> <symbol>). reset.S writes the
  * first four before the C runtime starts; board_clock_init() writes the rest before it changes
  * anything they describe. 0xFFFFFFFF marks a register left unread: its block's clock gate was
@@ -60,5 +87,9 @@ extern volatile uint32_t g_boot_mvfr0;      /* FPU MVFR0: 0x10110021, single pre
 extern volatile uint32_t g_boot_rwsc_before; /* FMU CTL.RWSC as found, before the clock switch */
 
 #endif /* __ASSEMBLER__ */
+
+/* The interrupts a bare image on this board takes, for boards/common/startup.c's table: X(number,
+ * handler). One, the doorbell (INT0_IRQn). */
+#define BOARD_BARE_IRQS(X) X(0, INT0_IRQHandler)
 
 #endif

@@ -21,10 +21,10 @@ include $(REPO)/boards/$(BOARD)/board.mk
 include $(REPO)/tools/tools.mk
 
 # TX_ENABLE_EXECUTION_CHANGE_NOTIFY: this core records its OWN thread/ISR trace (trace_hooks.c).
-CFLAGS  = $(MCU_CM4) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
-          $(BOARD_DEFS_CM4) -DBOARD_ENTRY=blob_entry -DTX_ENABLE_EXECUTION_CHANGE_NOTIFY \
+CFLAGS  = $(MCU_SAT) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
+          $(BOARD_DEFS_SAT) -DBOARD_ENTRY=blob_entry -DTX_ENABLE_EXECUTION_CHANGE_NOTIFY \
           -I. -I$(OWNER)/gen $(BOARD_INCS) -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
-LDFLAGS = $(MCU_CM4) -T $(BOARD_LD_CM4_THREADX) -nostartfiles -Wl,--gc-sections \
+LDFLAGS = $(MCU_SAT) -T $(BOARD_LD_SAT_THREADX) -nostartfiles -Wl,--gc-sections \
           --specs=nano.specs --specs=nosys.specs -Wl,-Map=$(BUILD)/app.map
 
 BUILD = build
@@ -35,7 +35,7 @@ TX_C   = $(filter-out %/tx_misra.c,$(wildcard $(TX)/common/src/*.c))
 TX_OBJ = $(patsubst $(PORT)/src/%.S,$(BUILD)/tx/%.o,$(TX_ASM)) \
          $(patsubst $(TX)/common/src/%.c,$(BUILD)/tx/%.o,$(TX_C))
 
-BSP = $(BOARD_BSP_CM4_THREADX) $(BOARD_BSP_CM4_BARE) $(LOOM_GLUE_SRCS) m4_glue.c \
+BSP = $(BOARD_BSP_SAT_THREADX) $(BOARD_BSP_SAT_BARE) $(LOOM_GLUE_SRCS) m4_glue.c \
       $(REPO)/boards/common/trace_hooks.c
 
 all: $(BUILD)/$(NAME).bin
@@ -73,7 +73,7 @@ $(TX_A): $(TX_OBJ) $$(call c_sign,$$@,$$(AR_CMD))
 -include $(call c_records,$(TX_OBJ))
 
 ELF_CMD = $(CC) $(CFLAGS) $(LDFLAGS) $(BUILD)/app.c $(BSP) $(TX_A)
-$(BUILD)/$(NAME).elf: $(BUILD)/app.c $(BSP) $(TX_A) $(BOARD_LD_CM4_THREADX) $(call c_unrecorded,$(BUILD)/$(NAME).elf) $$(call c_sign,$$@,$$(ELF_CMD))
+$(BUILD)/$(NAME).elf: $(BUILD)/app.c $(BSP) $(TX_A) $(BOARD_LD_SAT_THREADX) $(call c_unrecorded,$(BUILD)/$(NAME).elf) $$(call c_sign,$$@,$$(ELF_CMD))
 	$(call c_build,$(ELF_CMD))
 	$(SIZE) $@
 -include $(BUILD)/$(NAME).elf.d

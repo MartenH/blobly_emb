@@ -51,6 +51,13 @@
  * uninitialised. Either way the core stops where a debugger finds it (DHCSR S_LOCKUP, or the PC
  * in Default_Handler).
  *
+ * CM7_2 (BOARD_SATELLITE, board.mk BOARD_DEFS_SAT: its own image, started by CM7_0's
+ * board_core2_start) takes steps 1, 4 and 8 only, and fills its own two TCMs every time. MC_ME, the
+ * watchdog and the reset causes are CM7_0's, which has read and cleared them before CM7_2 runs: read
+ * here, DES and FES would both be 0 and name the fill that wipes CM7_0's RAM under it. Its SRAM
+ * (bare_cm7_2.ld) needs no fill of its own: CM7_0's destructive-reset fill covered all of SRAM, and
+ * a functional reset keeps it.
+ *
  * [HAL] hal_nxp@76ba66a6 s32/drivers/s32k3/BaseNXP/header (BSD-3-Clause): the addresses below,
  * since assembly cannot include its C headers. [HALC] the same pin's Mcu/src/Clock_Ip*.c.
  * [RTD] NXP RTD 3.0.0 startup_cm7.s (proprietary, read for facts). [ZS] Zephyr
@@ -111,6 +118,7 @@ board_reset_entry:
 	mov r11, r0
 	mov r12, r0
 
+#ifndef BOARD_SATELLITE
 	/* 2. MSCM and SWT_0 gates: CLKEN, PUPD.PCUD, the key, then PCUD self-clears and STAT reports
 	 *    the blocks running ([RTD]'s MSCM sequence; [HALC] Clock_Ip_Specific.c:265-285) */
 	ldr r0, =MC_ME_PRTN1_COFB0_STAT
@@ -164,6 +172,7 @@ board_reset_entry:
 	ldr r1, =SWT_CR_OFF
 	str r1, [r0]
 3:
+#endif
 
 	/* 4. TCMs on ([RTD]: EN set, RETEN cleared) */
 	ldr r0, =ITCMCR
@@ -179,6 +188,15 @@ board_reset_entry:
 	dsb
 	isb
 
+#ifdef BOARD_SATELLITE
+	/* CM7_2: its own TCMs, nothing else (the header says why) */
+	ldr r0, =ITCMCR
+	ldr r1, =ITCM_BASE
+	bl tcm_fill64
+	ldr r0, =DTCMCR
+	ldr r1, =DTCM_BASE
+	bl tcm_fill64
+#else
 	/* 5. Reset causes: r4 DES, r5 FES, r6 FREC */
 	ldr r0, =MC_RGM_BASE
 	ldr r4, [r0, #MC_RGM_DES]
@@ -219,6 +237,7 @@ board_reset_entry:
 	ldr r0, =MC_RGM_BASE
 	str r4, [r0, #MC_RGM_DES]
 	str r5, [r0, #MC_RGM_FES]
+#endif
 
 	/* 8. Stack and vectors from this image, whatever the boot ROM or a debugger left */
 	ldr r0, =_estack

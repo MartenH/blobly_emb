@@ -44,6 +44,25 @@ is claimed by either core's linker.
 One HSEM semaphore (sem 0) is the bulk **doorbell**: the producing core releases it → IRQ125
 (HSEM1) on the owner → its comm thread drains the pool on publish instead of polling.
 
+### On the S32K358
+
+`boards/s32k358frdm/xcore.h` is the same map, offset for offset and name for name, on that part's
+window: **SRAM_2** (`0x20480000`, 256 KB), which neither core's linker claims. The owner is CM7_0
+(the lockstep pair), the satellite CM7_2, the heartbeat's magic `CM72`. What differs is underneath:
+
+- The satellite is not parked on the clock release as the H755's CM4 is: it does not run at all
+  until the owner starts it (`board_core2_start`, MC_ME), and the owner writes the release first.
+- The doorbell is MSCM's core-to-core interrupt 0 (`board_doorbell_ring`, NVIC interrupt 0 on the
+  core rung), not an HSEM semaphore.
+- The D-cache is off on both cores, as on the H755, so the cells need no cache maintenance.
+- The part has no load/store-exclusive instructions. xioc is plain stores, so the channels are
+  unchanged; `scripts/check_exclusives.sh` holds both images to it.
+
+So far the map's user is `examples/s32k358_dual`, a bare-metal pair written by hand: the heartbeat,
+a wide channel in each direction, a pair cell and the doorbell (bench results in
+[s32k358.md](s32k358.md)). The generated owner and satellite, and with them the three handshakes
+below, come with the port's two-core generation step.
+
 ## Three handshakes
 
 All three exist because **SRAM4 is retained across resets** — a naive shared cell can carry a previous

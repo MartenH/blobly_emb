@@ -53,6 +53,8 @@ sed 's/ORIGIN = 0x00400000/ORIGIN = 0x00401000/' "$tmp/good.ld" >"$tmp/noivt.ld"
 printf '%s\n' 'ENTRY(entry)' 'SECTIONS { .text 0x00400000 : { *(.text*) } .utest 0x1B000000 : { *(.rodata*) } }' >"$tmp/utest.ld"
 # a segment that starts in block 0 and runs past its end, 0x005FFFFF
 printf '%s\n' 'ENTRY(entry)' 'SECTIONS { .text 0x005FFFE0 : { *(.text*) *(.rodata*) } }' >"$tmp/past.ld"
+# the other core's image: block 0's second half, no IVT
+printf '%s\n' 'ENTRY(entry)' 'SECTIONS { .text 0x00480000 : { *(.text*) *(.rodata*) } }' >"$tmp/core2.ld"
 # running in RAM but LOADED in UTEST, as a .data whose load address went wrong
 printf '%s\n' 'ENTRY(entry)' 'SECTIONS { .text 0x00400000 : { *(.text*) } .lma 0x20404000 : AT(0x1B000000) { *(.rodata*) } }' >"$tmp/lma.ld"
 # loaded in block 0 but RUNNING in UTEST: refused in case J-Link loads by run address
@@ -69,6 +71,7 @@ cc_arm utest.elf blob.c utest.ld
 cc_arm past.elf blob.c past.ld
 cc_arm vma.elf blob.c vma.ld
 cc_arm lma.elf blob.c lma.ld
+cc_arm core2.elf blob.c core2.ld
 arm-none-eabi-objcopy -O binary "$tmp/good.elf" "$tmp/good.bin"
 cp -L /bin/sh "$tmp/notarm.elf" # an ELF, not an ARM one
 
@@ -93,6 +96,7 @@ while [ $# -gt 0 ]; do
 	esac
 done
 cp "$cf" "$d/$n.jlink"
+loads=0
 [ "${STUB_HANG:-0}" = 1 ] && exec sleep 30
 echo "SEGGER J-Link Commander V10.10a (stub)"
 # what the real one prints for -ExitOnError 1 (bench, 2026-12-08): a line that is no failure
@@ -150,9 +154,14 @@ while IFS= read -r line; do
 			echo "$out "
 		done
 		;;
-	LoadFile) # flash as the image's load addresses fill it, from 0x00400000
-		cp "$a1" "$d/$n.loaded"
-		arm-none-eabi-objcopy -O binary "$a1" "$d/flash.bin"
+	LoadFile) # flash as the first image's load addresses fill it, from 0x00400000
+		loads=$((loads + 1))
+		if [ "$loads" = 1 ]; then
+			cp "$a1" "$d/$n.loaded"
+			arm-none-eabi-objcopy -O binary "$a1" "$d/flash.bin"
+		else
+			cp "$a1" "$d/$n.loaded$loads"
+		fi
 		echo "Downloading file [$a1]..."
 		case ${STUB_LOAD:-ok} in
 		ok)
@@ -175,6 +184,7 @@ while IFS= read -r line; do
 		echo "Writing ${a2#0x} -> ${a1#0x}"
 		[ "${STUB_W4:-}" = ignore ] || [ "$a1" != 0xE000EDFC ] || printf '%08X\n' $((a2)) >"$d/demcr"
 		;;
+	h) echo "PC = 00480124, CycleCnt = 00000000" ;;
 	g | exit) ;;
 	*)
 		echo "Unknown command"
@@ -255,6 +265,18 @@ if run 0 'a good image flashes' flash "$tmp/good.elf"; then
 	ok 'the sessions are kept: command file and log' \
 		[ "$(find "$tmp/logs" \( -name '*-flash-flash.log' -o -name '*-flash-start.log' \) | wc -l)" = 2 ]
 fi
+if run 0 'two images flash in one session' flash "$tmp/good.elf" "$tmp/core2.elf"; then
+	ok 'two images: still three sessions' [ "$(calls)" = 3 ]
+	ok 'two images: one load session, the image with the IVT first' \
+		[ "$(sed 's|^LoadFile .*/image\.elf$|LoadFile IMG|; s|^LoadFile .*/image2\.elf$|LoadFile IMG2|' "$STUB_DIR/2.jlink")" = "$(printf 'exec SetRestartOnClose = 0\nLoadFile IMG\nLoadFile IMG2\nmem32 0x00400000 40\nmem32 0x40290004 1\nexit')" ]
+	ok 'two images: each loaded byte for byte' cmp -s "$STUB_DIR/2.loaded" "$tmp/good.elf"
+	ok 'two images: the second too' cmp -s "$STUB_DIR/2.loaded2" "$tmp/core2.elf"
+fi
+run 2 'a second image over the first is refused' flash "$tmp/good.elf" "$tmp/marker.elf" \
+	&& ok 'overlap: the probe is not touched' no_probe && ok 'overlap: the error says so' grep -q 'replace part of the first' "$tmp/err"
+run 2 'a second image in UTEST is refused' flash "$tmp/good.elf" "$tmp/utest.elf" && ok 'second in UTEST: the probe is not touched' no_probe
+run 2 'the image without the IVT first is refused' flash "$tmp/core2.elf" "$tmp/good.elf" && ok 'IVT second: the probe is not touched' no_probe
+run 2 'three images are refused' flash "$tmp/good.elf" "$tmp/core2.elf" "$tmp/core2.elf"
 run 2 'an image with nothing at 0x00400000 is refused' flash "$tmp/noivt.elf" \
 	&& ok 'no IVT: the probe is not touched' no_probe && ok 'no IVT: the error says so' grep -q 'IVT' "$tmp/err"
 run 2 'an image whose first word is not the IVT marker is refused' flash "$tmp/marker.elf" \
@@ -341,6 +363,18 @@ run 0 'mem of a zero-padded count' mem 0x20404000 010 \
 	&& ok 'a zero-padded count is decimal: ten words' grep -qx 'mem32 0x20404000 A' "$STUB_DIR/1.jlink"
 run 0 'mem of 08 words' mem 0x20404000 08 && ok 'mem 08 reads eight words' [ "$(wc -l <"$tmp/out")" = 8 ]
 
+# --- connect ---------------------------------------------------------------------------------------
+connect2_args=${connect_args/S32K358_M7_0/S32K358_M7_2}
+if run 0 'connect to CM7_2' --device S32K358_M7_2 connect; then
+	ok 'connect checks the chip through the main core, then connects in full to the core named' \
+		[ "$(calls)" = 2 ] && ok 'connect: the core named' [ "$(args_of 2)" = "$connect2_args" ]
+	ok 'connect halts, reads CPUID, runs, and clears the reset vector catch' \
+		same "$STUB_DIR/2.jlink" "$(printf 'h\nmem32 0xE000ED00 1\ng\nw4 0xE000EDFC 0x01000000\nmem32 0xE000EDFC 1\nmem32 0x40290004 1\nexit')"
+	ok 'connect prints CPUID and the PC' same "$tmp/out" "$(printf 'CPUID 0x411fc272\nPC 0x00480124')"
+fi
+STUB_MIDR1=2D640001 run 1 'no connect on another chip' connect && ok 'wrong chip: only the identity session ran' [ "$(calls)" = 1 ]
+STUB_STOP_AT=h run 1 'a connect that prints no PC is a failure' connect
+
 # --- reset, gdbserver ---------------------------------------------------------------------------
 if run 0 'reset' reset; then
 	ok 'reset checks the chip, then r, g' [ "$(calls)" = 2 ]
@@ -379,6 +413,22 @@ kill "$holder" 2>/dev/null
 wait "$holder" 2>/dev/null
 holder=
 run 0 'the probe is free again once its holder ends' probe
+# a running GDB server holds the lock shared: the other core's server joins it, nothing else does
+(
+	exec 9>>"$lockf"
+	flock -s 9
+	echo '4243 gdbserver (a running server)' >"$lockf"
+	exec sleep 20
+) &
+holder=$!
+for _ in $(seq 100); do grep -q 'a running server' "$lockf" 2>/dev/null && break; sleep 0.1; done
+BLOB_JLINK_LOCK_WAIT=1 run 0 'a second GDB server starts beside a running one' gdbserver --core m7_2 \
+	&& ok 'beside a running server: M7_2 started' [ "$(tr '\n' ' ' <"$STUB_DIR/gdb.args")" = "$gdb2 " ]
+BLOB_JLINK_LOCK_WAIT=1 run 1 'a flash waits for a running GDB server' flash "$tmp/good.elf" \
+	&& ok 'a running server: the probe is not touched' no_probe
+kill "$holder" 2>/dev/null
+wait "$holder" 2>/dev/null
+holder=
 t0=$SECONDS
 STUB_HANG=1 BLOB_JLINK_TIMEOUT=1 run 1 'a JLinkExe that hangs is killed and is a failure' probe \
 	&& ok 'the hung session is killed at its timeout, not when it ends' [ $((SECONDS - t0)) -lt 15 ]

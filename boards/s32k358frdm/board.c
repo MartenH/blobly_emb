@@ -1,7 +1,13 @@
 /* FRDM-A-S32K358 board bring-up, CM7_0 (the lockstep pair checked by CM7_1): register-level, no
  * RTD. reset.S has already run: interrupts masked, SWT_0 disabled, SRAM and TCM ECC initialised,
  * VTOR set. This file raises the core from FIRC 48 MHz to 240 MHz, starts the STM_0 time base, drives
- * the two RGB LEDs and keeps the boot snapshot the bench reads over SWD.
+ * the two RGB LEDs, keeps the boot snapshot the bench reads over SWD and starts the second core.
+ *
+ * TWO CORES, ONE FILE. CM7_0 is the owner: it alone writes MC_ME, MC_CGM, the PLL and STM_0's
+ * control register. CM7_2's image compiles this file with BOARD_SATELLITE (board.mk BOARD_DEFS_SAT),
+ * which leaves out every function that does (the clock, the time base's start, CAN, the core start)
+ * and gives it board_sat_init instead; the time base's read, the LEDs and the doorbell are the same
+ * code on both (THE SECOND CORE, below).
  *
  * THE CLOCK (plan D5 (a)). FXOSC 16 MHz ([ACH] uart.mex:153) / RDIV 2 * MFI 120 = 960 MHz VCO, / ODIV2
  * 2 = 480 MHz, / PHI0 2 = 240 MHz: NXP's FRDM PLL settings with PHI0 /2 for their /3 ([ACH]
@@ -39,6 +45,7 @@
  * reads CPUID 0x411FC272, r1p2 ([ST0]). */
 #define __CM7_REV 0x0102U
 #include "core_cm7.h"
+#include <stddef.h>
 
 /* Where MUX_0 reports the core is: 48 (FIRC at reset) until board_clock_init() has read MUX_0; then
  * 240 on the PLL PHI0 it set up, FIRC's rate (firc_mhz()) on FIRC, and 48 still elsewhere. */
@@ -70,7 +77,9 @@ enum {
 
 /* The boot snapshot (s32k358frdm.h). reset.S stores the first four before Reset_Handler copies
  * .data and zeroes .bss, so they live in .noinit, which neither touches (bare.ld). The rest start
- * as 0xFFFFFFFF, "not read", and board_clock_init() reads them first. */
+ * as 0xFFFFFFFF, "not read", and board_clock_init() reads them first. CM7_0's alone: it has cleared
+ * the reset causes before CM7_2 runs. */
+#ifndef BOARD_SATELLITE
 __attribute__((section(".noinit"))) volatile uint32_t g_boot_des;
 __attribute__((section(".noinit"))) volatile uint32_t g_boot_fes;
 __attribute__((section(".noinit"))) volatile uint32_t g_boot_frec;
@@ -83,6 +92,7 @@ volatile uint32_t g_boot_dcmrof19 = 0xFFFFFFFFu;
 volatile uint32_t g_boot_dcmrof20 = 0xFFFFFFFFu;
 volatile uint32_t g_boot_mvfr0 = 0xFFFFFFFFu;
 volatile uint32_t g_boot_rwsc_before = 0xFFFFFFFFu;
+#endif
 
 /* Every wait polls a peripheral register at most this many times: well past any lock or switch
  * time, and still under a second at FIRC, so a fault is reported rather than hung on. */
@@ -125,6 +135,11 @@ static int wait_bits(volatile const uint32_t *reg, uint32_t mask, uint32_t want)
 static int prtn1_gate(volatile uint32_t *clken, volatile const uint32_t *stat, uint32_t mask, int on) {
 	uint32_t want = on ? mask : 0u;
 	if ((*stat & mask) == want) return 1;
+#ifdef BOARD_SATELLITE
+	/* MC_ME is CM7_0's: it opens what CM7_2 uses before it starts it (board_core2_start) */
+	(void)clken;
+	return 0;
+#else
 	if (on) {
 		*clken |= mask;
 	} else {
@@ -135,12 +150,14 @@ static int prtn1_gate(volatile uint32_t *clken, volatile const uint32_t *stat, u
 	IP_MC_ME->CTL_KEY = MC_ME_KEY;
 	IP_MC_ME->CTL_KEY = MC_ME_INV_KEY;
 	return wait_bits(stat, mask, want);
+#endif
 }
 
 static int prtn1_gate_on(volatile uint32_t *clken, volatile const uint32_t *stat, uint32_t mask) {
 	return prtn1_gate(clken, stat, mask, 1);
 }
 
+#ifndef BOARD_SATELLITE
 /* The boot snapshot's C half, read before board_clock_init() changes anything. A block whose gate
  * is closed is not read (a gated access faults): FCCU's gate has no CLKEN bit at all
  * ([HAL] S32K358_MC_ME.h: COFB3 CLKEN defines REQ96/102/104 only), and SWT_1 and SWT_2 sit in
@@ -344,6 +361,7 @@ void board_clock_init(void) {
 	}
 	SCB_EnableICache();
 }
+#endif /* !BOARD_SATELLITE */
 
 /* THE TIME BASE. Not the DWT: J-Link writes DEMCR 0 when a session ends, so TRCENA is clear, the
  * DWT stops and its registers read 0 to the image until the next connect enables it again; CYCCNT
@@ -359,15 +377,21 @@ void board_clock_init(void) {
  * FXOSC did not come up (its gate closed, or not stable), if FIRC runs at 48 MHz (firc_mhz()): no prescaler makes STM_MHZ of 24 or
  * 3, so then the time base does not start (TIMEBASE_FAULT_FIRC_RATE). That fallback has never run.
  * The STM's prescaler divides by CPS + 1 ([Z] counter_nxp_s32_sys_timer.c:320) to one rate either
- * way, STM_MHZ: a 62.5 ns tick, wrapping every 268 s. FRZ set: the count stops while the core is halted in debug, as CYCCNT does on the H7
- * boards; an attach does not halt the core.
+ * way, STM_MHZ: a 62.5 ns tick, wrapping every 268 s. FRZ set: the count stops while a core is
+ * halted in debug, as CYCCNT does on the H7 boards; an attach does not halt the core. Either core's
+ * halt stops it, for both: DCM_GPR's STM0_DBG_DIS bits (DCMRWD6 for CM7_0, DCMRWD12 for CM7_2) are
+ * cleared here, as they read after reset, so the two cores keep one clock and neither sees the
+ * other time out while a debugger holds it.
  *
  * A time base that does not start is reported, not hung on: g_timebase_fault names the step and
  * g_timebase_fault_reg the register it stopped on, and board_now_us() then reads 0 forever, since
  * a read of STM_0 with its gate closed faults.
  *
- * One core starts it: starting STM_0 zeroes the count every core reads. That is CM7_0, the core
- * this board layer runs on today; a second core (port plan, PR 3) reads STM_0 without starting it. */
+ * One core starts it: starting STM_0 zeroes the count every core reads. That is CM7_0
+ * (board_timebase_init); CM7_2 reads the same counter and never writes it (board_sat_init). Each
+ * core extends the count to 64 bits on its own, from 0: CM7_2 is started within one wrap of the
+ * count's start, so its first read takes in everything since then and the two cores' board_now_us()
+ * share an epoch. */
 #define MUX1_SRC_FIRC 0u
 #define MUX1_SRC_FXOSC 2u
 #define STM_MHZ 16u                     /* the tick; a power of two, so board_now_us() shifts */
@@ -381,6 +405,8 @@ enum {
 	TIMEBASE_FAULT_GATE = 3,    /* STM_0's MC_ME gate never reported running */
 	TIMEBASE_FAULT_FIRC_RATE = 4, /* FIRC needed (FXOSC down, or MUX_1 would not take it) and not at
 	                                 48 MHz (reg: CONFIG_REG_GPR) */
+	TIMEBASE_FAULT_NOT_STARTED = 5, /* CM7_2: STM_0's gate is closed (reg: PRTN1_COFB0_STAT) or CM7_0
+	                                   has not started it (reg: STM_0 CR) */
 };
 
 volatile uint32_t g_timebase_fault;
@@ -398,6 +424,7 @@ static uint32_t timebase_fault(uint32_t code, uint32_t reg) {
 	return 0u;
 }
 
+#ifndef BOARD_SATELLITE
 /* MUX_1's divider to /1: DIV is one bit ([HAL] S32K358_MC_CGM.h:472-480), written, its update
  * waited on, then DE set ([HALC] Clock_Ip_Divider.c:161-200). */
 static int mux1_div1(void) {
@@ -437,12 +464,15 @@ static uint32_t stm_start(void) {
 		stm->CHANNEL[i].CIR = STM_CIR_CIF_MASK; /* write 1 to clear */
 	}
 	stm->CNT = 0u;
+	IP_DCM_GPR->DCMRWD6 &= ~DCM_GPR_DCMRWD6_STM0_DBG_DIS_CM7_0_MASK;
+	IP_DCM_GPR->DCMRWD12 &= ~DCM_GPR_DCMRWD12_STM0_DBG_DIS_CM7_2_MASK;
 	stm->CR = STM_CR_CPS(on_fxosc ? STM_CPS_FXOSC : STM_CPS_FIRC) | STM_CR_FRZ_MASK;
 	stm->CR |= STM_CR_TEN_MASK;
 	g_timebase_src = (cgm->MUX_1_CSS & MC_CGM_MUX_1_CSS_SELSTAT_MASK) >> MC_CGM_MUX_1_CSS_SELSTAT_SHIFT;
 	stm_on = 1u;
 	return 1u;
 }
+#endif /* !BOARD_SATELLITE */
 
 /* The core clock against STM_0: SysTick, a core peripheral the probe leaves alone, counts core
  * cycles ([ARM] CLKSOURCE 1) from one STM_0 edge until CORE_KHZ_WINDOW ticks (1 ms) later, with
@@ -469,11 +499,35 @@ static void core_khz_measure(void) {
 	if (n < WAIT_MAX) g_core_khz = (c0 - c1) & SysTick_LOAD_RELOAD_Msk; /* SysTick counts down */
 }
 
+#ifndef BOARD_SATELLITE
 /* board_timebase_init: STM_0 from 0, then the core clock measured against it. Call once, on CM7_0,
  * after board_clock_init(), which starts FXOSC (on FIRC if it could not). */
 void board_timebase_init(void) {
 	if (stm_start()) core_khz_measure();
 }
+#else
+/* board_sat_init (s32k358frdm.h): what CM7_2 sets up for itself, and nothing a second core shares.
+ * g_cpu_mhz from where MUX_0 reports CORE_CLK is (one clock for every core); the I-cache on, each
+ * core's own (plan D11: D-cache and MPU off); then the time base CM7_0 started is taken as found,
+ * and this core measured against it. */
+void board_sat_init(void) {
+	uint32_t src = (IP_MC_CGM->MUX_0_CSS & MC_CGM_MUX_0_CSS_SELSTAT_MASK) >> MC_CGM_MUX_0_CSS_SELSTAT_SHIFT;
+	if (src == MUX0_SRC_PLL_PHI0) g_cpu_mhz = 240u;
+	else if (src == MUX0_SRC_FIRC) g_cpu_mhz = firc_mhz();
+	SCB_EnableICache();
+	if ((IP_MC_ME->PRTN1_COFB0_STAT & MC_ME_PRTN1_COFB0_STAT_BLOCK29_MASK) == 0u) {
+		timebase_fault(TIMEBASE_FAULT_NOT_STARTED, IP_MC_ME->PRTN1_COFB0_STAT);
+		return;
+	}
+	if ((IP_STM_0->CR & STM_CR_TEN_MASK) == 0u) {
+		timebase_fault(TIMEBASE_FAULT_NOT_STARTED, IP_STM_0->CR);
+		return;
+	}
+	g_timebase_src = (IP_MC_CGM->MUX_1_CSS & MC_CGM_MUX_1_CSS_SELSTAT_MASK) >> MC_CGM_MUX_1_CSS_SELSTAT_SHIFT;
+	stm_on = 1u;
+	core_khz_measure();
+}
+#endif
 
 /* board_now_us: monotonic microseconds since board_timebase_init(), 0 if the time base did not
  * start. The 32-bit STM_0 count is extended to 64 bits by modular deltas, so it must be read at
@@ -520,6 +574,118 @@ void board_led_set(int led, int rgb) {
 	}
 }
 
+/* THE SECOND CORE (plan D10, D16). The IVT boots CM7_0 alone (ivt.S). CM7_0 starts CM7_2 through
+ * MC_ME's partition-0 core 4, the name MC_ME gives it ([HAL] S32K358_MC_ME.h:79-82; cores 0 and 2
+ * there have status registers only): the address of the vector table it takes its stack and entry
+ * from in ADDR, PCONF.CCE, PUPD.CCUPD, the key pair the clock gates take, then STAT.CCS (plan D10;
+ * the bench saw it start, docs/s32k358.md). MSCM numbers CM7_0 as processor 0 and CM7_2 as processor 2:
+ * each reads its own number in CPXNUM (bench, docs/s32k358.md). Processor 1 is CM7_1, the lockstep
+ * checker, which runs no code of its own.
+ *
+ * Before the start, CM7_0 opens what CM7_2 uses and may not open itself (SIUL2's gate, for its
+ * LED): CM7_2 never writes MC_ME (prtn1_gate). A functional reset stops CM7_2 again, so every boot
+ * of CM7_0 starts it. Found running already, it is not started a second time and that is reported
+ * (CORE2_FAULT_RUNNING); CM7_0's boot has by then restarted the time base under it.
+ *
+ * THE DOORBELL. MSCM's interrupt router raises core-to-core interrupt 0 on processor n when
+ * IRCPnIGR0.INT_EN is written, and IRCPnISR0 says which processors raised it, a bit each, write 1
+ * to clear ([HAL] S32K358_MSCM.h:113-136, :602-624). It arrives as NVIC interrupt 0 (INT0_IRQn),
+ * whose slot in the bare table is INT0_IRQHandler below (s32k358frdm.h BOARD_BARE_IRQS). A ring
+ * while the last one is still pending is one interrupt, as with any pending bit: the rings a core
+ * takes match the rings sent to it only when the sender waits for each to be taken. */
+#define MSCM_CP_OWNER 0u /* CM7_0 */
+#define MSCM_CP_SAT 2u   /* CM7_2 */
+#ifdef BOARD_SATELLITE
+#define MSCM_CP_SELF MSCM_CP_SAT
+#define MSCM_CP_PEER MSCM_CP_OWNER
+#else
+#define MSCM_CP_SELF MSCM_CP_OWNER
+#define MSCM_CP_PEER MSCM_CP_SAT
+#endif
+_Static_assert(offsetof(MSCM_Type, IRCP1ISR0) - offsetof(MSCM_Type, IRCP0ISR0) == 8u * sizeof(uint32_t), "IRCPn stride");
+
+volatile uint32_t g_doorbell_rung;
+volatile uint32_t g_doorbell_taken;
+
+/* processor cp's interrupt-0 status and generation registers */
+static volatile uint32_t *ircp_isr0(uint32_t cp) {
+	return &IP_MSCM->IRCP0ISR0 + cp * 8u;
+}
+
+static volatile uint32_t *ircp_igr0(uint32_t cp) {
+	return (volatile uint32_t *)&IP_MSCM->IRCP0IGR0 + cp * 8u;
+}
+
+/* An entry that finds no source raised is not a ring and is not counted: the write that clears
+ * the request can reach the NVIC after the handler has returned, which enters it once more. */
+void INT0_IRQHandler(void) {
+	volatile uint32_t *isr = ircp_isr0(MSCM_CP_SELF);
+	uint32_t src = *isr;
+	if (src == 0u) return;
+	*isr = src;
+	g_doorbell_taken++;
+}
+
+/* board_doorbell_init (s32k358frdm.h): a ring left from before this boot dropped, the interrupt
+ * enabled, and PRIMASK cleared, which reset.S left set: the doorbell is a bare image's one
+ * interrupt. */
+void board_doorbell_init(void) {
+	volatile uint32_t *isr = ircp_isr0(MSCM_CP_SELF);
+	*isr = *isr;
+	NVIC_ClearPendingIRQ(INT0_IRQn);
+	NVIC_EnableIRQ(INT0_IRQn);
+	__asm__ volatile("cpsie i" ::: "memory");
+}
+
+void board_doorbell_ring(void) {
+	g_doorbell_rung++;
+	*ircp_igr0(MSCM_CP_PEER) = MSCM_IRCP0IGR0_INT_EN_MASK;
+}
+
+#ifndef BOARD_SATELLITE
+/* Which step of board_core2_start() did not complete. */
+enum {
+	CORE2_FAULT_RUNNING = 1, /* CM7_2 was running already: left alone (reg: CORE4 STAT) */
+	CORE2_FAULT_SIUL2 = 2,   /* SIUL2's gate did not open (reg: PRTN1_COFB1_STAT) */
+	CORE2_FAULT_UPDATE = 3,  /* PUPD.CCUPD never cleared (reg: CORE4 PUPD) */
+	CORE2_FAULT_START = 4,   /* STAT.CCS never set (reg: CORE4 STAT) */
+};
+
+volatile uint32_t g_core2_fault;
+volatile uint32_t g_core2_fault_reg;
+
+static void core2_fault(uint32_t code, uint32_t reg) {
+	g_core2_fault_reg = reg;
+	g_core2_fault = code;
+}
+
+/* board_core2_start (s32k358frdm.h). */
+void board_core2_start(uint32_t vtor) {
+	MC_ME_Type *const me = IP_MC_ME;
+	if ((me->PRTN0_CORE4_STAT & MC_ME_PRTN0_CORE4_STAT_CCS_MASK) != 0u) {
+		core2_fault(CORE2_FAULT_RUNNING, me->PRTN0_CORE4_STAT);
+		return;
+	}
+	if (!prtn1_gate_on(&me->PRTN1_COFB1_CLKEN, &me->PRTN1_COFB1_STAT, MC_ME_PRTN1_COFB1_CLKEN_REQ42_MASK)) {
+		core2_fault(CORE2_FAULT_SIUL2, me->PRTN1_COFB1_STAT);
+		return;
+	}
+	me->PRTN0_CORE4_ADDR = vtor;
+	me->PRTN0_CORE4_PCONF = MC_ME_PRTN0_CORE4_PCONF_CCE_MASK;
+	me->PRTN0_CORE4_PUPD = MC_ME_PRTN0_CORE4_PUPD_CCUPD_MASK;
+	me->CTL_KEY = MC_ME_KEY;
+	me->CTL_KEY = MC_ME_INV_KEY;
+	if (!wait_bits(&me->PRTN0_CORE4_PUPD, MC_ME_PRTN0_CORE4_PUPD_CCUPD_MASK, 0u)) {
+		core2_fault(CORE2_FAULT_UPDATE, me->PRTN0_CORE4_PUPD);
+		return;
+	}
+	if (!wait_bits(&me->PRTN0_CORE4_STAT, MC_ME_PRTN0_CORE4_STAT_CCS_MASK, MC_ME_PRTN0_CORE4_STAT_CCS_MASK)) {
+		core2_fault(CORE2_FAULT_START, me->PRTN0_CORE4_STAT);
+	}
+}
+#endif /* !BOARD_SATELLITE */
+
+#ifndef BOARD_SATELLITE
 /* THE CAN BUS. FlexCAN0 on J15 through the TJA1043 transceiver, the board's only CAN interface ([UM]
  * §11, Tables 12-13). board_can_clock_pins_init (boards/common/board.h) sets up what sits around the
  * controller, which driver/can/can_flexcan.c configures and drives:
@@ -646,3 +812,4 @@ void board_can_clock_pins_init(void) {
 	siul->MSCR[PAD_CAN0_RX] = SIUL2_MSCR_IBE_MASK;
 	siul->IMCR[IMCR_CAN0_RX] = IMCR_CAN0_RX_PTA6;
 }
+#endif /* !BOARD_SATELLITE */
