@@ -49,6 +49,14 @@
  * uninitialised. Either way the core stops where a debugger finds it (DHCSR S_LOCKUP, or the PC
  * in Default_Handler).
  *
+ * BEHIND A BOOT MANAGER (a [boot] node, boot/boot.mk; bootmap.h). The boot manager's image
+ * (BOARD_BOOT_IMAGE) runs all of the above and then leaves the four captured words at
+ * board_boot_cause (board.c: bootmap.h's BOOT_CAUSE_ADDR), since it has cleared DES and FES. The
+ * application's image (BOARD_BEHIND_BOOT) is entered by the boot manager's jump, not by the boot
+ * ROM: it takes the four words from there in place of step 5, fills its own RAM as after a
+ * functional reset (the boot manager's entry made the fill the cause asked for, and its own use
+ * of that RAM ended at the jump), and clears nothing in step 7.
+ *
  * CM7_2 (BOARD_SATELLITE, board.mk BOARD_DEFS_SAT: its own image, started by CM7_0's
  * board_core2_start) takes steps 1, 4 and 8 only, and fills its own two TCMs every time. MC_ME, the
  * watchdog and the reset causes are CM7_0's, which has read and cleared them before CM7_2 runs: read
@@ -194,6 +202,26 @@ board_reset_entry:
 	ldr r0, =DTCMCR
 	ldr r1, =DTCM_BASE
 	bl tcm_fill64
+#elif defined(BOARD_BEHIND_BOOT)
+	/* 5-7. The causes as the boot manager's entry read them (r4 DES, r5 FES, r6 FREC, r7 SWT_0's
+	 *      CR), then this image's own RAM, then the snapshot */
+	ldr r0, =board_boot_cause
+	ldr r0, [r0]
+	ldr r4, [r0]
+	ldr r5, [r0, #4]
+	ldr r6, [r0, #8]
+	ldr r7, [r0, #12]
+	ldr r0, =__ecc_partial_start
+	ldr r1, =__ecc_partial_end
+	bl ecc_fill64
+	ldr r0, =g_boot_des
+	str r4, [r0]
+	ldr r0, =g_boot_fes
+	str r5, [r0]
+	ldr r0, =g_boot_frec
+	str r6, [r0]
+	ldr r0, =g_boot_swt0_cr
+	str r7, [r0]
 #else
 	/* 5. Reset causes: r4 DES, r5 FES, r6 FREC */
 	ldr r0, =MC_RGM_BASE
@@ -235,6 +263,15 @@ board_reset_entry:
 	ldr r0, =MC_RGM_BASE
 	str r4, [r0, #MC_RGM_DES]
 	str r5, [r0, #MC_RGM_FES]
+#ifdef BOARD_BOOT_IMAGE
+	/* the boot manager: the same four words left for the application's entry */
+	ldr r0, =board_boot_cause
+	ldr r0, [r0]
+	str r4, [r0]
+	str r5, [r0, #4]
+	str r6, [r0, #8]
+	str r7, [r0, #12]
+#endif
 #endif
 
 	/* 8. Stack and vectors from this image, whatever the boot ROM or a debugger left */

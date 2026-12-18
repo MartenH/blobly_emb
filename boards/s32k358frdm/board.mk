@@ -83,6 +83,13 @@ BOARD_XCORE_SAT       = $(BOARD_COMMON)/xcore_sat.c
 # journal's two halves; flash_c40.c refuses every address outside them)
 BOARD_FLASH           = $(BOARD_DIR)/flash_c40.c
 
+# a [boot] node (boot/boot.mk, bootmap.h): the boot manager's image leaves the reset causes for the
+# application's (reset.S), whose image carries no IVT and takes them from there; and the board's
+# own diagnostic seam in the boot manager, as in the application
+BOARD_BOOT_DEFS        = -DBOARD_BOOT_IMAGE
+BOARD_BEHIND_BOOT_DEFS = -DBOARD_BEHIND_BOOT
+BOARD_DIAG             = $(BOARD_DIR)/diag_board.c
+
 # scripts/jlink.sh: the device it connects as (CM7_0, the core that boots; CM7_2 is attached to as
 # JLINK_DEVICE_SAT), and the flash range an image may load into
 JLINK_DEVICE      = S32K358_M7_0

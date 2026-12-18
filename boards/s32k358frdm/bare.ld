@@ -18,7 +18,8 @@ ENTRY(board_reset_entry)
 
 MEMORY
 {
-    FLASH (rx)  : ORIGIN = 0x00400000, LENGTH = 512K
+    /* the boot manager (boot/boot.mk) passes bootmap.h's BOOT_SIZE, so it cannot outgrow its region */
+    FLASH (rx)  : ORIGIN = 0x00400000, LENGTH = DEFINED(__flash_len__) ? __flash_len__ : 512K
     RAM   (rwx) : ORIGIN = 0x20404000, LENGTH = 240K
 }
 

@@ -12,7 +12,10 @@ ENTRY(board_reset_entry)
 
 MEMORY
 {
-  FLASH (rx)  : ORIGIN = 0x00400000, LENGTH = 512K
+  /* a [boot] node's application (boot/boot.mk) is linked into its slot: the vector table at
+   * bootmap.h's APP_VECTORS, no IVT (ivt.S) */
+  FLASH (rx)  : ORIGIN = DEFINED(__flash_base__) ? __flash_base__ : 0x00400000,
+                LENGTH = DEFINED(__flash_len__)  ? __flash_len__  : 512K
   RAM   (rwx) : ORIGIN = 0x20404000, LENGTH = 240K
 }
 
@@ -161,8 +164,8 @@ SECTIONS
 /* reset.S's name for the initial stack pointer */
 _estack = __stack_end__;
 
-ASSERT(ADDR(.ivt) == 0x00400000, "threadx.ld: the IVT must sit at 0x00400000, where SBAF looks")
-ASSERT(SIZEOF(.ivt) == 256, "threadx.ld: the IVT is 256 bytes")
+ASSERT(SIZEOF(.ivt) == 0 || ADDR(.ivt) == 0x00400000, "threadx.ld: the IVT must sit at 0x00400000, where SBAF looks")
+ASSERT(SIZEOF(.ivt) == (DEFINED(__flash_base__) ? 0 : 256), "threadx.ld: the IVT is 256 bytes, and absent from an image linked into a boot manager's slot")
 ASSERT(__vector_table % 1024 == 0, "threadx.ld: VTOR needs the vector table 1 KB aligned")
 ASSERT(__ecc_partial_start % 8 == 0 && __ecc_partial_end % 8 == 0, "threadx.ld: the ECC init stores 8 bytes at a time")
 ASSERT(__RAM_segment_used_end__ <= __ecc_partial_end, "threadx.ld: the image's RAM must lie inside what a functional reset's ECC init covers")

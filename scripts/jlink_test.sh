@@ -72,6 +72,8 @@ cc_arm past.elf blob.c past.ld
 cc_arm vma.elf blob.c vma.ld
 cc_arm lma.elf blob.c lma.ld
 cc_arm core2.elf blob.c core2.ld
+printf '%s\n' 'ENTRY(entry)' 'SECTIONS { .text 0x00420000 : { *(.text*) *(.rodata*) } }' >"$tmp/slot.ld"
+cc_arm slot.elf blob.c slot.ld
 arm-none-eabi-objcopy -O binary "$tmp/good.elf" "$tmp/good.bin"
 cp -L /bin/sh "$tmp/notarm.elf" # an ELF, not an ARM one
 
@@ -272,11 +274,18 @@ if run 0 'two images flash in one session' flash "$tmp/good.elf" "$tmp/core2.elf
 	ok 'two images: each loaded byte for byte' cmp -s "$STUB_DIR/2.loaded" "$tmp/good.elf"
 	ok 'two images: the second too' cmp -s "$STUB_DIR/2.loaded2" "$tmp/core2.elf"
 fi
+if run 0 'three images flash in one session' flash "$tmp/good.elf" "$tmp/core2.elf" "$tmp/slot.elf"; then
+	ok 'three images: one load session, in the order given' \
+		[ "$(sed -n 's|^LoadFile .*/\(image[0-9]*\)\.elf$|\1|p' "$STUB_DIR/2.jlink" | tr '\n' ' ')" = 'image image2 image3 ' ]
+	ok 'three images: the third loaded byte for byte' cmp -s "$STUB_DIR/2.loaded3" "$tmp/slot.elf"
+fi
 run 2 'a second image over the first is refused' flash "$tmp/good.elf" "$tmp/marker.elf" \
-	&& ok 'overlap: the probe is not touched' no_probe && ok 'overlap: the error says so' grep -q 'replace part of the first' "$tmp/err"
+	&& ok 'overlap: the probe is not touched' no_probe && ok 'overlap: the error says so' grep -q 'replace part of the image before it' "$tmp/err"
+run 2 'a third image over the second is refused' flash "$tmp/good.elf" "$tmp/core2.elf" "$tmp/core2.elf" \
+	&& ok 'third over second: the probe is not touched' no_probe
 run 2 'a second image in UTEST is refused' flash "$tmp/good.elf" "$tmp/utest.elf" && ok 'second in UTEST: the probe is not touched' no_probe
 run 2 'the image without the IVT first is refused' flash "$tmp/core2.elf" "$tmp/good.elf" && ok 'IVT second: the probe is not touched' no_probe
-run 2 'three images are refused' flash "$tmp/good.elf" "$tmp/core2.elf" "$tmp/core2.elf"
+run 2 'five images are refused' flash "$tmp/good.elf" "$tmp/core2.elf" "$tmp/slot.elf" "$tmp/core2.elf" "$tmp/core2.elf"
 run 2 'an image with nothing at 0x00400000 is refused' flash "$tmp/noivt.elf" \
 	&& ok 'no IVT: the probe is not touched' no_probe && ok 'no IVT: the error says so' grep -q 'IVT' "$tmp/err"
 run 2 'an image whose first word is not the IVT marker is refused' flash "$tmp/marker.elf" \

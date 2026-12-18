@@ -142,17 +142,25 @@ The boot manager is **one program** — `boot/target/main.v` with its C half
 
 | what | from | how |
 |---|---|---|
-| flash layout, cells | the board's `bootmap.h` (`boards/h755zi`, `h735dk`, `h723`) | C macros; `scripts/boot_layout.sh` reads the same header for make (the boot's link limit, the app's link at `APP_VECTORS`, the flash addresses) |
+| flash layout, cells | the board's `bootmap.h` (`boards/h755zi`, `h735dk`, `h723`, `s32k358frdm`) | C macros; `scripts/boot_layout.sh` reads the same header for make (the boot's link limit, the app's link at `APP_VECTORS`, the flash addresses) |
 | flash driver | the board's `BOARD_FLASH` (board.mk) | `boards/h755zi/flash.c` (dual bank); `boards/common/flash_h72x.c` for the single-bank H723 and H735 |
 | bus, ids and their format, flow control, frame format and length | the node's `[isotp]` and its bus | `gen/boot_gen.h` (loom2v): the comm thread's FDCAN index, its `fd`, `rx_id`/`tx_id` (`BOOT_RX_ID`/`BOOT_TX_ID`; normal fixed addressing's derived ids on such a node), whether they are 29-bit (`BOOT_EXT`: `[isotp] ext` or normal fixed addressing — a tester reaches the bootloader on the ids, and in the format, it used for the application), `bs`/`stmin`, `tx_dl` (`BOOT_TX_DL`: the frame length it answers with, above 8 only with `BOOT_CAN_FD`); the link takes the flow control and frame length through `boot.LinkCfg` (`boot/link.v`), every field required, so the image cannot leave one out |
 | keys | the node's `[boot]` `image_key` / `session_key` (public, 64 hex; required — no silent default) | `gen/boot_gen.h` |
-| 0x29 challenge | the board's TRNG | `diag_board.c`'s `diag_sa_init`/`diag_sa_seed`, the RNG driver the application's 0x27 uses |
+| 0x29 challenge | the board's TRNG | `diag_board.c`'s `diag_sa_init`/`diag_sa_seed`, the RNG driver the application's 0x27 uses (the board's own file where it has one: board.mk `BOARD_DIAG`) |
+| what one image of the two is built with | the board's `BOARD_BOOT_DEFS` / `BOARD_BEHIND_BOOT_DEFS` (board.mk; empty on the STM32 boards) | `boot/boot.mk` adds the first to the boot manager's flags and the second to the application's |
+| how it is flashed | `boot-flash` | st-flash; on a board with a J-Link (`JLINK_DEVICE`), `scripts/jlink.sh flash` with the boot manager's ELF and the factory image wrapped as one |
 
 Its serve loop is not its own either: the transport side — frame intake at the length a frame
 arrived, judged against its PCI by the link, a request dropped while an answer is in flight, the answer pumped with a refused frame
 aborting it (and its reset), S3 held while an exchange is in flight, the wire drain before a reset —
 is `comm/diag/step.v`, the one the application's `Connection` uses; the boot runs it whole
 (`diag.serve_step`) and keeps only the decision, the flash ops and the stay-window.
+
+**The FRDM-A-S32K358** runs it as far as the chain and the handoff: the boot manager starts the
+application, stays without one or on a request, and returns on tester silence. It cannot program
+yet (its flash driver writes data flash only) and has no challenge source, so it refuses 0x29;
+[s32k358.md](s32k358.md), "PR 8", has the layout, what its reset entry does for two images, and
+the bench.
 
 So a tester addresses the application and then its bootloader **identically**: same bus, same
 ids, and on zone_a's CAN-FD edge bus the same FD frames at the node's TX_DL (64, its `[isotp] tx_dl`;

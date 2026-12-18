@@ -165,6 +165,13 @@ fn C.diag_sys_reset()
 fn diag_now_us() u64 { // the clock comm/diag wire_drain bounds by
 	return C.board_now_us()
 }
+fn C.boot_handoff_request(int)
+fn C.boot_handoff_ok() int
+fn C.boot_image_version() u32
+
+fn boot_handoff_ok_v() bool {
+	return C.boot_handoff_ok() != 0
+}
 
 fn shell_nm_cmd(args &u8, args_len int, now u64, mut rsp shell.Rsp) {
 	if args_len >= 3 && unsafe { args[0] } == `r` && unsafe { args[1] } == `e` {
@@ -325,6 +332,7 @@ fn comm_thread_entry(_ u32) {
 	mut shell_txf := can.Frame{}
 	g_diag.init(u32(0x7c0), u32(0x7c8), u32(0x7df), 0, 0, &g_diag_req[0], &g_diag_resp[0], 520)
 	g_diag.server.no_programming = true // programming is the bootloader's
+	g_diag.server.boot_handoff = true // [boot]: 0x10 02 hands the ECU to its bootloader
 	g_diag.server.serves_reset = true // the owner performs reset_req once answered
 	g_diag.server.serves_comm_control = true // and gates its frames on 0x28
 	g_diag.server.single_network = true // 0x28 "all networks" = this one
@@ -373,6 +381,17 @@ fn comm_thread_entry(_ u32) {
 	g_diag.server.ndid = 2
 	g_diag.owner_resets = true // the comm thread restarts the MCU (diag_target_reset)
 	mut diag_reset_tries := 0 // passes a failed NvM flush has held a due reset
+	g_diag.server.handoff_ok = boot_handoff_ok_v
+	boot_ver := C.boot_image_version()
+	g_diag.server.dids[2] = uds.Did{
+		id:  u16(0xf195) // the running image's sw_version ([boot])
+		len: 4
+	}
+	g_diag.server.dids[2].data[0] = u8(boot_ver >> 24)
+	g_diag.server.dids[2].data[1] = u8(boot_ver >> 16)
+	g_diag.server.dids[2].data[2] = u8(boot_ver >> 8)
+	g_diag.server.dids[2].data[3] = u8(boot_ver)
+	g_diag.server.ndid = 3
 	mut st := &g_crx
 	g_sh.register('nm', 'NM state; nm req|rel', shell_nm_cmd)
 	g_sh.register('stat', 'per-handler us: last, max, mean, count', shell_stat_cmd)
@@ -484,6 +503,9 @@ fn comm_thread_entry(_ u32) {
 			if nvm_flush(t1, true) != 0 && diag_reset_tries < 20 {
 				diag_reset_tries++
 				continue
+			}
+			if g_diag.reset_due() == uds.reset_into_boot {
+				C.boot_handoff_request(if g_diag.reset_asked_remotely() { 1 } else { 0 })
 			}
 			C.diag_sys_reset()
 		}

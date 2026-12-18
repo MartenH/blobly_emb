@@ -80,6 +80,15 @@ enum {
  * as 0xFFFFFFFF, "not read", and board_clock_init() reads them first. CM7_0's alone: it has cleared
  * the reset causes before CM7_2 runs. */
 #ifndef BOARD_SATELLITE
+#if defined(BOARD_BOOT_IMAGE) || defined(BOARD_BEHIND_BOOT)
+#include "bootmap.h"
+/* where the boot manager's reset entry leaves the four words below for the application's
+ * (reset.S, which cannot include bootmap.h): in flash, so it reads before any RAM is initialised */
+const uint32_t board_boot_cause = BOOT_CAUSE_ADDR;
+#include "xcore.h"
+_Static_assert(BOOT_CAUSE_ADDR >= XCORE_OW_BASE + 0x1000u && BOOTCELL_INFO_ADDR + 8u <= XCORE_BASE + XCORE_SIZE,
+               "bootmap.h's cells lie in SRAM_2 past what xcore.h lays out");
+#endif
 __attribute__((section(".noinit"))) volatile uint32_t g_boot_des;
 __attribute__((section(".noinit"))) volatile uint32_t g_boot_fes;
 __attribute__((section(".noinit"))) volatile uint32_t g_boot_frec;
@@ -368,6 +377,11 @@ void board_clock_init(void) {
 	}
 	SCB_EnableICache();
 	if (g_clock_fault == 0u) IP_MC_RGM->FRET = IP_MC_RGM->FRET;
+#ifdef BOARD_BOOT_IMAGE
+	/* the boot manager's serve loop times its sessions by board_now_us(), and the portable program
+	 * (boot/target/main.v) brings up the clocks by this call alone */
+	board_timebase_init();
+#endif
 }
 #endif /* !BOARD_SATELLITE */
 
