@@ -2,7 +2,7 @@
  *
  * SRAM_2 is reachable from CM7_0 (the owner) and CM7_2 (the satellite) and UNCACHED on both by
  * policy (D-caches off, plan D11), so plain volatile accesses are coherent. Neither image's linker
- * script claims it (bare.ld, bare_cm7_2.ld): the layout is this header, included by both images.
+ * script claims it (threadx.ld, threadx_cm7_2.ld): the layout is this header, included by both images.
  * The cells keep the offsets boards/h755zi/xcore.h gives them in its window, and the names, so the
  * code written against that header reads this one; what each cell is for, and why each handshake
  * has the shape it has, is stated there and in docs/xcore.md, once. The first 64 KB are laid out;
@@ -163,7 +163,7 @@ static inline uint32_t xcore_ow_ack(uint32_t v) {
 #endif
 
 /* the functions over this map, shared by every two-core board: boards/common/xcore_owner.c and
- * xcore_sat.c */
+ * xcore_sat.c (board.mk BOARD_XCORE_OWNER / BOARD_XCORE_SAT) */
 #include "xcore_api.h"
 
 #endif

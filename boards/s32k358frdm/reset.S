@@ -53,7 +53,7 @@
  * board_core2_start) takes steps 1, 4 and 8 only, and fills its own two TCMs every time. MC_ME, the
  * watchdog and the reset causes are CM7_0's, which has read and cleared them before CM7_2 runs: read
  * here, DES and FES would both be 0 and name the fill that wipes CM7_0's RAM under it. Its SRAM
- * (bare_cm7_2.ld) needs no fill of its own: CM7_0's destructive-reset fill covered all of SRAM, and
+ * (threadx_cm7_2.ld) needs no fill of its own: CM7_0's destructive-reset fill covered all of SRAM, and
  * a functional reset keeps it.
  *
  * [HAL] hal_nxp@76ba66a6 s32/drivers/s32k3/BaseNXP/header (BSD-3-Clause): the addresses below,

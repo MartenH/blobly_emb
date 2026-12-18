@@ -1,0 +1,105 @@
+module app
+
+import ports
+
+// The FBs that cross the cores. XcoreCheck runs on CM7_0 with the FBs in fbs.v; SatLoad, SatChurn
+// and SatCheck run on CM7_2 (ecu.toml partition "sat", the image ../s32k358_cm7_2_app). One app
+// module for the node: an FB moves between the cores by its thread line.
+//
+// Between them they check both directions of the cross-core channels with values that say when
+// they were mixed from two publishes, and put the verdict on CAN (XcoreFrame) and in the shared
+// window, where bench_test.sh reads it over SWD.
+
+// what SatChurn multiplies its count by, and XcoreCheck checks against
+const stress_k = u32(2654435761)
+
+// XcoreCheck takes CM7_2's SatStress every millisecond: a value whose chk is not k * stress_k was
+// torn, one whose k is below the last was older than the one before. It publishes OwnBeat back
+// down: its own count and that count's complement, for SatCheck's check of this direction, and
+// what it has counted.
+pub struct XcoreCheck {
+pub mut:
+	seq      u32
+	last_k   u32
+	up_reads u32 // SatStress values taken, each counted once
+	up_bad   u32 // of the reads, torn or older than the one before
+}
+
+pub fn (mut x XcoreCheck) on_1ms(inp ports.XcoreCheckIn, mut out ports.XcoreCheckOut) {
+	k := inp.sat_stress.k
+	if inp.sat_stress.chk != k * stress_k || k < x.last_k {
+		x.up_bad++
+	} else if k != x.last_k {
+		x.up_reads++
+		x.last_k = k
+	}
+	x.seq++
+	out.own_beat.seq = x.seq
+	out.own_beat.inv = ~x.seq
+	out.own_beat.up_reads = x.up_reads
+	out.own_beat.up_bad = x.up_bad
+}
+
+// SatLoad is CM7_2's steady work: an LCG window every 10 ms (about 1 ms of it, a tenth of the
+// core), its count and accumulator published as SatCount, which CM7_0 sends on CAN.
+pub struct SatLoad {
+pub mut:
+	acc u32 = 1
+	n   u32
+}
+
+pub fn (mut l SatLoad) on_10ms(inp ports.SatLoadIn, mut out ports.SatLoadOut) {
+	mut a := l.acc
+	for _ in 0 .. 80_000 {
+		a = a * 1664525 + 1013904223
+	}
+	l.acc = a
+	l.n++
+	out.sat_count.n = l.n
+	out.sat_count.acc = a
+}
+
+// SatChurn publishes SatStress every 2 ms after a run of 0 to about 0.5 ms that differs every
+// time, so the instant of the publish, and of SatCheck's read after it, moves against CM7_0's
+// tick: the two cores' ticks come from one clock and would otherwise keep one phase.
+pub struct SatChurn {
+pub mut:
+	acc u32 = 1
+	k   u32
+}
+
+pub fn (mut c SatChurn) on_2ms(inp ports.SatChurnIn, mut out ports.SatChurnOut) {
+	mut a := c.acc
+	spin := (a >> 16) % 40_000
+	for _ in 0 .. spin {
+		a = a * 1664525 + 1013904223
+	}
+	c.acc = a * 1664525 + 1013904223
+	c.k++
+	out.sat_stress.k = c.k
+	out.sat_stress.chk = c.k * stress_k
+}
+
+// SatCheck takes CM7_0's OwnBeat every millisecond: a value whose inv is not ~seq was torn, one
+// whose seq is below the last was older than the one before. XcoreBad is the node's verdict: bad
+// counts those and what XcoreCheck counted in the other direction, seen is the newest seq taken.
+pub struct SatCheck {
+pub mut:
+	last   u32
+	bad    u32 // OwnBeat values torn or older than the one before
+	up_bad u32 // XcoreCheck's count, from the newest OwnBeat
+}
+
+pub fn (mut s SatCheck) on_1ms(inp ports.SatCheckIn, mut out ports.SatCheckOut) {
+	b := inp.own_beat
+	if b.seq == 0 && b.inv == 0 {
+		// nothing published yet: the port's default
+	} else if b.inv != ~b.seq || b.seq < s.last {
+		s.bad++
+	} else {
+		s.last = b.seq
+		s.up_bad = b.up_bad
+	}
+	out.xcore_bad.bad = s.bad + s.up_bad
+	out.xcore_bad.seen = s.last
+}

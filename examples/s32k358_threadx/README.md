@@ -1,9 +1,14 @@
-# s32k358_threadx — a generated ThreadX image on the FRDM-A-S32K358
+# s32k358_threadx — a generated ThreadX node on the FRDM-A-S32K358's two cores
 
-The S32K358's first RTOS image (port plan, PR 4): `loom2v`'s ThreadX target on CM7_0 at 240 MHz,
-with the comm thread on FlexCAN0. It is examples/s32k358_app's three function blocks on a thread of
-their own, plus what the bare-metal target cannot carry: a diagnostic server over ISO-TP, the shell,
-and a trace of every thread switch and interrupt.
+`loom2v`'s ThreadX target on the S32K358, both software cores at 240 MHz, from one `ecu.toml`. This
+directory is the **owner** image, CM7_0's (the lockstep pair): examples/s32k358_app's three function
+blocks on a thread of their own, the comm thread on FlexCAN0, and what the bare-metal target cannot
+carry: a diagnostic server over ISO-TP, the shell, and a trace of every thread switch and interrupt.
+The partition `sat` of the same `ecu.toml` is the **satellite** image, CM7_2's, generated into
+[`../s32k358_cm7_2_app`](../s32k358_cm7_2_app/). CM7_0 starts CM7_2, sends its signals on CAN, and
+the two cores check what each other publishes. Neither image has cross-core code of its own: the
+generated code calls `boards/common/xcore_owner.c` and `xcore_sat.c`, and the board supplies the
+release (`boards/s32k358frdm/xcore_release.c`).
 
 ```
 ecu.toml ──loom2v [target] threadx──▶ gen/ ports/ sig/ ─┐
@@ -16,16 +21,30 @@ driver/can (-DBLOB_CAN_FLEXCAN) + ThreadX (ports/cortex_m7/gnu) ─────�
 
 ## What it does
 
-| thread | priority | what |
+| core | thread | priority | what |
+|---|---|---|---|
+| CM7_0 | `comm` | 1 | owns FlexCAN0: woken by its Rx interrupt, it drains the FIFO into the diagnostic server, the shell and the trace module, and sends what they, the telemetry and CM7_2's signals produce |
+| CM7_0 | `app_main` | 10 | the Loom with Governor (100 ms), Load (1 ms), Heartbeat (100 ms) and XcoreCheck (1 ms) |
+| CM7_2 | `sat_main` | 11 | the Loom with SatLoad (10 ms), SatChurn (2 ms) and SatCheck (1 ms) |
+
+Across the cores (`app/xcore_fbs.v`), every signal a checked pair, so a torn read shows:
+
+| signal | from, to | what |
 |---|---|---|
-| `comm` | 1 | owns FlexCAN0: woken by its Rx interrupt, it drains the FIFO into the diagnostic server, the shell and the trace module, and sends what they and the telemetry produce |
-| `app_main` | 10 | the Loom with the three FBs: Governor (100 ms), Load (1 ms), Heartbeat (100 ms) |
+| `SatCount` {n, acc} | CM7_2 to CAN (`0x201`) | SatLoad's count and accumulator, each 10 ms |
+| `SatStress` {k, chk} | CM7_2 to CM7_0 | SatChurn's counter and `k * 2654435761`; XcoreCheck counts a read whose two fields disagree |
+| `OwnBeat` {seq, inv, up_reads, up_bad} | CM7_0 to CM7_2 | XcoreCheck's counter, its complement and its tally of `SatStress`; SatCheck counts a read whose `inv` is not `~seq` |
+| `XcoreBad` {bad, seen} | CM7_2 to CAN (`0x202`) | both directions' bad reads summed, and how many SatCheck judged |
+
+SatChurn also spins for a varying part of a millisecond, so the instant each core publishes moves
+against the other core's tick: both ticks come from one clock and would otherwise stay in step.
 
 On FlexCAN0 (J15), classic at 500 kbit/s:
 
 | id | what |
 |---|---|
 | `0x7E0`, `0x7E1` | CpuLoad and LoadDetail, once a second |
+| `0x201`, `0x202` | SatLoadFrame and XcoreFrame, CM7_2's two signals, every 100 ms |
 | `0x7C0` / `0x7C8` (functional `0x7DF`) | the diagnostic server: 0x10, 0x22 (`0xF190`, `0xF189`), 0x3E and 0x11 |
 | `0x7F0` in, `0x7F1` out, `0x7F2` flow control | the shell (`help`, `ps`, `uptime`, `bmc`, `stat`) |
 | `0x7EC`..`0x7EF` | the trace module: command, response, records, dump flow control |
@@ -38,18 +57,20 @@ and this board has no flash driver yet, so the description gates nothing and the
 (`boards/s32k358frdm/diag_board.c`, [docs/s32k358.md](../../docs/s32k358.md)). The next boot's
 snapshot names it: MC_RGM FES reads SW_FUNC.
 
-`gen/`, `ports/` and `sig/` are generated; never edit them. Only `app/*.v` and `main.v` are this
-example's.
+`gen/`, `ports/` and `sig/` are generated, here and in `../s32k358_cm7_2_app`; never edit them. Only
+`app/*.v` and the two `main.v` are the example's.
 
 ## Layout
 
 | file | what |
 |---|---|
-| `ecu.toml` | the source of truth: partition and thread, FBs, `[telemetry]`, `[trace]`, `[shell]`, `[isotp]`, the DIDs, `[target] kind = "threadx"` |
-| `bus.dbc` | the telemetry frames |
+| `ecu.toml` | the source of truth: both partitions and their threads, FBs, signals, `[telemetry]`, `[trace]`, `[shell]`, `[isotp]`, the DIDs, `[target] kind = "threadx"` |
+| `bus.dbc` | the telemetry frames and CM7_2's two |
 | `app/fbs.v` | the three pure FBs (s32k358_app's) |
+| `app/xcore_fbs.v` | the four FBs that cross the cores, both cores' (the satellite compiles this directory's `app/`) |
 | `main.v` | clock, time base and FlexCAN0's clock and pins, then `gen.boot()` |
-| `bench_test.sh` | the on-silicon check over SWD |
+| `../s32k358_cm7_2_app/` | CM7_2's image: its `main.v` (`gen.boot()`), its Makefile, and its generated `gen/`, `ports/`, `sig/` |
+| `bench_test.sh` | the on-silicon check of both images over SWD |
 | `test/bus_bench.sh` | the bus checks through blobly_net: `test/diag.lua`, then the trace tool |
 | `test/s32k358_threadx.blobnet` | the J15 bus as a blobly_net project |
 | `gen/` `ports/` `sig/` | generated by `loom2v` |
@@ -58,17 +79,22 @@ example's.
 
 ```sh
 make -C ../.. deps          # the S32K358 headers and ThreadX into third_party/ (once)
-make                        # generate + transpile + cross-compile -> build/app.elf
-make flash                  # scripts/jlink.sh flash (BLOB_S32K358_SERIAL names the probe)
+make                        # generate (both images' code) + transpile + cross-compile -> build/app.elf
+make -C ../s32k358_cm7_2_app   # CM7_2's image -> its build/app.elf
+make flash                  # builds CM7_2's too, then scripts/jlink.sh flash with both ELFs, one session
 BLOB_S32K358_SERIAL=<S/N> ./bench_test.sh --flash              # flash + the checks over SWD
 BLOB_S32K358_SERIAL=<S/N> LOOPBACK=1 ./bench_test.sh --flash   # the same, with FlexCAN0 in loopback
 ```
 
-`bench_test.sh` needs no bus. It reads the running image through jlink.sh's attach: the boot (240 MHz
-on the PLL, STM_0 on the crystal), the three threads, the ThreadX tick against host time, the trace
-ring and the core's load, and that FlexCAN0's Rx interrupt is armed. Then it has the image reset the
-chip three times through its own `diag_sys_reset` (set as the PC through a GDB server, so it needs
-`gdb-multiarch` and `JLinkGDBServerCLExe`) and reads each boot's snapshot.
+`bench_test.sh` needs no bus. It reads both running images through jlink.sh's attach, CM7_2's
+memory through CM7_0's access port: the boot (240 MHz on the PLL, STM_0 on the crystal, CM7_2
+started), each kernel's threads, tick against host time, trace ring and load, and that FlexCAN0's Rx
+interrupt is armed. Then the two cores: the layout handshake, the lifecycle command acknowledged
+under this boot's owner nonce, `SatCount` at its rate, and both checks' tallies advancing with no
+bad read (`WINDOW_S` seconds, 20 by default). Then it has the image reset the chip `RESETS` times
+(3) through its own `diag_sys_reset` (set as the PC through a GDB server, so it needs
+`gdb-multiarch` and `JLinkGDBServerCLExe`), and after each reads the boot's snapshot and that the
+cores joined again with nothing torn; last, the same after `jlink.sh reset`.
 
 **`LOOPBACK=1`** builds the image with FlexCAN0 hearing its own frames inside the chip
 (`-DBLOB_FLEXCAN_LOOPBACK`, `driver/can/can_flexcan.c`), for a bench with nothing wired to J15: the
@@ -83,9 +109,9 @@ The bus checks need J15 wired to a CAN adapter blobly_net opens, terminated at b
 BLOB_S32K358_CAN=cansub:e5a16adf/3 test/bus_bench.sh
 ```
 
-It runs `test/diag.lua` (the CpuLoad cadence, 0x3E, 0x10, the two DIDs, 0x27 refused, the shell,
-and 0x11 followed by the image answering again), then blobly_net's `cmd/trace_dump` (op_ident and a
-dump).
+It runs `test/diag.lua` (the CpuLoad cadence, CM7_2's two frames with `XcoreBad` 0, 0x3E, 0x10, the
+two DIDs, 0x27 refused, the shell, and 0x11 followed by both images answering again), then
+blobly_net's `cmd/trace_dump` (op_ident and a dump).
 
 ## Board specifics
 
@@ -99,5 +125,8 @@ dump).
   (`boards/s32k358frdm/comm_glue_flexcan.c`).
 - **`board_clock_require()`**: an image that takes its tick from the core clock stops with the red
   LED on if the PLL did not come up, rather than run its kernel five times slow on FIRC.
-- **CM7_2 is not started.** This image runs on CM7_0 only; the generated two-core image is the next
-  PR of the port.
+- **CM7_2** runs from its own half megabyte of flash (0x00480000) and SRAM_1, started by this image
+  once the clock is up and the shared window's release is written; it takes CM7_0's clock and time
+  base and touches neither the clock tree nor MC_ME. A functional reset stops it, so every boot
+  starts it again. Debug it with `make -C ../s32k358_cm7_2_app gdbserver` (its own access port,
+  localhost:2341) beside this image's.

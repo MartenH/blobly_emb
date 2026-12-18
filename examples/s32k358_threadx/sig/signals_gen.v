@@ -10,3 +10,29 @@ pub struct Workload {
 pub mut:
 	v u32
 }
+
+pub struct SatCount {
+pub mut:
+	n u32
+	acc u32
+}
+
+pub struct SatStress {
+pub mut:
+	k u32
+	chk u32
+}
+
+pub struct OwnBeat {
+pub mut:
+	seq u32
+	inv u32
+	up_reads u32
+	up_bad u32
+}
+
+pub struct XcoreBad {
+pub mut:
+	bad u32
+	seen u32
+}

@@ -3,12 +3,18 @@
 0,app,0,Governor,on_100ms,100000,app_main
 1,app,0,Load,on_1ms,1000,app_main
 2,app,0,Heartbeat,on_100ms,100000,app_main
+3,app,0,XcoreCheck,on_1ms,1000,app_main
+4,sat,1,SatLoad,on_10ms,10000,sat_main
+5,sat,1,SatChurn,on_2ms,2000,sat_main
+6,sat,1,SatCheck,on_1ms,1000,sat_main
 # threads: thread,id,name,core,prio  (id 0 reserved = idle; prio - = no RTOS prio)
 thread,1,comm,0,1
 thread,2,app_main,0,10
 thread,3,tx_system_timer,0,0
+thread,1,sat_main,1,11
+thread,2,tx_system_timer,1,0
 # trace frames: frame,id,bus  (ident,<identity>,- = what the image answers op_ident with)
-ident,0x4f629c69,-
+ident,0xde63dd2c,-
 cmd,0x7ec,can0
 rsp,0x7ed,can0
 record,0x7ee,can0
@@ -17,3 +23,7 @@ dump_fc,0x7ef,can0
 in,0x7f0,can0
 fc,0x7f2,can0
 out,0x7f1,can0
+# duo signals: name,slot,frame  (slot: pair index, or xw+<byte offset> for wide)
+SatCount,0,0x201
+SatStress,1,-
+XcoreBad,2,0x202
