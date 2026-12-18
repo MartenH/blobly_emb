@@ -40,8 +40,9 @@ pub fn (mut x XcoreCheck) on_1ms(inp ports.XcoreCheckIn, mut out ports.XcoreChec
 	out.own_beat.up_bad = x.up_bad
 }
 
-// SatLoad is CM7_2's steady work: an LCG window every 10 ms (about 1 ms of it, a tenth of the
-// core), its count and accumulator published as SatCount, which CM7_0 sends on CAN.
+// SatLoad is CM7_2's steady work: an LCG window every 10 ms, short enough that the pass it runs in,
+// SatChurn's longest spin included, ends inside its millisecond. Its count and accumulator are
+// published as SatCount, which CM7_0 sends on CAN.
 pub struct SatLoad {
 pub mut:
 	acc u32 = 1
@@ -50,7 +51,7 @@ pub mut:
 
 pub fn (mut l SatLoad) on_10ms(inp ports.SatLoadIn, mut out ports.SatLoadOut) {
 	mut a := l.acc
-	for _ in 0 .. 80_000 {
+	for _ in 0 .. 40_000 {
 		a = a * 1664525 + 1013904223
 	}
 	l.acc = a
@@ -59,7 +60,7 @@ pub fn (mut l SatLoad) on_10ms(inp ports.SatLoadIn, mut out ports.SatLoadOut) {
 	out.sat_count.acc = a
 }
 
-// SatChurn publishes SatStress every 2 ms after a run of 0 to about 0.5 ms that differs every
+// SatChurn publishes SatStress every 2 ms after a spin of 0 to 20,000 steps that differs every
 // time, so the instant of the publish, and of SatCheck's read after it, moves against CM7_0's
 // tick: the two cores' ticks come from one clock and would otherwise keep one phase.
 pub struct SatChurn {
@@ -70,7 +71,7 @@ pub mut:
 
 pub fn (mut c SatChurn) on_2ms(inp ports.SatChurnIn, mut out ports.SatChurnOut) {
 	mut a := c.acc
-	spin := (a >> 16) % 40_000
+	spin := (a >> 16) % 20_000
 	for _ in 0 .. spin {
 		a = a * 1664525 + 1013904223
 	}
@@ -82,11 +83,13 @@ pub fn (mut c SatChurn) on_2ms(inp ports.SatChurnIn, mut out ports.SatChurnOut) 
 
 // SatCheck takes CM7_0's OwnBeat every millisecond: a value whose inv is not ~seq was torn, one
 // whose seq is below the last was older than the one before. XcoreBad is the node's verdict: bad
-// counts those and what XcoreCheck counted in the other direction, seen is the newest seq taken.
+// counts those and what XcoreCheck counted in the other direction, seen the reads it has judged,
+// one a millisecond while this core keeps its schedule.
 pub struct SatCheck {
 pub mut:
 	last   u32
-	bad    u32 // OwnBeat values torn or older than the one before
+	seen   u32 // reads judged: every one that found a published OwnBeat
+	bad    u32 // of those, torn or older than the one before
 	up_bad u32 // XcoreCheck's count, from the newest OwnBeat
 }
 
@@ -95,11 +98,13 @@ pub fn (mut s SatCheck) on_1ms(inp ports.SatCheckIn, mut out ports.SatCheckOut) 
 	if b.seq == 0 && b.inv == 0 {
 		// nothing published yet: the port's default
 	} else if b.inv != ~b.seq || b.seq < s.last {
+		s.seen++
 		s.bad++
 	} else {
+		s.seen++
 		s.last = b.seq
 		s.up_bad = b.up_bad
 	}
 	out.xcore_bad.bad = s.bad + s.up_bad
-	out.xcore_bad.seen = s.last
+	out.xcore_bad.seen = s.seen
 }

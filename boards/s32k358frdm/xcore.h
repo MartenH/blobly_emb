@@ -8,7 +8,7 @@
  * has the shape it has, is stated there and in docs/xcore.md, once. The first 64 KB are laid out;
  * the rest of the window is unused.
  *
- *   +0x00   heartbeat: XCORE_HB_MAGIC + a free-running counter, satellite-written
+ *   +0x00   heartbeat: XCORE_HB_MAGIC + a free-running counter; reserved, no current image writes it
  *   +0x08   the clock release (magic) and +0x0C its identity, owner-written, satellite-consumed
  *   +0x10   layout REQ, +0x14 layout ACK, +0x18 the satellite's retained boot epoch
  *   +0x20   cross-core IOC pool: xioc_t[XCORE_IOC_N], satellite-written
@@ -27,7 +27,7 @@
  *  - No exclusive (LDREX/STREX) may be used on this part at all, between the cores or within one
  *    (plan D18, scripts/check_exclusives.sh); xioc.h never used one.
  *  - The doorbell is MSCM's core-to-core interrupt 0 (board.c, board_doorbell_ring), not a
- *    semaphore.
+ *    semaphore. No current image rings it.
  *  - After a destructive reset CM7_0's reset.S has zeroed the window with the rest of SRAM (its
  *    ECC init) before either core reads it. */
 #ifndef BLOBLY_S32K358_XCORE_H
@@ -40,7 +40,6 @@
 
 #define XCORE_HB_MAGIC   0x434D3732u /* "CM72" */
 #define XCORE_CLK_MAGIC  0x434C4B52u /* "CLKR" */
-#define XCORE_STRESS_K   2654435761u /* Knuth hash: stress payload b = n * K (tear check) */
 
 #define XCORE_HB_ADDR    (XCORE_BASE + 0x0000u)
 #ifndef XCORE_CLK_ADDR

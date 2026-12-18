@@ -245,6 +245,16 @@ cores_joined() {
   JOIN="g_core2_fault $c2, CM7_2's tick $t1 then $t2, layout request $(hex "$req") acknowledged $(hex "$ack") (want $(hex $want))"
   [ "$c2" = 0 ] && [ "$t2" -gt "$t1" ] && [ $((ack)) = $want ]
 }
+# judged_clean: CM7_2's SatCheck is judging CM7_0's values now (XcoreBad.seen advances) and
+# neither direction has counted a bad read; the text in JUDGE
+judged_clean() {
+  local s0=-1
+  pair "$S_BAD" && s0=$PB
+  sleep 0.3
+  pair "$S_BAD" || { JUDGE="XcoreBad not published"; return 1; }
+  JUDGE="XcoreBad.bad $PA, judged $s0 then $PB"
+  [ "$s0" -ge 0 ] && [ "$PB" -gt "$s0" ] && [ "$PA" = 0 ]
+}
 
 jl flash "$ELF" "$SAT_ELF" >/dev/null || { echo "FAIL: jlink.sh flash failed"; exit 1; }
 ok "jlink.sh flash returned 0 with a clean log; the images were reset into"
@@ -321,8 +331,8 @@ rd LOAD g_load_bp
 # xcore.h XCORE_LOAD_ADDR: a per-mille u16 a core, CM7_2's the second
 words $X_LOAD 1
 LOAD2=$((W[0] >> 16 & 0xFFFF))
-[ $LOAD2 -ge 50 ] && [ $LOAD2 -le 600 ] && ok "CM7_2's load reaches CM7_0: $(awk -v p=$LOAD2 'BEGIN { printf "%.1f", p / 10 }')% (its FBs' work is about a fifth of the core)" \
-  || fail "CM7_2's load slot reads $LOAD2 per mille, want 50..600 (SatLoad and SatChurn together are about a fifth of the core)"
+[ $LOAD2 -ge 50 ] && [ $LOAD2 -le 600 ] && ok "CM7_2's load reaches CM7_0: $(awk -v p=$LOAD2 'BEGIN { printf "%.1f", p / 10 }')% (its FBs' work is about a tenth of the core)" \
+  || fail "CM7_2's load slot reads $LOAD2 per mille, want 50..600 (SatLoad and SatChurn together are about a tenth of the core)"
 
 echo "--- FlexCAN0 (items 4, 5)"
 CAN=$((0x40304000)) # [HAL] S32K358_FLEXCAN.h: ECR +0x1C, ESR1 +0x20, ERFIER +0xC10, ERFSR +0xC14
@@ -361,6 +371,7 @@ cores_joined && ok "the layout handshake completed for this build: $JOIN" || fai
 NONCE=$(reg $X_OW_NONCE) || infra "the SWD read of the owner nonce failed"
 if wide $X_LIFE_CMD 4; then
   CMD=("${L[@]}")
+  L=()
   if wide $X_LIFE_ACK 3 && [ $((L[0])) = $((CMD[0])) ] && [ $((L[2])) = $((CMD[2])) ] && [ $((CMD[0])) = $((NONCE)) ]; then
     ok "the lifecycle crosses the cores: CM7_2 acknowledged command $((CMD[2])) (mode $((CMD[3]))) under this boot's identity $(hex "$NONCE")"
   else
@@ -378,8 +389,8 @@ near() { awk -v n="$1" -v r="$2" -v us=$WIN_US 'BEGIN { w = r * us / 1e6; exit !
 near $DCOUNT 100 && ok "an FB's signal crosses: SatCount advanced $DCOUNT in the window, $(per_s $DCOUNT) a second (SatLoad's 10 ms)" \
   || fail "SatCount advanced $DCOUNT in the window: $(per_s $DCOUNT) a second, want 100"
 [ "$BAD_B" = 0 ] && near $DSEEN 1000 \
-  && ok "CM7_0 to CM7_2: SatCheck took $DSEEN OwnBeat values in the window ($(per_s $DSEEN) a second), and XcoreBad.bad is 0: none torn or out of order since boot, in either direction" \
-  || fail "XcoreBad: bad $BAD_B (want 0), seen advanced $DSEEN in the window ($(per_s $DSEEN) a second, want 1000)"
+  && ok "CM7_0 to CM7_2: SatCheck judged $DSEEN reads of OwnBeat in the window ($(per_s $DSEEN) a second), and XcoreBad.bad is 0: none torn or out of order since boot, in either direction" \
+  || fail "XcoreBad: bad $BAD_B (want 0), judged $DSEEN reads in the window ($(per_s $DSEEN) a second, want 1000)"
 [ "$UPBAD_B" = 0 ] && near $DUPR 500 \
   && ok "CM7_2 to CM7_0: XcoreCheck took $DUPR SatStress values in the window ($(per_s $DUPR) a second), up_bad 0" \
   || fail "OwnBeat: up_bad $UPBAD_B (want 0), up_reads advanced $DUPR in the window ($(per_s $DUPR) a second, want 500)"
@@ -424,16 +435,16 @@ elif command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe 
     rd AFTER _tx_timer_system_clock DES g_boot_des FES g_boot_fes FREC0 g_boot_frec
     FREC=$(reg 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
     # MC_RGM FES bit 29 is SW_FUNC ([HAL] S32K358_MC_RGM.h)
-    pair "$S_BAD" || PA=-1
     if [ "$AFTER" -lt "$BEFORE" ] && [ "$DES" = 0 ] && [ "$FES" = $((0x20000000)) ] && [ "$FREC0" = 1 ] && [ $((FREC)) = 0 ] \
-      && cores_joined && [ "$PA" = 0 ]; then
+      && cores_joined && judged_clean; then
       good=$((good + 1))
     else
       cores_joined
-      fail "reset $i: tick $BEFORE then $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want a restart, DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; XcoreBad.bad $PA (want 0)"
+      judged_clean
+      fail "reset $i: tick $BEFORE then $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want a restart, DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE (want bad 0, judged advancing)"
     fi
   done
-  [ $good = "$RESETS" ] && ok "$RESETS resets in a row: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), both images running again and joined, nothing torn"
+  [ $good = "$RESETS" ] && ok "$RESETS resets in a row: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), both images running again and joined, each core judging the other's values again with none torn"
 else
   note "gdb-multiarch or JLinkGDBServerCLExe not found: item 7 is not run (README.md says how by hand)"
 fi
@@ -449,7 +460,13 @@ rd FES g_boot_fes CF g_clock_fault BFREC g_boot_frec
 [ "${TV[r2]}" -gt "${TV[r1]}" ] && [ "${TV[r1]}" -lt 10000 ] && [ "$CF" = 0 ] \
   && ok "after jlink.sh reset CM7_0's image runs again: tick ${TV[r1]} then ${TV[r2]}, boot FES $(hex "$FES"), FREC $BFREC" \
   || fail "after jlink.sh reset: tick ${TV[r1]} then ${TV[r2]}, g_clock_fault $CF, boot FES $(hex "$FES")"
-cores_joined && ok "and CM7_2's: $JOIN" || fail "after jlink.sh reset the cores did not join: $JOIN"
+if cores_joined && judged_clean; then
+  ok "and CM7_2's: $JOIN; $JUDGE"
+else
+  cores_joined
+  judged_clean
+  fail "after jlink.sh reset the cores did not join: $JOIN; $JUDGE"
+fi
 
 [ $rc = 0 ] && echo "PASS: s32k358_threadx + s32k358_cm7_2_app — the generated ThreadX node boots, ticks and records on both cores, its signals and lifecycle cross them untorn, and both images return from a reset (the bus checks: test/bus_bench.sh)" \
   || echo "FAILED"
