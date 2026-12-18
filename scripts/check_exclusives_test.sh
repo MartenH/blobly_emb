@@ -2,7 +2,8 @@
 # check_exclusives_test.sh — pins what scripts/check_exclusives.sh must refuse and must pass: two
 # images GCC builds for the Cortex-M7 (a byte __atomic_exchange_n, which compiles to LDREXB/STREXB,
 # and the same code with a plain store), and the forms GCC rarely emits (clrex with no operands, a
-# doubleword, a conditional or .w one) through a fake objdump.
+# doubleword, a conditional or .w one) through a fake objdump; and the two shared helpers that
+# replace an exclusive (blob_cas.h, ioc.h), which must pass.
 #
 # Needs the ARM toolchain, so CI runs it in the cross job; without it this exits 2 (SKIP).
 set -u
@@ -72,6 +73,27 @@ done
 check 0 'blob_cas_u32 on the Cortex-M7 (masked)' "$tmp/cas.elf"
 check 1 "the compiler's compare-exchange it replaces (LDREX/STREX)" "$tmp/atomic_cas.elf"
 check 2 'an image that is not there' "$tmp/none.elf"
+
+# boards/common/ioc.h, the cross-thread triple buffer: its exchange is ioc_swap, masked on the
+# Cortex-M7, so an image that publishes and reads a channel passes
+cat >"$tmp/ioc.c" <<'EOF'
+#include "ioc.h"
+static ioc_t ch;
+static volatile uint8_t arena[IOC_ARENA_BYTES(sizeof(sig_t))] __attribute__((aligned(32)));
+void entry(void) {
+	int ever;
+	ioc_init(&ch, arena, sizeof(sig_t));
+	ioc_write(&ch, (sig_t){1u, 2u});
+	(void)ioc_read(&ch);
+	(void)ioc_read_ever(&ch, &ever);
+}
+EOF
+arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -O2 -ffreestanding \
+	-nostdlib -nostartfiles -Wl,-e,entry -Wl,-Ttext=0x00400000 -I"$here/../boards/common" \
+	-o "$tmp/ioc.elf" "$tmp/ioc.c" || { echo "check_exclusives_test: could not build ioc.elf"; exit 1; }
+check 0 'the IOC triple buffer on the Cortex-M7 (ioc_swap, masked)' "$tmp/ioc.elf"
+arm-none-eabi-objdump -d "$tmp/ioc.elf" | grep -q 'cpsid' \
+	|| { echo "FAIL: ioc.elf holds no cpsid: the exchange is not the masked one"; fail=1; }
 
 # the forms GCC rarely emits, as objdump prints them
 fake() { # fake <instruction lines, tab-separated as objdump's>
