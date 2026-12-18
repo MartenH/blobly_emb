@@ -209,14 +209,16 @@ tally() {
   [ "$t" = 0 ] && [ "$g" = 0 ] && ok "$2: $r pattern values read, 0 torn, 0 out of order" \
     || fail "$2: of $r pattern values read, $t torn and $g not newer than the one before"
 }
-# continuous <earlier CM7_0 read> <later one> <when>: CM7_0's uptime advanced with host time between
-# the two, so nothing restarted the chip; a restart drops it to near 0, and the boot snapshot then
-# names the reset (MC_RGM DES and FES; bit 30 of either is a debugger's)
+# continuous <earlier CM7_0 read> <later one> <when>: nothing restarted the chip between the two.
+# The boot snapshot (MC_RGM DES and FES as this boot found them; bit 30 of either is a debugger's
+# reset) is the same, and CM7_0's uptime advanced with host time: a restart drops it to near 0. The
+# time base stands still while a debugger holds a core halted, which the 10 % allows for.
 continuous() {
   local du dt
   du=$(($(v "$2" g_uptime_us) - $(v "$1" g_uptime_us)))
   dt=$(($(mid "$2") - $(mid "$1")))
-  awk -v u=$du -v t=$dt 'BEGIN { exit !(u >= 0.9 * t - 500000 && u <= 1.1 * t + 500000) }' && return 0
+  [ "$(v "$1" g_boot_des)" = "$(v "$2" g_boot_des)" ] && [ "$(v "$1" g_boot_fes)" = "$(v "$2" g_boot_fes)" ] \
+    && awk -v u=$du -v t=$dt 'BEGIN { exit !(u >= 0.9 * t - 500000 && u <= 1.1 * t + 500000) }' && return 0
   fail "$3: g_uptime_us went $(v "$1" g_uptime_us) -> $(v "$2" g_uptime_us) us in $dt us of host time: the chip restarted (boot snapshot DES $(hex "$(v "$2" g_boot_des)"), FES $(hex "$(v "$2" g_boot_fes)"))"
   return 1
 }
@@ -394,6 +396,12 @@ if command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe >/
 else
   note "gdb-multiarch or JLinkGDBServerCLExe not found: item 9 is by hand (README.md)"
 fi
+
+# the sessions on CM7_2's port above (the connect, its GDB server) may have restarted the chip, and
+# the reset below would hide it
+read_block E O
+continuous A E "through the debugger's sessions" \
+  && ok "no restart since the flash: CM7_0's uptime is $(($(v E g_uptime_us) / 1000000)) s, $((($(mid E) - $(mid A)) / 1000000)) s after the first read at $(($(v A g_uptime_us) / 1000000)) s"
 
 # --- 7. jlink.sh reset ------------------------------------------------------------------------------
 echo "--- jlink.sh reset"
