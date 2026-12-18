@@ -364,10 +364,12 @@ gdb_ready() { # <log> <pid>
   return 1
 }
 # attaches (which halts the core), prints the PC, resumes the core and detaches. `monitor go` first:
-# a detach from a halted core leaves it on a breakpoint of J-Link's own (docs/s32k358.md)
+# a detach from a halted core leaves it on a breakpoint of J-Link's own (docs/s32k358.md). GDB's
+# output is taken whole, so it runs to its detach, and nothing is printed for a session that failed.
 gdb_pc() { # <elf> <port>
-  timeout 30 gdb-multiarch -q -batch "$1" -ex "target remote :$2" -ex 'info registers pc' -ex 'monitor go' -ex 'detach' 2>&1 \
-    | awk '$1 == "pc" { print $2; exit }'
+  local out
+  out=$(timeout 30 gdb-multiarch -q -batch "$1" -ex "target remote :$2" -ex 'info registers pc' -ex 'monitor go' -ex 'detach' 2>&1) || return 1
+  awk '$1 == "pc" { print $2; exit }' <<<"$out"
 }
 if command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe >/dev/null 2>&1; then
   gdb_server m7_0 "$TMP/gdb0.log"
@@ -375,7 +377,8 @@ if command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe >/
   gdb_server m7_2 "$TMP/gdb2.log"
   if gdb_ready "$TMP/gdb2.log" "${GDB_PIDS[1]}"; then
     ok "a second GDB server, for CM7_2, came up beside the first on the one probe"
-    PC0=$(gdb_pc "$ELF_O" 2331) PC2=$(gdb_pc "$ELF_S" 2341)
+    PC0=$(gdb_pc "$ELF_O" 2331) || PC0=
+    PC2=$(gdb_pc "$ELF_S" 2341) || PC2=
     in_image "${PC0:-0}" "$VT_O" && in_image "${PC2:-0}" "$VT_S" \
       && ok "GDB halted each core through its own server: CM7_0 at $PC0, CM7_2 at $PC2, each inside its image" \
       || fail "GDB read PC ${PC0:-nothing} for CM7_0 and ${PC2:-nothing} for CM7_2, want one inside each image"
