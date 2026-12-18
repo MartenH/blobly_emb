@@ -212,10 +212,14 @@ value, and on the file being stale, so a drop lands only as a diff the review se
 `-no-skip-unused` is required — without it V drops a function no test calls from the build, and
 the report cannot tell "not tested" from "not built". Points are joined by LINE across builds,
 since each test build instruments a file with its own point list. Statement level only: V
-records no branches. About 40 s with four jobs. CI's unit-test step IS this run (the image code's
-tests run once, instrumented), plus a plain `v test tools` — `-no-skip-unused` miscompiles the
-`tools/loom2v` tests on the pinned V (an unqualified `seed_len` in `comm/diag`'s generated C,
-vlang/v#31391; `tools/` joins the instrumented run once `.v-version` is past it).
+records no branches. About 50 s with four jobs, the runner build included. The run sets `VTOOLS_NO_CACHE=1`: the pinned V
+builds `v test`'s own runner with `-prod` for each set of test flags and caches it, and the fresh
+coverage directory of every run is a new set (vlang/v 8f41bbfc63; vlang/v#34573 leaves it out),
+so cached it would cost about 40 s more per run and leave a runner binary in `~/.cache/v/tools`;
+uncached, the runner is built plain in about 10 s. CI's unit-test step IS this run (the image code's
+tests run once, instrumented), plus a plain `v test tools` — the pinned V compiles the
+`tools/loom2v` tests under `-no-skip-unused` (an unqualified `seed_len` in `comm/diag`'s generated
+C, vlang/v#31391, is fixed in it); folding `tools/` into the instrumented run is #507.
 
 ### CI — what is and is NOT gated
 
@@ -342,8 +346,9 @@ journal sectors 6 + 7, `boards/h735dk/bootmap.h`), its journal holding the 0x27 
 every node that performs 0x27 (or 0x29, whose failed proofs it counts too) declares `[nvm]` (docs/diagnostics.md §3.1); a bench H735 whose boot
 predates that map needs `make flash` (boot included) and sectors 6 + 7 erased once.
 
-**CI pins the V compiler, and it is V3**: the commit in `.v-version` (today master `26dcf9e`, the V that
-MartenH/v-imgui is pinned to, with a vc bootstrap built with it; vlang/v#30552,
+**CI pins the V compiler, and it is V3**: the commit in `.v-version` (today master `a9c119a`,
+vlang/v#34415, which releases the closure in slot 0 of every closure page after the first —
+before it, that slot was never freed — with a vc bootstrap built with it; vlang/v#30552,
 in every pin since `0535623`, leaves the errno accessor to a `-target-libc-headers` target, where
 every master commit since vlang/v#30215 had declared it beside newlib's `int *` and none built the
 firmware), built from source with
@@ -374,9 +379,10 @@ compares the commit.
   entry()`): V3 emits no `main__main` and wraps `fn main` in a hosted C main (a `VEXE` setenv,
   `_vinit`), which `crt0.S` must not call;
 - **`osal/vrt`** supplies the hooks V3's freestanding builtin declares and nobody defines
-  (`bare_print`/`bare_eprint`/`bare_panic`/`bare_backtrace`/`__malloc`, and a nil `malloc` family
-  so newlib's heap is never linked; `libc_stubs.h` defines `exit` (a stop, like `bare_panic`),
-  `getenv` and `setenv`, whose newlib versions linked its stdio and allocator); each `main.v` imports it as `import osal.vrt as _`;
+  (`bare_print`/`bare_eprint`/`bare_panic`/`bare_backtrace`/`__malloc`; also `__malloc_align`,
+  which V's `memdup_align` calls with no declaration (vlang/v#34571), so our `@[export]` is both
+  its definition and its prototype; and a nil `malloc` family so newlib's heap is never linked;
+  `libc_stubs.h` defines `exit` (a stop, like `bare_panic`), `getenv` and `setenv`, whose newlib versions linked its stdio and allocator); each `main.v` imports it as `import osal.vrt as _`;
   `boards/common/board.h` defines `_Thread_local` away (no thread pointer on target);
 - **no allocation is reachable** (`scripts/check_no_heap.sh`, every ELF in the cross job): V3 moves
   a local to the heap when its address reaches a call it cannot see through, and copies a fixed
