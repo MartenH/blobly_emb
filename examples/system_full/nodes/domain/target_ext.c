@@ -2,9 +2,9 @@
  * consumer and its HSEM doorbell) and the shell's own target commands (the built-in ps/bmc are
  * boards/common/shell_glue.c).
  *
- * The generic glue every generated image links — the IOC pool, the load cells, the FDCAN Rx
- * ISR and the comm-thread wake semaphore — is boards/common/comm_glue.c, listed by
- * gen/loom_build.mk (LOOM_GLUE_SRCS). This file adds only what is this image's own, and
+ * The generic glue every generated image links — the IOC pool, the load cells and the
+ * comm-thread wake semaphore — is boards/common/comm_glue.c, and the FDCAN Rx ISR the board's
+ * CAN glue (boards/common/comm_glue_fdcan.c), both listed by gen/loom_build.mk (LOOM_GLUE_SRCS). This file adds only what is this image's own, and
  * defines nothing that one does: its one extra wake source arms in comm_wake_sources_arm and
  * posts through comm_wake.
  */
@@ -269,7 +269,7 @@ int xcore_poll(int i, uint32_t *a, uint32_t *b) {
  * boot request cell) and are NOT part of this node's [shell] (commands = ["bulkperf"]). They
  * were trimmed from this per-node copy — the domain shell is bulkperf + the built-in ps/bmc. */
 
-/* The exec-change trace hooks (trace_hooks.c), bracketing the doorbell ISR as comm_glue.c
+/* The exec-change trace hooks (trace_hooks.c), bracketing the doorbell ISR as comm_glue_fdcan.c
  * brackets the FDCAN Rx one — guarded the same way. */
 extern void _tx_execution_isr_enter(void);
 extern void _tx_execution_isr_exit(void);
@@ -293,7 +293,7 @@ void HSEM1_IRQHandler(void)
 #endif
 }
 
-/* comm_glue.c calls this once, right after it creates the wake semaphore and arms FDCAN1, so
+/* comm_glue.c calls this once, right after it creates the wake semaphore and FDCAN1 is armed, so
  * the doorbell ISR can post it. Enable CM7 notification on the doorbell semaphore and route
  * IRQ125 at the comm priority (single trace level — never nests SysTick/the Rx ISR). The HSEM
  * clock is already on (enabled in xcore_clocks_ready, before the CM4 was released). */

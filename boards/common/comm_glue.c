@@ -3,15 +3,18 @@
  * The generated threads (loom2v: the FB thread(s), comm_thread_entry, the io thread) do their
  * work in freestanding V. This is the small, board-independent C they cannot express: the
  * cross-thread signal IOC pool, the per-thread Loom-load cells the CpuLoad telemetry sums, the
- * io thread's execution counter, and the FDCAN Rx-FIFO0 interrupts + the semaphore that wakes
- * the comm thread.
+ * io thread's execution counter, and the semaphore that wakes the comm thread.
  *
- * It covers every shape loom2v generates — one app thread or several, one FDCAN or a gateway's
+ * It covers every shape loom2v generates — one app thread or several, one bus or a gateway's
  * three, io points or none — so an image never chooses between glue files: which images link it
  * is a fact loom2v writes into gen/loom_build.mk (LOOM_GLUE_SRCS), and loom2v's comm_glue_syms
  * lists what it may declare from here (pinned by tools/loom2v/threadx_makefiles_test.v). It was
  * two files once, comm_glue.c (multi-bus, one load cell) and io_glue.c (load slots, FDCAN1 only),
  * and a multi-thread gateway could link neither (#359).
+ *
+ * The CAN controller's Rx interrupt is the one part that differs by board: it lives in the
+ * board's CAN glue, which the board names in its board.mk (BOARD_CAN_GLUE: comm_glue_fdcan.c on
+ * the STM32 boards, boards/s32k358frdm/comm_glue_flexcan.c) and loom2v lists beside this file.
  *
  * A node that also needs a shell command, the bootloader hand-off, the dual-core handoff or an
  * extra wake source adds those in its OWN file and links this alongside — it never redefines a
@@ -19,7 +22,6 @@
  * weak_irq.c) and posts through comm_wake.
  */
 #include "tx_api.h"
-#include <stm32h7xx.h> /* CMSIS family dispatcher (build sets -DSTM32H72x/H75x); no HAL */
 #include "ioc.h"
 
 /* ---- cross-thread signal IOC pool (wait-free triple buffer, ioc.h) ---------------------
@@ -134,96 +136,55 @@ static volatile unsigned g_io_exec_us;
 void io_exec_add(unsigned us) { g_io_exec_us += us; }
 unsigned io_exec_us(void) { return g_io_exec_us; }
 
-/* ---- FDCAN Rx-FIFO0 ISRs + comm-thread wake semaphore ----------------------------------
- * ONE wake semaphore, shared by every FDCAN instance a node owns: a single-bus leaf arms
- * FDCAN1 only; a multi-bus gateway (system_full sysnode) arms FDCAN1/2 — and FDCAN3 on a 3-FDCAN
- * part, once loom2v can route a third bus (it refuses can2 today: it does not know the part) — and the comm thread
- * drains all of them each wake. The semaphore is a plain count, so N instances posting it
- * just means "at least one FIFO has a frame" — the comm loop then drains every channel.
- * FDCAN3 exists only on 3-FDCAN parts (H72x/H73x, e.g. the H735-DK); it is #ifdef-guarded so
- * this one file still links on H74x/H75x (2 FDCAN). The part's vector table (vectors_h72x.S /
- * vectors_h75x.S) references each handler unconditionally — never weak-aliased, see the note
- * there — and only the H72x table has the IRQ159 slot FDCAN3's needs (#360). */
+/* ---- the comm thread's wake semaphore ---------------------------------------------------
+ * ONE wake semaphore for everything the comm thread serves: the Rx interrupt of every CAN
+ * controller the node owns (the board's CAN glue), a DoIP request, a node's own wake source. It
+ * is a plain count, so N posts just mean "at least one has work" — the comm loop then drains
+ * every channel. */
 static TX_SEMAPHORE g_comm_sem;
 static unsigned char g_comm_sem_made; /* create-once: several comm_rx_irq_enable_idx() calls */
 
-/* A C ISR isn't wrapped by the port's asm __tx_IntHandler; bracket it with the exec-change
- * hooks (trace_hooks.c) so it is traced — the same calls the asm SysTick handler makes —
- * on an image whose ThreadX records the trace. Single-level: the Rx IRQ shares SysTick's
- * priority (0x40) so the two never nest. Guarded: a trace-less image builds without them. */
-extern void _tx_execution_isr_enter(void);
-extern void _tx_execution_isr_exit(void);
-
-/* Rx-FIFO0 new-message ISR body: clear THIS instance's flag, wake the comm thread. No decode. */
-static inline void comm_rx_isr(FDCAN_GlobalTypeDef *c)
-{
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
-    _tx_execution_isr_enter();      /* trace: ISR vector id from IPSR (FDCAN1 = 35) */
-#endif
-    c->IR = FDCAN_IR_RF0N;          /* acknowledge the new-message interrupt (write-1-clear) */
-    tx_semaphore_put(&g_comm_sem);  /* wake comm; reschedule deferred to PendSV on exit */
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
-    _tx_execution_isr_exit();
-#endif
-}
-
-void FDCAN1_IT0_IRQHandler(void) { comm_rx_isr(FDCAN1); }
-void FDCAN2_IT0_IRQHandler(void) { comm_rx_isr(FDCAN2); }
-#ifdef FDCAN3
-void FDCAN3_IT0_IRQHandler(void) { comm_rx_isr(FDCAN3); }
-#endif
-
-/* Map a bus index (0..2) to its instance + IRQ number. Returns 0 if the part lacks it. */
-static FDCAN_GlobalTypeDef *comm_inst(int idx, IRQn_Type *irq)
-{
-    switch (idx) {
-    case 0: *irq = FDCAN1_IT0_IRQn; return FDCAN1;
-    case 1: *irq = FDCAN2_IT0_IRQn; return FDCAN2;
-#ifdef FDCAN3
-    case 2: *irq = FDCAN3_IT0_IRQn; return FDCAN3;
-#endif
-    default: return 0;
-    }
-}
+/* The board's CAN glue (board.mk BOARD_CAN_GLUE). comm_can_rx_arm: enable the Rx interrupt of
+ * CAN controller `idx` (0..2), whose handler posts through comm_wake; nothing where the part has
+ * no such controller. comm_can_rx_rearm: called by the comm thread before every wait, for a
+ * controller whose handler had to mask its own interrupt (FlexCAN: the flag cannot be cleared
+ * without taking the frame). */
+extern void comm_can_rx_arm(int idx);
+extern void comm_can_rx_rearm(void);
 
 /* A node's other wake sources (the H755 cross-core bulk doorbell): armed ONCE, right after
- * the semaphore exists and the first FDCAN is armed, so their ISR can post it (comm_wake).
+ * the semaphore exists and the first controller is armed, so their ISR can post it (comm_wake).
  * Weak no-op default in weak_irq.c — a separate object, so the strong one always wins. */
 extern void comm_wake_sources_arm(void);
 
-/* Enable the Rx-FIFO0 new-message interrupt for FDCAN instance `idx` (0..2) on line 0, at
- * SysTick's priority (no nesting). The wake semaphore is created on the first call. The
- * generated comm thread calls this once per bus it owns, after opening each channel. */
+/* Wake the comm thread on a frame received by CAN controller `idx` (0..2). The wake semaphore is
+ * created on the first call. The generated comm thread calls this once per bus it owns, after
+ * opening each channel. */
 void comm_rx_irq_enable_idx(int idx)
 {
-    IRQn_Type irq;
-    FDCAN_GlobalTypeDef *c = comm_inst(idx, &irq);
-    if (!c) return;                         /* instance absent on this part — nothing to arm */
     unsigned char first = !g_comm_sem_made;
     if (first) {
         tx_semaphore_create(&g_comm_sem, "comm_sem", 0);
         g_comm_sem_made = 1u;
     }
-    c->IE  |= FDCAN_IE_RF0NE;               /* Rx FIFO0 new message -> interrupt */
-    c->ILE |= FDCAN_ILE_EINT0;              /* route the group to interrupt line 0 */
-    NVIC_SetPriority(irq, 4u);              /* 4<<4 = 0x40 == SysTick: no nesting */
-    NVIC_EnableIRQ(irq);
+    comm_can_rx_arm(idx);
     if (first) comm_wake_sources_arm();
 }
 
-/* Single-bus entry: arm FDCAN1 only. Every leaf node's comm thread calls this. */
+/* Single-bus entry: the first controller only. Every leaf node's comm thread calls this. */
 void comm_rx_irq_enable(void) { comm_rx_irq_enable_idx(0); }
 
-/* Block up to `ticks` ThreadX ticks for the Rx ISR to post, or wake early when it does.
- * Returns the tx_semaphore_get status (0 = woken by rx); the caller drains the FIFO. */
+/* Block up to `ticks` ThreadX ticks for a wake source to post, or wake early when one does.
+ * Returns the tx_semaphore_get status (0 = woken); the caller drains every channel. */
 unsigned comm_rx_wait(unsigned ticks)
 {
+    comm_can_rx_rearm();
     return (unsigned)tx_semaphore_get(&g_comm_sem, (ULONG)ticks);
 }
 
-/* Wake the comm thread from another thread or an ISR (driver/eth/doip_netx.c: a DoIP request
- * is waiting; a node's own wake source). Before the semaphore exists the comm thread has not
- * reached its loop: it serves on its first pass. */
+/* Wake the comm thread from another thread or an ISR (the board's CAN Rx handlers;
+ * driver/eth/doip_netx.c: a DoIP request is waiting; a node's own wake source). Before the
+ * semaphore exists the comm thread has not reached its loop: it serves on its first pass. */
 void comm_wake(void)
 {
     if (g_comm_sem_made)

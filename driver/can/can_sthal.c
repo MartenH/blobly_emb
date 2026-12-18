@@ -13,7 +13,7 @@
  * backend only starts/stops the peripheral and moves frames. recv() polls Rx
  * FIFO0, matching the bridge's polled tick — no ISR needed for first bring-up
  * (for lower latency an Rx IRQ only has to wake the polling thread, as
- * boards/common/comm_glue.c does for can_fdcan.c; the frames stay in FIFO0). */
+ * boards/common/comm_glue_fdcan.c does for can_fdcan.c; the frames stay in FIFO0). */
 
 extern FDCAN_HandleTypeDef hfdcan1;
 extern FDCAN_HandleTypeDef hfdcan2;

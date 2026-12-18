@@ -267,14 +267,24 @@ int blob_can_open(const char *name, int fd_mode) {
 	 * FD ([MCUX]): refused rather than run classic under an FD caller. */
 	uint32_t mcr = c->MCR & ~(FLEXCAN_MCR_MAXMB_MASK | FLEXCAN_MCR_RFEN_MASK | FLEXCAN_MCR_FDEN_MASK);
 	mcr |= FLEXCAN_MCR_MAXMB(TX_MBS - 1u) | FLEXCAN_MCR_SRXDIS_MASK | FLEXCAN_MCR_IRMQ_MASK | FLEXCAN_MCR_AEN_MASK;
+#ifdef BLOB_FLEXCAN_LOOPBACK
+	mcr &= ~FLEXCAN_MCR_SRXDIS_MASK;
+#endif
 	if (fd_mode) mcr |= FLEXCAN_MCR_FDEN_MASK;
 	c->MCR = mcr;
 	if (fd_mode && (c->MCR & FLEXCAN_MCR_FDEN_MASK) == 0u) return -1;
 	flexcan_fd[h] = fd_mode ? 1u : 0u;
 
 	/* CTRL1 (not reset by the soft reset, [RTD]): automatic bus-off recovery (BOFFREC clear), the
-	 * lowest pending buffer first (LBUF), no loopback or listen-only; the timing is CBT's */
+	 * lowest pending buffer first (LBUF), no loopback or listen-only; the timing is CBT's.
+	 * BLOB_FLEXCAN_LOOPBACK, for a bench with no bus wired: the transmitter fed back to the
+	 * receiver inside the chip (LPB), the pins out of it, and self-reception on (MCR above), so
+	 * every frame sent is acknowledged and received by the controller itself. */
+#ifdef BLOB_FLEXCAN_LOOPBACK
+	c->CTRL1 = FLEXCAN_CTRL1_LBUF_MASK | FLEXCAN_CTRL1_LPB_MASK;
+#else
 	c->CTRL1 = FLEXCAN_CTRL1_LBUF_MASK;
+#endif
 	c->CBT = FLEXCAN_CBT_BTF_MASK | FLEXCAN_CBT_EPRESDIV(PRESDIV - 1u) | FLEXCAN_CBT_ERJW(BLOB_FLEXCAN_RJW - 1u) |
 	         FLEXCAN_CBT_EPROPSEG(BLOB_FLEXCAN_PROPSEG - 1u) | FLEXCAN_CBT_EPSEG1(BLOB_FLEXCAN_PSEG1 - 1u) |
 	         FLEXCAN_CBT_EPSEG2(BLOB_FLEXCAN_PSEG2 - 1u);

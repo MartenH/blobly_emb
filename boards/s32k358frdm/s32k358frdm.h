@@ -36,6 +36,14 @@ extern volatile uint32_t g_timebase_fault;
 extern volatile uint32_t g_timebase_fault_reg;
 extern volatile uint32_t g_core_khz;
 
+/* For an image whose timing is compiled in, called after board_clock_init() and
+ * board_timebase_init(): a ThreadX image's tick is SysTick at board.mk's SYSTEM_CLOCK
+ * (boards/common/tx_initialize_low_level.S) and its trace clock is STM_0 (trace_hooks.c,
+ * TRACE_CLOCK_ADDR), which faults when read with its gate closed. Returns when the core is at
+ * SYSTEM_CLOCK and STM_0 counts; otherwise lights D16 red and stops, where a debugger finds
+ * g_clock_fault and g_timebase_fault. CM7_0's image only. */
+void board_clock_require(void);
+
 /* Which step of board_can_clock_pins_init() did not complete (board.c's CAN_FAULT_*), 0 when every
  * step did; g_can_fault_reg holds the register that stopped it. Any fault leaves FlexCAN0's gate
  * closed, so blob_can_open() then fails rather than run at a wrong bit time. */

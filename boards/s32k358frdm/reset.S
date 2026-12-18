@@ -36,13 +36,11 @@
  *     it read DES 0x1, so it took this path, and the image ran after it.
  *  7. The captured DES, FES, FREC and SWT_0 CR stored to their .noinit globals (board.c), now
  *     that RAM may be written; then the DES and FES bits read are cleared, so the next functional
- *     reset does not read as destructive (write-1-to-clear assumed, R3). Reset escalation is left
- *     as found, on purpose: FREC is neither cleared nor reset, and FRET and DRET (the thresholds;
- *     [ST0] reads 0xF and 0xF as the factory program left them) are not written. PR 1 records FREC
- *     at every boot and its bench fails when FREC is not 0, which is how a debugger or LoadFile
- *     reset that counts as an escalating functional reset would show; what to do then (clear
- *     FREC, or write 0 to FRET and DRET, as Zephyr's S32 MC_RGM driver does at boot unless its
- *     devicetree names a threshold, mc_rgm_init) waits for the RM's escalation rules (R3).
+ *     reset does not read as destructive (write-1-to-clear assumed, R3). Reset escalation is not
+ *     touched here: FREC is recorded as found, and FRET and DRET (the thresholds; [ST0] reads 0xF
+ *     and 0xF as the factory program left them) keep their values. board_clock_init() clears FREC
+ *     once the clock is up (board.c says how and why), so the count recorded here is 0, or 1
+ *     after a reset MC_RGM counted (a software functional reset does; J-Link's does not).
  *  8. MSP and VTOR set from the image's own vector table, then a branch to Reset_Handler.
  * Every wait is bounded and carries on when it expires. A gate that never reports running makes
  * the access after it fault. Before step 6 that most likely ends in a lockup, not in the

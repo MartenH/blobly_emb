@@ -75,6 +75,7 @@ no RTOS. They transpile V `-freestanding` and enter `blob_entry()` from a minima
 | [`s32k358_app`](s32k358_app/) | FRDM-A-S32K358 | h735_app on the S32K358: **FBs + Loom + telemetry** generated from `ecu.toml`, CpuLoad on FlexCAN0 (`0x7E0`) and the trace runner; flashed and checked over SWD through `scripts/jlink.sh` |
 | [`s32k358_can`](s32k358_can/) | FRDM-A-S32K358 | the CAN check image: the board bring-up (CM7_0 at 240 MHz, read over SWD while it runs) with FlexCAN0 echoing a tester on J15, so blobly_net can ask what the CAN driver promises |
 | [`s32k358_dual`](s32k358_dual/) | FRDM-A-S32K358 | both cores, bare metal: CM7_0 starts CM7_2, a pattern crosses the shared window untorn and a doorbell interrupt rings each way; two images flashed in one session, a GDB server per core |
+| [`s32k358_threadx`](s32k358_threadx/) | FRDM-A-S32K358 | the generated **ThreadX** image on CM7_0: the comm thread on FlexCAN0 woken by its Rx interrupt, a diagnostic server (0x10, 0x22, 0x3E, 0x11), the shell and the thread/interrupt trace, stamped by STM_0; checked over SWD, with FlexCAN's loopback for a bench with no bus |
 
 ## Layout — four clean buckets
 

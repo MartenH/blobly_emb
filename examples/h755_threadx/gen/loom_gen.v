@@ -386,7 +386,7 @@ fn comm_thread_entry(_ u32) {
 	if !ch.open('0', false) { // can0; board clocks/pins set by main.v
 		for { C._tx_thread_sleep(1000) } // dead channel — park, never own a bus we can't drive
 	}
-	C.comm_rx_irq_enable() // arm the FDCAN Rx-FIFO0 interrupt now the bus is open
+	C.comm_rx_irq_enable() // arm the CAN Rx interrupt now the bus is open
 	mut last_telem := u64(0)
 	telem_period_us := u64(500000)
 	mut last_overruns := u32(0)
@@ -437,7 +437,7 @@ fn comm_thread_entry(_ u32) {
 	life_step(C.board_now_us())
 	for {
 		wait_ticks := if g_tm.is_dumping() || g_life.waiting() { u32(1) } else { u32(10) }
-		C.comm_rx_wait(wait_ticks) // the FDCAN Rx ISR wakes us early on a new frame
+		C.comm_rx_wait(wait_ticks) // the CAN Rx ISR wakes us early on a new frame
 		C.core_load_tick() // the core's total load, every thread and ISR (trace_hooks.c)
 		life_step(C.board_now_us()) // the ECU manager (gen_life.v)
 		// pass: drain
