@@ -221,11 +221,12 @@ wide() {
   done
   infra "wide channel at $(hex "$1"): no whole value in five reads"
 }
-# own_beat: OwnBeat's lanes, one publish's (inv is ~seq), into SEQ, UP_READS and UP_BAD
+# own_beat: OwnBeat's lanes, one publish's (chk binds the other three: app/xcore_fbs.v own_chk),
+# into SEQ, UP_READS and UP_BAD
 own_beat() {
   local i
   for i in 1 2 3 4 5; do
-    if wide $X_OWN_BEAT 4 && [ $((L[1])) = $((~L[0] & 0xFFFFFFFF)) ]; then
+    if wide $X_OWN_BEAT 4 && [ $((L[1])) = $((~(L[0] ^ (L[2] * 0x9E3779B1) ^ (L[3] * 0x85EBCA6B)) & 0xFFFFFFFF)) ]; then
       SEQ=$((L[0])) UP_READS=$((L[2])) UP_BAD=$((L[3]))
       return 0
     fi

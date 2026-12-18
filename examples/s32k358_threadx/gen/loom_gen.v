@@ -89,7 +89,7 @@ fn C.xcore_life_ack_read(int, &u32) int // a satellite's acknowledgement: {rd_se
 fn xdown_pub_own_beat(v sig.OwnBeat) {
 	mut l := [4]u32{}
 	l[0] = v.seq
-	l[1] = v.inv
+	l[1] = v.chk
 	l[2] = v.up_reads
 	l[3] = v.up_bad
 	C.xcore_opub_n(u32(0), &l[0])

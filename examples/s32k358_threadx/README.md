@@ -33,7 +33,7 @@ Across the cores (`app/xcore_fbs.v`), every signal a checked pair, so a torn rea
 |---|---|---|
 | `SatCount` {n, acc} | CM7_2 to CAN (`0x201`) | SatLoad's count and accumulator, each 10 ms |
 | `SatStress` {k, chk} | CM7_2 to CM7_0 | SatChurn's counter and `k * 2654435761`; XcoreCheck counts a read whose two fields disagree |
-| `OwnBeat` {seq, inv, up_reads, up_bad} | CM7_0 to CM7_2 | XcoreCheck's counter, its complement and its tally of `SatStress`; SatCheck counts a read whose `inv` is not `~seq` |
+| `OwnBeat` {seq, chk, up_reads, up_bad} | CM7_0 to CM7_2 | XcoreCheck's counter, its tally of `SatStress`, and a check word over the three; SatCheck counts a read whose `chk` does not match its other words |
 | `XcoreBad` {bad, seen} | CM7_2 to CAN (`0x202`) | both directions' bad reads summed, and how many SatCheck judged |
 
 SatChurn also spins for a varying part of a millisecond, so the instant each core publishes moves

@@ -13,10 +13,16 @@ import ports
 // what SatChurn multiplies its count by, and XcoreCheck checks against
 const stress_k = u32(2654435761)
 
+// own_chk is the word that binds an OwnBeat's other three: a read whose words came from two
+// publishes does not satisfy it, whichever of them moved between the two.
+fn own_chk(seq u32, up_reads u32, up_bad u32) u32 {
+	return ~(seq ^ (up_reads * u32(0x9E3779B1)) ^ (up_bad * u32(0x85EBCA6B)))
+}
+
 // XcoreCheck takes CM7_2's SatStress every millisecond: a value whose chk is not k * stress_k was
 // torn, one whose k is below the last was older than the one before. It publishes OwnBeat back
-// down: its own count and that count's complement, for SatCheck's check of this direction, and
-// what it has counted.
+// down: its own count, what it has counted, and own_chk of the three, for SatCheck's check of
+// this direction.
 pub struct XcoreCheck {
 pub mut:
 	seq      u32
@@ -35,7 +41,7 @@ pub fn (mut x XcoreCheck) on_1ms(inp ports.XcoreCheckIn, mut out ports.XcoreChec
 	}
 	x.seq++
 	out.own_beat.seq = x.seq
-	out.own_beat.inv = ~x.seq
+	out.own_beat.chk = own_chk(x.seq, x.up_reads, x.up_bad)
 	out.own_beat.up_reads = x.up_reads
 	out.own_beat.up_bad = x.up_bad
 }
@@ -81,7 +87,8 @@ pub fn (mut c SatChurn) on_2ms(inp ports.SatChurnIn, mut out ports.SatChurnOut) 
 	out.sat_stress.chk = c.k * stress_k
 }
 
-// SatCheck takes CM7_0's OwnBeat every millisecond: a value whose inv is not ~seq was torn, one
+// SatCheck takes CM7_0's OwnBeat every millisecond: a value whose chk is not own_chk of its other
+// three words was torn, one
 // whose seq is below the last was older than the one before. XcoreBad is the node's verdict: bad
 // counts those and what XcoreCheck counted in the other direction, seen the reads it has judged,
 // one a millisecond while this core keeps its schedule.
@@ -95,9 +102,9 @@ pub mut:
 
 pub fn (mut s SatCheck) on_1ms(inp ports.SatCheckIn, mut out ports.SatCheckOut) {
 	b := inp.own_beat
-	if b.seq == 0 && b.inv == 0 {
+	if b.seq == 0 && b.chk == 0 {
 		// nothing published yet: the port's default
-	} else if b.inv != ~b.seq || b.seq < s.last {
+	} else if b.chk != own_chk(b.seq, b.up_reads, b.up_bad) || b.seq < s.last {
 		s.seen++
 		s.bad++
 	} else {

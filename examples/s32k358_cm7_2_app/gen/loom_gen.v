@@ -38,7 +38,7 @@ fn handler_sat_sat_check_on_1ms(ctx voidptr) {
 	// OwnBeat from the owner image: the port default (a parameter's declared one) until the owner publishes in this boot
 	if C.xcore_down_read(u32(0), u32(4), &st.xr_own_beat[0]) != 0 {
 		inp.own_beat.seq = st.xr_own_beat[2]
-		inp.own_beat.inv = st.xr_own_beat[3]
+		inp.own_beat.chk = st.xr_own_beat[3]
 		inp.own_beat.up_reads = st.xr_own_beat[4]
 		inp.own_beat.up_bad = st.xr_own_beat[5]
 	}

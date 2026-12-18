@@ -1159,7 +1159,7 @@ verifies = ["REQ-CAN-DRV-009"]
 # every read where they do not (app/xcore_fbs.v); examples/s32k358_threadx/bench_test.sh reads the
 # tallies over SWD, with the layout handshake, the lifecycle command acknowledged by CM7_2 under the
 # boot's owner nonce, and both again after each reset. Run 2026-12-18, LOOPBACK=1 WINDOW_S=600
-# RESETS=3: 601,066 reads of the 4-word OwnBeat channel on CM7_2 and 300,513 values of the SatStress
+# RESETS=3: 600,459 reads of the 4-word OwnBeat channel on CM7_2 and 300,219 values of the SatStress
 # pair on CM7_0, 0 torn and 0 out of order; SatCount, an FB's signal, 100 a second; three functional
 # resets and a debugger's, each rejoined under a new nonce. The lifecycle items stay off `verifies`
 # as the H755's do (REQ-ECU-016 and REQ-ECU-017 are verified by their host tests); `make hwtest`

@@ -26,7 +26,7 @@ pub mut:
 pub struct OwnBeat {
 pub mut:
 	seq u32
-	inv u32
+	chk u32
 	up_reads u32
 	up_bad u32
 }

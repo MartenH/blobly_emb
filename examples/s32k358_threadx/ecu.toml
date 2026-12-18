@@ -150,11 +150,12 @@ fields = { k = "u32", chk = "u32" }
 from   = "sat"
 to     = "app"
 
-# CM7_0 -> CM7_2: inv = ~seq, for SatCheck's check of this direction; up_reads and up_bad are
-# XcoreCheck's count of SatStress values taken and of those torn or older than the one before
+# CM7_0 -> CM7_2: up_reads and up_bad are XcoreCheck's count of SatStress values taken and of those
+# torn or older than the one before; chk binds seq and the two counts, for SatCheck's check of
+# this direction
 [[signal]]
 name   = "OwnBeat"
-fields = { seq = "u32", inv = "u32", up_reads = "u32", up_bad = "u32" }
+fields = { seq = "u32", chk = "u32", up_reads = "u32", up_bad = "u32" }
 
 # The verdict on both directions, on CAN (XcoreFrame): bad = OwnBeat values torn or older than
 # the one before, plus up_bad; seen = the reads SatCheck has judged
