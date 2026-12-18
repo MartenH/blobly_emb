@@ -25,7 +25,11 @@ Link the driver's `.c` file, call its init, and use the mapped address.
 - **HyperRAM:** `hyperram_init()` writes a test pattern over the first and last 64 KB. In a node with
   `[display]` the display thread makes that call, and the framebuffers are the first 512 KB.
 - **NOR flash:** read it through the mapped window. `norflash_erase` and `norflash_program`
-  (`norflash.h`) write it, from one thread. Call `norflash_init()` before the kernel starts.
+  (`norflash.h`) write it, from one thread. Call `norflash_init()` in `tx_application_define`, or
+  after `board_timebase_init()` in a bare-metal image. Earlier, the cycle counter it waits on is off
+  after a power-on ([docs/lifecycle.md](../../docs/lifecycle.md#start-on-one-core), step 5), and it
+  never returns; later, threads change the same registers. loom2v generates `tx_application_define`
+  and has no setting for this call, so a generated ThreadX node cannot use the NOR flash yet.
 - **Neither holds anything the linker places.** `threadx.ld` and `bare.ld` have no region for them.
 
 ## If the NOR flash fails
