@@ -147,26 +147,46 @@ fn test_the_core_bound_is_the_coordinators() {
 	assert life_max_cores == ecu.max_cores
 }
 
-// the value of `#define <name> <v>u` in boards/h755zi/xcore.h
+// the value of `#define <name> <v>u` or `#define <name> (<other name> + <v>u)` in a board's xcore.h
 fn xcore_define(h string, name string) u32 {
 	for line in h.split_into_lines() {
 		f := line.fields()
-		if f.len >= 3 && f[0] == '#define' && f[1] == name {
-			return u32(f[2].trim_right('u').parse_uint(0, 32) or { panic('${name}: ${f[2]}') })
+		if f.len < 3 || f[0] != '#define' || f[1] != name {
+			continue
 		}
+		if f[2].starts_with('(') && f.len >= 5 && f[3] == '+' {
+			off := f[4].all_before(')').trim_right('u')
+			return xcore_define(h, f[2][1..]) + u32(off.parse_uint(0, 32) or { panic('${name}: ${f[4]}') })
+		}
+		return u32(f[2].trim_right('u').parse_uint(0, 32) or { panic('${name}: ${f[2]}') })
 	}
 	panic('xcore.h defines no ${name}')
 }
 
-// the generator's copy of the fixed cells, which the layout id carries, is the board's
+// every two-core board's xcore.h, by board name
+fn xcore_headers() map[string]string {
+	mut out := map[string]string{}
+	boards := os.join_path(@VMODROOT, 'boards')
+	for b in os.ls(boards) or { panic(err) } {
+		out[b] = os.read_file(os.join_path(boards, b, 'xcore.h')) or { continue }
+	}
+	assert out.len >= 2, 'found ${out.keys()}: the H755 and the S32K358 each have an xcore.h'
+	return out
+}
+
+// the generator's copy of the fixed cells, which the layout id carries, is every board's: the
+// lifecycle acknowledgements at their offset from the start of the window (the heartbeat's cell)
 fn test_the_layout_map_is_the_boards() {
-	h := os.read_file(os.join_path(@VMODROOT, 'boards', 'h755zi', 'xcore.h')) or { panic(err) }
-	want := 'cmd${xcore_define(h, 'XCORE_LIFE_CMD_WORDS')}@ow+0x${xcore_define(h, 'XCORE_OW_LIFE_OFF').hex()}' +
-		',ack${xcore_define(h, 'XCORE_LIFE_ACK_WORDS')}@0x${xcore_define(h, 'XCORE_LIFE_ACK_ADDR').hex().to_upper()}/0x${xcore_define(h,
-		'XCORE_LIFE_ACK_STRIDE').hex()}' + ',ch@ow+0x${xcore_define(h, 'XCORE_OW_CH_OFF').hex().to_upper()}'
-	assert life_map == want
-	assert xcore_define(h, 'XCORE_LIFE_CMD_WORDS') == u32(ecu.command_lanes)
-	assert xcore_define(h, 'XCORE_LIFE_ACK_WORDS') == u32(ecu.ack_lanes)
+	for b, h in xcore_headers() {
+		ack_off := xcore_define(h, 'XCORE_LIFE_ACK_ADDR') - xcore_define(h, 'XCORE_HB_ADDR')
+		want := 'cmd${xcore_define(h, 'XCORE_LIFE_CMD_WORDS')}@ow+0x${xcore_define(h, 'XCORE_OW_LIFE_OFF').hex()}' +
+			',ack${xcore_define(h, 'XCORE_LIFE_ACK_WORDS')}@+0x${ack_off.hex().to_upper()}/0x${xcore_define(h,
+			'XCORE_LIFE_ACK_STRIDE').hex()}' + ',ch@ow+0x${xcore_define(h, 'XCORE_OW_CH_OFF').hex().to_upper()}'
+		assert life_map == want, b
+		assert xcore_define(h, 'XCORE_OW_BASE') - xcore_define(h, 'XCORE_HB_ADDR') == 0xF000, '${b}: the owner-written window'
+		assert xcore_define(h, 'XCORE_LIFE_CMD_WORDS') == u32(ecu.command_lanes), b
+		assert xcore_define(h, 'XCORE_LIFE_ACK_WORDS') == u32(ecu.ack_lanes), b
+	}
 }
 
 fn test_the_transition_time_is_bounded() {

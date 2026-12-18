@@ -328,7 +328,7 @@ how (the CM7 watching the CM4, or hardware reset coupling) is still open.
 |---|---|
 | the mode rule, the ECU manager, a core's part | [`ecu/lifecycle.v`](../ecu/lifecycle.v), [`ecu/coordinator.v`](../ecu/coordinator.v) |
 | the command and acknowledgement as lanes; an in-process link | [`ecu/link.v`](../ecu/link.v) |
-| the H755 cells, release and gates | [`boards/h755zi/xcore.h`](../boards/h755zi/xcore.h), [`xcore_owner.c`](../boards/h755zi/xcore_owner.c), [`xcore_sat.c`](../boards/h755zi/xcore_sat.c) |
+| the cells (the H755's), release and gates | [`boards/h755zi/xcore.h`](../boards/h755zi/xcore.h), [`boards/common/xcore_owner.c`](../boards/common/xcore_owner.c), [`xcore_sat.c`](../boards/common/xcore_sat.c) |
 | what the generated images do with them | [`tools/loom2v/gen_life.v`](../tools/loom2v/gen_life.v) |
 | the generated boot and comm pass | [`tools/loom2v/gen.v`](../tools/loom2v/gen.v) |
 | the flushes and restores | [`tools/loom2v/gen_nvm.v`](../tools/loom2v/gen_nvm.v), [`nvm/journal.v`](../nvm/journal.v) |

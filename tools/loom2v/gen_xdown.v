@@ -8,8 +8,8 @@
 // feeds both). Nothing is configured: the channel exists because of where the FBs are placed
 // (docs/multi-image.md, REQ-INV-006).
 //
-// The seams are shared C, linked by symbol (glue_build_lines): boards/<board>/xcore_owner.c
-// (begin / per-channel init / commit at boot, the writer) and boards/<board>/xcore_sat.c (the
+// The seams are shared C, linked by symbol (glue_build_lines): boards/common/xcore_owner.c
+// (begin / per-channel init / commit at boot, the writer) and boards/common/xcore_sat.c (the
 // gated reader, whose state the reading thread holds).
 module main
 
@@ -442,7 +442,7 @@ fn xdown_layout_desc(m Model) string {
 	return desc
 }
 
-// xdown_owner_decls: the owner's seams (boards/<board>/xcore_owner.c).
+// xdown_owner_decls: the owner's seams (boards/common/xcore_owner.c).
 // Every satellite owner declares begin/commit, channels or not: its boot retracts and re-acks the
 // window, so a satellite built for down channels this owner no longer has reads never-fresh.
 fn xdown_owner_decls(m Model) []string {
@@ -514,7 +514,7 @@ fn xdown_lean_pub(m Model, dbc_id int, dbc_ext bool) string {
 	return ''
 }
 
-// xdown_reader_decls: the satellite's seam (boards/<board>/xcore_sat.c), when `part` reads one.
+// xdown_reader_decls: the satellite's seam (boards/common/xcore_sat.c), when `part` reads one.
 fn xdown_reader_decls(m Model, part string) []string {
 	if !xdown_reads(m, part) {
 		return []string{}

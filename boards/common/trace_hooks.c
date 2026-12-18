@@ -254,7 +254,8 @@ static int w_started;
 static volatile int g_load_bp = -1, g_isr_bp = -1, g_win_ms = -1;
 static volatile short g_th_bp[MAX_THREADS + 1];
 
-void xcore_busy_watch(void); /* xcore_owner.c, weak no-op elsewhere (weak_irq.c) */
+/* xcore_owner.c, weak no-op elsewhere (weak_irq.c) */
+void xcore_busy_watch(void);
 
 void core_load_tick(void)
 {

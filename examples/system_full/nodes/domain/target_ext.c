@@ -89,26 +89,12 @@ int shell_bulkperf(unsigned char *out, int cap) {
     return (int)(p - (char *)out);
 }
 
-/* xcore_clocks_ready — the boot handshake's CM7 half: written once after board_clock_init,
- * releasing the parked CM4 (its SysTick assumes the final 200 MHz HCLK).
- *
- * The wide window is zeroed FIRST: the comm thread may poll a wide channel before the
- * satellite's boot has run xcore_xw_init, and an uninitialized SRAM `words` field would
- * otherwise be trusted as a copy bound (codex #211). Zeroed, every pre-init poll reads
- * latest == 0 -> "nothing published" — and xioc_n_read additionally clamps the bound.
- * Config-independent: the whole XCORE_XW_MAX window, not the generated layout. */
-static uint32_t g_layout_req; /* this owner boot's nonce (we also own the REQ cell) */
-
+/* xcore_clocks_ready — the boot handshake's CM7 half: called once after board_clock_init, it
+ * releases the parked CM4 (its SysTick assumes the final 200 MHz HCLK). The layout request and
+ * the load slots are the shared owner half's (boards/common/xcore_owner.c); what is this board's
+ * is the doorbell's clock. */
 void xcore_clocks_ready(void) {
-    /* The owner NEVER touches the wide window — channel init is exclusively the
-     * WRITER's (satellite) job, and the layout handshake is the owner's barrier
-     * (codex #211 r5-r7). The handshake is two SPSC cells (xcore.h): the owner bumps
-     * its RETAINED req nonce here — one writer, this core — which instantly stales
-     * every previous acknowledgement; a live same-build satellite re-acks within
-     * ~one service tick, a stale or stopped one never does. */
-    g_layout_req = (*(volatile uint32_t *)XCORE_LAYOUT_REQ_ADDR + 1u) | 1u;
-    *(volatile uint32_t *)XCORE_LAYOUT_REQ_ADDR = g_layout_req;
-    __asm__ volatile("dsb");
+    xcore_layout_request();
     /* Clock HSEM before releasing the CM4: the cross-core bulk doorbell (IRQ125) rides it, and
      * the CM4 rings it the moment it starts publishing. Enabling the peripheral clock here — from
      * the CM7's RCC, which clocks it chip-wide (there is no separate C2 enable on this part) —
@@ -116,12 +102,7 @@ void xcore_clocks_ready(void) {
      * NVIC arming happens later in comm_rx_irq_enable; rings before that just don't wake anyone. */
     RCC->AHB4ENR |= RCC_AHB4ENR_HSEMEN;
     (void)RCC->AHB4ENR;
-    /* Zero the cross-core CpuLoad slots BEFORE releasing the CM4: SRAM4 is retained across resets,
-     * so an absent/never-started/hung satellite would otherwise leave a stale non-zero Core-N load
-     * in the frame (codex #235 r2). A live satellite overwrites its slot each tick; an absent one
-     * stays 0. */
-    for (int c = 0; c < 8; c++) ((volatile uint16_t *)XCORE_LOAD_ADDR)[c] = 0u;
-    /* Clear a retained bulkperf burst request too: if the CM7 reset while a burst was in flight,
+    /* Clear a retained bulkperf burst request: if the CM7 reset while a burst was in flight,
      * the CM4 would otherwise stay in its while(*burst) loop forever after this boot (no FB, no
      * paced producer). SRAM4 is retained, so clear it before releasing the CM4 (codex #235 r3). */
     *(volatile uint32_t *)XCORE_BULK_BURST_ADDR = 0u;
@@ -129,142 +110,8 @@ void xcore_clocks_ready(void) {
     __asm__ volatile("dsb");
 }
 
-
 #include "xioc.h"
 #include "xcore_gen.h" /* generated: the cross-core slot contract (gen/xcore_gen.h) */
-#define XCORE_POOL ((xioc_t *)XCORE_IOC_ADDR)
-/* xcore_layout_ok — the cross-image layout handshake: the satellite publishes the
- * generated XCORE_LAYOUT_ID (a hash of the whole slot/offset map) after initializing its
- * channels; the owner polls nothing until the ids MATCH. A stale satellite image — any
- * renumbered pair slot, moved wide offset, or resized channel — presents the wrong id
- * and every remote signal reads as never-fresh, instead of slot cross-talk transmitting
- * signal A's data as signal B (codex #211 r5). */
-/* ack encoding shared with the satellite: req ^ id, with 0 remapped — a (req, id) pair
- * XORing to exactly 0 would equal the retraction sentinel and read absent-satellite as
- * acked (codex #211 r16) */
-static uint32_t layout_ack_encode(uint32_t req) {
-    uint32_t a = req ^ XCORE_LAYOUT_ID;
-    return a != 0u ? a : 0x4C594F31u; /* 'LYO1' */
-}
-
-int xcore_layout_ok(void) {
-    if (*(volatile uint32_t *)XCORE_LAYOUT_ACK_ADDR != layout_ack_encode(g_layout_req)) {
-        return 0; /* not acked for THIS owner boot + THIS build's layout */
-    }
-    /* acquire: pairs with the satellite's release dmb in xcore_layout_publish — without
-     * this the channel loads that follow a match could be satisfied ahead of the flag
-     * read and observe pre-init state (codex #211 r6) */
-    __asm__ volatile("dmb" ::: "memory");
-    return 1;
-}
-
-
-/* xcore_poll_n — the wide-channel (xioc_n) reader: rd_seq/dst are the CALLER's per-signal
- * state (the generated comm loop declares one seq + lane buffer per wide signal), so this
- * stays stateless — any number of wide channels, no static table to size. `words` is the
- * READER's build-time lane count: a channel whose shared geometry disagrees (a stale
- * satellite image after a partial reflash) reads as never-fresh instead of overrunning
- * the lane buffer (codex #211 r2). 1 = dst now holds a newer complete value; on 0 dst
- * is untouched (last-good retention). */
-int xcore_poll_n(uint32_t off, uint32_t words, uint32_t *rd_seq, uint32_t *dst) {
-	return xioc_n_read((xioc_n_t *)(XCORE_XW_ADDR + off), rd_seq, dst, words);
-}
-
-/* dtrace: the M7 half of the two-core trace handoff (xcore.h). Single writer per field:
- * we own req_seq/op, the satellite owns ack_seq/count and the snapshot buffer.
- *
- * The exchange doubles as the cross-core clock measurement (REQ-TRACE-011). Both cores
- * timestamp their records from their own free-running origin — we boot first and release the
- * CM4 later, so at any instant our clock reads MORE than its — and a dump of both is
- * uncomparable until that difference is known. We bracket the round trip (t1 = request
- * released, t3 = ack observed) around the satellite's own stamp (t2, written just before it
- * acks) and solve it the way any round-trip clock sync does: t2 sits somewhere in [t1, t3], so
- * the midpoint is the best estimate and half the round trip bounds the error. Re-measured on
- * every snapshot, so a CM4 that reset cannot be drawn against a stale offset. */
-unsigned long trace_now_us(void);
-
-static uint32_t g_trc_t1;    /* our clock when we released the request */
-static uint32_t g_trc_t3;    /* our clock when we first observed the ack */
-static int g_trc_have_t3;    /* a round trip completed since the last request */
-
-void xcore_trace_req(uint32_t op) {
-    volatile uint32_t *c = (volatile uint32_t *)XCORE_TRC_ADDR;
-    c[1] = op;
-    g_trc_have_t3 = 0; /* this request's round trip has not closed yet */
-    /* Sample as late as possible before releasing: time spent here is time the bound must
-     * cover. */
-    g_trc_t1 = (uint32_t)trace_now_us();
-    __asm__ volatile("dmb" ::: "memory");
-    c[0] = c[0] + 1u; /* req_seq++ releases the request */
-}
-
-int xcore_trace_ready(void) {
-    volatile uint32_t *c = (volatile uint32_t *)XCORE_TRC_ADDR;
-    if (c[2] != c[0])
-        return 0; /* ack has not caught up */
-    /* Stamp t3 on the polling pass that FIRST sees the ack — a later pass would charge our own
-     * poll interval to the satellite and inflate the bound. */
-    if (!g_trc_have_t3) {
-        g_trc_t3 = (uint32_t)trace_now_us();
-        g_trc_have_t3 = 1;
-    }
-    return 1;
-}
-
-/* xcore_trace_offset — the satellite's clock minus ours, in µs, from the round trip that just
- * closed; *bound_us is half that round trip, the residual uncertainty the host should show
- * rather than round away. Returns 0 when no exchange has completed, so the caller emits no
- * correlation at all instead of claiming a 0 skew it never measured.
- *
- * All three stamps come from one clock each, so the u32 subtractions are modular and stay
- * correct across the ~71-minute wrap as long as the true offset fits in an int32 (~35 min) —
- * far beyond any plausible core-release delay. */
-int xcore_trace_offset(int32_t *off_us, uint32_t *bound_us) {
-    volatile uint32_t *c = (volatile uint32_t *)XCORE_TRC_ADDR;
-    if (!g_trc_have_t3)
-        return 0;
-    uint32_t rtt = g_trc_t3 - g_trc_t1;
-    uint32_t mid = g_trc_t1 + rtt / 2u; /* our clock at the satellite's best-estimate stamp */
-    uint32_t raw = c[XCORE_TRC_SVC_IDX] - mid; /* modular u32 difference */
-    /* The u32 us clocks wrap every ~71.6 min, so a satellite restart can alias ANY
-     * modular difference back into range — a wide guard band still admits e.g. a 60-min
-     * restart aliasing to +11.6 min (codex #207, round 2). Accept only offsets inside the
-     * PLAUSIBLE release-skew window (bench measured ~50 ms; 60 s is generous), which
-     * shrinks the alias exposure to restarts landing within +/-60 s of a 71.6-min
-     * multiple. The residual alias is unfixable with 32-bit stamps — a 64-bit svc stamp
-     * is the real close-out, noted in the bench queue. Out-of-window = refuse: the host
-     * shows "not measured" rather than a confident lie. */
-    if (raw > 60000000u && raw < 0xFFFFFFFFu - 60000000u) { /* |offset| > 60 s */
-        return 0;
-    }
-    *off_us = (int32_t)raw;
-    *bound_us = rtt / 2u;
-    return 1;
-}
-
-uint32_t xcore_trace_count(void) {
-    volatile uint32_t *c = (volatile uint32_t *)XCORE_TRC_ADDR;
-    uint32_t n = c[3];
-    return n > XCORE_TRC_MAX_REC ? XCORE_TRC_MAX_REC : n;
-}
-
-unsigned char *xcore_trace_buf(void) {
-    return (unsigned char *)XCORE_TRC_BUF_ADDR;
-}
-
-/* xcore_poll — the owner-side reader (comm loop tx and/or the owner FB read path): 1 if slot i
- * has a value newer than the last poll (out params always hold the best-known value). Reader
- * state per slot is ONE static here, so a given slot must have a SINGLE owner reader thread —
- * loom2v's build_model rejects a 2nd owner reader (SPSC; per-FB reader state is rung 2c). */
-int xcore_poll(int i, uint32_t *a, uint32_t *b) {
-    static xioc_rd_t rd[XCORE_IOC_N];
-    if (i < 0 || i >= XCORE_IOC_N) return 0;
-    int fresh = xioc_read(&XCORE_POOL[i], &rd[i]);
-    *a = rd[i].a;
-    *b = rd[i].b;
-    return fresh;
-}
-
 /* NOTE: m4sig / iocx / boot shell commands are h755_threadx-specific (M4 signal slots, the
  * boot request cell) and are NOT part of this node's [shell] (commands = ["bulkperf"]). They
  * were trimmed from this per-node copy — the domain shell is bulkperf + the built-in ps/bmc. */
@@ -318,12 +165,6 @@ void comm_wake_sources_arm(void)
  *   g_bulk_rx_gap — seq jumped (blocks dropped under backpressure; pairs with M4 g_bulk_tx_full)
  * A climbing g_bulk_rx_ok with g_bulk_rx_bad == 0 is the pass condition (REQ-BULK-003 on silicon). */
 size_t xcore_bulk_base(void) { return (size_t)XCORE_BULK_ADDR; }
-
-/* Cross-core CpuLoad (xcore.h XCORE_LOAD_ADDR): read a satellite core's per-mille load from its slot,
- * for the CpuLoad frame's per-core byte. Strong override of the weak 0 default in weak_irq.c. */
-uint16_t xcore_load_get(int core) {
-	return (core >= 0 && core < 8) ? ((volatile uint16_t *)XCORE_LOAD_ADDR)[core] : 0u;
-}
 
 uint32_t g_bulk_rx_ok  = 0;
 uint32_t g_bulk_rx_bad = 0;

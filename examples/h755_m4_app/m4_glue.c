@@ -10,14 +10,6 @@
 #include "xcore_gen.h" /* the GENERATED slot contract (../h755_threadx/gen — one generator run
                       * owns the cross-core map; this satellite image consumes it) */
 
-/* --- boot handshake -------------------------------------------------------------------
- * Park until the CM7 signals clocks-ready (xcore.h): the kernel's SysTick is configured
- * against SYSTEM_CLOCK = the FINAL 200 MHz HCLK, so starting before the PLL switch would
- * make the tick 3.125x off. A plain volatile poll: SRAM4 is uncached on both cores. */
-void xcore_wait_clocks(void) {
-	xcore_clk_take(); /* consumed: a release left in SRAM4 across a reset can never start us */
-}
-
 /* --- timebase (same contract as board_now_us on the CM7) ------------------------------ */
 static volatile uint32_t g_cpu_mhz = 200; /* only ever started after clocks-ready */
 
@@ -38,113 +30,6 @@ uint64_t board_now_us(void) {
 	uint64_t r = acc_cycles / g_cpu_mhz;
 	__asm__ volatile("msr primask, %0" : : "r"(prim) : "memory");
 	return r;
-}
-
-/* --- cross-core signal pool ------------------------------------------------------------
- * The pool lives at a fixed SRAM4 address (xcore.h), NOT in either image's bss. The channel
- * is xioc (boards/common/xioc.h) — plain-store seq-stamped slots: ioc.h's exchange-based
- * handoff is only sound within one core (its LDREX/STREX doesn't arbitrate across cores
- * on this fabric; 162/200k torn reads measured before this redesign). M4 writes, M7 reads.
- * The generated wrappers publish via xcore_pub with slots from gen/xcore_gen.h. */
-#define XCORE_POOL ((xioc_t *)XCORE_IOC_ADDR)
-
-void xcore_ioc_init(void) {
-	for (int i = 0; i < XCORE_IOC_N; i++) {
-		xioc_init(&XCORE_POOL[i]);
-	}
-}
-
-void xcore_pub(int i, uint32_t a, uint32_t b) {
-	if (i >= 0 && i < XCORE_IOC_N) {
-		xioc_write(&XCORE_POOL[i], a, b);
-	}
-}
-
-/* --- wide channels (xioc_n) ------------------------------------------------------------
- * Signals past the {a,b} pair (3+ fields, sub-u32 types, or `valid`) ride size-
- * proportional xioc_n channels in the XCORE_XW window; per-signal offsets are generated
- * (gen/xcore_gen.h XCORE_XW_<SIG>_OFF) and the generated boot inits each channel this image
- * writes. Same plain-store discipline as the pair pool. */
-static uint32_t g_boot_seed; /* set by xcore_layout_retract, boot's first act */
-
-void xcore_xw_init(uint32_t off, uint32_t words) {
-	/* seq space seeded per BOOT from the retained epoch (set in xcore_layout_retract,
-	 * which boot runs first): a reader preempted across our restart can never meet a
-	 * colliding sequence number from the new boot (codex #211 r13/r14) */
-	xioc_n_init((xioc_n_t *)(XCORE_XW_ADDR + off), words, g_boot_seed);
-}
-
-void xcore_pub_n(uint32_t off, const uint32_t *src) {
-	xioc_n_write((xioc_n_t *)(XCORE_XW_ADDR + off), src);
-}
-
-/* xcore_layout_retract — the satellite's FIRST act at boot, before any channel init:
- * on a satellite-only restart beside a live owner, the retained (same-build) id would
- * otherwise keep polling open while init clears slots and restarts wseq under the
- * reader — an ABA window (codex #211 r12). Retract, init, then publish. The owner's
- * per-signal read state may skip exactly one post-restart publish (rd_seq == 1
- * collision); latest-value semantics self-heal at the producer's next cadence. */
-void xcore_layout_retract(void) {
-	/* our HALF of the two-cell handshake: zero the ACK (our cell, one writer — the
-	 * owner's REQ cell is never ours to touch, codex #211 r15) so polling stops
-	 * before any channel re-init. */
-	*(volatile uint32_t *)XCORE_LAYOUT_ACK_ADDR = 0u;
-	/* restart-UNIQUE epoch: SRAM4 retains the counter across resets, so ++ gives every
-	 * boot a distinct value (cold-boot garbage is as good as random) — the DWT clock
-	 * restarts at 0 each boot and could repeat (codex #211 r14). Knuth-mixed so
-	 * consecutive epochs land far apart in the sequence space; |1 avoids the 0 sentinel. */
-	uint32_t e = *(volatile uint32_t *)XCORE_EPOCH_ADDR + 1u;
-	*(volatile uint32_t *)XCORE_EPOCH_ADDR = e;
-	g_boot_seed = (e * 2654435761u) | 1u;
-	__asm__ volatile("dmb" ::: "memory");
-}
-
-/* xcore_layout_publish — the satellite's half of the layout handshake: after every
- * channel this image writes is initialized, publish the generated layout id; the owner
- * refuses all remote signals until it matches (stale-image protection, codex #211 r5). */
-void xcore_layout_publish(void) {
-	__asm__ volatile("dmb" ::: "memory"); /* channel inits land before the ack */
-	/* ack = the owner's CURRENT req nonce bound to OUR build's layout id: a new owner
-	 * boot (new req) is re-acked on the next tick; a stale-build satellite acks a
-	 * value the owner never accepts. One reader of req, one writer of ack. */
-	uint32_t req = *(volatile uint32_t *)XCORE_LAYOUT_REQ_ADDR;
-	uint32_t ack = req ^ XCORE_LAYOUT_ID;
-	if (ack == 0u) ack = 0x4C594F31u; /* 'LYO1' — never the retraction sentinel (r16) */
-	*(volatile uint32_t *)XCORE_LAYOUT_ACK_ADDR = ack;
-	__asm__ volatile("dmb" ::: "memory");
-}
-
-/* --- dtrace: the two-core trace handoff (xcore.h) -----------------------------------------
- * The recorder itself is trace_hooks.c (exec-change + FB hooks into this core's OWN ring,
- * DWT-timestamped). The bus owner never touches our ring: it posts a request in the SRAM4
- * cell; our app loop services it here — arm clears the ring, snapshot freezes + copies up
- * to 64 wire-form records into the shared buffer and acks with the count. */
-void trace_arm(void);
-void trace_freeze(void);
-unsigned trace_snapshot(unsigned char out[][8], unsigned max);
-unsigned long trace_now_us(void);
-
-void xcore_trace_service(void) {
-	volatile uint32_t *c = (volatile uint32_t *)XCORE_TRC_ADDR;
-	uint32_t req = c[0];
-	if (req == c[2]) {
-		return; /* nothing new (c[2] = ack_seq) */
-	}
-	uint32_t op = c[1];
-	if (op == XCORE_TRC_OP_ARM) {
-		trace_arm();
-		c[3] = 0u;
-	} else if (op == XCORE_TRC_OP_SNAP) {
-		trace_freeze();
-		c[3] = trace_snapshot((unsigned char (*)[8])XCORE_TRC_BUF_ADDR, XCORE_TRC_MAX_REC);
-	}
-	/* Stamp OUR trace clock as late as possible before the ack: this is the owner's midpoint
-	 * sample, and every µs between this store and the ack it observes widens the error bound
-	 * it computes (REQ-TRACE-011). Same clock the records above are stamped from, so the
-	 * offset it yields is the one those records actually need. */
-	c[XCORE_TRC_SVC_IDX] = (uint32_t)trace_now_us();
-	__asm__ volatile("dmb" ::: "memory");
-	c[2] = req; /* ack — releases svc_us and the snapshot together */
 }
 
 /* The shared vector table (boards/common/vectors_h75x.S) names the FDCAN1 and ETH ISRs

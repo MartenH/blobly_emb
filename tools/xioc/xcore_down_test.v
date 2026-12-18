@@ -1,14 +1,19 @@
 module main
 
-// The owner -> satellite cross-core signals (boards/h755zi/xcore_owner.c, xcore_sat.c) on the
-// host: the owner-written window is an ordinary array (testdata/xcore_gen.h overrides
+// The owner -> satellite cross-core signals (boards/common/xcore_owner.c, xcore_sat.c) on the
+// host, against a two-core board's xcore.h (the H755's; the S32K358's with -d xcore_s32k358, which
+// xcore_boards_test.v runs): the owner-written window is an ordinary array (testdata/xcore_gen.h overrides
 // XCORE_OW_BASE), and both halves run against it. Covered: the gate on cold boot (garbage or
 // zero), publish and read at 1, 2 and 16 lanes, an owner re-init resetting the reader to the
 // default until the first new publish, a different build and a width mismatch reading as
 // never-fresh, a new sequence seed per owner boot, and a retracted ack closing the gate.
 
 #flag -I @VMODROOT/tools/xioc/testdata
-#flag -I @VMODROOT/boards/h755zi
+$if xcore_s32k358 ? {
+	#flag -I @VMODROOT/boards/s32k358frdm
+} $else {
+	#flag -I @VMODROOT/boards/h755zi
+}
 #flag -I @VMODROOT/boards/common
 #include "xcore_gen.h"
 #include "xcore_owner.c"

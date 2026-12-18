@@ -162,4 +162,8 @@ static inline uint32_t xcore_ow_ack(uint32_t v) {
 #endif
 #endif
 
+/* the functions over this map, shared by every two-core board: boards/common/xcore_owner.c and
+ * xcore_sat.c (board.mk BOARD_XCORE_OWNER / BOARD_XCORE_SAT) */
+#include "xcore_api.h"
+
 #endif

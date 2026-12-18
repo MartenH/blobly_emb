@@ -1,7 +1,8 @@
 module main
 
 // @verifies REQ-ECU-009, REQ-ECU-010, REQ-ECU-011, REQ-ECU-016, REQ-ECU-017
-// The lifecycle link on the H755 cells (boards/h755zi/xcore_owner.c, xcore_sat.c), on the host:
+// The lifecycle link (boards/common/xcore_owner.c, xcore_sat.c) on a two-core board's cells (the
+// H755's; the S32K358's with -d xcore_s32k358, which xcore_boards_test.v runs), on the host:
 // the owner-written window and the acknowledgement cells are ordinary arrays (testdata/xcore_gen.h).
 // The real ecu.Coordinator drives the owner's side and an ecu.Participant the satellite's, every
 // value crossing as the lanes ecu/link.v encodes. Covered: a satellite takes part under the owner
@@ -12,7 +13,11 @@ module main
 import ecu
 
 #flag -I @VMODROOT/tools/xioc/testdata
-#flag -I @VMODROOT/boards/h755zi
+$if xcore_s32k358 ? {
+	#flag -I @VMODROOT/boards/s32k358frdm
+} $else {
+	#flag -I @VMODROOT/boards/h755zi
+}
 #flag -I @VMODROOT/boards/common
 #include "xcore_gen.h"
 #include "xcore_owner.c"

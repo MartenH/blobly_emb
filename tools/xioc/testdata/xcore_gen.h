@@ -24,4 +24,10 @@ static inline uint32_t *xcore_test_clk_cells(void) { return xcore_test_clk; }
 static uint32_t xcore_test_life_ack[8 * 24] __attribute__((aligned(32)));
 #define XCORE_LIFE_ACK_ADDR ((uintptr_t)xcore_test_life_ack)
 static inline uint32_t *xcore_test_life_acks(void) { return xcore_test_life_ack; }
+/* the recorder the trace handoff calls (boards/common/trace_hooks.c on a target): no test runs the
+ * handoff, whose cell is at a fixed address, so these only satisfy the link */
+unsigned long trace_now_us(void) { return 0u; }
+void trace_arm(void) {}
+void trace_freeze(void) {}
+unsigned trace_snapshot(unsigned char out[][8], unsigned max) { (void)out; (void)max; return 0u; }
 #endif

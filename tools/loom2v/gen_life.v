@@ -72,11 +72,12 @@ fn life_cores(m Model) []int {
 // life_max_cores: ecu.max_cores, the Coordinator's bitmask (pinned equal by life_gen_test.v)
 const life_max_cores = 8
 
-// life_map: the board's fixed lifecycle cells and the owner window's channel base
-// (boards/h755zi/xcore.h, pinned equal by life_gen_test.v). Part of the layout id
+// life_map: the fixed lifecycle cells and the owner window's channel base, as offsets — `ow+`
+// from the owner-written window, `+` from the start of the shared window — which every two-core
+// board's xcore.h keeps (pinned equal by life_gen_test.v, board by board). Part of the layout id
 // (life_layout_desc), so an image built against another map — a satellite from before the cells
 // moved the owner window's channels, say — reads as a different build and is never trusted.
-const life_map = 'cmd4@ow+0x20,ack3@0x38000C40/0x60,ch@ow+0xA0'
+const life_map = 'cmd4@ow+0x20,ack3@+0xC40/0x60,ch@ow+0xA0'
 
 // life_layout_desc: the lifecycle's part of the cross-core layout id (gen_xcore.v)
 fn life_layout_desc() string {
