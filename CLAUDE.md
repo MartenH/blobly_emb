@@ -458,6 +458,10 @@ Know five things before running it on the bench:
   `examples/s32k358_threadx/nvm_bench.sh` is by hand too: it calls the image's flash driver and
   journal through GDB, writes data-flash sectors 9..15 and the journal (two burned slots and a
   turnover a run), and with `--erase-journal` empties the journal.
+  `examples/s32k358_threadx/boot_flash_bench.sh` is by hand as well: through GDB it has the boot
+  manager erase the whole application slot and program `build/app.img` back through its own UDS
+  server, so a run cut short leaves the board in its boot manager with no application (run it
+  again, or `make flash`).
 
 The two H755 scripts need no CAN adapter, but they need DIFFERENT SWD tooling, so install both:
 

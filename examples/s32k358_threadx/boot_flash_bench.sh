@@ -63,7 +63,13 @@ is() {
 	got=$(val "$1")
 	if [ "$got" = "$2" ]; then pass "$3"; else bad "$3 ($1 = '${got:-nothing}', want $2)"; fi
 }
-us() { echo $(($1 / 240)); } # cycles of the 240 MHz core clock -> microseconds
+# num <key>: a printed number, 0 if the session never got there
+num() {
+	local v
+	v=$(val "$1")
+	echo "${v:-0}"
+}
+us() { echo $(($(num "$1") / 240)); } # a printed count of cycles of the 240 MHz core clock, in microseconds
 # def <name>: a #define of bootmap.h, as a number
 def() { awk -v k="$1" '$1 == "#define" && $2 == k { sub(/[uU]$/, "", $3); print $3; exit }' "$BMAP"; }
 # be32 <n>: four bytes, most significant first, as a UDS request carries an address
@@ -94,7 +100,7 @@ echo "0. the boot manager's image:"
 # the wait for an operation's end is in RAM and leaves it for nothing
 HV=$(arm-none-eabi-nm "$BOOT_ELF" | awk '$3 == "hv" { print $1 }')
 if [ -n "$HV" ] && [ $((16#$HV)) -ge $((0x20000000)) ]; then pass "hv is linked in RAM (0x$HV)"; else bad "hv is not in RAM (${HV:-no symbol})"; fi
-CALLS=$(arm-none-eabi-objdump -d --disassemble=hv "$BOOT_ELF" | awk '$3 ~ /^(bl|blx|b\.w)$/' | wc -l)
+CALLS=$(arm-none-eabi-objdump -d --no-show-raw-insn --disassemble=hv "$BOOT_ELF" | awk '$2 ~ /^(bl|blx|bx|b\.w)$/' | wc -l)
 if [ "$CALLS" = 0 ]; then pass "hv calls nothing"; else bad "hv has $CALLS call(s) out of it"; fi
 if arm-none-eabi-objdump -d --disassemble=run "$BOOT_ELF" | grep -q 'cpsid'; then pass "run masks interrupts around it"; else bad "run does not mask interrupts"; fi
 
@@ -376,8 +382,8 @@ is r_locks "$LOCKED" "every lock still set"
 
 echo "2. the driver in the slot's last sector ($(printf '0x%08x' "$LAST")):"
 is d_erase0 1 "the sector erased"
-is d_prog32 1 "32 bytes programmed in $(us "$(val d_prog32_cycles)") us"
-is d_prog128 1 "a 128-byte page programmed in $(us "$(val d_prog128_cycles)") us"
+is d_prog32 1 "32 bytes programmed in $(us d_prog32_cycles) us"
+is d_prog128 1 "a 128-byte page programmed in $(us d_prog128_cycles) us"
 is d_prog_diff 0 "both read back"
 is d_between 0xffffffff "the bytes between them untouched"
 is d_read 1 "bflash_read"
@@ -389,7 +395,7 @@ is d_bad_rd64 0 "it is unreadable"
 is d_bad_read 1 "bflash_read goes on over it"
 is d_bad_bytes "0x0 0x0" "and returns it zeroed"
 is d_cfsr 0x0 "no fault status left behind"
-is d_erase 1 "the sector erased again in $(us "$(val d_erase_cycles)") us, interrupts masked for it"
+is d_erase 1 "the sector erased again in $(us d_erase_cycles) us, interrupts masked for it"
 is d_healed 1 "the spoiled segment readable again"
 is d_erased "0xffffffff 0xffffffff 0xffffffff" "and erased"
 is d_mcr 0x0 "the interface given back"
@@ -422,7 +428,7 @@ is p_locked "3 0x7f 0x31 0x33" "an erase refused while locked (0x33)"
 is p_auth "3 0x7f 0x29 0x22" "0x29 01 refused (0x22): no entropy for a challenge on this chip"
 is p_erase "3 0x7f 0x31 0x78" "unlocked by the debugger, the erase answered responsePending"
 is p_erase_steps $((APP_SIZE / 0x2000)) "the slot erased a sector per step"
-echo "        the longest step: $(us "$(val p_erase_max_cycles)") us"
+echo "        the longest step: $(us p_erase_max_cycles) us"
 is p_erase_answer "5 0x71 0x1 0xff 0x0 0x0" "the routine's answer"
 is p_healed 1 "the spoiled segment readable again"
 is p_erased "0xffffffff 0xffffffff 0xffffffff" "the slot erased"
@@ -431,7 +437,7 @@ is p_bad_blocks 0 "$NBLK TransferData blocks taken$([ -n "$(val p_first_bad)" ] 
 is p_exit "1 0x77" "0x37 answered"
 is p_mark_before 0xffffffff "the valid mark still erased"
 is p_check "3 0x7f 0x31 0x78" "the check answered responsePending"
-is p_check_answer "5 0x71 0x1 0xff 0x1 0x0" "the image verified ($(($(val p_check_cycles) / 240000)) ms)"
+is p_check_answer "5 0x71 0x1 0xff 0x1 0x0" "the image verified ($(($(num p_check_cycles) / 240000)) ms)"
 is p_mark 0x444c4156 "the valid mark written"
 cp "$IMG" "$TMP/want.bin" && printf 'VALD' | dd of="$TMP/want.bin" bs=1 seek=32 conv=notrunc status=none
 if [ -s "$TMP/slot.bin" ] && cmp -s "$TMP/slot.bin" "$TMP/want.bin"; then

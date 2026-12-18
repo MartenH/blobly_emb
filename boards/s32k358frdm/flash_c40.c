@@ -61,9 +61,9 @@
 #define CBLOCK0_BASE 0x00400000u
 #define SUPER_SECTOR 0x00010000u /* 64 KB: one lock bit of PFCBLK0_SSPELOCK */
 #define SUPER_SECTORS 28u        /* [HAL] PFCBLK_SSPELOCK's SSLCK is 28 bits: a block's first 1792 KB */
-_Static_assert(APP_BASE % SECTOR_SIZE == 0u && APP_SIZE % SECTOR_SIZE == 0u && APP_BASE >= CBLOCK0_BASE + BOOT_SIZE
+_Static_assert(APP_BASE % SUPER_SECTOR == 0u && APP_SIZE % SUPER_SECTOR == 0u && APP_BASE >= CBLOCK0_BASE + BOOT_SIZE
                    && APP_BASE + APP_SIZE <= CBLOCK0_BASE + SUPER_SECTORS * SUPER_SECTOR,
-               "the application slot: whole sectors of block 0, past the boot manager, where a super sector locks");
+               "the application slot: whole super sectors of block 0 (a lock bit then guards nothing else), past the boot manager");
 #endif
 
 #define MCRS_VERDICT (FLASH_MCRS_PEG_MASK | FLASH_MCRS_PEP_MASK | FLASH_MCRS_PES_MASK)

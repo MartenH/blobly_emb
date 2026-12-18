@@ -66,10 +66,13 @@ static int unlocked(uint32_t addr) {
 	return (c40_host_pflash.PFCBLK_SSPELOCK[0] & (1u << ((addr - CBLOCK0) / SUPER))) == 0u;
 }
 
+static int fails;
+
 int c40_rd64(uint32_t addr, uint32_t *lo, uint32_t *hi) {
 	long i = at(addr);
 	if (i < 0 || (addr & 7u) != 0u) {
 		printf("FAIL: c40_rd64 asked for 0x%08x\n", addr);
+		fails++;
 		return 0;
 	}
 	if (bad[i / 8]) return 0;
@@ -130,7 +133,6 @@ void c40_host_hv(void) {
 	for (unsigned i = 0; i < FLASH_DATA_COUNT; i++) f->DATA[i] = unwritten(i);
 }
 
-static int fails;
 #define CHECK(c, ...) \
 	do { \
 		if (!(c)) { \
