@@ -541,7 +541,8 @@ gdb_ready() {
 }
 # self_reset [<gdb arguments>]: the core is sent into diag_sys_reset through a GDB server, which is
 # then ended; the arguments are GDB's, run first with the core halted (J-Link's flash breakpoints
-# and flash download off, so a `call` there writes no flash)
+# and flash download off, so a `call` there writes no flash). RESET_US is the host time as GDB
+# let the core go.
 self_reset() {
   "$JLINK" --device "$DEV" --range "$RANGE" gdbserver >"$TMP/gdb.log" 2>&1 &
   GDB_PID=$!
@@ -550,6 +551,7 @@ self_reset() {
     timeout 30 gdb-multiarch -q -batch "$ELF" -ex 'target remote :2331' -ex 'monitor flash breakpoints = 0' \
       -ex 'monitor flash download = 0' "$@" -ex 'set $pc = diag_sys_reset' \
       -ex 'monitor go' -ex 'detach' >"$TMP/gdb.out" 2>&1 || r=1
+    RESET_US=$(mono_us)
   else
     r=1
   fi
@@ -623,15 +625,25 @@ rd DES g_boot_des FES g_boot_fes FREC0 g_boot_frec SWT g_boot_swt0_cr
 if command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe >/dev/null 2>&1; then
   journal_last
   if self_reset -ex 'call boot_handoff_request(0)'; then
-    T0=$(mono_us)
-    sleep 2
-    REQ=$(reg "$C_REQ") || infra "the SWD read of the request cell failed"
-    info_reason
+    T0=$RESET_US
+    sleep 1
+    # the request cell and the info cell in one session: [request magic, kind, -, -, info magic, reason]
+    words "$C_REQ" 6
+    REQ=${W[0]} REASON=-1
+    [ $((W[4])) = $((INFO_MAGIC)) ] && REASON=$((W[5]))
     brd B_REQ g_requested 1 B_OK g_app_ok 1 B_HAND g_handoff 4
-    [ $((REQ)) = 0 ] && [ "$REASON" = 2 ] && [ "$B_REQ" = 1 ] && [ "$B_OK" = 1 ] && [ "$B_HAND" = 1 ] \
-      && ok "the handoff: the boot manager took the request (the cell consumed) and stays over a valid application, the session the bus tester's" \
-      || fail "after the handoff: request cell $REQ (want 0), info cell reason $REASON (want 2), the boot manager's g_requested $B_REQ, g_app_ok $B_OK, g_handoff $B_HAND (want 1, 1, 1)"
-    sat_still && ok "CM7_2 is not started beside it: $SAT_TICKS" || fail "CM7_2 runs beside the boot manager: $SAT_TICKS"
+    sat_still
+    STILL=$?
+    # the stay lasts 10 s (below): what was read later than 8 s into it may be the application's
+    READ_S=$((($(mono_us) - T0) / 1000000))
+    if [ "$READ_S" -ge 8 ]; then
+      fail "the handoff: the probe took $READ_S s to read the boot manager's state, too long to judge a 10 s stay"
+    else
+      [ $((REQ)) = 0 ] && [ "$REASON" = 2 ] && [ "$B_REQ" = 1 ] && [ "$B_OK" = 1 ] && [ "$B_HAND" = 1 ] \
+        && ok "the handoff: the boot manager took the request (the cell consumed) and stays over a valid application, the session the bus tester's" \
+        || fail "after the handoff: request cell $REQ (want 0), info cell reason $REASON (want 2), the boot manager's g_requested $B_REQ, g_app_ok $B_OK, g_handoff $B_HAND (want 1, 1, 1)"
+      [ $STILL = 0 ] && ok "CM7_2 is not started beside it: $SAT_TICKS" || fail "CM7_2 runs beside the boot manager: $SAT_TICKS"
+    fi
     # the programming session expires after 5 s of silence (S3), the stay 10 s after the boot (boot/prog.v)
     BACK=0
     for ((i = 0; i < 30; i++)); do
@@ -643,14 +655,14 @@ if command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe >/
     sleep 2
     rd AFTER _tx_timer_system_clock DES g_boot_des FES g_boot_fes FREC0 g_boot_frec
     FREC=$(reg 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
-    if [ $BACK = 1 ] && [ "$STAY_S" -ge 8 ] && [ "$AFTER" -gt 0 ] && [ "$DES" = 0 ] && [ "$FES" = $((0x20000000)) ] && [ "$FREC0" = 1 ] && [ $((FREC)) = 0 ] \
+    if [ $BACK = 1 ] && [ "$STAY_S" -ge 9 ] && [ "$AFTER" -gt 0 ] && [ "$DES" = 0 ] && [ "$FES" = $((0x20000000)) ] && [ "$FREC0" = 1 ] && [ $((FREC)) = 0 ] \
       && cores_joined && judged_clean && restored_last; then
       ok "with no tester it returned to the application after $STAY_S s: a software functional reset counted once (FREC 1, cleared), both images running and joined, $RESTORED"
     else
       cores_joined
       judged_clean
       restored_last
-      fail "the return: back $BACK after $STAY_S s (want within 30 s, not before 8), tick $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE; $RESTORED"
+      fail "the return: back $BACK after $STAY_S s (want within 30 s, not before 9), tick $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE; $RESTORED"
     fi
   else
     fail "the handoff: the GDB session did not run:"

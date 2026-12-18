@@ -167,5 +167,6 @@ _estack = __stack_end__;
 ASSERT(SIZEOF(.ivt) == 0 || ADDR(.ivt) == 0x00400000, "threadx.ld: the IVT must sit at 0x00400000, where SBAF looks")
 ASSERT(SIZEOF(.ivt) == (DEFINED(__flash_base__) ? 0 : 256), "threadx.ld: the IVT is 256 bytes, and absent from an image linked into a boot manager's slot")
 ASSERT(__vector_table % 1024 == 0, "threadx.ld: VTOR needs the vector table 1 KB aligned")
+ASSERT(__data_load_start__ + SIZEOF(.data) <= ORIGIN(FLASH) + LENGTH(FLASH), "threadx.ld: .data's initial values run past the flash region (a [boot] node's application slot)")
 ASSERT(__ecc_partial_start % 8 == 0 && __ecc_partial_end % 8 == 0, "threadx.ld: the ECC init stores 8 bytes at a time")
 ASSERT(__RAM_segment_used_end__ <= __ecc_partial_end, "threadx.ld: the image's RAM must lie inside what a functional reset's ECC init covers")

@@ -377,11 +377,6 @@ void board_clock_init(void) {
 	}
 	SCB_EnableICache();
 	if (g_clock_fault == 0u) IP_MC_RGM->FRET = IP_MC_RGM->FRET;
-#ifdef BOARD_BOOT_IMAGE
-	/* the boot manager's serve loop times its sessions by board_now_us(), and the portable program
-	 * (boot/target/main.v) brings up the clocks by this call alone */
-	board_timebase_init();
-#endif
 }
 #endif /* !BOARD_SATELLITE */
 
