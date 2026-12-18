@@ -292,10 +292,12 @@ int main(void) {
 	          && memcmp(&slot[APP_SIZE - 32u], src, 32) == 0, "the slot's last 32 bytes");
 	CHECK(bflash_erase(APP_BASE + APP_SIZE - 8u, 8) == 1 && slot[APP_SIZE - 1u] == 0xFF, "an erase of its last sector");
 	settled("slot end");
-	/* a segment a cut left past correcting: the read goes on, zeroed there; an erase heals it */
+	/* a segment a cut left past correcting: a read that reaches it fails, one beside it does not;
+	 * an erase heals it */
 	bad[(SLOT_AT + 0x60u) / 8u] = 1;
-	CHECK(bflash_read(APP_BASE + 0x60u, out, 16) == 1 && out[0] == 0 && out[7] == 0 && memcmp(out + 8, src + 8, 8) == 0,
-	      "a read over a bad segment of the slot");
+	CHECK(bflash_read(APP_BASE + 0x60u, out, 16) == 0, "a read over a bad segment of the slot");
+	CHECK(bflash_read(APP_BASE + 0x58u, out, 16) == 0, "a read that ends in it");
+	CHECK(bflash_read(APP_BASE + 0x68u, out, 8) == 1 && memcmp(out, src + 8, 8) == 0, "a read of the segment after it");
 	CHECK(bflash_erase(APP_BASE, SECTOR) == 1 && bflash_blank(APP_BASE, SECTOR) == 1, "the erase that heals it");
 	/* refused with nothing started: everything of block 0 that is not the slot */
 	hv = 0;

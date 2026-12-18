@@ -13,7 +13,8 @@
  * lies inside them, asserted below). The boot manager runs from that same block, and a block
  * cannot be read while its high voltage is on. So the wait for an operation's end runs from RAM
  * (hv below), and for the slot with interrupts masked, since the vector table is in the block
- * too. An application's image has no such path: it writes data flash and nothing else.
+ * too. A read of the slot fails on a segment past correcting. An application's image has no
+ * such path: it writes data flash and nothing else.
  *
  * Everything else is refused — the boot manager's own region, CM7_2's image, the other code
  * blocks, and above all UTEST (0x1B000000, one-time programmable): no path here computes their
@@ -254,19 +255,25 @@ int bflash_program(uint32_t addr, const uint8_t *data, uint32_t len) {
 }
 
 /* bflash_read: a copy, segment by segment through c40_rd64 inside data flash and the slot, so a
- * segment past correcting comes back ZEROED (no record parses valid with eight zero bytes in
- * place of its own: the CRC above rejects it; an image's check fails on it) and the read goes
- * on. Anywhere else, a plain copy. */
+ * segment past correcting does not fault the reader. In data flash it comes back ZEROED and the
+ * scan goes on (no record parses valid with eight zero bytes in place of its own: the CRC above
+ * rejects it). In the slot the read FAILS there: an image may hold eight zero bytes where the
+ * segment is, and its check must not pass on bytes that were never read. Anywhere else, a plain
+ * copy. */
 int bflash_read(uint32_t addr, uint8_t *out, uint32_t len) {
 	uint32_t i = 0;
 	while (i < len) {
 		uint32_t a = addr + i;
-		if ((a < DFLASH_BASE || a >= DFLASH_END) && !in_slot(a, 1u)) {
+		int slot = in_slot(a, 1u);
+		if ((a < DFLASH_BASE || a >= DFLASH_END) && !slot) {
 			out[i++] = *(const uint8_t *)(uintptr_t)a;
 			continue;
 		}
 		uint32_t w[2] = {0u, 0u};
-		if (!c40_rd64(a & ~(SEGMENT - 1u), &w[0], &w[1])) w[0] = w[1] = 0u;
+		if (!c40_rd64(a & ~(SEGMENT - 1u), &w[0], &w[1])) {
+			if (slot) return 0;
+			w[0] = w[1] = 0u;
+		}
 		for (uint32_t k = a % SEGMENT; k < SEGMENT && i < len; k++, i++) {
 			out[i] = (uint8_t)(w[k / 4u] >> (8u * (k % 4u)));
 		}

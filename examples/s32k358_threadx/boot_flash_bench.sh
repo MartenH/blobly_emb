@@ -18,7 +18,7 @@
 #      every lock left set
 #   2. the driver in the slot's last sector, which the image does not reach: 32 bytes and a
 #      128-byte page programmed and read back, with their times; a second program of a segment
-#      refused; a segment made unreadable on purpose read as zeroes by bflash_read; the sector
+#      refused; a segment made unreadable on purpose refused by bflash_read; the sector
 #      erased, with its time; the boot manager's own region still what its ELF holds
 #   3. an unreadable segment inside the application's image, as a download cut by a reset can
 #      leave one: after a reset the boot manager's image check returns (no fault), refuses the
@@ -222,10 +222,9 @@ set {unsigned}(\$pat + 268) = 0xFFFFFFFF
 printf "d_bad_first=%d\n", bflash_program(\$S + 0x100, \$pat + 256, 8)
 printf "d_bad_second=%d\n", bflash_program(\$S + 0x100, \$pat + 264, 8)
 printf "d_bad_rd64=%d\n", c40_rd64(\$S + 0x100, (unsigned *)(\$pat + 272), (unsigned *)(\$pat + 276))
-set {unsigned}\$rsp = 0xEEEEEEEE
-set {unsigned}(\$rsp + 4) = 0xEEEEEEEE
 printf "d_bad_read=%d\n", bflash_read(\$S + 0x100, \$rsp, 8)
-printf "d_bad_bytes=0x%x 0x%x\n", {unsigned}\$rsp, {unsigned}(\$rsp + 4)
+printf "d_bad_read_over=%d\n", bflash_read(\$S + 0xF8, \$rsp, 24)
+printf "d_bad_read_beside=%d\n", bflash_read(\$S + 0x108, \$rsp, 8)
 printf "d_cfsr=0x%x\n", {unsigned}0xE000ED28
 set \$c0 = {unsigned}0xE0001004
 printf "d_erase=%d\n", bflash_erase(\$S, 0x2000)
@@ -392,8 +391,9 @@ is d_prog_again 0 "a second program of a segment refused by the array"
 is d_bad_first 1 "the segment to spoil programmed once"
 is d_bad_second 0 "its second program reported failed"
 is d_bad_rd64 0 "it is unreadable"
-is d_bad_read 1 "bflash_read goes on over it"
-is d_bad_bytes "0x0 0x0" "and returns it zeroed"
+is d_bad_read 0 "bflash_read fails on it"
+is d_bad_read_over 0 "and on a read that crosses it"
+is d_bad_read_beside 1 "not on the segment after it"
 is d_cfsr 0x0 "no fault status left behind"
 is d_erase 1 "the sector erased again in $(us d_erase_cycles) us, interrupts masked for it"
 is d_healed 1 "the spoiled segment readable again"

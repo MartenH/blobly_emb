@@ -33,6 +33,9 @@ mut:
 	erases     int
 	fail_prog  bool
 	programmed u32 // bytes programmed (tail padding included)
+	// a read that reaches this offset fails (a flash whose torn word cannot be read at all)
+	unreadable    u32
+	has_unreadable bool
 }
 
 fn tf_erase(ctx voidptr, addr u32, size u32) bool {
@@ -58,6 +61,10 @@ fn tf_program(ctx voidptr, addr u32, data &u8, len u32) bool {
 
 fn tf_read(ctx voidptr, addr u32, out &u8, len u32) bool {
 	f := unsafe { &TestFlash(ctx) }
+	off := addr - t_base
+	if f.has_unreadable && f.unreadable >= off && f.unreadable < off + len {
+		return false
+	}
 	for i in u32(0) .. len {
 		unsafe {
 			out[i] = f.mem[addr - t_base + i]
@@ -215,6 +222,20 @@ fn test_corrupt_transfer_fails_check() {
 	assert ask(mut p, [u8(0x31), 0x01, 0xFF, 0x01]) == [u8(0x71), 0x01, 0xFF, 0x01, 0x01]
 	assert !check_image(&f.mem[0])
 	assert decide(false, check_image(&f.mem[0])) == .stay_boot
+}
+
+// An image transferred whole, of which the flash then cannot read one word: the check fails and
+// the mark stays erased, whatever bytes the image holds there (REQ-BOOT-005).
+fn test_an_unreadable_word_fails_the_check() {
+	mut f := &TestFlash{}
+	mut p := new_prog(mut f)
+	img := signed_image(700)
+	unlock(mut p)
+	transfer(mut p, img)
+	f.unreadable = hdr_size + 300
+	f.has_unreadable = true
+	assert ask(mut p, [u8(0x31), 0x01, 0xFF, 0x01]) == [u8(0x71), 0x01, 0xFF, 0x01, 0x01]
+	assert !check_header(&f.mem[0])
 }
 
 // REQ-BOOT-008: erase/download outside the app window is rejected — including
