@@ -1,5 +1,9 @@
 # Persistence (non-volatile storage) — design
 
+> Status (2026-12-18): **the S32K358 has a journal**, in the C40 data flash: four 8 KB sectors a
+> half, behind `boards/s32k358frdm/flash_c40.c` (`examples/s32k358_threadx`; the bench results,
+> a cut record and an unreadable segment among them, are in [s32k358.md](s32k358.md)).
+>
 > Status (2026-11-17): **the 0x27 failed-key state is a journal writer** — each level's wrong keys
 > since its last correct key, saturating at `security_attempts`, one 10-byte record at the fixed
 > block 0x044E, so neither a reset nor a power cycle between guesses buys fresh attempts
@@ -398,6 +402,9 @@ must be drawn per board, next to the bootloader's:
   stalls every instruction fetch for the sector's erase time (1–2 s): it runs only at a quiet
   point — boot without NM, the sleep edges with NM, the flush after an ECUReset's answer —
   never at run time for a write (REQ-DIAG-062, REQ-NVM-015).
+- **S32K358**: the journal is in data flash, the code in code flash, and the cores keep fetching
+  while data flash is programmed or erased (measured, [s32k358.md](s32k358.md)). A half is four
+  8 KB sectors, 4.5 ms each to erase. The erase still runs only at the quiet points.
 - **Dual-bank parts (H755)**: journal in the OTHER bank — H7 read-while-write
   across banks makes the erase invisible to the CM7.
 - **H755 with the M4 image in bank 2**: bank 2's tail sectors collide with a live

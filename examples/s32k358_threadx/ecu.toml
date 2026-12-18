@@ -24,12 +24,16 @@ trusted = true
   name     = "app_main"
   priority = 10
 
+# LoadCmd persists ("now"): the Governor's place in its sweep survives a reset. It is restored
+# before the first activation and journaled, change- and floor-gated, on the comm thread, in the
+# C40 data flash (docs/nvm.md; boards/s32k358frdm/bootmap.h).
 [[signal]]
 name = "LoadCmd"
 fields = { iters = "u32" }
 from = "app"
 to   = "app"
 transport = "double"
+persist = "now"
 
 [[signal]]
 name = "Workload"
@@ -44,6 +48,7 @@ thread    = "app_main"
   [[fb.handler]]
   name      = "on_100ms"
   period_ms = 100
+  reads     = ["LoadCmd"]
   writes    = ["LoadCmd"]
 
 [[fb]]
@@ -114,6 +119,22 @@ ascii = "BLOBLY-S32K358-FRDM"
 [[did]]
 id    = 0xF189
 ascii = "s32k358_threadx"
+
+# Network management: a persisted signal needs it, since NM's sleep edge is where the journal is
+# flushed, marked clean and its spent half erased (docs/nvm.md). The node requests the network
+# from boot, so on a bench with no other node it stays awake.
+[nm]
+node  = 0x16
+alive = 0x516          # = peers base + node
+peers = [0x500, 0x53F] # the cluster's NM id range
+
+# The journal ([nvm], docs/nvm.md): two halves of four 8 KB data-flash sectors, 1024 records each.
+# LoadCmd changes in every write window, so the floor is what the wear check holds to min_years.
+[nvm]
+min_write_ms   = 40000
+sector_records = 1024
+endurance      = 10000
+min_years      = 10
 
 [target]
 kind    = "threadx"

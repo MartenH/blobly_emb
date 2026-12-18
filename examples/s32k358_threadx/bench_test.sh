@@ -19,11 +19,11 @@
 #   4. FlexCAN0's Rx interrupt is armed: line 110 enabled in the NVIC, the enhanced FIFO's
 #      data-available interrupt enabled whenever the comm thread waits
 #   5. with LOOPBACK=1 (the image built to hear its own frames inside the chip, for a bench with
-#      nothing wired to J15): no error counted (ECR 0), the 22 frames a second the node sends (the
-#      two CpuLoad frames once a second, SatLoadFrame and XcoreFrame ten times each) wake the comm
-#      thread through the interrupt (g_comm_can_irqs: 22 a second, down to a tenth fewer where two
-#      frames sent together share a wake, 2 either way for the ends of the window), and the comm
-#      thread empties the FIFO. Without it ECR is printed, not judged: it says whether anything
+#      nothing wired to J15): no error counted (ECR 0), the 32 frames a second the node sends (the
+#      two CpuLoad frames once a second, SatLoadFrame, XcoreFrame and its NM frame ten times each)
+#      wake the comm thread through the interrupt (g_comm_can_irqs: 32 a second, down to a tenth
+#      fewer where two frames sent together share a wake, 2 either way for the ends of the window),
+#      and the comm thread empties the FIFO. Without it ECR is printed, not judged: it says whether anything
 #      acknowledges on J15
 #   6. the two cores, read out of the shared window (boards/s32k358frdm/xcore.h; the channel
 #      formats are boards/common/xioc.h's):
@@ -35,6 +35,10 @@
 #      - neither direction tears, over WINDOW_S seconds: XcoreBad.bad stays 0 while its seen follows
 #        CM7_0's OwnBeat, and OwnBeat's up_bad stays 0 while its up_reads follows CM7_2's SatStress
 #        (app/xcore_fbs.v says what each counts)
+#   9. the journal (boards/s32k358frdm/flash_c40.c, the C40 data flash): LoadCmd, the persisted
+#      signal, is written within a write floor of the boot, and after every reset of items 7 and 8
+#      the value restored before the first activation is the one the journal held (the flash
+#      driver's and the journal's corner cases are nvm_bench.sh's)
 #   7. the image's own reset (diag_sys_reset, what a tester's 0x11 ends in) restarts the chip and
 #      both images return, RESETS times in a row: the boot snapshot names a software functional
 #      reset (MC_RGM FES SW_FUNC, DES 0), counted once (FREC 1 at boot), and the count is cleared
@@ -139,7 +143,8 @@ make -C "$SAT_DIR" all >"$TMP/build.log" 2>&1 || { echo "FAIL: build error (s32k
 # the 4-byte globals read, their addresses from the ELF about to be flashed
 SYMS=(g_cpu_mhz g_clock_fault g_clock_fault_reg g_core_khz g_timebase_src g_timebase_fault g_can_fault
   g_can_fault_reg g_boot_des g_boot_fes g_boot_frec _tx_timer_system_clock _tx_thread_created_count
-  g_head g_load_bp g_comm_can_irqs diag_sys_reset g_core2_fault g_core2_fault_reg)
+  g_head g_load_bp g_comm_can_irqs diag_sys_reset g_core2_fault g_core2_fault_reg
+  gen__g_nvm_load_cmd_a gen__g_nvm_load_cmd_t gen__g_nvmres_load_cmd gen__g_nvmres_load_cmd_n)
 declare -A ADDR
 while read -r a s _ n; do ADDR[$n]=$((16#$a)); done < <(arm-none-eabi-nm -S "$ELF" | awk 'NF == 4')
 for n in "${SYMS[@]}"; do [ -n "${ADDR[$n]:-}" ] || infra "no symbol $n (with a size) in $ELF"; done
@@ -157,6 +162,15 @@ rd() {
     w=$(reg "${ADDR[$2]}") && [ -n "$w" ] || infra "the SWD read of $2 failed"
     printf -v "$1" '%d' "$w"
     shift 2
+  done
+}
+# jrd <var> <sym> <bytes> [...]: as rd, for a global of another size or alignment (jlink.sh read)
+jrd() {
+  local w
+  while [ $# -ge 3 ]; do
+    w=$(jl read "$ELF" "$2" "$3" | tail -n 1) && [ -n "$w" ] || infra "the SWD read of $2 failed"
+    printf -v "$1" '%d' "$w"
+    shift 3
   done
 }
 # timed <name> <sym>: a global and the host time around its read, in T_<name> and V_<name>
@@ -353,12 +367,12 @@ DIRQ=$((TV[irqB] - TV[irqA])) DTI=$((TT[irqB] - TT[irqA]))
 if [ "$LOOPBACK" = 1 ]; then
   [ $((ECR)) = 0 ] && ok "no error counted in loopback: ECR 0" || fail "ECR $ECR in loopback (ESR1 $ESR1)"
   IRATE=$(awk -v n=$DIRQ -v us=$DTI 'BEGIN { printf "%.2f", n * 1e6 / us }')
-  # 22 frames a second: the two CpuLoad frames together once a second, SatLoadFrame and XcoreFrame
-  # ten times each. Two sent together may share a wake (a tenth fewer), a window's ends may each
+  # 32 frames a second: the two CpuLoad frames together once a second, SatLoadFrame, XcoreFrame and
+  # the NM frame ten times each. Two sent together may share a wake (a tenth fewer), a window's ends may each
   # cut a pair (2 either way), and the clocks differ (2%).
-  awk -v n=$DIRQ -v us=$DTI 'BEGIN { w = 22 * us / 1e6; exit !(n >= 0.9 * w - 2 && n <= 1.02 * w + 2) }' \
-    && ok "the Rx interrupt woke the comm thread $DIRQ times in the window: $IRATE a second, the node's 22 frames" \
-    || fail "g_comm_can_irqs advanced $DIRQ in $((DTI / 1000)) ms: $IRATE a second, want 22 a second (a tenth fewer at most, 2 either way for the window's ends)"
+  awk -v n=$DIRQ -v us=$DTI 'BEGIN { w = 32 * us / 1e6; exit !(n >= 0.9 * w - 2 && n <= 1.02 * w + 2) }' \
+    && ok "the Rx interrupt woke the comm thread $DIRQ times in the window: $IRATE a second, the node's 32 frames" \
+    || fail "g_comm_can_irqs advanced $DIRQ in $((DTI / 1000)) ms: $IRATE a second, want 32 a second (a tenth fewer at most, 2 either way for the window's ends)"
   [ $EMPTY = 1 ] && ok "the comm thread empties the FIFO (ERFSR.ERFE seen)" \
     || fail "ERFSR $ERFSR: the FIFO never read empty in five reads"
 else
@@ -396,6 +410,42 @@ near $DCOUNT 100 && ok "an FB's signal crosses: SatCount advanced $DCOUNT in the
   && ok "CM7_2 to CM7_0: XcoreCheck took $DUPR SatStress values in the window ($(per_s $DUPR) a second), up_bad 0" \
   || fail "OwnBeat: up_bad $UPBAD_B (want 0), up_reads advanced $DUPR in the window ($(per_s $DUPR) a second, want 500)"
 
+# --- 9. the journal -----------------------------------------------------------------------------------
+echo "--- the journal (item 9)"
+# the write floor ([nvm] min_write_ms): the comm thread journals a changed LoadCmd a floor after
+# the boot, then a floor after each write
+FLOOR_MS=$(awk '/^\[nvm\]/ { on = 1; next } /^\[/ { on = 0 } on && $1 == "min_write_ms" { print $3; exit }' ecu.toml)
+[[ $FLOOR_MS =~ ^[0-9]+$ ]] || infra "[nvm] min_write_ms not read from ecu.toml"
+# journal_last: the value the journal holds for LoadCmd, in LAST, read when no write is due for
+# 5 s, so that the reset which follows cannot race one
+journal_last() {
+  local t now due
+  while :; do
+    jrd t gen__g_nvm_load_cmd_t 8 LAST gen__g_nvm_load_cmd_a 4
+    rd now _tx_timer_system_clock
+    due=$((FLOOR_MS - (now - t / 1000)))
+    [ $due -ge 5000 ] && return 0
+    sleep $((due > 0 ? due / 1000 + 1 : 1))
+  done
+}
+# restored_last: this boot restored LAST, the whole 4-byte value; its words in RESTORED
+restored_last() {
+  local n v
+  jrd n gen__g_nvmres_load_cmd_n 2 v gen__g_nvmres_load_cmd 4
+  RESTORED="restored $n bytes, LoadCmd $v (the journal held $LAST)"
+  [ "$n" = 4 ] && [ "$v" = "$LAST" ]
+}
+PUT_T=0
+for ((i = 0; i < FLOOR_MS / 1000 + 10; i += 2)); do
+  jrd PUT_T gen__g_nvm_load_cmd_t 8
+  [ "$PUT_T" != 0 ] && break
+  sleep 2
+done
+jrd LAST gen__g_nvm_load_cmd_a 4
+[ "$PUT_T" != 0 ] && [ "$LAST" != 0 ] \
+  && ok "LoadCmd is journaled, last $((PUT_T / 1000)) ms into the run (the floor is $FLOOR_MS ms): $LAST" \
+  || fail "no journal write within $((FLOOR_MS / 1000 + 10)) s of the boot (last write at $PUT_T us, value $LAST)"
+
 # --- 7. the image's own reset -----------------------------------------------------------------------
 echo "--- the image's reset (item 7)"
 # gdb_ready <log>: the server listens
@@ -430,6 +480,7 @@ if [ "$RESETS" = 0 ]; then
 elif command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe >/dev/null 2>&1; then
   good=0
   for ((i = 1; i <= RESETS; i++)); do
+    journal_last
     rd BEFORE _tx_timer_system_clock
     self_reset || { fail "reset $i: the GDB session did not run:"; tail -5 "$TMP/gdb.log" "$TMP/gdb.out" 2>/dev/null | sed 's/^/    /'; break; }
     sleep 2
@@ -437,21 +488,23 @@ elif command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe 
     FREC=$(reg 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
     # MC_RGM FES bit 29 is SW_FUNC ([HAL] S32K358_MC_RGM.h)
     if [ "$AFTER" -lt "$BEFORE" ] && [ "$DES" = 0 ] && [ "$FES" = $((0x20000000)) ] && [ "$FREC0" = 1 ] && [ $((FREC)) = 0 ] \
-      && cores_joined && judged_clean; then
+      && cores_joined && judged_clean && restored_last; then
       good=$((good + 1))
     else
       cores_joined
       judged_clean
-      fail "reset $i: tick $BEFORE then $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want a restart, DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE (want bad 0, judged advancing)"
+      restored_last
+      fail "reset $i: tick $BEFORE then $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want a restart, DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE (want bad 0, judged advancing); $RESTORED"
     fi
   done
-  [ $good = "$RESETS" ] && ok "$RESETS resets in a row: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), both images running again and joined, each core judging the other's values again with none torn"
+  [ $good = "$RESETS" ] && ok "$RESETS resets in a row: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), both images running again and joined, each core judging the other's values again with none torn, LoadCmd restored from the journal each time"
 else
   note "gdb-multiarch or JLinkGDBServerCLExe not found: item 7 is not run (README.md says how by hand)"
 fi
 
 # --- 8. a debugger's reset --------------------------------------------------------------------------
 echo "--- jlink.sh reset (item 8)"
+journal_last
 jl reset >/dev/null || infra "jlink.sh reset failed"
 sleep 2
 timed r1 _tx_timer_system_clock
@@ -468,7 +521,8 @@ else
   judged_clean
   fail "after jlink.sh reset the cores did not join: $JOIN; $JUDGE"
 fi
+restored_last && ok "and the journal's value: $RESTORED" || fail "after jlink.sh reset: $RESTORED"
 
-[ $rc = 0 ] && echo "PASS: s32k358_threadx + s32k358_cm7_2_app — the generated ThreadX node boots, ticks and records on both cores, its signals and lifecycle cross them untorn, and both images return from a reset (the bus checks: test/bus_bench.sh)" \
+[ $rc = 0 ] && echo "PASS: s32k358_threadx + s32k358_cm7_2_app — the generated ThreadX node boots, ticks and records on both cores, its signals and lifecycle cross them untorn, and both images return from a reset with the journaled value (the bus checks: test/bus_bench.sh)" \
   || echo "FAILED"
 exit $rc

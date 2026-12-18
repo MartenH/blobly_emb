@@ -8,6 +8,10 @@ import loom
 import comm.telem
 import comm.trace
 import comm.shell
+import comm.nm
+import comm.nm_can
+import nvm
+import boot as bootfl
 import ecu
 import driver.can
 import comm.com
@@ -27,9 +31,11 @@ mut:
 fn handler_app_governor_on_100ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
 	mut inp := ports.GovernorIn{}
+	inp.load_cmd = st.cell_load_cmd // local
 	mut outp := ports.GovernorOut{}
 	st.governor.on_100ms(inp, mut outp)
 	st.cell_load_cmd = outp.load_cmd // local
+	C.ioc_pub(0, u32(outp.load_cmd.iters), u32(0)) // persist staging
 }
 
 fn handler_app_load_on_1ms(ctx voidptr) {
@@ -125,6 +131,14 @@ fn life_step(now u64) {
 	}
 }
 fn C.xcore_clocks_ready() // release the parked satellite: final HCLK + HSEM en + XCORE_CLK_MAGIC (xcore.h)
+// [nvm]: the journal storage map + flash driver (boards layer / example glue)
+fn C.nvm_map_a() u32
+fn C.nvm_map_b() u32
+fn C.nvm_map_size() u32
+fn C.bflash_erase(addr u32, size u32) int
+fn C.bflash_program(addr u32, data &u8, len u32) int
+fn C.bflash_read(addr u32, out &u8, len u32) int
+fn C.bflash_blank(addr u32, len u32) int
 fn C.xcore_trace_req(u32) // post arm(1)/snapshot(2) to the satellite (xcore.h dtrace cell)
 fn C.xcore_trace_ready() int
 fn C.xcore_trace_count() u32
@@ -150,6 +164,18 @@ fn C.diag_sys_reset()
 
 fn diag_now_us() u64 { // the clock comm/diag wire_drain bounds by
 	return C.board_now_us()
+}
+
+fn shell_nm_cmd(args &u8, args_len int, now u64, mut rsp shell.Rsp) {
+	if args_len >= 3 && unsafe { args[0] } == `r` && unsafe { args[1] } == `e` {
+		if unsafe { args[2] } == `q` {
+			g_nm.request(now)
+		} else {
+			g_nm.release()
+		}
+	}
+	rsp.write(g_nm.state_str())
+	rsp.nl()
 }
 
 // stat_vals: one handler line, values only — the caller writes the label first (the
@@ -192,6 +218,10 @@ fn C.load_100ms() u32
 fn C.load_1s() u32
 fn C.load_10s() u32
 fn C.load_overruns() u32
+fn C.ioc_pool_init()
+fn C.ioc_pub(int, u32, u32)
+fn C.ioc_get(int, &u32, &u32)
+fn C.ioc_get_ever(int, &u32, &u32) int
 
 
 // the comm thread's receive state (gen_rx.v templates): monitors, the reception gate,
@@ -213,6 +243,14 @@ __global (
 	g_diag_resp [520]u8 // its response buffer
 	g_crx CommRx_state // the comm thread's receive state (bss)
 	g_xcore_trace_ring [257]trace.Record // the satellite core's imported dump window (+1 = its offset record)
+	g_nvm nvm.Journal // the persistence journal (mounted pre-kernel)
+	g_nvmres_load_cmd [12]u8 // restore staging (pre-kernel -> thread init; +headroom for the overlong check)
+	g_nvmres_load_cmd_n u16
+	g_nvm_load_cmd_a u32 // last persisted value
+	g_nvm_load_cmd_b u32
+	g_nvm_load_cmd_t u64 // last put attempt (the floor)
+	g_nvm_pack [8]u8 // a value packed for its put
+	g_nm nm_can.NmModule
 	g_comm_tcb   [32]u64  // the bus-owning comm thread
 	g_comm_stack [8192]u8
 	g_comm_rx  can.Frame
@@ -232,6 +270,9 @@ __global g_trace_ring [256]trace.Record
 pub fn run() {
 	g_st_app = Partition_app_state{} // the FB field defaults, at entry: bss is all zero
 	mut st := &g_st_app
+	if g_nvmres_load_cmd_n == 4 { // restored before first dispatch
+		st.cell_load_cmd.iters = u32(u32(g_nvmres_load_cmd[0]) | (u32(g_nvmres_load_cmd[1]) << 8) | (u32(g_nvmres_load_cmd[2]) << 16) | (u32(g_nvmres_load_cmd[3]) << 24))
+	}
 	mut sched := &g_sched_app // module-sized: lives in bss, not this lifetime frame
 	sched.every(100000, handler_app_governor_on_100ms, st)
 	sched.every(1000, handler_app_load_on_1ms, st)
@@ -269,7 +310,7 @@ fn comm_thread_entry(_ u32) {
 	mut detail_due := false // LoadDetail owed until the FIFO accepts it
 	g_tm.init(u32(0x7ed), u32(0x7ee), 0, true, // in place: no module-sized stack copy
 		trace.new_buffer(&g_trace_ring[0], 256, .ring, 0))
-	g_tm.set_ident(u32(0xde63dd2c), 7) // op_ident: the manifest this image was generated with
+	g_tm.set_ident(u32(0xcab4045a), 7) // op_ident: the manifest this image was generated with
 	mut trace_txf := can.Frame{}
 	g_sh.init(u32(0x7f1)) // in place: no module-sized stack copies
 	g_sh.register('ps', 'threads: prio, state, stack high-water', shell_ps_cmd)
@@ -324,8 +365,18 @@ fn comm_thread_entry(_ u32) {
 	g_diag.server.dids[1].len = 15
 	g_diag.server.ndid = 2
 	g_diag.owner_resets = true // the comm thread restarts the MCU (diag_target_reset)
+	mut diag_reset_tries := 0 // passes a failed NvM flush has held a due reset
 	mut st := &g_crx
+	g_sh.register('nm', 'NM state; nm req|rel', shell_nm_cmd)
 	g_sh.register('stat', 'per-handler us: last, max, mean, count', shell_stat_cmd)
+	g_nm.init(u8(0x16), u32(0x516), u64(0), nm.Timings{
+		msg_cycle_us:  100000
+		timeout_us:    300000
+		repeat_us:     200000
+		wait_sleep_us: 150000
+	})
+	g_nm.request(C.board_now_us()) // this ECU's COM needs the bus from boot ([nm] request)
+	mut nm_txf := can.Frame{}
 	// cross-core signals (gen_xcore): last tx time + latest polled value per signal
 	mut xcore_sat_count_last := u64(0)
 	mut xcore_sat_count_have := false // a value has come from the satellite
@@ -336,6 +387,14 @@ fn comm_thread_entry(_ u32) {
 	mut xcore_xcore_bad_a := u32(0)
 	mut xcore_xcore_bad_b := u32(0)
 	mut xcore_txf := can.Frame{}
+	// [nvm]: last-persisted values + pacing (change+floor-gated puts), the bss globals
+	// nvm_globals declares. Initialized from the staging cells, which boot() seeded
+	// with the RESTORED values — the first pass sees no phantom change.
+	g_nvm_load_cmd_a = u32(0)
+	g_nvm_load_cmd_b = u32(0)
+	C.ioc_get(0, &g_nvm_load_cmd_a, &g_nvm_load_cmd_b)
+	g_nvm_load_cmd_t = u64(0) // first change persists after ONE floor from boot: chosen pacing
+	mut nvm_prev_nm := g_nm.state()
 	g_tm.set_remote(u8(1), &g_xcore_trace_ring[0], 257) // satellite blocks ride our dump link
 	mut xcore_trc_wait := false // a satellite snapshot was requested by op_dump
 	mut xcore_trc_off := i32(0) // satellite clock - ours, µs (measured by the ack round trip)
@@ -376,15 +435,20 @@ fn comm_thread_entry(_ u32) {
 			if rx.id == u32(0x7f2) && !rx.ext { // shell.fc -> ISO-TP FC
 				g_sh.on_fc(C.board_now_us(), *rx)
 			}
-			match g_diag.on_frame(C.board_now_us(), rx) {
-				.request {
-					g_diag.serve()
-					st.rxg.sample(g_diag.server.rx_enabled(), true)
+			if g_nm.awake() {
+				match g_diag.on_frame(C.board_now_us(), rx) {
+					.request {
+						g_diag.serve()
+						st.rxg.sample(g_diag.server.rx_enabled(), true)
+					}
+					.served {
+						st.rxg.sample(g_diag.server.rx_enabled(), true)
+					}
+					else {}
 				}
-				.served {
-					st.rxg.sample(g_diag.server.rx_enabled(), true)
-				}
-				else {}
+			}
+			if rx.id >= u32(0x500) && rx.id <= u32(0x53f) && !rx.ext { // nm.peers -> cluster NM
+				g_nm.on_peers(C.board_now_us(), *rx)
 			}
 			if rx.id == u32(0x7ec) && rx.len == 8 && !rx.ext && rx.data[6] & 0x02 != 0 {
 				match rx.data[0] {
@@ -397,16 +461,27 @@ fn comm_thread_entry(_ u32) {
 		}
 		// pass: tick
 		t1 := C.board_now_us()
+		g_nm.hold(t1, g_diag.active()) // a diagnostic exchange or session keeps the bus up
+		for ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {
+			ch.send(nm_txf)
+		}
 		// pass: settle
 		st.rxg.sample(g_diag.server.rx_enabled(), true)
 		st.rxg.settle()
-		g_diag.pump(t1, mut ch)
+		nm_up := g_nm.awake() // NM-gated COM tx (REQ-COM-007, post-tick)
+		if nm_up {
+			g_diag.pump(t1, mut ch)
+		}
 		if g_diag.reset_due() != 0 {
 			diag.wire_drain(mut ch, diag_now_us) // REQ-BOOT-012: the answer on the wire, bounded
+			if nvm_flush(t1, true) != 0 && diag_reset_tries < 20 {
+				diag_reset_tries++
+				continue
+			}
 			C.diag_sys_reset()
 		}
 		// PRODUCER: CpuLoad telemetry — reads the FB thread's load scratch
-		if t1 - last_telem >= telem_period_us && ch.tx_ready() {
+		if t1 - last_telem >= telem_period_us && nm_up && ch.tx_ready() {
 			last_telem = t1
 			mut load := [8]u16{}
 			load[0] = u16(C.load_permille())
@@ -422,7 +497,7 @@ fn comm_thread_entry(_ u32) {
 			ch.send(f)
 			detail_due = true
 		}
-		if detail_due && ch.tx_ready() {
+		if detail_due && nm_up && ch.tx_ready() {
 			ovr := C.load_overruns()
 			detail := telem.encode_loaddetail(u16(C.load_100ms()), u16(C.load_1s()), u16(C.load_10s()), ovr - last_overruns)
 			mut d := can.Frame{
@@ -437,10 +512,10 @@ fn comm_thread_entry(_ u32) {
 				detail_due = false
 			}
 		}
-		for ch.tx_ready() && g_tm.produce(t1, mut trace_txf) {
+		for nm_up && ch.tx_ready() && g_tm.produce(t1, mut trace_txf) {
 			ch.send(trace_txf)
 		}
-		for ch.tx_ready() && g_sh.produce(t1, mut shell_txf) {
+		for nm_up && ch.tx_ready() && g_sh.produce(t1, mut shell_txf) {
 			ch.send(shell_txf)
 		}
 		// latch t3 EVERY tick: xcore_trace_ready() stamps t3 on the pass that first sees the
@@ -462,7 +537,7 @@ fn comm_thread_entry(_ u32) {
 			g_tm.load_remote(C.xcore_trace_buf(), C.xcore_trace_count())
 			xcore_trc_wait = false
 		}
-		if g_diag.server.tx_enabled() && t1 - xcore_sat_count_last >= u64(100000) && ch.tx_ready() { // REQ-COM-007
+		if nm_up && g_diag.server.tx_enabled() && t1 - xcore_sat_count_last >= u64(100000) && ch.tx_ready() { // REQ-COM-007
 			xcore_sat_count_last = t1
 			if C.xcore_layout_ok() != 0 && C.xcore_poll(0, &xcore_sat_count_a, &xcore_sat_count_b) != 0 {
 				xcore_sat_count_have = true
@@ -504,7 +579,7 @@ fn comm_thread_entry(_ u32) {
 				tx_sat.add(xcore_sat)
 			}
 		}
-		if g_diag.server.tx_enabled() && t1 - xcore_xcore_bad_last >= u64(100000) && ch.tx_ready() { // REQ-COM-007
+		if nm_up && g_diag.server.tx_enabled() && t1 - xcore_xcore_bad_last >= u64(100000) && ch.tx_ready() { // REQ-COM-007
 			xcore_xcore_bad_last = t1
 			if C.xcore_layout_ok() != 0 && C.xcore_poll(2, &xcore_xcore_bad_a, &xcore_xcore_bad_b) != 0 {
 				xcore_xcore_bad_have = true
@@ -546,6 +621,40 @@ fn comm_thread_entry(_ u32) {
 				tx_sat.add(xcore_sat)
 			}
 		}
+		{ // persist "now": LoadCmd
+			mut a := u32(0)
+			mut b := u32(0)
+			C.ioc_get(0, &a, &b)
+			if (a != g_nvm_load_cmd_a || b != g_nvm_load_cmd_b) && t1 - g_nvm_load_cmd_t >= u64(40000000) {
+				g_nvm_pack[0] = u8(a)
+				g_nvm_pack[1] = u8(a >> 8)
+				g_nvm_pack[2] = u8(a >> 16)
+				g_nvm_pack[3] = u8(a >> 24)
+				if g_nvm.put(12844, &g_nvm_pack[0], 4) {
+					g_nvm_load_cmd_a = a
+					g_nvm_load_cmd_b = b
+					if g_nm.state() == .bus_sleep {
+						_ = nvm_flush(t1, false)
+					}
+				}
+				g_nvm_load_cmd_t = t1 // failed puts wait the floor too: a burned
+				// slot per COMM PASS would be a wear storm; per FLOOR is policy
+			}
+		}
+		{ // persist flush at the NM quiet point (docs/nvm.md choreography)
+			nm_now := g_nm.state()
+			// flush on BOTH sleep edges: prepare entry AND bus_sleep entry —
+			// a write landing inside the wait-sleep window still flushes
+			// before power-off (writes DURING bus_sleep remain the app's
+			// risk until NM-gated dispatch lands)
+			if nm_now != nvm_prev_nm && (nm_now == .prepare_bus_sleep || nm_now == .bus_sleep) {
+				// FLUSH FIRST: the capacity gate reserved a full flush set of
+				// headroom, so values go durable in microseconds — never behind
+				// a seconds-long erase (a cut mid-erase must not cost values).
+				_ = nvm_flush(t1, true)
+			}
+			nvm_prev_nm = nm_now
+		}
 	}
 }
 
@@ -562,10 +671,101 @@ fn tx_application_define(_ voidptr) {
 // boot: hand control to the ThreadX kernel (never returns; calls
 // tx_application_define above). main.v does the board bring-up then calls this —
 // referencing it also forces this module (incl. tx_application_define) to link.
+
+fn nvm_fl_erase(_ voidptr, addr u32, size u32) bool {
+	return C.bflash_erase(addr, size) != 0
+}
+
+fn nvm_fl_blank(_ voidptr, addr u32, len u32) bool {
+	return C.bflash_blank(addr, len) != 0
+}
+
+fn nvm_fl_program(_ voidptr, addr u32, data &u8, len u32) bool {
+	return C.bflash_program(addr, data, len) != 0
+}
+
+fn nvm_fl_read(_ voidptr, addr u32, out &u8, len u32) bool {
+	return C.bflash_read(addr, out, len) != 0
+}
+
+// nvm_flush: the flush choreography (docs/nvm.md): 0 when every value is durable and the clean
+// marker is laid, bit 0 otherwise (a word, so a bit per core whose data was not written can join
+// it). `erase` at the sleep edges and before an ECUReset; never in bus sleep (REQ-NVM-015). The
+// comm thread's alone, after nvm_comm_locals.
+fn nvm_flush(t1 u64, erase bool) u32 {
+	mut nvm_flush_ok := true
+	for nvm_pass := 0; nvm_pass < 2; nvm_pass++ {
+		nvm_flush_ok = true
+		{ // flush LoadCmd
+			mut fa := u32(0)
+			mut fb := u32(0)
+			C.ioc_get(0, &fa, &fb)
+			if fa != g_nvm_load_cmd_a || fb != g_nvm_load_cmd_b {
+				g_nvm_pack[0] = u8(fa)
+				g_nvm_pack[1] = u8(fa >> 8)
+				g_nvm_pack[2] = u8(fa >> 16)
+				g_nvm_pack[3] = u8(fa >> 24)
+				if g_nvm.put(12844, &g_nvm_pack[0], 4) {
+					g_nvm_load_cmd_a = fa
+					g_nvm_load_cmd_b = fb
+					g_nvm_load_cmd_t = t1 // the flush restarts the floor: no wake-churn double put
+				} else {
+					nvm_flush_ok = false // a value is NOT durable: no clean claim
+				}
+			}
+		}
+		if nvm_flush_ok || nvm_pass > 0 || !erase {
+			break // without erase, one pass: no erase in bus sleep (REQ-NVM-015)
+		}
+		// recovery pass: a refused put (dirty partner blocking the
+		// inline compact) earns ONE quiet-point erase, then a retry
+		g_nvm.erase_pending()
+	}
+	if nvm_flush_ok {
+		// clean ONLY when every value is durable (a failed mark stays unclean: retried on
+		// the next in-sleep write or edge); nvm_flush_ok then says values AND marker
+		nvm_flush_ok = g_nvm.mark_clean()
+	}
+	if erase {
+		g_nvm.erase_pending() // cleanup AFTER values + marker are durable
+	}
+	return if nvm_flush_ok { u32(0) } else { u32(1) }
+}
 pub fn boot() {
 	C.xcore_owner_begin() // owner->satellite window: retract, then init, then publish
 	C.xcore_ow_init(u32(0), u32(4)) // OwnBeat
 	C.xcore_owner_commit()
+	C.ioc_pool_init() // init the cross-thread signal IOC cells before any thread runs
+	// [nvm]: mount + restore BEFORE the kernel — the single-threaded window.
+	// Restored values seed both the thread-init staging AND the persist ioc
+	// cells (so the comm service sees no phantom change on the first pass).
+	g_nvm.ops = bootfl.FlashOps{
+		erase:   nvm_fl_erase
+		program: nvm_fl_program
+		read:    nvm_fl_read
+		blank:   nvm_fl_blank // ECC-aware: torn words never become the frontier
+	}
+	g_nvm.cfg = nvm.SectorCfg{
+		a_addr: C.nvm_map_a()
+		b_addr: C.nvm_map_b()
+		size:   C.nvm_map_size()
+	}
+	if g_nvm.mount() && g_nvm.slots() != 1024 {
+		// the [nvm] sector_records claim (the wear/capacity proof's input)
+		// does not match the REAL map — refuse service (detectable: every
+		// put fails, no clean claim) rather than run on a voided proof
+		g_nvm.mounted = false
+	}
+	if g_nvm.mounted {
+		keep := [u16(12844)]!
+		g_nvm.prune(&keep[0], 1)
+		// cap = packed+1: an OVERLONG stored record (schema drift under a
+		// pinned id) truncates to packed+1 != packed and is refused
+		if g_nvm.get(12844, &g_nvmres_load_cmd[0], 5) == 4 {
+			g_nvmres_load_cmd_n = 4
+			C.ioc_pub(0, u32(g_nvmres_load_cmd[0]) | (u32(g_nvmres_load_cmd[1]) << 8) | (u32(g_nvmres_load_cmd[2]) << 16) | (u32(g_nvmres_load_cmd[3]) << 24), u32(0))
+		}
+	}
 	g_life = ecu.new_coordinator(2, u64(1000000), C.xcore_owner_nonce(), 0)
 	g_life_self = ecu.Participant{
 		core: 0
