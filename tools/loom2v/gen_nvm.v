@@ -529,34 +529,44 @@ fn nvm_globals(m Model) []string {
 	if !nvm_on(m) {
 		return []string{}
 	}
-	mut g := ['\tg_nvm nvm.Journal // the persistence journal (mounted pre-kernel)']
+	mut g := nvm_global('g_nvm', 'nvm.Journal', 'the persistence journal (mounted pre-kernel)')
 	for sname in m.nvm_names {
-		g << '\tg_nvmres_${snake(sname)} [12]u8 // restore staging (pre-kernel -> thread init; +headroom for the overlong check)'
-		g << '\tg_nvmres_${snake(sname)}_n u16'
+		g << nvm_global('g_nvmres_${snake(sname)}', '[12]u8', 'restore staging (pre-kernel -> thread init; +headroom for the overlong check)')
+		g << nvm_global('g_nvmres_${snake(sname)}_n', 'u16', '')
 	}
 	// the comm thread's persist bookkeeping (nvm_comm_locals assigns it at the thread's start, never
 	// a field default: the _vinit rule) — bss, written by the comm thread alone, so nvm_flush reads it
 	for sname in m.nvm_names {
 		n := snake(sname)
-		g << '\tg_nvm_${n}_a u32 // last persisted value'
-		g << '\tg_nvm_${n}_b u32'
-		g << '\tg_nvm_${n}_t u64 // last put attempt (the floor)'
+		g << nvm_global('g_nvm_${n}_a', 'u32', 'last persisted value')
+		g << nvm_global('g_nvm_${n}_b', 'u32', '')
+		g << nvm_global('g_nvm_${n}_t', 'u64', 'last put attempt (the floor)')
 		if m.xdown_persist[sname] or { false } {
 			si := m.sig_of[sname] or { continue }
-			g << '\tg_nvm_${n}_have bool // a value has come up from the satellite'
+			g << nvm_global('g_nvm_${n}_have', 'bool', 'a value has come up from the satellite')
 			if si.wide {
-				g << '\tg_nvm_${n}_seq u32'
-				g << '\tg_nvm_${n}_lanes [${sig_lanes(si)}]u32'
+				g << nvm_global('g_nvm_${n}_seq', 'u32', '')
+				g << nvm_global('g_nvm_${n}_lanes', '[${sig_lanes(si)}]u32', '')
 			} else {
-				g << '\tg_nvm_${n}_xa u32'
-				g << '\tg_nvm_${n}_xb u32'
+				g << nvm_global('g_nvm_${n}_xa', 'u32', '')
+				g << nvm_global('g_nvm_${n}_xb', 'u32', '')
 			}
 		}
 	}
 	if m.nvm_names.len > 0 {
-		g << '\tg_nvm_pack [8]u8 // a value packed for its put'
+		g << nvm_global('g_nvm_pack', '[8]u8', 'a value packed for its put')
 	}
 	return g
+}
+
+// nvm_global: one of the journal's globals under its own name (the SWD-observable rule: a bench
+// reads the journal and what was last persisted by name), with its note
+fn nvm_global(name string, typ string, note string) []string {
+	mut l := exported_global(name, typ)
+	if note != '' {
+		l[1] += ' // ${note}'
+	}
+	return l
 }
 
 // nvm_flash_wrappers: V-side FlashOps hooks over the boards flash driver.

@@ -281,13 +281,18 @@ fn thread_globals(decls []string) []string {
 
 // swd_names: the generated globals a debugger or bench reads by name (the SWD-observable rule)
 const swd_names = ['g_trace_ring', 'io_startup_faults', 'g_rx_count', 'g_rx_last', 'g_fwd_count',
-	'g_eth_rx_ok', 'g_eth_rx_drops', 'g_life']
+	'g_eth_rx_ok', 'g_eth_rx_drops', 'g_life', 'g_nvm']
+
+// swd_name: is `name` one of them — a listed name, or one of the journal's per-signal globals
+fn swd_name(name string) bool {
+	return name in swd_names || name.starts_with('g_nvm_') || name.starts_with('g_nvmres_')
+}
 
 // exported_global: a __global that keeps its own name in C, so it can be read by that name. V3
 // names a module's global `<module>__<name>`, and only one declared on its own line can carry the
 // attribute.
 fn exported_global(name string, typ string) []string {
-	if name !in swd_names {
+	if !swd_name(name) {
 		panic('loom2v: ${name} is exported by name but not in swd_names')
 	}
 	return ["@[export: '${name}']", '__global ${name} ${typ}']

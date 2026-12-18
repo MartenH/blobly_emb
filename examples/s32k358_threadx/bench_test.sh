@@ -144,7 +144,7 @@ make -C "$SAT_DIR" all >"$TMP/build.log" 2>&1 || { echo "FAIL: build error (s32k
 SYMS=(g_cpu_mhz g_clock_fault g_clock_fault_reg g_core_khz g_timebase_src g_timebase_fault g_can_fault
   g_can_fault_reg g_boot_des g_boot_fes g_boot_frec _tx_timer_system_clock _tx_thread_created_count
   g_head g_load_bp g_comm_can_irqs diag_sys_reset g_core2_fault g_core2_fault_reg
-  gen__g_nvm_load_cmd_a gen__g_nvm_load_cmd_t gen__g_nvmres_load_cmd gen__g_nvmres_load_cmd_n)
+  g_nvm_load_cmd_a g_nvm_load_cmd_t g_nvmres_load_cmd g_nvmres_load_cmd_n)
 declare -A ADDR
 while read -r a s _ n; do ADDR[$n]=$((16#$a)); done < <(arm-none-eabi-nm -S "$ELF" | awk 'NF == 4')
 for n in "${SYMS[@]}"; do [ -n "${ADDR[$n]:-}" ] || infra "no symbol $n (with a size) in $ELF"; done
@@ -417,34 +417,40 @@ echo "--- the journal (item 9)"
 FLOOR_MS=$(awk '/^\[nvm\]/ { on = 1; next } /^\[/ { on = 0 } on && $1 == "min_write_ms" { print $3; exit }' ecu.toml)
 [[ $FLOOR_MS =~ ^[0-9]+$ ]] || infra "[nvm] min_write_ms not read from ecu.toml"
 # journal_last: the value the journal holds for LoadCmd, in LAST, read when no write is due for
-# 5 s, so that the reset which follows cannot race one
+# 15 s, so that the reset which follows, several probe sessions later, cannot race one. A write
+# that is due and does not come is a failure.
 journal_last() {
-  local t now due
-  while :; do
-    jrd t gen__g_nvm_load_cmd_t 8 LAST gen__g_nvm_load_cmd_a 4
+  local t now due tries
+  for ((tries = 0; tries < 3; tries++)); do
+    jrd t g_nvm_load_cmd_t 8 LAST g_nvm_load_cmd_a 4
     rd now _tx_timer_system_clock
     due=$((FLOOR_MS - (now - t / 1000)))
-    [ $due -ge 5000 ] && return 0
-    sleep $((due > 0 ? due / 1000 + 1 : 1))
+    [ $due -ge 15000 ] && return 0
+    sleep $((due > 0 ? due / 1000 + 2 : 2))
   done
+  fail "a journal write of LoadCmd is due and does not come: the last attempt $((t / 1000)) ms into the run, the tick at $now"
+  return 1
 }
 # restored_last: this boot restored LAST, the whole 4-byte value; its words in RESTORED
 restored_last() {
   local n v
-  jrd n gen__g_nvmres_load_cmd_n 2 v gen__g_nvmres_load_cmd 4
+  jrd n g_nvmres_load_cmd_n 2 v g_nvmres_load_cmd 4
   RESTORED="restored $n bytes, LoadCmd $v (the journal held $LAST)"
   [ "$n" = 4 ] && [ "$v" = "$LAST" ]
 }
-PUT_T=0
+# a write in this run: the value last persisted is no longer the one the boot restored (the comm
+# thread moves it only on a put the journal took; the time of the last attempt moves on a refused
+# one too)
+jrd RES_N g_nvmres_load_cmd_n 2 RES_V g_nvmres_load_cmd 4
+[ "$RES_N" = 4 ] || RES_V=0
 for ((i = 0; i < FLOOR_MS / 1000 + 10; i += 2)); do
-  jrd PUT_T gen__g_nvm_load_cmd_t 8
-  [ "$PUT_T" != 0 ] && break
+  jrd PUT_T g_nvm_load_cmd_t 8 LAST g_nvm_load_cmd_a 4
+  [ "$LAST" != "$RES_V" ] && break
   sleep 2
 done
-jrd LAST gen__g_nvm_load_cmd_a 4
-[ "$PUT_T" != 0 ] && [ "$LAST" != 0 ] \
-  && ok "LoadCmd is journaled, last $((PUT_T / 1000)) ms into the run (the floor is $FLOOR_MS ms): $LAST" \
-  || fail "no journal write within $((FLOOR_MS / 1000 + 10)) s of the boot (last write at $PUT_T us, value $LAST)"
+[ "$LAST" != "$RES_V" ] \
+  && ok "LoadCmd is journaled, last $((PUT_T / 1000)) ms into the run (the floor is $FLOOR_MS ms): $LAST, the boot restored $RES_V" \
+  || fail "no journal write took within $((FLOOR_MS / 1000 + 10)) s: the last attempt $((PUT_T / 1000)) ms into the run, the value still the boot's $RES_V (a journal with both halves full refuses every write: nvm_bench.sh --erase-journal empties it)"
 
 # --- 7. the image's own reset -----------------------------------------------------------------------
 echo "--- the image's reset (item 7)"

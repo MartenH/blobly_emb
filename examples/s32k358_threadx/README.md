@@ -61,6 +61,14 @@ the sweep goes on after a reset from the value last journaled. A persisted signa
 whose sleep edge is where the journal is flushed and its spent half erased; the node requests the
 network from boot (NM frame `0x516`, every 100 ms), so alone on a bench it stays awake.
 
+**Left awake, it stops journaling within about 23 hours.** With no sleep edge nothing erases the
+spent half: 1024 records at one every 40 s fill a half in 11.4 h, the turnover into the other
+half needs no erase, and when that one is full too every write is refused until an erase point
+(docs/nvm.md, "A full journal"): a tester's ECUReset, a release of the network (`nm rel` on the
+shell), or `nvm_bench.sh`, whose turnover erases the spent half and whose `--erase-journal`
+empties both. A reset alone does not: an NM node does not erase at boot. `bench_test.sh` says so
+when it finds the journal in that state.
+
 **0x11 resets through MC_ME**, not the core's SYSRESETREQ, which this part does not act on
 (`boards/s32k358frdm/diag_board.c`, [docs/s32k358.md](../../docs/s32k358.md)). The next boot's
 snapshot names it: MC_RGM FES reads SW_FUNC.

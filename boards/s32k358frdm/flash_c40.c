@@ -133,6 +133,9 @@ static int run(uint32_t addr, uint32_t op) {
 	}
 	uint32_t st = C40->MCRS;
 	C40->MCR &= ~FLASH_MCR_EHV_MASK;
+	/* an operation cut short at the bound is aborted by that write: its bit clears once DONE is up */
+	for (uint32_t k = 0; (C40->MCRS & FLASH_MCRS_DONE_MASK) == 0u && k < DONE_POLLS; k++) {
+	}
 	C40->MCR &= ~op; /* gives the interface back */
 	PFL->PFCBLK_SPELOCK[DFLASH_BLOCK] |= sector_bit(addr);
 	return n < DONE_POLLS && (st & MCRS_VERDICT) == FLASH_MCRS_PEG_MASK;

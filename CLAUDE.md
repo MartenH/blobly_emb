@@ -402,7 +402,8 @@ compares the commit.
   buffer and capture that run() hands its threads (`thread_globals` in loom2v);
 - a C struct V declares (`struct C.bulk_t`) has a TAG in its header: V3 emits `typedef struct x x;`;
 - a generated global read by NAME over SWD (`g_trace_ring`, `io_startup_faults`, the comm thread's
-  counters — `swd_names` in `tools/loom2v/gen_trace.v`) is declared through `exported_global`, on
+  counters, the NvM journal and its per-signal globals — `swd_names` and `swd_name` in
+  `tools/loom2v/gen_trace.v`) is declared through `exported_global`, on
   its own line under `@[export]`: V3 calls a module's global `gen__<name>`, which no bench script
   or debugger asks for (`tools/loom2v/swd_names_test.v`).
 

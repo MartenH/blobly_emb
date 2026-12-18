@@ -78,8 +78,8 @@ ID=$(sed -n 's/.*g_nvm\.put(\([0-9]*\), &g_nvm_pack\[0\], 4).*/\1/p' gen/loom_ge
 REC0=$(printf '0x%08x' $((ID | 4 << 16)))
 
 # every session starts the same way: no flash breakpoints and no flash download (J-Link's own
-# flash loader stays out of it), a reset, and the image in flash held against the ELF before
-# anything in it is called
+# flash loader stays out of it) and a reset. The first one holds the image in flash against the
+# ELF and ends there, so nothing is called in an image that is not the one just built.
 cat >"$TMP/head.gdb" <<'EOF'
 set confirm off
 set pagination off
@@ -89,7 +89,11 @@ monitor flash breakpoints = 0
 monitor flash download = 0
 monitor reset
 maintenance flush register-cache
+EOF
+cat "$TMP/head.gdb" - >"$TMP/check.gdb" <<'EOF'
 compare-sections .text
+detach
+quit
 EOF
 
 if [ "$MODE" = erase ]; then
@@ -181,15 +185,21 @@ printf "d_blank1=%d\n", bflash_blank($S, 0x2000)
 
 # 3. a cut record and an unreadable segment at the journal's frontier. The stack of the
 # application thread, not yet started, is the scratch buffer.
-printf "j_mounted=%d\n", gen__g_nvm.mounted
-printf "j_restored_n=%d\n", gen__g_nvmres_load_cmd_n
-printf "j_restored=%u\n", {unsigned}&gen__g_nvmres_load_cmd
-printf "j_active=%d\n", gen__g_nvm.active
-printf "j_cursor=%u\n", gen__g_nvm.cursor
-printf "j_seq=%u\n", gen__g_nvm.max_seq
-set $F = (gen__g_nvm.active == 0 ? nvm_map_a() : nvm_map_b()) + gen__g_nvm.cursor
+printf "j_mounted=%d\n", g_nvm.mounted
+printf "j_restored_n=%d\n", g_nvmres_load_cmd_n
+printf "j_restored=%u\n", {unsigned}&g_nvmres_load_cmd
+printf "j_active=%d\n", g_nvm.active
+printf "j_cursor=%u\n", g_nvm.cursor
+printf "j_seq=%u\n", g_nvm.max_seq
+if g_nvm.cursor + 64 > nvm_map_size()
+  printf "j_room=0\n"
+  monitor go
+  detach
+  quit
+end
+set $F = (g_nvm.active == 0 ? nvm_map_a() : nvm_map_b()) + g_nvm.cursor
 set {unsigned}($buf + 256) = @REC0@
-set {unsigned}($buf + 260) = gen__g_nvm.max_seq + 1
+set {unsigned}($buf + 260) = g_nvm.max_seq + 1
 printf "t_cut=%d\n", bflash_program($F, $buf + 256, 8)
 set {unsigned}($buf + 256) = 0xFFFFFFFE
 set {unsigned}($buf + 260) = 0xFFFFFFFF
@@ -200,37 +210,37 @@ monitor reset
 maintenance flush register-cache
 continue
 set $primask = 1
-printf "m_mounted=%d\n", gen__g_nvm.mounted
-printf "m_restored_n=%d\n", gen__g_nvmres_load_cmd_n
-printf "m_restored=%u\n", {unsigned}&gen__g_nvmres_load_cmd
-printf "m_active=%d\n", gen__g_nvm.active
-printf "m_cursor=%u\n", gen__g_nvm.cursor
-printf "m_seq=%u\n", gen__g_nvm.max_seq
+printf "m_mounted=%d\n", g_nvm.mounted
+printf "m_restored_n=%d\n", g_nvmres_load_cmd_n
+printf "m_restored=%u\n", {unsigned}&g_nvmres_load_cmd
+printf "m_active=%d\n", g_nvm.active
+printf "m_cursor=%u\n", g_nvm.cursor
+printf "m_seq=%u\n", g_nvm.max_seq
 printf "m_fccu=0x%x\n", {unsigned}0x40384080
 printf "m_resets=0x%x 0x%x\n", {unsigned}0x4028C000, {unsigned}0x4028C008
 
 # 4. a turnover: the live set into the other half, then the flush choreography with its erase
-printf "c_compact=%d\n", nvm__Journal__compact(&gen__g_nvm)
-printf "c_pending=%d\n", gen__g_nvm.pending_erase
+printf "c_compact=%d\n", nvm__Journal__compact(&g_nvm)
+printf "c_pending=%d\n", g_nvm.pending_erase
 set $c0 = {unsigned}0xE0001004
 printf "c_flush=%u\n", gen__nvm_flush(0, 1)
 printf "c_flush_cycles=%u\n", {unsigned}0xE0001004 - $c0
-printf "c_pending_after=%d\n", gen__g_nvm.pending_erase
+printf "c_pending_after=%d\n", g_nvm.pending_erase
 monitor reset
 maintenance flush register-cache
 continue
 set $primask = 1
-printf "n_mounted=%d\n", gen__g_nvm.mounted
-printf "n_clean=%d\n", gen__g_nvm.clean
-printf "n_restored_n=%d\n", gen__g_nvmres_load_cmd_n
-printf "n_restored=%u\n", {unsigned}&gen__g_nvmres_load_cmd
-printf "n_active=%d\n", gen__g_nvm.active
-printf "n_cursor=%u\n", gen__g_nvm.cursor
-printf "n_seq=%u\n", gen__g_nvm.max_seq
-printf "n_pending=%d\n", gen__g_nvm.pending_erase
-printf "n_spent_blank=%d\n", bflash_blank(gen__g_nvm.active == 0 ? nvm_map_b() : nvm_map_a(), nvm_map_size())
+printf "n_mounted=%d\n", g_nvm.mounted
+printf "n_clean=%d\n", g_nvm.clean
+printf "n_restored_n=%d\n", g_nvmres_load_cmd_n
+printf "n_restored=%u\n", {unsigned}&g_nvmres_load_cmd
+printf "n_active=%d\n", g_nvm.active
+printf "n_cursor=%u\n", g_nvm.cursor
+printf "n_seq=%u\n", g_nvm.max_seq
+printf "n_pending=%d\n", g_nvm.pending_erase
+printf "n_spent_blank=%d\n", bflash_blank(g_nvm.active == 0 ? nvm_map_b() : nvm_map_a(), nvm_map_size())
 printf "n_fccu=0x%x\n", {unsigned}0x40384080
-printf "n_frontier=0x%x\n", (gen__g_nvm.active == 0 ? nvm_map_a() : nvm_map_b()) + gen__g_nvm.cursor
+printf "n_frontier=0x%x\n", (g_nvm.active == 0 ? nvm_map_a() : nvm_map_b()) + g_nvm.cursor
 set $primask = 0
 delete
 
@@ -269,7 +279,7 @@ EOF
 fi
 
 # one GDB server through jlink.sh (which checks the chip's identity and holds the probe lock),
-# one batch session against it
+# two batch sessions against it
 "$JLINK" --device S32K358_M7_0 gdbserver >"$TMP/server.log" 2>&1 &
 SRV=$!
 up=0
@@ -279,20 +289,30 @@ for _ in $(seq 1 100); do
 	sleep 0.2
 done
 [ "$up" = 1 ] || { echo "FAIL: the GDB server did not come up:"; tail -8 "$TMP/server.log"; exit 1; }
+# stop_server: the server ended, the probe free again
+stop_server() {
+	sleep 0.5
+	kill "$SRV" 2>/dev/null
+	wait "$SRV" 2>/dev/null
+	SRV=
+}
+timeout 60 gdb-multiarch -q -batch -x "$TMP/check.gdb" "$ELF" >"$TMP/check.log" 2>&1
+if ! grep -q '^Section .text, range .*: matched' "$TMP/check.log"; then
+	stop_server
+	"$JLINK" --device S32K358_M7_0 reset >/dev/null 2>&1
+	echo "FAIL: the image in flash is not build/app.elf; nothing in it was called:"
+	grep -i 'section\|warning\|error' "$TMP/check.log" | head -5
+	exit 1
+fi
 timeout 600 gdb-multiarch -q -batch -x "$TMP/run.gdb" "$ELF" >"$TMP/gdb.log" 2>&1
 gdb_rc=$?
-sleep 0.5
-kill "$SRV" 2>/dev/null
-wait "$SRV" 2>/dev/null
-SRV=
+stop_server
 if [ "$gdb_rc" != 0 ]; then
 	echo "FAIL: the GDB session ended with $gdb_rc:"
 	tail -20 "$TMP/gdb.log"
 	"$JLINK" --device S32K358_M7_0 reset >/dev/null 2>&1
 	exit 1
 fi
-grep -q '^Section .text, range .*: matched' "$TMP/gdb.log" \
-	|| { echo "FAIL: the image in flash is not build/app.elf:"; grep -i 'section' "$TMP/gdb.log" | head -3; exit 1; }
 
 if [ "$MODE" = erase ]; then
 	echo "the journal erased:"
@@ -304,6 +324,7 @@ if [ "$MODE" = erase ]; then
 	[ "$fail" = 0 ] && echo "PASS: the journal is empty" || echo "FAIL"
 	exit $fail
 fi
+[ "$(val j_room)" != 0 ] || { echo "FAIL: the journal's active half has fewer than two free slots, which item 3 needs: run with --erase-journal first"; exit 1; }
 [ "$(val done)" = 1 ] || { echo "FAIL: the session stopped early:"; tail -20 "$TMP/gdb.log"; exit 1; }
 
 echo "1. refusals:"
