@@ -3,8 +3,9 @@
  *
  * SecurityAccess and Authentication have NO SEED on this board: the part's entropy source is its
  * HSE subsystem, whose firmware is not installed (docs/s32k358.md). diag_sa_init reports no
- * generator and diag_sa_seed draws nothing, so the server answers 0x27 and 0x29 with
- * conditionsNotCorrect; a seed is never faked. */
+ * generator and diag_sa_seed draws nothing, so the server answers a 0x27 seed request with
+ * conditionsNotCorrect and a 0x29 challenge request with challengeCalculationFailed; a seed is
+ * never faked. */
 #include <stdint.h>
 #include "board_mcu.h"
 
