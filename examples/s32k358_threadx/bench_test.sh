@@ -16,9 +16,9 @@
 #      data-available interrupt enabled whenever the comm thread waits
 #   5. with LOOPBACK=1 (the image built to hear its own frames inside the chip, for a bench with
 #      nothing wired to J15): no error counted (ECR 0), the two CpuLoad frames a second each wake
-#      the comm thread through the interrupt (g_comm_can_irqs, 2 a second within 10%), and the comm
-#      thread empties the FIFO. Without it ECR is printed, not judged: it says whether anything
-#      acknowledges on J15
+#      the comm thread through the interrupt (g_comm_can_irqs, 2 a second, 2 either way for the
+#      ends of the window), and the comm thread empties the FIFO. Without it ECR is printed, not
+#      judged: it says whether anything acknowledges on J15
 #   6. the image's own reset (diag_sys_reset, what a tester's 0x11 ends in) restarts the chip and
 #      the image returns, RESETS times in a row: the boot snapshot names a software functional
 #      reset (MC_RGM FES SW_FUNC, DES 0), counted once (FREC 1 at boot), and the count is cleared
@@ -214,9 +214,11 @@ DIRQ=$((TV[irqB] - TV[irqA])) DTI=$((TT[irqB] - TT[irqA]))
 if [ "$LOOPBACK" = 1 ]; then
   [ $((ECR)) = 0 ] && ok "no error counted in loopback: ECR 0" || fail "ECR $ECR in loopback (ESR1 $ESR1)"
   IRATE=$(awk -v n=$DIRQ -v us=$DTI 'BEGIN { printf "%.2f", n * 1e6 / us }')
-  awk -v r="$IRATE" 'BEGIN { exit !(r >= 1.8 && r <= 2.2) }' \
+  # the two frames come together once a second, so a window's ends may each cut a pair: 2 either
+  # way, beside 2% for the clocks
+  awk -v n=$DIRQ -v us=$DTI 'BEGIN { w = 2 * us / 1e6; d = n - w; if (d < 0) d = -d; exit !(d <= 2 + 0.02 * w) }' \
     && ok "the Rx interrupt woke the comm thread $DIRQ times in the window: $IRATE a second, the two CpuLoad frames" \
-    || fail "g_comm_can_irqs advanced $DIRQ in $((DTI / 1000)) ms: $IRATE a second, want 2 within 10%"
+    || fail "g_comm_can_irqs advanced $DIRQ in $((DTI / 1000)) ms: $IRATE a second, want 2 a second (2 either way for the window's ends)"
   [ $EMPTY = 1 ] && ok "the comm thread empties the FIFO (ERFSR.ERFE seen)" \
     || fail "ERFSR $ERFSR: the FIFO never read empty in five reads"
 else
