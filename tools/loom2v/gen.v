@@ -1863,7 +1863,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		}
 	}
 	// Symmetric SINGLE-CONSUMER guard (codex #238): the owner-FB read path emits C.xcore_poll,
-	// whose reader state (seq/a/b) is ONE static per slot in the node's target_ext.c. Two owner threads polling
+	// whose reader state (seq/a/b) is ONE static per slot in boards/common/xcore_owner.c. Two owner threads polling
 	// the same slot share that state — a preemption mid-update can tear or regress the last-good
 	// value. Count owner-side reader THREADS (external/image partitions read via their own image,
 	// not xcore_poll); >1 is the rung-2c (FB-held reader state) boundary, rejected until it lands.
@@ -4109,7 +4109,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						glue << '\tC.iocb_get(${bidx}, &inp.${snake(rn)})'
 					} else if rn in m.xcore_names && image_part == '' && m.target.threadx {
 						// OWNER FB reads a CROSS-CORE signal (satellite -> owner) on the TARGET: read it
-						// through the same xioc seam the comm thread uses for tx (target_ext.c's xcore_poll
+						// through the same xioc seam the comm thread uses for tx (xcore_owner.c's xcore_poll
 						// holds static per-slot state, so a/b carry the last-good value — latest-value
 						// semantics: a satellite that stops publishing keeps its last value). Gate on the
 						// layout handshake: until the satellite acks a MATCHED build, keep the port default
@@ -4123,7 +4123,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						glue << '\tif C.xcore_layout_ok() != 0 { // trust cross-core slots only once the satellite acks a matched build'
 						glue << '\t\tmut ${snake(rn)}_a := u32(0)'
 						glue << '\t\tmut ${snake(rn)}_b := u32(0)'
-						glue << '\t\tC.xcore_poll(${m.xcore_idx[rn] or { 0 }}, &${snake(rn)}_a, &${snake(rn)}_b) // xioc reader; target_ext.c holds last-good'
+						glue << '\t\tC.xcore_poll(${m.xcore_idx[rn] or { 0 }}, &${snake(rn)}_a, &${snake(rn)}_b) // xioc reader; xcore_owner.c holds last-good'
 						for fi, f in si.fields {
 							if fi > 1 {
 								break

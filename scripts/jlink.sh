@@ -405,9 +405,15 @@ exec 9>>"$lock" || fail "cannot open the probe lock $lock"
 lock_mode=-x
 [ "$cmd" != gdbserver ] || lock_mode=-s
 if ! flock $lock_mode -w "${BLOB_JLINK_LOCK_WAIT:-30}" 9; then
-	fail "J-Link $serial is busy (held by: $(cat "$lock" 2>/dev/null)); waited ${BLOB_JLINK_LOCK_WAIT:-30} s"
+	fail "J-Link $serial is busy (held by: $(paste -sd';' "$lock" 2>/dev/null)); waited ${BLOB_JLINK_LOCK_WAIT:-30} s"
 fi
-printf '%s %s %s\n' "$$" "$cmd" "$(date -u +%FT%TZ)" >"$lock"
+# who holds it: a holder alone writes the file, a GDB server adds its line to the servers' already
+# there, so a server that has ended stays listed until the probe is next held alone
+if [ "$lock_mode" = -s ]; then
+	printf '%s %s %s\n' "$$" "$cmd" "$(date -u +%FT%TZ)" >>"$lock"
+else
+	printf '%s %s %s\n' "$$" "$cmd" "$(date -u +%FT%TZ)" >"$lock"
+fi
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 nsess=0

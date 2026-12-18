@@ -424,8 +424,10 @@ holder=$!
 for _ in $(seq 100); do grep -q 'a running server' "$lockf" 2>/dev/null && break; sleep 0.1; done
 BLOB_JLINK_LOCK_WAIT=1 run 0 'a second GDB server starts beside a running one' gdbserver --core m7_2 \
 	&& ok 'beside a running server: M7_2 started' [ "$(tr '\n' ' ' <"$STUB_DIR/gdb.args")" = "$gdb2 " ]
-BLOB_JLINK_LOCK_WAIT=1 run 1 'a flash waits for a running GDB server' flash "$tmp/good.elf" \
-	&& ok 'a running server: the probe is not touched' no_probe
+if BLOB_JLINK_LOCK_WAIT=1 run 1 'a flash waits for a running GDB server' flash "$tmp/good.elf"; then
+	ok 'a running server: the probe is not touched' no_probe
+	ok 'a running server: the error names it, a second server having started since' grep -q 'a running server' "$tmp/err"
+fi
 kill "$holder" 2>/dev/null
 wait "$holder" 2>/dev/null
 holder=
