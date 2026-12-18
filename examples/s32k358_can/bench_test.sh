@@ -19,7 +19,8 @@
 #   4. g_blink advances between two sessions while g_canary, the boot snapshot and the live MC_RGM
 #      DES/FES (cleared by reset.S, so 0) stay as they were: a connect neither reset the core nor
 #      wrote its RAM
-#   5. FREC is 0 and uptime continuous: over SOAK_S seconds when given (the plan's is 600)
+#   5. the live FREC is 0 (board_clock_init clears it on a good clock) and uptime continuous:
+#      over SOAK_S seconds when given (the plan's is 600), the boot snapshot with its FREC unchanged
 #   7. the boot snapshot is printed whole; SWT_0's CR was read with WEN 0, and SWT_1's and SWT_2's
 #      with WEN 0 too, or not at all because their clock gate was closed (a gated watchdog cannot
 #      count; board.c opens no partition-2 gate)
@@ -364,7 +365,7 @@ rgm
 DES_A=$DES FES_A=$FES
 [ $((DES)) = 0 ] && [ $((FES)) = 0 ] && ok "live MC_RGM DES $DES, FES $FES: cleared at boot" \
   || fail "live MC_RGM DES $DES, FES $FES, want 0: reset.S's write-1-to-clear (R3) did not clear them"
-[ $((FREC)) = 0 ] && ok "MC_RGM FREC 0" || fail "MC_RGM FREC $FREC: functional resets escalated"
+[ $((FREC)) = 0 ] && ok "live MC_RGM FREC 0: cleared at boot" || fail "live MC_RGM FREC $FREC: board_clock_init did not clear it"
 
 # --- 3, 4. ~55 s after the first read: near the top of the plan's 30-60 s, since a session's own
 # length is the ratio's error and a longer interval divides it down -----------------------------
@@ -402,7 +403,6 @@ if [ "$SOAK_S" -gt 0 ]; then
     n=$((n + 1))
     t=S$n
     read_block $t
-    FREC=$(reg 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
     du=$(($(v $t g_uptime_us) - $(v $prev g_uptime_us)))
     dt=$(($(mid $t) - $(mid $prev)))
     # a reset would drop uptime to near 0; 10% per step leaves room for the sessions' own jitter
@@ -411,16 +411,16 @@ if [ "$SOAK_S" -gt 0 ]; then
       soak_ok=0
     fi
     canary_ok $t || { fail "soak: g_canary $(hex "$(v $t g_canary)")"; soak_ok=0; }
-    [ "$(v $t g_boot_des)" = "$(v A g_boot_des)" ] && [ "$(v $t g_boot_fes)" = "$(v A g_boot_fes)" ] \
-      || { fail "soak: the boot snapshot changed (DES $(hex "$(v $t g_boot_des)"), FES $(hex "$(v $t g_boot_fes)")): the core reset"; soak_ok=0; }
-    [ $((FREC)) = 0 ] || { fail "soak: MC_RGM FREC $FREC"; soak_ok=0; }
+    # a functional reset is counted in the next boot's FREC (1), which a debugger reset is not (0)
+    [ "$(v $t g_boot_des)" = "$(v A g_boot_des)" ] && [ "$(v $t g_boot_fes)" = "$(v A g_boot_fes)" ] && [ "$(v $t g_boot_frec)" = "$(v A g_boot_frec)" ] \
+      || { fail "soak: the boot snapshot changed (DES $(hex "$(v $t g_boot_des)"), FES $(hex "$(v $t g_boot_fes)"), FREC $(v $t g_boot_frec)): the core reset"; soak_ok=0; }
     unset "V_$prev"
     prev=$t
   done
   DU=$(($(v $prev g_uptime_us) - $(v A g_uptime_us)))
   DT=$(($(mid $prev) - $(mid A)))
   RATIO=$(awk -v u=$DU -v t=$DT 'BEGIN { printf "%.5f", u / t }')
-  [ $soak_ok = 1 ] && ok "uptime continuous over $((DT / 1000000)) s in $n reads (x$RATIO of host time), FREC 0, no reset"
+  [ $soak_ok = 1 ] && ok "uptime continuous over $((DT / 1000000)) s in $n reads (x$RATIO of host time), the boot snapshot unchanged, no reset"
   awk -v r="$RATIO" 'BEGIN { exit !(r >= 0.97 && r <= 1.03) }' || fail "over the soak g_uptime_us ran at x$RATIO of host time"
 fi
 

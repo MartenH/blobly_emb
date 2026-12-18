@@ -28,7 +28,7 @@ include $(REPO)/boards/$(BOARD)/board.mk
 include $(REPO)/tools/tools.mk
 
 # LOOPBACK=1: FlexCAN0 hears its own frames inside the chip (driver/can/can_flexcan.c
-# BLOB_FLEXCAN_LOOPBACK), for a bench with nothing wired to J15 (bench_test.sh --loopback)
+# BLOB_FLEXCAN_LOOPBACK), for a bench with nothing wired to J15 (LOOPBACK=1 ./bench_test.sh --flash)
 ifeq ($(LOOPBACK),1)
   CAN_DEFS += -DBLOB_FLEXCAN_LOOPBACK
 endif

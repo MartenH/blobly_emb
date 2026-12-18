@@ -211,7 +211,11 @@ fn test_the_glue_defines_every_symbol_the_generator_declares() {
 fn board_mk_var(mk string, name string) string {
 	src := (os.read_file(mk) or { panic(err) }).replace('\\\n', ' ')
 	for l in src.split_into_lines() {
-		if l.starts_with(name) && l[name.len..].trim_left(' ').starts_with('=') {
+		if !l.starts_with(name) {
+			continue
+		}
+		// `=`, `:=`, `?=` and `+=` all assign
+		if l[name.len..].trim_left(' ').trim_left(':?+').starts_with('=') {
 			return l.all_after('=').trim_space()
 		}
 	}
@@ -258,7 +262,8 @@ fn test_every_board_can_glue_defines_the_seam() {
 // behaviours. (A CM4 satellite links no glue and keeps its own stubs.)
 fn test_no_c_file_redefines_the_glue() {
 	mut glue := c_definitions(comm_glue_src())
-	for f in can_glue_files() {
+	can_glue := can_glue_files()
+	for f in can_glue {
 		glue << c_definitions(os.read_file(f) or { panic(err) })
 	}
 	assert 'FDCAN1_IT0_IRQHandler' in glue && 'comm_wake' in glue && 'comm_can_rx_arm' in glue
@@ -277,7 +282,7 @@ fn test_no_c_file_redefines_the_glue() {
 	files << os.walk_ext(os.join_path(@VMODROOT, 'driver'), '.c')
 	for f in files {
 		if f.ends_with(os.join_path('boards', 'common', 'comm_glue.c'))
-			|| os.real_path(f) in can_glue_files()
+			|| os.real_path(f) in can_glue
 			|| f.ends_with(os.join_path('boards', 'common', 'shell_glue.c'))
 			|| f.ends_with(os.join_path('boards', 'common', 'boot_handoff.c'))
 			|| f.ends_with(os.join_path('boards', 'common', 'boot_net.c')) // the bootloader's image, never the glue's

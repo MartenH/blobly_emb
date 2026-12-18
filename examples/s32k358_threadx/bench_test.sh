@@ -124,18 +124,22 @@ while read -r a s _ n; do ADDR[$n]=$((16#$a)); done < <(arm-none-eabi-nm -S "$EL
 for n in "${SYMS[@]}"; do [ -n "${ADDR[$n]:-}" ] || infra "no symbol $n (with a size) in $ELF"; done
 # reg <addr>: one word, one session
 reg() { jl mem "$(hex "$1")" 1 | awk '{ print $2 }'; }
-# g <sym>: a global, read now
-g() {
+# rd <var> <sym> [<var> <sym> ...]: globals read now, each into its variable. Not a $(...): a
+# failed read must end the script, not a subshell
+rd() {
   local w
-  w=$(reg "${ADDR[$1]}") && [ -n "$w" ] || infra "the SWD read of $1 failed"
-  echo $((w))
+  while [ $# -ge 2 ]; do
+    w=$(reg "${ADDR[$2]}") && [ -n "$w" ] || infra "the SWD read of $2 failed"
+    printf -v "$1" '%d' "$w"
+    shift 2
+  done
 }
 # timed <name> <sym>: a global and the host time around its read, in T_<name> and V_<name>
 declare -A TV TT
 timed() {
   local t0 t1
   t0=$(mono_us)
-  TV[$1]=$(g "$2") || exit 1
+  rd "TV[$1]" "$2"
   t1=$(mono_us)
   TT[$1]=$(((t0 + t1) / 2))
 }
@@ -146,29 +150,29 @@ sleep 2
 
 # --- 1. the boot ------------------------------------------------------------------------------------
 echo "--- the boot (item 1)"
-MHZ=$(g g_cpu_mhz) CF=$(g g_clock_fault)
+rd MHZ g_cpu_mhz CF g_clock_fault CFREG g_clock_fault_reg
 [ "$MHZ" = 240 ] && [ "$CF" = 0 ] && ok "board_clock_init reached PLL PHI0: g_cpu_mhz 240, g_clock_fault 0" \
-  || fail "g_cpu_mhz $MHZ, g_clock_fault $CF (board.c CLOCK_FAULT_*), g_clock_fault_reg $(hex "$(g g_clock_fault_reg)")"
-KHZ=$(g g_core_khz)
+  || fail "g_cpu_mhz $MHZ, g_clock_fault $CF (board.c CLOCK_FAULT_*), g_clock_fault_reg $(hex "$CFREG")"
+rd KHZ g_core_khz
 [ "$KHZ" -ge 237600 ] && [ "$KHZ" -le 242400 ] && ok "g_core_khz $KHZ: the core runs at 240 MHz within 1% against STM_0" \
   || fail "g_core_khz $KHZ: the core's cycles in 1 ms of STM_0, want 240000 within 1%"
-SRC=$(g g_timebase_src) TF=$(g g_timebase_fault)
+rd SRC g_timebase_src TF g_timebase_fault
 [ "$SRC" = 2 ] && [ "$TF" = 0 ] && ok "STM_0 on FXOSC: g_timebase_src 2, g_timebase_fault 0" \
   || fail "g_timebase_src $SRC (2 is FXOSC), g_timebase_fault $TF: the time base is not on the crystal"
-CANF=$(g g_can_fault)
+rd CANF g_can_fault CANFREG g_can_fault_reg BDES g_boot_des BFES g_boot_fes BFREC g_boot_frec
 [ "$CANF" = 0 ] && ok "board_can_clock_pins_init completed: g_can_fault 0" \
-  || fail "g_can_fault $CANF (board.c CAN_FAULT_*), g_can_fault_reg $(hex "$(g g_can_fault_reg)")"
-note "reset that started this boot: DES $(hex "$(g g_boot_des)"), FES $(hex "$(g g_boot_fes)"), FREC $(g g_boot_frec)"
+  || fail "g_can_fault $CANF (board.c CAN_FAULT_*), g_can_fault_reg $(hex "$CANFREG")"
+note "reset that started this boot: DES $(hex "$BDES"), FES $(hex "$BFES"), FREC $BFREC"
 
 # --- 2/3/5. the kernel, the trace hooks and the Rx interrupt over one window ------------------------
 echo "--- the kernel and the trace hooks (items 2, 3)"
 NTHR=$(awk -F, '$1 == "thread" { n++ } END { print n + 0 }' "$MAN")
-MADE=$(g _tx_thread_created_count)
+rd MADE _tx_thread_created_count
 [ "$MADE" = "$NTHR" ] && ok "$MADE threads exist, the $NTHR $MAN names" \
   || fail "_tx_thread_created_count $MADE, and $MAN names $NTHR threads"
 timed irqA g_comm_can_irqs
 timed tickA _tx_timer_system_clock
-HEAD_A=$(g g_head)
+rd HEAD_A g_head
 STOPPED=0
 END=$((TT[tickA] + WINDOW_S * 1000000))
 while [ "$(mono_us)" -lt $END ]; do
@@ -178,7 +182,7 @@ while [ "$(mono_us)" -lt $END ]; do
 done
 timed irqB g_comm_can_irqs
 timed tickB _tx_timer_system_clock
-HEAD_B=$(g g_head)
+rd HEAD_B g_head
 [ "$STOPPED" = 0 ] && ok "the core ran through the window: DHCSR never showed S_HALT or S_LOCKUP" \
   || fail "DHCSR $(hex "$STOPPED"): the core was halted or locked up"
 DTICK=$((TV[tickB] - TV[tickA])) DT=$((TT[tickB] - TT[tickA]))
@@ -188,7 +192,7 @@ awk -v r="$RATE" 'BEGIN { exit !(r >= 980 && r <= 1020) }' \
   || fail "the ThreadX tick advanced $DTICK in $((DT / 1000)) ms of host time: $RATE a second, want 1000 within 2%"
 [ $((HEAD_B)) -gt $((HEAD_A)) ] && ok "the trace ring records: g_head $HEAD_A to $HEAD_B" \
   || fail "g_head $HEAD_A, then $HEAD_B: no record was pushed in the window"
-LOAD=$(g g_load_bp)
+rd LOAD g_load_bp
 [ "$LOAD" -le 10000 ] && ok "the core's load is measured: $(awk -v b="$LOAD" 'BEGIN { printf "%.1f", b / 100 }')% busy over the last window" \
   || fail "g_load_bp $(hex "$LOAD"): no load window closed (the execution-change hooks did not fire, or the trace clock stands)"
 
@@ -253,10 +257,10 @@ if [ "$RESETS" = 0 ]; then
 elif command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe >/dev/null 2>&1; then
   good=0
   for ((i = 1; i <= RESETS; i++)); do
-    BEFORE=$(g _tx_timer_system_clock)
+    rd BEFORE _tx_timer_system_clock
     self_reset || { fail "reset $i: the GDB session did not run:"; tail -5 "$TMP/gdb.log" "$TMP/gdb.out" 2>/dev/null | sed 's/^/    /'; break; }
     sleep 2
-    AFTER=$(g _tx_timer_system_clock) DES=$(g g_boot_des) FES=$(g g_boot_fes) FREC0=$(g g_boot_frec)
+    rd AFTER _tx_timer_system_clock DES g_boot_des FES g_boot_fes FREC0 g_boot_frec
     FREC=$(reg 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
     # MC_RGM FES bit 29 is SW_FUNC ([HAL] S32K358_MC_RGM.h)
     if [ "$AFTER" -lt "$BEFORE" ] && [ "$DES" = 0 ] && [ "$FES" = $((0x20000000)) ] && [ "$FREC0" = 1 ] && [ $((FREC)) = 0 ]; then
@@ -277,10 +281,10 @@ sleep 2
 timed r1 _tx_timer_system_clock
 sleep 1
 timed r2 _tx_timer_system_clock
-FES=$(g g_boot_fes)
-[ "${TV[r2]}" -gt "${TV[r1]}" ] && [ "${TV[r1]}" -lt 10000 ] && [ "$(g g_clock_fault)" = 0 ] \
-  && ok "after jlink.sh reset the image runs again: tick ${TV[r1]} then ${TV[r2]}, boot FES $(hex "$FES"), FREC $(g g_boot_frec)" \
-  || fail "after jlink.sh reset: tick ${TV[r1]} then ${TV[r2]}, g_clock_fault $(g g_clock_fault), boot FES $(hex "$FES")"
+rd FES g_boot_fes CF g_clock_fault BFREC g_boot_frec
+[ "${TV[r2]}" -gt "${TV[r1]}" ] && [ "${TV[r1]}" -lt 10000 ] && [ "$CF" = 0 ] \
+  && ok "after jlink.sh reset the image runs again: tick ${TV[r1]} then ${TV[r2]}, boot FES $(hex "$FES"), FREC $BFREC" \
+  || fail "after jlink.sh reset: tick ${TV[r1]} then ${TV[r2]}, g_clock_fault $CF, boot FES $(hex "$FES")"
 
 [ $rc = 0 ] && echo "PASS: s32k358_threadx — the generated ThreadX image boots, ticks, records and resets on CM7_0 (the bus checks: test/bus_bench.sh)" \
   || echo "FAILED"

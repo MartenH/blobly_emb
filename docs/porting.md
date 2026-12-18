@@ -131,7 +131,7 @@ and stays the default backend; the targets supply their own:
 |---|---|---|---|
 | host / sim | `fork` + pin per partition | `clock_gettime` | `mmap(MAP_SHARED)` |
 | STM32 H7 (no AUTOSAR) | bare M7 (+M4 on dual-core) / ThreadX AMP | DWT cycle counter | shared SRAM |
-| S32K358 (bring-up) | bare CM7_0 | STM_0 on the 16 MHz crystal (the DWT counts only while a J-Link is attached) | not yet |
+| S32K358 (bring-up) | bare CM7_0 and CM7_2 / ThreadX on CM7_0 | STM_0 on the 16 MHz crystal (the DWT counts only while a J-Link is attached) | shared SRAM, bare images only so far |
 | AUTOSAR ECU | Os tasks + SchM schedule | GPT / Os counter | shared section |
 
 A single-core target (the H735) runs the whole stack — COM, ISO-TP/UDS, E2E/SecOC,

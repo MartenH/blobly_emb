@@ -65,7 +65,7 @@ driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boa
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
         and clocks. Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
-        S32K358, bare metal so far, both cores: CM7_0 starts CM7_2, whose bare images link the
+        S32K358: ThreadX on CM7_0, CM7_2 bare metal so far; CM7_0 starts CM7_2, whose bare images link the
         same board.c with -DBOARD_SATELLITE; J-Link through scripts/jlink.sh: docs/s32k358.md); common/ holds
         what they share (startup.c, the ThreadX glue, board.h)
 ecu/    the ECU lifecycle: modes (`decide`, the one rule), init order, and across cores the ECU
@@ -480,8 +480,8 @@ and the sources:
 - **The DWT counts only while a J-Link is attached.** J-Link writes DEMCR 0 when a session ends,
   so TRCENA is clear and CYCCNT stops (reading 0 to the image) until the next connect resumes it
   (seen on the bench). So the board's `board_now_us()` runs on STM_0, on the 16 MHz crystal, not
-  on CYCCNT; anything timed from CYCCNT on this board (trace_hooks.c, the shell's `bmc`) is wrong
-  once the probe lets go.
+  on CYCCNT, and neither does its trace (`TRACE_CLOCK_ADDR` in board.mk: trace_hooks.c stamps from
+  STM_0's count); the shell's `bmc` turns the counter on itself for its measurement.
 - **One session at a time.** Every jlink.sh call holds a per-probe lock, but two sessions'
   scripts still interleave their calls: never drive the J-Link from two sessions at once, as
   with st-flash.
