@@ -36,11 +36,15 @@ words and read-only registers. sysnode's screen has four tabs:
   compute and edge, its state and the nodes requesting it, or, asleep, how long it has been silent.
   A frame heard on a network that is asleep turns it red, with how many and the last one's id: the
   boards cannot power off on the bench (their transceivers stay powered), so this is how the bench
-  shows that everything went quiet, and what did not. tel, the Ethernet segment, has no NM.
+  shows that everything went quiet, and what did not.
 - **Overview:** uptime, the whole core's CPU, and the display's frame rate.
 - **Threads:** every ThreadX thread with its priority and last-second CPU, busiest first, plus the
   interrupts.
-- **Buses:** both FDCANs' state and error counters, and the Ethernet link and DoIP state.
+- **Buses:** both FDCANs' state and error counters side by side, and the Ethernet link and DoIP
+  state; tel, the Ethernet segment, has no NM.
+
+Every tab but Threads fits the screen in any state, no line wrapping to more than two; the
+Threads table scrolls.
 
 Along the bottom of every tab runs an **LED chaser strip**: two rows of dots with a comet hopping
 one dot per tick at 10 Hz, compute → edge on top and edge → compute below. Motion meant to be
