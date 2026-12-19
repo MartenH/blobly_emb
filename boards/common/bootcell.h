@@ -3,8 +3,9 @@
  * session (boot_handoff.c, a shell `boot` command), the boot manager takes the request and leaves
  * its reason for the app (the boot images' glue). The ADDRESSES and the app slot are the board's
  * (bootmap.h); this is the one statement of what the cells hold, so the two sides cannot drift.
- * Both cells sit in D3 SRAM4, which a system reset leaves alone and a power-on fills with garbage —
- * hence a magic each, and a request consumed when read. */
+ * Both cells sit in RAM a system reset leaves alone (D3 SRAM4 on the STM32H7 boards, where a
+ * power-on fills it with garbage; the end of SRAM_2 on the S32K358) — hence a magic each, and a
+ * request consumed when read. */
 #ifndef BLOBLY_BOOTCELL_H
 #define BLOBLY_BOOTCELL_H
 

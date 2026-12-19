@@ -2,9 +2,11 @@
 # jlink.sh — flash, read and debug the FRDM-A-S32K358 through a SEGGER J-Link (plan D7).
 #
 #   jlink.sh [options] probe                           the chip's identity: CPUID and SIUL2 MIDR1
-#   jlink.sh [options] flash <image.elf> [<core2.elf>] check the images and the chip; LoadFile each,
-#                                                      the IVT read back, then r, g. The first image
-#                                                      holds the IVT; the second is the other core's
+#   jlink.sh [options] flash <image.elf> [<more.elf>...]   check the images and the chip; LoadFile
+#                                                      each, the IVT read back, then r, g. The first
+#                                                      image holds the IVT; the others (up to three:
+#                                                      the other core's, an application behind a
+#                                                      boot manager) do not
 #   jlink.sh [options] read <image.elf> <symbol> [bytes]   a symbol out of the RUNNING image
 #   jlink.sh [options] mem <addr> [words]              32-bit words out of the running target
 #   jlink.sh [options] reset                           r, g (and the reset vector catch cleared)
@@ -90,9 +92,10 @@
 # which exists to show what a debugger's connect does to a running image: on S32K358_M7_2 it is how
 # the bench learns which RAM that core's connect writes (docs/s32k358.md).
 #
-# TWO IMAGES. CM7_2's image has no IVT of its own (CM7_0's boots the chip and starts it), so it is
-# loaded in the same session as CM7_0's, after it, and held to the same range; two images whose
-# load ranges overlap are refused, since the second would silently replace part of the first.
+# SEVERAL IMAGES. CM7_2's image has no IVT of its own (CM7_0's boots the chip and starts it), and
+# neither has an application behind a boot manager (boot/boot.mk), so each is loaded in the same
+# session as the image with the IVT, after it, and held to the same range; images whose load
+# ranges overlap are refused, since the later would silently replace part of the earlier.
 # The identity check before flash, reset and gdbserver is itself a session with the S32K3 device
 # script, which on a FOREIGN board (an STM32H7 on the same probe) still runs InitTarget's SDA-AP
 # steps before MIDR1 is read: --probe-device exists so the bench can find a probe that runs no
@@ -302,7 +305,7 @@ probe)
 	[ ${#args[@]} = 0 ] || usage
 	;;
 flash)
-	{ [ ${#args[@]} -ge 1 ] && [ ${#args[@]} -le 2 ]; } || usage
+	{ [ ${#args[@]} -ge 1 ] && [ ${#args[@]} -le 4 ]; } || usage
 	is_main_core "$device" || refuse "flash goes through the main core (S32K358_M7_0), not $device: a session on a secondary core enables it and releases it from reset [SKB]"
 	src=${args[0]}
 	[ -f "$src" ] || refuse "$src: no such file"
@@ -315,23 +318,28 @@ flash)
 	check_image "$img" "$src"
 	image_ivt "$img" "$src"
 	sha=$(sha256sum "$img" | cut -d' ' -f1)
-	src2=
 	imgs=("$img")
-	if [ ${#args[@]} = 2 ]; then
-		src2=${args[1]}
-		[ -f "$src2" ] || refuse "$src2: no such file"
-		img2=$tmp/image2.elf
-		cp "$src2" "$img2" || fail "cannot copy $src2"
-		check_image "$img2" "$src2"
-		while read -r lo2 len2; do
-			while read -r lo1 len1; do
-				{ [ $((lo2 + len2)) -le "$lo1" ] || [ $((lo1 + len1)) -le "$lo2" ]; } \
-					|| refuse "$src2 loads $len2 bytes at $(printf '0x%08X' "$lo2"), over what $src loads at $(printf '0x%08X' "$lo1"): the second image would replace part of the first"
-			done < <(load_ranges "$img")
-		done < <(load_ranges "$img2")
-		sha2=$(sha256sum "$img2" | cut -d' ' -f1)
-		imgs+=("$img2")
-	fi
+	srcs=("$src")
+	flashed="$src (sha256 $sha)"
+	# each further image: checked as the first is, and loading over none before it
+	for ((k = 1; k < ${#args[@]}; k++)); do
+		srck=${args[k]}
+		[ -f "$srck" ] || refuse "$srck: no such file"
+		imgk=$tmp/image$((k + 1)).elf
+		cp "$srck" "$imgk" || fail "cannot copy $srck"
+		check_image "$imgk" "$srck"
+		for ((j = 0; j < k; j++)); do
+			while read -r lo2 len2; do
+				while read -r lo1 len1; do
+					{ [ $((lo2 + len2)) -le "$lo1" ] || [ $((lo1 + len1)) -le "$lo2" ]; } \
+						|| refuse "$srck loads $len2 bytes at $(printf '0x%08X' "$lo2"), over what ${srcs[j]} loads at $(printf '0x%08X' "$lo1"): it would replace part of the image before it"
+				done < <(load_ranges "${imgs[j]}")
+			done < <(load_ranges "$imgk")
+		done
+		imgs+=("$imgk")
+		srcs+=("$srck")
+		flashed+=" and $srck (sha256 $(sha256sum "$imgk" | cut -d' ' -f1))"
+	done
 	;;
 read)
 	{ [ ${#args[@]} -ge 2 ] && [ ${#args[@]} -le 3 ]; } || usage
@@ -558,7 +566,7 @@ flash)
 		exit 1
 	fi
 	reset_run start
-	echo "$me: flashed $src (sha256 $sha)${src2:+ and $src2 (sha256 $sha2)} through $device; IVT read back; reset and running" >&2
+	echo "$me: flashed $flashed through $device; IVT read back; reset and running" >&2
 	;;
 read)
 	start=$((sym_addr & ~3))

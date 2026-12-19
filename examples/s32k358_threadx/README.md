@@ -46,7 +46,7 @@ On FlexCAN0 (J15), classic at 500 kbit/s:
 | `0x7E0`, `0x7E1` | CpuLoad and LoadDetail, once a second |
 | `0x201`, `0x202` | SatLoadFrame and XcoreFrame, CM7_2's two signals, every 100 ms |
 | `0x516` | the node's NM frame, every 100 ms while it requests the network |
-| `0x7C0` / `0x7C8` (functional `0x7DF`) | the diagnostic server: 0x10, 0x22 (`0xF190`, `0xF189`), 0x3E and 0x11 |
+| `0x7C0` / `0x7C8` (functional `0x7DF`) | the diagnostic server: 0x10 (0x10 02 hands the ECU to its boot manager), 0x22 (`0xF190`, `0xF189`, and `0xF195`, the running image's version), 0x3E and 0x11; the boot manager answers on the same ids while it stays |
 | `0x7F0` in, `0x7F1` out, `0x7F2` flow control | the shell (`help`, `ps`, `uptime`, `bmc`, `stat`) |
 | `0x7EC`..`0x7EF` | the trace module: command, response, records, dump flow control |
 
@@ -96,9 +96,11 @@ snapshot names it: MC_RGM FES reads SW_FUNC.
 
 ```sh
 make -C ../.. deps          # the S32K358 headers and ThreadX into third_party/ (once)
-make                        # generate (both images' code) + transpile + cross-compile -> build/app.elf
+make                        # generate (both images' code) + transpile + cross-compile -> build/app.elf,
+                            # and the boot manager -> build/boot/boot.elf
 make -C ../s32k358_cm7_2_app   # CM7_2's image -> its build/app.elf
-make flash                  # builds CM7_2's too, then scripts/jlink.sh flash with both ELFs, one session
+make flash                  # builds CM7_2's too, then scripts/jlink.sh flash, one session: the boot
+                            # manager, the application's factory image and CM7_2's image
 BLOB_S32K358_SERIAL=<S/N> ./bench_test.sh --flash              # flash + the checks over SWD
 BLOB_S32K358_SERIAL=<S/N> LOOPBACK=1 ./bench_test.sh --flash   # the same, with FlexCAN0 in loopback
 BLOB_S32K358_SERIAL=<S/N> ./nvm_bench.sh --flash               # the flash driver and the journal
@@ -116,6 +118,13 @@ bad read (`WINDOW_S` seconds, 20 by default). Then it has the image reset the ch
 cores joined again with nothing torn; last, the same after `jlink.sh reset`. It also waits for the
 journal's first write of the run and, after each of those resets, checks that the value restored
 is the one the journal held.
+
+The node is behind its boot manager (`[boot]` in ecu.toml; `docs/s32k358.md`, "PR 8"), and the
+bench begins and ends with it. It first flashes an application with one byte changed and checks
+that the boot manager stays. At the end it asks for programming mode as a tester's 0x10 02 would
+(`boot_handoff_request`, then the reset, through GDB) and checks that the boot manager takes the
+request, stays with CM7_2 not started, and returns to the application about 10 s later. That
+adds about a minute to a run.
 
 `nvm_bench.sh` makes the cases the running image does not reach on a bench with no tester. It
 stops the image at a breakpoint and calls its own functions through GDB (`bflash_*`, the

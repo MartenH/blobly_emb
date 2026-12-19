@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 # On-target test for examples/s32k358_threadx and examples/s32k358_cm7_2_app on the FRDM-A-S32K358:
-# the generated ThreadX node on CM7_0 and CM7_2, over SWD through scripts/jlink.sh. It flashes both
-# images and reads them while they run, from sessions on CM7_0's access port that attach without
-# halting a core (jlink.sh says how; CM7_2's memory and the shared window are read through the
-# same port), but for the reset item, which is about the image resetting the chip:
+# the generated ThreadX node on CM7_0 and CM7_2, over SWD through scripts/jlink.sh. It flashes the
+# boot manager, the application and CM7_2's image (`make flash`: boot/boot.mk's boot-flash) and
+# reads them while they run, from sessions on CM7_0's access port that attach without halting a
+# core (jlink.sh says how; CM7_2's memory and the shared window are read through the same port),
+# but for the reset items, which are about the image resetting the chip:
 #
+#   0. the boot manager with no valid application: flashed first with one byte of the
+#      application's image changed, so its check fails. The boot manager stays (the info cell
+#      says so; nothing was requested), on its own clock and time base, with CM7_2 not started,
+#      and is still there 12 s later: without an application there is nothing to return to
 #   1. a sound boot: the chip reads part 358 (else SKIP), board_clock_init reached the PLL
 #      (g_cpu_mhz 240, g_clock_fault 0, g_core_khz 240000 within 1%), board_timebase_init put STM_0
 #      on the crystal, board_can_clock_pins_init completed (g_can_fault 0), and CM7_0 started
@@ -47,6 +52,13 @@
 #      Run through a GDB server, which sets the PC to diag_sys_reset and lets the core go (needs
 #      gdb-multiarch and JLinkGDBServerCLExe; without them the item is not run, and said so)
 #   8. after jlink.sh reset both images start again
+#  10. the boot manager and the application (boards/s32k358frdm/bootmap.h): the application was
+#      started by the boot manager (the info cell: a normal start), sits behind its image header,
+#      and its reset snapshot is the four words the boot manager's reset entry left for it. Then
+#      the programming handoff as a tester's 0x10 02 ends (boot_handoff_request, then the reset;
+#      through GDB, as item 7): the boot manager takes the request and stays, CM7_2 not started,
+#      and once its session and the tester-silence window have run out it returns to the
+#      application, which reads a software functional reset counted once
 #
 # What needs the bus (0x10, 0x22, 0x3E, 0x11 from a tester, the shell, the trace tool) is
 # test/bus_bench.sh's.
@@ -66,6 +78,8 @@ cd "$(dirname "$0")" || exit 1
 REPO=../..
 JLINK=$REPO/scripts/jlink.sh
 ELF=build/app.elf
+BOOT_ELF=build/boot/boot.elf
+BMAP=$REPO/boards/s32k358frdm/bootmap.h
 SAT_DIR=../s32k358_cm7_2_app
 SAT_ELF=$SAT_DIR/build/app.elf
 MAN=gen/trace-manifest.csv
@@ -139,10 +153,11 @@ echo "S32K358 on J-Link $SERIAL: $(tr '\n' ' ' <<<"$ID")"
 echo "building + flashing s32k358_threadx$([ "$LOOPBACK" = 1 ] && echo ' (LOOPBACK=1)') and s32k358_cm7_2_app ..."
 make LOOPBACK="$LOOPBACK" all >"$TMP/build.log" 2>&1 || { echo "FAIL: build error:"; tail -15 "$TMP/build.log"; exit 1; }
 make -C "$SAT_DIR" all >"$TMP/build.log" 2>&1 || { echo "FAIL: build error (s32k358_cm7_2_app):"; tail -15 "$TMP/build.log"; exit 1; }
+make LOOPBACK="$LOOPBACK" image >"$TMP/build.log" 2>&1 || { echo "FAIL: build error (the image containers):"; tail -15 "$TMP/build.log"; exit 1; }
 
 # the 4-byte globals read, their addresses from the ELF about to be flashed
 SYMS=(g_cpu_mhz g_clock_fault g_clock_fault_reg g_core_khz g_timebase_src g_timebase_fault g_can_fault
-  g_can_fault_reg g_boot_des g_boot_fes g_boot_frec _tx_timer_system_clock _tx_thread_created_count
+  g_can_fault_reg g_boot_des g_boot_fes g_boot_frec g_boot_swt0_cr _tx_timer_system_clock _tx_thread_created_count
   g_head g_load_bp g_comm_can_irqs diag_sys_reset g_core2_fault g_core2_fault_reg
   g_nvm_load_cmd_a g_nvm_load_cmd_t g_nvmres_load_cmd g_nvmres_load_cmd_n)
 declare -A ADDR
@@ -271,8 +286,68 @@ judged_clean() {
   [ "$s0" -ge 0 ] && [ "$PB" -gt "$s0" ] && [ "$PA" = 0 ]
 }
 
-jl flash "$ELF" "$SAT_ELF" >/dev/null || { echo "FAIL: jlink.sh flash failed"; exit 1; }
-ok "jlink.sh flash returned 0 with a clean log; the images were reset into"
+# --- the boot manager's cells and state (bootmap.h) --------------------------------------------------
+APP_BASE=$(xdef APP_BASE "$BMAP") C_REQ=$(xdef BOOTCELL_REQ_ADDR "$BMAP") C_INFO=$(xdef BOOTCELL_INFO_ADDR "$BMAP")
+C_CAUSE=$(xdef BOOT_CAUSE_ADDR "$BMAP") INFO_MAGIC=$(xdef BOOTCELL_INFO_MAGIC "$BMAP")
+[ -n "$APP_BASE" ] && [ -n "$C_REQ" ] && [ -n "$C_INFO" ] && [ -n "$C_CAUSE" ] && [ -n "$INFO_MAGIC" ] \
+  || infra "the layout and the cells were not read from $BMAP"
+# info_reason: the info cell's reason into REASON, -1 without its magic (bootmap.h BOOT_REASON_*:
+# 0 a normal start, 2 the boot manager stayed)
+info_reason() {
+  words "$C_INFO" 2
+  REASON=-1
+  [ $((W[0])) = $((INFO_MAGIC)) ] && REASON=$((W[1]))
+  return 0
+}
+# brd <var> <sym> <bytes> [...]: a global of the boot manager's image, read while it is the one running
+brd() {
+  local w
+  while [ $# -ge 3 ]; do
+    w=$(jl read "$BOOT_ELF" "$2" "$3" | tail -n 1) && [ -n "$w" ] || infra "the SWD read of the boot manager's $2 failed"
+    printf -v "$1" '%d' "$w"
+    shift 3
+  done
+}
+# sat_still: CM7_2's tick does not move (its image is not running); the two reads in SAT_TICKS
+sat_still() {
+  local a b
+  rd a sat:_tx_timer_system_clock
+  sleep 0.5
+  rd b sat:_tx_timer_system_clock
+  SAT_TICKS="CM7_2's tick $a then $b"
+  [ "$a" = "$b" ]
+}
+
+# --- 0. the boot manager without a valid application ----------------------------------------------
+echo "--- the boot manager without a valid application (item 0)"
+cp build/app-factory.img "$TMP/bad.img" || infra "cannot copy build/app-factory.img"
+# one byte of the application changed, 4 KB in: past the image header and the vector table
+B=$(od -An -tu1 -j 4096 -N 1 "$TMP/bad.img" | tr -d ' ')
+[ -n "$B" ] || infra "build/app-factory.img is shorter than 4 KB"
+printf "\\x$(printf '%02x' $((B ^ 0xFF)))" | dd of="$TMP/bad.img" bs=1 seek=4096 conv=notrunc status=none || infra "dd failed"
+make LOOPBACK="$LOOPBACK" "$TMP/bad.img.elf" >"$TMP/build.log" 2>&1 || { echo "FAIL: build error (the changed image's ELF):"; tail -15 "$TMP/build.log"; exit 1; }
+jl flash "$BOOT_ELF" "$TMP/bad.img.elf" "$SAT_ELF" >/dev/null || { echo "FAIL: jlink.sh flash failed (the changed image)"; exit 1; }
+sleep 2
+info_reason
+brd B_REQ g_requested 1 B_OK g_app_ok 1 B_MHZ g_cpu_mhz 4 B_TF g_timebase_fault 4 B_CANF g_can_fault 4
+[ "$REASON" = 2 ] && [ "$B_REQ" = 0 ] && [ "$B_OK" = 0 ] \
+  && ok "the boot manager stayed: info cell reason 2, nothing requested, the application's check failed" \
+  || fail "info cell reason $REASON (want 2), the boot manager's g_requested $B_REQ and g_app_ok $B_OK (want 0, 0)"
+[ "$B_MHZ" = 240 ] && [ "$B_TF" = 0 ] && [ "$B_CANF" = 0 ] \
+  && ok "on its own bring-up: g_cpu_mhz 240, the time base started, FlexCAN0's clock and pins set" \
+  || fail "the boot manager's g_cpu_mhz $B_MHZ, g_timebase_fault $B_TF, g_can_fault $B_CANF (want 240, 0, 0)"
+sat_still && ok "CM7_2 is not started: $SAT_TICKS" || fail "CM7_2 runs beside the boot manager: $SAT_TICKS"
+sleep 12
+info_reason
+brd B_OK g_app_ok 1
+STM1=$(reg 0x40274004) && sleep 0.2 && STM2=$(reg 0x40274004) || infra "the SWD read of STM_0 failed"
+FREC=$(reg 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
+[ "$REASON" = 2 ] && [ "$B_OK" = 0 ] && [ $((STM1)) != $((STM2)) ] && [ $((FREC)) = 0 ] \
+  && ok "and is still there 12 s later (reason 2, its time base counting, no reset counted)" \
+  || fail "12 s later: info cell reason $REASON, g_app_ok $B_OK, STM_0 $STM1 then $STM2, FREC $FREC (want 2, 0, a count that moves, 0)"
+
+make LOOPBACK="$LOOPBACK" flash >"$TMP/flash.log" 2>&1 || { echo "FAIL: make flash failed:"; tail -15 "$TMP/flash.log"; exit 1; }
+ok "make flash (boot-flash) returned 0: the boot manager, the application's factory image and CM7_2's image, reset into"
 sleep 2
 
 # --- 1. the boot ------------------------------------------------------------------------------------
@@ -464,14 +539,19 @@ gdb_ready() {
   done
   return 1
 }
-# self_reset: the core is sent into diag_sys_reset through a GDB server, which is then ended
+# self_reset [<gdb arguments>]: the core is sent into diag_sys_reset through a GDB server, which is
+# then ended; the arguments are GDB's, run first with the core halted (J-Link's flash breakpoints
+# and flash download off, so a `call` there writes no flash). RESET_US is the host time as GDB
+# let the core go.
 self_reset() {
   "$JLINK" --device "$DEV" --range "$RANGE" gdbserver >"$TMP/gdb.log" 2>&1 &
   GDB_PID=$!
   local r=0
   if gdb_ready "$TMP/gdb.log"; then
-    timeout 30 gdb-multiarch -q -batch "$ELF" -ex 'target remote :2331' -ex 'set $pc = diag_sys_reset' \
+    timeout 30 gdb-multiarch -q -batch "$ELF" -ex 'target remote :2331' -ex 'monitor flash breakpoints = 0' \
+      -ex 'monitor flash download = 0' "$@" -ex 'set $pc = diag_sys_reset' \
       -ex 'monitor go' -ex 'detach' >"$TMP/gdb.out" 2>&1 || r=1
+    RESET_US=$(mono_us)
   else
     r=1
   fi
@@ -529,6 +609,69 @@ else
 fi
 restored_last && ok "and the journal's value: $RESTORED" || fail "after jlink.sh reset: $RESTORED"
 
-[ $rc = 0 ] && echo "PASS: s32k358_threadx + s32k358_cm7_2_app — the generated ThreadX node boots, ticks and records on both cores, its signals and lifecycle cross them untorn, and both images return from a reset with the journaled value (the bus checks: test/bus_bench.sh)" \
+# --- 10. the boot manager and the application -------------------------------------------------------
+echo "--- the boot manager and the application (item 10)"
+info_reason
+HDR=$(reg "$APP_BASE") || infra "the SWD read of the image header failed"
+# 'BLBT', the image header's magic (boot/boot.v)
+[ "$REASON" = 0 ] && [ $((HDR)) = $((0x54424C42)) ] \
+  && ok "the application was started by the boot manager (info cell reason 0), behind its image header at $(hex "$APP_BASE")" \
+  || fail "info cell reason $REASON (want 0), $(hex "$APP_BASE") reads $HDR (want the image header's magic 0x54424c42)"
+words "$C_CAUSE" 4
+rd DES g_boot_des FES g_boot_fes FREC0 g_boot_frec SWT g_boot_swt0_cr
+[ $((W[0])) = "$DES" ] && [ $((W[1])) = "$FES" ] && [ $((W[2])) = "$FREC0" ] && [ $((W[3])) = "$SWT" ] \
+  && ok "its reset snapshot is what the boot manager's reset entry left: DES $(hex "$DES"), FES $(hex "$FES"), FREC $FREC0, SWT_0 CR $(hex "$SWT")" \
+  || fail "the application's snapshot (DES $(hex "$DES"), FES $(hex "$FES"), FREC $FREC0, SWT_0 CR $(hex "$SWT")) is not the boot manager's ${W[*]}"
+if command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe >/dev/null 2>&1; then
+  journal_last
+  if self_reset -ex 'call boot_handoff_request(0)'; then
+    T0=$RESET_US
+    sleep 1
+    # the request cell and the info cell in one session: [request magic, kind, -, -, info magic, reason]
+    words "$C_REQ" 6
+    REQ=${W[0]} REASON=-1
+    [ $((W[4])) = $((INFO_MAGIC)) ] && REASON=$((W[5]))
+    brd B_REQ g_requested 1 B_OK g_app_ok 1 B_HAND g_handoff 4
+    sat_still
+    STILL=$?
+    # the stay lasts 10 s (below): what was read later than 8 s into it may be the application's
+    READ_S=$((($(mono_us) - T0) / 1000000))
+    if [ "$READ_S" -ge 8 ]; then
+      fail "the handoff: the probe took $READ_S s to read the boot manager's state, too long to judge a 10 s stay"
+    else
+      [ $((REQ)) = 0 ] && [ "$REASON" = 2 ] && [ "$B_REQ" = 1 ] && [ "$B_OK" = 1 ] && [ "$B_HAND" = 1 ] \
+        && ok "the handoff: the boot manager took the request (the cell consumed) and stays over a valid application, the session the bus tester's" \
+        || fail "after the handoff: request cell $REQ (want 0), info cell reason $REASON (want 2), the boot manager's g_requested $B_REQ, g_app_ok $B_OK, g_handoff $B_HAND (want 1, 1, 1)"
+      [ $STILL = 0 ] && ok "CM7_2 is not started beside it: $SAT_TICKS" || fail "CM7_2 runs beside the boot manager: $SAT_TICKS"
+    fi
+    # the programming session expires after 5 s of silence (S3), the stay 10 s after the boot (boot/prog.v)
+    BACK=0
+    for ((i = 0; i < 30; i++)); do
+      info_reason
+      [ "$REASON" = 0 ] && { BACK=1; break; }
+      sleep 1
+    done
+    STAY_S=$((($(mono_us) - T0) / 1000000))
+    sleep 2
+    rd AFTER _tx_timer_system_clock DES g_boot_des FES g_boot_fes FREC0 g_boot_frec
+    FREC=$(reg 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
+    if [ $BACK = 1 ] && [ "$STAY_S" -ge 9 ] && [ "$AFTER" -gt 0 ] && [ "$DES" = 0 ] && [ "$FES" = $((0x20000000)) ] && [ "$FREC0" = 1 ] && [ $((FREC)) = 0 ] \
+      && cores_joined && judged_clean && restored_last; then
+      ok "with no tester it returned to the application after $STAY_S s: a software functional reset counted once (FREC 1, cleared), both images running and joined, $RESTORED"
+    else
+      cores_joined
+      judged_clean
+      restored_last
+      fail "the return: back $BACK after $STAY_S s (want within 30 s, not before 9), tick $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE; $RESTORED"
+    fi
+  else
+    fail "the handoff: the GDB session did not run:"
+    tail -5 "$TMP/gdb.log" "$TMP/gdb.out" 2>/dev/null | sed 's/^/    /'
+  fi
+else
+  note "gdb-multiarch or JLinkGDBServerCLExe not found: the handoff of item 10 is not run"
+fi
+
+[ $rc = 0 ] && echo "PASS: s32k358_threadx + s32k358_cm7_2_app — the generated ThreadX node boots, ticks and records on both cores, its signals and lifecycle cross them untorn, both images return from a reset with the journaled value, and the boot manager starts the application, stays without one and on a request, and returns (the bus checks: test/bus_bench.sh)" \
   || echo "FAILED"
 exit $rc

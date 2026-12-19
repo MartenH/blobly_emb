@@ -14,6 +14,7 @@ CROSS   ?= arm-none-eabi-
 CC       = $(CROSS)gcc
 AR       = $(CROSS)ar
 SIZE     = $(CROSS)size
+OBJCOPY  = $(CROSS)objcopy
 GDB     ?= gdb-multiarch
 V       ?= v
 REPO     = ../..
@@ -73,6 +74,10 @@ gen/.stamp: ecu.toml bus.dbc $(wildcard app/*.v) $(TOOL_ecucheck) $(TOOL_loom2v)
 
 # loom's fixed Scheduler tables, right-sized to this image's real handler count.
 # (not for clean, which would otherwise regenerate everything before deleting it)
+# behind its bootloader ([boot]: boot/boot.mk, included by gen/loom_build.mk): the application's
+# files here are app.*, and CM7_2's image goes in with the boot image and the application's
+BOOT_APP := app
+BOOT_FLASH_EXTRA = $(SAT)/build/app.elf
 ifneq ($(MAKECMDGOALS),clean)
 -include gen/loom_build.mk
 endif
@@ -108,6 +113,9 @@ $(BUILD)/app.elf: $(BUILD)/app.c $(BSP) $(REPO)/driver/can/can_backend.c $(TX_A)
 	$(SIZE) $@
 -include $(BUILD)/app.elf.d
 
+$(BUILD)/app.bin: $(BUILD)/app.elf
+	$(OBJCOPY) -O binary $< $@
+
 $(BUILD):
 	mkdir -p $(BUILD)
 
@@ -116,9 +124,18 @@ $(BUILD):
 # log rather than trusting JLinkExe's exit status. BLOB_S32K358_SERIAL names the probe. Both
 # images, from one generator run: the layout handshake refuses a pair that is not.
 SAT = ../s32k358_cm7_2_app
-flash: $(BUILD)/app.elf
+sat:
 	$(MAKE) -C $(SAT)
+# behind its bootloader ([boot]: boot/boot.mk, included by gen/loom_build.mk) the boot manager goes
+# in with the IVT and the application to its slot, CM7_2's image beside them (BOOT_FLASH_EXTRA);
+# standalone, the application is the image with the IVT
+boot-flash: sat
+ifeq ($(BOOT_ON),1)
+flash: boot-flash
+else
+flash: $(BUILD)/app.elf sat
 	$(JLINK) flash $(BUILD)/app.elf $(SAT)/build/app.elf
+endif
 
 # a GDB server for CM7_0 on localhost:2331 (SEGGER's default port); `make gdb` attaches to it
 # (CM7_2's: make -C $(SAT) gdbserver)
@@ -132,7 +149,7 @@ gdb: $(BUILD)/app.elf
 clean:
 	rm -rf $(BUILD) gen ports sig bin
 
-.PHONY: all gen flash gdbserver gdb clean
+.PHONY: all gen flash sat gdbserver gdb clean
 
 # a failed recipe (the vinit lint) must not leave its half-made target: GNU make only
 # deletes targets on error when asked (make manual, Errors in Recipes)

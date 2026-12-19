@@ -12,7 +12,15 @@
 #   make boot-flash SERIAL=<sn>    SWD: the boot at BOOT_BASE + the factory image at APP_BASE, reset
 #
 # Needs from the including Makefile: REPO, BUILD, NAME, V, CC, OBJCOPY, SIZE, the board.mk variables
-# and tools/tools.mk.
+# and tools/tools.mk. BOOT_APP names the application's files in $(BUILD) where they are not
+# $(NAME).elf / .bin; BOOT_FLASH_EXTRA lists further ELFs boot-flash loads on a J-Link board (another
+# core's image).
+#
+# What a board may add in its board.mk (each empty elsewhere):
+#   BOARD_BOOT_DEFS         defines of the boot image alone
+#   BOARD_BEHIND_BOOT_DEFS  defines of the application behind it
+#   BOARD_DIAG              its own diagnostic seam (the 0x29 challenge source), where it is not
+#                           boards/common/diag_board.c
 BOOT_GOAL := $(.DEFAULT_GOAL)
 # the node runs behind its bootloader: its Makefile's `flash` is boot-flash
 BOOT_ON   := 1
@@ -24,6 +32,8 @@ include $(REPO)/tools/tools.mk
 endif
 
 BOOT_DIR     := $(BUILD)/boot
+BOOT_APP     ?= $(NAME)
+BOARD_DEFS   += $(BOARD_BEHIND_BOOT_DEFS)
 BOOT_LAYOUT   = $(REPO)/scripts/boot_layout.sh '$(CC)' $(BOARD_DIR)
 # one layout value; a failure stops the build ($(shell) alone ignores the exit status, and an empty
 # app link flag would link the application at 0x08000000) — wherever the cross compiler RUNS: the
@@ -38,9 +48,9 @@ IMAGE_SEED   ?= $(REPO)/examples/keys/mkimage.seed
 # the application at the board's app slot: evaluated when the link and its signature are, never
 # while this line is read — and the link refuses to run without it, whatever the reason
 LDFLAGS += $(call boot_layout,app-ld)
-c_check_$(BUILD)/$(NAME).elf = $(if $(call boot_layout,app-ld),,$(error boot/boot.mk: $@ has no app-slot layout — the cross compiler $(CC) does not run, so it would link at 0x08000000))
+c_check_$(BUILD)/$(BOOT_APP).elf = $(if $(call boot_layout,app-ld),,$(error boot/boot.mk: $@ has no app-slot layout — the cross compiler $(CC) does not run, so it would link at 0x08000000))
 # and relinked when the layout is
-$(BUILD)/$(NAME).elf: $(BOARD_DIR)/bootmap.h $(REPO)/scripts/boot_layout.sh
+$(BUILD)/$(BOOT_APP).elf: $(BOARD_DIR)/bootmap.h $(REPO)/scripts/boot_layout.sh
 
 # A node that serves DoIP too (BOOT_DOIP := 1, written by loom2v for [doip]): its bootloader serves
 # the programming session over DoIP beside the bus. The decision and the jump stay kernel-free; the
@@ -62,14 +72,15 @@ BOOT_LINKLIBS = -Wl,--start-group $(BOOT_LIBS) -Wl,--end-group
 else
 BOOT_VDEFS   =
 BOOT_RT_DEFS =
-BOOT_RT_SRCS = $(BOARD_BSP_BARE) $(REPO)/boards/common/diag_board.c
+BOOT_RT_SRCS = $(BOARD_BSP_BARE) $(or $(BOARD_DIAG),$(REPO)/boards/common/diag_board.c)
 BOOT_LD      = $(BOARD_LD_BARE)
 BOOT_LIBS    =
 BOOT_LINKLIBS =
 endif
 
 BOOT_CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
-               $(BOARD_DEFS) $(CAN_DEFS) -DBOARD_ENTRY=blob_entry $(BOOT_RT_DEFS) \
+               $(filter-out $(BOARD_BEHIND_BOOT_DEFS),$(BOARD_DEFS)) $(BOARD_BOOT_DEFS) $(CAN_DEFS) \
+               -DBOARD_ENTRY=blob_entry $(BOOT_RT_DEFS) \
                -Igen $(BOARD_INCS) -I$(REPO)/driver/can $(CMSIS)
 # the boot may not outgrow its region: the link fails instead of the flash overwriting APP_BASE
 BOOT_LDFLAGS = $(MCU) -T $(BOOT_LD) -nostartfiles -Wl,--gc-sections \
@@ -106,14 +117,27 @@ $(BOOT_DIR)/boot.bin: $(BOOT_DIR)/boot.elf
 	$(OBJCOPY) -O binary $< $@
 
 # both containers from the one application binary; always remade (SW_VERSION is not a file)
-image: $(BUILD)/$(NAME).bin $(TOOL_mkimage)
-	$(TOOL_mkimage) $(BUILD)/$(NAME).bin $(BUILD)/$(NAME).img $(SW_VERSION) --pad-vectors --sign $(IMAGE_SEED) --key $(BOOT_IMAGE_KEY)
-	$(TOOL_mkimage) $(BUILD)/$(NAME).bin $(BUILD)/$(NAME)-factory.img $(SW_VERSION) --pad-vectors --valid
+image: $(BUILD)/$(BOOT_APP).bin $(TOOL_mkimage)
+	$(TOOL_mkimage) $(BUILD)/$(BOOT_APP).bin $(BUILD)/$(BOOT_APP).img $(SW_VERSION) --pad-vectors --sign $(IMAGE_SEED) --key $(BOOT_IMAGE_KEY)
+	$(TOOL_mkimage) $(BUILD)/$(BOOT_APP).bin $(BUILD)/$(BOOT_APP)-factory.img $(SW_VERSION) --pad-vectors --valid
 
+ifdef JLINK_DEVICE
+# a J-Link board (scripts/jlink.sh loads ELFs alone, each segment held to the board's flash range):
+# an image container wrapped as an ELF that loads it at APP_BASE (<x>.img -> <x>.img.elf), and the
+# factory one loaded behind the boot image with its IVT
+boot_wrap = $(CC) -nostdlib -nostartfiles -Wl,--section-start=.data=$(call boot_layout,app-base) \
+            -Wl,--no-warn-rwx-segments -Wl,-e,0 -Wl,-b,binary $(1) -o $(2)
+%.img.elf: %.img
+	$(call boot_wrap,$<,$@)
+boot-flash: boot image
+	$(call boot_wrap,$(BUILD)/$(BOOT_APP)-factory.img,$(BUILD)/$(BOOT_APP)-factory.img.elf)
+	$(REPO)/scripts/jlink.sh --device $(JLINK_DEVICE) --range $(JLINK_FLASH_RANGE) flash $(BOOT_DIR)/boot.elf $(BUILD)/$(BOOT_APP)-factory.img.elf $(BOOT_FLASH_EXTRA)
+else
 boot-flash: boot image
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) write $(BOOT_DIR)/boot.bin $(call boot_layout,boot-base)
-	st-flash $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(NAME)-factory.img $(call boot_layout,app-base)
+	st-flash $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(BOOT_APP)-factory.img $(call boot_layout,app-base)
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
+endif
 
 .PHONY: boot image boot-flash
 .DEFAULT_GOAL := $(BOOT_GOAL)

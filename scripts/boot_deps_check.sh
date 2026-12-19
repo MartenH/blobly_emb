@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # boot_deps_check.sh — a [boot] node's bootloader is remade when ANY source it was built from
 # changes, including the ones only the C compiler knows: headers, and the backend can_backend.c
-# includes textually (driver/can/can_fdcan.c). boot/boot.mk takes those from the compiler's own
-# dependency output; this asks make. Run after the cross builds (the CI cross job does).
+# includes textually (the one its board's CAN_DEFS selects: driver/can/can_fdcan.c, can_flexcan.c).
+# boot/boot.mk takes those from the compiler's own dependency output; this asks make. Run after the
+# cross builds (the CI cross job does).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 fail=0
@@ -12,7 +13,7 @@ HOLD="-o gen/.stamp"
 ref=$(mktemp)
 trap 'rm -f "$ref"' EXIT
 # The questions ask how boot/boot.mk's rules behave, which every bootloader shares: one bus-only and
-# one DoIP bootloader are asked (BOOT_DEPS_ALL=1: every one)
+# one DoIP bootloader per CAN backend are asked (BOOT_DEPS_ALL=1: every one)
 declare -A asked
 # compiled <dir> <file>: V compiled <file> into the bootloader (V3 lists it by absolute path, older V
 # relative to where it ran)
@@ -27,14 +28,18 @@ for ecu in examples/*/nodes/*/ecu.toml examples/*/ecu.toml; do
 	d=$(dirname "$ecu")
 	make -C "$d" boot >/dev/null 2>&1 || { echo "boot_deps_check: $d: boot does not build"; fail=1; continue; }
 	make -C "$d" -q $HOLD boot >/dev/null 2>&1 || { echo "boot_deps_check: $d: boot still out of date after a build"; fail=1; continue; }
-	kind=can
-	compiled "$d" driver/doipnet/doipnet.v && kind=doip
+	# the CAN backend its board compiles in (board.mk CAN_DEFS, which driver/can/can_backend.c reads)
+	board=$(awk '$1 == "BOARD" { print $3; exit }' "$d/Makefile")
+	backend=$(grep -oE 'BLOB_CAN_[A-Z]+' "boards/$board/board.mk" 2>/dev/null | head -1 | sed 's/BLOB_CAN_//' | tr 'A-Z' 'a-z')
+	[ -f "driver/can/can_$backend.c" ] || { echo "boot_deps_check: $d: no CAN backend read from boards/$board/board.mk"; fail=1; continue; }
+	kind=can/$backend
+	compiled "$d" driver/doipnet/doipnet.v && kind=doip/$backend
 	if [ "${BOOT_DEPS_ALL:-}" != 1 ] && [ -n "${asked[$kind]:-}" ]; then
 		echo "boot_deps_check: $d ok (a $kind bootloader, asked of ${asked[$kind]})"
 		continue
 	fi
 	asked[$kind]=$d
-	for src in driver/can/can_fdcan.c driver/can/can_port.h boards/common/bootcell.h comm/diag/step.v comm/isotp/isotp.v driver/doipnet/doipnet.v scripts/vdeps.sh tools/tools.mk; do
+	for src in "driver/can/can_$backend.c" driver/can/can_port.h boards/common/bootcell.h comm/diag/step.v comm/isotp/isotp.v driver/doipnet/doipnet.v scripts/vdeps.sh tools/tools.mk; do
 		# a V module only the DoIP boot compiles in (driver/doipnet) is no dependency of a bus-only one
 		case $src in
 			*.v) compiled "$d" "$src" || continue ;;

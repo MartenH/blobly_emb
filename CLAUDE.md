@@ -285,8 +285,8 @@ committed trace example's manifest, ident row and runner to the same value.
 **Also gated now:** the cross builds, the STM32H7 boards' and the S32K358's — **every image, ThreadX
 and NetX Duo included** — in their own CI job (still named `cross • bare-metal STM32H7 images`,
 since branch protection requires that name): apt's `gcc-arm-none-eabi` plus `make deps` (its
-sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 21 images in
-a few minutes (17 STM32H7, 4 S32K358) — 18 applications and the bootloaders of the three `[boot]`
+sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 22 images in
+a few minutes (17 STM32H7, 5 S32K358) — 18 applications and the bootloaders of the four `[boot]`
 nodes (the loop visits 20 directories: `system_full/` and `system_io/` build their nodes). Every
 image also goes through `scripts/check_exclusives.sh` (no LDREX/STREX/CLREX: the S32K358 does not
 support them, and `boards/common/ioc.h`'s exchange is one copy for every board), and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
@@ -448,8 +448,9 @@ Know five things before running it on the bench:
   when the variable is unset, when that J-Link is not on USB, or when the chip does not read part
   358. That part check is itself a J-Link session running SEGGER's S32K3 script, not yet known to
   be harmless to another board, so never set the variable to a probe wired to anything else. Each
-  overwrites the factory image at 0x00400000 (`s32k358_threadx`, which flashes
-  `examples/s32k358_cm7_2_app` with itself, the second core's half megabyte at 0x00480000 too);
+  overwrites the factory image at 0x00400000 (`s32k358_threadx`, a `[boot]` node, flashes its
+  boot manager there, its application at 0x00420000 and `examples/s32k358_cm7_2_app`, the second
+  core's half megabyte at 0x00480000);
   `docs/s32k358.md` says how to restore it. Their bus
   checks (`test/can_bench.sh`, `test/bus_bench.sh`) are separate scripts, run by hand with J15 on
   the adapter `BLOB_S32K358_CAN` names; `make hwtest` runs only the SWD ones.
