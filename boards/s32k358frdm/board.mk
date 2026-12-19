@@ -79,6 +79,10 @@ BOARD_LD_SAT_THREADX  = $(BOARD_DIR)/threadx_cm7_2.ld
 BOARD_XCORE_OWNER     = $(BOARD_COMMON)/xcore_owner.c $(BOARD_DIR)/xcore_release.c
 BOARD_XCORE_SAT       = $(BOARD_COMMON)/xcore_sat.c
 
+# the flash an NvM node journals in: the C40 data flash, sectors 1..15 (bootmap.h names the
+# journal's two halves; flash_c40.c refuses every address outside them)
+BOARD_FLASH           = $(BOARD_DIR)/flash_c40.c
+
 # scripts/jlink.sh: the device it connects as (CM7_0, the core that boots; CM7_2 is attached to as
 # JLINK_DEVICE_SAT), and the flash range an image may load into
 JLINK_DEVICE      = S32K358_M7_0

@@ -275,13 +275,6 @@ __global (
 	g_tm trace.TraceModule
 	g_sh shell.ShellModule
 	g_xcore_trace_ring [257]trace.Record // the satellite core's imported dump window (+1 = its offset record)
-	g_nvm nvm.Journal // the persistence journal (mounted pre-kernel)
-	g_nvmres_load_cmd [12]u8 // restore staging (pre-kernel -> thread init; +headroom for the overlong check)
-	g_nvmres_load_cmd_n u16
-	g_nvm_load_cmd_a u32 // last persisted value
-	g_nvm_load_cmd_b u32
-	g_nvm_load_cmd_t u64 // last put attempt (the floor)
-	g_nvm_pack [8]u8 // a value packed for its put
 	g_nm nm_can.NmModule
 	g_comm_tcb   [32]u64  // the bus-owning comm thread
 	g_comm_stack [8192]u8
@@ -296,6 +289,20 @@ __global (
 __global g_rx_count u32
 @[export: 'g_rx_last']
 __global g_rx_last u32
+@[export: 'g_nvm']
+__global g_nvm nvm.Journal // the persistence journal (mounted pre-kernel)
+@[export: 'g_nvmres_load_cmd']
+__global g_nvmres_load_cmd [12]u8 // restore staging (pre-kernel -> thread init; +headroom for the overlong check)
+@[export: 'g_nvmres_load_cmd_n']
+__global g_nvmres_load_cmd_n u16
+@[export: 'g_nvm_load_cmd_a']
+__global g_nvm_load_cmd_a u32 // last persisted value
+@[export: 'g_nvm_load_cmd_b']
+__global g_nvm_load_cmd_b u32
+@[export: 'g_nvm_load_cmd_t']
+__global g_nvm_load_cmd_t u64 // last put attempt (the floor)
+@[export: 'g_nvm_pack']
+__global g_nvm_pack [8]u8 // a value packed for its put
 @[export: 'g_life']
 __global g_life ecu.Coordinator
 @[export: 'g_trace_ring']

@@ -1172,3 +1172,24 @@ context = "s32k358/dual-core"
 verifies = ["REQ-INV-002"]
 approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
 date = "2026-12-18"
+
+# The NvM journal in the S32K358's data flash (port PR 6): boards/s32k358frdm/flash_c40.c under
+# the journal, in examples/s32k358_threadx. Two scripts, both by SWD and neither with a tester (the
+# bus was not wired). bench_test.sh item 9: LoadCmd journaled a write floor apart (15 records in a
+# 600 s window) and, after each of three functional resets and a debugger's, the value staged
+# before the kernel started was the one the journal held. That is REQ-NVM-001 as far as SWD sees
+# it, the staging cell and not the FB's first activation, so the requirement stays off `verifies`
+# and in the gap list until a test links it. nvm_bench.sh, which calls
+# the image's driver and journal through GDB: a record cut after its first segment and an
+# unreadable segment made at the journal's frontier, and after a reset the journal mounts past
+# both with the last whole value (REQ-NVM-003, the cut made on purpose: no reset was placed inside
+# a program's 150 us, and nobody pulled the supply); a turnover with its erase, mounted clean
+# afterwards; the driver's refusals and times. Run 2026-12-18; docs/s32k358.md, "PR 6 bench
+# results". `make hwtest` runs bench_test.sh; nvm_bench.sh is run by hand.
+[[review]]
+id = "s32k358-journal"
+method = "review"
+context = "s32k358/data-flash"
+verifies = ["REQ-NVM-003"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
+date = "2026-12-18"

@@ -33,25 +33,30 @@ pub const spike_every = u32(512) // inject the spike every ~512 Load runs (~0.5 
 // 60–80 % idle across the whole sweep — a healthy busy system, never pegged, never dead.
 pub struct Governor {
 pub mut:
-	iters  u32 = 15_300 // = iters_min: start mid-load, not idle
 	rising bool = true
 }
 
+// The sweep's place is LoadCmd itself, read back each pass: it is persisted (ecu.toml), so after a
+// reset the sweep goes on from the value last journaled. 0 is a journal that holds none yet.
 pub fn (mut g Governor) on_100ms(inp ports.GovernorIn, mut out ports.GovernorOut) {
+	mut iters := inp.load_cmd.iters
+	if iters < iters_min || iters > iters_max {
+		iters = iters_min // start mid-load, not idle
+	}
 	if g.rising {
-		g.iters += iters_step
-		if g.iters >= iters_max {
-			g.iters = iters_max
+		iters += iters_step
+		if iters >= iters_max {
+			iters = iters_max
 			g.rising = false
 		}
 	} else {
-		g.iters -= iters_step
-		if g.iters <= iters_min {
-			g.iters = iters_min
+		iters -= iters_step
+		if iters <= iters_min {
+			iters = iters_min
 			g.rising = true
 		}
 	}
-	out.load_cmd.iters = g.iters
+	out.load_cmd.iters = iters
 }
 
 // Load is a compute-bound FB: it burns the commanded number of LCG rounds, consuming a

@@ -2836,7 +2836,6 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << rx_target_global(m)
 			glue << doip_target_globals(m)
 			glue << xcore_trace_globals(m)
-			glue << nvm_globals(m)
 			glue << param_globals(m)
 			glue << nm_module_globals(m)
 			if comm_thread_on {
@@ -2892,6 +2891,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << life_owner_globals(m, life_owner_threads(part, app_threads))
 			glue << ')'
 			glue << swd
+			glue << nvm_globals(m)
 			glue << life_owner_swd(m)
 			glue << trace_ring_global(m)
 			if m.io_points.len > 0 {

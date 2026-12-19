@@ -66,7 +66,9 @@ osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
         and clocks. Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
         S32K358: ThreadX on both cores; CM7_0 starts CM7_2, whose images link the same board.c with
-        -DBOARD_SATELLITE; J-Link through scripts/jlink.sh: docs/s32k358.md); common/ holds
+        -DBOARD_SATELLITE; the NvM journal in the C40 data flash behind flash_c40.c, which
+        refuses every address but data-flash sectors 1..15, host-tested by tools/c40; J-Link
+        through scripts/jlink.sh: docs/s32k358.md); common/ holds
         what they share (startup.c, the ThreadX glue, board.h)
 ecu/    the ECU lifecycle: modes (`decide`, the one rule), init order, and across cores the ECU
         manager's `Coordinator`, each core's `Participant` and the link between them (link.v:
@@ -400,7 +402,8 @@ compares the commit.
   buffer and capture that run() hands its threads (`thread_globals` in loom2v);
 - a C struct V declares (`struct C.bulk_t`) has a TAG in its header: V3 emits `typedef struct x x;`;
 - a generated global read by NAME over SWD (`g_trace_ring`, `io_startup_faults`, the comm thread's
-  counters — `swd_names` in `tools/loom2v/gen_trace.v`) is declared through `exported_global`, on
+  counters, the NvM journal and its per-signal globals — `swd_names` and `swd_name` in
+  `tools/loom2v/gen_trace.v`) is declared through `exported_global`, on
   its own line under `@[export]`: V3 calls a module's global `gen__<name>`, which no bench script
   or debugger asks for (`tools/loom2v/swd_names_test.v`).
 
@@ -450,6 +453,9 @@ Know five things before running it on the bench:
   `docs/s32k358.md` says how to restore it. Their bus
   checks (`test/can_bench.sh`, `test/bus_bench.sh`) are separate scripts, run by hand with J15 on
   the adapter `BLOB_S32K358_CAN` names; `make hwtest` runs only the SWD ones.
+  `examples/s32k358_threadx/nvm_bench.sh` is by hand too: it calls the image's flash driver and
+  journal through GDB, writes data-flash sectors 9..15 and the journal (two burned slots and a
+  turnover a run), and with `--erase-journal` empties the journal.
 
 The two H755 scripts need no CAN adapter, but they need DIFFERENT SWD tooling, so install both:
 
