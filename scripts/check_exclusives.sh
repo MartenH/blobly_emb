@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# check_exclusives.sh <image.elf>... — the no-exclusives gate for an S32K3 image (plan D18).
+# check_exclusives.sh <image.elf>... — the no-exclusives gate, for every cross image (plan D18):
+# the S32K3 cannot run them, and the code the images share (boards/common/ioc.h's ioc_swap,
+# blob_cas.h) is one copy, so no Cortex-M image carries one.
 #
 # "S32K3 does not support the ARM load- and store-exclusive instructions" (S32K3xx RM Rev 12
 # §17.1.1), and the cores share no coherent cache, so an LDREX/STREX pair there promises no
@@ -30,7 +32,7 @@ for elf in "$@"; do
 			printf "  %s: 0x%s: %s %s\n", (fn == "" ? "?" : fn), at, $3, (NF >= 4 ? $4 : "")
 		}')
 	if [ -n "$hits" ]; then
-		echo "check_exclusives: $elf uses load/store-exclusive instructions, which the S32K3 does not support (RM §17.1.1, plan D18):" >&2
+		echo "check_exclusives: $elf uses load/store-exclusive instructions, which the S32K3 does not support (RM §17.1.1) and no cross image carries (plan D18):" >&2
 		printf '%s\n' "$hits" >&2
 		found=1
 	fi

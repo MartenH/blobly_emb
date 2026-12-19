@@ -53,9 +53,18 @@ static void push_rec(unsigned kind, unsigned id, unsigned char info,
  * with a microsecond clock beside it (cyc_clock.h). Every hook reads it, so it does no 64-bit
  * division: the load accounting adds cycles and the records take the carried microseconds. QEMU
  * doesn't model DWT->CYCCNT (reads 0), so there the SysTick count stands in, at the sim's 10 ms
- * granularity, in both units — enough to show the schedule advancing under sim. */
+ * granularity, in both units — enough to show the schedule advancing under sim.
+ *
+ * A board whose DWT is no clock names another free-running 32-bit up-counter and its ticks per
+ * microsecond: TRACE_CLOCK_ADDR and TRACE_CLOCK_MHZ (boards/s32k358frdm/board.mk: STM_0, since a
+ * debugger ending its session stops that part's DWT). "Cycles" below are then that counter's
+ * ticks. */
 #ifndef TRACE_CPU_MHZ
 #define TRACE_CPU_MHZ 25u /* QEMU mps2-an500 core clock */
+#endif
+#ifndef TRACE_CLOCK_ADDR
+#define TRACE_CLOCK_ADDR 0xE0001004u /* DWT->CYCCNT */
+#define TRACE_CLOCK_MHZ  TRACE_CPU_MHZ
 #endif
 static volatile unsigned long g_ticks; /* SysTicks seen (isr_enter), the QEMU timebase */
 static cyc_clock_t g_clk;
@@ -66,14 +75,14 @@ static uint64_t clock_now(uint32_t *us)
 {
     unsigned prim;
     __asm__ volatile("mrs %0, primask; cpsid i" : "=r"(prim) : : "memory");
-    uint32_t cyc = *(volatile uint32_t *)0xE0001004u; /* DWT->CYCCNT */
+    uint32_t cyc = *(volatile uint32_t *)TRACE_CLOCK_ADDR;
     uint64_t c;
     uint32_t u;
     if (cyc == 0u && g_clk.cyc == 0u) {
-        c = (uint64_t)g_ticks * 10000u * TRACE_CPU_MHZ;
+        c = (uint64_t)g_ticks * 10000u * TRACE_CLOCK_MHZ;
         u = (uint32_t)(g_ticks * 10000u);
     } else {
-        cyc_clock_advance(&g_clk, cyc, TRACE_CPU_MHZ);
+        cyc_clock_advance(&g_clk, cyc, TRACE_CLOCK_MHZ);
         c = g_clk.cyc;
         u = g_clk.us;
     }
@@ -86,9 +95,9 @@ static uint64_t clock_now(uint32_t *us)
 /* us16(): a duration in cycles as a record's microseconds, which hold 16 bits */
 static unsigned us16(uint64_t cyc)
 {
-    if (cyc >= 0xFFFFull * TRACE_CPU_MHZ)
+    if (cyc >= 0xFFFFull * TRACE_CLOCK_MHZ)
         return 0xFFFFu;
-    return (unsigned)((uint32_t)cyc / TRACE_CPU_MHZ);
+    return (unsigned)((uint32_t)cyc / TRACE_CLOCK_MHZ);
 }
 
 /* trace_now_us(): the recorder's own clock, exported. This is the ONE timebase every record in
@@ -239,7 +248,7 @@ void _tx_execution_isr_exit(void)
  * its time is never a window late. On a satellite owner it then asks which satellites published
  * in the window (xcore_busy_watch), so a core that stopped reads as not measured. */
 #define LOAD_WIN_US 1000000u
-#define LOAD_WIN_CYC ((uint64_t)LOAD_WIN_US * TRACE_CPU_MHZ)
+#define LOAD_WIN_CYC ((uint64_t)LOAD_WIN_US * TRACE_CLOCK_MHZ)
 static uint64_t w_t0, w_isr0, w_th0[MAX_THREADS + 1];
 static int w_started;
 static volatile int g_load_bp = -1, g_isr_bp = -1, g_win_ms = -1;
@@ -276,7 +285,7 @@ void core_load_tick(void)
         if (g_hooks_seen) {
             g_isr_bp = (int)((isr - w_isr0) * 10000u / dt);
             g_load_bp = (int)(busy * 10000u / dt);
-            g_win_ms = (int)(dt / (TRACE_CPU_MHZ * 1000u));
+            g_win_ms = (int)(dt / (TRACE_CLOCK_MHZ * 1000u));
         }
         xcore_busy_watch();
     }

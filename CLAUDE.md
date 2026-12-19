@@ -65,7 +65,7 @@ driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boa
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
         and clocks. Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
-        S32K358, bare metal so far, both cores: CM7_0 starts CM7_2, whose bare images link the
+        S32K358: ThreadX on CM7_0, CM7_2 bare metal so far; CM7_0 starts CM7_2, whose bare images link the
         same board.c with -DBOARD_SATELLITE; J-Link through scripts/jlink.sh: docs/s32k358.md); common/ holds
         what they share (startup.c, the ThreadX glue, board.h)
 ecu/    the ECU lifecycle: modes (`decide`, the one rule), init order, and across cores the ECU
@@ -283,12 +283,12 @@ committed trace example's manifest, ident row and runner to the same value.
 **Also gated now:** the cross builds, the STM32H7 boards' and the S32K358's — **every image, ThreadX
 and NetX Duo included** — in their own CI job (still named `cross • bare-metal STM32H7 images`,
 since branch protection requires that name): apt's `gcc-arm-none-eabi` plus `make deps` (its
-sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 21 images in
-a few minutes (17 STM32H7, 4 S32K358) — 18 applications and the bootloaders of the three `[boot]`
-nodes (the loop visits 19 directories: `system_full/` and `system_io/` build their nodes,
-`s32k358_dual` both cores' images). An
-S32K358 image also goes through `scripts/check_exclusives.sh` (no LDREX/STREX/CLREX: the part does
-not support them), and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
+sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 22 images in
+a few minutes (17 STM32H7, 5 S32K358) — 19 applications and the bootloaders of the three `[boot]`
+nodes (the loop visits 20 directories: `system_full/` and `system_io/` build their nodes,
+`s32k358_dual` both cores' images). Every
+image also goes through `scripts/check_exclusives.sh` (no LDREX/STREX/CLREX: the S32K358 does not
+support them, and `boards/common/ioc.h`'s exchange is one copy for every board), and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
 Two passes, generate-then-build: a
 satellite image like `h755_m4_app` has no `gen` target because its OWNER's generation writes the
 `xcore_gen.h` it includes, so a from-clean build in directory order reaches it first and fails. Each one ends in
@@ -304,7 +304,9 @@ how `board_now_us()` made every target's `now` go negative 35.8 minutes after bo
 so a generated `gen` module carries none — bulk.h is `comm/bulk`'s.
 The job then links one shape no committed image has, a **multi-thread gateway**
 (`scripts/glue_link_check.sh`: sysnode plus a second app thread, in a scratch copy). Every
-ThreadX image links ONE generic glue, `boards/common/comm_glue.c`, through `gen/loom_build.mk`'s
+ThreadX image links ONE generic glue, `boards/common/comm_glue.c`, and its board's CAN Rx glue,
+which the board names (`BOARD_CAN_GLUE` in board.mk: `boards/common/comm_glue_fdcan.c` on the
+STM32H7 boards, `boards/s32k358frdm/comm_glue_flexcan.c`), both through `gen/loom_build.mk`'s
 `LOOM_GLUE_SRCS` — never named in a Makefile; a node's own C (shell commands, the H755 xcore
 handoff) is its `target_ext.c` and redefines nothing of it (`threadx_makefiles_test.v`, #359).
 The owner -> satellite signal seams are board C on the same list — `$(BOARD_XCORE_OWNER)` /
@@ -364,7 +366,7 @@ Source builds broke before (2026-09-08,
 master's own `unknown module builder`) because `make` cloned vc's default branch; with the
 bootstrap pinned and `make local=1` nothing moves under it. Bump both pins together, here and in
 blobly_net, and re-run the
-full local gate on the new compiler — the host suite AND the 21 cross images. Run the host suite with
+full local gate on the new compiler — the host suite AND the 22 cross images. Run the host suite with
 `make unit`: V3's test runner allows one parallel job per 8 GB, three on a 32 GB machine, while a
 compile here peaks near 1 GB, so `make unit` sets `VJOBS` to the core count (CI sets 4). Your local V does
 **not** have to match the pin, but it usually explains a local/CI disagreement — `make v-pin`
@@ -437,8 +439,8 @@ Know five things before running it on the bench:
   script; without it the script skips. Set it, and reflash zone_a afterwards for a CAN bench. It
   probes over UDP from the Windows host (powershell.exe, an Ethernet link — the H723's RJ45 must
   be on the LAN), binding the tester's port and sending first.
-- **`examples/s32k358_can`, `examples/s32k358_app` and `examples/s32k358_dual` flash the
-  FRDM-A-S32K358 only given `BLOB_S32K358_SERIAL`** (the J-Link's S/N, decimal), through `scripts/jlink.sh` alone. Each skips
+- **`examples/s32k358_can`, `examples/s32k358_app`, `examples/s32k358_dual` and
+  `examples/s32k358_threadx` flash the FRDM-A-S32K358 only given `BLOB_S32K358_SERIAL`** (the J-Link's S/N, decimal), through `scripts/jlink.sh` alone. Each skips
   when the variable is unset, when that J-Link is not on USB, or when the chip does not read part
   358. That part check is itself a J-Link session running SEGGER's S32K3 script, not yet known to
   be harmless to another board, so never set the variable to a probe wired to anything else. Each
@@ -478,8 +480,8 @@ and the sources:
 - **The DWT counts only while a J-Link is attached.** J-Link writes DEMCR 0 when a session ends,
   so TRCENA is clear and CYCCNT stops (reading 0 to the image) until the next connect resumes it
   (seen on the bench). So the board's `board_now_us()` runs on STM_0, on the 16 MHz crystal, not
-  on CYCCNT; anything timed from CYCCNT on this board (trace_hooks.c, the shell's `bmc`) is wrong
-  once the probe lets go.
+  on CYCCNT, and neither does its trace (`TRACE_CLOCK_ADDR` in board.mk: trace_hooks.c stamps from
+  STM_0's count); the shell's `bmc` turns the counter on itself for its measurement.
 - **One session at a time.** Every jlink.sh call holds a per-probe lock, but two sessions'
   scripts still interleave their calls: never drive the J-Link from two sessions at once, as
   with st-flash.

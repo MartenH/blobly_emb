@@ -1,0 +1,108 @@
+# s32k358_threadx: a generated ThreadX image on the FRDM-A-S32K358 (CM7_0 and its lockstep checker
+# at 240 MHz): one FB thread, the comm thread on FlexCAN0 (J15), CpuLoad telemetry, the trace
+# recorder, the shell and a diagnostic server. examples/s32k358_app's FBs under an RTOS.
+#
+# NOTE: no inline comments inside [[...]] tables — a comment in a nested table trips
+# V's TOML parser (drops the next key). See vlang/v#27684.
+
+[import]
+dbc = "bus.dbc" # the CpuLoad frames; no external signal references it
+
+[bus.can0]
+interface = "vcan0" # host/sim name; on target the FlexCAN backend opens index "0" (FlexCAN0, J15)
+fd        = false
+core      = 0
+
+[[partition]]
+name    = "app"
+core    = 0
+trusted = true
+
+  [[partition.thread]]
+  name     = "app_main"
+  priority = 10
+
+[[signal]]
+name = "LoadCmd"
+fields = { iters = "u32" }
+from = "app"
+to   = "app"
+transport = "double"
+
+[[signal]]
+name = "Workload"
+fields = { v = "u32" }
+from = "app"
+to   = "app"
+transport = "double"
+
+[[fb]]
+name      = "Governor"
+thread    = "app_main"
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+  writes    = ["LoadCmd"]
+
+[[fb]]
+name      = "Load"
+thread    = "app_main"
+  [[fb.handler]]
+  name      = "on_1ms"
+  period_ms = 1
+  reads     = ["LoadCmd"]
+  writes    = ["Workload"]
+
+[[fb]]
+name      = "Heartbeat"
+thread    = "app_main"
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+
+# the ids are s32k358_app's and h735_app's, so one blobly_net project reads any of the boards
+[telemetry]
+enabled   = true
+bus       = "can0"
+id        = 0x7E0
+detail_id = 0x7E1
+period_ms = 1000
+
+# every thread switch and interrupt, from the ThreadX execution-change hooks, stamped by STM_0
+# (boards/s32k358frdm/board.mk TRACE_CLOCK_*)
+[trace]
+enabled        = true
+bus            = "can0"
+level          = "all"
+buffer_records = 256
+mode           = "ring"
+cmd            = 0x7EC
+rsp            = 0x7ED
+record         = 0x7EE
+dump_fc        = 0x7EF
+
+[shell]
+bus = "can0"
+in  = 0x7F0
+out = 0x7F1
+fc  = 0x7F2
+
+# 0x10, 0x22, 0x3E and 0x11 are served. No DID is gated by a security level: a level needs [nvm]
+# (the failed-key counts live in the journal), and this board has no flash driver yet.
+[isotp]
+bus           = "can0"
+rx_id         = 0x7C0
+tx_id         = 0x7C8
+functional_id = 0x7DF
+
+[[did]]
+id    = 0xF190
+ascii = "BLOBLY-S32K358-FRDM"
+
+[[did]]
+id    = 0xF189
+ascii = "s32k358_threadx"
+
+[target]
+kind    = "threadx"
+tick_ms = 1

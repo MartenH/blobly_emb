@@ -1,11 +1,13 @@
-/* boards/common/weak_irq.c — weak default(s) for FDCAN interrupt vectors that the part's
- * vector table (vectors_h72x.S / vectors_h75x.S) references but only a bus-owning image defines.
+/* boards/common/weak_irq.c — weak default(s) for the CAN interrupt vectors that the part's
+ * vector table (vectors_h72x.S / vectors_h75x.S, the S32K358's vectors_s32k358.S) references but
+ * only a bus-owning image defines.
  *
- * The tables wire IRQ19/IRQ20 (and IRQ159 on the 3-FDCAN H72x) to FDCANn_IT0_IRQHandler so a
- * bus-owning image (comm_glue.c) can drive them. comm_glue.c provides the STRONG handlers there.
+ * The STM32 tables wire IRQ19/IRQ20 (and IRQ159 on the 3-FDCAN H72x) to FDCANn_IT0_IRQHandler so
+ * a bus-owning image can drive them: the board's CAN glue (board.mk BOARD_CAN_GLUE,
+ * comm_glue_fdcan.c) provides the STRONG handlers there.
  * A CAN-less image (an eth-only node — SOME/IP, DoIP) never arms any, and a single-bus image
  * never arms FDCAN2/3, so these weak stubs are never entered — they exist only so the link
- * resolves the vectors' symbols. The linker prefers the strong comm_glue.c definition when
+ * resolves the vectors' symbols. The linker prefers the strong CAN glue definition when
  * present, so a CAN node is unaffected and a CAN-less node needs no per-example stub.
  *
  * Why a separate object and NOT a weak alias inside the table: a same-object `.weak`/`.set`
@@ -18,6 +20,11 @@ __attribute__((weak)) void FDCAN1_IT0_IRQHandler(void) { }
 __attribute__((weak)) void FDCAN2_IT0_IRQHandler(void) { }
 /* referenced by the H72x table only; unreferenced (and collected) on an H75x image */
 __attribute__((weak)) void FDCAN3_IT0_IRQHandler(void) { }
+
+/* The S32K358's table names the FlexCAN0 line its Rx FIFO interrupts on (IRQ110); its CAN glue
+ * (boards/s32k358frdm/comm_glue_flexcan.c) provides the strong handler. Each part's image
+ * collects the other family's defaults, which nothing references. */
+__attribute__((weak)) void FlexCAN0_1_IRQHandler(void) { }
 
 /* IRQ125 = HSEM1 (CM7 cross-core doorbell). The image whose comm thread consumes a cross-core
  * [[bulk]] pool provides the strong HSEM1_IRQHandler (posts the comm wake semaphore); every

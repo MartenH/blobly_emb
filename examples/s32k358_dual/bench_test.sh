@@ -27,7 +27,8 @@
 #      them it is by hand, README.md)
 #   7. after jlink.sh reset CM7_0 starts CM7_2 again
 #  10. a soak of SOAK_S seconds when given (the plan's is 600): every 30 s both canaries, the tally
-#      and the doorbells as above, CM7_2's pattern count and both uptimes advancing, MC_RGM FREC 0
+#      and the doorbells as above, CM7_2's pattern count and both uptimes advancing, the boot's
+#      reset count (g_boot_frec) as it was
 # and at the end, soak or not, the memory-error status (ERM_0 and ERM_1 SR0..SR2, their gates opened
 # at boot by dual.h dual_erm_open) reads 0, and FCCU NCF_S0 is printed beside its boot value.
 #
@@ -133,7 +134,7 @@ make all >"$TMP/build.log" 2>&1 || { echo "FAIL: build error:"; tail -15 "$TMP/b
 SYMS_O=(g_canary g_blink g_uptime_us g_cpu_mhz g_clock_fault g_clock_fault_reg g_core_khz g_timebase_src
   g_timebase_fault g_core2_fault g_core2_fault_reg g_cpxnum g_sat_up g_hb g_reads g_tears g_regress
   g_half_us g_peer_taken g_peer_rung g_bell_timeouts g_doorbell_rung g_doorbell_taken g_domains
-  g_erm_open g_boot_des g_boot_fes g_boot_dcmrod4 g_boot_ncf_s0)
+  g_erm_open g_boot_des g_boot_fes g_boot_frec g_boot_dcmrod4 g_boot_ncf_s0)
 SYMS_S=(g_canary g_blink g_uptime_us g_cpu_mhz g_core_khz g_timebase_src g_timebase_fault g_cpxnum
   g_itcmcr g_dtcmcr g_release_id g_n g_half_us g_peer_taken g_bell_timeouts g_doorbell_rung
   g_doorbell_taken)
@@ -434,7 +435,6 @@ if [ "$SOAK_S" -gt 0 ]; then
     n=$((n + 1))
     read_block "O$n" O
     read_block "S$n" S
-    FREC=$(reg "$DEV_O" 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
     at="soak +$((($(mid "O$n") - START) / 1000000)) s"
     [ "$(v "O$n" g_canary)" = $CANARY_O ] && [ "$(v "S$n" g_canary)" = $CANARY_S ] || fail "$at: a canary changed"
     [ "$(v "O$n" g_tears)" = 0 ] && [ "$(v "O$n" g_regress)" = 0 ] || fail "$at: $(v "O$n" g_tears) torn, $(v "O$n" g_regress) out of order"
@@ -449,12 +449,13 @@ if [ "$SOAK_S" -gt 0 ]; then
       awk -v u=$du -v t=$dt 'BEGIN { exit !(u >= 0.9 * t && u <= 1.1 * t) }' \
         || fail "$at: $who's g_uptime_us advanced $du us in $dt us of host time"
     done
-    [ $((FREC)) = 0 ] || fail "$at: MC_RGM FREC $FREC"
+    # a functional reset is counted in the next boot's FREC, which the bench's debugger reset is not
+    [ "$(v "O$n" g_boot_frec)" = "$(v R g_boot_frec)" ] || fail "$at: g_boot_frec $(v R g_boot_frec) -> $(v "O$n" g_boot_frec): the chip took a functional reset"
     PO="O$n" PS="S$n"
   done
   [ $rc = $rc_before ] && soak_ok=1 || soak_ok=0
   DT=$(($(mid $PO) - START))
-  [ $soak_ok = 1 ] && ok "$((DT / 1000000)) s in $n reads: canaries intact, $(v $PO g_reads) values read with 0 torn and 0 out of order, $(v $PO g_doorbell_rung) + $(v $PS g_doorbell_rung) rings with 0 timeouts, both uptimes continuous, FREC 0"
+  [ $soak_ok = 1 ] && ok "$((DT / 1000000)) s in $n reads: canaries intact, $(v $PO g_reads) values read with 0 torn and 0 out of order, $(v $PO g_doorbell_rung) + $(v $PS g_doorbell_rung) rings with 0 timeouts, both uptimes continuous, no reset counted"
 fi
 
 # --- the end: the tally, the doorbells, memory errors ------------------------------------------------

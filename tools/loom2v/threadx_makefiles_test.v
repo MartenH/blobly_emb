@@ -85,7 +85,7 @@ fn test_every_threadx_makefile_links_the_generated_sources() {
 		// the generic glue reaches an image through LOOM_GLUE_SRCS alone (#359): a Makefile
 		// that picks a glue file picks wrong for some shape (a multi-thread gateway linked neither)
 		glue := src.split_into_lines().filter(!it.trim_space().starts_with('#')
-			&& (it.contains('comm_glue.c') || it.contains('io_glue.c')))
+			&& (it.contains('comm_glue') || it.contains('io_glue.c') || it.contains('BOARD_CAN_GLUE')))
 		assert glue.len == 0, '${mk}: names a glue file by hand: ${glue}'
 	}
 }
@@ -207,12 +207,66 @@ fn test_the_glue_defines_every_symbol_the_generator_declares() {
 	assert pool == ['#define IOC_POOL_N ${ioc_pool_n}'], 'comm_glue.c IOC_POOL_N is not loom2v ioc_pool_n (${ioc_pool_n}): ${pool}'
 }
 
+// board_mk_var: a variable's value in a board.mk, its line continuations joined; '' if it has none
+fn board_mk_var(mk string, name string) string {
+	src := (os.read_file(mk) or { panic(err) }).replace('\\\n', ' ')
+	for l in src.split_into_lines() {
+		if !l.starts_with(name) {
+			continue
+		}
+		// `=`, `:=`, `?=` and `+=` all assign
+		if l[name.len..].trim_left(' ').trim_left(':?+').starts_with('=') {
+			return l.all_after('=').trim_space()
+		}
+	}
+	return ''
+}
+
+// can_glue_files: the CAN glue file of every board that builds a ThreadX image, by real path
+fn can_glue_files() []string {
+	mut out := []string{}
+	boards := os.join_path(@VMODROOT, 'boards')
+	for b in os.ls(boards) or { panic(err) } {
+		mk := os.join_path(boards, b, 'board.mk')
+		if !os.exists(mk) || board_mk_var(mk, 'BOARD_BSP_THREADX') == '' {
+			continue
+		}
+		v := board_mk_var(mk, 'BOARD_CAN_GLUE')
+		assert v != '', '${mk}: a board with a ThreadX BSP and no BOARD_CAN_GLUE'
+		f := os.real_path(v.replace(r'$(BOARD_COMMON)', os.join_path(boards, 'common')).replace(r'$(BOARD_DIR)',
+			os.join_path(boards, b)))
+		assert os.is_file(f), '${mk}: BOARD_CAN_GLUE names ${v}, which is no file'
+		if f !in out {
+			out << f
+		}
+	}
+	return out
+}
+
+// The generic glue calls the board's CAN glue through two functions, and each board's defines both
+fn test_every_board_can_glue_defines_the_seam() {
+	files := can_glue_files()
+	assert files.len >= 2, 'found only ${files}: the STM32 boards share one, the S32K358 has its own'
+	for f in files {
+		defs := c_definitions(os.read_file(f) or { panic(err) })
+		for sym in ['comm_can_rx_arm', 'comm_can_rx_rearm'] {
+			assert sym in defs, '${f} does not define ${sym}'
+		}
+	}
+	generic := c_definitions(comm_glue_src())
+	assert 'comm_can_rx_arm' !in generic && 'FDCAN1_IT0_IRQHandler' !in generic, 'comm_glue.c names a CAN controller'
+}
+
 // Nothing a ThreadX image links defines what the glue defines: the image links the glue beside
 // its own target file, so a second definition is a link failure — or, where a copy drifted, two
 // behaviours. (A CM4 satellite links no glue and keeps its own stubs.)
 fn test_no_c_file_redefines_the_glue() {
 	mut glue := c_definitions(comm_glue_src())
-	assert 'FDCAN1_IT0_IRQHandler' in glue && 'comm_wake' in glue
+	can_glue := can_glue_files()
+	for f in can_glue {
+		glue << c_definitions(os.read_file(f) or { panic(err) })
+	}
+	assert 'FDCAN1_IT0_IRQHandler' in glue && 'comm_wake' in glue && 'comm_can_rx_arm' in glue
 	glue << c_definitions(glue_src('shell_glue.c'))
 	glue << c_definitions(glue_src('boot_handoff.c')) // its weak conditions seam is for overriding
 	assert 'boot_handoff_request' in glue && 'boot_handoff_ok' !in glue
@@ -228,6 +282,7 @@ fn test_no_c_file_redefines_the_glue() {
 	files << os.walk_ext(os.join_path(@VMODROOT, 'driver'), '.c')
 	for f in files {
 		if f.ends_with(os.join_path('boards', 'common', 'comm_glue.c'))
+			|| os.real_path(f) in can_glue
 			|| f.ends_with(os.join_path('boards', 'common', 'shell_glue.c'))
 			|| f.ends_with(os.join_path('boards', 'common', 'boot_handoff.c'))
 			|| f.ends_with(os.join_path('boards', 'common', 'boot_net.c')) // the bootloader's image, never the glue's
@@ -244,7 +299,7 @@ fn test_no_c_file_redefines_the_glue() {
 }
 
 fn test_the_glue_list_follows_the_declarations() {
-	comm := r'$(REPO)/boards/common/comm_glue.c'
+	comm := r'$(REPO)/boards/common/comm_glue.c $(BOARD_CAN_GLUE)'
 	shell := r'$(REPO)/boards/common/shell_glue.c'
 	assert glue_build_lines([]string{}, false) == 'LOOM_GLUE_SRCS :=\n'
 	assert glue_build_lines(['fn C.blob_eth_open(&char, u16) int', 'fn C.iocb_pub(int, voidptr)'],

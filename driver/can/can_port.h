@@ -22,8 +22,9 @@
  * (AUTOSAR CanIf RxIndication) adapts by pushing into a
  * single-producer/single-consumer ring (can_ring.h) that recv() drains. The
  * FDCAN backends' recv() reads the hardware Rx FIFO0 itself (the FlexCAN one its
- * enhanced Rx FIFO); a board's FDCAN
- * Rx ISR (boards/common/comm_glue.c) only wakes the comm thread, the frame
+ * enhanced Rx FIFO); a board's CAN
+ * Rx ISR (its BOARD_CAN_GLUE: boards/common/comm_glue_fdcan.c,
+ * boards/s32k358frdm/comm_glue_flexcan.c) only wakes the comm thread, the frame
  * staying in the FIFO — so application code never runs in ISR/BSW context. */
 
 /* per-frame format flags for blob_can_send/recv (the `flags` arg): */

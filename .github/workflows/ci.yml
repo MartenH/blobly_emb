@@ -62,7 +62,7 @@ jobs:
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
       #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
-      #   cross — the 21 cross images (17 STM32H7, 4 S32K358), 18 applications and 3 bootloaders (the loop in the cross job below visits 19 directories; system_full/ and system_io/ build their nodes, s32k358_dual both cores' images)
+      #   cross — the 22 cross images (17 STM32H7, 5 S32K358), 19 applications and 3 bootloaders (the loop in the cross job below visits 20 directories; system_full/ and system_io/ build their nodes, s32k358_dual both cores' images)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
 
@@ -272,7 +272,7 @@ jobs:
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
       #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
-      #   cross — the 21 cross images (17 STM32H7, 4 S32K358), 18 applications and 3 bootloaders (the loop in the cross job below visits 19 directories; system_full/ and system_io/ build their nodes, s32k358_dual both cores' images)
+      #   cross — the 22 cross images (17 STM32H7, 5 S32K358), 19 applications and 3 bootloaders (the loop in the cross job below visits 20 directories; system_full/ and system_io/ build their nodes, s32k358_dual both cores' images)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
 
@@ -330,9 +330,10 @@ jobs:
       # swallowed a failing build — the first version of this job printed the compiler error and
       # passed.
       #
-      # An S32K358 image (its Makefile's BOARD is s32k358frdm) also goes through
-      # scripts/check_exclusives.sh: the S32K3 does not support the load/store-exclusive
-      # instructions (S32K3xx RM §17.1.1), so no LDREX/STREX/CLREX may reach its ELF.
+      # Every image also goes through scripts/check_exclusives.sh: the S32K3 does not support the
+      # load/store-exclusive instructions (S32K3xx RM §17.1.1), and the code that would bring one in
+      # is shared by every board (boards/common/ioc.h, blob_cas.h), so no LDREX/STREX/CLREX may
+      # reach any ELF.
       - name: Cross builds (every image, + the _vinit gate)
         run: |
           set -e
@@ -355,13 +356,11 @@ jobs:
               [ -f "$elf" ] || continue
               scripts/check_no_heap.sh "$elf" || exit 1
             done
-            # no load/store-exclusive on a part that does not support them
-            if grep -qE '^BOARD[[:space:]]*[:?]?=[[:space:]]*s32k358' "$d/Makefile"; then
-              for elf in "$d"build/*.elf "$d"build/boot/*.elf; do
-                [ -f "$elf" ] || continue
-                scripts/check_exclusives.sh "$elf" || exit 1
-              done
-            fi
+            # no load/store-exclusive in any image
+            for elf in "$d"build/*.elf "$d"build/boot/*.elf; do
+              [ -f "$elf" ] || continue
+              scripts/check_exclusives.sh "$elf" || exit 1
+            done
           done
 
       # A shape no committed image has: a multi-thread GATEWAY (sysnode + a second app thread),

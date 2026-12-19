@@ -1,0 +1,83 @@
+-- @project s32k358_threadx.blobnet
+-- examples/s32k358_threadx on the FRDM-A-S32K358, from its J15 bus: the CpuLoad cadence, the
+-- diagnostic server (ecu.toml [isotp]: request 0x7C0, response 0x7C8) and the shell (in 0x7F0, out
+-- 0x7F1, flow control 0x7F2). Bench only: bus_bench.sh runs it, with the board flashed and J15 on
+-- BLOB_S32K358_CAN. The reset test is last: it restarts the image.
+-- No @verifies tag here: tools/trace would read one as a host test.
+
+local CH = "CAN"
+local CPU_LOAD = 0x7E0
+
+local function diag()
+  return uds.open(CH, { tx = 0x7C0, rx = 0x7C8 })
+end
+
+-- the next 11-bit CpuLoad frame within ms, or nil
+local function next_cpuload(ms)
+  local deadline = now_ms() + ms
+  while now_ms() < deadline do
+    local f = bus.recv(CH, math.max(1, math.floor(deadline - now_ms())))
+    if f and f.id == CPU_LOAD and not f.ext then return f end
+  end
+  return nil
+end
+
+test("CpuLoad on 0x7E0 once a second", function()
+  while bus.recv(CH, 0) do end
+  local first = next_cpuload(3000)
+  check.truthy(first ~= nil, "a CpuLoad frame within 3 s")
+  local last = first
+  for i = 1, 5 do
+    local f = next_cpuload(3000)
+    check.truthy(f ~= nil, "CpuLoad frame " .. (i + 1))
+    check.between(f.t_ms - last.t_ms, 950, 1050, "the interval before CpuLoad frame " .. (i + 1))
+    last = f
+  end
+  local s = decode(CH, last.id, last.data)
+  check.between(s.Load_Core0, 1, 100, "core 0's load (the Load FB runs every 1 ms)")
+end)
+
+test("UDS: tester present and the sessions", function()
+  local d = diag()
+  d:tester_present()
+  check.truthy(#d:session(0x03) >= 4, "0x10 03 answered with its timing")
+  check.truthy(#d:session(0x01) >= 4, "0x10 01 answered with its timing")
+end)
+
+test("UDS: the identification DIDs (multi-frame answers)", function()
+  local d = diag()
+  check.equal(d:read_did(0xF190), "BLOBLY-S32K358-FRDM")
+  check.equal(d:read_did(0xF189), "s32k358_threadx")
+  check.nrc(0x31, function() d:read_did(0x0001) end)
+end)
+
+-- no security level is configured (a level needs [nvm]), so the service is not there to refuse a
+-- key: serviceNotSupported, in the default and the extended session
+test("UDS: 0x27 is refused", function()
+  local d = diag()
+  check.nrc(0x11, function() d:raw(fromhex("27 01")) end)
+  d:session(0x03)
+  check.nrc(0x11, function() d:raw(fromhex("27 01")) end)
+  d:session(0x01)
+end)
+
+test("shell answers over CAN", function()
+  local tp = isotp.open(CH, { tx = 0x7F2, rx = 0x7F1 })
+  local want = { help = "ps", ps = "comm", uptime = "up " }
+  for _, cmd in ipairs({ "help", "ps", "uptime" }) do
+    bus.send(CH, 0x7F0, cmd)
+    local r = tp:recv(1500)
+    print("> " .. cmd .. "\n" .. (r or "(no answer)"))
+    check.truthy(r ~= nil and r:find(want[cmd], 1, true) ~= nil, cmd .. " answered")
+  end
+  tp:close()
+end)
+
+test("UDS: 0x11 is answered, the image restarts and answers again", function()
+  local d = diag()
+  check.equal(tohex(d:raw(fromhex("11 01"))), "51 01")
+  -- the frames stop while the chip resets and the clock comes up, then CpuLoad is back
+  while bus.recv(CH, 0) do end
+  check.truthy(next_cpuload(5000) ~= nil, "CpuLoad again within 5 s of the reset")
+  diag():tester_present()
+end)

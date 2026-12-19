@@ -9,7 +9,7 @@
  * Built with the board's TRACE_CPU_MHZ (boards/<board>/board.mk), the DWT tick rate.
  */
 #include "tx_api.h"
-#include <stm32h7xx.h> /* CMSIS: DWT */
+#include "board_mcu.h" /* CMSIS: DWT */
 
 /* shell_ps: the `ps` command — walk ThreadX's created-thread list and format one line per
  * thread: name, priority, state, stack used/size (high-water = first untouched byte from the
@@ -58,6 +58,10 @@ static const char *ps_state(unsigned st) {
 #define BMC_ITERS  64 /* per chunk: ~5 instr each, every 8-bit delta stays < 256 */
 int shell_bmc(unsigned char *out, int cap) {
     char *p = (char *)out, *end = (char *)out + cap;
+    /* the DWT on, as tx_initialize_low_level.S left it: a debugger may have turned it off since
+     * (J-Link clears DEMCR as its session ends on the S32K358, and the DWT then reads 0) */
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     if (DWT->CTRL & DWT_CTRL_NOPRFCNT_Msk)
         return (int)(ps_str(p, end, "no DWT profiling counters on this core\n") - (char *)out);
     DWT->CTRL |= DWT_CTRL_CPIEVTENA_Msk | DWT_CTRL_EXCEVTENA_Msk | DWT_CTRL_SLEEPEVTENA_Msk

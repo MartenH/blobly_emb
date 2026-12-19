@@ -2728,9 +2728,10 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			}
 			glue << trace_fb_hooks(m, doc, app_threads, multi, m.io_points.len > 0)
 			if comm_thread_on {
-				// Board glue (boards/common/comm_glue.c): the FDCAN Rx-FIFO0 ISR posts a semaphore
-				// that comm_rx_wait blocks on, so the comm thread wakes on rx instead of polling.
-				// comm_rx_irq_enable arms the Rx interrupt (called once, after the channel opens).
+				// Board glue (boards/common/comm_glue.c and the board's CAN glue, BOARD_CAN_GLUE): the
+				// CAN Rx ISR posts a semaphore that comm_rx_wait blocks on, so the comm thread wakes
+				// on rx instead of polling. comm_rx_irq_enable arms the Rx interrupt (called once,
+				// after the channel opens).
 				glue << 'fn C.comm_rx_irq_enable()'
 				if gateway_extra_buses(m).len > 0 {
 					// gateway: arm FDCAN1/2/3 Rx interrupts per route bus — a [[route]]'s or a
@@ -3192,9 +3193,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				// min(app priorities) - 1, so realistic numbering (apps 11/12/13 -> comm 10) works
 				// without a separate config knob and comm ALWAYS outranks the apps.
 				comm_prio := if multi { min_prio - 1 - io_shift } else { 1 }
-				// The Rx-ISR board glue (comm_glue.c) enables FDCAN1's FIFO0 interrupt + NVIC line
-				// specifically. A telemetry/rx bus that opens FDCAN2/3 (index 1/2) would drain only on
-				// the 10-tick timeout (no ISR wake -> FIFO loss under bursts). The per-instance IRQ glue
+				// The Rx-ISR board glue (the board's CAN glue, BOARD_CAN_GLUE) enables the first
+				// controller's Rx interrupt + NVIC line specifically. A telemetry/rx bus that opens
+				// FDCAN2/3 (index 1/2) would drain only on the 10-tick timeout (no ISR wake -> FIFO loss under bursts). The per-instance IRQ glue
 				// is target work (see docs/architecture.md "Interrupts and the generic <-> target
 				// boundary") — until then the lean cut owns FDCAN1 only.
 				if tx_bus_idx != '0' {
@@ -3278,9 +3279,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << "\tif !ch.open('${tx_bus_idx}', ${tx_bus_fd}) { // ${m.telem.bus}; board clocks/pins set by main.v"
 				glue << '\t\tfor { C._tx_thread_sleep(1000) } // dead channel — park, never own a bus we can\'t drive'
 				glue << '\t}'
-				glue << '\tC.comm_rx_irq_enable() // arm the FDCAN Rx-FIFO0 interrupt now the bus is open'
+				glue << '\tC.comm_rx_irq_enable() // arm the CAN Rx interrupt now the bus is open'
 				// GATEWAY: open a channel for every OTHER route bus (the telem bus is `ch`),
-				// and arm its FDCAN Rx interrupt into the SAME wake semaphore (comm_glue.c). The
+				// and arm its CAN Rx interrupt into the SAME wake semaphore (comm_glue.c). The
 				// comm loop then drains all of them each wake and forwards raw_ident routes.
 				gw_extra := gateway_extra_buses(m)
 				for b in gw_extra {
@@ -3342,9 +3343,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				}
 				if streaming.len > 0 {
 					glue << '\t\twait_ticks := if ${streaming.join(' || ')} { u32(1) } else { u32(10) }'
-					glue << '\t\tC.comm_rx_wait(wait_ticks) // the FDCAN Rx ISR wakes us early on a new frame'
+					glue << '\t\tC.comm_rx_wait(wait_ticks) // the CAN Rx ISR wakes us early on a new frame'
 				} else {
-					glue << '\t\tC.comm_rx_wait(10) // block up to 10 ticks; the FDCAN Rx ISR wakes us on a new frame'
+					glue << '\t\tC.comm_rx_wait(10) // block up to 10 ticks; the CAN Rx ISR wakes us on a new frame'
 				}
 				glue << '\t\tC.core_load_tick() // the core\'s total load, every thread and ISR (trace_hooks.c)'
 				glue << life_comm_line(m)
@@ -6436,8 +6437,9 @@ fn fault_target_boot(m Model) []string {
 
 // comm_glue_syms: every C symbol a generated image may declare from boards/common/comm_glue.c,
 // the ONE generic ThreadX glue — the IOC pool, the load cells, the io execution counter, the
-// FDCAN Rx wake. threadx_makefiles_test.v pins both directions: the glue defines each of these,
-// and every such declaration the generator can emit is listed here.
+// comm thread's wake (whose CAN Rx interrupt is the board's CAN glue, board.mk BOARD_CAN_GLUE,
+// listed with it). threadx_makefiles_test.v pins both directions: the glue defines each of
+// these, and every such declaration the generator can emit is listed here.
 const comm_glue_syms = ['ioc_pool_init', 'ioc_pub', 'ioc_get', 'ioc_get_ever', 'load_pub',
 	'load_pub_slot', 'load_permille', 'load_100ms', 'load_1s', 'load_10s', 'load_overruns',
 	'load_sum_permille', 'load_sum_100ms', 'load_sum_1s', 'load_sum_10s', 'load_sum_overruns',
@@ -6474,9 +6476,11 @@ const ioc_pool_n = 32
 // glue_build_lines: what a ThreadX image links for its generic glue, for gen/loom_build.mk — each
 // shared glue file whose symbols the generated code declares, read off the emitted declarations
 // themselves so the list and the code cannot disagree, plus comm_glue.c for DoIP, whose C seam
-// (driver/eth/doip_netx.c) wakes the comm thread through comm_wake. Defined, empty when unused
-// (an eth-only node keeps the weak FDCAN stubs), on every ThreadX image, and every ThreadX
-// Makefile lists it (threadx_makefiles_test.v) — no Makefile names a glue file (#359).
+// (driver/eth/doip_netx.c) wakes the comm thread through comm_wake. comm_glue.c always comes
+// with the board's CAN glue, $(BOARD_CAN_GLUE): the CAN Rx interrupt it arms and waits on.
+// Defined, empty when unused (an eth-only node keeps the weak FDCAN stubs), on every ThreadX
+// image, and every ThreadX Makefile lists it (threadx_makefiles_test.v) — no Makefile names a
+// glue file (#359).
 fn glue_build_lines(glue []string, doip bool) string {
 	mut declared := map[string]bool{}
 	for l in glue {
@@ -6487,6 +6491,7 @@ fn glue_build_lines(glue []string, doip bool) string {
 	mut srcs := []string{}
 	if doip || comm_glue_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/comm_glue.c'
+		srcs << r'$(BOARD_CAN_GLUE)'
 	}
 	if shell_glue_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/shell_glue.c'

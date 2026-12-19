@@ -98,5 +98,5 @@ signals, or read the ring in the Trace Chart.
 ## Notes
 
 - **No COM bus bridge.** The bare-metal emitter refuses external (bus) signals; a node with bus
-  signals, diagnostics or IO is a ThreadX target, which this board gets in a later PR of the port.
+  signals, diagnostics or IO is a ThreadX target: [`s32k358_threadx`](../s32k358_threadx/).
 - **CM7_2 is not started.** This image runs on CM7_0 only.

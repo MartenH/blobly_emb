@@ -6,13 +6,15 @@
  * A single-producer / single-consumer "latest value wins" channel: the writer always has
  * a private buffer to fill and the reader always gets the most recent COMPLETE value —
  * neither ever waits on the other or tears a value (the blobly IOC invariant, ioc-perf memory).
- * On Cortex-M7 the index exchange compiles to an LDREXB/STREXB loop between DMBs, which
- * repeats if the exclusive monitor is cleared between the two (on one core: an exception).
  * Three buffers + one atomically-exchanged index byte (2 index bits + a fresh flag) hand
  * ownership over without a lock. The writer and reader are two ThreadX threads on ONE
- * core (a context switch can land mid-operation, so the exchange must be atomic).
- * CROSS-CORE this exchange is NOT sound: LDREX/STREX between the H755's cores does not
- * arbitrate (162/200k torn reads measured 2026-07-12) — cross-core signals use
+ * core (a context switch can land mid-operation, so the exchange must be atomic): ioc_swap
+ * below, which on a Cortex-M masks interrupts around a byte load and store and uses no
+ * load/store-exclusive instruction (the S32K358 does not support them, docs/s32k358.md, and
+ * scripts/check_exclusives.sh refuses an image that holds one).
+ * CROSS-CORE this exchange is NOT sound: masking interrupts on one core does not stop the
+ * other, and the LDREX/STREX exchange it replaced did not arbitrate between the H755's cores
+ * either (162/200k torn reads measured 2026-07-12) — cross-core signals use
  * boards/common/xioc.h (plain-store seq-stamped slots) instead.
  *
  * Arenas are SIZE-PROPORTIONAL: each channel carries 3 x the SIGNAL's byte size (caller-
@@ -57,6 +59,26 @@ typedef struct __attribute__((aligned(32))) {
 	unsigned char rd;              /* reader's private slot (reader-only) */
 } ioc_t;
 
+/* ioc_swap: *p takes `v` and what it held is returned, as one step against every thread and
+ * handler of this core. On ARMv7E-M (Cortex-M4/M7) the load and the store run with interrupts
+ * masked (PRIMASK saved and restored, so it nests inside a masked region), between DMBs, in
+ * privileged code (CPSID does nothing unprivileged; every ThreadX thread here is privileged). It
+ * never repeats and never waits, so the wait-free promise above holds. Elsewhere — the host —
+ * it is the compiler's atomic exchange, which tools/xioc's ioc_test runs between two threads. */
+static inline unsigned char ioc_swap(volatile unsigned char *p, unsigned char v)
+{
+#if defined(__ARM_ARCH_7EM__)
+	uint32_t primask;
+	__asm volatile("mrs %0, primask\n\tcpsid i\n\tdmb" : "=r"(primask) : : "memory");
+	unsigned char prev = *p;
+	*p = v;
+	__asm volatile("dmb\n\tmsr primask, %0" : : "r"(primask) : "memory");
+	return prev;
+#else
+	return __atomic_exchange_n(p, v, __ATOMIC_ACQ_REL);
+#endif
+}
+
 /* Volatile byte copy: the payload is copied element-by-element through volatile
  * pointers (never a plain aggregate assignment) so the compiler cannot cache or
  * reorder a payload access relative to the atomic index publish — the invariant
@@ -82,13 +104,12 @@ static inline void ioc_init(ioc_t *b, volatile uint8_t *arena, uint16_t size)
 
 /* Publish the value at `v` (size bytes) as the latest. Fill the private back buffer
  * (volatile copy), then atomically swap it into `shared` (marking it fresh) and take
- * whatever slot was there as the new back. The ACQ_REL exchange orders the payload
+ * whatever slot was there as the new back. The exchange (ioc_swap) orders the payload
  * store before the index publish. */
 static inline void ioc_write_bytes(ioc_t *b, const void *v)
 {
 	ioc_vcopy(b->arena + (uint32_t)b->wr * b->size, (const volatile uint8_t *)v, b->size);
-	unsigned char prev = __atomic_exchange_n(&b->shared, (unsigned char)(b->wr | IOC_FRESH),
-	                                         __ATOMIC_ACQ_REL);
+	unsigned char prev = ioc_swap(&b->shared, (unsigned char)(b->wr | IOC_FRESH));
 	b->wr = prev & 0x03u;
 }
 
@@ -99,7 +120,7 @@ static inline void ioc_write_bytes(ioc_t *b, const void *v)
 static inline void ioc_read_bytes(ioc_t *b, void *out)
 {
 	if (__atomic_load_n(&b->shared, __ATOMIC_ACQUIRE) & IOC_FRESH) {
-		unsigned char prev = __atomic_exchange_n(&b->shared, b->rd, __ATOMIC_ACQ_REL);
+		unsigned char prev = ioc_swap(&b->shared, b->rd);
 		b->rd = prev & 0x03u;
 	}
 	ioc_vcopy((volatile uint8_t *)out, b->arena + (uint32_t)b->rd * b->size, b->size);
@@ -116,7 +137,7 @@ static inline void ioc_read_bytes_ever(ioc_t *b, void *out, int *ever)
 {
 	*ever = 0;
 	if (__atomic_load_n(&b->shared, __ATOMIC_ACQUIRE) & IOC_FRESH) {
-		unsigned char prev = __atomic_exchange_n(&b->shared, b->rd, __ATOMIC_ACQ_REL);
+		unsigned char prev = ioc_swap(&b->shared, b->rd);
 		b->rd = prev & 0x03u;
 		if (prev & IOC_FRESH)
 			*ever = 1;

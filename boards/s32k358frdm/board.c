@@ -349,7 +349,14 @@ static uint32_t clock_to_pll_240(void) {
  * g_cpu_mhz follows where MUX_0 reports it is, not whether every step reported success: a switch
  * whose SWTRG did not read "succeeded" may still have landed on PLL PHI0 (RTD reports that case
  * as an error and does not switch back, [HALC] Clock_Ip_Selector.c:350-358), and then the core
- * runs at 240 MHz whatever g_clock_fault says. */
+ * runs at 240 MHz whatever g_clock_fault says.
+ *
+ * With the clock up and no fault, the functional reset count starts again: MC_RGM counts each
+ * functional reset in FREC (a tester's ECUReset is one, diag_board.c) and escalates to a
+ * destructive reset at the threshold FRET, and a write to FRET clears FREC (both measured,
+ * docs/s32k358.md). FRET is written back as found. So resets escalate only when no boot between
+ * them got this far, and g_boot_frec, read before this, is 1 after a counted reset and never more.
+ * After a clock fault the count is left to run. */
 void board_clock_init(void) {
 	boot_snapshot();
 	uint32_t pll_ours = clock_to_pll_240();
@@ -360,6 +367,7 @@ void board_clock_init(void) {
 		g_cpu_mhz = firc_mhz();
 	}
 	SCB_EnableICache();
+	if (g_clock_fault == 0u) IP_MC_RGM->FRET = IP_MC_RGM->FRET;
 }
 #endif /* !BOARD_SATELLITE */
 
@@ -395,6 +403,9 @@ void board_clock_init(void) {
 #define MUX1_SRC_FIRC 0u
 #define MUX1_SRC_FXOSC 2u
 #define STM_MHZ 16u                     /* the tick; a power of two, so board_now_us() shifts */
+/* board.mk states the same counter and rate for the trace recorder's clock */
+_Static_assert(TRACE_CLOCK_MHZ == STM_MHZ && TRACE_CLOCK_ADDR == IP_STM_0_BASE + offsetof(STM_Type, CNT),
+               "board.mk's TRACE_CLOCK_* must name STM_0's count at STM_MHZ");
 #define STM_CPS_FXOSC (16u / STM_MHZ - 1u) /* 0 */
 #define STM_CPS_FIRC (48u / STM_MHZ - 1u)  /* 2 */
 
@@ -504,6 +515,15 @@ static void core_khz_measure(void) {
  * after board_clock_init(), which starts FXOSC (on FIRC if it could not). */
 void board_timebase_init(void) {
 	if (stm_start()) core_khz_measure();
+}
+
+/* board_clock_require (s32k358frdm.h): stops here, D16 steady red, unless the core is at the
+ * clock board.mk states (SYSTEM_CLOCK) and STM_0 counts. */
+void board_clock_require(void) {
+	if (g_cpu_mhz * 1000000u == SYSTEM_CLOCK && stm_on != 0u) return;
+	board_led_set(0, 1);
+	for (;;) {
+	}
 }
 #else
 /* board_sat_init (s32k358frdm.h): what CM7_2 sets up for itself, and nothing a second core shares.
