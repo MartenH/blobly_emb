@@ -104,8 +104,8 @@ in  = 0x7F0
 out = 0x7F1
 fc  = 0x7F2
 
-# 0x10, 0x22, 0x3E and 0x11 are served. No DID is gated by a security level: a level needs [nvm]
-# (the failed-key counts live in the journal), and this board has no flash driver yet.
+# 0x10, 0x22, 0x3E and 0x11 are served. No DID is gated by a security level: a level needs a seed,
+# and this board has no seed source (docs/s32k358.md, "PR 7: entropy").
 [isotp]
 bus           = "can0"
 rx_id         = 0x7C0
