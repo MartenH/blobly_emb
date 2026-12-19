@@ -104,15 +104,16 @@ no H735 image carries them until sysnode gains a `[shell]` / `[trace]`.
   owner boot never shows the previous boot's value. Readers derive from FB `reads`
   (fan-out to an owner and a satellite FB from one writer); the owner's wide read of
   a satellite signal is generated the same way. Shared seams
-  `boards/h755zi/xcore_owner.c` / `xcore_sat.c`. `examples/system_full` domain:
+  `boards/common/xcore_owner.c` / `xcore_sat.c`. `examples/system_full` domain:
   an E2E-checked `DynCmd` (status and timeouts included), a lean `HostLedLevel` read on both
   cores, and `PtState` down; `DynEcho`/`DynLed`/`DynPt` back (`test/xcore_domain.lua`, 7/7 on the
   bench; a CM7 -> CM4 tear stress at rate is still to run). Not yet, each refused at generation: parameters read on a satellite, faults
   owned by a satellite FB, persisted signals written there, io/eth endpoints in a
-  satellite, live DIDs on satellite values. Follow-ups: a CM4 HSEM doorbell for
-  drain-on-publish; moving the hand-written xcore seams (`xcore_pub`/`poll`/
-  `layout_*`/`clocks_ready` in each example's `target_ext.c` / `m4_glue.c`) into
-  shared code.
+  satellite, live DIDs on satellite values. The pool, layout handshake, load and trace
+  functions the generated code calls (`xcore_pub`/`poll`/`layout_*`/`trace_*`) are in the
+  shared files too, one implementation for every two-core board; an image keeps its
+  satellite's release (`xcore_clocks_ready`). Follow-up: a CM4 HSEM doorbell for
+  drain-on-publish.
 - ✅ **Bulk P1 portable core** (`#213`, REQ-BULK-001..003) — `boards/common/bulk.h`
   pool + SPSC descriptor rings, fallible counted loans, host-proven cross-process
   (fork+`MAP_SHARED`); `bulk-ring-silicon` closed on the H755 (`#228`, below).
@@ -320,7 +321,7 @@ brought in line with it. Decisions made and questions still open:
      naming the cores, the abort rule (`is_abort`), exactly-once by identity and seq, a new
      identity per wake; the mode rule is one function (`decide`) that `Lifecycle` shares; a
      random-interleaving model test at 1, 2, 4 and 8 cores.
-  2. ✅ The link (`ecu/link.v`, `boards/h755zi/xcore_owner.c` / `xcore_sat.c`,
+  2. ✅ The link (`ecu/link.v`, `boards/common/xcore_owner.c` / `xcore_sat.c`,
      `tools/loom2v/gen_life.v`): an owner-written command cell and an acknowledgement cell per
      satellite core, as `xioc_n` channels in SRAM4 on the H755 (`ecu.MemLink` in process, which
      the host tests drive and step 3's host loop will); the

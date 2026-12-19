@@ -1,0 +1,58 @@
+/* xcore_api.h — the functions over a two-core board's shared window, one implementation for every
+ * board: boards/common/xcore_owner.c (the owner image, board.mk BOARD_XCORE_OWNER) and
+ * xcore_sat.c (a satellite image, BOARD_XCORE_SAT). The map itself is the board's xcore.h, which
+ * includes this; docs/xcore.md says what each handshake is for. */
+#ifndef BLOBLY_XCORE_API_H
+#define BLOBLY_XCORE_API_H
+
+#include <stdint.h>
+
+/* --- owner, the window it writes: begin, init each channel, commit — all before
+ * xcore_clk_release; then publish --- */
+void xcore_owner_begin(void);
+void xcore_ow_init(uint32_t off, uint32_t words);
+void xcore_owner_commit(void);
+void xcore_opub_n(uint32_t off, const uint32_t *src);
+uint32_t xcore_owner_nonce(void);                /* this boot's identity (the lifecycle's boot) */
+void xcore_life_pub(const uint32_t *lanes);       /* publish the command (XCORE_LIFE_CMD_WORDS lanes) */
+int xcore_life_ack_read(int core, uint32_t *st); /* st = {rd_seq, lanes[3]}: 1 = a newer ack */
+void xcore_busy_watch(void);                      /* once per load window: which cores report */
+int xcore_busy_get(int core);                     /* a core's busy share in basis points, -1 = not reported */
+
+/* --- owner, what the satellites write --- */
+void xcore_layout_request(void); /* before the satellite is released: a new request nonce, the load slots at 0 */
+int xcore_layout_ok(void);       /* 1 = a satellite of this build acknowledged this boot's request */
+int xcore_poll(int i, uint32_t *a, uint32_t *b); /* pair slot i: 1 = newer than the last poll */
+int xcore_poll_n(uint32_t off, uint32_t words, uint32_t *rd_seq, uint32_t *dst); /* a wide channel */
+uint16_t xcore_load_get(int core); /* a satellite core's per-mille scheduler load */
+void xcore_trace_req(uint32_t op); /* the two-core trace handoff: XCORE_TRC_OP_* */
+int xcore_trace_ready(void);
+int xcore_trace_offset(int32_t *off_us, uint32_t *bound_us);
+uint32_t xcore_trace_count(void);
+unsigned char *xcore_trace_buf(void);
+
+/* --- the board's or the image's: the owner's clocks stand, release the satellite
+ * (xcore_layout_request, whatever the satellite needs first, then xcore_clk_release) --- */
+void xcore_clocks_ready(void);
+
+/* --- satellite, the owner-written window: st = {owner nonce, rd_seq, lanes[words]}; 1 = the
+ * lanes hold a value published in this owner boot, 0 = default (lanes zero) --- */
+int xcore_down_read(uint32_t off, uint32_t words, uint32_t *st);
+uint32_t xcore_sat_boot(void);         /* the owner nonce this satellite was released under, 0 = none */
+int xcore_life_cmd_read(uint32_t *st); /* st = {owner nonce, rd_seq, lanes[4]}: as xcore_down_read */
+void xcore_life_ack_init(int core);    /* this core's cell, once per boot, after xcore_sat_boot */
+void xcore_life_ack_pub(int core, const uint32_t *lanes); /* this core's acknowledgement (3 lanes) */
+void xcore_busy_pub(int core, int bp); /* this core's busy share into its slot */
+
+/* --- satellite, what it writes: boot is wait, retract, init, publish --- */
+void xcore_wait_clocks(void);    /* park until released, and consume the release */
+void xcore_layout_retract(void); /* first act at boot, before any channel init */
+void xcore_ioc_init(void);       /* the pair pool */
+void xcore_xw_init(uint32_t off, uint32_t words); /* a wide channel this image writes */
+void xcore_layout_publish(void); /* after every init, and again each tick */
+void xcore_pub(int i, uint32_t a, uint32_t b);
+void xcore_pub_n(uint32_t off, const uint32_t *src);
+void xcore_load_pub(int core, uint16_t pm); /* this core's per-mille scheduler load */
+void xcore_trace_service(void);  /* once per tick: the owner's trace request, if any */
+
+#endif

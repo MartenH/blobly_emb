@@ -25,7 +25,7 @@ mut:
 
 fn C.ioc_init(b &C.ioc_t, arena &u8, size u16)
 fn C.ioc_write(b &C.ioc_t, v C.sig_t)
-fn C.ioc_read_ever(b &C.ioc_t, ever &int) C.sig_t
+fn C.ioc_read_ever(b &C.ioc_t, ever &i32) C.sig_t
 
 const publishes = u32(200_000)
 
@@ -48,7 +48,7 @@ fn ioc_writer() {
 fn test_the_triple_buffer_never_tears_under_a_concurrent_writer() {
 	cell := ioc_cell()
 	C.ioc_init(cell, unsafe { &u8(voidptr(u64(cell) + 64)) }, u16(sizeof(C.sig_t)))
-	mut ever := 0
+	mut ever := i32(0)
 	first := C.ioc_read_ever(cell, &ever)
 	assert ever == 0 && first.a == 0 && first.b == 0, 'nothing published yet'
 

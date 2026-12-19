@@ -274,6 +274,10 @@ fn test_no_c_file_redefines_the_glue() {
 	assert 'nvm_map_a' in glue
 	glue << c_definitions(glue_src('keep.c'))
 	assert 'keep_save' in glue
+	// the two halves of the cross-core window: no image carries its own copy of a handshake
+	glue << c_definitions(glue_src('xcore_owner.c'))
+	glue << c_definitions(glue_src('xcore_sat.c'))
+	assert 'xcore_layout_ok' in glue && 'xcore_layout_publish' in glue && 'xcore_clocks_ready' !in glue
 	mut files := []string{}
 	for mk in threadx_makefiles() {
 		files << os.walk_ext(os.dir(mk), '.c')
@@ -288,6 +292,8 @@ fn test_no_c_file_redefines_the_glue() {
 			|| f.ends_with(os.join_path('boards', 'common', 'boot_net.c')) // the bootloader's image, never the glue's
 			|| f.ends_with(os.join_path('boards', 'common', 'nvm_map.c'))
 			|| f.ends_with(os.join_path('boards', 'common', 'keep.c'))
+			|| f.ends_with(os.join_path('boards', 'common', 'xcore_owner.c'))
+			|| f.ends_with(os.join_path('boards', 'common', 'xcore_sat.c'))
 			|| f.contains('/build/') {
 			continue
 		}
@@ -356,19 +362,26 @@ fn test_the_satellite_clock_release_is_consumed_and_retracted() {
 	for top in ['examples', 'boards', 'boot'] {
 		files << os.walk_ext(os.join_path(@VMODROOT, top), '.c').filter(!it.contains('/build/'))
 	}
-	mut sats := 0
+	mut waits := []string{}
 	for f in files {
 		src := os.read_file(f) or { panic(err) }
 		assert !src.contains('XCORE_CLK_ADDR'), '${f} touches the clock-release cell itself — go through xcore.h'
 		if src.contains('void xcore_wait_clocks(void)') {
-			sats++
+			waits << f
 			assert src.all_after('void xcore_wait_clocks(void)').all_before('}').contains('xcore_clk_take()'), '${f}: the satellite does not consume the release'
 		}
 	}
-	assert sats >= 2, 'found ${sats} satellites'
-	xc := os.read_file(os.join_path(@VMODROOT, 'boards', 'h755zi', 'xcore.h')) or { panic(err) }
-	take := xc.all_after('static inline void xcore_clk_take(void)').all_before('\n}')
-	assert take.contains('*clk = 0u;'), 'xcore_clk_take does not consume'
+	// every satellite's wait is the shared one
+	assert waits == [os.join_path(@VMODROOT, 'boards', 'common', 'xcore_sat.c')], 'xcore_wait_clocks is defined in ${waits}'
+	boards := os.join_path(@VMODROOT, 'boards')
+	mut two_core := 0
+	for b in os.ls(boards) or { panic(err) } {
+		xc := os.read_file(os.join_path(boards, b, 'xcore.h')) or { continue }
+		two_core++
+		take := xc.all_after('static inline void xcore_clk_take(void)').all_before('\n}')
+		assert take.contains('*clk = 0u;'), '${b}: xcore_clk_take does not consume'
+	}
+	assert two_core >= 2, 'found ${two_core} boards with an xcore.h'
 	boot := os.read_file(os.join_path(@VMODROOT, 'boot', 'target', 'main.v')) or { panic(err) }
 	body := boot.all_after('fn entry() {') // the boot's entry (crt0 jumps to blob_entry)
 	park := body.index('C.boot_park_satellite()') or { -1 }

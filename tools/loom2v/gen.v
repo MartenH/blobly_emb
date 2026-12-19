@@ -1863,7 +1863,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		}
 	}
 	// Symmetric SINGLE-CONSUMER guard (codex #238): the owner-FB read path emits C.xcore_poll,
-	// whose reader state (seq/a/b) is ONE static per slot in the node's target_ext.c. Two owner threads polling
+	// whose reader state (seq/a/b) is ONE static per slot in boards/common/xcore_owner.c. Two owner threads polling
 	// the same slot share that state — a preemption mid-update can tear or regress the last-good
 	// value. Count owner-side reader THREADS (external/image partitions read via their own image,
 	// not xcore_poll); >1 is the rung-2c (FB-held reader state) boundary, rejected until it lands.
@@ -4109,7 +4109,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						glue << '\tC.iocb_get(${bidx}, &inp.${snake(rn)})'
 					} else if rn in m.xcore_names && image_part == '' && m.target.threadx {
 						// OWNER FB reads a CROSS-CORE signal (satellite -> owner) on the TARGET: read it
-						// through the same xioc seam the comm thread uses for tx (target_ext.c's xcore_poll
+						// through the same xioc seam the comm thread uses for tx (xcore_owner.c's xcore_poll
 						// holds static per-slot state, so a/b carry the last-good value — latest-value
 						// semantics: a satellite that stops publishing keeps its last value). Gate on the
 						// layout handshake: until the satellite acks a MATCHED build, keep the port default
@@ -4123,7 +4123,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						glue << '\tif C.xcore_layout_ok() != 0 { // trust cross-core slots only once the satellite acks a matched build'
 						glue << '\t\tmut ${snake(rn)}_a := u32(0)'
 						glue << '\t\tmut ${snake(rn)}_b := u32(0)'
-						glue << '\t\tC.xcore_poll(${m.xcore_idx[rn] or { 0 }}, &${snake(rn)}_a, &${snake(rn)}_b) // xioc reader; target_ext.c holds last-good'
+						glue << '\t\tC.xcore_poll(${m.xcore_idx[rn] or { 0 }}, &${snake(rn)}_a, &${snake(rn)}_b) // xioc reader; xcore_owner.c holds last-good'
 						for fi, f in si.fields {
 							if fi > 1 {
 								break
@@ -6457,17 +6457,26 @@ const boot_glue_syms = ['boot_handoff_request', 'boot_handoff_ok', 'boot_image_v
 // the bootloader's driver too)
 const nvm_glue_syms = ['nvm_map_a', 'nvm_map_b', 'nvm_map_size']
 
-// the owner->satellite seams (gen_xdown.v): the board's owner writer and satellite reader, linked
-// through its board.mk variables
+// the cross-core seams (gen_xcore.v, gen_xdown.v, gen_life.v, gen_image.v): the owner's half and
+// a satellite's, one implementation for every two-core board (boards/common/xcore_owner.c,
+// xcore_sat.c), linked through the board.mk variables. An owner with a satellite declares
+// xcore_clocks_ready and a satellite xcore_wait_clocks, so each image of a pair links its half.
 const xcore_owner_syms = ['xcore_owner_begin', 'xcore_ow_init', 'xcore_owner_commit', 'xcore_opub_n',
-	'xcore_owner_nonce', 'xcore_life_pub', 'xcore_life_ack_read']
+	'xcore_owner_nonce', 'xcore_life_pub', 'xcore_life_ack_read', 'xcore_clocks_ready', 'xcore_layout_ok',
+	'xcore_poll', 'xcore_poll_n', 'xcore_trace_req', 'xcore_load_get']
 const xcore_sat_syms = ['xcore_down_read', 'xcore_busy_pub', 'xcore_sat_boot', 'xcore_life_cmd_read',
-	'xcore_life_ack_init', 'xcore_life_ack_pub']
+	'xcore_life_ack_init', 'xcore_life_ack_pub', 'xcore_wait_clocks', 'xcore_ioc_init', 'xcore_layout_retract',
+	'xcore_trace_service', 'xcore_load_pub']
 const flash_driver_syms = ['bflash_erase', 'bflash_program', 'bflash_read', 'bflash_blank']
 
-// xcore_pair_slots: the board's satellite pair pool, xcore.h XCORE_IOC_N (pinned equal by
-// xcore_down_test.v) — a satellite signal past it rides a wide channel instead (REQ-PLACE-004)
+// xcore_pair_slots: the satellite pair pool, XCORE_IOC_N in every two-core board's xcore.h (pinned
+// equal by xcore_down_test.v) — a satellite signal past it rides a wide channel instead
+// (REQ-PLACE-004)
 const xcore_pair_slots = 4
+
+// xcore_bulk_max: the cross-core bulk window, XCORE_BULK_MAX in every two-core board's xcore.h
+// (pinned equal by xcore_down_test.v)
+const xcore_bulk_max = 0xD000
 
 // ioc_pool_n: comm_glue.c's IOC_POOL_N — the target IOC cells an image may use (pinned equal by
 // threadx_makefiles_test.v; a smaller pool silently dropped every index past it, #247).

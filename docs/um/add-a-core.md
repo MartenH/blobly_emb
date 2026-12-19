@@ -53,15 +53,15 @@ identity only: manifest rows + handler ids, no generated code.)
   "…|$(MOD)|<owner dir>"`), and every image declares every FB's ports. So an FB moves between
   cores by its `thread` line, its source staying put (REQ-INV-007,
   [fb-placement.md](../fb-placement.md)); the linker drops the code of FBs an image does not host.
-- **Glue C** (`m4_glue.c`) — the platform contract the generated code calls:
-  `xcore_wait_clocks` (park until the owner's clocks-ready flag), `board_timebase_init` /
-  `board_now_us` (this core's DWT µs), `xcore_ioc_init` + `xcore_pub` (the xioc pool at the
-  board's shared-SRAM map, `boards/<board>/xcore.h`), `xcore_trace_service` (the dump
-  handoff), and an ISR stub for any vector the shared table names but this core never
-  enables. The owner → satellite seams are not glue: they are shared board C
-  (`boards/<board>/xcore_owner.c` on the owner, `xcore_sat.c` on the satellite), linked
-  automatically through `gen/loom_build.mk`'s `LOOM_GLUE_SRCS` when the generated code
-  declares them. The seams above stay hand-written per example.
+- **Glue C** (`m4_glue.c`) — what this core's image needs that is its own:
+  `board_timebase_init` / `board_now_us` (this core's DWT µs), an ISR stub for any vector the
+  shared table names but this core never enables, and the bulk producer where the node has a
+  cross-core `[[bulk]]`. The cross-core functions the generated code calls — the wait for the
+  owner's release, the xioc pool and the wide channels, the layout handshake, the trace
+  handoff, the lifecycle cells — are not glue: they are shared C over the board's map
+  (`boards/<board>/xcore.h`), `boards/common/xcore_owner.c` on the owner and `xcore_sat.c` on
+  the satellite, linked automatically through `gen/loom_build.mk`'s `LOOM_GLUE_SRCS` when the
+  generated code declares them.
 - **`Makefile`** — the right kernel port + flags for the core's architecture
   (`MCU_SAT`, ThreadX `ports/cortex_m4/gnu`, `TX_ENABLE_EXECUTION_CHANGE_NOTIFY`),
   `-I` the owner's `gen/` (for `xcore_gen.h`), `$(LOOM_GLUE_SRCS)` in its sources,

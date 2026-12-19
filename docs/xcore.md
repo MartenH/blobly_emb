@@ -97,7 +97,7 @@ stops while it re-inits.
 owner's generated `boot()` retracts its ACK, bumps its own **retained odd nonce**, initialises every
 owner → satellite channel with a sequence seed derived from that nonce, and only then commits
 `ACK = ack(nonce ^ XCORE_LAYOUT_ID)` — all before it releases the satellite's clocks, which it does
-last, once every restore (a parameter's among them) has published (`boards/h755zi/xcore_owner.c`). The satellite's reader checks the ACK on **every read**: a
+last, once every restore (a parameter's among them) has published (`boards/common/xcore_owner.c`). The satellite's reader checks the ACK on **every read**: a
 retracted or mismatched ACK reads as the port default, and a changed owner nonce resets the
 reader to the default, so a new owner boot never shows the previous boot's value. A boot manager
 that stays for programming retracts this ACK too (`boot_park_satellite`).
@@ -193,12 +193,16 @@ that stays for programming retracts this ACK too (`boot_park_satellite`).
 satellite image, the owner's `boot()` release call (preceded, when there is a down channel, by
 the owner-window bring-up of handshake #3), and the `xcore_gen.h` contract (`LAYOUT_ID` + the slot
 map, the down channels' `XCORE_OW_*` offsets included) — the last is written for **every** satellite owner, even a bulk/CpuLoad-only node
-with no cross-core signal, because the boot handshake needs `LAYOUT_ID`. The glue C provides the
-board seams (`xcore_bulk_base`, `xcore_clocks_ready`, the strong `xcore_load_get/pub`); generated
-code never includes the board header. The owner → satellite seams are shared board C instead
-(`boards/h755zi/xcore_owner.c` / `xcore_sat.c`, the board's `BOARD_XCORE_OWNER` /
-`BOARD_XCORE_SAT`), linked through the image's `gen/loom_build.mk` (`LOOM_GLUE_SRCS`) when its
-generated code declares them. See [multi-image.md](multi-image.md).
+with no cross-core signal, because the boot handshake needs `LAYOUT_ID`. Generated code never
+includes the board header: it calls the functions of `boards/common/xcore_api.h`, which have one
+implementation for every two-core board — `boards/common/xcore_owner.c` (the owner's half: its
+window, the layout request, the pair and wide readers, the load slots, the trace handoff) and
+`xcore_sat.c` (a satellite's), the board's `BOARD_XCORE_OWNER` / `BOARD_XCORE_SAT`, linked
+through the image's `gen/loom_build.mk` (`LOOM_GLUE_SRCS`) when its generated code declares
+them. A board's `xcore.h` is the map they work on. What stays outside them is the release itself
+(`xcore_clocks_ready`: the layout request, whatever the satellite needs first, then the release)
+and the bulk pools' base and doorbell, which on the H755 are the examples' own C. See
+[multi-image.md](multi-image.md).
 
 ## Boundaries and known limits
 

@@ -51,8 +51,10 @@
 /* the store barrier of the release cells: DSB on Arm, a fence where the host test compiles them */
 #if defined(__arm__) || defined(__ARM_ARCH)
 #define XCORE_DSB() __asm__ volatile("dsb" ::: "memory")
+#define XCORE_ISB() __asm__ volatile("isb" ::: "memory")
 #else
 #define XCORE_DSB() __atomic_thread_fence(__ATOMIC_SEQ_CST)
+#define XCORE_ISB() __atomic_thread_fence(__ATOMIC_SEQ_CST)
 #endif
 /* The layout handshake is TWO SPSC cells — one writer each, per the transport's own
  * hard invariant (a single shared cell had both cores writing it — codex #211 r15):
@@ -133,7 +135,8 @@ static inline void xcore_sat_art_on(void) {
 	uint32_t page = (uint32_t)(uintptr_t)&xcore_sat_art_on;
 	*ctr = (page >> 12) & XCORE_ART_PAGE_MSK; /* the page first, with the cache off */
 	*ctr |= XCORE_ART_EN;
-	__asm__ volatile("dsb; isb");
+	XCORE_DSB();
+	XCORE_ISB();
 }
 
 /* satellite: park until released, then consume the release — the satellite's start, so its ART
@@ -143,7 +146,7 @@ static inline void xcore_clk_take(void) {
 	while (*clk != XCORE_CLK_MAGIC) {
 	}
 	*clk = 0u;
-	__asm__ volatile("dsb");
+	XCORE_DSB();
 	xcore_sat_art_on();
 }
 
@@ -233,22 +236,9 @@ static inline uint32_t xcore_ow_ack(uint32_t v) {
 	return v != 0u ? v : 0x4C594F31u; /* 'LYO1' */
 }
 
-/* owner side (xcore_owner.c, board.mk BOARD_XCORE_OWNER): begin, init each channel, commit —
- * all before xcore_clk_release; then publish */
-void xcore_owner_begin(void);
-void xcore_ow_init(uint32_t off, uint32_t words);
-void xcore_owner_commit(void);
-void xcore_opub_n(uint32_t off, const uint32_t *src);
-uint32_t xcore_owner_nonce(void);                   /* this boot's identity (the lifecycle's boot) */
-void xcore_life_pub(const uint32_t *lanes);          /* publish the command (XCORE_LIFE_CMD_WORDS lanes) */
-int xcore_life_ack_read(int core, uint32_t *st);    /* st = {rd_seq, lanes[3]}: 1 = a newer ack */
-/* satellite side (xcore_sat.c, board.mk BOARD_XCORE_SAT): st = {owner nonce, rd_seq, lanes[words]};
- * 1 = the lanes hold a value published in this owner boot, 0 = default (lanes zero) */
-int xcore_down_read(uint32_t off, uint32_t words, uint32_t *st);
-uint32_t xcore_sat_boot(void);                       /* the owner nonce this satellite was released under, 0 = none */
-int xcore_life_cmd_read(uint32_t *st);               /* st = {owner nonce, rd_seq, lanes[4]}: as xcore_down_read */
-void xcore_life_ack_init(int core);                  /* this core's cell, once per boot, after xcore_sat_boot */
-void xcore_life_ack_pub(int core, const uint32_t *lanes); /* this core's acknowledgement (3 lanes) */
+/* the functions over this map, shared by every two-core board: boards/common/xcore_owner.c and
+ * xcore_sat.c (board.mk BOARD_XCORE_OWNER / BOARD_XCORE_SAT) */
+#include "xcore_api.h"
 
 /* HSEM semaphore for the cross-core bulk doorbell: the CM4 releases it after each publish to
  * raise IRQ125 (HSEM1) on the CM7, whose ISR wakes the comm thread to drain the pool. ONE source

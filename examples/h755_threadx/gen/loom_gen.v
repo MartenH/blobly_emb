@@ -86,7 +86,7 @@ fn C.shell_bmc(&u8, int) int
 fn C.shell_m4sig(&u8, int) int
 fn C.shell_iocx(&u8, int) int
 fn C.shell_boot(&u8, int) int
-fn C.xcore_poll(int, &u32, &u32) int // xioc reader (target_ext.c): 1 = fresh value
+fn C.xcore_poll(int, &u32, &u32) int // xioc reader (xcore_owner.c): 1 = fresh value
 fn C.xcore_layout_ok() int // layout-id handshake: 0 = satellite absent or a DIFFERENT build
 fn C.xcore_owner_begin() // owner->satellite window: retract the ack, new boot nonce
 fn C.xcore_owner_commit() // publish the ack: the satellite may read the down channels

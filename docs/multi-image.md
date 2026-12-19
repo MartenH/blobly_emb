@@ -86,8 +86,9 @@ xcore_down_read), `run_<thr>` loops,
 WALK-ASSIGNED global handler ids, the dtrace service poll (highest-priority thread's
 loop), and `boot()` = clocks-ready park -> timebase -> xcore pool init -> trace arm ->
 kernel enter. The example keeps: a thin `main.v` (calls `gen.boot()`), its `app/` FBs
-(ports-style handlers, same convention as every FB), its glue C (board/xcore/dtrace — the
-`target_ext.c` equivalent), and its Makefile. Generation runs ONCE from the owner
+(ports-style handlers, same convention as every FB), its glue C (this core's timebase and
+vector stubs — the `target_ext.c` equivalent; the cross-core functions are shared,
+`boards/common/xcore_sat.c`), and its Makefile. Generation runs ONCE from the owner
 example's config; the satellite's gen step is "make gen in the owner dir".
 
 ## Explicitly out of scope (this phase)
@@ -196,8 +197,8 @@ channel.
   writer thread (SPSC). The owner allocates IOC / byte-IOC cells only for owner readers.
 - **Boot.** Before the satellite is released, the owner's `boot()` retracts its ack, takes a
   new retained odd nonce, initialises each down channel seeded from it, and commits
-  `ack(nonce ^ XCORE_LAYOUT_ID)` (`boards/h755zi/xcore_owner.c`).
-- **Reader.** `xcore_down_read` (`boards/h755zi/xcore_sat.c`) checks the ack on every read and
+  `ack(nonce ^ XCORE_LAYOUT_ID)` (`boards/common/xcore_owner.c`).
+- **Reader.** `xcore_down_read` (`boards/common/xcore_sat.c`) checks the ack on every read and
   resets to the port default when the owner nonce changes, so a new owner boot never shows the
   previous boot's value. Its state is in the reading thread's state struct.
 - **A parameter read on a satellite** rides a down channel of its own, one lane per field,
