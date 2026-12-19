@@ -63,7 +63,7 @@ identity only: manifest rows + handler ids, no generated code.)
   automatically through `gen/loom_build.mk`'s `LOOM_GLUE_SRCS` when the generated code
   declares them. The seams above stay hand-written per example.
 - **`Makefile`** — the right kernel port + flags for the core's architecture
-  (`MCU_CM4`, ThreadX `ports/cortex_m4/gnu`, `TX_ENABLE_EXECUTION_CHANGE_NOTIFY`),
+  (`MCU_SAT`, ThreadX `ports/cortex_m4/gnu`, `TX_ENABLE_EXECUTION_CHANGE_NOTIFY`),
   `-I` the owner's `gen/` (for `xcore_gen.h`), `$(LOOM_GLUE_SRCS)` in its sources,
   `boards/common/trace_hooks.c`, and a gen dependency on the owner:
 

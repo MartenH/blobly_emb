@@ -335,7 +335,7 @@ fn test_every_satellite_makefile_links_the_generated_glue() {
 			mks << os.join_path(ex, d, 'nodes', n, 'Makefile')
 		}
 	}
-	mks = mks.filter(os.is_file(it) && (os.read_file(it) or { '' }).contains('BOARD_BSP_CM4_THREADX'))
+	mks = mks.filter(os.is_file(it) && (os.read_file(it) or { '' }).contains('BOARD_BSP_SAT_THREADX'))
 	assert mks.len >= 2, 'found only ${mks.len} satellite Makefiles: ${mks}'
 	for mk in mks {
 		src := os.read_file(mk) or { panic(err) }

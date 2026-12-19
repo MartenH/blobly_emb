@@ -1,5 +1,5 @@
 # boards/s32k358frdm — FRDM-A-S32K358, the CM7_0/CM7_1 lockstep pair at 240 MHz (FXOSC 16 MHz ->
-# PLL PHI0, plan D5), I-cache on. Bare metal only so far: no ThreadX lists, no io backend (board.c
+# PLL PHI0, plan D5), I-cache on, and CM7_2 beside it (below). Bare metal only so far: no ThreadX lists, no io backend (board.c
 # drives the two RGB LEDs itself, board_led_set in s32k358frdm.h). CAN is FlexCAN0 on J15
 # (driver/can/can_flexcan.c, CAN_DEFS below).
 #
@@ -45,6 +45,18 @@ BOARD_LD_BARE  = $(BOARD_DIR)/bare.ld
 # and the board's own header beside it
 BOARD_INCS     = -I$(BOARD_DIR) -I$(BOARD_COMMON) -include $(BOARD_COMMON)/board.h -include $(BOARD_DIR)/s32k358frdm.h
 
-# scripts/jlink.sh: the device it connects as, and the flash range an image may load into
+# --- the OTHER core: CM7_2 (flash 0x00480000, SRAM_1), the satellite ---------------------------
+# Started by CM7_0 (board_core2_start), which owns the clocks, MC_ME and the time base's start: with
+# BOARD_SATELLITE, board.c leaves those functions out and reset.S its MC_ME, watchdog and SRAM
+# steps (each file says what stays). No ivt.S: the IVT is CM7_0's image's. The shared-memory window
+# is SRAM_2 (xcore.h), in neither image's linker script.
+MCU_SAT            = $(MCU)
+BOARD_DEFS_SAT     = $(BOARD_DEFS) -DBOARD_SATELLITE
+BOARD_BSP_SAT_BARE = $(BOARD_DIR)/reset.S $(BOARD_COMMON)/startup.c $(BOARD_DIR)/board.c
+BOARD_LD_SAT_BARE  = $(BOARD_DIR)/bare_cm7_2.ld
+
+# scripts/jlink.sh: the device it connects as (CM7_0, the core that boots; CM7_2 is attached to as
+# JLINK_DEVICE_SAT), and the flash range an image may load into
 JLINK_DEVICE      = S32K358_M7_0
+JLINK_DEVICE_SAT  = S32K358_M7_2
 JLINK_FLASH_RANGE = 0x00400000-0x005FFFFF

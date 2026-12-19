@@ -196,8 +196,28 @@ struct Use {
 	part  string
 }
 
+// bare_irqs: the interrupts a board's bare images take, slot -> handler: the X(n, handler) entries
+// of BOARD_BARE_IRQS in the board's headers (boards/common/startup.c puts each in its slot)
+fn bare_irqs(board string) map[int]string {
+	mut out := map[int]string{}
+	for f in os.walk_ext(os.join_path(repo, 'boards', board), '.h') {
+		src := os.read_file(f) or { panic(err) }
+		for l in src.split_into_lines() {
+			if !l.starts_with('#define BOARD_BARE_IRQS(X)') {
+				continue
+			}
+			for e in l.all_after('BOARD_BARE_IRQS(X)').split('X(')[1..] {
+				args := e.all_before(')').split(',').map(it.trim_space())
+				assert args.len == 2, '${f}: BOARD_BARE_IRQS entry X(${e}'
+				out[args[0].int()] = args[1]
+			}
+		}
+	}
+	return out
+}
+
 // table_uses: every (vector table, part) an image can link — each board's BSP lists, each list
-// with the part its own defines name (the CM4 lists with the CM4's)
+// with the part its own defines name (the satellite lists with the satellite core's)
 fn table_uses() []Use {
 	mut out := []Use{}
 	mut boards := os.ls(os.join_path(repo, 'boards')) or { panic(err) }
@@ -211,11 +231,12 @@ fn table_uses() []Use {
 		for list, defs in {
 			'BOARD_BSP_THREADX':     'BOARD_DEFS'
 			'BOARD_BSP_BARE':        'BOARD_DEFS'
-			'BOARD_BSP_CM4_THREADX': 'BOARD_DEFS_CM4'
-			'BOARD_BSP_CM4_BARE':    'BOARD_DEFS_CM4'
+			'BOARD_BSP_SAT_THREADX': 'BOARD_DEFS_SAT'
+			'BOARD_BSP_SAT_BARE':    'BOARD_DEFS_SAT'
 		} {
 			files := vars[list] or { continue }
-			parts := (vars[defs] or { '' }).fields().filter(it.starts_with('-D')).map(it[2..]).filter(is_part(it))
+			// a satellite's defines may be the owner's and more: BOARD_DEFS_SAT = $(BOARD_DEFS) -D...
+			parts := (vars[defs] or { '' }).replace('$(BOARD_DEFS)', vars['BOARD_DEFS'] or { '' }).fields().filter(it.starts_with('-D')).map(it[2..]).filter(is_part(it))
 			assert parts.len == 1, '${mk}: ${defs} names ${parts.len} parts: ${parts}'
 			tables := files.fields().map(it.replace('$(BOARD_COMMON)', 'boards/common').replace('$(BOARD_DIR)',
 				'boards/${b}')).filter(has_table(os.join_path(repo, it)))
@@ -303,10 +324,15 @@ fn test_every_vector_table_covers_its_part() {
 				assert !t.any(it.contains('FDCAN3')), '${at}: names FDCAN3, which the part does not have'
 			}
 		} else {
-			// the bare-metal table: polled images, every interrupt slot the default handler
+			// the bare-metal table: every interrupt slot the default handler
 			lines := c_irq_lines(path)
 			assert u.part in lines, '${at}: no VECTOR_IRQS for ${u.part}'
 			assert lines[u.part] == top + 1, '${at}: VECTOR_IRQS ${lines[u.part]}, the part defines IRQ0..IRQ${top}'
+			// but for the interrupts the board names, each in the slot of the interrupt it is named for
+			for n, h in bare_irqs(u.board) {
+				name := irqs[n] or { '' }
+				assert handler_of(name) == h, '${at}: BOARD_BARE_IRQS puts ${h} at IRQ${n}, which the part names "${name}"'
+			}
 		}
 	}
 	for h, file in handlers {
