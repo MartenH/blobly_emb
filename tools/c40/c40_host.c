@@ -2,7 +2,10 @@
  * with -DC40_HOST and runs the result): the two register blocks as plain memory, a model of what
  * the array does when EHV is set, and the checks. The model is what the driver's comment states
  * about the C40 array, so the test holds the driver to those rules: which sector it unlocks, where
- * each word lands, that it never programs a segment twice or half, and what it refuses unwritten. */
+ * each word lands, that it never programs a segment twice or half, and what it refuses unwritten.
+ *
+ * Built twice: as an application's driver, which writes data flash alone, and with
+ * -DC40_HOST_SLOT as the boot manager's, which writes the application slot too (bootmap.h). */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -14,15 +17,22 @@ int bflash_program(uint32_t addr, const uint8_t *data, uint32_t len);
 int bflash_read(uint32_t addr, uint8_t *out, uint32_t len);
 int bflash_blank(uint32_t addr, uint32_t len);
 
+#include "bootmap.h"
+
 #define BASE 0x10000000u
 #define SIZE 0x00020000u
 #define SECTOR 0x2000u
-#define SEGS (SIZE / 8u)
+/* the model's array: the data-flash block, then the application slot, so one index serves both */
+#define SLOT_AT SIZE
+#define ALL (SIZE + APP_SIZE)
+#define SEGS (ALL / 8u)
+#define CBLOCK0 0x00400000u
+#define SUPER 0x10000u
 
 FLASH_Type c40_host_flash;
 PFLASH_Type c40_host_pflash;
 
-static uint8_t arr[SIZE];      /* the data-flash block */
+static uint8_t arr[ALL];       /* the data-flash block, then the slot */
 static uint8_t bad[SEGS];      /* segments whose ECC is past correcting */
 static uint8_t written[SEGS];  /* segments programmed since their erase */
 static unsigned hv;            /* operations started */
@@ -42,14 +52,32 @@ static void idle(void) {
 
 uint32_t c40_host_domain(void) { return domain; }
 
+/* at: an address's index in arr, -1 outside the data-flash block and the slot */
+static long at(uint32_t addr) {
+	if (addr >= BASE && addr < BASE + SIZE) return (long)(addr - BASE);
+	if (addr >= APP_BASE && addr < APP_BASE + APP_SIZE) return (long)(SLOT_AT + (addr - APP_BASE));
+	return -1;
+}
+
+/* unlocked: the lock bit that guards addr is open: a sector's in the data-flash block, a super
+ * sector's in code block 0 */
+static int unlocked(uint32_t addr) {
+	if (addr >= BASE) return (c40_host_pflash.PFCBLK_SPELOCK[4] & (1u << ((addr - BASE) / SECTOR))) == 0u;
+	return (c40_host_pflash.PFCBLK_SSPELOCK[0] & (1u << ((addr - CBLOCK0) / SUPER))) == 0u;
+}
+
+static int fails;
+
 int c40_rd64(uint32_t addr, uint32_t *lo, uint32_t *hi) {
-	if (addr < BASE || addr >= BASE + SIZE || (addr & 7u) != 0u) {
+	long i = at(addr);
+	if (i < 0 || (addr & 7u) != 0u) {
 		printf("FAIL: c40_rd64 asked for 0x%08x\n", addr);
+		fails++;
 		return 0;
 	}
-	if (bad[(addr - BASE) / 8u]) return 0;
-	memcpy(lo, &arr[addr - BASE], 4);
-	memcpy(hi, &arr[addr - BASE + 4u], 4);
+	if (bad[i / 8]) return 0;
+	memcpy(lo, &arr[i], 4);
+	memcpy(hi, &arr[i + 4], 4);
 	return 1;
 }
 
@@ -59,24 +87,24 @@ void c40_host_hv(void) {
 	uint32_t mcr = f->MCR;
 	uint32_t a = c40_host_pflash.PFCPGM_PEADR_L;
 	hv++;
-	int ok = (mcr & FLASH_MCR_EHV_MASK) != 0u && a >= BASE && a < BASE + SIZE
-	         && (c40_host_pflash.PFCBLK_SPELOCK[4] & (1u << ((a - BASE) / SECTOR))) == 0u
+	long ai = at(a);
+	int ok = (mcr & FLASH_MCR_EHV_MASK) != 0u && ai >= 0 && unlocked(a)
 	         && ((mcr & FLASH_MCR_PEID_MASK) >> FLASH_MCR_PEID_SHIFT) == domain;
 	int ers = (mcr & FLASH_MCR_ERS_MASK) != 0u, pgm = (mcr & FLASH_MCR_PGM_MASK) != 0u;
 	if (ok && ers && !pgm) {
 		/* the interlock write, and a sector erase, not a block one */
 		ok = f->DATA[0] != unwritten(0) && (mcr & FLASH_MCR_ESS_MASK) == 0u;
 		if (ok) {
-			uint32_t s = (a - BASE) & ~(SECTOR - 1u);
+			uint32_t s = (uint32_t)ai & ~(SECTOR - 1u);
 			memset(&arr[s], 0xFF, SECTOR);
 			memset(&bad[s / 8u], 0, SECTOR / 8u);
 			memset(&written[s / 8u], 0, SECTOR / 8u);
 		}
 	} else if (ok && pgm && !ers) {
-		uint32_t q = (a - BASE) & ~127u;
+		uint32_t q = (uint32_t)ai & ~127u;
 		/* the address names the first word programmed */
-		ok = f->DATA[((a - BASE) % 128u) / 4u] != unwritten(((a - BASE) % 128u) / 4u);
-		for (unsigned i = 0; i < ((a - BASE) % 128u) / 4u; i++) {
+		ok = f->DATA[(a % 128u) / 4u] != unwritten((a % 128u) / 4u);
+		for (unsigned i = 0; i < (a % 128u) / 4u; i++) {
 			if (f->DATA[i] != unwritten(i)) ok = 0;
 		}
 		for (unsigned sg = 0; sg < 16u; sg++) {
@@ -105,7 +133,6 @@ void c40_host_hv(void) {
 	for (unsigned i = 0; i < FLASH_DATA_COUNT; i++) f->DATA[i] = unwritten(i);
 }
 
-static int fails;
 #define CHECK(c, ...) \
 	do { \
 		if (!(c)) { \
@@ -120,6 +147,10 @@ static int fails;
 static void settled(const char *what) {
 	CHECK(c40_host_pflash.PFCBLK_SPELOCK[4] == 0xFFFFFFFFu, "%s: sector locks 0x%08x", what,
 	      c40_host_pflash.PFCBLK_SPELOCK[4]);
+	for (unsigned b = 0; b < 4u; b++) {
+		CHECK(c40_host_pflash.PFCBLK_SSPELOCK[b] == 0x0FFFFFFFu, "%s: code block %u's super sector locks 0x%08x",
+		      what, b, c40_host_pflash.PFCBLK_SSPELOCK[b]);
+	}
 	CHECK((c40_host_flash.MCR & (FLASH_MCR_PGM_MASK | FLASH_MCR_ERS_MASK | FLASH_MCR_EHV_MASK)) == 0u,
 	      "%s: MCR 0x%08x left open", what, c40_host_flash.MCR);
 	for (unsigned b = 0; b < 4u; b++) {
@@ -133,6 +164,7 @@ int main(void) {
 	for (unsigned i = 0; i < sizeof src; i++) src[i] = (uint8_t)(i * 7u + 3u);
 	memset(arr, 0xFF, sizeof arr);
 	for (unsigned b = 0; b < 5u; b++) c40_host_pflash.PFCBLK_SPELOCK[b] = 0xFFFFFFFFu;
+	for (unsigned b = 0; b < 4u; b++) c40_host_pflash.PFCBLK_SSPELOCK[b] = 0x0FFFFFFFu;
 	c40_host_pflash.PFCBLKU_SPELOCK[0] = 1u;
 	idle();
 
@@ -234,6 +266,62 @@ int main(void) {
 	CHECK(bflash_program(BASE + 0x2040u, src, 32) == 0, "a program the array never finishes");
 	settled("hung program");
 	hang = 0;
+
+	/* the application slot */
+	uint8_t *slot = &arr[SLOT_AT];
+	hv = 0;
+	hv_refused = 0;
+	idle();
+#ifdef C40_HOST_SLOT
+	/* the boot manager's driver: the slot is erased by sector and programmed like data flash */
+	slot[0x2000] = 0x00; /* sector 1 of the slot, dirty */
+	slot[0x4000] = 0x55; /* sector 2 */
+	CHECK(bflash_erase(APP_BASE, 2u * SECTOR) == 1, "an erase of the slot's first two sectors");
+	CHECK(hv == 2 && hv_refused == 0, "two operations, hv %u refused %u", hv, hv_refused);
+	CHECK(slot[0x2000] == 0xFF && slot[0x4000] == 0x55, "sector 1 erased, sector 2 untouched");
+	settled("slot erase");
+	hv = 0;
+	CHECK(bflash_program(APP_BASE + 0x60u, src, 168) == 1, "a program across three quad pages of the slot");
+	CHECK(hv == 3 && hv_refused == 0, "three operations, hv %u refused %u", hv, hv_refused);
+	CHECK(memcmp(&slot[0x60], src, 168) == 0 && slot[0x5F] == 0xFF && slot[0x60 + 168] == 0xFF, "its bytes and no others");
+	settled("slot program");
+	CHECK(bflash_read(APP_BASE + 0x63u, out, 21) == 1 && memcmp(out, src + 3, 21) == 0, "read back from the slot");
+	CHECK(bflash_blank(APP_BASE + 0x60u, 8) == 0 && bflash_blank(APP_BASE + 0x1000u, 64) == 1, "blank in the slot");
+	/* the slot's last sector, in its last super sector */
+	CHECK(bflash_program(APP_BASE + APP_SIZE - 32u, src, 32) == 1
+	          && memcmp(&slot[APP_SIZE - 32u], src, 32) == 0, "the slot's last 32 bytes");
+	CHECK(bflash_erase(APP_BASE + APP_SIZE - 8u, 8) == 1 && slot[APP_SIZE - 1u] == 0xFF, "an erase of its last sector");
+	settled("slot end");
+	/* a segment a cut left past correcting: a read that reaches it fails, one beside it does not;
+	 * an erase heals it */
+	bad[(SLOT_AT + 0x60u) / 8u] = 1;
+	CHECK(bflash_read(APP_BASE + 0x60u, out, 16) == 0, "a read over a bad segment of the slot");
+	CHECK(bflash_read(APP_BASE + 0x58u, out, 16) == 0, "a read that ends in it");
+	CHECK(bflash_read(APP_BASE + 0x68u, out, 8) == 1 && memcmp(out, src + 8, 8) == 0, "a read of the segment after it");
+	CHECK(bflash_erase(APP_BASE, SECTOR) == 1 && bflash_blank(APP_BASE, SECTOR) == 1, "the erase that heals it");
+	/* refused with nothing started: everything of block 0 that is not the slot */
+	hv = 0;
+	CHECK(bflash_erase(CBLOCK0, SECTOR) == 0 && bflash_program(CBLOCK0, src, 32) == 0, "the boot manager's own region");
+	CHECK(bflash_erase(APP_BASE - SECTOR, SECTOR) == 0, "the sector below the slot");
+	CHECK(bflash_erase(APP_BASE - 8u, 16) == 0, "from below the slot into it");
+	CHECK(bflash_erase(APP_BASE + APP_SIZE, SECTOR) == 0 && bflash_program(APP_BASE + APP_SIZE, src, 32) == 0,
+	      "the image after the slot");
+	CHECK(bflash_erase(APP_BASE + APP_SIZE - SECTOR, 2u * SECTOR) == 0, "from the slot past its end");
+	CHECK(bflash_program(APP_BASE + APP_SIZE - 8u, src, 16) == 0, "a program past the slot's end");
+	CHECK(bflash_program(APP_BASE + 4u, src, 8) == 0, "an unaligned program in the slot");
+	CHECK(bflash_erase(0x00600000u, SECTOR) == 0, "code block 1");
+	CHECK(bflash_blank(CBLOCK0, 32) == 0, "blank outside the slot");
+	CHECK(hv == 0, "a refusal started %u operation(s)", hv);
+	settled("slot refusals");
+#else
+	/* an application's driver: the slot is somebody else's */
+	CHECK(bflash_erase(APP_BASE, SECTOR) == 0, "erasing the slot");
+	CHECK(bflash_program(APP_BASE, src, 32) == 0, "programming the slot");
+	CHECK(bflash_blank(APP_BASE, 32) == 0, "blank in the slot");
+	CHECK(hv == 0, "a refusal started %u operation(s)", hv);
+	CHECK(slot[0] == 0xFF, "the slot untouched");
+	settled("slot refused");
+#endif
 
 	if (fails == 0) printf("c40_host: ok\n");
 	return fails != 0;

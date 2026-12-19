@@ -80,7 +80,8 @@ BOARD_XCORE_OWNER     = $(BOARD_COMMON)/xcore_owner.c $(BOARD_DIR)/xcore_release
 BOARD_XCORE_SAT       = $(BOARD_COMMON)/xcore_sat.c
 
 # the flash an NvM node journals in: the C40 data flash, sectors 1..15 (bootmap.h names the
-# journal's two halves; flash_c40.c refuses every address outside them)
+# journal's two halves). flash_c40.c refuses every other address, but in the boot manager's image
+# (BOARD_BOOT_DEFS below) the application slot, which that image erases and programs
 BOARD_FLASH           = $(BOARD_DIR)/flash_c40.c
 
 # a [boot] node (boot/boot.mk, bootmap.h): the boot manager's image leaves the reset causes for the

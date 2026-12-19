@@ -67,7 +67,8 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         and clocks. Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
         S32K358: ThreadX on both cores; CM7_0 starts CM7_2, whose images link the same board.c with
         -DBOARD_SATELLITE; the NvM journal in the C40 data flash behind flash_c40.c, which
-        refuses every address but data-flash sectors 1..15, host-tested by tools/c40; J-Link
+        refuses every address but data-flash sectors 1..15 and, in the boot manager's image, the
+        application slot (written from RAM), host-tested by tools/c40 in both builds; J-Link
         through scripts/jlink.sh: docs/s32k358.md); common/ holds
         what they share (startup.c, the ThreadX glue, board.h)
 ecu/    the ECU lifecycle: modes (`decide`, the one rule), init order, and across cores the ECU
@@ -457,6 +458,10 @@ Know five things before running it on the bench:
   `examples/s32k358_threadx/nvm_bench.sh` is by hand too: it calls the image's flash driver and
   journal through GDB, writes data-flash sectors 9..15 and the journal (two burned slots and a
   turnover a run), and with `--erase-journal` empties the journal.
+  `examples/s32k358_threadx/boot_flash_bench.sh` is by hand as well: through GDB it has the boot
+  manager erase the whole application slot and program `build/app.img` back through its own UDS
+  server, so a run cut short leaves the board in its boot manager with no application (run it
+  again, or `make flash`).
 
 The two H755 scripts need no CAN adapter, but they need DIFFERENT SWD tooling, so install both:
 

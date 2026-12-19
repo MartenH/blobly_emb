@@ -9,15 +9,21 @@ fn test_the_c40_driver_against_the_array_model() {
 	root := @VMODROOT
 	hal := os.join_path(root, 'third_party', 'hal_nxp', 's32', 'drivers', 's32k3', 'BaseNXP')
 	assert os.is_file(os.join_path(hal, 'header', 'S32K358_FLASH.h')), 'hal_nxp headers missing: run `make deps-cmsis`'
-	exe := os.join_path(os.vtmp_dir(), 'c40_host_${os.getpid()}')
-	defer {
-		os.rm(exe) or {}
+	// an application's driver (data flash alone), then the boot manager's (the application slot too)
+	for variant in [[]string{}, ['-DC40_HOST_SLOT']] {
+		exe := os.join_path(os.vtmp_dir(), 'c40_host_${os.getpid()}_${variant.len}')
+		defer {
+			os.rm(exe) or {}
+		}
+		mut cmd := ['cc', '-Wall', '-Wextra', '-Werror', '-O1', '-DC40_HOST', '-I${hal}/header',
+			'-I${hal}/include', '-I' + os.join_path(root, 'boards', 's32k358frdm')]
+		cmd << variant
+		cmd << ['-o', exe, os.join_path(root, 'boards', 's32k358frdm', 'flash_c40.c'),
+			os.join_path(root, 'tools', 'c40', 'c40_host.c')]
+		b := os.exec(cmd)
+		assert b.exit_code == 0, b.output
+		r := os.exec([exe])
+		assert r.exit_code == 0, r.output
+		assert r.output.contains('c40_host: ok'), r.output
 	}
-	b := os.exec(['cc', '-Wall', '-Wextra', '-Werror', '-O1', '-DC40_HOST', '-I${hal}/header',
-		'-I${hal}/include', '-o', exe, os.join_path(root, 'boards', 's32k358frdm', 'flash_c40.c'),
-		os.join_path(root, 'tools', 'c40', 'c40_host.c')])
-	assert b.exit_code == 0, b.output
-	r := os.exec([exe])
-	assert r.exit_code == 0, r.output
-	assert r.output.contains('c40_host: ok'), r.output
 }
