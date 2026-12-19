@@ -53,15 +53,19 @@ window: **SRAM_2** (`0x20480000`, 256 KB), which neither core's linker claims. T
 - The satellite is not parked on the clock release as the H755's CM4 is: it does not run at all
   until the owner starts it (`board_core2_start`, MC_ME), and the owner writes the release first.
 - The doorbell is MSCM's core-to-core interrupt 0 (`board_doorbell_ring`, NVIC interrupt 0 on the
-  core rung), not an HSEM semaphore.
+  core rung), not an HSEM semaphore. Nothing generated rings it: it is the board's service for a
+  drain on publish, measured by the port's bare-metal bring-up ([s32k358.md](s32k358.md)).
 - The D-cache is off on both cores, as on the H755, so the cells need no cache maintenance.
 - The part has no load/store-exclusive instructions. xioc is plain stores, so the channels are
   unchanged; `scripts/check_exclusives.sh` holds both images to it.
 
-So far the map's user is `examples/s32k358_dual`, a bare-metal pair written by hand: the heartbeat,
-a wide channel in each direction, a pair cell and the doorbell (bench results in
-[s32k358.md](s32k358.md)). The generated owner and satellite, and with them the three handshakes
-below, come with the port's two-core generation step.
+The map's user is `examples/s32k358_threadx` (the owner, CM7_0) with
+`examples/s32k358_cm7_2_app` (the satellite, CM7_2), both generated from one `ecu.toml` and
+linking `boards/common/xcore_owner.c` and `xcore_sat.c` as the H755 pair does. The board adds one
+file, `xcore_release.c`: the owner's `xcore_clocks_ready`, which writes the layout request and
+the clock release and then starts CM7_2. The three handshakes below run on it unchanged; the
+bench reads them, and each core's check of what the other publishes, over SWD
+([s32k358.md](s32k358.md)).
 
 ## Three handshakes
 

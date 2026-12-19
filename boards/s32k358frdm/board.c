@@ -6,8 +6,8 @@
  * TWO CORES, ONE FILE. CM7_0 is the owner: it alone writes MC_ME, MC_CGM, the PLL and STM_0's
  * control register. CM7_2's image compiles this file with BOARD_SATELLITE (board.mk BOARD_DEFS_SAT),
  * which leaves out every function that does (the clock, the time base's start, CAN, the core start)
- * and gives it board_sat_init instead; the time base's read, the LEDs and the doorbell are the same
- * code on both (THE SECOND CORE, below).
+ * and gives it a board_timebase_init of its own, which takes the time base as it runs; the time
+ * base's read, the LEDs and the doorbell are the same code on both (THE SECOND CORE, below).
  *
  * THE CLOCK (plan D5 (a)). FXOSC 16 MHz ([ACH] uart.mex:153) / RDIV 2 * MFI 120 = 960 MHz VCO, / ODIV2
  * 2 = 480 MHz, / PHI0 2 = 240 MHz: NXP's FRDM PLL settings with PHI0 /2 for their /3 ([ACH]
@@ -396,7 +396,7 @@ void board_clock_init(void) {
  * a read of STM_0 with its gate closed faults.
  *
  * One core starts it: starting STM_0 zeroes the count every core reads. That is CM7_0
- * (board_timebase_init); CM7_2 reads the same counter and never writes it (board_sat_init). Each
+ * (its board_timebase_init); CM7_2 reads the same counter and never writes it (its own). Each
  * core extends the count to 64 bits on its own, from 0: CM7_2 is started within one wrap of the
  * count's start, so its first read takes in everything since then and the two cores' board_now_us()
  * share an epoch. */
@@ -526,11 +526,11 @@ void board_clock_require(void) {
 	}
 }
 #else
-/* board_sat_init (s32k358frdm.h): what CM7_2 sets up for itself, and nothing a second core shares.
+/* board_timebase_init, CM7_2's (s32k358frdm.h): what CM7_2 sets up for itself, and nothing a second core shares.
  * g_cpu_mhz from where MUX_0 reports CORE_CLK is (one clock for every core); the I-cache on, each
  * core's own (plan D11: D-cache and MPU off); then the time base CM7_0 started is taken as found,
  * and this core measured against it. */
-void board_sat_init(void) {
+void board_timebase_init(void) {
 	uint32_t src = (IP_MC_CGM->MUX_0_CSS & MC_CGM_MUX_0_CSS_SELSTAT_MASK) >> MC_CGM_MUX_0_CSS_SELSTAT_SHIFT;
 	if (src == MUX0_SRC_PLL_PHI0) g_cpu_mhz = 240u;
 	else if (src == MUX0_SRC_FIRC) g_cpu_mhz = firc_mhz();

@@ -8,6 +8,7 @@ import loom
 import comm.telem
 import comm.trace
 import comm.shell
+import ecu
 import driver.can
 import comm.com
 import comm.diag
@@ -18,6 +19,7 @@ mut:
 	governor app.Governor
 	load app.Load
 	heartbeat app.Heartbeat
+	xcore_check app.XcoreCheck
 	cell_load_cmd sig.LoadCmd // local FB->FB signal
 	cell_workload sig.Workload // local FB->FB signal
 }
@@ -46,6 +48,21 @@ fn handler_app_heartbeat_on_100ms(ctx voidptr) {
 	st.heartbeat.on_100ms(inp, mut outp)
 }
 
+fn handler_app_xcore_check_on_1ms(ctx voidptr) {
+	mut st := unsafe { &Partition_app_state(ctx) }
+	mut inp := ports.XcoreCheckIn{}
+	if C.xcore_layout_ok() != 0 { // trust cross-core slots only once the satellite acks a matched build
+		mut sat_stress_a := u32(0)
+		mut sat_stress_b := u32(0)
+		C.xcore_poll(1, &sat_stress_a, &sat_stress_b) // xioc reader; xcore_owner.c holds last-good
+		inp.sat_stress.k = u32(sat_stress_a)
+		inp.sat_stress.chk = u32(sat_stress_b)
+	}
+	mut outp := ports.XcoreCheckOut{}
+	st.xcore_check.on_1ms(inp, mut outp)
+	xdown_pub_own_beat(outp.own_beat)
+}
+
 fn C.board_now_us() u64 // bare-metal monotonic µs (DWT cycle counter)
 fn C._tx_thread_sleep(u32) u32
 fn C._tx_initialize_kernel_enter()
@@ -58,6 +75,62 @@ fn C.trace_bind_thread(voidptr)
 fn C.trace_fb(u32, u64, u32)
 fn C.shell_ps(&u8, int) int
 fn C.shell_bmc(&u8, int) int
+fn C.xcore_poll(int, &u32, &u32) int // xioc reader (xcore_owner.c): 1 = fresh value
+fn C.xcore_layout_ok() int // layout-id handshake: 0 = satellite absent or a DIFFERENT build
+fn C.xcore_owner_begin() // owner->satellite window: retract the ack, new boot nonce
+fn C.xcore_owner_commit() // publish the ack: the satellite may read the down channels
+fn C.xcore_ow_init(u32, u32) // one down channel (window offset, lanes), seeded per boot
+fn C.xcore_opub_n(u32, &u32) // down channel writer (window offset, &lanes[0])
+fn C.xcore_owner_nonce() u32 // this boot's identity: the lifecycle's boot (xcore_owner.c)
+fn C.xcore_life_pub(&u32) // the lifecycle command to every satellite (ecu.Command.lanes)
+fn C.xcore_life_ack_read(int, &u32) int // a satellite's acknowledgement: {rd_seq, lanes[3]}, 1 = newer
+
+// OwnBeat -> the satellite (owner->satellite channel, xcore_gen.h XCORE_OW_OWN_BEAT_OFF)
+fn xdown_pub_own_beat(v sig.OwnBeat) {
+	mut l := [4]u32{}
+	l[0] = v.seq
+	l[1] = v.chk
+	l[2] = v.up_reads
+	l[3] = v.up_bad
+	C.xcore_opub_n(u32(0), &l[0])
+}
+
+// life_core_up: every FB thread of this core has done its init (gen_life.v)
+fn life_core_up() bool {
+	return g_life_up_app
+}
+
+// life_publish: the current command into the satellites' cell
+fn life_publish() {
+	l := g_life.cmd.lanes()
+	C.xcore_life_pub(&l[0])
+}
+
+// life_step: one pass of the ECU manager — each core's acknowledgement, then the next command.
+// This core acknowledges once all its FB threads have done their init; the demand keeps the ECU
+// in Run (prepare-sleep and shutdown are driven by the generated main loop, ROADMAP step 3).
+fn life_step(now u64) {
+	if life_core_up() && g_life_self.take(g_life.cmd) {
+		g_life.ack(g_life_self.ack(), now)
+	}
+	if C.xcore_life_ack_read(1, &g_life_ack[1][0]) == 1 {
+		if a := ecu.ack_of(1, [g_life_ack[1][1], g_life_ack[1][2], g_life_ack[1][3]]!) {
+			g_life.ack(a, now)
+		}
+	}
+	seq := g_life.cmd.seq
+	g_life.step(ecu.Demand{ init_done: true, app_busy: true }, now)
+	if g_life.cmd.seq != seq {
+		life_publish()
+	}
+}
+fn C.xcore_clocks_ready() // release the parked satellite: final HCLK + HSEM en + XCORE_CLK_MAGIC (xcore.h)
+fn C.xcore_trace_req(u32) // post arm(1)/snapshot(2) to the satellite (xcore.h dtrace cell)
+fn C.xcore_trace_ready() int
+fn C.xcore_trace_count() u32
+fn C.xcore_trace_buf() &u8
+fn C.xcore_trace_offset(&i32, &u32) int // satellite clock - ours, + its error bound
+fn C.xcore_load_get(int) u16 // a satellite core's per-mille load (xcore.h; weak 0)
 
 fn shell_ps_cmd(_ &u8, _ int, _ u64, mut rsp shell.Rsp) {
 	n := C.shell_ps(&rsp.buf[0], 520)
@@ -100,6 +173,8 @@ fn shell_stat_cmd(_ &u8, _ int, _ u64, mut rsp shell.Rsp) {
 	stat_vals(mut rsp, g_sched_app.stat(1))
 	rsp.write_padded('Heartbeat.on_100ms', 20)
 	stat_vals(mut rsp, g_sched_app.stat(2))
+	rsp.write_padded('XcoreCheck.on_1ms', 20)
+	stat_vals(mut rsp, g_sched_app.stat(3))
 }
 
 fn trace_clock() u64 {
@@ -137,14 +212,20 @@ __global (
 	g_diag_req [520]u8 // its request buffer: [isotp] max_message
 	g_diag_resp [520]u8 // its response buffer
 	g_crx CommRx_state // the comm thread's receive state (bss)
+	g_xcore_trace_ring [257]trace.Record // the satellite core's imported dump window (+1 = its offset record)
 	g_comm_tcb   [32]u64  // the bus-owning comm thread
 	g_comm_stack [8192]u8
 	g_comm_rx  can.Frame
+	g_life_self ecu.Participant // this core's own part in the lifecycle
+	g_life_ack [2][4]u32 // per satellite core: the acknowledgement reader {rd_seq, lanes}
+	g_life_up_app bool // thread app has done its init (life_up_line)
 )
 @[export: 'g_rx_count']
 __global g_rx_count u32
 @[export: 'g_rx_last']
 __global g_rx_last u32
+@[export: 'g_life']
+__global g_life ecu.Coordinator
 @[export: 'g_trace_ring']
 __global g_trace_ring [256]trace.Record
 
@@ -155,8 +236,10 @@ pub fn run() {
 	sched.every(100000, handler_app_governor_on_100ms, st)
 	sched.every(1000, handler_app_load_on_1ms, st)
 	sched.every(100000, handler_app_heartbeat_on_100ms, st)
+	sched.every(1000, handler_app_xcore_check_on_1ms, st)
 	tick_us := u64(1000)
 	sched.set_trace_hook(trace_fb_hook, unsafe { nil })
+	g_life_up_app = true // this thread's init is done: the core's startup waits for it (gen_life.v)
 	for {
 		t0 := C.board_now_us()
 		sched.run_profiled(trace_clock)
@@ -186,7 +269,7 @@ fn comm_thread_entry(_ u32) {
 	mut detail_due := false // LoadDetail owed until the FIFO accepts it
 	g_tm.init(u32(0x7ed), u32(0x7ee), 0, true, // in place: no module-sized stack copy
 		trace.new_buffer(&g_trace_ring[0], 256, .ring, 0))
-	g_tm.set_ident(u32(0x4f629c69), 3) // op_ident: the manifest this image was generated with
+	g_tm.set_ident(u32(0xde63dd2c), 7) // op_ident: the manifest this image was generated with
 	mut trace_txf := can.Frame{}
 	g_sh.init(u32(0x7f1)) // in place: no module-sized stack copies
 	g_sh.register('ps', 'threads: prio, state, stack high-water', shell_ps_cmd)
@@ -243,11 +326,29 @@ fn comm_thread_entry(_ u32) {
 	g_diag.owner_resets = true // the comm thread restarts the MCU (diag_target_reset)
 	mut st := &g_crx
 	g_sh.register('stat', 'per-handler us: last, max, mean, count', shell_stat_cmd)
+	// cross-core signals (gen_xcore): last tx time + latest polled value per signal
+	mut xcore_sat_count_last := u64(0)
+	mut xcore_sat_count_have := false // a value has come from the satellite
+	mut xcore_sat_count_a := u32(0)
+	mut xcore_sat_count_b := u32(0)
+	mut xcore_xcore_bad_last := u64(0)
+	mut xcore_xcore_bad_have := false // a value has come from the satellite
+	mut xcore_xcore_bad_a := u32(0)
+	mut xcore_xcore_bad_b := u32(0)
+	mut xcore_txf := can.Frame{}
+	g_tm.set_remote(u8(1), &g_xcore_trace_ring[0], 257) // satellite blocks ride our dump link
+	mut xcore_trc_wait := false // a satellite snapshot was requested by op_dump
+	mut xcore_trc_off := i32(0) // satellite clock - ours, µs (measured by the ack round trip)
+	mut xcore_trc_bound := u32(0) // half round-trip: that measurement's uncertainty
+	mut tx_sat := com.TxSaturations{} // sent values com.encode_raw saturated (docs/communication.md)
 	mut rx := &g_comm_rx // bss: see the __global block
+	g_life.start(C.board_now_us()) // startup is timed from here: the kernel cleared the clock boot() saw
+	life_step(C.board_now_us())
 	for {
-		wait_ticks := if g_tm.is_dumping() || g_diag.link.busy() { u32(1) } else { u32(10) }
+		wait_ticks := if g_tm.is_dumping() || g_diag.link.busy() || g_life.waiting() { u32(1) } else { u32(10) }
 		C.comm_rx_wait(wait_ticks) // the CAN Rx ISR wakes us early on a new frame
 		C.core_load_tick() // the core's total load, every thread and ISR (trace_hooks.c)
+		life_step(C.board_now_us()) // the ECU manager (gen_life.v)
 		// pass: housekeep
 		g_diag.housekeep(C.board_now_us())
 		// pass: open
@@ -285,6 +386,14 @@ fn comm_thread_entry(_ u32) {
 				}
 				else {}
 			}
+			if rx.id == u32(0x7ec) && rx.len == 8 && !rx.ext && rx.data[6] & 0x02 != 0 {
+				match rx.data[0] {
+					1, 2, 4 { C.xcore_trace_req(1) } // arm/start/reset -> satellite arm
+					3 { C.xcore_trace_req(2) } // stop -> satellite freeze+snapshot
+					6 { xcore_trc_wait = true } // dump -> import the ack below
+					else {}
+				}
+			}
 		}
 		// pass: tick
 		t1 := C.board_now_us()
@@ -301,7 +410,8 @@ fn comm_thread_entry(_ u32) {
 			last_telem = t1
 			mut load := [8]u16{}
 			load[0] = u16(C.load_permille())
-			frame := telem.encode_cpuload(load, 1)
+			load[1] = C.xcore_load_get(1) // sat satellite (cross-core)
+			frame := telem.encode_cpuload(load, 2)
 			mut f := can.Frame{
 				id:  u32(0x7e0)
 				len: 8
@@ -333,6 +443,109 @@ fn comm_thread_entry(_ u32) {
 		for ch.tx_ready() && g_sh.produce(t1, mut shell_txf) {
 			ch.send(shell_txf)
 		}
+		// latch t3 EVERY tick: xcore_trace_ready() stamps t3 on the pass that first sees the
+		// ack. Gating it behind xcore_trc_wait meant a Stop acked at T got its t3 at the LATER
+		// dump press — a 50 ms gap biases the midpoint ~25 ms (codex #186). The call is two
+		// volatile reads when idle.
+		if C.xcore_trace_ready() != 0 && xcore_trc_wait {
+			// The exchange we just completed IS the clock measurement — take it BEFORE
+			// load_remote, which prepends it to the satellite block so the host can put
+			// both cores on one timeline (REQ-TRACE-011).
+			// bound past the u16 wire field (a debugger pause, a >131 ms round trip): OMIT the
+			// correlation — clamping would understate the error and make a bad alignment look
+			// trustworthy (codex #186). Unmeasured stays visibly unmeasured.
+			if C.xcore_trace_offset(&xcore_trc_off, &xcore_trc_bound) != 0 && xcore_trc_bound <= 0xffff {
+				g_tm.set_core_offset(xcore_trc_off, u16(xcore_trc_bound))
+			} else {
+				g_tm.clear_core_offset() // a REJECTED measurement must not ship the previous dump's offset (codex #207)
+			}
+			g_tm.load_remote(C.xcore_trace_buf(), C.xcore_trace_count())
+			xcore_trc_wait = false
+		}
+		if g_diag.server.tx_enabled() && t1 - xcore_sat_count_last >= u64(100000) && ch.tx_ready() { // REQ-COM-007
+			xcore_sat_count_last = t1
+			if C.xcore_layout_ok() != 0 && C.xcore_poll(0, &xcore_sat_count_a, &xcore_sat_count_b) != 0 {
+				xcore_sat_count_have = true
+			}
+			xcore_txf.id = u32(0x201)
+			xcore_txf.len = 8
+			xcore_txf.ext = false
+			// initial payload of sat_load_frame: every signal at its initial value (REQ-COM-011)
+			xcore_txf.data[0] = u8(0x00)
+			xcore_txf.data[1] = u8(0x00)
+			xcore_txf.data[2] = u8(0x00)
+			xcore_txf.data[3] = u8(0x00)
+			xcore_txf.data[4] = u8(0x00)
+			xcore_txf.data[5] = u8(0x00)
+			xcore_txf.data[6] = u8(0x00)
+			xcore_txf.data[7] = u8(0x00)
+			mut xcore_sat := u32(0)
+			if xcore_sat_count_have {
+				xcore_txf_raw0_x := (f64(xcore_sat_count_a) - 0.0) / 1.0
+				xcore_txf_raw0, xcore_txf_raw0_sat := com.encode_raw(xcore_txf_raw0_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
+				xcore_txf.data[0] = u8(xcore_txf_raw0)
+				xcore_txf.data[1] = u8(xcore_txf_raw0 >> 8)
+				xcore_txf.data[2] = u8(xcore_txf_raw0 >> 16)
+				xcore_txf.data[3] = u8(xcore_txf_raw0 >> 24)
+				if xcore_txf_raw0_sat {
+					xcore_sat++
+				}
+				xcore_txf_raw1_x := (f64(xcore_sat_count_b) - 0.0) / 1.0
+				xcore_txf_raw1, xcore_txf_raw1_sat := com.encode_raw(xcore_txf_raw1_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
+				xcore_txf.data[4] = u8(xcore_txf_raw1)
+				xcore_txf.data[5] = u8(xcore_txf_raw1 >> 8)
+				xcore_txf.data[6] = u8(xcore_txf_raw1 >> 16)
+				xcore_txf.data[7] = u8(xcore_txf_raw1 >> 24)
+				if xcore_txf_raw1_sat {
+					xcore_sat++
+				}
+			}
+			if ch.send(xcore_txf) {
+				tx_sat.add(xcore_sat)
+			}
+		}
+		if g_diag.server.tx_enabled() && t1 - xcore_xcore_bad_last >= u64(100000) && ch.tx_ready() { // REQ-COM-007
+			xcore_xcore_bad_last = t1
+			if C.xcore_layout_ok() != 0 && C.xcore_poll(2, &xcore_xcore_bad_a, &xcore_xcore_bad_b) != 0 {
+				xcore_xcore_bad_have = true
+			}
+			xcore_txf.id = u32(0x202)
+			xcore_txf.len = 8
+			xcore_txf.ext = false
+			// initial payload of xcore_frame: every signal at its initial value (REQ-COM-011)
+			xcore_txf.data[0] = u8(0x00)
+			xcore_txf.data[1] = u8(0x00)
+			xcore_txf.data[2] = u8(0x00)
+			xcore_txf.data[3] = u8(0x00)
+			xcore_txf.data[4] = u8(0x00)
+			xcore_txf.data[5] = u8(0x00)
+			xcore_txf.data[6] = u8(0x00)
+			xcore_txf.data[7] = u8(0x00)
+			mut xcore_sat := u32(0)
+			if xcore_xcore_bad_have {
+				xcore_txf_raw0_x := (f64(xcore_xcore_bad_a) - 0.0) / 1.0
+				xcore_txf_raw0, xcore_txf_raw0_sat := com.encode_raw(xcore_txf_raw0_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
+				xcore_txf.data[0] = u8(xcore_txf_raw0)
+				xcore_txf.data[1] = u8(xcore_txf_raw0 >> 8)
+				xcore_txf.data[2] = u8(xcore_txf_raw0 >> 16)
+				xcore_txf.data[3] = u8(xcore_txf_raw0 >> 24)
+				if xcore_txf_raw0_sat {
+					xcore_sat++
+				}
+				xcore_txf_raw1_x := (f64(xcore_xcore_bad_b) - 0.0) / 1.0
+				xcore_txf_raw1, xcore_txf_raw1_sat := com.encode_raw(xcore_txf_raw1_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
+				xcore_txf.data[4] = u8(xcore_txf_raw1)
+				xcore_txf.data[5] = u8(xcore_txf_raw1 >> 8)
+				xcore_txf.data[6] = u8(xcore_txf_raw1 >> 16)
+				xcore_txf.data[7] = u8(xcore_txf_raw1 >> 24)
+				if xcore_txf_raw1_sat {
+					xcore_sat++
+				}
+			}
+			if ch.send(xcore_txf) {
+				tx_sat.add(xcore_sat)
+			}
+		}
 	}
 }
 
@@ -350,5 +563,15 @@ fn tx_application_define(_ voidptr) {
 // tx_application_define above). main.v does the board bring-up then calls this —
 // referencing it also forces this module (incl. tx_application_define) to link.
 pub fn boot() {
+	C.xcore_owner_begin() // owner->satellite window: retract, then init, then publish
+	C.xcore_ow_init(u32(0), u32(4)) // OwnBeat
+	C.xcore_owner_commit()
+	g_life = ecu.new_coordinator(2, u64(1000000), C.xcore_owner_nonce(), 0)
+	g_life_self = ecu.Participant{
+		core: 0
+		boot: g_life.cmd.ident.boot
+	}
+	life_publish() // startup, before the release
+	C.xcore_clocks_ready()
 	C._tx_initialize_kernel_enter()
 }

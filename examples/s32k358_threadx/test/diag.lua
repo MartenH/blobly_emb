@@ -1,25 +1,47 @@
 -- @project s32k358_threadx.blobnet
--- examples/s32k358_threadx on the FRDM-A-S32K358, from its J15 bus: the CpuLoad cadence, the
--- diagnostic server (ecu.toml [isotp]: request 0x7C0, response 0x7C8) and the shell (in 0x7F0, out
--- 0x7F1, flow control 0x7F2). Bench only: bus_bench.sh runs it, with the board flashed and J15 on
+-- examples/s32k358_threadx on the FRDM-A-S32K358, from its J15 bus: the CpuLoad cadence, CM7_2's
+-- two signals (which CM7_0 sends), the diagnostic server (ecu.toml [isotp]: request 0x7C0, response
+-- 0x7C8) and the shell (in 0x7F0, out 0x7F1, flow control 0x7F2). Bench only: bus_bench.sh runs it, with the board flashed and J15 on
 -- BLOB_S32K358_CAN. The reset test is last: it restarts the image.
 -- No @verifies tag here: tools/trace would read one as a host test.
 
 local CH = "CAN"
 local CPU_LOAD = 0x7E0
+local SAT_LOAD = 0x201
+local XCORE = 0x202
 
 local function diag()
   return uds.open(CH, { tx = 0x7C0, rx = 0x7C8 })
 end
 
--- the next 11-bit CpuLoad frame within ms, or nil
-local function next_cpuload(ms)
+-- the next 11-bit frame of id within ms, or nil
+local function next_frame(id, ms)
   local deadline = now_ms() + ms
   while now_ms() < deadline do
     local f = bus.recv(CH, math.max(1, math.floor(deadline - now_ms())))
-    if f and f.id == CPU_LOAD and not f.ext then return f end
+    if f and f.id == id and not f.ext then return f end
   end
   return nil
+end
+
+local function next_cpuload(ms)
+  return next_frame(CPU_LOAD, ms)
+end
+
+-- XcoreFrame decoded, twice, a second apart: CM7_2's SatCheck judging CM7_0's OwnBeat every 1 ms,
+-- with both directions' bad reads in XcoreBad
+local function xcore_judged(what)
+  local a = next_frame(XCORE, 1000)
+  check.truthy(a ~= nil, "an XcoreFrame within 1 s " .. what)
+  local b = a
+  for _ = 1, 10 do
+    b = next_frame(XCORE, 1000)
+    check.truthy(b ~= nil, "XcoreFrame every 100 ms " .. what)
+  end
+  local sa, sb = decode(CH, a.id, a.data), decode(CH, b.id, b.data)
+  local dt = b.t_ms - a.t_ms
+  check.between(sb.XcoreSeen - sa.XcoreSeen, dt * 0.9, dt * 1.1, "CM7_2 judged CM7_0's OwnBeat once per ms " .. what)
+  check.equal(sb.XcoreBad, 0, "no torn read in either direction " .. what)
 end
 
 test("CpuLoad on 0x7E0 once a second", function()
@@ -35,6 +57,21 @@ test("CpuLoad on 0x7E0 once a second", function()
   end
   local s = decode(CH, last.id, last.data)
   check.between(s.Load_Core0, 1, 100, "core 0's load (the Load FB runs every 1 ms)")
+end)
+
+test("CM7_2's signals reach the bus, nothing torn between the cores", function()
+  while bus.recv(CH, 0) do end
+  local a = next_frame(SAT_LOAD, 1000)
+  check.truthy(a ~= nil, "a SatLoadFrame within 1 s")
+  local b = a
+  for _ = 1, 20 do
+    b = next_frame(SAT_LOAD, 1000)
+    check.truthy(b ~= nil, "SatLoadFrame every 100 ms")
+  end
+  local sa, sb = decode(CH, a.id, a.data), decode(CH, b.id, b.data)
+  local dt = b.t_ms - a.t_ms
+  check.between((sb.SatCount - sa.SatCount) * 10, dt * 0.9, dt * 1.1, "SatLoad on CM7_2 counts once per 10 ms")
+  xcore_judged("while running")
 end)
 
 test("UDS: tester present and the sessions", function()
@@ -73,11 +110,13 @@ test("shell answers over CAN", function()
   tp:close()
 end)
 
-test("UDS: 0x11 is answered, the image restarts and answers again", function()
+test("UDS: 0x11 is answered, both images restart and answer again", function()
   local d = diag()
   check.equal(tohex(d:raw(fromhex("11 01"))), "51 01")
   -- the frames stop while the chip resets and the clock comes up, then CpuLoad is back
   while bus.recv(CH, 0) do end
   check.truthy(next_cpuload(5000) ~= nil, "CpuLoad again within 5 s of the reset")
   diag():tester_present()
+  -- a functional reset stops CM7_2: CM7_0 started it again, and the cores joined
+  xcore_judged("after the reset")
 end)

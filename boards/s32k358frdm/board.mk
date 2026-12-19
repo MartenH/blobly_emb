@@ -1,5 +1,5 @@
 # boards/s32k358frdm — FRDM-A-S32K358, the CM7_0/CM7_1 lockstep pair at 240 MHz (FXOSC 16 MHz ->
-# PLL PHI0, plan D5), I-cache on, and CM7_2 beside it (below). Bare metal, and ThreadX on CM7_0;
+# PLL PHI0, plan D5), I-cache on, and CM7_2 beside it (below). Bare metal on CM7_0, ThreadX on both;
 # no io backend (board.c drives the two RGB LEDs itself, board_led_set in s32k358frdm.h). CAN is
 # FlexCAN0 on J15 (driver/can/can_flexcan.c, CAN_DEFS below).
 #
@@ -69,8 +69,15 @@ BOARD_INCS     = -I$(BOARD_DIR) -I$(BOARD_COMMON) -include $(BOARD_COMMON)/board
 # is SRAM_2 (xcore.h), in neither image's linker script.
 MCU_SAT            = $(MCU)
 BOARD_DEFS_SAT     = $(BOARD_DEFS) -DBOARD_SATELLITE
-BOARD_BSP_SAT_BARE = $(BOARD_DIR)/reset.S $(BOARD_COMMON)/startup.c $(BOARD_DIR)/board.c
-BOARD_LD_SAT_BARE  = $(BOARD_DIR)/bare_cm7_2.ld
+# a ThreadX image on CM7_2: BOARD_BSP_THREADX less the IVT and the diagnostic seam, which are
+# CM7_0's image's
+BOARD_BSP_SAT_THREADX = $(BOARD_DIR)/reset.S $(BOARD_COMMON)/crt0.S $(BOARD_DIR)/vectors_s32k358.S \
+                        $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/weak_irq.c $(BOARD_DIR)/board.c
+BOARD_LD_SAT_THREADX  = $(BOARD_DIR)/threadx_cm7_2.ld
+# the two halves of the shared window (boards/common, over xcore.h's map): the owner image links
+# BOARD_XCORE_OWNER, with this board's release of CM7_2, the satellite image BOARD_XCORE_SAT
+BOARD_XCORE_OWNER     = $(BOARD_COMMON)/xcore_owner.c $(BOARD_DIR)/xcore_release.c
+BOARD_XCORE_SAT       = $(BOARD_COMMON)/xcore_sat.c
 
 # scripts/jlink.sh: the device it connects as (CM7_0, the core that boots; CM7_2 is attached to as
 # JLINK_DEVICE_SAT), and the flash range an image may load into

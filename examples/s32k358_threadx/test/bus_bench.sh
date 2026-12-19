@@ -1,6 +1,6 @@
 #!/bin/sh
-# examples/s32k358_threadx's bus checks through blobly_net: the CpuLoad cadence, the diagnostic
-# server, the shell and the reset a tester asks for (diag.lua), then the trace tool (blobly_net's
+# examples/s32k358_threadx's bus checks through blobly_net: the CpuLoad cadence, CM7_2's signals,
+# the diagnostic server, the shell and the reset a tester asks for (diag.lua), then the trace tool (blobly_net's
 # cmd/trace_dump, the Trace Chart's headless twin) asking op_ident and dumping the ring. Needs the
 # image running (../bench_test.sh --flash, without LOOPBACK), J15 wired to a CAN adapter blobly_net
 # opens and terminated, the adapter named by BLOB_S32K358_CAN (an interface without a rate:
@@ -55,6 +55,6 @@ n=$(printf '%s\n' "$out" | sed -n 's/^total timeline records: \([0-9]*\)$/\1/p')
 	|| { echo "  FAIL: the dump read no records"; rc=1; }
 printf '%s\n' "$out" | grep -q '^(!) ' \
 	&& { echo "  FAIL: the dump contradicts the manifest (the (!) lines above)"; rc=1; } || :
-[ $rc = 0 ] && echo "PASS: s32k358_threadx on the bus — CpuLoad, the diagnostic server, the shell, a tester's reset and the trace tool" \
+[ $rc = 0 ] && echo "PASS: s32k358_threadx on the bus — CpuLoad, CM7_2's signals, the diagnostic server, the shell, a tester's reset and the trace tool" \
 	|| echo "FAILED"
 exit $rc

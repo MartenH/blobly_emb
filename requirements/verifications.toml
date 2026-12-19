@@ -1151,3 +1151,24 @@ context = "s32k358/bare-metal"
 command = "sh -c 'if [ -z \"$BLOB_HWTEST\" ] || [ -z \"$BLOB_S32K358_SHORT\" ]; then exit 2; fi; examples/s32k358_can/bench_test.sh --flash && exec examples/s32k358_can/test/can_bench.sh --busoff'"
 skip_exit = 2 # exit 2 = disabled/no short at hand/no board -> pending; 1 = a real hardware FAIL
 verifies = ["REQ-CAN-DRV-009"]
+
+# The S32K358's two cores (port PR 5): examples/s32k358_threadx (CM7_0, the owner) with
+# examples/s32k358_cm7_2_app (CM7_2, the satellite), both generated from one ecu.toml, on the
+# cross-core channels of boards/common (xioc: plain stores and sequence stamps, no exclusive on a
+# part that has none). Each core publishes a pair of values that must agree and the other counts
+# every read where they do not (app/xcore_fbs.v); examples/s32k358_threadx/bench_test.sh reads the
+# tallies over SWD, with the layout handshake, the lifecycle command acknowledged by CM7_2 under the
+# boot's owner nonce, and both again after each reset. Run 2026-12-18, LOOPBACK=1 WINDOW_S=600
+# RESETS=3: 600,459 reads of the 4-word OwnBeat channel on CM7_2 and 300,219 values of the SatStress
+# pair on CM7_0, 0 torn and 0 out of order; SatCount, an FB's signal, 100 a second; three functional
+# resets and a debugger's, each rejoined under a new nonce. The lifecycle items stay off `verifies`
+# as the H755's do (REQ-ECU-016 and REQ-ECU-017 are verified by their host tests); `make hwtest`
+# runs the script. The bus was not wired, so no tester has read the two frames CM7_0 sends for
+# CM7_2 (test/bus_bench.sh).
+[[review]]
+id = "s32k358-xioc"
+method = "review"
+context = "s32k358/dual-core"
+verifies = ["REQ-INV-002"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
+date = "2026-12-18"

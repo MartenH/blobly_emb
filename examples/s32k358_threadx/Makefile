@@ -1,5 +1,7 @@
-# FRDM-A-S32K358 ThreadX image — GENERATED from ecu.toml (S32K358 port, PR 4): one FB thread, the
-# comm thread on FlexCAN0, CpuLoad telemetry, the trace recorder, the shell and a diagnostic server.
+# FRDM-A-S32K358 ThreadX node, CM7_0's image — GENERATED from ecu.toml: one FB thread, the comm
+# thread on FlexCAN0, CpuLoad telemetry, the trace recorder, the shell and a diagnostic server.
+# The node's other image, CM7_2's, is ../s32k358_cm7_2_app, which this ecu.toml's loom2v run also
+# generates; this image starts that core, so `make flash` loads both.
 # Pipeline: loom2v (ecu.toml + [target] threadx -> gen/ports/sig) -> V -freestanding -> C ->
 # arm-none-eabi-gcc links it with the board's ThreadX bring-up (boards/s32k358frdm: reset.S, the
 # IVT, the vector table, threadx.ld), the glue loom2v lists (gen/loom_build.mk), the CAN backend
@@ -109,13 +111,17 @@ $(BUILD)/app.elf: $(BUILD)/app.c $(BSP) $(REPO)/driver/can/can_backend.c $(TX_A)
 $(BUILD):
 	mkdir -p $(BUILD)
 
-# Through scripts/jlink.sh only: it loads an ELF whose every segment lies in the board's flash range
-# (never UTEST's OTP) on a chip it has read as an S32K358, and reads the log rather than trusting
-# JLinkExe's exit status. BLOB_S32K358_SERIAL names the probe.
+# Through scripts/jlink.sh only: it loads ELFs whose every segment lies in the board's flash range
+# (never UTEST's OTP) on a chip it has read as an S32K358, both in one CM7_0 session, and reads the
+# log rather than trusting JLinkExe's exit status. BLOB_S32K358_SERIAL names the probe. Both
+# images, from one generator run: the layout handshake refuses a pair that is not.
+SAT = ../s32k358_cm7_2_app
 flash: $(BUILD)/app.elf
-	$(JLINK) flash $(BUILD)/app.elf
+	$(MAKE) -C $(SAT)
+	$(JLINK) flash $(BUILD)/app.elf $(SAT)/build/app.elf
 
 # a GDB server for CM7_0 on localhost:2331 (SEGGER's default port); `make gdb` attaches to it
+# (CM7_2's: make -C $(SAT) gdbserver)
 gdbserver:
 	$(JLINK) gdbserver
 

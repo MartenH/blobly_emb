@@ -1,31 +1,48 @@
 #!/usr/bin/env bash
-# On-target test for examples/s32k358_threadx on the FRDM-A-S32K358: the generated ThreadX image on
-# CM7_0, over SWD through scripts/jlink.sh. It flashes the image and reads it while it runs, from
-# sessions that attach without halting the core (jlink.sh says how), but for the reset item, which
-# is about the image resetting the chip:
+# On-target test for examples/s32k358_threadx and examples/s32k358_cm7_2_app on the FRDM-A-S32K358:
+# the generated ThreadX node on CM7_0 and CM7_2, over SWD through scripts/jlink.sh. It flashes both
+# images and reads them while they run, from sessions on CM7_0's access port that attach without
+# halting a core (jlink.sh says how; CM7_2's memory and the shared window are read through the
+# same port), but for the reset item, which is about the image resetting the chip:
 #
 #   1. a sound boot: the chip reads part 358 (else SKIP), board_clock_init reached the PLL
 #      (g_cpu_mhz 240, g_clock_fault 0, g_core_khz 240000 within 1%), board_timebase_init put STM_0
-#      on the crystal and board_can_clock_pins_init completed (g_can_fault 0)
-#   2. the kernel runs: the three threads the trace manifest names exist, the core is neither
-#      halted nor locked up, and the ThreadX tick advances 1000 a second against host time (within
-#      2% over WINDOW_S seconds; the attach latency of the two reads is what the allowance is for)
-#   3. the recorder runs: records are pushed (g_head advances) and the core's load is measured
-#      (g_load_bp), which only the kernel's execution-change hooks on the trace clock (STM_0) give
+#      on the crystal, board_can_clock_pins_init completed (g_can_fault 0), and CM7_0 started
+#      CM7_2 (g_core2_fault 0), which took the time base as it runs and measures the same clock
+#   2. the kernels run: on each core the threads the trace manifest names for it exist and the
+#      ThreadX tick advances 1000 a second against host time (within 2% over WINDOW_S seconds; the
+#      attach latency of the two reads is what the allowance is for); CM7_0 is neither halted nor
+#      locked up
+#   3. the recorders run: each core pushes records (its g_head advances) and the load is measured:
+#      CM7_0's (g_load_bp), which only the kernel's execution-change hooks on the trace clock
+#      (STM_0) give, and CM7_2's, as it publishes it to CM7_0 (the load slot of the shared window)
 #   4. FlexCAN0's Rx interrupt is armed: line 110 enabled in the NVIC, the enhanced FIFO's
 #      data-available interrupt enabled whenever the comm thread waits
 #   5. with LOOPBACK=1 (the image built to hear its own frames inside the chip, for a bench with
-#      nothing wired to J15): no error counted (ECR 0), the two CpuLoad frames a second each wake
-#      the comm thread through the interrupt (g_comm_can_irqs, 2 a second, 2 either way for the
-#      ends of the window), and the comm thread empties the FIFO. Without it ECR is printed, not
-#      judged: it says whether anything acknowledges on J15
-#   6. the image's own reset (diag_sys_reset, what a tester's 0x11 ends in) restarts the chip and
-#      the image returns, RESETS times in a row: the boot snapshot names a software functional
+#      nothing wired to J15): no error counted (ECR 0), the 22 frames a second the node sends (the
+#      two CpuLoad frames once a second, SatLoadFrame and XcoreFrame ten times each) wake the comm
+#      thread through the interrupt (g_comm_can_irqs: 22 a second, down to a tenth fewer where two
+#      frames sent together share a wake, 2 either way for the ends of the window), and the comm
+#      thread empties the FIFO. Without it ECR is printed, not judged: it says whether anything
+#      acknowledges on J15
+#   6. the two cores, read out of the shared window (boards/s32k358frdm/xcore.h; the channel
+#      formats are boards/common/xioc.h's):
+#      - the layout handshake completed for this build: CM7_2 acknowledged CM7_0's request with the
+#        generated layout id (gen/xcore_gen.h)
+#      - the lifecycle crosses: CM7_2 acknowledged the manager's newest command, under this boot's
+#        identity
+#      - an FB's signal crosses: SatCount (CM7_2's SatLoad, 100 a second) advances
+#      - neither direction tears, over WINDOW_S seconds: XcoreBad.bad stays 0 while its seen follows
+#        CM7_0's OwnBeat, and OwnBeat's up_bad stays 0 while its up_reads follows CM7_2's SatStress
+#        (app/xcore_fbs.v says what each counts)
+#   7. the image's own reset (diag_sys_reset, what a tester's 0x11 ends in) restarts the chip and
+#      both images return, RESETS times in a row: the boot snapshot names a software functional
 #      reset (MC_RGM FES SW_FUNC, DES 0), counted once (FREC 1 at boot), and the count is cleared
-#      again by the boot (FREC 0 live), so repeated resets do not escalate. Run through a GDB
-#      server, which sets the PC to diag_sys_reset and lets the core go (needs gdb-multiarch and
-#      JLinkGDBServerCLExe; without them the item is not run, and said so)
-#   7. after jlink.sh reset the image starts again
+#      again by the boot (FREC 0 live), so repeated resets do not escalate; CM7_0 has started CM7_2
+#      again, which ticks, has acknowledged the new boot's layout request, and no value was torn.
+#      Run through a GDB server, which sets the PC to diag_sys_reset and lets the core go (needs
+#      gdb-multiarch and JLinkGDBServerCLExe; without them the item is not run, and said so)
+#   8. after jlink.sh reset both images start again
 #
 # What needs the bus (0x10, 0x22, 0x3E, 0x11 from a tester, the shell, the trace tool) is
 # test/bus_bench.sh's.
@@ -45,7 +62,10 @@ cd "$(dirname "$0")" || exit 1
 REPO=../..
 JLINK=$REPO/scripts/jlink.sh
 ELF=build/app.elf
+SAT_DIR=../s32k358_cm7_2_app
+SAT_ELF=$SAT_DIR/build/app.elf
 MAN=gen/trace-manifest.csv
+XGEN=gen/xcore_gen.h
 LOOPBACK=${LOOPBACK:-0}
 WINDOW_S=${WINDOW_S:-20}
 RESETS=${RESETS:-3}
@@ -112,16 +132,21 @@ PART=$(awk '$1 == "MIDR1" { print $4 }' <<<"$ID")
 [ "$PART" = 358 ] || { echo "SKIP: the chip on J-Link $SERIAL is part ${PART:-?}, not an S32K358 — on-target test not run"; exit 2; }
 echo "S32K358 on J-Link $SERIAL: $(tr '\n' ' ' <<<"$ID")"
 
-echo "building + flashing s32k358_threadx$([ "$LOOPBACK" = 1 ] && echo ' (LOOPBACK=1)') ..."
+echo "building + flashing s32k358_threadx$([ "$LOOPBACK" = 1 ] && echo ' (LOOPBACK=1)') and s32k358_cm7_2_app ..."
 make LOOPBACK="$LOOPBACK" all >"$TMP/build.log" 2>&1 || { echo "FAIL: build error:"; tail -15 "$TMP/build.log"; exit 1; }
+make -C "$SAT_DIR" all >"$TMP/build.log" 2>&1 || { echo "FAIL: build error (s32k358_cm7_2_app):"; tail -15 "$TMP/build.log"; exit 1; }
 
 # the 4-byte globals read, their addresses from the ELF about to be flashed
 SYMS=(g_cpu_mhz g_clock_fault g_clock_fault_reg g_core_khz g_timebase_src g_timebase_fault g_can_fault
   g_can_fault_reg g_boot_des g_boot_fes g_boot_frec _tx_timer_system_clock _tx_thread_created_count
-  g_head g_load_bp g_comm_can_irqs diag_sys_reset)
+  g_head g_load_bp g_comm_can_irqs diag_sys_reset g_core2_fault g_core2_fault_reg)
 declare -A ADDR
 while read -r a s _ n; do ADDR[$n]=$((16#$a)); done < <(arm-none-eabi-nm -S "$ELF" | awk 'NF == 4')
 for n in "${SYMS[@]}"; do [ -n "${ADDR[$n]:-}" ] || infra "no symbol $n (with a size) in $ELF"; done
+# CM7_2's, under sat:<symbol>
+SAT_SYMS=(g_core_khz g_timebase_fault _tx_timer_system_clock _tx_thread_created_count g_head)
+while read -r a s _ n; do ADDR[sat:$n]=$((16#$a)); done < <(arm-none-eabi-nm -S "$SAT_ELF" | awk 'NF == 4')
+for n in "${SAT_SYMS[@]}"; do [ -n "${ADDR[sat:$n]:-}" ] || infra "no symbol $n (with a size) in $SAT_ELF"; done
 # reg <addr>: one word, one session
 reg() { jl mem "$(hex "$1")" 1 | awk '{ print $2 }'; }
 # rd <var> <sym> [<var> <sym> ...]: globals read now, each into its variable. Not a $(...): a
@@ -144,8 +169,96 @@ timed() {
   TT[$1]=$(((t0 + t1) / 2))
 }
 
-jl flash "$ELF" >/dev/null || { echo "FAIL: jlink.sh flash failed"; exit 1; }
-ok "jlink.sh flash returned 0 with a clean log; the image was reset into"
+# --- the shared window (boards/s32k358frdm/xcore.h), read as boards/common/xioc.h lays it out -----
+xdef() { awk -v k="$1" '$1 == "#define" && $2 == k { print $3; exit }' "$2" | tr -d 'u'; }
+XBASE=$(xdef XCORE_BASE "$REPO/boards/s32k358frdm/xcore.h")
+LAYOUT_ID=$(xdef XCORE_LAYOUT_ID "$XGEN")
+OWN_BEAT_OFF=$(xdef XCORE_OW_OWN_BEAT_OFF "$XGEN")
+[ -n "$XBASE" ] && [ -n "$LAYOUT_ID" ] && [ -n "$OWN_BEAT_OFF" ] || infra "XCORE_BASE, XCORE_LAYOUT_ID or XCORE_OW_OWN_BEAT_OFF not read"
+X_LAYOUT_REQ=$((XBASE + 0x10)) X_LAYOUT_ACK=$((XBASE + 0x14)) X_PAIRS=$((XBASE + 0x20))
+X_LOAD=$((XBASE + 0xC10)) X_LIFE_ACK=$((XBASE + 0xC40))
+X_OW_NONCE=$((XBASE + 0xF004)) X_LIFE_CMD=$((XBASE + 0xF020)) X_OWN_BEAT=$((XBASE + 0xF0A0 + OWN_BEAT_OFF))
+# slot <signal>: its pair channel, from the manifest's duo signals
+slot() { awk -F, -v k="$1" '/^# duo signals/ { on = 1; next } /^#/ { on = 0 } on && $1 == k { print $2; exit }' "$MAN"; }
+S_COUNT=$(slot SatCount) S_BAD=$(slot XcoreBad)
+[[ $S_COUNT =~ ^[0-9]+$ ]] && [[ $S_BAD =~ ^[0-9]+$ ]] || infra "SatCount or XcoreBad has no pair slot in $MAN"
+# words <addr> <n>: n words, one session, into W
+words() {
+  mapfile -t W < <(jl mem "$(hex "$1")" "$2" | awk '{ print $2 }')
+  [ "${#W[@]}" = "$2" ] || infra "the SWD read of $2 words at $(hex "$1") failed"
+}
+# pair <slot>: the newest whole value of a pair channel (xioc_t: four slots of {seq, a, b, pad},
+# then latest, which this read takes last) into PA and PB; 1 when nothing was published yet
+pair() {
+  local i n s
+  for i in 1 2 3 4 5; do
+    words $((X_PAIRS + $1 * 96)) 17
+    n=$((W[16]))
+    [ $n != 0 ] || return 1
+    s=$((n % 4 * 4))
+    if [ $((W[s])) = $n ]; then
+      PA=$((W[s + 1])) PB=$((W[s + 2]))
+      return 0
+    fi
+  done
+  infra "pair channel $1: no whole value in five reads"
+}
+# wide <addr> <words>: the newest value of a wide channel (xioc_n_t: latest, wseq, words, five pad
+# words, then four slots of {seq, the lanes}) into L; 1 when nothing was published yet. A read
+# across a publish can mix two values' lanes, which the caller rules out where it matters.
+wide() {
+  local i n s
+  for i in 1 2 3 4 5; do
+    words "$1" $((8 + 4 * (1 + $2)))
+    n=$((W[0]))
+    [ $n != 0 ] || return 1
+    [ $((W[2])) = "$2" ] || infra "the wide channel at $(hex "$1") holds $((W[2])) words, want $2"
+    s=$((8 + n % 4 * (1 + $2)))
+    if [ $((W[s])) = $n ]; then
+      L=("${W[@]:s+1:$2}")
+      return 0
+    fi
+  done
+  infra "wide channel at $(hex "$1"): no whole value in five reads"
+}
+# own_beat: OwnBeat's lanes, one publish's (chk binds the other three: app/xcore_fbs.v own_chk),
+# into SEQ, UP_READS and UP_BAD
+own_beat() {
+  local i
+  for i in 1 2 3 4 5; do
+    if wide $X_OWN_BEAT 4 && [ $((L[1])) = $((~(L[0] ^ (L[2] * 0x9E3779B1) ^ (L[3] * 0x85EBCA6B)) & 0xFFFFFFFF)) ]; then
+      SEQ=$((L[0])) UP_READS=$((L[2])) UP_BAD=$((L[3]))
+      return 0
+    fi
+  done
+  return 1
+}
+# cores_joined: CM7_2 runs under this boot of CM7_0 and for this build — started, ticking, its
+# acknowledgement of the layout request the one this build's id gives. Its words in JOIN.
+cores_joined() {
+  local c2 t1 t2 req ack want
+  rd c2 g_core2_fault t1 sat:_tx_timer_system_clock
+  sleep 0.5
+  rd t2 sat:_tx_timer_system_clock
+  req=$(reg $X_LAYOUT_REQ) && ack=$(reg $X_LAYOUT_ACK) || infra "the SWD read of the layout cells failed"
+  want=$(((req ^ LAYOUT_ID) & 0xFFFFFFFF))
+  [ $want != 0 ] || want=$((0x4C594F31)) # xcore.h xcore_ow_ack
+  JOIN="g_core2_fault $c2, CM7_2's tick $t1 then $t2, layout request $(hex "$req") acknowledged $(hex "$ack") (want $(hex $want))"
+  [ "$c2" = 0 ] && [ "$t2" -gt "$t1" ] && [ $((ack)) = $want ]
+}
+# judged_clean: CM7_2's SatCheck is judging CM7_0's values now (XcoreBad.seen advances) and
+# neither direction has counted a bad read; the text in JUDGE
+judged_clean() {
+  local s0=-1
+  pair "$S_BAD" && s0=$PB
+  sleep 0.3
+  pair "$S_BAD" || { JUDGE="XcoreBad not published"; return 1; }
+  JUDGE="XcoreBad.bad $PA, judged $s0 then $PB"
+  [ "$s0" -ge 0 ] && [ "$PB" -gt "$s0" ] && [ "$PA" = 0 ]
+}
+
+jl flash "$ELF" "$SAT_ELF" >/dev/null || { echo "FAIL: jlink.sh flash failed"; exit 1; }
+ok "jlink.sh flash returned 0 with a clean log; the images were reset into"
 sleep 2
 
 # --- 1. the boot ------------------------------------------------------------------------------------
@@ -163,16 +276,27 @@ rd CANF g_can_fault CANFREG g_can_fault_reg BDES g_boot_des BFES g_boot_fes BFRE
 [ "$CANF" = 0 ] && ok "board_can_clock_pins_init completed: g_can_fault 0" \
   || fail "g_can_fault $CANF (board.c CAN_FAULT_*), g_can_fault_reg $(hex "$CANFREG")"
 note "reset that started this boot: DES $(hex "$BDES"), FES $(hex "$BFES"), FREC $BFREC"
+rd C2F g_core2_fault C2REG g_core2_fault_reg KHZ2 sat:g_core_khz TF2 sat:g_timebase_fault
+[ "$C2F" = 0 ] && ok "CM7_0 started CM7_2: g_core2_fault 0" \
+  || fail "g_core2_fault $C2F (board.c CORE2_FAULT_*), g_core2_fault_reg $(hex "$C2REG")"
+[ "$TF2" = 0 ] && [ "$KHZ2" -ge 237600 ] && [ "$KHZ2" -le 242400 ] \
+  && ok "CM7_2 took the time base as it runs and measures its core at $KHZ2 kHz against it" \
+  || fail "CM7_2: g_timebase_fault $TF2, g_core_khz $KHZ2 (want 0 and 240000 within 1%)"
 
 # --- 2/3/5. the kernel, the trace hooks and the Rx interrupt over one window ------------------------
 echo "--- the kernel and the trace hooks (items 2, 3)"
-NTHR=$(awk -F, '$1 == "thread" { n++ } END { print n + 0 }' "$MAN")
-rd MADE _tx_thread_created_count
-[ "$MADE" = "$NTHR" ] && ok "$MADE threads exist, the $NTHR $MAN names" \
-  || fail "_tx_thread_created_count $MADE, and $MAN names $NTHR threads"
+NTHR=$(awk -F, '$1 == "thread" && $4 == 0 { n++ } END { print n + 0 }' "$MAN")
+NTHR2=$(awk -F, '$1 == "thread" && $4 == 1 { n++ } END { print n + 0 }' "$MAN")
+rd MADE _tx_thread_created_count MADE2 sat:_tx_thread_created_count
+[ "$MADE" = "$NTHR" ] && [ "$MADE2" = "$NTHR2" ] && ok "$MADE threads exist on CM7_0 and $MADE2 on CM7_2, the ones $MAN names for each" \
+  || fail "_tx_thread_created_count $MADE on CM7_0 and $MADE2 on CM7_2, and $MAN names $NTHR and $NTHR2"
 timed irqA g_comm_can_irqs
 timed tickA _tx_timer_system_clock
-rd HEAD_A g_head
+timed tick2A sat:_tx_timer_system_clock
+rd HEAD_A g_head HEAD2_A sat:g_head
+pair "$S_COUNT" && COUNT_A=$PA || COUNT_A=0
+pair "$S_BAD" && SEEN_A=$PB || SEEN_A=0
+own_beat && UPR_A=$UP_READS || UPR_A=0
 STOPPED=0
 END=$((TT[tickA] + WINDOW_S * 1000000))
 while [ "$(mono_us)" -lt $END ]; do
@@ -182,19 +306,34 @@ while [ "$(mono_us)" -lt $END ]; do
 done
 timed irqB g_comm_can_irqs
 timed tickB _tx_timer_system_clock
-rd HEAD_B g_head
-[ "$STOPPED" = 0 ] && ok "the core ran through the window: DHCSR never showed S_HALT or S_LOCKUP" \
-  || fail "DHCSR $(hex "$STOPPED"): the core was halted or locked up"
-DTICK=$((TV[tickB] - TV[tickA])) DT=$((TT[tickB] - TT[tickA]))
-RATE=$(awk -v n=$DTICK -v us=$DT 'BEGIN { printf "%.1f", n * 1e6 / us }')
-awk -v r="$RATE" 'BEGIN { exit !(r >= 980 && r <= 1020) }' \
-  && ok "the ThreadX tick advanced $DTICK in $(awk -v us=$DT 'BEGIN { printf "%.1f", us / 1e6 }') s of host time: $RATE a second" \
-  || fail "the ThreadX tick advanced $DTICK in $((DT / 1000)) ms of host time: $RATE a second, want 1000 within 2%"
-[ $((HEAD_B)) -gt $((HEAD_A)) ] && ok "the trace ring records: g_head $HEAD_A to $HEAD_B" \
-  || fail "g_head $HEAD_A, then $HEAD_B: no record was pushed in the window"
+timed tick2B sat:_tx_timer_system_clock
+rd HEAD_B g_head HEAD2_B sat:g_head
+pair "$S_COUNT" && COUNT_B=$PA || COUNT_B=0
+pair "$S_BAD" && BAD_B=$PA SEEN_B=$PB || BAD_B=-1 SEEN_B=0
+own_beat && UPR_B=$UP_READS UPBAD_B=$UP_BAD || UPR_B=0 UPBAD_B=-1
+[ "$STOPPED" = 0 ] && ok "CM7_0 ran through the window: DHCSR never showed S_HALT or S_LOCKUP" \
+  || fail "DHCSR $(hex "$STOPPED"): CM7_0 was halted or locked up"
+# tick_rate <core's name> <A> <B>: the tick between two timed reads, 1000 a second within 2%
+tick_rate() {
+  local n=$((TV[$3] - TV[$2])) us=$((TT[$3] - TT[$2])) r
+  r=$(awk -v n=$n -v us=$us 'BEGIN { printf "%.1f", n * 1e6 / us }')
+  awk -v r="$r" 'BEGIN { exit !(r >= 980 && r <= 1020) }' \
+    && ok "$1's ThreadX tick advanced $n in $(awk -v us=$us 'BEGIN { printf "%.1f", us / 1e6 }') s of host time: $r a second" \
+    || fail "$1's ThreadX tick advanced $n in $((us / 1000)) ms of host time: $r a second, want 1000 within 2%"
+}
+tick_rate CM7_0 tickA tickB
+tick_rate CM7_2 tick2A tick2B
+[ $((HEAD_B)) -gt $((HEAD_A)) ] && [ $((HEAD2_B)) -gt $((HEAD2_A)) ] \
+  && ok "the trace rings record: g_head $HEAD_A to $HEAD_B on CM7_0, $HEAD2_A to $HEAD2_B on CM7_2" \
+  || fail "g_head $HEAD_A then $HEAD_B on CM7_0, $HEAD2_A then $HEAD2_B on CM7_2: a core pushed no record in the window"
 rd LOAD g_load_bp
-[ "$LOAD" -le 10000 ] && ok "the core's load is measured: $(awk -v b="$LOAD" 'BEGIN { printf "%.1f", b / 100 }')% busy over the last window" \
+[ "$LOAD" -le 10000 ] && ok "CM7_0's load is measured: $(awk -v b="$LOAD" 'BEGIN { printf "%.1f", b / 100 }')% busy over the last window" \
   || fail "g_load_bp $(hex "$LOAD"): no load window closed (the execution-change hooks did not fire, or the trace clock stands)"
+# xcore.h XCORE_LOAD_ADDR: a per-mille u16 a core, CM7_2's the second
+words $X_LOAD 1
+LOAD2=$((W[0] >> 16 & 0xFFFF))
+[ $LOAD2 -ge 50 ] && [ $LOAD2 -le 600 ] && ok "CM7_2's load reaches CM7_0: $(awk -v p=$LOAD2 'BEGIN { printf "%.1f", p / 10 }')% (its FBs' work is about a tenth of the core)" \
+  || fail "CM7_2's load slot reads $LOAD2 per mille, want 50..600 (SatLoad and SatChurn together are about a tenth of the core)"
 
 echo "--- FlexCAN0 (items 4, 5)"
 CAN=$((0x40304000)) # [HAL] S32K358_FLEXCAN.h: ECR +0x1C, ESR1 +0x20, ERFIER +0xC10, ERFSR +0xC14
@@ -214,19 +353,51 @@ DIRQ=$((TV[irqB] - TV[irqA])) DTI=$((TT[irqB] - TT[irqA]))
 if [ "$LOOPBACK" = 1 ]; then
   [ $((ECR)) = 0 ] && ok "no error counted in loopback: ECR 0" || fail "ECR $ECR in loopback (ESR1 $ESR1)"
   IRATE=$(awk -v n=$DIRQ -v us=$DTI 'BEGIN { printf "%.2f", n * 1e6 / us }')
-  # the two frames come together once a second, so a window's ends may each cut a pair: 2 either
-  # way, beside 2% for the clocks
-  awk -v n=$DIRQ -v us=$DTI 'BEGIN { w = 2 * us / 1e6; d = n - w; if (d < 0) d = -d; exit !(d <= 2 + 0.02 * w) }' \
-    && ok "the Rx interrupt woke the comm thread $DIRQ times in the window: $IRATE a second, the two CpuLoad frames" \
-    || fail "g_comm_can_irqs advanced $DIRQ in $((DTI / 1000)) ms: $IRATE a second, want 2 a second (2 either way for the window's ends)"
+  # 22 frames a second: the two CpuLoad frames together once a second, SatLoadFrame and XcoreFrame
+  # ten times each. Two sent together may share a wake (a tenth fewer), a window's ends may each
+  # cut a pair (2 either way), and the clocks differ (2%).
+  awk -v n=$DIRQ -v us=$DTI 'BEGIN { w = 22 * us / 1e6; exit !(n >= 0.9 * w - 2 && n <= 1.02 * w + 2) }' \
+    && ok "the Rx interrupt woke the comm thread $DIRQ times in the window: $IRATE a second, the node's 22 frames" \
+    || fail "g_comm_can_irqs advanced $DIRQ in $((DTI / 1000)) ms: $IRATE a second, want 22 a second (a tenth fewer at most, 2 either way for the window's ends)"
   [ $EMPTY = 1 ] && ok "the comm thread empties the FIFO (ERFSR.ERFE seen)" \
     || fail "ERFSR $ERFSR: the FIFO never read empty in five reads"
 else
   note "ECR $ECR, ESR1 $ESR1, $DIRQ Rx interrupts in the window (TXERRCNT 128 with nothing received: nobody acknowledges on J15)"
 fi
 
-# --- 6. the image's own reset -----------------------------------------------------------------------
-echo "--- the image's reset (item 6)"
+# --- 6. the two cores -------------------------------------------------------------------------------
+echo "--- the two cores (item 6)"
+cores_joined && ok "the layout handshake completed for this build: $JOIN" || fail "the cores did not join: $JOIN"
+# the manager's command {boot, wake, seq, mode} and CM7_2's acknowledgement {boot, wake, seq} (ecu/link.v)
+NONCE=$(reg $X_OW_NONCE) || infra "the SWD read of the owner nonce failed"
+if wide $X_LIFE_CMD 4; then
+  CMD=("${L[@]}")
+  L=()
+  if wide $X_LIFE_ACK 3 && [ $((L[0])) = $((CMD[0])) ] && [ $((L[2])) = $((CMD[2])) ] && [ $((CMD[0])) = $((NONCE)) ]; then
+    ok "the lifecycle crosses the cores: CM7_2 acknowledged command $((CMD[2])) (mode $((CMD[3]))) under this boot's identity $(hex "$NONCE")"
+  else
+    fail "the lifecycle command is {boot $(hex "${CMD[0]}"), seq $((CMD[2])), mode $((CMD[3]))} under owner nonce $(hex "$NONCE"); CM7_2's acknowledgement reads {${L[*]:-nothing}}"
+  fi
+else
+  fail "no lifecycle command in the owner's window"
+fi
+DCOUNT=$((COUNT_B - COUNT_A)) DSEEN=$((SEEN_B - SEEN_A)) DUPR=$((UPR_B - UPR_A))
+WIN_US=$((TT[tick2B] - TT[tick2A]))
+# per_s <count>: a count over the window, a second
+per_s() { awk -v n="$1" -v us=$WIN_US 'BEGIN { printf "%.0f", n * 1e6 / us }'; }
+# near <count> <rate>: the count is that rate over the window within a tenth
+near() { awk -v n="$1" -v r="$2" -v us=$WIN_US 'BEGIN { w = r * us / 1e6; exit !(n >= 0.9 * w && n <= 1.1 * w) }'; }
+near $DCOUNT 100 && ok "an FB's signal crosses: SatCount advanced $DCOUNT in the window, $(per_s $DCOUNT) a second (SatLoad's 10 ms)" \
+  || fail "SatCount advanced $DCOUNT in the window: $(per_s $DCOUNT) a second, want 100"
+[ "$BAD_B" = 0 ] && near $DSEEN 1000 \
+  && ok "CM7_0 to CM7_2: SatCheck judged $DSEEN reads of OwnBeat in the window ($(per_s $DSEEN) a second), and XcoreBad.bad is 0: none torn or out of order since boot, in either direction" \
+  || fail "XcoreBad: bad $BAD_B (want 0), judged $DSEEN reads in the window ($(per_s $DSEEN) a second, want 1000)"
+[ "$UPBAD_B" = 0 ] && near $DUPR 500 \
+  && ok "CM7_2 to CM7_0: XcoreCheck took $DUPR SatStress values in the window ($(per_s $DUPR) a second), up_bad 0" \
+  || fail "OwnBeat: up_bad $UPBAD_B (want 0), up_reads advanced $DUPR in the window ($(per_s $DUPR) a second, want 500)"
+
+# --- 7. the image's own reset -----------------------------------------------------------------------
+echo "--- the image's reset (item 7)"
 # gdb_ready <log>: the server listens
 gdb_ready() {
   local i
@@ -255,7 +426,7 @@ self_reset() {
   return $r
 }
 if [ "$RESETS" = 0 ]; then
-  note "RESETS=0: item 6 not run"
+  note "RESETS=0: item 7 not run"
 elif command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe >/dev/null 2>&1; then
   good=0
   for ((i = 1; i <= RESETS; i++)); do
@@ -265,19 +436,22 @@ elif command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe 
     rd AFTER _tx_timer_system_clock DES g_boot_des FES g_boot_fes FREC0 g_boot_frec
     FREC=$(reg 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
     # MC_RGM FES bit 29 is SW_FUNC ([HAL] S32K358_MC_RGM.h)
-    if [ "$AFTER" -lt "$BEFORE" ] && [ "$DES" = 0 ] && [ "$FES" = $((0x20000000)) ] && [ "$FREC0" = 1 ] && [ $((FREC)) = 0 ]; then
+    if [ "$AFTER" -lt "$BEFORE" ] && [ "$DES" = 0 ] && [ "$FES" = $((0x20000000)) ] && [ "$FREC0" = 1 ] && [ $((FREC)) = 0 ] \
+      && cores_joined && judged_clean; then
       good=$((good + 1))
     else
-      fail "reset $i: tick $BEFORE then $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want a restart, DES 0, FES 0x20000000, FREC 1 then 0)"
+      cores_joined
+      judged_clean
+      fail "reset $i: tick $BEFORE then $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want a restart, DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE (want bad 0, judged advancing)"
     fi
   done
-  [ $good = "$RESETS" ] && ok "$RESETS resets in a row: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), the image running again"
+  [ $good = "$RESETS" ] && ok "$RESETS resets in a row: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), both images running again and joined, each core judging the other's values again with none torn"
 else
-  note "gdb-multiarch or JLinkGDBServerCLExe not found: item 6 is not run (README.md says how by hand)"
+  note "gdb-multiarch or JLinkGDBServerCLExe not found: item 7 is not run (README.md says how by hand)"
 fi
 
-# --- 7. a debugger's reset --------------------------------------------------------------------------
-echo "--- jlink.sh reset (item 7)"
+# --- 8. a debugger's reset --------------------------------------------------------------------------
+echo "--- jlink.sh reset (item 8)"
 jl reset >/dev/null || infra "jlink.sh reset failed"
 sleep 2
 timed r1 _tx_timer_system_clock
@@ -285,9 +459,16 @@ sleep 1
 timed r2 _tx_timer_system_clock
 rd FES g_boot_fes CF g_clock_fault BFREC g_boot_frec
 [ "${TV[r2]}" -gt "${TV[r1]}" ] && [ "${TV[r1]}" -lt 10000 ] && [ "$CF" = 0 ] \
-  && ok "after jlink.sh reset the image runs again: tick ${TV[r1]} then ${TV[r2]}, boot FES $(hex "$FES"), FREC $BFREC" \
+  && ok "after jlink.sh reset CM7_0's image runs again: tick ${TV[r1]} then ${TV[r2]}, boot FES $(hex "$FES"), FREC $BFREC" \
   || fail "after jlink.sh reset: tick ${TV[r1]} then ${TV[r2]}, g_clock_fault $CF, boot FES $(hex "$FES")"
+if cores_joined && judged_clean; then
+  ok "and CM7_2's: $JOIN; $JUDGE"
+else
+  cores_joined
+  judged_clean
+  fail "after jlink.sh reset the cores did not join: $JOIN; $JUDGE"
+fi
 
-[ $rc = 0 ] && echo "PASS: s32k358_threadx — the generated ThreadX image boots, ticks, records and resets on CM7_0 (the bus checks: test/bus_bench.sh)" \
+[ $rc = 0 ] && echo "PASS: s32k358_threadx + s32k358_cm7_2_app — the generated ThreadX node boots, ticks and records on both cores, its signals and lifecycle cross them untorn, and both images return from a reset (the bus checks: test/bus_bench.sh)" \
   || echo "FAILED"
 exit $rc

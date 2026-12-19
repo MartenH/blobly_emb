@@ -2,7 +2,9 @@
 
 One `ecu.toml` describes the whole node; a second core is a partition whose image the
 generator emits elsewhere. Design: [../multi-image.md](../multi-image.md). Reference
-pair: `examples/h755_threadx` (owner, CM7) + `examples/h755_m4_app` (satellite, CM4).
+pair: `examples/h755_threadx` (owner, CM7) + `examples/h755_m4_app` (satellite, CM4). The
+S32K358's is `examples/s32k358_threadx` (CM7_0) + `examples/s32k358_cm7_2_app` (CM7_2), which
+carries no hand-written glue at all.
 
 ## 1. Declare the partition with `image =`
 
@@ -82,7 +84,9 @@ leaks into ecu.toml — a third core is another `[[partition]]` block.
 
 The owner core owns clocks/pins/bus and releases the satellite via the clocks-ready
 flag; the satellite runs from its own flash bank (H755: CM7 bank 1 @ 0x08000000, CM4
-bank 2 @ 0x08100000, both auto-booted by option bytes).
+bank 2 @ 0x08100000, both auto-booted by option bytes). On the S32K358 the owner starts the
+satellite's core after the release (`boards/s32k358frdm/xcore_release.c`), and
+`make flash` in the owner's directory writes both images in one J-Link session.
 
 ```sh
 (cd ../h755_m4_app  && make && st-flash write build/h755_m4_app.bin 0x08100000)

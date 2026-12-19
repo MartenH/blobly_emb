@@ -56,17 +56,16 @@ extern volatile uint32_t g_can_fault_reg;
  * did not complete (board.c's CORE2_FAULT_*), 0 when CM7_2 runs; g_core2_fault_reg holds the
  * register it stopped on. */
 void board_core2_start(uint32_t vtor);
-/* where CM7_2's image puts its vector table: the start of its flash (bare_cm7_2.ld asserts it) */
+/* where CM7_2's image puts its vector table: the start of its flash (threadx_cm7_2.ld asserts it) */
 #define BOARD_SAT_VTOR 0x00480000u
 extern volatile uint32_t g_core2_fault;
 extern volatile uint32_t g_core2_fault_reg;
 
-/* CM7_2's board init, in place of board_clock_init() and board_timebase_init(), which are CM7_0's:
- * its I-cache on, CM7_0's time base taken as it runs (board_now_us() then reads it, on CM7_0's
- * epoch) and g_cpu_mhz and g_core_khz set for this core. A time base CM7_0 did not start reads as
- * TIMEBASE_FAULT_NOT_STARTED in g_timebase_fault. Only in an image built with BOARD_SATELLITE
- * (board.mk BOARD_DEFS_SAT). */
-void board_sat_init(void);
+/* In CM7_2's image (BOARD_SATELLITE, board.mk BOARD_DEFS_SAT) board_timebase_init() is this core's
+ * whole board init, since the clocks and the time base are CM7_0's: its I-cache on, CM7_0's time
+ * base taken as it runs (board_now_us() then reads it, on CM7_0's epoch) and g_cpu_mhz and
+ * g_core_khz set for this core. A time base CM7_0 did not start reads as
+ * TIMEBASE_FAULT_NOT_STARTED in g_timebase_fault. */
 
 /* The doorbell between the two cores (board.c, THE DOORBELL): board_doorbell_ring() raises MSCM's
  * core-to-core interrupt 0 on the other core, whose INT0_IRQHandler counts it. board_doorbell_init()
