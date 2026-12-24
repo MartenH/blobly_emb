@@ -13,7 +13,7 @@ import tools.ecumodel
 // fb_read_counts: how many FB handlers read each signal.
 fn fb_read_counts(doc toml.Doc) map[string]int {
 	mut n := map[string]int{}
-	for fb in ecumodel.toml_arr(doc, 'fb') {
+	for fb in ecumodel.app_units(doc) {
 		for h in (fb.as_map()['handler'] or { toml.Any([]toml.Any{}) }).array() {
 			for r in (h.as_map()['reads'] or { toml.Any([]toml.Any{}) }).array() {
 				n[r.string()]++
@@ -26,7 +26,7 @@ fn fb_read_counts(doc toml.Doc) map[string]int {
 // fb_reads_of: the signals each FB's handlers read.
 fn fb_reads_of(doc toml.Doc) map[string][]string {
 	mut out := map[string][]string{}
-	for fb in ecumodel.toml_arr(doc, 'fb') {
+	for fb in ecumodel.app_units(doc) {
 		fm := fb.as_map()
 		name := (fm['name'] or { toml.Any('') }).string()
 		for h in (fm['handler'] or { toml.Any([]toml.Any{}) }).array() {
@@ -195,9 +195,9 @@ fn rx_target_owner(m Model) RxOwner {
 		rx_on: if m.isotp_conns.len > 0 { 'g_diag.server.rx_enabled()' } else { '' }
 		awake: if m.nm.on && rx_checked_msgs(m).len > 0 { 'g_nm.awake()' } else { '' }
 		faults: m.faults.any(it.signal != '')
-		publish: fn [idx, down] (si SigInfo, fld string) string {
+		publish: fn [m, idx, down] (si SigInfo, fld string) string {
 			if si.queue > 0 {
-				return queue_push_line(si, '&${fld}')
+				return queue_publish(m, si, '&${fld}')
 			}
 			mut lines := []string{}
 			if i := idx[si.name] {
@@ -391,15 +391,22 @@ fn validate_rx_target(m Model) {
 	}
 }
 
+// iocb_base: the byte-IOC cells in front of thread_cells'
+fn iocb_base(m Model) int {
+	return rx_iocb_idx(m).len + 2 * fault_local_fbs(m).len + 2 * m.routines.len
+}
+
 // iocb_overflow: why the image's byte-IOC cells do not fit the pool — the signal cells (eth signals
-// and checked received ones, rx_iocb_idx), two per fault-owning FB and two per routine — or none.
+// and checked received ones, rx_iocb_idx), two per fault-owning FB, two per routine and one per
+// signal and thread it crosses to (thread_cells) — or none.
 // The one statement of the bound, asked by the fault, routine and receive validations alike.
 fn iocb_overflow(m Model) ?string {
 	sigs := rx_iocb_idx(m).len
 	faults := 2 * fault_local_fbs(m).len
 	routines := if m.target.threadx { 2 * m.routines.len } else { 0 }
-	if sigs + faults + routines <= iocb_pool_n {
+	threads := thread_cells(m).len
+	if sigs + faults + routines + threads <= iocb_pool_n {
 		return none
 	}
-	return '${sigs} signal cell(s) (eth signals and checked received ones), ${faults} fault cell(s) and ${routines} routine cell(s) exceed the byte-IOC pool of ${iocb_pool_n} (boards/common/iocb.c IOCB_POOL_N)'
+	return '${sigs} signal cell(s) (eth signals and checked received ones), ${faults} fault cell(s), ${routines} routine cell(s) and ${threads} cell(s) between threads exceed the byte-IOC pool of ${iocb_pool_n} (boards/common/iocb.c IOCB_POOL_N)'
 }

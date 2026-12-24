@@ -115,6 +115,10 @@ pub fn (mut fb Dispatcher) on_command_received(inp ports.DispatcherCommandIn, mu
 
 The rules and the limits are in [../communication.md](../communication.md) ("Queued signals").
 
+**If the work takes longer than a period**, do not do it in a handler. Declare a `[[service]]`, which
+runs on a thread of its own below every FB, send it the start as a queued signal and read what it has
+done as an ordinary one: [../service-threads.md](../service-threads.md).
+
 ### Receive a value — and know whether to trust it
 
 A signal received from a bus can carry `status = "RxStatus"`, filled by the platform:

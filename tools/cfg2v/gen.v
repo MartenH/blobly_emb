@@ -50,10 +50,7 @@ fn main() {
 		if ecumodel.queue_depth(m) > 0 {
 			continue // an event signal crosses in its queue (loom2v gen_queue.v)
 		}
-		mut tr := (m['transport'] or { toml.Any('double') }).string()
-		if from == 'io' || to == 'io' {
-			tr = 'triple' // derived for io endpoints (docs/io.md), never configured — the runtime table must match loom2v's glue
-		}
+		tr := ecumodel.signal_transport(doc, m) // the runtime table must match loom2v's glue
 		b << claim_channel(mut chans, '${snake(name)}_ch', 'signal "${name}"', chcount)
 		transports << transport_variant(tr)
 		chcount++

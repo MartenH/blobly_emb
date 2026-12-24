@@ -22,6 +22,8 @@ pub mut:
 fn C.clock_gettime(int, &C.timespec) int
 fn C.nanosleep(&C.timespec, &C.timespec) int
 fn C.blob_pin_to_cpu(int)
+fn C.blob_service_wake(int)
+fn C.blob_service_wait(int, u64)
 fn C.blob_ioc_shared_init()
 fn C.blob_shared_scratch() voidptr
 fn C.blob_start_core(int, fn (i32, voidptr), voidptr) int
@@ -60,6 +62,19 @@ pub fn sleep_us(us u64) {
 // pin_to_core binds the calling partition's thread to a physical core (AMP).
 pub fn pin_to_core(core int) {
 	C.blob_pin_to_cpu(core)
+}
+
+// service_wake / service_wait: what a [[service]] waits on (docs/service-threads.md), one cell per
+// service. A wake is kept until the next wait takes it and is never counted: however many arrive
+// while the service runs, it is woken once and finds all its data. service_wait returns when woken or
+// after `us`, and the caller runs either way, so a lost wake would cost time and never data. For the
+// threads of one process, which is what a host simulation is.
+pub fn service_wake(idx int) {
+	C.blob_service_wake(idx)
+}
+
+pub fn service_wait(idx int, us u64) {
+	C.blob_service_wait(idx, us)
 }
 
 // --- Multi-process AMP: one process per core, sharing only the IOC region ---

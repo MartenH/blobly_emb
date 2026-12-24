@@ -70,7 +70,7 @@ fn main() {
 	// FB producers (writes) / consumers (reads) per signal, from [[fb]].
 	mut producers := map[string][]string{}
 	mut consumers := map[string][]string{}
-	for fb in doc.value('fb').array() {
+	for fb in ecumodel.app_units(doc) {
 		fm := fb.as_map()
 		name := (fm['name'] or { toml.Any('') }).string()
 		for h in (fm['handler'] or { toml.Any([]toml.Any{}) }).array() {
@@ -102,10 +102,7 @@ fn main() {
 		name := (m['name'] or { toml.Any('') }).string()
 		from := (ends[name] or { ecumodel.SigEnds{} }).from
 		to := (ends[name] or { ecumodel.SigEnds{} }).to
-		mut tr := (m['transport'] or { toml.Any('double') }).string()
-		if from == 'io' || to == 'io' {
-			tr = 'triple' // derived for io endpoints (docs/io.md), never configured
-		}
+		tr := ecumodel.signal_transport(doc, m)
 		from_bus := from in buses
 		to_bus := to in buses
 		external := from_bus || to_bus

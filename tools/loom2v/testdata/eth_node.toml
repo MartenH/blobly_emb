@@ -1,0 +1,46 @@
+# A SOME/IP node with one application thread and no comm thread (tools/loom2v/service_gen_test.v).
+# Test input only, never built.
+[bus.eth0]
+kind      = "eth"
+interface = "192.168.77.51"
+core      = 0
+
+[someip]
+bus     = "eth0"
+service = 0x100
+version = 1
+port    = 30490
+peer    = "192.168.77.190:30491"
+
+[[signal]]
+name   = "BenchLoad"
+fields = { load = "u8" }
+from   = "app"
+to     = "eth0"
+
+[[frame]]
+name    = "BenchTelem"
+bus     = "eth0"
+id      = 0x8001
+signals = ["BenchLoad"]
+tx      = { mode = "cyclic", cycle_ms = 300 }
+
+[target]
+kind    = "threadx"
+tick_ms = 1
+
+[[partition]]
+name    = "app"
+core    = 0
+trusted = false
+  [[partition.thread]]
+  name     = "app_main"
+  priority = 10
+
+[[fb]]
+name   = "Bench"
+thread = "app_main"
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+  writes    = ["BenchLoad"]

@@ -130,6 +130,10 @@ what arrives in between. On ThreadX the CAN interrupt wakes the comm thread.) On
 most `queue` times, so a sender that never stops cannot keep the periodic handlers beside it from
 their turn.
 
+**Work that takes longer than a period** belongs in a *service* instead of a handler: application code
+on a thread of its own, which an event wakes at once ([service-threads.md](service-threads.md)). It
+reads the queue without `on`, since every queue it reads wakes it.
+
 **Why it is one feature and not two.** Trigger and queue could be chosen apart, as in AUTOSAR. A
 trigger on a latest value would run once for an unknown number of arrivals, and a queue read on a
 period would hand the handler no event, or several, which is a second way of reading ports. Tied
@@ -143,7 +147,7 @@ output.
 
 **What generation refuses**, each with the reason:
 
-- two threads sending one queued signal, two handlers taking it, or a periodic handler reading it;
+- two threads sending one queued signal, two readers taking it, or a periodic handler reading it;
 - an event over 64 bytes, or a handler whose queued signals hold over 256 bytes of events together
   (they wait in its `Out` port, on the thread's stack);
 - a received frame with a deadline, E2E or SecOC: their verdict is a status, which an event has no
@@ -155,7 +159,7 @@ output.
   is counted or checked against a period.
 
 **Not built yet:** a queue between two cores' images, one sent onto a bus or received over SOME/IP,
-one declared in a `system.toml`, and an early wake of the reading thread. While a tester has
+one declared in a `system.toml`, and an early wake of an FB's thread. While a tester has
 reception switched off (UDS 0x28), frames bring no events.
 
 ### Sent values outside the signal range

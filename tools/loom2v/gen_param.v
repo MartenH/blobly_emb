@@ -275,7 +275,7 @@ fn validate_params(mut m Model, doc toml.Doc) {
 	// on a satellite any (each reader holds its own channel state); nobody writes it
 	mut reader_thr := map[string]string{}
 	mut sat_read := map[string]bool{}
-	for fb in ecumodel.toml_arr(doc, 'fb') {
+	for fb in ecumodel.app_units(doc) {
 		fm := fb.as_map()
 		fbname := (fm['name'] or { toml.Any('') }).string()
 		thr := m.part.fb_thread[fbname] or { '' }

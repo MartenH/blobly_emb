@@ -2,6 +2,7 @@
 #include "osal_native.h"
 #include <string.h>
 #include <sched.h>
+#include <time.h>
 #include <pthread.h>
 #include <unistd.h>
 #include <sys/mman.h>
@@ -17,6 +18,60 @@ void blob_pin_to_cpu(int cpu) {
 #else
 	(void)cpu;
 #endif
+}
+
+/* ---- service wake: a flag under a lock, waited for on the monotonic clock (a wall-clock step must
+ * not stretch or cut a wait) ---- */
+static struct {
+	pthread_mutex_t mu;
+	pthread_cond_t  cv;
+	int             woken;
+} g_service[BLOB_SERVICE_N];
+static pthread_once_t g_service_once = PTHREAD_ONCE_INIT;
+
+static void service_init_all(void) {
+	pthread_condattr_t a;
+	pthread_condattr_init(&a);
+	pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
+	for (int i = 0; i < BLOB_SERVICE_N; i++) {
+		pthread_mutex_init(&g_service[i].mu, NULL);
+		pthread_cond_init(&g_service[i].cv, &a);
+	}
+	pthread_condattr_destroy(&a);
+}
+
+void blob_service_wake(int idx) {
+	if (idx < 0 || idx >= BLOB_SERVICE_N) {
+		return;
+	}
+	pthread_once(&g_service_once, service_init_all);
+	pthread_mutex_lock(&g_service[idx].mu);
+	g_service[idx].woken = 1;
+	pthread_cond_signal(&g_service[idx].cv);
+	pthread_mutex_unlock(&g_service[idx].mu);
+}
+
+void blob_service_wait(int idx, unsigned long long us) {
+	struct timespec until;
+	if (idx < 0 || idx >= BLOB_SERVICE_N) {
+		return;
+	}
+	pthread_once(&g_service_once, service_init_all);
+	clock_gettime(CLOCK_MONOTONIC, &until);
+	until.tv_sec += (time_t)(us / 1000000u);
+	until.tv_nsec += (long)(us % 1000000u) * 1000;
+	if (until.tv_nsec >= 1000000000L) {
+		until.tv_nsec -= 1000000000L;
+		until.tv_sec++;
+	}
+	pthread_mutex_lock(&g_service[idx].mu);
+	while (!g_service[idx].woken) {
+		if (pthread_cond_timedwait(&g_service[idx].cv, &g_service[idx].mu, &until) != 0) {
+			break;
+		}
+	}
+	g_service[idx].woken = 0;
+	pthread_mutex_unlock(&g_service[idx].mu);
 }
 
 /* ============================================================================

@@ -1,0 +1,48 @@
+# Services (SVC): application code that runs when data arrives, on a thread of its own, for work
+# longer than an FB's period (docs/service-threads.md). Rules: tools/ecumodel/service.v; generation:
+# tools/loom2v/gen_service.v; the wake: boards/common/service.c on ThreadX, osal_native.c on the host.
+
+[[req]]
+id = "REQ-SVC-001"
+title = "A service is woken by its queued data"
+text = "An event of a queued signal that a service reads shall wake the service. An event sent while the service is running shall not be missed: the service shall run again for it without waiting."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-COMMS-001"
+
+[[req]]
+id = "REQ-SVC-002"
+title = "A service runs again within its stated time"
+text = "A service that nothing wakes shall be run when its declared longest wait has passed, and shall be told that no event came."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-COMMS-001"
+
+[[req]]
+id = "REQ-SVC-003"
+title = "A service does not delay Function Blocks"
+text = "A service that is running, however long it takes, shall not delay a Function Block on its core: every Function Block's thread shall preempt it."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-COMMS-001"
+
+[[req]]
+id = "REQ-SVC-004"
+title = "A service's load is its own"
+text = "The execution time reported for a service's thread shall leave out the time of the application threads and the platform's I/O thread that preempted it."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-COMMS-001"
+
+[[req]]
+id = "REQ-SVC-005"
+title = "An unsound service is refused when the node is generated"
+text = "Generation shall refuse a service with no longest wait, one that shares its thread, one whose thread a Function Block on its core or a network or display thread does not preempt, and one given a duty that is counted against a period."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-COMMS-001"

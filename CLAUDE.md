@@ -12,7 +12,7 @@ A lean alternative to AUTOSAR Classic — app components with typed ports + peri
 handlers, wired by the **Loom**, over a comms stack we own. **Start with
 `docs/architecture.md`** for how the pieces fit. See `docs/` for the deeper
 rationale (`no-alloc.md`, `memory-protection.md`, `multicore-perf.md`,
-`threadx-amp.md`, `service-threads.md` — application threads paced by data: a design, not built — `fb-placement.md` — what an FB can do on each core, as REQ-PLACE-* —
+`threadx-amp.md`, `service-threads.md` — application threads paced by data, built; their buffer pools are a design — `fb-placement.md` — what an FB can do on each core, as REQ-PLACE-* —
 `communication.md`, `can-tp.md` — ISO-TP on CAN: what of ISO 15765-2 is implemented and the choices the standard leaves open — `diagnostics.md` — the fault-memory / diagnostic-server
 plan (#286–#288) — `autosar-comparison.md` — which RTE/COM
 patterns we keep, plan, or skip — `ways-of-working.md` — how many teams + a
@@ -51,7 +51,11 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — emitted 
         evq (boards/common/evq.h's API for generated code: the ring under a queued `[[signal]]`,
         `queue = N`, whose events run a handler with `on = "<Signal>"` once each — rules in
         tools/ecumodel/queue.v, emission in tools/loom2v/gen_queue.v, REQ-EVQ; docs/communication.md
-        "Queued signals"; examples/events),
+        "Queued signals"; examples/events. A queue also wakes a `[[service]]`: application code on a
+        thread of its own, for work longer than a period — rules in tools/ecumodel/service.v, which
+        lowers it to an fb-shaped unit (`app_units`), emission in tools/loom2v/gen_service.v, the wait
+        in boards/common/service.c and osal_native.c, REQ-SVC; docs/service-threads.md;
+        examples/service),
         bulk (bulk.h's pool API for generated code — its own module because V3 stops declaring a
         module's `fn C.` functions once a file in it includes a C header), diag (the UDS server on its ISO-TP
         connection and the order a pass runs it — the host bridge calls it; the ThreadX comm

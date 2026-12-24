@@ -253,7 +253,7 @@ fn writer_period_ms(doc toml.Doc, sname string) u32 {
 	mut period := u32(0)
 	mut writers := 0
 	mut writer_reads := false
-	for fb in ecumodel.toml_arr(doc, 'fb') {
+	for fb in ecumodel.app_units(doc) {
 		for h in (fb.as_map()['handler'] or { toml.Any([]toml.Any{}) }).array() {
 			hm := h.as_map()
 			for w in (hm['writes'] or { toml.Any([]toml.Any{}) }).array() {
@@ -1060,7 +1060,7 @@ fn nvm_manifest(m Model) []string {
 // thread) — restore targets that thread's state struct.
 fn cell_writer_thr(m Model, doc toml.Doc) map[string]string {
 	mut out := map[string]string{}
-	for fb in ecumodel.toml_arr(doc, 'fb') {
+	for fb in ecumodel.app_units(doc) {
 		fm := fb.as_map()
 		fbname := (fm['name'] or { toml.Any('') }).string()
 		thr := m.part.fb_thread[fbname] or { '' }

@@ -160,6 +160,8 @@ pub fn validate(doc toml.Doc) []string {
 		}
 	}
 
+	errs << validate_services(doc, mut fb_scope)
+
 	// [io] — physical IO points (docs/io.md). The reserved-name rule is load-bearing:
 	// an endpoint that matches no bus silently becomes a phantom partition in the
 	// generator, so "io" must be impossible to shadow. NOTE: this section must stay
@@ -555,7 +557,7 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 	// distinct THREADS touching each signal.
 	mut reader_threads := map[string]map[string]bool{}
 	mut writer_threads := map[string]map[string]bool{}
-	for c in toml_arr(doc, 'fb') {
+	for c in app_units(doc) {
 		cm := c.as_map()
 		fb_thread := str_of(cm, 'thread')
 		for h in arr_of(cm, 'handler') {
@@ -1210,7 +1212,7 @@ fn validate_io(doc toml.Doc, ends map[string]SigEnds, part_names map[string]bool
 	mut writers := map[string]int{}
 	mut reader_part := map[string]string{}
 	mut writer_part := map[string]string{}
-	for c in toml_arr(doc, 'fb') {
+	for c in app_units(doc) {
 		cm := c.as_map()
 		fb_part := thread_part[str_of(cm, 'thread')] or { '' }
 		for h in arr_of(cm, 'handler') {

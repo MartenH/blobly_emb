@@ -476,6 +476,7 @@ pub mut:
 	// for the SINGLE-partition host shape (trace_host), so a multi-partition host
 	// node emits no trace frames.
 	partition_count int
+	has_service     bool // a [[service]]: loom2v's host trace runners refuse the shape
 	// a node-local [[route]]: loom2v's trace_host also requires routes.len == 0, so
 	// a routed host node builds WITHOUT trace (its trace frames are not on the wire).
 	has_route bool
@@ -1137,11 +1138,10 @@ pub fn parse_node_view(doc toml.Doc) NodeView {
 	// host trace generation counts FB-BEARING partitions, not raw [[partition]]
 	// blocks: loom2v's m.part.by_part is populated only while assigning FBs, so a
 	// partition whose threads host no FB is not counted (trace_host = 1 FB-partition).
+	v.has_service = ecumodel.toml_arr(doc, 'service').len > 0
 	mut fb_threads := map[string]bool{}
-	if fv := doc.value_opt('fb') {
-		for f in fv.array() {
-			fb_threads[m_str(f.as_map(), 'thread')] = true
-		}
+	for f in ecumodel.app_units(doc) {
+		fb_threads[m_str(f.as_map(), 'thread')] = true
 	}
 	if pv := doc.value_opt('partition') {
 		for p in pv.array() {
@@ -1225,22 +1225,20 @@ pub fn parse_node_view(doc toml.Doc) NodeView {
 		}
 	}
 	v.image_partitions = image_partitions_of(doc)
-	if fbv := doc.value_opt('fb') {
-		for fb in fbv.array() {
-			fm := fb.as_map()
-			part := thread_part[m_str(fm, 'thread')] or { '' }
-			for h in (fm['handler'] or { toml.Any([]toml.Any{}) }).array() {
-				hm := h.as_map()
-				for r in (hm['reads'] or { toml.Any([]toml.Any{}) }).array() {
-					name := r.string()
-					v.fb_reads << name
-					if part != '' && part !in v.read_partitions[name] {
-						v.read_partitions[name] << part
-					}
+	for fb in ecumodel.app_units(doc) {
+		fm := fb.as_map()
+		part := thread_part[m_str(fm, 'thread')] or { '' }
+		for h in (fm['handler'] or { toml.Any([]toml.Any{}) }).array() {
+			hm := h.as_map()
+			for r in (hm['reads'] or { toml.Any([]toml.Any{}) }).array() {
+				name := r.string()
+				v.fb_reads << name
+				if part != '' && part !in v.read_partitions[name] {
+					v.read_partitions[name] << part
 				}
-				for w in (hm['writes'] or { toml.Any([]toml.Any{}) }).array() {
-					v.fb_writes << w.string()
-				}
+			}
+			for w in (hm['writes'] or { toml.Any([]toml.Any{}) }).array() {
+				v.fb_writes << w.string()
 			}
 		}
 	}

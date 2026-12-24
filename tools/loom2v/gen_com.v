@@ -650,9 +650,9 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 			fmem:    'st.fmem'
 			rx_on:   conns.map('st.conn_${snake(it.name)}.server.rx_enabled()').join(' && ')
 			faults:  m.faults.len > 0 && conns.len > 0
-			publish: fn (si SigInfo, fld string) string {
+			publish: fn [m] (si SigInfo, fld string) string {
 				if si.queue > 0 {
-					return queue_push_line(si, '&${fld}')
+					return queue_publish(m, si, '&${fld}')
 				}
 				return 'osal.${publish_fn(si.transport)}(${fld}_ch, &${fld}, u8(sizeof(${fld})))'
 			}

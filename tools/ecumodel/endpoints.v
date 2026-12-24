@@ -44,7 +44,7 @@ fn thread_partitions(doc toml.Doc) map[string]string {
 pub fn fb_places(doc toml.Doc) []FbPlace {
 	thread_part := thread_partitions(doc)
 	mut out := []FbPlace{}
-	for c in toml_arr(doc, 'fb') {
+	for c in app_units(doc) {
 		cm := c.as_map()
 		mut reads := []string{}
 		mut writes := []string{}
@@ -186,4 +186,39 @@ pub fn signal_endpoints(doc toml.Doc) (map[string]SigEnds, []string) {
 		}
 	}
 	return out, errs
+}
+
+// signal_transport: the host channel a signal between two partitions rides, for the tools that must
+// agree on it: loom2v's calls, cfg2v's table, sigmap's path. An io endpoint and a service's output
+// are the triple buffer, which is whole at any rate; the double buffer relies on the writer's interval
+// being longer than a read, and a service with several events waiting has no interval. The triple
+// buffer has one reader, so a service's output read in two partitions is the seqlock.
+pub fn signal_transport(doc toml.Doc, sm map[string]toml.Any) string {
+	if str_of(sm, 'from') == 'io' || str_of(sm, 'to') == 'io' {
+		return 'triple'
+	}
+	if t := sm['transport'] {
+		return t.string()
+	}
+	name := str_of(sm, 'name')
+	for s in toml_arr(doc, 'service') {
+		if arr_of(s.as_map(), 'writes').any(it.string() == name) {
+			return if reading_partitions(doc, name) > 1 { 'seqlock' } else { 'triple' }
+		}
+	}
+	return 'double'
+}
+
+// reading_partitions: how many partitions have a unit that reads `name`
+fn reading_partitions(doc toml.Doc, name string) int {
+	thread_part := thread_partitions(doc)
+	mut parts := []string{}
+	for u in app_units(doc) {
+		um := u.as_map()
+		p := thread_part[str_of(um, 'thread')] or { continue }
+		if p !in parts && arr_of(um, 'handler').any(arr_of(it.as_map(), 'reads').any(it.string() == name)) {
+			parts << p
+		}
+	}
+	return parts.len
 }

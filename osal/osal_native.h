@@ -7,6 +7,12 @@
 
 void blob_pin_to_cpu(int cpu);
 
+/* A service's wake (boards/common/service.c on target): one binary semaphore per index, with a
+ * timed wait. BLOB_SERVICE_N equals ecumodel's service_max. */
+#define BLOB_SERVICE_N 8
+void blob_service_wake(int idx);
+void blob_service_wait(int idx, unsigned long long us);
+
 /* AMP core bring-up (multi-process). Call blob_ioc_shared_init() BEFORE forking
  * so all per-core processes share one IOC region (host equivalent of shared
  * SRAM). blob_start_core forks a process per core, pins it, and runs entry. */
