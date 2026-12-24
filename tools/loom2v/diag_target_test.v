@@ -762,6 +762,8 @@ security_key = "reference"
 	assert glue.contains('g_diag.server.nservices = 4'), 'the handoff row is not a service row'
 }
 
+// @verifies REQ-NET-011
+// (its key rows: a [boot] node, bus-only or DoIP, is not generated without both trust anchors)
 fn test_a_handoff_that_cannot_be_performed_or_reached_is_refused() {
 	for name, c in {
 		'no_isotp':     ['[boot]' + boot_conn.all_after('[boot]'), 'declare its [isotp] connection']
@@ -781,6 +783,9 @@ fn test_a_handoff_that_cannot_be_performed_or_reached_is_refused() {
 		'bad_key':      [boot_conn.replace('"29acbae1', '"zz'), 'must be 64 hex characters']
 		'same_keys':    [boot_conn.replace('29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7', '03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8'), 'are the same key']
 		'zero_key':     [boot_conn.replace('29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7', '0'.repeat(64)), 'all zeros']
+		'no_image_key': [boot_conn.split_into_lines().filter(!it.trim_space().starts_with('image_key')).join('\n') +
+			'\n', 'needs `image_key`']
+		'zero_image':   [boot_conn.replace('03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8', '0'.repeat(64)), 'image_key is all zeros']
 		// the neutral point as the image key: a forged signature (R neutral, S 0) verifies any image
 		'small_image':  [boot_conn.replace('03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8', '01' + '00'.repeat(31)), '[boot] image_key is a point of small order']
 		'small_session': [boot_conn.replace('29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7', 'ec' + 'ff'.repeat(30) + '7f'), '[boot] session_key is a point of small order']

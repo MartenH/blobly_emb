@@ -4,7 +4,7 @@ import os
 import ecu
 import tools.sysmodel
 
-// @verifies REQ-ECU-007, REQ-ECU-009, REQ-ECU-016, REQ-ECU-017
+// @verifies REQ-ECU-006, REQ-ECU-007, REQ-ECU-009, REQ-ECU-016, REQ-ECU-017
 // The lifecycle across cores as generated (gen_life.v): loom2v run on a scratch copy of
 // examples/h755_threadx (an owner with a generated CM4 image). The owner publishes the startup
 // command under its boot nonce before it releases the satellite, starts its time once its kernel
@@ -103,6 +103,7 @@ fn test_the_owner_commands_and_the_satellite_acknowledges() {
 	}
 	// the satellite: bound to its release right after it, serving from its first thread only
 	s := r.sat
+	assert o.count('ecu.new_coordinator(') == 1 && !s.contains('new_coordinator(') && !s.contains('ecu.Coordinator'), 'one manager for the ECU'
 	assert s.contains('\nimport ecu\n')
 	boot := fn_body(s, 'boot')
 	assert life_at(boot, 'C.xcore_wait_clocks()') < life_at(boot, 'boot: C.xcore_sat_boot()')
@@ -229,6 +230,7 @@ fn test_a_one_core_nm_node_runs_the_manager_on_its_core() {
 	o := r.owner
 	assert o.contains('\nimport ecu\n')
 	assert o.contains("@[export: 'g_life']\n__global g_life ecu.Coordinator"), 'the manager is read by name on the bench'
+	assert o.count('ecu.new_coordinator(') == 1
 	assert !o.contains('xcore_'), 'one core: no cross-core seam'
 	assert !o.contains('g_life_ack') && !o.contains('life_publish'), 'nothing to publish to another core'
 	boot := fn_body(o, 'boot')

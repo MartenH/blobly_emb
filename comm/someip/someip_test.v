@@ -2,10 +2,10 @@ module someip
 
 // Host-run SOME/IP envelope tests (sim-first): the same bytes the H735 will
 // send/see over UDP, without hardware. Golden vectors are hand-computed
-// big-endian. Groundwork for REQ-NET-014/015, deliberately left untagged for
-// trace: 014 also covers remote calls (the RPC phase) and 015 the counted-drop
-// routing path; those requirements verify at their rungs, not from the codec
-// alone.
+// big-endian: an event's header and a request's, its response and its error, so
+// both halves of REQ-NET-014. Groundwork for REQ-NET-015, left untagged here: its
+// counted-drop routing path is examples/host_someip's.
+// @verifies REQ-NET-014
 
 // the doc's sketch: service 0x0100, event 0x8001, iface version 1, 4-byte payload
 fn golden() Header {
