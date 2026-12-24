@@ -14,6 +14,7 @@ from each ID prefix (`REQ-<AREA>-NNN` / `SYS-REQ-<AREA>-NNN`).
 |---|---|---|---|
 | **osal** | platform line: cores, time, init primitives | OSAL | planned |
 | **ioc** | lock-free cross-core signal transport | IOC | planned |
+| **evq** | event queues under queued signals, and the handlers they run | EVQ | ✅ |
 | **can** | CAN/CAN-FD driver port + backends (socket / fdcan / hal / canif) | CAN-DRV | ✅ |
 | **loom** | static scheduler — snapshot In, run handlers, publish Out | SCHED | planned |
 | **app** | Function Block model + the application contract | APP | planned |
@@ -59,6 +60,6 @@ on the `osal`/`ioc` platform line.
 
 ## Authored so far
 
-`system`, `ecu` (ECU/INIT/MODE), `nm`, `wdg`, `can-drv`, `can-tp`, `inv`. The remaining
+`system`, `ecu` (ECU/INIT/MODE), `nm`, `wdg`, `can-drv`, `can-tp`, `evq`, `inv`. The remaining
 existing modules (`com`, `ioc`, `diag`, `e2e`, `secoc`, `loom`, `app`,
 `osal`) get baselined from what's already built + tested; `nvm` is future.

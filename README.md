@@ -54,7 +54,7 @@ middleware around them. The pattern-by-pattern comparison is
 | Licence | commercial | MIT |
 
 Skipped on purpose: client-server calls, exclusive areas, multiple instantiation and XCP.
-Planned: queued (every-occurrence) signals, handlers triggered on reception, and mode management.
+Planned: mode management.
 
 ## Quick start
 
@@ -99,6 +99,7 @@ also need `arm-none-eabi-gcc` and `make deps`. Good places to start:
 | example | what it shows |
 |---|---|
 | [`minimal`](examples/minimal/) | one FB between two CAN signals |
+| [`events`](examples/events/) | queued signals: a handler run once per CAN frame, and once per event from another FB |
 | [`overspeed`](examples/overspeed/) | six FBs on two cores, every signal path, UDS, faults, E2E and SecOC |
 | [`gateway`](examples/gateway/), [`gw_signal`](examples/gw_signal/) | frame routes and signal routes between two buses |
 | [`io_gpio`](examples/io_gpio/) | a button and an LED as signals; on the host the pins are files |
@@ -323,7 +324,8 @@ The ST HAL and AUTOSAR CanIf CAN backends and the ThreadX-on-Linux demo are not 
   cyclically with a simple layout and no E2E or SecOC stamping, and the ThreadX gateway forwards
   layout-identical routes only. Full TX modes, transcoding routes and TX protection run on the
   host bridge.
-- **Handlers are periodic.** No reception-triggered handlers, queued signals or mode management.
+- **A received event waits for its thread's next pass.** A queued signal's handler runs once per
+  event, but nothing wakes the thread early. No mode management.
 - **No ARXML input**; ARXML reaches a node through Blobly Net's `arxml2dbc`. DBC multiplexing is
   parsed but not modelled.
 - **E2E is Profiles 1 and 5 only**, and Profile 5 on CAN frames only (a SOME/IP trailer is

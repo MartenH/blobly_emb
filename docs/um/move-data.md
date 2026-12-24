@@ -9,7 +9,8 @@ blobly separates **signal state** from **bulk**, and they are not interchangeabl
 
 - **Signal state** is latest-value-wins: small, published continuously, and a reader only
   ever wants the newest complete value. Transports are wait-free and never block, so a
-  slow reader costs the writer nothing. This is what `[[signal]]` generates.
+  slow reader costs the writer nothing. This is what `[[signal]]` generates. (`queue = N` makes
+  one a queue of small events instead: each one delivered, in order, while its reader keeps up.)
 - **Bulk** is a payload that must arrive *whole*: a log window, a firmware image, a
   measurement block. It needs an owner-held buffer, pacing, and an acknowledgement.
 
@@ -23,6 +24,7 @@ cell."* Sending bulk as a signal is the mistake this page exists to prevent.
 |---|---|---|---|
 | same thread | plain struct field | — | ✅ derived |
 | thread → thread, **same core** | IOC cell — the *crossing* is derived. On target the triple buffer of `boards/common/ioc.h`, whatever the signal's `transport` says; on host (`osal/osal_native.c`) the algorithm is the signal's `transport` (**default `double`**; `triple`/`seqlock` selectable) | **64 B** (`IOC_MAX`) | ✅ derived |
+| thread → thread, same core, **every event** | event queue (`boards/common/evq.h`), a ring declared by `queue = N` on the signal; also CAN frame → FB. On the host the two partitions may sit on different cores | **64 B** an event, 1..64 waiting; the queues one handler sends hold at most 256 B together | ✅ derived |
 | **core → core**, same chip | xioc slot or wide `xioc_n` channel (`boards/common/xioc.h`), **both directions**, derived from where the FBs sit: satellite → owner (to a bus — the owner drain transmits it — or to an owner FB that reads it) and owner → satellite (an owner FB's output, or a frame the owner's comm thread receives, to a satellite FB that reads it — `xioc_n` channels in the owner-written window). Layout-handshake-gated both ways; satellite → satellite has no path | **1..16 u32 lanes** (one PDU): `bool`/`u8`/`u16`/`u32`/`i8`/`i16`/`i32`/`f32` one lane each, `u64`/`i64`/`f64` two; to a bus only what the comm thread encodes (`bool`…`i32`), DLC ≥ 4×lanes, >2 lanes needs FD — see below | ✅ derived |
 | **core → core**, bulk | `xcore.h` dtrace-style cell: shared-window owner buffer + req/ack handshake | RAM-bound (trace uses 2 KB) | ❌ **hand-written**; planned generated form = the loan/publish ring below |
 | ECU → ECU, one frame | CAN frame (`driver/can`) | 8 B classic / **64 B** FD | ✅ derived |

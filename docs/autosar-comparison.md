@@ -27,9 +27,9 @@ lock-free, no-alloc — and skips the rest.
 | Network management — coordinated bus sleep/wake | CanNm / NmIf | `comm/nm` + `[nm]` endpoint bindings (request/release, cluster listen, bench-verified) | ✅ have |
 | Cross-core communication in one ECU | OS-Application partitioning + the OS **IOC** + per-core RTE config | an ordinary `[[signal]]` whose endpoints sit on different cores; the generator derives the transport (xioc) and emits an image per core from ONE config ([multi-image.md](multi-image.md)) | ✅ have |
 | Runtime observability — thread/ISR/handler trace, per-handler timing, CPU load | ARTI/ORTI + vendor tracing tools, DLT | per-core flight recorder → multi-core swimlane, `stat` (per-handler last/max/mean µs), CpuLoad telemetry — all config-wired, dumped over the bus | ✅ have |
-| Queued (event) sender-receiver — discrete events, none dropped | `Rte_Send`/`Rte_Receive`, `isQueued` | — (IOC is last-value) | 🔜 planned |
+| Queued (event) sender-receiver — discrete events, each one delivered | `Rte_Send`/`Rte_Receive`, `isQueued` | `[[signal]] queue = N`: a fixed ring per event signal, FB → FB or CAN → FB; what does not fit is dropped and counted at the reader | ✅ have — on the host and on a target ([communication.md](communication.md), "Queued signals"); not across cores' images, not queued onto a bus |
 | **Large / bulk data — a payload passed whole, not bit-packed into signals** | **LdCom** (transparent, no signal packing) + PduR + a TP for segmentation | ISO-TP exists, but only a **module** may own a link (`uds`, `trace`, `shell`) — an application has no bulk endpoint; cross-core SIGNALS carry up to 16 u32 lanes (`xioc_n`, #211) but cross-core BULK still has no generated path (the merged `bulk.h` ring awaits its OSAL/config sanctioning) | 🔜 planned ([um/move-data.md](um/move-data.md)) |
-| React on reception, not on a clock | `DataReceivedEvent` | — (handlers are cyclic) | 🔜 planned |
+| React on reception, not on a clock | `DataReceivedEvent` | `[[fb.handler]] on = "<Signal>"`: run once per event of a queued signal, on the FB's thread's next pass | ✅ have — for queued signals; the thread is not woken early |
 | Mode management (gate handlers / reconfigure by ECU state) | ModeDeclarationGroup, `ModeSwitchEvent` | — (only NM sleep/wake) | 🔜 planned |
 | End-to-end protection (CRC + alive counter) | E2E library / transformer | `comm/e2e`: **AUTOSAR E2E Profiles 1 and 5** (P01 in Data ID mode BOTH), per-frame `[[frame]].e2e` or the DBC's E2E attributes | ✅ have — P01 and P05 bit-exact, pinned by vectors from an independent implementation; interoperable on CAN frames (P01 up to its 30 bytes, P05 on CAN-FD too). P02, P04, P07 and later (incl. the SOME/IP transformer profiles; a SOME/IP trailer is P01) and the other Data ID modes are not implemented (#305) |
 | Authenticated messaging (MAC + freshness, anti-replay) | **SecOC** | `comm/secoc` (AES-128 **CMAC** + freshness), per-frame `[[frame]].secoc` | ✅ have |
@@ -41,23 +41,21 @@ lock-free, no-alloc — and skips the rest.
 | Measurement & calibration | MCD / XCP | — | 🚫 skip (separate concern) |
 | Variant coding — per-vehicle parameters, coded in the workshop | NvM blocks behind DCM `WriteDataByIdentifier`, read via RTE calibration/NvM ports | `[[param]]`: an FB's read-only In field, one NvM journal record (`comm/param`), coded with 0x2E on the `[[did]]` that names it, range-checked before storage and again at restore | ✅ have — GENERATED on a ThreadX target (R7 of [diagnostics.md](diagnostics.md)); not on the host bridge |
 
-## Why the planned ones are missing (and what they'd take)
+## The gaps: how some were closed, and what the rest would take
 
-- **Queued (event) S/R.** The IOC overwrites, so if the producer writes faster than
-  the consumer reads, **intermediate writes are dropped** (you never lose the
-  *latest* value — only the ones in between, and only when the writer outpaces the
-  reader). That's exactly right for *state* (the newest speed wins) but lossy for
-  *events* where each occurrence matters — a button edge, a one-shot command, a fault
-  *occurrence*, a tick counter. It's absent because the no-alloc default favoured a
-  fixed last-value cell. Adding event retention is a fixed-size **SPSC ring**[^spsc]
-  per event channel — still single-writer, still lock-free, still no-alloc, just
-  FIFO-retaining instead of overwriting. A ring is still *bounded*: if the consumer
-  falls behind, it fills and must drop (oldest/newest) and **raise an overflow flag**
-  — designed, detectable loss instead of silent per-cycle drops.
-- **Data-received triggering.** Everything is cyclic today (`on_10ms` reads the
-  latest), so a handler reacts within one period rather than on arrival. A
-  `on_<signal>_received` handler (the natural partner to queued events) closes that
-  latency gap. Missing only because we built the cyclic path first.
+- **Queued (event) S/R.** ✅ **done.** The IOC overwrites, so if the producer writes faster
+  than the consumer reads, the writes in between are never seen. That is right for *state*
+  (the newest speed wins) and lossy for *events*, where each occurrence matters: a button
+  edge, a one-shot command. `queue = N` gives an event signal a fixed-size **SPSC
+  ring**[^spsc] instead of a cell: still single-writer, still lock-free, still no-alloc. It is
+  bounded, so a reader that falls behind loses events; the newest is the one dropped, and the
+  reader is told how many it lost, where in the sequence they were lost.
+- **Data-received triggering.** ✅ **done**, as the queue's other half. A handler with
+  `on = "<Signal>"` takes the events, one per run, and a queued signal has no other reader. In
+  AUTOSAR the two are independent; here a trigger on a latest value and a queue polled on a
+  period are both refused, because the first cannot say how many arrivals it stands for and the
+  second hands a periodic handler no event, or several. What is not built is an early wake: the
+  handler runs on its thread's next pass.
 - **Large / bulk data (the LdCom shape).** COM here packs *signals* into a PDU, so
   everything an application sends is bit-packed and bounded — 64 B (`com.max_pdu`)
   on a bus, and up to 16 u32 lanes (one PDU) across cores since the wide `xioc_n`

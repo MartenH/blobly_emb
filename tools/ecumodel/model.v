@@ -9,7 +9,8 @@
 //   - thread names are GLOBALLY unique (so an fb names one and its partition is derived);
 //   - at most FOUR threads per partition (one scheduler + TCB/stack + load slot per thread);
 //   - every fb has a unique `name` and a `thread` that resolves to a declared thread;
-//   - every handler has exactly the `period_ms` trigger (`irq` is reserved, not generated yet).
+//   - every handler has exactly one trigger, `period_ms` or `on = "<queued signal>"` (`irq` is
+//     reserved, not generated yet).
 module ecumodel
 
 import toml
@@ -141,10 +142,15 @@ pub fn validate(doc toml.Doc) []string {
 			}
 			has_period := 'period_ms' in hm
 			has_irq := 'irq' in hm
+			has_on := 'on' in hm
 			if has_irq {
 				errs << 'fb "${fbname}" handler "${hname}": irq-triggered handlers are not generated yet (reserved trigger); use period_ms'
-			} else if !has_period {
-				errs << 'fb "${fbname}" handler "${hname}" needs a trigger — period_ms'
+			} else if has_period && has_on {
+				errs << 'fb "${fbname}" handler "${hname}" has two triggers, period_ms and on — a handler has one; split it'
+			} else if has_on && handler_on(hm) == '' {
+				errs << 'fb "${fbname}" handler "${hname}": on = "" names no signal'
+			} else if !has_period && !has_on {
+				errs << 'fb "${fbname}" handler "${hname}" needs a trigger — period_ms, or on = "<a queued signal>"'
 			}
 		}
 		// an fb with no handler is never scheduled (no sched.every, no manifest row) — reject
@@ -184,6 +190,7 @@ pub fn validate(doc toml.Doc) []string {
 	// every signal's endpoints, as written or derived from the FBs (endpoints.v, REQ-INV-007)
 	ends, end_errs := signal_endpoints(doc)
 	errs << end_errs
+	errs << validate_queues(doc, ends, bus_names)
 	errs << validate_io(doc, ends, part_names, thread_part, bus_names)
 
 	// [someip] / eth buses — must also stay BEFORE [trace] (early return below).

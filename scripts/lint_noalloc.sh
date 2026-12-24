@@ -34,8 +34,9 @@ done
 
 # Partition isolation: only the platform entry (main.v) and the generated COM bus
 # bridge (gen/loom_gen.v) may touch a driver — both are the IO boundary. FBs /
-# signals / other generated files must reach the bus only through signals.
-if grep -rnE '^\s*import\s+driver' examples/ --include='*.v' 2>/dev/null | grep -vE '/(main\.v|gen/loom_gen\.v):'; then
+# signals / other generated files must reach the bus only through signals. A test is in no image,
+# and one may hold the far end of the node's bus (examples/events/e2e_test.v).
+if grep -rnE '^\s*import\s+driver' examples/ --include='*.v' 2>/dev/null | grep -vE '/(main\.v|gen/loom_gen\.v|[A-Za-z0-9_]+_test\.v):'; then
 	echo "  ^ only main.v or the generated bus bridge (gen/loom_gen.v) may import a driver"
 	fail=1
 fi
