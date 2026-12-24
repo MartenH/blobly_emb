@@ -174,7 +174,7 @@ BLOB_S32K358_CAN=cansub:e5a16adf/3 test/can_bench.sh --busoff   # plus the two s
 ## The exclusives probe (`make excl-probe`)
 
 Does LDREXB/STREXB work on CM7_0, in SRAM_0 and in DTCM? Evidence for D18, which keeps every
-exclusive out of the images whatever this finds (NXP: the S32K3 does not support them; RM §17.1.1).
+exclusive out of this board's images whatever this finds (NXP: the S32K3 does not support them; RM §17.1.1).
 A C-only image linked with the same board files, entered as `excl_probe_main`; it copies the vector
 table into RAM with its own HardFault and SysTick handlers and points VTOR there. Never part of
 `all`: it carries the instructions `scripts/check_exclusives.sh` refuses.

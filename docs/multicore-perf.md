@@ -152,7 +152,8 @@ compile to:
 ```
 load  (relaxed/acquire)  ->  LDR        (+ DMB ish on acquire)      // seqlock, double
 store (release)          ->  DMB ish + STR                          // seqlock, double
-exchange (acq_rel)       ->  DMB + LDREX/STREX retry loop + DMB      // triple
+exchange (acq_rel)       ->  DMB + LDREX/STREX retry loop + DMB      // triple, MCU_EXCLUSIVES 1
+                             or LDRB + STRB between DMBs, interrupts masked  // MCU_EXCLUSIVES 0
 ```
 
 **seqlock and double use only plain load/store.** The memory just has to give
@@ -164,8 +165,22 @@ the barrier's *ordering* turns into cross-core *visibility* (the coherency axis 
 see *Cache coherency & placement* below). That is a separate concern from the
 monitor.
 
-**triple uses `LDREX`/`STREX`**, the load-/store-exclusive pair, which depend on the
-ARM **exclusive monitor**:
+**triple's exchange follows the MCU.** The board's `board.mk` states `MCU_EXCLUSIVES`
+([`boards/common/mcu_features.h`](../boards/common/mcu_features.h)) and `ioc_swap`
+(`boards/common/ioc.h`) is built by it:
+
+| | exclusives (the STM32H7s) | masked (the S32K358) |
+|---|---|---|
+| the exchange | `LDREXB`/`STREXB` | a byte load and store with PRIMASK set |
+| interrupts | never held off | held off for those few instructions |
+| repeats | only when an exception lands between the two | never |
+| privilege | none needed | privileged code only (`CPSID` does nothing otherwise) |
+| between two cores | not atomic on the H755 | not atomic |
+
+The S32K358 masks because NXP's manual says the S32K3 does not support the exclusive
+instructions; `scripts/check_exclusives.sh` refuses an image for it that holds one.
+
+**`LDREX`/`STREX`**, the load-/store-exclusive pair, depend on the ARM **exclusive monitor**:
 
 - the **local monitor** is per-CPU — it tags an address range on a `LDREX` and
   clears it on any intervening write, so `STREX` can tell whether the read-modify-
