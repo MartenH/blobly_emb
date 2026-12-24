@@ -234,6 +234,8 @@ So the model is **two kinds of application execution**, not one:
 | touches a driver | never (lint-enforced) | never *directly* — it gets an injected **seam** (`net_stream_recv`-shaped), the platform owns the socket/window |
 | testable | pure V vs ports | pure V vs the seam — the DoIP loop already tests this way |
 
+(The proposed form is [service-threads.md](service-threads.md); not built.)
+
 What is missing is only that the second kind is **not declarable**: each instance is
 bespoke glue. The generalisation writes itself — a `[[partition.thread]]` with an
 **endpoint binding** (a stream, a datagram socket, or a bulk ring), where loom2v generates

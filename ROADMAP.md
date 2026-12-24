@@ -142,7 +142,8 @@ no H735 image carries them until sysnode gains a `[shell]` / `[trace]`.
   role-restricted per image (producer: init/loan/publish; consumer: valid/take/
   release), so a wrong-role call is a compile error.
 - 🧭 **Next bulk rungs** — `osal.bulk` (a declarable service thread so an *app*
-  partition can terminate bulk, in the region table with directional permissions),
+  partition can terminate bulk, in the region table with directional permissions;
+  proposed design: [docs/service-threads.md](docs/service-threads.md)),
   cache hooks, off-chip mapping (ISO-TP / SOME/IP-TP). **The M4-independent-reset race
   is NOT recovered** — unlike a latest-value signal, a bulk pool transfers ownership,
   so there is no safe partial state to re-attach to (decided 2026-07-26). A satellite
