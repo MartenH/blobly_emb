@@ -29,9 +29,9 @@ changes. Software shared-memory backends today:
 | `double` (2×) | wait-free | wait-free | yes *if reader keeps up* | 2× | torn if writer laps reader |
 | `triple` (3×) | wait-free | wait-free | always | 3× | none† (bounded, constant) |
 
-† on target, only between threads of **one core**: triple's `exchange` is not atomic
-across cores — see *What the atomics require of the memory* below. seqlock and double
-have no exchange.
+† triple's wait-free `exchange` needs a **cross-core exclusive monitor** for the
+IOC region — see *What the atomics require of the memory* below. seqlock and double
+do not.
 
 ## How each transport is implemented
 
@@ -144,53 +144,54 @@ The `ACQ_REL` on each exchange is the publish/observe barrier: **release** so th
 payload write is visible before the index that publishes it, **acquire** so the
 peer sees the payload of the buffer it just took.
 
-### What the atomics require of the memory
+### What the atomics require of the memory (local vs global monitor)
 
-The three schemes don't make the same hardware demand. On a Cortex-M7 they come down to:
+The three schemes don't make the same hardware demand. On Cortex-M7 the atomics
+compile to:
 
 ```
 load  (relaxed/acquire)  ->  LDR        (+ DMB ish on acquire)      // seqlock, double
 store (release)          ->  DMB ish + STR                          // seqlock, double
-exchange (acq_rel)       ->  interrupts masked, DMB, LDRB, STRB, DMB, mask restored  // triple
+exchange (acq_rel)       ->  DMB + LDREX/STREX retry loop + DMB      // triple
 ```
 
 **seqlock and double use only plain load/store.** The memory just has to give
 single-copy atomicity for an aligned 32-bit access — architectural on any Normal
-memory — and honour the `DMB` barrier. On a
+memory — and honour the `DMB` barrier. No exclusive-access signalling at all. On a
 **cache-coherent** multicore that is everything you need; on a **non-coherent** one
 the region must additionally be **non-cacheable or explicitly cache-maintained** so
 the barrier's *ordering* turns into cross-core *visibility* (the coherency axis —
-see *Cache coherency & placement* below).
+see *Cache coherency & placement* below). That is a separate concern from the
+monitor.
 
-**triple also needs its exchange to be one step for both sides.** On the host that is
-the compiler's atomic exchange. On target it is `ioc_swap`
-([`boards/common/ioc.h`](../boards/common/ioc.h)): it saves PRIMASK, masks interrupts,
-loads the index byte, stores the new one, and restores PRIMASK.
+**triple uses `LDREX`/`STREX`**, the load-/store-exclusive pair, which depend on the
+ARM **exclusive monitor**:
 
-- **Between threads and handlers of one core** nothing can run between the load and the
-  store, so the exchange is atomic. It never repeats and never waits, so the buffer stays
-  wait-free. It needs privileged code (`CPSID` does nothing unprivileged), which every
-  ThreadX thread here is.
-- **Between cores** it is not atomic: masking interrupts on one core does not stop the other.
-
-The compiler's own exchange is not used on target because it compiles to `LDREX`/`STREX`,
-the load-/store-exclusive pair. The S32K358 does not support it ([`s32k358.md`](s32k358.md)),
-and it did not make the exchange safe across cores either: the H755's cores do not arbitrate
-exclusives against each other, and a triple buffer shared between them tore 162 reads in 200k.
-`scripts/check_exclusives.sh` refuses any cross-built image that holds an exclusive instruction.
+- the **local monitor** is per-CPU — it tags an address range on a `LDREX` and
+  clears it on any intervening write, so `STREX` can tell whether the read-modify-
+  write stayed exclusive. This alone is enough on a **single-core** part (the H735):
+  the one core both sets and checks the tag.
+- **cross-core** exclusivity needs a **global monitor** implemented in the
+  interconnect/memory for that region — the bus-level exclusive-access channel (AXI
+  `*LOCK`/exclusive transactions) that lets one core's `STREX` fail when another core
+  wrote the line in between. Without it — non-cacheable SRAM on many parts, Device
+  memory, or an interconnect with no exclusive support — `STREX` is *unpredictable*:
+  it typically livelocks (always fails) or silently isn't atomic.
 
 So the requirement ladder:
 
-| scheme | what it needs |
+| scheme | what the IOC memory must provide |
 |---|---|
 | seqlock, double | aligned word + `DMB`; on non-coherent multicore, non-cacheable / cache-maintained for visibility |
-| triple | the above, **+ writer and reader on the same core** on target |
+| triple | the above **+ a cross-core global exclusive monitor** for the region |
 
-**Rule of thumb:** on target, keep cross-core channels off the triple buffer. Cross-core
-signals ride **`xioc`** ([`boards/common/xioc.h`](../boards/common/xioc.h)): sequence-stamped
-slots written with plain stores, derived from where the FBs sit rather than configured
-([`xcore.md`](xcore.md)). seqlock and double have no exchange, so this limit does not apply
-to them.
+**Rule of thumb:** on a multicore target whose shared SRAM has no global monitor,
+keep cross-core channels off the triple buffer. The H755's cores do not arbitrate
+`LDREX`/`STREX` against each other (162 torn reads in 200k), so its cross-core signals
+ride **`xioc`** ([`boards/common/xioc.h`](../boards/common/xioc.h)): sequence-stamped
+slots written with plain stores, no exclusive access, derived from where the FBs sit
+rather than configured ([`xcore.md`](xcore.md)). seqlock and double stay valid because
+they never take an exclusive lock.
 
 ## Measured (host, 2 pinned cores, 64-byte non-scalar record, 1 s/side)
 

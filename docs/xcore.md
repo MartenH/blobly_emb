@@ -110,9 +110,8 @@ that stays for programming retracts this ACK too (`boot_park_satellite`).
 
 - **Signals (`xioc`).** Plain-store, sequence-stamped slots (`boards/common/xioc.h`): the writer
   stamps a sequence, writes the payload, re-stamps; a torn read keeps the last good value. `ioc.h`'s
-  exchange-based triple buffer is **not** cross-core safe on this fabric (it masks interrupts,
-  which does not stop the other core, and the LDREX/STREX exchange it replaced did not arbitrate
-  across cores here either — 162/200k torn reads measured before this design). The direction
+  exchange-based triple buffer is **not** cross-core safe on this fabric (LDREX/STREX doesn't
+  arbitrate across cores here — 162/200k torn reads measured before this design). The direction
   comes from where the FBs sit, never from config: a signal **produced on a satellite** derives an
   up slot — the satellite publishes via `xcore_pub`, the owner reads via `xcore_poll` (the pool
   holds `XCORE_IOC_N` = 4 pair slots; a fifth is a build error in `xcore_gen.h`); a signal
