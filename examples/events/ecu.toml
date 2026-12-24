@@ -1,0 +1,92 @@
+# events example: signals that are EVENTS (`queue = N`) and the handlers that run on them.
+#
+#   can0 --Command--> Dispatcher (front@core0) --Step--> Worker (work@core1) --Progress--> can0
+#
+# Every Command frame runs Dispatcher.on_command_received once, however close together they arrive,
+# and every Step it sends runs Worker.on_step_received once, in order. Compare examples/minimal,
+# whose signals carry their latest value: there, two frames inside one period are one update.
+# docs/communication.md "Queued signals" has the rules.
+[import]
+dbc = "bus.dbc"
+
+[bus.can0]
+interface = "vcan0"
+fd        = false
+core      = 0
+
+[[partition]]
+name    = "front"
+core    = 0
+trusted = false
+  [[partition.thread]]
+  name     = "front_main"
+  priority = 10
+
+[[partition]]
+name    = "work"
+core    = 1
+trusted = false
+  [[partition.thread]]
+  name     = "work_main"
+  priority = 10
+
+# an event from the bus: each frame is one, up to 16 waiting
+[[signal]]
+name   = "Command"
+fields = { steps = "u16" }
+from   = "can0"
+to     = "front"
+queue  = 16
+
+# an event from an FB, to another partition (another core)
+[[signal]]
+name   = "Step"
+fields = { command = "u16", number = "u16" }
+from   = "front"
+to     = "work"
+queue  = 32
+
+# latest values: what the worker has done, on the bus every 20 ms
+[[signal]]
+name   = "StepsDone"
+fields = { count = "u16" }
+from   = "work"
+to     = "can0"
+
+[[signal]]
+name   = "StepsLost"
+fields = { count = "u8" }
+from   = "work"
+to     = "can0"
+
+[[signal]]
+name   = "OutOfOrder"
+fields = { count = "u8" }
+from   = "work"
+to     = "can0"
+
+[[frame]]
+name = "Progress"
+bus  = "can0"
+tx   = { mode = "cyclic", cycle_ms = 20 }
+
+[[fb]]
+name   = "Dispatcher"
+thread = "front_main"
+  [[fb.handler]]
+  name   = "on_command_received"
+  on     = "Command"
+  reads  = ["Command"]
+  writes = ["Step"]
+
+[[fb]]
+name   = "Worker"
+thread = "work_main"
+  [[fb.handler]]
+  name   = "on_step_received"
+  on     = "Step"
+  reads  = ["Step"]
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  writes    = ["StepsDone", "StepsLost", "OutOfOrder"]

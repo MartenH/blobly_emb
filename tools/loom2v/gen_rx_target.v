@@ -5,7 +5,7 @@ import tools.ecumodel
 
 // The ThreadX comm thread's receive path (docs/diagnostics.md §3.2): the host bridge's
 // templates (gen_rx.v) over the target's seams. A received frame that needs the COM receive rule —
-// a deadline, E2E or SecOC, a signal with a status or lost count, or a layout the lean whole-frame
+// a deadline, E2E or SecOC, a signal with a status or lost count, a queued signal, or a layout the lean whole-frame
 // copy cannot hand over — is decoded by the DBC codec, judged by com.RxMonitor, and its signals
 // cross to the FBs as whole structs through the byte IOC (boards/common/iocb.c), status included.
 // Every other received frame keeps the lean path (one u32 through the scalar IOC pool).
@@ -69,7 +69,8 @@ fn rx_checked_msgs(m Model) []string {
 		mut checked := rx_monitored(m, msg, bus) || list.len > 1
 		for sname in list {
 			si := m.sig_of[sname] or { continue }
-			if si.has_status || si.lost_type != '' || !si.dbc_trivial || sname in fault_sources(m) {
+			if si.has_status || si.lost_type != '' || !si.dbc_trivial || sname in fault_sources(m)
+				|| si.queue > 0 {
 				checked = true
 			}
 		}
@@ -90,7 +91,7 @@ fn rx_iocb_idx(m Model) map[string]int {
 	sigs := rx_target_sigs(m)
 	for msg in rx_checked_msgs(m) {
 		for sname in sigs[msg] or { []string{} } {
-			if (m.fb_reads_owner[sname] or { 0 }) > 0 && sname !in idx {
+			if (m.fb_reads_owner[sname] or { 0 }) > 0 && sname !in idx && !queued(m, sname) {
 				names << sname
 			}
 		}
@@ -195,6 +196,9 @@ fn rx_target_owner(m Model) RxOwner {
 		awake: if m.nm.on && rx_checked_msgs(m).len > 0 { 'g_nm.awake()' } else { '' }
 		faults: m.faults.any(it.signal != '')
 		publish: fn [idx, down] (si SigInfo, fld string) string {
+			if si.queue > 0 {
+				return queue_push_line(si, '&${fld}')
+			}
 			mut lines := []string{}
 			if i := idx[si.name] {
 				lines << 'C.iocb_pub(${i}, &${fld}) // to the FBs, status and all'

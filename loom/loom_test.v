@@ -100,6 +100,7 @@ struct FakeClock {
 mut:
 	t    u64
 	step u64
+	left int // events still waiting (test_event_handler_is_timed_per_event)
 }
 
 fn work_handler(ctx voidptr) {
@@ -214,4 +215,127 @@ fn test_run_profiled_excl_subtracts_preemption() {
 	p.io = 0
 	s.run_profiled(clock)
 	assert s.handler_stat(0).last_us == 80, 'wall=${s.handler_stat(0).last_us}'
+}
+
+// EventBox is a queue reduced to its count, plus the order things ran in.
+struct EventBox {
+mut:
+	waiting int
+	taken   int
+	ticks   int
+	order   [16]u8
+	n       int
+	refill  bool // each event taken brings another: a producer that outruns the handler
+}
+
+fn (mut b EventBox) note(c u8) {
+	if b.n < b.order.len {
+		b.order[b.n] = c
+		b.n++
+	}
+}
+
+fn box_pending(ctx voidptr) bool {
+	b := unsafe { &EventBox(ctx) }
+	return b.waiting > 0
+}
+
+fn box_event(ctx voidptr) {
+	mut b := unsafe { &EventBox(ctx) }
+	b.waiting--
+	b.taken++
+	b.note(`e`)
+	if b.refill {
+		b.waiting++
+	}
+}
+
+fn box_tick(ctx voidptr) {
+	mut b := unsafe { &EventBox(ctx) }
+	b.ticks++
+	b.waiting += 2
+	b.note(`t`)
+}
+
+// @verifies REQ-EVQ-004
+// An event handler runs once per waiting event, in the pass that finds them, and not at all when
+// none waits — whatever the time.
+fn test_event_handler_runs_once_per_event() {
+	mut b := &EventBox{}
+	mut s := Scheduler{}
+	s.on_event(box_pending, 8, box_event, b)
+	s.run(0)
+	s.run(1_000_000)
+	assert b.taken == 0
+	b.waiting = 3
+	s.run(1_000_001)
+	assert b.taken == 3 && b.waiting == 0
+	s.run(2_000_000)
+	assert b.taken == 3
+}
+
+// @verifies REQ-EVQ-004
+// An event queued by an earlier entry of the table is taken in the same pass; the periodic entry
+// keeps its cadence beside it.
+fn test_event_handler_sees_an_earlier_producer_in_the_same_pass() {
+	mut b := &EventBox{}
+	mut s := Scheduler{}
+	s.every(1000, box_tick, b)
+	s.on_event(box_pending, 8, box_event, b)
+	s.run(0)
+	s.run(500)
+	s.run(1000)
+	assert b.ticks == 2 && b.taken == 4
+	assert b.order[0] == `t` && b.order[1] == `e` && b.order[2] == `e` && b.order[3] == `t`
+}
+
+// @verifies REQ-EVQ-005
+// A producer that never runs dry gets `burst` dispatches a pass, and the handlers after it run.
+fn test_event_handler_is_bounded_per_pass() {
+	mut b := &EventBox{
+		waiting: 1
+		refill:  true
+	}
+	mut after := &EventBox{}
+	mut s := Scheduler{}
+	s.on_event(box_pending, 4, box_event, b)
+	s.every(1000, box_tick, after)
+	s.run(0)
+	assert b.taken == 4 && after.ticks == 1
+	s.run(1000)
+	assert b.taken == 8 && after.ticks == 2
+}
+
+fn box_event_costs(ctx voidptr) {
+	mut fc := unsafe { &FakeClock(ctx) }
+	fc.t += fc.step
+	fc.left--
+}
+
+fn clock_pending(ctx voidptr) bool {
+	fc := unsafe { &FakeClock(ctx) }
+	return fc.left > 0
+}
+
+// @verifies REQ-EVQ-004 REQ-TRACE-001
+// Profiled, each event is its own dispatch: its own duration, count and trace record.
+fn test_event_handler_is_timed_per_event() {
+	mut fc := &FakeClock{
+		step: 50
+		left: 3
+	}
+	clock := fn [fc] () u64 {
+		return fc.t
+	}
+	mut cap := HookCapture{}
+	mut s := Scheduler{}
+	s.on_event(clock_pending, 2, box_event_costs, fc)
+	s.set_trace_hook(capture_hook, &cap)
+	s.run_profiled(clock)
+	assert s.handler_stat(0).count == 2 && s.handler_stat(0).total_us == 100
+	assert cap.calls == 2 && cap.last_start == 50 && cap.last_dt == 50
+	s.run_profiled(clock)
+	assert s.handler_stat(0).count == 3 && fc.left == 0
+	s.run_profiled(clock)
+	assert s.handler_stat(0).count == 3
 }

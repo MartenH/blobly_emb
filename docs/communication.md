@@ -91,6 +91,73 @@ The bridge owns `status` and `lost` on a received signal (a `valid` field there 
 generation); on an internal signal they are ordinary fields an FB may forward. See
 [diagnostics.md](diagnostics.md) §3.2.
 
+### Queued signals
+
+A signal carries its **latest value**: a frame that arrives before the last one was read replaces
+it, and a handler sees whatever is newest when its period comes round. That is right for a speed.
+It is wrong for a command or a button edge, where two arrivals are two things to do. Such a signal
+is declared an **event** by giving it a queue, and its reader is a handler that runs on it:
+
+```toml
+[[signal]]
+name   = "Command"
+fields = { steps = "u16" }
+from   = "can0"
+to     = "front"
+queue  = 16                   # 1..64: how many may wait for the handler
+
+[[fb.handler]]
+name  = "on_command_received"
+on    = "Command"             # in place of period_ms
+reads = ["Command"]
+```
+
+**What it does.** Every frame carrying the signal, and every `send()` an FB makes on it, is one
+event. The handler runs once for each, oldest first, with that event as its input. The FB's side is
+in [um/fb-programming-model.md](um/fb-programming-model.md); a running example is
+[`examples/events`](../examples/events/).
+
+**When the queue is full**, the event being sent is dropped and those waiting are kept, so what the
+handler does see is unbroken up to the gap. The number dropped is stamped on the next event that
+gets in, and the handler reads it as `<signal>_lost` with that event. A loss is therefore known at
+its place in the sequence, and only once a later event arrives. The queue also keeps its deepest
+fill, for choosing the depth: `g_evq_<signal>` in the image is `head, lost, peak, tail`, then the slots.
+
+**When it runs.** On the next pass of the FB's thread: a pass is 1 ms on the host and
+`[target] tick_ms` on ThreadX, and nothing wakes the thread earlier. (The host's bus bridge
+reads its CAN channel every 10 ms, so there a frame waits for that first, and the queue must hold
+what arrives in between. On ThreadX the CAN interrupt wakes the comm thread.) One pass runs the handler at
+most `queue` times, so a sender that never stops cannot keep the periodic handlers beside it from
+their turn.
+
+**Why it is one feature and not two.** Trigger and queue could be chosen apart, as in AUTOSAR. A
+trigger on a latest value would run once for an unknown number of arrivals, and a queue read on a
+period would hand the handler no event, or several, which is a second way of reading ports. Tied
+together, one run has one event, and every handler still takes `(inp, mut out)`.
+
+**How it is built.** One ring per signal (`boards/common/evq.h`), in static memory sized by the
+declaration. One thread writes each field, with plain 32-bit loads and stores and barriers, so
+neither side waits for the other and the same code runs on every board and on the host. An FB's
+events are held in its `Out` port until the handler returns, then queued together, like every other
+output.
+
+**What generation refuses**, each with the reason:
+
+- two threads sending one queued signal, two handlers taking it, or a periodic handler reading it;
+- an event over 64 bytes, or a queue sent by an FB holding over 256 bytes in all (its `Out` port is
+  on the thread's stack);
+- a received frame with a deadline, E2E or SecOC: their verdict is a status, which an event has no
+  place for;
+- a `status`, `lost` or `valid` field, `persist`, `retain`, `transport` or `nvm_id`: they describe a
+  latest value. For the same reason a live `[[did]]`, a fault's signal, a display field or a route
+  cannot name a queued signal;
+- a `[[fault]]` test, a routine or a persistent signal in a handler that runs on events: each of them
+  is counted or checked against a period.
+
+**Not built yet:** a queue between two cores' images, one sent onto a bus or received over SOME/IP,
+one declared in a `system.toml`, and an early wake of the reading thread. While a tester has
+reception switched off (UDS 0x28), frames bring no events.
+
 ### Sent values outside the signal range
 
 A value an FB sends is **saturated** to its DBC signal's declared `[min|max]` and to what the
