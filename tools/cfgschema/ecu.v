@@ -291,10 +291,10 @@ fn ecu_schema() Schema {
 			k('frame', .str).doc('SIGNAL route: the destination DBC frame to re-encode into (required there)'),
 			k('id', .int).d('0').range(0, 0x1FFFFFFF).hex().doc('FRAME route: the id on the destination bus (0 = keep the source id)'),
 		]),
-		tbl('bulk', '[[bulk]]', 'A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same partition = a per-image arena; different cores = the H755 shared window.', [
+		tbl('bulk', '[[bulk]]', 'A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same image = an arena of its own; different cores = the board\'s shared window. An end that names a [[service]]\'s thread is that service\'s (docs/service-threads.md); any other is platform code\'s.', [
 			req('name', .str).doc('identifier, unique'),
-			req('producer', .str).doc('a partition or thread name'),
-			req('consumer', .str).doc('a partition or thread name'),
+			req('producer', .str).doc('who fills the buffers: the thread of a [[service]], else a partition (platform code)'),
+			req('consumer', .str).doc('who empties them, named the same way'),
 			req('bufsz', .int).range(1, 1_048_576).own_check().doc('bytes per buffer, a multiple of 32'),
 			req('nbuf', .int).range(1, 1024).own_check().doc('the ring depth'),
 		]),

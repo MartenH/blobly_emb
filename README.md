@@ -101,6 +101,7 @@ also need `arm-none-eabi-gcc` and `make deps`. Good places to start:
 | [`minimal`](examples/minimal/) | one FB between two CAN signals |
 | [`events`](examples/events/) | queued signals: a handler run once per CAN frame, and once per event from another FB |
 | [`service`](examples/service/) | a service: work longer than an FB's period, on a thread that waits for data |
+| [`blocks`](examples/blocks/) | data too large for a signal: 1 KB blocks from one service to another through a buffer pool |
 | [`overspeed`](examples/overspeed/) | six FBs on two cores, every signal path, UDS, faults, E2E and SecOC |
 | [`gateway`](examples/gateway/), [`gw_signal`](examples/gw_signal/) | frame routes and signal routes between two buses |
 | [`io_gpio`](examples/io_gpio/) | a button and an LED as signals; on the host the pins are files |

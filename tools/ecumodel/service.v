@@ -221,3 +221,64 @@ fn service_signals(doc toml.Doc, name string, sm map[string]toml.Any, signals ma
 	}
 	return errs
 }
+
+// service_threads: thread -> the service on it. A [[bulk]] end that names one is that service's.
+fn service_threads(doc toml.Doc) map[string]string {
+	mut out := map[string]string{}
+	for s in toml_arr(doc, 'service') {
+		sm := s.as_map()
+		if 'thread' in sm {
+			out[str_of(sm, 'thread')] = str_of(sm, 'name')
+		}
+	}
+	return out
+}
+
+// bulk_service_ends: who may hold an end of a pool. Application code holds one only in a service: an
+// FB's period has no room for a block, and platform code (an end that names a partition) reaches its
+// end through the generated functions.
+fn bulk_service_ends(doc toml.Doc, pool string, prod string, cons string) []string {
+	mut errs := []string{}
+	services := service_threads(doc)
+	places := thread_places(doc)
+	mut part_fb := map[string]string{}
+	for f in toml_arr(doc, 'fb') {
+		fm := f.as_map()
+		part_fb[(places[str_of(fm, 'thread')] or { ThreadPlace{} }).part] = str_of(fm, 'name')
+		for end in [prod, cons] {
+			if end != '' && end == str_of(fm, 'thread') && end !in services {
+				e := 'bulk pool "${pool}" names thread "${end}", which runs fb "${str_of(fm, 'name')}" — an fb does not hold a pool; name the thread of a [[service]], or the partition where platform code holds that end'
+				if e !in errs {
+					errs << e
+				}
+			}
+		}
+	}
+	for thr, name in services {
+		part := (places[thr] or { continue }).part
+		if part !in part_fb && part !in places && (prod == part || cons == part) {
+			errs << 'bulk pool "${pool}" names partition "${part}", where only service "${name}" runs — name its thread, "${thr}", for the service to hold that end'
+		}
+	}
+	if prod in services && prod == cons {
+		errs << 'bulk pool "${pool}" has service "${services[prod]}" at both ends — a pool carries blocks from one to another'
+	}
+	if prod !in services && cons !in services {
+		return errs
+	}
+	for b in toml_arr(doc, 'bulk') {
+		bm := b.as_map()
+		other := str_of(bm, 'name')
+		if other == pool {
+			break // each pair once
+		}
+		if snake_name(other) == snake_name(pool) {
+			for thr in [str_of(bm, 'producer'), str_of(bm, 'consumer')] {
+				if thr in services && thr in [prod, cons] {
+					errs << 'bulk pools "${other}" and "${pool}" are both `io.${snake_name(pool)}` to service "${services[thr]}" — rename one'
+				}
+			}
+		}
+	}
+	return errs
+}

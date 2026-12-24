@@ -1,6 +1,6 @@
 module main
 
-// @verifies REQ-SVC-001 REQ-SVC-002 REQ-SVC-004
+// @verifies REQ-SVC-001 REQ-SVC-002 REQ-SVC-004 REQ-SVC-007
 import os
 import tools.ecumodel
 import tools.sysmodel
@@ -200,4 +200,61 @@ fn test_the_counts_agree() {
 	assert read('osal/osal_native.h').contains('#define BLOB_SERVICE_N ${ecumodel.service_max}')
 	slots := read('boards/common/comm_glue.c').all_after('#define LOAD_SLOTS ').all_before(' ')
 	assert read('boards/common/service.c').contains('#define THREAD_SLOTS ${slots} ')
+}
+
+// two services with a pool between them, in the image's own memory
+const sg_pool = '
+[[service]]
+name    = "Sender"
+thread  = "load_mid"
+wait_ms = 50
+
+[[bulk]]
+name     = "log"
+producer = "pack"
+consumer = "load_mid"
+bufsz    = 512
+nbuf     = 2
+'
+
+// an image has four application threads: load_mid's FB moves to load_fast, and the service takes it
+const sg_pool_edits = {
+	'name     = "load_mid"\n  priority = 12': 'name     = "load_mid"\n  priority = 21'
+	'thread    = "load_mid"':                 'thread    = "load_fast"'
+}
+
+fn test_two_services_pass_blocks() {
+	code, output, glue, ports := sg_generate_with('pool', sg_pool_edits, sg_pool)
+	assert code == 0, output
+	// each end has the type of its side, and only a service gets one
+	assert ports.contains('pub struct PackerPools {\npub mut:') && ports.contains('\tlog bulk.Tx')
+	assert ports.contains('pub struct SenderPools {\npub mut:') && ports.contains('\tlog bulk.Rx')
+	assert ports.count('Pools {') == 2
+	assert glue.contains('.on_wake(inp, mut outp, mut st.pools_packer)'), glue
+	// each thread takes its end at its entry; the producer's sets the pool up first
+	tx, rx := sg_body(glue, 'run_pack'), sg_body(glue, 'run_load_mid')
+	assert tx.contains('bulk.init(bulk_log_ptr(), u32(2), u32(512))\n\tst.pools_packer.log.attach(bulk_log_ptr(), u32(512), bulk_wake, 1)')
+	assert rx.contains('st.pools_sender.log.attach(bulk_log_ptr(), bulk_wake, 0)') && !rx.contains('bulk.init')
+	// a buffer that moved is a reason to run, beside the queue, and wakes the other side
+	assert tx.contains('for !evq.pending(&g_evq_command[0]) && !st.pools_packer.log.pending() {'), tx
+	assert rx.contains('for !st.pools_sender.log.pending() {'), rx
+	assert glue.contains('fn bulk_wake(id int) {\n\tC.service_wake(id)\n}')
+	// no function moves a buffer past the service that holds the end
+	for f in ['init', 'loan', 'publish', 'take', 'release', 'buf'] {
+		assert !glue.contains('fn bulk_log_${f}('), f
+	}
+}
+
+// the partition at the other end is platform code: it keeps its functions, which wake the service
+fn test_platform_code_passes_blocks_to_a_service() {
+	mut edits := sg_pool_edits.clone()
+	edits['producer = "pack"'] = 'producer = "app"'
+	code, output, glue, ports := sg_generate_with('pool_platform', edits, sg_pool)
+	assert code == 0, output
+	assert !ports.contains('PackerPools') && ports.contains('SenderPools')
+	publish := glue.all_after('pub fn bulk_log_publish(').all_before('\n}\n')
+	assert publish.contains('C.service_wake(1)\n\treturn true')
+	assert glue.contains('pub fn bulk_log_loan(') && !glue.contains('pub fn bulk_log_take(')
+	assert sg_body(glue, 'run_load_mid').contains('.log.attach(bulk_log_ptr(), unsafe { nil }, 0)')
+	assert !glue.contains('fn bulk_wake(')
 }

@@ -780,6 +780,7 @@ pub fn boot() {
 		boot: g_life.cmd.ident.boot
 	}
 	life_publish() // startup, before the release
+	bulk.retract(bulk_xfer_ptr()) // the window outlives a reset
 	C.xcore_clocks_ready()
 	C._tx_initialize_kernel_enter()
 }

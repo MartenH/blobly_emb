@@ -172,3 +172,55 @@ fn test_a_services_output_rides_the_triple_buffer() {
 	fb := toml.parse_text(svc_host.replace('writes = ["State"]', '')) or { panic(err) }
 	assert signal_transport(fb, sm) == 'double'
 }
+
+// pools between services -------------------------------------------------------------------------
+
+fn svc_errs_of(text string) []string {
+	return validate(toml.parse_text(text) or { panic('bad test toml: ${err}') })
+}
+
+const svc_pool = '
+[[service]]
+name = "Sender"
+thread = "spare"
+wait_ms = 50
+
+[[bulk]]
+name = "log"
+producer = "work"
+consumer = "spare"
+bufsz = 256
+nbuf = 4
+'
+
+fn test_a_service_holds_an_end_of_a_pool() {
+	assert svc_errs_of(svc_base + svc_pool) == []string{}
+	// the other end may be platform code of the partition
+	assert svc_errs_of(svc_base + svc_pool.replace('consumer = "spare"', 'consumer = "app"')) == []string{}
+	// two partitions of one core, and two cores of a host simulation, are one image too
+	host := svc_host.replace('[[signal]]', '[[partition]]
+name = "third"
+core = 1
+  [[partition.thread]]
+  name = "spare"
+  priority = 20
+
+[[signal]]') + svc_pool
+	assert svc_errs_of(host) == []string{}
+	assert svc_errs_of(host.replace_once('name = "third"\ncore = 1', 'name = "third"\ncore = 0')) == []string{}
+}
+
+fn test_only_a_service_holds_an_end_in_application_code() {
+	svc_refused(svc_base + svc_pool, 'consumer = "spare"', 'consumer = "fast"', 'an fb does not hold a pool')
+	svc_refused(svc_base + svc_pool, 'consumer = "spare"', 'consumer = "work"', 'at both ends')
+}
+
+fn test_a_partition_of_one_service_is_named_by_its_thread() {
+	svc_refused(svc_host + svc_pool.all_after('wait_ms = 50\n').replace('"spare"', '"front"'),
+		'producer = "work"', 'producer = "back"', 'name its thread, "work"')
+}
+
+fn test_two_pools_of_a_service_have_two_names() {
+	second := '[[bulk]]' + svc_pool.all_after('[[bulk]]')
+	svc_refused(svc_base + svc_pool + second, 'name = "log"', 'name = "Log"', 'rename one')
+}

@@ -235,8 +235,8 @@ silent stomp). To make a pool bigger, raise `bufsz`/`nbuf` in `ecu.toml`. Growin
 currently **hard-codes the same `0xD000`**, so both must change together — and the owner-written
 window sits above it (`XCORE_OW_BASE`, the last 4 KB; `xcore.h` refuses an overlap at compile time),
 so the window can only extend *down* over the wide-signal region (if unused) or take from the owner
-window. Bulk is a **platform** service — the app never touches the pool
-(docs/bulk-transport.md).
+window. An application reaches a pool only through a `[[service]]`, which holds an
+end of it (docs/service-threads.md); an FB never does.
 
 ## Data-flow paths
 

@@ -3723,6 +3723,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				// release the satellite once every restored value is published — a parameter
 				// down its channel among them — so its FBs' first dispatch reads it, as the
 				// owner's do (REQ-PLACE-007)
+				glue << bulk_boot_lines(m)
 				glue << '\tC.xcore_clocks_ready()'
 			}
 			glue << '\tC._tx_initialize_kernel_enter()'
@@ -3940,6 +3941,7 @@ fn fb_port_lines(m Model, cname string, hm map[string]toml.Any) []string {
 		ports << '\tfault ${cname}Faults'
 	}
 	ports << '}'
+	ports << bulk_port_lines(m, cname)
 	return ports
 }
 
@@ -4056,6 +4058,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				}
 				glue << routine_state_fields(m, cname)
 				glue << queue_state_fields(m, cname)
+				glue << bulk_state_fields(m, cname)
 			}
 			for sname in m.sig_names {
 				si := m.sig_of[sname] or { continue }
@@ -4221,7 +4224,9 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 					}
 				}
 				glue << '\tmut outp := ports.${pbase}Out{}'
-				glue << '\tst.${field}.${hname}(inp, mut outp)'
+				glue << bulk_begin_lines(m, cname)
+				pools := if service_pools(m, cname).len > 0 { ', mut st.pools_${field}' } else { '' }
+				glue << '\tst.${field}.${hname}(inp, mut outp${pools})'
 				for w in writes {
 					wn := w.string()
 					si := m.sig_of[wn] or { SigInfo{} }
@@ -4315,10 +4320,12 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 					glue << queue_pending_fn(event)
 					'\tsched.on_event(${queue_pending_name(event)}, ${(m.sig_of[event] or { SigInfo{} }).queue}, ${gname}, st)'
 				}
+				mut entry := bulk_attach_lines(m, cname)
+				entry << reg
 				if multi {
-					all_regs['${part}/${fb_thr[cname]}'] << reg
+					all_regs['${part}/${fb_thr[cname]}'] << entry
 				} else {
-					regs << reg
+					regs << entry
 				}
 			}
 		}
@@ -4420,6 +4427,7 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 	if m.faults.any(it.signal == '') {
 		ports << 'import comm.fault' // the fault port's TestResult (signal-status faults have no port)
 	}
+	ports << bulk_ports_import(m)
 
 	// glue references sig.* only for local-cell types; import it only if needed.
 	mut has_local := false
@@ -4918,11 +4926,10 @@ fn main() {
 		// the owner-side cross-core bulk service (xcore_bulk_produce/consume) is polled from the
 		// comm loop; without a bus bridge there is no comm thread, so the satellite would publish
 		// into a pool this image never drains (or vice versa). Fail loud rather than silently
-		// generate a dead endpoint — a busless/eth-only owner needs the declarable bulk service
-		// thread (docs/bulk-transport.md), not yet built.
+		// generate a dead endpoint. An end a [[service]] holds needs no comm thread.
 		panic('loom2v: a cross-core [[bulk]] endpoint on this owner needs the comm thread to ' +
 			'service it, but the node has no bus bridge (external signal / route / isotp) — give ' +
-			'it a bus, or wait for the declarable bulk service thread')
+			'it a bus, or let a [[service]] hold that end')
 	}
 	// rx signals an FB reads flow bus -> comm(decode) -> target IOC pool cell -> FB input (6b-2b).
 	// ioc_idx maps each such signal to its pool cell; visible to the comm emitter + handler glue.
@@ -5389,6 +5396,7 @@ fn main() {
 	} else {
 		glue << emit_run_host(m, telem_iface, bus_names, bus_dests, extra_dest_buses, tctx, doc)
 	}
+	glue << bulk_wake_fn(m)
 	glue << emit_bulk_glue(m.bulk, m.part, '') // '' = the bus owner image (emits every pool)
 
 	// The `module gen` header emits `import sig` whenever the config COULD reference

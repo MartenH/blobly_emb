@@ -92,13 +92,15 @@ fn service_take_lines(m Model, name string) []string {
 const service_nap_ms = 100
 
 // service_wait_lines: the end of a service's pass, in place of an FB thread's tick: until one of its
-// queues holds an event, or `wait_ms` has passed. One run takes one event of each queue, so with more
+// queues holds an event, a pool of its has moved (comm/bulk ends.v `pending`), or `wait_ms` has passed. One run takes one event of each queue, so with more
 // waiting it runs again at once. The loop is what decides, not the wake: a wake kept from an event
 // that an earlier run has already taken costs one look here, never a run with nothing in it.
 fn service_wait_lines(m Model, s ServiceCfg, slot int) []string {
 	id := service_idx(m, s.name)
 	now := if m.target.on { 'C.board_now_us()' } else { 'osal.now_us()' }
-	cond := s.queues.map('!evq.pending(&${queue_global(it)}[0])').join(' && ')
+	mut news := s.queues.map('!evq.pending(&${queue_global(it)}[0])')
+	news << service_pools(m, s.name).map('!st.pools_${snake(s.name)}.${snake(it.name)}.pending()')
+	cond := news.join(' && ')
 	mut g := ['\t\twait0 := ${now}', if cond == '' { '\t\tfor {' } else { '\t\tfor ${cond} {' },
 		'\t\t\twaited := ${now} - wait0', '\t\t\tif waited >= ${u64(s.wait_ms) * 1000} {', '\t\t\t\tbreak',
 		'\t\t\t}', '\t\t\tleft := ${u64(s.wait_ms) * 1000} - waited']

@@ -68,4 +68,5 @@ Not placement gaps — refused on **every** core, listed so they are not mistake
 - E2E or SecOC on a frame the comm thread **sends**, and TX modes other than cyclic.
 - A CAN-FD frame longer than 8 bytes from a system signal (a CAN system signal is one field).
 - An FB-to-FB signal between two threads of one partition (the cross-thread IOC fan-out).
-- `[[bulk]]` endpoints in an FB — bulk is platform-only by decision.
+- `[[bulk]]` endpoints in an FB — a block has no place in a period; a `[[service]]` holds the end
+  ([service-threads.md](service-threads.md)).

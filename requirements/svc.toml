@@ -41,7 +41,25 @@ derives = "SYS-REQ-COMMS-001"
 [[req]]
 id = "REQ-SVC-005"
 title = "An unsound service is refused when the node is generated"
-text = "Generation shall refuse a service with no longest wait, one that shares its thread, one whose thread a Function Block on its core or a network or display thread does not preempt, and one given a duty that is counted against a period."
+text = "Generation shall refuse a service with no longest wait, one that shares its thread, one whose thread a Function Block on its core or a network or display thread does not preempt, one given a duty that is counted against a period, and a buffer pool end given to a Function Block's thread or twice to one service."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-COMMS-001"
+
+[[req]]
+id = "REQ-SVC-006"
+title = "A block passes whole, once and in order"
+text = "A block that a service publishes to a buffer pool shall reach the service at the other end whole, once and in the order published. A pool end shall refuse any access to a buffer that it does not hold."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-COMMS-001"
+
+[[req]]
+id = "REQ-SVC-007"
+title = "A moved buffer runs the service at the other end"
+text = "A published buffer shall wake the service that consumes from the pool, and a released buffer the service that produces into it. A buffer moved while that service is running shall make it run again without waiting."
 status = "draft"
 method = "test"
 asil = "QM"

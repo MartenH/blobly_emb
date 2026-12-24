@@ -11,10 +11,21 @@ pub mut:
 	consumer string
 	bufsz    int
 	nbuf     int
+	// the service that holds an end (docs/service-threads.md), as its wake cell; -1 = platform code
+	prod_svc int = -1
+	cons_svc int = -1
+	host     bool // the host simulation: every core is a thread of one process
+}
+
+// held_by: does service `id` hold an end of this pool?
+fn (p BulkPoolCfg) held_by(id int) bool {
+	return id >= 0 && (p.prod_svc == id || p.cons_svc == id)
 }
 
 fn parse_bulk(doc toml.Doc) []BulkPoolCfg {
 	mut pools := []BulkPoolCfg{}
+	host := doc.value_opt('target') or { toml.Any('') } == toml.Any('')
+	service_threads := ecumodel.toml_arr(doc, 'service').map((it.as_map()['thread'] or { toml.Any('') }).string())
 	for b in ecumodel.toml_arr(doc, 'bulk') {
 		bm := b.as_map()
 		name := (bm['name'] or { toml.Any('') }).string()
@@ -27,6 +38,9 @@ fn parse_bulk(doc toml.Doc) []BulkPoolCfg {
 			consumer: (bm['consumer'] or { toml.Any('') }).string()
 			bufsz:    int((bm['bufsz'] or { toml.Any(0) }).int())
 			nbuf:     int((bm['nbuf'] or { toml.Any(0) }).int())
+			prod_svc: service_threads.index((bm['producer'] or { toml.Any('') }).string())
+			cons_svc: service_threads.index((bm['consumer'] or { toml.Any('') }).string())
+			host:     host
 		}
 	}
 	return pools
@@ -52,9 +66,10 @@ fn bulk_ep_core(ep string, part PartMap) int {
 }
 
 // bulk_cross_core: producer and consumer are on different cores -> the pool must live in the
-// shared window (both images address the same bytes), not a per-image global.
+// shared window (both images address the same bytes), not a per-image global. On the host both are
+// threads of one process.
 fn bulk_cross_core(p BulkPoolCfg, part PartMap) bool {
-	return bulk_ep_core(p.producer, part) != bulk_ep_core(p.consumer, part)
+	return !p.host && bulk_ep_core(p.producer, part) != bulk_ep_core(p.consumer, part)
 }
 
 // bulk_part_local: this partition's code is emitted by the OWNER image — i.e. it is NOT a
@@ -78,9 +93,9 @@ fn bulk_in_image(p BulkPoolCfg, part PartMap, image_part string) bool {
 }
 
 // bulk_image_role reports whether the image `image_part` ('' = owner) is the PRODUCER and/or the
-// CONSUMER end of any CROSS-core pool. A platform service loop on that image polls the pool
+// CONSUMER end of any CROSS-core pool, an end held by a [[service]] left out. A platform service loop on that image polls the pool
 // accordingly (docs/bulk-transport.md "service threads for everything else"); the app never
-// touches it. Intra-core pools terminate within one image and need no cross-core service.
+// touches that end. Intra-core pools terminate within one image and need no cross-core service.
 fn bulk_image_role(bulk []BulkPoolCfg, part PartMap, image_part string) (bool, bool) {
 	mut produces := false
 	mut consumes := false
@@ -93,10 +108,10 @@ fn bulk_image_role(bulk []BulkPoolCfg, part PartMap, image_part string) (bool, b
 		here := fn (ptn string, part PartMap, image_part string) bool {
 			return if image_part == '' { bulk_part_local(ptn, part) } else { ptn == image_part }
 		}
-		if here(pp, part, image_part) {
+		if p.prod_svc < 0 && here(pp, part, image_part) {
 			produces = true
 		}
-		if here(cp, part, image_part) {
+		if p.cons_svc < 0 && here(cp, part, image_part) {
 			consumes = true
 		}
 	}
@@ -106,8 +121,7 @@ fn bulk_image_role(bulk []BulkPoolCfg, part PartMap, image_part string) (bool, b
 // emit_bulk_service_decls externs the platform bulk-service seams this image needs. The glue C
 // (the same TU that provides xcore_bulk_base) implements them: the producer service loans a buffer,
 // fills it, and publishes; the consumer service polls valid/take, uses the buffer, and releases.
-// The app never sees the pool — this is the "platform module terminates bulk" rule (isolation
-// note in docs/bulk-transport.md) until an osal.bulk transport exists.
+// The app sees a pool only where a [[service]] holds the end, and then as comm.bulk's Tx or Rx.
 fn emit_bulk_service_decls(bulk []BulkPoolCfg, part PartMap, image_part string) []string {
 	produces, consumes := bulk_image_role(bulk, part, image_part)
 	mut out := []string{}
@@ -171,7 +185,7 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 	}
 	if off > xcore_bulk_max {
 		panic('loom2v: cross-core [[bulk]] pools need ${off} B of the shared window but ' +
-			'XCORE_BULK_MAX is ${xcore_bulk_max} B (the board\'s xcore.h) — shrink a pool (bufsz*nbuf) ' +
+			"XCORE_BULK_MAX is ${xcore_bulk_max} B (the board's xcore.h) — shrink a pool (bufsz*nbuf) " +
 			'or raise the window')
 	}
 	// Each image emits the pools it owns an endpoint of (owner = its local partitions; a
@@ -197,7 +211,11 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 	for p in scoped {
 		bytes := bulk_bytes(p.nbuf, p.bufsz)
 		cross := p.name in xcore_off
-		place := if cross { 'shared window @ base+0x${xcore_off[p.name].hex()}' } else { 'local arena' }
+		place := if cross {
+			'shared window @ base+0x${xcore_off[p.name].hex()}'
+		} else {
+			'local arena'
+		}
 		g << '// --- Bulk pool: ${p.name} (${p.nbuf} x ${p.bufsz} B; ${p.producer} -> ${p.consumer}; ${place}) ---'
 		if cross {
 			// no per-image global — the pool IS the shared window bytes; both images derive the
@@ -212,7 +230,7 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 			g << '\tg_bulk_${p.name}_arena [${bytes}]u8'
 			g << ')'
 			g << 'fn bulk_${p.name}_ptr() &C.bulk_t {'
-			g << '\treturn &C.bulk_t(&g_bulk_${p.name}_arena[0])'
+			g << '\treturn unsafe { &C.bulk_t(&g_bulk_${p.name}_arena[0]) }'
 			g << '}'
 		}
 		g << ''
@@ -226,7 +244,9 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 		cp := bulk_ep_part(p.consumer, part)
 		prod_here := if image_part == '' { bulk_part_local(pp, part) } else { pp == image_part }
 		cons_here := if image_part == '' { bulk_part_local(cp, part) } else { cp == image_part }
-		if prod_here {
+		// an end a service holds is its own (bulk_attach_lines), and no function here moves it; one of
+		// platform code wakes the service at the other end, when that runs in this image
+		if prod_here && p.prod_svc < 0 {
 			g << 'pub fn bulk_${p.name}_init() {'
 			g << '\tbulk.init(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}))'
 			g << '}'
@@ -240,6 +260,9 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 			g << '\t\treturn false'
 			g << '\t}'
 			g << '\tbulk.publish(bulk_${p.name}_ptr(), u32(idx), len)'
+			if p.cons_svc >= 0 && image_part == '' {
+				g << '\t${service_wake_call(p.host, p.cons_svc)}'
+			}
 			g << '\treturn true'
 			g << '}'
 			g << ''
@@ -248,7 +271,7 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 			g << '}'
 			g << ''
 		}
-		if cons_here {
+		if cons_here && p.cons_svc < 0 {
 			g << 'pub fn bulk_${p.name}_valid() bool {'
 			g << '\treturn bulk.valid(bulk_${p.name}_ptr())'
 			g << '}'
@@ -266,9 +289,15 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 			g << '\t\treturn false'
 			g << '\t}'
 			g << '\tbulk.release(bulk_${p.name}_ptr(), u32(idx))'
+			if p.prod_svc >= 0 && image_part == '' {
+				g << '\t${service_wake_call(p.host, p.prod_svc)}'
+			}
 			g << '\treturn true'
 			g << '}'
 			g << ''
+		}
+		if !(prod_here && p.prod_svc < 0) && !(cons_here && p.cons_svc < 0) {
+			continue // no platform end here: nobody to hand a buffer's address to
 		}
 		g << 'pub fn bulk_${p.name}_buf(idx int) &u8 {'
 		g << '\tif idx < 0 || idx >= ${p.nbuf} {'
@@ -279,4 +308,96 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 		g << ''
 	}
 	return g
+}
+
+// bulk_boot_lines: before the owner releases its satellite, no shared pool of an earlier boot is left
+// to attach to; whichever side produces sets it up again
+fn bulk_boot_lines(m Model) []string {
+	return m.bulk.filter(bulk_cross_core(it, m.part)
+		&& bulk_in_image(it, m.part, '')).map('\tbulk.retract(bulk_${it.name}_ptr()) // the window outlives a reset')
+}
+
+// --- ends held by a service --------------------------------------------------------------------
+
+fn service_wake_call(host bool, id int) string {
+	return if host { 'osal.service_wake(${id})' } else { 'C.service_wake(${id})' }
+}
+
+// service_pools: the pools one end of which `unit` holds, none for an FB
+fn service_pools(m Model, unit string) []BulkPoolCfg {
+	id := service_idx(m, unit)
+	return m.bulk.filter(it.held_by(id))
+}
+
+// bulk_port_lines: a service's pool ends (module ports), the third argument of its on_wake
+fn bulk_port_lines(m Model, unit string) []string {
+	pools := service_pools(m, unit)
+	if pools.len == 0 {
+		return []string{}
+	}
+	id := service_idx(m, unit)
+	mut out := ['pub struct ${unit}Pools {', 'pub mut:']
+	for p in pools {
+		typ, peer := if p.prod_svc == id {
+			'Tx', '-> ${p.consumer}'
+		} else {
+			'Rx', '<- ${p.producer}'
+		}
+		out << '\t// pool "${p.name}" — ${p.nbuf} buffers of ${p.bufsz} bytes, ${peer}'
+		out << '\t${snake(p.name)} bulk.${typ}'
+	}
+	out << '}'
+	return out
+}
+
+// bulk_ports_import: for the port structs that hold ends
+fn bulk_ports_import(m Model) []string {
+	return if m.bulk.any(it.prod_svc >= 0 || it.cons_svc >= 0) {
+		['import comm.bulk // the ends of the pools a service holds']
+	} else {
+		[]string{}
+	}
+}
+
+// bulk_state_fields: the ends live in the state of the service's thread
+fn bulk_state_fields(m Model, unit string) []string {
+	return if service_pools(m, unit).len == 0 {
+		[]string{}
+	} else {
+		['\tpools_${snake(unit)} ports.${unit}Pools']
+	}
+}
+
+// bulk_begin_lines: before each run, so that what moves during it is news afterwards
+fn bulk_begin_lines(m Model, unit string) []string {
+	return service_pools(m, unit).map('\tst.pools_${snake(unit)}.${snake(it.name)}.begin()')
+}
+
+// bulk_attach_lines: at the entry of the service's thread. The producer sets its pool up; a consumer
+// that starts first finds it not valid yet, and is woken by the first buffer.
+fn bulk_attach_lines(m Model, unit string) []string {
+	id := service_idx(m, unit)
+	mut g := []string{}
+	for p in service_pools(m, unit) {
+		at := 'st.pools_${snake(unit)}.${snake(p.name)}'
+		peer := if p.prod_svc == id { p.cons_svc } else { p.prod_svc }
+		wake := if peer < 0 { 'unsafe { nil }, 0' } else { 'bulk_wake, ${peer}' }
+		if p.prod_svc == id {
+			g << '\tbulk.init(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}))'
+			g << '\t${at}.attach(bulk_${p.name}_ptr(), u32(${p.bufsz}), ${wake})'
+		} else {
+			g << '\t${at}.attach(bulk_${p.name}_ptr(), ${wake})'
+		}
+	}
+	return g
+}
+
+// bulk_wake_fn: what an end calls when it has moved a buffer
+fn bulk_wake_fn(m Model) []string {
+	if !m.bulk.any(it.prod_svc >= 0 && it.cons_svc >= 0) {
+		return []string{}
+	}
+	call := if m.target.on { 'C.service_wake(id)' } else { 'osal.service_wake(id)' }
+	return ['', '// bulk_wake: a pool end has moved a buffer: runs the service at the other end',
+		'fn bulk_wake(id int) {', '\t${call}', '}']
 }

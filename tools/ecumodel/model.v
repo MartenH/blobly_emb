@@ -1448,6 +1448,7 @@ pub fn validate_bulk(doc toml.Doc, part_names map[string]bool, thread_part map[s
 		''
 	}
 
+	services := service_threads(doc)
 	for b in toml_arr(doc, 'bulk') {
 		bm := b.as_map()
 		bname := str_of(bm, 'name')
@@ -1475,16 +1476,21 @@ pub fn validate_bulk(doc toml.Doc, part_names map[string]bool, thread_part map[s
 			errs << 'bulk pool "${bname}" consumer "${cons}" is not a declared partition or thread'
 		}
 
+		errs << bulk_service_ends(doc, bname, prod, cons)
+		both_services := prod in services && cons in services
 		if prod in thread_part || prod in part_names {
 			if cons in thread_part || cons in part_names {
 				prod_part := thread_part[prod] or { prod }
 				cons_part := thread_part[cons] or { cons }
 				if prod_part != cons_part {
 					same_core := (part_core[prod_part] or { 0 }) == (part_core[cons_part] or { 0 })
-					if same_core {
+					if both_services {
+						// one image holds both ends: services run in the owner's alone, and on the host
+						// every partition is a thread of one process
+					} else if same_core {
 						// A cross-partition SAME-core pool would need an intra-image shared
 						// region, which isn't built, so it stays rejected.
-						errs << 'bulk pool "${bname}" producer "${prod}" (partition "${prod_part}") and consumer "${cons}" (partition "${cons_part}") cross partitions on the SAME core — same-core cross-partition bulk needs an intra-image shared region, which is not built (a CROSS-core pool is transported through the shared window)'
+						errs << 'bulk pool "${bname}" producer "${prod}" (partition "${prod_part}") and consumer "${cons}" (partition "${cons_part}") cross partitions on the SAME core — same-core cross-partition bulk needs an intra-image shared region, which is not built unless a [[service]] holds each end (a CROSS-core pool is transported through the shared window)'
 					} else if target_kind != 'threadx' {
 						// A cross-CORE pool is transported through the H755 shared window
 						// (loom2v places it at XCORE_BULK_ADDR), which only exists on the ThreadX
@@ -1493,7 +1499,7 @@ pub fn validate_bulk(doc toml.Doc, part_names map[string]bool, thread_part map[s
 							0
 						}}, consumer "${cons}" on core ${part_core[cons_part] or {
 							0
-						}}) but the target kind is "${target_kind}" — cross-core bulk needs the shared-window backend, only present on the ThreadX target'
+						}}) but the target kind is "${target_kind}" — cross-core bulk needs the shared-window backend, only present on the ThreadX target, or a [[service]] at each end'
 					}
 				}
 			}

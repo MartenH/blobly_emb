@@ -12,7 +12,7 @@ A lean alternative to AUTOSAR Classic — app components with typed ports + peri
 handlers, wired by the **Loom**, over a comms stack we own. **Start with
 `docs/architecture.md`** for how the pieces fit. See `docs/` for the deeper
 rationale (`no-alloc.md`, `memory-protection.md`, `multicore-perf.md`,
-`threadx-amp.md`, `service-threads.md` — application threads paced by data, built; their buffer pools are a design — `fb-placement.md` — what an FB can do on each core, as REQ-PLACE-* —
+`threadx-amp.md`, `service-threads.md` — application threads paced by data, and the buffer pools between them — `fb-placement.md` — what an FB can do on each core, as REQ-PLACE-* —
 `communication.md`, `can-tp.md` — ISO-TP on CAN: what of ISO 15765-2 is implemented and the choices the standard leaves open — `diagnostics.md` — the fault-memory / diagnostic-server
 plan (#286–#288) — `autosar-comparison.md` — which RTE/COM
 patterns we keep, plan, or skip — `ways-of-working.md` — how many teams + a
@@ -57,7 +57,12 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — emitted 
         in boards/common/service.c and osal_native.c, REQ-SVC; docs/service-threads.md;
         examples/service),
         bulk (bulk.h's pool API for generated code — its own module because V3 stops declaring a
-        module's `fn C.` functions once a file in it includes a C header), diag (the UDS server on its ISO-TP
+        module's `fn C.` functions once a file in it includes a C header — and ends.v, `Tx` / `Rx`: the
+        end of a `[[bulk]]` pool a service holds as `io.<pool>`, on_wake's third argument; typed by its
+        side, no address leaves it, one copy at each end. A `[[bulk]]` end that names a service's thread
+        is that service's (`bulk_service_ends`), one that names a partition is platform code's; emission
+        in tools/loom2v/gen_bulk.v, a moved buffer wakes the service at the other end in the same image;
+        REQ-SVC-006/007; examples/blocks), diag (the UDS server on its ISO-TP
         connection and the order a pass runs it — the host bridge calls it; the ThreadX comm
         thread from R2; its transport step — intake, busy guard, pump/abort, S3 hold, wire
         drain — is step.v, which the bootloader runs whole as serve_step), diagroute (a DoIP
@@ -314,7 +319,8 @@ how `board_now_us()` made every target's `now` go negative 35.8 minutes after bo
 so a generated `gen` module carries none — bulk.h is `comm/bulk`'s.
 The job then links one shape no committed image has, a **multi-thread gateway**
 (`scripts/glue_link_check.sh`: sysnode plus a second app thread, in a scratch copy), and an image
-with event queues, one fed by CAN and one between threads (h755_threadx, the same script). Every
+with event queues, one fed by CAN and one between threads, then with a service and with services that
+hold pool ends, one in the shared window (h755_threadx, the same script). Every
 ThreadX image links ONE generic glue, `boards/common/comm_glue.c`, and its board's CAN Rx glue,
 which the board names (`BOARD_CAN_GLUE` in board.mk: `boards/common/comm_glue_fdcan.c` on the
 STM32H7 boards, `boards/s32k358frdm/comm_glue_flexcan.c`), both through `gen/loom_build.mk`'s

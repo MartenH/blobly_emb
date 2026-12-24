@@ -28,7 +28,7 @@ lock-free, no-alloc — and skips the rest.
 | Cross-core communication in one ECU | OS-Application partitioning + the OS **IOC** + per-core RTE config | an ordinary `[[signal]]` whose endpoints sit on different cores; the generator derives the transport (xioc) and emits an image per core from ONE config ([multi-image.md](multi-image.md)) | ✅ have |
 | Runtime observability — thread/ISR/handler trace, per-handler timing, CPU load | ARTI/ORTI + vendor tracing tools, DLT | per-core flight recorder → multi-core swimlane, `stat` (per-handler last/max/mean µs), CpuLoad telemetry — all config-wired, dumped over the bus | ✅ have |
 | Queued (event) sender-receiver — discrete events, each one delivered | `Rte_Send`/`Rte_Receive`, `isQueued` | `[[signal]] queue = N`: a fixed ring per event signal, FB → FB or CAN → FB; what does not fit is dropped and counted at the reader | ✅ have — on the host and on a target ([communication.md](communication.md), "Queued signals"); not across cores' images, not queued onto a bus |
-| **Large / bulk data — a payload passed whole, not bit-packed into signals** | **LdCom** (transparent, no signal packing) + PduR + a TP for segmentation | ISO-TP exists, but only a **module** may own a link (`uds`, `trace`, `shell`) — an application has no bulk endpoint; cross-core SIGNALS carry up to 16 u32 lanes (`xioc_n`, #211) but cross-core BULK still has no generated path (the merged `bulk.h` ring awaits its OSAL/config sanctioning) | 🔜 planned ([um/move-data.md](um/move-data.md)) |
+| **Large / bulk data — a payload passed whole, not bit-packed into signals** | **LdCom** (transparent, no signal packing) + PduR + a TP for segmentation | ISO-TP exists, but only a **module** may own a link (`uds`, `trace`, `shell`) — an application passes blocks inside the ECU only: a `[[bulk]]` pool between two `[[service]]`s, or between one and platform code on the other core ([service-threads.md](service-threads.md)) | ⚠️ inside the ECU; to a bus 🔜 planned ([um/move-data.md](um/move-data.md)) |
 | React on reception, not on a clock | `DataReceivedEvent` | `[[fb.handler]] on = "<Signal>"`: run once per event of a queued signal, on the FB's thread's next pass | ✅ have — for queued signals; the thread is not woken early |
 | Mode management (gate handlers / reconfigure by ECU state) | ModeDeclarationGroup, `ModeSwitchEvent` | — (only NM sleep/wake) | 🔜 planned |
 | End-to-end protection (CRC + alive counter) | E2E library / transformer | `comm/e2e`: **AUTOSAR E2E Profiles 1 and 5** (P01 in Data ID mode BOTH), per-frame `[[frame]].e2e` or the DBC's E2E attributes | ✅ have — P01 and P05 bit-exact, pinned by vectors from an independent implementation; interoperable on CAN frames (P01 up to its 30 bytes, P05 on CAN-FD too). P02, P04, P07 and later (incl. the SOME/IP transformer profiles; a SOME/IP trailer is P01) and the other Data ID modes are not implemented (#305) |
@@ -63,11 +63,10 @@ lock-free, no-alloc — and skips the rest.
   signals" is **LdCom**: pass the buffer through **transparently**, no packing, and
   let PduR + a TP segment it. The pieces exist here (`comm/isotp` segments, the
   bootloader block-transfers an image, `comm/trace` streams a ring), but only a
-  **module** may own a link — an application has no bulk endpoint it can declare,
-  and cross-core bulk has no generated path at all. What it would take: a
-  transparent (unpacked) endpoint kind in `ecu.toml` that binds an owner-held
-  buffer to a link, plus the cross-core equivalent of it (today's hand-written
-  shared-window + req/ack handshake, generated). The constraint is our own, not
+  **module** may own a link. Inside the ECU an application passes blocks through a
+  `[[bulk]]` pool that its `[[service]]`s hold the ends of. What it would take to
+  reach a bus: a transparent (unpacked) endpoint kind in `ecu.toml` that binds an
+  owner-held buffer to a link. The constraint is our own, not
   AUTOSAR's: FBs stay driver-free, so the endpoint gets declared and the platform
   keeps the link. See [um/move-data.md](um/move-data.md).
 - **Mode management.** The ECU modes exist — Startup, Run, PrepareSleep, Sleep and

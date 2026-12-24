@@ -771,13 +771,13 @@ A PWM output bound to a u16/u32 [[signal]] to "io" carrying duty in permille.
 
 ### `[[bulk]]`
 
-A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same partition = a per-image arena; different cores = the H755 shared window.
+A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same image = an arena of its own; different cores = the board's shared window. An end that names a [[service]]'s thread is that service's (docs/service-threads.md); any other is platform code's.
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | identifier, unique |
-| `producer` | string | yes | — |  | a partition or thread name |
-| `consumer` | string | yes | — |  | a partition or thread name |
+| `producer` | string | yes | — |  | who fills the buffers: the thread of a [[service]], else a partition (platform code) |
+| `consumer` | string | yes | — |  | who empties them, named the same way |
 | `bufsz` | integer | yes | — | 1..1048576 | bytes per buffer, a multiple of 32 |
 | `nbuf` | integer | yes | — | 1..1024 | the ring depth |
 
