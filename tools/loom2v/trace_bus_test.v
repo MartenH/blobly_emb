@@ -566,3 +566,26 @@ fn test_the_host_runner_reports_load_on_its_core() {
 	assert g.contains('telem.encode_cpuload(load, 4)'), g
 	assert !g.contains('load[0]'), g
 }
+
+// A command acts in the receive drain, whatever the network's state, and while the network sleeps the
+// module keeps one answer of those it could not send (#466, REQ-COM-007).
+fn test_the_threadx_comm_thread_withholds_answers_in_sleep() {
+	mut m := Model{
+		trace:  TraceCfg{
+			on:             true
+			cmd_id:         0x7E2
+			buffer_records: 64
+		}
+		target: TargetCfg{
+			on:      true
+			threadx: true
+		}
+	}
+	assert trace_rx_arms(m, 'app').join('\n').contains('g_tm.on_cmd(*rx)')
+	assert !trace_produce_drain(m).join('\n').contains('withhold')
+	m.nm.on = true
+	asleep := trace_produce_drain(m).join('\n')
+	hold := asleep.index('g_tm.withhold()') or { -1 }
+	send := asleep.index('g_tm.produce(') or { -1 }
+	assert asleep.contains('if !nm_up {') && hold >= 0 && hold < send, asleep
+}
