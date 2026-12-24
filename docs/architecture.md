@@ -126,7 +126,8 @@ tear-freedom:
 > **Target caveat:** `transport =` selects the buffer count on **host** today. The ThreadX emitter
 > wires *every* cross-thread cell to the fixed wait-free **triple** buffer (`C.ioc_pub/get`,
 > `boards/common/comm_glue.c`) regardless of the setting — so on target don't budget 1×/2× storage
-> or count on seqlock retry semantics; you get triple's footprint and behavior everywhere.
+> or count on seqlock retry semantics; you get triple's footprint and behavior everywhere,
+> and `ecucheck` warns about a `transport =` stated on a `[target]` node.
 
 **Why cross-core is different.** The triple buffer is **not** cross-core safe on the H7
 fabric — its index exchange uses LDREX/STREX, which don't arbitrate across cores (162/200k torn

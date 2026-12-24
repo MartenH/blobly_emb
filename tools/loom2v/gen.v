@@ -311,6 +311,7 @@ fn parse_signals(doc toml.Doc, dbc string, buses map[string]bool, eth string) (m
 	// endpoints as written, or derived from the FBs that write / read the signal (REQ-INV-007);
 	// ecucheck (ecumodel.validate) has already refused what cannot be settled
 	ends, _ := ecumodel.signal_endpoints(doc)
+	transport_of := ecumodel.signal_transports(doc)
 	for s in ecumodel.toml_arr(doc, 'signal') {
 		m := s.as_map()
 		name := (m['name'] or { toml.Any('') }).string()
@@ -330,10 +331,7 @@ fn parse_signals(doc toml.Doc, dbc string, buses map[string]bool, eth string) (m
 		// (checked in build_model).
 		io_in := from == 'io'
 		io_out := to == 'io'
-		mut transport := (m['transport'] or { toml.Any('double') }).string()
-		if io_in || io_out {
-			transport = 'triple'
-		}
+		transport := transport_of[name]
 
 		fields := (m['fields'] or { toml.Any(map[string]toml.Any{}) }).as_map()
 		if fields.len == 0 {
@@ -5737,7 +5735,8 @@ fn acquire_fn(tr string) string {
 	return match tr {
 		'seqlock' { 'ioc_read' }
 		'triple' { 'ioc_acquire' }
-		else { 'ioc_acquire2' }
+		'double' { 'ioc_acquire2' }
+		else { panic('loom2v: transport "${tr}" has no backend') }
 	}
 }
 
@@ -5745,7 +5744,8 @@ fn publish_fn(tr string) string {
 	return match tr {
 		'seqlock' { 'ioc_write' }
 		'triple' { 'ioc_publish' }
-		else { 'ioc_publish2' }
+		'double' { 'ioc_publish2' }
+		else { panic('loom2v: transport "${tr}" has no backend') }
 	}
 }
 
