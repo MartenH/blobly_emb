@@ -27,7 +27,7 @@ companion tester, [Blobly Net](https://github.com/MartenH/blobly_net). MIT licen
   to the other core is its `thread` line, or generation says why it cannot move yet.
 - **The whole system is checked at build time.** One writer per signal per bus, reachability
   through gateways, route cycles, NM clusters and unique diagnostic ids, across every node.
-- **No heap, checked on the binary.** CI fails every STM32 image it builds in which an allocator
+- **No heap, checked on the binary.** CI fails every target image it builds in which an allocator
   symbol survives the link, and every allocation the compiler reports in generated host code.
 - **Unsafe configurations do not build.** A state-changing service reachable over DoIP without a
   security level, a start value outside the signal's range, a journal that would wear out the
@@ -299,7 +299,7 @@ integration tests run.
 | Freshness | committed generated code, the config reference and the traceability report must match a fresh run |
 | Config gates | `ecucheck` on every example `ecu.toml` (a system's nodes through `syscheck`), `syscheck` on every example `system.toml` |
 | No heap | a source lint, compiler allocation warnings on generated host code, and an allocator check on every linked ELF |
-| Cross builds | every STM32H7 image: the applications and their bootloaders |
+| Cross builds | every STM32H7 and S32K358 image: the applications and their bootloaders |
 | Requirements | `make trace-check` runs the tagged tests and regenerates [docs/traceability.md](docs/traceability.md) |
 
 **Requirements:** over 300, each with its ASIL (QM or B), in `requirements/*.toml`; the generated
@@ -318,7 +318,8 @@ The ST HAL and AUTOSAR CanIf CAN backends and the ThreadX-on-Linux demo are not 
 
 ## Limits
 
-- **STM32H7 only** today (H723, H735, H755), and AMP only: one kernel per core, no SMP.
+- **STM32H7** (H723, H735, H755) **and NXP S32K358 only** today, and AMP only: one kernel per core,
+  no SMP.
 - **The target CAN path is leaner than the host's.** On ThreadX, application frames are sent
   cyclically with a simple layout and no E2E or SecOC stamping, and the ThreadX gateway forwards
   layout-identical routes only. Full TX modes, transcoding routes and TX protection run on the
