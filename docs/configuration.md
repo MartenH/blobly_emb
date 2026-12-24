@@ -59,7 +59,7 @@ const ioc_speed = gen.vehicle_speed_ch   // not a hardcoded 0
 Done: IOC channel ids + transport + partition tables (`cfg2v`); **Loom wiring**
 (`loom2v` → `gen.partition_*`) — `main.v`'s app partition is now generated, so
 adding a component is config-only. Each handler's glue uses the channel's
-configured transport (e.g. `double` → `ioc_publish2`/`ioc_acquire2`).
+transport (`triple`, the default → `ioc_publish`/`ioc_acquire`).
 
 Next: the IO/driver partition (bus rx/tx) from comm config, and the NM/NvM blocks
 once those subsystems exist.

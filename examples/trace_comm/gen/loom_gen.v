@@ -20,7 +20,7 @@ mut:
 fn handler_app_speed_work_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
 	mut inp := ports.SpeedWorkIn{}
-	osal.ioc_acquire2(vehicle_speed_ch, &inp.vehicle_speed, u8(sizeof(inp.vehicle_speed)))
+	osal.ioc_acquire(vehicle_speed_ch, &inp.vehicle_speed, u8(sizeof(inp.vehicle_speed)))
 	mut outp := ports.SpeedWorkOut{}
 	st.speed_work.on_10ms(inp, mut outp)
 }
@@ -62,14 +62,14 @@ fn io_can0_10ms(ctx voidptr) {
 					vehicle_speed.kph = u16(powertrain_vehicle_speed_phys(rx.data))
 				}
 				vehicle_speed.status = rx_status_of(p_powertrain)
-				osal.ioc_publish2(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
+				osal.ioc_publish(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
 			}
 		}
 	}
 	if st.rxm_powertrain.expire(now) {
 		mut vehicle_speed := sig.VehicleSpeed{}
 		vehicle_speed.status = .timeout
-		osal.ioc_publish2(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
+		osal.ioc_publish(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
 	}
 }
 

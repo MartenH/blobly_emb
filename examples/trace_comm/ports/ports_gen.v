@@ -5,7 +5,7 @@ import sig
 
 pub struct SpeedWorkIn {
 pub mut:
-	// signal "VehicleSpeed" — ch, transport double, can0 -> app
+	// signal "VehicleSpeed" — ch, transport triple, can0 -> app
 	vehicle_speed sig.VehicleSpeed
 }
 pub struct SpeedWorkOut {

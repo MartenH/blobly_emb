@@ -113,12 +113,14 @@ cache-line-rounded to the signal's own size (not the worst-case bound); on host 
 `IOC_MAX` slab per channel. Three variants, picked per signal by `transport =`, trade memory for
 tear-freedom:
 - `transport = "seqlock"` → one buffer, sequence-stamped → `osal.ioc_write` / `osal.ioc_read`
-  (the lightest; a reader that catches a write in flight simply retries).
-- `transport = "double"` (**the default**) → two buffers → `osal.ioc_publish2` /
+  (the lightest; a reader that catches a write in flight simply retries). Its readers write
+  nothing, so there may be several: a signal that states no transport and is read on more than one
+  host thread takes it.
+- `transport = "double"` → two buffers → `osal.ioc_publish2` /
   `osal.ioc_acquire2`. Tear-free **as long as the reader keeps up** — if a reader is preempted long
   enough for the writer to lap it twice, the writer reclaims the held buffer; `triple` is what
   removes that last window.
-- `transport = "triple"` → three buffers, wait-free → `osal.ioc_publish` / `osal.ioc_acquire`
+- `transport = "triple"` (**the default**, and what a target uses) → three buffers, wait-free → `osal.ioc_publish` / `osal.ioc_acquire`
   (plus `osal.ioc_acquire_fresh`, which returns true only on a *new* publication — the
   route-staleness gate — **not** the io-output init gate (io "out" above), which is
   `ioc_get_ever` on target / an ordinary acquire on host).
