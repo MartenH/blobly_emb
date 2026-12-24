@@ -144,8 +144,8 @@ output.
 **What generation refuses**, each with the reason:
 
 - two threads sending one queued signal, two handlers taking it, or a periodic handler reading it;
-- an event over 64 bytes, or a queue sent by an FB holding over 256 bytes in all (its `Out` port is
-  on the thread's stack);
+- an event over 64 bytes, or a handler whose queued signals hold over 256 bytes of events together
+  (they wait in its `Out` port, on the thread's stack);
 - a received frame with a deadline, E2E or SecOC: their verdict is a status, which an event has no
   place for;
 - a `status`, `lost` or `valid` field, `persist`, `retain`, `transport` or `nvm_id`: they describe a

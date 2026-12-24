@@ -108,7 +108,7 @@ fn test_the_depth_and_the_size_are_bounded() {
 	for bad in ['0', '65', '"8"', '-1', '2.5'] {
 		q_refused('queue = 16', 'queue = ${bad}', 'queue must be an integer 1..64')
 	}
-	q_refused('fields = { n = "u32" }', 'fields = { a = "u64", b = "u64", c = "u64" }', '16 x 24 = 384 bytes')
+	q_refused('fields = { n = "u32" }', 'fields = { a = "u64", b = "u64", c = "u64" }', 'holds 384 bytes of events in its Out port (Step 16 x 24)')
 	assert q_errs('fields = { n = "u32" }', 'fields = { a = "u64", b = "u64" }') == [] // 256, the bound
 	// nine u64 are 72 bytes: past what one event carries, from a bus too
 	wide := 'fields = { ' + []string{len: 9, init: 'f${index} = "u64"'}.join(', ') + ' }'
@@ -117,9 +117,30 @@ fn test_the_depth_and_the_size_are_bounded() {
 	q_refused('fields = { code = "u16" }', 'fields = { code = "u16", lost = "u16" }', 'has the field `lost`')
 }
 
+// two queues that each fit are one Out port that does not
+fn test_a_handlers_queues_are_bounded_together() {
+	more := '
+[[signal]]
+name = "Note"
+fields = { a = "u64" }
+from = "app"
+to = "app"
+queue = 32
+
+[[fb]]
+name = "Log"
+thread = "slow"
+  [[fb.handler]]
+  name = "on_note_received"
+  on = "Note"
+  reads = ["Note"]
+'
+	assert errs_of(q_base.replace_once('writes = ["Step"]', 'writes = ["Step", "Note"]') + more).any(it.contains('holds 320 bytes of events in its Out port (Step 16 x 4, Note 32 x 8)'))
+}
+
 // the size is C's layout: a u8 before a u32 costs four
 fn test_an_event_is_as_large_as_c_lays_it_out() {
-	q_refused('fields = { n = "u32" }', 'fields = { a = "u8", b = "u64", c = "u8" }', '16 x 24 = 384')
+	q_refused('fields = { n = "u32" }', 'fields = { a = "u8", b = "u64", c = "u8" }', 'Step 16 x 24')
 }
 
 fn test_a_latest_value_key_on_an_event_is_refused() {
@@ -176,4 +197,15 @@ signal = "Step"
 '
 	assert errs_of(q_base + did).any(it.contains('did.signal names queued signal "Step"')), errs_of(q_base + did).str()
 	assert !errs_of(q_base + did.replace('"Step"', '"Level"')).any(it.contains('queued'))
+}
+
+// a fault names the handler that tests it, whose fb may share a queued signal's name
+fn test_a_faults_fb_is_not_a_signal() {
+	text := q_base.replace_once('name = "Count"', 'name = "Step"') + '
+[[fault]]
+name = "F"
+dtc = 0x010000
+from = "Step.on_10ms"
+'
+	assert !errs_of(text).any(it.contains('names queued signal')), errs_of(text).str()
 }

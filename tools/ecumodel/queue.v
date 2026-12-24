@@ -13,7 +13,7 @@ import tools.cfgschema
 // value has no arrivals to run on — so each is refused without the other.
 
 pub const queue_item_max = 64 // bytes of one event: a signal's bound on every transport (IOC_MAX)
-pub const queue_staged_max = 256 // bytes an FB's Out port may hold of one queued signal: thread stack
+pub const queue_staged_max = 256 // bytes of events one handler's Out port may hold: thread stack
 
 // queue_depth: how many events a [[signal]] holds, 0 for one that carries its latest value
 pub fn queue_depth(sm map[string]toml.Any) int {
@@ -103,6 +103,8 @@ fn validate_queues(doc toml.Doc, ends map[string]SigEnds, bus_names map[string]b
 	thread_part := thread_partitions(doc)
 	mut queued := map[string]bool{}
 	mut declared := map[string]bool{}
+	mut staged := map[string]string{} // FB-sent queued signal -> its events in an Out port, "16 x 8"
+	mut staged_bytes := map[string]int{}
 	key := cfgschema.ecu.key('signal', 'queue')
 
 	for sg in toml_arr(doc, 'signal') {
@@ -174,9 +176,8 @@ fn validate_queues(doc toml.Doc, ends map[string]SigEnds, bus_names map[string]b
 			if writers.len == 0 {
 				errs << '${at} is sent by no fb — list it in the `writes` of the handler that sends it'
 			}
-			if size > 0 && depth * size > queue_staged_max {
-				errs << "${at} is ${depth} x ${size} = ${depth * size} bytes in its sender's Out port, which is on the thread's stack — at most ${queue_staged_max}; a shorter queue or a smaller event"
-			}
+			staged[name] = '${depth} x ${size}'
+			staged_bytes[name] = depth * size
 		}
 
 		readers := handlers.filter(name in it.reads || it.on == name)
@@ -190,6 +191,21 @@ fn validate_queues(doc toml.Doc, ends map[string]SigEnds, bus_names map[string]b
 			if r.on != name {
 				errs << 'handler ${r.at} reads ${at} — an event is taken by the one handler it runs (on = "${name}"); keep what this one needs in the fb\'s state, or send it a latest-value signal'
 			}
+		}
+	}
+
+	// one Out port holds every queue its handler sends to, so they are bounded together
+	for h in handlers {
+		mut total := 0
+		mut held := []string{}
+		for w in h.writes {
+			if w in staged {
+				total += staged_bytes[w]
+				held << '${w} ${staged[w]}'
+			}
+		}
+		if total > queue_staged_max {
+			errs << "handler ${h.at} holds ${total} bytes of events in its Out port (${held.join(', ')}), which is on the thread's stack — at most ${queue_staged_max}; a shorter queue or a smaller event"
 		}
 	}
 
@@ -262,13 +278,14 @@ fn queue_other_users(doc toml.Doc, queued map[string]bool) []string {
 	return errs
 }
 
-// keys whose text names something else (a frame, a table's own name) or is prose
-const queue_other_names = ['name', 'frame', 'label', 'title', 'text', 'description', 'comment']
+// keys whose text names something else (a frame, a thread, a table's own name) or is prose
+const queue_other_names = ['name', 'frame', 'bus', 'thread', 'producer', 'consumer', 'label', 'title',
+	'text', 'description', 'comment']
 
 fn find_queue_name(v toml.Any, path string, queued map[string]bool, mut errs []string) {
 	if v is map[string]toml.Any {
 		for k, e in v {
-			if k !in queue_other_names {
+			if k !in queue_other_names && '${path}.${k}' != 'fault.from' { // an FB's handler
 				find_queue_name(e, '${path}.${k}', queued, mut errs)
 			}
 		}
