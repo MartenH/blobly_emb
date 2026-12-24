@@ -129,9 +129,9 @@ tear-freedom:
 > or count on seqlock retry semantics; you get triple's footprint and behavior everywhere.
 
 **Why cross-core is different.** The triple buffer is **not** cross-core safe on the H7
-fabric — its index exchange uses LDREX/STREX, which don't arbitrate across cores (162/200k torn
-reads measured). So a signal whose two endpoints sit on **different cores** rides **xioc** instead:
-plain sequence-stamped stores; on a torn/not-yet-fresh stamp the reader **keeps its last-good
+fabric — its index exchange masks interrupts, which does not stop the other core (and the
+LDREX/STREX exchange it replaced tore 162 reads in 200k across cores). So a signal whose two
+endpoints sit on **different cores** rides **xioc** instead: plain sequence-stamped stores; on a torn/not-yet-fresh stamp the reader **keeps its last-good
 value** (it does not spin). xioc slots live in the shared, uncached **xcore** region, not a per-core
 arena — that region, and everything else two cores share (bulk, trace, the boot handshakes), is the
 subject of the next section.
