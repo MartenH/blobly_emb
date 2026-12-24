@@ -216,8 +216,8 @@ fn main() {
 
 // transport_variant maps a config string to a Transport enum literal. dma, hw_sem and
 // mailbox have no backend and map to double, as loom2v's host calls do; on target the
-// ThreadX glue uses the triple buffer (boards/common/ioc.h) for every cross-thread cell on
-// one core, and xioc (boards/common/xioc.h) across cores.
+// ThreadX glue goes by the signal's size (boards/common/ioc.h) for a cross-thread cell on one
+// core — one aligned word, or the triple buffer above 4 bytes — and uses xioc (boards/common/xioc.h) across cores.
 fn transport_variant(s string) string {
 	return match s {
 		'seqlock' { 'Transport.seqlock' }

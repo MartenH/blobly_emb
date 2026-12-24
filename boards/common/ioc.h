@@ -17,6 +17,13 @@
  * either (162/200k torn reads measured 2026-07-12) — cross-core signals use
  * boards/common/xioc.h (plain-store seq-stamped slots) instead.
  *
+ * A signal of ONE WORD (IOC_WORD bytes or fewer) needs none of that: an aligned 32-bit store
+ * cannot tear, so its cell is the word itself and a flag, written and read with plain stores and
+ * loads — no slots, no exchange, no interrupt masked. ioc_init picks the form from the size, and
+ * the calls below are the same for both. The flag answers "has it ever been published": the
+ * writer sets it AFTER the value and nobody ever clears it, so no read can use up the one publish
+ * another read is waiting for.
+ *
  * Arenas are SIZE-PROPORTIONAL: each channel carries 3 x the SIGNAL's byte size (caller-
  * owned arena, sized at the call site where the signal type is known), never 3 x the
  * ceiling — copies and RAM stay proportional to the signal. IOC_MAX is the loud upper
@@ -49,14 +56,19 @@ typedef struct {
 	uint32_t b;
 } sig_t;
 
-#define IOC_FRESH 0x04u /* bit2 of `shared`: the middle buffer holds an unread value */
+#define IOC_FRESH 0x04u /* bit2 of `shared`: the middle buffer holds an unread value; in a
+                           one-word cell: a value was published (never cleared) */
+
+/* The widest payload one aligned store carries whole: a cell this size or smaller is one word. */
+#define IOC_WORD 4u
 
 typedef struct __attribute__((aligned(32))) {
-	volatile uint8_t *arena; /* caller-owned, 3 * size bytes */
+	volatile uint8_t *arena; /* caller-owned, 3 * size bytes; unused by a one-word cell */
 	uint16_t size;           /* one signal's byte size (<= IOC_MAX) */
 	volatile unsigned char shared; /* bits0-1: index of the latest published slot; bit2: fresh */
 	unsigned char wr;              /* writer's private slot (writer-only) */
 	unsigned char rd;              /* reader's private slot (reader-only) */
+	uint32_t word;                 /* a one-word cell's value, the whole of it (size <= IOC_WORD) */
 } ioc_t;
 
 /* ioc_swap: *p takes `v` and what it held is returned, as one step against every thread and
@@ -89,17 +101,42 @@ static inline void ioc_vcopy(volatile uint8_t *dst, const volatile uint8_t *src,
 		dst[i] = src[i];
 }
 
+/* A one-word cell. The value goes in before the flag (release) and is read after it (acquire), so
+ * a reader that sees the flag sees the first published value or a later one; before the flag it
+ * reads the zero the cell started with. Both sides are straight-line loads and stores of one
+ * aligned word: wait-free, and nothing a context switch can split. */
+static inline int ioc_is_word(const ioc_t *b)
+{
+	return b->size <= IOC_WORD;
+}
+
+static inline void ioc_word_put(ioc_t *b, uint32_t v)
+{
+	__atomic_store_n(&b->word, v, __ATOMIC_RELEASE);
+	__atomic_store_n(&b->shared, (unsigned char)IOC_FRESH, __ATOMIC_RELEASE);
+}
+
+static inline uint32_t ioc_word_get(ioc_t *b, int *ever)
+{
+	*ever = __atomic_load_n(&b->shared, __ATOMIC_ACQUIRE) != 0u;
+	return *ever ? __atomic_load_n(&b->word, __ATOMIC_ACQUIRE) : 0u;
+}
+
 /* Init to three distinct zeroed slots so writer, reader, and the shared middle never
- * alias. The arena must hold 3 * size bytes and belongs to this channel alone. */
+ * alias. The arena must hold 3 * size bytes and belongs to this channel alone; a one-word
+ * cell (size <= IOC_WORD) takes none, and `arena` may be 0. */
 static inline void ioc_init(ioc_t *b, volatile uint8_t *arena, uint16_t size)
 {
 	b->arena = arena;
 	b->size = size;
-	for (uint32_t i = 0; i < 3u * (uint32_t)size; i++)
-		arena[i] = 0u;
+	b->word = 0u;
 	b->shared = 0u; /* slot 0 is the middle, not fresh */
 	b->wr = 1u;
 	b->rd = 2u;
+	if (ioc_is_word(b))
+		return;
+	for (uint32_t i = 0; i < 3u * (uint32_t)size; i++)
+		arena[i] = 0u;
 }
 
 /* Publish the value at `v` (size bytes) as the latest. Fill the private back buffer
@@ -108,6 +145,12 @@ static inline void ioc_init(ioc_t *b, volatile uint8_t *arena, uint16_t size)
  * store before the index publish. */
 static inline void ioc_write_bytes(ioc_t *b, const void *v)
 {
+	if (ioc_is_word(b)) {
+		uint32_t w = 0u;
+		ioc_vcopy((volatile uint8_t *)&w, (const volatile uint8_t *)v, b->size);
+		ioc_word_put(b, w);
+		return;
+	}
 	ioc_vcopy(b->arena + (uint32_t)b->wr * b->size, (const volatile uint8_t *)v, b->size);
 	unsigned char prev = ioc_swap(&b->shared, (unsigned char)(b->wr | IOC_FRESH));
 	b->wr = prev & 0x03u;
@@ -119,6 +162,12 @@ static inline void ioc_write_bytes(ioc_t *b, const void *v)
  * half-written value. The ACQUIRE load orders the payload read after the index. */
 static inline void ioc_read_bytes(ioc_t *b, void *out)
 {
+	if (ioc_is_word(b)) {
+		int ever;
+		uint32_t w = ioc_word_get(b, &ever);
+		ioc_vcopy((volatile uint8_t *)out, (const volatile uint8_t *)&w, b->size);
+		return;
+	}
 	if (__atomic_load_n(&b->shared, __ATOMIC_ACQUIRE) & IOC_FRESH) {
 		unsigned char prev = ioc_swap(&b->shared, b->rd);
 		b->rd = prev & 0x03u;
@@ -132,10 +181,16 @@ static inline void ioc_read_bytes(ioc_t *b, void *out)
  * pulse (publisher lands between the check and the read; the read consumes it while
  * the caller still believes "never published"). Only the reader clears FRESH, so
  * exchange-path-taken == a value was truly published. *ever is monotonic only if
- * the caller latches it (see ioc_get_ever in the example glue). */
+ * the caller latches it (see ioc_get_ever in comm_glue.c). A one-word cell's flag is never
+ * cleared, so its *ever is monotonic by itself. */
 static inline void ioc_read_bytes_ever(ioc_t *b, void *out, int *ever)
 {
 	*ever = 0;
+	if (ioc_is_word(b)) {
+		uint32_t w = ioc_word_get(b, ever);
+		ioc_vcopy((volatile uint8_t *)out, (const volatile uint8_t *)&w, b->size);
+		return;
+	}
 	if (__atomic_load_n(&b->shared, __ATOMIC_ACQUIRE) & IOC_FRESH) {
 		unsigned char prev = ioc_swap(&b->shared, b->rd);
 		b->rd = prev & 0x03u;
@@ -145,25 +200,32 @@ static inline void ioc_read_bytes_ever(ioc_t *b, void *out, int *ever)
 	ioc_vcopy((volatile uint8_t *)out, b->arena + (uint32_t)b->rd * b->size, b->size);
 }
 
-/* --- the scalar convenience layer: the existing pools' sig_t shape ------------- */
+/* --- the scalar convenience layer: the existing pools' sig_t shape -------------
+ * A pool cell is sized sizeof(sig_t) for a signal of two words, IOC_WORD for a signal of one:
+ * that one carries `a` alone, and `b` reads 0. */
 
 static inline void ioc_write(ioc_t *b, sig_t v)
 {
-	ioc_write_bytes(b, &v);
-}
-
-static inline sig_t ioc_read(ioc_t *b)
-{
-	sig_t r;
-	ioc_read_bytes(b, &r);
-	return r;
+	if (ioc_is_word(b))
+		ioc_word_put(b, v.a);
+	else
+		ioc_write_bytes(b, &v);
 }
 
 static inline sig_t ioc_read_ever(ioc_t *b, int *ever)
 {
-	sig_t r;
-	ioc_read_bytes_ever(b, &r, ever);
+	sig_t r = {0u, 0u};
+	if (ioc_is_word(b))
+		r.a = ioc_word_get(b, ever);
+	else
+		ioc_read_bytes_ever(b, &r, ever);
 	return r;
+}
+
+static inline sig_t ioc_read(ioc_t *b)
+{
+	int ever;
+	return ioc_read_ever(b, &ever);
 }
 
 #endif

@@ -94,7 +94,8 @@ signal:
   (a single atomic load in the latest-value handoff), AND the type fits the
   kind — gpio: `bool`; adc: `u16`/`u32`; pwm: `u16`/`u32` (a `u8` cannot carry
   0..1000 permille, an `f32` has no defined digital-level meaning);
-- **transport is topology-derived, not chosen**: same-core consumer → `triple`.
+- **transport is topology-derived, not chosen**: same-core consumer → `triple`
+  on host, and on target the one-word cell every io signal fits in (`boards/common/ioc.h`).
   Cross-core io is not built: an io signal whose other endpoint is a partition on
   another core than `[io].core`, or in another image, is refused by ecucheck and by
   the generator. The design gives a cross-core consumer `xioc` (the plain-store

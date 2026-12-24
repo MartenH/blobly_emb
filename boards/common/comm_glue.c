@@ -24,13 +24,18 @@
 #include "tx_api.h"
 #include "ioc.h"
 
-/* ---- cross-thread signal IOC pool (wait-free triple buffer, ioc.h) ---------------------
+/* ---- cross-thread signal IOC pool (wait-free, ioc.h) -----------------------------------
  * A small indexed pool loom2v assigns cells out of, so a signal crosses threads without a
  * lock (the blobly IOC invariant): a bus->app rx signal decoded by the comm thread, an app->bus
  * signal it encodes, persist staging, a parameter, the io thread's points, and a signal a
  * [display] screen reads. V can't express
  * the atomics/volatile, so it calls these scalar wrappers by cell index; loom2v wires which index
  * carries which signal. A cell is ~65 B of RAM.
+ *
+ * Most signals are ONE word, and one aligned word needs no triple buffer: loom2v passes
+ * ioc_pool_init the cells that carry two (bit i: cell i — a 64-bit value, two fields, NM
+ * requesters), and every other cell is a plain word (ioc.h, IOC_WORD). Such a cell carries `a`
+ * alone; loom2v refuses to generate a publish whose `b` it would lose.
  *
  * MUST equal loom2v's cell ceiling (tools/loom2v ioc_pool_n, which refuses an image needing
  * more): a smaller pool silently drops any generated index >= IOC_POOL_N in ioc_pub/get —
@@ -41,8 +46,10 @@ static ioc_t g_ioc_pool[IOC_POOL_N];
  * so channels never share a cache line (ioc.h invariant). */
 static volatile uint8_t g_ioc_arena[IOC_POOL_N][IOC_ARENA_BYTES(sizeof(sig_t))]
     __attribute__((aligned(32)));
-void ioc_pool_init(void) {
-    for (int i = 0; i < IOC_POOL_N; i++) ioc_init(&g_ioc_pool[i], g_ioc_arena[i], sizeof(sig_t));
+_Static_assert(IOC_POOL_N <= 32, "ioc_pool_init takes one bit a cell");
+void ioc_pool_init(unsigned two_words) {
+    for (int i = 0; i < IOC_POOL_N; i++)
+        ioc_init(&g_ioc_pool[i], g_ioc_arena[i], (two_words >> i & 1u) ? sizeof(sig_t) : IOC_WORD);
 }
 void ioc_pub(int i, unsigned a, unsigned b) {
     sig_t v = { a, b };

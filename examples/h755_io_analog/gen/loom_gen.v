@@ -50,7 +50,7 @@ fn C.load_100ms() u32
 fn C.load_1s() u32
 fn C.load_10s() u32
 fn C.load_overruns() u32
-fn C.ioc_pool_init()
+fn C.ioc_pool_init(u32)
 fn C.ioc_pub(int, u32, u32)
 fn C.ioc_get(int, &u32, &u32)
 fn C.ioc_get_ever(int, &u32, &u32) int
@@ -286,6 +286,6 @@ fn tx_application_define(_ voidptr) {
 // tx_application_define above). main.v does the board bring-up then calls this —
 // referencing it also forces this module (incl. tx_application_define) to link.
 pub fn boot() {
-	C.ioc_pool_init() // init the cross-thread signal IOC cells before any thread runs
+	C.ioc_pool_init(u32(0x0)) // the cross-thread signal IOC cells, before any thread runs: bit i, cell i carries two words
 	C._tx_initialize_kernel_enter()
 }
