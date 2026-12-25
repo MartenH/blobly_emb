@@ -814,29 +814,34 @@ fn bulk_xfer_ptr() &C.bulk_t {
 }
 
 pub fn bulk_xfer_valid() bool {
-	return bulk.valid(bulk_xfer_ptr())
+	return bulk.valid(bulk_xfer_ptr(), u32(4), u32(256))
 }
 
 pub fn bulk_xfer_ready() u32 {
-	return bulk.ready(bulk_xfer_ptr())
+	return bulk.ready(bulk_xfer_ptr(), u32(4))
 }
 
 pub fn bulk_xfer_take(len &u32) int {
-	return bulk.take(bulk_xfer_ptr(), len)
+	return bulk.take(bulk_xfer_ptr(), u32(4), u32(256), len)
 }
 
 pub fn bulk_xfer_release(idx int) bool {
 	if idx < 0 || idx >= 4 {
 		return false
 	}
-	bulk.release(bulk_xfer_ptr(), u32(idx))
+	bulk.release(bulk_xfer_ptr(), u32(4), u32(idx))
 	return true
+}
+
+// entries of either end that named no buffer, or more bytes than one holds: passed over
+pub fn bulk_xfer_rejected() u32 {
+	return bulk.rejected(bulk_xfer_ptr())
 }
 
 pub fn bulk_xfer_buf(idx int) &u8 {
 	if idx < 0 || idx >= 4 {
 		return unsafe { nil }
 	}
-	return bulk.buf(bulk_xfer_ptr(), u32(idx))
+	return bulk.buf(bulk_xfer_ptr(), u32(4), u32(256), u32(idx))
 }
 

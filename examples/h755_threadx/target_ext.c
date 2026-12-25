@@ -182,13 +182,13 @@ static int s_rx_started = 0;
 
 void xcore_bulk_consume(void) {
 	bulk_t *p = (bulk_t *)XCORE_BULK_ADDR;
-	if (!bulk_valid(p)) {
+	if (!bulk_valid(p, 4u, 256u)) {
 		return; /* producer hasn't initialized the pool yet (attach handshake) */
 	}
 	uint32_t len = 0;
 	int idx;
-	while ((idx = bulk_take(p, &len)) >= 0) { /* drain all published blocks this pass */
-		uint8_t *b = bulk_buf(p, (uint32_t)idx);
+	while ((idx = bulk_take(p, 4u, 256u, &len)) >= 0) { /* drain all published blocks this pass */
+		uint8_t *b = bulk_buf(p, 4u, 256u, (uint32_t)idx);
 		uint32_t seq = (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) |
 		               ((uint32_t)b[3] << 24);
 		int ok = (len == 256u);
@@ -210,6 +210,6 @@ void xcore_bulk_consume(void) {
 		} else {
 			g_bulk_rx_bad++;
 		}
-		bulk_release(p, (uint32_t)idx);
+		bulk_release(p, 4u, (uint32_t)idx);
 	}
 }
