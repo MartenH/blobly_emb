@@ -96,6 +96,10 @@ int xcore_oq_push(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, cons
 	return xevq_push(XEVQ_AT(XCORE_OW_CH_ADDR, ring), XEVQ_AT(XCORE_XW_ADDR, end), cap, size, item);
 }
 
+int xcore_oq_room(uint32_t ring, uint32_t end, uint32_t cap) {
+	return xevq_room(XEVQ_AT(XCORE_OW_CH_ADDR, ring), XEVQ_AT(XCORE_XW_ADDR, end), cap);
+}
+
 /* n events that never reached the queue */
 void xcore_oq_drop(uint32_t ring, uint32_t n) {
 	evq_drop(XEVQ_AT(XCORE_OW_CH_ADDR, ring), n);

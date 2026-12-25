@@ -32,6 +32,8 @@ fn C.xcore_layout_retract()
 fn C.xcore_layout_publish()
 fn C.xcore_oq_init(ring u32)
 fn C.xcore_oq_push(ring u32, end u32, cap u32, size u32, item voidptr) int
+fn C.xcore_oq_room(ring u32, end u32, cap u32) int
+fn C.xcore_oq_taking(ring u32, end u32, on int)
 fn C.xcore_oq_drop(ring u32, n u32)
 fn C.xcore_oq_pending(ring u32, end u32) int
 fn C.xcore_oq_pop(ring u32, end u32, cap u32, size u32, item voidptr, lost &u32) int
@@ -210,6 +212,39 @@ fn test_a_full_queue_drops_the_new_event_and_says_so_with_the_next() {
 		w.take(5, 5)
 		w.empty()
 	}
+}
+
+// room answers what a controller would: yes only while the reader says it takes, and a push then fits.
+// Asking counts no loss.
+fn test_room_is_the_reader_taking_and_a_push_that_fits() {
+	w := Way{false}
+	garbage(0xDEADBEEF)
+	w.sender_boot()
+	assert C.xcore_oq_room(ring, end, cap) == 0 // the reader is not up
+	w.reader_boot()
+	assert C.xcore_oq_room(ring, end, cap) == 0 // ... and has not said
+	mut sent := u32(0)
+	for _ in 0 .. 3 {
+		C.xcore_oq_taking(ring, end, 1)
+		for _ in u32(0) .. cap {
+			assert C.xcore_oq_room(ring, end, cap) != 0
+			assert w.push(event(1, sent))
+			sent++
+		}
+		assert C.xcore_oq_room(ring, end, cap) == 0
+		for n in sent - cap .. sent {
+			w.take(n, 0) // nothing lost: asking is not a push
+			assert C.xcore_oq_room(ring, end, cap) != 0
+		}
+		C.xcore_oq_taking(ring, end, 0)
+		assert C.xcore_oq_room(ring, end, cap) == 0 // empty, and nothing would be passed on
+	}
+	// what the reader told one boot of the sender is no answer to the next
+	C.xcore_oq_taking(ring, end, 1)
+	w.sender_boot()
+	assert C.xcore_oq_room(ring, end, cap) == 0
+	C.xcore_oq_taking(ring, end, 1)
+	assert C.xcore_oq_room(ring, end, cap) != 0
 }
 
 // Events sent before the reading core has run at all wait for it, as on one core.

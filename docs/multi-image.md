@@ -101,7 +101,7 @@ example's config; the satellite's gen step is "make gen in the owner dir".
   *Superseded 2026-07-23: the wide rung below shipped exactly this — the bullet stays
   as phase history only.*
 - Satellite-owned buses (any core CAN own one per the directive; emission for it comes
-  with a real use case).
+  with a real use case). *Superseded 2026-12-25: "A bus on the second core" below.*
 - SMP emission (recorded strategy; needs silicon that earns it).
 
 ## Retired with this phase
@@ -232,3 +232,57 @@ channel.
   owned by a satellite FB, io / eth endpoints in a satellite,
   live DIDs on satellite values; a hand-written satellite (`external = true`) reads nothing
   down.
+
+## A bus on the second core
+
+A CAN bus is driven by the core its `core` names. On a ThreadX node that may be a generated
+satellite's (REQ-PLACE-012, `tools/loom2v/gen_satcomm.v`):
+
+```toml
+[bus.can1]
+interface = "vcan1"
+core      = 1        # the core of the partition with image = "..."
+```
+
+Nothing else in the file changes: a signal names its bus and its partition as before, and either end
+may be on either core. The satellite's image then has a comm thread of its own, one priority above
+its FB threads, which opens the controller and takes its receive interrupt. The node stays **one ECU**
+on the network: one diagnostic server, one network management, one fault memory, all on the owner.
+
+| what | where | why |
+|---|---|---|
+| a received frame | decoded, checked and timed on **each core whose FBs read it** | an FB's value never waits for the other core, and each core judges a protection by its own code and its own clock |
+| a received frame the other core reads | crosses **whole**, in a queue of 32, and goes through the owner's receive path | the owner trusts nothing the satellite concluded: it asks for the id, the format and the exact length, then checks E2E or SecOC itself |
+| a plain frame whose signals are all written on the satellite | built and sent there | nothing of it is the owner's |
+| any other sent frame: a signal of the owner's, E2E, SecOC, a value a DID reads or controls | built on the owner, crosses whole in a queue of 16, put on the wire by the satellite | one counter and one freshness a frame, and the diagnostic server sees what is sent |
+| 0x28 and the network's sleep | one word the owner publishes every pass; the satellite sends nothing before the first | both buses fall silent and come back together ([diagnostics.md](diagnostics.md) "CommunicationControl") |
+
+A frame that crosses costs a pass of each comm thread. Received, it rings the doorbell where the
+board has one ([xcore.md](xcore.md) "The doorbell"), so the owner takes it at once; to be sent, it
+waits for the satellite's next tick. The owner builds a frame only when it can go out, as on a bus of
+its own: the satellite says each pass whether its controller has room and the bus is not silenced
+(`xcore_oq_taking`), and until then the change, the period and the counters of a frame wait on the owner.
+So nothing old piles up behind a bus that is off. A received frame that finds its queue full is lost and
+counted (`g_raw_<bus>_up_lost`, read over SWD); a frame the satellite had and could not send, refused by
+the controller or left from before that core alone restarted, is in `g_raw_<bus>_down_unsent`.
+
+**What stays on the owner's buses**, refused by name elsewhere: `[telemetry]`, `[trace]`, `[shell]`,
+`[isotp]`, `[nm]` and `[[nm_bus]]`, a `[[route]]` and a `[[doip.route]]`. So a node's diagnostics and
+its network management run on a bus of the owner's core, and that network's sleep is both buses'.
+Refused too: an Ethernet bus on a satellite, a bus on a hand-written satellite (`external = true`),
+buses on two satellites, a second satellite that sends anything to the owner beside one whose frames
+cross, a frame from one satellite to another, and a satellite's bus not named `can0`, `can1`, ... for
+its controller, or on a controller another bus of the node has. A node of a `system.toml` has
+every bus on core 0 so far: sysgen writes it.
+
+**The board** says whether its second core has a CAN controller, `BOARD_SAT_CAN = 1` in its
+`board.mk` ([porting.md](porting.md)); without it the satellite's build stops, naming the bus. The
+owner core still clocks every controller and sets its pins before it releases the satellite.
+
+**What does not protect the cores from each other yet.** On the S32K358 nothing stops a fault in
+CM7_2's platform code from writing CM7_0's memory or its CAN controllers: that is XRDC's to do, and no
+image programs it. Checking what crosses keeps a wrong frame out; it does not keep a wrong pointer
+out. Until XRDC is on, no board example puts a bus on CM7_2.
+
+Generated and cross-built, both S32K358 images with FlexCAN1 on CM7_2 in loopback
+(`tools/loom2v/satcomm_gen_test.v`, `scripts/glue_link_check.sh`). Not run on a board.

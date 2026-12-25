@@ -268,7 +268,7 @@ One of the node's buses: a CAN channel or the eth interface.
 |---|---|---|---|---|---|
 | `interface` | string | yes | — |  | the platform interface (e.g. "vcan0"), or on eth the node's static IPv4 address |
 | `fd` | boolean |  | `false` |  | open the channel as CAN-FD |
-| `core` | integer |  | `0` |  | the core the bus bridge runs on |
+| `core` | integer |  | `0` |  | the core that drives the bus; on a ThreadX node it may be a generated satellite's, for a CAN bus (docs/multi-image.md "A bus on the second core") |
 | `kind` | string |  | `"can"` | `"can"`, `"eth"` | "can", or "eth" (SOME/IP, docs/someip.md; at most one) |
 | `dbc` | string |  | — |  | a per-bus DBC (a multi-bus GATEWAY speaks more than one contract) |
 | `netmask` | string |  | — | dotted IPv4 | eth only (a CAN bus has none): the subnet mask the node is brought up on; contiguous, /1../30, equal to [doip]'s where the node has one. Absent = 255.255.255.0 |

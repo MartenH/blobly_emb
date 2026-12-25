@@ -398,7 +398,8 @@ non-default sessions only (extended or programming), normal messages only (netwo
 management is refused until NM is gated by it) — stops sending and/or decoding this bus's
 application frames, and suspends their rx deadlines while reception is off so a
 diagnostic command never looks like a comms timeout — on the host bridge and, since R5, a ThreadX
-comm thread. Diagnostic traffic is never gated,
+comm thread; on a node with a bus on each core, both buses' at once, asked for as "all networks".
+Diagnostic traffic is never gated,
 and neither is traffic a gateway routes between buses — that is not this ECU's own
 communication. Only an owner that acts on `0x11` / `0x28` offers them (the generated
 bridge does; DoIP and the bootloader's delegate answer serviceNotSupported). A connection with a `functional_id` also serves

@@ -51,7 +51,7 @@ fn signal_stack_bytes(m Model, name string) int {
 // into on its way to the owner's image (up_pub_lines).
 fn fb_stack_bytes(m Model, part string, thr string) int {
 	threads := m.part.threads_of[part] or { [''] }
-	sat := m.part.external[part] or { false }
+	sat := m.view != '' || (m.part.external[part] or { false })
 	read_words := if sat { 3 } else { 2 }
 	mut most := 0
 	for c in m.part.by_part[part] or { [] } {
@@ -67,7 +67,7 @@ fn fb_stack_bytes(m Model, part string, thr string) int {
 				mut frames := []string{} // a frame read as one value is on the stack whole
 				for r in reads.array() {
 					need += signal_stack_bytes(m, r.string()) + 4 * read_words
-					g := rx_group_of(m, r.string(), rx_reader(m, cname), sat) or { continue }
+					g := rx_group_read(m, r.string(), cname, if sat { part } else { '' }) or { continue }
 					if g.name !in frames {
 						frames << g.name
 						need += ecumodel.signal_struct_size(g.si.fields.map(it.typ))
@@ -99,6 +99,9 @@ fn comm_stack_bytes(m Model, base int) int {
 	mut most_rx := 0
 	for name in m.sig_names {
 		si := m.sig_of[name] or { continue }
+		if m.view != '' && !m.bus_here(si.bus) {
+			continue
+		}
 		if si.external && (m.eth == '' || si.bus != m.eth) {
 			key := '${si.bus}/${si.dbc_msg}'
 			need[key] += 2 * signal_stack_bytes(m, name) + 16
@@ -110,6 +113,9 @@ fn comm_stack_bytes(m Model, base int) int {
 		}
 	}
 	for g in m.rx_groups {
+		if m.view != '' && g.down {
+			continue
+		}
 		// the frame as each reader's one value (gen_frame.v), beside the signals it is filled from
 		need['${g.bus}/${g.msg}'] += ecumodel.signal_struct_size(g.si.fields.map(it.typ))
 		most_rx = int_max(most_rx, need['${g.bus}/${g.msg}'])

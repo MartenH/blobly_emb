@@ -218,7 +218,7 @@ derives = "SYS-REQ-DIAG-001"
 [[req]]
 id = "REQ-DIAG-030"
 title = "Communication control scope"
-text = "CommunicationControl shall refuse with requestOutOfRange (0x31) a communication type other than normal messages, a subnet other than the network the request arrived on, and the all-networks subnet on a node with more than one network."
+text = "CommunicationControl shall refuse with requestOutOfRange (0x31) a communication type other than normal messages, a network named by its number, the all-networks subnet on a node with more than one network, and, on a node that silences its networks together (a bus on each core), the subnet of the network the request arrived on instead of the all-networks one."
 status = "agreed"
 method = "test"
 asil = "QM"

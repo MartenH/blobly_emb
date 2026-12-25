@@ -372,6 +372,16 @@ it moved a buffer of a shared pool, `$(BOARD_DOORBELL)`, one file per board, els
 `boards/common/doorbell_none.c` (docs/xcore.md "The doorbell") — each picked by the symbols the
 generated code declares — so a satellite Makefile lists `$(LOOM_GLUE_SRCS)` too and remakes
 `gen/loom_build.mk` from the owner's gen (docs/multi-image.md "Owner → satellite signals").
+A CAN bus whose `core` is a generated satellite's is driven THERE (REQ-PLACE-012, `tools/loom2v/gen_satcomm.v`,
+docs/multi-image.md "A bus on the second core"), on a board whose board.mk says `BOARD_SAT_CAN = 1`
+(the S32K358's): the satellite image gets a comm thread from the owner's own rx / tx templates, built
+on a VIEW of the node (`sat_view`, `m.view`; the owner's is `''`), and its codec from
+`tools/dbccodec`, which dbc2cfg emits through too. Each core decodes the frames its FBs read; a frame
+for the other core crosses whole in an `xevq` ring, a comm thread at each end, so every E2E, SecOC,
+DID and counter is the owner's; 0x28 and NM reach it in one word (`sat_bus_gate`), and such a node
+serves 0x28 for all networks only (`Server.all_networks`). Diagnostics, NM, telemetry, trace, shell
+and routes stay on the owner's buses, refused by name elsewhere. No committed example has one until
+XRDC is on; `glue_link_check.sh` builds the S32K358's two images with one.
 The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`;
 the boot identity rides the clocks-ready release, `xcore_clk_release(id)` in `xcore.h`):
 an owner of a generated satellite runs `ecu.Coordinator` on its comm thread (else its first FB
