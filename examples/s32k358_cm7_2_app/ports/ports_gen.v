@@ -34,12 +34,12 @@ pub mut:
 
 pub struct XcoreCheckIn {
 pub mut:
-	// signal "SatStress" — ch, transport double, sat -> app
+	// signal "SatStress" — ch, transport triple, sat -> app
 	sat_stress sig.SatStress
 }
 pub struct XcoreCheckOut {
 pub mut:
-	// signal "OwnBeat" — ch, transport double, app -> sat
+	// signal "OwnBeat" — ch, transport triple, app -> sat
 	own_beat sig.OwnBeat
 }
 
@@ -48,7 +48,7 @@ pub mut:
 }
 pub struct SatLoadOut {
 pub mut:
-	// signal "SatCount" — ch, transport double, sat -> can0
+	// signal "SatCount" — ch, transport triple, sat -> can0
 	sat_count sig.SatCount
 }
 
@@ -57,17 +57,17 @@ pub mut:
 }
 pub struct SatChurnOut {
 pub mut:
-	// signal "SatStress" — ch, transport double, sat -> app
+	// signal "SatStress" — ch, transport triple, sat -> app
 	sat_stress sig.SatStress
 }
 
 pub struct SatCheckIn {
 pub mut:
-	// signal "OwnBeat" — ch, transport double, app -> sat
+	// signal "OwnBeat" — ch, transport triple, app -> sat
 	own_beat sig.OwnBeat
 }
 pub struct SatCheckOut {
 pub mut:
-	// signal "XcoreBad" — ch, transport double, sat -> can0
+	// signal "XcoreBad" — ch, transport triple, sat -> can0
 	xcore_bad sig.XcoreBad
 }

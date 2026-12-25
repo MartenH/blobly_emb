@@ -295,9 +295,8 @@ software memory cost:
 | **Inter-core DMA** | fills the inactive **2× double** buffer, then flips | the DMA engine moves the payload; cores spend ~0 cycles copying. Wins for **large** records and frees CPU. |
 | **HW mailbox / messaging unit** (NXP MU, ST IPCC, TI IPC) | small fixed message + **doorbell IRQ** | best for **events/commands** and as the *notify* half: replace a polling `acquire` with an interrupt when new data lands. |
 
-None of these is built. `[[signal]] transport` in `config/ecu.toml` accepts `hw_sem`,
-`dma` and `mailbox`, and the generators (`tools/cfg2v`, `tools/loom2v`) treat each as
-`double`.
+None of these is built, so `[[signal]] transport` takes `double`, `triple` and `seqlock`
+only: the build refuses any other name rather than build something else under it.
 
 ## Cache coherency & placement (target reality)
 
@@ -312,6 +311,8 @@ placement; app/comm code is unaffected.
 The seqlock/double/triple algorithms above are the **host/sim** backends; the
 per-channel transport choice is config (`[[signal]] transport = …` in
 `config/ecu.toml`) and the generators pick the OSAL call for it,
-so app/comm code never sees which scheme a channel uses. On a non-cache-coherent
+so app/comm code never sees which scheme a channel uses. On a `[target]` node the setting has
+no effect — the generator picks the mechanism from where the FBs sit — and `ecucheck` warns
+when a config states it there. On a non-cache-coherent
 target the shared slots must live in non-cached shared SRAM (see *Cache coherency*
 above); the math (permutation of buffers, single atomic index) is unchanged.

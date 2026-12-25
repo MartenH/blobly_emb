@@ -32,14 +32,12 @@ name = "LoadCmd" # Governor -> Load: how much work to burn this slot
 fields = { iters = "u32" }
 from = "app"
 to   = "app"
-transport = "double"
 
 [[signal]]
 name = "Workload" # Load -> (observed): the compute result, so the work isn't elided
 fields = { v = "u32" }
 from = "app"
 to   = "app"
-transport = "double"
 
 [[fb]]
 name      = "Governor"

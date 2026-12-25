@@ -25,7 +25,7 @@ pub const routine_res_self_check_ch = 12
 pub const ioc_channel_count = 13
 
 // Per-channel transport (index = channel id)
-pub const ioc_transport = [Transport.double, Transport.double, Transport.double, Transport.double, Transport.double, Transport.double, Transport.double, Transport.double, Transport.double, Transport.triple, Transport.triple, Transport.triple, Transport.triple]!
+pub const ioc_transport = [Transport.seqlock, Transport.triple, Transport.triple, Transport.triple, Transport.triple, Transport.triple, Transport.triple, Transport.triple, Transport.triple, Transport.triple, Transport.triple, Transport.triple, Transport.triple]!
 
 // Partitions — index = partition id
 pub const partition_count = 2
