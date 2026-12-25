@@ -52,6 +52,21 @@ loom2v target tests generate from its config, kept as `tools/loom2v/testdata/thr
 CAN shell and the exec-hook trace now run on silicon on the H755 only (`h755_threadx`, domain):
 no H735 image carries them until sysnode gains a `[shell]` / `[trace]`.
 
+**The rest of the cut, 38 examples to 17**, in four steps, one PR each. The boards forward only
+frames whose layout does not change, so signal routes and protected routes stay in PC examples
+rather than in sysnode (rung 5):
+1. ✅ Removed: `system_bench` (the first multi-node demo, no build;
+   `system_full`), `h755_io` (`system_io`'s `h755` node, written by hand), `s32k358_app` (its FBs run
+   in `s32k358_threadx`) and `h755_canfd` (a hand-written two-bus echo). No image runs the H755's
+   second CAN controller, or CAN-FD on the H755, any more, and the superloop is built for the H735
+   alone.
+2. 🧭 PC examples merged: `gw_*` into `gateway`; `gw_xcore` and `system_gw` into `system_fw`;
+   `io_adc` and `io_pwm` into `io_gpio` (as `io`); `events` and `blocks` into `service`;
+   `trace_multicore` and `trace_comm` into `trace_demo`, their configs kept as loom2v testdata.
+3. 🧭 `system_io`, `h755_threadx` and `h755_m4_app` folded into `system_full`.
+4. 🧭 `h755_io_analog` last: its ADC input and register checks move into domain, and it goes once
+   they have passed on the board.
+
 ---
 
 ## Communication stack

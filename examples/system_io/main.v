@@ -1,6 +1,6 @@
 module main
 
-// h755_io entry. The generated gen/loom_gen.v provides run() (the FB superloop), the
+// The entry both nodes share. The generated gen/loom_gen.v provides run() (the FB superloop), the
 // io thread, and @[export] tx_application_define — which runs io cfg/init + the boot
 // publish BEFORE any thread exists (REQ-IO-009), then creates the app + io threads.
 // This hand-written, platform-aware main does only the board bring-up then hands

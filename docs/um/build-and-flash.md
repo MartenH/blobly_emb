@@ -175,8 +175,7 @@ receiver running. The GUI shell panel does all of this for you.
 
 The S32K358 board is flashed, read and debugged only through `scripts/jlink.sh`, over a
 SEGGER J-Link on J9 with **JP11 removed**. Its images are `examples/s32k358_can` (the
-bring-up with FlexCAN0 answering a tester on J15), `examples/s32k358_app` (examples/h735_app
-on this board, generated from `ecu.toml`) and `examples/s32k358_threadx` (the generated ThreadX
+bring-up with FlexCAN0 answering a tester on J15) and `examples/s32k358_threadx` (the generated ThreadX
 node on both cores; its `make flash` writes `examples/s32k358_cm7_2_app`, CM7_2's image, too). The board page, [../s32k358.md](../s32k358.md), has the
 wiring, what a connect does to the chip, every refusal and why, and how to restore the
 factory image.
@@ -192,7 +191,7 @@ export BLOB_S32K358_SERIAL=<S/N>                     # as JLinkExe prints it
 **Build, flash, read:**
 
 ```sh
-cd examples/s32k358_can               # or examples/s32k358_app, examples/s32k358_threadx
+cd examples/s32k358_can               # or examples/s32k358_threadx
 make                                   # build/app.elf
 make flash                             # jlink.sh flash: checks, LoadFile, IVT read back, reset
 ../../scripts/jlink.sh read build/app.elf g_blink    # attaches: no halt, no RAM written
@@ -207,10 +206,10 @@ make flash                             # jlink.sh flash: checks, LoadFile, IVT r
 which attaches `gdb-multiarch` without a `load` — a load from GDB would write flash around
 jlink.sh's checks.
 
-**On-target test:** `BLOB_S32K358_SERIAL=<S/N> ./bench_test.sh --flash` in any of the three;
+**On-target test:** `BLOB_S32K358_SERIAL=<S/N> ./bench_test.sh --flash` in either;
 without the serial, or with that J-Link not on USB, it skips. The bus checks run through
 blobly_net with J15 wired to an adapter, named by `BLOB_S32K358_CAN`: `test/can_bench.sh` in
-s32k358_can, `test/bus_bench.sh` in s32k358_app and s32k358_threadx (each README says what they need).
+s32k358_can, `test/bus_bench.sh` in s32k358_threadx (each README says what they need).
 
 ## Debugging the target
 

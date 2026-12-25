@@ -287,7 +287,7 @@ fn test_the_manifest_rows_and_the_emitted_records_agree() {
 		hid := base + u32(i)
 		// Search THIS POINT'S BRACKET only — from its own p<hid>_t0 to its own record. A bare
 		// first-match on the primitive is wrong the moment two points share one: with three GPIO
-		// points (examples/h755_io has exactly that) the match would stay on the FIRST gpio call,
+		// points (system_io's h755 node has exactly that) the match would stay on the FIRST gpio call,
 		// so a later point's record could precede its own operation and still look ordered. The
 		// one-gpio/one-adc fixture masked that (codex on #280).
 		mut i_start := -1
