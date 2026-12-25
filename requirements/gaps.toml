@@ -107,6 +107,7 @@ asil_unverified = [
 	"REQ-MPU-013",
 	"REQ-MPU-015",
 	"REQ-MPU-016",
+	"REQ-MPU-018",
 	"REQ-WDG-005",
 	"SYS-REQ-SAFE-002",
 	"SYS-REQ-SAFE-003",

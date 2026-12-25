@@ -163,6 +163,27 @@ fn test_a_retracted_pool_is_not_taken_from() {
 	assert !rx.take(), 'the old block is gone'
 }
 
+// the same between two cores where the consumer's starts first, the pool's two parts in two memories: it
+// cannot retract what the producer wrote, so it forgets it
+fn test_a_pool_from_before_the_consumers_core_started_is_not_taken_from() {
+	p := parts(voidptr(pool_at(&g_mem[0], 2).tx), voidptr(pool_at(&g_mem2[0], 2).tx))
+	init(p, 2, 256)
+	mut tx := TxEnd{}
+	mut rx := RxEnd{}
+	tx.attach(p, 2, 256, unsafe { nil }, 0)
+	assert tx.loan() && tx.publish(1)
+	forget(p)
+	assert !valid(p, 2, 256)
+	rx.attach(p, 2, 256, unsafe { nil }, 0)
+	rx.begin()
+	assert !rx.take() && !rx.pending()
+	init(p, 2, 256)
+	tx = TxEnd{}
+	tx.attach(p, 2, 256, unsafe { nil }, 0)
+	assert valid(p, 2, 256) && !rx.take()
+	assert tx.loan() && tx.publish(2) && rx.take() && rx.len() == 2 && rx.release()
+}
+
 // the producer's core restarts while the consumer has a buffer: that one is not given to the new pool,
 // which has every buffer already
 fn test_a_buffer_of_an_earlier_pool_is_not_given_back() {

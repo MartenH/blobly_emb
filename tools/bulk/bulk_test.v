@@ -43,6 +43,7 @@ fn C.bulk_publish(b C.bulk_t, nbuf u32, idx u32, len u32)
 fn C.bulk_ready(b C.bulk_t, nbuf u32) u32
 fn C.bulk_take(b C.bulk_t, nbuf u32, bufsz u32, len &u32) int
 fn C.bulk_release(b C.bulk_t, nbuf u32, idx u32)
+fn C.bulk_released(b C.bulk_t) u32
 fn C.BULK_TX_BYTES(nbuf u32, bufsz u32) u32
 fn C.BULK_RX_BYTES(nbuf u32) u32
 
@@ -465,6 +466,7 @@ fn test_cross_thread_every_payload_complete_and_ordered() {
 	t.wait()
 	// every payload arrived exactly once, in order, and the pool is whole again
 	assert last == t_payloads
+	assert C.bulk_released(b) == t_payloads // a count, however often the rings went round
 	mut len := u32(0)
 	assert C.bulk_take(b, nbuf, bufsz, &len) == -1
 	for _ in 0 .. int(nbuf) {

@@ -81,7 +81,8 @@ typedef struct __attribute__((aligned(32))) {
 	volatile uint32_t f_head;     /* free ring */
 	volatile uint32_t c_rejected; /* ready-ring entries that name no buffer, or more bytes than one holds */
 	volatile uint32_t past; /* an epoch this side takes nothing of (bulk_forget) */
-	uint32_t pad[3];
+	volatile uint32_t released; /* buffers given back since this part was set up: what has gone through */
+	uint32_t pad[2];
 } bulk_rx_t;
 
 /* bulk_t — a pool, as either side holds it: where its two parts are. Tagged: V3 declares a V
@@ -204,6 +205,7 @@ static inline int bulk_attach(bulk_t b)
 		XIOC_ST(&b.rx->r_tail, 0u);
 		XIOC_ST(&b.rx->f_head, 0u);
 		XIOC_ST(&b.rx->c_rejected, 0u);
+		XIOC_ST(&b.rx->released, 0u);
 		XIOC_DMB();
 		XIOC_ST(&b.rx->seen, e);
 	}
@@ -295,6 +297,7 @@ static inline void bulk_release(bulk_t b, uint32_t nbuf, uint32_t idx)
 	XIOC_ST(&bulk_free_ring(b)[h % nbuf], idx);
 	XIOC_DMB(); /* the entry (and every prior payload read) precedes the head move */
 	XIOC_ST(&b.rx->f_head, evq_next(h, nbuf));
+	XIOC_ST(&b.rx->released, XIOC_LD(&b.rx->released) + 1u);
 }
 
 /* bulk_take — pop the oldest published buffer: its index (payload at bulk_buf(), length
@@ -335,11 +338,12 @@ static inline uint32_t bulk_published(bulk_t b)
 	return XIOC_LD(&b.tx->r_head);
 }
 
-/* bulk_released — where the consumer's ring stands (consumer side): a take that moved it refused a
+/* bulk_released — how many buffers the consumer has given back since its part was set up, a count and no
+ * cursor: the difference of two looks is what went through between them. A take that moved it refused a
  * length and gave that buffer back, which a waiting producer wants to know. */
 static inline uint32_t bulk_released(bulk_t b)
 {
-	return XIOC_LD(&b.rx->f_head);
+	return XIOC_LD(&b.rx->released);
 }
 
 /* bulk_overflows — the producer's failed-loan count (REQ-BULK-002's observability:
