@@ -32,7 +32,11 @@ examples/<name>/   a FREESTANDING app (own Makefile, `make all`):
    ports/ (module ports) In/Out structs      │
    gen/ (module gen)   codec/tables/glue +   │  (incl. the COM bus bridge:
                        COM bus bridge + run() ┘   bus endpoints -> rx/tx codec)
-loom/   the Loom: scheduler (the de-AUTOSAR'd "RTE")
+loom/   the Loom: scheduler (the de-AUTOSAR'd "RTE"), and app_call, the one way from generated code into an
+        FB's handler: the FBs' state and ports are the thread's application memory `g_appmem_<thread>`
+        (tools/loom2v/gen_app.v), placed by the generated gen/app_mem.ld that every board linker script
+        includes — an image with no FB links with `-L$(REPO)/boards/common/no_app` in place of `-Lgen`
+        (docs/memory-protection.md "Application memory")
 comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         `_set` of the DBC codec, emitted by tools/candb encode_lines, saturated to the DBC range and
         counted, a `tx_saturations` DID reads it (#306); the host bridge and the ThreadX comm thread
@@ -446,7 +450,7 @@ compares the commit.
 - **no allocation is reachable** (`scripts/check_no_heap.sh`, every ELF in the cross job): V3 moves
   a local to the heap when its address reaches a call it cannot see through, and copies a fixed
   array into a dynamic one for `.any()`. Thread-lifetime state the scheduler or a callback keeps a
-  pointer to lives in bss (`g_st_<owner>`, `g_sched_<owner>`, `g_comm_rx`), and
+  pointer to lives in bss (`g_appmem_<owner>`, `g_st_<owner>`, `g_sched_<owner>`, `g_comm_rx`), and
   `can.Channel.recv` copies out of its own locals, never handing C an address into the caller's
   frame. `-warn-about-allocs` on a transpile names each local V3 moved. The HOST examples' generated
   code is held to the same (`scripts/check_host_allocs.sh`, the host job): a host thread's state,

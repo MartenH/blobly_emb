@@ -169,9 +169,12 @@ fn eth_ram_lines(m Model) []string {
 		if fr.on_change() {
 			what += ', ${fr.layout_len()} for the payload last sent'
 		}
-		copies := if fr.tx { 2 } else { 3 }
-		verb := if fr.tx { 'writes' } else { 'reads' }
-		out << 'event "${fr.name}" of ${fr.len} bytes costs ${what}, and ${copies * structs} of stack where a handler ${verb} it'
+		handler := if fr.tx {
+			'${structs} of application memory where a handler writes it'
+		} else {
+			'${structs} of application memory and as much stack where a handler reads it'
+		}
+		out << 'event "${fr.name}" of ${fr.len} bytes costs ${what}, and ${handler}'
 	}
 	return out
 }

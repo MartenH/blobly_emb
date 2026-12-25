@@ -248,7 +248,7 @@ fn test_two_services_pass_blocks() {
 	assert ports.contains('pub struct PackerPools {\npub mut:') && ports.contains('\tlog bulk.Tx')
 	assert ports.contains('pub struct SenderPools {\npub mut:') && ports.contains('\tlog bulk.Rx')
 	assert ports.count('Pools {') == 2
-	assert glue.contains('.on_wake(inp, mut outp, mut st.pools_packer)'), glue
+	assert glue.contains('g_appmem_pack.packer.on_wake(p.inp, mut p.outp, mut g_st_pack.pools_packer)'), glue
 	// each thread takes its end at its entry; the producer's sets the pool up first
 	tx, rx := sg_body(glue, 'run_pack'), sg_body(glue, 'run_load_mid')
 	assert tx.contains('bulk.init(bulk_log_ptr(), u32(2), u32(512))\n\tst.pools_packer.log.attach(bulk_log_ptr(), u32(2), u32(512), bulk_wake, 1)')

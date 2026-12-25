@@ -97,7 +97,7 @@ fn test_the_comm_thread_owns_the_fault_memory_and_nm_moves_its_cycle() {
 		'fdeb_load_slow [1]fault.Debounce',
 		'fctl_load_slow fault.Control',
 		'frep_load_slow fault.Reports',
-		'st.load_slow.on_100ms(inp, mut outp)',
+		'loom.app_call(app_app_load_slow_on_100ms)',
 		'C.ioc_pub(', // the handler's outputs (Workload) BEFORE its fault report: a snapshot taken on
 		// reading the report sees this dispatch's outputs, not the previous one's
 		'fault_now := C.board_now_us()',

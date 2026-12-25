@@ -21,28 +21,76 @@ fn C.iocb_pub(i32, voidptr)
 fn C.iocb_get(i32, voidptr)
 fn C.iocb_get_ever(i32, voidptr) i32
 
-struct Partition_sense_state {
+struct Ports_speed_filter_on_10ms {
+mut:
+	inp  ports.SpeedFilterIn
+	outp ports.SpeedFilterOut
+}
+
+struct Ports_overspeed_detector_on_10ms {
+mut:
+	inp  ports.OverspeedDetectorIn
+	outp ports.OverspeedDetectorOut
+}
+
+union Ports_sense {
+mut:
+	speed_filter_on_10ms Ports_speed_filter_on_10ms
+	overspeed_detector_on_10ms Ports_overspeed_detector_on_10ms
+}
+
+// App_sense: what the application code on this thread may write (docs/memory-protection.md)
+struct App_sense {
 mut:
 	speed_filter app.SpeedFilter
 	overspeed_detector app.OverspeedDetector
+	ports Ports_sense // of the handler that is running
+}
+
+__global (
+	g_appmem_sense App_sense // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_sense_state {
+mut:
 	cell_filtered_speed sig.FilteredSpeed // local FB->FB signal
+}
+
+fn app_sense_speed_filter_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_sense.ports.speed_filter_on_10ms
+		g_appmem_sense.speed_filter.on_10ms(p.inp, mut p.outp)
+	}
 }
 
 fn handler_sense_speed_filter_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_sense_state(ctx) }
-	mut inp := ports.SpeedFilterIn{}
+	mut p := unsafe { &g_appmem_sense.ports.speed_filter_on_10ms }
+	p.inp = ports.SpeedFilterIn{}
+	mut inp := &p.inp
 	C.iocb_get(vehicle_speed_ch, &inp.vehicle_speed)
-	mut outp := ports.SpeedFilterOut{}
-	st.speed_filter.on_10ms(inp, mut outp)
+	p.outp = ports.SpeedFilterOut{}
+	mut outp := &p.outp
+	loom.app_call(app_sense_speed_filter_on_10ms)
 	st.cell_filtered_speed = outp.filtered_speed // local
+}
+
+fn app_sense_overspeed_detector_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_sense.ports.overspeed_detector_on_10ms
+		g_appmem_sense.overspeed_detector.on_10ms(p.inp, mut p.outp)
+	}
 }
 
 fn handler_sense_overspeed_detector_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_sense_state(ctx) }
-	mut inp := ports.OverspeedDetectorIn{}
+	mut p := unsafe { &g_appmem_sense.ports.overspeed_detector_on_10ms }
+	p.inp = ports.OverspeedDetectorIn{}
+	mut inp := &p.inp
 	inp.filtered_speed = st.cell_filtered_speed // local
-	mut outp := ports.OverspeedDetectorOut{}
-	st.overspeed_detector.on_10ms(inp, mut outp)
+	p.outp = ports.OverspeedDetectorOut{}
+	mut outp := &p.outp
+	loom.app_call(app_sense_overspeed_detector_on_10ms)
 	C.iocb_pub(overspeed_ch, &outp.overspeed)
 }
 
@@ -52,10 +100,12 @@ __global (
 )
 pub fn partition_sense(core i32, _ voidptr) {
 	osal.pin_to_core(0)
-	g_st_sense = Partition_sense_state{} // the FB field defaults
+	g_st_sense = Partition_sense_state{} // its field defaults
 	mut st := &g_st_sense
 	mut sched := &g_sched_sense
+	g_appmem_sense.speed_filter = app.SpeedFilter{} // its field defaults: bss is all zero
 	sched.every(10000, handler_sense_speed_filter_on_10ms, st)
+	g_appmem_sense.overspeed_detector = app.OverspeedDetector{} // its field defaults: bss is all zero
 	sched.every(10000, handler_sense_overspeed_detector_on_10ms, st)
 	for {
 		loom_t0 := osal.now_us()
@@ -66,27 +116,79 @@ pub fn partition_sense(core i32, _ voidptr) {
 	}
 }
 
-struct Partition_ctrl_state {
+struct Ports_engine_monitor_on_10ms {
+mut:
+	inp  ports.EngineMonitorIn
+	outp ports.EngineMonitorOut
+}
+
+struct Ports_brake_monitor_on_10ms {
+mut:
+	inp  ports.BrakeMonitorIn
+	outp ports.BrakeMonitorOut
+}
+
+struct Ports_lamp_controller_on_10ms {
+mut:
+	inp  ports.LampControllerIn
+	outp ports.LampControllerOut
+}
+
+struct Ports_self_checker_on_50ms {
+mut:
+	inp  ports.SelfCheckerIn
+	outp ports.SelfCheckerOut
+}
+
+union Ports_ctrl {
+mut:
+	engine_monitor_on_10ms Ports_engine_monitor_on_10ms
+	brake_monitor_on_10ms Ports_brake_monitor_on_10ms
+	lamp_controller_on_10ms Ports_lamp_controller_on_10ms
+	self_checker_on_50ms Ports_self_checker_on_50ms
+}
+
+// App_ctrl: what the application code on this thread may write (docs/memory-protection.md)
+struct App_ctrl {
 mut:
 	engine_monitor app.EngineMonitor
-	fdeb_engine_monitor [2]fault.Debounce // its faults, debounced on this thread
-	fctl_engine_monitor fault.Control // generations to apply (and held flags), from the diagnostic bridge
-	frep_engine_monitor fault.Reports // debounced state + counters, to the bridge
 	brake_monitor app.BrakeMonitor
 	lamp_controller app.LampController
 	self_checker app.SelfChecker
+	ports Ports_ctrl // of the handler that is running
+}
+
+__global (
+	g_appmem_ctrl App_ctrl // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_ctrl_state {
+mut:
+	fdeb_engine_monitor [2]fault.Debounce // its faults, debounced on this thread
+	fctl_engine_monitor fault.Control // generations to apply (and held flags), from the diagnostic bridge
+	frep_engine_monitor fault.Reports // debounced state + counters, to the bridge
 	rtq_self_check uds.RoutineRequest // routine "SelfCheck": its request cell, as last read
 	rtf_self_check uds.RoutineFb // ... and its FB side: the request taken, the result standing
 	cell_high_rev sig.HighRev // local FB->FB signal
 }
 
+fn app_ctrl_engine_monitor_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_ctrl.ports.engine_monitor_on_10ms
+		g_appmem_ctrl.engine_monitor.on_10ms(p.inp, mut p.outp)
+	}
+}
+
 fn handler_ctrl_engine_monitor_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_ctrl_state(ctx) }
-	mut inp := ports.EngineMonitorIn{}
+	mut p := unsafe { &g_appmem_ctrl.ports.engine_monitor_on_10ms }
+	p.inp = ports.EngineMonitorIn{}
+	mut inp := &p.inp
 	C.iocb_get(engine_speed_ch, &inp.engine_speed)
 	C.iocb_get(ignition_on_ch, &inp.ignition_on)
-	mut outp := ports.EngineMonitorOut{}
-	st.engine_monitor.on_10ms(inp, mut outp)
+	p.outp = ports.EngineMonitorOut{}
+	mut outp := &p.outp
+	loom.app_call(app_ctrl_engine_monitor_on_10ms)
 	st.cell_high_rev = outp.high_rev // local
 	fault_now := osal.now_us()
 	C.iocb_get(fault_ctl_engine_monitor_ch, &st.fctl_engine_monitor) // the generations to apply (and held flags), from the bridge
@@ -99,30 +201,58 @@ fn handler_ctrl_engine_monitor_on_10ms(ctx voidptr) {
 	C.iocb_pub(fault_rep_engine_monitor_ch, &st.frep_engine_monitor) // debounced state + counters, to the bridge
 }
 
-fn handler_ctrl_brake_monitor_on_10ms(ctx voidptr) {
-	mut st := unsafe { &Partition_ctrl_state(ctx) }
-	mut inp := ports.BrakeMonitorIn{}
+fn app_ctrl_brake_monitor_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_ctrl.ports.brake_monitor_on_10ms
+		g_appmem_ctrl.brake_monitor.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_ctrl_brake_monitor_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_ctrl.ports.brake_monitor_on_10ms }
+	p.inp = ports.BrakeMonitorIn{}
+	mut inp := &p.inp
 	C.iocb_get(brake_pressure_ch, &inp.brake_pressure)
-	mut outp := ports.BrakeMonitorOut{}
-	st.brake_monitor.on_10ms(inp, mut outp)
+	p.outp = ports.BrakeMonitorOut{}
+	mut outp := &p.outp
+	loom.app_call(app_ctrl_brake_monitor_on_10ms)
 	C.iocb_pub(brake_rx_status_ch, &outp.brake_rx_status)
 	C.iocb_pub(brake_lost_ch, &outp.brake_lost)
 }
 
+fn app_ctrl_lamp_controller_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_ctrl.ports.lamp_controller_on_10ms
+		g_appmem_ctrl.lamp_controller.on_10ms(p.inp, mut p.outp)
+	}
+}
+
 fn handler_ctrl_lamp_controller_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_ctrl_state(ctx) }
-	mut inp := ports.LampControllerIn{}
+	mut p := unsafe { &g_appmem_ctrl.ports.lamp_controller_on_10ms }
+	p.inp = ports.LampControllerIn{}
+	mut inp := &p.inp
 	C.iocb_get(overspeed_ch, &inp.overspeed)
 	inp.high_rev = st.cell_high_rev // local
-	mut outp := ports.LampControllerOut{}
-	st.lamp_controller.on_10ms(inp, mut outp)
+	p.outp = ports.LampControllerOut{}
+	mut outp := &p.outp
+	loom.app_call(app_ctrl_lamp_controller_on_10ms)
 	C.iocb_pub(warn_lamp_ch, &outp.warn_lamp)
 	C.iocb_pub(secure_status_ch, &outp.secure_status)
 }
 
+fn app_ctrl_self_checker_on_50ms() {
+	unsafe {
+		mut p := &g_appmem_ctrl.ports.self_checker_on_50ms
+		g_appmem_ctrl.self_checker.on_50ms(p.inp, mut p.outp)
+	}
+}
+
 fn handler_ctrl_self_checker_on_50ms(ctx voidptr) {
 	mut st := unsafe { &Partition_ctrl_state(ctx) }
-	mut inp := ports.SelfCheckerIn{}
+	mut p := unsafe { &g_appmem_ctrl.ports.self_checker_on_50ms }
+	p.inp = ports.SelfCheckerIn{}
+	mut inp := &p.inp
 	C.iocb_get(routine_req_self_check_ch, &st.rtq_self_check) // routine "SelfCheck": the request the bridge wrote
 	inp.self_check_request.op = st.rtf_self_check.take(&st.rtq_self_check)
 	if inp.self_check_request.op != .none {
@@ -130,8 +260,9 @@ fn handler_ctrl_self_checker_on_50ms(ctx voidptr) {
 			inp.self_check_request.option[k] = st.rtq_self_check.data[k]
 		}
 	}
-	mut outp := ports.SelfCheckerOut{}
-	st.self_checker.on_50ms(inp, mut outp)
+	p.outp = ports.SelfCheckerOut{}
+	mut outp := &p.outp
+	loom.app_call(app_ctrl_self_checker_on_50ms)
 	if st.rtf_self_check.report(outp.self_check_result.state, outp.self_check_result.nrc) {
 		for k in 0 .. 2 {
 			st.rtf_self_check.res.data[k] = outp.self_check_result.record[k]
@@ -146,7 +277,7 @@ __global (
 )
 pub fn partition_ctrl(core i32, _ voidptr) {
 	osal.pin_to_core(1)
-	g_st_ctrl = Partition_ctrl_state{} // the FB field defaults
+	g_st_ctrl = Partition_ctrl_state{} // its field defaults
 	mut st := &g_st_ctrl
 	st.fdeb_engine_monitor[0] = fault.Debounce{
 		fail_thr: 6
@@ -158,9 +289,13 @@ pub fn partition_ctrl(core i32, _ voidptr) {
 		pass_thr: 3
 	}
 	mut sched := &g_sched_ctrl
+	g_appmem_ctrl.engine_monitor = app.EngineMonitor{} // its field defaults: bss is all zero
 	sched.every(10000, handler_ctrl_engine_monitor_on_10ms, st)
+	g_appmem_ctrl.brake_monitor = app.BrakeMonitor{} // its field defaults: bss is all zero
 	sched.every(10000, handler_ctrl_brake_monitor_on_10ms, st)
+	g_appmem_ctrl.lamp_controller = app.LampController{} // its field defaults: bss is all zero
 	sched.every(10000, handler_ctrl_lamp_controller_on_10ms, st)
+	g_appmem_ctrl.self_checker = app.SelfChecker{} // its field defaults: bss is all zero
 	sched.every(50000, handler_ctrl_self_checker_on_50ms, st)
 	for {
 		loom_t0 := osal.now_us()

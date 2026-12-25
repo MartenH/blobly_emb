@@ -78,15 +78,28 @@ pub mut:
 
 ```v
 // gen/loom_gen.v — GENERATED glue (do not edit)
-fn handler_app_speed_monitor_on_10ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.SpeedMonitorIn{}
+fn app_app_speed_monitor_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.speed_monitor_on_10ms
+		g_appmem_app.speed_monitor.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_speed_monitor_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.speed_monitor_on_10ms }
+	p.inp = ports.SpeedMonitorIn{}
+	mut inp := &p.inp
 	C.iocb_get(vehicle_speed_ch, &inp.vehicle_speed)
-	mut outp := ports.SpeedMonitorOut{}
-	st.speed_monitor.on_10ms(inp, mut outp)
+	p.outp = ports.SpeedMonitorOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_speed_monitor_on_10ms)
 	C.iocb_pub(warn_lamp_ch, &outp.warn_lamp)
 }
 ```
+
+`g_appmem_app` holds the FBs of the thread `app` and the ports of the handler that is running, and
+`loom.app_call` is the one way into application code
+([memory-protection.md](memory-protection.md#application-memory)).
 
 Why grouped `In`/`Out` structs (not positional params): adding a signal is a
 config change + a new (annotated) field — **the handler signature never changes**,

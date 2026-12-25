@@ -1,6 +1,7 @@
 module main
 
 import os
+import toml
 import tools.sysmodel
 
 // A ThreadX node of a thousand signals (docs/multicore-perf.md "What a signal costs in RAM"): every one
@@ -34,11 +35,11 @@ fn test_a_thousand_signals_have_a_cell_each() {
 		dbc += '\nBO_ ${u32(0x90000000) + u32(i)} Frame${i:04}: ${len} Tester\n SG_ ${n} : 0|${bits}@1+ (1,0) [0|${max}] "" SUT\n'
 	}
 	ecu += '\n[[fb]]\nname = "Reader"\nthread = "load_mid"\n  [[fb.handler]]\n  name = "on_50ms"\n  period_ms = 50\n  reads = [${names.join(', ')}]\n'
-	toml := os.join_path(tmp, 'ecu.toml')
+	cfg := os.join_path(tmp, 'ecu.toml')
 	bus := os.join_path(tmp, 'bus.dbc')
-	os.write_file(toml, ecu) or { panic(err) }
+	os.write_file(cfg, ecu) or { panic(err) }
 	os.write_file(bus, dbc) or { panic(err) }
-	r := os.exec([sysmodel.tool_binary('loom2v') or { panic(err) }, toml, bus,
+	r := os.exec([sysmodel.tool_binary('loom2v') or { panic(err) }, cfg, bus,
 		os.join_path(tmp, 'sig.v'), os.join_path(tmp, 'ports.v'), os.join_path(tmp, 'gen.v'),
 		os.join_path(tmp, 'manifest.csv')])
 	assert r.exit_code == 0, r.output
@@ -50,14 +51,45 @@ fn test_a_thousand_signals_have_a_cell_each() {
 	one_cell_each(glue, 'C.ioc_pub(', 'C.ioc_get', scalars)
 	assert h.contains('#define IOCB_N ${many / 2} ') && h.contains('#define IOCB_MEM_BYTES ${4 * many / 2} '), h
 	one_cell_each(glue, 'C.iocb_pub(', 'C.iocb_get', many / 2)
-	// the reading thread's stack holds what it reads: 16 bytes a u32 measured on the target, 4 a u16
-	assert stack_of(glue, 'load_mid') >= 4096 - fb_stack_ports + many / 2 * 16 + many / 2 * 4
+	// the reading thread's stack holds what it reads, measured on the target: 4 bytes a signal for the
+	// copy its FB is handed, and the 8 a scalar cell is read into
+	assert stack_of(glue, 'load_mid') >= 4096 - fb_stack_ports + many * 4 + many / 2 * 8
 	// and a thread that reads none keeps its own
 	assert stack_of(glue, 'load_fast') == 4096
 }
 
 fn stack_of(glue string, thr string) int {
 	return glue.all_after('g_${thr}_stack [').all_before(']').int() - stack_guard_room
+}
+
+// a second core's wrapper holds the words of what it exchanges with the owner's image beside the copy its
+// FB is handed: three for a one-word signal read, a signal's own for one written
+fn test_a_satellite_stack_holds_the_words_of_its_channels() {
+	mut m := Model{}
+	mut lists := map[string][]string{}
+	for list, n in {
+		'reads':  780
+		'writes': 800
+	} {
+		for i in 0 .. n {
+			name := '${list}${i}'
+			lists[list] << '"${name}"'
+			m.sig_of[name] = u32_sig(name, '')
+			if list == 'writes' {
+				m.xcore_xw_off[name] = 4 * i
+			}
+		}
+	}
+	doc := toml.parse_text('[[fb]]\nname = "Far"\nthread = "m4"\n[[fb.handler]]\nname = "on_10ms"\nreads = [${lists['reads'].join(', ')}]\nwrites = [${lists['writes'].join(', ')}]\n') or {
+		panic(err)
+	}
+	m.part.by_part['sat'] = doc.value('fb').array()
+	m.part.threads_of['sat'] = ['m4']
+	m.part.fb_thread['Far'] = 'm4'
+	owner := fb_stack_bytes(m, 'sat', 'm4')
+	assert owner >= 4096 - fb_stack_ports + 780 * (4 + 8)
+	m.part.external['sat'] = true
+	assert fb_stack_bytes(m, 'sat', 'm4') >= 4096 - fb_stack_ports + 780 * (4 + 12) + 800 * 4
 }
 
 fn u32_sig(name string, bus string) SigInfo {

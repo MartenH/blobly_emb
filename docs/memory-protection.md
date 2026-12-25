@@ -26,9 +26,9 @@ Two deliberate choices, enforced now on host, make the retrofit trivial:
    The generated `Partition_<name>_state` (app partitions) and `Bridge_<bus>_state`
    (the COM bus bridge) are each one global, `g_st_<owner>` or `g_br_<bus>`, in zeroed
    static memory rather than on a thread's stack (no stack depth to budget for, and no
-   allocation). An FB is handed its own part and cannot reach another's. For the MPU a
-   linker section per partition is still to come: today these globals lie side by side
-   in `.bss`.
+   allocation). What the FBs on a thread keep is another, `g_appmem_<owner>`, and lies in an
+   area of its own on a board ([application memory](#application-memory)). An FB is handed
+   its own part and cannot reach another's.
 
 2. **Cross-partition data flows ONLY through IOC.** The IOC pool
    ([`osal/osal_cells.c`](../osal/osal_cells.c)) is the single shared region.
@@ -97,6 +97,43 @@ An access the map does not allow is a processor fault: it is recorded and the EC
 What it costs: one register write a thread switch, about 500 bytes of flash an image and 256 bytes of
 RAM a thread.
 
+## Application memory
+
+What application code on one thread may write is one global, `g_appmem_<thread>`
+(`tools/loom2v/gen_app.v`). It holds:
+
+- **the state of each FB on that thread**: the fields of its struct;
+- **the ports of the handler that is running**: its inputs and its outputs. Handlers of one thread run
+  one after another, so they share one place, as large as the largest of them.
+
+Everything the platform keeps for the thread is somewhere else, and no FB is handed it: the scheduler,
+the thread's own copies of signals (`g_st_<thread>`), its queues and the debounce of its faults. A
+service's ends of its buffer pools are the one exception until step 5 below.
+
+One run of a handler is three steps, in a wrapper the generator writes:
+
+1. The wrapper sets the ports to their declared defaults and copies the signals in.
+2. It calls the application through **one gate**, `loom.app_call`. What runs behind it names nothing but
+   the thread's application memory.
+3. It copies the outputs out: to signals, queues, fault reports and io points.
+
+Today the gate is a plain function call and nothing stops an FB that writes elsewhere; step 4 makes the
+application's side of it unprivileged. The PC runs the same lines as the boards.
+
+On a board each of these globals has **an area that one MPU region can cover**. `loom2v` writes
+`gen/app_mem.ld`, which every board's linker script includes. An area starts at a multiple of the power
+of two that holds it and is padded to an eighth of that, since a region is a power of two of which each
+eighth can be left out. No other global lies in what the region would open. The startup zeroes the areas
+with the rest of `.bss`.
+
+What the generator cannot see it cannot place, so application code keeps no state of its own outside its
+FBs' fields: `make lint` refuses a `__global`, a `static` and a call to C in any `app/` folder.
+
+What it costs, against the same images before it: 32 to 1,200 bytes of flash (the largest is `domain`, with
+the most handlers), and in RAM from 168 bytes more to 192 less. The ports are no longer on the thread's
+stack, so a stack that was sized to large ones shrinks
+([multicore-perf.md](multicore-perf.md#what-a-signal-costs-in-ram-target)).
+
 ## Roadmap to enforcement
 
 One step, one pull request, in this order:
@@ -106,8 +143,9 @@ One step, one pull request, in this order:
 2. **The MPU on, everything still privileged** (built, not yet run on a board): no write to code or
    constants, no execution from RAM, a guard under each stack, nothing at address 0
    ([the map](#the-map)).
-3. **The generator splits application memory from platform memory**, one area per application
-   thread, and calls each handler through one gate.
+3. **The generator splits application memory from platform memory** (built, not yet run on a
+   board), one area per application thread, and calls each handler through one gate
+   ([application memory](#application-memory)).
 4. **Handlers run unprivileged** behind that gate: a handler reaches its own thread's area and
    constants, and the generated wrapper around it copies the signals in and out. No FB source changes.
 5. **Services** (`[[service]]`): unprivileged too, their pool calls through checked system calls.

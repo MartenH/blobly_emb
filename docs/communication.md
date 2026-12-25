@@ -158,7 +158,7 @@ output.
 
 - two threads sending one queued signal, two readers taking it, or a periodic handler reading it;
 - an event over 64 bytes, or a handler whose queued signals hold over 256 bytes of events together
-  (they wait in its `Out` port, on the thread's stack);
+  (they wait in its `Out` port, which every run clears);
 - a received frame with a deadline, E2E or SecOC: their verdict is a status, which an event has no
   place for;
 - a `status`, `lost` or `valid` field, `persist`, `retain` or `nvm_id`: they describe a

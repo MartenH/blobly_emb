@@ -30,21 +30,59 @@ const evq_off_job = u32(128)
 // events of "Order": 8 waiting at most, at this word of the platform's arena (comm/evq)
 const evq_off_order = u32(160)
 
-struct Partition_front_state {
+struct Ports_dispatcher_on_command_received {
+mut:
+	inp  ports.DispatcherCommandIn
+	outp ports.DispatcherCommandOut
+}
+
+struct Ports_reporter_on_10ms {
+mut:
+	inp  ports.ReporterIn
+	outp ports.ReporterOut
+}
+
+union Ports_front {
+mut:
+	dispatcher_on_command_received Ports_dispatcher_on_command_received
+	reporter_on_10ms Ports_reporter_on_10ms
+}
+
+// App_front: what the application code on this thread may write (docs/memory-protection.md)
+struct App_front {
 mut:
 	dispatcher app.Dispatcher
-	evq_seen_command u32 // the losses it has reported
 	reporter app.Reporter
+	ports Ports_front // of the handler that is running
+}
+
+__global (
+	g_appmem_front App_front // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_front_state {
+mut:
+	evq_seen_command u32 // the losses it has reported
+}
+
+fn app_front_dispatcher_on_command_received() {
+	unsafe {
+		mut p := &g_appmem_front.ports.dispatcher_on_command_received
+		g_appmem_front.dispatcher.on_command_received(p.inp, mut p.outp)
+	}
 }
 
 fn handler_front_dispatcher_on_command_received(ctx voidptr) {
 	mut st := unsafe { &Partition_front_state(ctx) }
-	mut inp := ports.DispatcherCommandIn{}
+	mut p := unsafe { &g_appmem_front.ports.dispatcher_on_command_received }
+	p.inp = ports.DispatcherCommandIn{}
+	mut inp := &p.inp
 	if !evq.pop(evq_off_command, 16, u32(sizeof(sig.Command)), &inp.command, &st.evq_seen_command, &inp.command_lost) {
 		return // no event: nothing to run on
 	}
-	mut outp := ports.DispatcherCommandOut{}
-	st.dispatcher.on_command_received(inp, mut outp)
+	p.outp = ports.DispatcherCommandOut{}
+	mut outp := &p.outp
+	loom.app_call(app_front_dispatcher_on_command_received)
 	for i in 0 .. outp.step.len {
 		evq.push(evq_off_step, 32, u32(sizeof(sig.Step)), &outp.step.items[i])
 	}
@@ -57,14 +95,23 @@ fn evq_pending_command(_ voidptr) bool {
 	return evq.pending(evq_off_command)
 }
 
-fn handler_front_reporter_on_10ms(ctx voidptr) {
-	mut st := unsafe { &Partition_front_state(ctx) }
-	mut inp := ports.ReporterIn{}
+fn app_front_reporter_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_front.ports.reporter_on_10ms
+		g_appmem_front.reporter.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_front_reporter_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_front.ports.reporter_on_10ms }
+	p.inp = ports.ReporterIn{}
+	mut inp := &p.inp
 	C.iocb_get(digest_state_ch, &inp.digest_state)
 	C.iocb_get(pack_state_ch, &inp.pack_state)
 	C.iocb_get(check_state_ch, &inp.check_state)
-	mut outp := ports.ReporterOut{}
-	st.reporter.on_10ms(inp, mut outp)
+	p.outp = ports.ReporterOut{}
+	mut outp := &p.outp
+	loom.app_call(app_front_reporter_on_10ms)
 	C.iocb_pub(jobs_done_ch, &outp.jobs_done)
 	C.iocb_pub(digest_ch, &outp.digest)
 	C.iocb_pub(idle_wakes_ch, &outp.idle_wakes)
@@ -82,10 +129,12 @@ __global (
 )
 pub fn partition_front(core i32, _ voidptr) {
 	osal.pin_to_core(0)
-	g_st_front = Partition_front_state{} // the FB field defaults
+	g_st_front = Partition_front_state{} // its field defaults
 	mut st := &g_st_front
 	mut sched := &g_sched_front
+	g_appmem_front.dispatcher = app.Dispatcher{} // its field defaults: bss is all zero
 	sched.on_event(evq_pending_command, 16, handler_front_dispatcher_on_command_received, st)
+	g_appmem_front.reporter = app.Reporter{} // its field defaults: bss is all zero
 	sched.every(10000, handler_front_reporter_on_10ms, st)
 	for {
 		loom_t0 := osal.now_us()
@@ -96,31 +145,76 @@ pub fn partition_front(core i32, _ voidptr) {
 	}
 }
 
-struct Partition_work_state {
+struct Ports_worker_on_step_received {
+mut:
+	inp  ports.WorkerStepIn
+	outp ports.WorkerStepOut
+}
+
+struct Ports_worker_on_10ms {
+mut:
+	inp  ports.WorkerIn
+	outp ports.WorkerOut
+}
+
+union Ports_work {
+mut:
+	worker_on_step_received Ports_worker_on_step_received
+	worker_on_10ms Ports_worker_on_10ms
+}
+
+// App_work: what the application code on this thread may write (docs/memory-protection.md)
+struct App_work {
 mut:
 	worker app.Worker
+	ports Ports_work // of the handler that is running
+}
+
+__global (
+	g_appmem_work App_work // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_work_state {
+mut:
 	evq_seen_step u32 // the losses it has reported
+}
+
+fn app_work_worker_on_step_received() {
+	unsafe {
+		mut p := &g_appmem_work.ports.worker_on_step_received
+		g_appmem_work.worker.on_step_received(p.inp, mut p.outp)
+	}
 }
 
 fn handler_work_worker_on_step_received(ctx voidptr) {
 	mut st := unsafe { &Partition_work_state(ctx) }
-	mut inp := ports.WorkerStepIn{}
+	mut p := unsafe { &g_appmem_work.ports.worker_on_step_received }
+	p.inp = ports.WorkerStepIn{}
+	mut inp := &p.inp
 	if !evq.pop(evq_off_step, 32, u32(sizeof(sig.Step)), &inp.step, &st.evq_seen_step, &inp.step_lost) {
 		return // no event: nothing to run on
 	}
-	mut outp := ports.WorkerStepOut{}
-	st.worker.on_step_received(inp, mut outp)
+	p.outp = ports.WorkerStepOut{}
+	loom.app_call(app_work_worker_on_step_received)
 }
 
 fn evq_pending_step(_ voidptr) bool {
 	return evq.pending(evq_off_step)
 }
 
-fn handler_work_worker_on_10ms(ctx voidptr) {
-	mut st := unsafe { &Partition_work_state(ctx) }
-	mut inp := ports.WorkerIn{}
-	mut outp := ports.WorkerOut{}
-	st.worker.on_10ms(inp, mut outp)
+fn app_work_worker_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_work.ports.worker_on_10ms
+		g_appmem_work.worker.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_work_worker_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_work.ports.worker_on_10ms }
+	p.inp = ports.WorkerIn{}
+	p.outp = ports.WorkerOut{}
+	mut outp := &p.outp
+	loom.app_call(app_work_worker_on_10ms)
 	C.iocb_pub(steps_done_ch, &outp.steps_done)
 	C.iocb_pub(steps_lost_ch, &outp.steps_lost)
 	C.iocb_pub(out_of_order_ch, &outp.out_of_order)
@@ -132,9 +226,10 @@ __global (
 )
 pub fn partition_work(core i32, _ voidptr) {
 	osal.pin_to_core(1)
-	g_st_work = Partition_work_state{} // the FB field defaults
+	g_st_work = Partition_work_state{} // its field defaults
 	mut st := &g_st_work
 	mut sched := &g_sched_work
+	g_appmem_work.worker = app.Worker{} // its field defaults: bss is all zero
 	sched.on_event(evq_pending_step, 32, handler_work_worker_on_step_received, st)
 	sched.every(10000, handler_work_worker_on_10ms, st)
 	for {
@@ -146,18 +241,49 @@ pub fn partition_work(core i32, _ voidptr) {
 	}
 }
 
-struct Partition_jobs_state {
+struct Ports_digester_on_wake {
+mut:
+	inp  ports.DigesterIn
+	outp ports.DigesterOut
+}
+
+union Ports_jobs {
+mut:
+	digester_on_wake Ports_digester_on_wake
+}
+
+// App_jobs: what the application code on this thread may write (docs/memory-protection.md)
+struct App_jobs {
 mut:
 	digester app.Digester
+	ports Ports_jobs // of the handler that is running
+}
+
+__global (
+	g_appmem_jobs App_jobs // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_jobs_state {
+mut:
 	evq_seen_job u32 // the losses it has reported
+}
+
+fn app_jobs_digester_on_wake() {
+	unsafe {
+		mut p := &g_appmem_jobs.ports.digester_on_wake
+		g_appmem_jobs.digester.on_wake(p.inp, mut p.outp)
+	}
 }
 
 fn handler_jobs_digester_on_wake(ctx voidptr) {
 	mut st := unsafe { &Partition_jobs_state(ctx) }
-	mut inp := ports.DigesterIn{}
+	mut p := unsafe { &g_appmem_jobs.ports.digester_on_wake }
+	p.inp = ports.DigesterIn{}
+	mut inp := &p.inp
 	inp.job_new = evq.pop(evq_off_job, 8, u32(sizeof(sig.Job)), &inp.job, &st.evq_seen_job, &inp.job_lost)
-	mut outp := ports.DigesterOut{}
-	st.digester.on_wake(inp, mut outp)
+	p.outp = ports.DigesterOut{}
+	mut outp := &p.outp
+	loom.app_call(app_jobs_digester_on_wake)
 	C.iocb_pub(digest_state_ch, &outp.digest_state)
 }
 
@@ -167,9 +293,10 @@ __global (
 )
 pub fn partition_jobs(core i32, _ voidptr) {
 	osal.pin_to_core(1)
-	g_st_jobs = Partition_jobs_state{} // the FB field defaults
+	g_st_jobs = Partition_jobs_state{} // its field defaults
 	mut st := &g_st_jobs
 	mut sched := &g_sched_jobs
+	g_appmem_jobs.digester = app.Digester{} // its field defaults: bss is all zero
 	sched.every(0, handler_jobs_digester_on_wake, st) // each pass: the thread waits for data between them
 	for {
 		loom_t0 := osal.now_us()
@@ -188,20 +315,51 @@ pub fn partition_jobs(core i32, _ voidptr) {
 	}
 }
 
-struct Partition_pack_state {
+struct Ports_packer_on_wake {
+mut:
+	inp  ports.PackerIn
+	outp ports.PackerOut
+}
+
+union Ports_pack {
+mut:
+	packer_on_wake Ports_packer_on_wake
+}
+
+// App_pack: what the application code on this thread may write (docs/memory-protection.md)
+struct App_pack {
 mut:
 	packer app.Packer
+	ports Ports_pack // of the handler that is running
+}
+
+__global (
+	g_appmem_pack App_pack // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_pack_state {
+mut:
 	evq_seen_order u32 // the losses it has reported
 	pools_packer ports.PackerPools
 }
 
+fn app_pack_packer_on_wake() {
+	unsafe {
+		mut p := &g_appmem_pack.ports.packer_on_wake
+		g_appmem_pack.packer.on_wake(p.inp, mut p.outp, mut g_st_pack.pools_packer)
+	}
+}
+
 fn handler_pack_packer_on_wake(ctx voidptr) {
 	mut st := unsafe { &Partition_pack_state(ctx) }
-	mut inp := ports.PackerIn{}
+	mut p := unsafe { &g_appmem_pack.ports.packer_on_wake }
+	p.inp = ports.PackerIn{}
+	mut inp := &p.inp
 	inp.order_new = evq.pop(evq_off_order, 8, u32(sizeof(sig.Order)), &inp.order, &st.evq_seen_order, &inp.order_lost)
-	mut outp := ports.PackerOut{}
+	p.outp = ports.PackerOut{}
+	mut outp := &p.outp
 	st.pools_packer.log.begin()
-	st.packer.on_wake(inp, mut outp, mut st.pools_packer)
+	loom.app_call(app_pack_packer_on_wake)
 	C.iocb_pub(pack_state_ch, &outp.pack_state)
 }
 
@@ -211,9 +369,10 @@ __global (
 )
 pub fn partition_pack(core i32, _ voidptr) {
 	osal.pin_to_core(1)
-	g_st_pack = Partition_pack_state{} // the FB field defaults
+	g_st_pack = Partition_pack_state{} // its field defaults
 	mut st := &g_st_pack
 	mut sched := &g_sched_pack
+	g_appmem_pack.packer = app.Packer{} // its field defaults: bss is all zero
 	bulk.init(bulk_log_ptr(), u32(4), u32(1024))
 	st.pools_packer.log.attach(bulk_log_ptr(), u32(4), u32(1024), bulk_wake, 2)
 	sched.every(0, handler_pack_packer_on_wake, st) // each pass: the thread waits for data between them
@@ -234,18 +393,48 @@ pub fn partition_pack(core i32, _ voidptr) {
 	}
 }
 
-struct Partition_check_state {
+struct Ports_checker_on_wake {
+mut:
+	inp  ports.CheckerIn
+	outp ports.CheckerOut
+}
+
+union Ports_check {
+mut:
+	checker_on_wake Ports_checker_on_wake
+}
+
+// App_check: what the application code on this thread may write (docs/memory-protection.md)
+struct App_check {
 mut:
 	checker app.Checker
+	ports Ports_check // of the handler that is running
+}
+
+__global (
+	g_appmem_check App_check // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_check_state {
+mut:
 	pools_checker ports.CheckerPools
+}
+
+fn app_check_checker_on_wake() {
+	unsafe {
+		mut p := &g_appmem_check.ports.checker_on_wake
+		g_appmem_check.checker.on_wake(p.inp, mut p.outp, mut g_st_check.pools_checker)
+	}
 }
 
 fn handler_check_checker_on_wake(ctx voidptr) {
 	mut st := unsafe { &Partition_check_state(ctx) }
-	mut inp := ports.CheckerIn{}
-	mut outp := ports.CheckerOut{}
+	mut p := unsafe { &g_appmem_check.ports.checker_on_wake }
+	p.inp = ports.CheckerIn{}
+	p.outp = ports.CheckerOut{}
+	mut outp := &p.outp
 	st.pools_checker.log.begin()
-	st.checker.on_wake(inp, mut outp, mut st.pools_checker)
+	loom.app_call(app_check_checker_on_wake)
 	C.iocb_pub(check_state_ch, &outp.check_state)
 }
 
@@ -255,9 +444,10 @@ __global (
 )
 pub fn partition_check(core i32, _ voidptr) {
 	osal.pin_to_core(0)
-	g_st_check = Partition_check_state{} // the FB field defaults
+	g_st_check = Partition_check_state{} // its field defaults
 	mut st := &g_st_check
 	mut sched := &g_sched_check
+	g_appmem_check.checker = app.Checker{} // its field defaults: bss is all zero
 	st.pools_checker.log.attach(bulk_log_ptr(), u32(4), u32(1024), bulk_wake, 1)
 	sched.every(0, handler_check_checker_on_wake, st) // each pass: the thread waits for data between them
 	for {

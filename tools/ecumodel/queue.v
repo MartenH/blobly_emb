@@ -12,7 +12,7 @@ import tools.cfgschema
 // The two go together — a periodic handler would see an event late, or two at once, and a latest
 // value has no arrivals to run on — so each is refused without the other.
 
-pub const queue_staged_max = 256 // bytes of events one handler's Out port may hold: thread stack
+pub const queue_staged_max = 256 // bytes of events one handler's Out port may hold: its thread's RAM, cleared every run
 
 // queue_depth: how many events a [[signal]] holds, 0 for one that carries its latest value
 pub fn queue_depth(sm map[string]toml.Any) int {
@@ -203,7 +203,7 @@ fn validate_queues(doc toml.Doc, ends map[string]SigEnds, bus_names map[string]b
 			}
 		}
 		if total > queue_staged_max {
-			errs << "handler ${h.at} holds ${total} bytes of events in its Out port (${held.join(', ')}), which is on the thread's stack — at most ${queue_staged_max}; a shorter queue or a smaller event"
+			errs << "handler ${h.at} holds ${total} bytes of events in its Out port (${held.join(', ')}), which every run of it clears — at most ${queue_staged_max}; a shorter queue or a smaller event"
 		}
 	}
 

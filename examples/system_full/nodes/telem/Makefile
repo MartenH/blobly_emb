@@ -38,7 +38,7 @@ INCS = $(CMSIS) $(BOARD_INCS) -Igen -I$(REPO)/boards/common \
 CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
           -DTX_TIMER_TICKS_PER_SECOND=1000 -DNX_IP_PERIODIC_RATE=1000 \
           -DBOARD_ENTRY=blob_entry $(BOARD_DEFS) $(INCS)
-LDFLAGS = $(MCU) -T $(BOARD_LD_THREADX) -nostartfiles -Wl,--gc-sections \
+LDFLAGS = $(MCU) -T $(BOARD_LD_THREADX) -Lgen -nostartfiles -Wl,--gc-sections \
           --specs=nano.specs --specs=nosys.specs -Wl,-Map=$(BUILD)/app.map
 
 BUILD  = build

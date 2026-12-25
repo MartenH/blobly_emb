@@ -1,0 +1,298 @@
+module main
+
+import os
+import tools.sysmodel
+
+// Application memory (gen_app.v, docs/memory-protection.md "Application memory"): what the generated code
+// hands an FB, and where a target's linker script puts it.
+
+const am_root = os.dir(os.dir(@DIR))
+const am_node = os.join_path(@DIR, 'testdata', 'threadx_node')
+
+// app_side: what the application's side of a generated glue names beside its own application memory, one
+// line each, and every handler that is not called through the gate exactly once
+fn app_side(glue string) []string {
+	mut wrong := []string{}
+	mut own := '' // the application memory of the app_ function we are in
+	mut gated := map[string]int{}
+	for l in glue.split_into_lines() {
+		if l.starts_with('fn app_') && l.ends_with('() {') {
+			gated[l.all_after('fn ').all_before('(')] += 0
+			own = '?'
+			continue
+		}
+		if l.starts_with('}') {
+			own = ''
+			continue
+		}
+		if own == '' {
+			if l.contains('(p.inp, ') || l.contains('(inp, ') {
+				wrong << 'called past the gate: ${l.trim_space()}'
+			}
+			if l.contains('loom.app_call(') {
+				gated[l.all_after('loom.app_call(').all_before(')')]++
+			}
+			continue
+		}
+		if own == '?' {
+			if l.contains('&g_appmem_') {
+				own = l.all_after('&').all_before('.')
+			}
+		}
+		// a service's pool ends are the platform's still, handed to it by name
+		mut code := l
+		if at := l.index(', mut g_st_') {
+			code = l[..at]
+		}
+		for w in code.split_any(' \t(),&.{}') {
+			if w == 'C' || w == 'st' || (w.starts_with('g_') && w != own) {
+				wrong << '${own}: ${l.trim_space()}'
+			}
+		}
+	}
+	for f, n in gated {
+		if n != 1 {
+			wrong << '${f} is called through the gate ${n} times'
+		}
+	}
+	return wrong
+}
+
+// app_side itself: a call past the gate, a second thread's memory and a platform cell are each seen
+fn test_the_check_sees_what_it_is_for() {
+	good := 'fn app_t_a_h() {\n\tunsafe {\n\t\tmut p := &g_appmem_t.ports.a_h\n\t\tg_appmem_t.a.h(p.inp, mut p.outp)\n\t}\n}\nfn handler_t_a_h(ctx voidptr) {\n\tloom.app_call(app_t_a_h)\n}\n'
+	assert app_side(good) == []
+	assert app_side(good.replace('g_appmem_t.a.h', 'g_appmem_u.a.h')).len == 1
+	assert app_side(good.replace('\t}\n}\nfn h', '\t\tst.cell_x = p.outp.x\n\t}\n}\nfn h')).len == 1
+	assert app_side(good.replace('loom.app_call(app_t_a_h)', 'g_appmem_t.a.h(p.inp, mut p.outp)')).len == 2
+}
+
+// @verifies REQ-MPU-008
+fn test_every_committed_node_reaches_its_fbs_through_the_gate() {
+	mut seen := 0
+	for ex in os.ls(os.join_path(am_root, 'examples')) or { panic(err) } {
+		glue := os.read_file(os.join_path(am_root, 'examples', ex, 'gen', 'loom_gen.v')) or { continue }
+		assert glue.contains('loom.app_call('), ex
+		assert app_side(glue) == [], ex
+		seen++
+	}
+	assert seen >= 10
+}
+
+struct AmGen {
+	glue string
+	ld   string
+	sat  string // the satellite's glue and linker lines
+	sld  string
+}
+
+fn am_generate(name string, extra string) AmGen {
+	tmp := os.join_path(os.temp_dir(), 'app_memory_${name}_${os.getpid()}')
+	defer {
+		os.rmdir_all(tmp) or {}
+	}
+	os.mkdir_all(os.join_path(tmp, 'n')) or { panic(err) }
+	ecu := os.join_path(tmp, 'n', 'ecu.toml')
+	src := os.read_file(os.join_path(am_node, 'ecu.toml')) or { panic(err) }
+	os.write_file(ecu, src + extra) or { panic(err) }
+	dbc := os.join_path(tmp, 'bus.dbc')
+	os.cp(os.join_path(am_node, 'bus.dbc'), dbc) or { panic(err) }
+	os.mkdir_all(os.join_path(tmp, 'gen')) or { panic(err) }
+	r := os.exec([sysmodel.tool_binary('loom2v') or { panic(err) }, ecu, dbc,
+		os.join_path(tmp, 'sig.v'), os.join_path(tmp, 'ports.v'), os.join_path(tmp, 'gen', 'loom_gen.v'),
+		os.join_path(tmp, 'manifest.csv')])
+	assert r.exit_code == 0, r.output
+	rd := fn [tmp] (f string) string {
+		return os.read_file(os.join_path(tmp, f)) or { '' }
+	}
+	return AmGen{rd('gen/loom_gen.v'), rd('gen/app_mem.ld'), rd('sat/gen/loom_gen.v'), rd('sat/gen/app_mem.ld')}
+}
+
+// two FBs more, one with two handlers, and a signal between their threads
+const am_more = '
+[[signal]]
+name   = "Pose"
+fields = { a = "f64", b = "u8" }
+
+[[fb]]
+name   = "Maker"
+thread = "load_fast"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  writes    = ["Pose"]
+  [[fb.handler]]
+  name      = "on_50ms"
+  period_ms = 50
+
+[[fb]]
+name   = "User"
+thread = "load_mid"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["Pose"]
+'
+
+const am_sat = '
+[[partition]]
+name  = "m4"
+core  = 1
+image = "../sat"
+
+[[partition.thread]]
+name     = "m4_fast"
+priority = 11
+
+[[partition.thread]]
+name     = "m4_slow"
+priority = 12
+
+[[fb]]
+name   = "Far"
+thread = "m4_slow"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+'
+
+// Each thread has one area, with the state of its FBs and the ports of its handlers and nothing else.
+// @verifies REQ-MPU-007
+fn test_a_thread_has_one_area() {
+	g := am_generate('one', am_more)
+	assert app_side(g.glue) == []
+	fast := g.glue.all_after('struct App_load_fast {').all_before('\n}')
+	assert fast.contains('\tload_fast app.LoadFast') && fast.contains('\tmaker app.Maker')
+		&& fast.contains('\tports Ports_load_fast'), fast
+	assert !fast.contains('app.User')
+	ports := g.glue.all_after('union Ports_load_fast {').all_before('\n}')
+	for h in ['load_fast_on_10ms', 'maker_on_10ms', 'maker_on_50ms'] {
+		assert ports.contains('\t${h} Ports_${h}'), ports
+	}
+	assert g.glue.contains('struct Ports_maker_on_10ms {\nmut:\n\tinp  ports.MakerIn\n\toutp ports.MakerOut\n}'), g.glue
+	// what the platform keeps for the thread is elsewhere, and an FB's state is nowhere else
+	for part in g.glue.split('_state {')[1..] {
+		assert !part.all_before('\n}').contains(' app.'), part.all_before('\n}')
+	}
+	for thr in ['load_fast', 'load_mid', 'ctrl_slow'] {
+		assert g.glue.contains('\tg_appmem_${thr} App_${thr} // bss')
+		assert g.ld.contains('\tKEEP(*(.bss.gen__g_appmem_${thr}))')
+	}
+	assert g.ld.count('ASSERT(') == 3, g.ld
+	assert g.sat == '' && g.sld == ''
+}
+
+// A second core's image has its own FBs' areas in its own linker lines, and its owner's has none of them.
+// @verifies REQ-MPU-007
+fn test_a_satellite_has_its_own_areas() {
+	g := am_generate('sat', am_sat)
+	assert app_side(g.sat) == [] && app_side(g.glue) == []
+	assert g.sat.contains('\tfar app.Far') && g.sat.contains('loom.app_call(app_m4_slow_far_on_10ms)'), g.sat
+	assert g.sld.count('ASSERT(') == 1 && g.sld.contains('gen__g_appmem_m4_slow)'), g.sld
+	assert !g.glue.contains('app.Far') && !g.ld.contains('_m4')
+}
+
+// A handler starts from its ports' declared defaults: the last run's values, or another handler's, whose
+// ports are in the same place, are not in them.
+fn test_a_run_starts_with_clean_ports() {
+	g := am_generate('clean', am_more)
+	run := g.glue.all_after('fn handler_app_user_on_10ms(').all_before('\n}\n')
+	mut at := -1
+	for l in ['\tp.inp = ports.', '\tC.iocb_get(', '\tp.outp = ports.', '\tloom.app_call(app_load_mid_user_on_10ms)'] {
+		i := run.index(l) or { -1 }
+		assert i > at, '${l}\n${run}'
+		at = i
+	}
+}
+
+const am_link_ld = '
+MEMORY { RAM (rwx) : ORIGIN = 0x24000000, LENGTH = 512K }
+SECTIONS
+{
+.text : { *(.text*) } > RAM
+.before (NOLOAD) : { *(.bss.before) } > RAM
+INCLUDE app_mem.ld
+.after (NOLOAD) : { *(.bss.after) } > RAM
+}
+'
+
+// The areas as a linker lays them out, for application memory of many sizes: each starts at a multiple of
+// the power of two that holds it, ends at a whole eighth of that, and no other global is inside what a
+// region over it opens.
+// @verifies REQ-MPU-007
+fn test_an_area_is_what_one_mpu_region_covers() {
+	tmp := os.join_path(os.temp_dir(), 'app_memory_link_${os.getpid()}')
+	defer {
+		os.rmdir_all(tmp) or {}
+	}
+	os.mkdir_all(tmp) or { panic(err) }
+	// 0: FBs with no fields and no signals, which nothing refers to
+	sizes := [0, 1, 32, 200, 256, 257, 480, 512, 513, 1000, 1500, 4097, 9000, 33000]
+	mut c := '__attribute__((section(".bss.before"))) char before[77];\n__attribute__((section(".bss.after"))) char after[5];\n'
+	mut used := ['before', 'after']
+	for n in sizes {
+		c += '__attribute__((section(".bss.gen__g_appmem_a${n}"))) char gen__g_appmem_a${n}[${n}];\n'
+		if n > 0 {
+			used << 'gen__g_appmem_a${n}'
+		}
+	}
+	c += 'void start(void) {\n' + used.map('\t*(volatile char *)${it} = 1;').join('\n') + '\n}\n'
+	os.write_file(os.join_path(tmp, 'a.c'), c) or { panic(err) }
+	os.write_file(os.join_path(tmp, 'app_mem.ld'), app_mem_ld(sizes.map('a${it}')).join('\n') + '\n') or {
+		panic(err)
+	}
+	os.write_file(os.join_path(tmp, 'link.ld'), am_link_ld) or { panic(err) }
+	for cmd in [
+		['cc', '-c', '-fno-pie', '-o', os.join_path(tmp, 'a.o'), os.join_path(tmp, 'a.c')],
+		['ld', '--gc-sections', '-L', tmp, '-T', os.join_path(tmp, 'link.ld'), '-e', 'start', '-o', os.join_path(tmp, 'a.elf'), os.join_path(tmp, 'a.o')],
+	] {
+		r := os.exec(cmd)
+		assert r.exit_code == 0, r.output
+	}
+	nm := os.exec(['nm', os.join_path(tmp, 'a.elf')])
+	assert nm.exit_code == 0, nm.output
+	mut at := map[string]u64{}
+	for l in nm.output.split_into_lines() {
+		w := l.split(' ')
+		if w.len == 3 {
+			at[w[2]] = ('0x' + w[0]).u64()
+		}
+	}
+	mut free := at['before'] + 77 // everything below is in use
+	for n in sizes {
+		start, end := at['__app_a${n}_start__'], at['__app_a${n}_end__']
+		assert start == at['gen__g_appmem_a${n}'] && start >= free, '${n}: ${start:x}'
+		mut whole := u64(256)
+		for whole < u64(n) {
+			whole *= 2
+		}
+		assert start % whole == 0, '${n}: ${start:x} is no multiple of ${whole}'
+		assert end >= start + u64(n) && end <= start + whole && (end - start) % (whole / 8) == 0, '${n}: ${start:x}..${end:x}'
+		assert end - start < u64(n) + whole / 8, '${n}: more than an eighth of padding'
+		free = end
+	}
+	assert at['after'] >= free
+}
+
+// scripts/lint_noalloc.sh refuses application code that keeps state outside its FBs, or calls C: the
+// generator would know nothing of either
+// @verifies REQ-MPU-009
+fn test_the_lint_refuses_state_and_c_calls_in_application_code() {
+	tmp := os.join_path(os.temp_dir(), 'app_memory_lint_${os.getpid()}')
+	defer {
+		os.rmdir_all(tmp) or {}
+	}
+	app := os.join_path(tmp, 'examples', 'x', 'nodes', 'n', 'app')
+	os.mkdir_all(app) or { panic(err) }
+	lint := fn [tmp, app] (body string) os.Result {
+		os.write_file(os.join_path(app, 'fb.v'), 'module app\n\n${body}\n') or { panic(err) }
+		return os.exec(['bash', '-c', 'cd "$1" && bash "$2"', '-', tmp, os.join_path(am_root, 'scripts', 'lint_noalloc.sh')])
+	}
+	ok := lint('// needs no __global and no C.call()\npub struct Fb {\nmut:\n\tn u32\n}')
+	assert ok.exit_code == 0, ok.output
+	for bad in ['__global g_n u32', 'fn f() {\n\tC.puts(0)\n}', '@[unsafe]\nfn f() {\n\tmut static n := 0\n\tn++\n}',
+		'@[unsafe]\nfn f() {\n\tstatic mut n := 0\n\tn++\n}', 'fn f() int {\n\tstatic n := 1\n\treturn n\n}'] {
+		r := lint(bad)
+		assert r.exit_code != 0 && r.output.contains('application code may not'), '${bad}\n${r.output}'
+	}
+}
