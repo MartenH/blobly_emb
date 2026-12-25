@@ -58,6 +58,12 @@ fn service_on(m Model, thr string) ?ServiceCfg {
 	return none
 }
 
+// fb_threads: a partition's threads that run FBs. What is generated for one FB thread only (faults,
+// routines) counts these: a service's thread owns neither.
+fn fb_threads(m Model, part string) []string {
+	return (m.part.threads_of[part] or { [''] }).filter(service_on(m, it) == none)
+}
+
 // service_wake_line: wakes the service that takes `signal`'s events, '' when an FB's handler does.
 // After the push, so a service that is already running finds the event before it waits again.
 fn service_wake_line(m Model, signal string) string {

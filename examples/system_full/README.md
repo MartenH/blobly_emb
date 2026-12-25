@@ -5,7 +5,7 @@
 It runs on **four boards** across **two CAN buses + Ethernet**:
 
 - **`sysnode`** (STM32H735G-DK) — the **gateway**, routing signals `compute` ↔ `edge`; also a member of the `tel` SOME/IP segment (its `GwStatus` event) and its diagnostic server over **DoIP**, at `192.168.77.50` — declared in `system.toml`, not in the node — with a **CAN shell** on `compute`.
-- **`domain`** (NUCLEO-H755ZI-Q) — **dual-core** powertrain: a CM7 control loop + a **CM4 satellite** (`domain_m4`), with **NvM** persistence, cross-core **bulk** transfer, cross-core **CpuLoad**, a **two-core trace**, and a **CAN shell**.
+- **`domain`** (NUCLEO-H755ZI-Q) — **dual-core** powertrain: a CM7 control loop + a **CM4 satellite** (`domain_m4`), with **NvM** persistence, cross-core **bulk** transfer into a **service thread**, cross-core **CpuLoad**, a **two-core trace**, and a **CAN shell**.
 - **`zone_a`** (NUCLEO-H723ZG) — the edge zone ECU: a node-local FB pipeline **and physical GPIO**.
 - **`telem`** (NUCLEO-H723ZG) — the telemetry node: **SOME/IP-over-Ethernet** (silicon-validated). It was `tcu` until the car's connected unit took that name.
 
@@ -18,7 +18,8 @@ It runs on **four boards** across **two CAN buses + Ethernet**:
 | 2-bus CAN gateway routing (raw copy + id remap) | `sysnode` | ✅ on-silicon |
 | **Mixed classic↔CAN-FD backbone**: edge bus is CAN-FD (500k/2M), gateway forwards classic⇄FD | `sysnode` (H735 FDCAN2) + `zone_a` | ⏳ builds; **bench-pending** (PLL2 80 MHz FDCAN kernel + FD timing, #266) |
 | NvM persistence (`DriveMode` survives resets, and `DynKept`, written on the CM4 and journalled by the CM7) | `domain` + `domain_m4` | ✅ |
-| Cross-core **bulk** + **CpuLoad** (AMP, CM7↔CM4) | `domain` + `domain_m4` | ✅ (bulkperf ~28 MB/s over CAN) |
+| Cross-core **bulk** + **CpuLoad** (AMP, CM7↔CM4) | `domain` + `domain_m4` | ✅ (bulkperf ~28 MB/s over CAN, before the service took the blocks) |
+| **Service thread** ([docs/service-threads.md](../../docs/service-threads.md)): `ModelDetail`, on a thread of its own below every FB, takes the model-detail blocks the CM4 fills in the shared window and checks each one; the doorbell interrupt wakes it, and `bulkperf` counts what it gets through | `domain` + `domain_m4` | ⏳ builds; **bench-pending** (`nodes/domain/bench_test.sh --flash`) |
 | Cross-core **signals both ways**: the CM4's `TorqueEstimate` up into the CM7 loop; down to the CM4 a protected `DynCmd` (checked by the CM7 comm thread, with its receive status), `HostLedLevel` (read on both cores) and `PtState` (a CM7 FB output), reported back as `DynEcho` / `DynLed` / `DynPt` | `domain` + `domain_m4` | ✅ bench 2026-11-06: `test/xcore_domain.lua` 14/14 on the H755 (both banks flashed from one build), the parameter, the CM4's persisted `DynKept`, its fault and its live DID among them |
 | Two-core **trace** (thread/ISR/FB, one timeline) | `domain` | ✅ |
 | CAN **shell** (`bulkperf`, `ps`, `bmc`) | `domain` | ✅ |

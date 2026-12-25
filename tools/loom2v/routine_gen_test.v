@@ -211,6 +211,14 @@ fn test_a_routine_is_generated_only_where_it_can_run() {
 	// the fixture as it is: its partition has three threads
 	gm := rt_gen('refuse_multi_thread', rt_target_ex, rt_same, rt_ok())
 	assert gm.code != 0 && gm.out.contains('multi-thread partition'), gm.out
+	// one FB thread beside a [[service]]'s is fine: a service's thread runs no FB
+	fast := '  [[partition.thread]]\n  name     = "load_fast"\n  priority = 11\n\n'
+	gsv := rt_gen('beside_service', rt_target_ex, fn [fast] (s string) string {
+		assert s.count(fast) == 1
+		return rt_one_thread(s).replace(fast, fast +
+			'  [[partition.thread]]\n  name     = "pack"\n  priority = 20\n\n')
+	}, rt_ok() + '\n[[service]]\nname    = "Packer"\nthread  = "pack"\nwait_ms = 50\nstack   = 2048\n')
+	assert gsv.code == 0, gsv.out
 	// five routines: more than the server holds
 	mut five := rt_conn + rt_runner()
 	for i in 0 .. 5 {

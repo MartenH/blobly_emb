@@ -359,6 +359,12 @@ life_check() {
     || fail "$what: the CM4's cell holds [${LANES[*]:-}], want [$boot $wake $seq]"
 }
 life_check "boot"
+
+# --- 7. the service on the CM4's blocks: woken, every block whole, the FBs on time ----
+# model_detail_bench.py says what it checks; here once, and once more after the reset below, since the
+# pool is in memory that outlives one.
+echo "  ModelDetail (model_detail_bench.py):"
+./model_detail_bench.py "$SERIAL" || rc=1
 if [ "$FLASH" = 1 ]; then
   FIRST=$NONCE
   st-flash --serial "$SERIAL" reset >/dev/null 2>&1 || { echo "FAIL: reset failed (infrastructure)"; exit 1; }
@@ -366,10 +372,12 @@ if [ "$FLASH" = 1 ]; then
   life_check "after a reset"
   [ "$NONCE" != "$FIRST" ] && ok "a new boot, a new identity ($FIRST -> $NONCE)" \
     || fail "the owner nonce did not change across the reset ($NONCE)"
+  echo "  ModelDetail after the reset:"
+  ./model_detail_bench.py "$SERIAL" || rc=1
 else
-  echo "  (the reset half of the lifecycle check runs with --flash only)"
+  echo "  (the reset halves of the lifecycle and ModelDetail checks run with --flash only)"
 fi
 
-[ "$rc" = 0 ] && echo "PASS: REQ-IO-025 — per-point io records observable on silicon; REQ-ECU-016/017 — the lifecycle across both cores" \
+[ "$rc" = 0 ] && echo "PASS: REQ-IO-025 — per-point io records observable on silicon; REQ-ECU-016/017 — the lifecycle across both cores; ModelDetail — a service on the CM4's blocks" \
   || echo "FAILED"
 exit $rc

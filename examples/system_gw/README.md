@@ -1,7 +1,6 @@
 # system_gw — the multi-node P2 gateway (signal routing)
 
-The P2 successor to [system_bench](../system_bench) (P1, one bus): **two buses and
-a gateway that routes a signal between them**. Design: [../../docs/multi-node.md](../../docs/multi-node.md)
+**Two buses and a gateway that routes a signal between them.** Design: [../../docs/multi-node.md](../../docs/multi-node.md)
 (the "P2 — gateway generation" section).
 
 ```

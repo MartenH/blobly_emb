@@ -367,6 +367,29 @@ on     = "timeout"
 	assert o3.contains('in a multi-thread partition — not generated yet'), o3
 }
 
+// a [[service]]'s thread is no FB thread: an FB keeps its faults beside one, its debouncers set up on
+// its own thread before the first dispatch, and none of it on the service's
+fn test_an_fb_owns_faults_beside_a_service() {
+	code, out, glue, _ := ft_generate('service', with_service, ft_conn + ft_fault +
+		'\n[[service]]\nname    = "Packer"\nthread  = "pack"\nwait_ms = 50\nstack   = 2048\n')
+	assert code == 0, out
+	fb_state := glue.all_after('struct Thread_load_fast_state {').all_before('\n}\n')
+	assert fb_state.contains('fdeb_load_slow [1]fault.Debounce'), fb_state
+	assert !glue.all_after('struct Thread_pack_state {').all_before('\n}\n').contains('fault.'), glue
+	run := glue.all_after('fn run_load_fast() {').all_before('\n}\n')
+	init := run.index('st.fdeb_load_slow[0] = fault.Debounce{') or { -1 }
+	assert init >= 0, run
+	assert init > run.index('g_st_load_fast = Thread_load_fast_state{}') or { panic(run) }
+	assert init < run.index('\tfor {') or { panic(run) }
+	assert !glue.all_after('fn run_pack() {').all_before('\n}\n').contains('fault.'), glue
+}
+
+fn with_service(src string) string {
+	at := '  [[partition.thread]]\n  name     = "load_fast"\n  priority = 11\n\n'
+	assert src.count(at) == 1
+	return src.replace(at, at + '  [[partition.thread]]\n  name     = "pack"\n  priority = 20\n\n')
+}
+
 // the cells: two per fault-owning FB, after the eth signals' channels, in first-declaration order
 fn test_fault_cells_follow_the_eth_channels() {
 	mut m := Model{}

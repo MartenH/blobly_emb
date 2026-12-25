@@ -7,7 +7,7 @@
 // which then feeds the existing ecucheck/loom2v unchanged.
 //
 //   make tool-sysgen   # built once by tools/tools.mk, rebuilt when its sources change
-//   bin/.tool-sysgen examples/system_bench/system.toml
+//   bin/.tool-sysgen examples/system_full/system.toml
 //
 // Generated files land in <node-dir>/gen-ecu.toml. The generator NEVER edits the
 // authored node or the DBC (the DBC is the hand-authored wire contract).

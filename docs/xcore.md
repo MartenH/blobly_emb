@@ -42,7 +42,8 @@ is claimed by either core's linker.
 | `+0xF0A0` | owner-written window channels (`OW`, to top of SRAM4) | owner → sat | **down** signals (owner → satellite) |
 
 One HSEM semaphore (sem 0) is the bulk **doorbell**: the producing core releases it → IRQ125
-(HSEM1) on the owner → its comm thread drains the pool on publish instead of polling.
+(HSEM1) on the owner → what drains the pool there, a service or the comm thread, runs on
+publish instead of polling.
 
 ### On the S32K358
 
