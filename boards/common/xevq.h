@@ -1,0 +1,109 @@
+/* xevq — the event queue (evq.h) between two cores (docs/xcore.md "Event queues").
+ *
+ * The ring, its order and its loss count are evq.h's. What differs is where the consumer's tail is:
+ * each shared window has one writing core, so the queue is two pieces, one in each window:
+ *
+ *   the ring, in the PRODUCER's window: EVQ_WORDS(cap, size) words as in evq.h, word 3 not the
+ *   tail but `boot`: this boot of the producer (xcore's seeds: never 0, new at each boot), 0 while
+ *   the ring is being made
+ *
+ *   the end, in the CONSUMER's window, XEVQ_END_WORDS words:
+ *   word 0  boot  the producer's boot the other two belong to
+ *   word 1  tail  the next item to take
+ *   word 2  seen  the loss stamp of the last item taken
+ *   word 3  spare
+ *
+ * `boot` is what lets either core restart without the other. Producer restarted: it makes an empty
+ * ring under a new boot, and an end naming another boot counts as tail 0 on both sides, so an old
+ * tail is never held against a new head. An item copied out while that happens is not taken: the
+ * consumer asks for the boot again after the copy. Consumer restarted, or not yet started: the end
+ * stands in shared memory, so it goes on where it was and the events sent meanwhile wait for it, up
+ * to the queue's depth. No step of either side waits for the other.
+ *
+ * Whether the producer's image is of this build at all is the window's gate (xcore_owner.c,
+ * xcore_sat.c), asked before the ring is read. */
+#ifndef BLOBLY_XEVQ_H
+#define BLOBLY_XEVQ_H
+
+#include "evq.h"
+
+#define XEVQ_END_WORDS 4u
+/* a piece of a queue, by its byte offset in a window */
+#define XEVQ_AT(base, off) ((uint32_t *)((uintptr_t)(base) + (off)))
+
+/* xevq_init — PRODUCER, at boot: an empty ring under this boot. */
+static inline void xevq_init(uint32_t *ring, uint32_t boot)
+{
+	volatile uint32_t *q = ring;
+	XIOC_ST(&q[3], 0u);
+	XIOC_DMB(); /* the consumer sees the ring leave before anything in it changes */
+	XIOC_ST(&q[0], 0u);
+	XIOC_ST(&q[1], 0u);
+	XIOC_ST(&q[2], 0u);
+	XIOC_DMB();
+	XIOC_ST(&q[3], boot);
+}
+
+/* the tail as far as this boot of the producer goes: 0 until the consumer has met it */
+static inline uint32_t xevq_tail(uint32_t *end, uint32_t boot)
+{
+	volatile uint32_t *e = end;
+	if (XIOC_LD(&e[0]) != boot) {
+		return 0u;
+	}
+	XIOC_DMB(); /* the tail was written before the boot that names it */
+	return XIOC_LD(&e[1]);
+}
+
+/* xevq_push — PRODUCER: queue one item; 0 when the queue is full, the item then counted lost. */
+static inline int xevq_push(uint32_t *ring, uint32_t *end, uint32_t cap, uint32_t size, const void *item)
+{
+	volatile uint32_t *q = ring;
+	return evq_put(ring, xevq_tail(end, XIOC_LD(&q[3])), cap, size, item);
+}
+
+/* xevq_pending — CONSUMER: an item is waiting. */
+static inline int xevq_pending(uint32_t *ring, uint32_t *end)
+{
+	volatile uint32_t *q = ring;
+	uint32_t boot = XIOC_LD(&q[3]);
+	if (boot == 0u) {
+		return 0;
+	}
+	XIOC_DMB();
+	return XIOC_LD(&q[0]) != xevq_tail(end, boot);
+}
+
+/* xevq_pop — CONSUMER: take the oldest item. *lost is how many were dropped between the item taken
+ * before it and this one. 0 when there is none, and then what `item` holds is not one. */
+static inline int xevq_pop(uint32_t *ring, uint32_t *end, uint32_t cap, uint32_t size, void *item,
+			   uint32_t *lost)
+{
+	volatile uint32_t *q = ring;
+	volatile uint32_t *e = end;
+	uint32_t boot = XIOC_LD(&q[3]);
+	if (boot == 0u) {
+		return 0;
+	}
+	XIOC_DMB();
+	if (XIOC_LD(&e[0]) != boot) { /* a ring this end has not met: from its first item */
+		XIOC_ST(&e[1], 0u);
+		XIOC_ST(&e[2], 0u);
+		XIOC_DMB();
+		XIOC_ST(&e[0], boot);
+	}
+	uint32_t tail = XIOC_LD(&e[1]);
+	uint32_t stamp;
+	if (!evq_look(ring, tail, cap, size, item, &stamp)) {
+		return 0;
+	}
+	if (XIOC_LD(&q[3]) != boot) {
+		return 0; /* the producer restarted under the copy */
+	}
+	*lost = stamp - XIOC_LD(&e[2]);
+	XIOC_ST(&e[2], stamp);
+	XIOC_ST(&e[1], evq_next(tail, cap));
+	return 1;
+}
+
+#endif

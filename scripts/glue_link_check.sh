@@ -359,6 +359,139 @@ make -C "$node" all
 "$repo/scripts/check_no_heap.sh" "$node/build/h755_threadx.elf"
 echo "glue_link_check: an image with event queues links, and allocates nothing"
 
+# ... and queues between the two cores' images (tools/loom2v/gen_xqueue.v): a frame's event and an
+# owner FB's to the satellite, a satellite FB's back, and one between the satellite's own threads
+sed -i 's/^BO_ 512 WorkloadFrame/BO_ 293 KeyFrame: 8 Tester\n SG_ KeyFar : 8|12@1+ (1,0) [0|4095] "" SUT\n\n&/' "$node/bus.dbc"
+cat >> "$node/ecu.toml" <<'EOF'
+
+[[signal]]
+name   = "KeyFar"
+fields = { key = "u16" }
+from   = "can0"
+to     = "m4"
+queue  = 8
+
+[[signal]]
+name   = "Order"
+fields = { id = "u32", at = "u64" }
+from   = "app"
+to     = "m4"
+queue  = 4
+
+[[signal]]
+name   = "Done"
+fields = { id = "u32" }
+from   = "m4"
+to     = "app"
+queue  = 6
+
+[[signal]]
+name   = "SatStep"
+fields = { n = "u32" }
+from   = "m4"
+to     = "m4"
+queue  = 5
+
+[[fb]]
+name   = "Orders"
+thread = "load_fast"
+
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+  writes    = ["Order"]
+
+  [[fb.handler]]
+  name  = "on_done_received"
+  on    = "Done"
+  reads = ["Done"]
+
+[[fb]]
+name   = "Worker"
+thread = "m4_app"
+
+  [[fb.handler]]
+  name   = "on_order_received"
+  on     = "Order"
+  reads  = ["Order"]
+  writes = ["Done", "SatStep"]
+
+  [[fb.handler]]
+  name  = "on_key_far_received"
+  on    = "KeyFar"
+  reads = ["KeyFar"]
+
+[[fb]]
+name   = "SatCount"
+thread = "m4_stress"
+
+  [[fb.handler]]
+  name  = "on_sat_step_received"
+  on    = "SatStep"
+  reads = ["SatStep"] # trailing comment terminates the nested block (vlang/v#27684)
+EOF
+cat > "$node/app/xqueues.v" <<'EOF'
+module app
+
+import ports
+import sig
+
+pub struct Orders {
+pub mut:
+	n    u32
+	done u32
+	lost u32
+}
+
+pub fn (mut fb Orders) on_100ms(_ ports.OrdersIn, mut out ports.OrdersOut) {
+	fb.n++
+	out.order.send(sig.Order{ id: fb.n })
+}
+
+pub fn (mut fb Orders) on_done_received(inp ports.OrdersDoneIn, mut _ ports.OrdersDoneOut) {
+	fb.done = inp.done.id
+	fb.lost = inp.done_lost
+}
+
+pub struct Worker {
+pub mut:
+	key u16
+}
+
+pub fn (mut fb Worker) on_order_received(inp ports.WorkerOrderIn, mut out ports.WorkerOrderOut) {
+	out.done.send(sig.Done{ id: inp.order.id })
+	out.sat_step.send(sig.SatStep{ n: inp.order.id })
+}
+
+pub fn (mut fb Worker) on_key_far_received(inp ports.WorkerKeyFarIn, mut _ ports.WorkerKeyFarOut) {
+	fb.key = inp.key_far.key
+}
+
+pub struct SatCount {
+pub mut:
+	n u32
+}
+
+pub fn (mut fb SatCount) on_sat_step_received(inp ports.SatCountSatStepIn, mut _ ports.SatCountSatStepOut) {
+	fb.n += inp.sat_step.n
+}
+EOF
+make -C "$node" all
+make -C "$sat" all
+calls() { # calls <file> <function>: how often generated code calls it, its declaration aside
+	grep -v '^fn C\.' "$1/gen/loom_gen.v" | grep -c "$2(" || true
+}
+got="$(calls "$node" C.xcore_oq_push) $(calls "$node" C.xcore_uq_pop) $(calls "$sat" C.xcore_oq_pop) $(calls "$sat" C.xcore_uq_push) $(calls "$sat" evq.push)"
+[ "$got" = "2 1 2 1 1" ] || {
+	echo "glue_link_check: the queues between the cores were not generated ($got)" >&2
+	exit 1
+}
+for elf in "$node/build/h755_threadx.elf" "$sat/build/h755_m4_app.elf"; do
+	"$repo/scripts/check_no_heap.sh" "$elf"
+	"$repo/scripts/check_exclusives.sh" --board h755zi "$elf"
+done
+echo "glue_link_check: queues between the two cores link in both images"
+
 # ... and a service below its FB threads, woken by an FB's events and heard by another
 awk '{ print }
 	/^ *name *= "ctrl_slow"/ { hit = 1 }

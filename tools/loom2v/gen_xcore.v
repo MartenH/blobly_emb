@@ -87,6 +87,7 @@ fn xcore_gen_h(m Model) []string {
 		g << '#endif'
 	}
 	g << xdown_gen_h(m)
+	g << xqueue_gen_h(m)
 	g << '#endif'
 	return g
 }
@@ -128,9 +129,10 @@ fn xcore_layout_id(m Model) u32 {
 		}
 	}
 	// the owner -> satellite channels follow, marked by direction (gen_xdown.v), then the
-	// satellite fault-owning FBs' two (gen_xfault.v)
+	// satellite fault-owning FBs' two (gen_xfault.v) and the event queues (gen_xqueue.v)
 	desc += xdown_layout_desc(m)
 	desc += fault_layout_desc(m)
+	desc += xqueue_layout_desc(m)
 	desc += life_layout_desc() // the board's fixed cells (gen_life.v)
 	if m.xcore_xw_cells > 0 || m.xdown_cells > 0 {
 		// an offset alone does not say that a channel there is a word cell (xioc.h xioc_win_*): an

@@ -9,6 +9,17 @@
 static uint32_t xcore_test_ow[1024] __attribute__((aligned(32)));
 #define XCORE_OW_BASE ((uintptr_t)xcore_test_ow)
 static inline uint32_t *xcore_test_sram(void) { return xcore_test_ow; }
+/* the satellite-written window, the layout handshake's cells and epoch, and the load slots */
+static uint32_t xcore_test_xw[1024] __attribute__((aligned(32)));
+#define XCORE_XW_ADDR ((uintptr_t)xcore_test_xw)
+static inline uint32_t *xcore_test_up_sram(void) { return xcore_test_xw; }
+static uint32_t xcore_test_hs[3];
+#define XCORE_LAYOUT_REQ_ADDR ((uintptr_t)&xcore_test_hs[0])
+#define XCORE_LAYOUT_ACK_ADDR ((uintptr_t)&xcore_test_hs[1])
+#define XCORE_EPOCH_ADDR ((uintptr_t)&xcore_test_hs[2])
+static inline uint32_t *xcore_test_handshake(void) { return xcore_test_hs; }
+static uint16_t xcore_test_load[8];
+#define XCORE_LOAD_ADDR ((uintptr_t)xcore_test_load)
 /* the busy slots (xcore.h XCORE_BUSY_ADDR), likewise */
 static uint32_t xcore_test_busy[8];
 #define XCORE_BUSY_ADDR ((uintptr_t)xcore_test_busy)

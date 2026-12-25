@@ -212,7 +212,7 @@ fn test_queue_offsets() {
 			queue: depth
 		}
 	}
-	off, words := queue_offsets(m)
+	off, words := queue_offsets(m, '')
 	assert off.keys() == ['S0', 'S2', 'S3']
 	mut end := 0
 	for name, at in off {
@@ -220,6 +220,6 @@ fn test_queue_offsets() {
 		end = at + queue_words(m.sig_of[name] or { SigInfo{} })
 	}
 	assert end == words
-	assert queue_build_flag(m) == ' -d evq_words=${words}'
-	assert queue_build_flag(Model{}) == ''
+	assert queue_build_flag(m, '') == ' -d evq_words=${words}'
+	assert queue_build_flag(Model{}, '') == ''
 }

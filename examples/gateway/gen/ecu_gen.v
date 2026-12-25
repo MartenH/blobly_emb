@@ -6,6 +6,7 @@ module gen
 // it is wider than a word (tools/ecumodel cells.v), then the crossings, faults and routines
 pub const vehicle_speed_ch = 0
 pub const warn_lamp_ch = 1
+pub const xr_can2_remote_speed_speed_ch = 2
 
 // Partitions — index = partition id
 pub const partition_count = 1
@@ -15,3 +16,4 @@ pub const partition_trusted = [false]!
 // Bus config (per bus)
 pub const can0_fd = false
 pub const can1_fd = false
+pub const can2_fd = false

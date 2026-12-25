@@ -78,7 +78,7 @@ fn service_wake_line(m Model, signal string) string {
 // queue_publish: a received event into its queue, and its service woken
 fn queue_publish(m Model, si SigInfo, ptr string) string {
 	wake := service_wake_line(m, si.name)
-	push := queue_push_line(si, ptr)
+	push := queue_push_line(m, si, ptr)
 	return if wake == '' { push } else { '${push}\n${wake} // the service that takes it' }
 }
 

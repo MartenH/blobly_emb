@@ -39,6 +39,9 @@ fn same(src string) string {
 	return src
 }
 
+// one signal route, its value encoded by can0's bridge alone
+const signal_route = os.join_path(@VMODROOT, 'tools', 'loom2v', 'testdata', 'signal_route')
+
 fn example(name string) string {
 	return os.join_path(@VMODROOT, 'examples', name)
 }
@@ -68,7 +71,7 @@ bus   = "can0"
 rx_id = 0x7B0
 tx_id = 0x7B8
 '
-	code, out, glue := ts_generate('route', example('gw_signal'), same, isotp + ts_did)
+	code, out, glue := ts_generate('route', signal_route, same, isotp + ts_did)
 	assert code == 0, out
 	assert glue.contains('if dst_frame_speed_set(mut rf_can1_dst_frame.data, st.'), glue
 	assert glue.contains('st.tx_sat.add(rf_can1_dst_frame_sat)')
@@ -84,7 +87,7 @@ bus   = "can1"
 rx_id = 0x7B0
 tx_id = 0x7B8
 '
-	code, out, _ := ts_generate('split', example('gw_signal'), same, isotp + ts_did)
+	code, out, _ := ts_generate('split', signal_route, same, isotp + ts_did)
 	assert code != 0
 	assert out.contains('bus "can0" encodes sent values, but its bridge serves no diagnostic connection'), out
 }

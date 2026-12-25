@@ -4,7 +4,7 @@ import toml
 
 // Queued signals and the received trigger: every rule a document alone settles, each by the message
 // a person reads. The base is accepted; every case edits it one way.
-// @verifies REQ-EVQ-006 REQ-EVQ-007
+// @verifies REQ-EVQ-006 REQ-EVQ-007 REQ-EVQ-008
 const q_base = '
 [bus.can0]
 interface = "vcan0"
@@ -153,10 +153,34 @@ fn test_where_a_queue_may_not_reach() {
 	q_refused('to = "app"\nqueue = 16', 'to = "can0"\nqueue = 16', 'goes to bus "can0"')
 	eth := '[bus.can0]\ninterface = "127.0.0.1"\nkind = "eth"'
 	q_refused('[bus.can0]\ninterface = "vcan0"', eth, 'names eth bus "can0"')
-	sat := '[[partition]]\nname = "far"\ncore = 1\nimage = "../far"\n  [[partition.thread]]\n  name = "far_main"\n\n[[signal]]\nname = "Key"'
-	text := q_base.replace_once('[[signal]]\nname = "Key"', sat).replace_once('from = "app"\nto = "app"\nqueue = 16',
-		'from = "app"\nto = "far"\nqueue = 16').replace_once('thread = "slow"', 'thread = "far_main"')
-	assert errs_of(text).any(it.contains("another core's image")), errs_of(text).str()
+}
+
+// q_far: q_base with a second partition on another core, and Step's two ends placed by the caller
+fn q_far(image string, from string, sender string, to string, reader string) string {
+	far := '[[partition]]\nname = "far"\ncore = 1\n${image}\n  [[partition.thread]]\n  name = "far_main"\n\n[[signal]]\nname = "Key"'
+	return q_base.replace_once('[[signal]]\nname = "Key"', far).replace_once('from = "app"\nto = "app"\nqueue = 16',
+		'from = "${from}"\nto = "${to}"\nqueue = 16').replace_once('thread = "slow"', 'thread = "${reader}"').replace_once('thread = "fast"',
+		'thread = "${sender}"')
+}
+
+// between the owner's image and a generated satellite's, either way, and inside the satellite's
+fn test_a_queue_between_two_cores_images() {
+	sat := 'image = "../far"'
+	down := errs_of(q_far(sat, 'app', 'fast', 'far', 'far_main'))
+	assert !down.any(it.contains('queued signal "Step"')), down.str()
+	up := errs_of(q_far(sat, 'far', 'far_main', 'app', 'slow'))
+	assert !up.any(it.contains('queued signal "Step"')), up.str()
+	inside := errs_of(q_far(sat, 'far', 'far_main', 'far', 'far_main'))
+	assert !inside.any(it.contains('queued signal "Step"')), inside.str()
+	hand := errs_of(q_far('external = true', 'app', 'fast', 'far', 'far_main'))
+	assert hand.any(it.contains('a hand-written satellite')), hand.str()
+	two := q_far(sat, 'far', 'far_main', 'near', 'near_main') +
+		'\n[[partition]]\nname = "near"\ncore = 2\nimage = "../near"\n  [[partition.thread]]\n  name = "near_main"\n'
+	assert errs_of(two).any(it.contains('goes from satellite "far" to satellite "near"')), errs_of(two).str()
+	service := q_far(sat, 'far', 'far_main', 'app', 'slow').replace_once('[[fb]]\nname = "Count"\nthread = "slow"\n',
+		'[[service]]\nname = "Taker"\nthread = "slow"\nreads = ["Step"]\n\n[[fb]]\nname = "Count"\nthread = "slow"\n').replace_once('  [[fb.handler]]\n  name = "on_step_received"\n  on = "Step"\n  reads = ["Step"]\n',
+		'')
+	assert errs_of(service).any(it.contains('nothing wakes a service across cores')), errs_of(service).str()
 }
 
 fn test_the_port_names_are_unique() {

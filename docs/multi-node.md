@@ -600,7 +600,7 @@ Cross-bus *sleep bridging* (wake on A wakes B) remains a later decision on top.
 1. **P2a — signal route.** The common path: a `compute` signal reaches the H723's
    frame via the gateway's decode → dest-signal → dest-COM composition; drop the
    route → the reachability check fails. `REQ-TOPO-008`, `-011`, `-012`.
-   - **P2a.1 — generation + validation (DONE).** [`examples/system_gw`](../examples/system_gw)
+   - **P2a.1 — generation + validation (DONE).** [`examples/system_fw`](../examples/system_fw)
      composes two buses + a signal route; `sysgen` lowers a multi-bus gateway
      (one `[bus.*]` per bus with its DBC + the resolved `[[route]]` with concrete
      src/dst frames); `syscheck` makes reachability trust a signal route and
@@ -620,18 +620,18 @@ Cross-bus *sleep bridging* (wake on A wakes B) remains a later decision on top.
      factor/offset), **rate-adapts** (a fast source → the destination's cadence),
      **propagates validity** (a stale/never-received source suppresses the dest),
      and **composes** several routed signals into one frame. Proven on 2× vcan —
-     [`examples/gw_signal`](../examples/gw_signal) transcodes `Speed` from `0x100`
-     (bit 0, ×0.1, 20 ms) to `0x200` (bit 8, ×1, 100 ms); the Lua regression
+     [`examples/gateway`](../examples/gateway) transcodes `Speed` from `0x120`
+     (bit 0, ×0.1, 20 ms) to `0x220` (bit 8, ×1, 100 ms); the Lua regression
      `test/route_signal.lua` asserts the value survives the factor change.
    - **E2E/SecOC re-protection (DONE — standalone-ECU gateway).** A routed
      **destination** frame may be E2E/SecOC-protected: the dest producer stamps a
      fresh CRC+counter / MAC+freshness each cycle, like a normal COM producer, so a
-     downstream check passes on the re-framed value. [`examples/gw_e2e`](../examples/gw_e2e)
-     routes into an E2E frame and a SecOC frame; `test/route_e2e.lua` recomputes
+     downstream check passes on the re-framed value. [`examples/gateway`](../examples/gateway)
+     routes into an E2E frame, a SecOC frame and one with both; `test/route_e2e.lua` recomputes
      the E2E CRC and the SecOC AES-CMAC on the wire. A protected **source** frame is
      now VERIFIED before the route decodes it (E2E check / SecOC verify) — a bad or
      tampered source leaves the value stale, so the freshness deadline suppresses the
-     destination. [`examples/gw_srcverify`](../examples/gw_srcverify) proves a valid
+     destination. The same example's `test/route_srcverify.lua` proves a valid
      source routes and a CRC-tampered one never reaches the wire. (A protected source
      may feed one route only, for now — the verify runs once per frame.)
      **Scope:** this is configured through a gateway's own `ecu.toml` `[[frame]]`
@@ -640,7 +640,8 @@ Cross-bus *sleep bridging* (wake on A wakes B) remains a later decision on top.
      `[[frame]]`, and `sysgen` emits only the `[[route]]`, so a dissolved route's
      destination is currently sent UNPROTECTED. Carrying protection metadata in the
      system contract + `sysgen` output is a follow-up.
-     **Still ahead:** cross-core routes need the `xioc` transport (P2c).
+     A cross-core signal route is built too (`RemoteSpeed` in `examples/gateway`, REQ-TOPO-010),
+     again only from a node's own `ecu.toml`: `sysgen` puts every bus on core 0.
 2. **P2b — frame route (DONE).** Recv-on-A → send-on-B in the comm loop (tx-ready
    gated — held + retried, never dropped), the full-contract comparison (id, dlc,
    format, and every signal's layout / scaling / sign / endianness / multiplexing /
