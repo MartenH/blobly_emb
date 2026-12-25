@@ -4,6 +4,7 @@
  * per eth signal, each arena carved out SIZE-PROPORTIONALLY (3 x the signal's struct) at
  * iocb_cfg time, so V — which can't express the atomics/volatile — publishes and acquires whole
  * signal structs by cell index. loom2v wires which index carries which signal (fn C.iocb_*);
+ * a struct of one word or less takes no arena and no triple buffer (ioc.h, IOC_WORD);
  * this file stays config-independent, so a new eth node reuses it verbatim rather than copying
  * a per-example glue.c. (Previously examples/h735_someip/glue.c; promoted here so the eth path
  * is board glue + config, not a per-node copy.) */
@@ -22,14 +23,15 @@ static unsigned char g_iocb_seen[IOCB_POOL_N]; /* sticky ever-published, reader-
  * Called from the generated boot() before any thread runs; a pool overrun is
  * a config bug loud enough to halt boot (never a silent alias). */
 void iocb_cfg(int i, unsigned short size) {
+	uint32_t arena = size <= IOC_WORD ? 0u : IOC_ARENA_BYTES(size); /* one word needs no slots */
 	if (i < 0 || i >= IOCB_POOL_N || size == 0u || size > IOC_MAX
-	    || g_iocb_used + IOC_ARENA_BYTES(size) > sizeof(g_iocb_arena)) {
+	    || g_iocb_used + arena > sizeof(g_iocb_arena)) {
 		for (;;) {
 		}
 	}
-	ioc_init(&g_iocb[i], &g_iocb_arena[g_iocb_used], size);
+	ioc_init(&g_iocb[i], arena ? &g_iocb_arena[g_iocb_used] : 0, size);
 	/* line-rounded stride: channels never share a cache line (ioc.h) */
-	g_iocb_used += IOC_ARENA_BYTES(size);
+	g_iocb_used += arena;
 }
 
 void iocb_pub(int i, const void *src) {

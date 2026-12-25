@@ -754,6 +754,10 @@ Enforce these as high-priority (P0/P1); they are the project's hard invariants.
   valid under SPSC — flag any second writer, any cross-core shared mutable state
   reached without the IOC, and any removal of the cache-line padding or the
   `vcopy` (volatile) payload copy.
+  On target the cell's size picks the form (`boards/common/ioc.h`, `IOC_WORD`): up to 4 bytes
+  between threads of one core is one aligned word with a sticky published flag, no buffers and
+  no interrupt mask; wider is the triple buffer. loom2v tells the pool which cells carry two
+  words and refuses a publish a one-word cell would cut (`tools/loom2v/gen_ioc.v`).
 - **Partition isolation.** `app/` must never import a driver; cross-core data
   flows only through the IOC (`osal.ioc_*`). Flag direct cross-partition memory
   access — it breaks the memory-protection model.

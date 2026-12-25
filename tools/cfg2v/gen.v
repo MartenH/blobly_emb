@@ -212,8 +212,8 @@ fn main() {
 }
 
 // transport_variant maps a config string to a Transport enum literal — the host's algorithm; on
-// target the ThreadX glue uses the triple buffer (boards/common/ioc.h) for every cross-thread
-// cell on one core, and xioc (boards/common/xioc.h) across cores.
+// target the ThreadX glue goes by the signal's size (boards/common/ioc.h) for a cross-thread cell
+// on one core, and uses xioc (boards/common/xioc.h) across cores.
 fn transport_variant(s string) string {
 	return match s {
 		'seqlock' { 'Transport.seqlock' }

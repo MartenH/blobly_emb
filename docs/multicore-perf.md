@@ -128,6 +128,32 @@ The `ACQ_REL` on each exchange is the publish/observe barrier: **release** so th
 payload write is visible before the index that publishes it, **acquire** so the
 peer sees the payload of the buffer it just took.
 
+### one word (1×) — no buffers, for a value the core stores in one step
+
+An aligned 32-bit store is a single step on every core we build for: a reader sees the old value
+or the new one, never half of each. All three schemes above exist for payloads wider than that. So
+on target a cell of 4 bytes or less between threads of one core is the word itself
+(`boards/common/ioc.h`, `IOC_WORD`):
+
+```c
+// writer
+store word = value (RELEASE)
+store published = 1 (RELEASE)              // sticky: never cleared
+
+// reader
+if load published (ACQUIRE):  value = load word (ACQUIRE), ever = true
+else:                         value = 0,                   ever = false
+```
+
+What the triple buffer's DIRTY bit also gave was "has this ever been published", and it was
+cleared by the read that took the value. Here that is a flag of its own, stored after the value and
+never cleared, so no read can use up the only publication. There is no exchange, so no
+`LDREX`/`STREX` and no interrupt mask either.
+
+It says nothing about two signals together: values that must be seen as one belong in one struct
+signal, which is wider than a word and takes the triple buffer. On host the variants above are
+still picked by `transport`.
+
 ### What the atomics require of the memory (local vs global monitor)
 
 The two schemes don't make the same hardware demand. On Cortex-M7 the atomics

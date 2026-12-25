@@ -2666,7 +2666,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			// ThreadX target: the FB superloop runs inside a real ThreadX thread (paced by
 			// tx_thread_sleep) that tx_application_define creates on tx_kernel_enter. TCB + stack
 			// are static (globals). This partition has one thread; a multi-thread config would
-			// emit one thread per partition.thread (+ a triple-buffer IOC for cross-thread signals).
+			// emit one thread per partition.thread (+ an IOC cell for each cross-thread signal).
 			// The ThreadX API by FFI decl only (NOT #include "tx_api.h" — that pulls <string.h>,
 			// whose strlen conflicts with V's own). The TCB is an opaque byte buffer (>= the
 			// port's sizeof(TX_THREAD) = 200 B on cortex_m7); tx_thread_create just needs the
@@ -2766,11 +2766,11 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << 'fn C.load_overruns() u32'
 			}
 			if ioc_idx.len > 0 {
-				// Target IOC pool (glue C, wait-free triple-buffer ioc.h): every cross-thread
+				// Target IOC pool (glue C, wait-free, ioc.h): every cross-thread
 				// signal rides one indexed cell — comm-decoded rx -> FB (ioc_pub/ioc_get),
 				// persist staging, and the io thread's points; ioc_pool_init runs once before
 				// the kernel starts.
-				glue << 'fn C.ioc_pool_init()'
+				glue << 'fn C.ioc_pool_init(u32)'
 				glue << 'fn C.ioc_pub(int, u32, u32)'
 				glue << 'fn C.ioc_get(int, &u32, &u32)'
 				// 1 once the cell has EVER been published (comm_glue.c): the outputs' and the
@@ -3648,7 +3648,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << xdown_boot_lines(m)
 			}
 			if ioc_idx.len > 0 {
-				glue << '\tC.ioc_pool_init() // init the cross-thread signal IOC cells before any thread runs'
+				glue << '\tC.ioc_pool_init(u32(0x${ioc_two_word_cells(m, ioc_idx).hex()})) // the cross-thread signal IOC cells, before any thread runs: bit i, cell i carries two words'
 			}
 			glue << nvm_boot_lines(m, ioc_idx)
 			glue << param_boot_lines(m)
@@ -5289,6 +5289,9 @@ fn main() {
 		glue << emit_run_trace_host(m, all_regs, telem_iface, single_part)
 	} else {
 		glue << emit_run_host(m, telem_iface, bus_names, bus_dests, extra_dest_buses, tctx, doc)
+	}
+	if why := ioc_width_refusal(glue, ioc_two_word_cells(m, ioc_idx)) {
+		panic(why)
 	}
 	glue << emit_bulk_glue(m.bulk, m.part, '') // '' = the bus owner image (emits every pool)
 
