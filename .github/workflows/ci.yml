@@ -62,7 +62,7 @@ jobs:
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
       #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
-      #   cross — the 22 cross images (17 STM32H7, 5 S32K358), 18 applications and 4 bootloaders (the loop in the cross job below visits 20 directories; system_full/ and system_io/ build their nodes)
+      #   cross — the 19 cross images (15 STM32H7, 4 S32K358), 15 applications and 4 bootloaders (the loop in the cross job below visits 17 directories; system_full/ and system_io/ build their nodes)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
 
@@ -272,7 +272,7 @@ jobs:
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
       #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
-      #   cross — the 22 cross images (17 STM32H7, 5 S32K358), 18 applications and 4 bootloaders (the loop in the cross job below visits 20 directories; system_full/ and system_io/ build their nodes)
+      #   cross — the 19 cross images (15 STM32H7, 4 S32K358), 15 applications and 4 bootloaders (the loop in the cross job below visits 17 directories; system_full/ and system_io/ build their nodes)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
 
@@ -357,7 +357,7 @@ jobs:
               scripts/check_no_heap.sh "$elf" || exit 1
             done
             # no load/store-exclusive in an image whose MCU has none; an example that names no
-            # board (h755_canfd, with its own startup and linker script) is held to it too
+            # board is held to it too
             board=$(sed -nE 's/^BOARD[[:space:]]*:=[[:space:]]*([a-z0-9]+)[[:space:]]*$/\1/p' "$d/Makefile")
             for elf in "$d"build/*.elf "$d"build/boot/*.elf; do
               [ -f "$elf" ] || continue

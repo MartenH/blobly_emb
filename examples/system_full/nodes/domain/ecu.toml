@@ -5,8 +5,9 @@
 #     writes VehicleSpeed + HeadlightCmd + PtState (down to the CM4); owns DriveMode, a persisted
 #     calibration that survives resets (NvM journal, docs/nvm.md).
 #   CM4 (core 1, "dynamics")   — DynamicsModel co-processor: a high-rate torque estimate
-#     published cross-core (xioc) to the control loop, PLUS a bulk model-detail stream the CM7
-#     platform consumes. bulkperf (shell) bursts that stream to measure raw cross-core throughput.
+#     published cross-core (xioc) to the control loop, PLUS a bulk model-detail stream that a
+#     service on the CM7 (ModelDetail) checks. bulkperf (shell) bursts that stream to measure what
+#     gets through.
 #     It also reads three owner -> satellite signals and reports each back on the bus: DynCmd (a
 #     protected frame the CM7 comm thread checks, with its receive status) as DynEcho, HostLedLevel
 #     (read by PowertrainCtrl too) as DynLed — held to the DynLedCap parameter the CM7 journal keeps —
@@ -21,6 +22,10 @@ core = 0
 
   [[partition.thread]]
   name = "fast"
+
+  [[partition.thread]]
+  name     = "detail"
+  priority = 20
 
 # --- physical IO (boards/h755zi owns the pins; io_stm32.c is the generic H7 backend) ---
 # HostLed: this Nucleo's red LD3 (PB14, TIM12_CH1) as PWM intensity, driven by HostLedLevel —
@@ -120,8 +125,8 @@ rsp            = 0x7E9
 record         = 0x7EA
 dump_fc        = 0x7EB
 
-# The CAN shell (comm/shell): bulkperf bursts the CM4 producer and reports the cross-core
-# [[bulk]] pool's raw throughput over ISO-TP. ps/bmc are built in.
+# The CAN shell (comm/shell): bulkperf bursts the CM4 producer and reports what of the
+# cross-core [[bulk]] stream ModelDetail got through, over ISO-TP. ps/bmc are built in.
 [shell]
 commands = ["bulkperf"]
 bus = "can0"
@@ -228,14 +233,23 @@ endurance      = 10000
 min_years      = 10
 
 # Cross-core bulk (docs/bulk-transport.md): the CM4 co-processor streams fixed-size model-detail
-# blocks into a pool in the H755 shared window; the CM7 comm thread consumes them. Both ends are
-# PLATFORM services (glue C, xcore_bulk_produce/consume) — the app never touches the pool.
+# blocks into a pool in the H755 shared window: its platform code (nodes/domain_m4/m4_glue.c) fills
+# one nearly every millisecond. On the CM7 a service takes them: ModelDetail (app/model_detail.v)
+# checks each block on a thread of its own, below every FB, however long a run of it takes
+# (docs/service-threads.md). The doorbell interrupt in target_ext.c wakes it. 32 buffers hold what
+# arrives while the FBs above it keep the core.
 [[bulk]]
 name     = "model"
 producer = "dynamics"
-consumer = "powertrain"
+consumer = "detail"
 bufsz    = 256
-nbuf     = 4
+nbuf     = 32
+
+[[service]]
+name    = "ModelDetail"
+thread  = "detail"
+wait_ms = 1000
+stack   = 2048
 
 # --- the CM4 co-processor (satellite image, docs/multi-image.md): an ORDINARY partition whose
 # image the generator emits into examples/system_full/nodes/domain_m4 (image = <dir>). It runs the

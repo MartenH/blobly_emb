@@ -1,7 +1,7 @@
 # system_io node build — h755 (NUCLEO-H755ZI-Q, CM7). Builds THIS node from the
 # GENERATED gen-h755.toml (produced by `make gen-system` at the system level), the
-# shared threadx entry + IOC glue, and this node's authored app/ FBs. Same io+comm
-# threadx pipeline as examples/h755_io, but the config is derived from system.toml.
+# shared threadx entry + IOC glue, and this node's authored app/ FBs: the io+comm
+# threadx pipeline, its config derived from system.toml.
 #
 #   make -C ../../../.. gen-system SYSTEM=examples/system_io/system.toml  # once
 #   make flash SERIAL=<h755 st-link>

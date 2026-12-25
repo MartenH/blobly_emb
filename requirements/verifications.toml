@@ -397,9 +397,9 @@ verifies = ["REQ-TRACE-001"]
 approved_by = "Claude bench session — NUCLEO-H755ZI-Q vs PCAN-USB Pro FD"
 date = "2026-07-13"
 
-# IO P1 target rung on silicon: examples/h755_io on the NUCLEO-H755ZI-Q — the
-# generated ThreadX io thread + register backend (BLOB_IO_STM32). Heartbeat FB
-# toggled LD2/PE1 (SWD-sampled 0->0->2 across spaced reads); LD1/PB0 held its
+# IO P1 target rung on silicon: examples/h755_io on the NUCLEO-H755ZI-Q (since removed; the same
+# node is examples/system_io/nodes/h755) — the generated ThreadX io thread + register backend
+# (BLOB_IO_STM32). Heartbeat FB toggled LD2/PE1 (SWD-sampled 0->0->2 across spaced reads); LD1/PB0 held its
 # init=false until first publish (io_startup_faults=0); B1/PC13 pressed by the
 # user lit LD1 — input sample -> signal -> FB -> signal -> pin, end to end.
 [[review]]
@@ -577,7 +577,7 @@ date = ""
 #   - end to end: zone_a's LD3 PWM followed LedLevel arriving over the FD bus, and the H755's LD3
 #     followed HostLedLevel from blobly_net's tester restbus sim on classic compute.
 # Not covered here: 12..64-byte FD payloads (every system_full frame is DLC 8; the 64-byte path
-# is examples/h755_canfd) — this signs off cross-bus routing over a mixed classic/FD backbone.
+# is isotp-canfd-silicon below) — this signs off cross-bus routing over a mixed classic/FD backbone.
 [[review]]
 id = "system-full-edge-canfd"
 method = "review"

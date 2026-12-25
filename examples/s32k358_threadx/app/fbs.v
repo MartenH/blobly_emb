@@ -2,10 +2,9 @@ module app
 
 import ports
 
-// Function blocks for the s32k358_app showcase — examples/h735_app's FBs, their work constants
-// scaled to the S32K358's core. Pure, portable handlers (no board or osal calls), so the SAME
-// ecu.toml + FBs generate both a host/sim build and the bare-metal S32K358 target. Each is the usual shape: private state + a periodic handler
-// that is a pure function of its input ports to its output ports.
+// examples/h735_app's function blocks, their work constants scaled to the S32K358's core. Pure,
+// portable handlers (no board or osal calls). Each is the usual shape: private state + a periodic
+// handler that is a pure function of its input ports to its output ports.
 //
 // They exist to put a controllable, visible load on the core so the Loom's per-core
 // load measurement (loom.Scheduler.load_permille) has something to report over CAN —

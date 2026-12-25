@@ -1,7 +1,7 @@
 # s32k358_threadx — a generated ThreadX node on the FRDM-A-S32K358's two cores
 
 `loom2v`'s ThreadX target on the S32K358, both software cores at 240 MHz, from one `ecu.toml`. This
-directory is the **owner** image, CM7_0's (the lockstep pair): examples/s32k358_app's three function
+directory is the **owner** image, CM7_0's (the lockstep pair): examples/h735_app's three function
 blocks on a thread of their own, the comm thread on FlexCAN0, and what the bare-metal target cannot
 carry: a diagnostic server over ISO-TP, the shell, and a trace of every thread switch and interrupt.
 The partition `sat` of the same `ecu.toml` is the **satellite** image, CM7_2's, generated into
@@ -82,7 +82,7 @@ snapshot names it: MC_RGM FES reads SW_FUNC.
 |---|---|
 | `ecu.toml` | the source of truth: both partitions and their threads, FBs, signals, `[telemetry]`, `[trace]`, `[shell]`, `[isotp]`, the DIDs, `[nm]`, `[nvm]`, `[target] kind = "threadx"` |
 | `bus.dbc` | the telemetry frames and CM7_2's two |
-| `app/fbs.v` | the three pure FBs (s32k358_app's) |
+| `app/fbs.v` | the three pure FBs (h735_app's, their work constants scaled to this core) |
 | `app/xcore_fbs.v` | the four FBs that cross the cores, both cores' (the satellite compiles this directory's `app/`) |
 | `main.v` | clock, time base and FlexCAN0's clock and pins, then `gen.boot()` |
 | `../s32k358_cm7_2_app/` | CM7_2's image: its `main.v` (`gen.boot()`), its Makefile, and its generated `gen/`, `ports/`, `sig/` |
@@ -150,8 +150,10 @@ node's frames then come back through the Rx FIFO, so the test can count the Rx
 interrupts and see the comm thread empty the FIFO. That image sends nothing to J15; flash without
 `LOOPBACK` for a bus bench.
 
-The bus checks need J15 wired to a CAN adapter blobly_net opens, terminated at both ends
-(s32k358_app's README says how to check), and blobly_net beside this repo (or `BLOBLY_NET`):
+The bus checks need J15 wired to a CAN adapter blobly_net opens, **terminated at both ends**: 60 Ω
+across CANH-CANL in all, measured with a multimeter with everything powered off, since whether the
+board fits a terminator on J15 is not established yet. blobly_net goes beside this repo (or
+`BLOBLY_NET`):
 
 ```sh
 BLOB_S32K358_CAN=cansub:e5a16adf/3 test/bus_bench.sh

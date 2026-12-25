@@ -309,13 +309,13 @@ committed trace example's manifest, ident row and runner to the same value.
 **Also gated now:** the cross builds, the STM32H7 boards' and the S32K358's — **every image, ThreadX
 and NetX Duo included** — in their own CI job (still named `cross • bare-metal STM32H7 images`,
 since branch protection requires that name): apt's `gcc-arm-none-eabi` plus `make deps` (its
-sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 22 images in
-a few minutes (17 STM32H7, 5 S32K358) — 18 applications and the bootloaders of the four `[boot]`
-nodes (the loop visits 20 directories: `system_full/` and `system_io/` build their nodes). Every
+sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 19 images in
+a few minutes (15 STM32H7, 4 S32K358) — 15 applications and the bootloaders of the four `[boot]`
+nodes (the loop visits 17 directories: `system_full/` and `system_io/` build their nodes). Every
 image also goes through `scripts/check_exclusives.sh --board <its BOARD>`: a board's `board.mk` states
 `MCU_EXCLUSIVES` (`boards/common/mcu_features.h`), 1 on the STM32H7s, whose `ioc_swap` and
 `blob_cas_u32` use LDREX/STREX, 0 on the S32K358, which masks interrupts instead and whose images may
-hold no LDREX/STREX/CLREX (nor may an example that names no board, h755_canfd); and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
+hold no LDREX/STREX/CLREX (nor may an example that names no board); and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
 Two passes, generate-then-build: a
 satellite image like `h755_m4_app` has no `gen` target because its OWNER's generation writes the
 `xcore_gen.h` it includes, so a from-clean build in directory order reaches it first and fails. Each one ends in
@@ -404,7 +404,7 @@ Source builds broke before (2026-09-08,
 master's own `unknown module builder`) because `make` cloned vc's default branch; with the
 bootstrap pinned and `make local=1` nothing moves under it. Bump both pins together, here and in
 blobly_net, and re-run the
-full local gate on the new compiler — the host suite AND the 21 cross images. Run the host suite with
+full local gate on the new compiler — the host suite AND the 19 cross images. Run the host suite with
 `make unit`: V3's test runner allows one parallel job per 8 GB, three on a 32 GB machine, while a
 compile here peaks near 1 GB, so `make unit` sets `VJOBS` to the core count (CI sets 4). Your local V does
 **not** have to match the pin, but it usually explains a local/CI disagreement — `make v-pin`
@@ -478,8 +478,8 @@ Know five things before running it on the bench:
   script; without it the script skips. Set it, and reflash zone_a afterwards for a CAN bench. It
   probes over UDP from the Windows host (powershell.exe, an Ethernet link — the H723's RJ45 must
   be on the LAN), binding the tester's port and sending first.
-- **`examples/s32k358_can`, `examples/s32k358_app` and
-  `examples/s32k358_threadx` flash the FRDM-A-S32K358 only given `BLOB_S32K358_SERIAL`** (the J-Link's S/N, decimal), through `scripts/jlink.sh` alone. Each skips
+- **`examples/s32k358_can` and `examples/s32k358_threadx` flash the FRDM-A-S32K358 only given
+  `BLOB_S32K358_SERIAL`** (the J-Link's S/N, decimal), through `scripts/jlink.sh` alone. Each skips
   when the variable is unset, when that J-Link is not on USB, or when the chip does not read part
   358. That part check is itself a J-Link session running SEGGER's S32K3 script, not yet known to
   be harmless to another board, so never set the variable to a probe wired to anything else. Each
@@ -501,7 +501,8 @@ The two H755 scripts need no CAN adapter, but they need DIFFERENT SWD tooling, s
 
 - **domain** reads the trace ring straight out of RAM with `st-flash read` — the exec-hook recorder
   captures from reset, so there is no arm command to send and no bus involved. Same technique the
-  bench serial map uses for `g_cpu_mhz`.
+  bench serial map uses for `g_cpu_mhz`. Its service on the CM4's blocks is checked by
+  `model_detail_bench.py`, which the script runs and which needs `gdb-multiarch` for the ELF's fields.
 - **h755_io_analog** uses **OpenOCD** (`bench_test.sh:95`) to halt the target and read TIM1 / ADC1 /
   DMA1 registers and the IOC cells. A missing OpenOCD fails that half of `make hwtest` with nothing
   to do with the board.

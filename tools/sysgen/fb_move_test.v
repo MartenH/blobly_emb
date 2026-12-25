@@ -161,7 +161,8 @@ fn fb_shape(fm map[string]toml.Any, node string, local map[string]map[string]tom
 	return out.join(' ')
 }
 
-// move_cases: each FB of each node with a satellite partition, to each thread on another core — of
+// move_cases: each FB of each node with a satellite partition, to each thread of FBs on another core
+// (a service has its thread to itself: gen_service.v) — of
 // FBs of one shape only the first, unless FB_MOVE_ALL is set
 fn move_cases() []MoveCase {
 	all := os.getenv('FB_MOVE_ALL') != ''
@@ -177,6 +178,9 @@ fn move_cases() []MoveCase {
 		mut core_of_thread := map[string]i64{}
 		mut sat_thread := map[string]bool{}
 		mut threads := []string{}
+		service_threads := (doc.value_opt('service') or { toml.Any([]toml.Any{}) }).array().map((it.as_map()['thread'] or {
+			toml.Any('')
+		}).string())
 		for p in (doc.value_opt('partition') or { toml.Any([]toml.Any{}) }).array() {
 			pm := p.as_map()
 			core := (pm['core'] or { toml.Any(0) }).i64()
@@ -185,7 +189,9 @@ fn move_cases() []MoveCase {
 				tn := (t.as_map()['name'] or { toml.Any('') }).string()
 				core_of_thread[tn] = core
 				sat_thread[tn] = sat
-				threads << tn
+				if tn !in service_threads {
+					threads << tn
+				}
 			}
 		}
 		if !sat_thread.values().any(it) {
