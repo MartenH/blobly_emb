@@ -387,7 +387,7 @@ fn emit_eth_bridge(m Model) []string {
 	glue << '\tfor {'
 	glue << '\t\tnow := osal.now_us()'
 	if rx_frames.len > 0 {
-		glue << '\t\t// drain what was received — BOUNDED in messages, so a flood cannot starve'
+		glue << '\t\t// drain what was received — BOUNDED, so a flood cannot starve'
 		glue << '\t\t// the tx work below — and COALESCE per frame: signals are state (IOC'
 		glue << '\t\t// keeps only the latest), so one publish per pass delivers the same'
 		glue << '\t\t// values without back-to-back publishes lapping an app-side reader'

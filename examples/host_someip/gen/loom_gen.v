@@ -164,7 +164,7 @@ pub fn partition_eth0(sock eth.Socket) {
 	mut rx_told_at := u64(0)
 	for {
 		now := osal.now_us()
-		// drain what was received — BOUNDED in messages, so a flood cannot starve
+		// drain what was received — BOUNDED, so a flood cannot starve
 		// the tx work below — and COALESCE per frame: signals are state (IOC
 		// keeps only the latest), so one publish per pass delivers the same
 		// values without back-to-back publishes lapping an app-side reader
