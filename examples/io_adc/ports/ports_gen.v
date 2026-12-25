@@ -5,11 +5,11 @@ import sig
 
 pub struct MeterIn {
 pub mut:
-	// signal "PotVolt" — ch, transport triple, io -> app
+	// signal "PotVolt" — io -> app
 	pot_volt sig.PotVolt
 }
 pub struct MeterOut {
 pub mut:
-	// signal "LedHi" — ch, transport triple, app -> io
+	// signal "LedHi" — app -> io
 	led_hi sig.LedHi
 }

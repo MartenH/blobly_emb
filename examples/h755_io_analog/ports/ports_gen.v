@@ -5,15 +5,15 @@ import sig
 
 pub struct SweepIn {
 pub mut:
-	// signal "Pot" — ch, transport triple, io -> app
+	// signal "Pot" — io -> app
 	pot sig.Pot
 }
 pub struct SweepOut {
 pub mut:
-	// signal "FanDuty" — ch, transport triple, app -> io
+	// signal "FanDuty" — app -> io
 	fan_duty sig.FanDuty
-	// signal "LedHi" — ch, transport triple, app -> io
+	// signal "LedHi" — app -> io
 	led_hi sig.LedHi
-	// signal "PotLevel" — ch, transport triple, app -> can0
+	// signal "PotLevel" — app -> can0
 	pot_level sig.PotLevel
 }

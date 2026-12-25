@@ -9,6 +9,12 @@ import loom
 import osal
 import driver.io
 
+// the boards' signal cells (boards/common/iocb.c), which the host compiles too
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
 struct Partition_app_state {
 mut:
 	dimmer app.Dimmer
@@ -17,10 +23,13 @@ mut:
 fn handler_app_dimmer_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
 	mut inp := ports.DimmerIn{}
-	osal.ioc_acquire(pot_ch, &inp.pot, u8(sizeof(inp.pot)))
+	mut pot_v := sig.Pot{}
+	if C.iocb_get_ever(pot_ch, &pot_v) != 0 {
+		inp.pot = pot_v
+	}
 	mut outp := ports.DimmerOut{}
 	st.dimmer.on_10ms(inp, mut outp)
-	osal.ioc_publish(fan_duty_ch, &outp.fan_duty, u8(sizeof(outp.fan_duty)))
+	C.iocb_pub(fan_duty_ch, &outp.fan_duty)
 }
 
 __global (
@@ -72,10 +81,10 @@ fn partition_io() {
 		loom_t0 := osal.now_us()
 		if pot_v := io.adc_read_checked(0) {
 			mut pot := sig.Pot{ count: u16(pot_v) }
-			osal.ioc_publish(pot_ch, &pot, u8(sizeof(pot)))
+			C.iocb_pub(pot_ch, &pot)
 		}
 		mut fan_duty := sig.FanDuty{}
-		if osal.ioc_acquire(fan_duty_ch, &fan_duty, u8(sizeof(fan_duty))) {
+		if C.iocb_get_ever(fan_duty_ch, &fan_duty) != 0 {
 			io.pwm_write(1, u32(fan_duty.duty)) // duty permille; freshness-gated
 		}
 		loom_t1 := osal.now_us()
@@ -90,6 +99,8 @@ fn partition_io() {
 __global io_startup_faults u32
 
 pub fn run() {
+	C.iocb_cfg(pot_ch, u16(sizeof(sig.Pot)))
+	C.iocb_cfg(fan_duty_ch, u16(sizeof(sig.FanDuty)))
 	if !io.cfg(0, 'Pot', 'PA3', false, 0, 0, 1, u32(65535)) {
 		panic('io cfg failed: Pot')
 	}
@@ -101,7 +112,7 @@ pub fn run() {
 	}
 	if boot_pot_v := io.adc_read_checked(0) {
 		mut boot_pot := sig.Pot{ count: u16(boot_pot_v) }
-		osal.ioc_publish(pot_ch, &boot_pot, u8(sizeof(boot_pot)))
+		C.iocb_pub(pot_ch, &boot_pot)
 	} else {
 		io_startup_faults++ // no first sample: publish NOTHING (the port
 		// default holds; a published default would be a fabricated fresh sample)

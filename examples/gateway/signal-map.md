@@ -5,5 +5,5 @@ DO NOT EDIT — follow a signal here, or via the provenance comments in `sig/por
 
 | Signal | Unit | Source | DBC signal | Frame | Layout | Scaling | Path | Producers | Consumers |
 |--------|------|--------|------------|-------|--------|---------|------|-----------|-----------|
-| VehicleSpeed | km/h | can0 | Powertrain.VehicleSpeed | 0x100 | 16|12 | x0.1 | can0→IOC(triple)→mon | (can0) | SpeedMonitor |
-| WarnLamp | — | can1 | LampFrame.WarnLamp | 0x110 | 0|1 | — | mon→IOC(triple)→can1 | SpeedMonitor | (can1) |
+| VehicleSpeed | km/h | can0 | Powertrain.VehicleSpeed | 0x100 | 16|12 | x0.1 | can0→IOC→mon | (can0) | SpeedMonitor |
+| WarnLamp | — | can1 | LampFrame.WarnLamp | 0x110 | 0|1 | — | mon→IOC→can1 | SpeedMonitor | (can1) |

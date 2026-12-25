@@ -13,6 +13,11 @@ module main
 
 import osal
 
+// The boards' signal cells (boards/common/iocb.c), which the host compiles too.
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+
 #include <time.h>
 
 const cores = 4
@@ -23,13 +28,21 @@ const reads_per_fb = 10
 const writes_per_fb = 10
 const cycle_us = u64(10_000) // 10 ms task cycle
 const run_s = u64(3)
-const nch = 8 // IOC channels (seqlock: single-writer, multi-reader — see below)
+const nch = 8 // signals, two written by each core
 
-// Transport: signals here FAN OUT — many FBs read the same channel — so reads use
-// the seqlock transport (ioc_read), which is single-writer / multi-reader. The
-// triple buffer is single-reader (acquire mutates reader state), so it
-// is not valid for a fan-out topology. Writes stay single-writer per channel:
-// each core owns its own write channels and its FBs run sequentially.
+// The signals here FAN OUT: FBs on every core read them, and a cell has one writer and one reader.
+// So a signal is a cell per reading core, and its writer publishes to each: what loom2v generates
+// for a signal wider than a word that several threads read (tools/ecumodel cells.v). The FBs of one
+// core run one after another, so they are one reader.
+fn cell_of(ch int, reader int) int {
+	return ch * cores + reader
+}
+
+fn publish(ch int, s &Sig) {
+	for reader in 0 .. cores {
+		C.iocb_pub(cell_of(ch, reader), s)
+	}
+}
 
 // A small signal record (value + a few fields), like a real signal payload.
 struct Sig {
@@ -85,12 +98,12 @@ fn bridge_work(bus int) {
 			v0: v
 			v1: v + 1
 		}
-		osal.ioc_write(bus % 2, &sig, u8(sizeof(sig))) // core0's channels
+		publish(bus % 2, &sig) // core0's channels
 	}
 	mut tx := [64]u8{}
 	for s in 0 .. sigs_per_bus {
 		mut sig := Sig{}
-		osal.ioc_read(2 + (bus + s) % 6, &sig, u8(sizeof(sig))) // other cores' (CAN tx)
+		C.iocb_get(cell_of(2 + (bus + s) % 6, 0), &sig) // other cores' (CAN tx)
 		encode16(mut tx, (s * 16) % 48, sig.v0)
 	}
 }
@@ -101,7 +114,7 @@ fn fb_work(core int, fb int) {
 	mut acc := u32(core * 1000 + fb)
 	for r in 0 .. reads_per_fb {
 		mut s := Sig{}
-		osal.ioc_read((core * 2 + fb * 3 + r) % nch, &s, u8(sizeof(s)))
+		C.iocb_get(cell_of((core * 2 + fb * 3 + r) % nch, core), &s)
 		acc = acc * 1664525 + 1013904223 + s.v0 + s.v1 // representative compute
 	}
 	for w in 0 .. writes_per_fb {
@@ -111,7 +124,7 @@ fn fb_work(core int, fb int) {
 			v1:  acc ^ u32(w)
 			v2:  acc + u32(w)
 		}
-		osal.ioc_write(core * 2 + (w % 2), &s, u8(sizeof(s)))
+		publish(core * 2 + (w % 2), &s)
 	}
 }
 
@@ -153,6 +166,9 @@ fn core_entry(core i32, _ voidptr) {
 
 fn main() {
 	osal.ioc_shared_init() // shared IOC region BEFORE fork
+	for c in 0 .. nch * cores {
+		C.iocb_cfg(c, u16(sizeof(Sig)))
+	}
 	mut pids := []int{}
 	for c in 0 .. cores {
 		pids << osal.start_core(c, core_entry, unsafe { nil })

@@ -247,7 +247,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-006 | QM | review | uncovered | — |
 | REQ-IO-007 | QM | test | uncovered | — |
 | REQ-IO-008 | QM | review | uncovered | — |
-| REQ-IO-009 | QM | test | verified | e2e_test.v (pass) |
+| REQ-IO-009 | QM | test | verified | e2e_test.v (pass), gen_cells_test.v (pass) |
 | REQ-IO-015 | QM | test | uncovered | — |
 | REQ-IO-016 | QM | test | uncovered | — |
 | REQ-IO-010 | QM | test | uncovered | — |
@@ -407,7 +407,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-TOPO-007 | QM | test | covered | model_test.v (pass), route_extid.lua (pending), route_firewall.lua (pending) |
 | REQ-TOPO-008 | QM | test | covered | route_dissolution.lua (pending), route_e2e.lua (pending), route_signal.lua (pending), route_srcverify.lua (pending) |
 | REQ-TOPO-009 | QM | test | covered | route_firewall.lua (pending) |
-| REQ-TOPO-010 | QM | analysis | covered | route_firewall.lua (pending), routes_test.v (pass) |
+| REQ-TOPO-010 | QM | analysis | covered | gen_cells_test.v (pass), route_firewall.lua (pending), routes_test.v (pass) |
 | REQ-TOPO-011 | QM | test | verified | model_test.v (pass) |
 | REQ-TOPO-012 | QM | test | verified | model_test.v (pass) |
 | REQ-TOPO-013 | QM | test | verified | addressing_test.v (pass), diag_format_test.v (pass) |

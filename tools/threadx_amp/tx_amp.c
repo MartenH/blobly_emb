@@ -13,8 +13,10 @@
 
 /* blobly IOC shim (compiled in) */
 extern void  blob_ioc_shared_init(void);
-extern void  blob_ioc_pub(int, const unsigned char *, unsigned char);
-extern int   blob_ioc_acq(int, unsigned char *, unsigned char);
+/* the boards' signal cells (boards/common/iocb.c, compiled by osal/osal_cells.c) */
+extern void  iocb_cfg(int, unsigned short);
+extern void  iocb_pub(int, const void *);
+extern int   iocb_get_ever(int, void *);
 extern void *blob_shared_scratch(void);
 extern void  blob_pin_to_cpu(int);
 
@@ -44,7 +46,7 @@ static int consistent(Rec *r) {
 static void writer_entry(ULONG in) {
 	(void)in;
 	Rec r = {0}; uint64_t n = 0, deadline = now_us() + RUN_US;
-	while (now_us() < deadline) { n++; fill(&r, n); blob_ioc_pub(CH, (unsigned char *)&r, sizeof(r)); }
+	while (now_us() < deadline) { n++; fill(&r, n); iocb_pub(CH, &r); }
 	((uint64_t *)blob_shared_scratch())[0] = n;
 	_exit(0);
 }
@@ -52,7 +54,7 @@ static void reader_entry(ULONG in) {
 	(void)in;
 	Rec r = {0}; uint64_t n = 0, tear = 0, deadline = now_us() + RUN_US;
 	while (now_us() < deadline) {
-		if (blob_ioc_acq(CH, (unsigned char *)&r, sizeof(r)) && !consistent(&r)) tear++;
+		if (iocb_get_ever(CH, &r) && !consistent(&r)) tear++;
 		n++;
 	}
 	uint64_t *sc = (uint64_t *)blob_shared_scratch();
@@ -74,6 +76,7 @@ void tx_application_define(void *first_unused_memory) {
 
 int main(void) {
 	blob_ioc_shared_init(); /* shared IOC region BEFORE fork */
+	iocb_cfg(CH, sizeof(Rec));
 	uint64_t t0 = now_us();
 	pid_t pids[2];
 	for (int core = 0; core < 2; core++) {

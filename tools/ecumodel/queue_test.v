@@ -144,7 +144,7 @@ fn test_an_event_is_as_large_as_c_lays_it_out() {
 }
 
 fn test_a_latest_value_key_on_an_event_is_refused() {
-	for key in ['persist = "now"', 'transport = "double"', 'nvm_id = 3'] {
+	for key in ['persist = "now"', 'nvm_id = 3'] {
 		q_refused('queue = 16', 'queue = 16\n${key}', 'describes a latest value')
 	}
 }

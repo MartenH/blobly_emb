@@ -12,6 +12,12 @@ import comm.trace
 import driver.can
 import comm.com
 
+// the boards' signal cells (boards/common/iocb.c), which the host compiles too
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
 struct Partition_app_state {
 mut:
 	speed_work app.SpeedWork
@@ -20,7 +26,7 @@ mut:
 fn handler_app_speed_work_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
 	mut inp := ports.SpeedWorkIn{}
-	osal.ioc_acquire(vehicle_speed_ch, &inp.vehicle_speed, u8(sizeof(inp.vehicle_speed)))
+	C.iocb_get(vehicle_speed_ch, &inp.vehicle_speed)
 	mut outp := ports.SpeedWorkOut{}
 	st.speed_work.on_10ms(inp, mut outp)
 }
@@ -62,14 +68,14 @@ fn io_can0_10ms(ctx voidptr) {
 					v_vehicle_speed.kph = u16(powertrain_vehicle_speed_phys32(rx.data))
 				}
 				v_vehicle_speed.status = rx_status_of(p_powertrain)
-				osal.ioc_publish(vehicle_speed_ch, &v_vehicle_speed, u8(sizeof(v_vehicle_speed)))
+				C.iocb_pub(vehicle_speed_ch, &v_vehicle_speed)
 			}
 		}
 	}
 	if st.rxm_powertrain.expire(now) {
 		mut v_vehicle_speed := sig.VehicleSpeed{}
 		v_vehicle_speed.status = .timeout
-		osal.ioc_publish(vehicle_speed_ch, &v_vehicle_speed, u8(sizeof(v_vehicle_speed)))
+		C.iocb_pub(vehicle_speed_ch, &v_vehicle_speed)
 	}
 }
 
@@ -148,6 +154,7 @@ __global (
 	g_trace_freeze trace.FreezeSync
 )
 pub fn run(can0 can.Channel, can1 can.Channel) {
+	C.iocb_cfg(vehicle_speed_ch, u16(sizeof(sig.VehicleSpeed)))
 	trace_origin := osal.now_us()
 	g_sat_buf = trace.new_buffer(&g_sat_ring[0], 64, .ring, 50)
 	g_sat_buf.start()

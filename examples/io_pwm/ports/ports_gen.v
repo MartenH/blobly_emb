@@ -5,11 +5,11 @@ import sig
 
 pub struct DimmerIn {
 pub mut:
-	// signal "Pot" — ch, transport triple, io -> app
+	// signal "Pot" — io -> app
 	pot sig.Pot
 }
 pub struct DimmerOut {
 pub mut:
-	// signal "FanDuty" — ch, transport triple, app -> io
+	// signal "FanDuty" — app -> io
 	fan_duty sig.FanDuty
 }
