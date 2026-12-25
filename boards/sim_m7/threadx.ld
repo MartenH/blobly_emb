@@ -37,12 +37,12 @@ SECTIONS
     __ctors_end__ = ALIGN(4);
 
 		/* .dtors */
- 		*crtbegin.o(.dtors)
- 		*crtbegin?.o(.dtors)
- 		*(EXCLUDE_FILE(*crtend?.o *crtend.o) .dtors)
+		*crtbegin.o(.dtors)
+		*crtbegin?.o(.dtors)
+		*(EXCLUDE_FILE(*crtend?.o *crtend.o) .dtors)
     __dtors_start__ = ALIGN(4);
- 		*(SORT(.dtors.*))
- 		*(.dtors)
+		*(SORT(.dtors.*))
+		*(.dtors)
     __dtors_end__ = ALIGN(4);
 
 		*(.rodata*)
