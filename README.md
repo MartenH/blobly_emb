@@ -100,6 +100,8 @@ also need `arm-none-eabi-gcc` and `make deps`. Good places to start:
 |---|---|
 | [`minimal`](examples/minimal/) | one FB between two CAN signals |
 | [`events`](examples/events/) | queued signals: a handler run once per CAN frame, and once per event from another FB |
+| [`service`](examples/service/) | a service: work longer than an FB's period, on a thread that waits for data |
+| [`blocks`](examples/blocks/) | data too large for a signal: 1 KB blocks from one service to another through a buffer pool |
 | [`overspeed`](examples/overspeed/) | six FBs on two cores, every signal path, UDS, faults, E2E and SecOC |
 | [`gateway`](examples/gateway/), [`gw_signal`](examples/gw_signal/) | frame routes and signal routes between two buses |
 | [`io_gpio`](examples/io_gpio/) | a button and an LED as signals; on the host the pins are files |
@@ -380,6 +382,7 @@ trace; build and flash; compose a system.
 - [onboard_trace.md](docs/onboard_trace.md), [telemetry.md](docs/telemetry.md): trace and load telemetry
 - [io.md](docs/io.md), [display.md](docs/display.md): IO points, the display
 - [no-alloc.md](docs/no-alloc.md): the no-heap rule and how it is enforced
+- [simulated-board.md](docs/simulated-board.md): a node's board image, run on the PC in QEMU
 - [porting.md](docs/porting.md): a new board, RTOS or CAN backend
 - [autosar-comparison.md](docs/autosar-comparison.md): what is kept from AUTOSAR, planned and skipped
 - [ways-of-working.md](docs/ways-of-working.md): DBC drops, integrators and FB teams in parallel

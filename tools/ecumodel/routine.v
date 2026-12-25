@@ -39,7 +39,7 @@ pub fn routine_use(doc toml.Doc, name string) RoutineUse {
 	req := routine_request(name)
 	res := routine_result(name)
 	mut u := RoutineUse{}
-	for c in toml_arr(doc, 'fb') {
+	for c in app_units(doc) {
 		cm := c.as_map()
 		fb := str_of(cm, 'name')
 		for h in arr_of(cm, 'handler') {

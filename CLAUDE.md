@@ -12,7 +12,7 @@ A lean alternative to AUTOSAR Classic — app components with typed ports + peri
 handlers, wired by the **Loom**, over a comms stack we own. **Start with
 `docs/architecture.md`** for how the pieces fit. See `docs/` for the deeper
 rationale (`no-alloc.md`, `memory-protection.md`, `multicore-perf.md`,
-`threadx-amp.md`, `fb-placement.md` — what an FB can do on each core, as REQ-PLACE-* —
+`threadx-amp.md`, `service-threads.md` — application threads paced by data, and the buffer pools between them — `fb-placement.md` — what an FB can do on each core, as REQ-PLACE-* —
 `communication.md`, `can-tp.md` — ISO-TP on CAN: what of ISO 15765-2 is implemented and the choices the standard leaves open — `diagnostics.md` — the fault-memory / diagnostic-server
 plan (#286–#288) — `autosar-comparison.md` — which RTE/COM
 patterns we keep, plan, or skip — `ways-of-working.md` — how many teams + a
@@ -53,9 +53,20 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         evq (boards/common/evq.h's API for generated code: the ring under a queued `[[signal]]`,
         `queue = N`, its storage one platform-owned arena that generated code holds offsets into, whose events run a handler with `on = "<Signal>"` once each — rules in
         tools/ecumodel/queue.v, emission in tools/loom2v/gen_queue.v, REQ-EVQ; docs/communication.md
-        "Queued signals"; examples/events),
+        "Queued signals"; examples/events. A queue also wakes a `[[service]]`: application code on a
+        thread of its own, for work longer than a period — rules in tools/ecumodel/service.v, which
+        lowers it to an fb-shaped unit (`app_units`), emission in tools/loom2v/gen_service.v, the wait
+        in boards/common/service.c and osal_native.c, REQ-SVC; docs/service-threads.md;
+        examples/service),
         bulk (bulk.h's pool API for generated code — its own module because V3 stops declaring a
-        module's `fn C.` functions once a file in it includes a C header), diag (the UDS server on its ISO-TP
+        module's `fn C.` functions once a file in it includes a C header — and ends.v, `Tx` / `Rx`: the
+        end of a `[[bulk]]` pool a service holds as `io.<pool>`, on_wake's third argument; typed by its
+        side, no address leaves it, one copy at each end. A `[[bulk]]` end that names a service's thread
+        is that service's (`bulk_service_ends`), one that names a partition is platform code's; emission
+        in tools/loom2v/gen_bulk.v, a moved buffer wakes the service at the other end in the same image;
+        its storage one platform-owned arena in store_*.v, generated code holds a pool's offset (`bulk_offsets`),
+        a cross-core pool's the shared window;
+        REQ-SVC-006/007; examples/blocks), diag (the UDS server on its ISO-TP
         connection and the order a pass runs it — the host bridge calls it; the ThreadX comm
         thread from R2; its transport step — intake, busy guard, pump/abort, S3 hold, wire
         drain — is step.v, which the bootloader runs whole as serve_step), diagroute (a DoIP
@@ -70,7 +81,9 @@ driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boa
         AUTOSAR CanIf (CDD); see docs/porting.md
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
-        and clocks. Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
+        and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
+        directory, its generated C first compared with the board's (docs/simulated-board.md;
+        needs qemu-system-arm; CI's cross job runs it). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
         S32K358: ThreadX on both cores; CM7_0 starts CM7_2, whose images link the same board.c with
         -DBOARD_SATELLITE; the NvM journal in the C40 data flash behind flash_c40.c, which
         refuses every address but data-flash sectors 1..15 and, in the boot manager's image, the
@@ -317,7 +330,8 @@ copy): a **multi-thread gateway** (sysnode plus a second app thread), and h755_t
 satellite, each with **signals between two of its threads** (`tools/loom2v/gen_xthread.v`: a byte-IOC
 cell a signal of up to 4 bytes, one a reader thread for a wider one; one writer thread; a satellite's
 image then writes its own `gen/ioc_cells.h`, so its Makefile puts `-Igen` before its owner's gen), then
-the owner again with **event queues**, one fed by CAN and one between threads. Every
+the owner again with **event queues**, one fed by CAN and one between threads, then with a service and with services that
+hold pool ends, one in the shared window. Every
 ThreadX image links ONE generic glue, `boards/common/comm_glue.c`, and its board's CAN Rx glue,
 which the board names (`BOARD_CAN_GLUE` in board.mk: `boards/common/comm_glue_fdcan.c` on the
 STM32H7 boards, `boards/s32k358frdm/comm_glue_flexcan.c`), both through `gen/loom_build.mk`'s

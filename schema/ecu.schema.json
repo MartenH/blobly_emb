@@ -17,6 +17,7 @@
     "bus": {"type": "object", "additionalProperties": {"$ref": "#/definitions/bus"}, "description": "the node's buses, one [bus.<name>] each; signals and frames name them"},
     "partition": {"type": "array", "items": {"$ref": "#/definitions/partition"}, "description": "memory-protection partitions, each pinned to a core with its threads"},
     "fb": {"type": "array", "items": {"$ref": "#/definitions/fb"}, "description": "Function Blocks: the application, scheduled on a thread"},
+    "service": {"type": "array", "items": {"$ref": "#/definitions/service"}, "description": "services: application code run when data arrives, each on a thread of its own (docs/service-threads.md)"},
     "signal": {"type": "array", "items": {"$ref": "#/definitions/signal"}, "description": "typed signals between partitions and to/from buses"},
     "frame": {"type": "array", "items": {"$ref": "#/definitions/frame"}, "description": "per-frame COM settings: tx mode, rx deadline, E2E, SecOC (CAN), or a SOME/IP event (eth)"},
     "isotp": {"allOf": [{"$ref": "#/definitions/isotp"}], "description": "ISO 15765-2: the diagnostic server on CAN"},
@@ -287,6 +288,21 @@
       "required": ["name"],
       "additionalProperties": false
     },
+    "service": {
+      "title": "[[service]]",
+      "description": "A service: application code that waits for data, on a thread of its own below every fb thread of its core (docs/service-threads.md). The platform calls its `on_wake` when a queued signal it reads arrives, and at the latest after `wait_ms`.",
+      "type": "object",
+      "properties": {
+        "name": {"type": "string", "description": "PascalCase, unique among the fbs and services (required)"},
+        "thread": {"type": "string", "description": "the [[partition.thread]] it runs on, which hosts nothing else (required); on the host simulation in a partition of its own"},
+        "wait_ms": {"type": "integer", "minimum": 1, "maximum": 60000, "description": "the longest it waits before it runs again without data (ms; required)"},
+        "stack": {"type": "integer", "minimum": 1024, "maximum": 65536, "default": 4096, "description": "its stack on a ThreadX target, bytes, a multiple of 8 Default: 4096."},
+        "reads": {"type": "array", "items": {"type": "string"}, "description": "the signals (and params) it reads; a queued one wakes it, any other is its latest value Default: []."},
+        "writes": {"type": "array", "items": {"type": "string"}, "description": "the signals it writes, published when `on_wake` returns Default: []."}
+      },
+      "required": ["name", "thread", "wait_ms"],
+      "additionalProperties": false
+    },
     "signal": {
       "title": "[[signal]]",
       "description": "A typed signal from one endpoint to another: a partition, a thread, a bus, or \"io\".",
@@ -296,7 +312,7 @@
         "fields": {"type": "object", "additionalProperties": {"type": "string"}, "description": "field name -> type, the signal's struct; a received signal may add `status = \"RxStatus\"`, and one from an E2E frame needs it and `lost = \"u16\"` or `\"u32\"` (the bridge fills both)"},
         "from": {"type": "string", "description": "the producer: a partition, thread, bus or \"io\"; left out, the partition of the fb that writes it (REQ-INV-007)"},
         "to": {"type": "string", "description": "the consumer: a partition, thread, bus or \"io\"; left out, the partition of an fb that reads it (REQ-INV-007)"},
-        "queue": {"type": "integer", "minimum": 1, "maximum": 64, "description": "makes it an event: up to this many wait, in order, for the one handler that runs `on` it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md)"},
+        "queue": {"type": "integer", "minimum": 1, "maximum": 64, "description": "makes it an event: up to this many wait, in order, for the one handler that runs `on` it or the service that reads it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md)"},
         "persist": {"type": "string", "enum": ["now", "shutdown"], "description": "keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md)"},
         "nvm_id": {"type": "integer", "minimum": 0, "maximum": 65534, "default": 0, "description": "pins the NvM record id (0 = derived; only to resolve a reported collision) Default: 0."},
         "retain": {"type": "boolean", "default": false, "description": "kept across a reset, lost at power-on: a node-internal signal of u32 fields an FB writes, restored before the first dispatch (ThreadX; the board keep cell, boards/common/keep.c) Default: false."}
@@ -706,12 +722,12 @@
     },
     "bulk": {
       "title": "[[bulk]]",
-      "description": "A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same partition = a per-image arena; different cores = the H755 shared window.",
+      "description": "A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same image = a place in the platform's arena; different cores = the board's shared window. An end that names a [[service]]'s thread is that service's (docs/service-threads.md); any other is platform code's.",
       "type": "object",
       "properties": {
         "name": {"type": "string", "description": "identifier, unique"},
-        "producer": {"type": "string", "description": "a partition or thread name"},
-        "consumer": {"type": "string", "description": "a partition or thread name"},
+        "producer": {"type": "string", "description": "who fills the buffers: the thread of a [[service]], else a partition (platform code)"},
+        "consumer": {"type": "string", "description": "who empties them, named the same way"},
         "bufsz": {"type": "integer", "minimum": 1, "maximum": 1048576, "description": "bytes per buffer, a multiple of 32"},
         "nbuf": {"type": "integer", "minimum": 1, "maximum": 1024, "description": "the ring depth"}
       },

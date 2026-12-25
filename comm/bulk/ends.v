@@ -1,0 +1,186 @@
+module bulk
+
+// The two ends of a [[bulk]] pool that an application holds (docs/service-threads.md). A block too
+// large for a signal crosses between two services in a buffer of the pool; what crosses is which side
+// owns the buffer (boards/common/bulk.h), and which side may write is settled by the type: Tx fills
+// and publishes, Rx takes and releases, and neither has the other's calls.
+//
+// No address leaves an end: every access goes through it and is checked against the buffer, so one
+// that was given away cannot be touched. The price is one copy at each end. An end holds one buffer
+// at a time, belongs to one service, and never waits: a service returns, and is run again when the
+// other end has moved.
+
+// Tx: the producer's end.
+pub struct Tx {
+mut:
+	p       &C.bulk_t = unsafe { nil }
+	buf     &u8       = unsafe { nil } // the loaned buffer; nil when none is held
+	idx     int
+	bufsz   u32
+	wake    fn (int) = unsafe { nil } // wakes the service at the other end, `peer`; nil when that end is the platform's
+	peer    int
+	starved bool // the last loan was refused: a buffer coming back is news
+}
+
+// Rx: the consumer's end.
+pub struct Rx {
+mut:
+	p     &C.bulk_t = unsafe { nil }
+	buf   &u8       = unsafe { nil } // the taken buffer; nil when none is held
+	idx   int
+	n     u32 // its bytes
+	wake  fn (int) = unsafe { nil }
+	peer  int
+	seen  u32  // what had been published when this run began
+	moved bool // this run took a buffer or gave one back
+}
+
+// loan gives this end a free buffer to fill, or keeps the one it has. False when every buffer is in
+// use: counted (`refused`), and the service is run again when one comes back.
+pub fn (mut t Tx) loan() bool {
+	if t.buf != unsafe { nil } {
+		return true
+	}
+	if t.p == unsafe { nil } {
+		return false
+	}
+	i := C.bulk_loan(t.p)
+	t.starved = i < 0
+	if i < 0 {
+		return false
+	}
+	t.idx = i
+	t.buf = C.bulk_buf(t.p, u32(i))
+	return true
+}
+
+// size is what one buffer holds, bytes.
+pub fn (t &Tx) size() u32 {
+	return t.bufsz
+}
+
+// write copies n bytes into the loaned buffer at `off`. False, with nothing written, when none is
+// held or they do not fit.
+pub fn (mut t Tx) write(off u32, src &u8, n u32) bool {
+	if t.buf == unsafe { nil } || off > t.bufsz || n > t.bufsz - off {
+		return false
+	}
+	unsafe { vmemcpy(t.buf + off, src, int(n)) }
+	return true
+}
+
+// publish gives the loaned buffer to the consumer, its first `len` bytes being the payload. False,
+// and the buffer kept, when none is held or it is not that large.
+pub fn (mut t Tx) publish(len u32) bool {
+	if t.buf == unsafe { nil } || len > t.bufsz {
+		return false
+	}
+	t.buf = unsafe { nil }
+	C.bulk_publish(t.p, u32(t.idx), len)
+	if t.wake != unsafe { nil } {
+		t.wake(t.peer)
+	}
+	return true
+}
+
+// refused is how many loans found no buffer, since start.
+pub fn (t &Tx) refused() u32 {
+	return if t.p == unsafe { nil } { u32(0) } else { overflows(t.p) }
+}
+
+// take gives this end the oldest published buffer, or keeps the one it has. False when none waits.
+pub fn (mut r Rx) take() bool {
+	if r.buf != unsafe { nil } {
+		return true
+	}
+	// a pool shared with another core is set up by its producer, which may start later
+	if r.p == unsafe { nil } || !valid(r.p) {
+		return false
+	}
+	mut n := u32(0)
+	i := C.bulk_take(r.p, &n)
+	if i < 0 {
+		return false
+	}
+	r.idx = i
+	r.n = n
+	r.buf = C.bulk_buf(r.p, u32(i))
+	r.moved = true
+	return true
+}
+
+// len is the payload of the taken buffer, bytes; 0 when none is held.
+pub fn (r &Rx) len() u32 {
+	return if r.buf == unsafe { nil } { u32(0) } else { r.n }
+}
+
+// read copies n bytes of the taken buffer's payload from `off`. False, with nothing copied, when none
+// is held or the payload ends before that.
+pub fn (r &Rx) read(off u32, dst &u8, n u32) bool {
+	if r.buf == unsafe { nil } || off > r.n || n > r.n - off {
+		return false
+	}
+	unsafe { vmemcpy(dst, r.buf + off, int(n)) }
+	return true
+}
+
+// release gives the taken buffer back to the producer. False when none is held.
+pub fn (mut r Rx) release() bool {
+	if r.buf == unsafe { nil } {
+		return false
+	}
+	r.buf = unsafe { nil }
+	r.moved = true // also one held since an earlier run: the next can be taken now
+	C.bulk_release(r.p, u32(r.idx))
+	if r.wake != unsafe { nil } {
+		r.wake(r.peer)
+	}
+	return true
+}
+
+// --- the platform's half: called by the generated code around on_wake, never by an application -----
+
+// attach binds the end to its pool; `wake(peer)` runs the service at the other end. An end is bound
+// once: a second call does nothing.
+pub fn (mut t Tx) attach(p &C.bulk_t, bufsz u32, wake fn (int), peer int) {
+	if t.p == unsafe { nil } {
+		t.p = unsafe { p }
+		t.bufsz = bufsz
+		t.wake = wake
+		t.peer = peer
+	}
+}
+
+pub fn (mut r Rx) attach(p &C.bulk_t, wake fn (int), peer int) {
+	if r.p == unsafe { nil } {
+		r.p = unsafe { p }
+		r.wake = wake
+		r.peer = peer
+	}
+}
+
+// begin marks the start of a run, so that `pending` answers about what came after it.
+pub fn (mut t Tx) begin() {
+	t.starved = false
+}
+
+pub fn (mut r Rx) begin() {
+	r.moved = false
+	r.seen = if r.p == unsafe { nil } || !valid(r.p) { u32(0) } else { published(r.p) }
+}
+
+// pending: is there a reason to run the service again at once? A producer that was refused, once a
+// buffer is free.
+pub fn (t &Tx) pending() bool {
+	return t.starved && free(t.p) > 0
+}
+
+// A consumer, while buffers wait and the last run took one, gave one back, or another came during it. One that
+// leaves a buffer waiting on purpose, because what it makes has nowhere to go yet, is not run again
+// for that same buffer.
+pub fn (r &Rx) pending() bool {
+	if r.p == unsafe { nil } || !valid(r.p) || ready(r.p) == 0 {
+		return false
+	}
+	return r.moved || published(r.p) != r.seen
+}
