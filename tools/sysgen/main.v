@@ -951,6 +951,9 @@ fn someip_frame_lines(fr sysmodel.SysFrame, iface string, tx bool, peer string) 
 	b << 'name    = "${fr.name}"'
 	b << 'bus     = "${iface}"'
 	b << 'id      = 0x${fr.id.hex().to_upper()}'
+	if fr.has_group {
+		b << 'group   = "${fr.group}"' // where it goes (tx), what the node joins (rx)
+	}
 	if peer != '' {
 		// where this event goes (tx) or the only source it is accepted from (rx), when that is
 		// not the node's default [someip].peer
@@ -999,13 +1002,17 @@ fn endpoint_of(sys sysmodel.System, name string) ?string {
 }
 
 // frame_peer: the event's own `peer` — its partner's endpoint — when that partner is not the
-// node's default peer; '' when it is (so a segment of two lowers exactly as it always has).
+// node's default peer; '' when it is (so a segment of two lowers exactly as it always has), and for
+// an event the node sends to a group.
 fn frame_peer(sys sysmodel.System, node sysmodel.Node, fr sysmodel.SysFrame, default_peer string) string {
-	p := sys.someip_event_partner(node, fr) or { return '' }
-	if p == default_peer {
+	if fr.has_group && sys.someip_event_producer(fr) == node.name {
 		return ''
 	}
-	return endpoint_of(sys, p) or { '' }
+	partners := sys.someip_event_partners(node, fr)
+	if partners.len != 1 || partners[0] == default_peer {
+		return ''
+	}
+	return endpoint_of(sys, partners[0]) or { '' }
 }
 
 // subnet_lines: the endpoint's `netmask` and `gateway`, beside its address wherever the address is

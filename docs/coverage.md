@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 61 | 7 | 4318 | 92.3% | 94.8% |
+| 61 | 7 | 4319 | 92.5% | 95.0% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -70,7 +70,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | driver/can/can.v | 23 | 16 | 69.6% | 69.6% |
 | driver/doipnet/doipnet.v | 24 | 22 | 91.7% | 91.7% |
 | driver/doipnet/netx_d_freestanding.v | — | — | not built | not built |
-| driver/eth/eth.v | 7 | 0 | 0.0% | 0.0% |
+| driver/eth/eth.v | 8 | 8 | 100.0% | 100.0% |
 | driver/io/io.v | 13 | 12 | 92.3% | 92.3% |
 | ecu/coordinator.v | 46 | 44 | 95.7% | 95.7% |
 | ecu/init.v | 12 | 12 | 100.0% | 100.0% |

@@ -4,8 +4,8 @@ import sig
 import ports
 
 // Bench: the H723 telemetry node's FB — quantized counters on the cyclic E2E-protected
-// SOME/IP frame (BenchTelem, the same layout as host_someip's), the BenchCmd level mirrored on
-// the echo, and the E2E-protected command's verdict reported on BenchSafeStatus
+// SOME/IP frame (BenchTelem, the same layout as host_someip's), the BenchCmd level and the power
+// mode mirrored on the echo, and the E2E-protected command's verdict reported on BenchSafeStatus
 // (docs/someip.md target rung).
 pub struct Bench {
 pub mut:
@@ -25,9 +25,11 @@ pub fn (mut fb Bench) on_100ms(inp ports.BenchIn, mut out ports.BenchOut) {
 		wraps: u16(q + 1000)
 	}
 	// the rx round trip: mirror the last received LampCmd level — an echo on the
-	// wire proves the whole silicon rx chain (docs/someip.md target rung)
+	// wire proves the whole silicon rx chain (docs/someip.md target rung). The power mode beside it
+	// is sysnode's, from the group its PowerStatus is sent to: it proves the event between the ECUs
 	out.echo_val = sig.EchoVal{
-		level: inp.lamp_cmd.level
+		level:      inp.lamp_cmd.level
+		power_mode: inp.power_status.mode
 	}
 	// the protected rx path: what arrived and the receive status the bridge gave it, so the
 	// bench reads the E2E verdict off the wire (ok 1 / timeout 2 / integrity 3) and the frames

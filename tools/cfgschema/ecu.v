@@ -246,6 +246,7 @@ fn ecu_schema() Schema {
 			k('id', .int).range(0x8000, 0xFFFF).hex().own_check().doc('eth: the SOME/IP event id (required there; CAN ids come from the DBC)'),
 			k('signals', .str_arr).doc('eth: its member signals; the payload layout is derived from them'),
 			k('peer', .str).doc("eth: this event's own address:port, when not [someip].peer"),
+			k('group', .str).doc("eth: the multicast group, address:port, this event is sent to in place of one peer; a node that receives it joins the group and still accepts it from its peer alone (docs/someip.md)"),
 			sub('tx', .tbl, 'tx').doc('how it is sent'),
 			sub('rx', .tbl, 'rx').doc('the receive deadline'),
 			sub('e2e', .tbl, 'e2e').doc("AUTOSAR E2E Profile 1 or 5 (the DBC's E2E attributes otherwise)"),
