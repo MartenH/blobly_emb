@@ -226,7 +226,6 @@ fn ecu_schema() Schema {
 			sub('fields', .str_map, '').required().doc("field name -> type, the signal's struct; a received signal may add `status = \"RxStatus\"`, and one from an E2E frame needs it and `lost = \"u16\"` or `\"u32\"` (the bridge fills both)"),
 			k('from', .str).doc('the producer: a partition, thread, bus or "io"; left out, the partition of the fb that writes it (REQ-INV-007)'),
 			k('to', .str).doc('the consumer: a partition, thread, bus or "io"; left out, the partition of an fb that reads it (REQ-INV-007)'),
-			k('transport', .str).d('"triple"').one_of(['triple', 'seqlock']).doc('the IOC buffer between partitions on host (derived for io signals; left out, a signal read on several host threads takes seqlock, since a triple buffer has one reader). No effect on a `[target]` node, and ecucheck says so there: the size decides (one aligned word up to 4 bytes, the triple buffer above), and xioc carries it across cores'),
 			k('queue', .int).range(1, 64).doc('makes it an event: up to this many wait, in order, for the one handler that runs `on` it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md)'),
 			k('persist', .str).one_of(['now', 'shutdown']).doc('keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md)'),
 			k('nvm_id', .int).d('0').range(0, 0xFFFE).doc('pins the NvM record id (0 = derived; only to resolve a reported collision)'),

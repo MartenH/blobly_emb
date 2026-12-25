@@ -2,12 +2,8 @@
 // Static, no-alloc ECU config tables consumed by the runtime.
 module gen
 
-pub enum Transport {
-	seqlock // 1x
-	triple  // 3x
-}
-
-// IOC channels — const = slot id (cross-partition signals, declaration order)
+// Signal cells — const = cell id: a signal between two threads, one cell a reading thread where
+// it is wider than a word (tools/ecumodel cells.v), then the crossings, faults and routines
 pub const bench_load_ch = 0
 pub const bench_ticks_ch = 1
 pub const event_val_ch = 2
@@ -15,10 +11,6 @@ pub const mixed_val_ch = 3
 pub const lamp_cmd_ch = 4
 pub const lamp_cmd_safe_ch = 5
 pub const echo_val_ch = 6
-pub const ioc_channel_count = 7
-
-// Per-channel transport (index = channel id)
-pub const ioc_transport = [Transport.triple, Transport.triple, Transport.triple, Transport.triple, Transport.triple, Transport.triple, Transport.triple]!
 
 // Partitions — index = partition id
 pub const partition_count = 1

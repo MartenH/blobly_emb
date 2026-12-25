@@ -25,9 +25,10 @@
  * RAM is the signal's own (docs/multicore-perf.md, "What a signal costs in RAM"): a one-word cell is its
  * word and its flag, a wider one three slots of its size (rounded to a word) and four control bytes.
  * Nothing is rounded to a cache line: these cells are shared by the threads of ONE core, which see
- * one cache, so two cells in one line cost nothing. The storage is sized by the node's own signals
+ * one cache, so two cells in one line cost nothing (the PC, which compiles this file too, runs them
+ * on several cores: that costs it some speed, its caches being coherent). The storage is sized by the node's own signals
  * (gen/ioc_cells.h, written by loom2v; boards/common/ioc_pool.c and iocb.c). IOC_MAX is the loud
- * upper bound (the host slot bound, osal_native.c, and the eth PDU bound, comm.com max_pdu);
+ * upper bound (the eth PDU bound, comm.com max_pdu);
  * anything bigger is not signal state and rides an owner-buffer path (trace ring,
  * ISO-TP link), never an IOC cell.
  */

@@ -109,7 +109,7 @@ fn validate_signal_names(doc toml.Doc, bus_names map[string]bool) []string {
 }
 
 // signal_max: the most bytes one signal may take in memory, on any path — one CAN-FD frame's
-// payload, and the slot every latest-value transport has (osal_native.c, boards/common/ioc.h IOC_MAX;
+// payload, and the most a latest-value cell holds (boards/common/ioc.h IOC_MAX;
 // xioc.h XIOC_MAX_WORDS). Anything larger is a [[bulk]] block, not a signal (REQ-INV-006).
 pub const signal_max = 64
 

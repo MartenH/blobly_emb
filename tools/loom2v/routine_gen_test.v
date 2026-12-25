@@ -340,12 +340,12 @@ fn test_the_host_emission() {
 	assert ecu.contains('pub const routine_req_self_check_ch = ') && ecu.contains('pub const routine_res_self_check_ch = ')
 	glue := os.read_file(os.join_path(gen, 'loom_gen.v')) or { panic(err) }
 	assert in_order(glue, ['fn handler_ctrl_self_checker_on_50ms(',
-		'osal.ioc_acquire(routine_req_self_check_ch, &st.rtq_self_check, u8(sizeof(st.rtq_self_check)))',
+		'C.iocb_get(routine_req_self_check_ch, &st.rtq_self_check)',
 		'inp.self_check_request.op = st.rtf_self_check.take(&st.rtq_self_check)',
 		'st.self_checker.on_50ms(inp, mut outp)',
 		'if st.rtf_self_check.report(outp.self_check_result.state, outp.self_check_result.nrc) {',
 		'st.rtf_self_check.res.data[k] = outp.self_check_result.record[k]',
-		'osal.ioc_publish(routine_res_self_check_ch, &st.rtf_self_check.res, u8(sizeof(st.rtf_self_check.res)))']), glue
+		'C.iocb_pub(routine_res_self_check_ch, &st.rtf_self_check.res)']), glue
 	assert in_order(glue, ['st.conn_diag.server.routines[0] = uds.Routine{', 'id:          u16(0x0201)',
 		'results:     true', 'results_out: 2', 'st.conn_diag.server.nroutines = 1']), glue
 	sig := os.read_file(os.join_path(rt_host_ex, 'sig', 'signals_gen.v')) or { panic(err) }

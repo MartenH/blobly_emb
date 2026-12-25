@@ -30,7 +30,7 @@ trusted = false
   name     = "app_main"
   priority = 10
 
-# io is a signal endpoint like a bus or a partition; transport is derived.
+# io is a signal endpoint like a bus or a partition.
 [[signal]]
 name = "UserButton"
 fields = { pressed = "bool" }

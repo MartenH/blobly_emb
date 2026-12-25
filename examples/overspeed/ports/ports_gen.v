@@ -6,7 +6,7 @@ import comm.fault
 
 pub struct SpeedFilterIn {
 pub mut:
-	// signal "VehicleSpeed" — ch, transport seqlock, can0 -> sense
+	// signal "VehicleSpeed" — can0 -> sense
 	vehicle_speed sig.VehicleSpeed
 }
 pub struct SpeedFilterOut {
@@ -22,15 +22,15 @@ pub mut:
 }
 pub struct OverspeedDetectorOut {
 pub mut:
-	// signal "Overspeed" — ch, transport triple, sense -> ctrl
+	// signal "Overspeed" — sense -> ctrl
 	overspeed sig.Overspeed
 }
 
 pub struct EngineMonitorIn {
 pub mut:
-	// signal "EngineSpeed" — ch, transport triple, can0 -> ctrl
+	// signal "EngineSpeed" — can0 -> ctrl
 	engine_speed sig.EngineSpeed
-	// signal "IgnitionOn" — ch, transport triple, can0 -> ctrl
+	// signal "IgnitionOn" — can0 -> ctrl
 	ignition_on sig.IgnitionOn
 }
 pub struct EngineMonitorFaults {
@@ -47,29 +47,29 @@ pub mut:
 
 pub struct BrakeMonitorIn {
 pub mut:
-	// signal "BrakePressure" — ch, transport triple, can0 -> ctrl
+	// signal "BrakePressure" — can0 -> ctrl
 	brake_pressure sig.BrakePressure
 }
 pub struct BrakeMonitorOut {
 pub mut:
-	// signal "BrakeRxStatus" — ch, transport triple, ctrl -> can0
+	// signal "BrakeRxStatus" — ctrl -> can0
 	brake_rx_status sig.BrakeRxStatus
-	// signal "BrakeLost" — ch, transport triple, ctrl -> can0
+	// signal "BrakeLost" — ctrl -> can0
 	brake_lost sig.BrakeLost
 }
 
 pub struct LampControllerIn {
 pub mut:
-	// signal "Overspeed" — ch, transport triple, sense -> ctrl
+	// signal "Overspeed" — sense -> ctrl
 	overspeed sig.Overspeed
 	// signal "HighRev" — local cell in partition "ctrl"
 	high_rev sig.HighRev
 }
 pub struct LampControllerOut {
 pub mut:
-	// signal "WarnLamp" — ch, transport triple, ctrl -> can0
+	// signal "WarnLamp" — ctrl -> can0
 	warn_lamp sig.WarnLamp
-	// signal "SecureStatus" — ch, transport triple, ctrl -> can0
+	// signal "SecureStatus" — ctrl -> can0
 	secure_status sig.SecureStatus
 }
 
