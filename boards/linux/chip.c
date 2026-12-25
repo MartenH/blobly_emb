@@ -19,13 +19,6 @@
 #include "tx_linux.h"
 #include "xcore.h"
 
-static volatile sig_atomic_t g_off;
-
-static void off(int sig) {
-	(void)sig;
-	g_off = 1;
-}
-
 static int die(const char *what) {
 	perror(what);
 	return 1;
@@ -73,11 +66,13 @@ int main(int argc, char **argv) {
 	void *lines = mmap(NULL, TX_LINUX_LINES_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, CHIP_FD_RAM, XCORE_SIZE);
 	if (lines == MAP_FAILED) return die("chip: mmap");
 
-	struct sigaction sa;
-	memset(&sa, 0, sizeof(sa));
-	sa.sa_handler = off;
-	sigaction(SIGINT, &sa, NULL);
-	sigaction(SIGTERM, &sa, NULL);
+	/* blocked and waited for, so one that comes while the cores are started is not missed */
+	sigset_t events, before;
+	sigemptyset(&events);
+	sigaddset(&events, SIGINT);
+	sigaddset(&events, SIGTERM);
+	sigaddset(&events, SIGCHLD);
+	sigprocmask(SIG_BLOCK, &events, &before);
 
 	for (;;) {
 		pid_t pid[TX_LINUX_CORES] = {0};
@@ -86,21 +81,23 @@ int main(int argc, char **argv) {
 			pid[i] = fork();
 			if (pid[i] < 0) return stop_all(pid, cores), die("chip: fork");
 			if (pid[i] == 0) {
+				sigprocmask(SIG_SETMASK, &before, NULL);
 				char core[2] = {(char)('0' + i), 0};
 				execl(image[i], image[i], core, (char *)NULL);
 				perror(image[i]);
 				_exit(1);
 			}
 		}
-		int status;
+		int status = 0, sig;
 		pid_t ended;
-		do ended = waitpid(-1, &status, 0);
-		while (ended < 0 && errno == EINTR && !g_off);
+		while ((ended = waitpid(-1, &status, WNOHANG)) == 0) {
+			sig = sigwaitinfo(&events, NULL);
+			if (sig == SIGINT || sig == SIGTERM) return stop_all(pid, cores);
+		}
 		int core = 0;
 		while (core < cores && pid[core] != ended) core++;
 		if (core < cores) pid[core] = 0;
 		stop_all(pid, cores);
-		if (g_off) return 0;
 		if (!WIFEXITED(status) || WEXITSTATUS(status) != CHIP_RESET) {
 			if (WIFSIGNALED(status)) fprintf(stderr, "chip: core %d stopped: %s\n", core, strsignal(WTERMSIG(status)));
 			else fprintf(stderr, "chip: core %d stopped, status %d\n", core, WEXITSTATUS(status));

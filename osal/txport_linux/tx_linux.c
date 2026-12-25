@@ -132,8 +132,10 @@ __asm__(".text\n.p2align 4\n.globl _tx_linux_switch\n.type _tx_linux_switch,@fun
 /* ---- state ---- */
 
 volatile UINT _tx_linux_int_off = 1; /* the core's interrupt mask */
-volatile UINT _tx_linux_pending;     /* ticks waiting, plus BELL: look at the interrupt lines */
-#define BELL 0x80000000u
+volatile UINT _tx_linux_pending;     /* ticks waiting, and two flags: */
+#define BELL 0x80000000u /* look at the interrupt lines */
+#define TICK 0x40000000u /* a tick has just come; the other ones waiting are late */
+#define LATE (TICK - 1u)
 volatile int _tx_linux_vector;       /* the ISR running, numbered as on a Cortex-M: 15 the tick, 16 + irq */
 
 static VOID *g_idle_sp;             /* where the scheduler's own context was switched out */
@@ -199,15 +201,19 @@ static VOID thread_out(TX_THREAD *self) {
 	switch_out(self);
 }
 
-static VOID isr_enter(int vector) {
+static int isr_enter(int vector) {
+	int outer = _tx_linux_vector;
 	_tx_thread_system_state++;
 	_tx_linux_vector = vector;
 	NOTIFY(isr_enter);
+	return outer;
 }
 
-static VOID isr_exit(VOID) {
+static VOID isr_exit(int outer) {
+	_tx_linux_int_off = 1; /* an ISR may have cleared it, to let others in */
+	BARRIER();
 	NOTIFY(isr_exit);
-	_tx_linux_vector = 0;
+	_tx_linux_vector = outer;
 	_tx_thread_system_state--;
 }
 
@@ -219,40 +225,60 @@ static VOID line_isrs(VOID) {
 		raised &= raised - 1u;
 		void (*isr)(int) = g_isr[irq];
 		if (!isr) continue;
-		isr_enter(16 + irq);
+		int outer = isr_enter(16 + irq);
 		isr(irq);
-		isr_exit();
+		isr_exit(outer);
 	}
 }
 
-/* Take the pending interrupts. When the machine was late, the ticks it owes are taken here one after
- * another, so ThreadX's clock is right again at once and a thread one of them woke finds it later than it asked. */
+/* The timer thread has the timers of an earlier tick still to do. */
+static int timers_busy(VOID) {
+#ifdef TX_TIMER_PROCESS_IN_ISR
+	return 0;
+#else
+	return _tx_timer_expired || _tx_timer_thread.tx_thread_state == TX_READY;
+#endif
+}
+
+/* Is there an interrupt to take now? When the machine was late, the ticks it owes are taken one
+ * after another, each once the timer thread is done with the one before, as if they had come in time:
+ * ThreadX's clock and every timer are then right again before any thread runs, and a thread that one
+ * of them woke finds it later than it asked. A tick that has just come waits for nothing, since a thread
+ * that keeps the timer thread from running still sees the clock advance. */
+static int takeable(VOID) {
+	UINT p = _tx_linux_pending;
+	return (p & (BELL | TICK)) || (p && !timers_busy());
+}
+
 static VOID take_pending(VOID) {
-	while (_tx_linux_pending) {
-		UINT p = __atomic_fetch_and(&_tx_linux_pending, ~BELL, __ATOMIC_RELAXED);
-		if (p & BELL) line_isrs();
-		if (p & ~BELL) {
+	while (takeable()) {
+		/* one at a time: an ISR that enables interrupts takes others itself */
+		if (__atomic_fetch_and(&_tx_linux_pending, ~BELL, __ATOMIC_RELAXED) & BELL) {
+			line_isrs();
+		} else {
+			__atomic_fetch_and(&_tx_linux_pending, ~TICK, __ATOMIC_RELAXED);
 			__atomic_fetch_sub(&_tx_linux_pending, 1u, __ATOMIC_RELAXED);
-			isr_enter(15);
+			int outer = isr_enter(15);
 #ifdef TX_LINUX_TICK_HOOK
 			TX_LINUX_TICK_HOOK();
 #endif
 			_tx_timer_interrupt();
-			isr_exit();
+			isr_exit(outer);
 		}
+		if (_tx_thread_system_state != 0) continue; /* inside an ISR: the outermost one switches */
 		TX_THREAD *self = _tx_thread_current_ptr;
 		if (self && self != _tx_thread_execute_ptr && _tx_thread_preempt_disable == 0) thread_out(self);
 	}
 }
 
-/* clear the mask, leaving nothing pending behind it */
+/* clear the mask, leaving nothing behind it that could be taken */
 static VOID int_on(VOID) {
 	for (;;) {
 		take_pending();
 		BARRIER();
 		_tx_linux_int_off = 0;
 		BARRIER();
-		if (!_tx_linux_pending) return;
+		if (!takeable()) return;
 		_tx_linux_int_off = 1;
 		BARRIER();
 	}
@@ -289,6 +315,7 @@ static VOID note(const siginfo_t *si) {
 	} else if (si->si_code == SI_TIMER) {
 		/* the expiries this signal stands for: ThreadX's clock keeps up with the machine's */
 		__atomic_fetch_add(&_tx_linux_pending, 1u + (UINT)si->si_overrun, __ATOMIC_RELAXED);
+		__atomic_fetch_or(&_tx_linux_pending, TICK, __ATOMIC_RELAXED);
 	}
 }
 
@@ -462,8 +489,8 @@ void tx_linux_irq_attach(int irq, void (*isr)(int irq)) {
 void tx_linux_irq_raise(int core, int irq) {
 	if (core < 0 || core >= g_n_lines || irq < 0 || irq >= TX_LINUX_IRQS) return;
 	line_t *line = &g_lines[core];
-	/* another one still standing has its signal on the way */
-	if (__atomic_fetch_or(&line->raised, 1u << irq, __ATOMIC_SEQ_CST)) return;
+	/* A signal every time: whoever raised one that still stands may not have come to its own yet. */
+	__atomic_fetch_or(&line->raised, 1u << irq, __ATOMIC_SEQ_CST);
 	pid_t tid = __atomic_load_n(&line->tid, __ATOMIC_SEQ_CST);
 	if (tid) {
 		int e = errno;

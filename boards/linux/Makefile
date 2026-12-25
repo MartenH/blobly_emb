@@ -9,6 +9,8 @@ REPO  := ../..
 NODE  ?= s32k358_threadx
 SAT   ?= s32k358_cm7_2_app
 BUILD := build/linux
+# the memory map, as board.mk's MAP_DIR
+MAP   := $(REPO)/boards/s32k358frdm
 CHIP  := build/chip
 IMAGES = $(REPO)/examples/$(NODE)/$(BUILD)/app.elf $(REPO)/examples/$(SAT)/$(BUILD)/app.elf
 BOARD_SELECT = BOARD=linux BUILD=$(BUILD)
@@ -20,9 +22,9 @@ images:
 	$(MAKE) -C $(REPO)/examples/$(NODE) $(BOARD_SELECT) $(BUILD)/app.elf
 	$(MAKE) -C $(REPO)/examples/$(SAT) $(BOARD_SELECT) $(BUILD)/app.elf
 
-$(CHIP): chip.c linux_board.h bootmap.h xcore.h $(REPO)/osal/txport_linux/tx_linux.h
+$(CHIP): chip.c linux_board.h $(MAP)/bootmap.h $(MAP)/xcore.h $(REPO)/osal/txport_linux/tx_linux.h
 	@mkdir -p $(@D)
-	cc -O2 -Wall -Wextra -I. -I$(REPO)/boards/common -I$(REPO)/osal/txport_linux -o $@ chip.c
+	cc -O2 -Wall -Wextra -I. -I$(REPO)/boards/common -I$(REPO)/osal/txport_linux -I$(MAP) -o $@ chip.c
 
 run: all
 	$(CHIP) -f build/flash.bin $(IMAGES)

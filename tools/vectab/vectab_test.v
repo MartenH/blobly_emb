@@ -238,6 +238,9 @@ fn table_uses() []Use {
 		if !os.is_file(mk) {
 			continue
 		}
+		if b == 'linux' {
+			continue // a process: its interrupts are signals and no table holds them
+		}
 		vars := mk_vars(mk)
 		for list, defs in {
 			'BOARD_BSP_THREADX':     'BOARD_DEFS'

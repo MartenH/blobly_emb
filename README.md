@@ -381,6 +381,7 @@ trace; build and flash; compose a system.
 - [io.md](docs/io.md), [display.md](docs/display.md): IO points, the display
 - [no-alloc.md](docs/no-alloc.md): the no-heap rule and how it is enforced
 - [simulated-board.md](docs/simulated-board.md): a node's board image, run on the PC in QEMU
+- [threadx-linux-port.md](docs/threadx-linux-port.md): a two-core node on Linux, each core a process with its own ThreadX
 - [porting.md](docs/porting.md): a new board, RTOS or CAN backend
 - [autosar-comparison.md](docs/autosar-comparison.md): what is kept from AUTOSAR, planned and skipped
 - [ways-of-working.md](docs/ways-of-working.md): DBC drops, integrators and FB teams in parallel

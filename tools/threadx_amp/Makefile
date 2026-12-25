@@ -18,6 +18,7 @@ LIB     := $(OUT)/libthreadx.a
 KERNEL   = $(filter-out %/tx_misra.c,$(wildcard $(THREADX)/common/src/*.c))
 OBJ      = $(patsubst $(THREADX)/common/src/%.c,$(OUT)/%.o,$(KERNEL)) $(OUT)/tx_linux.o
 
+all: lib
 lib: $(LIB)
 
 $(THREADX)/common/inc/tx_api.h:
@@ -35,8 +36,9 @@ $(LIB): $(OBJ) | $(THREADX)/common/inc/tx_api.h
 $(OUT)/tx_%: tx_%.c $(LIB) $(IOC)
 	$(CC) $(CFLAGS) $< $(IOC) $(LIB) -pthread -lm -lrt -o $@
 
-cores: $(OUT)/tx_cores
-	./$<
+cores: $(OUT)/tx_late $(OUT)/tx_cores
+	./$(OUT)/tx_late
+	./$(OUT)/tx_cores
 bench: $(OUT)/tx_bench
 	./$<
 
@@ -49,4 +51,4 @@ bench-stock:
 clean:
 	rm -rf bin
 
-.PHONY: lib cores bench bench-stock clean
+.PHONY: all lib cores bench bench-stock clean

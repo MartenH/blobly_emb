@@ -83,11 +83,15 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         tx_dl, REQ-CAN-TP-026); docs/net.md)
 driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boards') / ST FDCAN HAL /
         AUTOSAR CanIf (CDD); see docs/porting.md
-osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP)
+osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP); txport_linux/ is our ThreadX
+        port for Linux: a core is a process, its threads share one Linux thread, an interrupt is a
+        signal (docs/threadx-linux-port.md; after a change run scripts/threadx_linux_test.sh and with -m32)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
         and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
         directory, its generated C first compared with the board's (docs/simulated-board.md;
-        needs qemu-system-arm; CI's cross job runs it). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
+        needs qemu-system-arm; CI's cross job runs it). A sixth, linux, is the PC itself with real
+        cores: the S32K358 example's two images, each a pinned process on osal/txport_linux, checked by
+        `make -C boards/linux test` (32-bit: needs gcc-multilib; docs/threadx-linux-port.md). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
         S32K358: ThreadX on both cores; CM7_0 starts CM7_2, whose images link the same board.c with
         -DBOARD_SATELLITE; the NvM journal in the C40 data flash behind flash_c40.c, which
         refuses every address but data-flash sectors 1..15 and, in the boot manager's image, the
@@ -144,6 +148,8 @@ make example NAME=overspeed                 # same as `cd … && make all`, from
 (cd examples/system_full && make nodes)     # every node image, one job per core by default (-j1 serialises)
 make lint                                  # no-alloc + isolation checks (MUST pass)
 make demo                                  # backend harness on POSIX (or demo-threadx)
+make threadx-cores                         # two cores, several ThreadX threads each (threadx-bench measures)
+make -C boards/linux test                  # a two-core node's images on the PC, a process per core
 make bench                                  # IOC transport + Loom dispatch benchmarks
 (cd examples/overspeed && make test BLOBLY_NET=/path/to/blobly_net)  # on-bus integration test
 ```

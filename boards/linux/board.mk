@@ -3,7 +3,8 @@
 # board's image is compiled from. ThreadX runs on the port in osal/txport_linux, so each core has its
 # preemptive threads and its interrupts, and the cores run at the same time (docs/threadx-linux-port.md).
 #
-# It has the S32K358's memory map (boards/s32k358frdm: bootmap.h, xcore.h). boards/linux/Makefile builds
+# Its memory map is another board's, the S32K358's: MAP_DIR has the bootmap.h and xcore.h it reads
+# (board.c puts memory at their addresses). boards/linux/Makefile builds
 # and runs a node:
 #     make -C boards/linux run            # examples/s32k358_threadx and its satellite
 #
@@ -11,6 +12,7 @@
 # hence the overrides.
 BOARD_DIR    := $(REPO)/boards/linux
 BOARD_COMMON := $(REPO)/boards/common
+MAP_DIR      := $(REPO)/boards/s32k358frdm
 TX_LINUX     := $(REPO)/osal/txport_linux
 
 override CROSS   :=
@@ -35,7 +37,7 @@ BOARD_BSP_THREADX = $(TX_LINUX)/tx_linux.c $(BOARD_DIR)/board.c $(BOARD_DIAG) $(
 BOARD_LD_THREADX  =
 BOARD_FLASH       = $(BOARD_DIR)/flash_linux.c
 BOARD_CAN_GLUE    = $(BOARD_DIR)/comm_glue_linux.c
-BOARD_INCS        = -I$(BOARD_DIR) -I$(BOARD_COMMON) -I$(TX_LINUX) -include $(BOARD_COMMON)/board.h -include $(BOARD_DIR)/linux_board.h
+BOARD_INCS        = -I$(BOARD_DIR) -I$(BOARD_COMMON) -I$(TX_LINUX) -I$(MAP_DIR) -include $(BOARD_COMMON)/board.h -include $(BOARD_DIR)/linux_board.h
 
 # the other core: another process, with another image
 MCU_SAT               = $(MCU)
