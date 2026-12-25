@@ -69,8 +69,8 @@ fn test_an_io_input_is_taken_only_once_sampled() {
 // a route between two cores' bridges: the cell gives the last value again, so the source counts what
 // it sends and only a new count feeds the staleness deadline
 fn test_a_route_between_cores_counts_its_values() {
-	g := host_glue('gw_xcore', asis)
-	assert g.contains('C.iocb_cfg(xr_can1_dst_frame_speed_ch, u16(sizeof(Crossing)))')
-	assert g.contains('\t\t\tst.xr_rt_can1_dst_frame_speed.n++\n\t\t\tC.iocb_pub(xr_can1_dst_frame_speed_ch, &st.xr_rt_can1_dst_frame_speed)')
-	assert g.contains('if xr_in_rt_can1_dst_frame_speed.n != st.rt_can1_dst_frame_speed_n {')
+	g := host_glue('gateway', asis)
+	assert g.contains('C.iocb_cfg(xr_can2_remote_speed_speed_ch, u16(sizeof(Crossing)))')
+	assert g.contains('\t\t\tst.xr_rt_can2_remote_speed_speed.n++\n\t\t\tC.iocb_pub(xr_can2_remote_speed_speed_ch, &st.xr_rt_can2_remote_speed_speed)')
+	assert g.contains('if xr_in_rt_can2_remote_speed_speed.n != st.rt_can2_remote_speed_speed_n {')
 }

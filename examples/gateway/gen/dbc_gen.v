@@ -693,3 +693,294 @@ pub fn battery_status_pack_temp_set(mut data [64]u8, phys f64) bool {
 	battery_status_pack_temp_set_raw(mut data, raw)
 	return saturated
 }
+
+// ===== EngineData  id=0x120  dlc=8 =====
+pub const engine_data_id = u32(0x120)
+pub const engine_data_dlc = u8(8)
+
+// Speed: 0|16 @1 (Intel) unsigned (0.1,0.0) "km/h"
+pub fn engine_data_speed_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
+}
+pub fn engine_data_speed_phys(data [64]u8) f64 {
+	raw := engine_data_speed_raw(data)
+	return f64(raw) * 0.1 + 0.0
+}
+pub fn engine_data_speed_phys32(data [64]u8) f32 {
+	raw := u32(engine_data_speed_raw(data))
+	return f32(raw) * f32(0.1)
+}
+pub fn engine_data_speed_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+}
+pub fn engine_data_speed_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 0.1
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	engine_data_speed_set_raw(mut data, raw)
+	return saturated
+}
+
+// Rpm: 16|16 @1 (Intel) unsigned (1.0,0.0) "rpm"
+pub fn engine_data_rpm_raw(data [64]u8) u64 {
+	return u64((u32(data[2])) | (u32(data[3]) << 8))
+}
+pub fn engine_data_rpm_phys(data [64]u8) f64 {
+	raw := engine_data_rpm_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn engine_data_rpm_phys32(data [64]u8) f32 {
+	raw := u32(engine_data_rpm_raw(data))
+	return f32(raw)
+}
+pub fn engine_data_rpm_set_raw(mut data [64]u8, raw u64) {
+	data[2] = u8(raw)
+	data[3] = u8(raw >> 8)
+}
+pub fn engine_data_rpm_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	engine_data_rpm_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== BrakeSpeed  id=0x121  dlc=8 =====
+pub const brake_speed_id = u32(0x121)
+pub const brake_speed_dlc = u8(8)
+
+// Speed: 0|16 @1 (Intel) unsigned (0.1,0.0) "km/h"
+pub fn brake_speed_speed_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
+}
+pub fn brake_speed_speed_phys(data [64]u8) f64 {
+	raw := brake_speed_speed_raw(data)
+	return f64(raw) * 0.1 + 0.0
+}
+pub fn brake_speed_speed_phys32(data [64]u8) f32 {
+	raw := u32(brake_speed_speed_raw(data))
+	return f32(raw) * f32(0.1)
+}
+pub fn brake_speed_speed_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+}
+pub fn brake_speed_speed_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 0.1
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	brake_speed_speed_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== ExtDiag  id=0x10fd0500  dlc=8 =====
+pub const ext_diag_id = u32(0x10fd0500)
+pub const ext_diag_dlc = u8(8)
+
+// Code: 0|32 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn ext_diag_code_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8) | (u32(data[2]) << 16) | (u32(data[3]) << 24))
+}
+pub fn ext_diag_code_phys(data [64]u8) f64 {
+	raw := ext_diag_code_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn ext_diag_code_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+	data[2] = u8(raw >> 16)
+	data[3] = u8(raw >> 24)
+}
+pub fn ext_diag_code_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
+	ext_diag_code_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== ClusterSpeed  id=0x220  dlc=8 =====
+pub const cluster_speed_id = u32(0x220)
+pub const cluster_speed_dlc = u8(8)
+
+// Speed: 8|16 @1 (Intel) unsigned (1.0,0.0) "km/h"
+pub fn cluster_speed_speed_raw(data [64]u8) u64 {
+	return u64((u32(data[1])) | (u32(data[2]) << 8))
+}
+pub fn cluster_speed_speed_phys(data [64]u8) f64 {
+	raw := cluster_speed_speed_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn cluster_speed_speed_phys32(data [64]u8) f32 {
+	raw := u32(cluster_speed_speed_raw(data))
+	return f32(raw)
+}
+pub fn cluster_speed_speed_set_raw(mut data [64]u8, raw u64) {
+	data[1] = u8(raw)
+	data[2] = u8(raw >> 8)
+}
+pub fn cluster_speed_speed_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	cluster_speed_speed_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== ClusterRpm  id=0x18ff0200  dlc=8 =====
+pub const cluster_rpm_id = u32(0x18ff0200)
+pub const cluster_rpm_dlc = u8(8)
+
+// Rpm: 0|16 @1 (Intel) unsigned (1.0,0.0) "rpm"
+pub fn cluster_rpm_rpm_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
+}
+pub fn cluster_rpm_rpm_phys(data [64]u8) f64 {
+	raw := cluster_rpm_rpm_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn cluster_rpm_rpm_phys32(data [64]u8) f32 {
+	raw := u32(cluster_rpm_rpm_raw(data))
+	return f32(raw)
+}
+pub fn cluster_rpm_rpm_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+}
+pub fn cluster_rpm_rpm_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	cluster_rpm_rpm_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== E2eSpeed  id=0x221  dlc=8 =====
+pub const e2e_speed_id = u32(0x221)
+pub const e2e_speed_dlc = u8(8)
+
+// Speed: 8|16 @1 (Intel) unsigned (1.0,0.0) "km/h"
+pub fn e2e_speed_speed_raw(data [64]u8) u64 {
+	return u64((u32(data[1])) | (u32(data[2]) << 8))
+}
+pub fn e2e_speed_speed_phys(data [64]u8) f64 {
+	raw := e2e_speed_speed_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn e2e_speed_speed_phys32(data [64]u8) f32 {
+	raw := u32(e2e_speed_speed_raw(data))
+	return f32(raw)
+}
+pub fn e2e_speed_speed_set_raw(mut data [64]u8, raw u64) {
+	data[1] = u8(raw)
+	data[2] = u8(raw >> 8)
+}
+pub fn e2e_speed_speed_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	e2e_speed_speed_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== SecuredRpm  id=0x222  dlc=8 =====
+pub const secured_rpm_id = u32(0x222)
+pub const secured_rpm_dlc = u8(8)
+
+// Rpm: 48|16 @1 (Intel) unsigned (1.0,0.0) "rpm"
+pub fn secured_rpm_rpm_raw(data [64]u8) u64 {
+	return u64((u32(data[6])) | (u32(data[7]) << 8))
+}
+pub fn secured_rpm_rpm_phys(data [64]u8) f64 {
+	raw := secured_rpm_rpm_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn secured_rpm_rpm_phys32(data [64]u8) f32 {
+	raw := u32(secured_rpm_rpm_raw(data))
+	return f32(raw)
+}
+pub fn secured_rpm_rpm_set_raw(mut data [64]u8, raw u64) {
+	data[6] = u8(raw)
+	data[7] = u8(raw >> 8)
+}
+pub fn secured_rpm_rpm_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	secured_rpm_rpm_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== E2eSecuredSpeed  id=0x223  dlc=8 =====
+pub const e2e_secured_speed_id = u32(0x223)
+pub const e2e_secured_speed_dlc = u8(8)
+
+// Speed: 0|16 @1 (Intel) unsigned (1.0,0.0) "km/h"
+pub fn e2e_secured_speed_speed_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
+}
+pub fn e2e_secured_speed_speed_phys(data [64]u8) f64 {
+	raw := e2e_secured_speed_speed_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn e2e_secured_speed_speed_phys32(data [64]u8) f32 {
+	raw := u32(e2e_secured_speed_speed_raw(data))
+	return f32(raw)
+}
+pub fn e2e_secured_speed_speed_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+}
+pub fn e2e_secured_speed_speed_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	e2e_secured_speed_speed_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== VerifiedSpeed  id=0x224  dlc=8 =====
+pub const verified_speed_id = u32(0x224)
+pub const verified_speed_dlc = u8(8)
+
+// Speed: 8|16 @1 (Intel) unsigned (1.0,0.0) "km/h"
+pub fn verified_speed_speed_raw(data [64]u8) u64 {
+	return u64((u32(data[1])) | (u32(data[2]) << 8))
+}
+pub fn verified_speed_speed_phys(data [64]u8) f64 {
+	raw := verified_speed_speed_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn verified_speed_speed_phys32(data [64]u8) f32 {
+	raw := u32(verified_speed_speed_raw(data))
+	return f32(raw)
+}
+pub fn verified_speed_speed_set_raw(mut data [64]u8, raw u64) {
+	data[1] = u8(raw)
+	data[2] = u8(raw >> 8)
+}
+pub fn verified_speed_speed_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	verified_speed_speed_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== RemoteSpeed  id=0x225  dlc=8 =====
+pub const remote_speed_id = u32(0x225)
+pub const remote_speed_dlc = u8(8)
+
+// Speed: 8|16 @1 (Intel) unsigned (1.0,0.0) "km/h"
+pub fn remote_speed_speed_raw(data [64]u8) u64 {
+	return u64((u32(data[1])) | (u32(data[2]) << 8))
+}
+pub fn remote_speed_speed_phys(data [64]u8) f64 {
+	raw := remote_speed_speed_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn remote_speed_speed_phys32(data [64]u8) f32 {
+	raw := u32(remote_speed_speed_raw(data))
+	return f32(raw)
+}
+pub fn remote_speed_speed_set_raw(mut data [64]u8, raw u64) {
+	data[1] = u8(raw)
+	data[2] = u8(raw >> 8)
+}
+pub fn remote_speed_speed_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	remote_speed_speed_set_raw(mut data, raw)
+	return saturated
+}

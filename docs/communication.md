@@ -640,8 +640,9 @@ the four protection fields occupy **disjoint bytes** (the generator rejects a CR
 counter inside the freshness/MAC windows). The E2E CRC then *excludes* SecOC's bytes
 (`protect_ex`), TX stamps E2E first and SecOC over the E2E-protected result, and RX
 verifies SecOC first — only an authentic frame reaches the E2E check, so a passing MAC
-never masks a repeat/loss verdict. Worked example: `examples/gw_compose` (built by CI;
-semantics pinned in `comm/e2e/compose_test.v`).
+never masks a repeat/loss verdict. Worked example: `examples/gateway`'s
+`E2eSecuredSpeed` (built by CI, its bytes checked by `test/route_e2e.lua` on vcan; semantics
+pinned in `comm/e2e/compose_test.v`).
 
 ## No-alloc & generation
 

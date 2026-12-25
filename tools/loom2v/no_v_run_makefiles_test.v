@@ -243,7 +243,8 @@ fn test_including_tools_mk_keeps_every_default_goal() {
 			n++
 		}
 	}
-	assert n >= 72, 'asked make about only ${n / 2} Makefiles'
+	// a floor, so that a walk that finds next to nothing cannot pass
+	assert n >= 40, 'asked make about only ${n / 2} Makefiles'
 }
 
 // make_q: does make consider `target` up to date? (`-q` runs no recipe and builds nothing);

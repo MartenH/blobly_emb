@@ -9,7 +9,7 @@ picking the wrong one is the usual mistake:
 | does | re-transmits the raw PDU, **never decoded** | decodes on the source, **re-encodes** into the destination frame |
 | requires | the payload to mean the same thing on both buses | the signal to exist (by name) in a source **and** a destination frame, and **every other non-protection signal in the destination frame to be route-filled too** (a partially covered frame would transmit zeros for the rest — generation rejects it); *layout/scaling* may then differ freely **within the codec's limits**: no multiplexed signals, no big-endian (Motorola) layouts, ≤52-bit width (the value transits an f64); incompatible units, value tables, or ranges are also rejected at generation |
 | costs | almost nothing | a decode + encode per frame |
-| example | [`gateway`](../../examples/gateway), [`gw_extid`](../../examples/gw_extid) | [`gw_signal`](../../examples/gw_signal), [`gw_e2e`](../../examples/gw_e2e), [`gw_srcverify`](../../examples/gw_srcverify) |
+| in [`gateway`](../../examples/gateway) | `WheelSpeeds`, `ExtDiag` | `ClusterSpeed`, `ClusterRpm`, `E2eSpeed`, `SecuredRpm`, `E2eSecuredSpeed`, `VerifiedSpeed`, `RemoteSpeed` |
 
 **The rule:** forward the frame when the bytes are already correct for the destination.
 Route the signal when they are not.
@@ -40,28 +40,28 @@ Use it when:
 - the frame is **opaque to this ECU** (you have no DBC for its contents and do not want one),
 - you need the **lowest possible added latency**.
 
-29-bit ids forward correctly (`gw_extid`); the ext flag rides with the frame.
+29-bit ids forward correctly (`gateway`'s `ExtDiag`); the ext flag rides with the frame.
 
 ## 2. Signal route — decode and re-encode
 
 ```toml
 [[route]]
 signal = "Speed"
-from = { bus = "can0", frame = "SrcFrame" }
-to   = { bus = "can1", frame = "DstFrame" }
+from = { bus = "can0", frame = "EngineData" }
+to   = { bus = "can1", frame = "ClusterSpeed" }
 ```
 
 Use it when **the bytes are not already correct**:
 
-- **The DBCs differ.** In `gw_signal`, `Speed` sits at bit 0 in the source frame and bit 8
-  in the destination — a raw forward would corrupt it. Only a real decode + re-encode is
-  right.
-- **The destination is protected.** In `gw_e2e`, the destination frame carries E2E (or
+- **The DBCs differ.** In `gateway`, `Speed` sits at bit 0 in `EngineData` and at bit 8 in
+  `ClusterSpeed`, with another scale — a raw forward would corrupt it. Only a real decode +
+  re-encode is right.
+- **The destination is protected.** `gateway`'s `E2eSpeed` carries E2E (and `SecuredRpm`
   SecOC); the producer **re-protects** the composed frame — fresh counter and CRC each
   cycle — so a downstream receiver's check passes. Forwarding raw bytes into a protected
   frame produces a frame that fails its own CRC.
-- **The source is protected and you must not trust it blindly.** `gw_srcverify` decodes
-  only if the source's E2E check passes: a tampered frame never reaches the far bus, and
+- **The source is protected and you must not trust it blindly.** `gateway` decodes
+  `BrakeSpeed` only if its E2E check passes: a tampered frame never reaches the far bus, and
   once the source goes stale the destination is suppressed.
 - **You are changing the contract** — different scaling, a different frame layout, or
   fanning one signal into a frame that carries others.
@@ -90,12 +90,12 @@ a possible future; today omitting the route is an error, not a default). See
 
 ## 4. Verify it
 
-Every example above has a `test/` that drives it over two vcans:
+[`gateway`](../../examples/gateway)'s `test/` has a script per kind of route, over three vcans:
 
 ```sh
-sudo make vcan                       # once — brings up vcan0/vcan1
-make -C examples/gw_signal           # generate + host build
-./examples/gw_signal/bin/app vcan0 vcan1
+sudo make vcan                       # once — brings up vcan0..vcan7
+cd examples/gateway && make all      # generate + host build
+make test BLOBLY_NET=/path/to/blobly_net
 ```
 
 ## Buses on different cores
@@ -105,7 +105,7 @@ between the two comm owners — the source bridge publishes on rx, the *destinat
 composes and transmits on its own channel, and freshness is stamped on the destination
 side so no clock ever crosses the boundary (REQ-TOPO-010). Declare it exactly like a
 same-core route; the generator derives the crossing from `[bus.*] core`. Worked example:
-[`gw_xcore`](../../examples/gw_xcore).
+`gateway`'s `RemoteSpeed`, on a bus core 1 owns.
 
 A **frame route** may not: a raw PDU does not fit a signal cell, and carrying it whole is
 the [bulk transport](../bulk-transport.md)'s job — generation fails with exactly that
@@ -123,7 +123,7 @@ message. Route the signal, or keep both buses on one core.
   would advance the verification counter twice per frame. Raw frame routes never verify,
   so they fan a protected source out freely while local COM keeps the single verification.
 - A frame route never decodes, so it cannot check E2E on the way through — that is what
-  `gw_srcverify` (a signal route) is for.
+  a signal route from a protected source is for.
 - Routes are CAN machinery. A route touching an eth bus is rejected at generation.
 - On a `kind = "threadx"` target the comm thread forwards by copying the payload, so a route
   runs there only when its source and destination frames have the **same layout**

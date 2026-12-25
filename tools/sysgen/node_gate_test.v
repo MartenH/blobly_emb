@@ -124,7 +124,7 @@ fn test_gateway_makefiles_merge_what_the_gate_merges() {
 			seen++
 		}
 	}
-	assert seen >= 3, 'expected the three gateway examples, found ${seen}'
+	assert seen >= 2, 'expected the gateways of system_fw and system_full, found ${seen}'
 }
 
 // End to end: the sysgen binary — what syscheck shells — refuses a gateway rule only loom2v states.

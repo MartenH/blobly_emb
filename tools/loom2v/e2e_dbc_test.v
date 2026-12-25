@@ -238,8 +238,8 @@ fn p05_secured_lamp(fresh int) fn (string) string {
 	}
 }
 
-// p05_dst_frame puts gw_e2e's DstFrame on Profile 5 with its header at byte `crc`.
-fn p05_dst_frame(crc int) fn (string) string {
+// p05_e2e_speed puts the gateway's E2eSpeed on Profile 5 with its header at byte `crc`.
+fn p05_e2e_speed(crc int) fn (string) string {
 	return fn [crc] (src string) string {
 		return src.replace('e2e  = { data_id = 0x2A, crc_pos = 6, counter_pos = 7 }',
 			'e2e  = { profile = "P05", data_id = 0x2A, crc_pos = ${crc}, counter_pos = ${crc + 2} }')
@@ -262,15 +262,15 @@ fn test_a_profile_5_crc_high_byte_is_not_free_for_secoc() {
 }
 
 // a routed signal may not sit on Profile 5's CRC high byte: the destination producer stamps the
-// two CRC bytes after composing the routed value (examples/gw_e2e, Speed in DstFrame's bytes 1-2)
+// two CRC bytes after composing the routed value (examples/gateway, Speed in E2eSpeed's bytes 1-2)
 fn test_a_routed_signal_on_a_profile_5_crc_is_refused() {
 	same := fn (dbc string) string {
 		return dbc
 	}
-	code, out, _ := example_with_dbc('gw_e2e', 'p05route', p05_dst_frame(0), same)
+	code, out, _ := example_with_dbc('gateway', 'p05route', p05_e2e_speed(0), same)
 	assert code != 0
-	assert out.contains('route: signal "Speed" occupies the E2E CRC bytes of destination frame "DstFrame"'), out
-	code2, out2, glue2 := example_with_dbc('gw_e2e', 'p05routeok', p05_dst_frame(5), same)
+	assert out.contains('route: signal "Speed" occupies the E2E CRC bytes of destination frame "E2eSpeed"'), out
+	code2, out2, glue2 := example_with_dbc('gateway', 'p05routeok', p05_e2e_speed(5), same)
 	assert code2 == 0, out2
 	assert glue2.contains('protect_p05('), glue2
 }
