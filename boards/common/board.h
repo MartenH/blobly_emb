@@ -18,9 +18,10 @@ void board_timebase_init(void);
 /* Monotonic microseconds since board_timebase_init(). */
 uint64_t board_now_us(void);
 
-/* What sits around the board's CAN controller, before blob_can_open(): its clocks and gate, its pads
- * and, where the board has one to drive, the transceiver (each board.c says which: FDCAN1 on the
- * STM32 boards, FlexCAN0 and the TJA1043 on the S32K358). */
+/* What sits around the board's CAN controllers, before blob_can_open(): their clocks and gates, their
+ * pads and, where the board has one to drive, the transceiver (each board.c says which: FDCAN1 on
+ * the STM32 boards, FlexCAN0 and the TJA1043 on the S32K358, whose board.c also opens the gate of a
+ * controller the build runs in loopback). */
 void board_can_clock_pins_init(void);
 
 /* Platform pin-ownership table (docs/io.md "pins are exclusive"): 1 if the board

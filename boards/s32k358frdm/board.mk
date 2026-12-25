@@ -1,7 +1,8 @@
 # boards/s32k358frdm — FRDM-A-S32K358, the CM7_0/CM7_1 lockstep pair at 240 MHz (FXOSC 16 MHz ->
 # PLL PHI0, plan D5), I-cache on, and CM7_2 beside it (below). Bare metal on CM7_0, ThreadX on both;
 # no io backend (board.c drives the two RGB LEDs itself, board_led_set in s32k358frdm.h). CAN is
-# FlexCAN0 on J15 (driver/can/can_flexcan.c, CAN_DEFS below).
+# FlexCAN0 on J15; the driver serves FlexCAN1 and FlexCAN2 too, which the board does not wire
+# (driver/can/can_flexcan.c, board.c CAN_WIRED, CAN_DEFS below).
 #
 # Single-precision FPU: MVFR0 0x10110021 (plan D6), hence fpv5-sp-d16. The register headers are
 # hal_nxp's (BSD-3-Clause, make deps-s32k3, plan D1); core_cm7.h comes from cmsis_core.
@@ -37,7 +38,7 @@ MCU_EXCLUSIVES := 0
 BOARD_DEFS = -DS32K358 -DMCU_EXCLUSIVES=$(MCU_EXCLUSIVES) -DTRACE_CPU_MHZ=240 -DSYSTEM_CLOCK=240000000 -DBOARD_RESET_ENTRY=board_reset_entry \
              -DTRACE_CLOCK_ADDR=0x40274004u -DTRACE_CLOCK_MHZ=16u
 
-# FlexCAN0's timing off its 40 MHz protocol-engine clock (AIPS_PLAT_CLK / 3, board.c, which holds
+# FlexCAN0..2's timing off their 40 MHz protocol-engine clock (AIPS_PLAT_CLK / 3, board.c, which holds
 # this number to the clock it sets): nominal 500 kbit = 16 tq (prescaler 5, 1+6+6+3, 81.25%), data
 # 2 Mbit = 20 tq (prescaler 1, 1+7+8+4, 80%) — the H7 boards' sample points, so the nodes match on
 # one bus. The segments are can_flexcan.c's defaults, written here as the H7 boards write theirs.

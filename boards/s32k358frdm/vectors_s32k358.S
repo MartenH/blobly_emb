@@ -1,9 +1,9 @@
 /* boards/s32k358frdm/vectors_s32k358.S — the ThreadX vector table of the S32K358 (hal_nxp
  * S32K358_COMMON.h): IRQ0..IRQ232 (GMAC0_SIUC), 233 lines. Every slot holds __tx_BadHandler
  * unless a handler is named for the interrupt there, under the CMSIS name (FlexCAN0_1_IRQn ->
- * FlexCAN0_1_IRQHandler): the doorbell between the two cores (board.c) and the FlexCAN0 line
- * its enhanced Rx FIFO interrupts on, whose strong handler is the board's CAN glue's
- * (comm_glue_flexcan.c) and whose weak default boards/common/weak_irq.c's.
+ * FlexCAN0_1_IRQHandler): the doorbell between the two cores (board.c) and, for each of
+ * FlexCAN0..2, the line its enhanced Rx FIFO interrupts on, whose strong handler is the board's CAN
+ * glue's (comm_glue_flexcan.c) and whose weak default boards/common/weak_irq.c's.
  * tools/vectab/vectab_test.v checks the table against the
  * part's IRQn_Type enum: the length, each named slot at its IRQn + 16, and every *_IRQHandler
  * the code defines present at its slot.
@@ -159,10 +159,10 @@ _vectors:
   .word __tx_BadHandler       // IRQ111
   .word __tx_BadHandler       // IRQ112
   .word __tx_BadHandler       // IRQ113
-  .word __tx_BadHandler       // IRQ114
+  .word FlexCAN1_1_IRQHandler // IRQ114
   .word __tx_BadHandler       // IRQ115
   .word __tx_BadHandler       // IRQ116
-  .word __tx_BadHandler       // IRQ117
+  .word FlexCAN2_1_IRQHandler // IRQ117
   .word __tx_BadHandler       // IRQ118
   .word __tx_BadHandler       // IRQ119
   .word __tx_BadHandler       // IRQ120

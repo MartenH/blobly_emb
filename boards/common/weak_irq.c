@@ -21,10 +21,12 @@ __attribute__((weak)) void FDCAN2_IT0_IRQHandler(void) { }
 /* referenced by the H72x table only; unreferenced (and collected) on an H75x image */
 __attribute__((weak)) void FDCAN3_IT0_IRQHandler(void) { }
 
-/* The S32K358's table names the FlexCAN0 line its Rx FIFO interrupts on (IRQ110); its CAN glue
- * (boards/s32k358frdm/comm_glue_flexcan.c) provides the strong handler. Each part's image
- * collects the other family's defaults, which nothing references. */
+/* The S32K358's table names the line each of FlexCAN0..2's Rx FIFO interrupts on (IRQ110, 114,
+ * 117); its CAN glue (boards/s32k358frdm/comm_glue_flexcan.c) provides the strong handlers. Each
+ * part's image collects the other family's defaults, which nothing references. */
 __attribute__((weak)) void FlexCAN0_1_IRQHandler(void) { }
+__attribute__((weak)) void FlexCAN1_1_IRQHandler(void) { }
+__attribute__((weak)) void FlexCAN2_1_IRQHandler(void) { }
 
 /* The simulated board's table (boards/sim_m7/vectors_sim.S) names the UARTs its CAN buses arrive on
  * (IRQ0/2/4); its CAN glue, comm_glue_sim.c, provides the strong handlers. */

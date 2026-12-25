@@ -8,7 +8,7 @@ and what each one has to provide.
 
 Four boards exist today: three STM32H7 boards (`h723`, `h735dk`, `h755zi`) with all
 three layers, and the NXP FRDM-A-S32K358 (`s32k358frdm`), which has them too: FlexCAN
-(`driver/can/can_flexcan.c`), ThreadX on both cores, the NvM journal and the boot manager
+(`driver/can/can_flexcan.c`, FlexCAN0..2), ThreadX on both cores, the NvM journal and the boot manager
 ([s32k358.md](s32k358.md)). A fifth, `sim_m7`, is QEMU: a node's image run on the PC, with a stand-in for
 each driver ([simulated-board.md](simulated-board.md)).
 
