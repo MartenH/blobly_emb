@@ -329,6 +329,14 @@ fn cmd_datagram(level u8) []u8 {
 	return d
 }
 
+// with_session is an event as a sender with session handling writes it.
+fn with_session(event []u8, session u16) []u8 {
+	mut d := event.clone()
+	d[10] = u8(session >> 8)
+	d[11] = u8(session)
+	return d
+}
+
 // drain_echoes collects every BenchEcho level arriving on the peer socket
 // within the window (the app's other event frames stream interleaved and are
 // skipped by id).
@@ -400,6 +408,57 @@ fn test_rx_gate_filter_router() {
 	echoes = drain_echoes(mut c, 1000 * time.millisecond)
 	assert 77 !in echoes, 'level 77 echoed — a non-peer source got through the filter (REQ-NET-017)'
 
+	// ---- a sender that counts its events in the Session ID (vsomeip's default) ----
+	c.write_to(app_addr, with_session(cmd_datagram(43), 1))!
+	echoes = drain_echoes(mut c, 1000 * time.millisecond)
+	assert 43 in echoes, 'an event with a session number was refused (REQ-NET-015)'
+
+	// ---- several events in one datagram, each routed by its own header ----
+	// both rx events, the first of odd length so the second is unaligned: the echo is their sum
+	mut prot := e2e.TxState{}
+	mut packed := with_session(cmd_datagram(20), 2)
+	packed << with_session(safe_cmd_datagram(mut prot, 6), 1)
+	c.write_to(app_addr, packed)!
+	echoes = drain_echoes(mut c, 1000 * time.millisecond)
+	assert 26 in echoes, 'two events in one datagram were not both taken (REQ-NET-015): ${echoes}'
+	// more than a pass takes (16 messages), so the rest waits for the next pass: the last one
+	// still arrives
+	packed = []u8{}
+	for i in 0 .. 40 {
+		packed << cmd_datagram(if i == 39 { u8(44) } else { u8(1) })
+	}
+	c.write_to(app_addr, packed)!
+	echoes = drain_echoes(mut c, 1000 * time.millisecond)
+	assert 44 in echoes, 'the end of a long packed datagram was lost: ${echoes}'
+	// what follows a whole event and is not one is refused without it; an unrouted event is
+	// passed over
+	packed = cmd_datagram(45)
+	packed << [u8(1), 2, 3]
+	c.write_to(app_addr, packed)!
+	echoes = drain_echoes(mut c, 1000 * time.millisecond)
+	assert 45 in echoes, 'an event was lost to the bytes after it: ${echoes}'
+	packed = cmd_datagram(9)
+	packed[3] = 0x99 // an event id the config does not route
+	packed << cmd_datagram(46)
+	c.write_to(app_addr, packed)!
+	echoes = drain_echoes(mut c, 1000 * time.millisecond)
+	assert 46 in echoes && 9 !in echoes, 'an event was lost to the unrouted one before it: ${echoes}'
+	// the longest datagram is read to its last message, a longer one not at all
+	filler_len := someip.max_datagram - cmd_datagram(0).len
+	packed = []u8{len: filler_len}
+	someip.encode(someip.notification(service, u16(0x8099), iface_ver, filler_len - someip.header_len),
+		unsafe { &packed[0] })
+	packed << cmd_datagram(48)
+	assert packed.len == someip.max_datagram
+	c.write_to(app_addr, packed)!
+	echoes = drain_echoes(mut c, 1000 * time.millisecond)
+	assert 48 in echoes, 'the last event of a full datagram was lost: ${echoes}'
+	mut over := cmd_datagram(47)
+	over << []u8{len: someip.max_datagram + 1 - over.len}
+	c.write_to(app_addr, over)!
+	echoes = drain_echoes(mut c, 500 * time.millisecond)
+	assert 47 !in echoes, 'a datagram past the buffer was read (REQ-NET-015)'
+
 	// ---- envelope gate + router: a malformed flood, then a good frame ----
 	// each refused for a different reason; the app must neither fault nor
 	// wedge, and must still serve the good frame that follows
@@ -437,7 +496,6 @@ fn test_rx_gate_filter_router() {
 	// ---- E2E-protected rx (BenchCmdSafe): checked BEFORE unpack ----
 	// the echo sums both rx levels; the plain level rests at 55 here, so the
 	// protected legs live in a disjoint range (echo = 55 + safe level)
-	mut prot := e2e.TxState{}
 	// a properly protected frame is accepted end to end
 	c.write_to(app_addr, safe_cmd_datagram(mut prot, 100))!
 	echoes = drain_echoes(mut c, 2000 * time.millisecond)

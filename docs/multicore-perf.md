@@ -185,6 +185,9 @@ hold them, measured with `-fstack-usage`:
 | the comm thread | 8 bytes for each signal it sends (the last time) | 4, 8 or 16 KB by its modules, plus that past 64 signals |
 | the eth thread | about 240 bytes for each event (its `com.TxState` and two 64-byte payloads) | by the events; 5.25 KB with `telem`'s five |
 
+A node that receives over Ethernet also holds the datagram it is reading, `someip.max_datagram` =
+1472 bytes, once and outside the eth thread's stack.
+
 An FB thread pays for its largest handler only, since handlers run one after another. So a thousand
 signals read by one handler cost it 16 KB of stack, and read by twenty handlers of fifty, under 1 KB.
 

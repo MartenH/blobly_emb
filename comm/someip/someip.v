@@ -25,6 +25,11 @@ pub const max_payload = com.max_pdu // one event = one PDU: the shared 64-byte b
 // response rides one datagram (~1.4 KB available), never segmentation.
 pub const max_rpc = 1024
 
+// max_datagram bounds what is RECEIVED: the largest UDP payload one unfragmented Ethernet frame
+// carries (1500 less 20 IP and 8 UDP). Longer than one message on purpose — a sender may pack
+// several into a datagram (Walk below), and a packed one is as long as its sender made it.
+pub const max_datagram = 1472
+
 pub const proto_ver = u8(0x01)
 pub const event_bit = u16(0x8000) // bit 15 of the method/event id: set = event
 
@@ -57,7 +62,7 @@ pub mut:
 	method  u16 // method/event id; bit 15 set = event/notification
 	length  u32 // 8 + payload bytes (everything after the Length field)
 	client  u16 // Request ID high half; 0 on notifications
-	session u16 // Request ID low half; 0 on notifications
+	session u16 // Request ID low half; 0 on the notifications we send, any value on a received one
 	proto   u8
 	iface   u8
 	mtype   u8
@@ -107,8 +112,50 @@ pub fn decode(data &u8, data_len int) (Header, bool) {
 	return h, true
 }
 
-// notification builds the tx header for an event publication: Request ID zero
-// (strict stacks reject nonzero — the interop point of REQ-NET-014), rc ok.
+// Walk takes the SOME/IP messages of one received datagram in turn: a sender may put several in
+// one, each with its own header, and the Length field is where one ends and the next begins
+// (AUTOSAR PRS_SOMEIP_00535/_00140; at any alignment, _00142). vsomeip packs the events it sends
+// close together by default. The owner keeps the datagram's bytes and the Walk across calls, so
+// a drain bounded in messages leaves the rest of a datagram for its next pass.
+pub struct Walk {
+mut:
+	len int // the datagram's bytes
+	at  int // where its next message begins
+}
+
+// begin starts on a datagram of `len` bytes. An empty one holds no message; the caller counts it.
+pub fn (mut w Walk) begin(len int) {
+	w.len = len
+	w.at = 0
+}
+
+// done: every message of the datagram has been taken, so the next one can be received.
+pub fn (w Walk) done() bool {
+	return w.at >= w.len
+}
+
+// next takes one message: where it begins in `data` (the datagram) and its length, header
+// included. Length 0 = what is left is not a whole message; nothing says where another would
+// begin, so the walk is over and the caller counts one drop.
+pub fn (mut w Walk) next(data &u8) (int, int) {
+	at := w.at
+	left := w.len - at
+	w.at = w.len
+	if left < header_len {
+		return at, 0
+	}
+	length := unsafe { (u32(data[at + 4]) << 24) | (u32(data[at + 5]) << 16) | (u32(data[at + 6]) << 8) | u32(data[at + 7]) }
+	// compared before it is added to: the field is the sender's, up to 2^32 - 1
+	if length < u32(header_len - 8) || length > u32(left - 8) {
+		return at, 0
+	}
+	w.at = at + 8 + int(length)
+	return at, 8 + int(length)
+}
+
+// notification builds the tx header for an event publication: rc ok and Request ID zero — no
+// client, and the session id 0 of a sender that keeps no session count, which every receiver
+// takes (PRS_SOMEIP_00932, _00935).
 pub fn notification(service u16, event u16, iface u8, payload_len int) Header {
 	return Header{
 		service: service
@@ -131,9 +178,9 @@ pub enum Drop {
 	iface   // interface version mismatch
 	mtype   // message type not legal for the phase
 	method  // the id's bit-15 class does not match its role (event set, method clear)
-	fixed   // a fixed field violated: notification Request ID / Return Code
-	// not zero, or a request without a live session id / with rc set
-	length   // Length inconsistent with the datagram
+	fixed   // a fixed field violated: a notification's Client ID or Return Code
+	// not zero, or a request without a live client and session id / with rc set
+	length   // Length inconsistent with the message's bytes
 	oversize // payload exceeds the shared PDU bound
 }
 
@@ -188,8 +235,8 @@ pub fn error_response(req Header, rc u8) Header {
 // correlation id). Whether the method id is actually served is the router's
 // check (unknown method -> rc_unknown_method error response, not a silent
 // drop).
-pub fn check_request(h Header, datagram_len int, service u16, iface u8) Drop {
-	if datagram_len < header_len {
+pub fn check_request(h Header, msg_len int, service u16, iface u8) Drop {
+	if msg_len < header_len {
 		return .short
 	}
 	if h.proto != proto_ver {
@@ -210,10 +257,10 @@ pub fn check_request(h Header, datagram_len int, service u16, iface u8) Drop {
 	if h.client == 0 || h.session == 0 || h.rcode != rc_ok {
 		return .fixed
 	}
-	if h.length != u32(datagram_len - 8) {
+	if h.length != u32(msg_len - 8) {
 		return .length
 	}
-	if datagram_len - header_len > max_payload {
+	if msg_len - header_len > max_payload {
 		return .oversize
 	}
 	return .none
@@ -222,9 +269,12 @@ pub fn check_request(h Header, datagram_len int, service u16, iface u8) Drop {
 // check_event validates an inbound NOTIFICATION envelope against the configured
 // identity (docs/someip.md "On rx") — everything except the UDP source (the
 // glue's check) and payload-vs-route length (the router's, which knows the
-// frame). Order matters for the counters: identity before shape.
-pub fn check_event(h Header, datagram_len int, service u16, iface u8) Drop {
-	if datagram_len < header_len {
+// frame). Order matters for the counters: identity before shape. The Session ID
+// is not looked at: a sender with session handling on counts its events there
+// (PRS_SOMEIP_00933, vsomeip's default), one without sends 0, and a receiver
+// that keeps no session handling ignores it (_00935). Loss is E2E's to report.
+pub fn check_event(h Header, msg_len int, service u16, iface u8) Drop {
+	if msg_len < header_len {
 		return .short
 	}
 	if h.proto != proto_ver {
@@ -242,13 +292,13 @@ pub fn check_event(h Header, datagram_len int, service u16, iface u8) Drop {
 	if (h.method & event_bit) == 0 {
 		return .method
 	}
-	if h.client != 0 || h.session != 0 || h.rcode != rc_ok {
+	if h.client != 0 || h.rcode != rc_ok {
 		return .fixed
 	}
-	if h.length != u32(datagram_len - 8) {
+	if h.length != u32(msg_len - 8) {
 		return .length
 	}
-	if datagram_len - header_len > max_payload {
+	if msg_len - header_len > max_payload {
 		return .oversize
 	}
 	return .none
