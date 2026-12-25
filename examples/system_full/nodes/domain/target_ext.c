@@ -1,15 +1,13 @@
-/* system_full domain (H755 CM7) target extensions: the dual-core handoff (xcore layout, cross-core trace, the
- * bulk pool's HSEM doorbell) and the shell's own target commands (the built-in ps/bmc are
+/* system_full domain (H755 CM7) target extensions: the dual-core handoff (xcore layout, cross-core
+ * trace) and the shell's own target commands (the built-in ps/bmc are
  * boards/common/shell_glue.c).
  *
  * The generic glue every generated image links — the IOC pool, the load cells and the
  * comm-thread wake semaphore — is boards/common/comm_glue.c, and the FDCAN Rx ISR the board's
- * CAN glue (boards/common/comm_glue_fdcan.c), both listed by gen/loom_build.mk (LOOM_GLUE_SRCS). This file adds only what is this image's own, and
- * defines nothing that one does: its one extra wake source arms in comm_wake_sources_arm and
- * wakes the service that reads the pool.
+ * CAN glue (boards/common/comm_glue_fdcan.c), both listed by gen/loom_build.mk (LOOM_GLUE_SRCS). This file adds only what is
+ * this image's own.
  */
 #include "tx_api.h"
-#include <stm32h7xx.h>
 #include <stddef.h>
 #include "ioc.h"
 #include "board.h" /* board_now_us for the cm4 rate window */
@@ -65,17 +63,9 @@ int shell_bulkperf(unsigned char *out, int cap) {
 
 /* xcore_clocks_ready — the boot handshake's CM7 half: called once after board_clock_init, it
  * releases the parked CM4 (its SysTick assumes the final 200 MHz HCLK). The layout request and
- * the load slots are the shared owner half's (boards/common/xcore_owner.c); what is this board's
- * is the doorbell's clock. */
+ * the load slots are the shared owner half's (boards/common/xcore_owner.c). */
 void xcore_clocks_ready(void) {
     xcore_layout_request();
-    /* Clock HSEM before releasing the CM4: the cross-core bulk doorbell (IRQ125) rides it, and
-     * the CM4 rings it the moment it starts publishing. Enabling the peripheral clock here — from
-     * the CM7's RCC, which clocks it chip-wide (there is no separate C2 enable on this part) —
-     * guarantees it is live before the satellite ever touches an HSEM register. CM7-side C1IER +
-     * NVIC arming happens later in comm_rx_irq_enable; rings before that just don't wake anyone. */
-    RCC->AHB4ENR |= RCC_AHB4ENR_HSEMEN;
-    (void)RCC->AHB4ENR;
     /* Clear a retained bulkperf burst request: if the CM7 reset while a burst was in flight,
      * the CM4 would otherwise stay in its while(*burst) loop forever after this boot (no FB, no
      * paced producer). SRAM4 is retained, so clear it before releasing the CM4 (codex #235 r3). */
@@ -86,43 +76,6 @@ void xcore_clocks_ready(void) {
 
 #include "xioc.h"
 #include "xcore_gen.h" /* generated: the cross-core slot contract (gen/xcore_gen.h) */
-
-/* The exec-change trace hooks (trace_hooks.c), bracketing the doorbell ISR as comm_glue_fdcan.c
- * brackets the FDCAN Rx one — guarded the same way. */
-extern void _tx_execution_isr_enter(void);
-extern void _tx_execution_isr_exit(void);
-extern void service_wake(int cell); /* boards/common/service.c */
-#define MODEL_DETAIL_CELL 0 /* a service's cell is its place among ecu.toml's [[service]]s */
-
-/* IRQ125 = HSEM1: the cross-core bulk DOORBELL. The CM4 releases the doorbell semaphore after
- * each bulk publish (m4_glue.c), which raises this interrupt on the CM7, so the service that reads
- * the pool runs at once and not at its next look (every 100 ms, docs/service-threads.md "Waking").
- * Same tiny-ISR shape as the FDCAN Rx one: clear the flag, post the wake semaphore, defer the work. */
-volatile uint32_t g_bulk_doorbell_irqs = 0u; /* SWD-observable: proves the cross-core IRQ fires */
-void HSEM1_IRQHandler(void)
-{
-#ifdef TRACE_SWITCHES
-    _tx_execution_isr_enter();
-#endif
-    HSEM->C1ICR = 1u << XCORE_BULK_DOORBELL_SEM;  /* clear THIS core's pending flag for the semaphore */
-    g_bulk_doorbell_irqs++;
-    service_wake(MODEL_DETAIL_CELL);
-#ifdef TRACE_SWITCHES
-    _tx_execution_isr_exit();
-#endif
-}
-
-/* comm_glue.c calls this once, from the comm thread; the service's semaphore is there before any
- * thread runs. Enable CM7 notification on the doorbell semaphore and route
- * IRQ125 at the comm priority (single trace level — never nests SysTick/the Rx ISR). The HSEM
- * clock is already on (enabled in xcore_clocks_ready, before the CM4 was released). */
-void comm_wake_sources_arm(void)
-{
-    HSEM->C1IER = 1u << XCORE_BULK_DOORBELL_SEM;
-    NVIC_SetPriority(HSEM1_IRQn, 4u);
-    NVIC_ClearPendingIRQ(HSEM1_IRQn); /* pristine start: drop any ring latched before arming */
-    NVIC_EnableIRQ(HSEM1_IRQn);
-}
 
 /* --- [nvm]: the journal's sectors are the board's (boards/h755zi/bootmap.h NVM_*), linked
  * by the generator with the board's flash driver (boards/common/nvm_map.c, BOARD_FLASH). */

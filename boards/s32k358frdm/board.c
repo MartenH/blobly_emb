@@ -614,62 +614,7 @@ void board_led_set(int led, int rgb) {
  * Before the start, CM7_0 opens what CM7_2 uses and may not open itself (SIUL2's gate, for its
  * LED): CM7_2 never writes MC_ME (prtn1_gate). A functional reset stops CM7_2 again, so every boot
  * of CM7_0 starts it. Found running already, it is not started a second time and that is reported
- * (CORE2_FAULT_RUNNING); CM7_0's boot has by then restarted the time base under it.
- *
- * THE DOORBELL. MSCM's interrupt router raises core-to-core interrupt 0 on processor n when
- * IRCPnIGR0.INT_EN is written, and IRCPnISR0 says which processors raised it, a bit each, write 1
- * to clear ([HAL] S32K358_MSCM.h:113-136, :602-624). It arrives as NVIC interrupt 0 (INT0_IRQn),
- * whose slot in the bare table is INT0_IRQHandler below (s32k358frdm.h BOARD_BARE_IRQS). A ring
- * while the last one is still pending is one interrupt, as with any pending bit: the rings a core
- * takes match the rings sent to it only when the sender waits for each to be taken. */
-#define MSCM_CP_OWNER 0u /* CM7_0 */
-#define MSCM_CP_SAT 2u   /* CM7_2 */
-#ifdef BOARD_SATELLITE
-#define MSCM_CP_SELF MSCM_CP_SAT
-#define MSCM_CP_PEER MSCM_CP_OWNER
-#else
-#define MSCM_CP_SELF MSCM_CP_OWNER
-#define MSCM_CP_PEER MSCM_CP_SAT
-#endif
-_Static_assert(offsetof(MSCM_Type, IRCP1ISR0) - offsetof(MSCM_Type, IRCP0ISR0) == 8u * sizeof(uint32_t), "IRCPn stride");
-
-volatile uint32_t g_doorbell_rung;
-volatile uint32_t g_doorbell_taken;
-
-/* processor cp's interrupt-0 status and generation registers */
-static volatile uint32_t *ircp_isr0(uint32_t cp) {
-	return &IP_MSCM->IRCP0ISR0 + cp * 8u;
-}
-
-static volatile uint32_t *ircp_igr0(uint32_t cp) {
-	return (volatile uint32_t *)&IP_MSCM->IRCP0IGR0 + cp * 8u;
-}
-
-/* An entry that finds no source raised is not a ring and is not counted: the write that clears
- * the request can reach the NVIC after the handler has returned, which enters it once more. */
-void INT0_IRQHandler(void) {
-	volatile uint32_t *isr = ircp_isr0(MSCM_CP_SELF);
-	uint32_t src = *isr;
-	if (src == 0u) return;
-	*isr = src;
-	g_doorbell_taken++;
-}
-
-/* board_doorbell_init (s32k358frdm.h): a ring left from before this boot dropped, the interrupt
- * enabled, and PRIMASK cleared, which reset.S left set: the doorbell is a bare image's one
- * interrupt. */
-void board_doorbell_init(void) {
-	volatile uint32_t *isr = ircp_isr0(MSCM_CP_SELF);
-	*isr = *isr;
-	NVIC_ClearPendingIRQ(INT0_IRQn);
-	NVIC_EnableIRQ(INT0_IRQn);
-	__asm__ volatile("cpsie i" ::: "memory");
-}
-
-void board_doorbell_ring(void) {
-	g_doorbell_rung++;
-	*ircp_igr0(MSCM_CP_PEER) = MSCM_IRCP0IGR0_INT_EN_MASK;
-}
+ * (CORE2_FAULT_RUNNING); CM7_0's boot has by then restarted the time base under it. */
 
 #ifndef BOARD_SATELLITE
 /* Which step of board_core2_start() did not complete. */

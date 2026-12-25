@@ -168,11 +168,11 @@ words become separate regions, which means splitting `bulk.h`'s index arrays by 
   or gave back one, or another came during it. A consumer that leaves a buffer waiting on purpose is not run again
   for that same buffer until `wait_ms` passes. Platform code at the other end wakes the service through
   the generated `bulk_<pool>_publish` / `_release`.
-- **Between two cores no wake is generated yet.** The waiting service looks at its pool at least every
-  100 ms, so it sees a block from the other core within 100 ms, or within `wait_ms` if that is less. A
-  board whose doorbell interrupt calls `service_wake(<cell>)` from its `target_ext.c` cuts that to the
-  interrupt's own delay, as `domain`'s does. The wake carries no data, so either is correct, but the
-  pool must hold what comes in the meantime.
+- **Between two cores the other core rings.** On ThreadX the satellite interrupts the owner when it has
+  moved a buffer of a pool they share, and that wakes the service at the owner's end
+  ([xcore.md](xcore.md) "The doorbell"). The waiting service still looks at its pool at least every
+  100 ms, which is all there is on a board without such an interrupt: there it sees a block within
+  100 ms, or within `wait_ms` if that is less, and the pool must hold what comes in the meantime.
 
 ## Its signals and its load
 

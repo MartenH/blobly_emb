@@ -25,9 +25,14 @@
 # The point id and name come from gen/trace-manifest.csv, never hard-coded: the ids
 # continue the global handler numbering, so a new handler shifts them.
 #
+# Then the lifecycle across both cores (step 6), the service on the CM4's blocks (step 7,
+# model_detail_bench.py) and the analog input and a PWM output on the chip's registers (step 8,
+# io_regs_bench.sh: REQ-IO-018 and REQ-IO-021).
+#
 # The recorder captures from reset (trace_hooks.c: g_capturing = 1), so no arm command —
 # and therefore no CAN adapter — is needed to observe records. Reads are `st-flash read`
-# of RAM, the same technique the bench serial map documents for g_cpu_mhz.
+# of RAM, the same technique the bench serial map documents for g_cpu_mhz. Step 7 needs
+# gdb-multiarch besides, step 8 OpenOCD.
 #
 # Exit: 0 = pass, 1 = a check FAILED (regression) or the tooling is missing
 # (infrastructure), 2 = SKIP (no board, or --flash without BLOB_H755_SERIAL).
@@ -378,6 +383,11 @@ else
   echo "  (the reset halves of the lifecycle and ModelDetail checks run with --flash only)"
 fi
 
-[ "$rc" = 0 ] && echo "PASS: REQ-IO-025 — per-point io records observable on silicon; REQ-ECU-016/017 — the lifecycle across both cores; ModelDetail — a service on the CM4's blocks" \
+# --- 8. the analog input and a PWM output, on the chip's registers ---------------------
+# Last, since it halts the CM7 between its readings.
+echo "  Pot and FanDuty (io_regs_bench.sh):"
+./io_regs_bench.sh "$SERIAL" || rc=1
+
+[ "$rc" = 0 ] && echo "PASS: REQ-IO-025 — per-point io records observable on silicon; REQ-ECU-016/017 — the lifecycle across both cores; ModelDetail — a service on the CM4's blocks; REQ-IO-018/021 — the ADC and the PWM on their registers" \
   || echo "FAILED"
 exit $rc

@@ -185,8 +185,8 @@ addresses.
 ## Multicore (AMP) & the xcore region
 
 More than one core means **AMP** — an independent kernel per core, coordinated through that one
-shared, uncached region for *data/state* plus an **HSEM** doorbell for *wake* (a bulk publish
-releases semaphore 0 → owner IRQ125, so the consumer needn't poll). That region and its protocols
+shared, uncached region for *data/state* plus a **doorbell** for *wake* (a bulk publish on
+the satellite interrupts the owner, so the consumer needn't poll). That region and its protocols
 are the **xcore** layer;
 [xcore.md](xcore.md) is its full design (the SRAM4 map, the handshakes, the primitives). The
 essentials:
@@ -209,7 +209,7 @@ before any kernel:
    owns a satellite, its first act is the owner-written window (retracted, every channel
    initialised, its ack committed — [xcore.md](xcore.md), handshake #3); then the IOC cells, the
    NvM mount and every restore, a parameter published down its channel among them; and its last
-   act is `xcore_clocks_ready`: it enables the inter-core HSEM and writes the clocks-ready marker,
+   act is `xcore_clocks_ready`: it writes the clocks-ready marker,
    **releasing** the parked satellites, so a satellite FB's first dispatch reads the restored value
    as an owner FB's does. Then `tx_kernel_enter`.
 2. Each **satellite** auto-boots from its own bank and parks in `xcore_wait_clocks()` until that

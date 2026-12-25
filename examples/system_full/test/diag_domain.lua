@@ -72,6 +72,18 @@ test("domain: a live DID answers what the node transmits", function()
   end
 end)
 
+-- Pot, the analog input on PA3: PowertrainCtrl hands its count on as PotLevel, which nothing sends.
+-- With nothing wired it is any 12-bit count: this checks the DID, nodes/domain/io_regs_bench.sh the
+-- ADC behind it.
+test("domain: a live DID answers the analog input", function()
+  local v = diag():read_did(0xF1A3)
+  check.equal(#v, 4)
+  local b = { string.byte(v, 1, 4) }
+  local n = ((b[1] * 256 + b[2]) * 256 + b[3]) * 256 + b[4]
+  log(string.format("Pot: %d", n))
+  check.between(n, 0, 4095, "a 12-bit count")
+end)
+
 test("domain: a RAM DID written reads back", function()
   local d = diag()
   d:write_did(0x0100, "\x12\x34\x56\x78")

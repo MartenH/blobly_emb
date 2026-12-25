@@ -20,8 +20,8 @@ Records captured into the ring are 8 bytes in one wire format, from two sources:
 - **ISRs** — *not* automatic for every interrupt. The port gives you the SysTick, but an
   application ISR is captured only if it **brackets itself** in `_tx_execution_isr_enter/exit` —
   which the CAN Rx handlers in a board's CAN glue (`boards/common/comm_glue_fdcan.c`,
-  `boards/s32k358frdm/comm_glue_flexcan.c`) and the HSEM doorbell in the H755 nodes'
-  `target_ext.c` do. A new ISR wired straight into the
+  `boards/s32k358frdm/comm_glue_flexcan.c`) and the doorbell between two cores
+  (a board's `doorbell.c`) do. A new ISR wired straight into the
   vector table without those calls (or a wrapper that adds them) will **not** appear in the trace.
 - **FB dispatch** — the Loom's own hook. The generated run loop calls `sched.run_profiled(clock)`
   and sets `trace_fb_hook_<thread>`, so each due handler is bracketed (`t0`, `dt`) and pushed as a

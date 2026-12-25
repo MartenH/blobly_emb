@@ -244,10 +244,8 @@ static inline uint32_t xcore_ow_ack(uint32_t v) {
  * xcore_sat.c (board.mk BOARD_XCORE_OWNER / BOARD_XCORE_SAT) */
 #include "xcore_api.h"
 
-/* HSEM semaphore for the cross-core bulk doorbell: the CM4 releases it after each publish to
- * raise IRQ125 (HSEM1) on the CM7, whose ISR wakes what drains the pool there. ONE source
- * for both sides (m4_glue.c rings it, target_ext.c enables/clears/handles it) so they can't drift. */
-#define XCORE_BULK_DOORBELL_SEM 0u
+/* the HSEM semaphore whose release is the doorbell between the cores (doorbell.c) */
+#define XCORE_DOORBELL_SEM 0u
 
 /* Bench-only control cell (NOT part of the transport): the CM7 sets it to 1 to ask the CM4
  * producer to BURST — block after block, unpaced by the M4 service loop — so bulkperf can measure

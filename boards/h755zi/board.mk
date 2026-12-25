@@ -71,3 +71,6 @@ BOARD_LD_SAT_THREADX  = $(BOARD_DIR)/cm4_threadx.ld
 # links BOARD_XCORE_OWNER, the satellite image BOARD_XCORE_SAT
 BOARD_XCORE_OWNER     = $(BOARD_COMMON)/xcore_owner.c
 BOARD_XCORE_SAT       = $(BOARD_COMMON)/xcore_sat.c
+# the interrupt one core raises on the other (xcore_api.h). A two-core board without one leaves it
+# out, and the images get doorbell_none.c.
+BOARD_DOORBELL        = $(BOARD_DIR)/doorbell.c

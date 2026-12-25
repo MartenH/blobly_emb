@@ -359,11 +359,13 @@ whether the board serves it (board.c opens it, `blob_can_open()` refuses a close
 the node by the generated `gen/ioc_cells.h` (so an owner image needs `-Igen`): no fixed pool, and
 nothing rounded to a cache line, since one core's threads share its cache (docs/multicore-perf.md
 "What a signal costs in RAM"). A node's own C (shell commands, the H755's
-satellite release and bulk doorbell) is its `target_ext.c` and redefines nothing of it
+satellite release) is its `target_ext.c` and redefines nothing of it
 (`threadx_makefiles_test.v`, #359).
 The two halves of a two-core board's shared window are on the same list — `$(BOARD_XCORE_OWNER)` /
 `$(BOARD_XCORE_SAT)` (`boards/common/xcore_owner.c`, `xcore_sat.c`: one implementation over each
-board's `xcore.h`, declared in `boards/common/xcore_api.h`), picked by the symbols the
+board's `xcore.h`, declared in `boards/common/xcore_api.h`), and the doorbell a satellite rings when
+it moved a buffer of a shared pool, `$(BOARD_DOORBELL)`, one file per board, else
+`boards/common/doorbell_none.c` (docs/xcore.md "The doorbell") — each picked by the symbols the
 generated code declares — so a satellite Makefile lists `$(LOOM_GLUE_SRCS)` too and remakes
 `gen/loom_build.mk` from the owner's gen (docs/multi-image.md "Owner → satellite signals").
 The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`;
@@ -512,15 +514,16 @@ Know five things before running it on the bench:
   server, so a run cut short leaves the board in its boot manager with no application (run it
   again, or `make flash`).
 
-The two H755 scripts need no CAN adapter, but they need DIFFERENT SWD tooling, so install both:
+The two H755 scripts need no CAN adapter, but they need more than one SWD tool, so install both:
 
 - **domain** reads the trace ring straight out of RAM with `st-flash read` — the exec-hook recorder
   captures from reset, so there is no arm command to send and no bus involved. Same technique the
   bench serial map uses for `g_cpu_mhz`. Its service on the CM4's blocks is checked by
   `model_detail_bench.py`, which the script runs and which needs `gdb-multiarch` for the ELF's fields.
-- **h755_io_analog** uses **OpenOCD** (`bench_test.sh:95`) to halt the target and read TIM1 / ADC1 /
-  DMA1 registers and the IOC cells. A missing OpenOCD fails that half of `make hwtest` with nothing
-  to do with the board.
+  Its analog input and its 20 kHz PWM are checked last by `io_regs_bench.sh`, with **OpenOCD**.
+- **h755_io_analog** uses **OpenOCD** too, to halt the target and read TIM1 / ADC1 / DMA1 registers
+  and the IOC cells. A missing OpenOCD fails both with nothing to do with the board. It is the
+  example `io_regs_bench.sh` replaces: it goes once that has passed on the board (ROADMAP.md).
 
 The S32K358 needs a third tool: a SEGGER **J-Link** (`JLinkExe`, `JLinkGDBServerCLExe`; V10.10a on
 the bench), never st-flash, and only through `scripts/jlink.sh`. `docs/s32k358.md` has the detail

@@ -32,8 +32,17 @@ core = 0
 # the system signal the TESTER node produces on the compute bus (HostLedFrame 0x127; blobly_net
 # simulates that node — nodes/tester is a declaration only). The mirror of zone_a's BreathLed: there the level comes
 # from this node through the gateway; here it comes from the tester.
+# FanDuty (PE9, TIM1_CH1, 20 kHz) follows the triangle this node sends as LedLevel, and Pot (PA3, the
+# Nucleo's A0) is an analog input: bench_test.sh reads both on the chip's registers with nothing
+# wired (io_regs_bench.sh, REQ-IO-018 and REQ-IO-021). PowertrainCtrl hands the count on as PotLevel,
+# which a tester reads as live DID 0xF1A3: PA3 to 3V3 reads about 4095, to GND about 0, open it moves.
 [io]
 core = 0
+
+  [[io.adc]]
+  name      = "Pot"
+  pin       = "PA3"
+  period_ms = 10
 
   [[io.pwm]]
   name      = "HostLed"
@@ -42,10 +51,31 @@ core = 0
   freq_hz   = 1000
   init      = 0
 
+  [[io.pwm]]
+  name      = "FanDuty"
+  pin       = "PE9"
+  period_ms = 10
+  freq_hz   = 20000
+  init      = 0
+
 [[signal]]
 name = "HostLed"
 fields = { duty = "u32" }
 to   = "io"
+
+[[signal]]
+name = "FanDuty"
+fields = { duty = "u32" }
+to   = "io"
+
+[[signal]]
+name = "Pot"
+fields = { count = "u32" }
+from = "io"
+
+[[signal]]
+name   = "PotLevel"
+fields = { count = "u32" }
 
 # NmDemand: whether domain requests compute — 1 while PowertrainCtrl says the mode frame needs it. The
 # node's NM reads it (system.toml `nm_demand`) in place of a request from boot.
@@ -95,8 +125,8 @@ thread = "fast"
   [[fb.handler]]
   name      = "on_50ms"
   period_ms = 50
-  reads     = ["SteeringAngle", "TorqueEstimate", "DriveMode", "HostLedLevel", "RemoteRequest", "PowerMode"]
-  writes    = ["VehicleSpeed", "HeadlightCmd", "LedLevel", "HostLed", "DriveMode", "PtState", "NmDemand"] # trailing comment terminates nested block (vlang/v#27684)
+  reads     = ["SteeringAngle", "TorqueEstimate", "DriveMode", "HostLedLevel", "RemoteRequest", "PowerMode", "Pot"]
+  writes    = ["VehicleSpeed", "HeadlightCmd", "LedLevel", "HostLed", "FanDuty", "PotLevel", "DriveMode", "PtState", "NmDemand"] # trailing comment terminates nested block (vlang/v#27684)
 
 [target]
 kind    = "threadx"
@@ -187,6 +217,11 @@ control = { parameters = ["reset_to_default", "freeze_current_state", "short_ter
 id     = 0xF1A1
 signal = "LedLevel"
 
+# live: the analog input on PA3, 0..4095, as PowertrainCtrl last read it
+[[did]]
+id     = 0xF1A3
+signal = "PotLevel"
+
 # where the run before this one crashed, 28 bytes, all zero when it did not (docs/lifecycle.md)
 [[did]]
 id    = 0x0121
@@ -241,7 +276,7 @@ min_years      = 10
 # blocks into a pool in the H755 shared window: its platform code (nodes/domain_m4/m4_glue.c) fills
 # one nearly every millisecond. On the CM7 a service takes them: ModelDetail (app/model_detail.v)
 # checks each block on a thread of its own, below every FB, however long a run of it takes
-# (docs/service-threads.md). The doorbell interrupt in target_ext.c wakes it. 32 buffers hold what
+# (docs/service-threads.md). The CM4's doorbell wakes it (docs/xcore.md). 32 buffers hold what
 # arrives while the FBs above it keep the core.
 [[bulk]]
 name     = "model"

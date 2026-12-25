@@ -277,6 +277,40 @@ fn test_platform_code_passes_blocks_to_a_service() {
 	assert !glue.contains('fn bulk_wake(')
 }
 
+// the partition at the other end is another image: its core rings when it moved a buffer, and the
+// ring wakes whatever holds an end here
+fn test_the_other_cores_doorbell_wakes_the_service() {
+	mut edits := sg_pool_edits.clone()
+	edits['producer = "pack"'] = 'producer = "sat"'
+	sat := '
+[[partition]]
+name  = "sat"
+core  = 1
+image = "../sat"
+
+  [[partition.thread]]
+  name     = "sat_main"
+  priority = 11
+'
+	code, output, glue, _ := sg_generate_with('pool_doorbell', edits, sg_pool + sat)
+	assert code == 0, output
+	rung := glue.all_after('fn xcore_doorbell_rung() {').all_before('\n}\n')
+	assert rung == '\n\tC.service_wake(1) // Sender', rung
+	assert glue.contains("@[export: 'xcore_doorbell_rung']")
+	// it can be rung before the satellite runs, and interrupts once the wake cells are there
+	boot := sg_body(glue, 'boot')
+	assert boot.index('C.xcore_doorbell_open()') or { 99999 } < boot.index('C.xcore_clocks_ready()') or { -1 }
+	define := glue.all_after('fn tx_application_define(').all_before('\n}\n')
+	assert define.index('C.service_init(') or { 99999 } < define.index('C.xcore_doorbell_arm()') or { -1 }, define
+}
+
+// a pool within one image needs none
+fn test_a_pool_within_the_image_has_no_doorbell() {
+	code, output, glue, _ := sg_generate_with('pool_no_doorbell', sg_pool_edits, sg_pool)
+	assert code == 0, output
+	assert !glue.contains('doorbell')
+}
+
 // platform code that takes: a release wakes the producing service, and so does a take that gave a
 // buffer back itself because its length was wrong
 fn test_a_service_passes_blocks_to_platform_code() {

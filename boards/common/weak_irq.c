@@ -34,11 +34,11 @@ __attribute__((weak)) void UARTRX0_IRQHandler(void) { }
 __attribute__((weak)) void UARTRX1_IRQHandler(void) { }
 __attribute__((weak)) void UARTRX2_IRQHandler(void) { }
 
-/* IRQ125 = HSEM1 (CM7 cross-core doorbell). The image whose comm thread consumes a cross-core
- * [[bulk]] pool provides the strong HSEM1_IRQHandler (posts the comm wake semaphore); every
- * other image (incl. the CM4 satellite, which never enables this NVIC line) gets this weak stub
- * so the shared vector's symbol resolves. Separate object, same reason as above. */
+/* The doorbells of the two-core boards: the H755's IRQ125 and the S32K358's IRQ0. The owner image
+ * of a node whose cores share a pool links the board's doorbell.c with the strong handler; in every
+ * other image, a satellite's included, the line is never enabled. */
 __attribute__((weak)) void HSEM1_IRQHandler(void) { }
+__attribute__((weak)) void INT0_IRQHandler(void) { }
 
 /* IRQ55 = TIM7 on the H72x/H73x table: the [display] CPU profiler's sampler (boards/h735dk/cpuprof.c).
  * Never enabled in an image without it, so the default is never entered. */
@@ -63,9 +63,3 @@ __attribute__((weak)) int core_thread_bp(void *tcb) { (void)tcb; return -1; }
 __attribute__((weak)) void xcore_busy_pub(int core, int bp) { (void)core; (void)bp; }
 __attribute__((weak)) int xcore_busy_get(int core) { (void)core; return -1; }
 __attribute__((weak)) void xcore_busy_watch(void) { }
-
-/* A node's extra comm-thread wake sources (the H755 cross-core bulk doorbell): comm_glue.c calls
- * this once, after the wake semaphore exists, so the source's ISR can post it (comm_wake). The
- * node's own glue file provides the strong one; every other image arms nothing. Same
- * weak-in-a-separate-object pattern, so the strong definition always wins. */
-__attribute__((weak)) void comm_wake_sources_arm(void) { }

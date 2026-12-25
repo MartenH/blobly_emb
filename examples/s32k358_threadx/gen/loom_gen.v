@@ -131,7 +131,7 @@ fn life_step(now u64) {
 		life_publish()
 	}
 }
-fn C.xcore_clocks_ready() // release the parked satellite: final HCLK + HSEM en + XCORE_CLK_MAGIC (xcore.h)
+fn C.xcore_clocks_ready() // release the satellite: this core's clocks stand (xcore_api.h)
 // [nvm]: the journal storage map + flash driver (boards layer / example glue)
 fn C.nvm_map_a() u32
 fn C.nvm_map_b() u32

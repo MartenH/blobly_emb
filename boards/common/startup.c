@@ -61,15 +61,6 @@ void Reset_Handler(void) {
 #error "startup.c: no VECTOR_IRQS for this part — add it from the IRQn_Type enum of the part's device header"
 #endif
 
-/* A board whose bare images do take an interrupt names it: BOARD_BARE_IRQS(X) in its header, an
- * X(number, handler) per interrupt (boards/s32k358frdm/s32k358frdm.h: the doorbell between its two
- * cores). Those slots hold the handlers, and tools/vectab checks each against the part's header. */
-#ifdef BOARD_BARE_IRQS
-#define BARE_IRQ_DECL(n, handler) void handler(void);
-BOARD_BARE_IRQS(BARE_IRQ_DECL)
-#define BARE_IRQ_SLOT(n, handler) [16 + (n)] = handler,
-#endif
-
 /* The reset slot holds Reset_Handler, or the board's own pre-C entry when its board.mk defines
  * BOARD_RESET_ENTRY=<symbol>. The S32K358's (boards/s32k358frdm/reset.S) initialises the ECC of
  * SRAM and the TCMs with 64-bit stores before anything stores narrower, as RTD's startup does, and
@@ -96,7 +87,4 @@ __attribute__((section(".isr_vector"), used)) void (*const g_pfnVectors[16 + VEC
     Default_Handler,            /* PendSV                     */
     Default_Handler,            /* SysTick                    */
     [16 ... 16 + VECTOR_IRQS - 1] = Default_Handler,
-#ifdef BOARD_BARE_IRQS
-    BOARD_BARE_IRQS(BARE_IRQ_SLOT)
-#endif
 };

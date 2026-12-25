@@ -32,6 +32,10 @@ pub fn (mut fb PowertrainCtrl) on_50ms(inp ports.PowertrainCtrlIn, mut out ports
 	// HostLed: the level blobly_net generates on the compute bus drives THIS board's red LD3
 	// (PB14 PWM) — the host tool reaching a pin, the mirror of LedLevel above.
 	out.host_led.duty = inp.host_led_level.permille
+	// FanDuty: the same triangle on PE9, so the duty moves with nothing sending. PotLevel: the analog
+	// input on PA3, handed on for the tester's live DID 0xF1A3.
+	out.fan_duty.duty = out.led_level.permille
+	out.pot_level.count = inp.pot.count
 	// DriveMode: a persisted calibration — step it slowly so the NvM journal is exercised and
 	// the value survives resets. Restored before this first runs; FB just does "something".
 	mut m := inp.drive_mode.mode

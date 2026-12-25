@@ -2703,7 +2703,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				// boot() calls this to release the parked satellite. Keyed on has_satellite, NOT
 				// xcore_on — a node can own a satellite for [[bulk]]/CpuLoad without any cross-core
 				// SIGNAL (the domain), and then xcore_c_decls (xcore_on-gated) emits nothing (codex #235).
-				glue << 'fn C.xcore_clocks_ready() // release the parked satellite: final HCLK + HSEM en + XCORE_CLK_MAGIC (xcore.h)'
+				glue << 'fn C.xcore_clocks_ready() // release the satellite: this core\'s clocks stand (xcore_api.h)'
+				glue << doorbell_decls(m)
 			}
 			glue << nvm_c_decls(m)
 			glue << keep_c_decls(m)
@@ -3478,6 +3479,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << "@[export: 'tx_application_define']"
 				glue << 'fn tx_application_define(_ voidptr) {'
 				glue << service_target_init(m)
+				glue << doorbell_arm_lines(m)
 				glue << emit_io_target_boot(m, ioc_idx)
 				if multi {
 					for thr in app_threads {
@@ -3541,6 +3543,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << "@[export: 'tx_application_define']"
 				glue << 'fn tx_application_define(_ voidptr) {'
 				glue << service_target_init(m)
+				glue << doorbell_arm_lines(m)
 				glue << emit_io_target_boot(m, ioc_idx)
 				if multi {
 					for thr in app_threads {
@@ -3613,6 +3616,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				// down its channel among them — so its FBs' first dispatch reads it, as the
 				// owner's do (REQ-PLACE-007)
 				glue << bulk_boot_lines(m)
+				glue << doorbell_open_lines(m)
 				glue << '\tC.xcore_clocks_ready()'
 			}
 			glue << '\tC._tx_initialize_kernel_enter()'
@@ -5204,6 +5208,7 @@ fn main() {
 		glue << emit_run_host(m, telem_iface, bus_names, bus_dests, extra_dest_buses, tctx, doc)
 	}
 	glue << bulk_wake_fn(m)
+	glue << doorbell_rung_fn(m)
 	if why := ioc_width_refusal(glue, ioc_one_n) {
 		panic(why)
 	}
@@ -6297,7 +6302,8 @@ fn fault_target_boot(m Model) []string {
 const comm_glue_syms = ['load_pub',
 	'load_pub_slot', 'load_permille', 'load_100ms', 'load_1s', 'load_10s', 'load_overruns',
 	'load_sum_permille', 'load_sum_100ms', 'load_sum_1s', 'load_sum_10s', 'load_sum_overruns',
-	'io_exec_add', 'io_exec_us', 'comm_rx_irq_enable', 'comm_rx_irq_enable_idx', 'comm_rx_wait']
+	'io_exec_add', 'io_exec_us', 'comm_rx_irq_enable', 'comm_rx_irq_enable_idx', 'comm_rx_wait',
+	'comm_wake']
 
 // service_glue_syms: the services' wake and the threads' execution time, boards/common/service.c
 const service_glue_syms = ['service_init', 'service_wake', 'service_wait', 'thread_exec_add',
@@ -6329,6 +6335,8 @@ const xcore_owner_syms = ['xcore_owner_begin', 'xcore_ow_init', 'xcore_owner_com
 const xcore_sat_syms = ['xcore_down_read', 'xcore_busy_pub', 'xcore_sat_boot', 'xcore_life_cmd_read',
 	'xcore_life_ack_init', 'xcore_life_ack_pub', 'xcore_wait_clocks', 'xcore_ioc_init', 'xcore_layout_retract',
 	'xcore_trace_service', 'xcore_load_pub', 'xcore_uq_push', 'xcore_oq_pop']
+// the doorbell between the cores: the board's (board.mk BOARD_DOORBELL), or none
+const doorbell_syms = ['xcore_doorbell_open', 'xcore_doorbell_arm', 'xcore_doorbell_ring']
 const flash_driver_syms = ['bflash_erase', 'bflash_program', 'bflash_read', 'bflash_blank']
 
 // xcore_pair_slots: the satellite pair pool, XCORE_IOC_N in every two-core board's xcore.h (pinned
@@ -6386,6 +6394,9 @@ fn glue_build_lines(glue []string, doip bool) string {
 	}
 	if xcore_sat_syms.any(declared[it]) {
 		srcs << r'$(BOARD_XCORE_SAT)'
+	}
+	if doorbell_syms.any(declared[it]) {
+		srcs << r'$(or $(BOARD_DOORBELL),$(REPO)/boards/common/doorbell_none.c)'
 	}
 	if srcs.len == 0 {
 		return 'LOOM_GLUE_SRCS :=\n'

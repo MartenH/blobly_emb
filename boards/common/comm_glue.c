@@ -17,10 +17,9 @@
  * board's CAN glue, which the board names in its board.mk (BOARD_CAN_GLUE: comm_glue_fdcan.c on
  * the STM32 boards, boards/s32k358frdm/comm_glue_flexcan.c) and loom2v lists beside this file.
  *
- * A node that also needs a shell command, the bootloader hand-off, the dual-core handoff or an
- * extra wake source adds those in its OWN file and links this alongside — it never redefines a
- * symbol here. An extra wake source arms itself in comm_wake_sources_arm (weak no-op in
- * weak_irq.c) and posts through comm_wake.
+ * A node that also needs a shell command, the bootloader hand-off or the dual-core handoff adds
+ * those in its OWN file and links this alongside — it never redefines a symbol here. What else has
+ * work for the comm thread wakes it through comm_wake.
  */
 #include "tx_api.h"
 
@@ -99,23 +98,16 @@ static unsigned char g_comm_sem_made; /* create-once: several comm_rx_irq_enable
 extern void comm_can_rx_arm(int idx);
 extern void comm_can_rx_rearm(void);
 
-/* A node's other wake sources (the H755 cross-core bulk doorbell): armed ONCE, right after
- * the semaphore exists and the first controller is armed, so their ISR can post it (comm_wake).
- * Weak no-op default in weak_irq.c — a separate object, so the strong one always wins. */
-extern void comm_wake_sources_arm(void);
-
 /* Wake the comm thread on a frame received by CAN controller `idx` (0..2). The wake semaphore is
  * created on the first call. The generated comm thread calls this once per bus it owns, after
  * opening each channel. */
 void comm_rx_irq_enable_idx(int idx)
 {
-    unsigned char first = !g_comm_sem_made;
-    if (first) {
+    if (!g_comm_sem_made) {
         tx_semaphore_create(&g_comm_sem, "comm_sem", 0);
         g_comm_sem_made = 1u;
     }
     comm_can_rx_arm(idx);
-    if (first) comm_wake_sources_arm();
 }
 
 /* Single-bus entry: the first controller only. Every leaf node's comm thread calls this. */
