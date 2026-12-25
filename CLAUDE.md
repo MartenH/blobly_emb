@@ -70,7 +70,9 @@ driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boa
         AUTOSAR CanIf (CDD); see docs/porting.md
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
-        and clocks. Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
+        and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
+        directory, its generated C first compared with the board's (docs/simulated-board.md;
+        needs qemu-system-arm; CI's cross job runs it). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
         S32K358: ThreadX on both cores; CM7_0 starts CM7_2, whose images link the same board.c with
         -DBOARD_SATELLITE; the NvM journal in the C40 data flash behind flash_c40.c, which
         refuses every address but data-flash sectors 1..15 and, in the boot manager's image, the

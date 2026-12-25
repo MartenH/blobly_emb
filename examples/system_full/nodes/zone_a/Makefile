@@ -15,7 +15,7 @@ include $(REPO)/boards/$(BOARD)/board.mk
 include $(REPO)/tools/tools.mk
 
 CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
-          $(BOARD_DEFS) -DBOARD_ENTRY=blob_entry $(CAN_DEFS) -DBLOB_IO_STM32 \
+          $(BOARD_DEFS) -DBOARD_ENTRY=blob_entry $(CAN_DEFS) $(IO_DEFS) \
           -I. -Igen $(BOARD_INCS) -I$(REPO)/driver/can -I$(REPO)/driver/io \
           -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
 LDFLAGS = $(MCU) -T $(BOARD_LD_THREADX) -nostartfiles -Wl,--gc-sections \
@@ -107,8 +107,18 @@ flash: $(BUILD)/$(NAME).bin
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
 endif
 
+# this node on the PC (docs/simulated-board.md): its image for the simulated board, in QEMU, checked
+# by sim_test.py. The generated threads must be the board's own, so their C is compared first.
+SIM = build/sim
+sim:
+	$(MAKE) all image
+	$(MAKE) BOARD=sim_m7 BUILD=$(SIM) all image
+	cmp $(BUILD)/app.c $(SIM)/app.c
+	cmp $(BUILD)/boot/boot.c $(SIM)/boot/boot.c
+	./sim_test.py
+
 clean:
 	rm -rf $(BUILD) gen ports sig bin
 
-.PHONY: all gen flash clean
+.PHONY: all gen flash sim clean
 .DELETE_ON_ERROR:
