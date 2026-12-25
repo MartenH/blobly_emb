@@ -269,7 +269,7 @@ fn validate_routines(m Model, doc toml.Doc) map[string]string {
 			}
 			panic('loom2v: ${h}: ${fb} lives in a hand-written satellite (external = true) — its cells would never be emitted (REQ-PLACE-013)')
 		}
-		if (m.part.threads_of[part] or { [''] }).len > 1 {
+		if fb_threads(m, part).len > 1 {
 			panic('loom2v: ${h}: ${fb} is in a multi-thread partition ("${part}") — not generated yet; serve it from an FB in a single-thread partition (REQ-DIAG-087)')
 		}
 		if r.timeout_ms <= u.period_ms + routine_handler_margin_ms {

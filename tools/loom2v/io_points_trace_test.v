@@ -982,18 +982,43 @@ fn test_the_fb_loop_subtracts_the_io_counter() {
 		return
 	}
 	dispatches := dispatches_of(src)
-	assert dispatches.len == 1, 'the emitted loop has ${dispatches.len} profiled dispatches, want exactly 1 — a second services handlers twice: ${dispatches}'
-	assert dispatches[0] == 'sched.run_profiled_excl(trace_clock, io_exec_clock)', 'the FB dispatch is `${dispatches[0]}` — with io points and trace level="all" it must be run_profiled_excl(trace_clock, io_exec_clock), or handler load charges io preemption again'
-	clock_body := io_clock_body(src)
-	assert clock_body == ['return C.io_exec_us()'], 'io_exec_clock\'s body is ${clock_body} — it must be nothing but `return C.io_exec_us()`, because the dispatch subtracts whatever this returns and a guarded or constant return disables the exclusion while every other check stays green'
+	// domain's CM7 partition runs its FBs on one thread and a [[service]] on a second. The service's
+	// clock counts the io thread too, and the FB thread above it (gen_service.v service_excl_fns)
+	for thr, want in {
+		'fast':   'sched.run_profiled_excl(trace_clock, io_exec_clock)'
+		'detail': 'sched.run_profiled_excl(trace_clock, preempt_clock_detail)'
+	} {
+		body := body_of(strip_comments(src), 'fn run_${thr}()')
+		assert body.filter(it.contains('sched.run_profiled')) == [want], 'run_${thr}() must dispatch once, by `${want}`: ${body}'
+	}
+	assert dispatches.len == 2, 'domain emits ${dispatches.len} profiled dispatches, want one in run_fast() and one in run_detail(): ${dispatches}'
+	svc_clock := body_of(strip_comments(src), 'fn preempt_clock_detail(')
+	assert svc_clock.len == 1 && svc_clock[0].contains('C.io_exec_us()'), "the service's clock leaves out the io thread: ${svc_clock}"
+
+	// ONE THREAD: the same node without its service, the shape emit_run_target's other branch emits
+	one_toml := one_thread_variant(tmp)
+	glue_1 := os.join_path(tmp, 'glue_one.v')
+	gen_1 := os.exec([built_tool('loom2v'), one_toml, os.join_path(tmp, 'compute.dbc'),
+		os.join_path(tmp, 'sig_1.v'), os.join_path(tmp, 'ports_1.v'), glue_1, os.join_path(tmp,
+			'manifest_one.csv')])
+	assert gen_1.exit_code == 0, 'loom2v failed on the one-thread variant: ${gen_1.output.trim_space()}'
+	src_1 := os.read_file(glue_1) or {
+		assert false, 'loom2v wrote no glue at ${glue_1}: ${err}'
+		return
+	}
+	assert !src_1.contains('fn run_fast()'), 'the one-thread variant reached the multi-thread emitter'
+	dispatches_1 := dispatches_of(src_1)
+	assert dispatches_1.len == 1, 'the emitted loop has ${dispatches_1.len} profiled dispatches, want exactly 1 — a second services handlers twice: ${dispatches_1}'
+	assert dispatches_1[0] == 'sched.run_profiled_excl(trace_clock, io_exec_clock)', 'the FB dispatch is `${dispatches_1[0]}` — with io points and trace level="all" it must be run_profiled_excl(trace_clock, io_exec_clock), or handler load charges io preemption again'
+	clock_body := io_clock_body(src_1)
+	assert clock_body == ['return C.io_exec_us()'], "io_exec_clock's body is ${clock_body} — it must be nothing but `return C.io_exec_us()`, because the dispatch subtracts whatever this returns and a guarded or constant return disables the exclusion while every other check stays green"
 
 	// THE OTHER BRANCH. emit_run_target dispatches from two places — one for a partition with a
-	// single local thread and one for several — and the config above only ever reaches the first,
-	// because domain's CM7 partition has one thread (`fast`; the second partition is the external
-	// CM4 image). Counting the call literals in gen.v was the previous form of this check, and it
-	// could not tell which branch emits them: flipping the multi-thread branch's io predicate to
-	// false leaves both counts unchanged while every handler on a multi-thread io node charges io
-	// preemption to itself (codex on #280). So lower a second time with a two-thread partition and
+	// single local thread and one for several — and the one-thread variant above only ever
+	// reaches the first, while domain itself has its FBs on one thread beside a service. Counting the
+	// call literals in gen.v was the previous form of this check, and it could not
+	// tell which branch emits them: flipping the multi-thread branch's io predicate to false leaves both counts unchanged while every handler on a multi-thread io node charges io
+	// preemption to itself (codex on #280). So lower again with FBs on two threads and
 	// read the dispatch it actually emits.
 	multi_toml := two_thread_variant(tmp)
 	glue_m := os.join_path(tmp, 'glue_multi.v')
@@ -1062,15 +1087,36 @@ fn io_clock_body(src string) []string {
 	return body_of(strip_comments(src), 'fn io_exec_clock(')
 }
 
-// The lowered domain config plus a SECOND thread in its CM7 partition, written beside it. Derived
+// The lowered domain config without its [[service]]: its thread, its pool and its table cut out, so
+// the CM7 partition is one thread of FBs.
+fn one_thread_variant(tmp string) string {
+	path := os.join_path(tmp, 'gen-domain.toml')
+	mut src := os.read_file(path) or {
+		assert false, 'cannot read the lowered config at ${path}: ${err}'
+		return ''
+	}
+	for block in ['  [[partition.thread]]\n  name     = "detail"\n', '[[bulk]]\nname     = "model"\n',
+		'[[service]]\nname    = "ModelDetail"\n'] {
+		assert src.count(block) == 1, 'the lowered domain config has no single `${block}` to cut out'
+		src = src.all_before(block) + src.all_after(block).all_after('\n\n')
+	}
+	dst := os.join_path(tmp, 'gen-domain-one.toml')
+	os.write_file(dst, src) or {
+		assert false, 'cannot write the one-thread variant to ${dst}: ${err}'
+		return ''
+	}
+	return dst
+}
+
+// The one-thread variant plus a SECOND thread of FBs in its CM7 partition, written beside it. Derived
 // from the real lowering rather than hand-built, so the only difference from the verified config is
 // the thread count — the representativeness the branch check needs is inherited, not invented. The
 // added FB's handler reads and writes nothing: the dispatch shape does not
 // depend on its ports.
 fn two_thread_variant(tmp string) string {
-	path := os.join_path(tmp, 'gen-domain.toml')
+	path := os.join_path(tmp, 'gen-domain-one.toml')
 	src := os.read_file(path) or {
-		assert false, 'cannot read the lowered config at ${path}: ${err}'
+		assert false, 'cannot read the one-thread variant at ${path}: ${err}'
 		return ''
 	}
 	anchor := '  [[partition.thread]]\n  name = "fast"\n'

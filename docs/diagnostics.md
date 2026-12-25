@@ -69,7 +69,7 @@ security level its row names (unlocked by 0x27, or by 0x29 on an authenticating 
 | Fault memory (0x19 / 0x14 / 0x85) | RAM only | stored in the NvM journal; faults may be owned by an FB on a satellite core |
 | Operation cycle | a declared bool signal, or `"power"` | NM (wake to bus sleep), or `"power"` |
 | Parameters (0x2E coding) | — | yes, satellite readers included |
-| Routines (0x31) | run by an FB in any single-thread partition | run by an FB in a single-thread partition on the owner image (not on a satellite core yet, REQ-PLACE-013); not on bare metal |
+| Routines (0x31) | run by an FB in any single-thread partition | run by an FB in a partition with one thread of FBs (services beside it do not count) on the owner image (not on a satellite core yet, REQ-PLACE-013); not on bare metal |
 | DoIP | — | with `[doip]` |
 
 The server is bench-verified on all three `system_full` CAN nodes: domain (H755), the gateway
@@ -528,8 +528,8 @@ timing every 0x10 answer announces (`uds.p2_server_us`, `uds.p2_star_server_us`)
 **Refused at generation** (REQ-DIAG-087), each naming the routine: everything the table above bounds,
 plus no `[isotp]` or a bare-metal target; a request not read by exactly one FB handler, or written by
 any; a result not written by that same handler, written by another or read by any; an FB on a
-satellite core or a hand-written satellite (REQ-PLACE-013), or in a multi-thread partition; a gate
-sharing no session or another level with the 0x31 row, or a table leaving 0x31 out; a
+satellite core or a hand-written satellite (REQ-PLACE-013), or in a partition with several threads of
+FBs; a gate sharing no session or another level with the 0x31 row, or a table leaving 0x31 out; a
 `<name>Request` / `<name>Result` that is another port's name once snake-cased (the port field); a
 request or answer longer than `[isotp] max_message`; more than 4 routines (`uds.max_routines`), or more byte
 cells than the image has (two per routine, eight per image with the fault and checked-signal cells).
@@ -748,7 +748,7 @@ conditions are evaluated on the producer: a fault whose condition is false stops
 
 An FB on a **generated satellite core** owns faults too: its report and control cells cross the
 cores, packed field by field (`tools/loom2v/gen_xfault.v`). Not supported: a fault owned by a
-hand-written satellite or by an FB in a multi-thread partition.
+hand-written satellite or by an FB in a partition with several threads of FBs.
 
 #### Clears and 0x85 reach the producer
 
@@ -951,13 +951,13 @@ param_status = true                         # one byte per parameter: 0 default,
 - live DIDs on a target's inputs (a live DID there reads only what the node transmits, a
   satellite's value, or a node-internal signal one owner thread writes);
 - an operation-cycle signal on a target;
-- faults in a multi-thread partition or a hand-written satellite;
+- faults in a partition with several threads of FBs or a hand-written satellite;
 - parameters on the host bridge, and a coding record behind one DID;
 - an application refusal seam for 0x2F on the host bridge (it accepts every request);
 - a host-side DoIP transport;
 - an incremental flash path: stored writes are synchronous (bounded, no erase at run time);
-- a routine run by an FB on a satellite core, a hand-written satellite or in a multi-thread
-  partition (REQ-PLACE-013); a routine record over 32 bytes; a start record over 19 bytes on a
+- a routine run by an FB on a satellite core, a hand-written satellite or in a partition with
+  several threads of FBs (REQ-PLACE-013); a routine record over 32 bytes; a start record over 19 bytes on a
   `[doip]` node (the push slot);
 - **routines in blobly_net's simulated ECUs**: its system-model reader (`blobly/sysview`) skips
   `[[routine]]`, so a node it simulates from its ecu.toml answers every 0x31 with 0x11, with no
