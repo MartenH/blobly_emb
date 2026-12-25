@@ -123,7 +123,9 @@ fn life_step(now u64) {
 		life_publish()
 	}
 }
-fn C.xcore_clocks_ready() // release the parked satellite: final HCLK + HSEM en + XCORE_CLK_MAGIC (xcore.h)
+fn C.xcore_clocks_ready() // release the satellite: this core's clocks stand (xcore_api.h)
+fn C.xcore_doorbell_open() // the board's doorbell between the cores: it can be rung
+fn C.xcore_doorbell_arm() // a ring interrupts this core
 // [nvm]: the journal storage map + flash driver (boards layer / example glue)
 fn C.nvm_map_a() u32
 fn C.nvm_map_b() u32
@@ -677,6 +679,7 @@ fn comm_thread_entry(_ u32) {
 
 @[export: 'tx_application_define']
 fn tx_application_define(_ voidptr) {
+	C.xcore_doorbell_arm()
 	C._tx_thread_create(&g_load_fast_tcb[0], c'load_fast', load_fast_thread_entry, u32(0),
 		&g_load_fast_stack[0], u32(g_load_fast_stack.len), u32(11), u32(11), u32(0), u32(1))
 	C._tx_thread_create(&g_load_mid_tcb[0], c'load_mid', load_mid_thread_entry, u32(0),
@@ -795,8 +798,17 @@ pub fn boot() {
 	}
 	life_publish() // startup, before the release
 	bulk.retract(bulk_xfer_ptr()) // the window outlives a reset
+	C.xcore_doorbell_open()
 	C.xcore_clocks_ready()
 	C._tx_initialize_kernel_enter()
+}
+
+fn C.comm_wake() // the comm thread, which runs the platform's end
+
+// xcore_doorbell_rung: the other core moved a buffer of a pool the two share (interrupt context)
+@[export: 'xcore_doorbell_rung']
+fn xcore_doorbell_rung() {
+	C.comm_wake()
 }
 
 // --- Bulk Transport Pools (docs/bulk-transport.md) ---

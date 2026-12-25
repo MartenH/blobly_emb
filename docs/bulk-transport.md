@@ -8,7 +8,8 @@
 > REQ-BULK-001..003) with host proof cross-thread and cross-process (`tools/bulk`,
 > fork + `MAP_SHARED`). A **cross-core pool is generated** from `[[bulk]]` on a ThreadX target
 > (its placement in the shared window and the calls of each image) and ran on the H755
-> with its HSEM doorbell, both ends platform C. A `[[service]]` owns an end of a pool too, within one
+> with its HSEM doorbell, both ends platform C. The doorbell is generated too, over the interrupt each
+> board has ([xcore.md](xcore.md) "The doorbell"). A `[[service]]` owns an end of a pool too, within one
 > core or across two ([service-threads.md](service-threads.md)); an end that a bus link owns is still
 > design, not code.
 > Companion: [um/move-data.md](um/move-data.md) (what exists today and its limits).
@@ -82,9 +83,9 @@ vrings**.
 Linux+M4 (STM32MP1), Zephyr+M4, TI, and NXP all ship this. **The H755 has no IPCC** — its
 inter-core notification is **HSEM's semaphore-release interrupt** (each core can take an
 interrupt when the other releases a semaphore; ST's own H7 OpenAMP port builds the RPMsg
-doorbell exactly this way). **`xcore.h` uses none of it** — it polls. That is fine for one
-2 KB trace snapshot per dump; it is not fine for a continuous bulk stream, because polling
-either burns cycles or adds latency.
+doorbell exactly this way), and so is ours for a shared pool ([xcore.md](xcore.md) "The
+doorbell"). The rest of `xcore.h` polls. That is fine for one 2 KB trace snapshot per dump; it
+would not be for a continuous bulk stream, because polling either burns cycles or adds latency.
 
 Neighbours in the same space: TI **MessageQ**, NXP **MU + eRPC**, and ST's own OpenAMP
 middleware.
@@ -201,8 +202,8 @@ The convergence is strong enough to just follow it. A generated bulk endpoint wo
    (162 torn reads in 200k, measured 2026-07-12), which is the constraint that shaped the
    whole cross-core design.
 3. **A doorbell** — a mailbox interrupt where the hardware has one (HSEM release-interrupt
-   on the H755; IPCC on parts that have it), falling back to the current poll. This is the
-   piece `xcore.h` is missing entirely.
+   on the H755; IPCC on parts that have it), falling back to a poll. Built: the board's
+   `doorbell.c` ([xcore.md](xcore.md) "The doorbell").
 4. **A loan/publish API** on the producer and peek/release on the consumer, so an FB never
    holds a buffer it allocated. **`loan()` is fallible by contract**: when a slow consumer
    holds all N buffers, it returns an exhaustion value — it never blocks, never faults,
@@ -251,8 +252,8 @@ the glue that today is hand-written per example: the platform opens the socket /
 the ring, creates the thread, and hands the loop its seam. The isolation rule survives
 untouched, because the seam *is* the boundary — same as `main.v` is today.
 
-The cross-core bulk consumer is then just another service thread: it blocks on a ThreadX
-event flag that the doorbell ISR (HSEM release-interrupt on the H755) sets — the same
+The cross-core bulk consumer is then just another service thread: it blocks on its wake cell,
+which the doorbell ISR (HSEM release-interrupt on the H755) sets — the same
 "sleep until data or timeout" shape as the socket case, which is exactly why the two
 belong to one endpoint concept.
 

@@ -202,6 +202,8 @@ so a register a change uses is checked against the manual.
 
 1. `boards/<board>/` — `board.mk`, the startup and clocks, a linker script (and the
    part's interrupt count in `boards/common/startup.c`).
+   A two-core part also states its shared window's halves and, where it can interrupt one core from
+   the other, `BOARD_DOORBELL` ([xcore.md](xcore.md) "The doorbell").
 2. `driver/can/can_<backend>.c` — implement the eight `blob_can_*` functions.
 3. `osal/osal_<backend>.c` — cores, `now_us`, the shared IOC region.
 4. `main.v` — the platform init (HAL/CubeMX or `Can_Init`/`CanIf_Init`) + `gen.run`.

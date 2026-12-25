@@ -20,6 +20,9 @@
 # The same image then gets a SERVICE (docs/service-threads.md) that a queue wakes, and then two services
 # with buffer pools.
 #
+# And the S32K358's two images with a pool CM7_2 fills and a service on CM7_0 empties: no committed
+# image there has one, and its doorbell (boards/s32k358frdm/doorbell.c) is linked nowhere else.
+#
 # Builds a scratch copy of the tracked tree, so the checkout is never touched. Needs the ARM
 # toolchain and `make deps` (third_party/), as the cross job has.
 #
@@ -629,6 +632,7 @@ pub fn (mut s Sender) on_wake(_ ports.SenderIn, mut _ ports.SenderOut, mut io po
 EOF
 make -C "$node" all
 grep -q 'bulk.retract(bulk_xfer_ptr())' "$node/gen/loom_gen.v" || { echo "glue_link_check: the shared pool outlives a reset" >&2; exit 1; }
+grep -q 'C.service_wake(1) // Sender' "$node/gen/loom_gen.v" || { echo "glue_link_check: the other core's doorbell does not wake the pool's service" >&2; exit 1; }
 grep -q 'st.pools_sender.xfer.attach(bulk_xfer_ptr(), u32(4), u32(256), unsafe { nil }, 0)' "$node/gen/loom_gen.v" || { echo "glue_link_check: the shared pool's end was not generated" >&2; exit 1; }
 if grep -q 'xcore_bulk_consume' "$node/gen/loom_gen.v"; then echo "glue_link_check: the comm thread still drains a service's pool" >&2; exit 1; fi
 # the pools' arena in the image: as large as the generator asked for, and on a cache line
@@ -638,3 +642,82 @@ want=$(sed -nE 's/.*-d bulk_lines=([0-9]+).*/\1/p' "$node/gen/loom_build.mk")
 [ $((16#${arena#* })) = $((want * 32)) ] && [ $((16#${arena% *} % 32)) = 0 ] || { echo "glue_link_check: the pools' arena is '$arena', not $want lines of 32 bytes, on 32" >&2; exit 1; }
 "$repo/scripts/check_no_heap.sh" "$node/build/h755_threadx.elf"
 echo "glue_link_check: an image with buffer pools links, and allocates nothing"
+
+# the S32K358: the same shape over its own doorbell
+node="$tmp/examples/s32k358_threadx"
+sat="$tmp/examples/s32k358_cm7_2_app"
+awk '{ print }
+	/^ *name *= "app_main"/ { hit = 1 }
+	hit && /^ *priority/ { print "\n  [[partition.thread]]\n  name     = \"drain\"\n  priority = 14"; hit = 0 }' \
+	"$node/ecu.toml" > "$node/ecu.toml.new"
+mv "$node/ecu.toml.new" "$node/ecu.toml"
+grep -q 'name     = "drain"' "$node/ecu.toml" || { echo "glue_link_check: s32k358_threadx's ecu.toml changed shape" >&2; exit 1; }
+cat >> "$node/ecu.toml" <<'EOF'
+
+[[service]]
+name    = "Drain"
+thread  = "drain"
+wait_ms = 100
+
+[[bulk]]
+name     = "xfer"
+producer = "sat"
+consumer = "drain"
+bufsz    = 256
+nbuf     = 4 # trailing comment terminates the nested block (vlang/v#27684)
+EOF
+cat > "$node/app/drain.v" <<'EOF'
+module app
+
+import ports
+
+pub struct Drain {
+pub mut:
+	n     u32
+	block [256]u8
+}
+
+pub fn (mut s Drain) on_wake(_ ports.DrainIn, mut _ ports.DrainOut, mut io ports.DrainPools) {
+	for io.xfer.take() {
+		io.xfer.read(0, &s.block[0], io.xfer.len())
+		io.xfer.release()
+		s.n++
+	}
+}
+EOF
+cat > "$node/pool_ext.c" <<'EOF'
+#include <stddef.h>
+#include "xcore.h"
+size_t xcore_bulk_base(void) { return (size_t)XCORE_BULK_ADDR; }
+EOF
+cat "$node/pool_ext.c" - > "$sat/pool_ext.c" <<'EOF'
+#include "bulk.h"
+#include "xcore_api.h"
+void xcore_bulk_produce(void) {
+	static int up;
+	bulk_t *p = (bulk_t *)XCORE_BULK_ADDR;
+	if (!up) {
+		bulk_init(p, 4u, 256u);
+		up = 1;
+	}
+	int i = bulk_loan(p, 4u);
+	if (i >= 0) {
+		bulk_publish(p, 4u, (uint32_t)i, 256u);
+		xcore_doorbell_ring();
+	}
+}
+EOF
+for d in "$node" "$sat"; do
+	sed -i '/^BSP *= /s/ = / = pool_ext.c /' "$d/Makefile"
+	grep -q '^BSP *= pool_ext.c' "$d/Makefile" || { echo "glue_link_check: $d/Makefile changed shape" >&2; exit 1; }
+done
+make -C "$node" all
+make -C "$sat" all
+grep -q 'C.service_wake(0) // Drain' "$node/gen/loom_gen.v" || { echo "glue_link_check: the S32K358's doorbell does not wake the pool's service" >&2; exit 1; }
+# the handler in the image is the doorbell's, not the weak stop of weak_irq.c
+[ "$(arm-none-eabi-nm "$node/build/app.elf" | awk '$3 == "INT0_IRQHandler" { print $2 }')" = T ] || { echo "glue_link_check: the S32K358's doorbell interrupt is not in the image" >&2; exit 1; }
+for elf in "$node/build/app.elf" "$sat/build/app.elf"; do
+	"$repo/scripts/check_no_heap.sh" "$elf"
+	"$repo/scripts/check_exclusives.sh" "$elf"
+done
+echo "glue_link_check: an S32K358 whose cores share a pool links, and allocates nothing"

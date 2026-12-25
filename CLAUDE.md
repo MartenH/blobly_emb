@@ -347,11 +347,13 @@ whether the board serves it (board.c opens it, `blob_can_open()` refuses a close
 the node by the generated `gen/ioc_cells.h` (so an owner image needs `-Igen`): no fixed pool, and
 nothing rounded to a cache line, since one core's threads share its cache (docs/multicore-perf.md
 "What a signal costs in RAM"). A node's own C (shell commands, the H755's
-satellite release and bulk doorbell) is its `target_ext.c` and redefines nothing of it
+satellite release) is its `target_ext.c` and redefines nothing of it
 (`threadx_makefiles_test.v`, #359).
 The two halves of a two-core board's shared window are on the same list — `$(BOARD_XCORE_OWNER)` /
 `$(BOARD_XCORE_SAT)` (`boards/common/xcore_owner.c`, `xcore_sat.c`: one implementation over each
-board's `xcore.h`, declared in `boards/common/xcore_api.h`), picked by the symbols the
+board's `xcore.h`, declared in `boards/common/xcore_api.h`), and the doorbell a satellite rings when
+it moved a buffer of a shared pool, `$(BOARD_DOORBELL)`, one file per board, else
+`boards/common/doorbell_none.c` (docs/xcore.md "The doorbell") — each picked by the symbols the
 generated code declares — so a satellite Makefile lists `$(LOOM_GLUE_SRCS)` too and remakes
 `gen/loom_build.mk` from the owner's gen (docs/multi-image.md "Owner → satellite signals").
 The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`;

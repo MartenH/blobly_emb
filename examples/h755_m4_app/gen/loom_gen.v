@@ -198,6 +198,7 @@ pub fn boot() {
 
 // --- Bulk Transport Pools (docs/bulk-transport.md) ---
 fn C.xcore_bulk_base() uint // cross-core bulk region base (board glue; H755 = XCORE_BULK_ADDR)
+fn C.xcore_doorbell_ring() // interrupt the owner, whose end of the pool waits (the board's doorbell)
 
 // --- Bulk pool: xfer (4 x 256 B; m4 -> app; shared window @ base+0x0) ---
 fn bulk_xfer_ptr() &C.bulk_t {
@@ -217,6 +218,7 @@ pub fn bulk_xfer_publish(idx int, len u32) bool {
 		return false
 	}
 	bulk.publish(bulk_xfer_ptr(), u32(4), u32(idx), len)
+	C.xcore_doorbell_ring()
 	return true
 }
 

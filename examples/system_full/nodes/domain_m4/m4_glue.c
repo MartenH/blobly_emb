@@ -3,7 +3,6 @@
  * IOC pool, and the boot handshake. */
 #include <stdint.h>
 #include <stddef.h>
-#include <stm32h7xx.h> /* HSEM registers for the cross-core bulk doorbell (CORE_CM4 build) */
 #include "xcore.h"
 #include "xioc.h"
 #include "bulk.h" /* the portable SPSC pool (boards/common) — cross-core bulk lives in the window */
@@ -68,20 +67,8 @@ static int model_block(bulk_t *p, uint32_t seq) {
 		w[i] = seq + i;
 	}
 	bulk_publish(p, 32u, (uint32_t)idx, 256u);
-
-	/* Order the publication before the doorbell: bulk_publish()'s DMB sits BEFORE its ready-head
-	 * store, and the HSEM release below is a Device write with no implicit ordering against that
-	 * Normal-memory store. Without this barrier the release could raise IRQ125 before the new head
-	 * is visible to the CM7 — the woken service would see an empty ring and wait again. */
-	__asm__ volatile("dmb" ::: "memory");
-
-	/* Ring the cross-core doorbell: a 1-step fast-take then release of HSEM semaphore 0 raises
-	 * IRQ125 on the CM7 (which enabled C1IER for this semaphore), waking the service. Uncontended
-	 * (only this core touches sem 0's lock, and we release it immediately), so the take always
-	 * succeeds; the release value carries our COREID from the lock read-back, so we don't hardcode
-	 * which core we are. */
-	uint32_t rl = HSEM->RLR[XCORE_BULK_DOORBELL_SEM];          /* fast-take: lock for this core */
-	HSEM->R[XCORE_BULK_DOORBELL_SEM] = rl & HSEM_R_COREID_Msk; /* release -> HSEM1 interrupt on the CM7 */
+	/* the CM7's waiting end looks at once (boards/h755zi/doorbell.c) */
+	xcore_doorbell_ring();
 	return 1;
 }
 

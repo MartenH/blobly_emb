@@ -262,6 +262,32 @@ fn test_every_board_can_glue_defines_the_seam() {
 // Nothing a ThreadX image links defines what the glue defines: the image links the glue beside
 // its own target file, so a second definition is a link failure — or, where a copy drifted, two
 // behaviours. (A CM4 satellite links no glue and keeps its own stubs.)
+// A two-core board's doorbell defines what the generated code calls, and a board that names none gets
+// the file that does nothing.
+fn test_every_doorbell_defines_the_seam() {
+	boards := os.join_path(@VMODROOT, 'boards')
+	mut files := [os.join_path(boards, 'common', 'doorbell_none.c')]
+	for b in os.ls(boards) or { panic(err) } {
+		mk := os.join_path(boards, b, 'board.mk')
+		if !os.exists(mk) {
+			continue
+		}
+		v := board_mk_var(mk, 'BOARD_DOORBELL')
+		if v == '' {
+			continue
+		}
+		assert board_mk_var(mk, 'BOARD_XCORE_OWNER') != '', '${mk}: a doorbell on a board with no second core'
+		files << v.replace(r'$(BOARD_DIR)', os.join_path(boards, b))
+	}
+	assert files.len >= 3, 'found only ${files}'
+	for f in files {
+		defs := c_definitions(os.read_file(f) or { panic(err) })
+		for sym in doorbell_syms {
+			assert sym in defs, '${f} does not define ${sym}'
+		}
+	}
+}
+
 fn test_no_c_file_redefines_the_glue() {
 	mut glue := c_definitions(comm_glue_src())
 	can_glue := can_glue_files()
@@ -324,6 +350,11 @@ fn test_the_glue_list_follows_the_declarations() {
 	assert glue_build_lines(['fn C.comm_rx_wait(u32) u32', 'fn C.shell_ps(&u8, int) int'],
 		false) == 'LOOM_GLUE_SRCS = ${comm} ${shell}\n'
 	assert glue_build_lines(['fn C.shell_boot(&u8, int) int'], false) == 'LOOM_GLUE_SRCS :=\n', 'a node command is its own target_ext.c'
+	// the board's doorbell, or none (test_every_doorbell_defines_the_seam)
+	bell := r'$(or $(BOARD_DOORBELL),$(REPO)/boards/common/doorbell_none.c)'
+	for sym in doorbell_syms {
+		assert glue_build_lines(['fn C.${sym}()'], false) == 'LOOM_GLUE_SRCS = ${bell}\n', sym
+	}
 	// the [boot] handoff's board side
 	for sym in boot_glue_syms {
 		assert glue_build_lines(['fn C.${sym}()'], false) == 'LOOM_GLUE_SRCS = ' +
