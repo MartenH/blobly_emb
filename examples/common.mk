@@ -34,8 +34,8 @@ build:
 	cd $(REPO) && $(V) -cc $(HOST_CC) -cstrict -gc none -path "@vlib|@vmodules|.|examples/$(NAME)" -o examples/$(NAME)/bin/app examples/$(NAME)
 
 # depend on `all` (gen + build), not just build, so a config edit is regenerated before running.
-# RUN_IFACE is the interface arg(s); a multi-bus example (e.g. trace_comm) overrides it with its
-# own split (trace bus first) instead of overriding the whole recipe.
+# RUN_IFACE is the interface arg(s); an example with several buses overrides it with its own list
+# instead of overriding the whole recipe.
 RUN_IFACE ?= vcan0
 run: all
 	./bin/app $(RUN_IFACE)

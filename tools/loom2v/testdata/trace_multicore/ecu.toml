@@ -1,0 +1,77 @@
+# trace_multicore — loom2v's two-core trace shape on the PC (docs/trace-multicore.md): two partitions
+# on cores 0 + 1, each a pure-compute Loom, both traced. `sense` (core 0) owns the trace bus and the
+# TraceModule; `ctrl` (core 1) records into a ring the owner imports. trace_ident_test.v generates
+# this node and compiles it; examples/system_full's domain is the two-core trace that runs on a board.
+
+[bus.can0]
+interface = "vcan0"
+fd        = false
+core      = 0         # the trace cmd/rsp + dump ride this channel; partition_trace pins here
+
+[telemetry]
+enabled   = true
+bus       = "can0"
+id        = 0x7E0     # CpuLoad (both cores' load, one frame)
+period_ms = 500
+
+[trace]
+bus            = "can0"
+level          = "fb"         # FB records: a polled loop has no thread or ISR events
+buffer_records = 64           # per-core ring depth (static array, one per core)
+mode           = "ring"       # ring (flight recorder) | oneshot
+pre_pct        = 50           # ring pre/post split: 50 = centre the event (keep half before the
+                              # trigger, capture half after). 100 = classic flight-recorder (freeze
+                              # AT the event, window ends there). 0 = post-event only.
+push_ms        = 0            # no HandlerStat heartbeat across cores
+cmd            = 0x7E2
+rsp            = 0x7E3
+record         = 0x7E5        # ISO-TP dump data (target -> host), one block per core
+dump_fc        = 0x7E6        # host -> target ISO-TP flow control (binding it selects the block dump)
+trigger        = { source = "overrun", budget_us = 500 }  # freeze both rings on a >500us handler
+
+# Core 0: the "sense" partition — fast periodic work. (No comments inside [[partition.thread]] —
+# a V TOML parser bug drops the key after a comment there.)
+[[partition]]
+name    = "sense"
+core    = 0
+trusted = true
+  [[partition.thread]]
+  name     = "sense_main"
+  priority = 10
+
+# Core 1: the "ctrl" partition — heavier work, with a periodic glitch that fires the trigger.
+[[partition]]
+name    = "ctrl"
+core    = 1
+trusted = true
+  [[partition.thread]]
+  name     = "ctrl_main"
+  priority = 10
+
+[[fb]]
+name   = "FastSense"
+thread = "sense_main"
+  [[fb.handler]]
+  name      = "on_5ms"
+  period_ms = 5
+
+[[fb]]
+name   = "MedSense"
+thread = "sense_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+
+[[fb]]
+name   = "CtrlWork"
+thread = "ctrl_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+
+[[fb]]
+name   = "SlowCtrl"
+thread = "ctrl_main"
+  [[fb.handler]]
+  name      = "on_20ms"
+  period_ms = 20

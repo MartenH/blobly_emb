@@ -11,8 +11,8 @@ fn built_tool(name string) string {
 
 // A bus can carry no signals at all and still need a partition: the comm thread is where the
 // platform modules live, so a dedicated diagnostic bus has to be owned by somebody. Dropping it
-// from the bridge set is what removed the trace bus from run() in examples/trace_comm and
-// examples/trace_multicore (#191) — the ids stayed in ecu.toml and led nowhere.
+// from the bridge set is what removed the trace bus from run() in trace_comm and trace_multicore
+// (#191, both in testdata now) — the ids stayed in ecu.toml and led nowhere.
 
 fn test_a_signal_less_trace_bus_still_needs_an_owner() {
 	m := Model{

@@ -8,7 +8,7 @@ import gen
 
 fn main() {
 	ifname := if os.args.len > 1 { os.args[1] } else { 'vcan0' }
-	println('service: Job (0x100, u16 KiB) -> Digester, a service@c1 -> Reporter@c0 -> Progress (0x110)')
+	println('service: Job (0x100, KiB) -> Digester -> 0x110 | Command (0x101, steps) -> Dispatcher -> Worker -> 0x111 | Order (0x102, blocks) -> Packer ==pool==> Checker -> 0x112')
 
 	mut ch := can.Channel{}
 	if !ch.open(ifname, gen.can0_fd) {

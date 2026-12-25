@@ -86,7 +86,7 @@ pub fn trace_shape_blocker(s TraceShape) string {
 	if s.has_bridge {
 		// P3b: the bridge-owner runner — ONE loop drains the COM bus, records its own drain
 		// spans (note_thread) and serves the TraceModule on the trace bus — covers the
-		// different-bus shape (examples/trace_comm: bridge on can0, trace on can1). What it
+		// different-bus shape (tools/loom2v/testdata/trace_comm: bridge on can0, trace on can1). What it
 		// cannot cover, most specific first, so the message names the blocker a config would
 		// actually hit next:
 		if s.bridge_on_trace_bus {

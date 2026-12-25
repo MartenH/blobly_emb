@@ -7,7 +7,7 @@ name: ci
 # plus the cross builds (the STM32H7 boards and the FRDM-A-S32K358): gcc-arm-none-eabi from apt
 # and `make deps` (~10s of clones), then every image — 22 of them, a few minutes from clean.
 # That gate is worth having, because a broken target build otherwise merges behind a green board —
-# exactly what happened to examples/trace_comm and trace_multicore (#191), and to h735_app during the fix
+# exactly what happened to two host trace examples (#191), and to h735_app during the fix
 # for them. It also runs scripts/lint_vinit.sh, which only exists on the freestanding path.
 #
 # Every cross image is gated, ThreadX and NetX Duo included: `make deps` turned out to take

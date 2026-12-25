@@ -99,12 +99,10 @@ also need `arm-none-eabi-gcc` and `make deps`. Good places to start:
 | example | what it shows |
 |---|---|
 | [`minimal`](examples/minimal/) | one FB between two CAN signals |
-| [`events`](examples/events/) | queued signals: a handler run once per CAN frame, and once per event from another FB |
-| [`service`](examples/service/) | a service: work longer than an FB's period, on a thread that waits for data |
-| [`blocks`](examples/blocks/) | data too large for a signal: 1 KB blocks from one service to another through a buffer pool |
+| [`service`](examples/service/) | what runs when data arrives: a handler once per queued event, a service on a thread of its own for work longer than a period, and 1 KB blocks between two services through a buffer pool |
 | [`overspeed`](examples/overspeed/) | six FBs on two cores, every signal path, UDS, faults, E2E and SecOC |
 | [`gateway`](examples/gateway/) | every kind of route: frames and signals from one bus to another, with E2E, SecOC, 29-bit ids, and a bus on another core |
-| [`io_gpio`](examples/io_gpio/) | a button and an LED as signals; on the host the pins are files |
+| [`io`](examples/io/) | pins as signals: a button, two LEDs, an analog input and a PWM output; on the host the pins are files |
 | [`boot_sim`](examples/boot_sim/) | the bootloader's programming session on `vcan`, backed by a file |
 | [`system_full`](examples/system_full/) | the reference system: four boards, two CAN buses and Ethernet, from one `system.toml` (cross build; on a PC, `make syscheck` checks it) |
 

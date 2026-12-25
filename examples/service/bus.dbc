@@ -10,13 +10,32 @@ BU_: SUT Tester
 BO_ 256 JobFrame: 2 Tester
  SG_ Job : 0|16@1+ (1,0) [0|65535] "KiB" SUT
 
-BO_ 272 Progress: 8 SUT
+BO_ 257 CommandFrame: 2 Tester
+ SG_ Command : 0|16@1+ (1,0) [0|65535] "steps" SUT
+
+BO_ 258 OrderFrame: 2 Tester
+ SG_ Order : 0|16@1+ (1,0) [0|65535] "blocks" SUT
+
+BO_ 272 JobProgress: 8 SUT
  SG_ JobsDone : 0|16@1+ (1,0) [0|65535] "" Tester
  SG_ Digest : 16|16@1+ (1,0) [0|65535] "" Tester
  SG_ IdleWakes : 32|8@1+ (1,0) [0|255] "" Tester
  SG_ JobsLost : 40|8@1+ (1,0) [0|255] "" Tester
  SG_ Beat : 48|16@1+ (1,0) [0|65535] "" Tester
 
+BO_ 273 StepProgress: 4 SUT
+ SG_ StepsDone : 0|16@1+ (1,0) [0|65535] "" Tester
+ SG_ StepsLost : 16|8@1+ (1,0) [0|255] "" Tester
+ SG_ OutOfOrder : 24|8@1+ (1,0) [0|255] "" Tester
+
+BO_ 274 BlockProgress: 6 SUT
+ SG_ BlocksSent : 0|16@1+ (1,0) [0|65535] "" Tester
+ SG_ BlocksGood : 16|16@1+ (1,0) [0|65535] "" Tester
+ SG_ BlocksBad : 32|8@1+ (1,0) [0|255] "" Tester
+ SG_ PoolEmpty : 40|8@1+ (1,0) [0|255] "" Tester
+
 BA_DEF_ BO_ "GenMsgCycleTime" INT 0 65535;
 BA_DEF_DEF_ "GenMsgCycleTime" 0;
 BA_ "GenMsgCycleTime" BO_ 272 10;
+BA_ "GenMsgCycleTime" BO_ 273 20;
+BA_ "GenMsgCycleTime" BO_ 274 10;

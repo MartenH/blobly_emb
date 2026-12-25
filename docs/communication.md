@@ -118,7 +118,7 @@ reads = ["Command"]
 **What it does.** Every frame carrying the signal, and every `send()` an FB makes on it, is one
 event. The handler runs once for each, oldest first, with that event as its input. The FB's side is
 in [um/fb-programming-model.md](um/fb-programming-model.md); a running example is
-[`examples/events`](../examples/events/).
+[`examples/service`](../examples/service/) (its `Dispatcher` and `Worker`).
 
 **When the queue is full**, the event being sent is dropped and those waiting are kept, so what the
 handler does see is unbroken up to the gap. The number dropped is stamped on the next event that

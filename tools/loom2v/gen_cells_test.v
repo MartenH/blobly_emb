@@ -61,7 +61,7 @@ fn test_the_cells_are_set_up_before_a_thread_runs() {
 
 // a pin's input holds the port's default until its first good sample, as on a board
 fn test_an_io_input_is_taken_only_once_sampled() {
-	g := host_glue('io_gpio', asis)
+	g := host_glue('io', asis)
 	assert g.contains('\tif C.iocb_get_ever(user_button_ch, &user_button_v) != 0 {\n\t\tinp.user_button = user_button_v\n\t}'), g
 	assert !g.contains('C.iocb_get(user_button_ch')
 }
