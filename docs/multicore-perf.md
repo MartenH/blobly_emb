@@ -154,6 +154,35 @@ It says nothing about two signals together: values that must be seen as one belo
 signal, which is wider than a word and takes the triple buffer. On host the variants above are
 still picked by `transport`.
 
+### What a signal costs in RAM (target)
+
+Between threads of one core, a signal pays for its own size and a few bytes of bookkeeping:
+
+| the signal | its cell | bytes |
+|---|---|---|
+| a scalar of one word (`bool` … `u32`, `f32`) | the word and a published flag (`ioc_pool.c`) | **5** |
+| two words published together (a `u64` a DID reads, a two-field parameter) | three slots of 8 and 4 control bytes (`ioc_pool.c`) | **28** |
+| a struct of up to 4 bytes (a checked received signal, an eth signal) | the word and 4 bytes of bookkeeping (`iocb.c`) | **8** |
+| a struct of *n* bytes, *n* > 4 (*n* rounded up to a word) | three slots and 8 bytes of bookkeeping (`iocb.c`) | **3*n* + 8** |
+
+So a node with 1,000 one-word signals between its threads pays 5 KB in scalar cells, or 8 KB in
+struct cells, and there is no limit on the count but RAM (`tools/loom2v/many_signals_test.v`
+generates such a node). A signal between two FBs on one thread has no cell at all: it is a field.
+
+Two things keep it there:
+
+- **The pools are the node's own.** `loom2v` counts the cells and writes `gen/ioc_cells.h`;
+  `ioc_pool.c` and `iocb.c` allocate exactly that. The one-word cells are numbered first, so the
+  words and their flags are two plain arrays with no padding.
+- **Nothing is rounded to a cache line.** Padding to a line stops two *cores* from fighting over it.
+  These cells are shared by threads of one core, which see one cache, so neighbours in a line cost
+  nothing. A cell that two cores share is another matter and lives elsewhere (`xioc.h`, the shared
+  window).
+
+The payload is copied a word at a time, not a byte at a time, which is why a slot is whole words.
+The host's channels are not packed this way: `osal/osal_native.c` pads each to a line, because there
+the partitions do run on different cores.
+
 ### What the atomics require of the memory (local vs global monitor)
 
 The two schemes don't make the same hardware demand. On Cortex-M7 the atomics

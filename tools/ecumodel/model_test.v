@@ -1603,12 +1603,11 @@ tx      = { mode = "cyclic", cycle_ms = 100 }
 	assert e2.any(it.contains('kind = "threadx"')), '${e2}'
 }
 
-fn test_someip_target_pool_bound_and_satellite_gated() {
-	// nine eth signals overflow the fixed byte-IOC pool (IOCB_POOL_N = 8) —
-	// the glue would halt at boot; the BUILD must fail instead
+fn test_someip_target_many_signals_and_satellite_gated() {
+	// the byte cells are sized to the node (gen/ioc_cells.h): no count of eth signals is too many
 	mut sigs := ''
 	mut names := []string{}
-	for i in 0 .. 9 {
+	for i in 0 .. 40 {
 		sigs += '
 [[signal]]
 name = "S${i}"
@@ -1644,7 +1643,7 @@ thread = "app_main"
   period_ms = 10
   writes = ["${names.join('", "')}"]
 ')
-	assert e.any(it.contains('byte-IOC pool holds 8')), '${e}'
+	assert e.len == 0, '${e}'
 	// a satellite-produced eth signal has no generated transport to the eth
 	// thread — rejected until that rung
 	e2 := errs_of(eth_head + '

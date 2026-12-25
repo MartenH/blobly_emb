@@ -61,19 +61,19 @@ fi
 
 # --- symbol addresses (resolved from the ELF, never hard-coded) -------------------
 sym() { arm-none-eabi-nm "$ELF" | awk -v s="$1" '$3==s {print "0x"$1; exit}'; }
-IOEXEC=$(sym g_io_exec_us); ADCDMA=$(sym g_adc_dma); IOCPOOL=$(sym g_ioc_pool); GCPU=$(sym g_cpu_mhz)
-[ -n "$IOEXEC" ] && [ -n "$ADCDMA" ] && [ -n "$IOCPOOL" ] && [ -n "$GCPU" ] || { echo "FAIL: could not resolve a required symbol"; exit 1; }
+IOEXEC=$(sym g_io_exec_us); ADCDMA=$(sym g_adc_dma); IOCWORD=$(sym g_ioc_word); IOCSET=$(sym g_ioc_set); GCPU=$(sym g_cpu_mhz)
+[ -n "$IOEXEC" ] && [ -n "$ADCDMA" ] && [ -n "$IOCWORD" ] && [ -n "$IOCSET" ] && [ -n "$GCPU" ] || { echo "FAIL: could not resolve a required symbol"; exit 1; }
 GCPU_A=$(printf '0x%08x' "$GCPU")
 # IOC cell 2 = the Pot signal the io thread publishes (ioc_pub(2, adc_read_checked(1))).
-# Pot is one word, so its cell is the word itself with no slots (ioc.h, IOC_WORD): the
-# ioc_t is 32 B and holds the arena pointer (+0), size (+4), the published flag (byte +6,
-# never cleared) and the value's word (+12); the size read back below says it still is one.
+# Pot is one word, so its cell is entry 2 of g_ioc_word and its published flag (never cleared)
+# byte 2 of g_ioc_set (boards/common/ioc_pool.c).
 # Comparing the word to g_adc_dma corroborates the io thread's read
 # path; it is NOT a deterministic proof (a stable input keeps the boot sample within
 # tolerance even if the periodic read broke), so the read-VALUE logic is additionally
 # covered by the host e2e (examples/io_adc).
-SH=$(printf '0x%08x' $(( IOCPOOL + 2*32 + 4 )))
-POTW=$(printf '0x%08x' $(( IOCPOOL + 2*32 + 12 )))
+FLAGB=$(( IOCSET + 2 )) # read as the word that holds it, the byte picked below
+SH=$(printf '0x%08x' $(( FLAGB & ~3 )))
+POTW=$(printf '0x%08x' $(( IOCWORD + 2*4 )))
 M0AR=0x4002001c # DMA1 Stream0 M0AR (destination address register)
 
 # Liveness is proven by STATUS FLAGS, not value diffs: a free-running counter or a
@@ -134,9 +134,7 @@ FREQ=$(( tclk / ((PSC+1)*(ARR+1)) ))
 carrier_ok=$([ "$FREQ" -ge 19800 ] && [ "$FREQ" -le 20200 ] && echo 1 || echo 0)
 # read path: DMA destination + the io thread's published word vs g_adc_dma
 M0AR_V=${P[2:0x4002001c]}; DMA_V=$(( ${P[2:$DMA_A]} & 0xFFFF ))
-# size (u16 at +4) must say one word and the flag (+6) must be set, or +12 is not the value
-SHW=${P[2:$SH]}; CELL_SIZE=$(( SHW & 0xFFFF )); EVER=$(( ((SHW>>16) & 0xFF) != 0 ))
-cell_ok=$([ "$CELL_SIZE" -eq 4 ] && [ "$EVER" -eq 1 ] && echo 1 || echo 0)
+EVER=$(( ((${P[2:$SH]} >> (8 * (FLAGB & 3))) & 0xFF) != 0 ))
 PUB=$(( ${P[2:$POTW]} & 0xFFFF )); rd_diff=$(( PUB>DMA_V ? PUB-DMA_V : DMA_V-PUB ))
 
 # NOTE: freshness-gated INIT hold (REQ-IO-021's init clause / REQ-IO-009) is NOT asserted
@@ -156,7 +154,7 @@ ck "ADC1 started (ADSTART)"  "$(( (ADCR>>2) & 1 ))"     "CR=$(printf 0x%X $ADCR)
 ck "DMA stream enabled"      "$(( S0CR & 1 ))"          "S0CR=$(printf 0x%X $S0CR)"
 ck "DMA scan completing (TCIF)" "$(( (LISR>>5) & 1 ))"  "DMA1_LISR=$(printf 0x%X $LISR) after clear (a full scan landed)"
 ck "DMA writes g_adc_dma"    "$([ "$M0AR_V" = "$((ADCDMA))" ] && echo 1||echo 0)" "M0AR=$(printf 0x%X $M0AR_V) == g_adc_dma $ADCDMA"
-ck "io read tracks DMA (corrob.)" "$([ "$cell_ok" = 1 ] && [ "$rd_diff" -le 256 ] && echo 1||echo 0)" "Pot cell=$PUB (size=$CELL_SIZE published=$EVER) vs g_adc_dma=$DMA_V (|d|=$rd_diff; value logic host-tested)"
+ck "io read tracks DMA (corrob.)" "$([ "$EVER" = 1 ] && [ "$rd_diff" -le 256 ] && echo 1||echo 0)" "Pot cell=$PUB (published=$EVER) vs g_adc_dma=$DMA_V (|d|=$rd_diff; value logic host-tested)"
 
 echo "== io thread liveness (sanity, not a REQ-IO-024 recovery proof) =="
 ck "io serve loop advancing" "$([ "$IOX1" -gt "$IOX0" ] && echo 1||echo 0)" "g_io_exec_us $IOX0 -> $IOX1"

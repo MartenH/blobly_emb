@@ -329,8 +329,7 @@ fn diag_tx_gate(m Model) string {
 }
 
 // validate_rx_target: what a checked frame on the comm thread needs. Each byte-IOC cell has ONE
-// reader slot, so a checked signal is read from one FB thread; the cells come from a pool of
-// iocb_pool_n beside the eth signals and the fault cells.
+// reader slot, so a checked signal is read from one FB thread.
 fn validate_rx_target(m Model) {
 	idx := rx_iocb_idx(m)
 	eth := eth_iocb_idx(m)
@@ -352,20 +351,4 @@ fn validate_rx_target(m Model) {
 			panic('loom2v: [target] kind="threadx": received signal "${sname}" is read on ${threads.len} threads (${threads.join(', ')}) — its byte-IOC cell has one reader slot; read it on one thread')
 		}
 	}
-	if why := iocb_overflow(m) {
-		panic('loom2v: [target] kind="threadx": ${why}')
-	}
-}
-
-// iocb_overflow: why the image's byte-IOC cells do not fit the pool — the signal cells (eth signals
-// and checked received ones, rx_iocb_idx), two per fault-owning FB and two per routine — or none.
-// The one statement of the bound, asked by the fault, routine and receive validations alike.
-fn iocb_overflow(m Model) ?string {
-	sigs := rx_iocb_idx(m).len
-	faults := 2 * fault_local_fbs(m).len
-	routines := if m.target.threadx { 2 * m.routines.len } else { 0 }
-	if sigs + faults + routines <= iocb_pool_n {
-		return none
-	}
-	return '${sigs} signal cell(s) (eth signals and checked received ones), ${faults} fault cell(s) and ${routines} routine cell(s) exceed the byte-IOC pool of ${iocb_pool_n} (boards/common/iocb.c IOCB_POOL_N)'
 }

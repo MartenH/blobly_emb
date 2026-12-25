@@ -309,7 +309,11 @@ The job then links one shape no committed image has, a **multi-thread gateway**
 ThreadX image links ONE generic glue, `boards/common/comm_glue.c`, and its board's CAN Rx glue,
 which the board names (`BOARD_CAN_GLUE` in board.mk: `boards/common/comm_glue_fdcan.c` on the
 STM32H7 boards, `boards/s32k358frdm/comm_glue_flexcan.c`), both through `gen/loom_build.mk`'s
-`LOOM_GLUE_SRCS` — never named in a Makefile; a node's own C (shell commands, the H755's
+`LOOM_GLUE_SRCS` — never named in a Makefile. The cells of signals that cross threads are beside it:
+`boards/common/ioc_pool.c` (scalars) and `iocb.c` (structs), one implementation over `ioc.h`, sized to
+the node by the generated `gen/ioc_cells.h` (so an owner image needs `-Igen`): no fixed pool, and
+nothing rounded to a cache line, since one core's threads share its cache (docs/multicore-perf.md
+"What a signal costs in RAM"). A node's own C (shell commands, the H755's
 satellite release and bulk doorbell) is its `target_ext.c` and redefines nothing of it
 (`threadx_makefiles_test.v`, #359).
 The two halves of a two-core board's shared window are on the same list — `$(BOARD_XCORE_OWNER)` /

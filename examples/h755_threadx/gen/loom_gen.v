@@ -253,7 +253,7 @@ fn C.load_100ms() u32
 fn C.load_1s() u32
 fn C.load_10s() u32
 fn C.load_overruns() u32
-fn C.ioc_pool_init(u32)
+fn C.ioc_pool_init()
 fn C.ioc_pub(int, u32, u32)
 fn C.ioc_get(int, &u32, &u32)
 fn C.ioc_get_ever(int, &u32, &u32) int
@@ -743,7 +743,7 @@ fn nvm_flush(t1 u64, erase bool) u32 {
 pub fn boot() {
 	C.xcore_owner_begin() // owner->satellite window: retract, then init, then publish
 	C.xcore_owner_commit()
-	C.ioc_pool_init(u32(0x0)) // the cross-thread signal IOC cells, before any thread runs: bit i, cell i carries two words
+	C.ioc_pool_init() // the cross-thread signal IOC cells, before any thread runs
 	// [nvm]: mount + restore BEFORE the kernel — the single-threaded window.
 	// Restored values seed both the thread-init staging AND the persist ioc
 	// cells (so the comm service sees no phantom change on the first pass).

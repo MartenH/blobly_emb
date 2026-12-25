@@ -865,12 +865,6 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 					errs << 'eth [[frame]]s with [trace] on a target image — the NetX-internal threads (IP thread, eth-svc) would take first-sight trace ids the manifest does not model; trace + eth on one image is its own rung (docs/someip.md)'
 				}
 			}
-			// the target byte-IOC pool is a fixed glue contract (IOCB_POOL_N = 8,
-			// the example glue) — a ninth signal would get an index the glue
-			// answers with a boot halt; fail the BUILD instead
-			if sig_frame.len > 8 {
-				errs << 'a [target] image carries ${sig_frame.len} eth signals — the target byte-IOC pool holds 8 (IOCB_POOL_N in the glue); split frames across images or raise the pool with the glue'
-			}
 			// multi-image: a satellite-produced eth signal rides the xioc drain,
 			// which no generated path connects to the eth thread's byte IOC —
 			// reject until that transport rung exists
