@@ -17,7 +17,10 @@ BOARD_COMMON := $(REPO)/boards/common
 MCU        = -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -mthumb
 CMSIS      = -I$(REPO)/third_party/cmsis_device_h7/Include \
              -I$(REPO)/third_party/cmsis_core/CMSIS/Core/Include
-BOARD_DEFS = -DSTM32H723xx -DTRACE_CPU_MHZ=400 -DSYSTEM_CLOCK=400000000
+# LDREX/STREX make a read-modify-write atomic between this part's threads and handlers, per core
+# (boards/common/mcu_features.h): the IOC's exchange uses them and masks no interrupt
+MCU_EXCLUSIVES := 1
+BOARD_DEFS = -DSTM32H723xx -DMCU_EXCLUSIVES=$(MCU_EXCLUSIVES) -DTRACE_CPU_MHZ=400 -DSYSTEM_CLOCK=400000000
 # FDCAN timing off the 80 MHz PLL2_Q kernel clock (see board.c): nominal 500 kbit = 16 tq
 # (NBRP 10, 1+12+3, 81.25%), data 2 Mbit = 20 tq (DBRP 2, 1+15+4, 80%).
 # 16 tq/bit (1 + 12 + 3), sample point 81.25% — identical to the Nucleo-H755ZI-Q.

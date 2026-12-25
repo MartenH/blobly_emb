@@ -458,10 +458,10 @@ word() { "$JLINK" --device S32K358_M7_0 mem "$(printf '0x%08x' "$1")" 1 2>/dev/n
 sym() { "$JLINK" --device S32K358_M7_0 read "$1" "$2" 4 2>/dev/null | tail -n 1; }
 MAGIC=$(word "$C_INFO")
 REASON=$(word $((C_INFO + 4)))
-if [ $((MAGIC)) = "$INFO_MAGIC" ] && [ $((REASON)) = 0 ]; then
-	pass "the boot manager started the application (the info cell: a normal start)"
+if [ $((MAGIC)) = "$INFO_MAGIC" ] && [ $((REASON)) = 1 ]; then
+	pass "the boot manager started the application (the info cell: the first start after a download)"
 else
-	bad "the info cell reads ${MAGIC:-nothing} ${REASON:-nothing}, want its magic and reason 0"
+	bad "the info cell reads ${MAGIC:-nothing} ${REASON:-nothing}, want its magic and reason 1"
 fi
 for core in "CM7_0 $ELF" "CM7_2 $SAT_ELF"; do
 	set -- $core

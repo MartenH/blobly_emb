@@ -26,7 +26,8 @@ BO_ 259 A: 8 ECU
 	assert errs.len == 2, errs.str()
 }
 
-// @verifies REQ-COM-010
+// @verifies REQ-COM-001 REQ-COM-002 REQ-COM-010
+// (REQ-COM-002's bits no signal covers are pdu_init_test.v's, REQ-COM-011)
 // The generated code itself: dbc2cfg's output for one DBC, compiled with a test beside it that sets
 // values in and beyond each signal's range and reads the raw bits back — the bits on the wire.
 fn test_generated_set_saturates_and_reports_it() {
@@ -45,6 +46,10 @@ BO_ 256 Frame: 8 ECU
  SG_ Moto : 47|12@0+ (1,0) [0|0] "" ECU
 BO_ 257 Wide: 8 ECU
  SG_ Big : 0|64@1+ (1,0) [0|0] "" ECU
+BO_ 258 Mix: 8 ECU
+ SG_ Speed : 4|12@1+ (0.25,0) [0|1023.75] "km/h" ECU
+ SG_ Angle : 19|12@0- (0.5,10) [-1014|1033.5] "deg" ECU
+ SG_ Gear : 36|3@1+ (1,0) [0|7] "" ECU
 VAL_ 256 Pct 255 "SNA" ;
 ')!
 	out := os.join_path(tmp, 'dbc_gen.v')
@@ -94,6 +99,27 @@ fn big(x f64) Sent {
 	mut d := [64]u8{}
 	sat := wide_big_set(mut d, x)
 	return Sent{wide_big_raw(d), sat}
+}
+
+// Bytes worked out by hand from the DBC's layout, not read back through the accessors under test:
+// Speed 100 -> raw 400 = 0x190 from bit 4, Intel: byte 0 high nibble 0, byte 1 0x19;
+// Angle -90 -> raw -200 = 0xF38 from bit 19, Motorola: byte 2 low nibble F, byte 3 0x38;
+// Gear 5 at bit 36: byte 4 0x50. Byte 0's low nibble, byte 2's high one and the rest are nobody's.
+fn test_a_frame_is_the_bytes_its_dbc_says() {
+	mut d := [64]u8{}
+	d[0] = 0x0A
+	d[2] = 0xC0
+	assert !mix_speed_set(mut d, 100)
+	assert !mix_angle_set(mut d, -90)
+	assert !mix_gear_set(mut d, 5)
+	assert d[..8] == [u8(0x0A), 0x19, 0xCF, 0x38, 0x50, 0, 0, 0]
+	mut rx := [64]u8{}
+	for i, b in [u8(0xF5), 0x7F, 0x31, 0x23, 0xAF] {
+		rx[i] = b
+	}
+	assert mix_speed_phys(rx) == 511.75 // 0x7FF
+	assert mix_angle_phys(rx) == 155.5 // 0x123 = 291
+	assert mix_gear_phys(rx) == 2
 }
 
 fn test_unsigned_range() {

@@ -42,4 +42,25 @@ static inline void bootcell_set_info(uint32_t reason) {
 	c[0] = BOOTCELL_INFO_MAGIC;
 }
 
+/* The application is started one reset AFTER a programming session, by a boot manager that knows
+ * nothing of it — so the reset leaves word of a download in the info cell itself, in a value no
+ * application is given: a BOOT_REASON_PROGRAMMED found by the start is the previous start's, which
+ * a warm reset leaves in this RAM, and says nothing about this one. */
+#define BOOTCELL_INFO_WAS_PROGRAMMED 0x100u
+
+/* boot, before the reset that ends a stay: did this stay leave a newly checked image? */
+static inline void bootcell_info_reset(int programmed) {
+	bootcell_set_info(programmed ? BOOTCELL_INFO_WAS_PROGRAMMED : BOOT_REASON_NORMAL);
+#ifdef __arm__
+	__asm__ volatile("dsb"); /* in the RAM before the reset, as bootcell_request's */
+#endif
+}
+
+/* boot, before the jump: PROGRAMMED on the first start after a download, NORMAL on every other */
+static inline void bootcell_info_start(void) {
+	volatile uint32_t *c = (volatile uint32_t *)BOOTCELL_INFO_ADDR;
+	int fresh = c[0] == BOOTCELL_INFO_MAGIC && c[1] == BOOTCELL_INFO_WAS_PROGRAMMED;
+	bootcell_set_info(fresh ? BOOT_REASON_PROGRAMMED : BOOT_REASON_NORMAL);
+}
+
 #endif
