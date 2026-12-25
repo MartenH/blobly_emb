@@ -50,6 +50,10 @@
 #define KEEP_ADDR 0x38000F80u
 #define KEEP_WORDS 16u /* to 0x38000FC0 */
 
+/* The crash records (boards/common/crash.h), 64 bytes per core, in the same RAM and below the
+ * keep cell: what a processor fault leaves for the next start. */
+#define CRASH_ADDR 0x38000F00u /* to 0x38000F80 */
+
 /* boot_info reasons */
 #define BOOT_REASON_NORMAL 0u
 #define BOOT_REASON_PROGRAMMED 1u /* app was (re)flashed this cycle */

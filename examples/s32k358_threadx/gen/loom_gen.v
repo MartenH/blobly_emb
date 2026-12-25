@@ -79,6 +79,7 @@ fn C.trace_arm()
 fn C.trace_freeze()
 fn C.trace_bind_thread(voidptr)
 fn C.trace_fb(u32, u64, u32)
+fn C.crash_bind(voidptr, voidptr, u32, voidptr) // names a thread in a crash record (boards/common/crash.h)
 fn C.shell_ps(&u8, int) int
 fn C.shell_bmc(&u8, int) int
 fn C.xcore_poll(int, &u32, &u32) int // xioc reader (xcore_owner.c): 1 = fresh value
@@ -344,6 +345,7 @@ __global (
 	g_life_self ecu.Participant // this core's own part in the lifecycle
 	g_life_ack [2][4]u32 // per satellite core: the acknowledgement reader {rd_seq, lanes}
 	g_life_up_app bool // thread app has done its init (life_up_line)
+	g_crash_names [2][4]u32 // struct crash_thread, one a thread
 )
 @[export: 'g_rx_count']
 __global g_rx_count u32
@@ -696,6 +698,8 @@ fn tx_application_define(_ voidptr) {
 		&g_comm_stack[0], u32(g_comm_stack.len), u32(1), u32(1), u32(0), u32(1))
 	C.trace_bind_thread(&g_comm_tcb[0])
 	C.trace_bind_thread(&g_app_tcb[0])
+	C.crash_bind(&g_crash_names[0][0], &g_comm_tcb[0], u32(1), unsafe { nil })
+	C.crash_bind(&g_crash_names[1][0], &g_app_tcb[0], u32(2), g_sched_app.running_ref())
 }
 
 // boot: hand control to the ThreadX kernel (never returns; calls

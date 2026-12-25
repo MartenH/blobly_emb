@@ -70,6 +70,7 @@ fn C._tx_thread_create(voidptr, &char, fn (u32), u32, voidptr, u32, u32, u32, u3
 fn C.trace_arm() // this core's recorder free-runs; the owner re-arms per session
 fn C.trace_bind_thread(voidptr)
 fn C.xcore_trace_service() // the dtrace handoff (owner posts, we snapshot/ack)
+fn C.crash_bind(voidptr, voidptr, u32, voidptr) // names a thread in a crash record (boards/common/crash.h)
 fn C.trace_fb(u32, u64, u32)
 
 fn trace_clock() u64 {
@@ -94,6 +95,7 @@ __global (
 	g_life_part ecu.Participant // this core's part in the lifecycle (set by boot())
 	g_life_cmd [6]u32 // the command reader {owner nonce, rd_seq, lanes}
 	g_life_up_sat_main bool // thread sat_main has done its init (life_up_line)
+	g_crash_names [1][4]u32 // struct crash_thread, one a thread
 )
 
 // life_core_up: every FB thread of this core has done its init (gen_life.v)
@@ -152,7 +154,8 @@ fn sat_main_thread_entry(_ u32) {
 fn tx_application_define(_ voidptr) {
 	C._tx_thread_create(&g_sat_main_tcb[0], c'sat_main', sat_main_thread_entry, u32(0),
 		&g_sat_main_stack[0], u32(g_sat_main_stack.len), u32(11), u32(11), u32(0), u32(1))
-	C.trace_bind_thread(&g_sat_main_tcb[0]) // deterministic thread ids, creation order
+	C.trace_bind_thread(&g_sat_main_tcb[0])
+	C.crash_bind(&g_crash_names[0][0], &g_sat_main_tcb[0], u32(1), g_sched_sat_main.running_ref())
 }
 
 // boot: the whole image entry — the example's main.v is just `gen.boot()`.

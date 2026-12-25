@@ -46,8 +46,8 @@
  * the access after it fault. Before step 6 that most likely ends in a lockup, not in the
  * HardFault handler: exception entry stacks 32-bit words below the initial SP the core took from
  * the vector table (_estack, the top of SRAM_0), whose ECC a destructive reset has left
- * uninitialised. Either way the core stops where a debugger finds it (DHCSR S_LOCKUP, or the PC
- * in Default_Handler).
+ * uninitialised; the core then stops where a debugger finds it (DHCSR S_LOCKUP). A fault whose
+ * frame could be stacked is a crash like any other: recorded, then a functional reset (crash.c).
  *
  * BEHIND A BOOT MANAGER (a [boot] node, boot/boot.mk; bootmap.h). The boot manager's image
  * (BOARD_BOOT_IMAGE) runs all of the above and then leaves the four captured words at

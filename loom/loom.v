@@ -58,6 +58,7 @@ mut:
 	pending  [$d('loom_max_tasks', 32)]Pending // set: runs on events, not on period/due
 	burst    [$d('loom_max_tasks', 32)]u32 // its most dispatches in one pass
 	count    int
+	running  u32 // the handler being run: 1 + its index, 0 = none (running_ref)
 	// Per-core load accounting, per window. The run loop feeds time spent in run() to
 	// account(); once per window the busy/elapsed ratio latches into load_pm[win].
 	busy_us    [load_windows]u64 // handler time accumulated this window
@@ -119,13 +120,28 @@ pub fn (mut s Scheduler) run(now_us u64) {
 				if !s.pending[i](s.ctx[i]) {
 					break
 				}
-				s.handlers[i](s.ctx[i])
+				s.call(i)
 			}
 		} else if now_us >= s.due[i] {
-			s.handlers[i](s.ctx[i])
+			s.call(i)
 			s.due[i] = next_due(s.due[i], s.period[i], now_us)
 		}
 	}
+}
+
+// call runs handler i, named by `running` while it does.
+@[inline]
+fn (mut s Scheduler) call(i int) {
+	s.running = u32(i) + 1
+	s.handlers[i](s.ctx[i])
+	s.running = 0
+}
+
+// running_ref is where the index of the handler being run is kept: 1 + it, and 0 between handlers.
+// For a reader that can call nothing here: a target's crash record names the handler by it
+// (boards/common/crash.c).
+pub fn (s &Scheduler) running_ref() &u32 {
+	return unsafe { &s.running }
 }
 
 // next_due advances a handler's deadline by exactly one period (fixed cadence — the next fire
@@ -189,7 +205,7 @@ pub fn (mut s Scheduler) run_profiled_excl(clock fn () u64, preempt fn () u32) {
 fn (mut s Scheduler) dispatch_timed(i int, clock fn () u64, preempt fn () u32) u64 {
 	t0 := clock()
 	p0 := preempt()
-	s.handlers[i](s.ctx[i])
+	s.call(i)
 	pd := u64(preempt() - p0) // u32 modulo, then widen
 	wall := clock() - t0
 	dt := if wall > pd { wall - pd } else { u64(0) }

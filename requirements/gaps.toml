@@ -99,8 +99,10 @@ uncovered = [
 
 # Above QM (ASIL A-D) and not verified — uncovered, pending or failed.
 asil_unverified = [
+	"REQ-ECU-031",
 	"REQ-INV-003",
 	"REQ-WDG-005",
 	"SYS-REQ-SAFE-002",
 	"SYS-REQ-SAFE-003",
+	"SYS-REQ-SAFE-004",
 ]

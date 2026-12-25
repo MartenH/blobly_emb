@@ -158,6 +158,69 @@ class Bus:
         return f
 
 
+class Debugger:
+    """`with node.debugger() as d:`: the machine stopped, over QEMU's gdb stub. It runs on when this ends.
+
+    Enough to put the processor in a state no correct program reaches: stop at a function, change a
+    register, let go. The image sees no debugger (DHCSR reads 0 on this machine).
+    """
+
+    def __init__(self, path):
+        self._path, self._buf = path, b""
+
+    def __enter__(self):
+        self._sock = socket.socket(socket.AF_UNIX)
+        self._sock.settimeout(20)
+        self._sock.connect(self._path)
+        self._ask("?")
+        return self
+
+    def __exit__(self, failed, *_):
+        try:
+            if not failed:
+                self._ask("D")
+        finally:
+            self._sock.close()
+
+    def _answer(self):
+        while True:
+            start = self._buf.find(b"$")
+            end = self._buf.find(b"#", start) if start >= 0 else -1
+            if end >= 0 and len(self._buf) >= end + 3:
+                got, self._buf = self._buf[start + 1:end], self._buf[end + 3:]
+                self._sock.sendall(b"+")
+                return got.decode()
+            more = self._sock.recv(4096)
+            if not more:
+                raise ConnectionError("QEMU closed its debug connection")
+            self._buf += more
+
+    def _ask(self, what):
+        raw = what.encode()
+        self._sock.sendall(b"$" + raw + b"#%02x" % (sum(raw) & 0xFF))
+        return self._answer()
+
+    def _done(self, what):
+        got = self._ask(what)
+        if got != "OK":
+            raise AssertionError(f"QEMU's gdb stub answers {what!r} with {got!r}")
+
+    def reg(self, n):
+        """r0..r15 (13 the stack pointer, 15 the program counter)."""
+        return struct.unpack("<I", bytes.fromhex(self._ask("g")[n * 8:n * 8 + 8]))[0]
+
+    def set_reg(self, n, value):
+        self._done(f"P{n:x}={struct.pack('<I', value).hex()}")
+
+    def run_to(self, addr):
+        """Lets the machine run until it reaches the instruction at `addr`."""
+        self._done(f"Z0,{addr:x},2")
+        self._ask("c")
+        self._done(f"z0,{addr:x},2")
+        if self.reg(15) != addr:
+            raise AssertionError(f"stopped at {self.reg(15):#x}, not at {addr:#x}")
+
+
 class Node:
     """`with Node(build_dir, buses=1) as n:`: the node's boot manager and application, running."""
 
@@ -176,6 +239,8 @@ class Node:
             f.write(slot)
         cmd += ["-kernel", os.path.join(self.build, "boot", "boot.elf"),
                 "-device", f"loader,file={image},addr={STAGE:#x},force-raw=on"]
+        self._gdb = os.path.join(self._dir.name, "gdb")
+        cmd += ["-gdb", f"unix:{self._gdb},server=on,wait=off"]
         listeners = []
         for i in range(self.nbuses):
             path = os.path.join(self._dir.name, f"can{i}")
@@ -197,6 +262,17 @@ class Node:
                 s.close()
         self.can = self.buses[0]
         return self
+
+    def debugger(self):
+        return Debugger(self._gdb)
+
+    def symbol(self, name):
+        """The address of a function or variable of the application image."""
+        if not hasattr(self, "_symbols"):
+            elf = os.path.join(self.build, f"{self.name}.elf")
+            rows = subprocess.run(["arm-none-eabi-nm", elf], check=True, capture_output=True, text=True)
+            self._symbols = {r[2]: int(r[0], 16) for r in map(str.split, rows.stdout.splitlines()) if len(r) == 3}
+        return self._symbols[name]
 
     def __exit__(self, *_):
         self._qemu.kill()

@@ -1,8 +1,8 @@
 /* diag_board.c — the board seam of a node's diagnostic server on the target (docs/diagnostics.md).
  * comm/uds carries no key and touches no register: the generated comm thread asks the board for a
- * seed and a reset, and the OEM's glue for a key verdict. The 0x27 failed-key state that must
- * outlive the reset is not the board's: it is kept in the node's NvM journal, across every reset
- * and a power cycle (comm/uds sa_store.v, docs/diagnostics.md §3.1).
+ * seed and a reset (sys_reset.c), and the OEM's glue for a key verdict. The 0x27 failed-key state
+ * that must outlive the reset is not the board's: it is kept in the node's NvM journal, across every
+ * reset and a power cycle (comm/uds sa_store.v, docs/diagnostics.md §3.1).
  *
  * SecurityAccess (0x27, decision D5):
  *   diag_sa_init   — the STM32H7 true RNG's clock (HSI48) and enable, once, from the comm
@@ -144,14 +144,3 @@ __attribute__((weak)) int diag_sa_seed(uint8_t *out, int n) {
 
 /* diag_io_ok: weak and accepting — its own header, so a host test runs this very default */
 #include "diag_io_ok.h"
-
-/* --- ECUReset (0x11) ---------------------------------------------------------------------- */
-
-/* diag_sys_reset: NVIC_SystemReset (AIRCR key + SYSRESETREQ). Called once the 0x11 answer has
- * left the controller (the comm thread waits for tx_idle, REQ-BOOT-012). Never returns. */
-void diag_sys_reset(void) {
-	__asm__ volatile("dsb");
-	*(volatile uint32_t *)0xE000ED0Cu = (0x5FAu << 16) | (1u << 2);
-	for (;;) {
-	}
-}

@@ -27,6 +27,7 @@ struct WearAssume {
 mut:
 	cycles   u32 = 144 // operation cycles: NM wake -> sleep, or power-ups (one every 10 min, all day)
 	resets   u32 = 24 // ECUResets (0x11) a tester asks for
+	crashes  u32 = 24 // starts that follow a crash (a [[fault]] with on = "crash")
 	clears   u32 = 24 // 0x14 ClearDiagnosticInformation
 	settings u32 = 24 // 0x85 ControlDTCSetting changes
 	codings  u32 = 24 // accepted 0x2E codings of a [[param]]
@@ -53,6 +54,7 @@ fn parse_wear_assume(nm map[string]toml.Any) WearAssume {
 	}
 	a.cycles = u32(schema_int(am, 'nvm_assume', 'cycles_per_day', a.cycles, '[nvm.assume]'))
 	a.resets = u32(schema_int(am, 'nvm_assume', 'resets_per_day', a.resets, '[nvm.assume]'))
+	a.crashes = u32(schema_int(am, 'nvm_assume', 'crashes_per_day', a.crashes, '[nvm.assume]'))
 	a.clears = u32(schema_int(am, 'nvm_assume', 'clears_per_day', a.clears, '[nvm.assume]'))
 	a.settings = u32(schema_int(am, 'nvm_assume', 'setting_changes_per_day', a.settings, '[nvm.assume]'))
 	a.codings = u32(schema_int(am, 'nvm_assume', 'codings_per_day', a.codings, '[nvm.assume]'))
@@ -89,9 +91,20 @@ fn journal_wear(m Model, doc toml.Doc) Wear {
 	params := m.target.threadx && m.params.len > 0
 	// ECUReset is served only by a node with a diagnostic connection (diag_target_reset)
 	served := m.isotp_conns.len > 0
-	// the vehicle's rates, per hour; a reset ends an operation cycle as power-off does
+	// the crash fault has one result a start (comm/fault StartTest), not one a cycle and a clear
+	mut on_crash := 0
+	mut crash_snap := 0
+	for f in m.faults {
+		if fp && f.on == fault_on_crash {
+			on_crash++
+			crash_snap += if f.freeze.len > 0 { 1 } else { 0 }
+		}
+	}
+	// the vehicle's rates, per hour; a reset ends an operation cycle as power-off does, and so does
+	// a crash
 	resets := if served { f64(a.resets) / 24.0 } else { 0.0 }
-	cycles := f64(a.cycles) / 24.0 + resets
+	crashes := if on_crash > 0 { f64(a.crashes) / 24.0 } else { 0.0 }
+	cycles := f64(a.cycles) / 24.0 + resets + crashes
 	clears := if fp { f64(a.clears) / 24.0 } else { 0.0 }
 	settings := if fp { f64(a.settings) / 24.0 } else { 0.0 }
 	codings := if params { f64(a.codings) / 24.0 } else { 0.0 }
@@ -112,6 +125,9 @@ fn journal_wear(m Model, doc toml.Doc) Wear {
 	mut assumed := ['${a.cycles} operation cycles/day${wear_default(a, 'cycles_per_day')}']
 	if served {
 		assumed << '${a.resets} ECUResets/day${wear_default(a, 'resets_per_day')}'
+	}
+	if on_crash > 0 {
+		assumed << '${a.crashes} crashes/day${wear_default(a, 'crashes_per_day')}'
 	}
 	if fp {
 		assumed << '${a.clears} 0x14 clears/day${wear_default(a, 'clears_per_day')}'
@@ -141,8 +157,10 @@ fn journal_wear(m Model, doc toml.Doc) Wear {
 	}
 	// the fault memory, per hour: its writes by kind (comm/fault's per-event bounds)
 	n := m.faults.len
+	ncyc := n - on_crash // the DTCs tested throughout a cycle
 	mut nsnap := 0
-	mut snap_recs := 0 // records of one capture of every snapshot DTC
+	mut snap_recs := 0 // records of one capture of every snapshot DTC tested in the cycle
+	mut crash_recs := 0 // records of one capture of the crash fault
 	mut img_recs := 0
 	mut images := 0.0
 	mut snaps := 0.0 // snapshot block writes
@@ -150,21 +168,32 @@ fn journal_wear(m Model, doc toml.Doc) Wear {
 	if fp {
 		img_recs = chain_records(2 + n * fault.image_rec)
 		for f in m.faults {
-			if f.freeze.len > 0 {
-				nsnap++
+			if f.freeze.len == 0 {
+				continue
+			}
+			nsnap++
+			if f.on == fault_on_crash {
+				crash_recs += fault_snapshot_records(m, f)
+			} else {
 				snap_recs += fault_snapshot_records(m, f)
 			}
 		}
+		captures := (cycles + clears) * f64(fault.captures_per_cycle)
+		snaps = captures * f64(nsnap - crash_snap) + crashes * f64(crash_snap)
+		snap_rate = captures * f64(snap_recs) + crashes * f64(crash_recs)
 		// a flush writes the image once more when only occurrence counters moved, and only while a
 		// cycle is open or ending: the NM sleep edges and the "now" puts in the barrier's grace,
 		// every ECUReset, a tester's write in bus sleep, and the memory's own block writes there
 		mut flushes := resets
 		if nm {
-			flushes += cycles * (2 + grace_puts) + clears + settings + codings + (cycles + clears) * f64(2 * nsnap * fault.captures_per_cycle)
+			flushes += cycles * (2 + grace_puts) + clears + settings + codings + 2.0 * snaps
 		}
-		images = cycles * f64(fault.cycle_images(n, nsnap)) + clears * f64(fault.clear_images(n, nsnap)) + settings * f64(fault.setting_images) + flushes
-		snaps = (cycles + clears) * f64(nsnap * fault.captures_per_cycle)
-		snap_rate = (cycles + clears) * f64(snap_recs * fault.captures_per_cycle)
+		images = cycles * f64(fault.cycle_images(ncyc, nsnap - crash_snap)) + clears * f64(fault.clear_images(ncyc, nsnap - crash_snap)) + settings * f64(fault.setting_images) + flushes
+		if on_crash > 0 {
+			// any cycle may be the first of a start, which gives this fault its one result
+			images += (cycles - crashes) * f64(fault.start_images(false, crash_snap > 0))
+			images += crashes * f64(fault.start_images(true, crash_snap > 0))
+		}
 	}
 	tombs := snaps // every snapshot block is tombstoned at most once
 	// the flush choreography's runs (each lays one clean marker): every ECUReset, and with NM both
@@ -177,6 +206,12 @@ fn journal_wear(m Model, doc toml.Doc) Wear {
 			choreo += images + snaps + tombs
 		}
 	}
+	img_crash := if on_crash > 0 {
+		', the crash fault 1 a start and ${fault.start_images(true, crash_snap > 0)} after a crash'
+	} else {
+		''
+	}
+	snap_crash := if crash_snap > 0 { ", the crash fault's one a crash" } else { '' }
 	mut shares := []WearShare{}
 	for sname in m.nvm_names {
 		si := m.sig_of[sname] or { continue }
@@ -219,13 +254,13 @@ fn journal_wear(m Model, doc toml.Doc) Wear {
 	if fp {
 		shares << WearShare{
 			what: 'fault memory status image (${2 + n * fault.image_rec} B = ${img_recs} records)'
-			how: '${images:.1} writes/h: ${fault.cycle_images(n, nsnap)} a cycle (start, end, first test + first failure of ${n} DTCs, ${nsnap} snapshot claims), ${fault.clear_images(n, nsnap)} a 0x14, 1 a 0x85, 1 a flush that carries deferred occurrence counters'
+			how: '${images:.1} writes/h: ${fault.cycle_images(ncyc, nsnap - crash_snap)} a cycle (start, end, first test + first failure of ${ncyc} DTCs, ${nsnap - crash_snap} snapshot claims), ${fault.clear_images(ncyc, nsnap - crash_snap)} a 0x14, 1 a 0x85, 1 a flush that carries deferred occurrence counters${img_crash}'
 			per_hour: images * f64(img_recs)
 		}
 		if nsnap > 0 {
 			shares << WearShare{
-				what: 'fault memory snapshots (${nsnap} DTCs, ${snap_recs} records a set)'
-				how: 'one capture per snapshot DTC a cycle and a 0x14 (${snaps:.1} blocks/h), each tombstoned once'
+				what: 'fault memory snapshots (${nsnap} DTCs, ${snap_recs + crash_recs} records a set)'
+				how: 'one capture per snapshot DTC a cycle and a 0x14${snap_crash} (${snaps:.1} blocks/h), each tombstoned once'
 				per_hour: snap_rate + tombs
 			}
 		}

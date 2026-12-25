@@ -98,7 +98,7 @@ void boot_jump_app(void) {
 	}
 }
 
-/* boot_sys_reset: the system reset the application's 0x11 uses (diag_board.c) */
+/* boot_sys_reset: the system reset the application's 0x11 uses (sys_reset.c) */
 void boot_sys_reset(void) {
 	diag_sys_reset();
 }

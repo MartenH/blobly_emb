@@ -52,7 +52,8 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         tester's value replacing the FB's where the owner encodes the signal: io_control.v; a node
         unlocks its levels by 0x27 or — `[uds] access = "authentication"` — by 0x29 ACR with Ed25519, auth.v, the same levels, count and lockout, every unlock granted or dropped through `Server.relock` / `end_levels` alike — a proof answered 0x78 and verified a slice per pass while its answer is owed (pending.v), never a whole verify in one pass; docs/diagnostics.md §3.1), udsauth (the per-level 0x29 public keys and bcrypto's stepped verify, `VerifyJob`, behind `uds.AuthOps`; `scripts/auth_target_check.sh` cross-builds such a ThreadX node), nm,
         fault (debounce + fault memory behind 0x19/0x14/0x85; snapshots, extended data, displacement
-        and its persistence in the NvM journal — entry.v, persist.v), param (variant coding: read-only
+        and its persistence in the NvM journal — entry.v, persist.v; start.v, a test done once a start:
+        the crash fault), param (variant coding: read-only
         FB inputs coded with 0x2E on a bound DID, one NvM journal record each, docs/diagnostics.md §3.4),
         evq (boards/common/evq.h's API for generated code: the ring under a queued `[[signal]]`,
         `queue = N`, its storage one platform-owned arena that generated code holds offsets into, whose events run a handler with `on = "<Signal>"` once each — rules in
@@ -86,18 +87,23 @@ driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boa
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
         and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
-        directory, its generated C first compared with the board's (docs/simulated-board.md;
-        needs qemu-system-arm; CI's cross job runs it). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
+        directory, its generated C first compared with the board's, then crashed on purpose
+        (sim_crash_test.py) (docs/simulated-board.md; needs qemu-system-arm; CI's cross job runs it). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
         S32K358: ThreadX on both cores; CM7_0 starts CM7_2, whose images link the same board.c with
         -DBOARD_SATELLITE; the NvM journal in the C40 data flash behind flash_c40.c, which
         refuses every address but data-flash sectors 1..15 and, in the boot manager's image, the
         application slot (written from RAM), host-tested by tools/c40 in both builds; J-Link
         through scripts/jlink.sh: docs/s32k358.md); common/ holds
-        what they share (startup.c, the ThreadX glue, board.h)
+        what they share (startup.c, the ThreadX glue, board.h, and crash.c: every processor fault, V
+        panic and interrupt nobody handles, in every image, is recorded at the board's `CRASH_ADDR` and
+        resets the chip through `diag_sys_reset`, sys_reset.c; a debugger stops first. A board names both
+        files in `BOARD_CRASH`)
 ecu/    the ECU lifecycle: modes (`decide`, the one rule), init order, and across cores the ECU
         manager's `Coordinator`, each core's `Participant` and the link between them (link.v:
         lanes, MemLink) — on the H755 its cells are in SRAM4 (docs/xcore.md "The lifecycle");
-        start, sleep and reset end to end, built and planned: docs/lifecycle.md; what wakes the
+        start, sleep and reset end to end, built and planned: docs/lifecycle.md, and "A crash" there:
+        crash.v lays out the record for a tester, the node reports it by `[[fault]] on = "crash"` and
+        `[[did]] crash = true` (tools/loom2v/gen_crash.v); what wakes the
         whole car and when it sleeps (a draft): docs/vehicle-power.md, whose power-mode machine
         is ecu/power
 tools/  BUILD-TIME only (heap OK): dbc2cfg, cfg2v, loom2v, sigmap, benches, candb

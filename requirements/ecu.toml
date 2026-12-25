@@ -279,6 +279,34 @@ method = "test"
 asil = "QM"
 derives = "SYS-REQ-LIFE-005"
 
+# --- A crash (docs/lifecycle.md "A crash") --------------------------------------
+[[req]]
+id = "REQ-ECU-031"
+title = "A crash restarts the ECU"
+text = "A processor fault, a V panic, or an interrupt or exception without a handler, on any core and in the application as in the boot manager, shall write a crash record and reset the whole chip: no other thread, interrupt or handler of that core shall run in between. With a debugger attached the core shall stop first, its stack as the crash left it, and record and reset once it is let go."
+status = "draft"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-ECU-032"
+title = "The crash record survives the reset"
+text = "Each core shall have a crash record of its own, in RAM that neither a reset, the boot manager nor the startup code writes. A record that was not written whole, or was changed since, and RAM that holds anything else, shall read as no crash. A record shall count the crashes since it was last cleared, so that starts that keep crashing are told from one crash."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-ECU-033"
+title = "The crash record says where"
+text = "A crash record shall name the thread that was running, by its number in the trace manifest, or the exception or interrupt that was; the handler its scheduler was running, or that it was running none; the address of the instruction and the return address; the address the instruction tried to use, where the processor reports one; and the processor's fault status."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-004"
+
 # --- Deterministic init order -------------------------------------------------
 
 [[req]]
