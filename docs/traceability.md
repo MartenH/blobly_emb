@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 402 | 275 | 38 | 89 | 0 |
+| 409 | 282 | 38 | 89 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -335,6 +335,13 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-SHELL-003 | QM | test | verified | shell_test.v (pass) |
 | REQ-SHELL-004 | QM | test | verified | h735-shell-hardware (approved), h755-threadx-stack (approved) |
 | REQ-SHELL-005 | QM | test | verified | h735-shell-bmc (approved) |
+| REQ-SVC-001 | QM | test | verified | e2e_test.v (pass), service_gen_test.v (pass), wait_test.v (pass) |
+| REQ-SVC-002 | QM | test | verified | e2e_test.v (pass), service_gen_test.v (pass), wait_test.v (pass) |
+| REQ-SVC-003 | QM | test | verified | e2e_test.v (pass) |
+| REQ-SVC-004 | QM | test | verified | service_gen_test.v (pass) |
+| REQ-SVC-005 | QM | test | verified | service_test.v (pass) |
+| REQ-SVC-006 | QM | test | verified | e2e_test.v (pass), ends_test.v (pass) |
+| REQ-SVC-007 | QM | test | verified | e2e_test.v (pass), ends_test.v (pass), service_gen_test.v (pass) |
 | SYS-REQ-COMMS-001 | QM | test | covered | overspeed.lua (pending) |
 | SYS-REQ-COMMS-002 | QM | test | covered | overspeed.lua (pending) |
 | SYS-REQ-COMMS-003 | QM | test | verified | com_test.v (pass) |
@@ -742,6 +749,13 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-SHELL-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-SHELL-004 | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | | | | | | | |
 | REQ-SHELL-005 | | | | | | | | | | ✓ | | | | | | | | | | | | | | | | | | | |
+| REQ-SVC-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-SVC-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-SVC-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-SVC-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-SVC-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-SVC-006 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-SVC-007 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | SYS-REQ-COMMS-001 | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | |
 | SYS-REQ-COMMS-002 | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | |
 | SYS-REQ-COMMS-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |

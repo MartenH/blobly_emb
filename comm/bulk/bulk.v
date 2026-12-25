@@ -13,6 +13,7 @@ module bulk
 pub struct C.bulk_t {}
 
 fn C.bulk_init(b &C.bulk_t, nbuf u32, bufsz u32)
+fn C.bulk_retract(b &C.bulk_t)
 fn C.bulk_valid(b &C.bulk_t) int
 fn C.bulk_loan(b &C.bulk_t) int
 fn C.bulk_publish(b &C.bulk_t, idx u32, len u32)
@@ -21,10 +22,17 @@ fn C.bulk_take(b &C.bulk_t, len &u32) int
 fn C.bulk_release(b &C.bulk_t, idx u32)
 fn C.bulk_buf(b &C.bulk_t, idx u32) &u8
 fn C.bulk_overflows(b &C.bulk_t) u32
+fn C.bulk_free(b &C.bulk_t) u32
+fn C.bulk_published(b &C.bulk_t) u32
 
 @[inline]
 pub fn init(b &C.bulk_t, nbuf u32, bufsz u32) {
 	C.bulk_init(b, nbuf, bufsz)
+}
+
+@[inline]
+pub fn retract(b &C.bulk_t) {
+	C.bulk_retract(b)
 }
 
 @[inline]
@@ -65,4 +73,14 @@ pub fn buf(b &C.bulk_t, idx u32) &u8 {
 @[inline]
 pub fn overflows(b &C.bulk_t) u32 {
 	return C.bulk_overflows(b)
+}
+
+@[inline]
+pub fn free(b &C.bulk_t) u32 {
+	return C.bulk_free(b)
+}
+
+@[inline]
+pub fn published(b &C.bulk_t) u32 {
+	return C.bulk_published(b)
 }

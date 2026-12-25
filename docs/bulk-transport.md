@@ -236,8 +236,11 @@ So the model is **two kinds of application execution**, not one:
 | touches a driver | never (lint-enforced) | never *directly* — it gets an injected **seam** (`net_stream_recv`-shaped), the platform owns the socket/window |
 | testable | pure V vs ports | pure V vs the seam — the DoIP loop already tests this way |
 
-What is missing is only that the second kind is **not declarable**: each instance is
-bespoke glue. The generalisation writes itself — a `[[partition.thread]]` with an
+An application declares the second kind as a `[[service]]` ([service-threads.md](service-threads.md)),
+which signals, event queues and `[[bulk]]` pools reach.
+
+What is missing is that a stream or a socket cannot be bound to one: each such instance
+is bespoke glue. The generalisation writes itself — a `[[partition.thread]]` with an
 **endpoint binding** (a stream, a datagram socket, or a bulk ring), where loom2v generates
 the glue that today is hand-written per example: the platform opens the socket / places
 the ring, creates the thread, and hands the loop its seam. The isolation rule survives
@@ -252,12 +255,11 @@ One isolation consequence to face rather than wave at: a consumer that receives 
 buffer **by reference** has the shared pool mapped into its own partition — cross-core
 shared state reached outside the IOC, which the architecture forbids as an ad-hoc
 arrangement. MPU region permissions alone do **not** repair that: they bound the blast
-radius, but the boundary the rule demands is the *API*, not the page table. So before an
-application partition ever sees a loaned buffer, loan/peek must be defined as an **OSAL/
-IOC transport in its own right** — owned by `osal.*`, in the generated region table with
-directional permissions, ownership switched by the ring, same standing as the IOC cell
-transports today. Until then, bulk termination stays in a platform module and the app
-never touches the pool. "The FB doesn't open the socket" is necessary, not sufficient.
+radius, but the boundary the rule demands is the *API*, not the page table. So an application
+never gets the buffer: a `[[service]]` holds an **end** of the pool (`bulk.Tx` / `bulk.Rx`,
+`comm/bulk/ends.v`), typed by its side, which copies in or out and hands out no address
+([service-threads.md](service-threads.md)). An FB holds none. The region table with directional
+permissions behind that API is not built.
 
 One decision left to make deliberately, not by default:
 

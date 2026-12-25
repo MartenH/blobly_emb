@@ -70,7 +70,7 @@ fn main() {
 	// FB producers (writes) / consumers (reads) per signal, from [[fb]].
 	mut producers := map[string][]string{}
 	mut consumers := map[string][]string{}
-	for fb in doc.value('fb').array() {
+	for fb in ecumodel.app_units(doc) {
 		fm := fb.as_map()
 		name := (fm['name'] or { toml.Any('') }).string()
 		for h in (fm['handler'] or { toml.Any([]toml.Any{}) }).array() {

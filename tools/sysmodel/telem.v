@@ -91,6 +91,7 @@ fn trace_generated(n Node, s System) bool {
 	return ecumodel.trace_shape_blocker(ecumodel.TraceShape{
 		baremetal:       n.view.is_baremetal
 		partition_count: n.view.partition_count
+		has_service:     n.view.has_service
 		// KNOWN GAP: the node view carries `trace_bus` as an interface name but no node-local bus
 		// KIND, so syscheck cannot yet see an eth trace bus that loom2v would reject. Plumbing the
 		// kind through parse_node_view is a separate change; leaving it false keeps syscheck

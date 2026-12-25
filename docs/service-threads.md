@@ -1,0 +1,219 @@
+# Service threads — application work paced by data
+
+> **Status: built**, service threads and their buffer pools, on the host and ThreadX.
+> [`examples/service`](../examples/service/) runs a service on a queue;
+> [`examples/blocks`](../examples/blocks/) passes blocks from one service to another. The ThreadX
+> images link and allocate nothing, but none has run on a board yet.
+
+## What it is for
+
+A signal is at most 64 bytes and an FB may never wait. A log block, a measurement window or an image
+part is bigger, and the work on it takes as long as it takes. That work belongs in a **service**:
+application code that runs when data arrives, or after a timeout, on a thread of its own.
+
+| | FB | service |
+|---|---|---|
+| runs | every `period_ms` | when data arrives, at the latest after `wait_ms` |
+| data | signals, up to 64 B | signals, and buffers from `[[bulk]]` pools |
+| timing | must finish inside its period | any length: every FB preempts it |
+
+An FB still never sees a buffer. It starts a service and hears from it through ordinary signals.
+
+## Declaring one
+
+```toml
+[[partition.thread]]
+name     = "log_pack"
+priority = 20
+
+[[service]]
+name    = "LogPacker"
+thread  = "log_pack"
+wait_ms = 50
+stack   = 4096
+reads   = ["LogStart"]
+writes  = ["LogState"]
+
+[[bulk]]
+name     = "log"
+producer = "log_pack"
+consumer = "log_send"
+bufsz    = 1024
+nbuf     = 4
+```
+
+A `[[bulk]]` end that names a service's thread belongs to that service. One that names a partition is
+platform code's, as both of `examples/h755_threadx` are.
+
+`wait_ms` is the longest it waits for data, 1..60000. `stack` is the ThreadX stack in bytes (4096
+unless stated), to which generation adds what unusually large ports take; the host ignores it.
+
+Refused at generation:
+
+- a thread that hosts both a service and an FB, or two services: one waiting would stall the other.
+  On the host a partition is one thread, so there a service also needs a partition of its own;
+- a service thread that is not **below every FB thread** on its core (a higher `priority` number). An
+  FB's deadline then never depends on how long a service takes. The comm thread already runs above
+  the FBs. The host does not enforce the order: its threads share the PC's cores;
+- a service thread that the platform's low threads do not preempt either: the network's (`[doip]`) and
+  the display's sit between the FBs and the services, so a long computation does not cost a tester its
+  connection;
+- a parameter, or a received signal of more than 4 bytes, read by a service and by an FB on another
+  thread of a ThreadX image: its cell has one reader (a received signal of a word is a plain load, for
+  any number). Read it in the FB and pass it on in a signal of its own;
+- `wait_ms` missing or 0: a service always wakes by itself in the end, so a lost wake costs time and
+  never the data;
+- a fault's test, a routine or a persistent signal in a service: each is counted or checked against a
+  period, and a service has none. An FB does it, on a signal the service writes;
+- more than 8 services, one on another core's image, and one on a bare-metal target (one loop, no
+  threads);
+- a pool end that names an FB's thread, or the partition of a service alone (name its thread); one
+  service at both ends of a pool; and two pools of one service whose names differ only in spelling.
+
+## Writing one
+
+The platform owns the loop and the waiting. The application writes one function, as for an FB. From
+`examples/service`, where `Job` is a queued signal:
+
+```v
+pub fn (mut s Digester) on_wake(inp ports.DigesterIn, mut out ports.DigesterOut) {
+	if inp.job_new {
+		s.run(inp.job.kib) // as long as it takes
+		s.jobs++
+	}
+	out.digest_state.jobs = s.jobs
+	out.digest_state.digest = s.digest
+}
+```
+
+- **`<signal>_new`** says whether this run has an event of that queued signal; false means another
+  queue woke it, or `wait_ms` passed. `<signal>_lost` is the count dropped just before it, as in a
+  handler that runs on the queue. Each run takes at most one event of each queue, and it runs again
+  at once while any queue holds one.
+- **Every output is published on every run**, so set all of `out` each time, from the struct's state.
+- `on_wake` never waits and never loops for data: it returns, and the platform calls it again.
+
+With a pool it gets a third argument, a field per pool it holds an end of. For a service that reads a
+signal `LogStart`, packs a block and holds the producer's end of pool `log`:
+
+```v
+pub fn (mut s LogPacker) on_wake(inp ports.LogPackerIn, mut out ports.LogPackerOut, mut io ports.LogPackerPools) {
+	if !inp.log_start.on {
+		return
+	}
+	if !io.log.loan() {
+		return // every buffer is in use: counted, and tried again on the next wake
+	}
+	io.log.write(0, &s.block[0], 1024)
+	io.log.publish(1024)
+}
+```
+
+The consumer drains what is there: `for io.log.take() { io.log.read(...) io.log.release() }`.
+[`examples/blocks/app`](../examples/blocks/app/) has both.
+
+**Why the platform owns the loop.** The alternative is a `run()` the application never returns from,
+with blocking calls in it. It reads naturally for a protocol, but then every service needs its own
+way to stop, to be measured and to be tested. With `on_wake` the generated code reads the signals
+before the call and publishes them after it, measures load and trace per call, and a host test just
+calls the function. `driver/doipnet`'s `pass` is this shape already. The cost: a service that is
+halfway through something keeps that in its state, not in its place in the code.
+
+## The buffer interface
+
+`bulk.Tx` and `bulk.Rx` (`comm/bulk/ends.v`), over `boards/common/bulk.h`:
+
+| end | calls |
+|---|---|
+| producer, `bulk.Tx` | `loan`, `size`, `write(off, src, n)`, `publish(len)`, `refused` |
+| consumer, `bulk.Rx` | `take`, `len`, `read(off, dst, n)`, `release` |
+
+**Which side may write** is settled by the type: the consumer's end has no call that writes the
+payload, and the producer's has none that takes or releases. Three rules make misuse harmless:
+
+- **An end holds one buffer at a time.** A second `loan` returns the one already held, so a buffer
+  cannot leak, and a second `publish` or `release` has nothing to act on and returns false.
+- **No address leaves an end.** Every access goes through the end and is checked against the buffer,
+  so a published buffer cannot be touched afterwards.
+- **`loan` never waits.** An empty pool returns false and is counted (REQ-BULK-002).
+
+The price is a copy at each end between the application's own memory and the buffer; nothing is copied
+in between. An application that must fill a buffer where it lies, from DMA for example, needs a further
+call, added when there is a user for it.
+
+`comm/bulk/ends_test.v` holds the ends to all three, and `examples/blocks/e2e_test.v` passes 20,003
+blocks of 1 KB whole and in order between two host threads. That proves the interface, not the silicon.
+
+**What does not enforce it.** The docs ask for the pool to be in the generated region table with
+directional permissions. No such table exists yet, and no target configures its MPU
+([memory-protection.md](memory-protection.md)). Until then the boundary is the interface and the
+generator, exactly as for signals. When the table comes, a pool is not one RW/RO region: the consumer
+writes its own cursors and the free ring. Payload (producer RW, consumer RO) and each side's control
+words become separate regions, which means splitting `bulk.h`'s index arrays by owner.
+
+## Waking
+
+- One wake cell per service, with a timed wait: a ThreadX semaphore held at one on target
+  (`boards/common/service.c`), a condition variable on the host (`osal.service_wake`). A wake that
+  comes while the service is still running is kept, so nothing is missed between its last look and
+  the wait. The queue decides whether there is work: a wake left over from an event that an earlier
+  run has already taken does not run the service.
+- **A queued signal wakes it**, whether an FB, another service or a received frame sent the event. An
+  ordinary signal does not: the service reads the latest value on its next run, at most `wait_ms`
+  later.
+- **`publish` wakes the consumer's service, and `release` the producer's.** A producer that was refused
+  a buffer runs again once one is free; a consumer runs again while buffers wait and its last run took
+  or gave back one, or another came during it. A consumer that leaves a buffer waiting on purpose is not run again
+  for that same buffer until `wait_ms` passes. Platform code at the other end wakes the service through
+  the generated `bulk_<pool>_publish` / `_release`.
+- **Between two cores no wake is generated yet.** The waiting service looks at its pool at least every
+  100 ms, so it sees a block from the other core within 100 ms, or within `wait_ms` if that is less. A
+  board whose doorbell interrupt calls `service_wake(<cell>)` from its `target_ext.c` cuts that to the
+  interrupt's own delay. The wake carries no data, so either is correct.
+
+## Its signals and its load
+
+- On the PC a service's signals use the boards' cells (`boards/common/iocb.c`), as an FB's do: with
+  several events waiting it writes again at once, and a write never waits for a reader.
+- On ThreadX a signal between a service and an FB on another thread crosses as one between two FBs
+  does: one cell for a signal of up to 4 bytes, one per reading thread for a wider one, in a pool
+  sized to the node (`tools/loom2v/gen_xthread.v`). A persisted or retained value is in the cell
+  before any thread runs, so a service may read one whatever its priority.
+- A service's load leaves out the threads that preempted it, so a long run is not charged for the FBs
+  above it. Taking longer than a tick is no overrun for a service.
+  A run is counted when it ends, and a waiting service wakes every 100 ms to let its load fall. The
+  network's and the display's threads report no time of their own, so theirs counts in a service's
+  figure when they preempt it.
+- With `[trace]` at level `all`, a ThreadX service has its lane like any thread. The host's trace
+  runners refuse a node with one.
+
+**Where one cannot be used yet:** a partition whose FBs own `[[fault]]`s or serve routines may have
+only one thread on ThreadX, so there is no room for a service beside them.
+
+## Where a pool can sit
+
+| ends | memory | who may hold an end |
+|---|---|---|
+| same image, same partition | the platform's arena in that image | a service or platform code, at either end |
+| same image, two partitions | the same | a service at both ends |
+| two cores, ThreadX | the board's shared window | the owner's image: a service or platform code; the satellite's: platform code |
+| two cores, host simulation | the platform's arena: the partitions are threads of one process | a service at both ends |
+
+The platform's arena is `comm/bulk`'s, and the generated code of both partitions holds only a pool's
+place in it, as with a queue. On ThreadX it is `g_bulk`, sized to the image's pools
+(`-d bulk_lines=N` in `gen/loom_build.mk`), so the linker says when the RAM does not hold them. On the
+host it is part of the shared IOC region, 16 MB, and a node that needs more is refused by the
+generator; so is a bare-metal one past 8 KB.
+
+The shared window keeps its bytes across a reset, so the owner marks its pools unusable before it
+releases the other core; a pool is used once its producer has set it up in this boot.
+
+If one core of a running pair resets, its pools are not recovered; the system shuts down, as decided
+for bulk already.
+
+## What is left
+
+Three things need the bench before they count as proven: the cross-core wake, the FBs' timing beside a busy service, and stack use.
+
+Not part of this: sockets for applications, and pools that reach another ECU. Both would become
+further kinds of end on the same service.

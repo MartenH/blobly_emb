@@ -1,0 +1,22 @@
+VERSION "blobly-1.0"
+
+
+NS_ :
+
+BS_:
+
+BU_: SUT Tester
+
+BO_ 256 OrderFrame: 2 Tester
+ SG_ Order : 0|16@1+ (1,0) [0|65535] "blocks" SUT
+
+BO_ 272 Progress: 8 SUT
+ SG_ BlocksSent : 0|16@1+ (1,0) [0|65535] "" Tester
+ SG_ BlocksGood : 16|16@1+ (1,0) [0|65535] "" Tester
+ SG_ BlocksBad : 32|8@1+ (1,0) [0|255] "" Tester
+ SG_ PoolEmpty : 40|8@1+ (1,0) [0|255] "" Tester
+ SG_ Beat : 48|16@1+ (1,0) [0|65535] "" Tester
+
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 65535;
+BA_DEF_DEF_ "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 272 10;

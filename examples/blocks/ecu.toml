@@ -1,0 +1,126 @@
+# blocks example: data too large for a signal, from one service to another through a buffer pool
+# (docs/service-threads.md).
+#
+#   can0 --Order--> Packer (a service, core1) ==pool "log", 4 x 1024 B==> Checker (a service, core0)
+#                       \--PackState--> Reporter (an FB, core0) <--CheckState--/
+#                                          Reporter --Progress--> can0
+#
+# An Order asks for a number of blocks. Packer fills one buffer after another; when all four are in use
+# it returns, and is run again when Checker gives one back. Checker reads every block whole. What each
+# has done crosses to Reporter in ordinary signals: an FB never sees a buffer.
+[import]
+dbc = "bus.dbc"
+
+[bus.can0]
+interface = "vcan0"
+fd        = false
+core      = 0
+
+[[partition]]
+name    = "front"
+core    = 0
+trusted = false
+  [[partition.thread]]
+  name     = "front_main"
+  priority = 10
+
+[[partition]]
+name    = "check"
+core    = 0
+trusted = false
+  [[partition.thread]]
+  name     = "log_check"
+  priority = 20
+
+[[partition]]
+name    = "pack"
+core    = 1
+trusted = false
+  [[partition.thread]]
+  name     = "log_pack"
+  priority = 20
+
+# each frame orders a number of blocks, up to 8 orders waiting
+[[signal]]
+name   = "Order"
+fields = { blocks = "u16" }
+from   = "can0"
+to     = "pack"
+queue  = 8
+
+[[signal]]
+name   = "PackState"
+fields = { sent = "u16", refused = "u16" }
+from   = "pack"
+to     = "front"
+
+[[signal]]
+name   = "CheckState"
+fields = { good = "u16", bad = "u16" }
+from   = "check"
+to     = "front"
+
+[[signal]]
+name   = "BlocksSent"
+fields = { count = "u16" }
+from   = "front"
+to     = "can0"
+
+[[signal]]
+name   = "BlocksGood"
+fields = { count = "u16" }
+from   = "front"
+to     = "can0"
+
+[[signal]]
+name   = "BlocksBad"
+fields = { count = "u8" }
+from   = "front"
+to     = "can0"
+
+[[signal]]
+name   = "PoolEmpty"
+fields = { count = "u8" }
+from   = "front"
+to     = "can0"
+
+[[signal]]
+name   = "Beat"
+fields = { count = "u16" }
+from   = "front"
+to     = "can0"
+
+[[frame]]
+name = "Progress"
+bus  = "can0"
+tx   = { mode = "cyclic", cycle_ms = 10 }
+
+# the pool: an end that names a service's thread is that service's `io.log`
+[[bulk]]
+name     = "log"
+producer = "log_pack"
+consumer = "log_check"
+bufsz    = 1024
+nbuf     = 4
+
+[[service]]
+name    = "Packer"
+thread  = "log_pack"
+wait_ms = 5000
+reads   = ["Order"]
+writes  = ["PackState"]
+
+[[service]]
+name    = "Checker"
+thread  = "log_check"
+wait_ms = 5000
+writes  = ["CheckState"]
+
+[[fb]]
+name   = "Reporter"
+thread = "front_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["PackState", "CheckState"]
+  writes    = ["BlocksSent", "BlocksGood", "BlocksBad", "PoolEmpty", "Beat"]

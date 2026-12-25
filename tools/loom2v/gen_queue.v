@@ -127,12 +127,17 @@ fn queue_port_write(name string) string {
 	return '\t${snake(name)} ${ecumodel.queue_out_type(name)} // send() each event'
 }
 
-// queue_port_read: beside the event, the count of those dropped before it
-fn queue_port_read(m Model, name string) []string {
+// queue_port_read: beside the event, the count of those dropped before it, and for a service, which
+// also runs without one, whether there is one
+fn queue_port_read(m Model, fb string, name string) []string {
 	if !queued(m, name) {
 		return []string{}
 	}
-	return ['\t${snake(name)}_lost u32 // events dropped just before this one (the queue was full)']
+	mut out := ['\t${snake(name)}_lost u32 // events dropped just before this one (the queue was full)']
+	if is_service(m, fb) {
+		out << '\t${snake(name)}_new bool // this run has an event of it; false: woken by something else, or by its timeout'
+	}
+	return out
 }
 
 // queue_push_line: one event into its queue, from a pointer to it
@@ -155,7 +160,7 @@ fn queue_take_lines(m Model, name string) []string {
 fn queue_send_lines(m Model, name string) []string {
 	si := m.sig_of[name] or { return []string{} }
 	f := snake(name)
-	return [
+	mut out := [
 		'\tfor i in 0 .. outp.${f}.len {',
 		'\t\t${queue_push_line(si, '&outp.${f}.items[i]')}',
 		'\t}',
@@ -163,6 +168,11 @@ fn queue_send_lines(m Model, name string) []string {
 		'\t\tevq.drop(${queue_off_name(name)}, outp.${f}.refused)',
 		'\t}',
 	]
+	wake := service_wake_line(m, name)
+	if wake != '' {
+		out << ['\tif outp.${f}.len > 0 {', '\t\t${wake}', '\t}']
+	}
+	return out
 }
 
 fn queue_pending_name(signal string) string {
