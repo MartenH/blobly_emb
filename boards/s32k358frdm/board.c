@@ -716,8 +716,9 @@ void board_core2_start(uint32_t vtor) {
 
 #ifndef BOARD_SATELLITE
 /* THE CAN BUS. FlexCAN0 on J15 through the TJA1043 transceiver, the board's only CAN interface ([UM]
- * §11, Tables 12-13). board_can_clock_pins_init (boards/common/board.h) sets up what sits around the
- * controller, which driver/can/can_flexcan.c configures and drives:
+ * §11, Tables 12-13). The driver (driver/can/can_flexcan.c) also serves FlexCAN1 and FlexCAN2, which
+ * this board wires to nothing. board_can_clock_pins_init (boards/common/board.h) sets up what sits
+ * around the controllers, which the driver configures and drives:
  *
  * The protocol-engine clock: MC_CGM MUX_3, FlexCAN0..2's FLEXCANA_CLK ([HALC]
  * Clock_Ip_Data.c:1437-1457, Clock_Ip_Frequency.c:3011-3022), on AIPS_PLAT_CLK / 3 = 40 MHz. MUX_3
@@ -731,10 +732,15 @@ void board_core2_start(uint32_t vtor) {
  * H7 boards' bit timing at prescalers 5 (500 kbit/s) and 1 (2 Mbit/s); BLOB_FLEXCAN_PE_HZ in board.mk
  * states it to the driver, and the assert below holds the two together.
  *
- * The gate: PRTN1 COFB2 REQ65 ([HALC] Clock_Ip_Data.c:4023-4037). It is opened last, once the clock
- * and SIUL2's gate are right, and any fault closes it, open from before this image or not: on a
- * clock fault AIPS_PLAT_CLK is not 120 MHz and every bit time would be wrong, on a SIUL2 fault the
- * pads are not routed, and a closed gate makes blob_can_open() fail (it reads the gate) instead.
+ * The gates: PRTN1 COFB2 REQ65..67, FlexCAN0..2 ([HALC] Clock_Ip_Data.c:4023-4037 for FlexCAN0;
+ * [HAL] S32K358_MC_ME.h names the bits). An open gate tells the driver the controller is ready to
+ * use: blob_can_open() reads it and fails on a closed one. So only the controllers this image can
+ * use have theirs open (CAN_SERVED): FlexCAN0, which the board wires, and any the build runs in
+ * loopback inside the chip (BLOB_FLEXCAN_LOOPBACK, can_flexcan.c), which needs no pads. The others'
+ * are closed, open from before this image or not. They are opened last, once the clock and SIUL2's
+ * gate are right, and any fault closes them all: on a clock fault AIPS_PLAT_CLK is not 120 MHz and
+ * every bit time would be wrong, on a SIUL2 fault the pads are not routed. MC_ME is CM7_0's, so this
+ * runs on CM7_0 for a controller CM7_2 drives too, before board_core2_start().
  *
  * The pads ([UM] Tables 12-13; Zephyr hal_nxp's S32K358 289BGA pinctrl and NuttX's s32k344_pinmux.h
  * agree): CAN0_TX on PTA7 (MSCR 7, SSS 4, output buffer on), CAN0_RX on PTA6 (MSCR 6, input buffer
@@ -749,7 +755,7 @@ void board_core2_start(uint32_t vtor) {
 #define CAN_PE_DIV 3u             /* AIPS_PLAT_CLK 120 MHz / 3 */
 #define CAN_PE_HZ (120000000u / CAN_PE_DIV)
 #ifdef BLOB_FLEXCAN_PE_HZ
-_Static_assert(BLOB_FLEXCAN_PE_HZ == CAN_PE_HZ, "board.mk's BLOB_FLEXCAN_PE_HZ is not the clock board.c gives FlexCAN0");
+_Static_assert(BLOB_FLEXCAN_PE_HZ == CAN_PE_HZ, "board.mk's BLOB_FLEXCAN_PE_HZ is not the clock board.c gives FlexCAN0..2");
 #endif
 _Static_assert(MC_CGM_MUX_3_CSS_SWIP_MASK == MC_CGM_MUX_0_CSS_SWIP_MASK &&
                    MC_CGM_MUX_3_CSS_CLK_SW_MASK == MC_CGM_MUX_0_CSS_CLK_SW_MASK &&
@@ -769,23 +775,43 @@ _Static_assert(MC_CGM_MUX_3_CSS_SWIP_MASK == MC_CGM_MUX_0_CSS_SWIP_MASK &&
 #define IMCR_CAN0_RX_PTA6 2u
 #define MSCR_SSS_CAN0_TX 4u
 
+/* which controllers, as a mask: bit n is FlexCANn */
+#define CAN_WIRED 0x1u /* FlexCAN0, on J15 */
+#ifndef BLOB_FLEXCAN_LOOPBACK
+#define BLOB_FLEXCAN_LOOPBACK 0u /* bit n: FlexCANn in internal loopback (can_flexcan.c) */
+#endif
+#define CAN_SERVED (CAN_WIRED | (uint32_t)(BLOB_FLEXCAN_LOOPBACK))
+/* their gates in PRTN1 COFB2: REQ65..67, one bit apart */
+#define CAN_GATES(mask) ((mask) * MC_ME_PRTN1_COFB2_CLKEN_REQ65_MASK)
+#define CAN_ALL 0x7u /* FlexCAN0..2, the three on MUX_3 */
+_Static_assert(CAN_GATES(CAN_ALL) == (MC_ME_PRTN1_COFB2_CLKEN_REQ65_MASK | MC_ME_PRTN1_COFB2_CLKEN_REQ66_MASK |
+                                      MC_ME_PRTN1_COFB2_CLKEN_REQ67_MASK),
+               "FlexCAN0..2's gates are not three bits in a row");
+_Static_assert((CAN_SERVED & ~CAN_ALL) == 0u, "BLOB_FLEXCAN_LOOPBACK names a controller the driver does not serve");
+
 /* Which step of board_can_clock_pins_init() did not complete. */
 enum {
 	CAN_FAULT_CLOCK = 1,   /* the core is not on the PLL board_clock_init() set up (reg: MUX_0_CSS) */
 	CAN_FAULT_DIVIDER = 2, /* MUX_3's divider update never completed */
 	CAN_FAULT_MUX = 3,     /* MUX_3 did not switch to AIPS_PLAT_CLK */
-	CAN_FAULT_GATE = 4,    /* FlexCAN0's MC_ME gate never reported running */
+	CAN_FAULT_GATE = 4,    /* a controller's MC_ME gate never reported running, or closed */
 	CAN_FAULT_SIUL2 = 5,   /* SIUL2's gate (the pads) never reported running */
 };
 volatile uint32_t g_can_fault;
 volatile uint32_t g_can_fault_reg;
 
-/* A fault closes FlexCAN0's gate, which may be open from before this image ran (step 0 read it
- * open), so blob_can_open() fails rather than run at a wrong bit time or on unrouted pads. */
+/* The gates of the controllers in `mask`, opened or closed. */
+static int can_gates(uint32_t mask, int on) {
+	return prtn1_gate(&IP_MC_ME->PRTN1_COFB2_CLKEN, &IP_MC_ME->PRTN1_COFB2_STAT, CAN_GATES(mask), on);
+}
+
+/* A fault closes every controller's gate, which may be open from before this image ran (step 0 read
+ * FlexCAN0's open), so blob_can_open() fails rather than run at a wrong bit time or on unrouted
+ * pads. */
 static void can_fault(uint32_t code, uint32_t reg) {
 	g_can_fault_reg = reg;
 	g_can_fault = code;
-	(void)prtn1_gate(&IP_MC_ME->PRTN1_COFB2_CLKEN, &IP_MC_ME->PRTN1_COFB2_STAT, MC_ME_PRTN1_COFB2_CLKEN_REQ65_MASK, 0);
+	(void)can_gates(CAN_ALL, 0);
 }
 
 /* MUX_3's divider to /div: DIV written, its update waited on, DE set ([HALC]
@@ -806,9 +832,9 @@ static void pad_out(uint32_t n, uint32_t level) {
 }
 
 /* board_can_clock_pins_init (boards/common/board.h): MUX_3 in RTD's order (divider, selector),
- * SIUL2's gate, FlexCAN0's gate, then the pads and the transceiver into Normal mode. Call after
- * board_clock_init(), before blob_can_open(). A step that does not complete is reported in
- * g_can_fault, closes FlexCAN0's gate and stops the rest. */
+ * SIUL2's gate, the controllers' gates, then FlexCAN0's pads and the transceiver into Normal mode.
+ * Call after board_clock_init(), before blob_can_open(). A step that does not complete is reported
+ * in g_can_fault, closes the controllers' gates and stops the rest. */
 void board_can_clock_pins_init(void) {
 	MC_ME_Type *const me = IP_MC_ME;
 	if (g_cpu_mhz != 240u) {
@@ -827,9 +853,14 @@ void board_can_clock_pins_init(void) {
 		can_fault(CAN_FAULT_SIUL2, me->PRTN1_COFB1_STAT);
 		return;
 	}
+	/* a controller this image cannot use is refused at open, not opened on pads nothing routes */
+	if (!can_gates(CAN_ALL & ~CAN_SERVED, 0)) {
+		can_fault(CAN_FAULT_GATE, me->PRTN1_COFB2_STAT);
+		return;
+	}
 	/* the last step that can fail, so an open gate means every one before it completed; the pads
 	 * after it, so CAN0_TX is routed only from a clocked controller */
-	if (!prtn1_gate_on(&me->PRTN1_COFB2_CLKEN, &me->PRTN1_COFB2_STAT, MC_ME_PRTN1_COFB2_CLKEN_REQ65_MASK)) {
+	if (!can_gates(CAN_SERVED, 1)) {
 		can_fault(CAN_FAULT_GATE, me->PRTN1_COFB2_STAT);
 		return;
 	}

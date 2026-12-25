@@ -37,6 +37,9 @@ VDBG ?=
 # BOARD_BSP_BARE/BOARD_LD_BARE/JLINK_*.
 BOARD := s32k358frdm
 include $(REPO)/boards/$(BOARD)/board.mk
+# FlexCAN1 and FlexCAN2, which the board wires to nothing, in internal loopback (can_flexcan.c, a bit
+# a controller) for main.v's loop_check; board.c opens their gates by the same mask. FlexCAN0 is on J15
+CAN_DEFS += -DBLOB_FLEXCAN_LOOPBACK=6u
 # repo tools are built once into bin/ and run from there, never `v run` (tools/tools.mk, #333)
 include $(REPO)/tools/tools.mk
 
