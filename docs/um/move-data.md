@@ -25,7 +25,7 @@ cell."* Sending bulk as a signal is the mistake this page exists to prevent.
 | same thread | plain struct field | — | ✅ derived |
 | thread → thread, **same core** | IOC cell — the *crossing* is derived, and the signal's size decides its form (`boards/common/ioc.h`): one aligned word for up to 4 bytes, the triple buffer above that. The PC runs the same cells (`osal/osal_cells.c`) | **64 B** (`IOC_MAX`) | ✅ derived |
 | thread → thread, same core, **every event** | event queue (`boards/common/evq.h`), a ring declared by `queue = N` on the signal; also CAN frame → FB. On the host the two partitions may sit on different cores | **64 B** an event, 1..64 waiting; the queues one handler sends hold at most 256 B together | ✅ derived |
-| **core → core**, same chip | xioc slot or wide `xioc_n` channel (`boards/common/xioc.h`), **both directions**, derived from where the FBs sit: satellite → owner (to a bus — the owner drain transmits it — or to an owner FB that reads it) and owner → satellite (an owner FB's output, or a frame the owner's comm thread receives, to a satellite FB that reads it — `xioc_n` channels in the owner-written window). Layout-handshake-gated both ways; satellite → satellite has no path | **1..16 u32 lanes** (one PDU): `bool`/`u8`/`u16`/`u32`/`i8`/`i16`/`i32`/`f32` one lane each, `u64`/`i64`/`f64` two; to a bus only what the comm thread encodes (`bool`…`i32`), DLC ≥ 4×lanes, >2 lanes needs FD — see below | ✅ derived |
+| **core → core**, same chip | one aligned word for up to 4 bytes, a ring above that (`boards/common/xioc.h`), **both directions**, derived from where the FBs sit: satellite → owner (to a bus — the owner drain transmits it — or to an owner FB that reads it) and owner → satellite (an owner FB's output, or a frame the owner's comm thread receives, to a satellite FB that reads it — channels in the owner-written window). Layout-handshake-gated both ways; satellite → satellite has no path | **1..16 u32 lanes** (one PDU): `bool`/`u8`/`u16`/`u32`/`i8`/`i16`/`i32`/`f32` one lane each, `u64`/`i64`/`f64` two; to a bus only what the comm thread encodes (`bool`…`i32`), DLC ≥ 4×lanes, >2 lanes needs FD — see below | ✅ derived |
 | **core → core**, bulk | a `[[bulk]]` pool: the loan/publish ring below, in the shared window (`boards/common/bulk.h`) | `nbuf` × `bufsz`, within the board's bulk window (52 KB on the H755) | ✅ `[[bulk]]` on a ThreadX target, **platform C at both ends** — never an FB |
 | ECU → ECU, one frame | CAN frame (`driver/can`) | 8 B classic / **64 B** FD | ✅ derived |
 | ECU → ECU, a PDU | COM (`comm/com`) | **64 B** (`com.max_pdu`) | ✅ derived |
@@ -79,13 +79,13 @@ that builds end-to-end today (2 lanes → DLC 8, classic CAN):
 ```toml
 [[signal]]
 name   = "M4Wide"
-fields = { n = "u32", lo = "u16" }   # one u32 LANE per field, field order = wire order;
-from   = "m4"                        # 1-2 plain u32 fields WITHOUT `valid` keep the
-to     = "can0"                      # bench-verified {a,b} pair cell (anything else,
-                                     # incl. a `valid` field, rides the wide channel)
+fields = { n = "u32", lo = "u16" }   # one u32 LANE per field, field order = wire order
+from   = "m4"
+to     = "can0"
 ```
 
-The wide (`xioc_n`) channel carries it with the same plain-store discipline as the pair
+A signal of one lane is one aligned word (5 bytes with its published byte); `{u32, u32}` takes one of
+the four bench-verified pair cells. A wide (`xioc_n`) channel carries the rest with the same plain-store discipline as the pair
 cell — **host-tear-tested at mechanism level; the H755 silicon re-run at wide widths is
 bench-queued**, so its runtime assurance is one rung below the pair cell's 200k-read
 bench evidence until then. A stale or restarting satellite reads as *never-fresh* (the

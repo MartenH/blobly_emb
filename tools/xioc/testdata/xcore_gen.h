@@ -5,6 +5,7 @@
 #define XCORE_DOWN_TEST_GEN_H
 #include <stdint.h>
 #define XCORE_LAYOUT_ID 0x1234ABCDu
+#define XCORE_OW_CELLS 1u /* the first channel is a word cell, the rest rings */
 static uint32_t xcore_test_ow[1024] __attribute__((aligned(32)));
 #define XCORE_OW_BASE ((uintptr_t)xcore_test_ow)
 static inline uint32_t *xcore_test_sram(void) { return xcore_test_ow; }

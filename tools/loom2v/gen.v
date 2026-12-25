@@ -64,8 +64,8 @@ mut:
 	// a coherent single-image target would derive `false` here and use ordinary IOC.
 	io_in  bool // `from` is the io endpoint class (docs/io.md): the io thread publishes it
 	io_out bool // `to` is the io endpoint class: the io thread acquires + applies it
-	wide   bool // remote signal that outgrows the {a,b} pair cell (fields > 2, non-u32 types,
-	// or a `valid` field): rides a wide xioc_n channel, one u32 lane per field
+	wide   bool // remote signal in the board's window instead of a {u32, u32} pair slot: one of a
+	// single lane as a word cell, a wider one as a ring of one u32 lane per field
 	// (docs/multi-image.md "Wide remote signals", REQ-INV-006)
 }
 
@@ -1596,11 +1596,12 @@ mut:
 	xcore_idx   map[string]int
 	word_cells  map[string]int // a CAN signal -> its cell in the ThreadX target's scalar pool, once numbered (gen_tx.v rx_word, tx_word)
 	xcore_names []string
-	// WIDE remote signals (si.wide): byte offset of each signal's xioc_n channel inside the
-	// board's wide window (xcore.h XCORE_XW_ADDR), 32-aligned, allocation in declaration order;
+	// remote signals in the window (si.wide): byte offset of each signal's channel from the board's
+	// XCORE_XW_ADDR (xcore.h), word cells first and then the rings (xwin_layout);
 	// xcore_xw_total is the window budget consumed (checked against XCORE_XW_MAX in xcore_gen.h).
 	xcore_xw_off   map[string]int
 	xcore_xw_total int
+	xcore_xw_cells int // its one-word channels, laid first (xwin_layout)
 	// OWNER -> SATELLITE channels (gen_xdown.v): a signal produced on this image that a satellite
 	// FB reads, laid out in the board's owner-written window — derived, never configured.
 	xdown_names []string
@@ -1609,6 +1610,7 @@ mut:
 	xdown_param map[string]bool // a [[param]]: its fields, published by param_pub (gen_param.v)
 	xdown_persist map[string]bool // a persisted signal a satellite FB writes: the restore (gen_nvm.v)
 	xdown_total int
+	xdown_cells int // its one-word channels, laid first (xwin_layout)
 	// a fault-owning FB on a generated satellite (gen_xfault.v, REQ-PLACE-008): its reports' wide
 	// up channel and its control's down channel, in place of the two byte-IOC cells
 	fault_xup_off map[string]int
@@ -1689,8 +1691,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	// from the topology, never configured). The satellite side publishes, this image polls.
 	mut xcore_idx := map[string]int{}
 	mut xcore_names := []string{}
-	mut xcore_xw_off := map[string]int{}
-	mut xcore_xw_total := 0
+	mut xw_lanes := map[string]int{}
 	mut xcore_pair_n := 0
 	// fan-out across cores: a signal whose readers span images and include its writer's own
 	// partition is held in the writer's local cell AS WELL as crossing (REQ-PLACE-003) — readers
@@ -1752,10 +1753,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		}
 		si.remote = true
 		// One u32 LANE per field (docs/multi-image.md "Wide remote signals", REQ-INV-006:
-		// capacity is placement-independent). A 1-2 x u32 signal without `valid` keeps the
-		// bench-verified {a,b} pair cell byte-identically; anything else rides a wide
-		// xioc_n channel (words = field count, <= one PDU). 64-bit fields stay rejected
-		// until a signal earns them; past one PDU it is not a signal on ANY transport —
+		// capacity is placement-independent), at most one PDU of them. Past one PDU it is not a signal on ANY transport —
 		// that is the bulk ring's job.
 		for f in si.fields {
 			issue := lane_type_issue(sname, f, false)
@@ -1768,17 +1766,15 @@ fn build_model(doc toml.Doc, dbc string) Model {
 				'1..${xlane_max} u32 lanes (one PDU, 64 B); a bigger payload is bulk, not a signal ' +
 				'(docs/bulk-transport.md)')
 		}
-		// a 1-2 x u32 signal takes a pair slot while the board's pool has one; past it, a wide
-		// channel (same semantics, the larger window) — never an overflow the C build finds
-		// — and a wide one when a live DID reads it, whose refresh then holds its own reader state
+		// one lane is a word cell, which any number of readers share; a 2 x u32 signal takes a
+		// bench-verified pair slot while the board's pool has one; past it, a ring in the window
+		// (same semantics) — never an overflow the C build finds — and a ring when a live DID reads it, whose refresh then holds its own reader state
 		// beside the comm thread's other reader of it (a pair slot has one, and its freshness is
 		// taken by whoever polls first)
-		si.wide = si.fields.len > 2 || si.fields.any(it.typ != 'u32') || xcore_pair_n >= xcore_pair_slots
+		si.wide = si.fields.len != 2 || si.fields.any(it.typ != 'u32') || xcore_pair_n >= xcore_pair_slots
 			|| (did_read && generated)
 		if si.wide {
-			// xioc_n geometry (xioc_n_bytes): neighbouring channels never share a 32 B line
-			xcore_xw_off[sname] = xcore_xw_total
-			xcore_xw_total += xioc_n_bytes(sig_lanes(si))
+			xw_lanes[sname] = sig_lanes(si)
 		} else {
 			xcore_idx[sname] = xcore_pair_n
 			xcore_pair_n++
@@ -1786,6 +1782,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		xcore_names << sname
 		sig_of[sname] = si
 	}
+	xw := xwin_layout(xcore_names.filter(it in xw_lanes), xw_lanes)
 	// ONE satellite producer per model, counting BOTH generated (image =) and
 	// hand-written (external = true) satellites: every producer publishes the layout-id
 	// acknowledgement into the single XCORE_LAYOUT_ADDR cell, so a second satellite of
@@ -1906,8 +1903,9 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		display:      parse_display(doc)
 		xcore_idx:      xcore_idx
 		xcore_names:    xcore_names
-		xcore_xw_off:   xcore_xw_off
-		xcore_xw_total: xcore_xw_total
+		xcore_xw_off:   xw.off
+		xcore_xw_total: xw.total
+		xcore_xw_cells: xw.cells
 		nvm:          parse_nvm(doc)
 		bulk:         parse_bulk(doc)
 		fb_reads:     fb_read_counts(doc)
@@ -1945,6 +1943,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	m.xdown_param = xd.param
 	m.xdown_persist = xd.persist
 	m.xdown_total = xd.total
+	m.xdown_cells = xd.cells
 	fault_xcore_derive(mut m)
 	validate_signal_routes_model(m, doc)
 	validate_nm_buses(m)
@@ -4498,6 +4497,7 @@ fn main() {
 		m.xcore_names.clear()
 		m.xcore_xw_off.clear()
 		m.xcore_xw_total = 0
+		m.xcore_xw_cells = 0
 	}
 	if m.xdown_names.len > 0 && !(m.target.threadx) {
 		eprintln('loom2v: WARNING: owner->satellite signals need the ThreadX target (satellite ' +
@@ -4508,6 +4508,7 @@ fn main() {
 		m.xdown_param.clear()
 		m.xdown_persist.clear()
 		m.xdown_total = 0
+		m.xdown_cells = 0
 	}
 	if m.trace.on && m.target.threadx {
 		validate_trace_threadx(m)
@@ -6245,7 +6246,7 @@ const xcore_sat_syms = ['xcore_down_read', 'xcore_busy_pub', 'xcore_sat_boot', '
 const flash_driver_syms = ['bflash_erase', 'bflash_program', 'bflash_read', 'bflash_blank']
 
 // xcore_pair_slots: the satellite pair pool, XCORE_IOC_N in every two-core board's xcore.h (pinned
-// equal by xcore_down_test.v) — a satellite signal past it rides a wide channel instead
+// equal by xcore_down_test.v) — a {u32, u32} satellite signal past it rides a ring in the window
 // (REQ-PLACE-004)
 const xcore_pair_slots = 4
 

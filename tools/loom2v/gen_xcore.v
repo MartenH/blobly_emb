@@ -66,7 +66,7 @@ fn xcore_gen_h(m Model) []string {
 	g << ' * different generator runs never exchange slots. */'
 	g << '#define XCORE_LAYOUT_ID 0x${xcore_layout_id(m).hex()}u'
 	if m.xcore_xw_total > 0 {
-		g << '/* wide (xioc_n) channels: byte offsets inside the board window (xcore.h XCORE_XW_ADDR);'
+		g << '/* channels (xioc.h: one word or a ring): byte offsets inside the board window (xcore.h XCORE_XW_ADDR);'
 		g << ' * words = u32 lanes, one per field. The satellite inits + writes, the owner polls. */'
 		for sname in m.xcore_names {
 			si := m.sig_of[sname] or { continue }
@@ -78,6 +78,9 @@ fn xcore_gen_h(m Model) []string {
 			g << '#define XCORE_XW_${u}_WORDS ${sig_lanes(si)}u'
 		}
 		g << fault_xw_gen_h(m)
+		if m.xcore_xw_cells > 0 {
+			g << '#define XCORE_XW_CELLS ${m.xcore_xw_cells}u /* the one-word channels, first in the window */'
+		}
 		g << '#define XCORE_XW_TOTAL ${m.xcore_xw_total}u'
 		g << '#if defined(XCORE_XW_MAX) && (XCORE_XW_TOTAL > XCORE_XW_MAX)'
 		g << '#error "wide xioc channels overflow the board window — grow XCORE_XW_MAX (xcore.h) or shed signals"'
@@ -88,7 +91,7 @@ fn xcore_gen_h(m Model) []string {
 	return g
 }
 
-// xcore_wide_on: any wide (xioc_n) remote signals in the model.
+// xcore_wide_on: any remote signal in the satellite-written window (word cells and rings).
 fn xcore_wide_on(m Model) bool {
 	return m.xcore_xw_total > 0
 }
@@ -119,6 +122,11 @@ fn xcore_layout_id(m Model) u32 {
 	desc += xdown_layout_desc(m)
 	desc += fault_layout_desc(m)
 	desc += life_layout_desc() // the board's fixed cells (gen_life.v)
+	if m.xcore_xw_cells > 0 || m.xdown_cells > 0 {
+		// an offset alone does not say that a channel there is a word cell (xioc.h xioc_win_*): an
+		// image from before there were any reads the same offset and lane count as a ring
+		desc += 'cells:${m.xcore_xw_cells}/${m.xdown_cells}|'
+	}
 	mut h := u32(2166136261)
 	for b in desc.bytes() {
 		h = (h ^ u32(b)) * 16777619
@@ -138,7 +146,7 @@ fn xcore_c_decls(m Model) []string {
 	mut g := ['fn C.xcore_poll(int, &u32, &u32) int // xioc reader (xcore_owner.c): 1 = fresh value']
 	g << 'fn C.xcore_layout_ok() int // layout-id handshake: 0 = satellite absent or a DIFFERENT build'
 	if xcore_wide_on(m) {
-		g << 'fn C.xcore_poll_n(u32, u32, &u32, &u32) int // wide xioc_n reader: (window off, OUR lane count, &rd seq, &lanes[0]) — a mismatched writer reads as never-fresh'
+		g << 'fn C.xcore_poll_n(u32, u32, &u32, &u32) int // reader of one channel in the window: (its offset, OUR lane count, &rd seq, &lanes[0]) — a mismatched writer reads as never-fresh'
 	}
 	return g
 }

@@ -368,14 +368,20 @@ fn tx_target_owner(m Model) TxOwner {
 			if si.remote {
 				// polled behind the layout gate, the last value kept: a satellite that stops publishing
 				// repeats it, as a stalled FB of this core does (REQ-PLACE-005)
+				word := sig_lanes(si) == 1 // read whole every time: no read sequence to keep
+				seq := if word { '${v}_seq' } else { 'st.xs_${n}_seq' }
+				mut setup := []string{}
+				if word {
+					setup << 'mut ${seq} := u32(0)'
+				}
 				poll := if si.wide {
-					'C.xcore_poll_n(u32(${offs[si.name]}), ${sig_lanes(si)}, &st.xs_${n}_seq, &st.xs_${n}_lanes[0])'
+					'C.xcore_poll_n(u32(${offs[si.name]}), ${sig_lanes(si)}, &${seq}, &st.xs_${n}_lanes[0])'
 				} else {
 					'C.xcore_poll(${slots[si.name]}, &st.xs_${n}_lanes[0], &st.xs_${n}_lanes[1])'
 				}
+				setup << ['if C.xcore_layout_ok() != 0 && ${poll} != 0 {', '\tst.xs_${n}_have = true', '}']
 				return TxSource{
-					setup: ['if C.xcore_layout_ok() != 0 && ${poll} != 0 {',
-						'\tst.xs_${n}_have = true', '}']
+					setup: setup
 					have:  'st.xs_${n}_have'
 					fill:  lane_unpack_lines(si, 'st.xs_${n}_lanes', 0, v, '')
 				}
@@ -409,7 +415,9 @@ fn tx_target_fields(m Model) []string {
 			n := snake(sname)
 			out << '\txs_${n}_have bool // a value has come from the satellite'
 			if si.wide {
-				out << '\txs_${n}_seq u32'
+				if sig_lanes(si) > 1 {
+					out << '\txs_${n}_seq u32'
+				}
 				out << '\txs_${n}_lanes [${sig_lanes(si)}]u32'
 			} else {
 				out << '\txs_${n}_lanes [2]u32'

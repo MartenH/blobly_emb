@@ -29,12 +29,12 @@ is claimed by either core's linker.
 | `+0x010` | layout **REQ** (owner boot nonce) | owner → sat | matched-images handshake #2 |
 | `+0x014` | layout **ACK** (`req ^ LAYOUT_ID`) | sat → owner | " |
 | `+0x018` | satellite boot **epoch** (retained, ++ per boot) | sat → sat | restart-unique sequence seeds |
-| `+0x020` | IOC pool `xioc_t[N]` | sat → owner | cross-core **signals** (the {a,b} pair cell) |
+| `+0x020` | IOC pool `xioc_t[N]` | sat → owner | cross-core **signals** (`{u32, u32}`, the pair cell) |
 | `+0x200` | trace handoff cell + records | both | two-core **trace** dump |
 | `+0xC00` | bench burst flag + **load** slots (`u16[8]`) | mixed | bulkperf trigger; per-core **CpuLoad** |
 | `+0xC20` | **busy** slots (`u32[8]`: share, publish count) | sat → owner | each core's total load, for `ps` |
 | `+0xC40` | lifecycle **acknowledgements** (an `xioc_n` channel per satellite core 1..7, 3 lanes) | sat → owner | each core's acknowledgement of the ECU manager's command |
-| `+0x1000` | wide-signal window (`XW`, 4 KB) | sat → owner | **wide** signals (>2 fields, or a field not `u32`) |
+| `+0x1000` | wide-signal window (`XW`, 4 KB) | sat → owner | every other signal: a **word** for one lane, an `xioc_n` ring above |
 | `+0x2000` | **bulk** window (52 KB, to the owner window) | producer → consumer | zero-copy **blocks** |
 | `+0xF000` | owner **ACK** (`ack(nonce ^ LAYOUT_ID)`, 0 = retracted) | owner → sat | matched-images handshake #3 |
 | `+0xF004` | owner boot **nonce** (retained, odd, new per boot) | owner → sat | " |
@@ -113,16 +113,19 @@ that stays for programming retracts this ACK too (`boot_park_satellite`).
   exchange-based triple buffer is **not** cross-core safe on this fabric (LDREX/STREX doesn't
   arbitrate across cores here — 162/200k torn reads measured before this design). The direction
   comes from where the FBs sit, never from config: a signal **produced on a satellite** derives an
-  up slot — the satellite publishes via `xcore_pub`, the owner reads via `xcore_poll` (the pool
-  holds `XCORE_IOC_N` = 4 pair slots; a fifth is a build error in `xcore_gen.h`); a signal
+  up channel — a `{u32, u32}` one a pair slot (`xcore_pub` / `xcore_poll`; the pool holds
+  `XCORE_IOC_N` = 4, and a fifth rides the window), any other one in the `XW` window; a signal
   **produced on the owner** (an owner FB's output, or a frame the comm thread receives) that a
   satellite FB **reads** derives a down channel in the `OW` window. Readers come from the FBs'
   `reads`, not the signal's `to`, so an owner FB and a satellite FB may read one signal — its one
   writer feeds both.
-- **Wide signals (`xioc_n`).** Signals past the {a,b} pair — 3+ fields, or any field not `u32` —
-  ride size-proportional channels in the `XW` window; per-signal offsets are generated and
+- **Small signals (one word).** A signal of one lane (up to 4 bytes) is one aligned word plus a
+  byte that says it was ever published, in either window: a 32-bit load or store cannot tear, so it
+  needs no slots and no sequence. 5 bytes, where a ring of one lane takes 64.
+- **Wide signals (`xioc_n`).** The rest ride size-proportional rings behind the words in the same
+  window; per-signal offsets are generated and
   static-checked against the budget. Same plain-store discipline; a mismatched writer reads as
-  never-fresh (the layout handshake again). Every down channel is an `xioc_n` channel.
+  never-fresh (the layout handshake again).
   A field takes one u32 **lane** (`bool`/`u8`/`u16`/`u32`/`i8`/`i16`/`i32`/`f32`; signed as two's
   complement, `f32` by its bits) or two (`u64`/`i64`/`f64`, low word first); a channel carries
   1..16 lanes and is copied whole under its sequence stamp, so a 64-bit field never tears. The

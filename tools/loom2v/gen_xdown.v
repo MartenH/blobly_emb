@@ -1,8 +1,8 @@
 // loom2v's owner -> satellite signal emission — the "down" half of the cross-core transport.
 //
 // A signal produced on the OWNER image (by an owner FB, or decoded from a bus by the comm thread)
-// that an FB in a satellite image READS gets a down channel: an xioc_n channel in the board's
-// owner-written window (xcore.h XCORE_OW_*), written by the one owner context that produces the
+// that an FB in a satellite image READS gets a down channel in the board's owner-written window
+// (xcore.h XCORE_OW_*): a word cell when it has one lane, an xioc_n ring when wider; written by the one owner context that produces the
 // signal and read by the satellite FB wrapper. Readers are derived from the FBs' `reads`, never
 // from a signal's single `to`, so an owner FB and a satellite FB may read one signal (the writer
 // feeds both). Nothing is configured: the channel exists because of where the FBs are placed
@@ -62,6 +62,35 @@ fn field_lane(si SigInfo, name string) int {
 // slots of one seq word and the lanes, rounded up to the 32 B line.
 fn xioc_n_bytes(lanes int) int {
 	return (32 + 4 * 4 * (1 + lanes) + 31) & ~31
+}
+
+// XWin is one window's layout (boards/common/xioc.h "a window of channels"): each channel's byte
+// offset, how many of them are word cells, and the bytes taken.
+struct XWin {
+mut:
+	off   map[string]int
+	cells int
+	total int
+}
+
+// xwin_layout lays `names` out by their lanes, in order: the one-lane channels first as word cells
+// — a word each, then a published byte each, rounded up to 32 B — and a ring for every wider one.
+fn xwin_layout(names []string, lanes map[string]int) XWin {
+	mut w := XWin{}
+	for n in names {
+		if lanes[n] or { 0 } == 1 {
+			w.off[n] = 4 * w.cells
+			w.cells++
+		}
+	}
+	w.total = (5 * w.cells + 31) & ~31
+	for n in names {
+		if n !in w.off {
+			w.off[n] = w.total
+			w.total += xioc_n_bytes(lanes[n] or { 0 })
+		}
+	}
+	return w
 }
 
 // lane_type_issue: why a field cannot ride a lane ('' = it can). `status_ok` admits a received
@@ -262,6 +291,7 @@ mut:
 	// thread before its first dispatch (REQ-PLACE-006) — never an FB input
 	persist map[string]bool
 	total   int
+	cells   int // the one-word channels, laid first (xwin_layout)
 }
 
 // xdown_derive decides which signals need a down channel and lays them out, or says why a
@@ -327,9 +357,7 @@ fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, params []ParamCfg
 			}
 		}
 		d.names << sname
-		d.off[sname] = d.total
 		d.lanes[sname] = lanes
-		d.total += xioc_n_bytes(lanes)
 	}
 	// a parameter a satellite FB reads: one lane per field, as param_pub publishes it (REQ-PLACE-007)
 	for pc in params {
@@ -345,10 +373,8 @@ fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, params []ParamCfg
 			}
 		}
 		d.names << pc.name
-		d.off[pc.name] = d.total
 		d.lanes[pc.name] = pc.fields.len
 		d.param[pc.name] = true
-		d.total += xioc_n_bytes(pc.fields.len)
 	}
 	// a persisted signal a satellite FB writes: the restored value, one lane per field, written by
 	// the owner's boot before the satellite is released (REQ-PLACE-006)
@@ -362,11 +388,13 @@ fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, params []ParamCfg
 			continue // on the owner, or a hand-written satellite (derive_nvm refuses it)
 		}
 		d.names << sname
-		d.off[sname] = d.total
 		d.lanes[sname] = sig_lanes(si)
 		d.persist[sname] = true
-		d.total += xioc_n_bytes(sig_lanes(si))
 	}
+	w := xwin_layout(d.names, d.lanes)
+	d.off = w.off.clone()
+	d.cells = w.cells
+	d.total = w.total
 	return d
 }
 
@@ -387,7 +415,7 @@ fn xdown_gen_h(m Model) []string {
 	if !xdown_on(m) {
 		return []string{}
 	}
-	mut g := ['/* owner -> satellite (xioc_n) channels: byte offsets inside the owner-written window',
+	mut g := ['/* owner -> satellite channels (xioc.h): byte offsets inside the owner-written window',
 		' * (xcore.h XCORE_OW_CH_ADDR); words = u32 lanes. The owner inits + writes, the satellite reads. */']
 	for sname in m.xdown_names {
 		u := snake(sname).to_upper()
@@ -395,6 +423,9 @@ fn xdown_gen_h(m Model) []string {
 		g << '#define XCORE_OW_${u}_WORDS ${m.xdown_lanes[sname] or { 0 }}u'
 	}
 	g << fault_ow_gen_h(m)
+	if m.xdown_cells > 0 {
+		g << '#define XCORE_OW_CELLS ${m.xdown_cells}u /* the one-word channels, first in the window */'
+	}
 	g << '#define XCORE_OW_TOTAL ${m.xdown_total}u'
 	g << '#if defined(XCORE_OW_MAX) && (XCORE_OW_TOTAL > XCORE_OW_MAX)'
 	g << '#error "owner->satellite channels overflow the owner window — grow XCORE_OW_MAX (xcore.h) or shed signals"'
@@ -510,18 +541,36 @@ fn xdown_reads(m Model, part string) bool {
 // xreader_state_fields: the cross-core reader state a thread holds, one array per signal it reads
 // — the satellite's down channels ([nonce, seq, lanes...]) or, on the owner, wide up channels
 // ([seq, lanes...]). In the thread's own state, so any number of reader threads is safe: the
-// xioc_n reader writes nothing shared.
+// reader writes nothing shared. A one-word channel is read whole on every dispatch, so its reader
+// keeps nothing (xreader_local).
 fn xreader_state_fields(m Model, reads []string, image_part string) []string {
 	mut g := []string{}
 	for rn in reads {
 		if image_part != '' && xdown_fb_input(m, rn) {
+			if m.xdown_lanes[rn] or { 0 } == 1 {
+				continue
+			}
 			g << '\txr_${snake(rn)} [${(m.xdown_lanes[rn] or { 0 }) + 2}]u32 // ${rn}: owner nonce, seq, lanes (xcore_down_read)'
 		} else if image_part == '' && m.target.threadx && rn in m.xcore_xw_off {
 			si := m.sig_of[rn] or { continue }
+			if sig_lanes(si) == 1 {
+				continue
+			}
 			g << '\txr_${snake(rn)} [${sig_lanes(si) + 1}]u32 // ${rn}: seq, lanes (xcore_poll_n)'
 		}
 	}
 	return g
+}
+
+// xreader_local: where a reader's array of `n` words for signal `rn` is — the thread's state, or for
+// a one-word channel (`lanes` 1) a local, whose declaration it appends to `g`.
+fn xreader_local(rn string, lanes int, n int, mut g []string) string {
+	name := 'xr_${snake(rn)}'
+	if lanes != 1 {
+		return 'st.${name}'
+	}
+	g << '\tmut ${name} := [${n}]u32{}'
+	return name
 }
 
 // xdown_read_lines: a satellite FB wrapper's read of down channel `rn` into `inp`.
@@ -529,12 +578,13 @@ fn xdown_read_lines(m Model, rn string) []string {
 	n := snake(rn)
 	lanes := m.xdown_lanes[rn] or { 0 }
 	mut g := ['\t// ${rn} from the owner image: the port default (a parameter\'s declared one) until the owner publishes in this boot']
-	g << '\tif C.xcore_down_read(u32(${m.xdown_off[rn] or { 0 }}), u32(${lanes}), &st.xr_${n}[0]) != 0 {'
+	xr := xreader_local(rn, lanes, lanes + 2, mut g)
+	g << '\tif C.xcore_down_read(u32(${m.xdown_off[rn] or { 0 }}), u32(${lanes}), &${xr}[0]) != 0 {'
 	if pc := param_of(m, rn) {
 		// param_pub's lanes, decoded as the owner's cell is
 		mut lanes_of := []string{}
 		for i in 0 .. pc.fields.len {
-			lanes_of << 'st.xr_${n}[${2 + i}]'
+			lanes_of << '${xr}[${2 + i}]'
 		}
 		g << param_field_lines(pc, lanes_of, '\t\t')
 		// no value of this owner boot (a build the gate refuses): what an uncoded vehicle runs
@@ -548,7 +598,7 @@ fn xdown_read_lines(m Model, rn string) []string {
 		}
 	} else {
 		si := m.sig_of[rn] or { SigInfo{} }
-		g << lane_unpack_lines(si, 'st.xr_${n}', 2, 'inp.${n}', '\t\t')
+		g << lane_unpack_lines(si, xr, 2, 'inp.${n}', '\t\t')
 	}
 	g << '\t}'
 	return g
@@ -559,10 +609,12 @@ fn xdown_read_lines(m Model, rn string) []string {
 fn xup_wide_read_lines(m Model, rn string) []string {
 	si := m.sig_of[rn] or { SigInfo{} }
 	n := snake(rn)
-	mut g := ['\tif C.xcore_layout_ok() != 0 { // trust cross-core channels only once the satellite acks a matched build']
-	g << '\t\tC.xcore_poll_n(u32(${m.xcore_xw_off[rn] or { 0 }}), ${sig_lanes(si)}, &st.xr_${n}[0], &st.xr_${n}[1])'
-	g << '\t\tif st.xr_${n}[0] != 0 {'
-	g << lane_unpack_lines(si, 'st.xr_${n}', 1, 'inp.${n}', '\t\t\t')
+	mut g := []string{}
+	xr := xreader_local(rn, sig_lanes(si), 2, mut g)
+	g << '\tif C.xcore_layout_ok() != 0 { // trust cross-core channels only once the satellite acks a matched build'
+	g << '\t\tC.xcore_poll_n(u32(${m.xcore_xw_off[rn] or { 0 }}), ${sig_lanes(si)}, &${xr}[0], &${xr}[1])'
+	g << '\t\tif ${xr}[0] != 0 {'
+	g << lane_unpack_lines(si, xr, 1, 'inp.${n}', '\t\t\t')
 	g << '\t\t}'
 	g << '\t}'
 	return g

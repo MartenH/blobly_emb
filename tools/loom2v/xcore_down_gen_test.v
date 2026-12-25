@@ -80,12 +80,12 @@ fn test_signals_cross_both_ways_in_one_generated_node() {
 	// contract: the down channels in the owner window, Command one lane, Tune four lanes
 	assert r.header.contains('#define XCORE_OW_COMMAND_OFF 0u')
 	assert r.header.contains('#define XCORE_OW_COMMAND_WORDS 1u')
-	assert r.header.contains('#define XCORE_OW_TUNE_OFF 64u')
+	assert r.header.contains('#define XCORE_OW_TUNE_OFF 32u')
 	assert r.header.contains('#define XCORE_OW_TUNE_WORDS 4u')
 	assert r.header.contains('#define XCORE_XW_M4_WIDE_WORDS 4u') // u32 + i32 + f64 (two)
 	// owner: boot brings the window up before the satellite is released
 	b := r.owner.index('\tC.xcore_owner_begin()') or { -1 }
-	i := r.owner.index('C.xcore_ow_init(u32(64), u32(4)) // Tune') or { -1 }
+	i := r.owner.index('C.xcore_ow_init(u32(32), u32(4)) // Tune') or { -1 }
 	c := r.owner.index('\tC.xcore_owner_commit()') or { -1 }
 	rel := r.owner.index('\tC.xcore_clocks_ready()') or { -1 }
 	assert b >= 0 && b < i && i < c && c < rel
@@ -98,8 +98,8 @@ fn test_signals_cross_both_ways_in_one_generated_node() {
 	assert r.owner.contains('xr_m4_wide [5]u32')
 	assert r.owner.contains('inp.m4_wide.c = xlane_f64_from(')
 	// satellite: gated reads of both down channels into its thread state, the reader linked
-	assert r.sat.contains('xr_command [3]u32')
-	assert r.sat.contains('if C.xcore_down_read(u32(64), u32(4), &st.xr_tune[0]) != 0 {')
+	assert r.sat.contains('mut xr_command := [3]u32{}')
+	assert r.sat.contains('if C.xcore_down_read(u32(32), u32(4), &st.xr_tune[0]) != 0 {')
 	assert r.sat.contains('inp.tune.big = (u64(st.xr_tune[5]) << 32) | u64(st.xr_tune[4])')
 	assert r.sat.contains('inp.tune.bias = i16(st.xr_tune[3])')
 	assert r.sat.contains('fn xlane_f32_from(l u32) f32')
@@ -159,8 +159,8 @@ fn test_an_owner_local_signal_fans_out_to_a_multi_thread_satellite() {
 	assert r.code == 0, r.output
 	assert r.owner.contains('st.cell_gain = outp.gain')
 	assert r.owner.contains('xdown_pub_gain(outp.gain) // and to the satellite readers')
-	assert r.sat.contains('if C.xcore_down_read(u32(0), u32(1), &st.xr_gain[0]) != 0 {')
-	assert r.sat.contains('inp.gain.k = i32(st.xr_gain[2])')
+	assert r.sat.contains('if C.xcore_down_read(u32(0), u32(1), &xr_gain[0]) != 0 {')
+	assert r.sat.contains('inp.gain.k = i32(xr_gain[2])')
 }
 
 // SatLoc, written and read on the satellite (declared local there); `owner_reads` adds an owner reader
@@ -180,10 +180,11 @@ fn test_a_satellite_local_signal_read_on_the_owner_rides_an_up_channel() {
 		return satloc_edit(src, true)
 	})
 	assert r.code == 0, r.output
-	assert r.header.contains('#define XCORE_SLOT_SAT_LOC ')
+	assert r.header.contains('#define XCORE_XW_SAT_LOC_OFF 0u')
+	assert r.header.contains('#define XCORE_XW_CELLS 1u')
 	assert r.sat.contains('st.cell_sat_loc = outp.sat_loc')
-	assert r.sat.contains('C.xcore_pub(2, u32(outp.sat_loc.v), u32(0))')
-	assert r.owner.contains('C.xcore_poll(')
+	assert r.sat.contains('C.xcore_pub_n(u32(0), &xw_sat_loc[0])')
+	assert r.owner.contains('C.xcore_poll_n(u32(0), 1, &xr_sat_loc[0], &xr_sat_loc[1])')
 	assert !r.owner.contains('st.cell_sat_loc')
 	quiet := gen_scratch('satloc_quiet', fn (src string) string {
 		return satloc_edit(src, false)
@@ -245,13 +246,13 @@ fn test_generated_lane_code_round_trips_every_type() {
 }
 
 // @verifies REQ-PLACE-004
-// a satellite with more 1-2 x u32 signals than the board's pair pool: the ones past it ride wide
+// a satellite with more 2 x u32 signals than the board's pair pool: the ones past it ride wide
 // channels, decided at generation — the C build's #error is only the backstop
 fn test_satellite_signals_past_the_pair_pool_ride_wide_channels() {
 	r := gen_scratch('pairs', fn (src string) string {
 		mut s := must_replace(src, 'writes    = ["M4Stress"]', 'writes    = ["M4Stress", "P3", "P4", "P5"]')
 		for n in ['P3', 'P4', 'P5'] {
-			s += '\n[[signal]]\nname   = "${n}"\nfields = { v = "u32" }\nfrom   = "m4"\nto     = "app"\n'
+			s += '\n[[signal]]\nname   = "${n}"\nfields = { v = "u32", w = "u32" }\nfrom   = "m4"\nto     = "app"\n'
 		}
 		return s
 	})
@@ -274,8 +275,8 @@ fn test_a_satellite_output_fans_out_to_both_cores_with_derived_endpoints() {
 	})
 	assert r.code == 0, r.output
 	assert r.sat.contains('st.cell_fan = outp.fan')
-	assert r.sat.contains('C.xcore_pub(2, u32(outp.fan.v), u32(0))')
-	assert r.owner.contains('C.xcore_poll(2, &fan_a, &fan_b)')
+	assert r.sat.contains('C.xcore_pub_n(u32(0), &xw_fan[0])')
+	assert r.owner.contains('C.xcore_poll_n(u32(0), 1, &xr_fan[0], &xr_fan[1])')
 }
 
 // a satellite's CAN signal takes the DBC's frame as an owner FB's does: a DLC past its lanes is
@@ -353,8 +354,8 @@ fn test_a_parameter_reaches_satellite_fbs_through_its_publish_point() {
 	assert r.satsig.contains('pub struct M4Gain {')
 }
 
-// two persisted signals a satellite FB writes: M4Keep (one u32, a pair slot up) floored "now", and
-// M4Mode (u8 + u16, a wide channel up) at "shutdown" — the floor raised so the wear check passes
+// two persisted signals a satellite FB writes: M4Keep (one u32, a word up) floored "now", and
+// M4Mode (u8 + u16, a ring up) at "shutdown" — the floor raised so the wear check passes
 fn persist_on_satellite(src string) string {
 	mut s := must_replace(src, 'writes    = ["M4Count"]', 'reads     = ["M4Keep", "M4Mode"]\nwrites    = ["M4Count", "M4Keep", "M4Mode"]')
 	s = must_replace(s, 'min_write_ms   = 10000', 'min_write_ms   = 40000')
@@ -367,7 +368,7 @@ fn test_a_persisted_signal_written_on_a_satellite_is_journalled_and_restored() {
 	r := gen_scratch('persist', persist_on_satellite)
 	assert r.code == 0, r.output
 	// up for the journal, down for the restore
-	assert r.header.contains('#define XCORE_SLOT_M4_KEEP '), r.header
+	assert r.header.contains('#define XCORE_XW_M4_KEEP_WORDS 1u'), r.header
 	assert r.header.contains('#define XCORE_XW_M4_MODE_WORDS 2u'), r.header
 	assert r.header.contains('#define XCORE_OW_M4_KEEP_WORDS 1u'), r.header
 	assert r.header.contains('#define XCORE_OW_M4_MODE_WORDS 2u'), r.header
@@ -378,8 +379,8 @@ fn test_a_persisted_signal_written_on_a_satellite_is_journalled_and_restored() {
 	rel := r.owner.index('\tC.xcore_clocks_ready()') or { -1 }
 	assert c >= 0 && c < keep && c < mode && keep < rel && mode < rel
 	// owner comm thread: the journal reads the up channels, the restored value until the first
-	assert r.owner.contains('C.xcore_layout_ok() != 0 && C.xcore_poll(')
-	assert r.owner.contains('&g_nvm_m4_keep_xa, &g_nvm_m4_keep_xb) != 0 {')
+	assert r.owner.contains('C.xcore_layout_ok() != 0 && C.xcore_poll_n(')
+	assert r.owner.contains('&g_nvm_m4_keep_seq, &g_nvm_m4_keep_lanes[0]) != 0 {')
 	assert r.owner.contains('C.xcore_poll_n(') && r.owner.contains('&g_nvm_m4_mode_seq, &g_nvm_m4_mode_lanes[0]) != 0 {')
 	assert r.owner.contains('\ta = g_nvm_m4_keep_a // nothing from the satellite yet: unchanged')
 	assert r.owner.contains('\tif g_nvmres_m4_keep_n == 4 {')

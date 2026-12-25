@@ -248,4 +248,93 @@ static inline int xioc_n_read(xioc_n_t *c, uint32_t *rd_seq, uint32_t *dst, uint
 	return 1;
 }
 
+/* ---- the word cell: a value of one word ----------------------------------------------------
+ * An aligned 32-bit load or store is single-copy atomic on ARMv7-M, whichever core makes it, so
+ * a value of one word cannot tear and needs neither the slots nor the sequence above: the cell is
+ * the word itself, and one byte that says a value was ever published, 5 bytes where a one-word
+ * ring takes 64. The byte is what keeps a reader on its default until the first value; it is
+ * written once per boot of the writer.
+ *
+ *   writer: word = value;  the first time after init: DMB; published = 1
+ *   reader: published == 0: nothing yet, dst untouched;  DMB;  dst = word
+ *
+ * The reader takes the word on every read: the value it finds is the newest one written. */
+static inline void xioc_word_init(volatile uint8_t *published)
+{
+	XIOC_ST(published, 0u);
+}
+
+static inline void xioc_word_write(volatile uint32_t *word, volatile uint8_t *published, uint32_t v)
+{
+	XIOC_ST(word, v);
+	if (XIOC_LD(published) == 0u) { /* this writer's own byte: no other context stores it */
+		XIOC_DMB();
+		XIOC_ST(published, 1u);
+	}
+}
+
+static inline int xioc_word_read(const volatile uint32_t *word, const volatile uint8_t *published, uint32_t *dst)
+{
+	if (XIOC_LD(published) == 0u) {
+		return 0;
+	}
+	XIOC_DMB();
+	*dst = XIOC_LD(word);
+	return 1;
+}
+
+/* ---- a window of channels, laid out by the generator (gen/xcore_gen.h) -----------------------
+ * `cells` word cells first (their words, then their published bytes, rounded up to 32 B), then
+ * the rings; gen/xcore_gen.h states it as XCORE_XW_CELLS (the window a satellite writes) and
+ * XCORE_OW_CELLS (the owner's), 0 when it is left out. A channel is named by its byte offset,
+ * which alone says which of the two it is; the layout id covers the whole map, so two images that
+ * disagree on it never exchange a value. */
+static inline int xioc_win_is_word(uint32_t cells, uint32_t off)
+{
+	return off / 4u < cells;
+}
+
+static inline volatile uint32_t *xioc_win_word(uintptr_t base, uint32_t off)
+{
+	return (volatile uint32_t *)(base + off);
+}
+
+static inline volatile uint8_t *xioc_win_published(uintptr_t base, uint32_t cells, uint32_t off)
+{
+	return (volatile uint8_t *)(base + 4u * cells + off / 4u);
+}
+
+static inline void xioc_win_init(uintptr_t base, uint32_t cells, uint32_t off, uint32_t words, uint32_t seq_seed)
+{
+	if (xioc_win_is_word(cells, off)) {
+		xioc_word_init(xioc_win_published(base, cells, off));
+	} else {
+		xioc_n_init((xioc_n_t *)(base + off), words, seq_seed);
+	}
+}
+
+static inline void xioc_win_write(uintptr_t base, uint32_t cells, uint32_t off, const uint32_t *src)
+{
+	if (xioc_win_is_word(cells, off)) {
+		xioc_word_write(xioc_win_word(base, off), xioc_win_published(base, cells, off), src[0]);
+	} else {
+		xioc_n_write((xioc_n_t *)(base + off), src);
+	}
+}
+
+/* 1 = *dst holds a value this read found: for a ring one newer than *rd_seq, for a word the
+ * current one. 0 = *dst is untouched. *rd_seq is 0 until the first value, whichever it is. */
+static inline int xioc_win_read(uintptr_t base, uint32_t cells, uint32_t off, uint32_t words, uint32_t *rd_seq,
+                                uint32_t *dst)
+{
+	if (xioc_win_is_word(cells, off)) {
+		if (words != 1u || !xioc_word_read(xioc_win_word(base, off), xioc_win_published(base, cells, off), dst)) {
+			return 0;
+		}
+		*rd_seq = 1u;
+		return 1;
+	}
+	return xioc_n_read((xioc_n_t *)(base + off), rd_seq, dst, words);
+}
+
 #endif

@@ -177,14 +177,36 @@ fn test_channels_are_laid_out_in_declaration_order_on_the_line() {
 		rw('Dyn', 'sat', 'model', ['PtState', 'Cmd', 'Wide'], [])]
 	d := xdown_derive(all_sigs, down_sigs(), [], two_core_parts(), fbs, '') or { panic(err) }
 	assert d.names == ['PtState', 'Cmd', 'Wide']
-	assert d.off['PtState'] == 0
-	assert d.off['Cmd'] == 96
-	assert d.off['Wide'] == 96 + 64
+	// the one-word channel first: a word and a published byte, rounded up to the line
+	assert d.cells == 1
+	assert d.off['Cmd'] == 0
+	assert d.off['PtState'] == 32
+	assert d.off['Wide'] == 32 + 96
 	assert d.lanes['Wide'] == 7
-	assert d.total == 96 + 64 + xioc_n_bytes(7)
+	assert d.total == 32 + 96 + xioc_n_bytes(7)
 	for _, o in d.off {
 		assert o % 32 == 0
 	}
+}
+
+// what a thousand small signals cost: 5 bytes each, not a 64-byte ring
+fn test_one_lane_channels_are_words_laid_first() {
+	mut names := []string{}
+	mut lanes := map[string]int{}
+	for i in 0 .. 7 {
+		names << 'S${i}'
+		lanes['S${i}'] = 1
+	}
+	names.insert(3, 'Ring')
+	lanes['Ring'] = 2
+	w := xwin_layout(names, lanes)
+	assert w.cells == 7
+	for i in 0 .. 7 {
+		assert w.off['S${i}'] == 4 * i
+	}
+	assert w.off['Ring'] == 64 // 7 words + 7 bytes = 35, up to the line
+	assert w.total == 64 + 96
+	assert xwin_layout([], {}).total == 0
 }
 
 fn refused(names []string, s map[string]SigInfo, fbs []FbRW, eth string) string {
@@ -314,6 +336,7 @@ fn down_model() Model {
 		xdown_off:   d.off
 		xdown_lanes: d.lanes
 		xdown_total: d.total
+		xdown_cells: d.cells
 	}
 }
 
@@ -322,6 +345,7 @@ fn test_layout_id_is_unchanged_without_down_channels_and_moves_with_them() {
 	with := xcore_layout_id(m)
 	m.xdown_names = []
 	m.xdown_off = map[string]int{}
+	m.xdown_cells = 0
 	without := xcore_layout_id(m)
 	assert with != without
 	// an empty map hashes as it always did: a model with no down channel keeps its id
@@ -335,15 +359,20 @@ fn test_layout_id_is_unchanged_without_down_channels_and_moves_with_them() {
 		}
 	}
 	assert xcore_layout_id(up) != with
+	// a word cell and a ring at one offset with one lane are two layouts
+	m = down_model()
+	m.xdown_cells = 0
+	assert xcore_layout_id(m) != with
 }
 
 fn test_contract_header_carries_offsets_lanes_and_the_budget_guard() {
 	h := xdown_gen_h(down_model()).join('\n')
-	assert h.contains('#define XCORE_OW_PT_STATE_OFF 0u')
+	assert h.contains('#define XCORE_OW_PT_STATE_OFF 32u')
 	assert h.contains('#define XCORE_OW_PT_STATE_WORDS 2u')
-	assert h.contains('#define XCORE_OW_CMD_OFF 96u')
+	assert h.contains('#define XCORE_OW_CMD_OFF 0u')
+	assert h.contains('#define XCORE_OW_CELLS 1u')
 	assert h.contains('#define XCORE_OW_CMD_WORDS 1u')
-	assert h.contains('#define XCORE_OW_TOTAL 160u')
+	assert h.contains('#define XCORE_OW_TOTAL 128u')
 	assert h.contains('#if defined(XCORE_OW_MAX) && (XCORE_OW_TOTAL > XCORE_OW_MAX)')
 	assert xdown_gen_h(Model{}) == []string{}
 }
@@ -351,8 +380,8 @@ fn test_contract_header_carries_offsets_lanes_and_the_budget_guard() {
 fn test_owner_boot_retracts_inits_every_channel_then_commits() {
 	assert xdown_boot_lines(down_model()) == [
 		'\tC.xcore_owner_begin() // owner->satellite window: retract, then init, then publish',
-		'\tC.xcore_ow_init(u32(0), u32(2)) // PtState',
-		'\tC.xcore_ow_init(u32(96), u32(1)) // Cmd',
+		'\tC.xcore_ow_init(u32(32), u32(2)) // PtState',
+		'\tC.xcore_ow_init(u32(0), u32(1)) // Cmd',
 		'\tC.xcore_owner_commit()',
 	]
 	assert xdown_boot_lines(Model{}) == []string{}
@@ -363,24 +392,28 @@ fn test_owner_writers_pack_and_publish_every_field() {
 	g := xdown_pub_fns(m).join('\n')
 	assert g.contains('fn xdown_pub_pt_state(v sig.PtState) {')
 	assert g.contains('\tl[1] = v.inv')
-	assert g.contains('\tC.xcore_opub_n(u32(0), &l[0])')
+	assert g.contains('\tC.xcore_opub_n(u32(32), &l[0])')
 	assert g.contains('fn xdown_pub_cmd(v sig.Cmd) {'), 'a received signal is packed as an FB\'s is'
 	assert g.contains('\tl[0] = v.cmd')
 }
 
 fn test_satellite_read_is_gated_and_keeps_the_port_default() {
 	g := xdown_read_lines(down_model(), 'PtState')
-	assert g[1] == '\tif C.xcore_down_read(u32(0), u32(2), &st.xr_pt_state[0]) != 0 {'
+	assert g[1] == '\tif C.xcore_down_read(u32(32), u32(2), &st.xr_pt_state[0]) != 0 {'
 	assert g[2] == '\t\tinp.pt_state.seq = st.xr_pt_state[2]'
 	assert g[3] == '\t\tinp.pt_state.inv = st.xr_pt_state[3]'
 	assert g[4] == '\t}'
+	// a one-word channel: nothing kept between dispatches
+	c := xdown_read_lines(down_model(), 'Cmd')
+	assert c[1..] == ['\tmut xr_cmd := [3]u32{}',
+		'\tif C.xcore_down_read(u32(0), u32(1), &xr_cmd[0]) != 0 {', '\t\tinp.cmd.cmd = xr_cmd[2]',
+		'\t}']
 }
 
 fn test_reader_state_lives_in_the_reading_thread() {
 	mut m := down_model()
 	assert xreader_state_fields(m, ['PtState', 'Cmd', 'Torque'], 'sat') == [
 		'\txr_pt_state [4]u32 // PtState: owner nonce, seq, lanes (xcore_down_read)',
-		'\txr_cmd [3]u32 // Cmd: owner nonce, seq, lanes (xcore_down_read)',
 	]
 	// the owner pass holds state for a WIDE up channel it reads, none for a down one
 	m.xcore_xw_off = {
