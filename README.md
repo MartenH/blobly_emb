@@ -200,14 +200,14 @@ that writes it to its readers and, for a bus signal, to its DBC frame, bits and 
   persisted signals, read coded parameters and own faults.
 - **Cross-core bulk transfer**: a zero-copy block ring with an interrupt doorbell, about 33 MB/s
   measured on the H755 bench.
-- **Selectable buffering** per signal on the host: seqlock, double or triple buffer.
+- **Selectable buffering** per signal on the host: seqlock or triple buffer.
 
 ### Communication
 
 - **DBC codec**: Intel and Motorola, signed, factor and offset, value tables; FBs see physical
   units. A sent value is held to the DBC range and counted, never wrapped into the bits.
 - **Initial payloads** from `GenSigStartValue`, so a frame sent before its FB has run is valid.
-- **Transmission modes**: cyclic, on change with a minimum gap, mixed, and triggered.
+- **Transmission modes**: cyclic, on change with a minimum gap, and mixed.
 - **Receive monitoring**: a deadline per frame, counted from start, and a per-signal status
   (`never_received`, `ok`, `timeout`, `integrity`) that can raise a DTC with no FB code.
 - **AUTOSAR E2E Profiles 1 and 5** (P05 on CAN frames), pinned to vectors from an independent

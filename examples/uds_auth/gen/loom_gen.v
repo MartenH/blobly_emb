@@ -60,6 +60,34 @@ mut:
 	auth_keys_diag udsauth.Keys // 0x29: the public keys per level ([uds] auth_keys)
 }
 
+// tx_can0_lamp_frame: sends the frame on "can0" when it is due (mixed): WarnLamp
+@[noinline]
+fn tx_can0_lamp_frame(mut st Bridge_can0_state, now u64) {
+	if !st.chan.tx_ready() {
+		return
+	}
+	mut fr := can.Frame{
+		id:  lamp_frame_id
+		len: lamp_frame_dlc
+	}
+	// initial payload of lamp_frame: every signal at its initial value (REQ-COM-011)
+	fr.data[0] = u8(0x00)
+	mut sat := u32(0) // values com.encode_raw saturated
+	mut v_warn_lamp := sig.WarnLamp{}
+	if osal.ioc_acquire(warn_lamp_ch, &v_warn_lamp, u8(sizeof(v_warn_lamp))) {
+		if lamp_frame_warn_lamp_set(mut fr.data, if v_warn_lamp.on { f64(1) } else { f64(0) }) {
+			sat++
+		}
+	}
+	if !st.tx_lamp_frame_st.should_send(now, fr.data, lamp_frame_dlc) {
+		return
+	}
+	if st.chan.send(fr) {
+		st.tx_lamp_frame_st.mark_sent(now, fr.data, lamp_frame_dlc)
+		st.tx_sat.add(sat)
+	}
+}
+
 fn io_can0_10ms(ctx voidptr) {
 	mut st := unsafe { &Bridge_can0_state(ctx) }
 	now := osal.now_us()
@@ -70,12 +98,12 @@ fn io_can0_10ms(ctx voidptr) {
 		if rx.id == powertrain_id && rx.len == powertrain_dlc && rx.ext == false {
 			p_powertrain := st.rxm_powertrain.received(now, st.rxg.on)
 			if p_powertrain != .none {
-				mut vehicle_speed := sig.VehicleSpeed{}
+				mut v_vehicle_speed := sig.VehicleSpeed{}
 				if p_powertrain == .ok {
-					vehicle_speed.kph = u16(powertrain_vehicle_speed_phys(rx.data))
+					v_vehicle_speed.kph = u16(powertrain_vehicle_speed_phys(rx.data))
 				}
-				vehicle_speed.status = rx_status_of(p_powertrain)
-				osal.ioc_publish(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
+				v_vehicle_speed.status = rx_status_of(p_powertrain)
+				osal.ioc_publish(vehicle_speed_ch, &v_vehicle_speed, u8(sizeof(v_vehicle_speed)))
 			}
 		}
 		match st.conn_diag.on_frame(now, rx) {
@@ -93,31 +121,13 @@ fn io_can0_10ms(ctx voidptr) {
 		st.rxm_powertrain.restart(now)
 	}
 	if st.rxg.live() && st.rxm_powertrain.expire(now) {
-		mut vehicle_speed := sig.VehicleSpeed{}
-		vehicle_speed.status = .timeout
-		osal.ioc_publish(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
+		mut v_vehicle_speed := sig.VehicleSpeed{}
+		v_vehicle_speed.status = .timeout
+		osal.ioc_publish(vehicle_speed_ch, &v_vehicle_speed, u8(sizeof(v_vehicle_speed)))
 	}
 	diag_tx_ok := st.conn_diag.server.tx_enabled()
-	mut tx_lamp_frame := can.Frame{
-		id:  lamp_frame_id
-		len: lamp_frame_dlc
-	}
-	// initial payload of lamp_frame: every signal at its initial value (REQ-COM-011)
-	tx_lamp_frame.data[0] = u8(0x00)
-	mut tx_lamp_frame_any := false
-	mut tx_lamp_frame_sat := u32(0) // values com.encode_raw saturated
-	mut warn_lamp := sig.WarnLamp{}
-	if osal.ioc_acquire(warn_lamp_ch, &warn_lamp, u8(sizeof(warn_lamp))) {
-		if lamp_frame_warn_lamp_set(mut tx_lamp_frame.data, if warn_lamp.on { f64(1) } else { f64(0) }) {
-			tx_lamp_frame_sat++
-		}
-		tx_lamp_frame_any = true
-	}
-	if tx_lamp_frame_any && diag_tx_ok && st.chan.tx_ready() && st.tx_lamp_frame_st.should_send(now, tx_lamp_frame.data, lamp_frame_dlc) {
-		if st.chan.send(tx_lamp_frame) {
-			st.tx_lamp_frame_st.mark_sent(now, tx_lamp_frame.data, lamp_frame_dlc)
-			st.tx_sat.add(tx_lamp_frame_sat)
-		}
+	if diag_tx_ok {
+		tx_can0_lamp_frame(mut st, now)
 	}
 }
 

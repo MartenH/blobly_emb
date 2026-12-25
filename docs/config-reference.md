@@ -337,7 +337,7 @@ A typed signal from one endpoint to another: a partition, a thread, a bus, or "i
 | `fields` | table of strings | yes | — |  | field name -> type, the signal's struct; a received signal may add `status = "RxStatus"`, and one from an E2E frame needs it and `lost = "u16"` or `"u32"` (the bridge fills both) |
 | `from` | string |  | — |  | the producer: a partition, thread, bus or "io"; left out, the partition of the fb that writes it (REQ-INV-007) |
 | `to` | string |  | — |  | the consumer: a partition, thread, bus or "io"; left out, the partition of an fb that reads it (REQ-INV-007) |
-| `transport` | string |  | `"triple"` | `"double"`, `"triple"`, `"seqlock"` | the IOC buffer between partitions on host (derived for io signals; left out, a signal read on several host threads takes seqlock, since a triple buffer has one reader). No effect on a `[target]` node, and ecucheck says so there: every cross-thread cell is the triple buffer, xioc across cores |
+| `transport` | string |  | `"triple"` | `"triple"`, `"seqlock"` | the IOC buffer between partitions on host (derived for io signals; left out, a signal read on several host threads takes seqlock, since a triple buffer has one reader). No effect on a `[target]` node, and ecucheck says so there: the size decides (one aligned word up to 4 bytes, the triple buffer above), and xioc carries it across cores |
 | `queue` | integer |  | — | 1..64 | makes it an event: up to this many wait, in order, for the one handler that runs `on` it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md) |
 | `persist` | string |  | — | `"now"`, `"shutdown"` | keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md) |
 | `nvm_id` | integer |  | `0` | 0..65534 | pins the NvM record id (0 = derived; only to resolve a reported collision) |
@@ -369,7 +369,7 @@ How a frame is sent (comm/com).
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
-| `mode` | string |  | `"cyclic"` | `"cyclic"`, `"event"`, `"mixed"`, `"triggered"` | periodic, on a change, both, or on an explicit trigger (eth: not triggered) |
+| `mode` | string |  | `"cyclic"` | `"cyclic"`, `"event"`, `"mixed"` | periodic, on a change, or both (no generated code triggers a send yet, so `triggered` is not offered) |
 | `cycle_ms` | integer |  | — |  | the period of a cyclic or mixed frame (ms). Absent: CAN takes the DBC's GenMsgCycleTime, else 100, in multiples of 10; eth takes 100, within 1..1000000 |
 | `min_delay_ms` | integer |  | `0` |  | the least gap between two event sends (ms; eth: 0..1000000) |
 

@@ -4,7 +4,6 @@ module gen
 
 pub enum Transport {
 	seqlock // 1x
-	double  // 2x
 	triple  // 3x
 }
 

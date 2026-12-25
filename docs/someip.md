@@ -457,7 +457,8 @@ bench note below.) What the rung built:
 - **Size-proportional IOC** (`boards/common/ioc.h`): the triple-buffer payload
   generalized from the demo-sized `sig_t{2xu32}` to caller-owned byte arenas —
   3 x the SIGNAL's struct per channel, length-bounded volatile copies, IOC_MAX
-  64 as the loud ceiling only. Anything bigger is not signal state and stays
+  64 as the loud ceiling only (since then the pool is also sized to the node's own
+  channels, `gen/ioc_cells.h`). Anything bigger is not signal state and stays
   on owner-buffer paths (trace ring, ISO-TP link). The scalar `sig_t` layer
   survives as wrappers, so every existing pool glue and generated contract is
   unchanged (all seven prior target images rebuilt + h735_threadx re-benched).

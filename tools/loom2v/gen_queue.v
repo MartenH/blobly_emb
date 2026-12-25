@@ -31,7 +31,7 @@ const evq_bare_words = 1024
 // queue_words: what a queue takes of the arena — EVQ_WORDS of boards/common/evq.h, rounded up to 16
 // words so that no two queues share a cache line
 fn queue_words(si SigInfo) int {
-	ring := 4 + si.queue * (1 + (sig_struct_size(si) + 3) / 4)
+	ring := 4 + si.queue * (1 + (ecumodel.signal_struct_size(si.fields.map(it.typ)) + 3) / 4)
 	return (ring + 15) / 16 * 16
 }
 

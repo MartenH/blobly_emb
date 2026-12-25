@@ -57,13 +57,14 @@ The **wire layout is the DBC's job**, matched by NAME: when an endpoint is a CAN
 signal name must be a DBC signal, and the DBC says where its bits live. (On an eth bus there
 is no DBC: the signal is listed in an eth `[[frame]] signals`, which derives the layout —
 [../someip.md](../someip.md), `examples/host_someip`.) In DBC terms a
-signal may start at any bit, span byte borders, and scale — the host bridge codec
-handles that generally. The lean ThreadX target codec does NOT yet: it generates only
-the trivial layout (unsigned little-endian u32 at bit 0, factor 1, offset 0) and
-**fails generation loudly** for anything else — so a spanning signal can't silently
-decode as garbage; it just doesn't build until the on-target DBC codec phase lands.
-Practically: a bus-endpoint signal on target today is one u32 value field. Cross-core
-(remote) signals are the exception where multiple fields hit the wire — one u32 lane
+signal may start at any bit, span byte borders, be Motorola or signed, and scale, and a frame
+may carry as many signals as fit. The PC and the boards pack and unpack it with the same
+generated code (`gen/dbc_gen.v`), so what runs in the sim is what runs on target. The one
+thing refused is sending a multiplexed signal (`m<N>`) under another page: send its
+multiplexor too, or give that a `GenSigStartValue` of `N`. Sent with its multiplexor, it is packed only
+in the frames whose multiplexor selects it.
+A signal on the wire is one value field, whatever its type. Several value fields hit the
+wire only where the frame is laid out in lanes — one u32 lane
 per field (up to 16 of `u32`/`u16`/`u8`/`bool`; 1–2 plain u32s without `valid` keep the
 {a, b} pair cell), `DLC ≥ 4 × lanes` with every lane SG-owned, checked. Past 2 lanes the
 frame is FD-sized and waits for the FD comm owner — see
@@ -99,12 +100,12 @@ the example's `bus.dbc`**, which supplies the CAN id, DLC, and layout. (An eth b
 the signal from its `[[frame]] signals` instead — [../someip.md](../someip.md).) Add the DBC
 message first (see [add-a-frame.md](add-a-frame.md)).
 
-The lean ThreadX target codec has rules (loom2v enforces them loudly):
-- layout: plain unsigned little-endian 32-bit at bit 0, factor 1, offset 0,
-- an 11-bit or 29-bit id (the DBC marks a 29-bit one extended), DLC ≤ 8, one FB-read signal
-  per rx message,
-- a tx signal is written by exactly ONE FB (the IOC cell is single-writer),
-- everything rides the one comm-thread bus (`[telemetry] bus`).
+The ThreadX target has rules of its own (loom2v enforces them loudly):
+- a tx signal is written by exactly ONE FB (the IOC cell is single-writer) and read by none,
+- everything rides the comm thread's buses: `[telemetry] bus`, and those a `[[route]]` crosses;
+  a frame with a COM receive check (deadline, E2E, SecOC) is received on `[telemetry] bus`,
+- a received signal that crosses to its FBs as a whole struct (a status, a lost count, a value
+  wider than 32 bits) is read from one FB thread; any other from as many as you like.
 
 **What the DBC match covers.** The signal's **name, layout, and transmitter** are
 enforced against the DBC: the name must be an `SG_`, the fields must match its

@@ -6,7 +6,15 @@
 # test (tools/loom2v/threadx_makefiles_test.v) pins that boards/common/comm_glue.c defines every
 # symbol the generator can declare; this proves one such image actually links.
 #
-# And a second one: h755_threadx with EVENT QUEUES (docs/communication.md "Queued signals"), one from
+# Then h755_threadx and its satellite, each with signals between two of its threads (gen_xthread.v),
+# which no committed node has either: a word two threads read, a wide one, and LoadCmd, persisted
+# and now read on another thread than its writer's. Both images must link and reach no heap.
+#
+# The owner also packs and unpacks what no committed board image does (gen_tx.v, gen_rx.v): a frame of
+# several signals — Motorola, signed, scaled, a float — sent on a change with E2E and SecOC, and one
+# received with several signals.
+#
+# Last the same owner with EVENT QUEUES (docs/communication.md "Queued signals"), one from
 # CAN through the comm thread and one between two app threads. No committed target image has one yet,
 # so this is what holds the generated queue code to the image rules: it links, and no heap is reachable.
 #
@@ -66,7 +74,224 @@ grep -q 'g_sched_gw_aux' "$node/gen/loom_gen.v" || { echo "glue_link_check: the 
 grep -q 'comm_rx_irq_enable_idx' "$node/gen/loom_gen.v" || { echo "glue_link_check: the variant is not a gateway" >&2; exit 1; }
 echo "glue_link_check: a multi-thread gateway links"
 
+# --- signals between two threads ---
 node="$tmp/examples/h755_threadx"
+sat="$tmp/examples/h755_m4_app"
+cat >> "$node/ecu.toml" <<'EOF'
+
+[[signal]]
+name   = "XWord"
+fields = { v = "u16", ok = "bool" }
+
+[[signal]]
+name   = "XWide"
+fields = { a = "f64", b = "u8" }
+
+[[signal]]
+name   = "XSat"
+fields = { a = "u32", b = "u32", c = "u32" }
+
+[[fb]]
+name   = "XWriter"
+thread = "load_fast"
+
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  writes    = ["XWord", "XWide"]
+
+[[fb]]
+name   = "XMid"
+thread = "load_mid"
+
+  [[fb.handler]]
+  name      = "on_20ms"
+  period_ms = 20
+  reads     = ["XWord", "XWide", "LoadCmd"]
+
+[[fb]]
+name   = "XSlow"
+thread = "ctrl_slow"
+
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+  reads     = ["XWord", "XWide"]
+
+[[fb]]
+name   = "XSatW"
+thread = "m4_app"
+
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  writes    = ["XSat"]
+
+[[fb]]
+name   = "XSatR"
+thread = "m4_stress"
+
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["XSat"]
+
+[[signal]]
+name   = "PackPress"
+fields = { kpa = "f32" }
+from   = "app"
+to     = "can0"
+
+[[signal]]
+name   = "PackTemp"
+fields = { c = "i16" }
+from   = "app"
+to     = "can0"
+
+[[signal]]
+name   = "PackOn"
+fields = { on = "bool" }
+from   = "app"
+to     = "can0"
+
+[[signal]]
+name   = "InPress"
+fields = { kpa = "f32" }
+from   = "can0"
+to     = "app"
+
+[[signal]]
+name   = "InGear"
+fields = { g = "u8" }
+from   = "can0"
+to     = "app"
+
+[[frame]]
+name  = "PackFrame"
+bus   = "can0"
+tx    = { mode = "event", min_delay_ms = 20 }
+e2e   = { data_id = 0x2C, crc_pos = 4, counter_pos = 5 }
+secoc = { key = "00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f", data_id = 0x2C, fresh_pos = 6, mac_pos = 7, mac_len = 1 }
+
+[[fb]]
+name   = "Pack"
+thread = "load_fast"
+
+  [[fb.handler]]
+  name      = "on_20ms"
+  period_ms = 20
+  reads     = ["InPress", "InGear"]
+  writes    = ["PackPress", "PackTemp", "PackOn"] # trailing comment terminates the nested block (vlang/v#27684)
+EOF
+cat >> "$node/bus.dbc" <<'EOF'
+
+BO_ 768 PackFrame: 8 SUT
+ SG_ PackPress : 7|12@0+ (0.1,0) [0|400] "kPa" Tester
+ SG_ PackTemp : 16|9@1- (0.5,0) [-40|120] "C" Tester
+ SG_ PackOn : 25|1@1+ (1,0) [0|1] "" Tester
+
+BO_ 769 InFrame: 4 Tester
+ SG_ InPress : 7|12@0+ (0.1,0) [0|400] "kPa" SUT
+ SG_ InGear : 16|3@1+ (1,0) [0|7] "" SUT
+EOF
+cat > "$node/app/pack.v" <<'EOF'
+module app
+
+import ports
+
+pub struct Pack {
+pub mut:
+	n u32
+}
+
+pub fn (mut fb Pack) on_20ms(inp ports.PackIn, mut out ports.PackOut) {
+	fb.n++
+	out.pack_press.kpa = inp.in_press.kpa + 0.5
+	out.pack_temp.c = i16(fb.n % 100)
+	out.pack_on.on = inp.in_gear.g > 1
+}
+EOF
+cat > "$node/app/xthread.v" <<'EOF'
+module app
+
+import ports
+
+pub struct XWriter {
+pub mut:
+	n u16
+}
+
+pub fn (mut fb XWriter) on_10ms(inp ports.XWriterIn, mut out ports.XWriterOut) {
+	fb.n++
+	out.x_word.v = fb.n
+	out.x_word.ok = true
+	out.x_wide.a = f64(fb.n)
+	out.x_wide.b = u8(fb.n)
+}
+
+pub struct XMid {
+pub mut:
+	sum u32
+}
+
+pub fn (mut fb XMid) on_20ms(inp ports.XMidIn, mut out ports.XMidOut) {
+	fb.sum += u32(inp.x_word.v) + u32(inp.x_wide.b) + inp.load_cmd.iters
+}
+
+pub struct XSlow {
+pub mut:
+	sum u32
+}
+
+pub fn (mut fb XSlow) on_100ms(inp ports.XSlowIn, mut out ports.XSlowOut) {
+	fb.sum += u32(inp.x_word.v) + u32(inp.x_wide.b)
+}
+
+pub struct XSatW {
+pub mut:
+	n u32
+}
+
+pub fn (mut fb XSatW) on_10ms(inp ports.XSatWIn, mut out ports.XSatWOut) {
+	fb.n++
+	out.x_sat.a = fb.n
+	out.x_sat.b = fb.n
+	out.x_sat.c = fb.n
+}
+
+pub struct XSatR {
+pub mut:
+	sum u32
+}
+
+pub fn (mut fb XSatR) on_10ms(inp ports.XSatRIn, mut out ports.XSatROut) {
+	fb.sum += inp.x_sat.a + inp.x_sat.b + inp.x_sat.c
+}
+EOF
+make -C "$node" all
+make -C "$sat" all
+# LoadCmd and XWord, a cell each; XWide one per reader thread; the two floats, whole
+grep -q 'IOCB_N 6 ' "$node/gen/ioc_cells.h" || {
+	echo "glue_link_check: the owner's cells are not the six expected" >&2
+	exit 1
+}
+grep -q 'IOCB_N 1 ' "$sat/gen/ioc_cells.h" || {
+	echo "glue_link_check: the satellite's cell is missing" >&2
+	exit 1
+}
+# the board packs with the DBC codec, in the frame's own function
+for want in 'pack_frame_pack_press_set(mut fr.data' 'pack_frame_pack_temp_set(mut fr.data' \
+	'in_frame_in_gear_phys(rx.data)' 'st.e2e_tx_pack_frame.' 'st.secoc_tx_pack_frame.'; do
+	grep -qF "$want" "$node/gen/loom_gen.v" || { echo "glue_link_check: the owner lacks $want" >&2; exit 1; }
+done
+for elf in "$node/build/h755_threadx.elf" "$sat/build/h755_m4_app.elf"; do
+	"$repo/scripts/check_no_heap.sh" "$elf"
+	"$repo/scripts/check_exclusives.sh" --board h755zi "$elf" # its MCU has them
+done
+echo "glue_link_check: signals between two threads link on both cores"
+echo "glue_link_check: a board packs and unpacks frames of several signals"
+
+# --- event queues ---
 sed -i 's/^BO_ 512 WorkloadFrame/BO_ 292 EventFrame: 8 Tester\n SG_ KeyEvent : 8|12@1+ (1,0) [0|4095] "" SUT\n\n&/' "$node/bus.dbc"
 cat >> "$node/ecu.toml" <<'EOF'
 
@@ -127,9 +352,6 @@ pub fn (mut fb KeyCount) on_key_step_received(inp ports.KeyCountKeyStepIn, mut _
 	fb.last = inp.key_step
 }
 EOF
-# the example's own frames need no DBC codec, so its Makefile generates none; EventFrame's layout does
-make -C "$tmp" bin/.tool-dbc2cfg
-(cd "$tmp" && bin/.tool-dbc2cfg examples/h755_threadx/bus.dbc examples/h755_threadx/gen/dbc_gen.v)
 make -C "$node" all
 [ "$(grep -c 'evq.push(' "$node/gen/loom_gen.v")" = 2 ] || { echo "glue_link_check: the queues' two senders were not generated" >&2; exit 1; }
 "$repo/scripts/check_no_heap.sh" "$node/build/h755_threadx.elf"

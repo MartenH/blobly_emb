@@ -115,8 +115,48 @@ pub fn partition_work(core i32, _ voidptr) {
 struct Bridge_can0_state {
 mut:
 	chan can.Channel
-	tx_progress_st com.TxState
+	tx_progress_st com.TxCyclic
 	tx_sat com.TxSaturations // sent values com.encode_raw saturated (docs/communication.md)
+}
+
+// tx_can0_progress: sends the frame on "can0" when it is due (cyclic): StepsDone, StepsLost, OutOfOrder
+@[noinline]
+fn tx_can0_progress(mut st Bridge_can0_state, now u64) {
+	if !st.tx_progress_st.due(now, 20000) || !st.chan.tx_ready() {
+		return
+	}
+	mut fr := can.Frame{
+		id:  progress_id
+		len: progress_dlc
+	}
+	// initial payload of progress: every signal at its initial value (REQ-COM-011)
+	fr.data[0] = u8(0x00)
+	fr.data[1] = u8(0x00)
+	fr.data[2] = u8(0x00)
+	fr.data[3] = u8(0x00)
+	mut sat := u32(0) // values com.encode_raw saturated
+	mut v_steps_done := sig.StepsDone{}
+	if osal.ioc_acquire(steps_done_ch, &v_steps_done, u8(sizeof(v_steps_done))) {
+		if progress_steps_done_set(mut fr.data, f64(v_steps_done.count)) {
+			sat++
+		}
+	}
+	mut v_steps_lost := sig.StepsLost{}
+	if osal.ioc_acquire(steps_lost_ch, &v_steps_lost, u8(sizeof(v_steps_lost))) {
+		if progress_steps_lost_set(mut fr.data, f64(v_steps_lost.count)) {
+			sat++
+		}
+	}
+	mut v_out_of_order := sig.OutOfOrder{}
+	if osal.ioc_acquire(out_of_order_ch, &v_out_of_order, u8(sizeof(v_out_of_order))) {
+		if progress_out_of_order_set(mut fr.data, f64(v_out_of_order.count)) {
+			sat++
+		}
+	}
+	if st.chan.send(fr) {
+		st.tx_progress_st.mark_sent(now)
+		st.tx_sat.add(sat)
+	}
 }
 
 fn io_can0_10ms(ctx voidptr) {
@@ -125,49 +165,12 @@ fn io_can0_10ms(ctx voidptr) {
 	mut rx := &g_rx_br_can0
 	for st.chan.recv(mut rx) {
 		if rx.id == command_frame_id && rx.len == command_frame_dlc && rx.ext == false {
-			mut command := sig.Command{}
-			command.steps = u16(command_frame_command_phys(rx.data))
-			evq.push(evq_off_command, 16, u32(sizeof(sig.Command)), &command)
+			mut v_command := sig.Command{}
+			v_command.steps = u16(command_frame_command_phys(rx.data))
+			evq.push(evq_off_command, 16, u32(sizeof(sig.Command)), &v_command)
 		}
 	}
-	mut tx_progress := can.Frame{
-		id:  progress_id
-		len: progress_dlc
-	}
-	// initial payload of progress: every signal at its initial value (REQ-COM-011)
-	tx_progress.data[0] = u8(0x00)
-	tx_progress.data[1] = u8(0x00)
-	tx_progress.data[2] = u8(0x00)
-	tx_progress.data[3] = u8(0x00)
-	mut tx_progress_any := false
-	mut tx_progress_sat := u32(0) // values com.encode_raw saturated
-	mut steps_done := sig.StepsDone{}
-	if osal.ioc_acquire(steps_done_ch, &steps_done, u8(sizeof(steps_done))) {
-		if progress_steps_done_set(mut tx_progress.data, f64(steps_done.count)) {
-			tx_progress_sat++
-		}
-		tx_progress_any = true
-	}
-	mut steps_lost := sig.StepsLost{}
-	if osal.ioc_acquire(steps_lost_ch, &steps_lost, u8(sizeof(steps_lost))) {
-		if progress_steps_lost_set(mut tx_progress.data, f64(steps_lost.count)) {
-			tx_progress_sat++
-		}
-		tx_progress_any = true
-	}
-	mut out_of_order := sig.OutOfOrder{}
-	if osal.ioc_acquire(out_of_order_ch, &out_of_order, u8(sizeof(out_of_order))) {
-		if progress_out_of_order_set(mut tx_progress.data, f64(out_of_order.count)) {
-			tx_progress_sat++
-		}
-		tx_progress_any = true
-	}
-	if tx_progress_any && st.chan.tx_ready() && st.tx_progress_st.should_send(now, tx_progress.data, progress_dlc) {
-		if st.chan.send(tx_progress) {
-			st.tx_progress_st.mark_sent(now, tx_progress.data, progress_dlc)
-			st.tx_sat.add(tx_progress_sat)
-		}
-	}
+	tx_can0_progress(mut st, now)
 }
 
 __global (
@@ -181,11 +184,6 @@ pub fn partition_can0(ch can.Channel) {
 		chan: ch
 	}
 	mut st := &g_br_can0
-	st.tx_progress_st = com.TxState{
-		mode: com.TxMode.cyclic
-		cycle_us: 20000
-		min_delay_us: 0
-	}
 	mut sched := &g_sched_br_can0
 	sched.every(10_000, io_can0_10ms, st)
 	for {

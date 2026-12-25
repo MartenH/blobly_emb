@@ -128,10 +128,8 @@ that stays for programming retracts this ACK too (`boot_park_satellite`).
   1..16 lanes and is copied whole under its sequence stamp, so a 64-bit field never tears. The
   reader state lives in the reading thread's own state struct, so any number of reader threads is
   safe (the owner reads a wide up signal the same way).
-- **Down writers.** A received signal is written by the comm thread: a lean frame as one lane
-  (the value field), a checked frame (deadline, E2E, SecOC, `status`/`lost`, several read signals,
-  a non-trivial layout, a fault source) as every field including its `RxStatus`, on receipt and on
-  timeout. An owner FB's output is written by that FB's thread. The owner allocates its IOC and
+- **Down writers.** A received signal is written by the comm thread, as every field with its
+  `RxStatus` included, on receipt and, for a frame with a deadline, on timeout. An owner FB's output is written by that FB's thread. The owner allocates its IOC and
   byte-IOC cells only for owner readers.
 - **Bulk.** A `[[bulk]]` whose producer and consumer sit on different cores places its SPSC pool
   (`boards/common/bulk.h`) in the bulk window instead of a per-image arena, so both images address

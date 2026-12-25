@@ -46,7 +46,7 @@ refused naming both partitions, never generated wrong.
 
 | capability | on the platform owner | on a satellite | requirement | evidence / gap |
 |---|---|---|---|---|
-| read a received bus signal — lean, or checked (deadline, E2E, SecOC) with its status and lost count | ✅ | ✅ | REQ-PLACE-001 | H755 bench 2026-11-05 (`system_full/test/xcore_domain.lua`: E2E, timeout and integrity seen on the CM4); `tools/loom2v/xcore_down*_test.v` |
+| read a received bus signal — plain, or checked (deadline, E2E, SecOC) with its status and lost count | ✅ | ✅ | REQ-PLACE-001 | H755 bench 2026-11-05 (`system_full/test/xcore_domain.lua`: E2E, timeout and integrity seen on the CM4); `tools/loom2v/xcore_down*_test.v` |
 | an FB's output read by an FB on another core, every lane type (bool, u8..u32, i8..i32, f32; u64, i64, f64 in two lanes) | ✅ | ✅ | REQ-PLACE-002 | bench: a two-lane u32 at 20/s, never torn; the other types compiled and round-tripped on the host only |
 | one output read on its own core and another at once (fan-out) | ✅ | ✅ | REQ-PLACE-003 | bench: `HostLedLevel` on both cores; generator test for satellite → both |
 | any number of crossing signals, bounded by the shared window | ✅ | ✅ | REQ-PLACE-004 | past the 4-slot pair pool a signal rides a wide channel, decided at generation |
@@ -59,6 +59,7 @@ refused naming both partitions, never generated wrong.
 | a SOME/IP signal sent or received by an FB | ✅ | ❌ | REQ-PLACE-011 | route: the eth thread reads and writes the channels, as the comm thread does for CAN |
 | a bus owned by the satellite core | — | ❌ | REQ-PLACE-012 | route: a comm thread generated in the satellite's image; its signals reach owner FBs as up channels and come from them as down channels |
 | a routine (`[[routine]]`, 0x31) run by an FB | ✅ | ❌ | REQ-PLACE-013 | on the owner, in a single-thread partition: the request and result cells are byte-IOC cells the comm thread reads and writes (docs/diagnostics.md §3.1). Route: the request on a down channel, the result on an up channel, as a fault's control and reports cross. Refused on a satellite and on a hand-written one, naming REQ-PLACE-013 |
+| a signal between FBs on two threads of the core | ✅ | ✅ | REQ-PLACE-014 | through this image's byte-IOC cells (`boards/common/iocb.c`): one a signal of up to 4 bytes, one a reader thread for a wider one ([what it costs](multicore-perf.md#what-a-signal-costs-in-ram-target)). A persisted or retained signal's restored value is in them before any thread runs. Generated and linked for the H755's two cores (`tools/loom2v/xthread_test.v`, `scripts/glue_link_check.sh`); not run on a board yet |
 | the UDS server: 0x28 communication control, NM bus-sleep gating of an FB's sends | ✅ | ✅ | — | the satellite FB keeps running; only the bus send is gated, as for an owner FB |
 | FB trace records (`[trace] level = "all"`), two-core dump | ✅ | ✅ | — | generated per core, one timeline in blobly_net |
 | an FB's load in `CpuLoad` | ✅ | ⚠️ | — | the FB threads only, not the comm thread or ISRs; a multi-thread satellite reports its first thread only |
@@ -67,5 +68,5 @@ Not placement gaps — refused on **every** core, listed so they are not mistake
 
 - E2E or SecOC on a frame the comm thread **sends**, and TX modes other than cyclic.
 - A CAN-FD frame longer than 8 bytes from a system signal (a CAN system signal is one field).
-- An FB-to-FB signal between two threads of one partition (the cross-thread IOC fan-out).
+- A signal written on two threads: a cell has one writer.
 - `[[bulk]]` endpoints in an FB — bulk is platform-only by decision.

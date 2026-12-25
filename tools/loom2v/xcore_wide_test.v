@@ -18,11 +18,6 @@ fn lane_sg(name string, lane int, bits int) candb.Signal {
 	}
 }
 
-// com.encode_raw's bound arguments for a 32-, a 16- and a 1-bit lane with no declared range
-const u32_lane = '0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff)'
-const u16_lane = '0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff)'
-const u1_lane = '0.0, 1.0, u64(0), u64(1), u64(0), u64(0x1)'
-
 fn wide_model() Model {
 	mut sig_of := map[string]SigInfo{}
 	sig_of['M4Wide'] = SigInfo{
@@ -73,7 +68,11 @@ fn wide_model() Model {
 		dbc_lanes: [lane_sg('PairA', 0, 32), lane_sg('PairB', 1, 32)]
 	}
 	return Model{
-		sig_of:       sig_of
+		target:         TargetCfg{
+			threadx: true
+		}
+		sig_names:      ['M4Wide', 'M4Pair']
+		sig_of:         sig_of
 		xcore_names:    ['M4Wide', 'M4Pair']
 		xcore_idx:      {
 			'M4Pair': 0
@@ -100,38 +99,28 @@ fn test_xcore_gen_h_wide_defines_and_budget_guard() {
 	assert h.contains('#error')
 }
 
-fn test_wide_drain_polls_and_encodes_every_lane_through_its_signal() {
-	g := xcore_produce_drain(wide_model()).join('\n')
-	// wide: stateless C reader, caller-owned seq + lane buffer, one u32 lane per 4 bytes
+fn test_a_satellites_frame_polls_and_encodes_every_field_through_its_signal() {
+	m := wide_model()
+	g := tx_target_fns(m).join('\n')
 	// sent like an owner FB's signal (REQ-PLACE-005): due on its period from boot, the poll inside
-	// it behind the layout gate, the lanes encoded only once a value has come
-	assert g.contains('if t1 - xcore_m4_wide_last >= u64(100000) && ch.tx_ready() { // REQ-COM-007')
-	assert g.contains('if C.xcore_layout_ok() != 0 && C.xcore_poll_n(u32(0), 3, &xcore_m4_wide_seq, &xcore_m4_wide_lanes[0]) != 0 {')
-	assert g.contains('xcore_m4_wide_have = true')
-	assert g.contains('if xcore_m4_wide_have {')
-	// each lane through com.encode_raw (the one send encode: rounded, saturated to its signal's
-	// range) and written LE at byte 4 * lane; the saturations counted once the frame is sent
-	assert g.contains('xcore_txf.len = 12')
-	assert g.contains('xcore_txf_raw0_x := (f64(xcore_m4_wide_lanes[0]) - 0.0) / 1.0')
-	assert g.contains('xcore_txf_raw0, xcore_txf_raw0_sat := com.encode_raw(xcore_txf_raw0_x, ${u32_lane})')
-	assert g.contains('xcore_txf_raw1, xcore_txf_raw1_sat := com.encode_raw(xcore_txf_raw1_x, ${u16_lane})')
-	assert g.contains('xcore_txf_raw2, xcore_txf_raw2_sat := com.encode_raw(xcore_txf_raw2_x, ${u1_lane})')
-	assert g.contains('xcore_txf.data[0] = u8(xcore_txf_raw0)')
-	assert g.contains('xcore_txf.data[7] = u8(xcore_txf_raw1 >> 24)')
-	assert g.contains('xcore_txf.data[11] = u8(xcore_txf_raw2 >> 24)')
-	assert g.contains('if xcore_txf_raw2_sat {\n\t\t\t\t\txcore_sat++')
-	assert g.count('if ch.send(xcore_txf) {\n\t\t\t\ttx_sat.add(xcore_sat)\n\t\t\t}') == 2, g
-	// pair emission rides along unchanged in the same drain
-	assert g.contains('if C.xcore_layout_ok() != 0 && C.xcore_poll(0, &xcore_m4_pair_a, &xcore_m4_pair_b) != 0 {')
-	assert g.contains('if t1 - xcore_m4_pair_last >= u64(100000) && ch.tx_ready() { // REQ-COM-007')
+	// it behind the layout gate, the fields encoded only once a value has come
+	in_order := ['fn comm_tx_m4_wide_frame(', 'if !st.tx_m4_wide_frame_st.due(now, 100000) || !ch.tx_ready() {',
+		'if C.xcore_layout_ok() != 0 && C.xcore_poll_n(u32(0), 3, &st.xs_m4_wide_seq, &st.xs_m4_wide_lanes[0]) != 0 {',
+		'st.xs_m4_wide_have = true', 'if st.xs_m4_wide_have {', '= st.xs_m4_wide_lanes[0]',
+		'_set(mut fr.data, f64(v_m4_wide.', 'if ch.send(fr) {', 'st.tx_sat.add(sat)']
+	mut at := 0
+	for s in in_order {
+		at += g[at..].index(s) or { panic('missing or out of order: ${s}\n${g}') }
+	}
+	assert g.count('sat++') == 3 + (m.sig_of['M4Pair'] or { SigInfo{} }).fields.len, g
+	assert g.contains('C.xcore_poll(0, &st.xs_m4_pair_lanes[0], &st.xs_m4_pair_lanes[1]) != 0 {')
 }
 
-fn test_wide_comm_locals_declare_seq_and_lane_buffer() {
-	l := xcore_comm_locals(wide_model()).join('\n')
-	assert l.contains('mut xcore_m4_wide_seq := u32(0)')
-	assert l.contains('mut xcore_m4_wide_lanes := [3]u32{}')
-	// the pair keeps its {a,b} locals
-	assert l.contains('mut xcore_m4_pair_a := u32(0)')
+fn test_the_comm_threads_state_holds_what_was_last_polled() {
+	l := tx_target_fields(wide_model())
+	assert '\txs_m4_wide_seq u32' in l
+	assert '\txs_m4_wide_lanes [3]u32' in l
+	assert '\txs_m4_pair_lanes [2]u32' in l
 }
 
 fn test_layout_id_covers_the_whole_map() {

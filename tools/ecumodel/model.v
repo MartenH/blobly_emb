@@ -176,6 +176,7 @@ pub fn validate(doc toml.Doc) []string {
 	}
 	errs << validate_signal_names(doc, bus_names)
 	errs << validate_signal_field_types(doc)
+	errs << validate_signal_sizes(doc)
 	for reserved_holder in ['partition', 'thread', 'bus'] {
 		names := match reserved_holder {
 			'partition' { part_names.keys() }
@@ -502,7 +503,6 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 	mut sig_from := map[string]string{}
 	mut sig_to := map[string]string{}
 	mut sig_size := map[string]int{}
-	mut sig_mem := map[string]int{}
 	mut sig_badfield := map[string]string{}
 	for sg in toml_arr(doc, 'signal') {
 		sm := sg.as_map()
@@ -511,26 +511,14 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 		sig_to[sname] = (ends[sname] or { SigEnds{} }).to
 		if f := sm['fields'] {
 			mut size := 0
-			// the IN-MEMORY struct size too (natural alignment, declaration
-			// order): the handlers publish sig.<Name> through IOC, whose slot
-			// is 64 bytes (IOC_MAX, osal_native.c) — a signal can fit the wire
-			// yet overflow the slot after C/V padding
-			mut msize := 0
-			mut maxal := 1
 			for fname, ftyp in f.as_map() {
 				// a received signal's `status` is the bridge's RxStatus (a u8 enum): in the struct,
 				// never on the wire — the layout skips it like any field with no wire width
 				if eth != '' && fname == 'status' && ftyp.string() == 'RxStatus' && sig_from[sname] == eth {
-					msize += 1
 					continue
 				}
 				// ...and its `lost` (u16/u32): the bridge's E2E count, in the struct, never on the wire
 				if eth != '' && fname == 'lost' && sig_from[sname] == eth && ftyp.string() in ['u16', 'u32'] {
-					lw := scalar_width(ftyp.string())
-					if lw > maxal {
-						maxal = lw
-					}
-					msize = (msize + lw - 1) / lw * lw + lw
 					continue
 				}
 				w := scalar_width(ftyp.string())
@@ -539,14 +527,8 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 					continue
 				}
 				size += w
-				if w > maxal {
-					maxal = w
-				}
-				msize = (msize + w - 1) / w * w + w
 			}
-			msize = (msize + maxal - 1) / maxal * maxal
 			sig_size[sname] = size
-			sig_mem[sname] = msize
 		}
 	}
 
@@ -715,9 +697,6 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 			}
 			if bad := sig_badfield[sname] {
 				errs << 'signal "${sname}" field ${bad} is not a fixed-width scalar (bool, u8..u64, i8..i64, f32/f64) — the derived eth layout has no meaning for it'
-			}
-			if sig_mem[sname] or { 0 } > 64 {
-				errs << 'signal "${sname}" in-memory struct is ${sig_mem[sname]} bytes after alignment — it exceeds the 64-byte IOC slot (IOC_MAX, osal_native.c); reorder or shrink its fields'
 			}
 			size += sig_size[sname] or { 0 }
 		}
@@ -892,12 +871,6 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 				if (trv.as_map()['enabled'] or { toml.Any(true) }).bool() {
 					errs << 'eth [[frame]]s with [trace] on a target image — the NetX-internal threads (IP thread, eth-svc) would take first-sight trace ids the manifest does not model; trace + eth on one image is its own rung (docs/someip.md)'
 				}
-			}
-			// the target byte-IOC pool is a fixed glue contract (IOCB_POOL_N = 8,
-			// the example glue) — a ninth signal would get an index the glue
-			// answers with a boot halt; fail the BUILD instead
-			if sig_frame.len > 8 {
-				errs << 'a [target] image carries ${sig_frame.len} eth signals — the target byte-IOC pool holds 8 (IOCB_POOL_N in the glue); split frames across images or raise the pool with the glue'
 			}
 			// multi-image: a satellite-produced eth signal rides the xioc drain,
 			// which no generated path connects to the eth thread's byte IOC —

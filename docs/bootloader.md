@@ -356,7 +356,7 @@ affords:
   "valid mark written last" — an interrupted update leaves an invalid header, the boot
   manager keeps the ECU in programming mode (REQ-BOOT-004), and the previous app is
   gone but the ECU is not bricked. Honest, documented downgrade — same rule as the
-  lean codec: fail loudly, never half-work.
+  generators: fail loudly, never half-work.
 
 ## Image container (the contract between build and boot)
 

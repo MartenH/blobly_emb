@@ -61,23 +61,19 @@ fi
 
 # --- symbol addresses (resolved from the ELF, never hard-coded) -------------------
 sym() { arm-none-eabi-nm "$ELF" | awk -v s="$1" '$3==s {print "0x"$1; exit}'; }
-IOEXEC=$(sym g_io_exec_us); ADCDMA=$(sym g_adc_dma); IOCPOOL=$(sym g_ioc_pool); GCPU=$(sym g_cpu_mhz)
-IOCARENA=$(sym g_ioc_arena)
-[ -n "$IOEXEC" ] && [ -n "$ADCDMA" ] && [ -n "$IOCPOOL" ] && [ -n "$IOCARENA" ] && [ -n "$GCPU" ] || { echo "FAIL: could not resolve a required symbol"; exit 1; }
+IOEXEC=$(sym g_io_exec_us); ADCDMA=$(sym g_adc_dma); IOCWORD=$(sym g_ioc_word); IOCSET=$(sym g_ioc_set); GCPU=$(sym g_cpu_mhz)
+[ -n "$IOEXEC" ] && [ -n "$ADCDMA" ] && [ -n "$IOCWORD" ] && [ -n "$IOCSET" ] && [ -n "$GCPU" ] || { echo "FAIL: could not resolve a required symbol"; exit 1; }
 GCPU_A=$(printf '0x%08x' "$GCPU")
 # IOC cell 2 = the Pot signal the io thread publishes (ioc_pub(2, adc_read_checked(1))).
-# Size-proportional layout (ioc.h): payload slots live in g_ioc_arena — each pool row is
-# IOC_ARENA_BYTES(sizeof(sig_t)) = 32 B (3 x 8 B, line-rounded), slot k at row + k*8. The
-# ioc_t cell itself holds the arena pointer (+0), size (+4), then `shared` (byte +6),
-# `wr` (+7), `rd` (+8). ioc_read leaves the latest CONSUMED value in slot[rd] and points
-# `shared` at a stale spare — so the published slot is slot[shared&3] only while FRESH
-# (bit2) is set, else slot[rd] (codex #156r3). Comparing that slot's `a` to g_adc_dma
-# corroborates the io thread's read path; it is NOT a deterministic proof (a stable input
-# keeps the boot sample within tolerance even if the periodic read broke), so the
-# read-VALUE logic is additionally covered by the host e2e (examples/io_adc).
-ROW2=$(( IOCARENA + 2*32 ))
-S0=$(printf '0x%08x' $ROW2); S1=$(printf '0x%08x' $((ROW2+8))); S2=$(printf '0x%08x' $((ROW2+16)))
-SH=$(printf '0x%08x' $(( IOCPOOL + 2*32 + 6 )))
+# Pot is one word, so its cell is entry 2 of g_ioc_word and its published flag (never cleared)
+# byte 2 of g_ioc_set (boards/common/ioc_pool.c).
+# Comparing the word to g_adc_dma corroborates the io thread's read
+# path; it is NOT a deterministic proof (a stable input keeps the boot sample within
+# tolerance even if the periodic read broke), so the read-VALUE logic is additionally
+# covered by the host e2e (examples/io_adc).
+FLAGB=$(( IOCSET + 2 )) # read as the word that holds it, the byte picked below
+SH=$(printf '0x%08x' $(( FLAGB & ~3 )))
+POTW=$(printf '0x%08x' $(( IOCWORD + 2*4 )))
 M0AR=0x4002001c # DMA1 Stream0 M0AR (destination address register)
 
 # Liveness is proven by STATUS FLAGS, not value diffs: a free-running counter or a
@@ -102,7 +98,7 @@ OUT=$(timeout 30 openocd \
   -c "resume" -c "sleep 600" -c "halt" -c "echo SPLIT" -c "mdw 0x40010034 1" \
   -c "resume" -c "sleep 600" -c "halt" -c "echo SPLIT" \
   -c "mdw 0x40010010 1" -c "mdw 0x40020000 1" -c "mdw 0x40010034 1" -c "mdw $IOX_A 1" \
-  -c "mdw $M0AR 1" -c "mdw $DMA_A 1" -c "mdw $S0 1" -c "mdw $S1 1" -c "mdw $S2 1" -c "mdw $SH 1" \
+  -c "mdw $M0AR 1" -c "mdw $DMA_A 1" -c "mdw $POTW 1" -c "mdw $SH 1" \
   -c "resume" -c "shutdown" 2>&1)
 if [ "$(grep -c '^SPLIT$' <<<"$OUT")" != 2 ] || ! grep -qE '0x[0-9a-f]{8}: [0-9a-f]{8}' <<<"$OUT"; then
   echo "FAIL: OpenOCD could not read the target (attached? powered?)"; grep -iE 'error|halt' <<<"$OUT" | tail -3; exit 1
@@ -136,12 +132,10 @@ timpre=$(( (CFGR>>15)&1 )); hclk=$(( GCPU_MHZ*1000000 / hdiv )); pclk2=$(( hclk 
 if [ "$pdiv" -eq 1 ]; then tclk=$pclk2; elif [ "$timpre" -eq 0 ]; then tclk=$(( 2*pclk2 )); else tclk=$(( 4*pclk2 )); fi
 FREQ=$(( tclk / ((PSC+1)*(ARR+1)) ))
 carrier_ok=$([ "$FREQ" -ge 19800 ] && [ "$FREQ" -le 20200 ] && echo 1 || echo 0)
-# read path: DMA destination + the io thread's CONSUMED cell (slot[rd] unless FRESH) vs g_adc_dma
+# read path: DMA destination + the io thread's published word vs g_adc_dma
 M0AR_V=${P[2:0x4002001c]}; DMA_V=$(( ${P[2:$DMA_A]} & 0xFFFF ))
-SHW=${P[2:$SH]}; SHARED=$(( SHW & 0xFF )); RD=$(( (SHW>>16)&0xFF )); FRESH=$(( (SHARED>>2)&1 ))
-IDX=$([ "$FRESH" -eq 1 ] && echo $(( SHARED & 3 )) || echo $(( RD & 3 )))
-case $IDX in 0) PUB=${P[2:$S0]};; 1) PUB=${P[2:$S1]};; 2) PUB=${P[2:$S2]};; *) PUB=999999;; esac
-PUB=$(( PUB & 0xFFFF )); rd_diff=$(( PUB>DMA_V ? PUB-DMA_V : DMA_V-PUB ))
+EVER=$(( ((${P[2:$SH]} >> (8 * (FLAGB & 3))) & 0xFF) != 0 ))
+PUB=$(( ${P[2:$POTW]} & 0xFFFF )); rd_diff=$(( PUB>DMA_V ? PUB-DMA_V : DMA_V-PUB ))
 
 # NOTE: freshness-gated INIT hold (REQ-IO-021's init clause / REQ-IO-009) is NOT asserted
 # here — this image's init duty is 0, which is also the ramp origin, so a boot-time read
@@ -160,7 +154,7 @@ ck "ADC1 started (ADSTART)"  "$(( (ADCR>>2) & 1 ))"     "CR=$(printf 0x%X $ADCR)
 ck "DMA stream enabled"      "$(( S0CR & 1 ))"          "S0CR=$(printf 0x%X $S0CR)"
 ck "DMA scan completing (TCIF)" "$(( (LISR>>5) & 1 ))"  "DMA1_LISR=$(printf 0x%X $LISR) after clear (a full scan landed)"
 ck "DMA writes g_adc_dma"    "$([ "$M0AR_V" = "$((ADCDMA))" ] && echo 1||echo 0)" "M0AR=$(printf 0x%X $M0AR_V) == g_adc_dma $ADCDMA"
-ck "io read tracks DMA (corrob.)" "$([ "$rd_diff" -le 256 ] && echo 1||echo 0)" "IOC[$IDX].pub=$PUB vs g_adc_dma=$DMA_V (|d|=$rd_diff; value logic host-tested)"
+ck "io read tracks DMA (corrob.)" "$([ "$EVER" = 1 ] && [ "$rd_diff" -le 256 ] && echo 1||echo 0)" "Pot cell=$PUB (published=$EVER) vs g_adc_dma=$DMA_V (|d|=$rd_diff; value logic host-tested)"
 
 echo "== io thread liveness (sanity, not a REQ-IO-024 recovery proof) =="
 ck "io serve loop advancing" "$([ "$IOX1" -gt "$IOX0" ] && echo 1||echo 0)" "g_io_exec_us $IOX0 -> $IOX1"

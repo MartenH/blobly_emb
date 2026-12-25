@@ -167,10 +167,10 @@ fn test_check_refuses_a_value_outside_its_row() {
 		'[target] "kind": "threadX" is not one of "baremetal", "threadx"',
 	]
 	assert errs_of('[[signal]]\nname = "A"\nfields = { v = "u8" }\nfrom = "p"\nto = "q"\ntransport = "tripple"\n').len == 1
-	// hardware transports with no backend (docs/multicore-perf.md) are refused, not built as double
-	for tr in ['dma', 'hw_sem', 'mailbox'] {
+	// no backend (docs/multicore-perf.md): refused, not built as something else
+	for tr in ['dma', 'hw_sem', 'mailbox', 'double'] {
 		assert errs_of('[[signal]]\nname = "A"\nfields = { v = "u8" }\nfrom = "p"\nto = "q"\ntransport = "${tr}"\n') == [
-			'[[signal]] "transport": "${tr}" is not one of "double", "triple", "seqlock"',
+			'[[signal]] "transport": "${tr}" is not one of "triple", "seqlock"',
 		]
 	}
 	assert errs_of('[isotp]\nbus = "can0"\nrx_id = 0x7E0\ntx_id = 0x7E8\nbs = 256\n') == [

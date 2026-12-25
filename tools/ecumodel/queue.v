@@ -12,7 +12,6 @@ import tools.cfgschema
 // The two go together — a periodic handler would see an event late, or two at once, and a latest
 // value has no arrivals to run on — so each is refused without the other.
 
-pub const queue_item_max = 64 // bytes of one event: a signal's bound on every transport (IOC_MAX)
 pub const queue_staged_max = 256 // bytes of events one handler's Out port may hold: thread stack
 
 // queue_depth: how many events a [[signal]] holds, 0 for one that carries its latest value
@@ -39,23 +38,6 @@ pub fn queue_out_type(signal string) string {
 // pascal_of: a DBC may spell a bus signal in any case; a type name starts with a capital
 fn pascal_of(s string) string {
 	return if s == '' { s } else { s[..1].to_upper() + s[1..] }
-}
-
-// signal_bytes: the size of a signal's struct as C lays it out, 0 when a field has no fixed width
-fn signal_bytes(sm map[string]toml.Any) int {
-	mut at := 0
-	mut align := 1
-	for _, t in (sm['fields'] or { return 0 }).as_map() {
-		w := scalar_width(t.string())
-		if w == 0 {
-			return 0
-		}
-		at = (at + w - 1) / w * w + w
-		if w > align {
-			align = w
-		}
-	}
-	return (at + align - 1) / align * align
 }
 
 // QueueHandler is a handler as these rules see it
@@ -132,12 +114,9 @@ fn validate_queues(doc toml.Doc, ends map[string]SigEnds, bus_names map[string]b
 				errs << "${at} has the field `${fname}` — an event is there or it is not, and what was dropped before it is the handler's `${snake_name(name)}_lost`; drop the field"
 			}
 		}
-		size := signal_bytes(sm)
-		if size == 0 {
-			errs << '${at} has a field with no fixed width — use bool, u8..u64, i8..i64, f32 or f64'
-		} else if size > queue_item_max {
-			errs << '${at} is ${size} bytes — an event carries at most ${queue_item_max}; a larger payload is [[bulk]] (docs/bulk-transport.md)'
-		}
+		// its size and its field types are every signal's (names.v)
+		fields := (sm['fields'] or { toml.Any(map[string]toml.Any{}) }).as_map()
+		size := signal_struct_size(fields.values().map(it.string()))
 
 		e := ends[name] or { SigEnds{} }
 		from_part := if e.from in thread_part { thread_part[e.from] or { '' } } else { e.from }

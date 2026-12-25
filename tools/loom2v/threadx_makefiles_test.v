@@ -149,6 +149,10 @@ fn test_the_glue_defines_every_symbol_the_generator_declares() {
 	for sym in comm_glue_syms {
 		assert sym in defs, 'boards/common/comm_glue.c does not define ${sym}'
 	}
+	pool_defs := c_definitions(glue_src('ioc_pool.c'))
+	for sym in ioc_pool_syms {
+		assert sym in pool_defs, 'boards/common/ioc_pool.c does not define ${sym}'
+	}
 	shell_defs := c_definitions(glue_src('shell_glue.c'))
 	for sym in shell_glue_syms {
 		assert sym in shell_defs, 'boards/common/shell_glue.c does not define ${sym}'
@@ -192,10 +196,10 @@ fn test_the_glue_defines_every_symbol_the_generator_declares() {
 				continue
 			}
 			seen++
-			assert name in comm_glue_syms, '${f} declares C.${name}, which comm_glue_syms does not list'
+			assert name in comm_glue_syms || name in ioc_pool_syms, '${f} declares C.${name}, which neither comm_glue_syms nor ioc_pool_syms lists'
 		}
 	}
-	assert seen >= comm_glue_syms.len, 'found only ${seen} glue declarations in tools/loom2v — did the emitters move?'
+	assert seen >= comm_glue_syms.len + ioc_pool_syms.len, 'found only ${seen} glue declarations in tools/loom2v — did the emitters move?'
 	// the shell's built-ins, as the emitter writes them for a [shell] with no commands of its own
 	mut m := Model{}
 	m.shell.on = true
@@ -203,8 +207,6 @@ fn test_the_glue_defines_every_symbol_the_generator_declares() {
 		name := d['fn C.'.len..].all_before('(')
 		assert name in shell_glue_syms, 'shell_c_decls declares C.${name}, which shell_glue_syms does not list'
 	}
-	pool := comm_glue_src().split_into_lines().filter(it.starts_with('#define IOC_POOL_N '))
-	assert pool == ['#define IOC_POOL_N ${ioc_pool_n}'], 'comm_glue.c IOC_POOL_N is not loom2v ioc_pool_n (${ioc_pool_n}): ${pool}'
 }
 
 // board_mk_var: a variable's value in a board.mk, its line continuations joined; '' if it has none
@@ -310,8 +312,12 @@ fn test_the_glue_list_follows_the_declarations() {
 	assert glue_build_lines([]string{}, false) == 'LOOM_GLUE_SRCS :=\n'
 	assert glue_build_lines(['fn C.blob_eth_open(&char, u16) int', 'fn C.iocb_pub(int, voidptr)'],
 		false) == 'LOOM_GLUE_SRCS :=\n', 'an eth-only image linked the CAN glue'
-	for sym in ['load_pub_slot', 'comm_rx_irq_enable_idx', 'io_exec_add', 'ioc_pool_init'] {
+	for sym in ['load_pub_slot', 'comm_rx_irq_enable_idx', 'io_exec_add'] {
 		assert glue_build_lines(['fn C.${sym}(int)'], false) == 'LOOM_GLUE_SRCS = ${comm}\n', sym
+	}
+	pool := r'$(REPO)/boards/common/ioc_pool.c'
+	for sym in ioc_pool_syms {
+		assert glue_build_lines(['fn C.${sym}(int)'], false) == 'LOOM_GLUE_SRCS = ${pool}\n', sym
 	}
 	// doip_netx.c wakes the comm thread through comm_wake, which no V declaration names
 	assert glue_build_lines([]string{}, true) == 'LOOM_GLUE_SRCS = ${comm}\n'

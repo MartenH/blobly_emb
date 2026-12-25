@@ -484,8 +484,8 @@ The full path for one signal:
    cell BEFORE the first dispatch — a restored value is indistinguishable from a
    computed one.
 6. **Write**: the generated wrapper (which already routes every signal write)
-   additionally publishes the new value into the signal's staging IOC cell — the
-   wait-free triple buffer (`ioc_pub` over `boards/common/ioc.h`), because it is the
+   additionally publishes the new value into the signal's staging IOC cell — wait-free
+   (`ioc_pub` over `boards/common/ioc.h`: one word, or the triple buffer for two fields), because it is the
    same problem (single writer thread, single journal reader, never block, latest
    wins). A signal a satellite core's FB writes has no such cell: the comm thread
    reads it from that core's xioc up channel, and only once the satellite's layout

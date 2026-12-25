@@ -53,9 +53,9 @@ fn test_the_host_bridge_counts_what_it_saturates_and_the_did_reads_it() {
 	assert code == 0, out
 	assert glue.contains('\ttx_sat com.TxSaturations'), glue
 	// each value through the generated `_set`, its saturation noted, counted once the frame is sent
-	assert glue.contains('if lamp_frame_warn_lamp_set(mut tx_lamp_frame.data, '), glue
-	assert glue.contains('tx_lamp_frame_sat++')
-	assert glue.contains('st.tx_sat.add(tx_lamp_frame_sat)')
+	assert glue.contains('if lamp_frame_warn_lamp_set(mut fr.data, '), glue
+	assert glue.contains('\t\t\tsat++')
+	assert glue.contains('if st.chan.send(fr) {\n\t\tst.tx_lamp_frame_st.mark_sent(now, pre, lamp_frame_dlc)\n\t\tst.tx_sat.add(sat)')
 	// the DID (the eighth in overspeed's table) holds the count
 	assert glue.contains(did_writes('st.conn_diag.server', 'st.tx_sat.count')), glue
 	assert glue.contains('st.conn_diag.server.dids[7].len = 4')
@@ -155,7 +155,7 @@ fn test_a_target_signal_route_is_held_to_the_range_and_a_frame_route_is_copied()
 // The host bridge sends a 29-bit DBC message as an extended frame: its frame carries the width
 // beside the id, as the receive arms and the routes do.
 fn test_the_host_bridge_sends_a_29_bit_dbc_message_as_extended() {
-	assert host_ext_gen('ext', 'BO_ 2566844672 ').contains('mut tx_lamp_frame := can.Frame{\n\t\tid:  lamp_frame_id\n\t\tlen: lamp_frame_dlc\n\t\text: true')
+	assert host_ext_gen('ext', 'BO_ 2566844672 ').contains('mut fr := can.Frame{\n\t\tid:  lamp_frame_id\n\t\tlen: lamp_frame_dlc\n\t\text: true')
 }
 
 // @verifies REQ-COM-012

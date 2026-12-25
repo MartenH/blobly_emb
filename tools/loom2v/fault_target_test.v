@@ -340,7 +340,7 @@ fn test_snapshot_declarations_are_checked() {
 }
 
 fn test_what_the_target_does_not_generate_yet_is_refused() {
-	// a cycle signal: the comm thread's lean decode keeps no bool to watch
+	// a cycle signal: the comm thread keeps no bool to watch
 	code, out, _, _ := ft_generate('cycsig', same, ft_conn + ft_fault +
 		'\n[fault_memory]\ncycle = "Command.code"\n')
 	assert code != 0
@@ -449,12 +449,6 @@ fn test_the_host_bridge_takes_the_power_cycle_too() {
 	in_order(g, ['st.fmem.consume(0, st.frep_engine_monitor.r[0])', 'st.fmem.capture(&st.conn_diag.server)',
 		'for st.chan.recv(mut rx) {', 'st.fmem.capture(&st.conn_diag.server)', 'st.conn_diag.serve()'])
 	assert !g.contains('st.fmem.cycle_end()')
-}
-
-// the pool bound the validator applies is the one the board glue allocates
-fn test_the_byte_ioc_pool_bound_is_the_glues() {
-	c := os.read_file(os.join_path(@VMODROOT, 'boards', 'common', 'iocb.c')) or { panic(err) }
-	assert c.contains('#define IOCB_POOL_N     ${iocb_pool_n}\n'), 'iocb_pool_n (${iocb_pool_n}) is not boards/common/iocb.c IOCB_POOL_N'
 }
 
 // snap_model: a persisted ThreadX memory with the given faults, each with a snapshot of DID 0xF190.

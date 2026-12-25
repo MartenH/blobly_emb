@@ -1,0 +1,106 @@
+module main
+
+import tools.ecumodel
+
+// The stacks of the target's threads whose frames grow with the node (docs/multicore-perf.md "What a
+// signal costs in RAM"). A handler holds its port structs in its frame, the comm thread's
+// send function the structs of the signals its frame carries, the eth thread each event's state; the number of signals has no limit, so a
+// fixed stack would be overflowed by a large node with nothing said. Each is the size the committed
+// nodes run with until the signals need more than the room it has for them. The bytes per signal are what
+// arm-none-eabi-gcc -Os -fstack-usage gives the generated code, rounded up; a frame is bounded, not
+// predicted.
+
+// what a stack of the usual size already has room for
+const fb_stack_ports = 512
+const comm_stack_frame = 512
+
+// stack_round: up to a whole 256 bytes
+fn stack_round(n int) int {
+	return (n + 255) / 256 * 256
+}
+
+fn stack_over(need int, room int) int {
+	return if need > room { stack_round(need - room) } else { 0 }
+}
+
+// signal_stack_bytes: a signal's struct as a port field, or the most one can be where its fields are not
+// the config's
+fn signal_stack_bytes(m Model, name string) int {
+	si := m.sig_of[name] or { return ecumodel.signal_max }
+	if si.fields.len == 0 {
+		return ecumodel.signal_max
+	}
+	return ecumodel.signal_struct_size(si.fields.map(it.typ))
+}
+
+// fb_stack_bytes: the stack of a partition's thread, by the handler with the largest ports on it
+// (handlers run one after another, never nested). A signal read is its field, the two words it is
+// read into and a copy of both; one written its field and a copy, for each event of a queued one.
+fn fb_stack_bytes(m Model, part string, thr string) int {
+	threads := m.part.threads_of[part] or { [''] }
+	mut most := 0
+	for c in m.part.by_part[part] or { [] } {
+		cm := c.as_map()
+		cname := (cm['name'] or { continue }).string()
+		if (m.part.fb_thread[cname] or { threads[0] }) != thr {
+			continue
+		}
+		for h in (cm['handler'] or { continue }).array() {
+			hm := h.as_map()
+			mut need := 0
+			if reads := hm['reads'] {
+				for r in reads.array() {
+					need += 3 * signal_stack_bytes(m, r.string()) + 8
+				}
+			}
+			if writes := hm['writes'] {
+				for w in writes.array() {
+					// a queued one holds every event the run may send (gen_queue.v)
+					held := int_max(1, (m.sig_of[w.string()] or { SigInfo{} }).queue)
+					need += 2 * held * signal_stack_bytes(m, w.string())
+				}
+			}
+			if need > most {
+				most = need
+			}
+		}
+	}
+	return 4096 + stack_over(most, fb_stack_ports)
+}
+
+// comm_stack_bytes: `base` (what the modules it hosts need) and the frame with the most signals. Each
+// sent frame has a function of its own (gen_tx.v), called one after another: per signal its struct,
+// the words it is read into and a copy. What outlives the call is in bss (Comm_state). A received
+// frame is decoded in the thread's own body, so the largest of those is under the sending too.
+fn comm_stack_bytes(m Model, base int) int {
+	mut need := map[string]int{}
+	mut most := 0
+	mut most_rx := 0
+	for name in m.sig_names {
+		si := m.sig_of[name] or { continue }
+		if si.external && (m.eth == '' || si.bus != m.eth) {
+			key := '${si.bus}/${si.dbc_msg}'
+			need[key] += 2 * signal_stack_bytes(m, name) + 16
+			if si.rx {
+				most_rx = int_max(most_rx, need[key])
+			} else {
+				most = int_max(most, need[key])
+			}
+		}
+	}
+	return base + stack_over(most + most_rx, comm_stack_frame)
+}
+
+// eth_stack_bytes: the eth thread's own frame (the RPC response and one datagram each way), the
+// NetX and driver calls under it, and per event its com.TxState, two payloads and E2E state — or a
+// received one's — beside its signals' structs.
+fn eth_stack_bytes(m Model) int {
+	mut need := 2432 + 1536
+	for fr in m.eth_frames {
+		need += 256
+		for s in fr.signals {
+			need += 2 * signal_stack_bytes(m, s)
+		}
+	}
+	return stack_round(need)
+}

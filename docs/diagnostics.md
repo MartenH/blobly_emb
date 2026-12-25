@@ -605,8 +605,7 @@ because the answer carries the value and 00 is accepted wherever the control is 
 **Where the value goes.** The function blocks never see a control: no FB code and no FB declaration
 changes, and the FB keeps computing and writing its output. The tester's value replaces the FB's
 **where the node encodes the signal into its frame**, on the thread that serves the diagnostic
-server, which also holds the control: on a target the comm thread — an owner FB's signal at its
-local producer, a satellite FB's single-field signal where the comm thread sends its lanes
+server, which also holds the control: on a target the comm thread — an owner FB's signal and a satellite FB's single-field one alike
 ([communication.md](communication.md), "A value under input/output control") — and on the host the
 bridge of the `[isotp]` bus. So no
 state crosses a thread. Generation refuses, naming why (REQ-DIAG-104), a control the server could
@@ -645,7 +644,7 @@ What ISO leaves open, as built:
 | Range and default | the signal's DBC range converted to its field's values, and its initial value (REQ-COM-011: `GenSigStartValue`, else the in-range value nearest 0). A value under control is always inside the range and on the DBC's grid, so it is never saturated, never rounded and never counted in `tx_saturations` |
 | 02 freeze | holds the value being published at that moment: a value already under control stays; else the FB's latest value, held to the range as the encoder sends it; else, before the FB's first publish, the initial value. On a cyclic frame that is what the next frame would carry |
 | 01 reset to default | the initial value |
-| 00 return control | the signal is published as with no control: the FB's value from the next frame. If the FB never published, what the node sends then — on a target the frame at its initial payload; on the host bridge, which sends a frame once one of its signals has been published, nothing until then (a frame another signal publishes carries this one at its initial value) |
+| 00 return control | the signal is published as with no control: the FB's value from the next frame. If the FB never published, what the node sends then — a cyclic or mixed frame at its initial payload, an event or triggered one nothing until one of its signals has been published |
 | Before the FB's first publish | an active control is published anyway: the frame carries the tester's value from the next send |
 | Reads | every live DID of the signal, and a fault snapshot that freezes one, reads the value published — under control the tester's; else the FB's, held to the range as the encoder saturates it (an FB writing 300 of a [0\|250] signal reads 250, which the frame carries); before the FB's first publish the initial value (an uncontrolled live DID reads 0 then on a target, whose comm thread reads the signal's cell; on the host bridge, which writes the DID only once the FB has published, its record carries no value bytes until then). One rule (`uds.io_published`) gives the reads, the 0x6F answer and what 02 freezes |
 | On-change frames | setting or returning a control changes the payload, so an on-change or mixed frame sends at once; E2E and SecOC stamp after the substitution |
