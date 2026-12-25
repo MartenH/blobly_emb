@@ -1,6 +1,6 @@
 /* boards/common/iocb.c — the byte-IOC pool: the struct-bearing twin of ioc_pool.c's scalar cells,
- * for the eth signals (SOME/IP and beyond), the checked received signals and the fault and routine
- * cells. A pool of wait-free channels (boards/common/ioc.h) the generator assigns by index; V,
+ * for the eth signals (SOME/IP and beyond), the checked received signals, the fault and routine
+ * cells and the signals between FBs on two threads (one cell a reader thread where wider than a word). A pool of wait-free channels (boards/common/ioc.h) the generator assigns by index; V,
  * which can't express the atomics, publishes and reads whole structs through it. loom2v wires which
  * index carries which struct (fn C.iocb_*) and sizes the pool to them (gen/ioc_cells.h: IOCB_N
  * cells, IOCB_MEM_BYTES of storage), so this file is the same for every node. A cell of one word

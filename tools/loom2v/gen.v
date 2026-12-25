@@ -1682,6 +1682,7 @@ mut:
 	// high)
 	comm_reads map[string]bool
 	fb_reads_by map[string][]string // fb -> the signals its handlers read
+	fbs         []FbRW // every [[fb]]: its partition, thread, reads and writes
 }
 
 fn build_model(doc toml.Doc, dbc string) Model {
@@ -1758,6 +1759,18 @@ fn build_model(doc toml.Doc, dbc string) Model {
 			}
 			si.local = true
 			sig_of[sname] = si
+		}
+	}
+	// endpoints that name threads of one partition: node-internal, whichever two threads they are
+	// (gen_xthread.v carries it between them)
+	if parse_target(doc).threadx {
+		for sname in sig_names {
+			mut si := sig_of[sname] or { continue }
+			wp := ep_part(part, si.from)
+			if !si.local && wp != '' && wp == ep_part(part, si.to) {
+				si.local = true
+				sig_of[sname] = si
+			}
 		}
 	}
 	did_sigs := parse_dids(doc).filter(it.signal != '').map(it.signal)
@@ -1942,6 +1955,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		bulk:         parse_bulk(doc)
 		fb_reads:     fb_read_counts(doc)
 		fb_reads_by:  fb_reads_of(doc)
+		fbs:          fb_rws
 		fb_reads_owner: fb_reads_owner(fb_rws, part)
 	}
 	m.nm_demand_owned = one_owner_thread_writes(fb_rws, part, m.nm.demand)
@@ -2665,8 +2679,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 		if m.target.threadx {
 			// ThreadX target: the FB superloop runs inside a real ThreadX thread (paced by
 			// tx_thread_sleep) that tx_application_define creates on tx_kernel_enter. TCB + stack
-			// are static (globals). This partition has one thread; a multi-thread config would
-			// emit one thread per partition.thread (+ an IOC cell for each cross-thread signal).
+			// are static (globals), one thread per partition.thread; a signal between two of them
+			// crosses through an IOC cell (gen_xthread.v).
 			// The ThreadX API by FFI decl only (NOT #include "tx_api.h" — that pulls <string.h>,
 			// whose strlen conflicts with V's own). The TCB is an opaque byte buffer (>= the
 			// port's sizeof(TX_THREAD) = 200 B on cortex_m7); tx_thread_create just needs the
@@ -2785,11 +2799,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			}
 			if iocb_on(m) {
 				// the byte IOC pool (boards/common/iocb.c): struct-bearing eth signals, checked
-				// received signals and the fault cells cross threads through size-proportional
-				// arenas (boards/common/ioc.h)
-				glue << 'fn C.iocb_cfg(int, u16)'
-				glue << 'fn C.iocb_pub(int, voidptr)'
-				glue << 'fn C.iocb_get(int, voidptr)'
+				// received signals, the fault cells and the FB signals between two threads cross
+				// through size-proportional arenas (boards/common/ioc.h)
+				glue << iocb_decls()
 				if eth_thread_on(m) {
 					glue << 'fn C.iocb_get_ever(int, voidptr) int'
 				}
@@ -3665,6 +3677,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << rx_target_boot(m)
 			glue << fault_target_boot(m)
 			glue << routine_target_boot(m)
+			glue << thread_cell_boot(m, doc, part)
 			// the ECU manager, once every restored value is published; on an owner its startup
 			// command goes out just before the release: its time is the cores' start, not this
 			// core's restores (gen_life.v)
@@ -3925,8 +3938,13 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 		threads := m.part.threads_of[part] or { [''] }
 		multi := threads.len > 1
 		// Which thread serves each fb, and which thread WRITES each local signal (its cell lives
-		// in that thread's state). A local signal read from another thread would race two
-		// schedulers — reject it: cross-thread fan-out is the IOC's job, not a shared struct's.
+		// in that thread's state). One read from another thread crosses through a byte-IOC cell
+		// (gen_xthread.v), never through that state, which two schedulers would race on.
+		if multi && !m.target.threadx {
+			panic('loom2v: partition "${part}" has ${threads.len} threads — several ' +
+				'[[partition.thread]] in one partition need [target] kind = "threadx"')
+		}
+		tcells := thread_cells(m, part)
 		mut fb_thr := map[string]string{}
 		mut sig_writer_thr := map[string]string{}
 		for c in clist {
@@ -3939,28 +3957,6 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 					wsi := m.sig_of[w.string()] or { continue }
 					if wsi.local {
 						sig_writer_thr[w.string()] = thr
-					}
-				}
-			}
-		}
-		if multi {
-			for c in clist {
-				cm := c.as_map()
-				cname := (cm['name'] or { toml.Any('') }).string()
-				for h in (cm['handler'] or { toml.Any([]toml.Any{}) }).array() {
-					for r in (h.as_map()['reads'] or { toml.Any([]toml.Any{}) }).array() {
-						rsi := m.sig_of[r.string()] or { continue }
-						// a signal read across cores (a down channel here, an up channel on the
-						// owner) is not a cross-thread local signal on this image
-						if rsi.local && (sig_writer_thr[r.string()] or { '' }) != fb_thr[cname]
-							&& !(image_part != '' && xdown_fb_input(m, r.string()))
-							&& !(image_part == '' && rsi.remote)
-							&& !(image_part == '' && comm_pubs(m).any(it.name == r.string())) {
-							panic('loom2v: local signal "${r.string()}" is written on thread ' +
-								'"${sig_writer_thr[r.string()]}" but read by fb "${cname}" on thread ' +
-								'"${fb_thr[cname]}" — cross-thread signals need the IOC fan-out (not ' +
-								'generated yet); keep the writer and readers on one thread')
-						}
 					}
 				}
 			}
@@ -3997,6 +3993,9 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				if si.local && ep_part(m.part, si.from) == part {
 					if multi && (sig_writer_thr[sname] or { threads[0] }) != thr {
 						continue
+					}
+					if !thread_own_cell(m, tcells, sname) {
+						continue // read on other threads alone: its byte-IOC cell is enough
 					}
 					glue << '\tcell_${snake(sname)} sig.${sname} // local FB->FB signal'
 				}
@@ -4068,7 +4067,14 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						})
 						continue
 					}
-					if si.local && !(image_part == '' && si.remote) {
+					if tc := thread_cell_read(tcells, rn, fb_thr[cname]) {
+						glue << '\tC.iocb_get(${tc.idx}, &inp.${snake(rn)}) // written on ${tc.writer}'
+					} else if si.local && !(image_part == '' && si.remote) {
+						if multi && (sig_writer_thr[rn] or { '' }) != fb_thr[cname] {
+							panic('loom2v: fb "${cname}" on thread "${fb_thr[cname]}" reads "${rn}", which ' +
+								'no FB of partition "${part}" writes — name its writer in `from`, or ' +
+								'keep the two on one thread')
+						}
 						glue << '\tinp.${snake(rn)} = st.cell_${snake(rn)} // local'
 					} else if idx := ioc_idx[rn] {
 						// bus -> comm(decode) -> target IOC cell ${idx} -> this FB input (6b-2b). One
@@ -4156,7 +4162,13 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						continue
 					}
 					if si.local {
-						glue << '\tst.cell_${snake(wn)} = outp.${snake(wn)} // local'
+						if thread_own_cell(m, tcells, wn) {
+							glue << '\tst.cell_${snake(wn)} = outp.${snake(wn)} // local'
+						}
+						for tc in tcells.filter(it.sig == wn) {
+							to := if tc.reader == '' { 'the other threads' } else { tc.reader }
+							glue << '\tC.iocb_pub(${tc.idx}, &outp.${snake(wn)}) // to ${to}'
+						}
 						if image_part == '' && keep_on(m) && wn in m.keep_off {
 							glue << keep_save_line(m, wn)
 						}
@@ -6258,10 +6270,11 @@ fn fault_target_on(m Model) bool {
 	return m.target.threadx && m.faults.len > 0
 }
 
-// iocb_on: the image uses the byte IOC pool — its eth signals, checked received signals, fault or
-// routine cells.
+// iocb_on: the owner image uses the byte IOC pool — its eth signals, checked received signals, fault
+// or routine cells, or its FBs' signals between two threads.
 fn iocb_on(m Model) bool {
 	return eth_thread_on(m) || fault_target_on(m) || routine_target_on(m) || rx_iocb_idx(m).len > 0
+		|| m.part.threads_of.keys().any(!(m.part.external[it] or { false }) && thread_cells(m, it).len > 0)
 }
 
 // fault_target_globals: the fault memory and each fault-owning FB's two cells, comm-thread side,
@@ -6532,7 +6545,7 @@ fn glue_build_lines(glue []string, doip bool) string {
 	return 'LOOM_GLUE_SRCS = ${srcs.join(' ')}\n'
 }
 
-// fault_build_lines: what the image links for its fault and routine cells, for gen/loom_build.mk —
+// fault_build_lines: what the image links for its byte-IOC cells (iocb_on), for gen/loom_build.mk —
 // the byte IOC, unless the eth thread already links it (LOOM_NET_SRCS). Defined on every ThreadX
 // image, empty when unused, and every ThreadX Makefile lists it beside its BSP (pinned by
 // threadx_makefiles_test.v), so adding a [[fault]] or a [[routine]] to a node needs no Makefile edit.
@@ -6540,7 +6553,7 @@ fn fault_build_lines(m Model) string {
 	if !m.target.threadx {
 		return ''
 	}
-	if !(fault_target_on(m) || routine_target_on(m)) || eth_thread_on(m) {
+	if !iocb_on(m) || eth_thread_on(m) {
 		return 'LOOM_FAULT_SRCS :=\n' // always defined: a Makefile lists it whatever the node carries
 	}
 	return 'LOOM_FAULT_SRCS = ' + r'$(REPO)/boards/common/iocb.c' + '\n'

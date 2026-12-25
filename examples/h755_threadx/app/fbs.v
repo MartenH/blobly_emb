@@ -95,8 +95,8 @@ pub fn (mut g Governor) on_100ms(inp ports.GovernorIn, mut out ports.GovernorOut
 	out.load_cmd.iters = next
 }
 
-// LoadSlow: the 100 ms low-priority burn (same thread as the Governor, so LoadCmd stays a
-// plain local cell — cross-thread signals are the IOC's job). Publishes its accumulator as
+// LoadSlow: the 100 ms low-priority burn (same thread as the Governor, so LoadCmd is a
+// plain local cell; read on another thread it would cross through an IOC cell). Publishes its accumulator as
 // Workload so the work is observed on the bus.
 pub struct LoadSlow {
 pub mut:
