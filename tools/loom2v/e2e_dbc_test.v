@@ -119,7 +119,7 @@ fn lamp_dbc(dbc string) string {
 		'\nBA_ "E2ECounterSignal" BO_ 272 "LampCounter";\nBA_ "E2ECrcSignal" BO_ 272 "LampCrc";\nBA_ "E2EProfile" BO_ 272 "P01";\nBA_ "E2EDataId" BO_ 272 16;\nBA_ "E2ETimeout" BO_ 272 250;\n'
 }
 
-const lamp_stamp = 'protect(&tx_lamp_frame.data[0], int(lamp_frame_dlc), u16(0x10), 1, 2)'
+const lamp_stamp = 'protect(&fr.data[0], int(lamp_frame_dlc), u16(0x10), 1, 2)'
 
 fn test_a_sent_frame_whose_layout_only_the_dbc_declares_is_stamped() {
 	code, out, glue := overspeed_with_dbc('tx', fn (src string) string {
@@ -176,7 +176,7 @@ fn test_a_profile_5_frame_is_stamped_and_checked_as_profile_5() {
 		return src.replace('e2e  = { data_id = 0x10, crc_pos = 1, counter_pos = 2 }', '')
 	}, p05_dbc)
 	assert code == 0, out
-	assert glue.contains('protect_p05(&tx_lamp_frame.data[0], int(lamp_frame_dlc), u16(0x10), 1)'), glue
+	assert glue.contains('protect_p05(&fr.data[0], int(lamp_frame_dlc), u16(0x10), 1)'), glue
 	assert glue.contains('check_p05(&rx.data[0], int(brake_status_dlc), u16(0x44), 3)'), glue
 	assert !glue.contains('e2e_tx_lamp_frame.protect(') && !glue.contains('rxm_brake_status.e2e.check('), 'no Profile 1 call is left'
 }
@@ -190,7 +190,7 @@ fn test_a_frame_table_states_profile_5() {
 		return src.replace('e2e  = { data_id = 0x10, crc_pos = 1, counter_pos = 2 }', 'e2e  = { profile = "P05", data_id = 0x10, crc_pos = 1, counter_pos = 3 }')
 	}, dbc)
 	assert code == 0, out
-	assert glue.contains('protect_p05(&tx_lamp_frame.data[0], int(lamp_frame_dlc), u16(0x10), 1)'), glue
+	assert glue.contains('protect_p05(&fr.data[0], int(lamp_frame_dlc), u16(0x10), 1)'), glue
 	// a header that does not fit the frame is refused
 	code2, out2, _ := overspeed_with('p05short', fn (src string) string {
 		return src.replace('e2e  = { data_id = 0x10, crc_pos = 1, counter_pos = 2 }', 'e2e  = { profile = "P05", data_id = 0x10, crc_pos = 1, counter_pos = 3 }')
@@ -258,7 +258,7 @@ fn test_a_profile_5_crc_high_byte_is_not_free_for_secoc() {
 	// off the header, the same frame composes, the CRC leaving SecOC's bytes out
 	code2, out2, glue2 := overspeed_with_dbc('p05secocok', p05_secured_lamp(5), dbc)
 	assert code2 == 0, out2
-	assert glue2.contains('protect_p05_ex(&tx_lamp_frame.data[0], int(lamp_frame_dlc), u16(0x10), 1, 5, 1, 6, 2)'), glue2
+	assert glue2.contains('protect_p05_ex(&fr.data[0], int(lamp_frame_dlc), u16(0x10), 1, 5, 1, 6, 2)'), glue2
 }
 
 // a routed signal may not sit on Profile 5's CRC high byte: the destination producer stamps the

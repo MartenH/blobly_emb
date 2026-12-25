@@ -10,7 +10,7 @@
 [[req]]
 id = "REQ-PLACE-001"
 title = "A received signal reaches an FB on any core"
-text = "An FB on any core of a node shall read a signal its node receives on a bus — from a lean frame, or a checked one (deadline, E2E, SecOC) with the receive status and the lost count."
+text = "An FB on any core of a node shall read a signal its node receives on a bus — from a plain frame, or a checked one (deadline, E2E, SecOC) with the receive status and the lost count."
 status = "draft"
 method = "test"
 asil = "QM"

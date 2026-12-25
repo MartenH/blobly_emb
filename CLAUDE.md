@@ -33,9 +33,11 @@ examples/<name>/   a FREESTANDING app (own Makefile, `make all`):
    gen/ (module gen)   codec/tables/glue +   │  (incl. the COM bus bridge:
                        COM bus bridge + run() ┘   bus endpoints -> rx/tx codec)
 loom/   the Loom: scheduler (the de-AUTOSAR'd "RTE")
-comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — emitted for the host `_set`
-        and the target producers alike by tools/candb encode_lines, saturated to the DBC range and
-        counted, a `tx_saturations` DID reads it (#306); every sent frame starts at its initial payload — each
+comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
+        `_set` of the DBC codec, emitted by tools/candb encode_lines, saturated to the DBC range and
+        counted, a `tx_saturations` DID reads it (#306); the host bridge and the ThreadX comm thread
+        send through ONE template, a function per frame, emitted by tools/loom2v/gen_tx.v: any DBC
+        layout, every tx mode, E2E and SecOC, only where a signal's latest value is read from differs; every sent frame starts at its initial payload — each
         signal at GenSigStartValue or the in-range value nearest 0, candb init_payload, emitted by loom2v
         pdu_init_lines alone (#399); the receive rule — RxMonitor / RxGate in rxmon.v, ONE rule the host
         bridge and the ThreadX comm thread both run, emitted by tools/loom2v/gen_rx.v), e2e (AUTOSAR E2E

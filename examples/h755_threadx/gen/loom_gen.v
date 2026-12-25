@@ -258,6 +258,88 @@ fn C.ioc_pub(int, u32, u32)
 fn C.ioc_get(int, &u32, &u32)
 fn C.ioc_get_ever(int, &u32, &u32) int
 
+
+// the comm thread's CAN state (gen_rx.v, gen_tx.v templates): what it receives, the reception
+// gate, the signal-status faults' debouncers, and each sent frame's schedule and protection
+struct Comm_state {
+mut:
+	tx_workload_frame_st com.TxCyclic
+	tx_m4_load_frame_st com.TxCyclic
+	xs_m4_count_have bool // a value has come from the satellite
+	xs_m4_count_lanes [2]u32
+	tx_sat com.TxSaturations // sent values com.encode_raw saturated (docs/communication.md)
+}
+
+// comm_tx_workload_frame: sends the frame on "can0" when it is due (cyclic): Workload
+@[noinline]
+fn comm_tx_workload_frame(mut st Comm_state, mut ch can.Channel, now u64) {
+	if !st.tx_workload_frame_st.due(now, 100000) || !ch.tx_ready() {
+		return
+	}
+	mut fr := can.Frame{
+		id:  workload_frame_id
+		len: workload_frame_dlc
+	}
+	// initial payload of workload_frame: every signal at its initial value (REQ-COM-011)
+	fr.data[0] = u8(0x00)
+	fr.data[1] = u8(0x00)
+	fr.data[2] = u8(0x00)
+	fr.data[3] = u8(0x00)
+	mut sat := u32(0) // values com.encode_raw saturated
+	mut v_workload := sig.Workload{}
+	mut v_workload_a := u32(0)
+	mut v_workload_b := u32(0)
+	if C.ioc_get_ever(0, &v_workload_a, &v_workload_b) != 0 {
+		v_workload.v = u32(v_workload_a)
+		if workload_frame_workload_set(mut fr.data, f64(v_workload.v)) {
+			sat++
+		}
+	}
+	if ch.send(fr) {
+		st.tx_workload_frame_st.mark_sent(now)
+		st.tx_sat.add(sat)
+	}
+}
+
+// comm_tx_m4_load_frame: sends the frame on "can0" when it is due (cyclic): M4Count
+@[noinline]
+fn comm_tx_m4_load_frame(mut st Comm_state, mut ch can.Channel, now u64) {
+	if !st.tx_m4_load_frame_st.due(now, 100000) || !ch.tx_ready() {
+		return
+	}
+	mut fr := can.Frame{
+		id:  m4_load_frame_id
+		len: m4_load_frame_dlc
+	}
+	// initial payload of m4_load_frame: every signal at its initial value (REQ-COM-011)
+	fr.data[0] = u8(0x00)
+	fr.data[1] = u8(0x00)
+	fr.data[2] = u8(0x00)
+	fr.data[3] = u8(0x00)
+	fr.data[4] = u8(0x00)
+	fr.data[5] = u8(0x00)
+	fr.data[6] = u8(0x00)
+	fr.data[7] = u8(0x00)
+	mut sat := u32(0) // values com.encode_raw saturated
+	mut v_m4_count := sig.M4Count{}
+	if C.xcore_layout_ok() != 0 && C.xcore_poll(0, &st.xs_m4_count_lanes[0], &st.xs_m4_count_lanes[1]) != 0 {
+		st.xs_m4_count_have = true
+	}
+	if st.xs_m4_count_have {
+		v_m4_count.n = st.xs_m4_count_lanes[0]
+		v_m4_count.acc = st.xs_m4_count_lanes[1]
+		if m4_load_frame_m4_count_set(mut fr.data, f64(v_m4_count.n)) {
+			sat++
+		}
+		if m4_load_frame_m4_acc_set(mut fr.data, f64(v_m4_count.acc)) {
+			sat++
+		}
+	}
+	if ch.send(fr) {
+		st.tx_m4_load_frame_st.mark_sent(now)
+		st.tx_sat.add(sat)
+	}
+}
 __global (
 	g_load_fast_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned
 	g_load_fast_stack [4096]u8
@@ -274,6 +356,7 @@ __global (
 	g_app_trace [256][8]u8 // scratch snapshot of the trace ring (owner streams it)
 	g_tm trace.TraceModule
 	g_sh shell.ShellModule
+	g_comm_st Comm_state // the comm thread's CAN state (bss)
 	g_xcore_trace_ring [257]trace.Record // the satellite core's imported dump window (+1 = its offset record)
 	g_nm nm_can.NmModule
 	g_comm_tcb   [32]u64  // the bus-owning comm thread
@@ -409,6 +492,7 @@ fn comm_thread_entry(_ u32) {
 	g_sh.register('iocx', 'target command (target_ext.c)', shell_iocx_cmd)
 	g_sh.register('boot', 'target command (target_ext.c)', shell_boot_cmd)
 	mut shell_txf := can.Frame{}
+	mut st := &g_comm_st
 	g_sh.register('nm', 'NM state; nm req|rel', shell_nm_cmd)
 	g_sh.register('stat', 'per-handler us: last, max, mean, count', shell_stat_cmd)
 	g_nm.init(u8(0x13), u32(0x513), u64(0), nm.Timings{
@@ -419,12 +503,6 @@ fn comm_thread_entry(_ u32) {
 	})
 	g_nm.request(C.board_now_us()) // this ECU's COM needs the bus from boot ([nm] request)
 	mut nm_txf := can.Frame{}
-	// cross-core signals (gen_xcore): last tx time + latest polled value per signal
-	mut xcore_m4_count_last := u64(0)
-	mut xcore_m4_count_have := false // a value has come from the satellite
-	mut xcore_m4_count_a := u32(0)
-	mut xcore_m4_count_b := u32(0)
-	mut xcore_txf := can.Frame{}
 	// [nvm]: last-persisted values + pacing (change+floor-gated puts), the bss globals
 	// nvm_globals declares. Initialized from the staging cells, which boot() seeded
 	// with the RESTORED values — the first pass sees no phantom change.
@@ -437,8 +515,6 @@ fn comm_thread_entry(_ u32) {
 	mut xcore_trc_wait := false // a satellite snapshot was requested by op_dump
 	mut xcore_trc_off := i32(0) // satellite clock - ours, µs (measured by the ack round trip)
 	mut xcore_trc_bound := u32(0) // half round-trip: that measurement's uncertainty
-	mut last_tx_workload := u64(0)
-	mut tx_sat := com.TxSaturations{} // sent values com.encode_raw saturated (docs/communication.md)
 	mut rx := &g_comm_rx // bss: see the __global block
 	g_life.start(C.board_now_us()) // startup is timed from here: the kernel cleared the clock boot() saw
 	life_step(C.board_now_us())
@@ -450,10 +526,12 @@ fn comm_thread_entry(_ u32) {
 		// pass: drain
 		// CONSUMER: drain the Rx FIFO (non-blocking); account each external rx frame
 		for ch.recv(mut rx) {
-			if rx.id == u32(0x123) && rx.len == 4 && rx.ext == false { // cmd_frame
+			if rx.id == cmd_frame_id && rx.len == cmd_frame_dlc && rx.ext == false {
 				g_rx_count++
 				g_rx_last = u32(rx.data[0]) | (u32(rx.data[1]) << 8) | (u32(rx.data[2]) << 16) | (u32(rx.data[3]) << 24)
-				C.ioc_pub(1, g_rx_last, u32(0))
+				mut command := sig.Command{}
+				command.code = u32(cmd_frame_command_phys(rx.data))
+				C.ioc_pub(1, u32(command.code), u32(0)) // to the FBs
 			}
 			if rx.id == u32(0x7e2) && rx.len == 8 && !rx.ext { // trace.cmd -> the module
 				op := rx.data[0]
@@ -525,36 +603,11 @@ fn comm_thread_entry(_ u32) {
 				detail_due = false
 			}
 		}
-		// PRODUCER: external tx signal "Workload" — read the FB-published IOC
-		// cell, encode the value (LE at byte 0), and send it cyclically (tx_ready-gated).
-		if nm_up && t1 - last_tx_workload >= u64(100000) && ch.tx_ready() {
-			last_tx_workload = t1
-			mut tv_a := u32(0)
-			mut tv_b := u32(0)
-			mut tf := can.Frame{
-				id:  u32(0x200)
-				len: 4
-			}
-			// initial payload of workload_frame: every signal at its initial value (REQ-COM-011)
-			tf.data[0] = u8(0x00)
-			tf.data[1] = u8(0x00)
-			tf.data[2] = u8(0x00)
-			tf.data[3] = u8(0x00)
-			mut tf_sat := u32(0)
-			if C.ioc_get_ever(0, &tv_a, &tv_b) != 0 {
-				tf_raw0_x := (f64(tv_a) - 0.0) / 1.0
-				tf_raw0, tf_raw0_sat := com.encode_raw(tf_raw0_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
-				tf.data[0] = u8(tf_raw0)
-				tf.data[1] = u8(tf_raw0 >> 8)
-				tf.data[2] = u8(tf_raw0 >> 16)
-				tf.data[3] = u8(tf_raw0 >> 24)
-				if tf_raw0_sat {
-					tf_sat++
-				}
-			}
-			if ch.send(tf) {
-				tx_sat.add(tf_sat)
-			}
+		if nm_up {
+			comm_tx_workload_frame(mut st, mut ch, t1)
+		}
+		if nm_up {
+			comm_tx_m4_load_frame(mut st, mut ch, t1)
 		}
 		for nm_up && ch.tx_ready() && g_tm.produce(t1, mut trace_txf) {
 			ch.send(trace_txf)
@@ -580,48 +633,6 @@ fn comm_thread_entry(_ u32) {
 			}
 			g_tm.load_remote(C.xcore_trace_buf(), C.xcore_trace_count())
 			xcore_trc_wait = false
-		}
-		if nm_up && t1 - xcore_m4_count_last >= u64(100000) && ch.tx_ready() { // REQ-COM-007
-			xcore_m4_count_last = t1
-			if C.xcore_layout_ok() != 0 && C.xcore_poll(0, &xcore_m4_count_a, &xcore_m4_count_b) != 0 {
-				xcore_m4_count_have = true
-			}
-			xcore_txf.id = u32(0x201)
-			xcore_txf.len = 8
-			xcore_txf.ext = false
-			// initial payload of m4_load_frame: every signal at its initial value (REQ-COM-011)
-			xcore_txf.data[0] = u8(0x00)
-			xcore_txf.data[1] = u8(0x00)
-			xcore_txf.data[2] = u8(0x00)
-			xcore_txf.data[3] = u8(0x00)
-			xcore_txf.data[4] = u8(0x00)
-			xcore_txf.data[5] = u8(0x00)
-			xcore_txf.data[6] = u8(0x00)
-			xcore_txf.data[7] = u8(0x00)
-			mut xcore_sat := u32(0)
-			if xcore_m4_count_have {
-				xcore_txf_raw0_x := (f64(xcore_m4_count_a) - 0.0) / 1.0
-				xcore_txf_raw0, xcore_txf_raw0_sat := com.encode_raw(xcore_txf_raw0_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
-				xcore_txf.data[0] = u8(xcore_txf_raw0)
-				xcore_txf.data[1] = u8(xcore_txf_raw0 >> 8)
-				xcore_txf.data[2] = u8(xcore_txf_raw0 >> 16)
-				xcore_txf.data[3] = u8(xcore_txf_raw0 >> 24)
-				if xcore_txf_raw0_sat {
-					xcore_sat++
-				}
-				xcore_txf_raw1_x := (f64(xcore_m4_count_b) - 0.0) / 1.0
-				xcore_txf_raw1, xcore_txf_raw1_sat := com.encode_raw(xcore_txf_raw1_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
-				xcore_txf.data[4] = u8(xcore_txf_raw1)
-				xcore_txf.data[5] = u8(xcore_txf_raw1 >> 8)
-				xcore_txf.data[6] = u8(xcore_txf_raw1 >> 16)
-				xcore_txf.data[7] = u8(xcore_txf_raw1 >> 24)
-				if xcore_txf_raw1_sat {
-					xcore_sat++
-				}
-			}
-			if ch.send(xcore_txf) {
-				tx_sat.add(xcore_sat)
-			}
 		}
 		C.xcore_bulk_consume() // cross-core bulk consumer (platform-owned pool)
 		{ // persist "now": LoadCmd

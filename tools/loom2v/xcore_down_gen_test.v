@@ -77,7 +77,7 @@ fn three_ways(src string) string {
 fn test_signals_cross_both_ways_in_one_generated_node() {
 	r := gen_scratch('both', three_ways)
 	assert r.code == 0, r.output
-	// contract: the down channels in the owner window, Command one lean lane, Tune four lanes
+	// contract: the down channels in the owner window, Command one lane, Tune four lanes
 	assert r.header.contains('#define XCORE_OW_COMMAND_OFF 0u')
 	assert r.header.contains('#define XCORE_OW_COMMAND_WORDS 1u')
 	assert r.header.contains('#define XCORE_OW_TUNE_OFF 64u')
@@ -90,7 +90,7 @@ fn test_signals_cross_both_ways_in_one_generated_node() {
 	rel := r.owner.index('\tC.xcore_clocks_ready()') or { -1 }
 	assert b >= 0 && b < i && i < c && c < rel
 	// owner: Command still reaches Governor through its IOC cell, and the CM4 through its channel
-	assert r.owner.contains('C.xcore_opub_n(u32(0), &g_rx_last) // Command -> the satellite')
+	assert r.owner.contains('fn xdown_pub_command(v sig.Command) {')
 	assert r.owner.contains('C.ioc_get(')
 	// owner: Tune packed by its writer, M4Wide read through the thread's own reader state
 	assert r.owner.contains('xdown_pub_tune(outp.tune)')
@@ -230,7 +230,7 @@ fn test_generated_lane_code_round_trips_every_type() {
 	p << '\t\tst[2 + x] = l[x]'
 	p << '\t}'
 	p << '\tmut w := All{}'
-	p << lane_unpack_lines(si, 'st', 2, 'w', false, '\t')
+	p << lane_unpack_lines(si, 'st', 2, 'w', '\t')
 	p << '\tassert w == v'
 	p << "\tprintln('round trip ok')"
 	p << '}'
@@ -290,13 +290,13 @@ fn test_a_satellite_frame_may_be_longer_than_its_lanes_never_shorter() {
 			' SG_ M4Flags : 40|8@1+ (1,0) [0|255] "" Tester')
 	})
 	assert r.code == 0, r.output
-	assert r.owner.contains('xcore_txf.len = 8')
-	// M4Count's encode: its one lane only, bytes 4..7 left to the initial payload
-	b := r.owner.index('if xcore_m4_count_have {') or { -1 }
+	assert r.owner.contains('len: m4_load_frame_dlc')
+	// M4Count's encode: its one field only, the rest left to the initial payload
+	b := r.owner.index('if st.xs_m4_count_have {') or { -1 }
 	assert b >= 0, r.owner
-	enc := r.owner[b..].all_before('if ch.send(xcore_txf)')
-	assert enc.contains('xcore_txf.data[3] = u8(xcore_txf_raw0 >> 24)'), enc
-	assert !enc.contains('xcore_txf_raw1'), enc
+	enc := r.owner[b..].all_before('if ch.send(fr)')
+	assert enc.contains('m4_load_frame_m4_count_set(mut fr.data, '), enc
+	assert enc.count('_set(') == 1, enc
 	short := gen_scratch_dbc('dlc_short', fn (src string) string {
 		return src
 	}, fn (d string) string {
@@ -304,14 +304,15 @@ fn test_a_satellite_frame_may_be_longer_than_its_lanes_never_shorter() {
 	})
 	assert short.code != 0
 	assert short.output.contains('M4Count'), short.output
-	// what the lanes leave alone must still be representable: no multiplexing (no switch is set),
-	// and a trailing signal inside the frame (its initial value has nowhere else to be)
+	// what the signal leaves alone must still be representable: it is not itself on a multiplexor's
+	// page (no switch is set), and a trailing signal is inside the frame (its initial value has
+	// nowhere else to be)
 	muxed := gen_scratch_dbc('dlc_mux', one_field, fn (d string) string {
-		return must_replace(d, ' SG_ M4Acc : 32|32@1+ (1,0) [0|4294967295] "" Tester',
-			' SG_ M4Sel M : 32|8@1+ (1,0) [0|255] "" Tester')
+		return must_replace(must_replace(d, ' SG_ M4Count : ', ' SG_ M4Count m1 : '),
+			' SG_ M4Acc : 32|32@1+ (1,0) [0|4294967295] "" Tester', ' SG_ M4Sel M : 32|8@1+ (1,0) [0|255] "" Tester')
 	})
 	assert muxed.code != 0
-	assert muxed.output.contains('"M4Sel" is multiplexed'), muxed.output
+	assert muxed.output.contains('"M4Count" is multiplexed'), muxed.output
 	outside := gen_scratch_dbc('dlc_out', one_field, fn (d string) string {
 		return must_replace(d, ' SG_ M4Acc : 32|32@1+ (1,0) [0|4294967295] "" Tester',
 			' SG_ M4Spare : 60|8@1+ (1,0) [1|10] "" Tester')
@@ -497,7 +498,7 @@ fn test_a_live_did_reads_a_value_a_satellite_fb_writes() {
 	assert r.owner.contains(', 2, &g_didx_m4_count[0], &g_didx_m4_count[1])')
 	assert r.owner.contains('u8(g_didx_m4_count[1] >> 24)') // n, the value field, big-endian
 	assert r.owner.contains(', 1, &g_didx_m4_probe[0], &g_didx_m4_probe[1])')
-	assert r.owner.contains('&xcore_m4_count_seq, &xcore_m4_count_lanes[0])') // the send's own state
+	assert r.owner.contains('&st.xs_m4_count_seq, &st.xs_m4_count_lanes[0])') // the send's own state
 	assert r.sat.contains('&xw_m4_probe[0])') // the satellite publishes it
 }
 

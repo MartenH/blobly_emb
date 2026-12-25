@@ -126,12 +126,8 @@ fn lane_value(typ string, arr string, k int) string {
 	}
 }
 
-// lane_unpack_lines: `dst`'s fields from `arr` starting at lane `base`. A lean down signal (one
-// lane, `lean`) sets only the value field, as the owner's lean read does.
-fn lane_unpack_lines(si SigInfo, arr string, base int, dst string, lean bool, ind string) []string {
-	if lean {
-		return ['${ind}${dst}.${snake(si.val_field)} = ${lane_value(si.val_type, arr, base)}']
-	}
+// lane_unpack_lines: `dst`'s fields from `arr` starting at lane `base`.
+fn lane_unpack_lines(si SigInfo, arr string, base int, dst string, ind string) []string {
 	mut g := []string{}
 	mut k := base
 	for f in si.fields {
@@ -240,7 +236,7 @@ fn ep_part(p PartMap, ep string) string {
 }
 
 // fb_reads_owner: how many OWNER FBs (not in a satellite partition) read each signal — what the
-// owner's IOC cells, byte-IOC cells and lean-receive publishes are allocated for.
+// owner's IOC cells, and byte-IOC cells are allocated for.
 fn fb_reads_owner(fbs []FbRW, p PartMap) map[string]int {
 	mut n := map[string]int{}
 	for fb in fbs {
@@ -255,14 +251,12 @@ fn fb_reads_owner(fbs []FbRW, p PartMap) map[string]int {
 }
 
 // XDown is the derived owner -> satellite map: the down channels in declaration order, each one's
-// offset in the owner window, its lane count, and whether it is a lean received signal (one lane,
-// the value field, published by the comm thread's lean decode).
+// offset in the owner window and its lane count.
 struct XDown {
 mut:
 	names []string
 	off   map[string]int
 	lanes map[string]int
-	lean  map[string]bool
 	param map[string]bool // a [[param]]'s channel: its fields as param_pub publishes them
 	// a persisted signal a satellite FB writes: the journal's restore, read once by the writer's
 	// thread before its first dispatch (REQ-PLACE-006) — never an FB input
@@ -271,9 +265,8 @@ mut:
 }
 
 // xdown_derive decides which signals need a down channel and lays them out, or says why a
-// satellite reader cannot be served. `params` are the node's [[param]]s. `checked` is the set of received DBC messages the comm
-// thread runs through the COM receive rule (rx_checked_msgs); `eth` the eth bus name ('' = none).
-fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, params []ParamCfg, p PartMap, fbs []FbRW, checked []string, eth string) !XDown {
+// satellite reader cannot be served. `params` are the node's [[param]]s. `eth` the eth bus name ('' = none).
+fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, params []ParamCfg, p PartMap, fbs []FbRW, eth string) !XDown {
 	mut d := XDown{}
 	for sname in sig_names {
 		si := sig_of[sname] or { continue }
@@ -307,17 +300,13 @@ fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, params []ParamCfg
 				'"${sat[0].name}" — a signal the comm thread transmits is not also an fb input, on ' +
 				'one core or two; write a second signal for the reader')
 		}
-		lean := si.rx && si.dbc_msg !in checked
-		mut lanes := 1
-		if !lean {
-			for f in si.fields {
-				issue := lane_type_issue(sname, f, si.rx)
-				if issue != '' {
-					return error(issue)
-				}
+		for f in si.fields {
+			issue := lane_type_issue(sname, f, si.rx)
+			if issue != '' {
+				return error(issue)
 			}
-			lanes = sig_lanes(si)
 		}
+		lanes := sig_lanes(si)
 		if lanes < 1 || lanes > xlane_max {
 			return error('cross-core signal "${sname}" takes ${lanes} lanes — a channel carries ' +
 				'1..${xlane_max} (one PDU, 64 B); a bigger payload is bulk, not a signal ' +
@@ -340,7 +329,6 @@ fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, params []ParamCfg
 		d.names << sname
 		d.off[sname] = d.total
 		d.lanes[sname] = lanes
-		d.lean[sname] = lean
 		d.total += xioc_n_bytes(lanes)
 	}
 	// a parameter a satellite FB reads: one lane per field, as param_pub publishes it (REQ-PLACE-007)
@@ -430,12 +418,8 @@ fn xdown_layout_desc(m Model) string {
 		if m.xdown_persist[sname] or { false } {
 			fs = 'n:' // the journal's restore, not an FB input
 		}
-		if m.xdown_lean[sname] or { false } {
-			fs = '${si.val_field}=${si.val_type},'
-		} else {
-			for f in si.fields {
-				fs += '${f.name}=${f.typ},'
-			}
+		for f in si.fields {
+			fs += '${f.name}=${f.typ},'
 		}
 		desc += 'o:${sname}:ow+${m.xdown_off[sname] or { 0 }}:${m.xdown_lanes[sname] or { 0 }}[${fs}]|'
 	}
@@ -480,14 +464,13 @@ fn xdown_boot_lines(m Model) []string {
 	return g
 }
 
-// xdown_pub_fns: one writer per non-lean down channel — the signal's struct packed into lanes and
-// published. Called by the owner FB that writes it, or by the comm thread's checked receive.
+// xdown_pub_fns: one writer per down channel — the signal's struct packed into lanes and
+// published. Called by the owner FB that writes it, or by the comm thread's receive.
 fn xdown_pub_fns(m Model) []string {
 	mut g := []string{}
 	for sname in m.xdown_names {
-		if (m.xdown_lean[sname] or { false }) || (m.xdown_param[sname] or { false })
-			|| (m.xdown_persist[sname] or { false }) {
-			continue // the comm thread's lean decode, param_pub, or the journal's restore writes these
+		if (m.xdown_param[sname] or { false }) || (m.xdown_persist[sname] or { false }) {
+			continue // param_pub, or the journal's restore, writes these
 		}
 		si := m.sig_of[sname] or { continue }
 		n := snake(sname)
@@ -500,18 +483,6 @@ fn xdown_pub_fns(m Model) []string {
 		g << '}'
 	}
 	return g
-}
-
-// xdown_lean_pub: the comm thread's lean-decode publish of the frame (`dbc_id`, `dbc_ext`) to the satellite, '' when no
-// lean down channel is carried by that frame.
-fn xdown_lean_pub(m Model, dbc_id int, dbc_ext bool) string {
-	for sname in m.xdown_names {
-		si := m.sig_of[sname] or { continue }
-		if (m.xdown_lean[sname] or { false }) && si.dbc_id == dbc_id && si.dbc_ext == dbc_ext {
-			return 'C.xcore_opub_n(u32(${m.xdown_off[sname] or { 0 }}), &g_rx_last) // ${sname} -> the satellite'
-		}
-	}
-	return ''
 }
 
 // xdown_reader_decls: the satellite's seam (boards/common/xcore_sat.c), when `part` reads one.
@@ -577,7 +548,7 @@ fn xdown_read_lines(m Model, rn string) []string {
 		}
 	} else {
 		si := m.sig_of[rn] or { SigInfo{} }
-		g << lane_unpack_lines(si, 'st.xr_${n}', 2, 'inp.${n}', m.xdown_lean[rn] or { false }, '\t\t')
+		g << lane_unpack_lines(si, 'st.xr_${n}', 2, 'inp.${n}', '\t\t')
 	}
 	g << '\t}'
 	return g
@@ -591,7 +562,7 @@ fn xup_wide_read_lines(m Model, rn string) []string {
 	mut g := ['\tif C.xcore_layout_ok() != 0 { // trust cross-core channels only once the satellite acks a matched build']
 	g << '\t\tC.xcore_poll_n(u32(${m.xcore_xw_off[rn] or { 0 }}), ${sig_lanes(si)}, &st.xr_${n}[0], &st.xr_${n}[1])'
 	g << '\t\tif st.xr_${n}[0] != 0 {'
-	g << lane_unpack_lines(si, 'st.xr_${n}', 1, 'inp.${n}', false, '\t\t\t')
+	g << lane_unpack_lines(si, 'st.xr_${n}', 1, 'inp.${n}', '\t\t\t')
 	g << '\t\t}'
 	g << '\t}'
 	return g

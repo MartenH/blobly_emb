@@ -45,8 +45,9 @@ all: $(BUILD)/$(NAME).bin
 # sysgen already gated gen-h755.toml when it produced it).
 GEN = gen/loom_gen.v ports/ports_gen.v sig/signals_gen.v
 gen: gen/.stamp
-gen/.stamp: $(SYSDIR)/gen-h755.toml $(SYSDIR)/body.dbc $(wildcard app/*.v) $(TOOL_loom2v)
+gen/.stamp: $(SYSDIR)/gen-h755.toml $(SYSDIR)/body.dbc $(wildcard app/*.v) $(TOOL_dbc2cfg) $(TOOL_loom2v)
 	@mkdir -p gen ports sig
+	cd $(REPO) && $(TOOL_dbc2cfg) examples/system_io/body.dbc examples/system_io/nodes/h755/gen/dbc_gen.v
 	cd $(REPO) && $(TOOL_loom2v) examples/system_io/gen-h755.toml examples/system_io/body.dbc \
 	  examples/system_io/nodes/h755/sig/signals_gen.v examples/system_io/nodes/h755/ports/ports_gen.v \
 	  examples/system_io/nodes/h755/gen/loom_gen.v examples/system_io/nodes/h755/gen/trace-manifest.csv

@@ -3,8 +3,8 @@ module main
 import tools.ecumodel
 
 // The stacks of the target's threads whose frames grow with the node (docs/multicore-perf.md "What a
-// signal costs in RAM"). A handler holds its port structs in its frame, the comm thread a last-sent time per
-// signal it sends, the eth thread each event's state; the number of signals has no limit, so a
+// signal costs in RAM"). A handler holds its port structs in its frame, the comm thread's
+// send function the structs of the signals its frame carries, the eth thread each event's state; the number of signals has no limit, so a
 // fixed stack would be overflowed by a large node with nothing said. Each is the size the committed
 // nodes run with until the signals need more than the room it has for them. The bytes per signal are what
 // arm-none-eabi-gcc -Os -fstack-usage gives the generated code, rounded up; a frame is bounded, not
@@ -12,7 +12,7 @@ import tools.ecumodel
 
 // what a stack of the usual size already has room for
 const fb_stack_ports = 512
-const comm_stack_sent = 512
+const comm_stack_frame = 512
 
 // stack_round: up to a whole 256 bytes
 fn stack_round(n int) int {
@@ -66,17 +66,23 @@ fn fb_stack_bytes(m Model, part string, thr string) int {
 	return 4096 + stack_over(most, fb_stack_ports)
 }
 
-// comm_stack_bytes: `base` (what the modules it hosts need) and, per signal it sends, the last time
-// and, from a satellite, the words polled.
+// comm_stack_bytes: `base` (what the modules it hosts need) and the frame with the most signals. Each
+// sent frame has a function of its own (gen_tx.v), called one after another: per signal its struct,
+// the words it is read into and a copy. What outlives the call is in bss (Comm_state).
 fn comm_stack_bytes(m Model, base int) int {
-	mut sent := 0
+	mut need := map[string]int{}
+	mut most := 0
 	for name in m.sig_names {
 		si := m.sig_of[name] or { continue }
 		if si.external && !si.rx && (m.eth == '' || si.bus != m.eth) {
-			sent += if si.remote { 16 } else { 8 }
+			key := '${si.bus}/${si.dbc_msg}'
+			need[key] += 2 * signal_stack_bytes(m, name) + 16
+			if need[key] > most {
+				most = need[key]
+			}
 		}
 	}
-	return base + stack_over(sent, comm_stack_sent)
+	return base + stack_over(most, comm_stack_frame)
 }
 
 // eth_stack_bytes: the eth thread's own frame (the RPC response and one datagram each way), the

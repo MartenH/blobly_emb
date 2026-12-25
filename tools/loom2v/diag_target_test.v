@@ -109,12 +109,12 @@ fn test_the_comm_thread_serves_the_connection_in_order() {
 		at = at + 1 + i
 	}
 	// the comm thread performs an answered reset, and gates its application frames on 0x28: the
-	// lean rx publish on the receive gate, the COM tx producer on the transmit one
+	// rx publish on the receive gate, the COM tx producer on the transmit one
 	assert glue.contains('g_diag.server.serves_reset = true')
 	assert glue.contains('g_diag.owner_resets = true')
 	assert glue.contains('g_diag.server.serves_comm_control = true')
 	in_order_dt(glue, ['if st.rxg.on {', 'C.ioc_pub('])
-	assert glue.contains('if nm_up && g_diag.server.tx_enabled() && t1 - last_tx_workload >= u64(100000) && ch.tx_ready() {'), glue
+	assert glue.contains('if nm_up && g_diag.server.tx_enabled() {\n\t\t\tcomm_tx_workload_frame(mut st, mut ch, t1)'), glue
 }
 
 // a live DID reads what the node transmits, from the cell the comm thread already reads, or a

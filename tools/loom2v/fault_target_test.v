@@ -337,7 +337,7 @@ fn test_snapshot_declarations_are_checked() {
 }
 
 fn test_what_the_target_does_not_generate_yet_is_refused() {
-	// a cycle signal: the comm thread's lean decode keeps no bool to watch
+	// a cycle signal: the comm thread keeps no bool to watch
 	code, out, _, _ := ft_generate('cycsig', same, ft_conn + ft_fault +
 		'\n[fault_memory]\ncycle = "Command.code"\n')
 	assert code != 0

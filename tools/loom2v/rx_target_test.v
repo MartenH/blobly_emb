@@ -136,7 +136,7 @@ fn in_order_rt(glue string, steps []string) {
 
 // A COM deadline on the target: armed at the comm thread's start, the frame judged by the monitor,
 // the signal published WHOLE (status and all) to the byte IOC, read there by its FB, and the
-// deadline polled after the drain and NM's tick. The lean whole-frame copy is not used for it.
+// deadline polled after the drain and NM's tick.
 fn test_a_received_deadline_reaches_the_fb_with_its_status() {
 	code, out, glue := rt_generate('deadline', with_status, '
 [[frame]]
@@ -146,12 +146,12 @@ rx   = { timeout_ms = 200 }
 ', false)
 	assert code == 0, out
 	in_order_rt(glue, [
-		'struct CommRx_state {',
+		'struct Comm_state {',
 		'rxm_cmd_frame com.RxMonitor',
 		'rxg com.RxGate',
-		'g_crx CommRx_state',
+		'g_comm_st Comm_state',
 		'fn comm_thread_entry(',
-		'mut st := &g_crx',
+		'mut st := &g_comm_st',
 		'st.rxm_cmd_frame.com.timeout_us = 200000',
 		'st.rxm_cmd_frame.start(C.board_now_us())',
 		'for {',
@@ -176,8 +176,7 @@ rx   = { timeout_ms = 200 }
 	])
 	// the FB reads the whole struct where the comm thread published it, and boot sized its cell
 	assert glue.contains('C.iocb_get(0, &inp.command)'), glue
-	assert glue.contains('C.iocb_cfg(0, u16(sizeof(sig.Command))) // Command: received, checked'), glue
-	assert !glue.contains('if rx.id == u32(0x123)'), 'the checked frame kept a lean arm too'
+	assert glue.contains('C.iocb_cfg(0, u16(sizeof(sig.Command))) // Command'), glue
 	assert glue.contains('fn rx_status_of(p com.RxPublish) sig.RxStatus {')
 }
 
@@ -296,14 +295,16 @@ fn test_a_checked_signal_read_on_two_threads_is_refused() {
 	assert out.contains('received signal "Command" is read on 2 threads'), out
 }
 
-// A frame with nothing to check keeps the lean copy — and 0x28 gates it once a server is there.
-fn test_an_unchecked_frame_keeps_the_lean_copy() {
+// A frame with nothing to check has no monitor and its value crosses in one word — and 0x28 gates
+// it once a server is there.
+fn test_an_unchecked_frame_crosses_in_a_word() {
 	code, out, glue := rt_generate('lean', fn (src string) string {
 		return src
 	}, rt_conn, false)
 	assert code == 0, out
 	assert !glue.contains('rxm_'), 'a plain frame grew a monitor'
-	in_order_rt(glue, ['if rx.id == u32(0x123)', 'if st.rxg.on {', 'C.ioc_pub('])
+	in_order_rt(glue, ['if rx.id == cmd_frame_id && rx.len == cmd_frame_dlc', 'if st.rxg.on {',
+		'command.code = u32(cmd_frame_command_phys(rx.data))', 'C.ioc_pub('])
 }
 
 // A deadline is a check too: a frame with one takes the checked path even when its signal has no
@@ -319,8 +320,8 @@ rx   = { timeout_ms = 200 }
 ', false)
 	assert code == 0, out
 	in_order_rt(glue, ['p_cmd_frame := st.rxm_cmd_frame.received(now, st.rxg.on)',
-		'C.iocb_pub(0, &command)', 'if st.rxg.live() && st.rxm_cmd_frame.expire(now) {',
-		'mut command := sig.Command{}', 'C.iocb_pub(0, &command)'])
+		'u32(command.code), u32(0)) // to the FBs', 'if st.rxg.live() && st.rxm_cmd_frame.expire(now) {',
+		'mut command := sig.Command{}', 'u32(command.code), u32(0)) // to the FBs'])
 }
 
 // The byte-IOC numbering: the checked signals first, then each fault-owning FB's two cells — one
@@ -364,6 +365,8 @@ fn test_a_satellites_tx_waits_on_0x28() {
 	m.sig_of['Pair'] = SigInfo{
 		name: 'Pair'
 		external: true
+		remote: true
+		dbc_msg: 'pair_frame'
 		dbc_dlc: 4
 		fields: [SigField{'a', 'u32'}]
 		dbc_lanes: [candb.Signal{ name: 'PairA', length: 32 }]
@@ -371,13 +374,16 @@ fn test_a_satellites_tx_waits_on_0x28() {
 	m.sig_of['Wide'] = SigInfo{
 		name: 'Wide'
 		external: true
+		remote: true
+		dbc_msg: 'wide_frame'
 		wide: true
 		dbc_dlc: 12
 		fields: [SigField{'a', 'u32'}, SigField{'b', 'u32'}, SigField{'c', 'u32'}]
 		dbc_lanes: [candb.Signal{ name: 'PairA', length: 32 }].repeat(3)
 	}
-	out := xcore_produce_drain(m).join('\n')
-	assert out.count('if g_diag.server.tx_enabled() && t1 - xcore_') == 2, out
+	m.sig_names = ['Pair', 'Wide']
+	out := tx_target_produce(m).join('\n')
+	assert out.count('if g_diag.server.tx_enabled() {') == 2, out
 }
 
 // A frame checked only for its layout or its status keeps no deadline: no clock is read for it.
@@ -462,7 +468,7 @@ fn rt_generate_raw(name string, ecu string, dbc string) (int, string) {
 }
 
 // A frame fits its bus (frame_len_refusal) — asked for EVERY frame before any path splits: a
-// received one the COM receive rule checks (which skips the lean copy's limits), a lean received
+// received one the COM receive rule checks (deadline, status), a plain received
 // one, a transmitted one, and the frame a raw route forwards. A 12-byte frame on a classic bus is
 // never sent or never matched; a 9-byte one on an FD bus arrives as 12 and is never matched.
 fn test_every_frame_fits_its_bus() {
@@ -473,7 +479,7 @@ fn test_every_frame_fits_its_bus() {
 	big := 'BO_ 291 CmdFrame: 12 Tester\n SG_ Command : 0|32@1+ (1,0) [0|4294967295] "" SUT\n SG_ CmdCrc : 32|8@1+ (1,0) [0|255] "" SUT\n SG_ CmdCtr : 40|4@1+ (1,0) [0|15] "" SUT'
 	cases := {
 		'checked': with_status
-		'lean':    fn (src string) string {
+		'plain':   fn (src string) string {
 			return src
 		}
 	}
@@ -499,35 +505,31 @@ fn test_every_frame_fits_its_bus() {
 }
 
 // @verifies REQ-COM-010
-// The ThreadX comm thread: its producer encodes the IOC cell through com.encode_raw with the bounds
-// candb derives for dbc2cfg's `_set` too (a signed field read back through its sign), and serves the
+// The ThreadX comm thread: its producer encodes the IOC cell through dbc2cfg's `_set`, as the host
+// bridge does, and serves the
 // DID from the count it keeps.
 fn test_the_target_comm_thread_counts_and_serves_it() {
 	code, out, glue := rt_generate('tx_sat', fn (src string) string {
 		return src
 	}, rt_conn + '\n[[did]]\nid             = 0x0120\ntx_saturations = true\n', false)
 	assert code == 0, out
-	assert glue.contains('mut tx_sat := com.TxSaturations{}'), glue
-	assert glue.contains('tf_raw0_x := (f64(tv_a) - 0.0) / 1.0'), glue
-	assert glue.contains('tf_raw0, tf_raw0_sat := com.encode_raw(tf_raw0_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))'), glue
-	assert glue.contains('tf.data[3] = u8(tf_raw0 >> 24)')
-	assert glue.contains('if ch.send(tf) {\n\t\t\t\ttx_sat.add(tf_sat)'), glue
-	assert glue.contains('g_diag.server.dids[0].data[0] = u8(tx_sat.count >> 24)'), glue
-	assert !glue.contains('u8(tv_a')
-	assert cell_phys('i16', 'tv_a') == 'f64(i32(tv_a))'
-	assert cell_phys('u32', 'tv_a') == 'f64(tv_a)'
-	assert cell_phys('bool', 'tv_a') == 'f64(tv_a)'
+	assert glue.contains('\ttx_sat com.TxSaturations'), glue
+	assert glue.contains('if workload_frame_workload_set(mut fr.data, f64(v_workload.v)) {\n\t\t\tsat++'), glue
+	assert glue.contains('if ch.send(fr) {\n\t\tst.tx_workload_frame_st.mark_sent(now)\n\t\tst.tx_sat.add(sat)'), glue
+	assert glue.contains('g_diag.server.dids[0].data[0] = u8(st.tx_sat.count >> 24)'), glue
 }
 
-// A comm-thread producer carries a field as `u32(field)`: a field it cannot carry whole (a float, a
-// 64-bit integer) would reach the range check already truncated, so it is refused. And a value a
-// node sends is held to its signal's range, so that range must be one a value can be sent in.
-fn test_the_target_refuses_what_it_cannot_hold_to_a_range() {
-	code, out, _ := rt_generate('tx_f32', fn (src string) string {
+// A sent value a word cannot hold whole (a float, a 64-bit integer) crosses as its struct, never
+// truncated on the way to the range check. And a value a node sends is held to its signal's range, so
+// that range must be one a value can be sent in.
+fn test_a_sent_float_crosses_whole_and_a_backwards_range_is_refused() {
+	code, out, glue := rt_generate('tx_f32', fn (src string) string {
 		return src.replace('fields = { v = "u32" }', 'fields = { v = "f32" }')
 	}, '', false)
-	assert code != 0
-	assert out.contains('TX signal "Workload" field 0 is a f32, but a comm-thread producer carries a field as a u32'), out
+	assert code == 0, out
+	in_order_rt(glue, ['if C.iocb_get_ever(0, &v_workload) != 0 {',
+		'workload_frame_workload_set(mut fr.data, f64(v_workload.v))'])
+	assert glue.contains('C.iocb_pub(0, &outp.workload)'), glue
 	src := rt_one_thread(os.read_file(os.join_path(rt_fixture, 'ecu.toml')) or { panic(err) })
 	dbc := (os.read_file(os.join_path(rt_fixture, 'bus.dbc')) or { panic(err) }).replace('SG_ Workload : 0|32@1+ (1,0) [0|4294967295]',
 		'SG_ Workload : 0|32@1+ (1,0) [10|5]')
@@ -548,8 +550,8 @@ fn test_the_comm_thread_sends_and_receives_29_bit_dbc_frames() {
 			'BO_ 2566870648 WorkloadFrame:')
 	})
 	assert code == 0, out
-	assert glue.contains('if rx.id == u32(0x18ff1234) && rx.len == 4 && rx.ext == true {'), glue
-	assert glue.contains('\t\t\t\tid:  u32(0x18ff5678)\n\t\t\t\tlen: 4\n\t\t\t\text: true'), glue
+	assert glue.contains('if rx.id == cmd_frame_id && rx.len == cmd_frame_dlc && rx.ext == true {'), glue
+	assert glue.contains('\t\tid:  workload_frame_id\n\t\tlen: workload_frame_dlc\n\t\text: true'), glue
 }
 
 // a standard frame keeps its generated code as it was: no width line, and its receive arm says false
@@ -558,8 +560,8 @@ fn test_a_standard_frame_is_sent_without_a_width() {
 		return src
 	}, rt_conn, false)
 	assert code == 0, out
-	assert glue.contains('\t\t\t\tid:  u32(0x200)\n\t\t\t\tlen: 4\n\t\t\t}'), glue
-	assert glue.contains('if rx.id == u32(0x123) && rx.len == 4 && rx.ext == false {'), glue
+	assert glue.contains('\t\tid:  workload_frame_id\n\t\tlen: workload_frame_dlc\n\t}'), glue
+	assert glue.contains('if rx.id == cmd_frame_id && rx.len == cmd_frame_dlc && rx.ext == false {'), glue
 }
 
 // a standard id that does not fit 11 bits is a malformed DBC id: refused rather than sent truncated
@@ -585,8 +587,8 @@ fn test_a_standard_and_an_extended_frame_of_one_number_are_two_frames() {
 		return dbc + '\nBO_ 2147483939 CmdFrameX: 4 Tester\n SG_ CommandX : 0|32@1+ (1,0) [0|4294967295] "" SUT\n'
 	})
 	assert code == 0, out
-	std_arm := glue.all_after('if rx.id == u32(0x123) && rx.len == 4 && rx.ext == false {').all_before('\n\t\t\t}')
-	ext_arm := glue.all_after('if rx.id == u32(0x123) && rx.len == 4 && rx.ext == true {').all_before('\n\t\t\t}')
+	std_arm := glue.all_after('if rx.id == cmd_frame_id && rx.len == cmd_frame_dlc && rx.ext == false {').all_before('\n\t\t\t}')
+	ext_arm := glue.all_after('if rx.id == cmd_frame_x_id && rx.len == cmd_frame_x_dlc && rx.ext == true {').all_before('\n\t\t\t}')
 	assert std_arm.contains('C.ioc_pub('), glue
 	assert ext_arm.contains('C.ioc_pub('), glue
 	assert std_arm.all_after('C.ioc_pub(').all_before(',') != ext_arm.all_after('C.ioc_pub(').all_before(','), 'one cell for two frames'
@@ -614,15 +616,19 @@ fn test_a_signal_on_a_route_bus_rides_its_channel() {
 	code, out, glue := rt_generate_dbc('route_bus', on_route_bus, '', with_fwd_frame)
 	assert code == 0, out
 	assert glue.contains('mut ch_can1 := can.Channel{}'), glue
-	assert glue.contains('t1 - last_tx_workload >= u64(100000) && ch_can1.tx_ready() {'), glue
-	assert glue.contains('if ch_can1.send(tf) {'), glue
+	assert glue.contains('comm_tx_workload_frame(mut st, mut ch_can1, t1)'), glue
 	drain := glue.all_after('for ch_can1.recv(mut rx) { // route bus can1').all_before('\n\t\t}\n')
-	assert drain.contains('if rx.id == u32(0x123) && rx.len == 4 && rx.ext == false { // cmd_frame'), drain
+	assert drain.contains('if rx.id == cmd_frame_id && rx.len == cmd_frame_dlc && rx.ext == false {'), drain
 	telem := glue.all_after('for ch.recv(mut rx) {').all_before('for ch_can1.recv(mut rx)')
-	assert !telem.contains('// cmd_frame'), telem
+	assert !telem.contains('cmd_frame_id'), telem
 	c2, o2, _ := rt_generate_dbc('route_bus_checked', fn (src string) string {
-		return with_status(on_route_bus(src))
-	}, '', with_fwd_frame)
+		return on_route_bus(src)
+	}, '
+[[frame]]
+name = "CmdFrame"
+bus  = "can1"
+rx   = { timeout_ms = 200 }
+', with_fwd_frame)
 	assert c2 != 0
 	assert o2.contains('on route bus "can1" has a COM receive check'), o2
 	c3, o3, _ := rt_generate_dbc('route_bus_none', fn (src string) string {
