@@ -10,34 +10,19 @@ pub const job_frame_dlc = u8(2)
 
 // Job: 0|16 @1 (Intel) unsigned (1.0,0.0) "KiB"
 pub fn job_frame_job_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
 }
 pub fn job_frame_job_phys(data [64]u8) f64 {
 	raw := job_frame_job_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn job_frame_job_phys32(data [64]u8) f32 {
+	raw := u32(job_frame_job_raw(data))
+	return f32(raw)
+}
 pub fn job_frame_job_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
 }
 pub fn job_frame_job_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -52,34 +37,19 @@ pub const progress_dlc = u8(8)
 
 // JobsDone: 0|16 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn progress_jobs_done_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
 }
 pub fn progress_jobs_done_phys(data [64]u8) f64 {
 	raw := progress_jobs_done_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn progress_jobs_done_phys32(data [64]u8) f32 {
+	raw := u32(progress_jobs_done_raw(data))
+	return f32(raw)
+}
 pub fn progress_jobs_done_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
 }
 pub fn progress_jobs_done_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -90,34 +60,19 @@ pub fn progress_jobs_done_set(mut data [64]u8, phys f64) bool {
 
 // Digest: 16|16 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn progress_digest_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[2])) | (u32(data[3]) << 8))
 }
 pub fn progress_digest_phys(data [64]u8) f64 {
 	raw := progress_digest_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn progress_digest_phys32(data [64]u8) f32 {
+	raw := u32(progress_digest_raw(data))
+	return f32(raw)
+}
 pub fn progress_digest_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[2] = u8(raw)
+	data[3] = u8(raw >> 8)
 }
 pub fn progress_digest_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -128,34 +83,18 @@ pub fn progress_digest_set(mut data [64]u8, phys f64) bool {
 
 // IdleWakes: 32|8 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn progress_idle_wakes_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 32 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[4])))
 }
 pub fn progress_idle_wakes_phys(data [64]u8) f64 {
 	raw := progress_idle_wakes_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn progress_idle_wakes_phys32(data [64]u8) f32 {
+	raw := u32(progress_idle_wakes_raw(data))
+	return f32(raw)
+}
 pub fn progress_idle_wakes_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 32 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[4] = u8(raw)
 }
 pub fn progress_idle_wakes_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -166,34 +105,18 @@ pub fn progress_idle_wakes_set(mut data [64]u8, phys f64) bool {
 
 // JobsLost: 40|8 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn progress_jobs_lost_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 40 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[5])))
 }
 pub fn progress_jobs_lost_phys(data [64]u8) f64 {
 	raw := progress_jobs_lost_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn progress_jobs_lost_phys32(data [64]u8) f32 {
+	raw := u32(progress_jobs_lost_raw(data))
+	return f32(raw)
+}
 pub fn progress_jobs_lost_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 40 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[5] = u8(raw)
 }
 pub fn progress_jobs_lost_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -204,34 +127,19 @@ pub fn progress_jobs_lost_set(mut data [64]u8, phys f64) bool {
 
 // Beat: 48|16 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn progress_beat_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 48 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[6])) | (u32(data[7]) << 8))
 }
 pub fn progress_beat_phys(data [64]u8) f64 {
 	raw := progress_beat_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn progress_beat_phys32(data [64]u8) f32 {
+	raw := u32(progress_beat_raw(data))
+	return f32(raw)
+}
 pub fn progress_beat_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 48 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[6] = u8(raw)
+	data[7] = u8(raw >> 8)
 }
 pub fn progress_beat_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0

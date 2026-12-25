@@ -10,34 +10,19 @@ pub const powertrain_dlc = u8(8)
 
 // EngineSpeed: 0|16 @1 (Intel) unsigned (0.25,0.0) "rpm"
 pub fn powertrain_engine_speed_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
 }
 pub fn powertrain_engine_speed_phys(data [64]u8) f64 {
 	raw := powertrain_engine_speed_raw(data)
 	return f64(raw) * 0.25 + 0.0
 }
+pub fn powertrain_engine_speed_phys32(data [64]u8) f32 {
+	raw := u32(powertrain_engine_speed_raw(data))
+	return f32(raw) * f32(0.25)
+}
 pub fn powertrain_engine_speed_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
 }
 pub fn powertrain_engine_speed_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 0.25
@@ -48,34 +33,19 @@ pub fn powertrain_engine_speed_set(mut data [64]u8, phys f64) bool {
 
 // VehicleSpeed: 16|12 @1 (Intel) unsigned (0.1,0.0) "km/h"
 pub fn powertrain_vehicle_speed_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 12 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64(((u32(data[2])) | (u32(data[3]) << 8)) & 0xfff)
 }
 pub fn powertrain_vehicle_speed_phys(data [64]u8) f64 {
 	raw := powertrain_vehicle_speed_raw(data)
 	return f64(raw) * 0.1 + 0.0
 }
+pub fn powertrain_vehicle_speed_phys32(data [64]u8) f32 {
+	raw := u32(powertrain_vehicle_speed_raw(data))
+	return f32(raw) * f32(0.1)
+}
 pub fn powertrain_vehicle_speed_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 12 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[2] = u8(raw)
+	data[3] = (data[3] & 0xf0) | (u8(raw >> 8) & 0x0f)
 }
 pub fn powertrain_vehicle_speed_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 0.1
@@ -86,34 +56,19 @@ pub fn powertrain_vehicle_speed_set(mut data [64]u8, phys f64) bool {
 
 // CoolantTemp: 28|8 @1 (Intel) unsigned (1.0,-40.0) "degC"
 pub fn powertrain_coolant_temp_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 28 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64(((u32(data[3]) >> 4) | (u32(data[4]) << 4)) & 0xff)
 }
 pub fn powertrain_coolant_temp_phys(data [64]u8) f64 {
 	raw := powertrain_coolant_temp_raw(data)
 	return f64(raw) * 1.0 + -40.0
 }
+pub fn powertrain_coolant_temp_phys32(data [64]u8) f32 {
+	raw := u32(powertrain_coolant_temp_raw(data))
+	return f32(raw) + f32(-40.0)
+}
 pub fn powertrain_coolant_temp_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 28 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[3] = (data[3] & 0x0f) | (u8(raw << 4) & 0xf0)
+	data[4] = (data[4] & 0xf0) | (u8(raw >> 4) & 0x0f)
 }
 pub fn powertrain_coolant_temp_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - (-40.0)) / 1.0
@@ -124,34 +79,19 @@ pub fn powertrain_coolant_temp_set(mut data [64]u8, phys f64) bool {
 
 // ThrottlePos: 36|7 @1 (Intel) unsigned (1.0,0.0) "%"
 pub fn powertrain_throttle_pos_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 7 {
-		g := 36 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64(((u32(data[4]) >> 4) | (u32(data[5]) << 4)) & 0x7f)
 }
 pub fn powertrain_throttle_pos_phys(data [64]u8) f64 {
 	raw := powertrain_throttle_pos_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn powertrain_throttle_pos_phys32(data [64]u8) f32 {
+	raw := u32(powertrain_throttle_pos_raw(data))
+	return f32(raw)
+}
 pub fn powertrain_throttle_pos_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 7 {
-		g := 36 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[4] = (data[4] & 0x0f) | (u8(raw << 4) & 0xf0)
+	data[5] = (data[5] & 0xf8) | (u8(raw >> 4) & 0x07)
 }
 pub fn powertrain_throttle_pos_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -162,34 +102,18 @@ pub fn powertrain_throttle_pos_set(mut data [64]u8, phys f64) bool {
 
 // Gear: 43|4 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn powertrain_gear_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 4 {
-		g := 43 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64(((u32(data[5]) >> 3)) & 0xf)
 }
 pub fn powertrain_gear_phys(data [64]u8) f64 {
 	raw := powertrain_gear_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn powertrain_gear_phys32(data [64]u8) f32 {
+	raw := u32(powertrain_gear_raw(data))
+	return f32(raw)
+}
 pub fn powertrain_gear_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 4 {
-		g := 43 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[5] = (data[5] & 0x87) | (u8(raw << 3) & 0x78)
 }
 pub fn powertrain_gear_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -200,34 +124,18 @@ pub fn powertrain_gear_set(mut data [64]u8, phys f64) bool {
 
 // CruiseOn: 47|1 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn powertrain_cruise_on_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 1 {
-		g := 47 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[5]) >> 7))
 }
 pub fn powertrain_cruise_on_phys(data [64]u8) f64 {
 	raw := powertrain_cruise_on_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn powertrain_cruise_on_phys32(data [64]u8) f32 {
+	raw := u32(powertrain_cruise_on_raw(data))
+	return f32(raw)
+}
 pub fn powertrain_cruise_on_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 1 {
-		g := 47 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[5] = (data[5] & 0x7f) | (u8(raw << 7) & 0x80)
 }
 pub fn powertrain_cruise_on_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -242,34 +150,18 @@ pub const lamp_frame_dlc = u8(1)
 
 // WarnLamp: 0|1 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn lamp_frame_warn_lamp_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 1 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64(((u32(data[0]))) & 0x1)
 }
 pub fn lamp_frame_warn_lamp_phys(data [64]u8) f64 {
 	raw := lamp_frame_warn_lamp_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn lamp_frame_warn_lamp_phys32(data [64]u8) f32 {
+	raw := u32(lamp_frame_warn_lamp_raw(data))
+	return f32(raw)
+}
 pub fn lamp_frame_warn_lamp_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 1 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = (data[0] & 0xfe) | (u8(raw) & 0x01)
 }
 pub fn lamp_frame_warn_lamp_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -284,34 +176,18 @@ pub const heartbeat_dlc = u8(1)
 
 // Counter: 0|8 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn heartbeat_counter_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])))
 }
 pub fn heartbeat_counter_phys(data [64]u8) f64 {
 	raw := heartbeat_counter_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn heartbeat_counter_phys32(data [64]u8) f32 {
+	raw := u32(heartbeat_counter_raw(data))
+	return f32(raw)
+}
 pub fn heartbeat_counter_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
 }
 pub fn heartbeat_counter_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -326,34 +202,18 @@ pub const request_dlc = u8(8)
 
 // ReqCode: 0|8 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn request_req_code_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])))
 }
 pub fn request_req_code_phys(data [64]u8) f64 {
 	raw := request_req_code_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn request_req_code_phys32(data [64]u8) f32 {
+	raw := u32(request_req_code_raw(data))
+	return f32(raw)
+}
 pub fn request_req_code_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
 }
 pub fn request_req_code_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -368,34 +228,18 @@ pub const response_dlc = u8(8)
 
 // RespCode: 0|8 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn response_resp_code_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])))
 }
 pub fn response_resp_code_phys(data [64]u8) f64 {
 	raw := response_resp_code_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn response_resp_code_phys32(data [64]u8) f32 {
+	raw := u32(response_resp_code_raw(data))
+	return f32(raw)
+}
 pub fn response_resp_code_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
 }
 pub fn response_resp_code_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -410,34 +254,18 @@ pub const body_status_dlc = u8(8)
 
 // DoorFL: 0|1 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn body_status_door_fl_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 1 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64(((u32(data[0]))) & 0x1)
 }
 pub fn body_status_door_fl_phys(data [64]u8) f64 {
 	raw := body_status_door_fl_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn body_status_door_fl_phys32(data [64]u8) f32 {
+	raw := u32(body_status_door_fl_raw(data))
+	return f32(raw)
+}
 pub fn body_status_door_fl_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 1 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = (data[0] & 0xfe) | (u8(raw) & 0x01)
 }
 pub fn body_status_door_fl_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -448,34 +276,18 @@ pub fn body_status_door_fl_set(mut data [64]u8, phys f64) bool {
 
 // DoorFR: 1|1 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn body_status_door_fr_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 1 {
-		g := 1 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64(((u32(data[0]) >> 1)) & 0x1)
 }
 pub fn body_status_door_fr_phys(data [64]u8) f64 {
 	raw := body_status_door_fr_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn body_status_door_fr_phys32(data [64]u8) f32 {
+	raw := u32(body_status_door_fr_raw(data))
+	return f32(raw)
+}
 pub fn body_status_door_fr_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 1 {
-		g := 1 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = (data[0] & 0xfd) | (u8(raw << 1) & 0x02)
 }
 pub fn body_status_door_fr_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -486,34 +298,18 @@ pub fn body_status_door_fr_set(mut data [64]u8, phys f64) bool {
 
 // DoorRL: 2|1 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn body_status_door_rl_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 1 {
-		g := 2 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64(((u32(data[0]) >> 2)) & 0x1)
 }
 pub fn body_status_door_rl_phys(data [64]u8) f64 {
 	raw := body_status_door_rl_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn body_status_door_rl_phys32(data [64]u8) f32 {
+	raw := u32(body_status_door_rl_raw(data))
+	return f32(raw)
+}
 pub fn body_status_door_rl_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 1 {
-		g := 2 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = (data[0] & 0xfb) | (u8(raw << 2) & 0x04)
 }
 pub fn body_status_door_rl_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -524,34 +320,18 @@ pub fn body_status_door_rl_set(mut data [64]u8, phys f64) bool {
 
 // DoorRR: 3|1 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn body_status_door_rr_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 1 {
-		g := 3 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64(((u32(data[0]) >> 3)) & 0x1)
 }
 pub fn body_status_door_rr_phys(data [64]u8) f64 {
 	raw := body_status_door_rr_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn body_status_door_rr_phys32(data [64]u8) f32 {
+	raw := u32(body_status_door_rr_raw(data))
+	return f32(raw)
+}
 pub fn body_status_door_rr_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 1 {
-		g := 3 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = (data[0] & 0xf7) | (u8(raw << 3) & 0x08)
 }
 pub fn body_status_door_rr_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -562,34 +342,18 @@ pub fn body_status_door_rr_set(mut data [64]u8, phys f64) bool {
 
 // Locked: 4|1 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn body_status_locked_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 1 {
-		g := 4 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64(((u32(data[0]) >> 4)) & 0x1)
 }
 pub fn body_status_locked_phys(data [64]u8) f64 {
 	raw := body_status_locked_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn body_status_locked_phys32(data [64]u8) f32 {
+	raw := u32(body_status_locked_raw(data))
+	return f32(raw)
+}
 pub fn body_status_locked_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 1 {
-		g := 4 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = (data[0] & 0xef) | (u8(raw << 4) & 0x10)
 }
 pub fn body_status_locked_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -600,34 +364,18 @@ pub fn body_status_locked_set(mut data [64]u8, phys f64) bool {
 
 // Headlights: 5|2 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn body_status_headlights_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 2 {
-		g := 5 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64(((u32(data[0]) >> 5)) & 0x3)
 }
 pub fn body_status_headlights_phys(data [64]u8) f64 {
 	raw := body_status_headlights_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn body_status_headlights_phys32(data [64]u8) f32 {
+	raw := u32(body_status_headlights_raw(data))
+	return f32(raw)
+}
 pub fn body_status_headlights_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 2 {
-		g := 5 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = (data[0] & 0x9f) | (u8(raw << 5) & 0x60)
 }
 pub fn body_status_headlights_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -638,34 +386,19 @@ pub fn body_status_headlights_set(mut data [64]u8, phys f64) bool {
 
 // Indicators: 7|2 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn body_status_indicators_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 2 {
-		g := 7 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64(((u32(data[0]) >> 7) | (u32(data[1]) << 1)) & 0x3)
 }
 pub fn body_status_indicators_phys(data [64]u8) f64 {
 	raw := body_status_indicators_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn body_status_indicators_phys32(data [64]u8) f32 {
+	raw := u32(body_status_indicators_raw(data))
+	return f32(raw)
+}
 pub fn body_status_indicators_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 2 {
-		g := 7 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = (data[0] & 0x7f) | (u8(raw << 7) & 0x80)
+	data[1] = (data[1] & 0xfe) | (u8(raw >> 1) & 0x01)
 }
 pub fn body_status_indicators_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -676,34 +409,18 @@ pub fn body_status_indicators_set(mut data [64]u8, phys f64) bool {
 
 // InteriorTemp: 16|8 @1 (Intel) unsigned (0.5,-40.0) "degC"
 pub fn body_status_interior_temp_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[2])))
 }
 pub fn body_status_interior_temp_phys(data [64]u8) f64 {
 	raw := body_status_interior_temp_raw(data)
 	return f64(raw) * 0.5 + -40.0
 }
+pub fn body_status_interior_temp_phys32(data [64]u8) f32 {
+	raw := u32(body_status_interior_temp_raw(data))
+	return f32(raw) * f32(0.5) + f32(-40.0)
+}
 pub fn body_status_interior_temp_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[2] = u8(raw)
 }
 pub fn body_status_interior_temp_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - (-40.0)) / 0.5
@@ -718,34 +435,19 @@ pub const wheel_speeds_dlc = u8(8)
 
 // WheelFL: 0|16 @1 (Intel) unsigned (0.01,0.0) "km/h"
 pub fn wheel_speeds_wheel_fl_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
 }
 pub fn wheel_speeds_wheel_fl_phys(data [64]u8) f64 {
 	raw := wheel_speeds_wheel_fl_raw(data)
 	return f64(raw) * 0.01 + 0.0
 }
+pub fn wheel_speeds_wheel_fl_phys32(data [64]u8) f32 {
+	raw := u32(wheel_speeds_wheel_fl_raw(data))
+	return f32(raw) * f32(0.01)
+}
 pub fn wheel_speeds_wheel_fl_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
 }
 pub fn wheel_speeds_wheel_fl_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 0.01
@@ -756,34 +458,19 @@ pub fn wheel_speeds_wheel_fl_set(mut data [64]u8, phys f64) bool {
 
 // WheelFR: 16|16 @1 (Intel) unsigned (0.01,0.0) "km/h"
 pub fn wheel_speeds_wheel_fr_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[2])) | (u32(data[3]) << 8))
 }
 pub fn wheel_speeds_wheel_fr_phys(data [64]u8) f64 {
 	raw := wheel_speeds_wheel_fr_raw(data)
 	return f64(raw) * 0.01 + 0.0
 }
+pub fn wheel_speeds_wheel_fr_phys32(data [64]u8) f32 {
+	raw := u32(wheel_speeds_wheel_fr_raw(data))
+	return f32(raw) * f32(0.01)
+}
 pub fn wheel_speeds_wheel_fr_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[2] = u8(raw)
+	data[3] = u8(raw >> 8)
 }
 pub fn wheel_speeds_wheel_fr_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 0.01
@@ -794,34 +481,19 @@ pub fn wheel_speeds_wheel_fr_set(mut data [64]u8, phys f64) bool {
 
 // WheelRL: 32|16 @1 (Intel) unsigned (0.01,0.0) "km/h"
 pub fn wheel_speeds_wheel_rl_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 32 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[4])) | (u32(data[5]) << 8))
 }
 pub fn wheel_speeds_wheel_rl_phys(data [64]u8) f64 {
 	raw := wheel_speeds_wheel_rl_raw(data)
 	return f64(raw) * 0.01 + 0.0
 }
+pub fn wheel_speeds_wheel_rl_phys32(data [64]u8) f32 {
+	raw := u32(wheel_speeds_wheel_rl_raw(data))
+	return f32(raw) * f32(0.01)
+}
 pub fn wheel_speeds_wheel_rl_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 32 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[4] = u8(raw)
+	data[5] = u8(raw >> 8)
 }
 pub fn wheel_speeds_wheel_rl_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 0.01
@@ -832,34 +504,19 @@ pub fn wheel_speeds_wheel_rl_set(mut data [64]u8, phys f64) bool {
 
 // WheelRR: 48|16 @1 (Intel) unsigned (0.01,0.0) "km/h"
 pub fn wheel_speeds_wheel_rr_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 48 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[6])) | (u32(data[7]) << 8))
 }
 pub fn wheel_speeds_wheel_rr_phys(data [64]u8) f64 {
 	raw := wheel_speeds_wheel_rr_raw(data)
 	return f64(raw) * 0.01 + 0.0
 }
+pub fn wheel_speeds_wheel_rr_phys32(data [64]u8) f32 {
+	raw := u32(wheel_speeds_wheel_rr_raw(data))
+	return f32(raw) * f32(0.01)
+}
 pub fn wheel_speeds_wheel_rr_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 48 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[6] = u8(raw)
+	data[7] = u8(raw >> 8)
 }
 pub fn wheel_speeds_wheel_rr_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 0.01
@@ -874,34 +531,19 @@ pub const brake_status_dlc = u8(4)
 
 // BrakePressure: 0|16 @1 (Intel) unsigned (0.1,0.0) "kPa"
 pub fn brake_status_brake_pressure_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
 }
 pub fn brake_status_brake_pressure_phys(data [64]u8) f64 {
 	raw := brake_status_brake_pressure_raw(data)
 	return f64(raw) * 0.1 + 0.0
 }
+pub fn brake_status_brake_pressure_phys32(data [64]u8) f32 {
+	raw := u32(brake_status_brake_pressure_raw(data))
+	return f32(raw) * f32(0.1)
+}
 pub fn brake_status_brake_pressure_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
 }
 pub fn brake_status_brake_pressure_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 0.1
@@ -912,34 +554,18 @@ pub fn brake_status_brake_pressure_set(mut data [64]u8, phys f64) bool {
 
 // ABSActive: 16|1 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn brake_status_abs_active_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 1 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64(((u32(data[2]))) & 0x1)
 }
 pub fn brake_status_abs_active_phys(data [64]u8) f64 {
 	raw := brake_status_abs_active_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn brake_status_abs_active_phys32(data [64]u8) f32 {
+	raw := u32(brake_status_abs_active_raw(data))
+	return f32(raw)
+}
 pub fn brake_status_abs_active_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 1 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[2] = (data[2] & 0xfe) | (u8(raw) & 0x01)
 }
 pub fn brake_status_abs_active_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -950,34 +576,18 @@ pub fn brake_status_abs_active_set(mut data [64]u8, phys f64) bool {
 
 // BrakePedal: 17|7 @1 (Intel) unsigned (1.0,0.0) "%"
 pub fn brake_status_brake_pedal_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 7 {
-		g := 17 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[2]) >> 1))
 }
 pub fn brake_status_brake_pedal_phys(data [64]u8) f64 {
 	raw := brake_status_brake_pedal_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn brake_status_brake_pedal_phys32(data [64]u8) f32 {
+	raw := u32(brake_status_brake_pedal_raw(data))
+	return f32(raw)
+}
 pub fn brake_status_brake_pedal_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 7 {
-		g := 17 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[2] = (data[2] & 0x01) | (u8(raw << 1) & 0xfe)
 }
 pub fn brake_status_brake_pedal_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -992,34 +602,19 @@ pub const battery_status_dlc = u8(8)
 
 // PackVoltage: 0|16 @1 (Intel) unsigned (0.01,0.0) "V"
 pub fn battery_status_pack_voltage_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
 }
 pub fn battery_status_pack_voltage_phys(data [64]u8) f64 {
 	raw := battery_status_pack_voltage_raw(data)
 	return f64(raw) * 0.01 + 0.0
 }
+pub fn battery_status_pack_voltage_phys32(data [64]u8) f32 {
+	raw := u32(battery_status_pack_voltage_raw(data))
+	return f32(raw) * f32(0.01)
+}
 pub fn battery_status_pack_voltage_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
 }
 pub fn battery_status_pack_voltage_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 0.01
@@ -1030,17 +625,7 @@ pub fn battery_status_pack_voltage_set(mut data [64]u8, phys f64) bool {
 
 // PackCurrent: 16|16 @1 (Intel) signed (0.1,0.0) "A"
 pub fn battery_status_pack_current_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[2])) | (u32(data[3]) << 8))
 }
 pub fn battery_status_pack_current_phys(data [64]u8) f64 {
 	raw := battery_status_pack_current_raw(data)
@@ -1050,18 +635,13 @@ pub fn battery_status_pack_current_phys(data [64]u8) f64 {
 	}
 	return v * 0.1 + 0.0
 }
+pub fn battery_status_pack_current_phys32(data [64]u8) f32 {
+	raw := i32(u32(battery_status_pack_current_raw(data)) << 16) >> 16
+	return f32(raw) * f32(0.1)
+}
 pub fn battery_status_pack_current_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[2] = u8(raw)
+	data[3] = u8(raw >> 8)
 }
 pub fn battery_status_pack_current_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 0.1
@@ -1072,34 +652,18 @@ pub fn battery_status_pack_current_set(mut data [64]u8, phys f64) bool {
 
 // SoC: 32|8 @1 (Intel) unsigned (0.5,0.0) "%"
 pub fn battery_status_so_c_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 32 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[4])))
 }
 pub fn battery_status_so_c_phys(data [64]u8) f64 {
 	raw := battery_status_so_c_raw(data)
 	return f64(raw) * 0.5 + 0.0
 }
+pub fn battery_status_so_c_phys32(data [64]u8) f32 {
+	raw := u32(battery_status_so_c_raw(data))
+	return f32(raw) * f32(0.5)
+}
 pub fn battery_status_so_c_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 32 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[4] = u8(raw)
 }
 pub fn battery_status_so_c_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 0.5
@@ -1110,34 +674,18 @@ pub fn battery_status_so_c_set(mut data [64]u8, phys f64) bool {
 
 // PackTemp: 40|8 @1 (Intel) unsigned (1.0,-40.0) "degC"
 pub fn battery_status_pack_temp_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 40 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[5])))
 }
 pub fn battery_status_pack_temp_phys(data [64]u8) f64 {
 	raw := battery_status_pack_temp_raw(data)
 	return f64(raw) * 1.0 + -40.0
 }
+pub fn battery_status_pack_temp_phys32(data [64]u8) f32 {
+	raw := u32(battery_status_pack_temp_raw(data))
+	return f32(raw) + f32(-40.0)
+}
 pub fn battery_status_pack_temp_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 40 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[5] = u8(raw)
 }
 pub fn battery_status_pack_temp_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - (-40.0)) / 1.0

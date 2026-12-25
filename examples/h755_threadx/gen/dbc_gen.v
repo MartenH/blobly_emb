@@ -10,34 +10,18 @@ pub const cpu_load_dlc = u8(8)
 
 // Load_Core0: 0|8 @1 (Intel) unsigned (1.0,0.0) "%"
 pub fn cpu_load_load_core0_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])))
 }
 pub fn cpu_load_load_core0_phys(data [64]u8) f64 {
 	raw := cpu_load_load_core0_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn cpu_load_load_core0_phys32(data [64]u8) f32 {
+	raw := u32(cpu_load_load_core0_raw(data))
+	return f32(raw)
+}
 pub fn cpu_load_load_core0_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
 }
 pub fn cpu_load_load_core0_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -48,34 +32,18 @@ pub fn cpu_load_load_core0_set(mut data [64]u8, phys f64) bool {
 
 // Load_Core1: 8|8 @1 (Intel) unsigned (1.0,0.0) "%"
 pub fn cpu_load_load_core1_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 8 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[1])))
 }
 pub fn cpu_load_load_core1_phys(data [64]u8) f64 {
 	raw := cpu_load_load_core1_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn cpu_load_load_core1_phys32(data [64]u8) f32 {
+	raw := u32(cpu_load_load_core1_raw(data))
+	return f32(raw)
+}
 pub fn cpu_load_load_core1_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 8 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[1] = u8(raw)
 }
 pub fn cpu_load_load_core1_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -86,34 +54,18 @@ pub fn cpu_load_load_core1_set(mut data [64]u8, phys f64) bool {
 
 // Load_Core2: 16|8 @1 (Intel) unsigned (1.0,0.0) "%"
 pub fn cpu_load_load_core2_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[2])))
 }
 pub fn cpu_load_load_core2_phys(data [64]u8) f64 {
 	raw := cpu_load_load_core2_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn cpu_load_load_core2_phys32(data [64]u8) f32 {
+	raw := u32(cpu_load_load_core2_raw(data))
+	return f32(raw)
+}
 pub fn cpu_load_load_core2_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[2] = u8(raw)
 }
 pub fn cpu_load_load_core2_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -124,34 +76,18 @@ pub fn cpu_load_load_core2_set(mut data [64]u8, phys f64) bool {
 
 // Load_Core3: 24|8 @1 (Intel) unsigned (1.0,0.0) "%"
 pub fn cpu_load_load_core3_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 24 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[3])))
 }
 pub fn cpu_load_load_core3_phys(data [64]u8) f64 {
 	raw := cpu_load_load_core3_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn cpu_load_load_core3_phys32(data [64]u8) f32 {
+	raw := u32(cpu_load_load_core3_raw(data))
+	return f32(raw)
+}
 pub fn cpu_load_load_core3_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 24 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[3] = u8(raw)
 }
 pub fn cpu_load_load_core3_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -162,34 +98,18 @@ pub fn cpu_load_load_core3_set(mut data [64]u8, phys f64) bool {
 
 // Load_Core4: 32|8 @1 (Intel) unsigned (1.0,0.0) "%"
 pub fn cpu_load_load_core4_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 32 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[4])))
 }
 pub fn cpu_load_load_core4_phys(data [64]u8) f64 {
 	raw := cpu_load_load_core4_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn cpu_load_load_core4_phys32(data [64]u8) f32 {
+	raw := u32(cpu_load_load_core4_raw(data))
+	return f32(raw)
+}
 pub fn cpu_load_load_core4_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 32 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[4] = u8(raw)
 }
 pub fn cpu_load_load_core4_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -200,34 +120,18 @@ pub fn cpu_load_load_core4_set(mut data [64]u8, phys f64) bool {
 
 // Load_Core5: 40|8 @1 (Intel) unsigned (1.0,0.0) "%"
 pub fn cpu_load_load_core5_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 40 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[5])))
 }
 pub fn cpu_load_load_core5_phys(data [64]u8) f64 {
 	raw := cpu_load_load_core5_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn cpu_load_load_core5_phys32(data [64]u8) f32 {
+	raw := u32(cpu_load_load_core5_raw(data))
+	return f32(raw)
+}
 pub fn cpu_load_load_core5_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 40 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[5] = u8(raw)
 }
 pub fn cpu_load_load_core5_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -238,34 +142,18 @@ pub fn cpu_load_load_core5_set(mut data [64]u8, phys f64) bool {
 
 // Load_Core6: 48|8 @1 (Intel) unsigned (1.0,0.0) "%"
 pub fn cpu_load_load_core6_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 48 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[6])))
 }
 pub fn cpu_load_load_core6_phys(data [64]u8) f64 {
 	raw := cpu_load_load_core6_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn cpu_load_load_core6_phys32(data [64]u8) f32 {
+	raw := u32(cpu_load_load_core6_raw(data))
+	return f32(raw)
+}
 pub fn cpu_load_load_core6_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 48 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[6] = u8(raw)
 }
 pub fn cpu_load_load_core6_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -276,34 +164,18 @@ pub fn cpu_load_load_core6_set(mut data [64]u8, phys f64) bool {
 
 // Load_Core7: 56|8 @1 (Intel) unsigned (1.0,0.0) "%"
 pub fn cpu_load_load_core7_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 56 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[7])))
 }
 pub fn cpu_load_load_core7_phys(data [64]u8) f64 {
 	raw := cpu_load_load_core7_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn cpu_load_load_core7_phys32(data [64]u8) f32 {
+	raw := u32(cpu_load_load_core7_raw(data))
+	return f32(raw)
+}
 pub fn cpu_load_load_core7_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 56 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[7] = u8(raw)
 }
 pub fn cpu_load_load_core7_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -318,34 +190,18 @@ pub const load_detail_dlc = u8(8)
 
 // Load_100ms: 0|8 @1 (Intel) unsigned (1.0,0.0) "%"
 pub fn load_detail_load_100ms_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])))
 }
 pub fn load_detail_load_100ms_phys(data [64]u8) f64 {
 	raw := load_detail_load_100ms_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn load_detail_load_100ms_phys32(data [64]u8) f32 {
+	raw := u32(load_detail_load_100ms_raw(data))
+	return f32(raw)
+}
 pub fn load_detail_load_100ms_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
 }
 pub fn load_detail_load_100ms_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -356,34 +212,18 @@ pub fn load_detail_load_100ms_set(mut data [64]u8, phys f64) bool {
 
 // Load_1s: 8|8 @1 (Intel) unsigned (1.0,0.0) "%"
 pub fn load_detail_load_1s_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 8 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[1])))
 }
 pub fn load_detail_load_1s_phys(data [64]u8) f64 {
 	raw := load_detail_load_1s_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn load_detail_load_1s_phys32(data [64]u8) f32 {
+	raw := u32(load_detail_load_1s_raw(data))
+	return f32(raw)
+}
 pub fn load_detail_load_1s_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 8 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[1] = u8(raw)
 }
 pub fn load_detail_load_1s_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -394,34 +234,18 @@ pub fn load_detail_load_1s_set(mut data [64]u8, phys f64) bool {
 
 // Load_10s: 16|8 @1 (Intel) unsigned (1.0,0.0) "%"
 pub fn load_detail_load_10s_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[2])))
 }
 pub fn load_detail_load_10s_phys(data [64]u8) f64 {
 	raw := load_detail_load_10s_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn load_detail_load_10s_phys32(data [64]u8) f32 {
+	raw := u32(load_detail_load_10s_raw(data))
+	return f32(raw)
+}
 pub fn load_detail_load_10s_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[2] = u8(raw)
 }
 pub fn load_detail_load_10s_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -432,34 +256,18 @@ pub fn load_detail_load_10s_set(mut data [64]u8, phys f64) bool {
 
 // Overruns: 24|8 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn load_detail_overruns_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 24 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[3])))
 }
 pub fn load_detail_overruns_phys(data [64]u8) f64 {
 	raw := load_detail_overruns_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn load_detail_overruns_phys32(data [64]u8) f32 {
+	raw := u32(load_detail_overruns_raw(data))
+	return f32(raw)
+}
 pub fn load_detail_overruns_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 24 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[3] = u8(raw)
 }
 pub fn load_detail_overruns_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -474,34 +282,17 @@ pub const cmd_frame_dlc = u8(4)
 
 // Command: 0|32 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn cmd_frame_command_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 32 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])) | (u32(data[1]) << 8) | (u32(data[2]) << 16) | (u32(data[3]) << 24))
 }
 pub fn cmd_frame_command_phys(data [64]u8) f64 {
 	raw := cmd_frame_command_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
 pub fn cmd_frame_command_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 32 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+	data[2] = u8(raw >> 16)
+	data[3] = u8(raw >> 24)
 }
 pub fn cmd_frame_command_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -516,34 +307,17 @@ pub const workload_frame_dlc = u8(4)
 
 // Workload: 0|32 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn workload_frame_workload_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 32 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])) | (u32(data[1]) << 8) | (u32(data[2]) << 16) | (u32(data[3]) << 24))
 }
 pub fn workload_frame_workload_phys(data [64]u8) f64 {
 	raw := workload_frame_workload_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
 pub fn workload_frame_workload_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 32 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+	data[2] = u8(raw >> 16)
+	data[3] = u8(raw >> 24)
 }
 pub fn workload_frame_workload_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -558,34 +332,17 @@ pub const m4_load_frame_dlc = u8(8)
 
 // M4Count: 0|32 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn m4_load_frame_m4_count_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 32 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])) | (u32(data[1]) << 8) | (u32(data[2]) << 16) | (u32(data[3]) << 24))
 }
 pub fn m4_load_frame_m4_count_phys(data [64]u8) f64 {
 	raw := m4_load_frame_m4_count_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
 pub fn m4_load_frame_m4_count_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 32 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+	data[2] = u8(raw >> 16)
+	data[3] = u8(raw >> 24)
 }
 pub fn m4_load_frame_m4_count_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -596,34 +353,17 @@ pub fn m4_load_frame_m4_count_set(mut data [64]u8, phys f64) bool {
 
 // M4Acc: 32|32 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn m4_load_frame_m4_acc_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 32 {
-		g := 32 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[4])) | (u32(data[5]) << 8) | (u32(data[6]) << 16) | (u32(data[7]) << 24))
 }
 pub fn m4_load_frame_m4_acc_phys(data [64]u8) f64 {
 	raw := m4_load_frame_m4_acc_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
 pub fn m4_load_frame_m4_acc_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 32 {
-		g := 32 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[4] = u8(raw)
+	data[5] = u8(raw >> 8)
+	data[6] = u8(raw >> 16)
+	data[7] = u8(raw >> 24)
 }
 pub fn m4_load_frame_m4_acc_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0

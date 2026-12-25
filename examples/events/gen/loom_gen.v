@@ -172,7 +172,7 @@ fn io_can0_10ms(ctx voidptr) {
 	for st.chan.recv(mut rx) {
 		if rx.id == command_frame_id && rx.len == command_frame_dlc && rx.ext == false {
 			mut v_command := sig.Command{}
-			v_command.steps = u16(command_frame_command_phys(rx.data))
+			v_command.steps = u16(command_frame_command_raw(rx.data))
 			evq.push(evq_off_command, 16, u32(sizeof(sig.Command)), &v_command)
 		}
 	}

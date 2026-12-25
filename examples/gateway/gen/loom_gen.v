@@ -80,7 +80,7 @@ fn io_can0_10ms(ctx voidptr) {
 			if p_powertrain != .none {
 				mut v_vehicle_speed := sig.VehicleSpeed{}
 				if p_powertrain == .ok {
-					v_vehicle_speed.kph = u16(powertrain_vehicle_speed_phys(rx.data))
+					v_vehicle_speed.kph = u16(powertrain_vehicle_speed_phys32(rx.data))
 				}
 				v_vehicle_speed.status = rx_status_of(p_powertrain)
 				C.iocb_pub(vehicle_speed_ch, &v_vehicle_speed)

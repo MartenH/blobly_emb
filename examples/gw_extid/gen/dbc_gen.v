@@ -10,34 +10,17 @@ pub const ext_diag_dlc = u8(8)
 
 // Code: 0|32 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn ext_diag_code_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 32 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])) | (u32(data[1]) << 8) | (u32(data[2]) << 16) | (u32(data[3]) << 24))
 }
 pub fn ext_diag_code_phys(data [64]u8) f64 {
 	raw := ext_diag_code_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
 pub fn ext_diag_code_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 32 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+	data[2] = u8(raw >> 16)
+	data[3] = u8(raw >> 24)
 }
 pub fn ext_diag_code_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0

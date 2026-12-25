@@ -147,7 +147,7 @@ the communication boundary (COM). Other transforms are meant to become declared,
 generated steps on the connection — until they exist (below), they are FB code.**
 
 - **Bus scaling (raw ↔ physical)** is the DBC `factor`/`offset`, applied in the
-  generated COM codec (`dbc2cfg` emits `*_phys()`), so a signal read from CAN
+  generated COM codec (`dbc2cfg` emits `*_phys()`, `*_phys32()`, `*_raw()`), so a signal read from CAN
   arrives already in km/h, °C, … The FB never sees raw bits.
 - **Other transforms** (unit conversion, range clamp, rate limit) are **planned** as
   declared steps on the signal/connection, emitted into the generated path where the
