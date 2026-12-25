@@ -40,8 +40,8 @@ fn thread_cells(m Model, part string) []ThreadCell {
 	mut at := thread_cell_first(m, part)
 	for sname in m.sig_names {
 		si := m.sig_of[sname] or { continue }
-		if !si.local || ep_part(m.part, si.from) != part {
-			continue
+		if !si.local || si.queue > 0 || ep_part(m.part, si.from) != part {
+			continue // a queue crosses threads itself (gen_queue.v)
 		}
 		if _ := comm_pub_of(m, sname) {
 			continue // written by the comm or display thread, with a cell of its own (gen_commpub.v)

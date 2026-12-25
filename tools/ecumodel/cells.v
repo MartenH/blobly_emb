@@ -51,6 +51,9 @@ pub fn host_cells(doc toml.Doc) []HostCell {
 		if e.from == e.to {
 			continue
 		}
+		if queue_depth(sm) > 0 {
+			continue // an event signal crosses in its queue (loom2v gen_queue.v)
+		}
 		mut types := []string{}
 		if f := sm['fields'] {
 			for _, t in f.as_map() {

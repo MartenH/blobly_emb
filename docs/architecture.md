@@ -57,7 +57,8 @@ POSIX fork-per-core on host, ThreadX AMP on target).
   `on_100ms`, … are **handler periods in that table, not threads or OS tasks**:
   one app thread happily hosts 1 ms, 10 ms and 100 ms handlers, each fired on
   its own multiple. Which periods exist is config (`period_ms` per
-  `[[fb.handler]]`), not a fixed part of the design.
+  `[[fb.handler]]`), not a fixed part of the design. The same table holds the
+  handlers that run once per event of a queued signal (`on = "<Signal>"`).
 - **comm thread(s)** — **one per core, owning that core's buses** end-to-end
   (COM, codec, E2E/SecOC, router, ISO-TP/UDS, NM frames); the only thing
   touching the CAN driver. On target a thread costs a stack, so buses share
@@ -281,7 +282,7 @@ sequenceDiagram
 ## The management plane — platform services & scheduling
 
 Everything above is the **data plane**: the high-rate signal path, FB → IOC → COM → bus,
-cyclic and latest-value. Beside it runs the **management plane** — the services that decide
+cyclic and latest-value (a queued signal, which delivers every event, is the exception). Beside it runs the **management plane** — the services that decide
 **mode** (NM, ECU state), guard **health** (Watchdog), and hold **state across power cycles**
 (NvM). They run slower, are **event- and mode-driven**, and coordinate through **mode events
 and requests, not signals**. The data plane asks "what is the value now?"; the management

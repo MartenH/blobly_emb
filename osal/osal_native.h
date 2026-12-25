@@ -27,6 +27,10 @@ void *blob_shared_scratch(void);
 int  blob_start_core(int core_id, void (*entry)(int, void *), void *arg);
 int  blob_wait_core(int pid);
 
+/* The event queues of the arena: the words from `off` on. The ring in them (one writer per word)
+ * is boards/common/evq.h, reached through comm/evq. */
+unsigned *blob_evq_at(unsigned off);
+
 #ifdef BLOBLY_THREADX
 /* The ThreadX backend (osal_threadx.c): start a core's entry, and sleep through the scheduler. */
 int  blob_tx_start_core(int core_id, void (*entry)(int, void *), void *arg);

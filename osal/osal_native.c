@@ -24,6 +24,11 @@ void blob_pin_to_cpu(int cpu) {
 static unsigned long long g_blob_scratch[BLOB_PAGE / sizeof(unsigned long long)]
 	__attribute__((aligned(BLOB_PAGE))); /* load, bench results */
 
+/* The event queues' arena (comm/evq over boards/common/evq.h). loom2v lays the node's queues out in
+ * it, 16 words apart at least, and refuses a node that needs more (evq_host_words there). */
+#define EVQ_ARENA_WORDS 65536
+static unsigned g_blob_evq[EVQ_ARENA_WORDS] __attribute__((aligned(BLOB_PAGE)));
+
 /* blob_share: put `n` bytes at page-aligned `p` in memory a forked child shares, keeping what is there */
 static void blob_share(void *p, size_t n) {
 	void *was = malloc(n);
@@ -34,19 +39,22 @@ static void blob_share(void *p, size_t n) {
 	free(was);
 }
 
-/* blob_ioc_shared_init: the cells and the scratch in shared memory. Call it before blob_start_core
+/* blob_ioc_shared_init: the cells, the event queues and the scratch in shared memory. Call it before blob_start_core
  * (fork), so every per-core process sees the same ones: the host's form of a board's shared SRAM.
  * A cell is given its storage (iocb_cfg) before the fork too, its bookkeeping being shared as well. */
 void blob_ioc_shared_init(void) {
 	blob_cells_each(blob_share);
+	blob_share(g_blob_evq, sizeof(g_blob_evq));
 	blob_share(g_blob_scratch, sizeof(g_blob_scratch));
 }
 
 void *blob_shared_scratch(void) { return g_blob_scratch; }
 
+unsigned *blob_evq_at(unsigned off) { return &g_blob_evq[off]; }
+
 /* blob_start_core: AMP core bring-up. fork() a process per core, pin it, and run
  * the entry there. Real OS-level parallelism (one process per physical CPU),
- * sharing only the mmap'd cells and scratch. */
+ * sharing only the mmap'd cells, event queues and scratch. */
 int blob_start_core(int core_id, void (*entry)(int, void *), void *arg) {
 	pid_t pid = fork();
 	if (pid == 0) {

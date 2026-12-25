@@ -21,7 +21,8 @@ and config. That's what makes an FB trivially testable and portable.
 
 - **State**: a value struct, private to the FB (no heap).
 - **Handlers**: methods the Loom calls, periodically (`period_ms`; `on_10ms` is a naming
-  convention). There is no init handler yet; later, event handlers (`on_<signal>_received`).
+  convention) or once per event of a queued signal (`on = "<Signal>"`). There is no init
+  handler yet.
 - **Signals**: typed values it reads (inputs) and writes (outputs). A signal type
   is a value struct (e.g. `VehicleSpeed { kph u16; status RxStatus }`).
 
@@ -229,7 +230,7 @@ resolved in the generated glue:
 | Signal connects… | Generated glue uses | FB code |
 |---|---|---|
 | FB → FB, same partition | a local cell (direct memory, no sync) | identical |
-| FB → FB, different cores | IOC channel (`[[signal]] transport`; between the H755's cores, `xioc`) | identical |
+| FB → FB, different cores | IOC channel (between the H755's cores, `xioc`) | identical |
 | FB ↔ communication bus | COM codec + driver (CAN/LIN/…) | identical |
 
 Because the FB code is identical in all three cases, you can move an FB to another
@@ -253,9 +254,9 @@ the FB** — only `ecu.toml` changes.
 - **Done**: FBs with grouped `In`/`Out` port structs; config `[[fb]]`; signal types
   + generated `*In`/`*Out` in the `ports` module; the snapshot glue via `loom2v`;
   scaling at the COM boundary (`dbc2cfg`); provenance comments on generated port
-  fields + the `make trace` signal map (`docs/signal-map.md`).
-- **Still to come**: queued (event) signals + `on_<signal>_received` triggering;
-  mode management; E2E / SecOC on the ThreadX target (the host has both, per frame);
+  fields + the `make trace` signal map (`docs/signal-map.md`); queued (event) signals and the
+  handlers that run on them ([communication.md](communication.md), "Queued signals").
+- **Still to come**: mode management; E2E / SecOC on the ThreadX target (the host has both, per frame);
   declared connection transforms (clamp/unit);
   multiple signal-bearing handlers per FB (today one). See
   [autosar-comparison.md](autosar-comparison.md) for how these map to the AUTOSAR

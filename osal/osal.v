@@ -29,6 +29,7 @@ fn C.blob_start_core(int, fn (i32, voidptr), voidptr) int
 fn C.blob_wait_core(int) int
 fn C.blob_tx_start_core(int, fn (i32, voidptr), voidptr) int // ThreadX backend
 fn C.blob_tx_sleep_us(u64)
+fn C.blob_evq_at(u32) &u32
 
 const clock_monotonic = 1 // Linux CLOCK_MONOTONIC
 
@@ -56,14 +57,14 @@ pub fn pin_to_core(core int) {
 	C.blob_pin_to_cpu(core)
 }
 
-// --- Multi-process AMP: one process per core, sharing only the signal cells and the scratch ---
+// --- Multi-process AMP: one process per core, sharing only the cells, the queues and the scratch ---
 
 // The core id is i32: C calls entry as `void (*)(int, void *)`, and V's int is 64-bit on a
 // 64-bit host.
 pub type CoreEntry = fn (core i32, arg voidptr)
 
-// ioc_shared_init places the signal cells and the scratch in shared memory. Call it once, before
-// any start_core, so every per-core process sees the same ones.
+// ioc_shared_init places the signal cells, the event queues and the scratch in shared memory.
+// Call it once, before any start_core, so every per-core process sees the same ones.
 pub fn ioc_shared_init() {
 	C.blob_ioc_shared_init()
 }
@@ -123,3 +124,9 @@ pub fn scratch_get(slot int) u64 {
 // the latest one (the second answers whether one was ever published). One writer a cell, and one
 // reader where the struct is wider than 4 bytes. The generated code makes those calls itself, as a
 // board's does (tools/loom2v gen_cells.v), so osal wraps none of them.
+
+// evq_at is where the event queue at word `off` of the arena starts; comm/evq is its one
+// caller, and the ring in it is boards/common/evq.h.
+pub fn evq_at(off u32) &u32 {
+	return C.blob_evq_at(off)
+}

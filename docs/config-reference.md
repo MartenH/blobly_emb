@@ -319,7 +319,8 @@ A handler: an FB entry point the Loom dispatches.
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | identifier (required) |
-| `period_ms` | integer | yes | — |  | the period it runs at (ms; the trigger, required) |
+| `period_ms` | integer |  | — |  | the period it runs at (ms); a handler has this trigger or `on` |
+| `on` | string |  | — |  | the queued signal it runs on, once per event (also listed in `reads`); a handler has this trigger or `period_ms` |
 | `irq` | string |  | — |  | reserved: an interrupt trigger, refused until it is generated |
 | `reads` | array of strings |  | `[]` |  | the signals (and params) it reads |
 | `writes` | array of strings |  | `[]` |  | the signals it writes |
@@ -336,6 +337,7 @@ A typed signal from one endpoint to another: a partition, a thread, a bus, or "i
 | `fields` | table of strings | yes | — |  | field name -> type, the signal's struct; a received signal may add `status = "RxStatus"`, and one from an E2E frame needs it and `lost = "u16"` or `"u32"` (the bridge fills both) |
 | `from` | string |  | — |  | the producer: a partition, thread, bus or "io"; left out, the partition of the fb that writes it (REQ-INV-007) |
 | `to` | string |  | — |  | the consumer: a partition, thread, bus or "io"; left out, the partition of an fb that reads it (REQ-INV-007) |
+| `queue` | integer |  | — | 1..64 | makes it an event: up to this many wait, in order, for the one handler that runs `on` it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md) |
 | `persist` | string |  | — | `"now"`, `"shutdown"` | keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md) |
 | `nvm_id` | integer |  | `0` | 0..65534 | pins the NvM record id (0 = derived; only to resolve a reported collision) |
 | `retain` | boolean |  | `false` |  | kept across a reset, lost at power-on: a node-internal signal of u32 fields an FB writes, restored before the first dispatch (ThreadX; the board keep cell, boards/common/keep.c) |

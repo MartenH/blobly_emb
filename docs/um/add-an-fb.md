@@ -13,7 +13,7 @@ thread = "ctrl_slow"           # a [[partition.thread]] name (globally unique)
 
 [[fb.handler]]
 name      = "on_100ms"         # == the method name on the struct (see below)
-period_ms = 100                # the only trigger today (irq is reserved)
+period_ms = 100                # or on = "<Signal>": once per event of a queued signal
 reads     = ["Command"]        # optional; signal names -> In ports
 writes    = ["LoadCmd"]        # optional; signal names -> Out ports
 ```
@@ -25,12 +25,13 @@ identifier works: `name = "foobar"` means the FB's struct (the `app/` type named
 `[[fb]] name`) is the ENTIRE config→code binding; no registration step, and a mismatch
 is a compile error naming the missing method. The handler name is also the wrapper
 symbol (unique within the FB) and the label in the manifest/trace/`stat`. The schedule
-comes ONLY from `period_ms` — nothing checks the name against it, so an `on_100ms`
+comes ONLY from `period_ms` (or `on`) — nothing checks the name against it, so an `on_100ms`
 running at `period_ms = 10` would mislabel itself to every human reader. Keep the
 convention honest.
 
 Rules ecucheck/loom2v enforce: every FB needs ≥ 1 handler; every handler needs
-`period_ms`; the thread must exist; the FB name is PascalCase and must not collide with
+`period_ms`, or `on` with a queued signal
+([fb-programming-model.md](fb-programming-model.md#receive-every-event-not-the-latest-value)); the thread must exist; the FB name is PascalCase and must not collide with
 another FB's after snake-casing (the naming rule: [fb-programming-model.md](fb-programming-model.md#names)).
 Comments above blocks, never inside.
 
@@ -62,7 +63,8 @@ snapshot — inputs never change mid-run. Related values that are produced toget
 belong in ONE multi-field signal (`fields = { fl = "u32", fr = "u32", ... }`) rather
 than four; and an FB wanting 20 unrelated inputs is often two FBs.
 
-This is the ONLY port-access pattern, **by design**. AUTOSAR's RTE offers a zoo of
+This is the ONLY port-access pattern, **by design** (a queued signal keeps it: one event is one
+run's input, and an output holds the events sent until the handler returns). AUTOSAR's RTE offers a zoo of
 them — `Rte_Read`/`Rte_Write` (explicit), `Rte_IRead`/`Rte_IWrite` (implicit),
 `Rte_DRead`, queued `Rte_Send`/`Rte_Receive`, `Rte_Call` client-server, inter-runnable
 variables — and every component picks its own mix, so reading a foreign SWC starts
