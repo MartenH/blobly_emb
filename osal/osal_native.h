@@ -9,6 +9,12 @@
 
 void blob_pin_to_cpu(int cpu);
 
+/* A service's wake (boards/common/service.c on target): one binary semaphore per index, with a
+ * timed wait. BLOB_SERVICE_N equals ecumodel's service_max. */
+#define BLOB_SERVICE_N 8
+void blob_service_wake(int idx);
+void blob_service_wait(int idx, unsigned long long us);
+
 /* The boards' signal cells (boards/common/iocb.c, compiled by osal_cells.c): the calls the generated
  * code makes, declared for the program V writes. */
 void iocb_cfg(int i, unsigned short size);
@@ -30,6 +36,9 @@ int  blob_wait_core(int pid);
 /* The event queues of the arena: the words from `off` on. The ring in them (one writer per word)
  * is boards/common/evq.h, reached through comm/evq. */
 unsigned *blob_evq_at(unsigned off);
+/* The buffer pools of their arena: the bytes from `off` on. The pool in them is boards/common/bulk.h's,
+ * reached through comm/bulk. */
+void *blob_bulk_at(unsigned off);
 
 #ifdef BLOBLY_THREADX
 /* The ThreadX backend (osal_threadx.c): start a core's entry, and sleep through the scheduler. */

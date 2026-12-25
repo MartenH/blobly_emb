@@ -23,6 +23,8 @@ pub mut:
 fn C.clock_gettime(int, &C.timespec) int
 fn C.nanosleep(&C.timespec, &C.timespec) int
 fn C.blob_pin_to_cpu(int)
+fn C.blob_service_wake(int)
+fn C.blob_service_wait(int, u64)
 fn C.blob_ioc_shared_init()
 fn C.blob_shared_scratch() voidptr
 fn C.blob_start_core(int, fn (i32, voidptr), voidptr) int
@@ -30,6 +32,7 @@ fn C.blob_wait_core(int) int
 fn C.blob_tx_start_core(int, fn (i32, voidptr), voidptr) int // ThreadX backend
 fn C.blob_tx_sleep_us(u64)
 fn C.blob_evq_at(u32) &u32
+fn C.blob_bulk_at(u32) voidptr
 
 const clock_monotonic = 1 // Linux CLOCK_MONOTONIC
 
@@ -57,7 +60,20 @@ pub fn pin_to_core(core int) {
 	C.blob_pin_to_cpu(core)
 }
 
-// --- Multi-process AMP: one process per core, sharing only the cells, the queues and the scratch ---
+// service_wake / service_wait: what a [[service]] waits on (docs/service-threads.md), one cell per
+// service. A wake is kept until the next wait takes it and is never counted: however many arrive
+// while the service runs, it is woken once and finds all its data. service_wait returns when woken or
+// after `us`, and the caller runs either way, so a lost wake would cost time and never data. For the
+// threads of one process, which is what a host simulation is.
+pub fn service_wake(idx int) {
+	C.blob_service_wake(idx)
+}
+
+pub fn service_wait(idx int, us u64) {
+	C.blob_service_wait(idx, us)
+}
+
+// --- Multi-process AMP: one process per core, sharing only the cells, the queues, the pools and the scratch ---
 
 // The core id is i32: C calls entry as `void (*)(int, void *)`, and V's int is 64-bit on a
 // 64-bit host.
@@ -129,4 +145,10 @@ pub fn scratch_get(slot int) u64 {
 // caller, and the ring in it is boards/common/evq.h.
 pub fn evq_at(off u32) &u32 {
 	return C.blob_evq_at(off)
+}
+
+// bulk_at is where the buffer pool at byte `off` of the pools' arena starts; comm/bulk is its one
+// caller, and the pool in it is boards/common/bulk.h.
+pub fn bulk_at(off u32) voidptr {
+	return C.blob_bulk_at(off)
 }

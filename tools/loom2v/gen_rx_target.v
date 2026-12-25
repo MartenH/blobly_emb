@@ -13,7 +13,7 @@ import tools.ecumodel
 // fb_read_counts: how many FB handlers read each signal.
 fn fb_read_counts(doc toml.Doc) map[string]int {
 	mut n := map[string]int{}
-	for fb in ecumodel.toml_arr(doc, 'fb') {
+	for fb in ecumodel.app_units(doc) {
 		for h in (fb.as_map()['handler'] or { toml.Any([]toml.Any{}) }).array() {
 			for r in (h.as_map()['reads'] or { toml.Any([]toml.Any{}) }).array() {
 				n[r.string()]++
@@ -26,7 +26,7 @@ fn fb_read_counts(doc toml.Doc) map[string]int {
 // fb_reads_of: the signals each FB's handlers read.
 fn fb_reads_of(doc toml.Doc) map[string][]string {
 	mut out := map[string][]string{}
-	for fb in ecumodel.toml_arr(doc, 'fb') {
+	for fb in ecumodel.app_units(doc) {
 		fm := fb.as_map()
 		name := (fm['name'] or { toml.Any('') }).string()
 		for h in (fm['handler'] or { toml.Any([]toml.Any{}) }).array() {
@@ -208,9 +208,9 @@ fn rx_target_owner(m Model) RxOwner {
 		rx_on: if m.isotp_conns.len > 0 { 'g_diag.server.rx_enabled()' } else { '' }
 		awake: if m.nm.on && rx_checked_msgs(m).len > 0 { 'g_nm.awake()' } else { '' }
 		faults: m.faults.any(it.signal != '')
-		publish: fn [idx, words, down] (si SigInfo, fld string) string {
+		publish: fn [m, idx, words, down] (si SigInfo, fld string) string {
 			if si.queue > 0 {
-				return queue_push_line(si, '&${fld}')
+				return queue_publish(m, si, '&${fld}')
 			}
 			mut lines := []string{}
 			if i := idx[si.name] {

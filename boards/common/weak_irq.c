@@ -26,6 +26,12 @@ __attribute__((weak)) void FDCAN3_IT0_IRQHandler(void) { }
  * collects the other family's defaults, which nothing references. */
 __attribute__((weak)) void FlexCAN0_1_IRQHandler(void) { }
 
+/* The simulated board's table (boards/sim_m7/vectors_sim.S) names the UARTs its CAN buses arrive on
+ * (IRQ0/2/4); its CAN glue, comm_glue_sim.c, provides the strong handlers. */
+__attribute__((weak)) void UARTRX0_IRQHandler(void) { }
+__attribute__((weak)) void UARTRX1_IRQHandler(void) { }
+__attribute__((weak)) void UARTRX2_IRQHandler(void) { }
+
 /* IRQ125 = HSEM1 (CM7 cross-core doorbell). The image whose comm thread consumes a cross-core
  * [[bulk]] pool provides the strong HSEM1_IRQHandler (posts the comm wake semaphore); every
  * other image (incl. the CM4 satellite, which never enables this NVIC line) gets this weak stub

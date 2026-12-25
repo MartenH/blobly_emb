@@ -117,6 +117,15 @@ static inline void bulk_init(bulk_t *b, uint32_t nbuf, uint32_t bufsz)
 	XIOC_DMB();
 }
 
+/* bulk_retract — an earlier boot's pool is no pool: a shared window keeps its bytes across a
+ * reset, magic included. The core that starts first calls this before it releases the other, so
+ * neither side attaches until this boot's bulk_init. */
+static inline void bulk_retract(bulk_t *b)
+{
+	XIOC_ST(&b->magic, 0u);
+	XIOC_DMB();
+}
+
 /* bulk_valid — the attach handshake: 1 once the geometry and pre-filled free ring are
  * VISIBLE, not merely the flag. The trailing DMB pairs with bulk_init's pre-magic DMB:
  * without it the caller's subsequent nbuf/bufsz/ring reads could be satisfied ahead of
@@ -151,6 +160,20 @@ static inline int bulk_loan(bulk_t *b)
 	             * consumable while our read is still in flight */
 	XIOC_ST(&b->f_tail, t + 1u);
 	return (int)idx;
+}
+
+/* bulk_free — buffers a loan could have now (producer side): what a producer that was refused
+ * waits for, asked without a loan so without counting another refusal. */
+static inline uint32_t bulk_free(bulk_t *b)
+{
+	return XIOC_LD(&b->f_head) - XIOC_LD(&b->f_tail);
+}
+
+/* bulk_published — how many buffers were ever published, wrapping (consumer side): a change since
+ * the last look is news, where bulk_ready alone cannot tell a new buffer from one left waiting. */
+static inline uint32_t bulk_published(bulk_t *b)
+{
+	return XIOC_LD(&b->r_head);
 }
 
 /* bulk_overflows — the producer's failed-loan count (REQ-BULK-002's observability:

@@ -46,6 +46,7 @@ The sections of an ecu.toml. Only what the node declares is generated; every sec
 | `bus` | tables by name → [`[bus.*]`](#ecu-bus) |  | — |  | the node's buses, one [bus.<name>] each; signals and frames name them |
 | `partition` | array of tables → [`[[partition]]`](#ecu-partition) |  | — |  | memory-protection partitions, each pinned to a core with its threads |
 | `fb` | array of tables → [`[[fb]]`](#ecu-fb) |  | — |  | Function Blocks: the application, scheduled on a thread |
+| `service` | array of tables → [`[[service]]`](#ecu-service) |  | — |  | services: application code run when data arrives, each on a thread of its own (docs/service-threads.md) |
 | `signal` | array of tables → [`[[signal]]`](#ecu-signal) |  | — |  | typed signals between partitions and to/from buses |
 | `frame` | array of tables → [`[[frame]]`](#ecu-frame) |  | — |  | per-frame COM settings: tx mode, rx deadline, E2E, SecOC (CAN), or a SOME/IP event (eth) |
 | `isotp` | table → [`[isotp]`](#ecu-isotp) |  | — |  | ISO 15765-2: the diagnostic server on CAN |
@@ -325,6 +326,21 @@ A handler: an FB entry point the Loom dispatches.
 | `reads` | array of strings |  | `[]` |  | the signals (and params) it reads |
 | `writes` | array of strings |  | `[]` |  | the signals it writes |
 
+<a id="ecu-service"></a>
+
+### `[[service]]`
+
+A service: application code that waits for data, on a thread of its own below every fb thread of its core (docs/service-threads.md). The platform calls its `on_wake` when a queued signal it reads arrives, and at the latest after `wait_ms`.
+
+| key | type | required | default | allowed | description |
+|---|---|---|---|---|---|
+| `name` | string | yes | — |  | PascalCase, unique among the fbs and services (required) |
+| `thread` | string | yes | — |  | the [[partition.thread]] it runs on, which hosts nothing else (required); on the host simulation in a partition of its own |
+| `wait_ms` | integer | yes | — | 1..60000 | the longest it waits before it runs again without data (ms; required) |
+| `stack` | integer |  | `4096` | 1024..65536 | its stack on a ThreadX target, bytes, a multiple of 8 |
+| `reads` | array of strings |  | `[]` |  | the signals (and params) it reads; a queued one wakes it, any other is its latest value |
+| `writes` | array of strings |  | `[]` |  | the signals it writes, published when `on_wake` returns |
+
 <a id="ecu-signal"></a>
 
 ### `[[signal]]`
@@ -337,7 +353,7 @@ A typed signal from one endpoint to another: a partition, a thread, a bus, or "i
 | `fields` | table of strings | yes | — |  | field name -> type, the signal's struct; a received signal may add `status = "RxStatus"`, and one from an E2E frame needs it and `lost = "u16"` or `"u32"` (the bridge fills both) |
 | `from` | string |  | — |  | the producer: a partition, thread, bus or "io"; left out, the partition of the fb that writes it (REQ-INV-007) |
 | `to` | string |  | — |  | the consumer: a partition, thread, bus or "io"; left out, the partition of an fb that reads it (REQ-INV-007) |
-| `queue` | integer |  | — | 1..64 | makes it an event: up to this many wait, in order, for the one handler that runs `on` it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md) |
+| `queue` | integer |  | — | 1..64 | makes it an event: up to this many wait, in order, for the one handler that runs `on` it or the service that reads it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md) |
 | `persist` | string |  | — | `"now"`, `"shutdown"` | keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md) |
 | `nvm_id` | integer |  | `0` | 0..65534 | pins the NvM record id (0 = derived; only to resolve a reported collision) |
 | `retain` | boolean |  | `false` |  | kept across a reset, lost at power-on: a node-internal signal of u32 fields an FB writes, restored before the first dispatch (ThreadX; the board keep cell, boards/common/keep.c) |
@@ -754,13 +770,13 @@ A PWM output bound to a u16/u32 [[signal]] to "io" carrying duty in permille.
 
 ### `[[bulk]]`
 
-A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same partition = a per-image arena; different cores = the H755 shared window.
+A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same image = a place in the platform's arena; different cores = the board's shared window. An end that names a [[service]]'s thread is that service's (docs/service-threads.md); any other is platform code's.
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | identifier, unique |
-| `producer` | string | yes | — |  | a partition or thread name |
-| `consumer` | string | yes | — |  | a partition or thread name |
+| `producer` | string | yes | — |  | who fills the buffers: the thread of a [[service]], else a partition (platform code) |
+| `consumer` | string | yes | — |  | who empties them, named the same way |
 | `bufsz` | integer | yes | — | 1..1048576 | bytes per buffer, a multiple of 32 |
 | `nbuf` | integer | yes | — | 1..1024 | the ring depth |
 

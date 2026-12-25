@@ -762,6 +762,7 @@ fn trace_shape_of(m Model, trace_bus string) ecumodel.TraceShape {
 		has_bridge:          m.has_can_ext || m.isotp_conns.len > 0 || m.routes.len > 0
 		bridge_on_trace_bus: trace_bus in com_can_buses(m)
 		bridge_core_clash:   clash
+		has_service:         m.services.len > 0
 		bridge_off_trace_core: off_core
 		bridge_count:        bridged.len
 		multi_lane:          m.part.by_part.keys().len == 2 || (bridged.len == 1

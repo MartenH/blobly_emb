@@ -12,6 +12,7 @@ import tools.ecumodel
 
 // what a stack of the usual size already has room for
 const fb_stack_ports = 512
+const fb_stack_bytes_least = 4096
 const comm_stack_frame = 512
 
 // stack_round: up to a whole 256 bytes
@@ -72,7 +73,7 @@ fn fb_stack_bytes(m Model, part string, thr string) int {
 			}
 		}
 	}
-	return 4096 + stack_over(most, fb_stack_ports)
+	return fb_stack_bytes_least + stack_over(most, fb_stack_ports)
 }
 
 // comm_stack_bytes: `base` (what the modules it hosts need) and the frame with the most signals. Each

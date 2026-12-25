@@ -21,6 +21,8 @@
 #  include "can_sthal.c"   /* STM32 H7 FDCAN over the ST HAL (only if you're already on Cube) */
 #elif defined(BLOB_CAN_CANIF)
 #  include "can_canif.c"   /* AUTOSAR: plug in above CanIf as a CDD / CanIf user */
+#elif defined(BLOB_CAN_SIM)
+#  include "can_sim.c"     /* the simulated board (boards/sim_m7): frames over a QEMU UART */
 #else
 #  include "can_socket.c"  /* host / sim: Linux SocketCAN (vcan) */
 #endif

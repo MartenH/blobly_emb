@@ -42,34 +42,36 @@ fn pascal_of(s string) string {
 
 // QueueHandler is a handler as these rules see it
 struct QueueHandler {
-	fb     string
-	at     string // "Fb.handler"
-	thread string
-	part   string
-	on     string
-	ports  string
-	reads  []string
-	writes []string
+	fb      string
+	at      string // "Fb.handler"
+	thread  string
+	part    string
+	on      string
+	ports   string
+	service bool // it takes events without `on`: each waiting one at its next wake
+	reads   []string
+	writes  []string
 }
 
 fn queue_handlers(doc toml.Doc) []QueueHandler {
 	thread_part := thread_partitions(doc)
 	mut out := []QueueHandler{}
-	for c in toml_arr(doc, 'fb') {
+	for c in app_units(doc) {
 		cm := c.as_map()
 		fb := str_of(cm, 'name')
 		thr := str_of(cm, 'thread')
 		for h in arr_of(cm, 'handler') {
 			hm := h.as_map()
 			out << QueueHandler{
-				fb:     fb
-				at:     '${fb}.${str_of(hm, 'name')}'
-				thread: thr
-				part:   thread_part[thr] or { '' }
-				on:     handler_on(hm)
-				ports:  handler_ports(fb, hm)
-				reads:  arr_of(hm, 'reads').map(it.string())
-				writes: arr_of(hm, 'writes').map(it.string())
+				fb:      fb
+				at:      '${fb}.${str_of(hm, 'name')}'
+				thread:  thr
+				part:    thread_part[thr] or { '' }
+				on:      handler_on(hm)
+				ports:   handler_ports(fb, hm)
+				service: is_service(cm)
+				reads:   arr_of(hm, 'reads').map(it.string())
+				writes:  arr_of(hm, 'writes').map(it.string())
 			}
 		}
 	}
@@ -160,14 +162,14 @@ fn validate_queues(doc toml.Doc, ends map[string]SigEnds, bus_names map[string]b
 		}
 
 		readers := handlers.filter(name in it.reads || it.on == name)
-		on := readers.filter(it.on == name)
-		if on.len == 0 {
-			errs << '${at} runs no handler — its reader is a handler with on = "${name}" (REQ-EVQ-004)'
-		} else if on.len > 1 {
-			errs << '${at} runs ${on.len} handlers (${on.map(it.at).join(', ')}) — an event is taken by one; send each its own signal'
+		takers := readers.filter(it.on == name || it.service)
+		if takers.len == 0 {
+			errs << '${at} runs no handler — its reader is a handler with on = "${name}" (REQ-EVQ-004), or a [[service]]'
+		} else if takers.len > 1 {
+			errs << '${at} runs ${takers.len} handlers (${takers.map(it.at).join(', ')}) — an event is taken by one; send each its own signal'
 		}
 		for r in readers {
-			if r.on != name {
+			if r.on != name && !r.service {
 				errs << 'handler ${r.at} reads ${at} — an event is taken by the one handler it runs (on = "${name}"); keep what this one needs in the fb\'s state, or send it a latest-value signal'
 			}
 		}
@@ -250,7 +252,7 @@ fn queue_other_users(doc toml.Doc, queued map[string]bool) []string {
 		return errs
 	}
 	for table, v in doc.to_any().as_map() {
-		if table !in ['signal', 'fb', 'partition', 'bus'] {
+		if table !in ['signal', 'fb', 'service', 'partition', 'bus'] {
 			find_queue_name(v, table, queued, mut errs)
 		}
 	}

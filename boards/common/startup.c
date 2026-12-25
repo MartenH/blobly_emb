@@ -48,6 +48,8 @@ void Reset_Handler(void) {
 #define VECTOR_IRQS 163 /* RM0468: IRQ0..IRQ162 (TIM24) */
 #elif defined(STM32H745xx) || defined(STM32H755xx)
 #define VECTOR_IRQS 150 /* RM0399: IRQ0..IRQ149 (WAKEUP_PIN) */
+#elif defined(MPS2_AN500)
+#define VECTOR_IRQS 32 /* QEMU hw/arm/mps2.c: IRQ0..IRQ31 (boards/sim_m7/mps2_an500.h) */
 #elif defined(S32K358)
 #define VECTOR_IRQS 233 /* hal_nxp S32K358_COMMON.h: IRQ0..IRQ232 (GMAC0_SIUC), NUMBER_OF_INT_VECTORS 249 */
 #else

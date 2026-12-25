@@ -25,6 +25,7 @@ struct Family {
 	lower  bool   // the header is named for the part in lower case
 	suffix string // what follows the part in the header's name
 	can    string
+	least  int = 100 // fewer interrupts than this were read from something else
 }
 
 const families = [
@@ -44,6 +45,16 @@ const families = [
 		lower:  false
 		suffix: '_COMMON.h'
 		can:    'FlexCAN0_0_IRQn'
+	},
+	// the simulated board (docs/simulated-board.md): QEMU's machine, whose lines our own header
+	// names, its CAN buses on UARTs
+	Family{
+		prefix: 'MPS2_'
+		dir:    os.join_path(repo, 'boards', 'sim_m7')
+		lower:  true
+		suffix: '.h'
+		can:    'UARTRX0_IRQn'
+		least:  7
 	},
 ]
 
@@ -90,7 +101,7 @@ fn device_irqs(part string) map[int]string {
 			out[n] = name
 		}
 	}
-	assert out.len > 100, '${hdr}: read only ${out.len} interrupts'
+	assert out.len >= f.least, '${hdr}: read only ${out.len} interrupts'
 	assert f.can in out.values(), '${hdr}: no ${f.can} — not a ${f.prefix} device header'
 	// NXP's header also states the table's length; the enum must agree with it
 	if src.contains('#define NUMBER_OF_INT_VECTORS ') {
@@ -408,7 +419,7 @@ fn test_app_vectors_fit_the_vtor_alignment() {
 		assert base > 0 && base % align == 0, '${mk}: __flash_base__ 0x${base.hex()} is not ${align}-byte aligned for ${uses[0].table}'
 		checked++
 	}
-	assert checked >= 4, 'checked only ${checked} boot-chain table addresses'
+	assert checked >= 5, 'checked only ${checked} boot-chain table addresses'
 }
 
 // every vector table in the tree is one a board.mk links, so none escapes the checks above
@@ -459,6 +470,8 @@ fn test_the_journal_lies_outside_the_boot_and_app_regions() {
 		// data flash, sixteen 8 KB sectors, less the first: the boot ROM looks for a boot header
 		// at 0x10000000 (boards/s32k358frdm/bootmap.h)
 		's32k358frdm': JournalFlash{0x10002000, 0x10020000, 0x2000}
+		// memory QEMU calls code, in the journal driver's sectors (boards/sim_m7/flash_sim.c)
+		'sim_m7':      JournalFlash{0, 0x00400000, 0x20000}
 	}
 	mut checked := 0
 	for board in os.ls(os.join_path(repo, 'boards')) or { panic(err) } {
@@ -485,5 +498,5 @@ fn test_the_journal_lies_outside_the_boot_and_app_regions() {
 		assert lo + size <= hi, '${bm}: the two journal halves overlap'
 		checked++
 	}
-	assert checked >= 4, 'checked only ${checked} journal layouts'
+	assert checked >= 5, 'checked only ${checked} journal layouts'
 }

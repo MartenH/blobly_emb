@@ -135,7 +135,7 @@ that stays for programming retracts this ACK too (`boot_park_satellite`).
   `RxStatus` included, on receipt and, for a frame with a deadline, on timeout. An owner FB's output is written by that FB's thread. The owner allocates its IOC and
   byte-IOC cells only for owner readers.
 - **Bulk.** A `[[bulk]]` whose producer and consumer sit on different cores places its SPSC pool
-  (`boards/common/bulk.h`) in the bulk window instead of a per-image arena, so both images address
+  (`boards/common/bulk.h`) in the bulk window instead of the image's own arena, so both images address
   the same bytes via the `xcore_bulk_base()` seam (glue-provided, never `#include`d by generated
   code). Ownership transfer, fallible counted loans, HSEM doorbell. ~33 MB/s cross-core on the
   H755 at 256 B blocks (the CM4's uncached D2→D3 store bandwidth is the wall, not the ring). See

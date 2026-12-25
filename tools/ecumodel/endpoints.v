@@ -44,7 +44,7 @@ fn thread_partitions(doc toml.Doc) map[string]string {
 pub fn fb_places(doc toml.Doc) []FbPlace {
 	thread_part := thread_partitions(doc)
 	mut out := []FbPlace{}
-	for c in toml_arr(doc, 'fb') {
+	for c in app_units(doc) {
 		cm := c.as_map()
 		mut reads := []string{}
 		mut writes := []string{}

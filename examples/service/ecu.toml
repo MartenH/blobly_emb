@@ -1,0 +1,96 @@
+# service example: work that is longer than an FB's period (docs/service-threads.md).
+#
+#   can0 --Job--> Digester (a service, core1) --DigestState--> Reporter (an FB, core0) --Progress--> can0
+#
+# Each Job frame asks for a digest over a number of KiB, which can take many of Reporter's periods.
+# It runs in a service: application code on a thread of its own that waits for data. A Job wakes it at
+# once; with none, it runs every `wait_ms` all the same. Reporter keeps its 10 ms throughout.
+[import]
+dbc = "bus.dbc"
+
+[bus.can0]
+interface = "vcan0"
+fd        = false
+core      = 0
+
+[[partition]]
+name    = "front"
+core    = 0
+trusted = false
+  [[partition.thread]]
+  name     = "front_main"
+  priority = 10
+
+[[partition]]
+name    = "work"
+core    = 1
+trusted = false
+  [[partition.thread]]
+  name     = "digest"
+  priority = 20
+
+# each frame is one job, up to 8 waiting
+[[signal]]
+name   = "Job"
+fields = { kib = "u16" }
+from   = "can0"
+to     = "work"
+queue  = 8
+
+# what the service has done: a latest value, like any signal
+[[signal]]
+name   = "DigestState"
+fields = { jobs = "u16", digest = "u16", idle = "u8", lost = "u8" }
+from   = "work"
+to     = "front"
+
+[[signal]]
+name   = "JobsDone"
+fields = { count = "u16" }
+from   = "front"
+to     = "can0"
+
+[[signal]]
+name   = "Digest"
+fields = { value = "u16" }
+from   = "front"
+to     = "can0"
+
+[[signal]]
+name   = "IdleWakes"
+fields = { count = "u8" }
+from   = "front"
+to     = "can0"
+
+[[signal]]
+name   = "JobsLost"
+fields = { count = "u8" }
+from   = "front"
+to     = "can0"
+
+[[signal]]
+name   = "Beat"
+fields = { count = "u16" }
+from   = "front"
+to     = "can0"
+
+[[frame]]
+name = "Progress"
+bus  = "can0"
+tx   = { mode = "cyclic", cycle_ms = 10 }
+
+[[service]]
+name    = "Digester"
+thread  = "digest"
+wait_ms = 500
+reads   = ["Job"]
+writes  = ["DigestState"]
+
+[[fb]]
+name   = "Reporter"
+thread = "front_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["DigestState"]
+  writes    = ["JobsDone", "Digest", "IdleWakes", "JobsLost", "Beat"]
