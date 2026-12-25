@@ -2850,6 +2850,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			if eth_thread_on(m) {
 				glue << '\tg_eth_tcb   [32]u64  // the SOME/IP eth comm thread (docs/someip.md)'
 				glue << '\tg_eth_stack [${eth_stack_bytes(m)}]u8 // the codec and each event\'s state (gen_stack.v)'
+				if eth_receives(m) {
+					glue << '\t${eth_rx_global}'
+				}
 				// drop/ok counters as exported globals: SWD-observable (the
 				// semihosting-never rule) — the host bridge prints, silicon counts
 				swd << exported_global('g_eth_rx_ok', 'u32')

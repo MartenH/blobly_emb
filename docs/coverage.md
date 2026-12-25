@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 61 | 7 | 4307 | 92.3% | 94.8% |
+| 61 | 7 | 4318 | 92.3% | 94.8% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -52,7 +52,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/param/param.v | 97 | 88 | 90.7% | 90.7% |
 | comm/secoc/secoc.v | 96 | 95 | 99.0% | 99.0% |
 | comm/shell/shell.v | 81 | 69 | 85.2% | 85.2% |
-| comm/someip/someip.v | 61 | 59 | 96.7% | 96.7% |
+| comm/someip/someip.v | 72 | 70 | 97.2% | 97.2% |
 | comm/telem/telem.v | 38 | 26 | 68.4% | 68.4% |
 | comm/trace/capture.v | 52 | 45 | 86.5% | 86.5% |
 | comm/trace/control.v | 47 | 47 | 100.0% | 100.0% |

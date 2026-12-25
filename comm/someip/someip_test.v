@@ -60,14 +60,21 @@ fn test_event_drops_by_reason() {
 fn test_event_drops_nonzero_fixed_fields() {
 	dlen := header_len + 4
 	mut h := golden()
-	h.session = 1 // a session counter is nonconforming on notifications
-	assert check_event(h, dlen, 0x0100, 1) == Drop.fixed
-	h = golden()
 	h.client = 0x0E00
 	assert check_event(h, dlen, 0x0100, 1) == Drop.fixed
 	h = golden()
 	h.rcode = rc_not_ok
 	assert check_event(h, dlen, 0x0100, 1) == Drop.fixed
+}
+
+// A sender that counts its events in the Session ID (vsomeip by default) is accepted at every
+// value, the wrap's included; one that sends 0 — the golden envelope — as before.
+fn test_event_accepts_any_session() {
+	for session in [u16(1), 2, 0x7FFF, 0xFFFF] {
+		mut h := golden()
+		h.session = session
+		assert check_event(h, header_len + 4, 0x0100, 1) == Drop.none, 'session ${session}'
+	}
 }
 
 fn test_event_drops_inconsistent_length() {
@@ -80,6 +87,108 @@ fn test_event_drops_oversize_payload() {
 	h := notification(0x0100, 0x8001, 1, max_payload + 1)
 	dlen := header_len + max_payload + 1
 	assert check_event(h, dlen, 0x0100, 1) == Drop.oversize
+}
+
+// --- several messages in one datagram -------------------------------------
+
+struct Piece {
+	at  int
+	len int
+}
+
+// walked takes every message of a datagram, and the refusal that ends a broken one (len 0).
+fn walked(d []u8) []Piece {
+	mut out := []Piece{}
+	mut w := Walk{}
+	w.begin(d.len)
+	first := [u8(0)] // an empty datagram has no byte to point at
+	for {
+		at, n := w.next(if d.len > 0 { unsafe { &d[0] } } else { unsafe { &first[0] } })
+		out << Piece{at, n}
+		if w.done() {
+			return out
+		}
+		assert out.len <= max_datagram / header_len, 'the walk does not end'
+	}
+	return out
+}
+
+// event_bytes is one notification as it lies on the wire: header, then `n` payload bytes.
+fn event_bytes(event u16, session u16, n int) []u8 {
+	mut h := notification(0x0100, event, 1, n)
+	h.session = session
+	mut d := []u8{len: header_len + n, init: u8(0xA0 + index)}
+	encode(h, unsafe { &d[0] })
+	return d
+}
+
+fn test_walk_one_message() {
+	assert walked(event_bytes(0x8001, 0, 4)) == [Piece{0, 20}]
+	assert walked(event_bytes(0x8001, 0, 0)) == [Piece{0, 16}] // no payload: Length 8
+}
+
+// each message ends where its own Length says, so the ones after a 1-byte payload are unaligned
+fn test_walk_takes_each_message_of_a_packed_datagram() {
+	mut d := event_bytes(0x8001, 1, 1)
+	d << event_bytes(0x8002, 1, 3)
+	d << event_bytes(0x8001, 2, 0)
+	pieces := walked(d)
+	assert pieces == [Piece{0, 17}, Piece{17, 19}, Piece{36, 16}]
+	for i, event in [u16(0x8001), 0x8002, 0x8001] {
+		h, ok := decode(unsafe { &d[pieces[i].at] }, pieces[i].len)
+		assert ok
+		assert h.method == event
+		assert check_event(h, pieces[i].len, 0x0100, 1) == Drop.none
+	}
+	// the most a datagram holds
+	mut full := []u8{}
+	for _ in 0 .. max_datagram / header_len {
+		full << event_bytes(0x8001, 0, 0)
+	}
+	assert full.len == max_datagram
+	assert walked(full).len == max_datagram / header_len
+}
+
+// What is not a whole message ends the walk with ONE refusal; the messages before it stand.
+fn test_walk_ends_at_what_is_not_a_message() {
+	good := event_bytes(0x8001, 1, 2)
+	assert walked([]u8{}) == [Piece{0, 0}] // empty
+	assert walked(good[..header_len - 1]) == [Piece{0, 0}] // no room for a header
+	assert walked(good[..good.len - 1]) == [Piece{0, 0}] // claims a byte that is not there
+	mut tail := good.clone()
+	tail << [u8(1), 2, 3]
+	assert walked(tail) == [Piece{0, 18}, Piece{18, 0}]
+	// a Length no message can have: under the 8 bytes it always covers, or past the datagram —
+	// 0xFFFFFFF8 + 8 is 0 in 32 bits, and must not read as an empty message
+	for length in [u32(0), 7, 11, 0x7FFFFFFF, 0xFFFFFFF7, 0xFFFFFFF8, 0xFFFFFFFF] {
+		mut second := event_bytes(0x8002, 1, 2)
+		second[4] = u8(length >> 24)
+		second[5] = u8(length >> 16)
+		second[6] = u8(length >> 8)
+		second[7] = u8(length)
+		mut d := good.clone()
+		d << second
+		assert walked(d) == [Piece{0, 18}, Piece{18, 0}], 'Length 0x${length.hex()}'
+	}
+}
+
+// A drain bounded in messages stops inside a datagram and goes on from there in its next pass; a
+// new datagram starts from its own beginning.
+fn test_walk_is_kept_between_passes() {
+	mut d := event_bytes(0x8001, 1, 1)
+	d << event_bytes(0x8002, 1, 1)
+	mut w := Walk{}
+	assert w.done() // nothing received yet
+	w.begin(d.len)
+	at, n := w.next(unsafe { &d[0] })
+	assert at == 0 && n == 17
+	assert !w.done()
+	at2, n2 := w.next(unsafe { &d[0] })
+	assert at2 == 17 && n2 == 17
+	assert w.done()
+	w.begin(17)
+	at3, n3 := w.next(unsafe { &d[0] })
+	assert at3 == 0 && n3 == 17
 }
 
 // --- P3 RPC transport: builders + the server-side request gate ------------

@@ -3,6 +3,7 @@
 // gen.v; same `module main`, so no imports change.
 module main
 
+import comm.someip
 import toml
 import tools.ecumodel
 
@@ -354,6 +355,9 @@ fn emit_eth_bridge(m Model) []string {
 	eb := snake(m.eth)
 	glue << ''
 	glue << '// --- eth comm thread (${m.eth}): SOME/IP event tx over the UDP seam ---'
+	if rx_frames.len > 0 {
+		glue << thread_globals([eth_rx_global])
+	}
 	glue << 'pub fn partition_${eb}(sock eth.Socket) {'
 	glue << '\tosal.pin_to_core(${m.bus_core[m.eth] or { 0 }})'
 	for fr in tx_frames {
@@ -374,7 +378,6 @@ fn emit_eth_bridge(m Model) []string {
 		glue << eth_rx_e2e_init(fr, 'osal.now_us()')
 	}
 	if rx_frames.len > 0 {
-		glue << '\tmut rx_buf := [80]u8{} // someip.header_len + com.max_pdu — an oversize datagram truncates here and fails the Length gate'
 		glue << '\tmut rx_ip := [4]u8{}'
 		glue << '\tmut rx_port := u16(0)'
 		glue << '\tmut rx_drops := u32(0) // every refusal counted, never faulting (REQ-NET-015)'
@@ -384,8 +387,8 @@ fn emit_eth_bridge(m Model) []string {
 	glue << '\tfor {'
 	glue << '\t\tnow := osal.now_us()'
 	if rx_frames.len > 0 {
-		glue << '\t\t// drain pending datagrams — BOUNDED, so a flood cannot starve the'
-		glue << '\t\t// tx work below — and COALESCE per frame: signals are state (IOC'
+		glue << '\t\t// drain what was received — BOUNDED, so a flood cannot starve'
+		glue << '\t\t// the tx work below — and COALESCE per frame: signals are state (IOC'
 		glue << '\t\t// keeps only the latest), so one publish per pass delivers the same'
 		glue << '\t\t// values without back-to-back publishes lapping an app-side reader'
 		for fr in rx_frames {
@@ -395,23 +398,9 @@ fn emit_eth_bridge(m Model) []string {
 				glue << '\t\tmut rxs_${snake(s)} := sig.${s}{}'
 			}
 		}
-		glue << '\t\tfor _ in 0 .. 16 {'
-		glue << '\t\t\trx_n := sock.recv(mut rx_ip, &rx_port, &rx_buf[0], 80)'
-		glue << '\t\t\tif rx_n < 0 {'
-		glue << '\t\t\t\tbreak // nothing pending — a zero-length datagram is REAL'
-		glue << '\t\t\t}'
-		glue << '\t\t\t// ... and falls through: decode rejects it as short, so an empty-'
-		glue << '\t\t\t// datagram stream is counted AND cannot throttle the bounded drain'
-		glue << '\t\t\t// recv reports the REAL datagram length (MSG_TRUNC): an oversize'
-		glue << '\t\t\t// datagram was truncated into the buffer — drop, never decode a prefix'
-		glue << '\t\t\tif rx_n > 80 {'
-		glue << '\t\t\t\trx_drops++'
-		glue << '\t\t\t\tcontinue'
-		glue << '\t\t\t}'
-		glue << '\t\t\t// static-peer source filter (REQ-NET-017): SD-less, the configured'
-		glue << '\t\t\t// endpoint is the only legal talker — anyone else is a counted drop'
-		glue << eth_src_filter(m, rx_frames, 'rx_drops++')
-		glue << '\t\t\trh, rh_ok := someip.decode(&rx_buf[0], rx_n)'
+		glue << eth_rx_next_message(m, rx_frames, 'sock.recv(mut rx_ip, &rx_port, &g_eth_rx[0], ${someip.max_datagram})',
+			'rx_drops++')
+		glue << '\t\t\trh, rh_ok := someip.decode(&g_eth_rx[rx_at], rx_n)'
 		glue << '\t\t\tif !rh_ok || someip.check_event(rh, rx_n, someip_service, someip_version) != .none {'
 		glue << '\t\t\t\trx_drops++'
 		glue << '\t\t\t\tcontinue'
@@ -427,7 +416,7 @@ fn emit_eth_bridge(m Model) []string {
 			glue << '\t\t\t\t}'
 			glue << '\t\t\t\tmut pay_rx_${fb} := [64]u8{} // com.max_pdu'
 			glue << '\t\t\t\tfor i in 0 .. int(${fb}_len) {'
-			glue << '\t\t\t\t\tpay_rx_${fb}[i] = rx_buf[someip.header_len + i]'
+			glue << '\t\t\t\t\tpay_rx_${fb}[i] = g_eth_rx[rx_at + someip.header_len + i]'
 			glue << '\t\t\t\t}'
 			// the trailer check gates the unpack, as the CAN bridge gates decode: ok and lost
 			// are usable (loss flagged, data valid); a wrong CRC/id is a counted drop
@@ -1340,23 +1329,25 @@ fn emit_eth_thread_target(m Model) []string {
 	// bound socket — NetX queues unsolicited datagrams out of the same fixed
 	// packet pool the sends allocate from, so an undrained queue starves tx
 	// (the hand-wired glue's pool-starvation guard, kept by the generator)
-	glue << '\tmut rx_buf := [80]u8{} // oversize datagrams truncate here and drop (real length reported)'
+	if !eth_receives(m) {
+		glue << '\tmut rx_buf := [16]u8{} // nothing routes here: a datagram is counted, not read'
+	}
 	glue << '\tmut rx_ip := [4]u8{}'
 	glue << '\tmut rx_port := u16(0)'
 	glue << '\tfor {'
 	glue << '\t\tC._tx_thread_sleep(1) // one kernel tick — the [target] tick_ms pace'
 	glue << '\t\tnow := C.board_now_us()'
-	if rx_frames.len == 0 && !shell_on_eth(m) {
+	if !eth_receives(m) {
 		glue << '\t\t// tx-only endpoint: drain and count unsolicited datagrams (bounded) —'
 		glue << '\t\t// nothing routes here, but the pool packets must come back'
 		glue << '\t\tfor _ in 0 .. 16 {'
-		glue << '\t\t\tif C.blob_eth_recv(0, &rx_ip[0], &rx_port, &rx_buf[0], 80) < 0 {'
+		glue << '\t\t\tif C.blob_eth_recv(0, &rx_ip[0], &rx_port, &rx_buf[0], 16) < 0 {'
 		glue << '\t\t\t\tbreak'
 		glue << '\t\t\t}'
 		glue << '\t\t\tg_eth_rx_drops++'
 		glue << '\t\t}'
 	}
-	if rx_frames.len > 0 || shell_on_eth(m) {
+	if eth_receives(m) {
 		glue << '\t\t// bounded drain, coalesced publish — the host bridge rules (docs/someip.md)'
 		for fr in rx_frames {
 			fb := snake(fr.name)
@@ -1366,18 +1357,9 @@ fn emit_eth_thread_target(m Model) []string {
 				glue << '\t\tmut rxs_${snake(s)} := sig.${s}{}'
 			}
 		}
-		glue << '\t\tfor _ in 0 .. 16 {'
-		glue << '\t\t\trx_n := C.blob_eth_recv(0, &rx_ip[0], &rx_port, &rx_buf[0], 80)'
-		glue << '\t\t\tif rx_n < 0 {'
-		glue << '\t\t\t\tbreak // nothing pending — a zero-length datagram is REAL and falls through'
-		glue << '\t\t\t}'
-		glue << '\t\t\tif rx_n > 80 {'
-		glue << '\t\t\t\tg_eth_rx_drops++ // truncated oversize: never decode a prefix'
-		glue << '\t\t\t\tcontinue'
-		glue << '\t\t\t}'
-		glue << '\t\t\t// static-peer source filter (REQ-NET-017)'
-		glue << eth_src_filter(m, rx_frames, 'g_eth_rx_drops++')
-		glue << '\t\t\trh, rh_ok := someip.decode(&rx_buf[0], rx_n)'
+		glue << eth_rx_next_message(m, rx_frames, 'C.blob_eth_recv(0, &rx_ip[0], &rx_port, &g_eth_rx[0], ${someip.max_datagram})',
+			'g_eth_rx_drops++')
+		glue << '\t\t\trh, rh_ok := someip.decode(&g_eth_rx[rx_at], rx_n)'
 		glue << '\t\t\tif !rh_ok {'
 		glue << '\t\t\t\tg_eth_rx_drops++'
 		glue << '\t\t\t\tcontinue'
@@ -1401,7 +1383,7 @@ fn emit_eth_thread_target(m Model) []string {
 			glue << '\t\t\t\t}'
 			glue << '\t\t\t\tmut pay_rx_${fb} := [64]u8{} // com.max_pdu'
 			glue << '\t\t\t\tfor i in 0 .. int(${fb}_len) {'
-			glue << '\t\t\t\t\tpay_rx_${fb}[i] = rx_buf[someip.header_len + i]'
+			glue << '\t\t\t\t\tpay_rx_${fb}[i] = g_eth_rx[rx_at + someip.header_len + i]'
 			glue << '\t\t\t\t}'
 			glue << eth_src_check(m, fr, 'g_eth_rx_drops++')
 			glue << eth_rx_accept(m, fr, '\t\t\t\t', 'g_eth_rx_drops++', 'rxok_${fb}')
@@ -1510,7 +1492,7 @@ fn emit_eth_rpc_branch(m Model) []string {
 	glue << '\t\t\t\tmut cmd_line := [64]u8{}'
 	glue << '\t\t\t\tcl := rx_n - someip.header_len'
 	glue << '\t\t\t\tfor i in 0 .. cl {'
-	glue << '\t\t\t\t\tcmd_line[i] = rx_buf[someip.header_len + i]'
+	glue << '\t\t\t\t\tcmd_line[i] = g_eth_rx[rx_at + someip.header_len + i]'
 	glue << '\t\t\t\t}'
 	glue << '\t\t\t\tg_sh.rsp.len = 0 // module-sized Rsp lives IN the module __global, never on the 4 KB comm stack (codex #206)'
 	glue << '\t\t\t\tif !g_sh.dispatch(cmd_line, cl, now, ${am}, mut g_sh.rsp) {'
@@ -1799,6 +1781,60 @@ fn eth_rx_expiry(m Model, fr EthFrame, ind string) []string {
 	out << eth_status_set(m, fr, ind + '\t', '.timeout')
 	out << '${ind}\tgot_${fb} = true'
 	out << '${ind}}'
+	return out
+}
+
+// eth_receives: does the node's eth thread read what arrives — received events, or the shell's
+// requests? One that only sends still drains its socket, and reads nothing out of it.
+fn eth_receives(m Model) bool {
+	return shell_on_eth(m) || m.eth_frames.any(!it.tx)
+}
+
+// The datagram being read is a __global, not a local of the thread: V3 fills a local array from a
+// zeroed second one in the same frame, so there it would cost the stack twice its size.
+const eth_rx_global = 'g_eth_rx [${someip.max_datagram}]u8 // someip.max_datagram: a datagram may carry several messages'
+
+// eth_rx_datagrams is how many datagrams a pass takes. It is a bound in datagrams, not in messages:
+// each is read to its end, so a pass empties the socket's queue whatever the datagrams hold. On a
+// board what waits there holds the packet pool the node sends from (driver/eth/eth_netx.c).
+const eth_rx_datagrams = 16
+
+// eth_rx_next_message is the head of the receive loop, one for the host bridge and the ThreadX eth
+// thread: the next message of the datagram being read, or the first of a new one, taken by `recv`
+// and held to its source. What follows sees one message: g_eth_rx[rx_at], rx_n bytes.
+fn eth_rx_next_message(m Model, rx_frames []EthFrame, recv string, drop string) []string {
+	mut out := [
+		'\t\tmut rx_walk := someip.Walk{}',
+		'\t\tmut rx_budget := ${eth_rx_datagrams} // datagrams, each read to its end: a pass empties the socket\'s queue',
+		'\t\tfor {',
+		'\t\t\tif rx_walk.done() {',
+		'\t\t\t\tif rx_budget == 0 {',
+		'\t\t\t\t\tbreak',
+		'\t\t\t\t}',
+		'\t\t\t\trx_budget--',
+		'\t\t\t\trx_len := ${recv}',
+		'\t\t\t\tif rx_len < 0 {',
+		'\t\t\t\t\tbreak // nothing pending — a zero-length datagram is REAL, and counted below',
+		'\t\t\t\t}',
+		'\t\t\t\tif rx_len > ${someip.max_datagram} {',
+		'\t\t\t\t\t${drop} // the REAL length: the buffer holds a prefix, never decoded',
+		'\t\t\t\t\tcontinue',
+		'\t\t\t\t}',
+		'\t\t\t\t// static-peer source filter (REQ-NET-017): SD-less, a configured endpoint is',
+		'\t\t\t\t// the only legal talker — anyone else is a counted drop',
+	]
+	for l in eth_src_filter(m, rx_frames, drop) {
+		out << '\t' + l
+	}
+	out << [
+		'\t\t\t\trx_walk.begin(rx_len)',
+		'\t\t\t}',
+		'\t\t\trx_at, rx_n := rx_walk.next(&g_eth_rx[0])',
+		'\t\t\tif rx_n == 0 {',
+		'\t\t\t\t${drop} // not a whole message: nothing says where another would begin',
+		'\t\t\t\tcontinue',
+		'\t\t\t}',
+	]
 	return out
 }
 

@@ -144,7 +144,7 @@ derives = "SYS-REQ-NET-002"
 [[req]]
 id = "REQ-NET-015"
 title = "Event reception and routing"
-text = "Events received over the network datagram service shall be routed to signals or module endpoints by the same configured frame routing the bus transport uses; unknown or malformed messages shall be counted and dropped, never faulting the ECU."
+text = "Events received over the network datagram service, one or several to a datagram, shall be routed to signals or module endpoints by the same configured frame routing the bus transport uses; unknown or malformed messages shall be counted and dropped, never faulting the ECU."
 status = "draft"
 method = "test"
 asil = "QM"
