@@ -260,6 +260,7 @@ fn eth_send_bench_telem(now u64, sock eth.Socket) {
 	pay := unsafe { &g_eth_tx[16] }
 	bench_telem_pack(pay, s_bench_load, s_bench_ticks)
 	e2e_was := g_eth_e2e_bench_telem
+	unsafe { vmemset(pay + 7, 0, 2) } // the trailer: g_eth_tx last held another event
 	g_eth_e2e_bench_telem.protect(pay, bench_telem_len, bench_telem_e2e_id, bench_telem_e2e_crc, bench_telem_e2e_ctr)
 	someip.encode(someip.notification(someip_service, bench_telem_event_id, someip_version, bench_telem_len), &g_eth_tx[0])
 	if sock.send(someip_peer_ip, someip_peer_port, &g_eth_tx[0], 16 + bench_telem_len) {

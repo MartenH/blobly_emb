@@ -233,7 +233,7 @@ fn test_tx_modes_on_the_wire() {
 				cyc_repeats++
 			}
 			// and the E2E counter steps loss-free on lo
-			assert (r.pay[7] & 0x0F) == ((cyc[i - 1].pay[7] & 0x0F) + 1) % 15, 'cyclic E2E counter skipped' // Profile 1: 0..14
+			assert r.pay[7] == (cyc[i - 1].pay[7] + 1) % 15, 'cyclic E2E counter skipped' // Profile 1: 0..14, the top bits 0
 		}
 	}
 	assert cyc_repeats >= 2, 'cyclic: only ${cyc_repeats} unchanged-layout resends — cadence is not time-driven'
@@ -576,6 +576,7 @@ fn test_the_largest_event_goes_round_unchanged() {
 	}
 	time.sleep(500 * time.millisecond)
 	mut buf := []u8{len: 2048}
+	mut telems := 0
 	for seed in [u32(5), 10] {
 		sent := wave(seed)
 		c.write_to(app_addr, sent)!
@@ -587,11 +588,18 @@ fn test_the_largest_event_goes_round_unchanged() {
 			if ok && h.method == id_wave_out {
 				back << buf[someip.header_len..n].clone()
 			}
+			if ok && h.method == id_cyclic {
+				// both are built in one buffer, and nothing of the large one stays in the small one
+				ctr := buf[someip.header_len + 7]
+				assert ctr < 15, 'the E2E counter byte carries another event: 0x${ctr:x}'
+				telems++
+			}
 		}
 		fresh := back.filter(it.len > 4 && it[4..].any(it != 0)) // before the first, zeros
 		assert fresh.len == 1, 'seed ${seed}: ${fresh.len} events back, expected one per change'
 		assert fresh[0] == sent[someip.header_len..], 'seed ${seed}: the event came back changed'
 	}
+	assert telems >= 4, 'BenchTelem every 300 ms: heard ${telems}'
 	// one byte more is no event of this layout: refused, not cut
 	mut long := wave(3)
 	long << u8(1)

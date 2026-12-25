@@ -318,6 +318,7 @@ fn eth_send_fn(m Model, side EthSide, fr EthFrame) []string {
 	}
 	if fr.e2e_on {
 		g << '\te2e_was := g_eth_e2e_${fb}'
+		g << '\tunsafe { vmemset(pay + ${fr.layout_len()}, 0, 2) } // the trailer: g_eth_tx last held another event'
 		g << '\tg_eth_e2e_${fb}.protect(pay, ${fb}_len, ${fb}_e2e_id, ${fb}_e2e_crc, ${fb}_e2e_ctr)'
 	}
 	g << '\tsomeip.encode(someip.notification(someip_service, ${fb}_event_id, someip_version, ${fb}_len), &g_eth_tx[0])'
