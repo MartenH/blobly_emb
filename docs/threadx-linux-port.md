@@ -9,6 +9,7 @@ make -C examples/linux_two_core test   # a node with two cores, checked from its
 make -C examples/linux_two_core run    # the same node on vcan0 (make vcan), or on BLOB_CAN0
 make demo-threadx                      # the Loom demo, a kernel per core
 make threadx-cores                     # two cores with several threads each, checked for lost ticks and torn records
+make -C tools/threadx_amp asan         # AddressSanitizer in ThreadX threads
 make threadx-bench                     # what a switch and a period cost
 ```
 
@@ -32,30 +33,17 @@ signals. A switch then goes through the kernel twice, and a tick is a sleep in y
 One machine with four CPUs, 2026-12-25: `make threadx-bench`, and `make -C tools/threadx_amp bench-stock` for
 the other column. How long the longest period is depends on what else the PC does, since Linux gives no bound.
 
-Linux's own context API was the other candidate. A bare switch by `swapcontext` takes 214 ns on that machine,
+Linux's own context API was the other candidate, and is what the port uses on CPUs other than x86. A bare switch by `swapcontext` takes 214 ns on that machine,
 because it makes a system call to save the signal mask; the port's takes 14 ns. The port handles the mask itself, below.
 
 ## How it works
 
-**A core is a process**, so its kernel's globals and its RAM are its own, and a stray pointer in one
-core cannot reach another's. The processes are pinned, one to a CPU.
+A core is a process, pinned to a CPU, so its kernel's globals and its RAM are its own. A ThreadX thread is a stack, and all of
+a core's threads run on the process's one Linux thread. An interrupt is a signal, and preemption is a switch made inside its
+handler. Masking interrupts is a flag, without a system call, which is where most of the speed comes from.
 
-**A thread is a stack.** All of a core's ThreadX threads run on the process's one Linux thread, so
-exactly one runs. A switch saves the callee-saved registers and changes the stack pointer.
-
-**An interrupt is a signal.** The tick is a POSIX timer, another core's doorbell a `tgkill`, and a device
-a file descriptor with something to read (`tx_linux_irq_fd`, on which the CAN socket is). The handler runs
-the ISR. If that made a higher thread ready, the handler switches to it there and then: Linux has put the
-interrupted thread's registers on that thread's stack, so it is simply left with its handler unfinished, and
-the handler returns when the thread is switched back in.
-
-**Masking interrupts is a flag.** `TX_DISABLE` sets it and a handler that finds it set only records what came.
-`TX_RESTORE` takes what was recorded. No system call is made, which is where most of the speed comes from.
-
-**Late ticks are made up.** When Linux holds a core up, the ticks it missed are taken at once afterwards, each
-with the timers it sets off. ThreadX's clock agrees with the machine's again, and no timer has lost time.
-
-`tx_linux.c` states the rules that hold this together at its top.
+**[The port's README](../osal/txport_linux/README.md)** explains each of these, and how to use them: the context switch, signals as
+interrupts, timers and devices, several cores, the hooks at a thread switch, and what the port cannot do.
 
 ## The board
 
@@ -77,6 +65,15 @@ there next time.
 | ISO-TP, UDS, the shell, the trace, the NvM journal, network management | flash (`flash_linux.c`), the random numbers of a seed (`diag_board.c`) |
 | the crash record and what the next start reports of it ([lifecycle.md](lifecycle.md) "A crash") | what a processor fault is: a signal (`crash_signal.c`) |
 
+**Memory.** An image's own `.text`, `.rodata`, `.data` and `.bss` are loaded by Linux as any program's, with no linker script, and are
+private to its core. `board.c` maps the rest where the generated code expects it:
+
+| Address | What | Who can reach it |
+|---|---|---|
+| `0x40000000`, 64 KB | the RAM the cores share (`xcore.h`) | both cores; two of its pages are read-only in one of them |
+| `0x40010000`, 4 KB | the crash records, which outlive a reset | both cores |
+| `0x50000000`, 64 KB | the data flash, a file | core 0 |
+
 **Memory protection.** Of the shared window, the two pages with a single writer are mapped read-only in the core
 that only reads them (`board.c`); a write there is a crash of that core, which prints where it was, and the node restarts. The
 rest of the window holds cells of both directions on the same pages, so it is writable from both. Within a core,
@@ -87,19 +84,24 @@ socket on which each datagram is SocketCAN's `struct can_frame` or `canfd_frame`
 `examples/linux_two_core/test/bus_test.py` uses, so the test needs no CAN driver in the kernel. `BLOB_CAN1` and
 `BLOB_CAN2` are the others.
 
+## AddressSanitizer
+
+`make -C examples/linux_two_core run ASAN=1` (or `test`) builds both images with AddressSanitizer. V is told not to check
+array bounds in an image, and here such an error stops the node with a report that names the Function Block's function and its line in the
+`.v` file, and the calls that led there. `chip` then ends with status 1.
+
+It checks the threads' stacks and each core's globals. It does not check the shared window or the data flash, which are at fixed addresses
+outside the program. A wild pointer is still a crash that is recorded and restarts the node, as without it.
+
+The images are about three times as large and run slower. Build without `ASAN=1` afterwards to have the ordinary ones back.
+
 ## Limits
 
 - **Time is the PC's.** It shows order, preemption and races between cores. It does not show how long the code takes on
   the target, and a loaded PC delays a core by milliseconds.
 - **x86 orders memory more strictly than Arm.** A barrier missing between two cores can pass here and fail on the chip.
-- **A blocking Linux call blocks the threads below it.** A higher thread still preempts it; those of its own
-  priority or lower wait until it returns. Use `tx_linux_irq_fd`, or a helper pthread that calls `tx_linux_irq_raise`.
-- **The C library's locks are not ThreadX's.** Two threads of one core may not both be inside `printf` or
-  `malloc`: mask interrupts around them. Images on `boards/linux` use neither.
-- **Stacks are the port's own**, 256 KB with a guard page under each, whatever `tx_thread_create` is given. Stack use as
-  ThreadX reports it (the shell's `ps`) means nothing here.
-- **x86-64 and i386 only.** Another CPU needs its own `_tx_linux_switch` and first stack frame. Shadow stacks
-  (CET) must be off, as they are by default.
+- **The port's own limits** are in its [README](../osal/txport_linux/README.md): blocking calls, the C library's locks and
+  stack use as the shell's `ps` reports it, which means nothing here. The images on `boards/linux` are for x86.
 - **No boot manager**, so `[boot]` does not build. No Ethernet, display or IO points yet, and no doorbell for the
   buffer pools the cores share (`BOARD_DOORBELL`): a service that waits for one looks every 100 ms.
 
@@ -110,5 +112,10 @@ socket on which each datagram is SocketCAN's `struct can_frame` or `canfd_frame`
 32-bit `ULONG` and crashes in 64 bits on ThreadX's port too. A test that fails gets one more try, as in ThreadX's
 own runner, since several expect an exact tick.
 
-CI runs `threadx-cores` (with `tx_late.c`: a core Linux stops for 200 ms), `demo-threadx` and the example's test. The regression suite takes about four minutes and is
-run by hand when the port changes.
+`make -C tools/threadx_amp cores` and `asan` take `M=-m32`, `SWAPCONTEXT=1` for the switch of other CPUs, and `CROSS=` with
+`RUN=` to run on another CPU under QEMU. `cores` has the hooks at a switch (`tx_hooks.c`), a core that Linux stops for 200 ms, ISRs that
+let others in and timers beside doorbells (`tx_late.c`), and two busy cores (`tx_cores.c`). `asan` first has a program with
+known errors, each of which must be reported, and correct ones, which must not (`tx_asan.c`).
+
+CI runs `cores` both ways, `asan`, `demo-threadx`, and the example's test with and without AddressSanitizer. The regression suite takes about four minutes and is
+run by hand when the port changes; it passes with `TXDEFS=-DTX_LINUX_SWAPCONTEXT` too.

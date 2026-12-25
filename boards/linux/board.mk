@@ -10,6 +10,11 @@ BOARD_LDFLAGS = -no-pie -Wl,--gc-sections -lrt
 
 # hidden: a V function named as one of the C library's must not take that one's place in it
 MCU        = -m32 -msse2 -mfpmath=sse -fvisibility=hidden
+# make ASAN=1: the images, their V code by its own lines (v -g), under AddressSanitizer (docs/threadx-linux-port.md)
+ASAN ?=
+ifneq ($(ASAN),)
+MCU += -fsanitize=address -fno-omit-frame-pointer
+endif
 MCU_EXCLUSIVES := 1
 # The image's V code brings a C library's names for an image that has none (osal/vrt): the program's
 # own C library keeps its (and V's `error` is no glibc `error`). TRACE_CPU_MHZ: the trace counts nanoseconds (linux_board.h).

@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
-#ifdef TX_LINUX_STACK_SIZE
+#if defined(TX_LINUX_STACK_SIZE) && (defined(__x86_64__) || defined(__i386__)) && !defined(TX_LINUX_SWAPCONTEXT)
 #include <ucontext.h>
 VOID _tx_linux_switch(VOID **save, VOID *sp);
 #endif
@@ -92,7 +92,7 @@ void tx_application_define(void *mem) {
 	tx_thread_create(&g_busy, "busy", busy_entry, 0, g_stk[2], sizeof(g_stk[2]), 10, 10, TX_NO_TIME_SLICE, TX_DONT_START);
 }
 
-#ifdef TX_LINUX_STACK_SIZE
+#if defined(TX_LINUX_STACK_SIZE) && (defined(__x86_64__) || defined(__i386__)) && !defined(TX_LINUX_SWAPCONTEXT)
 /* the bare switch, against the C library's: swapcontext makes a system call for the signal mask */
 #define SWITCHES 2000000
 static ucontext_t g_uc[2];
