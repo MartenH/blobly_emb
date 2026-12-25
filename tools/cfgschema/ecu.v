@@ -103,6 +103,7 @@ fn ecu_schema() Schema {
 		tbl('nvm_assume', '[nvm.assume]', 'Vehicle usage rates the wear check assumes, per day.', [
 			k('cycles_per_day', .int).d('144').range(1, 1_000_000).doc('operation cycles: NM wake -> sleep, or power-ups'),
 			k('resets_per_day', .int).d('24').range(0, 1_000_000).doc('ECUResets (0x11)'),
+			k('crashes_per_day', .int).d('24').range(0, 1_000_000).doc('starts that follow a crash; only where the node has a fault with on = "crash"'),
 			k('clears_per_day', .int).d('24').range(0, 1_000_000).doc('ClearDiagnosticInformation (0x14)'),
 			k('setting_changes_per_day', .int).d('24').range(0, 1_000_000).doc('ControlDTCSetting (0x85) changes'),
 			k('codings_per_day', .int).d('24').range(0, 1_000_000).doc('accepted 0x2E codings of a [[param]]'),

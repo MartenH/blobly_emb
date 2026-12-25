@@ -53,6 +53,14 @@ method = "analysis"
 asil = "B"
 
 [[req]]
+id = "SYS-REQ-SAFE-004"
+title = "A crash ends in a restart"
+text = "When its software causes a processor fault, the ECU shall stop running that software, restart, and report the fault after the restart."
+status = "draft"
+method = "test"
+asil = "B"
+
+[[req]]
 id = "SYS-REQ-SEC-001"
 title = "Reject spoof / replay"
 text = "The ECU shall reject spoofed or replayed messages on security-protected frames."

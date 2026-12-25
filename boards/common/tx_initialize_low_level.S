@@ -145,23 +145,25 @@ _tx_initialize_low_level:
     BX      lr
 // }
 
-/* Define shells for each of the unused vectors.  */
+/* A processor fault, an NMI, an SVC, a debug event and every interrupt with no handler: recorded, and
+   the ECU restarts (crash.c). */
+    .global  crash_entry
     .global  __tx_BadHandler
     .thumb_func
 __tx_BadHandler:
-    B       __tx_BadHandler
+    B       crash_entry
 
 /* added to catch the hardfault */
     .global  __tx_HardfaultHandler
     .thumb_func
 __tx_HardfaultHandler:
-    B       __tx_HardfaultHandler
+    B       crash_entry
 
 /* added to catch the SVC */
     .global  __tx_SVCallHandler
     .thumb_func
 __tx_SVCallHandler:
-    B       __tx_SVCallHandler
+    B       crash_entry
 
 /* Generic interrupt handler template */
     .global  __tx_IntHandler
@@ -207,9 +209,9 @@ SysTick_Handler:
     .global  __tx_NMIHandler
     .thumb_func
 __tx_NMIHandler:
-    B       __tx_NMIHandler
+    B       crash_entry
 
     .global  __tx_DBGHandler
     .thumb_func
 __tx_DBGHandler:
-    B       __tx_DBGHandler
+    B       crash_entry

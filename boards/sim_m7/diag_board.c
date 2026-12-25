@@ -20,10 +20,3 @@ __attribute__((weak)) int diag_sa_seed(uint8_t *out, int n) {
 	}
 	return 1;
 }
-
-void diag_sys_reset(void) {
-	__asm__ volatile("dsb");
-	*(volatile uint32_t *)0xE000ED0Cu = (0x5FAu << 16) | (1u << 2);
-	for (;;) {
-	}
-}

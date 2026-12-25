@@ -66,6 +66,8 @@ ready             = "PowerReady"  # the PowerMaster's word: a parked mode (SYS-R
 "0x10" = {}                            # DiagnosticSessionControl
 "0x10 02" = { security = 1 }           # the programming handoff ([boot]): a reset into the boot (REQ-NET-012)
 "0x11" = { sessions = ["extended"], security = 1 }   # ECUReset
+"0x14" = { security = 1 }              # ClearDiagnosticInformation: a crash is not erased unasked
+"0x19" = {}                            # ReadDTCInformation
 "0x22" = {}                            # ReadDataByIdentifier
 "0x27" = {}                            # SecurityAccess (its default: the extended session)
 "0x2E" = {}                            # WriteDataByIdentifier (each DID's own gates on top)
@@ -116,6 +118,11 @@ ascii = "BLOBLYSYSNODEH735"
 id    = 0xF189
 ascii = "system_full"
 
+# where the run before this one crashed, 28 bytes, all zero when it did not (docs/lifecycle.md)
+[[did]]
+id    = 0x0121
+crash = true
+
 # writable only in extended AND with security level 1 unlocked (0x27, the board's key seam)
 [[did]]
 id    = 0x0102
@@ -139,6 +146,16 @@ signal = "Keepers"
 [[did]]
 id     = 0x0112
 signal = "KeepersE"
+
+# A crash (docs/lifecycle.md "A crash"): a processor fault, or a V panic, writes a record and resets
+# the chip. The start after it fails this fault once and keeps the record in the snapshot, until a
+# tester clears it. The gateway's one fault: its memory is in the journal above.
+[[fault]]
+name     = "Crashed"
+dtc      = 0x060600                    # P0606-00: the control module's processor
+on       = "crash"
+priority = 1
+freeze   = [0x0121]
 
 [[partition]]
 name = "gateway"

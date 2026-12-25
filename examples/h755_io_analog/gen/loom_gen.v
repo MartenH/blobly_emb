@@ -37,6 +37,7 @@ fn C._tx_thread_sleep(u32) u32
 fn C._tx_initialize_kernel_enter()
 fn C._tx_thread_create(voidptr, &char, fn (u32), u32, voidptr, u32, u32, u32, u32, u32) u32
 fn C.core_load_tick() // total core load window (trace_hooks.c; weak no-op without the hooks)
+fn C.crash_bind(voidptr, voidptr, u32, voidptr) // names a thread in a crash record (boards/common/crash.h)
 fn C.comm_rx_irq_enable()
 fn C.comm_rx_wait(u32) u32 // block up to N ticks; returns 0 if woken by rx
 fn C.load_pub(u32, u32, u32, u32, u32)
@@ -108,6 +109,7 @@ __global (
 	g_io_tcb   [32]u64  // the platform io thread (docs/io.md)
 	g_io_stack [2048]u8 // gpio serve loop only: no modules, shallow frames
 	g_sched_io loom.Scheduler // io serve-time accounting for the CpuLoad seam
+	g_crash_names [3][4]u32 // struct crash_thread, one a thread
 )
 @[export: 'g_rx_count']
 __global g_rx_count u32
@@ -290,6 +292,9 @@ fn tx_application_define(_ voidptr) {
 	C._tx_thread_create(&g_io_tcb[0], c'io', io_thread_entry, u32(0),
 		&g_io_stack[0], u32(g_io_stack.len), u32(2), u32(2), u32(0), u32(0))
 	C._tx_thread_resume(&g_io_tcb[0])
+	C.crash_bind(&g_crash_names[0][0], &g_comm_tcb[0], u32(1), unsafe { nil })
+	C.crash_bind(&g_crash_names[1][0], &g_app_tcb[0], u32(2), g_sched_app.running_ref())
+	C.crash_bind(&g_crash_names[2][0], &g_io_tcb[0], u32(3), unsafe { nil })
 }
 
 // boot: hand control to the ThreadX kernel (never returns; calls

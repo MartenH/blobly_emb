@@ -48,16 +48,19 @@ CAN_DEFS   = -DBLOB_CAN_FLEXCAN -DBLOB_FLEXCAN_PE_HZ=40000000 \
              -DBLOB_FLEXCAN_DBITRATE=2000000 -DBLOB_FLEXCAN_DTQ=20 -DBLOB_FLEXCAN_DPROPSEG=7 \
              -DBLOB_FLEXCAN_DPSEG1=8 -DBLOB_FLEXCAN_DPSEG2=4 -DBLOB_FLEXCAN_DRJW=4
 
+# a processor fault is recorded and the chip restarts (docs/lifecycle.md "A crash"): the restart is
+# this board's own, MC_ME's
+BOARD_CRASH    = $(BOARD_COMMON)/crash.c $(BOARD_DIR)/sys_reset.c
 # reset.S (the pre-C entry), ivt.S (the boot header), the family-generic vector table and
 # Reset_Handler, the board
-BOARD_BSP_BARE = $(BOARD_DIR)/reset.S $(BOARD_DIR)/ivt.S $(BOARD_COMMON)/startup.c $(BOARD_DIR)/board.c
+BOARD_BSP_BARE = $(BOARD_DIR)/reset.S $(BOARD_DIR)/ivt.S $(BOARD_COMMON)/startup.c $(BOARD_CRASH) $(BOARD_DIR)/board.c
 BOARD_LD_BARE  = $(BOARD_DIR)/bare.ld
 # A ThreadX image, CM7_0's: reset.S and ivt.S as above, then the family-generic ThreadX bring-up
 # (crt0.S, tx_initialize_low_level.S, the weak defaults) with this part's vector table and the
 # board's own diagnostic seam (diag_board.c here: no seed source, so 0x27 and 0x29 are refused).
 BOARD_BSP_THREADX = $(BOARD_DIR)/reset.S $(BOARD_DIR)/ivt.S $(BOARD_COMMON)/crt0.S $(BOARD_DIR)/vectors_s32k358.S \
                     $(BOARD_DIR)/diag_board.c $(BOARD_COMMON)/tx_initialize_low_level.S \
-                    $(BOARD_COMMON)/weak_irq.c $(BOARD_DIR)/board.c
+                    $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH) $(BOARD_DIR)/board.c
 BOARD_LD_THREADX  = $(BOARD_DIR)/threadx.ld
 # the CAN controller's Rx interrupt for a generated ThreadX image: loom2v lists it beside
 # boards/common/comm_glue.c (gen/loom_build.mk LOOM_GLUE_SRCS)
@@ -78,7 +81,8 @@ BOARD_DEFS_SAT     = $(BOARD_DEFS) -DBOARD_SATELLITE
 # a ThreadX image on CM7_2: BOARD_BSP_THREADX less the IVT and the diagnostic seam, which are
 # CM7_0's image's
 BOARD_BSP_SAT_THREADX = $(BOARD_DIR)/reset.S $(BOARD_COMMON)/crt0.S $(BOARD_DIR)/vectors_s32k358.S \
-                        $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/weak_irq.c $(BOARD_DIR)/board.c
+                        $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH) \
+                        $(BOARD_DIR)/board.c
 BOARD_LD_SAT_THREADX  = $(BOARD_DIR)/threadx_cm7_2.ld
 # the two halves of the shared window (boards/common, over xcore.h's map): the owner image links
 # BOARD_XCORE_OWNER, with this board's release of CM7_2, the satellite image BOARD_XCORE_SAT

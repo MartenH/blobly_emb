@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 61 | 7 | 4337 | 92.5% | 95.0% |
+| 63 | 7 | 4354 | 92.5% | 95.0% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -42,6 +42,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/fault/entry.v | 90 | 86 | 95.6% | 95.6% |
 | comm/fault/fault.v | 153 | 152 | 99.3% | 99.3% |
 | comm/fault/persist.v | 212 | 204 | 96.2% | 96.2% |
+| comm/fault/start.v | 8 | 8 | 100.0% | 100.0% |
 | comm/isotp/addressing.v | 2 | 2 | 100.0% | 100.0% |
 | comm/isotp/isotp.v | 174 | 173 | 99.4% | 100.0% |
 | comm/nm/frame.v | 39 | 37 | 94.9% | 97.4% |
@@ -73,11 +74,12 @@ drops below what is recorded here, and CI fails when this file is stale.
 | driver/eth/eth.v | 8 | 8 | 100.0% | 100.0% |
 | driver/io/io.v | 13 | 12 | 92.3% | 92.3% |
 | ecu/coordinator.v | 46 | 44 | 95.7% | 95.7% |
+| ecu/crash.v | 6 | 6 | 100.0% | 100.0% |
 | ecu/init.v | 12 | 12 | 100.0% | 100.0% |
 | ecu/lifecycle.v | 4 | 4 | 100.0% | 100.0% |
 | ecu/link.v | 24 | 24 | 100.0% | 100.0% |
 | ecu/modes.v | 13 | 13 | 100.0% | 100.0% |
 | ecu/power/power.v | 114 | 114 | 100.0% | 100.0% |
-| loom/loom.v | 57 | 49 | 86.0% | 86.0% |
+| loom/loom.v | 60 | 52 | 86.7% | 86.7% |
 | nvm/journal.v | 374 | 331 | 88.5% | 89.6% |
 | wdg/sentinel.v | 16 | 16 | 100.0% | 100.0% |
