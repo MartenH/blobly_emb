@@ -746,7 +746,7 @@ fn nvm_flush(t1 u64, erase bool) u32 {
 pub fn boot() {
 	C.xcore_owner_begin() // owner->satellite window: retract, then init, then publish
 	C.xcore_owner_commit()
-	C.ioc_pool_init() // init the cross-thread signal IOC cells before any thread runs
+	C.ioc_pool_init() // the cross-thread signal IOC cells, before any thread runs
 	// [nvm]: mount + restore BEFORE the kernel — the single-threaded window.
 	// Restored values seed both the thread-init staging AND the persist ioc
 	// cells (so the comm service sees no phantom change on the first pass).

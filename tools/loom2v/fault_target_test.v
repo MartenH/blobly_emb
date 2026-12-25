@@ -451,12 +451,6 @@ fn test_the_host_bridge_takes_the_power_cycle_too() {
 	assert !g.contains('st.fmem.cycle_end()')
 }
 
-// the pool bound the validator applies is the one the board glue allocates
-fn test_the_byte_ioc_pool_bound_is_the_glues() {
-	c := os.read_file(os.join_path(@VMODROOT, 'boards', 'common', 'iocb.c')) or { panic(err) }
-	assert c.contains('#define IOCB_POOL_N     ${iocb_pool_n}\n'), 'iocb_pool_n (${iocb_pool_n}) is not boards/common/iocb.c IOCB_POOL_N'
-}
-
 // snap_model: a persisted ThreadX memory with the given faults, each with a snapshot of DID 0xF190.
 fn snap_model(faults []FaultCfg) Model {
 	mut m := Model{}

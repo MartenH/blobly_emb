@@ -105,6 +105,7 @@ struct RtGen {
 	ports string
 	glue  string
 	mk    string
+	cells string // gen/ioc_cells.h
 }
 
 // rt_gen runs loom2v on a scratch copy of `ex`'s config, edited and with `extra` appended
@@ -132,6 +133,7 @@ fn rt_gen(name string, ex string, edit fn (string) string, extra string) RtGen {
 		ports: os.read_file(os.join_path(tmp, 'ports.v')) or { '' }
 		glue:  os.read_file(os.join_path(gen_dir, 'loom_gen.v')) or { '' }
 		mk:    os.read_file(os.join_path(gen_dir, 'loom_build.mk')) or { '' }
+		cells: os.read_file(os.join_path(gen_dir, 'ioc_cells.h')) or { '' }
 	}
 }
 
@@ -216,7 +218,7 @@ fn test_a_routine_is_generated_only_where_it_can_run() {
 	}
 	g5 := rt_target('refuse_five', five)
 	assert g5.code != 0 && g5.out.contains('at most ${uds.max_routines}'), g5.out
-	// four routines and a fault-owning FB: more byte cells than the image's pool
+	// four routines and a fault-owning FB, ten byte cells: the pool is sized to them
 	mut reads := []string{}
 	mut writes := []string{}
 	mut routines := ''
@@ -227,8 +229,9 @@ fn test_a_routine_is_generated_only_where_it_can_run() {
 	}
 	cells := rt_conn + rt_fb('Runner', 'load_fast', 50, reads.join(', '), writes.join(', ')) +
 		routines + '\n[[fault]]\nname = "Stuck"\ndtc  = 0xD00100\nfrom = "Runner.on_tick"\n'
-	gc := rt_target('refuse_cells', cells)
-	assert gc.code != 0 && gc.out.contains('exceed the byte-IOC pool'), gc.out
+	gc := rt_target('ten_cells', cells)
+	assert gc.code == 0, gc.out
+	assert gc.cells.contains('#define IOCB_N 10 '), gc.cells
 	// a satellite core's FB, and a hand-written satellite's
 	sat := fn (s string) string {
 		return s.replace('name      = "on_10ms"\nperiod_ms = 10\nwrites    = ["M4Count"]',

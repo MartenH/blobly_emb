@@ -2666,7 +2666,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			// ThreadX target: the FB superloop runs inside a real ThreadX thread (paced by
 			// tx_thread_sleep) that tx_application_define creates on tx_kernel_enter. TCB + stack
 			// are static (globals). This partition has one thread; a multi-thread config would
-			// emit one thread per partition.thread (+ a triple-buffer IOC for cross-thread signals).
+			// emit one thread per partition.thread (+ an IOC cell for each cross-thread signal).
 			// The ThreadX API by FFI decl only (NOT #include "tx_api.h" — that pulls <string.h>,
 			// whose strlen conflicts with V's own). The TCB is an opaque byte buffer (>= the
 			// port's sizeof(TX_THREAD) = 200 B on cortex_m7); tx_thread_create just needs the
@@ -2766,14 +2766,14 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << 'fn C.load_overruns() u32'
 			}
 			if ioc_idx.len > 0 {
-				// Target IOC pool (glue C, wait-free triple-buffer ioc.h): every cross-thread
+				// Target IOC pool (glue C, wait-free, ioc.h): every cross-thread
 				// signal rides one indexed cell — comm-decoded rx -> FB (ioc_pub/ioc_get),
 				// persist staging, and the io thread's points; ioc_pool_init runs once before
 				// the kernel starts.
 				glue << 'fn C.ioc_pool_init()'
 				glue << 'fn C.ioc_pub(int, u32, u32)'
 				glue << 'fn C.ioc_get(int, &u32, &u32)'
-				// 1 once the cell has EVER been published (comm_glue.c): the outputs' and the
+				// 1 once the cell has EVER been published (ioc_pool.c): the outputs' and the
 				// producers' gate, so a cell's zero-init is never taken for a value
 				glue << 'fn C.ioc_get_ever(int, &u32, &u32) int'
 			}
@@ -2814,7 +2814,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			for thr in app_threads {
 				own := if multi { thr } else { part }
 				glue << '\tg_${own}_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned'
-				glue << '\tg_${own}_stack [4096]u8'
+				glue << '\tg_${own}_stack [${fb_stack_bytes(m, part, thr)}]u8'
 				// The Scheduler lives for the thread's lifetime — as an entry-frame local it would
 				// permanently sit under every deeper frame (1.6 KB at the host default of 32 slots;
 				// gen/loom_build.mk right-sizes it, but the placement rule doesn't depend on that).
@@ -2853,7 +2853,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				} else {
 					4096
 				}
-				glue << '\tg_comm_stack [${comm_stack}]u8'
+				glue << '\tg_comm_stack [${comm_stack_bytes(m, comm_stack)}]u8'
 				// (The load cell is the volatile C scratch in comm_glue.c, via load_pub/load_*.)
 				// Rx accounting: the comm thread counts received frames + keeps the last value, so a
 				// host cansend is observable. The rx CONSUMER of the lean cut (comm-thread-local).
@@ -2870,7 +2870,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			}
 			if eth_thread_on(m) {
 				glue << '\tg_eth_tcb   [32]u64  // the SOME/IP eth comm thread (docs/someip.md)'
-				glue << '\tg_eth_stack [4096]u8 // someip codec + TxState/E2E frames: comm-thread-class depth'
+				glue << '\tg_eth_stack [${eth_stack_bytes(m)}]u8 // the codec and each event\'s state (gen_stack.v)'
 				// drop/ok counters as exported globals: SWD-observable (the
 				// semihosting-never rule) — the host bridge prints, silicon counts
 				swd << exported_global('g_eth_rx_ok', 'u32')
@@ -3648,7 +3648,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << xdown_boot_lines(m)
 			}
 			if ioc_idx.len > 0 {
-				glue << '\tC.ioc_pool_init() // init the cross-thread signal IOC cells before any thread runs'
+				glue << '\tC.ioc_pool_init() // the cross-thread signal IOC cells, before any thread runs'
 			}
 			glue << nvm_boot_lines(m, ioc_idx)
 			glue << param_boot_lines(m)
@@ -5107,11 +5107,13 @@ fn main() {
 		ioc_idx[display_nm_key(i, 'req')] = ioc_idx.len
 		ioc_idx[display_nm_key(i, 'state')] = ioc_idx.len
 	}
-	if ioc_idx.len > ioc_pool_n {
-		panic('loom2v: [target] kind="threadx": ${ioc_idx.len} signals need target IOC ' +
-			'cells (rx-to-FB, FB-to-tx, persist staging, parameters, io points, display signals), but the pool ' +
-			'(comm_glue.c IOC_POOL_N) ' +
-			'has ${ioc_pool_n} — raise both together or reduce signals')
+	// the cells of one word first, those of two after them (gen_ioc.v): the pool is two arrays
+	new_idx, ioc_one_n := ioc_order(m, ioc_idx)
+	for id, old in msg_ioc_idx {
+		msg_ioc_idx[id] = new_idx[old]
+	}
+	for n in ioc_idx.keys() {
+		ioc_idx[n] = new_idx[ioc_idx[n]]
 	}
 	// Which m.buses run a COM bridge (an external signal, an ISO-TP conn, or a route touches them).
 	// P3b traces each bridge as a `comm_<bus>` thread; the DIFFERENT-bus case (trace rides a bus with
@@ -5290,6 +5292,9 @@ fn main() {
 	} else {
 		glue << emit_run_host(m, telem_iface, bus_names, bus_dests, extra_dest_buses, tctx, doc)
 	}
+	if why := ioc_width_refusal(glue, ioc_one_n) {
+		panic(why)
+	}
 	glue << emit_bulk_glue(m.bulk, m.part, '') // '' = the bus owner image (emits every pool)
 
 	// The `module gen` header emits `import sig` whenever the config COULD reference
@@ -5351,6 +5356,10 @@ fn main() {
 			os.write_file(hpath, xcore_gen_h(m).join('\n') + '\n') or {
 				panic('write ${hpath}: ${err}')
 			}
+		}
+		cpath := os.join_path(os.dir(args[5]), 'ioc_cells.h')
+		os.write_file(cpath, ioc_cells_h(m, glue, ioc_one_n, ioc_idx.len).join('\n') + '\n') or {
+			panic('write ${cpath}: ${err}')
 		}
 		if m.display.on {
 			dpath := os.join_path(os.dir(args[5]), 'display_gen.h')
@@ -6215,10 +6224,6 @@ fn validate_fault_snapshots(m Model) {
 // nothing ages until the persistent memory records the shutdown (docs/diagnostics.md §3.3).
 const fault_cycle_power = 'power'
 
-// iocb_pool_n: the byte-IOC channels a ThreadX image has (boards/common/iocb.c IOCB_POOL_N),
-// shared by the eth signals, the checked received signals and the fault cells (iocb_overflow).
-const iocb_pool_n = 8
-
 // validate_fault_target: what a ThreadX image's fault memory needs beyond the host's rules. The
 // memory runs on the comm thread (D2) — the owner of the diagnostic connection, which
 // validate_diag_threadx keeps on that thread's bus; each fault-owning FB reaches it through two
@@ -6234,9 +6239,6 @@ fn validate_fault_target(m Model) {
 	}
 	if !m.nvm.on {
 		panic('loom2v: [[fault]] on the target needs [nvm] — the fault memory keeps its DTCs, counters and snapshots in the NvM journal across resets and power loss (docs/diagnostics.md §3.3); declare the storage')
-	}
-	if why := iocb_overflow(m) {
-		panic('loom2v: [[fault]]: ${why}')
 	}
 }
 
@@ -6434,14 +6436,18 @@ fn fault_target_boot(m Model) []string {
 }
 
 // comm_glue_syms: every C symbol a generated image may declare from boards/common/comm_glue.c,
-// the ONE generic ThreadX glue — the IOC pool, the load cells, the io execution counter, the
+// the ONE generic ThreadX glue — the load cells, the io execution counter, the
 // comm thread's wake (whose CAN Rx interrupt is the board's CAN glue, board.mk BOARD_CAN_GLUE,
 // listed with it). threadx_makefiles_test.v pins both directions: the glue defines each of
 // these, and every such declaration the generator can emit is listed here.
-const comm_glue_syms = ['ioc_pool_init', 'ioc_pub', 'ioc_get', 'ioc_get_ever', 'load_pub',
+const comm_glue_syms = ['load_pub',
 	'load_pub_slot', 'load_permille', 'load_100ms', 'load_1s', 'load_10s', 'load_overruns',
 	'load_sum_permille', 'load_sum_100ms', 'load_sum_1s', 'load_sum_10s', 'load_sum_overruns',
 	'io_exec_add', 'io_exec_us', 'comm_rx_irq_enable', 'comm_rx_irq_enable_idx', 'comm_rx_wait']
+
+// ioc_pool_syms: the cross-thread scalar signal cells, boards/common/ioc_pool.c, sized by
+// gen/ioc_cells.h (ioc_cells_h)
+const ioc_pool_syms = ['ioc_pool_init', 'ioc_pub', 'ioc_get', 'ioc_get_ever']
 
 // shell_glue_syms: the shell's built-in target commands, boards/common/shell_glue.c (a node's own
 // [shell] commands are its target_ext.c's)
@@ -6476,10 +6482,6 @@ const xcore_pair_slots = 4
 // (pinned equal by xcore_down_test.v)
 const xcore_bulk_max = 0xD000
 
-// ioc_pool_n: comm_glue.c's IOC_POOL_N — the target IOC cells an image may use (pinned equal by
-// threadx_makefiles_test.v; a smaller pool silently dropped every index past it, #247).
-const ioc_pool_n = 32
-
 // glue_build_lines: what a ThreadX image links for its generic glue, for gen/loom_build.mk — each
 // shared glue file whose symbols the generated code declares, read off the emitted declarations
 // themselves so the list and the code cannot disagree, plus comm_glue.c for DoIP, whose C seam
@@ -6499,6 +6501,9 @@ fn glue_build_lines(glue []string, doip bool) string {
 	if doip || comm_glue_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/comm_glue.c'
 		srcs << r'$(BOARD_CAN_GLUE)'
+	}
+	if ioc_pool_syms.any(declared[it]) {
+		srcs << r'$(REPO)/boards/common/ioc_pool.c'
 	}
 	if shell_glue_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/shell_glue.c'

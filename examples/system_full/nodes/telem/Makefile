@@ -30,7 +30,7 @@ include $(REPO)/boards/$(BOARD)/board.mk
 # repo tools are built once into bin/ and run from there, never `v run` (tools/tools.mk, #333)
 include $(REPO)/tools/tools.mk
 
-INCS = $(CMSIS) $(BOARD_INCS) -I$(REPO)/boards/common \
+INCS = $(CMSIS) $(BOARD_INCS) -Igen -I$(REPO)/boards/common \
        -I$(TX_PORT)/inc -I$(TX)/common/inc \
        -I$(NX_PORT)/inc -I$(NX)/common/inc
 # Tick rate: 1 kHz SysTick; nx_port.h hard-defines NX_IP_PERIODIC_RATE=100, so

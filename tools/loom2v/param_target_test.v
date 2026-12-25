@@ -78,6 +78,7 @@ struct PtOut {
 	ports    string
 	sig      string
 	manifest string
+	cells    string // gen/ioc_cells.h
 }
 
 // pt_generate runs loom2v on the one-thread fixture with `edit` applied and `extra` appended.
@@ -97,7 +98,7 @@ fn pt_generate(name string, edit fn (string) string, extra string) PtOut {
 	rd := fn [tmp] (f string) string {
 		return os.read_file(os.join_path(tmp, f)) or { '' }
 	}
-	return PtOut{r.exit_code, r.output, rd('gen.v'), rd('ports.v'), rd('sig.v'), rd('manifest.csv')}
+	return PtOut{r.exit_code, r.output, rd('gen.v'), rd('ports.v'), rd('sig.v'), rd('manifest.csv'), rd('ioc_cells.h')}
 }
 
 fn same(src string) string {
@@ -162,7 +163,10 @@ fn test_parameters_are_restored_before_the_kernel_and_bound_on_the_comm_thread()
 		'C._tx_initialize_kernel_enter()'])
 	// every parameter's cell is the one its readers read, published only by the comm thread's table
 	a := o.glue.all_after('mut load_cap_b := u32(0)\n\tC.ioc_get(').all_before(',')
+	assert o.cells.contains('#define IOC_TWO_N 1 /* cells ${a}.. '), 'LoadCap alone has two fields: ${o.cells}'
 	in_order(o.glue, ['fn param_pub(', '0 { C.ioc_pub(${a}, a, b) } // LoadCap', '1 { C.ioc_pub('])
+	// the one-field parameter's cell is one word, so its publish names no second
+	assert o.glue.contains(', a, u32(0)) } // Trim'), o.glue
 	// the comm thread binds them once every DID is in the server, before the loop
 	in_order(o.glue, ['fn comm_thread_entry(', 'g_diag.server.ndid = 3',
 		'g_param.bind(mut g_diag.server, u16(0x112))', 'for {'])

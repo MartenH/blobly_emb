@@ -311,7 +311,11 @@ The job then links one shape no committed image has, a **multi-thread gateway**
 ThreadX image links ONE generic glue, `boards/common/comm_glue.c`, and its board's CAN Rx glue,
 which the board names (`BOARD_CAN_GLUE` in board.mk: `boards/common/comm_glue_fdcan.c` on the
 STM32H7 boards, `boards/s32k358frdm/comm_glue_flexcan.c`), both through `gen/loom_build.mk`'s
-`LOOM_GLUE_SRCS` — never named in a Makefile; a node's own C (shell commands, the H755's
+`LOOM_GLUE_SRCS` — never named in a Makefile. The cells of signals that cross threads are beside it:
+`boards/common/ioc_pool.c` (scalars) and `iocb.c` (structs), one implementation over `ioc.h`, sized to
+the node by the generated `gen/ioc_cells.h` (so an owner image needs `-Igen`): no fixed pool, and
+nothing rounded to a cache line, since one core's threads share its cache (docs/multicore-perf.md
+"What a signal costs in RAM"). A node's own C (shell commands, the H755's
 satellite release and bulk doorbell) is its `target_ext.c` and redefines nothing of it
 (`threadx_makefiles_test.v`, #359).
 The two halves of a two-core board's shared window are on the same list — `$(BOARD_XCORE_OWNER)` /
@@ -756,6 +760,11 @@ Enforce these as high-priority (P0/P1); they are the project's hard invariants.
   valid under SPSC — flag any second writer, any cross-core shared mutable state
   reached without the IOC, and any removal of the cache-line padding or the
   `vcopy` (volatile) payload copy.
+  On target the cell's size picks the form (`boards/common/ioc.h`, `IOC_WORD`): up to 4 bytes
+  between threads of one core is one aligned word with a sticky published flag, no buffers and
+  no interrupt mask; wider is the triple buffer. loom2v tells the pool which cells carry two
+  words and refuses a publish a one-word cell would cut (`tools/loom2v/gen_ioc.v`). The pools and
+  the FB, comm and eth thread stacks are sized to the node's signals (`tools/loom2v/gen_stack.v`).
 - **Partition isolation.** `app/` must never import a driver; cross-core data
   flows only through the IOC (`osal.ioc_*`). Flag direct cross-partition memory
   access — it breaks the memory-protection model.

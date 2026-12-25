@@ -277,11 +277,6 @@ fn validate_routines(m Model, doc toml.Doc) map[string]string {
 		}
 		fbs[r.name] = fb
 	}
-	if m.target.threadx {
-		if why := iocb_overflow(m) {
-			panic('loom2v: [[routine]]: ${why} (REQ-DIAG-087)')
-		}
-	}
 	return fbs
 }
 

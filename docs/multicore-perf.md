@@ -128,6 +128,73 @@ The `ACQ_REL` on each exchange is the publish/observe barrier: **release** so th
 payload write is visible before the index that publishes it, **acquire** so the
 peer sees the payload of the buffer it just took.
 
+### one word (1×) — no buffers, for a value the core stores in one step
+
+An aligned 32-bit store is a single step on every core we build for: a reader sees the old value
+or the new one, never half of each. All three schemes above exist for payloads wider than that. So
+on target a cell of 4 bytes or less between threads of one core is the word itself
+(`boards/common/ioc.h`, `IOC_WORD`):
+
+```c
+// writer
+store word = value (RELEASE)
+store published = 1 (RELEASE)              // sticky: never cleared
+
+// reader
+if load published (ACQUIRE):  value = load word (ACQUIRE), ever = true
+else:                         value = 0,                   ever = false
+```
+
+What the triple buffer's DIRTY bit also gave was "has this ever been published", and it was
+cleared by the read that took the value. Here that is a flag of its own, stored after the value and
+never cleared, so no read can use up the only publication. There is no exchange, so no
+`LDREX`/`STREX` and no interrupt mask either.
+
+It says nothing about two signals together: values that must be seen as one belong in one struct
+signal, which is wider than a word and takes the triple buffer. On host the variants above are
+still picked by `transport`.
+
+### What a signal costs in RAM (target)
+
+Between threads of one core, a signal pays for its own size and a few bytes of bookkeeping:
+
+| the signal | its cell | bytes |
+|---|---|---|
+| a scalar of one word (`bool` … `u32`, `f32`) | the word and a published flag (`ioc_pool.c`) | **5** |
+| two words published together (a `u64` a DID reads, a two-field parameter) | three slots of 8 and 4 control bytes (`ioc_pool.c`) | **28** |
+| a struct of up to 4 bytes (a checked received signal, an eth signal) | the word and 4 bytes of bookkeeping (`iocb.c`) | **8** |
+| a struct of *n* bytes, *n* > 4 (*n* rounded up to a word) | three slots and 8 bytes of bookkeeping (`iocb.c`) | **3*n* + 8** |
+
+So a node with 1,000 one-word signals between its threads pays 5 KB in scalar cells, or 8 KB in
+struct cells (`tools/loom2v/many_signals_test.v` generates such a node). The generator puts no limit
+on the count. A signal between two FBs on one thread has no cell at all: it is a field.
+
+The threads' stacks are sized to the signals too (`tools/loom2v/gen_stack.v`), because their frames
+hold them, measured with `-fstack-usage`:
+
+| the thread | holds, per signal | its stack |
+|---|---|---|
+| an FB thread | about 16 bytes for each `u32` one handler reads, 4 for each it writes | 4 KB, more when a handler's ports need it |
+| the comm thread | 8 bytes for each signal it sends (the last time) | 4, 8 or 16 KB by its modules, plus that past 64 signals |
+| the eth thread | about 240 bytes for each event (its `com.TxState` and two 64-byte payloads) | by the events; 5.25 KB with `telem`'s five |
+
+An FB thread pays for its largest handler only, since handlers run one after another. So a thousand
+signals read by one handler cost it 16 KB of stack, and read by twenty handlers of fifty, under 1 KB.
+
+Two things keep it there:
+
+- **The pools are the node's own.** `loom2v` counts the cells and writes `gen/ioc_cells.h`;
+  `ioc_pool.c` and `iocb.c` allocate exactly that. The one-word cells are numbered first, so the
+  words and their flags are two plain arrays with no padding.
+- **Nothing is rounded to a cache line.** Padding to a line stops two *cores* from fighting over it.
+  These cells are shared by threads of one core, which see one cache, so neighbours in a line cost
+  nothing. A cell that two cores share is another matter and lives elsewhere (`xioc.h`, the shared
+  window).
+
+The payload is copied a word at a time, not a byte at a time, which is why a slot is whole words.
+The host's channels are not packed this way: `osal/osal_native.c` pads each to a line, because there
+the partitions do run on different cores.
+
 ### What the atomics require of the memory (local vs global monitor)
 
 The two schemes don't make the same hardware demand. On Cortex-M7 the atomics

@@ -295,6 +295,6 @@ fn tx_application_define(_ voidptr) {
 // tx_application_define above). main.v does the board bring-up then calls this —
 // referencing it also forces this module (incl. tx_application_define) to link.
 pub fn boot() {
-	C.ioc_pool_init() // init the cross-thread signal IOC cells before any thread runs
+	C.ioc_pool_init() // the cross-thread signal IOC cells, before any thread runs
 	C._tx_initialize_kernel_enter()
 }
