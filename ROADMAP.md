@@ -74,8 +74,8 @@ no H735 image carries them until sysnode gains a `[shell]` / `[trace]`.
   a raw PDU is bulk's job). vcan-verified (`examples/gw_xcore`); silicon in the
   bench queue
 - 🧭 **Target multi-bus comm owner** — per-bus channel + Rx-ISR multiplexed into
-  one core's comm thread, so routes run on real silicon (today the ThreadX comm
-  thread rejects routes)
+  one core's comm thread: built, and the comm thread forwards routes whose two layouts are
+  identical. Open: a route that has to transcode, which generation refuses on a target
 - ✅ **ISO-TP / UDS** — beyond the boot-loader's request path: the generated diagnostic
   server, on the host so far (see *Diagnostics & variant coding*)
 - ✅ **ISO-TP 29-bit addressing** — normal addressing on 29-bit ids (`[isotp] ext`) and normal
@@ -267,14 +267,10 @@ the FB never calls a service API.
   Membership follows the wire: CAN by shared `interface`, someip **explicit** (a node
   names the bus, and its `[someip]` endpoint is held to the system's contract).
   syscheck checks writers/reachability on a someip bus like any other.
-- 🧭 **`telem` as a system node.** The model is ready; what is open is that telem's
-  peer is the **bench tool at .190, not an ECU** — REQ-TOPO-001 wants every
-  transmitted signal received by ≥1 node. A system needs a way to say "this endpoint
-  is consumed off-system" before the eth node joins `system.toml` as a member.
-- 🧭 **SOME/IP lowering.** system-scope `[[signal]]`s are lowered to CAN wiring only;
-  a someip node still AUTHORS its eth wiring (`[someip]` + `[[frame]]`). Rejected
-  explicitly today rather than half-generated.
-- 🧭 **SOME/IP P2 rx** · 🧭 **tx-mode harness** · 🧭 **loom2v eth integration**
+- ✅ **`telem` as a system node** (`#245`) — a member of `system_full`, its bus, `[someip]`
+  endpoint, signals and events declared in `system.toml` and lowered by sysgen as a CAN
+  node's are.
+- ✅ **SOME/IP P2 rx** (host-proven, docs/someip.md) · 🧭 **tx-mode harness** · 🧭 **loom2v eth integration**
 - ⏭️ **Ordinary networking from an application.** Today an FB can only emit a
   ≤64 B latest-value signal on an eth bus; everything else is platform glue
   owning a socket in `main.v`. That is the wrong line. **Streaming UDP, a TCP

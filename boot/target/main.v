@@ -23,8 +23,8 @@ fn C.boot_park_satellite()
 fn C.board_can_clock_pins_init() // the FDCAN kernel clock + pin AF: blob_can_open does NOT mux pins
 fn C.board_now_us() u64
 fn C.boot_take_request(handoff &u32) u32
-fn C.boot_info_normal()
-fn C.boot_info_programmed()
+fn C.boot_info_start()
+fn C.boot_info_reset(programmed int)
 fn C.boot_info_no_app()
 fn C.boot_jump_app()
 fn C.boot_slot_guard(on int) int
@@ -113,7 +113,7 @@ fn entry() {
 	checked := boot.check_image_slot(unsafe { &u8(app_base) }, app_size)
 	g_app_ok = C.boot_slot_guard(0) != 0 && checked
 	if boot.decide(g_requested, g_app_ok) == .run_app {
-		C.boot_info_normal()
+		C.boot_info_start() // programmed, when the reset that led here followed a download; else normal
 		C.boot_jump_app() // never returns; nothing was initialized
 	}
 
@@ -214,12 +214,12 @@ fn serve_loop() {
 				diag.wire_drain(mut ch, now_us) // REQ-BOOT-012: the answer on the wire, bounded
 			}
 			net_drain() // ... and out of TCP's transmit queue, bounded
-			C.boot_info_programmed()
+			C.boot_info_reset(int(g_prog.programmed))
 			C.boot_sys_reset()
 		}
 		// REQ-BOOT-014: entered by request over a VALID app + tester silence -> back to the app
 		if g_requested && g_app_ok && g_prog.idle_return_due(now, boot_t0) {
-			C.boot_info_normal()
+			C.boot_info_reset(int(g_prog.programmed))
 			C.boot_sys_reset() // no request pending -> the boot jumps to the app
 		}
 		// every pass yields: the serve loop is above the network threads, so skipping the rest while

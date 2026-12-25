@@ -11,9 +11,8 @@ import driver.can
 import comm.com
 import comm.evq // the event queues, over boards/common/evq.h
 
-// events of "Job": 8 waiting at most (boards/common/evq.h: head, lost, peak, tail, slots)
-@[export: 'g_evq_job']
-__global g_evq_job [20]u32
+// events of "Job": 8 waiting at most, at this word of the platform's arena (comm/evq)
+const evq_off_job = u32(0)
 
 struct Partition_front_state {
 mut:
@@ -26,11 +25,11 @@ fn handler_front_reporter_on_10ms(ctx voidptr) {
 	osal.ioc_acquire(digest_state_ch, &inp.digest_state, u8(sizeof(inp.digest_state)))
 	mut outp := ports.ReporterOut{}
 	st.reporter.on_10ms(inp, mut outp)
-	osal.ioc_publish2(jobs_done_ch, &outp.jobs_done, u8(sizeof(outp.jobs_done)))
-	osal.ioc_publish2(digest_ch, &outp.digest, u8(sizeof(outp.digest)))
-	osal.ioc_publish2(idle_wakes_ch, &outp.idle_wakes, u8(sizeof(outp.idle_wakes)))
-	osal.ioc_publish2(jobs_lost_ch, &outp.jobs_lost, u8(sizeof(outp.jobs_lost)))
-	osal.ioc_publish2(beat_ch, &outp.beat, u8(sizeof(outp.beat)))
+	osal.ioc_publish(jobs_done_ch, &outp.jobs_done, u8(sizeof(outp.jobs_done)))
+	osal.ioc_publish(digest_ch, &outp.digest, u8(sizeof(outp.digest)))
+	osal.ioc_publish(idle_wakes_ch, &outp.idle_wakes, u8(sizeof(outp.idle_wakes)))
+	osal.ioc_publish(jobs_lost_ch, &outp.jobs_lost, u8(sizeof(outp.jobs_lost)))
+	osal.ioc_publish(beat_ch, &outp.beat, u8(sizeof(outp.beat)))
 }
 
 __global (
@@ -61,7 +60,7 @@ mut:
 fn handler_work_digester_on_wake(ctx voidptr) {
 	mut st := unsafe { &Partition_work_state(ctx) }
 	mut inp := ports.DigesterIn{}
-	inp.job_new = evq.pop(&g_evq_job[0], 8, u32(sizeof(sig.Job)), &inp.job, &st.evq_seen_job, &inp.job_lost)
+	inp.job_new = evq.pop(evq_off_job, 8, u32(sizeof(sig.Job)), &inp.job, &st.evq_seen_job, &inp.job_lost)
 	mut outp := ports.DigesterOut{}
 	st.digester.on_wake(inp, mut outp)
 	osal.ioc_publish(digest_state_ch, &outp.digest_state, u8(sizeof(outp.digest_state)))
@@ -83,7 +82,7 @@ pub fn partition_work(core i32, _ voidptr) {
 		loom_t1 := osal.now_us()
 		sched.account(loom_t1 - loom_t0, loom_t1) // per-core load
 		wait0 := osal.now_us()
-		for !evq.pending(&g_evq_job[0]) {
+		for !evq.pending(evq_off_job) {
 			waited := osal.now_us() - wait0
 			if waited >= 500000 {
 				break
@@ -109,7 +108,7 @@ fn io_can0_10ms(ctx voidptr) {
 		if rx.id == job_frame_id && rx.len == job_frame_dlc && rx.ext == false {
 			mut job := sig.Job{}
 			job.kib = u16(job_frame_job_phys(rx.data))
-			evq.push(&g_evq_job[0], 8, u32(sizeof(sig.Job)), &job)
+			evq.push(evq_off_job, 8, u32(sizeof(sig.Job)), &job)
 			osal.service_wake(0) // the service that takes it
 		}
 	}
@@ -129,35 +128,35 @@ fn io_can0_10ms(ctx voidptr) {
 	mut tx_progress_any := false
 	mut tx_progress_sat := u32(0) // values com.encode_raw saturated
 	mut jobs_done := sig.JobsDone{}
-	if osal.ioc_acquire2(jobs_done_ch, &jobs_done, u8(sizeof(jobs_done))) {
+	if osal.ioc_acquire(jobs_done_ch, &jobs_done, u8(sizeof(jobs_done))) {
 		if progress_jobs_done_set(mut tx_progress.data, f64(jobs_done.count)) {
 			tx_progress_sat++
 		}
 		tx_progress_any = true
 	}
 	mut digest := sig.Digest{}
-	if osal.ioc_acquire2(digest_ch, &digest, u8(sizeof(digest))) {
+	if osal.ioc_acquire(digest_ch, &digest, u8(sizeof(digest))) {
 		if progress_digest_set(mut tx_progress.data, f64(digest.value)) {
 			tx_progress_sat++
 		}
 		tx_progress_any = true
 	}
 	mut idle_wakes := sig.IdleWakes{}
-	if osal.ioc_acquire2(idle_wakes_ch, &idle_wakes, u8(sizeof(idle_wakes))) {
+	if osal.ioc_acquire(idle_wakes_ch, &idle_wakes, u8(sizeof(idle_wakes))) {
 		if progress_idle_wakes_set(mut tx_progress.data, f64(idle_wakes.count)) {
 			tx_progress_sat++
 		}
 		tx_progress_any = true
 	}
 	mut jobs_lost := sig.JobsLost{}
-	if osal.ioc_acquire2(jobs_lost_ch, &jobs_lost, u8(sizeof(jobs_lost))) {
+	if osal.ioc_acquire(jobs_lost_ch, &jobs_lost, u8(sizeof(jobs_lost))) {
 		if progress_jobs_lost_set(mut tx_progress.data, f64(jobs_lost.count)) {
 			tx_progress_sat++
 		}
 		tx_progress_any = true
 	}
 	mut beat := sig.Beat{}
-	if osal.ioc_acquire2(beat_ch, &beat, u8(sizeof(beat))) {
+	if osal.ioc_acquire(beat_ch, &beat, u8(sizeof(beat))) {
 		if progress_beat_set(mut tx_progress.data, f64(beat.count)) {
 			tx_progress_sat++
 		}

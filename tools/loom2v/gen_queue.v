@@ -5,8 +5,10 @@ import tools.ecumodel
 // Queued signals (docs/communication.md "Queued signals"): the emission. What a queued signal and a
 // received handler may be is ecumodel's (queue.v there), refused before this runs.
 //
-// A queue is one zeroed u32 array in bss and the ring in boards/common/evq.h, the same on the host
-// and on every board, whether its two ends share a thread or not. The sender's Out port holds the
+// A queue is the ring in boards/common/evq.h, the same on the host and on every board, whether its
+// two ends share a thread or not. Its storage is the platform's, as a latest-value cell's is: one
+// arena behind comm/evq, in which this file gives each queue its place. The generated code of both
+// partitions holds that offset and no memory. The sender's Out port holds the
 // events it sent this run and the glue queues them when the handler returns, as it publishes every
 // other output; the reader's handler is registered on_event and its glue takes one event per run.
 
@@ -15,27 +17,70 @@ fn queued(m Model, name string) bool {
 	return (m.sig_of[name] or { SigInfo{} }).queue > 0
 }
 
-fn queue_global(name string) string {
-	return 'g_evq_${snake(name)}'
+// queue_off_name: the generated constant that is a queue's place in the arena
+fn queue_off_name(name string) string {
+	return 'evq_off_${snake(name)}'
 }
 
-// queue_words: the ring's size, EVQ_WORDS of boards/common/evq.h
+// the arena's size where the node's queues do not set it: osal_native.c's EVQ_ARENA_WORDS, and the
+// default of comm/evq's store_d_freestanding.v, which a bare-metal Makefile gets (both pinned equal
+// by queue_gen_test.v). A ThreadX image's is exactly what its queues need (queue_build_flag).
+const evq_host_words = 65536
+const evq_bare_words = 1024
+
+// queue_words: what a queue takes of the arena — EVQ_WORDS of boards/common/evq.h, rounded up to 16
+// words so that no two queues share a cache line
 fn queue_words(si SigInfo) int {
-	return 4 + si.queue * (1 + (sig_struct_size(si) + 3) / 4)
+	ring := 4 + si.queue * (1 + (sig_struct_size(si) + 3) / 4)
+	return (ring + 15) / 16 * 16
 }
 
-// queue_globals: every queue's storage. By name, so a debugger reads its loss count and its peak
-// (words 1 and 2) — how deep a queue has to be is a number a run gives.
-fn queue_globals(m Model) []string {
-	mut out := []string{}
+// queue_offsets: where each queue starts in the arena, and how many words they take together
+fn queue_offsets(m Model) (map[string]int, int) {
+	mut off := map[string]int{}
+	mut next := 0
 	for name in m.sig_names {
 		si := m.sig_of[name] or { continue }
-		if si.queue == 0 {
-			continue
+		if si.queue > 0 {
+			off[name] = next
+			next += queue_words(si)
 		}
+	}
+	return off, next
+}
+
+// validate_queue_arena: the node's queues fit the storage its platform has for them
+fn validate_queue_arena(m Model) {
+	_, words := queue_offsets(m)
+	room := if m.target.threadx {
+		return
+	} else if m.target.on {
+		evq_bare_words
+	} else {
+		evq_host_words
+	}
+	if words > room {
+		panic('loom2v: the queued signals need ${words * 4} bytes together, and this target holds ${room * 4} — shorten a `queue` or make an event smaller')
+	}
+}
+
+// queue_build_flag: the arena's size for gen/loom_build.mk's LOOM_VDEFS
+fn queue_build_flag(m Model) string {
+	_, words := queue_offsets(m)
+	return if words > 0 { ' -d evq_words=${words}' } else { '' }
+}
+
+// queue_consts: every queue's place in the arena, what its two partitions name it by. A bench reads
+// a queue's loss count and peak there (words 1 and 2 from it) — how deep a queue has to be is a
+// number a run gives.
+fn queue_consts(m Model) []string {
+	off, _ := queue_offsets(m)
+	mut out := []string{}
+	for name, at in off {
+		si := m.sig_of[name] or { continue }
 		out << ''
-		out << '// events of "${name}": ${si.queue} waiting at most (boards/common/evq.h: head, lost, peak, tail, slots)'
-		out << exported_global(queue_global(name), '[${queue_words(si)}]u32')
+		out << '// events of "${name}": ${si.queue} waiting at most, at this word of the platform\'s arena (comm/evq)'
+		out << 'const ${queue_off_name(name)} = u32(${at})'
 	}
 	return out
 }
@@ -97,7 +142,7 @@ fn queue_port_read(m Model, fb string, name string) []string {
 
 // queue_push_line: one event into its queue, from a pointer to it
 fn queue_push_line(si SigInfo, ptr string) string {
-	return 'evq.push(&${queue_global(si.name)}[0], ${si.queue}, u32(sizeof(sig.${si.name})), ${ptr})'
+	return 'evq.push(${queue_off_name(si.name)}, ${si.queue}, u32(sizeof(sig.${si.name})), ${ptr})'
 }
 
 // queue_take_lines: the event this run is for
@@ -105,7 +150,7 @@ fn queue_take_lines(m Model, name string) []string {
 	si := m.sig_of[name] or { return []string{} }
 	f := snake(name)
 	return [
-		'\tif !evq.pop(&${queue_global(name)}[0], ${si.queue}, u32(sizeof(sig.${name})), &inp.${f}, &st.evq_seen_${f}, &inp.${f}_lost) {',
+		'\tif !evq.pop(${queue_off_name(name)}, ${si.queue}, u32(sizeof(sig.${name})), &inp.${f}, &st.evq_seen_${f}, &inp.${f}_lost) {',
 		'\t\treturn // no event: nothing to run on',
 		'\t}',
 	]
@@ -120,7 +165,7 @@ fn queue_send_lines(m Model, name string) []string {
 		'\t\t${queue_push_line(si, '&outp.${f}.items[i]')}',
 		'\t}',
 		'\tif outp.${f}.refused > 0 {',
-		'\t\tevq.drop(&${queue_global(name)}[0], outp.${f}.refused)',
+		'\t\tevq.drop(${queue_off_name(name)}, outp.${f}.refused)',
 		'\t}',
 	]
 	wake := service_wake_line(m, name)
@@ -139,7 +184,7 @@ fn queue_pending_fn(signal string) []string {
 	return [
 		'',
 		'fn ${queue_pending_name(signal)}(_ voidptr) bool {',
-		'\treturn evq.pending(&${queue_global(signal)}[0])',
+		'\treturn evq.pending(${queue_off_name(signal)})',
 		'}',
 	]
 }

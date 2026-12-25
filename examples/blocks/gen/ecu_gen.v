@@ -19,7 +19,7 @@ pub const beat_ch = 6
 pub const ioc_channel_count = 7
 
 // Per-channel transport (index = channel id)
-pub const ioc_transport = [Transport.triple, Transport.triple, Transport.double, Transport.double, Transport.double, Transport.double, Transport.double]!
+pub const ioc_transport = [Transport.triple, Transport.triple, Transport.triple, Transport.triple, Transport.triple, Transport.triple, Transport.triple]!
 
 // Partitions — index = partition id
 pub const partition_count = 3

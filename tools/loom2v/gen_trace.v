@@ -283,11 +283,9 @@ fn thread_globals(decls []string) []string {
 const swd_names = ['g_trace_ring', 'io_startup_faults', 'g_rx_count', 'g_rx_last', 'g_fwd_count',
 	'g_eth_rx_ok', 'g_eth_rx_drops', 'g_life', 'g_nvm']
 
-// swd_name: is `name` one of them — a listed name, one of the journal's per-signal globals, or an
-// event queue (gen_queue.v), whose loss count and peak a bench reads
+// swd_name: is `name` one of them — a listed name, or one of the journal's per-signal globals
 fn swd_name(name string) bool {
 	return name in swd_names || name.starts_with('g_nvm_') || name.starts_with('g_nvmres_')
-		|| name.starts_with('g_evq_')
 }
 
 // exported_global: a __global that keeps its own name in C, so it can be read by that name. V3
@@ -348,13 +346,18 @@ fn trace_produce_drain(m Model) []string {
 	if !m.trace.on {
 		return []string{}
 	}
-	return [
-		// REQ-COM-007: silent in sleep — the response stays queued in the module
-		// and goes out after wake (the link does not tick while gated).
-		'\t\tfor ${nm_gate(m)}ch.tx_ready() && g_tm.produce(t1, mut trace_txf) {',
-		'\t\t\tch.send(trace_txf)',
-		'\t\t}',
-	]
+	mut g := []string{}
+	if m.nm.on {
+		g << '\t\tif !nm_up {'
+		g << '\t\t\tg_tm.withhold() // asleep: one current answer after wake, no queue of stale ones'
+		g << '\t\t}'
+	}
+	// REQ-COM-007: silent in sleep — the response stays queued in the module
+	// and goes out after wake (the link does not tick while gated).
+	g << '\t\tfor ${nm_gate(m)}ch.tx_ready() && g_tm.produce(t1, mut trace_txf) {'
+	g << '\t\t\tch.send(trace_txf)'
+	g << '\t\t}'
+	return g
 }
 
 // trace_max_threads: boards/common/trace_hooks.c's MAX_THREADS — the ids the recorder can bind

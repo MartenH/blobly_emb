@@ -64,7 +64,9 @@ lock-free, no-alloc — and skips the rest.
   let PduR + a TP segment it. The pieces exist here (`comm/isotp` segments, the
   bootloader block-transfers an image, `comm/trace` streams a ring), but only a
   **module** may own a link. Inside the ECU an application passes blocks through a
-  `[[bulk]]` pool that its `[[service]]`s hold the ends of. What it would take to
+  `[[bulk]]` pool that its `[[service]]`s hold the ends of; between two cores the pool
+  sits in the shared window, and the satellite's end is platform C
+  ([bulk-transport.md](bulk-transport.md)). What it would take to
   reach a bus: a transparent (unpacked) endpoint kind in `ecu.toml` that binds an
   owner-held buffer to a link. The constraint is our own, not
   AUTOSAR's: FBs stay driver-free, so the endpoint gets declared and the platform
@@ -111,8 +113,8 @@ no-alloc. That keeps blobly a lean alternative instead of a re-implementation of
 thing it avoids.
 
 [^host]: On the host COM bridge. The lean ThreadX target codec generates cyclic tx and
-    the trivial signal layout only for now — richer layouts, rx deadlines, and tx modes
-    on target fail generation loudly rather than half-work (see
+    the trivial signal layout only for now (reception has the host's deadlines and layouts,
+    from the same templates) — richer tx layouts and tx modes on target fail generation loudly rather than half-work (see
     [um/add-a-signal.md](um/add-a-signal.md)).
 
 [^spsc]: **SPSC ring** = *single-producer, single-consumer ring buffer*: a fixed array

@@ -1,6 +1,9 @@
 module main
 
-// Bulk placement guards: an INTRA-core pool gets a per-image global arena; a CROSS-CORE pool
+import os
+import tools.sysmodel
+
+// Bulk placement guards: an INTRA-core pool gets a place in the arena its platform owns (comm/bulk); a CROSS-CORE pool
 // (producer/consumer on different cores) is placed at a fixed address in the H755 shared window
 // so both images address the SAME bytes. The target cross-build is not gated in CI, so the
 // codegen is checked here.
@@ -34,7 +37,7 @@ fn test_bulk_ep_core_resolves_partition_or_thread() {
 	assert bulk_ep_core('nope', pm) == 0
 }
 
-fn test_intra_core_pool_uses_local_global_arena() {
+fn test_intra_core_pool_is_in_the_platforms_arena() {
 	pm := xcore_partmap()
 	pools := [BulkPoolCfg{
 		name:     'cam'
@@ -45,10 +48,10 @@ fn test_intra_core_pool_uses_local_global_arena() {
 	}]
 	assert !bulk_cross_core(pools[0], pm)
 	a := emit_bulk_glue(pools, pm, '').join('\n')
-	// a per-image arena + a ptr into it, NOT the shared window
-	assert a.contains('__global (')
-	assert a.contains('g_bulk_cam_arena')
-	assert a.contains('&C.bulk_t(&g_bulk_cam_arena[0])')
+	// an offset into the platform's arena, NOT the shared window, and no memory of its own: both ends
+	// write a pool, and neither partition's code may hold it
+	assert !a.contains('__global'), a
+	assert a.contains('return bulk.at(0)'), a
 	assert !a.contains('xcore_bulk_addr')
 	assert !a.contains('#include "xcore.h"')
 	// no C include at all in the generated module: one would stop V3 declaring the image's other
@@ -70,7 +73,8 @@ fn test_cross_core_pool_lives_in_shared_window() {
 	assert bulk_cross_core(pools[0], pm)
 	a := emit_bulk_glue(pools, pm, '').join('\n')
 	// no per-image arena — the pool IS the shared window bytes, derived from the platform base
-	assert !a.contains('g_bulk_lidar_arena')
+	assert !a.contains('bulk.at('), a
+	assert bulk_build_flag(pools, pm, '') == ''
 	// generated code stays board-agnostic: it externs the platform seam, never includes a board header
 	assert !a.contains('#include "xcore.h"')
 	assert a.contains('fn C.xcore_bulk_base() uint')
@@ -196,8 +200,8 @@ fn test_capability_split_by_role() {
 		nbuf:     2
 	}]
 	full := emit_bulk_glue(intra, pm, '').join('\n')
-	assert full.contains('pub fn bulk_cam_init()')   // producer op
-	assert full.contains('pub fn bulk_cam_take(')    // consumer op
+	assert full.contains('pub fn bulk_cam_init()') // producer op
+	assert full.contains('pub fn bulk_cam_take(') // consumer op
 	assert full.contains('pub fn bulk_cam_publish(')
 	assert full.contains('pub fn bulk_cam_release(')
 
@@ -237,9 +241,9 @@ fn test_satellite_local_intra_pool_stays_in_the_satellite() {
 	// the OWNER must NOT emit it — neither endpoint is an owner-local partition
 	owner := emit_bulk_glue(pools, pm, '')
 	assert owner.len == 0
-	// the SATELLITE emits it as its own per-image arena (intra-core, no shared window)
+	// the SATELLITE emits it, in its own image's arena (intra-core, no shared window)
 	sat := emit_bulk_glue(pools, pm, 'cool').join('\n')
-	assert sat.contains('g_bulk_satcam_arena')
+	assert sat.contains('return bulk.at(0)'), sat
 	assert sat.contains('pub fn bulk_satcam_init()')
 	assert !sat.contains('xcore_bulk_base')
 }
@@ -286,4 +290,76 @@ fn test_owner_and_satellite_agree_on_a_nonzero_shared_offset() {
 	// the satellite emits ONLY 'second' (it is not an endpoint of 'first')
 	assert sat.contains('bulk_second_ptr')
 	assert !sat.contains('bulk_first')
+}
+
+fn test_an_images_pools_lie_apart_in_its_arena() {
+	pm := xcore_partmap()
+	pool := fn (name string, producer string, consumer string, nbuf int, bufsz int) BulkPoolCfg {
+		return BulkPoolCfg{
+			name:     name
+			producer: producer
+			consumer: consumer
+			nbuf:     nbuf
+			bufsz:    bufsz
+		}
+	}
+	pools := [pool('one', 'hot', 'hot_t', 1, 50), pool('window', 'hot', 'cool', 4, 128),
+		pool('two', 'hot', 'hot_t', 3, 64), pool('sat', 'cool', 'cool_t', 2, 32)]
+	off, bytes := bulk_offsets(pools, pm, '')
+	assert off.keys() == ['one', 'two'] // the window's and the satellite's take nothing here
+	mut end := i64(0)
+	for p in pools.filter(it.name in off) {
+		assert off[p.name] == end && end % 64 == 0
+		end += bulk_bytes(p.nbuf, p.bufsz)
+		end += (64 - end % 64) % 64
+	}
+	assert end == bytes
+	assert bulk_build_flag(pools, pm, '') == ' -d bulk_bytes=${bytes}'
+	// each image counts its own from 0
+	sat, sat_bytes := bulk_offsets(pools, pm, 'cool')
+	assert sat == {
+		'sat': i64(0)
+	}
+	assert bulk_build_flag(pools, pm, 'cool') == ' -d bulk_bytes=${sat_bytes}'
+	// the largest pools the schema takes are counted, not wrapped
+	_, large := bulk_offsets([pool('a', 'hot', 'hot_t', 1024, 1048576),
+		pool('b', 'hot', 'hot_t', 1024, 1048576)],
+		pm, '')
+	assert large > i64(2) * 1024 * 1048576
+}
+
+// the two sizes loom2v holds a node's pools to are the ones the platform has
+fn test_the_arenas_are_the_sizes_loom2v_counts_on() {
+	host := os.read_file(os.join_path(@VMODROOT, 'osal/osal_native.c')) or { panic(err) }
+	assert host.contains('#define BULK_ARENA_BYTES (${bulk_host_bytes / 1048576}u * 1024u * 1024u)\n')
+	bare := os.read_file(os.join_path(@VMODROOT, 'comm/bulk/store_d_freestanding.v')) or {
+		panic(err)
+	}
+	assert bare.contains('$' + "d('bulk_bytes', ${bulk_bare_bytes})")
+}
+
+// the host's arena has a fixed size, so a node past it is refused rather than run outside it
+fn test_a_host_node_past_the_arena_is_refused() {
+	tmp := os.join_path(os.temp_dir(), 'bulk_gen_host_${os.getpid()}')
+	defer {
+		os.rmdir_all(tmp) or {}
+	}
+	os.mkdir_all(tmp) or { panic(err) }
+	ex := os.join_path(@VMODROOT, 'examples', 'blocks')
+	src := os.read_file(os.join_path(ex, 'ecu.toml')) or { panic(err) }
+	size := 'bufsz    = 1024'
+	assert src.contains(size)
+	bin := sysmodel.tool_binary('loom2v') or { panic(err) }
+	out := ['sig.v', 'ports.v', 'gen.v', 'manifest.csv'].map(os.join_path(tmp, it))
+	for nbuf, fits in {
+		15: true
+		16: false // sixteen of a megabyte, and their header
+	} {
+		ecu := os.join_path(tmp, 'ecu.toml')
+		os.write_file(ecu, src.replace_once(size, 'bufsz    = 1048576').replace_once('nbuf     = 4',
+			'nbuf     = ${nbuf}')) or { panic(err) }
+		r := os.exec([bin, ecu, os.join_path(ex, 'bus.dbc'), out[0], out[1], out[2], out[3]])
+		assert (r.exit_code == 0) == fits, r.output
+		assert fits || r.output.contains('the [[bulk]] pools need '), r.output
+	}
 }

@@ -29,7 +29,12 @@ CMSIS      = -I$(BOARD_HAL_NXP)/header -I$(BOARD_HAL_NXP)/include \
 # TRACE_CLOCK_*: the trace recorder's clock (boards/common/trace_hooks.c) is STM_0's count
 # (0x40274004, [HAL] S32K358_STM.h:77, :92) at board.c's STM_MHZ, not the DWT cycle counter: J-Link
 # clears DEMCR when a session ends, which stops the DWT until the next reset (docs/s32k358.md).
-BOARD_DEFS = -DS32K358 -DTRACE_CPU_MHZ=240 -DSYSTEM_CLOCK=240000000 -DBOARD_RESET_ENTRY=board_reset_entry \
+#
+# MCU_EXCLUSIVES: NXP's manual says the S32K3 does not support LDREX/STREX (RM Rev 12 §17.1.1), so the
+# IOC's exchange masks interrupts instead (boards/common/mcu_features.h), and
+# scripts/check_exclusives.sh refuses an image that holds one.
+MCU_EXCLUSIVES := 0
+BOARD_DEFS = -DS32K358 -DMCU_EXCLUSIVES=$(MCU_EXCLUSIVES) -DTRACE_CPU_MHZ=240 -DSYSTEM_CLOCK=240000000 -DBOARD_RESET_ENTRY=board_reset_entry \
              -DTRACE_CLOCK_ADDR=0x40274004u -DTRACE_CLOCK_MHZ=16u
 
 # FlexCAN0's timing off its 40 MHz protocol-engine clock (AIPS_PLAT_CLK / 3, board.c, which holds

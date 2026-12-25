@@ -77,9 +77,11 @@ self-resets, and the next cycle takes the virgin happy path. Peripheral-state le
 into the app is eliminated by construction, not managed by a deinit checklist.
 
 **App → boot** is the request cell above (as built: "App → boot, as built" below); **information forward** is its sibling: a
-`boot_info` no-init cell (boot reason — normal / freshly-flashed / was-invalid,
-bootloader version) written by boot before the jump, exposed by the app over a
-DID/shell command without re-deriving anything. Both cells live in one board-owned
+`boot_info` no-init cell, written by boot before the jump: the boot reason — normal, or
+programmed on the first start after a download. That start comes one reset after the session, so
+the boot manager leaves word of the download in the cell before it resets and its next run turns
+it into the reason; any later reset reads normal again (`boards/common/bootcell.h`). No generated
+code reads the cell yet: an application can expose it over a DID or a shell command. Both cells live in one board-owned
 header (the `xcore.h` pattern) and are bound in `[boot]` so generator, app, and boot
 manager cannot disagree on the addresses.
 

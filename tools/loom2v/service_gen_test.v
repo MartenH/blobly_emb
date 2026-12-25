@@ -51,9 +51,9 @@ fn sg_generate_with(name string, edits map[string]string, extra string) (int, st
 	os.mkdir_all(tmp) or { panic(err) }
 	mut src := os.read_file(os.join_path(sg_fixture, 'ecu.toml')) or { panic(err) }
 	for from, to in {
-		'  name     = "ctrl_slow"\n  priority = 13\n':                                                                  '  name     = "ctrl_slow"\n  priority = 13\n\n  [[partition.thread]]\n  name     = "pack"\n  priority = 20\n'
-		'[[signal]]\nname = "Command"\nfields = { code = "u32" }\nfrom = "can0"\nto   = "app"\ntransport = "double"\n': ''
-		'["Command", "LoadCmd"]':                                                                                       '["PackState", "LoadCmd"]'
+		'  name     = "ctrl_slow"\n  priority = 13\n':                                            '  name     = "ctrl_slow"\n  priority = 13\n\n  [[partition.thread]]\n  name     = "pack"\n  priority = 20\n'
+		'[[signal]]\nname = "Command"\nfields = { code = "u32" }\nfrom = "can0"\nto   = "app"\n': ''
+		'["Command", "LoadCmd"]':                                                                 '["PackState", "LoadCmd"]'
 	} {
 		assert src.contains(from), from
 		src = src.replace_once(from, to)
@@ -80,8 +80,8 @@ fn test_a_threadx_node_runs_a_service() {
 	assert code == 0, output
 	assert ports.contains('\tcommand_new bool'), ports
 	// the received event wakes it, and it takes one per run
-	assert glue.contains('evq.push(&g_evq_command[0], 8, u32(sizeof(sig.Command)), &command)\n\t\t\t\t\tC.service_wake(0)')
-	assert glue.contains('inp.command_new = evq.pop(&g_evq_command[0]')
+	assert glue.contains('evq.push(evq_off_command, 8, u32(sizeof(sig.Command)), &command)\n\t\t\t\t\tC.service_wake(0)')
+	assert glue.contains('inp.command_new = evq.pop(evq_off_command')
 	// its signal reaches an FB on another thread through a cell with one writer and one reader
 	assert glue.contains('C.iocb_pub(0, &outp.pack_state)')
 	assert glue.contains('C.iocb_get(0, &inp.pack_state)')
@@ -90,7 +90,7 @@ fn test_a_threadx_node_runs_a_service() {
 	run := sg_body(glue, 'run_pack')
 	assert run.contains('sched.every(0, handler_app_packer_on_wake, st)')
 	// the queue decides, not the wake: one left over from an event already taken runs nothing
-	assert run.contains('for !evq.pending(&g_evq_command[0]) {\n\t\t\twaited := C.board_now_us() - wait0\n\t\t\tif waited >= 50000 {')
+	assert run.contains('for !evq.pending(evq_off_command) {\n\t\t\twaited := C.board_now_us() - wait0\n\t\t\tif waited >= 50000 {')
 	// asleep, it still publishes its load, so that falls
 	idle := run.all_after('C.service_wait(0, if left > 100000 { u32(100) }')
 	assert idle.contains('sched.account(0, C.board_now_us())') && idle.contains('C.load_pub_slot(3, ')
@@ -259,7 +259,7 @@ fn test_two_services_pass_blocks() {
 	assert tx.contains('bulk.init(bulk_log_ptr(), u32(2), u32(512))\n\tst.pools_packer.log.attach(bulk_log_ptr(), u32(512), bulk_wake, 1)')
 	assert rx.contains('st.pools_sender.log.attach(bulk_log_ptr(), bulk_wake, 0)') && !rx.contains('bulk.init')
 	// a buffer that moved is a reason to run, beside the queue, and wakes the other side
-	assert tx.contains('for !evq.pending(&g_evq_command[0]) && !st.pools_packer.log.pending() {'), tx
+	assert tx.contains('for !evq.pending(evq_off_command) && !st.pools_packer.log.pending() {'), tx
 	assert rx.contains('for !st.pools_sender.log.pending() {'), rx
 	assert glue.contains('fn bulk_wake(id int) {\n\tC.service_wake(id)\n}')
 	// no function moves a buffer past the service that holds the end

@@ -209,6 +209,9 @@ fn boot_fn(glue string) string {
 // persisted signals at every quiet point (the ECUReset included, after the latest reports and
 // their snapshots), its blocks in the prune keep-set, a node without NM erasing at boot — and the
 // journal's storage and flash driver linked by the generator, never named in a Makefile.
+// @verifies REQ-NVM-006 REQ-NVM-014
+// (the NM node below: the flush at both sleep edges, and after a write made in bus sleep, ending in
+// the marker; what the marker means at the next mount is nvm/journal_test.v's test_clean_is_honest)
 fn test_the_fault_memory_is_persisted_in_the_journal() {
 	no_nm := fn (src string) string {
 		at := src.index('[nm]') or { panic('no [nm]') }

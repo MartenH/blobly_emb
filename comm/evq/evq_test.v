@@ -13,9 +13,9 @@ mut:
 
 const cap = u32(3)
 const size = u32(sizeof(Item))
-const q_words = 4 + 3 * (1 + 3) // EVQ_WORDS(3, 12)
 
-// The consumer's side of a test queue
+// Each test has a queue of its own in the host's arena, which starts zeroed: EVQ_WORDS(3, 12) = 16
+// words, EVQ_WORDS(5, 12) = 24. The consumer's side of one:
 struct Reader {
 mut:
 	seen u32
@@ -23,7 +23,7 @@ mut:
 	item Item
 }
 
-fn put(q &u32, n u32) bool {
+fn put(q u32, n u32) bool {
 	it := Item{
 		n:   n
 		tag: u8(n)
@@ -32,15 +32,14 @@ fn put(q &u32, n u32) bool {
 	return push(q, cap, size, &it)
 }
 
-fn (mut r Reader) take(q &u32) bool {
+fn (mut r Reader) take(q u32) bool {
 	r.lost = 0
 	return pop(q, cap, size, &r.item, &r.seen, &r.lost)
 }
 
 // Every event arrives once, oldest first, through many turns of the ring (cap is no power of two).
 fn test_fifo_over_many_wraps() {
-	mem := [q_words]u32{}
-	q := unsafe { &mem[0] }
+	q := u32(0)
 	mut r := Reader{}
 	assert !pending(q)
 	assert !r.take(q)
@@ -66,8 +65,7 @@ fn test_fifo_over_many_wraps() {
 // A full queue keeps what it holds and refuses the new event; the loss is reported with the first
 // event queued after it, not with the older ones still waiting.
 fn test_overflow_drops_the_newest_and_places_the_loss() {
-	mem := [q_words]u32{}
-	q := unsafe { &mem[0] }
+	q := u32(32)
 	mut r := Reader{}
 	for n in u32(0) .. 3 {
 		assert put(q, n)
@@ -86,8 +84,7 @@ fn test_overflow_drops_the_newest_and_places_the_loss() {
 
 // Events the sender had no room to stage at all are counted the same way.
 fn test_drop_is_seen_by_the_consumer() {
-	mem := [q_words]u32{}
-	q := unsafe { &mem[0] }
+	q := u32(64)
 	mut r := Reader{}
 	assert put(q, 1)
 	drop(q, 7)
@@ -98,9 +95,10 @@ fn test_drop_is_seen_by_the_consumer() {
 
 // The loss counter wraps; the consumer reads a difference, so the wrap is invisible to it.
 fn test_loss_counter_wrap() {
-	mut mem := [q_words]u32{}
-	mem[1] = 0xFFFF_FFFF
-	q := unsafe { &mem[0] }
+	q := u32(96)
+	unsafe {
+		at(q)[1] = 0xFFFF_FFFF
+	}
 	mut r := Reader{
 		seen: 0xFFFF_FFFF
 	}
@@ -113,13 +111,7 @@ fn test_loss_counter_wrap() {
 const race_cap = u32(5)
 const race_total = u32(200_000)
 
-struct Race {
-mut:
-	mem [24]u32 // EVQ_WORDS(5, 12) = 4 + 5 * 4
-}
-
-fn producer(mut s Race) {
-	q := &s.mem[0]
+fn producer(q u32) {
 	for n in u32(1) .. race_total + 1 {
 		it := Item{
 			n:   n
@@ -141,12 +133,24 @@ fn producer(mut s Race) {
 	}
 }
 
+// Two queues side by side in the arena: filling one leaves the other as it was.
+fn test_queues_do_not_touch_each_other() {
+	a, b := u32(160), u32(160 + 16) // EVQ_WORDS(3, 12) is exactly 16
+	mut r := Reader{}
+	for n in u32(0) .. 4 {
+		put(a, n)
+	}
+	assert !pending(b) && lost(b) == 0 && peak(b) == 0
+	assert put(b, 9)
+	assert r.take(b) && r.item.n == 9 && r.lost == 0
+	assert lost(a) == 1 && peak(a) == cap
+}
+
 // Two threads at full rate: no item is torn, none is repeated or out of order, and every one that
 // is missing was counted, exactly where it is missing.
 fn test_two_threads_account_for_every_event() {
-	mut s := &Race{}
-	t := spawn producer(mut s)
-	q := &s.mem[0]
+	q := u32(128)
+	t := spawn producer(q)
 	mut item := Item{}
 	mut seen := u32(0)
 	mut gone := u32(0)

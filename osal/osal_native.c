@@ -114,10 +114,19 @@ typedef struct __attribute__((aligned(CACHELINE))) {
 /* All cross-core IOC state in one block. For AMP this is placed in a shared
  * region (mmap MAP_SHARED) before fork, so every per-core process shares it —
  * the host-Linux equivalent of the target's shared SRAM. */
+/* The event queues' arena (comm/evq over boards/common/evq.h). loom2v lays the node's queues out in
+ * it, 16 words apart at least, and refuses a node that needs more (evq_host_words there). */
+#define EVQ_ARENA_WORDS 65536
+/* The buffer pools' arena (comm/bulk over boards/common/bulk.h), laid out by loom2v too, each pool on
+ * a cache line of its own (bulk_host_bytes there). A page no pool uses is never touched. */
+#define BULK_ARENA_BYTES (16u * 1024u * 1024u)
+
 typedef struct {
 	ioc_slot_t         ioc[IOC_SLOTS];
 	db_slot_t          db[DB_SLOTS];
 	db2_slot_t         db2[DB2_SLOTS];
+	unsigned           evq[EVQ_ARENA_WORDS] __attribute__((aligned(CACHELINE)));
+	unsigned char      bulk[BULK_ARENA_BYTES] __attribute__((aligned(CACHELINE)));
 	unsigned long long scratch[16]; /* small shared scratch (bench results, etc.) */
 } ioc_shared_t;
 
@@ -170,12 +179,16 @@ void blob_ioc_shared_init(void) {
 	void *p = mmap(NULL, sizeof(ioc_shared_t), PROT_READ | PROT_WRITE,
 	               MAP_SHARED | MAP_ANONYMOUS, -1, 0);
 	if (p == MAP_FAILED) return;
-	memset(p, 0, sizeof(ioc_shared_t));
+	/* zero already, as an anonymous mapping is: no memset, which would touch every page of it */
 	g_shared = (ioc_shared_t *)p;
 	init_db_indices(g_shared);
 }
 
 void *blob_shared_scratch(void) { return (void *)g_shared->scratch; }
+
+unsigned *blob_evq_at(unsigned off) { return &g_shared->evq[off]; }
+
+void *blob_bulk_at(unsigned off) { return &g_shared->bulk[off]; }
 
 /* blob_start_core: AMP core bring-up. fork() a process per core, pin it, and run
  * the entry there. Real OS-level parallelism (one process per physical CPU),

@@ -82,7 +82,7 @@ fn service_take_lines(m Model, name string) []string {
 	si := m.sig_of[name] or { return []string{} }
 	f := snake(name)
 	return [
-		'\tinp.${f}_new = evq.pop(&${queue_global(name)}[0], ${si.queue}, u32(sizeof(sig.${name})), &inp.${f}, &st.evq_seen_${f}, &inp.${f}_lost)',
+		'\tinp.${f}_new = evq.pop(${queue_off_name(name)}, ${si.queue}, u32(sizeof(sig.${name})), &inp.${f}, &st.evq_seen_${f}, &inp.${f}_lost)',
 	]
 }
 
@@ -98,7 +98,7 @@ const service_nap_ms = 100
 fn service_wait_lines(m Model, s ServiceCfg, slot int) []string {
 	id := service_idx(m, s.name)
 	now := if m.target.on { 'C.board_now_us()' } else { 'osal.now_us()' }
-	mut news := s.queues.map('!evq.pending(&${queue_global(it)}[0])')
+	mut news := s.queues.map('!evq.pending(${queue_off_name(it)})')
 	news << service_pools(m, s.name).map('!st.pools_${snake(s.name)}.${snake(it.name)}.pending()')
 	cond := news.join(' && ')
 	mut g := ['\t\twait0 := ${now}', if cond == '' { '\t\tfor {' } else { '\t\tfor ${cond} {' },

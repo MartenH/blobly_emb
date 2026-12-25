@@ -10,15 +10,15 @@ pub mut:
 }
 pub struct ReporterOut {
 pub mut:
-	// signal "JobsDone" — ch, transport double, front -> can0
+	// signal "JobsDone" — ch, transport triple, front -> can0
 	jobs_done sig.JobsDone
-	// signal "Digest" — ch, transport double, front -> can0
+	// signal "Digest" — ch, transport triple, front -> can0
 	digest sig.Digest
-	// signal "IdleWakes" — ch, transport double, front -> can0
+	// signal "IdleWakes" — ch, transport triple, front -> can0
 	idle_wakes sig.IdleWakes
-	// signal "JobsLost" — ch, transport double, front -> can0
+	// signal "JobsLost" — ch, transport triple, front -> can0
 	jobs_lost sig.JobsLost
-	// signal "Beat" — ch, transport double, front -> can0
+	// signal "Beat" — ch, transport triple, front -> can0
 	beat sig.Beat
 }
 

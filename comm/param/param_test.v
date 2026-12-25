@@ -303,6 +303,7 @@ fn test_an_uncoded_ecu_runs_its_defaults() {
 	assert r.puts == 0
 }
 
+// @verifies REQ-NVM-008
 fn test_a_coded_value_is_gated_durable_and_applied_at_the_next_dispatch() {
 	mut r := new_rig()
 	// the DID's own gates first: default session, then no unlock

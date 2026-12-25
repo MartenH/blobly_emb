@@ -14,6 +14,6 @@ pub mut:
 	fan_duty sig.FanDuty
 	// signal "LedHi" — ch, transport triple, app -> io
 	led_hi sig.LedHi
-	// signal "PotLevel" — ch, transport double, app -> can0
+	// signal "PotLevel" — ch, transport triple, app -> can0
 	pot_level sig.PotLevel
 }

@@ -13,15 +13,15 @@ pub mut:
 }
 pub struct ReporterOut {
 pub mut:
-	// signal "BlocksSent" — ch, transport double, front -> can0
+	// signal "BlocksSent" — ch, transport triple, front -> can0
 	blocks_sent sig.BlocksSent
-	// signal "BlocksGood" — ch, transport double, front -> can0
+	// signal "BlocksGood" — ch, transport triple, front -> can0
 	blocks_good sig.BlocksGood
-	// signal "BlocksBad" — ch, transport double, front -> can0
+	// signal "BlocksBad" — ch, transport triple, front -> can0
 	blocks_bad sig.BlocksBad
-	// signal "PoolEmpty" — ch, transport double, front -> can0
+	// signal "PoolEmpty" — ch, transport triple, front -> can0
 	pool_empty sig.PoolEmpty
-	// signal "Beat" — ch, transport double, front -> can0
+	// signal "Beat" — ch, transport triple, front -> can0
 	beat sig.Beat
 }
 

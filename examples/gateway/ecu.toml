@@ -33,14 +33,12 @@ name = "VehicleSpeed"
 fields = { kph = "u16", status = "RxStatus" }
 from = "can0"        # EXTERNAL: in on can0
 to   = "mon"
-transport = "double"
 
 [[signal]]
 name = "WarnLamp"
 fields = { on = "bool" }
 from = "mon"
 to   = "can1"        # EXTERNAL: out on can1
-transport = "double"
 
 [[frame]]
 name = "Powertrain"

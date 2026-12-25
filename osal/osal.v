@@ -37,6 +37,8 @@ fn C.blob_ioc_acq(int, &u8, u8) int
 fn C.blob_ioc_acq_fresh(int, &u8, u8) int
 fn C.blob_ioc_pub2(int, &u8, u8)
 fn C.blob_ioc_acq2(int, &u8, u8) int
+fn C.blob_evq_at(u32) &u32
+fn C.blob_bulk_at(u32) voidptr
 
 const clock_monotonic = 1 // Linux CLOCK_MONOTONIC
 
@@ -136,7 +138,8 @@ pub fn scratch_get(slot int) u64 {
 	return unsafe { p[slot] }
 }
 
-// --- IOC: the only memory shared between partitions (last-is-best mailbox) ---
+// --- IOC: the only memory shared between partitions (last-is-best mailboxes, and the event
+// queues' arena) ---
 
 // ioc_write publishes a value to a channel. Only the owning partition writes it — the
 // generator's rule; no MPU guards the region (none is configured on any target).
@@ -177,4 +180,16 @@ pub fn ioc_publish2(idx int, src voidptr, len u8) {
 
 pub fn ioc_acquire2(idx int, dst voidptr, max_len u8) bool {
 	return C.blob_ioc_acq2(idx, unsafe { &u8(dst) }, max_len) != 0
+}
+
+// evq_at is where the event queue at word `off` of the shared region starts; comm/evq is its one
+// caller, and the ring in it is boards/common/evq.h.
+pub fn evq_at(off u32) &u32 {
+	return C.blob_evq_at(off)
+}
+
+// bulk_at is where the buffer pool at byte `off` of the shared region starts; comm/bulk is its one
+// caller, and the pool in it is boards/common/bulk.h.
+pub fn bulk_at(off u32) voidptr {
+	return C.blob_bulk_at(off)
 }

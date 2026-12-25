@@ -6,8 +6,10 @@
 > Before designing an endpoint, this page surveys what other systems converged on. Status: the **portable core is built** —
 > `boards/common/bulk.h` (pool + SPSC rings + fallible loan/publish/take/release,
 > REQ-BULK-001..003) with host proof cross-thread and cross-process (`tools/bulk`,
-> fork + `MAP_SHARED`). The board seams (doorbell, cache hooks), the config surface and
-> silicon validation are still design, not code.
+> fork + `MAP_SHARED`). A **cross-core pool is generated** from `[[bulk]]` on a ThreadX target
+> (its placement in the shared window and the calls of each image) and ran on the H755
+> with its HSEM doorbell; both ends are platform C. An endpoint an FB or a bus link owns, and a
+> pool between partitions of one core, are still design, not code.
 > Companion: [um/move-data.md](um/move-data.md) (what exists today and its limits).
 
 ## The short answer

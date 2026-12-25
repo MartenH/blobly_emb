@@ -12,9 +12,8 @@ import comm.com
 import comm.bulk // the pool API over boards/common/bulk.h
 import comm.evq // the event queues, over boards/common/evq.h
 
-// events of "Order": 8 waiting at most (boards/common/evq.h: head, lost, peak, tail, slots)
-@[export: 'g_evq_order']
-__global g_evq_order [20]u32
+// events of "Order": 8 waiting at most, at this word of the platform's arena (comm/evq)
+const evq_off_order = u32(0)
 
 struct Partition_front_state {
 mut:
@@ -28,11 +27,11 @@ fn handler_front_reporter_on_10ms(ctx voidptr) {
 	osal.ioc_acquire(check_state_ch, &inp.check_state, u8(sizeof(inp.check_state)))
 	mut outp := ports.ReporterOut{}
 	st.reporter.on_10ms(inp, mut outp)
-	osal.ioc_publish2(blocks_sent_ch, &outp.blocks_sent, u8(sizeof(outp.blocks_sent)))
-	osal.ioc_publish2(blocks_good_ch, &outp.blocks_good, u8(sizeof(outp.blocks_good)))
-	osal.ioc_publish2(blocks_bad_ch, &outp.blocks_bad, u8(sizeof(outp.blocks_bad)))
-	osal.ioc_publish2(pool_empty_ch, &outp.pool_empty, u8(sizeof(outp.pool_empty)))
-	osal.ioc_publish2(beat_ch, &outp.beat, u8(sizeof(outp.beat)))
+	osal.ioc_publish(blocks_sent_ch, &outp.blocks_sent, u8(sizeof(outp.blocks_sent)))
+	osal.ioc_publish(blocks_good_ch, &outp.blocks_good, u8(sizeof(outp.blocks_good)))
+	osal.ioc_publish(blocks_bad_ch, &outp.blocks_bad, u8(sizeof(outp.blocks_bad)))
+	osal.ioc_publish(pool_empty_ch, &outp.pool_empty, u8(sizeof(outp.pool_empty)))
+	osal.ioc_publish(beat_ch, &outp.beat, u8(sizeof(outp.beat)))
 }
 
 __global (
@@ -64,7 +63,7 @@ mut:
 fn handler_pack_packer_on_wake(ctx voidptr) {
 	mut st := unsafe { &Partition_pack_state(ctx) }
 	mut inp := ports.PackerIn{}
-	inp.order_new = evq.pop(&g_evq_order[0], 8, u32(sizeof(sig.Order)), &inp.order, &st.evq_seen_order, &inp.order_lost)
+	inp.order_new = evq.pop(evq_off_order, 8, u32(sizeof(sig.Order)), &inp.order, &st.evq_seen_order, &inp.order_lost)
 	mut outp := ports.PackerOut{}
 	st.pools_packer.log.begin()
 	st.packer.on_wake(inp, mut outp, mut st.pools_packer)
@@ -89,7 +88,7 @@ pub fn partition_pack(core i32, _ voidptr) {
 		loom_t1 := osal.now_us()
 		sched.account(loom_t1 - loom_t0, loom_t1) // per-core load
 		wait0 := osal.now_us()
-		for !evq.pending(&g_evq_order[0]) && !st.pools_packer.log.pending() {
+		for !evq.pending(evq_off_order) && !st.pools_packer.log.pending() {
 			waited := osal.now_us() - wait0
 			if waited >= 5000000 {
 				break
@@ -158,7 +157,7 @@ fn io_can0_10ms(ctx voidptr) {
 		if rx.id == order_frame_id && rx.len == order_frame_dlc && rx.ext == false {
 			mut order := sig.Order{}
 			order.blocks = u16(order_frame_order_phys(rx.data))
-			evq.push(&g_evq_order[0], 8, u32(sizeof(sig.Order)), &order)
+			evq.push(evq_off_order, 8, u32(sizeof(sig.Order)), &order)
 			osal.service_wake(0) // the service that takes it
 		}
 	}
@@ -178,35 +177,35 @@ fn io_can0_10ms(ctx voidptr) {
 	mut tx_progress_any := false
 	mut tx_progress_sat := u32(0) // values com.encode_raw saturated
 	mut blocks_sent := sig.BlocksSent{}
-	if osal.ioc_acquire2(blocks_sent_ch, &blocks_sent, u8(sizeof(blocks_sent))) {
+	if osal.ioc_acquire(blocks_sent_ch, &blocks_sent, u8(sizeof(blocks_sent))) {
 		if progress_blocks_sent_set(mut tx_progress.data, f64(blocks_sent.count)) {
 			tx_progress_sat++
 		}
 		tx_progress_any = true
 	}
 	mut blocks_good := sig.BlocksGood{}
-	if osal.ioc_acquire2(blocks_good_ch, &blocks_good, u8(sizeof(blocks_good))) {
+	if osal.ioc_acquire(blocks_good_ch, &blocks_good, u8(sizeof(blocks_good))) {
 		if progress_blocks_good_set(mut tx_progress.data, f64(blocks_good.count)) {
 			tx_progress_sat++
 		}
 		tx_progress_any = true
 	}
 	mut blocks_bad := sig.BlocksBad{}
-	if osal.ioc_acquire2(blocks_bad_ch, &blocks_bad, u8(sizeof(blocks_bad))) {
+	if osal.ioc_acquire(blocks_bad_ch, &blocks_bad, u8(sizeof(blocks_bad))) {
 		if progress_blocks_bad_set(mut tx_progress.data, f64(blocks_bad.count)) {
 			tx_progress_sat++
 		}
 		tx_progress_any = true
 	}
 	mut pool_empty := sig.PoolEmpty{}
-	if osal.ioc_acquire2(pool_empty_ch, &pool_empty, u8(sizeof(pool_empty))) {
+	if osal.ioc_acquire(pool_empty_ch, &pool_empty, u8(sizeof(pool_empty))) {
 		if progress_pool_empty_set(mut tx_progress.data, f64(pool_empty.count)) {
 			tx_progress_sat++
 		}
 		tx_progress_any = true
 	}
 	mut beat := sig.Beat{}
-	if osal.ioc_acquire2(beat_ch, &beat, u8(sizeof(beat))) {
+	if osal.ioc_acquire(beat_ch, &beat, u8(sizeof(beat))) {
 		if progress_beat_set(mut tx_progress.data, f64(beat.count)) {
 			tx_progress_sat++
 		}
@@ -265,12 +264,8 @@ fn bulk_wake(id int) {
 
 // --- Bulk Transport Pools (docs/bulk-transport.md) ---
 
-// --- Bulk pool: log (4 x 1024 B; log_pack -> log_check; local arena) ---
-@[aligned: 32]
-__global (
-	g_bulk_log_arena [4256]u8
-)
+// --- Bulk pool: log (4 x 1024 B; log_pack -> log_check; the platform's arena) ---
 fn bulk_log_ptr() &C.bulk_t {
-	return unsafe { &C.bulk_t(&g_bulk_log_arena[0]) }
+	return bulk.at(0) // 4256 bytes of comm/bulk
 }
 

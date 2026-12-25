@@ -235,8 +235,7 @@ fn ecu_schema() Schema {
 			sub('fields', .str_map, '').required().doc("field name -> type, the signal's struct; a received signal may add `status = \"RxStatus\"`, and one from an E2E frame needs it and `lost = \"u16\"` or `\"u32\"` (the bridge fills both)"),
 			k('from', .str).doc('the producer: a partition, thread, bus or "io"; left out, the partition of the fb that writes it (REQ-INV-007)'),
 			k('to', .str).doc('the consumer: a partition, thread, bus or "io"; left out, the partition of an fb that reads it (REQ-INV-007)'),
-			k('transport', .str).d('"double"').one_of(['double', 'triple', 'seqlock', 'dma', 'hw_sem',
-				'mailbox']).doc('the IOC buffer between partitions on host (derived for io signals); dma, hw_sem and mailbox have no backend and build as double. On target every cross-thread cell is the triple buffer, xioc across cores'),
+			k('transport', .str).d('"triple"').one_of(['double', 'triple', 'seqlock']).doc('the IOC buffer between partitions on host (derived for io signals; left out, a signal read on several host threads takes seqlock, since a triple buffer has one reader). No effect on a `[target]` node, and ecucheck says so there: every cross-thread cell is the triple buffer, xioc across cores'),
 			k('queue', .int).range(1, 64).doc('makes it an event: up to this many wait, in order, for the one handler that runs `on` it or the service that reads it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md)'),
 			k('persist', .str).one_of(['now', 'shutdown']).doc('keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md)'),
 			k('nvm_id', .int).d('0').range(0, 0xFFFE).doc('pins the NvM record id (0 = derived; only to resolve a reported collision)'),
@@ -291,7 +290,7 @@ fn ecu_schema() Schema {
 			k('frame', .str).doc('SIGNAL route: the destination DBC frame to re-encode into (required there)'),
 			k('id', .int).d('0').range(0, 0x1FFFFFFF).hex().doc('FRAME route: the id on the destination bus (0 = keep the source id)'),
 		]),
-		tbl('bulk', '[[bulk]]', 'A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same image = an arena of its own; different cores = the board\'s shared window. An end that names a [[service]]\'s thread is that service\'s (docs/service-threads.md); any other is platform code\'s.', [
+		tbl('bulk', '[[bulk]]', 'A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same image = a place in the platform\'s arena; different cores = the board\'s shared window. An end that names a [[service]]\'s thread is that service\'s (docs/service-threads.md); any other is platform code\'s.', [
 			req('name', .str).doc('identifier, unique'),
 			req('producer', .str).doc('who fills the buffers: the thread of a [[service]], else a partition (platform code)'),
 			req('consumer', .str).doc('who empties them, named the same way'),

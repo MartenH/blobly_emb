@@ -196,10 +196,16 @@ only one thread on ThreadX, so there is no room for a service beside them.
 
 | ends | memory | who may hold an end |
 |---|---|---|
-| same image, same partition | the image's own memory | a service or platform code, at either end |
+| same image, same partition | the platform's arena in that image | a service or platform code, at either end |
 | same image, two partitions | the same | a service at both ends |
 | two cores, ThreadX | the board's shared window | the owner's image: a service or platform code; the satellite's: platform code |
-| two cores, host simulation | the process's memory: its partitions are threads of one process | a service at both ends |
+| two cores, host simulation | the platform's arena: the partitions are threads of one process | a service at both ends |
+
+The platform's arena is `comm/bulk`'s, and the generated code of both partitions holds only a pool's
+place in it, as with a queue. On ThreadX it is `g_bulk`, sized to the image's pools
+(`-d bulk_bytes=N` in `gen/loom_build.mk`), so the linker says when the RAM does not hold them. On the
+host it is part of the shared IOC region, 16 MB, and a node that needs more is refused by the
+generator; so is a bare-metal one past 8 KB.
 
 The shared window keeps its bytes across a reset, so the owner marks its pools unusable before it
 releases the other core; a pool is used once its producer has set it up in this boot.

@@ -121,7 +121,8 @@ in [um/fb-programming-model.md](um/fb-programming-model.md); a running example i
 handler does see is unbroken up to the gap. The number dropped is stamped on the next event that
 gets in, and the handler reads it as `<signal>_lost` with that event. A loss is therefore known at
 its place in the sequence, and only once a later event arrives. The queue also keeps its deepest
-fill, for choosing the depth: `g_evq_<signal>` in the image is `head, lost, peak, tail`, then the slots.
+fill, for choosing the depth: on a target, `g_evq` in the image is every queue's storage, and the queue at
+word `evq_off_<signal>` (a constant in `gen/loom_gen.v`) is `head, lost, peak, tail`, then the slots.
 
 **When it runs.** On the next pass of the FB's thread: a pass is 1 ms on the host and
 `[target] tick_ms` on ThreadX, and nothing wakes the thread earlier. (The host's bus bridge
@@ -140,7 +141,9 @@ period would hand the handler no event, or several, which is a second way of rea
 together, one run has one event, and every handler still takes `(inp, mut out)`.
 
 **How it is built.** One ring per signal (`boards/common/evq.h`), in static memory sized by the
-declaration. One thread writes each field, with plain 32-bit loads and stores and barriers, so
+declaration. The memory is the platform's, as a latest-value cell's is: one arena behind `comm/evq`
+(on the host part of the shared IOC region in `osal/osal_native.c`), and each partition's generated
+code holds only the queue's place in it. One thread writes each field, with plain 32-bit loads and stores and barriers, so
 neither side waits for the other and the same code runs on every board and on the host. An FB's
 events are held in its `Out` port until the handler returns, then queued together, like every other
 output.
@@ -362,8 +365,9 @@ security_delay_ms = 1000      # 0x27 lockout delay (default 10000)
 The server starts in the **default session** and returns to it after `s3_ms` (default
 5 s) without a request; every session request relocks security (re-entering the active one
 included), and returning to default
-re-enables communication. An application server refuses the programming session — erase
-and download live in the bootloader, and the handoff into it is not built yet. `0x11` is
+re-enables communication. An application server has no programming session of its own — erase
+and download live in the bootloader. On a ThreadX node with `[boot]`, `0x10 02` hands over to it
+([bootloader.md](bootloader.md)); any other node refuses it. `0x11` is
 answered first and performed once the response has left (on the host that resets the
 *diagnostic* state; a ThreadX target's comm thread restarts the MCU once its controller has sent
 the answer, flushing the NvM journal first and keeping the 0x27 state across the restart). `0x28` —
@@ -646,12 +650,12 @@ bus-bridge partition; signals still cross to app partitions via the IOC.
    (unit-tested both directions). Reassembled requests go to the UDS server (§4)
    and responses are re-segmented. blobly_net's UDS
    client (`:raw`) asserts single- and multi-frame round-trips on the bus.
-4. **Diagnostics (UDS)** — the request/response half, on the **host**. `comm/uds`
+4. **Diagnostics (UDS)** — ✅ **done**, on the host and on a ThreadX target's comm thread. `comm/uds`
    table-driven server (sessions + S3, ISO NRC order, per-DID session/security gating,
    multi-DID reads, functional requests, 0x11, 0x27, 0x28) above each ISO-TP connection;
    `[[did]]` sources (constant / live signal / RAM). blobly_net's `uds` client asserts
-   all of it on vcan (`examples/overspeed/test/diag.lua`). Not yet: UDS on the target,
-   fault memory (0x19/0x14/0x85) — the rungs in [diagnostics.md](diagnostics.md).
+   all of it on vcan (`examples/overspeed/test/diag.lua`). The fault memory (0x19/0x14/0x85) and
+   what is still open are in [diagnostics.md](diagnostics.md).
 
 ## Testing
 

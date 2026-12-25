@@ -34,6 +34,7 @@ fn main() {
 	//     (from == to) route through a partition cell and get no channel. ---
 	sigs := doc.value('signal').array()
 	ends, _ := ecumodel.signal_endpoints(doc) // as written or derived from the FBs (REQ-INV-007)
+	transport_of := ecumodel.signal_transports(doc)
 	mut transports := []string{}
 	mut chcount := 0
 	mut chans := map[string]string{} // every channel const emitted -> what it is (claim_channel)
@@ -50,7 +51,8 @@ fn main() {
 		if ecumodel.queue_depth(m) > 0 {
 			continue // an event signal crosses in its queue (loom2v gen_queue.v)
 		}
-		tr := ecumodel.signal_transport(doc, m) // the runtime table must match loom2v's glue
+		// the runtime table must match loom2v's glue: one reading for both
+		tr := transport_of[name]
 		b << claim_channel(mut chans, '${snake(name)}_ch', 'signal "${name}"', chcount)
 		transports << transport_variant(tr)
 		chcount++
@@ -214,16 +216,15 @@ fn main() {
 	eprintln('cfg2v: ${chcount} IOC channels, ${parts.len} partitions -> ${args[2]}')
 }
 
-// transport_variant maps a config string to a Transport enum literal. dma, hw_sem and
-// mailbox have no backend and map to double, as loom2v's host calls do; on target the
-// ThreadX glue uses the triple buffer (boards/common/ioc.h) for every cross-thread cell on
-// one core, and xioc (boards/common/xioc.h) across cores.
+// transport_variant maps a config string to a Transport enum literal — the host's algorithm; on
+// target the ThreadX glue uses the triple buffer (boards/common/ioc.h) for every cross-thread
+// cell on one core, and xioc (boards/common/xioc.h) across cores.
 fn transport_variant(s string) string {
 	return match s {
 		'seqlock' { 'Transport.seqlock' }
 		'triple' { 'Transport.triple' }
-		'dma' { 'Transport.double' } // DMA fills a double buffer
-		else { 'Transport.double' } // double / hw_sem / mailbox -> double on host
+		'double' { 'Transport.double' }
+		else { panic('cfg2v: transport "${s}" has no backend') }
 	}
 }
 

@@ -45,6 +45,13 @@ int  blob_ioc_acq_fresh(int idx, unsigned char *dst, unsigned char max_len);
 void blob_ioc_pub2(int idx, const unsigned char *src, unsigned char len);
 int  blob_ioc_acq2(int idx, unsigned char *dst, unsigned char max_len);
 
+/* The event queues of the region: the words from `off` on. The ring in them (one writer per word)
+ * is boards/common/evq.h, reached through comm/evq. */
+unsigned *blob_evq_at(unsigned off);
+/* The buffer pools of the region: the bytes from `off` on. The pool in them is boards/common/bulk.h's,
+ * reached through comm/bulk. */
+void *blob_bulk_at(unsigned off);
+
 #ifdef BLOBLY_THREADX
 /* The ThreadX backend (osal_threadx.c): start a core's entry, and sleep through the scheduler. */
 int  blob_tx_start_core(int core_id, void (*entry)(int, void *), void *arg);

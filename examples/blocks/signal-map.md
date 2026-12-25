@@ -8,8 +8,8 @@ DO NOT EDIT — follow a signal here, or via the provenance comments in `sig/por
 | Order | blocks | can0 | OrderFrame.Order | 0x100 | 0|16 | — | can0→queue(8)→pack | (can0) | Packer |
 | PackState | — | pack | — | — | — | — | pack→IOC(triple)→front | Packer | Reporter |
 | CheckState | — | check | — | — | — | — | check→IOC(triple)→front | Checker | Reporter |
-| BlocksSent | — | can0 | Progress.BlocksSent | 0x110 | 0|16 | — | front→IOC(double)→can0 | Reporter | (can0) |
-| BlocksGood | — | can0 | Progress.BlocksGood | 0x110 | 16|16 | — | front→IOC(double)→can0 | Reporter | (can0) |
-| BlocksBad | — | can0 | Progress.BlocksBad | 0x110 | 32|8 | — | front→IOC(double)→can0 | Reporter | (can0) |
-| PoolEmpty | — | can0 | Progress.PoolEmpty | 0x110 | 40|8 | — | front→IOC(double)→can0 | Reporter | (can0) |
-| Beat | — | can0 | Progress.Beat | 0x110 | 48|16 | — | front→IOC(double)→can0 | Reporter | (can0) |
+| BlocksSent | — | can0 | Progress.BlocksSent | 0x110 | 0|16 | — | front→IOC(triple)→can0 | Reporter | (can0) |
+| BlocksGood | — | can0 | Progress.BlocksGood | 0x110 | 16|16 | — | front→IOC(triple)→can0 | Reporter | (can0) |
+| BlocksBad | — | can0 | Progress.BlocksBad | 0x110 | 32|8 | — | front→IOC(triple)→can0 | Reporter | (can0) |
+| PoolEmpty | — | can0 | Progress.PoolEmpty | 0x110 | 40|8 | — | front→IOC(triple)→can0 | Reporter | (can0) |
+| Beat | — | can0 | Progress.Beat | 0x110 | 48|16 | — | front→IOC(triple)→can0 | Reporter | (can0) |

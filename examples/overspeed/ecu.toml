@@ -51,14 +51,12 @@ name = "VehicleSpeed"
 fields = { kph = "u16", status = "RxStatus" }
 from = "can0"        # EXTERNAL: rx from the bus
 to   = "sense"
-transport = "double"
 
 [[signal]]
 name = "EngineSpeed"
 fields = { rpm = "u16", status = "RxStatus" }
 from = "can0"        # EXTERNAL: rx from the bus
 to   = "ctrl"
-transport = "double"
 
 [[signal]]
 name = "FilteredSpeed"
@@ -70,8 +68,7 @@ to   = "sense" # local (same core)
 name = "Overspeed"
 fields = { active = "bool" }
 from = "sense"
-to   = "ctrl"
-transport = "double" # across cores
+to   = "ctrl" # across cores
 
 [[signal]]
 name = "HighRev"
@@ -84,42 +81,36 @@ name = "WarnLamp"
 fields = { on = "bool" }
 from = "ctrl"
 to   = "can0"        # EXTERNAL: tx to the bus
-transport = "double"
 
 [[signal]]
 name = "IgnitionOn"
 fields = { on = "bool" }
 from = "can0"        # EXTERNAL: rx — the operation cycle, and EngineOverRev's enable condition
 to   = "ctrl"
-transport = "double"
 
 [[signal]]
 name = "BrakePressure"
 fields = { kpa = "u16", status = "RxStatus", lost = "u16" }
 from = "can0"        # EXTERNAL: rx, E2E-protected — the bridge owns status + lost
 to   = "ctrl"
-transport = "double"
 
 [[signal]]
 name = "BrakeRxStatus"
 fields = { code = "u8" }
 from = "ctrl"
 to   = "can0"        # EXTERNAL: tx — what BrakeMonitor sees of BrakePressure's status
-transport = "double"
 
 [[signal]]
 name = "BrakeLost"
 fields = { count = "u16" }
 from = "ctrl"
 to   = "can0"        # EXTERNAL: tx — BrakePressure's E2E lost-frame count
-transport = "double"
 
 [[signal]]
 name = "SecureStatus"
 fields = { level = "u8" }
 from = "ctrl"
 to   = "can0"        # EXTERNAL: tx, SecOC-authenticated
-transport = "double"
 
 # --- COM behaviour per frame (PDU) -------------------------------------------
 # How each external frame is driven on the wire. Optional; absent => tx cyclic

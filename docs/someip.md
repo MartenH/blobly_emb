@@ -15,7 +15,7 @@ declarations, a payload layout fixed at build time, same frame→module routing
 (docs/com-modules.md) — the only new things are a bus kind whose frames travel
 as UDP datagrams instead of CAN frames, and the standard 16-byte SOME/IP header
 in front of the payload so the wire is legible to commodity tooling (Wireshark
-dissects it, scapy generates it, blobly_net's planned `blobly/someip` speaks
+dissects it, scapy generates it, blobly_net's `blobly/someip` speaks
 it). SOME/IP is adopted as a **wire format, not a middleware**: no service
 discovery on the target, no dynamic types, no broker, no agent. Rejected
 alternatives: DDS/XRCE (discovery + QoS caches + an agent process — alloc-shaped

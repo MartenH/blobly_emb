@@ -20,16 +20,25 @@ it cannot corrupt another partition or the kernel.
 
 Two deliberate choices, enforced now on host, make the retrofit trivial:
 
-1. **Partition state lives on its core-thread's stack, never in shared globals.**
+1. **Partition state has one owner, and only that owner's generated code names it.**
    The generated `Partition_<name>_state` (app partitions) and `Bridge_<bus>_state`
-   (the COM bus bridge) are each a local in their generated `partition_<name>`
-   entry. On target, that becomes the partition's private MPU region. There is no
-   ambient global state to leak across domains.
+   (the COM bus bridge) are each one global, `g_st_<owner>` or `g_br_<bus>`, in zeroed
+   static memory rather than on a thread's stack (no stack depth to budget for, and no
+   allocation). An FB is handed its own part and cannot reach another's. For the MPU a
+   linker section per partition is still to come: today these globals lie side by side
+   in `.bss`.
 
 2. **Cross-partition data flows ONLY through IOC.** The IOC pool
    ([`osal/osal_native.c`](../osal/osal_native.c)) is the single shared region.
    Each channel is directional: the `from` partition gets RW, the `to` partition
-   gets RO. The Loom-level lint already forbids the App partition from importing a
+   gets RO. Three kinds of channel are written from both ends, each word by one side
+   only, and would need RW for both or one region per side: the triple buffer (the
+   reader swaps buffers with the writer), an event queue (the reader moves its
+   `tail`) and a `[[bulk]]` pool (the consumer moves its cursors and gives buffers back).
+   The queues' and pools' storage is part of the IOC pool, `evq` and `bulk` in it on the
+   host, and `g_evq` in `comm/evq` and `g_bulk` in `comm/bulk` on a target; a partition's
+   generated code holds an offset. A pool between two cores is in the board's shared
+   window instead. The Loom-level lint already forbids the App partition from importing a
    driver, mirroring the MPU rule that it has no peripheral access.
 
 ## Target MPU region map (per core)

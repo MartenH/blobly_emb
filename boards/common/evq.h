@@ -9,9 +9,9 @@
  * and only plain aligned 32-bit loads and stores plus barriers are used (the XIOC seams), so it
  * needs no exclusive access and is the same code on every MCU and on the host.
  *
- * A queue is `EVQ_WORDS(cap, size)` u32s of zeroed memory (bss): no init call, and therefore no
- * order between the two sides at boot. `cap` and `size` are the build's constants, the same at
- * every call. Layout:
+ * A queue is `EVQ_WORDS(cap, size)` u32s of zeroed memory (comm/evq's arena): no init call, and
+ * therefore no order between the two sides at boot. `cap` and `size` are the build's constants,
+ * the same at every call. Layout:
  *   word 0  head   producer: where the next item goes
  *   word 1  lost   producer: items dropped so far (wraps)
  *   word 2  peak   producer: the deepest the queue has been, for sizing it

@@ -149,6 +149,49 @@ fn emit_bulk_service_arm(bulk []BulkPoolCfg, part PartMap, image_part string, in
 	return out
 }
 
+// the arena's size where the node's pools do not set it: osal_native.c's BULK_ARENA_BYTES, and the
+// default of comm/bulk's store_d_freestanding.v, which a bare-metal Makefile gets (both pinned equal
+// by gen_bulk_test.v). A ThreadX image's is exactly what its pools need (bulk_build_flag).
+const bulk_host_bytes = 16 * 1024 * 1024
+const bulk_bare_bytes = 8192
+
+// bulk_offsets: where each pool of the image `image_part` ('' = owner) starts in the platform's arena
+// (comm/bulk), and how many bytes they take together. 64 apart, a cache line of the host, so that no
+// two pools share one. A cross-core pool is in the shared window and takes none.
+fn bulk_offsets(pools []BulkPoolCfg, part PartMap, image_part string) (map[string]i64, i64) {
+	mut off := map[string]i64{}
+	mut next := i64(0)
+	for p in pools {
+		if bulk_in_image(p, part, image_part) && !bulk_cross_core(p, part) {
+			off[p.name] = next
+			next += (i64(bulk_bytes(p.nbuf, p.bufsz)) + 63) / 64 * 64
+		}
+	}
+	return off, next
+}
+
+// validate_bulk_arena: the node's pools fit the storage its platform has for them. A ThreadX image's
+// arena is made to fit, and its linker says when the RAM does not.
+fn validate_bulk_arena(m Model) {
+	_, bytes := bulk_offsets(m.bulk, m.part, '')
+	room := if m.target.threadx {
+		return
+	} else if m.target.on {
+		bulk_bare_bytes
+	} else {
+		bulk_host_bytes
+	}
+	if bytes > room {
+		panic('loom2v: the [[bulk]] pools need ${bytes} bytes together, and this target holds ${room} — lower an `nbuf` or a `bufsz`')
+	}
+}
+
+// bulk_build_flag: the arena's size for the LOOM_VDEFS of an image's gen/loom_build.mk
+fn bulk_build_flag(pools []BulkPoolCfg, part PartMap, image_part string) string {
+	_, bytes := bulk_offsets(pools, part, image_part)
+	return if bytes > 0 { ' -d bulk_bytes=${bytes}' } else { '' }
+}
+
 // bulk_import: the import an image's bulk glue needs — none when it emits no pool
 fn bulk_import(pools []BulkPoolCfg, part PartMap, image_part string) []string {
 	if pools.any(bulk_in_image(it, part, image_part)) {
@@ -158,13 +201,13 @@ fn bulk_import(pools []BulkPoolCfg, part PartMap, image_part string) []string {
 }
 
 // emit_bulk_glue generates V declarations and wrapper functions for bulk pools. An INTRA-core
-// pool gets a per-image global arena; a CROSS-CORE pool (producer/consumer on different cores)
+// pool gets a place in the arena the platform owns (bulk_offsets), so no partition's code holds its memory; a CROSS-CORE pool (producer/consumer on different cores)
 // is placed at a fixed address in the H755 shared window (xcore.h XCORE_BULK_ADDR) so both images
 // address the SAME pool. Cross-core placement is deterministic (declaration order, 32 B-aligned)
 // and static-checked against XCORE_BULK_MAX, so the two images agree without exchanging state.
 //
 // image_part selects WHICH image this is emitting for: '' = the bus OWNER (emits pools whose
-// endpoints are its local partitions — intra-core globals for them plus the shared window pools
+// endpoints are its local partitions — intra-core ones in its arena, plus the shared window pools
 // it is an endpoint of); a satellite partition name = that SATELLITE image (emits the pools it
 // is an endpoint of, using the SAME globally-computed offsets so both images derive an identical
 // pointer for any shared pool).
@@ -194,6 +237,7 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 	if scoped.len == 0 {
 		return []string{}
 	}
+	local_off, _ := bulk_offsets(pools, part, image_part)
 	has_shared := scoped.any(it.name in xcore_off)
 	mut g := []string{}
 	g << ''
@@ -209,12 +253,11 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 	g << ''
 
 	for p in scoped {
-		bytes := bulk_bytes(p.nbuf, p.bufsz)
 		cross := p.name in xcore_off
 		place := if cross {
 			'shared window @ base+0x${xcore_off[p.name].hex()}'
 		} else {
-			'local arena'
+			'the platform\'s arena'
 		}
 		g << '// --- Bulk pool: ${p.name} (${p.nbuf} x ${p.bufsz} B; ${p.producer} -> ${p.consumer}; ${place}) ---'
 		if cross {
@@ -225,12 +268,8 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 			g << '\treturn &C.bulk_t(voidptr(C.xcore_bulk_base() + uint(${xcore_off[p.name]})))'
 			g << '}'
 		} else {
-			g << '@[aligned: 32]'
-			g << '__global ('
-			g << '\tg_bulk_${p.name}_arena [${bytes}]u8'
-			g << ')'
 			g << 'fn bulk_${p.name}_ptr() &C.bulk_t {'
-			g << '\treturn unsafe { &C.bulk_t(&g_bulk_${p.name}_arena[0]) }'
+			g << '\treturn bulk.at(${local_off[p.name]}) // ${bulk_bytes(p.nbuf, p.bufsz)} bytes of comm/bulk'
 			g << '}'
 		}
 		g << ''
