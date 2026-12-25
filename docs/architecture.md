@@ -130,7 +130,7 @@ tear-freedom:
 
 **Why cross-core is different.** The triple buffer is **not** cross-core safe on the H7
 fabric — its index exchange uses LDREX/STREX, which don't arbitrate across cores (162/200k torn
-reads measured). So a signal whose two endpoints sit on **different cores** rides **xioc** instead:
+reads measured), or on the S32K358 masks interrupts, which stops only its own core. So a signal whose two endpoints sit on **different cores** rides **xioc** instead:
 plain sequence-stamped stores; on a torn/not-yet-fresh stamp the reader **keeps its last-good
 value** (it does not spin). xioc slots live in the shared, uncached **xcore** region, not a per-core
 arena — that region, and everything else two cores share (bulk, trace, the boot handshakes), is the

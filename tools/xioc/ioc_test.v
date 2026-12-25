@@ -1,7 +1,7 @@
 module main
 
 // boards/common/ioc.h's triple buffer under a concurrent writer, on the host. The index exchange
-// is ioc_swap: masked on a Cortex-M (no load/store-exclusive instruction), the compiler's atomic
+// is ioc_swap: by the MCU's features on a Cortex-M (mcu_features.h), the compiler's atomic
 // exchange here, and this is the test of the protocol around it: a reader running beside a writer
 // only ever takes a complete value, only moves forward, and ends on the last one published.
 //
