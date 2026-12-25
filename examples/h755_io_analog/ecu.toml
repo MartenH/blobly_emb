@@ -69,7 +69,7 @@ from = "app"
 to   = "io"
 
 # PotLevel: the raw count onto the bus. The DBC carries it as a 32-bit unsigned
-# value at bit 0 — the target comm thread's lean codec only encodes trivial u32@0.
+# value at bit 0.
 [[signal]]
 name = "PotLevel"
 fields = { level = "u32" }

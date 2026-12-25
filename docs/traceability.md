@@ -86,12 +86,12 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-COM-003 | QM | test | verified | com_test.v (pass) |
 | REQ-COM-004 | QM | test | uncovered | — |
 | REQ-COM-005 | QM | test | verified | com_test.v (pass), rxmon_test.v (pass) |
-| REQ-COM-006 | QM | test | verified | com_test.v (pass) |
+| REQ-COM-006 | QM | test | verified | com_test.v (pass), gen_tx_test.v (pass) |
 | REQ-COM-007 | QM | test | uncovered | — |
 | REQ-COM-008 | QM | test | covered | rx_faults_zone_a.lua (pending), rx_target_test.v (pass), rxmon_test.v (pass), rxstatus.lua (pending) |
 | REQ-COM-009 | QM | test | verified | pass_model_test.v (pass), rxmon_test.v (pass) |
 | REQ-COM-010 | QM | test | verified | encode_test.v (pass), gen_test.v (pass), raw_range_test.v (pass), rx_target_test.v (pass), tx_saturation_test.v (pass) |
-| REQ-COM-011 | QM | test | verified | init_value_test.v (pass), pdu_init_test.v (pass) |
+| REQ-COM-011 | QM | test | verified | gen_tx_test.v (pass), init_value_test.v (pass), pdu_init_test.v (pass) |
 | REQ-COM-012 | QM | test | verified | rx_target_test.v (pass), rx_target_test.v (pass), tx_saturation_test.v (pass), tx_saturation_test.v (pass) |
 | REQ-DIAG-001 | QM | test | verified | diag_test.v (pass), uds-on-target-domain (approved), uds-on-target-sysnode (approved), uds-on-target-zone-a (approved), uds_test.v (pass) |
 | REQ-DIAG-018 | QM | test | verified | uds_test.v (pass) |
@@ -310,7 +310,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-PLACE-002 | QM | test | verified | xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
 | REQ-PLACE-003 | QM | test | verified | xcore_down_gen_test.v (pass) |
 | REQ-PLACE-004 | QM | test | verified | xcore_down_gen_test.v (pass) |
-| REQ-PLACE-005 | QM | test | verified | xcore_down_gen_test.v (pass), xcore_wide_test.v (pass) |
+| REQ-PLACE-005 | QM | test | verified | gen_tx_test.v (pass), xcore_down_gen_test.v (pass), xcore_wide_test.v (pass) |
 | REQ-PLACE-006 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass) |
 | REQ-PLACE-007 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
 | REQ-PLACE-008 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass) |

@@ -190,10 +190,8 @@ the owner-written window (`xcore.h` `XCORE_OW_*`, offsets in `xcore_gen.h`), 1..
 the lane model above. Nothing is configured; moving the reading FB between cores moves the
 channel.
 
-- **Writers.** The comm thread writes a received signal: a lean frame as one lane (the value
-  field), a checked frame (deadline, E2E, SecOC, `status`/`lost`, several read signals, a
-  non-trivial layout, a fault source) as every field including its `RxStatus`, on receipt and
-  on timeout. An owner FB's output is written by that FB's thread; a down channel has one
+- **Writers.** The comm thread writes a received signal as every field, its `RxStatus`
+  included, on receipt and, for a frame with a deadline, on timeout. An owner FB's output is written by that FB's thread; a down channel has one
   writer thread (SPSC). The owner allocates IOC / byte-IOC cells only for owner readers.
 - **Boot.** Before the satellite is released, the owner's `boot()` retracts its ack, takes a
   new retained odd nonce, initialises each down channel seeded from it, and commits

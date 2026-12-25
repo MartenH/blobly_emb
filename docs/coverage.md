@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 56 | 6 | 4226 | 92.3% | 94.9% |
+| 56 | 6 | 4229 | 92.3% | 94.9% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -23,7 +23,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | boot/target/serve_d_boot_doip.v | — | — | not built | not built |
 | boot/target/serve_notd_boot_doip.v | — | — | not built | not built |
 | comm/bulk/bulk.v | — | — | not built | not built |
-| comm/com/com.v | 20 | 20 | 100.0% | 100.0% |
+| comm/com/com.v | 23 | 23 | 100.0% | 100.0% |
 | comm/com/encode.v | 12 | 12 | 100.0% | 100.0% |
 | comm/com/endpoint.v | — | — | not built | not built |
 | comm/com/rxmon.v | 36 | 36 | 100.0% | 100.0% |

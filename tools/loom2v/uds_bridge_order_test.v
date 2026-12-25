@@ -42,10 +42,8 @@ fn test_the_generated_diagnostic_pass_runs_in_order() {
 		'if st.rxg.sample(st.conn_diag.server.rx_enabled(), true)',
 		'if st.rxg.settle()',
 		'diag_tx_ok :=',
-		'|| st.conn_diag.server.io_on(0) { // 0x2F', // (gen_ioctl.v)
-		'warn_lamp.on = st.conn_diag.server.io_published(0) != 0',
-		'lamp_frame_warn_lamp_set(mut tx_lamp_frame.data, if warn_lamp.on {',
-		'if tx_lamp_frame_any && diag_tx_ok',
+		'if diag_tx_ok {',
+		'tx_can0_lamp_frame(mut st, now)', // the 0x2F substitution is the frame's own (gen_tx.v)
 	]
 	mut at := -1
 	for step in steps {

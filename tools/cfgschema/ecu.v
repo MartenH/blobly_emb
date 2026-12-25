@@ -242,7 +242,7 @@ fn ecu_schema() Schema {
 			sub('secoc', .tbl, 'secoc').doc('SecOC: AES-CMAC (CAN only)'),
 		]),
 		tbl('tx', 'inline tx', 'How a frame is sent (comm/com).', [
-			k('mode', .str).d('"cyclic"').one_of(['cyclic', 'event', 'mixed', 'triggered']).doc('periodic, on a change, both, or on an explicit trigger (eth: not triggered)'),
+			k('mode', .str).d('"cyclic"').one_of(['cyclic', 'event', 'mixed']).doc('periodic, on a change, or both (no generated code triggers a send yet, so `triggered` is not offered)'),
 			k('cycle_ms', .int).doc("the period of a cyclic or mixed frame (ms). Absent: CAN takes the DBC's GenMsgCycleTime, else 100, in multiples of 10; eth takes 100, within 1..1000000"),
 			k('min_delay_ms', .int).d('0').doc('the least gap between two event sends (ms; eth: 0..1000000)'),
 		]),

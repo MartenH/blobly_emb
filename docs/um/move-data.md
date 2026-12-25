@@ -89,7 +89,8 @@ bench-queued**, so its runtime assurance is one rung below the pair cell's 200k-
 bench evidence until then. A stale or restarting satellite reads as *never-fresh* (the
 layout REQ/ACK handshake + exact-geometry checks), never as blended values.
 
-**The DBC side of a bus-bound remote signal** (pair AND wide — the same lane contract):
+**The DBC side of a bus-bound signal of several fields** (pair AND wide, on either core — the same
+lane contract; a signal of one field takes any DBC layout):
 `DLC ≥ 4 × lanes` (bytes past the lanes keep the frame's initial payload, as an owner FB's
 frame does, and an SG there is not held to the lane rules); the `[[signal]].name` SG anchored
 at bit 0 (lane 0); **every** lane owned by exactly one SG; each SG unsigned, little-endian, factor 1 / offset 0, ≤32 bits,
@@ -102,10 +103,8 @@ And the ThreadX comm thread still rejects FD entirely, so **3+ lanes to a bus wa
 for the FD comm owner** (the generator says so loudly).
 
 What still rejects, deliberately: more than 16 lanes (packing several narrow fields into
-one lane is not done); on a bus, `f32` and the 64-bit types (the comm thread's encode
-carries `bool`…`i32`, the same rule on one core) — and multi-field/`valid` bus signals
-from a **local** producer (the local encode carries only the value field — placement must
-never *silently* change bytes, so it changes them loudly instead).
+one lane is not done); on a bus, a satellite's `f32` and 64-bit types (the shared
+window's sent signals carry `bool`…`i32`; an owner FB's go out through the codec).
 
 **If it does not fit, there is no supported *application* path today — full stop.** Between
 **platform code** on two cores there is one: declare a **`[[bulk]]`** pool (`name`, `producer`,

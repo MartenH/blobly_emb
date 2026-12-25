@@ -139,5 +139,6 @@ fn thread_cell_boot(m Model, doc toml.Doc, part string) []string {
 
 // iocb_decls: the byte-IOC pool's calls, for an image that uses it.
 fn iocb_decls() []string {
-	return ['fn C.iocb_cfg(int, u16)', 'fn C.iocb_pub(int, voidptr)', 'fn C.iocb_get(int, voidptr)']
+	return ['fn C.iocb_cfg(int, u16)', 'fn C.iocb_pub(int, voidptr)', 'fn C.iocb_get(int, voidptr)',
+		'fn C.iocb_get_ever(int, voidptr) int']
 }

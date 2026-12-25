@@ -3,12 +3,11 @@ module main
 import toml
 import tools.ecumodel
 
-// The ThreadX comm thread's receive path (docs/diagnostics.md §3.2): the host bridge's
-// templates (gen_rx.v) over the target's seams. A received frame that needs the COM receive rule —
-// a deadline, E2E or SecOC, a signal with a status or lost count, or a layout the lean whole-frame
-// copy cannot hand over — is decoded by the DBC codec, judged by com.RxMonitor, and its signals
-// cross to the FBs as whole structs through the byte IOC (boards/common/iocb.c), status included.
-// Every other received frame keeps the lean path (one u32 through the scalar IOC pool).
+// The ThreadX comm thread's receive path (docs/diagnostics.md §3.2): the host bridge's templates
+// (gen_rx.v) over the target's seams. Every received frame somebody uses is decoded by the DBC codec,
+// so a frame carries what its DBC says, as on the PC; one with a deadline, E2E or SecOC is judged by
+// com.RxMonitor too. A signal crosses to the FBs in a word of the scalar IOC pool, or, where it has a
+// status, a lost count or a wide value, as its whole struct through the byte IOC (boards/common/iocb.c).
 
 // fb_read_counts: how many FB handlers read each signal.
 fn fb_read_counts(doc toml.Doc) map[string]int {
@@ -61,15 +60,17 @@ fn rx_target_sigs(m Model) map[string][]string {
 	return out
 }
 
-// rx_checked_msgs: the received frames the comm thread runs through the COM receive rule, sorted.
+// rx_checked_msgs: the received frames whose signals say more than a value, sorted — a frame the COM
+// receive rule judges, a signal with a status or a lost count, or one a fault watches. Their silences
+// matter, so NM's sleep gates them, and a fault's or a monitored one is received on [telemetry].bus.
 fn rx_checked_msgs(m Model) []string {
 	mut out := []string{}
 	for msg, list in rx_target_sigs(m) {
 		bus := (m.sig_of[list[0]] or { SigInfo{} }).bus
-		mut checked := rx_monitored(m, msg, bus) || list.len > 1
+		mut checked := rx_monitored(m, msg, bus)
 		for sname in list {
 			si := m.sig_of[sname] or { continue }
-			if si.has_status || si.lost_type != '' || !si.dbc_trivial || sname in fault_sources(m) {
+			if si.has_status || si.lost_type != '' || sname in fault_sources(m) {
 				checked = true
 			}
 		}
@@ -82,15 +83,24 @@ fn rx_checked_msgs(m Model) []string {
 }
 
 // rx_iocb_idx: each signal crossing threads through the byte IOC — the eth signals first, at the
-// indexes eth_iocb_idx gives them, then the checked CAN signals an FB reads, by name. The one
-// numbering the FB glue, the comm and eth threads and boot share.
+// indexes eth_iocb_idx gives them, then by name the CAN signals a word does not carry: a received one
+// an FB reads (rx_word), a sent one an FB of this core writes (tx_word). The one numbering the FB
+// glue, the comm and eth threads and boot share.
 fn rx_iocb_idx(m Model) map[string]int {
 	mut idx := eth_iocb_idx(m)
 	mut names := []string{}
-	sigs := rx_target_sigs(m)
-	for msg in rx_checked_msgs(m) {
-		for sname in sigs[msg] or { []string{} } {
-			if (m.fb_reads_owner[sname] or { 0 }) > 0 && sname !in idx {
+	for _, list in rx_target_sigs(m) {
+		for sname in list {
+			si := m.sig_of[sname] or { continue }
+			if (m.fb_reads_owner[sname] or { 0 }) > 0 && !rx_word(si) && sname !in idx {
+				names << sname
+			}
+		}
+	}
+	for _, list in tx_target_sigs(m) {
+		for sname in list {
+			si := m.sig_of[sname] or { continue }
+			if !si.remote && !tx_word(si) && sname !in idx {
 				names << sname
 			}
 		}
@@ -178,26 +188,29 @@ fn rx_target_bus(m Model) string {
 	return m.telem.bus
 }
 
-// rx_target_on: the comm thread keeps receive state — checked frames, or a reception gate for the
-// lean ones because a diagnostic server can switch reception off (0x28).
+// rx_target_on: the comm thread has a receive path to keep state for — frames somebody uses, or a
+// reception gate because a diagnostic server can switch reception off (0x28).
 fn rx_target_on(m Model) bool {
-	return m.target.threadx && (rx_checked_msgs(m).len > 0 || m.isotp_conns.len > 0)
+	return m.target.threadx && (rx_target_sigs(m).len > 0 || m.isotp_conns.len > 0)
 }
 
 // rx_target_owner: the comm thread as an owner of the receive path — the fault memory g_fmem, the
 // server's 0x28 gate, NM's sleep, the byte IOC.
 fn rx_target_owner(m Model) RxOwner {
 	idx := rx_iocb_idx(m)
-	down := m.xdown_names.filter(!(m.xdown_lean[it] or { false }))
+	words := m.word_cells.clone()
+	down := m.xdown_names.clone()
 	return RxOwner{
 		fmem: 'g_fmem'
 		rx_on: if m.isotp_conns.len > 0 { 'g_diag.server.rx_enabled()' } else { '' }
 		awake: if m.nm.on && rx_checked_msgs(m).len > 0 { 'g_nm.awake()' } else { '' }
 		faults: m.faults.any(it.signal != '')
-		publish: fn [idx, down] (si SigInfo, fld string) string {
+		publish: fn [idx, words, down] (si SigInfo, fld string) string {
 			mut lines := []string{}
 			if i := idx[si.name] {
 				lines << 'C.iocb_pub(${i}, &${fld}) // to the FBs, status and all'
+			} else if i := words[si.name] {
+				lines << 'C.ioc_pub(${i}, ${word_of(si.val_type, fld + '.' + si.val_field)}, u32(0)) // to the FBs'
 			}
 			if si.name in down {
 				lines << 'xdown_pub_${snake(si.name)}(${fld}) // to the satellite readers, status and all'
@@ -207,38 +220,53 @@ fn rx_target_owner(m Model) RxOwner {
 	}
 }
 
-// rx_target_struct: the comm thread's receive state, a type of its own so the shared templates'
-// `st.` reaches it (the thread points `st` at its bss instance).
-fn rx_target_struct(m Model) []string {
-	if !rx_target_on(m) {
+// comm_state_fields: the comm thread's state for its CAN paths — the receive templates' (gen_rx.v),
+// the send template's (gen_tx.v). In bss, never on its stack: it grows with the node.
+fn comm_state_fields(m Model) []string {
+	mut out := []string{}
+	if rx_target_on(m) {
+		out << rx_state_fields(m, rx_checked_msgs(m), rx_target_bus(m), rx_target_owner(m))
+		out << signal_fault_fields(m)
+	}
+	out << tx_target_fields(m)
+	return out
+}
+
+// comm_state_struct: a type of its own, so the shared templates' `st.` reaches it (the thread points
+// `st` at its bss instance).
+fn comm_state_struct(m Model) []string {
+	fields := comm_state_fields(m)
+	if fields.len == 0 {
 		return []string{}
 	}
-	mut out := ['',
-		"// the comm thread's receive state (gen_rx.v templates): monitors, the reception gate,",
-		"// the signal-status faults' debouncers", 'struct CommRx_state {', 'mut:']
-	out << rx_state_fields(m, rx_checked_msgs(m), rx_target_bus(m), rx_target_owner(m))
-	out << signal_fault_fields(m)
+	mut out := ['', "// the comm thread's CAN state (gen_rx.v, gen_tx.v templates): what it receives, the reception",
+		"// gate, the signal-status faults' debouncers, and each sent frame's schedule and protection",
+		'struct Comm_state {', 'mut:']
+	out << fields
 	out << '}'
 	return out
 }
 
-// rx_target_global: its bss instance.
-fn rx_target_global(m Model) []string {
-	if !rx_target_on(m) {
+// comm_state_global: its bss instance.
+fn comm_state_global(m Model) []string {
+	if comm_state_fields(m).len == 0 {
 		return []string{}
 	}
-	return ["\tg_crx CommRx_state // the comm thread's receive state (bss)"]
+	return ["\tg_comm_st Comm_state // the comm thread's CAN state (bss)"]
 }
 
-// rx_target_init: at the comm thread's start, after the fault memory is configured — the
-// deadlines armed from now, the debouncers set.
-fn rx_target_init(m Model) []string {
-	if !rx_target_on(m) {
+// comm_state_init: at the comm thread's start, after the fault memory is configured — the
+// deadlines armed from now, the debouncers set, the sent frames' modes and keys.
+fn comm_state_init(m Model) []string {
+	if comm_state_fields(m).len == 0 {
 		return []string{}
 	}
-	mut out := ['\tmut st := &g_crx']
-	out << rx_state_init(m, rx_checked_msgs(m), rx_target_bus(m), 'C.board_now_us()', '\t')
-	out << signal_fault_init(m, '\t')
+	mut out := ['\tmut st := &g_comm_st']
+	if rx_target_on(m) {
+		out << rx_state_init(m, rx_checked_msgs(m), rx_target_bus(m), 'C.board_now_us()', '\t')
+		out << signal_fault_init(m, '\t')
+	}
+	out << tx_target_init(m)
 	return out
 }
 
@@ -261,21 +289,30 @@ fn rx_target_top(m Model) []string {
 	return out
 }
 
-// rx_target_arms: the checked frames' branches of the drain.
-fn rx_target_arms(m Model) []string {
+// rx_target_arms: the drain's branch per frame received on `bus` — decoded and published by the
+// shared template where somebody uses it, and only counted where the node declares a signal of it that
+// nobody reads. g_rx_count and g_rx_last are for an SWD reader (docs/bench.md): a frame arrived.
+fn rx_target_arms(m Model, bus string) []string {
 	mut out := []string{}
-	if !rx_target_on(m) {
-		return out
-	}
 	owner := rx_target_owner(m)
-	sigs := rx_target_sigs(m)
-	for msg in rx_checked_msgs(m) {
-		list := sigs[msg] or { continue }
-		ext := (m.sig_of[list[0]] or { SigInfo{} }).dbc_ext
-		arm := rx_frame_arm(m, msg, list, ext, rx_target_bus(m), owner, '\t\t\t')
-		// the frame counter the lean arms keep, for an SWD reader
+	used := rx_target_sigs(m)
+	mut seen := []string{}
+	for sname in m.sig_names {
+		si := m.sig_of[sname] or { continue }
+		if !si.external || !si.rx || si.bus != bus || si.dbc_msg in seen
+			|| (m.eth != '' && si.bus == m.eth) {
+			continue
+		}
+		seen << si.dbc_msg
+		arm := if list := used[si.dbc_msg] {
+			rx_frame_arm(m, si.dbc_msg, list, si.dbc_ext, bus, owner, '\t\t\t')
+		} else {
+			['\t\t\tif rx.id == ${si.dbc_msg}_id && rx.len == ${si.dbc_msg}_dlc && rx.ext == ${si.dbc_ext} { // read by nobody here',
+				'\t\t\t}']
+		}
 		out << arm[0]
 		out << '\t\t\t\tg_rx_count++'
+		out << '\t\t\t\tg_rx_last = u32(rx.data[0]) | (u32(rx.data[1]) << 8) | (u32(rx.data[2]) << 16) | (u32(rx.data[3]) << 24)'
 		out << arm[1..]
 	}
 	return out
@@ -307,7 +344,7 @@ fn rx_target_settle(m Model) []string {
 	return out
 }
 
-// rx_target_boot: the byte-IOC arena of each checked signal an FB reads, sized to its struct.
+// rx_target_boot: the byte-IOC arena of each CAN signal that crosses whole, sized to its struct.
 fn rx_target_boot(m Model) []string {
 	mut out := []string{}
 	eth := eth_iocb_idx(m)
@@ -315,7 +352,7 @@ fn rx_target_boot(m Model) []string {
 	mut names := idx.keys().filter(it !in eth)
 	names.sort()
 	for n in names {
-		out << '\tC.iocb_cfg(${idx[n]}, u16(sizeof(sig.${n}))) // ${n}: received, checked'
+		out << '\tC.iocb_cfg(${idx[n]}, u16(sizeof(sig.${n}))) // ${n}'
 	}
 	return out
 }
@@ -328,14 +365,15 @@ fn diag_tx_gate(m Model) string {
 	return ''
 }
 
-// validate_rx_target: what a checked frame on the comm thread needs. Each byte-IOC cell has ONE
-// reader slot, so a checked signal is read from one FB thread.
+// validate_rx_target: each byte-IOC cell has ONE reader slot, so a received signal that crosses whole
+// is read from one FB thread — unless the struct is one word, which any number of threads may read.
 fn validate_rx_target(m Model) {
 	idx := rx_iocb_idx(m)
 	eth := eth_iocb_idx(m)
 	for sname, _ in idx {
-		if sname in eth {
-			continue
+		si := m.sig_of[sname] or { continue }
+		if sname in eth || ecumodel.signal_struct_size(si.fields.map(it.typ)) <= 4 {
+			continue // a struct of one word is one plain load, for any number of readers
 		}
 		mut threads := []string{}
 		for fb, thr in m.part.fb_thread {

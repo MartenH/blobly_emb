@@ -231,11 +231,98 @@ fn C.ioc_get(int, &u32, &u32)
 fn C.ioc_get_ever(int, &u32, &u32) int
 
 
-// the comm thread's receive state (gen_rx.v templates): monitors, the reception gate,
-// the signal-status faults' debouncers
-struct CommRx_state {
+// the comm thread's CAN state (gen_rx.v, gen_tx.v templates): what it receives, the reception
+// gate, the signal-status faults' debouncers, and each sent frame's schedule and protection
+struct Comm_state {
 mut:
 	rxg com.RxGate // reception: UDS 0x28 on, the network awake
+	tx_sat_load_frame_st com.TxCyclic
+	xs_sat_count_have bool // a value has come from the satellite
+	xs_sat_count_lanes [2]u32
+	tx_xcore_frame_st com.TxCyclic
+	xs_xcore_bad_have bool // a value has come from the satellite
+	xs_xcore_bad_lanes [2]u32
+	tx_sat com.TxSaturations // sent values com.encode_raw saturated (docs/communication.md)
+}
+
+// comm_tx_sat_load_frame: sends the frame on "can0" when it is due (cyclic): SatCount
+@[noinline]
+fn comm_tx_sat_load_frame(mut st Comm_state, mut ch can.Channel, now u64) {
+	if !st.tx_sat_load_frame_st.due(now, 100000) || !ch.tx_ready() {
+		return
+	}
+	mut fr := can.Frame{
+		id:  sat_load_frame_id
+		len: sat_load_frame_dlc
+	}
+	// initial payload of sat_load_frame: every signal at its initial value (REQ-COM-011)
+	fr.data[0] = u8(0x00)
+	fr.data[1] = u8(0x00)
+	fr.data[2] = u8(0x00)
+	fr.data[3] = u8(0x00)
+	fr.data[4] = u8(0x00)
+	fr.data[5] = u8(0x00)
+	fr.data[6] = u8(0x00)
+	fr.data[7] = u8(0x00)
+	mut sat := u32(0) // values com.encode_raw saturated
+	mut v_sat_count := sig.SatCount{}
+	if C.xcore_layout_ok() != 0 && C.xcore_poll(0, &st.xs_sat_count_lanes[0], &st.xs_sat_count_lanes[1]) != 0 {
+		st.xs_sat_count_have = true
+	}
+	if st.xs_sat_count_have {
+		v_sat_count.n = st.xs_sat_count_lanes[0]
+		v_sat_count.acc = st.xs_sat_count_lanes[1]
+		if sat_load_frame_sat_count_set(mut fr.data, f64(v_sat_count.n)) {
+			sat++
+		}
+		if sat_load_frame_sat_acc_set(mut fr.data, f64(v_sat_count.acc)) {
+			sat++
+		}
+	}
+	if ch.send(fr) {
+		st.tx_sat_load_frame_st.mark_sent(now)
+		st.tx_sat.add(sat)
+	}
+}
+
+// comm_tx_xcore_frame: sends the frame on "can0" when it is due (cyclic): XcoreBad
+@[noinline]
+fn comm_tx_xcore_frame(mut st Comm_state, mut ch can.Channel, now u64) {
+	if !st.tx_xcore_frame_st.due(now, 100000) || !ch.tx_ready() {
+		return
+	}
+	mut fr := can.Frame{
+		id:  xcore_frame_id
+		len: xcore_frame_dlc
+	}
+	// initial payload of xcore_frame: every signal at its initial value (REQ-COM-011)
+	fr.data[0] = u8(0x00)
+	fr.data[1] = u8(0x00)
+	fr.data[2] = u8(0x00)
+	fr.data[3] = u8(0x00)
+	fr.data[4] = u8(0x00)
+	fr.data[5] = u8(0x00)
+	fr.data[6] = u8(0x00)
+	fr.data[7] = u8(0x00)
+	mut sat := u32(0) // values com.encode_raw saturated
+	mut v_xcore_bad := sig.XcoreBad{}
+	if C.xcore_layout_ok() != 0 && C.xcore_poll(2, &st.xs_xcore_bad_lanes[0], &st.xs_xcore_bad_lanes[1]) != 0 {
+		st.xs_xcore_bad_have = true
+	}
+	if st.xs_xcore_bad_have {
+		v_xcore_bad.bad = st.xs_xcore_bad_lanes[0]
+		v_xcore_bad.seen = st.xs_xcore_bad_lanes[1]
+		if xcore_frame_xcore_bad_set(mut fr.data, f64(v_xcore_bad.bad)) {
+			sat++
+		}
+		if xcore_frame_xcore_seen_set(mut fr.data, f64(v_xcore_bad.seen)) {
+			sat++
+		}
+	}
+	if ch.send(fr) {
+		st.tx_xcore_frame_st.mark_sent(now)
+		st.tx_sat.add(sat)
+	}
 }
 __global (
 	g_app_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned
@@ -248,7 +335,7 @@ __global (
 	g_diag diag.Connection // the diagnostic server on its ISO-TP connection (bss)
 	g_diag_req [520]u8 // its request buffer: [isotp] max_message
 	g_diag_resp [520]u8 // its response buffer
-	g_crx CommRx_state // the comm thread's receive state (bss)
+	g_comm_st Comm_state // the comm thread's CAN state (bss)
 	g_xcore_trace_ring [257]trace.Record // the satellite core's imported dump window (+1 = its offset record)
 	g_nm nm_can.NmModule
 	g_comm_tcb   [32]u64  // the bus-owning comm thread
@@ -392,7 +479,7 @@ fn comm_thread_entry(_ u32) {
 	g_diag.server.dids[2].data[2] = u8(boot_ver >> 8)
 	g_diag.server.dids[2].data[3] = u8(boot_ver)
 	g_diag.server.ndid = 3
-	mut st := &g_crx
+	mut st := &g_comm_st
 	g_sh.register('nm', 'NM state; nm req|rel', shell_nm_cmd)
 	g_sh.register('stat', 'per-handler us: last, max, mean, count', shell_stat_cmd)
 	g_nm.init(u8(0x16), u32(0x516), u64(0), nm.Timings{
@@ -403,16 +490,6 @@ fn comm_thread_entry(_ u32) {
 	})
 	g_nm.request(C.board_now_us()) // this ECU's COM needs the bus from boot ([nm] request)
 	mut nm_txf := can.Frame{}
-	// cross-core signals (gen_xcore): last tx time + latest polled value per signal
-	mut xcore_sat_count_last := u64(0)
-	mut xcore_sat_count_have := false // a value has come from the satellite
-	mut xcore_sat_count_a := u32(0)
-	mut xcore_sat_count_b := u32(0)
-	mut xcore_xcore_bad_last := u64(0)
-	mut xcore_xcore_bad_have := false // a value has come from the satellite
-	mut xcore_xcore_bad_a := u32(0)
-	mut xcore_xcore_bad_b := u32(0)
-	mut xcore_txf := can.Frame{}
 	// [nvm]: last-persisted values + pacing (change+floor-gated puts), the bss globals
 	// nvm_globals declares. Initialized from the staging cells, which boot() seeded
 	// with the RESTORED values — the first pass sees no phantom change.
@@ -425,7 +502,6 @@ fn comm_thread_entry(_ u32) {
 	mut xcore_trc_wait := false // a satellite snapshot was requested by op_dump
 	mut xcore_trc_off := i32(0) // satellite clock - ours, µs (measured by the ack round trip)
 	mut xcore_trc_bound := u32(0) // half round-trip: that measurement's uncertainty
-	mut tx_sat := com.TxSaturations{} // sent values com.encode_raw saturated (docs/communication.md)
 	mut rx := &g_comm_rx // bss: see the __global block
 	g_life.start(C.board_now_us()) // startup is timed from here: the kernel cleared the clock boot() saw
 	life_step(C.board_now_us())
@@ -541,6 +617,12 @@ fn comm_thread_entry(_ u32) {
 				detail_due = false
 			}
 		}
+		if nm_up && g_diag.server.tx_enabled() {
+			comm_tx_sat_load_frame(mut st, mut ch, t1)
+		}
+		if nm_up && g_diag.server.tx_enabled() {
+			comm_tx_xcore_frame(mut st, mut ch, t1)
+		}
 		if !nm_up {
 			g_tm.withhold() // asleep: one current answer after wake, no queue of stale ones
 		}
@@ -568,90 +650,6 @@ fn comm_thread_entry(_ u32) {
 			}
 			g_tm.load_remote(C.xcore_trace_buf(), C.xcore_trace_count())
 			xcore_trc_wait = false
-		}
-		if nm_up && g_diag.server.tx_enabled() && t1 - xcore_sat_count_last >= u64(100000) && ch.tx_ready() { // REQ-COM-007
-			xcore_sat_count_last = t1
-			if C.xcore_layout_ok() != 0 && C.xcore_poll(0, &xcore_sat_count_a, &xcore_sat_count_b) != 0 {
-				xcore_sat_count_have = true
-			}
-			xcore_txf.id = u32(0x201)
-			xcore_txf.len = 8
-			xcore_txf.ext = false
-			// initial payload of sat_load_frame: every signal at its initial value (REQ-COM-011)
-			xcore_txf.data[0] = u8(0x00)
-			xcore_txf.data[1] = u8(0x00)
-			xcore_txf.data[2] = u8(0x00)
-			xcore_txf.data[3] = u8(0x00)
-			xcore_txf.data[4] = u8(0x00)
-			xcore_txf.data[5] = u8(0x00)
-			xcore_txf.data[6] = u8(0x00)
-			xcore_txf.data[7] = u8(0x00)
-			mut xcore_sat := u32(0)
-			if xcore_sat_count_have {
-				xcore_txf_raw0_x := (f64(xcore_sat_count_a) - 0.0) / 1.0
-				xcore_txf_raw0, xcore_txf_raw0_sat := com.encode_raw(xcore_txf_raw0_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
-				xcore_txf.data[0] = u8(xcore_txf_raw0)
-				xcore_txf.data[1] = u8(xcore_txf_raw0 >> 8)
-				xcore_txf.data[2] = u8(xcore_txf_raw0 >> 16)
-				xcore_txf.data[3] = u8(xcore_txf_raw0 >> 24)
-				if xcore_txf_raw0_sat {
-					xcore_sat++
-				}
-				xcore_txf_raw1_x := (f64(xcore_sat_count_b) - 0.0) / 1.0
-				xcore_txf_raw1, xcore_txf_raw1_sat := com.encode_raw(xcore_txf_raw1_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
-				xcore_txf.data[4] = u8(xcore_txf_raw1)
-				xcore_txf.data[5] = u8(xcore_txf_raw1 >> 8)
-				xcore_txf.data[6] = u8(xcore_txf_raw1 >> 16)
-				xcore_txf.data[7] = u8(xcore_txf_raw1 >> 24)
-				if xcore_txf_raw1_sat {
-					xcore_sat++
-				}
-			}
-			if ch.send(xcore_txf) {
-				tx_sat.add(xcore_sat)
-			}
-		}
-		if nm_up && g_diag.server.tx_enabled() && t1 - xcore_xcore_bad_last >= u64(100000) && ch.tx_ready() { // REQ-COM-007
-			xcore_xcore_bad_last = t1
-			if C.xcore_layout_ok() != 0 && C.xcore_poll(2, &xcore_xcore_bad_a, &xcore_xcore_bad_b) != 0 {
-				xcore_xcore_bad_have = true
-			}
-			xcore_txf.id = u32(0x202)
-			xcore_txf.len = 8
-			xcore_txf.ext = false
-			// initial payload of xcore_frame: every signal at its initial value (REQ-COM-011)
-			xcore_txf.data[0] = u8(0x00)
-			xcore_txf.data[1] = u8(0x00)
-			xcore_txf.data[2] = u8(0x00)
-			xcore_txf.data[3] = u8(0x00)
-			xcore_txf.data[4] = u8(0x00)
-			xcore_txf.data[5] = u8(0x00)
-			xcore_txf.data[6] = u8(0x00)
-			xcore_txf.data[7] = u8(0x00)
-			mut xcore_sat := u32(0)
-			if xcore_xcore_bad_have {
-				xcore_txf_raw0_x := (f64(xcore_xcore_bad_a) - 0.0) / 1.0
-				xcore_txf_raw0, xcore_txf_raw0_sat := com.encode_raw(xcore_txf_raw0_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
-				xcore_txf.data[0] = u8(xcore_txf_raw0)
-				xcore_txf.data[1] = u8(xcore_txf_raw0 >> 8)
-				xcore_txf.data[2] = u8(xcore_txf_raw0 >> 16)
-				xcore_txf.data[3] = u8(xcore_txf_raw0 >> 24)
-				if xcore_txf_raw0_sat {
-					xcore_sat++
-				}
-				xcore_txf_raw1_x := (f64(xcore_xcore_bad_b) - 0.0) / 1.0
-				xcore_txf_raw1, xcore_txf_raw1_sat := com.encode_raw(xcore_txf_raw1_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
-				xcore_txf.data[4] = u8(xcore_txf_raw1)
-				xcore_txf.data[5] = u8(xcore_txf_raw1 >> 8)
-				xcore_txf.data[6] = u8(xcore_txf_raw1 >> 16)
-				xcore_txf.data[7] = u8(xcore_txf_raw1 >> 24)
-				if xcore_txf_raw1_sat {
-					xcore_sat++
-				}
-			}
-			if ch.send(xcore_txf) {
-				tx_sat.add(xcore_sat)
-			}
 		}
 		{ // persist "now": LoadCmd
 			mut a := u32(0)

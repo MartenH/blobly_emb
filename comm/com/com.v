@@ -64,6 +64,27 @@ pub fn (mut t TxState) trigger() {
 	t.pending = true
 }
 
+// TxCyclic schedules a purely cyclic PDU, which is most of them: when it last went out, and no copy
+// of the payload — a cyclic frame goes out whether or not it changed. The generated send (loom2v
+// gen_tx.v) keeps one of these for mode = "cyclic" and a TxState for the modes that look at the
+// payload. Same split as TxState: due() decides, mark_sent() commits once the channel accepted.
+pub struct TxCyclic {
+pub mut:
+	last_us u64
+	sent    bool
+}
+
+// due: the period has passed, or the PDU has never gone out.
+pub fn (t &TxCyclic) due(now u64, cycle_us u64) bool {
+	return !t.sent || now - t.last_us >= cycle_us
+}
+
+// mark_sent commits a transmission the channel accepted; until then the PDU stays due (REQ-COM-006).
+pub fn (mut t TxCyclic) mark_sent(now u64) {
+	t.last_us = now
+	t.sent = true
+}
+
 fn same(a [max_pdu]u8, b [max_pdu]u8, len u8) bool {
 	for i in 0 .. int(len) {
 		if a[i] != b[i] {

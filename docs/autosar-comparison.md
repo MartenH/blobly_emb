@@ -115,10 +115,8 @@ The line we hold: borrow a semantic only when it **extends** the model, lock-fre
 no-alloc. That keeps blobly a lean alternative instead of a re-implementation of the
 thing it avoids.
 
-[^host]: On the host COM bridge. The lean ThreadX target codec generates cyclic tx and
-    the trivial signal layout only for now (reception has the host's deadlines and layouts,
-    from the same templates) — richer tx layouts and tx modes on target fail generation loudly rather than half-work (see
-    [um/add-a-signal.md](um/add-a-signal.md)).
+[^host]: On the host COM bridge and on the ThreadX comm thread, from one template
+    (`tools/loom2v` gen_tx.v, gen_rx.v).
 
 [^spsc]: **SPSC ring** = *single-producer, single-consumer ring buffer*: a fixed array
     with a producer-owned head index and a consumer-owned tail index (both atomic),

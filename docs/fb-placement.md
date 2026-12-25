@@ -46,7 +46,7 @@ refused naming both partitions, never generated wrong.
 
 | capability | on the platform owner | on a satellite | requirement | evidence / gap |
 |---|---|---|---|---|
-| read a received bus signal — lean, or checked (deadline, E2E, SecOC) with its status and lost count | ✅ | ✅ | REQ-PLACE-001 | H755 bench 2026-11-05 (`system_full/test/xcore_domain.lua`: E2E, timeout and integrity seen on the CM4); `tools/loom2v/xcore_down*_test.v` |
+| read a received bus signal — plain, or checked (deadline, E2E, SecOC) with its status and lost count | ✅ | ✅ | REQ-PLACE-001 | H755 bench 2026-11-05 (`system_full/test/xcore_domain.lua`: E2E, timeout and integrity seen on the CM4); `tools/loom2v/xcore_down*_test.v` |
 | an FB's output read by an FB on another core, every lane type (bool, u8..u32, i8..i32, f32; u64, i64, f64 in two lanes) | ✅ | ✅ | REQ-PLACE-002 | bench: a two-lane u32 at 20/s, never torn; the other types compiled and round-tripped on the host only |
 | one output read on its own core and another at once (fan-out) | ✅ | ✅ | REQ-PLACE-003 | bench: `HostLedLevel` on both cores; generator test for satellite → both |
 | any number of crossing signals, bounded by the shared window | ✅ | ✅ | REQ-PLACE-004 | past the 4-slot pair pool a signal rides a wide channel, decided at generation |

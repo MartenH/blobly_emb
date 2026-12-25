@@ -160,3 +160,37 @@ fn test_arm_starts_the_deadline_without_a_frame() {
 	r.arm(20_000) // e.g. a frame that failed its protection check
 	assert r.expired(21_001), 'a re-arm lets the deadline fire again'
 }
+
+fn test_a_cyclic_pdu_goes_out_from_boot_then_each_period() {
+	mut t := TxCyclic{}
+	assert t.due(5, 100_000) // from boot, whatever the clock says
+	t.mark_sent(5)
+	assert !t.due(100_004, 100_000)
+	assert t.due(100_005, 100_000)
+}
+
+fn test_a_cyclic_pdu_the_channel_refused_stays_due() {
+	mut t := TxCyclic{}
+	t.mark_sent(0)
+	assert t.due(100_000, 100_000)
+	assert t.due(100_010, 100_000) // not marked: the next pass asks again (REQ-COM-006)
+	t.mark_sent(100_010)
+	assert !t.due(200_000, 100_000)
+}
+
+fn test_a_cyclic_pdu_decides_as_a_cyclic_tx_state_does() {
+	mut a := TxCyclic{}
+	mut b := TxState{
+		mode:     .cyclic
+		cycle_us: 30_000
+	}
+	data := [max_pdu]u8{}
+	for i in 0 .. 40 {
+		now := u64(i) * 7_000
+		assert a.due(now, 30_000) == b.should_send(now, data, 8)
+		if a.due(now, 30_000) && i % 3 != 0 { // every third send refused by the channel
+			a.mark_sent(now)
+			b.mark_sent(now, data, 8)
+		}
+	}
+}

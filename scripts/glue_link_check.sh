@@ -10,6 +10,10 @@
 # which no committed node has either: a word two threads read, a wide one, and LoadCmd, persisted
 # and now read on another thread than its writer's. Both images must link and reach no heap.
 #
+# The owner also packs and unpacks what no committed board image does (gen_tx.v, gen_rx.v): a frame of
+# several signals — Motorola, signed, scaled, a float — sent on a change with E2E and SecOC, and one
+# received with several signals.
+#
 # Builds a scratch copy of the tracked tree, so the checkout is never touched. Needs the ARM
 # toolchain and `make deps` (third_party/), as the cross job has.
 #
@@ -126,7 +130,82 @@ thread = "m4_stress"
   [[fb.handler]]
   name      = "on_10ms"
   period_ms = 10
-  reads     = ["XSat"] # trailing comment terminates the nested block (vlang/v#27684)
+  reads     = ["XSat"]
+
+[[signal]]
+name   = "PackPress"
+fields = { kpa = "f32" }
+from   = "app"
+to     = "can0"
+
+[[signal]]
+name   = "PackTemp"
+fields = { c = "i16" }
+from   = "app"
+to     = "can0"
+
+[[signal]]
+name   = "PackOn"
+fields = { on = "bool" }
+from   = "app"
+to     = "can0"
+
+[[signal]]
+name   = "InPress"
+fields = { kpa = "f32" }
+from   = "can0"
+to     = "app"
+
+[[signal]]
+name   = "InGear"
+fields = { g = "u8" }
+from   = "can0"
+to     = "app"
+
+[[frame]]
+name  = "PackFrame"
+bus   = "can0"
+tx    = { mode = "event", min_delay_ms = 20 }
+e2e   = { data_id = 0x2C, crc_pos = 4, counter_pos = 5 }
+secoc = { key = "00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f", data_id = 0x2C, fresh_pos = 6, mac_pos = 7, mac_len = 1 }
+
+[[fb]]
+name   = "Pack"
+thread = "load_fast"
+
+  [[fb.handler]]
+  name      = "on_20ms"
+  period_ms = 20
+  reads     = ["InPress", "InGear"]
+  writes    = ["PackPress", "PackTemp", "PackOn"] # trailing comment terminates the nested block (vlang/v#27684)
+EOF
+cat >> "$node/bus.dbc" <<'EOF'
+
+BO_ 768 PackFrame: 8 SUT
+ SG_ PackPress : 7|12@0+ (0.1,0) [0|400] "kPa" Tester
+ SG_ PackTemp : 16|9@1- (0.5,0) [-40|120] "C" Tester
+ SG_ PackOn : 25|1@1+ (1,0) [0|1] "" Tester
+
+BO_ 769 InFrame: 4 Tester
+ SG_ InPress : 7|12@0+ (0.1,0) [0|400] "kPa" SUT
+ SG_ InGear : 16|3@1+ (1,0) [0|7] "" SUT
+EOF
+cat > "$node/app/pack.v" <<'EOF'
+module app
+
+import ports
+
+pub struct Pack {
+pub mut:
+	n u32
+}
+
+pub fn (mut fb Pack) on_20ms(inp ports.PackIn, mut out ports.PackOut) {
+	fb.n++
+	out.pack_press.kpa = inp.in_press.kpa + 0.5
+	out.pack_temp.c = i16(fb.n % 100)
+	out.pack_on.on = inp.in_gear.g > 1
+}
 EOF
 cat > "$node/app/xthread.v" <<'EOF'
 module app
@@ -187,17 +266,23 @@ pub fn (mut fb XSatR) on_10ms(inp ports.XSatRIn, mut out ports.XSatROut) {
 EOF
 make -C "$node" all
 make -C "$sat" all
-# LoadCmd and XWord, a cell each; XWide one per reader thread
-grep -q 'IOCB_N 4 ' "$node/gen/ioc_cells.h" || {
-	echo "glue_link_check: the owner's cells are not the four expected" >&2
+# LoadCmd and XWord, a cell each; XWide one per reader thread; the two floats, whole
+grep -q 'IOCB_N 6 ' "$node/gen/ioc_cells.h" || {
+	echo "glue_link_check: the owner's cells are not the six expected" >&2
 	exit 1
 }
 grep -q 'IOCB_N 1 ' "$sat/gen/ioc_cells.h" || {
 	echo "glue_link_check: the satellite's cell is missing" >&2
 	exit 1
 }
+# the board packs with the DBC codec, in the frame's own function
+for want in 'pack_frame_pack_press_set(mut fr.data' 'pack_frame_pack_temp_set(mut fr.data' \
+	'in_frame_in_gear_phys(rx.data)' 'st.e2e_tx_pack_frame.' 'st.secoc_tx_pack_frame.'; do
+	grep -qF "$want" "$node/gen/loom_gen.v" || { echo "glue_link_check: the owner lacks $want" >&2; exit 1; }
+done
 for elf in "$node/build/h755_threadx.elf" "$sat/build/h755_m4_app.elf"; do
 	"$repo/scripts/check_no_heap.sh" "$elf"
 	"$repo/scripts/check_exclusives.sh" --board h755zi "$elf" # its MCU has them
 done
 echo "glue_link_check: signals between two threads link on both cores"
+echo "glue_link_check: a board packs and unpacks frames of several signals"

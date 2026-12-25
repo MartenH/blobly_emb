@@ -6,8 +6,8 @@ import tools.sysmodel
 // A ThreadX node of a thousand signals (docs/multicore-perf.md "What a signal costs in RAM"): every one
 // has a cell of its own, and the pool in gen/ioc_cells.h is as large as the node and no larger. Runs
 // the real generator on testdata/threadx_node with a thousand received signals appended, one FB
-// reading them all. Half are plain 32-bit frames, which cross in the scalar pool (ioc_pool.c), half
-// need the DBC codec and cross as a struct in the byte pool (iocb.c).
+// reading them all. Half cross in the scalar pool (ioc_pool.c), half carry a reception
+// status too and cross as a struct in the byte pool (iocb.c).
 
 const many = 1000
 const many_dir = os.join_path(@DIR, 'testdata', 'threadx_node')
@@ -24,12 +24,12 @@ fn test_a_thousand_signals_have_a_cell_each() {
 	for i in 0 .. many {
 		n := 'Sig${i:04}'
 		names << '"${n}"'
-		typ, len, bits, max := if i % 2 == 0 {
-			'u32', 4, 32, u32(4294967295)
+		fields, len, bits, max := if i % 2 == 0 {
+			'v = "u32"', 4, 32, u32(4294967295)
 		} else {
-			'u16', 2, 16, u32(65535)
+			'v = "u16", status = "RxStatus"', 2, 16, u32(65535)
 		}
-		ecu += '\n[[signal]]\nname = "${n}"\nfields = { v = "${typ}" }\nfrom = "can0"\nto = "app"\n'
+		ecu += '\n[[signal]]\nname = "${n}"\nfields = { ${fields} }\nfrom = "can0"\nto = "app"\n'
 		// 29-bit ids, clear of the fixture's
 		dbc += '\nBO_ ${u32(0x90000000) + u32(i)} Frame${i:04}: ${len} Tester\n SG_ ${n} : 0|${bits}@1+ (1,0) [0|${max}] "" SUT\n'
 	}
@@ -72,19 +72,37 @@ fn u32_sig(name string, bus string) SigInfo {
 	}
 }
 
-// the comm thread keeps 8 bytes per signal it sends; the size stands until they need more
-fn test_the_comm_stack_grows_with_the_signals_sent() {
+// a sent frame's function holds the structs of the signals in that frame, so the comm thread's stack
+// follows the fullest frame and not how many are sent
+fn test_the_comm_stack_grows_with_the_fullest_frame() {
 	mut m := Model{}
-	for i in 0 .. 64 {
+	for i in 0 .. 1000 {
 		m.sig_names << 'S${i}'
-		m.sig_of['S${i}'] = u32_sig('S${i}', 'can0')
+		m.sig_of['S${i}'] = SigInfo{
+			...u32_sig('S${i}', 'can0')
+			dbc_msg: 'm${i / 8}'
+		}
 	}
-	assert comm_stack_bytes(m, 8192) == 8192
-	for i in 64 .. 1000 {
-		m.sig_names << 'S${i}'
-		m.sig_of['S${i}'] = u32_sig('S${i}', 'can0')
+	assert comm_stack_bytes(m, 8192) == 8192, 'eight signals a frame need no more'
+	for i in 0 .. 1000 {
+		m.sig_of['S${i}'] = SigInfo{
+			...u32_sig('S${i}', 'can0')
+			dbc_msg: 'm${i / 200}'
+		}
 	}
-	assert comm_stack_bytes(m, 8192) >= 8192 + 936 * 8
+	sent := comm_stack_bytes(m, 8192)
+	assert sent >= 8192 + 200 * 24 - 512
+	// a received frame is decoded in the thread's own body, beneath the sending
+	for i in 0 .. 100 {
+		m.sig_names << 'R${i}'
+		m.fb_reads['R${i}'] = 1
+		m.sig_of['R${i}'] = SigInfo{
+			...u32_sig('R${i}', 'can0')
+			rx:      true
+			dbc_msg: 'received'
+		}
+	}
+	assert comm_stack_bytes(m, 8192) >= sent + 100 * 24 - 8
 }
 
 // the eth thread's own frame, measured: 3568 bytes with telem's five events and one more, 5936 with
