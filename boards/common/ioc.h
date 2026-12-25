@@ -28,9 +28,8 @@
  * one cache, so two cells in one line cost nothing (the PC, which compiles this file too, runs them
  * on several cores: that costs it some speed, its caches being coherent). The storage is sized by the node's own signals
  * (gen/ioc_cells.h, written by loom2v; boards/common/ioc_pool.c and iocb.c). IOC_MAX is the loud
- * upper bound (the eth PDU bound, comm.com max_pdu);
- * anything bigger is not signal state and rides an owner-buffer path (trace ring,
- * ISO-TP link), never an IOC cell.
+ * upper bound (one Ethernet packet's payload); anything bigger is not signal state and rides an
+ * owner-buffer path (trace ring, ISO-TP link), never an IOC cell.
  */
 #ifndef BLOBLY_IOC_H
 #define BLOBLY_IOC_H
@@ -39,8 +38,9 @@
 
 #include "mcu_features.h"
 
-/* The IOC payload ceiling: ecumodel refuses a wider signal at build time (signal_max). */
-#define IOC_MAX 64
+/* The IOC payload ceiling, a SOME/IP event's (comm/someip max_event): ecumodel refuses a wider signal
+ * at build time. Any other signal is held to 64 bytes there (signal_max). */
+#define IOC_MAX 1400
 
 /* The widest payload one aligned store carries whole: a cell this size or smaller is one word. */
 #define IOC_WORD 4u

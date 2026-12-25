@@ -57,15 +57,14 @@ fn someip_example(more map[string]string) (string, string) {
 	for cmd in [
 		[tool('ecucheck'), ecu],
 		[tool('cfg2v'), ecu, os.join_path(tmp, 'gen', 'ecu_gen.v')],
-		[tool('loom2v'), ecu,
-			os.join_path(tmp, 'bus.dbc'), os.join_path(tmp, 'sig', 'signals_gen.v'),
+		[tool('loom2v'), ecu, os.join_path(tmp, 'bus.dbc'), os.join_path(tmp, 'sig', 'signals_gen.v'),
 			os.join_path(tmp, 'ports', 'ports_gen.v'), glue, os.join_path(tmp, 'gen', 'manifest.csv')],
 	] {
 		r := os.exec(cmd)
 		assert r.exit_code == 0, '${cmd.join(' ')}\n${r.output}'
 	}
-	r := os.exec([vexe, '-cc', 'cc', '-gc', 'none', '-enable-globals', '-path', '@vlib|@vmodules|${repo}|${tmp}',
-		'-o', os.join_path(tmp, 'app_bin'), tmp])
+	r := os.exec([vexe, '-cc', 'cc', '-gc', 'none', '-enable-globals', '-path',
+		'@vlib|@vmodules|${repo}|${tmp}', '-o', os.join_path(tmp, 'app_bin'), tmp])
 	assert r.exit_code == 0, r.output
 	return tmp, os.read_file(glue) or { '' }
 }
@@ -153,14 +152,14 @@ fn test_an_event_is_accepted_only_from_its_own_peer() {
 	// ...nor from a stranger
 	rogue.write_to(app, fp_cmd(78))!
 	echoes = fp_echoes(mut def, 1000 * time.millisecond)
-	assert 77 !in echoes, 'BenchCmd accepted from the default peer — a known talker injected another member\'s event'
+	assert 77 !in echoes, "BenchCmd accepted from the default peer — a known talker injected another member's event"
 	assert 78 !in echoes, 'BenchCmd accepted from a stranger'
 
 	// BenchCmdSafe has no peer of its own: the default peer's alone (echo = 42 + safe level)
 	mut prot := e2e.TxState{}
 	cmdp.write_to(app, fp_cmd_safe(mut prot, 100))!
 	echoes = fp_echoes(mut def, 1000 * time.millisecond)
-	assert 142 !in echoes, 'BenchCmdSafe accepted from BenchCmd\'s peer'
+	assert 142 !in echoes, "BenchCmdSafe accepted from BenchCmd's peer"
 	mut prot2 := e2e.TxState{}
 	def.write_to(app, fp_cmd_safe(mut prot2, 50))!
 	echoes = fp_echoes(mut def, 2000 * time.millisecond)

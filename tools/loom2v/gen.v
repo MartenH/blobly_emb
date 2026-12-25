@@ -2852,10 +2852,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			}
 			if eth_thread_on(m) {
 				glue << '\tg_eth_tcb   [32]u64  // the SOME/IP eth comm thread (docs/someip.md)'
-				glue << '\tg_eth_stack [${eth_stack_bytes(m)}]u8 // the codec and each event\'s state (gen_stack.v)'
-				if eth_receives(m) {
-					glue << '\t${eth_rx_global}'
-				}
+				glue << '\tg_eth_stack [${eth_stack_bytes}]u8'
+				glue << eth_globals(m).map('\t${it}')
 				// drop/ok counters as exported globals: SWD-observable (the
 				// semihosting-never rule) — the host bridge prints, silicon counts
 				swd << exported_global('g_eth_rx_ok', 'u32')
@@ -4395,8 +4393,8 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 		|| module_host_bus {
 		glue << 'import driver.can' // the generated bus bridge (+ gateway routes)
 	}
-	// eth: only a TX frame emits a pack fn referencing com.max_pdu — an
-	// rx-only image gets consts alone, and V rejects an unused import
+	// eth: only a sent event is scheduled (com.TxCyclic / TxEvent) — an rx-only image has no use of
+	// it, and V rejects an unused import
 	mut has_eth_tx := false
 	for fr in m.eth_frames {
 		if fr.tx {
@@ -4405,7 +4403,7 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 	}
 	if (m.has_can_ext && !comm_thread_on) || has_eth_tx || m.routes.any(it.signal != '')
 		|| (comm_thread_on && (rx_target_on(m) || target_encodes(m))) {
-		glue << 'import comm.com' // per-PDU TX modes + RX deadline; eth codec PDU bound (max_pdu); signal-route producer TxState
+		glue << 'import comm.com' // per-PDU TX modes + RX deadline; signal-route producer TxState
 	}
 	// the eth comm thread's codec: pure V, both sides of the silicon line; the
 	// driver.eth module (whose #flag compiles the POSIX backend) is host-only —
@@ -5152,13 +5150,8 @@ fn main() {
 
 	// --- SOME/IP eth frame table + derived-layout codec (docs/someip.md) ---
 	glue << emit_eth_codec(m)
-	// --- eth comm thread: SOME/IP event tx over UDP (host) ---
-	if !m.target.on {
-		glue << emit_eth_bridge(m)
-	}
-	// --- eth comm thread: SOME/IP over the NetX seam (ThreadX target) ---
-	if m.target.threadx {
-		glue << emit_eth_thread_target(m)
+	if !m.target.on || m.target.threadx {
+		glue << emit_eth_thread(m)
 	}
 	mut bus_names := bnames.clone()
 
@@ -5325,6 +5318,9 @@ fn main() {
 
 	for l in wear_report_lines {
 		eprintln(l)
+	}
+	for l in eth_ram_lines(m) {
+		eprintln('loom2v: ' + l)
 	}
 	eprintln('loom2v: ${m.sig_names.len} signals (${bus_names.len} bus bridge), ${m.isotp_conns.len} isotp, ${m.part.by_part.len} partition(s)')
 }

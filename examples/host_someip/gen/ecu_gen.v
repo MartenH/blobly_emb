@@ -11,6 +11,8 @@ pub const mixed_val_ch = 3
 pub const lamp_cmd_ch = 4
 pub const lamp_cmd_safe_ch = 5
 pub const echo_val_ch = 6
+pub const wave_in_ch = 7
+pub const wave_out_ch = 8
 
 // Partitions — index = partition id
 pub const partition_count = 1

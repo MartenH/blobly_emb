@@ -48,3 +48,15 @@ pub struct EchoVal {
 pub mut:
 	level u8
 }
+
+pub struct WaveIn {
+pub mut:
+	active [4]bool
+	samples [349]f32
+}
+
+pub struct WaveOut {
+pub mut:
+	active [4]bool
+	samples [349]f32
+}

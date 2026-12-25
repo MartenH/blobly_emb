@@ -120,7 +120,7 @@
       "type": "object",
       "properties": {
         "name": {"type": "string", "description": "the signal name; FBs read and write it by this name"},
-        "fields": {"type": "object", "additionalProperties": {"type": "string"}, "description": "payload fields, name -> scalar type (bool, u8/i8, u16/i16, u32/i32, f32, f64; u64/i64 not on CAN); one value field on CAN"},
+        "fields": {"type": "object", "additionalProperties": {"type": "string"}, "description": "payload fields, name -> scalar type (bool, u8/i8, u16/i16, u32/i32, f32, f64; u64/i64 not on CAN), or in a SOME/IP event an array of one, as `[50]f32`; one value field on CAN"},
         "producer": {"type": "string", "description": "the node that transmits it; must be on `bus` and have an FB that writes it"},
         "bus": {"type": "string", "description": "the system bus it rides"},
         "frame": {"type": "string", "description": "CAN: the DBC message carrying it (sent by the producer); someip: the [[frame]] event carrying it"},

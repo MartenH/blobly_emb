@@ -84,8 +84,8 @@ fn test_event_drops_inconsistent_length() {
 }
 
 fn test_event_drops_oversize_payload() {
-	h := notification(0x0100, 0x8001, 1, max_payload + 1)
-	dlen := header_len + max_payload + 1
+	h := notification(0x0100, 0x8001, 1, max_event + 1)
+	dlen := header_len + max_event + 1
 	assert check_event(h, dlen, 0x0100, 1) == Drop.oversize
 }
 

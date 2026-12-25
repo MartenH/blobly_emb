@@ -55,7 +55,7 @@
 
 #define XIOC_SLOTS 4u
 
-/* The WIDE channel (2026-07-23): size-proportional slots up to one PDU (IOC_MAX = 64 B =
+/* The WIDE channel (2026-07-23): size-proportional slots up to one CAN FD PDU (64 B =
  * XIOC_MAX_WORDS u32s). Exists because the fixed {a,b} cell broke location transparency:
  * a 40 B signal that is legal between threads on one core became illegal the moment its
  * producer moved cores — moving a partition must change COST, never the communication
@@ -65,7 +65,7 @@
  * reader's copy window grows to <=16 loads, but a lap now requires XIOC_SLOTS-1 publishes
  * of the SAME width (16 stores + 3 barriers each) — the implausibility ratio is preserved,
  * and the seq recheck still DETECTS the impossible case rather than assuming it. */
-#define XIOC_MAX_WORDS 16u /* = IOC_MAX / 4: a signal wider than one PDU is bulk, not a signal */
+#define XIOC_MAX_WORDS 16u /* 64 bytes: a signal wider than one CAN FD PDU does not cross cores */
 
 typedef struct {
 	volatile uint32_t seq; /* 0 = being written; else the publish counter that filled it */

@@ -37,12 +37,20 @@ pub mut:
 // value at the next opportunity — never a silent drop). Called once per bridge tick.
 pub fn (t &TxState) should_send(now u64, data [max_pdu]u8, len u8) bool {
 	changed := !t.sent || !same(t.last, data, len)
-	cyclic_due := (t.mode == .cyclic || t.mode == .mixed) && (!t.sent || now - t.last_us >= t.cycle_us)
-	event_due := (t.mode == .event || t.mode == .mixed) && changed && (!t.sent || now - t.last_us >= t.min_delay_us)
-	// min_delay applies to triggered too (REQ-COM-004 'in both cases'); the pending
-	// flag survives the wait, so a delayed trigger fires when the window opens
-	trig_due := t.mode == .triggered && t.pending && (!t.sent || now - t.last_us >= t.min_delay_us)
-	return cyclic_due || event_due || trig_due
+	return due(t.mode, now, t.last_us, t.sent, t.cycle_us, t.min_delay_us, changed)
+		|| (t.mode == .triggered && t.pending && spaced(now, t.last_us, t.sent, t.min_delay_us)) // min_delay applies to a trigger too (REQ-COM-004 'in both cases'); it stays pending until the window opens
+}
+
+// due is the ONE rule for when a PDU goes out by its period or a change, whoever keeps the payload.
+fn due(mode TxMode, now u64, last_us u64, sent bool, cycle_us u64, min_delay_us u64, changed bool) bool {
+	cyclic := (mode == .cyclic || mode == .mixed) && spaced(now, last_us, sent, cycle_us)
+	event := (mode == .event || mode == .mixed) && changed && spaced(now, last_us, sent, min_delay_us)
+	return cyclic || event
+}
+
+// spaced: `gap_us` has passed since the last send, or there was none.
+fn spaced(now u64, last_us u64, sent bool, gap_us u64) bool {
+	return !sent || now - last_us >= gap_us
 }
 
 // mark_sent commits a successful transmission: it records the payload (for change
@@ -76,13 +84,48 @@ pub mut:
 
 // due: the period has passed, or the PDU has never gone out.
 pub fn (t &TxCyclic) due(now u64, cycle_us u64) bool {
-	return !t.sent || now - t.last_us >= cycle_us
+	return spaced(now, t.last_us, t.sent, cycle_us)
 }
 
 // mark_sent commits a transmission the channel accepted; until then the PDU stays due (REQ-COM-006).
 pub fn (mut t TxCyclic) mark_sent(now u64) {
 	t.last_us = now
 	t.sent = true
+}
+
+// TxEvent schedules a PDU sent on a change (mode event or mixed) whose last payload the caller keeps,
+// in a buffer of that PDU's own size: a SOME/IP event may be twenty times a CAN frame's TxState.
+pub struct TxEvent {
+pub mut:
+	last_us u64
+	sent    bool
+}
+
+// ready: could the PDU go out now if its payload changed? While false the payload need not be read.
+pub fn (t &TxEvent) ready(now u64, mode TxMode, cycle_us u64, min_delay_us u64) bool {
+	return due(mode, now, t.last_us, t.sent, cycle_us, min_delay_us, true)
+}
+
+// should_send decides for the payload just packed, `changed` being whether it differs from the last one
+// sent (`differs`). Pure, as TxState's: mark_sent() commits once the channel accepted.
+pub fn (t &TxEvent) should_send(now u64, mode TxMode, cycle_us u64, min_delay_us u64, changed bool) bool {
+	return due(mode, now, t.last_us, t.sent, cycle_us, min_delay_us, changed || !t.sent)
+}
+
+// mark_sent commits a transmission the channel accepted; the caller keeps the payload.
+pub fn (mut t TxEvent) mark_sent(now u64) {
+	t.last_us = now
+	t.sent = true
+}
+
+// differs: two payloads of `len` bytes are not the same.
+pub fn differs(a &u8, b &u8, len int) bool {
+	for i in 0 .. len {
+		if unsafe { a[i] != b[i] } {
+			return true
+		}
+	}
+	return false
 }
 
 fn same(a [max_pdu]u8, b [max_pdu]u8, len u8) bool {

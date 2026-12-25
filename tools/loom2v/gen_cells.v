@@ -22,11 +22,16 @@ fn host_cell(m Model, sname string, reader string) string {
 
 // host_pub_lines: value `v` published to each of `sname`'s cells.
 fn host_pub_lines(m Model, sname string, v string, ind string) []string {
+	return host_pub_cells(m, sname).map('${ind}C.iocb_pub(${it}, &${v})')
+}
+
+// host_pub_cells: the cells a publish of `sname` writes.
+fn host_pub_cells(m Model, sname string) []string {
 	cells := m.host_cells.filter(it.sig == sname)
 	if cells.len == 0 && !m.rx_groups.any(sname in it.sigs) {
 		panic('loom2v: signal "${sname}" is published on the host and has no cell (tools/ecumodel cells.v)')
 	}
-	return cells.map('${ind}C.iocb_pub(${it.name}, &${v})')
+	return cells.map(it.name)
 }
 
 // host_cell_cfg: run()'s first lines, which give every cell its storage before a thread starts — the

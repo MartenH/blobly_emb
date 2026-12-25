@@ -1,5 +1,6 @@
 module ecumodel
 
+import comm.someip
 import toml
 
 // The naming rule, config name -> generated identifier (docs/um/fb-programming-model.md
@@ -108,24 +109,56 @@ fn validate_signal_names(doc toml.Doc, bus_names map[string]bool) []string {
 	return errs
 }
 
-// signal_max: the most bytes one signal may take in memory, on any path — one CAN-FD frame's
-// payload, and the most a latest-value cell holds (boards/common/ioc.h IOC_MAX;
-// xioc.h XIOC_MAX_WORDS). Anything larger is a [[bulk]] block, not a signal (REQ-INV-006).
+// signal_max: the most bytes one signal may take in memory on every path but a SOME/IP event's — one
+// CAN-FD frame's payload, and the most the channel between two cores carries (xioc.h
+// XIOC_MAX_WORDS). Anything larger is a [[bulk]] block, not a signal (REQ-INV-006).
 pub const signal_max = 64
 
+// event_max: the most payload one SOME/IP event carries, its E2E trailer included: with the SOME/IP,
+// UDP and IP headers it is one Ethernet packet, never two. A signal an event carries may take as much
+// in memory (boards/common/ioc.h IOC_MAX).
+pub const event_max = someip.max_event
+
+// e2e_event_max: an event's payload under E2E Profile 1.
+pub const e2e_event_max = 64
+
+// array_type: `[50]f32` as its element type and count; a type that is no array of a fixed-width scalar
+// has none.
+pub fn array_type(t string) ?(string, int) {
+	if !t.starts_with('[') || !t.contains(']') {
+		return none
+	}
+	digits := t[1..].all_before(']')
+	elem := t.all_after(']')
+	if scalar_width(elem) == 0 || digits.len == 0 || digits.len > 4 || digits.starts_with('0')
+		|| !digits.bytes().all(it.is_digit()) {
+		return none
+	}
+	return elem, digits.int()
+}
+
+// field_width: the bytes a field takes on the wire of a SOME/IP event, 0 for a type it cannot carry.
+// An array is its elements in order, with nothing between them.
+pub fn field_width(t string) int {
+	elem, n := array_type(t) or { return scalar_width(t) }
+	return n * scalar_width(elem)
+}
+
 // signal_struct_size: the bytes of the struct generated for a signal whose fields have these types,
-// in declaration order — each aligned to its own size, the whole to the largest, as C lays it out.
+// in declaration order — each aligned to its own size (an array to its element's), the whole to the
+// largest, as C lays it out.
 pub fn signal_struct_size(types []string) int {
 	mut off := 0
 	mut align := 1
 	for t in types {
-		n := match scalar_width(t) {
+		elem, count := array_type(t) or { t, 1 }
+		n := match scalar_width(elem) {
 			0 {
 				if t == 'RxStatus' { 1 } else { 8 }
 			} // an enum of u8; else unknown, so the widest
-			else { scalar_width(t) }
+			else { scalar_width(elem) }
 		}
-		off = (off + n - 1) / n * n + n
+		off = (off + n - 1) / n * n + n * count
 		if n > align {
 			align = n
 		}
@@ -133,17 +166,42 @@ pub fn signal_struct_size(types []string) int {
 	return (off + align - 1) / align * align
 }
 
-// validate_signal_sizes: every signal fits signal_max, wherever its ends sit today. The transports
-// drop a larger payload without a word, and one between two FBs of one thread would stop working
-// the day an FB moved. Padding counts: a signal can fit the wire and still overflow the slot.
+// event_signals: the signals SOME/IP events carry, by the frames of the eth bus.
+fn event_signals(doc toml.Doc) map[string]bool {
+	mut out := map[string]bool{}
+	eth := eth_bus_of(doc)
+	if eth == '' {
+		return out
+	}
+	for f in toml_arr(doc, 'frame') {
+		fm := f.as_map()
+		if str_of(fm, 'bus') == eth {
+			for s in arr_of(fm, 'signals') {
+				out[s.string()] = true
+			}
+		}
+	}
+	return out
+}
+
+// validate_signal_sizes: every signal fits signal_max, wherever its ends sit today, or event_max where
+// a SOME/IP event carries it. The transports drop a larger payload without a word, and one between two
+// FBs of one thread would stop working the day an FB moved. Padding counts: a signal can fit the wire
+// and still overflow the slot.
 fn validate_signal_sizes(doc toml.Doc) []string {
 	mut errs := []string{}
+	of_event := event_signals(doc)
 	for sg in toml_arr(doc, 'signal') {
 		sm := sg.as_map()
 		fields := (sm['fields'] or { continue }).as_map()
+		name := str_of(sm, 'name')
 		size := signal_struct_size(fields.values().map(it.string().trim_space()))
-		if size > signal_max {
-			errs << 'signal "${str_of(sm, 'name')}" in-memory struct is ${size} bytes after alignment — a signal carries at most ${signal_max} (one CAN-FD frame; IOC_MAX): reorder or shrink its fields, split it, or send the data as a [[bulk]] block'
+		if name in of_event {
+			if size > event_max {
+				errs << 'signal "${name}" in-memory struct is ${size} bytes after alignment — a signal of a SOME/IP event carries at most ${event_max} (one Ethernet packet; IOC_MAX): reorder or shrink its fields, or split it'
+			}
+		} else if size > signal_max {
+			errs << 'signal "${name}" in-memory struct is ${size} bytes after alignment — a signal carries at most ${signal_max} (one CAN-FD frame): reorder or shrink its fields, split it, or send the data as a [[bulk]] block'
 		}
 	}
 	return errs
@@ -151,11 +209,13 @@ fn validate_signal_sizes(doc toml.Doc) []string {
 
 // validate_signal_field_types: a signal is the same bytes on every image that carries it. `int`,
 // `uint`, `isize` and `usize` are the word of whatever builds it — 32 bits on a core, 64 on the
-// host under V3 — so a payload inside the IOC's 64 bytes on target can be over them on the host,
-// where it is dropped. An array field makes V3 move each port snapshot holding it to the heap,
-// since the snapshot's address goes to C: a leak per handler run on the host, a halt on target.
+// host under V3 — so a payload inside its cell's bytes on target can be over them on the host,
+// where it is dropped. An array is a field of a SOME/IP event's signal, whose layout says where each
+// element lies: the other paths carry a signal field by field, in words (between cores, in the
+// journal) or as the DBC packs it.
 fn validate_signal_field_types(doc toml.Doc) []string {
 	mut errs := []string{}
+	of_event := event_signals(doc)
 	for sg in toml_arr(doc, 'signal') {
 		sm := sg.as_map()
 		fields := (sm['fields'] or { continue }).as_map()
@@ -167,7 +227,15 @@ fn validate_signal_field_types(doc toml.Doc) []string {
 			if typ in ['int', 'uint', 'isize', 'usize'] {
 				errs << 'signal "${name}" field "${fname}" is `${typ}`, which is 32 bits on a core and 64 on the host: give it a width (i32, u32, i64, u64)'
 			} else if typ.starts_with('[') {
-				errs << 'signal "${name}" field "${fname}" is an array (`${typ}`), which V3 moves to the heap in every port holding it: use scalar fields'
+				if _, _ := array_type(typ) {
+					if name !in of_event {
+						errs << 'signal "${name}" field "${fname}" is an array (`${typ}`), which only a signal of a SOME/IP event carries (an eth [[frame]] naming it): use scalar fields, or send the data as a [[bulk]] block'
+					} else if 'persist' in sm {
+						errs << 'signal "${name}" field "${fname}" is an array (`${typ}`) and the signal is persistent: the journal keeps scalar fields'
+					}
+				} else {
+					errs << 'signal "${name}" field "${fname}" is `${typ}`: an array is a count and a fixed-width scalar, as `[50]f32`'
+				}
 			}
 		}
 	}
