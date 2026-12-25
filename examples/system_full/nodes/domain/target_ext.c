@@ -86,9 +86,6 @@ void xcore_clocks_ready(void) {
 
 #include "xioc.h"
 #include "xcore_gen.h" /* generated: the cross-core slot contract (gen/xcore_gen.h) */
-/* NOTE: m4sig / iocx / boot shell commands are h755_threadx-specific (M4 signal slots, the
- * boot request cell) and are NOT part of this node's [shell] (commands = ["bulkperf"]). They
- * were trimmed from this per-node copy — the domain shell is bulkperf + the built-in ps/bmc. */
 
 /* The exec-change trace hooks (trace_hooks.c), bracketing the doorbell ISR as comm_glue_fdcan.c
  * brackets the FDCAN Rx one — guarded the same way. */

@@ -2,39 +2,42 @@
 
 One `ecu.toml` describes the whole node; a second core is a partition whose image the
 generator emits elsewhere. Design: [../multi-image.md](../multi-image.md). Reference
-pair: `examples/h755_threadx` (owner, CM7) + `examples/h755_m4_app` (satellite, CM4). The
+pair: `examples/system_full/nodes/domain` (owner, CM7) + `nodes/domain_m4` (satellite, CM4). The
 S32K358's is `examples/s32k358_threadx` (CM7_0) + `examples/s32k358_cm7_2_app` (CM7_2), which
 carries no hand-written glue at all.
 
 ## 1. Declare the partition with `image =`
 
-In the OWNER example's ecu.toml:
+In the OWNER's ecu.toml:
 
 ```toml
 [[partition]]
-name  = "m4"
+name  = "dynamics"
 core  = 1
-image = "../h755_m4_app"       # emit this partition's image into that example dir
+image = "nodes/domain_m4"      # emit this partition's image into that directory
 
   [[partition.thread]]
-  name     = "m4_app"
+  name     = "model"
   priority = 11
 
 [[fb]]
-name   = "M4Load"
-thread = "m4_app"
+name   = "DynamicsModel"
+thread = "model"
 
-[[fb.handler]]
-name      = "on_10ms"
-period_ms = 10
-writes    = ["M4Count"]
+  [[fb.handler]]
+  name      = "on_5ms"
+  period_ms = 5
+  writes    = ["TorqueEstimate"]
 
 [[signal]]
-name   = "M4Count"             # cross-core: from a satellite partition
-fields = { n = "u32", acc = "u32" }
-from   = "m4"
-to     = "can0"
+name   = "TorqueEstimate"      # cross-core: its reader, PowertrainCtrl, is on the CM7
+fields = { nm = "u32" }
 ```
+
+The signal names no partition: it follows the FBs that write and read it, so moving an FB to the
+other core is its `thread` line alone. (`image` is relative to the ecu.toml that is generated from:
+`examples/system_full` for a node of a system, the example's own directory for a standalone one,
+as in `examples/s32k358_threadx`.)
 
 `make gen` in the owner dir now also writes the satellite's `sig/`, `ports/`,
 `gen/loom_gen.v`, and `gen/loom_build.mk`, plus `gen/xcore_gen.h` — the ONE cross-core
@@ -49,7 +52,7 @@ identity only: manifest rows + handler ids, no generated code.)
 - **`main.v`** — a shim: `import gen` and `import osal.vrt as _` (V's builtin hooks on
   target), an `@[export: 'blob_entry'] fn entry() { gen.boot() }` that crt0 jumps to, and
   `fn main() { entry() }`, which V requires and never runs on target
-  ([h755_m4_app/main.v](../../examples/h755_m4_app/main.v) is one).
+  ([domain_m4/main.v](../../examples/system_full/nodes/domain_m4/main.v) is one).
 - **No `app/` of its own.** A node's FBs are ONE `app` module, in the owner's folder; the
   satellite's Makefile resolves `app` there, after its own `gen`/`ports`/`sig` (`-path
   "…|$(MOD)|<owner dir>"`), and every image declares every FB's ports. So an FB moves between
@@ -71,7 +74,7 @@ identity only: manifest rows + handler ids, no generated code.)
 
   ```make
   gen/loom_gen.v:
-  	$(MAKE) -C ../h755_threadx gen
+  	$(MAKE) -C ../domain gen
   gen/loom_build.mk: gen/loom_gen.v ;
   -include gen/loom_build.mk
   ```
@@ -89,13 +92,14 @@ satellite's core after the release (`boards/s32k358frdm/xcore_release.c`), and
 `make flash` in the owner's directory writes both images in one J-Link session.
 
 ```sh
-(cd ../h755_m4_app  && make && st-flash write build/h755_m4_app.bin 0x08100000)
-(cd ../h755_threadx && make && st-flash write build/h755_threadx.bin 0x08000000 && st-flash reset)
-candump can0            # the satellite's frame appears, payload advancing at its FB rate
+cd examples/system_full/nodes
+make -C domain_m4 flash SERIAL=<H755-serial>   # bank 2; builds it first (and the owner's gen)
+make -C domain    flash SERIAL=<H755-serial>   # bank 1: the boot manager and the application
+candump can0            # the satellite's frames appear (DynPtFrame 0x12A every 100 ms)
 ```
 
 What you get for free on the new core: its own trace recorder (per-core ring, own
 timebase) dumped through the owner as extra self-describing blocks — the GUI swimlane
 grows a lane set for the core with named threads/handlers
-([record-a-trace.md](record-a-trace.md)); per-handler ids in the shared manifest; xioc
-health checkable from the owner's shell (the `iocx` pattern).
+([record-a-trace.md](record-a-trace.md)); per-handler ids in the shared manifest; and
+its load beside the owner's in the shell's `ps`.

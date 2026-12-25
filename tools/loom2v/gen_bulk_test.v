@@ -20,7 +20,7 @@ fn xcore_partmap() PartMap {
 			'cool_t': 'cool'
 		}
 		image:       {
-			'cool': '../h755_m4_app'
+			'cool': '../two_core_m4'
 		}
 	}
 }
@@ -229,7 +229,7 @@ fn test_capability_split_by_role() {
 fn test_satellite_local_intra_pool_stays_in_the_satellite() {
 	// An INTRA-core pool whose endpoints both live in a SATELLITE partition must be emitted by
 	// the SATELLITE image (where its FBs run), not dumped into the owner's core-0 BSS.
-	pm := xcore_partmap() // 'cool' is core 1 with image = "../h755_m4_app"
+	pm := xcore_partmap() // 'cool' is core 1 with image = "../two_core_m4"
 	pools := [BulkPoolCfg{
 		name:     'satcam'
 		producer: 'cool'

@@ -1,8 +1,8 @@
 # How do I build, flash, and talk to the target?
 
-The complete bench recipe for the two-core reference (`examples/h755_threadx` on the
-NUCLEO-H755ZI-Q), from a clean checkout to a running node — standalone or behind the
-bootloader — plus the blobly_net side (CLI tools and the GUI). The FRDM-A-S32K358 is
+The complete bench recipe for the two-core reference (`examples/system_full`'s `domain` on the
+NUCLEO-H755ZI-Q), from a clean checkout to a running node behind its bootloader, plus the
+blobly_net side (CLI tools and the GUI). The FRDM-A-S32K358 is
 flashed differently, through a J-Link: section 4. Design docs:
 [../bootloader.md](../bootloader.md), [../nvm.md](../nvm.md),
 [../multi-image.md](../multi-image.md).
@@ -11,7 +11,8 @@ flashed differently, through a J-Link: section 4. Design docs:
 
 **Tools** (one-time): the V compiler, `arm-none-eabi-gcc`, `stlink-tools`
 (`st-flash`/`st-util`), `openocd`, `can-utils` (`candump`/`cansend`), and
-`make -C <repo> deps` once for ThreadX + CMSIS (and hal_nxp's S32K358 headers). For the
+`make -C <repo> deps` once for ThreadX + CMSIS (and hal_nxp's S32K358 headers). A node with a
+display (`system_full`'s sysnode) also needs `make -C <repo> deps-lvgl` once. For the
 S32K358 add SEGGER's J-Link software (`JLinkExe`, `JLinkGDBServerCLExe`; V10.10a on the
 bench, the Linux `.deb` with its udev rule) and `gdb-multiarch`.
 
@@ -29,28 +30,27 @@ The PCAN box silk-screen is 1-indexed: the connector labelled **can1** is Socket
 **can0**. Wiring gotchas (transceiver STB, CANH/CANL, VIO) are in the board bring-up
 notes; if the wire worked yesterday, suspect the pair first.
 
-## 1. Standalone (no bootloader) — the everyday loop
-
-The app owns the whole flash bank; vectors at 0x08000000. This is the default and what
-every other um page assumes.
+## 1. The everyday loop
 
 ```sh
-cd examples/h755_threadx
-make gen        # ecucheck + loom2v (only after ecu.toml / app changes)
-make            # build/h755_threadx.bin, linked at 0x08000000
-make flash      # st-flash write + reset
-candump can0    # NM alive 0x513, Workload 0x200, CpuLoad 0x7E0/0x7E1
-                # (0x201 = M4LoadFrame appears only once the CM4 image below runs)
+cd examples/system_full/nodes/domain
+make gen                     # ecucheck + loom2v (only after ecu.toml / app changes)
+make                         # build/domain.bin, and its boot manager
+make flash SERIAL=<sn>       # both of them over SWD, and a reset (section 2 has the layout)
+candump can0                 # NM alive 0x512, VehicleSpeed 0x120, CpuLoad 0x7E2
+                             # (the CM4's DynPt 0x12A only once the image below runs)
 ```
 
-The CM4 satellite image is generated into its own example and flashed to bank 2 once
-(rebuild/reflash only when the config that feeds it changes — on a fresh or erased
+The CM4 satellite's image is generated into a directory of its own and flashed to bank 2 once
+(rebuild and reflash it only when the config that feeds it changes; on a fresh or erased
 board flash it FIRST, or the two-core checks stay dark):
 
 ```sh
-make -C ../h755_m4_app
-st-flash write ../h755_m4_app/build/h755_m4_app.bin 0x08100000
+make -C ../domain_m4 flash SERIAL=<sn>
 ```
+
+A node with no `[boot]` table (`examples/h735_app`) owns the whole flash bank: its image is linked
+at 0x08000000 and `make flash` writes that one image.
 
 **NvM sectors** (bank-2 tail, 0x081C0000 + 0x081E0000): the journal mounts read-only, so
 a board with unknown residue there should get the pair erased once. `st-flash erase`
@@ -125,10 +125,6 @@ on compute at each server poll; stop it for the bench). `boot_bench.sh` records 
 `examples/system_full/test/build/boot_bench.log` (`BOOT_RECORD`, empty for none) and its last test
 fails, naming the frames, when anything but this run sent on a node's request id.
 
-The standalone example `h755_threadx` keeps `make APP_LINK=boot` (an image for the app slot)
-and its `boot` shell command (the request cell, then a reset); the boot that
-serves it is a `[boot]` node's on the same board.
-
 ## 3. blobly_net — CLI and GUI
 
 blobly_net is the tester side (an automotive bus tester, own repo). Everything speaks plain
@@ -139,21 +135,21 @@ SocketCAN, so it works against vcan0 sims and the real bench alike.
 ```sh
 cd ../blobly_net
 scripts/setup_env.sh      # once: GLFW + FreeType etc.
-BLOBLY_PROJECT=projects/trace-h755-threadx.blobnet scripts/run_gui.sh
+BLOBLY_PROJECT=../blobly_emb/examples/system_full/system_full.blobnet scripts/run_gui.sh
 ```
 
-A **project** (`projects/*.blobnet`) wires the panels for a target —
-`trace-h755-threadx.blobnet` is the H755 bench project: bus monitor,
-**Trace panel** (Record / Stop / Dump → the multi-core swimlane, needs the example's
-`gen/trace-manifest.csv`), **Shell panel** (`ps`, `stat`, `nm`, `bmc`, `boot`, ... with
-history — it handles the ISO-TP flow control a bare `cansend` doesn't), dashboards for
+A **project** (a `.blobnet` file) wires the panels for a target —
+[`system_full.blobnet`](../../examples/system_full/system_full.blobnet) is the bench's: a monitor
+of both buses, **Trace panel** (Record / Stop / Dump → the multi-core swimlane, needs the node's
+`gen/trace-manifest.csv`, so build it first), **Shell panel** (`ps`, `stat`, `nm`, `bmc`,
+`bulkperf`, ... with history — it handles the ISO-TP flow control a bare `cansend` doesn't), dashboards for
 signals, and the Lua **Script panel**.
 
 **CLI tools** (`cmd/`, run like `cmd/flash` above):
 
 | tool | what |
 |---|---|
-| `cmd/flash` | the UDS flasher (section 2) — **CLI only; no GUI flash panel yet** |
+| `cmd/flash` | the UDS flasher (section 2); the GUI's Flash panel runs the same session |
 | `cmd/trace_dump` | arm/stop/stream a trace window, decoded with the manifest |
 | `cmd/dbc_decode`, `cmd/signal_decode` | bus decoding against a DBC |
 | `scripts/runtests.sh` | headless Lua test runner (CI) |

@@ -8,12 +8,13 @@ contract with each node's authored internals. The *manual* way is a node that
 authors its own complete `ecu.toml` and DBC and meets the others at a frame id; this
 page is the **dissolved** way, where nobody re-declares the shared contract.
 
-Worked example: [`examples/system_io`](../../examples/system_io) — the button→lamp
-demo ([two-node-io.md](two-node-io.md)), the cross-node signal declared once. Design rationale: [../multi-node.md](../multi-node.md).
+Worked example: [`examples/system_full`](../../examples/system_full) — four boards on two CAN
+buses and an Ethernet segment, each cross-node signal declared once; its button→lamp path is
+[two-node-io.md](two-node-io.md). Design rationale: [../multi-node.md](../multi-node.md).
 
 ```sh
-make gen-system SYSTEM=examples/system_io/system.toml   # sysgen -> gen-<node>.toml
-make syscheck   SYSTEM=examples/system_io/system.toml   # cross-node checks
+make gen-system SYSTEM=examples/system_full/system.toml   # sysgen -> gen-<node>.toml
+make syscheck   SYSTEM=examples/system_full/system.toml   # cross-node checks
 ```
 
 ## Do I even need `system.toml`? (a single ECU doesn't)
@@ -71,41 +72,49 @@ system's; if it never leaves the node, it is the node's.**
 ## What goes in `system.toml`
 
 The system file *composes* — it names the buses, the cross-node signals, and the
-nodes. From [`examples/system_io/system.toml`](../../examples/system_io/system.toml):
+nodes. From [`examples/system_full/system.toml`](../../examples/system_full/system.toml), the
+parts that `zone_a`'s steering angle needs:
 
 ```toml
-[bus.body]
-interface = "can0"
-fd        = false
+[bus.edge]
+interface = "can1"
+fd        = true
 bitrate   = 500000
-dbc       = "body.dbc"
-nm        = { peers = [0x500, 0x53F], timeout_ms = 300, repeat_ms = 200 }
+dbc       = "edge.dbc"
 
-# the ONE cross-node signal, declared once: H755 -> bus -> H735
+[bus.edge.nm]
+peers        = [0x500, 0x53F]
+msg_cycle_ms = 1000
+timeout_ms   = 3000
+
+# declared once: zone_a -> edge -> sysnode -> compute -> domain
 [[signal]]
-name     = "BtnPressed"
-fields   = { pressed = "u32" }
-producer = "h755"          # which node transmits it (single writer)
-bus      = "body"
-frame    = "ButtonState"   # the DBC frame it rides in
-cycle_ms = 100
+name     = "SteeringAngle"
+fields   = { deg = "u32" }
+producer = "zone_a"
+bus      = "edge"
+frame    = "SteeringFrame"
+cycle_ms = 50
 
 [[node]]
-name  = "h755"             # NUCLEO-H755ZI-Q — the button node
-ecu   = "nodes/h755/ecu.toml"
-buses = ["body"]
-nm    = 0x11               # cluster-unique NM / diag / trace ids
-diag  = { req = 0x7A0, rsp = 0x7A8 }
-trace = 1
-
-[[node]]
-name  = "h735"             # STM32H735G-DK — the lamp node
-ecu   = "nodes/h735/ecu.toml"
-buses = ["body"]
+name  = "zone_a"
+ecu   = "nodes/zone_a/ecu.toml"
+buses = ["edge"]
 nm    = 0x13
-diag  = { req = 0x7B0, rsp = 0x7B8 }
-trace = 2
+nm_demand = "NmDemand"
+diag  = { req = 0x7C0, rsp = 0x7C8, logical = 0x07C0 }
+trace = 3
+
+[[route]]
+gateway = "sysnode"
+signal  = "SteeringAngle"
+from    = "edge"
+to      = "compute"
 ```
+
+`producer` is the one node that sends it (single writer), `frame` the DBC frame it rides in, and
+`nm`, `diag` and `trace` are ids no other node may use. The `[[route]]` is there because the
+consumer, `domain`, sits on another bus.
 
 You declare the signal and **who produces it** — not who consumes it. A consumer
 is any node whose FB `reads` that signal name; sysgen wires the rx side and
@@ -117,32 +126,38 @@ Only the node's **application and its own board** — everything that is true of
 node in isolation, so it stays buildable and unit-testable on its own. It must
 **not** name the bus, import the DBC, declare `[nm]`, or re-declare the cross-node
 signal or its frame. From
-[`nodes/h755/ecu.toml`](../../examples/system_io/nodes/h755/ecu.toml):
+[`nodes/zone_a/ecu.toml`](../../examples/system_full/nodes/zone_a/ecu.toml), shortened:
 
 ```toml
-[[io.gpio]]                       # the node's own pins
-name = "UserButton"
-pin  = "PC13"
-# ...
+[[io.gpio]]
+name      = "UserButton"
+pin       = "PC13"
+period_ms = 10
+default   = false
 
-[[signal]]                        # NODE-LOCAL: both endpoints are io/app -> allowed
+[[signal]]
 name   = "UserButton"
 fields = { pressed = "bool" }
 from   = "io"
-to     = "app"
+to     = "front"
 
 [[fb]]
-name   = "ButtonLamp"
-thread = "app_main"
+name   = "SteerLimiter"
+thread = "front_thread"
+
   [[fb.handler]]
-  name  = "on_10ms"
-  reads = ["UserButton"]          # a node-local signal
-  writes = ["LedGreen", "BtnPressed"]   # LedGreen is local; BtnPressed is the SYSTEM signal
+  name      = "on_50ms"
+  period_ms = 50
+  reads     = ["RawSteer", "VehicleSpeed", "UserButton"]
+  writes    = ["SteeringAngle", "HeadlightLed"]
 ```
 
-Note the last line: an FB references a **system** signal (`BtnPressed`) by name in
-its `reads`/`writes` just like a local one. That name is the whole coupling — the
-node never says where it goes or what frame carries it. A `[[signal]]` block with
+The pin and the `UserButton` signal are **node-local**: one end is `io`, the other the node's own
+partition, so both belong here.
+
+Note the last two lines: an FB references a **system** signal (`VehicleSpeed`,
+`SteeringAngle`) by name in its `reads`/`writes` just like a local one. That name is the whole
+coupling — the node never says where it goes or what frame carries it. A `[[signal]]` block with
 a **bus** endpoint (`to = "can0"`) is forbidden in a node ecu.toml: that would be
 re-declaring the system contract, and `syscheck` rejects it. Local ones (both
 endpoints `io` or the node's own partitions) are exactly what you author here.
@@ -151,52 +166,56 @@ endpoints `io` or the node's own partitions) are exactly what you author here.
 
 `make gen-system` runs `tools/sysgen`, which for each node emits a **system-owned
 prologue** then appends the node's authored `ecu.toml` **verbatim**. The prologue
-is derived entirely from `system.toml`. Here is the generated `gen-h755.toml`
-(the **producer** — it is git-ignored, run `make gen-system` to regenerate it):
+is derived entirely from `system.toml`. Here is the start of the generated `gen-zone_a.toml`
+(the **producer** of `SteeringAngle`; it is git-ignored, run `make gen-system` to regenerate it):
 
 ```toml
 # GENERATED by tools/sysgen from system.toml — DO NOT EDIT.
 [import]
-dbc = "body.dbc"                  # <- from bus.body.dbc
+dbc = "edge.dbc"                  # <- from bus.edge.dbc
 
-[bus.can0]                        # <- from bus.body.interface
+[bus.can0]                        # <- bus.edge, on this board's own first controller
 interface = "can0"
-fd = false
-core = 0
+fd        = true
+core      = 0
 
-[nm]                              # <- node 0x11 + bus.body.nm
-node  = 0x11
-alive = 0x511                     #    derived: 0x500 | node
+[nm]                              # <- node 0x13 + bus.edge.nm
+node  = 0x13
+demand = "NmDemand"
+alive = 0x513                     #    derived: 0x500 | node
 peers = [0x500, 0x53f]
-timeout_ms = 300
-repeat_ms = 200
+msg_cycle_ms = 1000
+timeout_ms = 3000
 
 [[signal]]                        # <- the cross-node signal, PRODUCER direction
-name = "BtnPressed"
-from = "app"                      #    app -> wire
-to   = "can0"
+name   = "SteeringAngle"
+fields = { deg = "u32" }
+from   = "front"                  #    zone_a's partition -> wire
+to     = "can0"
   [[frame]]
-  name = "ButtonState"           #    frame + cyclic tx emitted on the producer only
-  tx   = { mode = "cyclic", cycle_ms = 100 }
+  name = "SteeringFrame"          #    frame + cyclic tx emitted on the producer only
+  bus  = "can0"
+  tx   = { mode = "cyclic", cycle_ms = 50 }
 
 # --- authored internals (ecu.toml) ---
 # ... the node's ecu.toml, copied through unchanged ...
 ```
 
-The **consumer** (`gen-h735.toml`) gets the mirror image of that one signal —
+The **consumer** (`gen-domain.toml`) gets the mirror image of that one signal —
 direction reversed, no frame:
 
 ```toml
 [[signal]]
-name = "BtnPressed"
-from = "can0"                     # wire -> app
-to   = "app"
+name   = "SteeringAngle"
+fields = { deg = "u32" }
+from   = "can0"                   # wire -> domain's partition
+to     = "powertrain"
 ```
 
 So the single `system.toml` `[[signal]]` becomes a **tx** on the producer (with the
 frame + cyclic timing) and an **rx** on every consumer — the direction resolved
 per node from `producer =`. NM `node`/`alive` ids are resolved per node too
-(`alive = 0x500 | node`), while `peers`/`timeout_ms`/`repeat_ms` come from the
+(`alive = 0x500 | node`), while `peers`/`timeout_ms`/`msg_cycle_ms` come from the
 bus. Everything below the `--- authored internals ---` marker is the node's
 `ecu.toml` untouched.
 
@@ -212,7 +231,7 @@ Things a lone `ecu.toml` cannot see because it cannot see its peers:
 - **Single writer per bus** — every cross-node signal has exactly one `producer`
   and at least one consumer; zero or two producers is a build error.
 - **Reachability** — an FB that `reads` a system signal must have a producer on
-  its bus (or a route, once gateways land — [../multi-node.md](../multi-node.md)).
+  its bus, or a `[[route]]` that brings the signal there ([../multi-node.md](../multi-node.md)).
 - **Identity uniqueness** — no two nodes share an NM / diag / trace id.
 - **No re-declared contract** — a node ecu.toml with a bus-endpoint `[[signal]]`,
   its own `[bus.*]`, or `[nm]` is rejected; those are the system's to own.
@@ -220,7 +239,7 @@ Things a lone `ecu.toml` cannot see because it cannot see its peers:
 ## What this buys you
 
 The cross-node contract lives in one place, so it cannot drift: the two ends of
-`BtnPressed` can't disagree on the frame id, the bit layout, or the direction,
+`SteeringAngle` can't disagree on the frame id, the bit layout, or the direction,
 because there is only one declaration. Each node still builds and unit-tests
 alone from its `ecu.toml`. Moving a consumer to a different node, or adding a
 third node, is an edit to `system.toml` — not a coordinated change across every

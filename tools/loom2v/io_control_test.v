@@ -20,6 +20,7 @@ fn C.diag_io_ok(u16, u8) int
 // cannot be caught in-process. Its own helpers: V compiles each _test.v as its own program.
 
 const io_fixture = os.join_path(@DIR, 'testdata', 'threadx_node')
+const io_two_core = os.join_path(@DIR, 'testdata', 'two_core')
 
 const io_params = 'control = { parameters = ["reset_to_default", "freeze_current_state", "short_term_adjustment"] }'
 
@@ -200,7 +201,7 @@ fn test_a_satellite_signal_is_substituted_in_its_lane_on_the_comm_thread() {
 	dbc := fn (d string) string {
 		return io_replace(d, 'BA_DEF_ BO_ "GenMsgCycleTime"', 'BO_ 514 M4TickFrame: 4 SUT\n SG_ M4Tick : 0|32@1+ (1,0) [0|1000] "" Tester\n\nBA_DEF_ BO_ "GenMsgCycleTime"')
 	}
-	r := io_gen('sat', io_example('h755_threadx'), edit, io_conn + io_did('0xF1A2', 'M4Tick', io_params),
+	r := io_gen('sat', io_two_core, edit, io_conn + io_did('0xF1A2', 'M4Tick', io_params),
 		dbc)
 	assert r.code == 0, r.output
 	g := r.glue
@@ -215,7 +216,7 @@ fn test_a_satellite_signal_is_substituted_in_its_lane_on_the_comm_thread() {
 		'm4_tick_frame_m4_tick_set(mut fr.data, f64(v_m4_tick.n))'])
 	assert !g.contains('xs_m4_tick_lanes[0] = '), 'the override was written into the latched lanes'
 	// two fields: no controlEnableMask in v1
-	m := io_gen('sat_two', io_example('h755_threadx'), io_same, io_conn + io_did('0xF1A2', 'M4Count',
+	m := io_gen('sat_two', io_two_core, io_same, io_conn + io_did('0xF1A2', 'M4Count',
 		io_params), io_same)
 	io_refused(m, 'has 2 fields')
 }
@@ -413,7 +414,7 @@ fn test_a_signed_control_on_the_target() {
 	sat_dbc := fn (d string) string {
 		return io_replace(d, 'BA_DEF_ BO_ "GenMsgCycleTime"', 'BO_ 514 M4TempFrame: 4 SUT\n SG_ M4Temp : 0|32@1+ (1,0) [0|1000] "" Tester\n\nBA_DEF_ BO_ "GenMsgCycleTime"')
 	}
-	t := io_gen('sat_signed', io_example('h755_threadx'), sat_edit, io_conn + io_did('0xF1A2', 'M4Temp',
+	t := io_gen('sat_signed', io_two_core, sat_edit, io_conn + io_did('0xF1A2', 'M4Temp',
 		io_params), sat_dbc)
 	assert t.code == 0, t.output
 	for want in ['width:    2', 'signed:   true', 'lo:       i64(0)', 'hi:       i64(1000)',

@@ -29,7 +29,7 @@
 >
 > Earlier status (2026-09-27): **P1 and P2 are built** — the journal engine (`nvm/`, with the
 > power-cut fuzz) incl. chained values, and the `persist` codegen — and **P3 is in use** on the
-> ThreadX target (`examples/h755_threadx`, `system_full/nodes/domain`), its power-pull bench
+> ThreadX target (`system_full/nodes/domain`), its power-pull bench
 > loop not yet recorded. **P4
 > (writable DIDs backed by blocks) is not built** — it is the first step of parameters in
 > [diagnostics.md](diagnostics.md) §3.4. Requirements: `requirements/nvm.toml` (draft,
@@ -526,9 +526,8 @@ The entire layer develops dry.
    before the first dispatch. The comm thread must be the up channel's one owner reader: an owner
    FB reading the same signal is refused. system_full's DynKept is one (`test/xcore_domain.lua`).
 3. **P3 — target**: IN USE — the ThreadX target generates it, and
-   `examples/h755_threadx` and `system_full/nodes/domain` persist signals on the
-   H755. NOT yet recorded: the bench loop that pulls power mid-append and counts
-   survivors has no entry in `requirements/verifications.toml`.
+   `system_full/nodes/domain` persists signals on the H755. NOT yet recorded: the bench loop that
+   pulls power mid-append and counts survivors has no entry in `requirements/verifications.toml`.
 4. **P4 — DID binding**: writable DIDs backed by blocks (the explicit-write path). BUILT for
    parameters (R7, `comm/param`): a `[[param]]` block per parameter, written by 0x2E through a
    bound DID (`uds.DidWrite`), validated and durable before the answer. Not for persisted signals,
