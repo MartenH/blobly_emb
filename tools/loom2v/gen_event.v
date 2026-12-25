@@ -114,6 +114,11 @@ fn eth_globals(m Model) []string {
 	mut sigs := 0
 	for fr in m.eth_frames {
 		fb := snake(fr.name)
+		if fr.pool.name != '' {
+			g << eth_pool_global(fr)
+			largest = int_max(largest, if fr.tx { fr.pool.bufsz } else { 0 })
+			continue
+		}
 		sigs = int_max(sigs, eth_sigs_bytes(m, fr))
 		if !fr.tx {
 			if fr.e2e_on {
@@ -147,6 +152,10 @@ fn eth_ram_lines(m Model) []string {
 	mut out := []string{}
 	for fr in m.eth_frames {
 		if fr.len <= ecumodel.signal_max {
+			continue
+		}
+		if fr.pool.name != '' {
+			out << 'event "${fr.name}" of up to ${fr.len} bytes costs ${bulk_bytes(fr.pool.nbuf, fr.pool.bufsz)} bytes for pool "${fr.pool.name}", ${fr.pool.nbuf} buffers, whatever its blocks hold'
 			continue
 		}
 		mut cells := 0
@@ -197,7 +206,11 @@ fn emit_eth_codec(m Model) []string {
 		dir := if fr.tx { 'tx' } else { 'rx' }
 		e2e_note := if fr.e2e_on { ' (incl. 2-byte E2E trailer)' } else { '' }
 		glue << ''
-		glue << '// ${fr.name}: ${dir} event 0x${fr.id.hex()}, ${fr.len}-byte payload${e2e_note}'
+		glue << if fr.pool.name != '' {
+			'// ${fr.name}: ${dir} event 0x${fr.id.hex()}, a block of pool "${fr.pool.name}", up to ${fr.len} bytes'
+		} else {
+			'// ${fr.name}: ${dir} event 0x${fr.id.hex()}, ${fr.len}-byte payload${e2e_note}'
+		}
 		glue << 'pub const ${fb}_event_id = u16(0x${fr.id.hex()})'
 		glue << 'pub const ${fb}_len = ${fr.len}'
 		if fr.peer != '' {
@@ -217,6 +230,9 @@ fn emit_eth_codec(m Model) []string {
 			glue << 'pub const ${fb}_e2e_id = u16(0x${fr.e2e_id.hex()})'
 			glue << 'pub const ${fb}_e2e_ctr = ${fr.len - 2}'
 			glue << 'pub const ${fb}_e2e_crc = ${fr.len - 1}'
+		}
+		if fr.pool.name != '' {
+			continue // a block's layout is its service's
 		}
 		if fr.tx {
 			params := fr.signals.map('s_${snake(it)} &sig.${it}')
@@ -435,17 +451,23 @@ fn emit_eth_thread(m Model) []string {
 		glue << exported_global('g_eth_rx_drops', 'u32')
 	}
 	for fr in rx_frames {
-		glue << eth_take_fns(m, fr)
+		glue << if fr.pool.name != '' { eth_pool_take_fn(fr) } else { eth_take_fns(m, fr) }
 	}
 	for fr in tx_frames {
-		glue << eth_send_fn(m, side, fr)
+		glue << if fr.pool.name != '' {
+			eth_pool_send_fn(side, fr)
+		} else {
+			eth_send_fn(m, side, fr)
+		}
 	}
 	glue << ''
 	if side.host {
 		glue << 'pub fn partition_${snake(m.eth)}(sock eth.Socket) {'
 		glue << '\tosal.pin_to_core(${m.bus_core[m.eth] or { 0 }})'
+		glue << eth_pool_attach_lines(m)
 	} else {
 		glue << 'fn eth_thread_entry(_ u32) {'
+		glue << eth_pool_attach_lines(m)
 		glue << "\tif C.blob_eth_open(c'${m.eth_iface}', someip_port) != 0 {"
 		glue << '\t\tfor {'
 		glue << '\t\t\tC._tx_thread_sleep(1000) // dead endpoint — park, never fake a service'
@@ -525,7 +547,8 @@ fn emit_eth_thread(m Model) []string {
 		glue << '\t\t}'
 	}
 	for fr in tx_frames {
-		glue << '\t\teth_send_${snake(fr.name)}(now${side.arg})'
+		now := if fr.pool.name != '' { side.arg.trim_left(', ') } else { 'now${side.arg}' }
+		glue << '\t\teth_send_${snake(fr.name)}(${now})'
 	}
 	if side.host {
 		glue << '\t\tosal.sleep_us(1000)'
@@ -558,6 +581,11 @@ fn eth_receive_lines(m Model, side EthSide, rx_frames []EthFrame) []string {
 		fb := snake(fr.name)
 		kw := if i == 0 { 'if' } else { '} else if' }
 		g << '\t\t\t${kw} rh.method == ${fb}_event_id {'
+		if fr.pool.name != '' {
+			g << eth_src_check(m, fr, drop)
+			g << '\t\t\t\teth_take_${fb}(unsafe { &g_eth_rx[rx_at + someip.header_len] }, u32(rx_n - someip.header_len))'
+			continue
+		}
 		g << '\t\t\t\tif rx_n - someip.header_len != ${fb}_len {'
 		g << '\t\t\t\t\t${drop} // the router: the payload IS the frame, exactly'
 		g << '\t\t\t\t\tcontinue'

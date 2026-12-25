@@ -41,7 +41,9 @@ fn someip_example(more map[string]string) (string, string) {
 		os.mkdir_all(os.join_path(tmp, sub)) or { panic(err) }
 	}
 	os.cp(os.join_path(ex, 'main.v'), os.join_path(tmp, 'main.v')) or { panic(err) }
-	os.cp(os.join_path(ex, 'app', 'bench.v'), os.join_path(tmp, 'app', 'bench.v')) or { panic(err) }
+	for f in os.walk_ext(os.join_path(ex, 'app'), '.v') {
+		os.cp(f, os.join_path(tmp, 'app', os.file_name(f))) or { panic(err) }
+	}
 	mut cfg := os.read_file(os.join_path(ex, 'ecu.toml')) or { panic(err) }
 	cfg = cfg.replace('port    = 30490\npeer    = "127.0.0.1:30491"', 'port    = ${fp_app_port}\npeer    = "127.0.0.1:${fp_default_port}"')
 	for frame, line in more {

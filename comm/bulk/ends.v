@@ -18,6 +18,7 @@ mut:
 	idx     int
 	nbuf    u32 // the pool as this image was built for it, never as the shared memory says
 	bufsz   u32
+	most    u32 // the most bytes of one block: bufsz, or less (limit)
 	wake    fn (int) = unsafe { nil } // wakes the service at the other end, `peer`; nil when that end is the platform's
 	peer    int
 	starved bool // the last loan was refused: a buffer coming back is news
@@ -57,15 +58,15 @@ pub fn (mut t Tx) loan() bool {
 	return true
 }
 
-// size is what one buffer holds, bytes.
+// size is the most one block holds, bytes.
 pub fn (t &Tx) size() u32 {
-	return t.bufsz
+	return t.most
 }
 
 // write copies n bytes into the loaned buffer at `off`. False, with nothing written, when none is
 // held or they do not fit.
 pub fn (mut t Tx) write(off u32, src &u8, n u32) bool {
-	if t.buf == unsafe { nil } || off > t.bufsz || n > t.bufsz - off {
+	if t.buf == unsafe { nil } || off > t.most || n > t.most - off {
 		return false
 	}
 	unsafe { vmemcpy(t.buf + off, src, int(n)) }
@@ -75,7 +76,7 @@ pub fn (mut t Tx) write(off u32, src &u8, n u32) bool {
 // publish gives the loaned buffer to the consumer, its first `len` bytes being the payload. False,
 // and the buffer kept, when none is held or it is not that large.
 pub fn (mut t Tx) publish(len u32) bool {
-	if t.buf == unsafe { nil } || len > t.bufsz {
+	if t.buf == unsafe { nil } || len > t.most {
 		return false
 	}
 	t.buf = unsafe { nil }
@@ -164,6 +165,7 @@ pub fn (mut t Tx) attach(p &C.bulk_t, nbuf u32, bufsz u32, wake fn (int), peer i
 		t.p = unsafe { p }
 		t.nbuf = nbuf
 		t.bufsz = bufsz
+		t.most = bufsz
 		t.wake = wake
 		t.peer = peer
 	}
@@ -176,6 +178,14 @@ pub fn (mut r Rx) attach(p &C.bulk_t, nbuf u32, bufsz u32, wake fn (int), peer i
 		r.bufsz = bufsz
 		r.wake = wake
 		r.peer = peer
+	}
+}
+
+// limit holds this end to blocks of at most `n` bytes, where what carries them on takes less than a
+// buffer holds (a SOME/IP event). Never more than a buffer.
+pub fn (mut t Tx) limit(n u32) {
+	if n < t.bufsz {
+		t.most = n
 	}
 }
 

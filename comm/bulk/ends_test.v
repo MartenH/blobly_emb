@@ -61,6 +61,13 @@ fn test_an_end_refuses_what_its_buffer_does_not_hold() {
 	assert rx.release() && g_woken[0] == 1
 	assert !rx.release() && !rx.read(0, &r[0], 1) && rx.len() == 0
 	assert tx.loan()
+	// held to less than a buffer, where what carries the blocks on takes less; never to more
+	tx.limit(300)
+	assert tx.size() == 256
+	tx.limit(200)
+	assert tx.size() == 200
+	assert !tx.write(0, &w[0], 201) && !tx.write(200, &w[0], 1) && tx.write(100, &w[0], 100)
+	assert !tx.publish(201) && tx.publish(200)
 }
 
 fn test_when_a_service_is_run_again() {

@@ -2,6 +2,7 @@
 module ports
 
 import sig
+import comm.bulk // the ends of the pools a service holds
 
 pub struct BenchIn {
 pub mut:
@@ -26,4 +27,18 @@ pub mut:
 	echo_val sig.EchoVal
 	// signal "WaveOut" — app -> eth0
 	wave_out sig.WaveOut
+}
+
+pub struct RelayIn {
+pub mut:
+}
+pub struct RelayOut {
+pub mut:
+}
+pub struct RelayPools {
+pub mut:
+	// pool "blocks_in" — 8 buffers of 1408 bytes, <- eth0
+	blocks_in bulk.Rx
+	// pool "blocks_out" — 4 buffers of 1408 bytes, -> eth0
+	blocks_out bulk.Tx
 }
