@@ -527,7 +527,7 @@ A signal route reuses the existing machinery end to end:
    input, composes the **whole** frame (all routed + node-local signals, never a
    half-populated PDU), applies E2E/SecOC `protect`, and sends **per that frame's
    configured TX mode** (cyclic → rate adaptation via the last value sampled each
-   cycle; event/triggered → on the mode's trigger). A source timeout/invalidation
+   cycle; event → when a value changes). A source timeout/invalidation
    propagates: the destination is suppressed or sent explicitly invalid, so a
    downstream receiver detects the loss instead of seeing fresh, freshly-protected
    stale data.
