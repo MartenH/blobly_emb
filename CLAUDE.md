@@ -52,7 +52,8 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         tester's value replacing the FB's where the owner encodes the signal: io_control.v; a node
         unlocks its levels by 0x27 or — `[uds] access = "authentication"` — by 0x29 ACR with Ed25519, auth.v, the same levels, count and lockout, every unlock granted or dropped through `Server.relock` / `end_levels` alike — a proof answered 0x78 and verified a slice per pass while its answer is owed (pending.v), never a whole verify in one pass; docs/diagnostics.md §3.1), udsauth (the per-level 0x29 public keys and bcrypto's stepped verify, `VerifyJob`, behind `uds.AuthOps`; `scripts/auth_target_check.sh` cross-builds such a ThreadX node), nm,
         fault (debounce + fault memory behind 0x19/0x14/0x85; snapshots, extended data, displacement
-        and its persistence in the NvM journal — entry.v, persist.v), param (variant coding: read-only
+        and its persistence in the NvM journal — entry.v, persist.v; start.v, a test done once a start:
+        the crash fault), param (variant coding: read-only
         FB inputs coded with 0x2E on a bound DID, one NvM journal record each, docs/diagnostics.md §3.4),
         evq (boards/common/evq.h's API for generated code: the ring under a queued `[[signal]]`,
         `queue = N`, its storage one platform-owned arena that generated code holds offsets into, whose events run a handler with `on = "<Signal>"` once each — rules in
@@ -88,8 +89,9 @@ osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP); txport
         signal (docs/threadx-linux-port.md; after a change run scripts/threadx_linux_test.sh and with -m32)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
         and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
-        directory, its generated C first compared with the board's (docs/simulated-board.md;
-        needs qemu-system-arm; CI's cross job runs it). A sixth, linux, is the PC itself with real
+        directory, its generated C first compared with the board's, then crashed on purpose
+        (sim_crash_test.py) (docs/simulated-board.md; needs qemu-system-arm; CI's cross job runs it). A
+        sixth, linux, is the PC itself with real
         cores: each a pinned process on osal/txport_linux, started by chip.c; its node is
         examples/linux_two_core with linux_two_core_sat, checked by `make test` there (32-bit: needs
         gcc-multilib; docs/threadx-linux-port.md). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
@@ -98,11 +100,16 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         refuses every address but data-flash sectors 1..15 and, in the boot manager's image, the
         application slot (written from RAM), host-tested by tools/c40 in both builds; J-Link
         through scripts/jlink.sh: docs/s32k358.md); common/ holds
-        what they share (startup.c, the ThreadX glue, board.h)
+        what they share (startup.c, the ThreadX glue, board.h, and crash.c: every processor fault, V
+        panic and interrupt nobody handles, in every image, is recorded at the board's `CRASH_ADDR` and
+        resets the chip through `diag_sys_reset`, sys_reset.c; a debugger stops first. A board names both
+        files in `BOARD_CRASH`; the Linux board, whose faults are signals, a third, crash_signal.c)
 ecu/    the ECU lifecycle: modes (`decide`, the one rule), init order, and across cores the ECU
         manager's `Coordinator`, each core's `Participant` and the link between them (link.v:
         lanes, MemLink) — on the H755 its cells are in SRAM4 (docs/xcore.md "The lifecycle");
-        start, sleep and reset end to end, built and planned: docs/lifecycle.md; what wakes the
+        start, sleep and reset end to end, built and planned: docs/lifecycle.md, and "A crash" there:
+        crash.v lays out the record for a tester, the node reports it by `[[fault]] on = "crash"` and
+        `[[did]] crash = true` (tools/loom2v/gen_crash.v); what wakes the
         whole car and when it sleeps (a draft): docs/vehicle-power.md, whose power-mode machine
         is ecu/power
 tools/  BUILD-TIME only (heap OK): dbc2cfg, cfg2v, loom2v, sigmap, benches, candb
@@ -355,11 +362,13 @@ whether the board serves it (board.c opens it, `blob_can_open()` refuses a close
 the node by the generated `gen/ioc_cells.h` (so an owner image needs `-Igen`): no fixed pool, and
 nothing rounded to a cache line, since one core's threads share its cache (docs/multicore-perf.md
 "What a signal costs in RAM"). A node's own C (shell commands, the H755's
-satellite release and bulk doorbell) is its `target_ext.c` and redefines nothing of it
+satellite release) is its `target_ext.c` and redefines nothing of it
 (`threadx_makefiles_test.v`, #359).
 The two halves of a two-core board's shared window are on the same list — `$(BOARD_XCORE_OWNER)` /
 `$(BOARD_XCORE_SAT)` (`boards/common/xcore_owner.c`, `xcore_sat.c`: one implementation over each
-board's `xcore.h`, declared in `boards/common/xcore_api.h`), picked by the symbols the
+board's `xcore.h`, declared in `boards/common/xcore_api.h`), and the doorbell a satellite rings when
+it moved a buffer of a shared pool, `$(BOARD_DOORBELL)`, one file per board, else
+`boards/common/doorbell_none.c` (docs/xcore.md "The doorbell") — each picked by the symbols the
 generated code declares — so a satellite Makefile lists `$(LOOM_GLUE_SRCS)` too and remakes
 `gen/loom_build.mk` from the owner's gen (docs/multi-image.md "Owner → satellite signals").
 The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`;
@@ -508,15 +517,16 @@ Know five things before running it on the bench:
   server, so a run cut short leaves the board in its boot manager with no application (run it
   again, or `make flash`).
 
-The two H755 scripts need no CAN adapter, but they need DIFFERENT SWD tooling, so install both:
+The two H755 scripts need no CAN adapter, but they need more than one SWD tool, so install both:
 
 - **domain** reads the trace ring straight out of RAM with `st-flash read` — the exec-hook recorder
   captures from reset, so there is no arm command to send and no bus involved. Same technique the
   bench serial map uses for `g_cpu_mhz`. Its service on the CM4's blocks is checked by
   `model_detail_bench.py`, which the script runs and which needs `gdb-multiarch` for the ELF's fields.
-- **h755_io_analog** uses **OpenOCD** (`bench_test.sh:95`) to halt the target and read TIM1 / ADC1 /
-  DMA1 registers and the IOC cells. A missing OpenOCD fails that half of `make hwtest` with nothing
-  to do with the board.
+  Its analog input and its 20 kHz PWM are checked last by `io_regs_bench.sh`, with **OpenOCD**.
+- **h755_io_analog** uses **OpenOCD** too, to halt the target and read TIM1 / ADC1 / DMA1 registers
+  and the IOC cells. A missing OpenOCD fails both with nothing to do with the board. It is the
+  example `io_regs_bench.sh` replaces: it goes once that has passed on the board (ROADMAP.md).
 
 The S32K358 needs a third tool: a SEGGER **J-Link** (`JLinkExe`, `JLinkGDBServerCLExe`; V10.10a on
 the bench), never st-flash, and only through `scripts/jlink.sh`. `docs/s32k358.md` has the detail

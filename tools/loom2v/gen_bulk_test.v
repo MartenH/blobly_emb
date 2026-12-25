@@ -363,3 +363,78 @@ fn test_a_host_node_past_the_arena_is_refused() {
 		assert fits || r.output.contains('the [[bulk]] pools need '), r.output
 	}
 }
+
+// moving a buffer on the satellite rings the owner, whichever end the satellite holds; the owner's
+// functions ring nobody, and a pool within the satellite does not either
+fn test_the_satellites_end_rings_the_owner() {
+	pm := xcore_partmap()
+	body := fn (g string, name string) string {
+		return g.all_after('pub fn ${name}(').all_before('\n}\n')
+	}
+	ring := '\tC.xcore_doorbell_ring()\n\treturn true'
+	up := [BulkPoolCfg{
+		name:     'up'
+		producer: 'cool'
+		consumer: 'hot'
+		bufsz:    512
+		nbuf:     4
+	}]
+	mut sat := emit_bulk_glue(up, pm, 'cool').join('\n')
+	assert body(sat, 'bulk_up_publish').ends_with(ring), sat
+	assert !emit_bulk_glue(up, pm, '').join('\n').contains('doorbell')
+	down := [BulkPoolCfg{
+		...up[0]
+		name:     'down'
+		producer: 'hot'
+		consumer: 'cool'
+	}]
+	sat = emit_bulk_glue(down, pm, 'cool').join('\n')
+	assert body(sat, 'bulk_down_release').ends_with(ring), sat
+	// a take that gave a buffer back itself, its length wrong, rings as a release does
+	assert body(sat, 'bulk_down_take').contains('!= was {\n\t\tC.xcore_doorbell_ring()\n\t}'), sat
+	assert !emit_bulk_glue(down, pm, '').join('\n').contains('doorbell')
+	local := [BulkPoolCfg{
+		...up[0]
+		consumer: 'cool_t'
+	}]
+	assert !emit_bulk_glue(local, pm, 'cool').join('\n').contains('doorbell')
+}
+
+// what the ring wakes: each service once, and the comm thread where the owner's end is platform code
+fn test_the_ring_wakes_what_holds_an_end() {
+	pool := BulkPoolCfg{
+		name:     'a'
+		producer: 'cool'
+		consumer: 'hot'
+		bufsz:    64
+		nbuf:     2
+		cons_svc: 0
+		prod_svc: -1
+	}
+	mut m := Model{}
+	m.target.threadx = true
+	m.part = xcore_partmap()
+	m.services = [ServiceCfg{
+		name: 'Drain'
+	}]
+	m.bulk = [pool, BulkPoolCfg{
+		...pool
+		name:     'b'
+		producer: 'hot'
+		consumer: 'cool'
+		cons_svc: -1
+		prod_svc: 0
+	}]
+	one := doorbell_rung_fn(m).join('\n')
+	assert one.contains('fn xcore_doorbell_rung() {\n\tC.service_wake(0) // Drain\n}'), one
+	m.bulk << BulkPoolCfg{
+		...pool
+		name:     'c'
+		cons_svc: -1
+	}
+	both := doorbell_rung_fn(m).join('\n')
+	assert both.contains('\tC.service_wake(0) // Drain\n\tC.comm_wake()\n}'), both
+	assert doorbell_arm_lines(m).len == 1 && doorbell_open_lines(m).len == 1
+	m.target.threadx = false
+	assert doorbell_rung_fn(m).len == 0 && doorbell_arm_lines(m).len == 0
+}

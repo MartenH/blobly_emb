@@ -67,15 +67,6 @@ extern volatile uint32_t g_core2_fault_reg;
  * g_core_khz set for this core. A time base CM7_0 did not start reads as
  * TIMEBASE_FAULT_NOT_STARTED in g_timebase_fault. */
 
-/* The doorbell between the two cores (board.c, THE DOORBELL): board_doorbell_ring() raises MSCM's
- * core-to-core interrupt 0 on the other core, whose INT0_IRQHandler counts it. board_doorbell_init()
- * enables this core's and clears PRIMASK. g_doorbell_rung counts the rings this core sent,
- * g_doorbell_taken the ones it took. */
-void board_doorbell_init(void);
-void board_doorbell_ring(void);
-extern volatile uint32_t g_doorbell_rung;
-extern volatile uint32_t g_doorbell_taken;
-
 /* The boot snapshot, read over SWD (scripts/jlink.sh read <elf> <symbol>). reset.S writes the
  * first four before the C runtime starts; board_clock_init() writes the rest before it changes
  * anything they describe. 0xFFFFFFFF marks a register left unread: its block's clock gate was
@@ -94,9 +85,5 @@ extern volatile uint32_t g_boot_mvfr0;      /* FPU MVFR0: 0x10110021, single pre
 extern volatile uint32_t g_boot_rwsc_before; /* FMU CTL.RWSC as found, before the clock switch */
 
 #endif /* __ASSEMBLER__ */
-
-/* The interrupts a bare image on this board takes, for boards/common/startup.c's table: X(number,
- * handler). One, the doorbell (INT0_IRQn). */
-#define BOARD_BARE_IRQS(X) X(0, INT0_IRQHandler)
 
 #endif

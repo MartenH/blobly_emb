@@ -182,7 +182,7 @@ fn validate_queues(doc toml.Doc, ends map[string]SigEnds, bus_names map[string]b
 		}
 		for t in takers.filter(it.service) {
 			if sats.len > 0 && from_part != to_part {
-				errs << '${at} is sent on another core than the service that takes it, ${t.at} — nothing wakes a service across cores yet; take it in an fb\'s handler (on = "${name}"), which looks each tick'
+				errs << '${at} is sent on another core than the service that takes it, ${t.at} — a queue wakes no service across cores; take it in an fb\'s handler (on = "${name}"), which looks each tick'
 			}
 		}
 		for r in readers {

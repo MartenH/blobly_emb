@@ -199,7 +199,7 @@ node has a `[[routine]]` (below).
 | a 0x10 row without the default session; a row reachable only outside default with 0x10 left out | a tester could never reach it |
 | a level on 0x10, 0x27 or 0x3E | they are how a tester reaches, unlocks and keeps a session |
 | a level on a row not allowed in extended; a 0x27 row without extended | an application server unlocks only in extended |
-| a table without 0x27 while a level is gated, without 0x22 while a DID exists, without 0x2E while one is writable, without 0x2F while one has a `control` | the gate would be unreachable |
+| a table without 0x27 while a level is gated, without 0x22 while a DID exists, without 0x2E while one is writable, without 0x2F while one has a `control`, without 0x19 while the node has a `[[fault]]` | what it declares would be unreachable |
 | a DID gate or control sharing no session with its service's row (the default table's 0x2F row included), or naming another level than the row | one unlock cannot satisfy both |
 | a DID gate or control whose level — its own, else its row's — leaves out extended among the sessions both allow | an application server unlocks only in extended, and entering another session relocks |
 | more than 16 rows (`uds.max_services`) | fixed table |
@@ -334,8 +334,9 @@ unanswered**.
 #### DIDs (0x22, 0x2E)
 
 - **A DID is one of**: a constant (`ascii`, `bytes`), a live signal (big-endian at its width), a
-  parameter (§3.4), the parameter status byte, or `tx_saturations` (the count of sent values held
-  to their DBC range). Up to 16 DIDs of up to 32 bytes. A live signal's DID may carry a `control`
+  parameter (§3.4), the parameter status byte, `tx_saturations` (the count of sent values held
+  to their DBC range), or `crash` (where the run before this start crashed, 28 bytes laid out in
+  [`ecu/crash.v`](../ecu/crash.v), all zero after any other start; a ThreadX target only). Up to 16 DIDs of up to 32 bytes. A live signal's DID may carry a `control`
   (0x2F, below); it is still never writable.
 - **0x22 reads several DIDs per request**; an answer too long for the buffer is 0x14
   responseTooLong.
@@ -722,9 +723,23 @@ name   = "SpeedMsgTimeout"
 dtc    = 0xC10000            # U0100-00
 signal = "VehicleSpeed"      # detector: the receiver, from the rx status (§3.2)
 on     = "timeout"           # or "integrity", "lost"
+
+[[fault]]
+name     = "Crashed"
+dtc      = 0x060600
+on       = "crash"           # detector: the platform, once a start (a ThreadX target only)
+priority = 1
+freeze   = [0x0121]          # a [[did]] with crash = true: where it was
 ```
 
-Up to 32 faults per node, and 8 per fault-owning FB (its report cell is bounded); signal-status faults count only toward the 32.
+Up to 32 faults per node, and 8 per fault-owning FB (its report cell is bounded); signal-status and
+crash faults count only toward the 32.
+
+A **crash fault** ([lifecycle.md](lifecycle.md#a-crash)) is the platform's own, one a node: failed
+when the run before this start ended in a processor fault, a panic or an unhandled interrupt, on any
+core of the node, and passed otherwise. It takes no `from`, `signal`, `debounce` or `enable`. Its one
+result a start is given in the first pass in which the memory counts one, and not again: after a 0x14
+the DTC reads as not tested until the next start.
 
 #### Reporting is one-way
 
@@ -990,6 +1005,7 @@ param_status = true                         # one byte per parameter: 0 default,
 | An E2E sender loss is seen by E2E's own deadline, independent of the COM deadline | host e2e; bench `test/rx_faults_zone_a.lua` |
 | A clear makes older reports obsolete, so an old failure cannot recreate a cleared DTC | `comm/fault/fault_test.v` |
 | 0x85 off records nothing; "on" replays nothing produced while off | `comm/fault/fault_test.v` |
+| A crash is one failed test at the next start, and the record is dropped only once the memory took it and the journal refused nothing of it | `comm/fault/start_test.v`; `persist_test.v`; `tools/loom2v/crash_test.v` (the glue); zone_a on the simulated board (`sim_crash_test.py`) |
 | A test result is never lost to the not-completed bits or aging: the tested count is monotonic | `comm/fault/fault_test.v` |
 | The cycle end waits for reports in flight (the grace) | `comm/fault/fault_test.v` |
 | A snapshot is never a side door around a DID's gate | `tools/loom2v/fault_target_test.v` `test_snapshot_declarations_are_checked` |

@@ -13,8 +13,9 @@ A **partition** (≈ AUTOSAR OS-Application) is one MPU protection domain. It ow
 - a set of IOC channels it may read and/or write.
 
 Partitions are declared in `ecu.toml` (`[[partition]]`)
-and pinned to a core (AMP). A fault in an unprivileged partition stays local —
-it cannot corrupt another partition or the kernel.
+and pinned to a core (AMP). An access outside it is stopped before it corrupts another partition or
+the kernel; the ECU then records where it was and restarts, as on any crash
+([lifecycle.md](lifecycle.md#a-crash)).
 
 ## Why the current code is already MPU-ready
 
@@ -56,8 +57,18 @@ region — application code physically cannot touch the bus.
 
 ## Roadmap to enforcement
 
-1. ThreadX OSAL backend: map each partition onto a ThreadX module (MPU-isolated)
-   or an MMU/MPU-guarded thread group, pinned to its core.
-2. Generate the MPU region table above directly from `[[partition]]` + the cross-partition
-   `[[signal]]` entries (each one an IOC channel).
-3. The signal cells (`boards/common/iocb.c`, lock-free) move to a shared MPU region, so no cross-domain locks are ever needed.
+One step, one pull request, in this order:
+
+1. **Record and reset** (built, not yet run on a board): every processor fault writes a crash record
+   and resets, and the next start reports it ([lifecycle.md](lifecycle.md#a-crash)). No MPU yet.
+2. **The MPU on, everything still privileged**: no write to code or constants, no execution from
+   RAM, a guard under each stack, nothing at address 0.
+3. **The generator splits application memory from platform memory**, one area per application
+   thread, and calls each handler through one gate.
+4. **Handlers run unprivileged** behind that gate: a handler reaches its own thread's area and
+   constants, and the generated wrapper around it copies the signals in and out. No FB source changes.
+5. **Services** (`[[service]]`): unprivileged too, their pool calls through checked system calls.
+6. **Pools between cores**: each side checks the positions and lengths it reads from the other.
+7. **The H755's Cortex-M4**, with 8 regions where every Cortex-M7 here has 16: one fixed fence
+   around the whole core, and a build that refuses it a bus of its own, DMA, flash and clocks. FBs on
+   it are not separated from each other.

@@ -161,6 +161,7 @@ and the board, as make variables:
 | `MCU_EXCLUSIVES` | 1 where `LDREX`/`STREX` make a read-modify-write atomic between the threads and handlers of one core, 0 where the part does not support them. `BOARD_DEFS` (and `BOARD_DEFS_SAT`) carry it, and shared C picks its exchange by it (`boards/common/mcu_features.h`); a target that states neither does not compile |
 | `BOARD_BSP_BARE`, `BOARD_LD_BARE` | the sources and linker script of a bare-metal image |
 | `BOARD_BSP_THREADX`, `BOARD_LD_THREADX` | the same for a ThreadX image (the H7 boards) |
+| `BOARD_CRASH` | the crash record and this chip's reset, in both lists above: `boards/common/crash.c` with `boards/common/sys_reset.c` (SYSRESETREQ) or the board's own; `CRASH_ADDR` in `bootmap.h` is where the record lies, RAM that a reset, the boot manager and the startup code leave alone ([lifecycle.md](lifecycle.md#a-crash)) |
 | `BOARD_INCS` | include paths, and `boards/common/board.h` forced into every translation unit |
 | `CAN_DEFS`, `IO_DEFS` | which backends the board's drivers compile (the H7 boards) |
 
@@ -203,6 +204,8 @@ so a register a change uses is checked against the manual.
 
 1. `boards/<board>/` — `board.mk`, the startup and clocks, a linker script (and the
    part's interrupt count in `boards/common/startup.c`).
+   A two-core part also states its shared window's halves and, where it can interrupt one core from
+   the other, `BOARD_DOORBELL` ([xcore.md](xcore.md) "The doorbell").
 2. `driver/can/can_<backend>.c` — implement the eight `blob_can_*` functions.
 3. `osal/osal_<backend>.c` — cores, `now_us`, the shared IOC region.
 4. `main.v` — the platform init (HAL/CubeMX or `Can_Init`/`CanIf_Init`) + `gen.run`.

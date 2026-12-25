@@ -2,7 +2,6 @@
  * says what each function is for). */
 #include <stdint.h>
 #include <sys/random.h>
-#include <unistd.h>
 #include "diag_io_ok.h"
 
 int diag_sa_init(void) {
@@ -11,9 +10,4 @@ int diag_sa_init(void) {
 
 __attribute__((weak)) int diag_sa_seed(uint8_t *out, int n) {
 	return getrandom(out, (size_t)n, 0) == n;
-}
-
-/* chip.c stops the other cores and starts them all again */
-void diag_sys_reset(void) {
-	_exit(CHIP_RESET);
 }

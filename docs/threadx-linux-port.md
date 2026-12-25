@@ -65,7 +65,7 @@ their data has the sizes it has on a Cortex-M, and `boards/linux/xcore.h` and `b
 the shared memory and the data flash are.
 
 `chip` (`chip.c`) is what a chip would be: it makes the shared RAM and the data flash, starts the cores, and starts them
-again when a tester asks for a reset. The flash is a file, `build/flash.bin` under `make run`, so the journal is still
+again when a tester asks for a reset or a core crashes. The flash is a file, `build/flash.bin` under `make run`, so the journal is still
 there next time.
 
 | As on any board | This board's |
@@ -75,9 +75,10 @@ there next time.
 | ThreadX and its thread priorities | ThreadX's port |
 | the start of the second core, the lifecycle between them | clocks and the chip's start-up (`board.c`) |
 | ISO-TP, UDS, the shell, the trace, the NvM journal, network management | flash (`flash_linux.c`), the random numbers of a seed (`diag_board.c`) |
+| the crash record and what the next start reports of it ([lifecycle.md](lifecycle.md) "A crash") | what a processor fault is: a signal (`crash_signal.c`) |
 
 **Memory protection.** Of the shared window, the two pages with a single writer are mapped read-only in the core
-that only reads them (`board.c`); a write there stops that core with a SIGSEGV, and `chip` says which core it was. The
+that only reads them (`board.c`); a write there is a crash of that core, which prints where it was, and the node restarts. The
 rest of the window holds cells of both directions on the same pages, so it is writable from both.
 
 `BLOB_CAN0` names the bus: a CAN interface (`vcan0` when it is unset), or `unix:<path>` for a datagram
@@ -98,7 +99,8 @@ socket on which each datagram is SocketCAN's `struct can_frame` or `canfd_frame`
   ThreadX reports it (the shell's `ps`) means nothing here.
 - **x86-64 and i386 only.** Another CPU needs its own `_tx_linux_switch` and first stack frame. Shadow stacks
   (CET) must be off, as they are by default.
-- **No boot manager**, so `[boot]` does not build. No Ethernet, display or IO points yet.
+- **No boot manager**, so `[boot]` does not build. No Ethernet, display or IO points yet, and no doorbell for the
+  buffer pools the cores share (`BOARD_DOORBELL`): a service that waits for one looks every 100 ms.
 
 ## Checks
 

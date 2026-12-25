@@ -53,6 +53,10 @@
  * FES, FREC and SWT_0's CR (reset.S, which the application's entry takes them from) */
 #define BOOT_CAUSE_ADDR 0x204BFFC0u
 
+/* The crash records (boards/common/crash.h), 64 bytes per core, in the same RAM and below the
+ * handshake cells: what a processor fault leaves for the next start. */
+#define CRASH_ADDR 0x204BFF40u /* to 0x204BFFC0 */
+
 /* boot_info reasons */
 #define BOOT_REASON_NORMAL 0u
 #define BOOT_REASON_PROGRAMMED 1u /* app was (re)flashed this cycle */

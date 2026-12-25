@@ -227,6 +227,7 @@ Vehicle usage rates the wear check assumes, per day.
 |---|---|---|---|---|---|
 | `cycles_per_day` | integer |  | `144` | 1..1000000 | operation cycles: NM wake -> sleep, or power-ups |
 | `resets_per_day` | integer |  | `24` | 0..1000000 | ECUResets (0x11) |
+| `crashes_per_day` | integer |  | `24` | 0..1000000 | starts that follow a crash; only where the node has a fault with on = "crash" |
 | `clears_per_day` | integer |  | `24` | 0..1000000 | ClearDiagnosticInformation (0x14) |
 | `setting_changes_per_day` | integer |  | `24` | 0..1000000 | ControlDTCSetting (0x85) changes |
 | `codings_per_day` | integer |  | `24` | 0..1000000 | accepted 0x2E codings of a [[param]] |
@@ -546,7 +547,7 @@ A local screen: one more ThreadX thread (boards/<board>/display.c, docs/display.
 
 ### `[[did]]`
 
-A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE of: `ascii` / `bytes` (a constant), `signal` (live), `param` (a coded [[param]]), `param_status`, `tx_saturations`. A live signal's DID may also carry a `control` (0x2F).
+A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE of: `ascii` / `bytes` (a constant), `signal` (live), `param` (a coded [[param]]), `param_status`, `tx_saturations`, `crash`. A live signal's DID may also carry a `control` (0x2F).
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
@@ -558,6 +559,7 @@ A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE
 | `param` | string |  | — |  | the [[param]] this DID codes (0x2E, a record of exactly its width) and reads back (0x22) |
 | `param_status` | boolean |  | `false` |  | one byte per [[param]]: 0 default / 1 coded / 2 reverted |
 | `tx_saturations` | boolean |  | `false` |  | the count of sent values saturated to their DBC range since start (u32 BE) |
+| `crash` | boolean |  | `false` |  | where the run before crashed, 28 bytes, zero when it did not (docs/lifecycle.md "A crash"; ThreadX target); read-only |
 | `read` | table → [`[[did]] read/write`](#ecu-did-access) |  | — |  | the 0x22 gate; absent = every session, no security |
 | `write` | table → [`[[did]] read/write`](#ecu-did-access) |  | — |  | the 0x2E gate (makes the DID writable; a record of exactly its size); absent = every session, no security |
 | `control` | table → [`[[did]] control`](#ecu-did-control) |  | — |  | 0x2F InputOutputControlByIdentifier on the `signal` this DID reads: a tester's value replaces the signal where the node encodes it into its frame (docs/diagnostics.md §3.1); absent = no control |
@@ -595,9 +597,9 @@ A diagnostic fault: a DTC, the test that sets it and how its results are debounc
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | PascalCase, unique; a field of the testing FB's Faults struct |
 | `dtc` | integer | yes | — | 0x1..0xFFFFFF | the 3-byte DTC 0x19 reports; unique per server |
-| `from` | string |  | — |  | "Fb.handler" — the handler that tests it (or `signal` + `on` for a signal-status fault) |
+| `from` | string |  | — |  | "Fb.handler" — the handler that tests it (or `signal` + `on` for a signal-status fault, or `on = "crash"`) |
 | `signal` | string |  | — |  | a signal-status fault: the received signal whose rx status the bridge watches |
-| `on` | string |  | — | `"timeout"`, `"integrity"`, `"lost"` | a signal-status fault: the rx status that counts as failed |
+| `on` | string |  | — | `"timeout"`, `"integrity"`, `"lost"`, `"crash"` | a signal-status fault: the rx status that counts as failed; or `crash`, with neither `signal` nor `from`: the run before ended in a crash, tested once a start (ThreadX target) |
 | `debounce` | table → [`[[fault]] debounce`](#ecu-fault-debounce) |  | — |  | how test results become failed / passed; absent = counter, fail 1, pass 1 |
 | `enable` | array of strings |  | `[]` |  | "Signal.field" bool conditions (read by the handler) that must hold for a result to count |
 | `confirm` | integer |  | `1` | 1..255 | failed operation cycles to confirm the DTC |

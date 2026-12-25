@@ -62,6 +62,7 @@ fn C.xcore_life_ack_pub(int, &u32) // this core's acknowledgement (ecu.Ack.lanes
 fn C._tx_thread_sleep(u32) u32
 fn C._tx_initialize_kernel_enter()
 fn C._tx_thread_create(voidptr, &char, fn (u32), u32, voidptr, u32, u32, u32, u32, u32) u32
+fn C.crash_bind(voidptr, voidptr, u32, voidptr) // names a thread in a crash record (boards/common/crash.h)
 
 __global (
 	g_sat_main_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned
@@ -76,6 +77,7 @@ __global (
 	g_life_cmd [6]u32 // the command reader {owner nonce, rd_seq, lanes}
 	g_life_up_sat_main bool // thread sat_main has done its init (life_up_line)
 	g_life_up_sat_work bool // thread sat_work has done its init (life_up_line)
+	g_crash_names [2][4]u32 // struct crash_thread, one a thread
 )
 
 // life_core_up: every FB thread of this core has done its init (gen_life.v)
@@ -156,6 +158,8 @@ fn tx_application_define(_ voidptr) {
 		&g_sat_main_stack[0], u32(g_sat_main_stack.len), u32(10), u32(10), u32(0), u32(1))
 	C._tx_thread_create(&g_sat_work_tcb[0], c'sat_work', sat_work_thread_entry, u32(0),
 		&g_sat_work_stack[0], u32(g_sat_work_stack.len), u32(20), u32(20), u32(0), u32(1))
+	C.crash_bind(&g_crash_names[0][0], &g_sat_main_tcb[0], u32(1), g_sched_sat_main.running_ref())
+	C.crash_bind(&g_crash_names[1][0], &g_sat_work_tcb[0], u32(2), g_sched_sat_work.running_ref())
 }
 
 // boot: the whole image entry — the example's main.v is just `gen.boot()`.

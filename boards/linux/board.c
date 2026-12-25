@@ -3,7 +3,7 @@
  *
  * MEMORY PROTECTION. Each core's own RAM is its process's, which no other core can reach. Of the window the
  * cores share, the two pages with one writer each (xcore.h) are mapped read-only in the core that only reads
- * them: a write there is a SIGSEGV in the core that made it. */
+ * them: a write there is a crash of the core that made it (crash_signal.c). */
 #include <errno.h>
 #include <fcntl.h>
 #include <sched.h>
@@ -38,6 +38,7 @@ static void map(uint32_t at, uint32_t size, int prot, int flags, int fd, uint32_
 static void memory(void) {
 	const int rw = PROT_READ | PROT_WRITE;
 	map(XCORE_BASE, XCORE_SIZE, rw, MAP_SHARED, CHIP_FD_RAM, 0, "the shared RAM");
+	map(CRASH_ADDR, CRASH_SIZE, rw, MAP_SHARED, CHIP_FD_RAM, XCORE_SIZE + TX_LINUX_LINES_SIZE, "the crash records");
 #ifdef BOARD_SATELLITE
 	const uint32_t read_only = XCORE_OW_BASE;
 #else
@@ -64,6 +65,7 @@ int main(int argc, char **argv) {
 	CPU_SET(core, &cpu);
 	if (sched_setaffinity(0, sizeof(cpu), &cpu) != 0) dprintf(2, "board: core %d shares a CPU: %s\n", core, strerror(errno));
 	memory();
+	crash_signals(core);
 	tx_linux_core_set(core);
 	blob_entry();
 	return 0;

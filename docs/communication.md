@@ -168,8 +168,8 @@ output.
   is counted or checked against a period.
 
 - between two cores: an end in a hand-written satellite (`external = true`), a queue from one satellite
-  to another, and one a `[[service]]` on the other core would read, since nothing wakes a service
-  across cores yet.
+  to another, and one a `[[service]]` on the other core would read, since a queue wakes nobody across
+  the cores (a buffer pool does: [service-threads.md](service-threads.md)).
 
 **Not built yet:** a queue sent onto a bus or received over SOME/IP,
 one declared in a `system.toml`, and an early wake of an FB's thread. While a tester has

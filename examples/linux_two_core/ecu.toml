@@ -109,6 +109,11 @@ functional_id = 0x7DF
 id    = 0xF190
 ascii = "BLOBLY-LINUX-TWO-CORE"
 
+# where the run before this one crashed, 28 bytes, all zero when it did not (docs/lifecycle.md)
+[[did]]
+id    = 0x0121
+crash = true
+
 # a persisted signal needs network management: its sleep edge flushes the journal (docs/nvm.md)
 [nm]
 node  = 0x16

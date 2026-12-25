@@ -250,32 +250,35 @@ fn test_system_full_lasts_and_its_numbers_are_printed() {
 			println('  ${l.all_after('loom2v: ')}')
 		}
 	}
-	// domain: DriveMode (the CM7's) and DynKept (the CM4's, REQ-PLACE-006) floored at 60 s, and the
-	// fault memory of a fault the CM4 tests (REQ-PLACE-008), on an NM node — each put and each
+	// domain: DriveMode (the CM7's) and DynKept (the CM4's, REQ-PLACE-006) floored at 120 s, and the
+	// fault memory of a fault the CM4 tests (REQ-PLACE-008) and of the crash fault, which is tested
+	// once a start (REQ-DIAG-129), on an NM node — each put and each
 	// fault-memory write that can land in bus sleep lays a clean marker and flushes the signals; its
 	// parameter's codings are such puts too (one choreography run each)
 	d := reports['domain'] or { []string{} }
-	assert d.len > 0 && d[0].contains('841 records/h') && d[0].contains('11.1 years'), d.join('\n')
-	assert share(d, 'signal "DriveMode" (persist = "now")').starts_with('244 records/h'), d.join('\n')
-	assert share(d, 'signal "DynKept" (persist = "now")').starts_with('244 records/h'), d.join('\n')
-	assert share(d, 'clean markers').starts_with('244 records/h'), d.join('\n')
+	assert d.len > 0 && d[0].contains('883 records/h') && d[0].contains('10.5 years'), d.join('\n')
+	assert share(d, 'signal "DriveMode" (persist = "now")').starts_with('212 records/h'), d.join('\n')
+	assert share(d, 'signal "DynKept" (persist = "now")').starts_with('212 records/h'), d.join('\n')
+	assert share(d, 'clean markers').starts_with('212 records/h'), d.join('\n')
 	assert share(d, 'the 0x27 state (10 B = 1 record)').starts_with('4 records/h'), d.join('\n')
-	assert share(d, 'fault memory status image (12 B = 1 records)').starts_with('88 records/h'), d.join('\n')
-	assert share(d, 'fault memory snapshots').starts_with('16 records/h'), d.join('\n')
+	assert share(d, 'fault memory status image (22 B = 2 records)').starts_with('220 records/h'), d.join('\n')
+	assert share(d, 'fault memory snapshots').starts_with('22 records/h'), d.join('\n')
 	assert share(d, 'parameters (1)').starts_with('1 records/h'), d.join('\n')
 	// zone_a: an NM node on edge's cluster — its persisted fault memory, its parameter, and a clean
 	// marker for each reset, sleep edge and fault-memory write that can land in bus sleep
 	z := reports['zone_a'] or { []string{} }
-	assert z.len > 0 && z[0].contains('545 records/h') && z[0].contains('17.1 years'), z.join('\n')
-	assert share(z, 'fault memory status image (42 B = 3 records)').starts_with('366 records/h'), z.join('\n')
-	assert share(z, 'fault memory snapshots').starts_with('16 records/h'), z.join('\n')
+	assert z.len > 0 && z[0].contains('661 records/h') && z[0].contains('14.1 years'), z.join('\n')
+	assert share(z, 'fault memory status image (52 B = 3 records)').starts_with('444 records/h'), z.join('\n')
+	assert share(z, 'fault memory snapshots').starts_with('22 records/h'), z.join('\n')
 	assert share(z, 'parameters (1)').starts_with('1 records/h'), z.join('\n')
-	assert share(z, 'clean markers').starts_with('158 records/h'), z.join('\n')
+	assert share(z, 'clean markers').starts_with('190 records/h'), z.join('\n')
 	assert share(z, 'the 0x27 state (10 B = 1 record)').starts_with('4 records/h'), z.join('\n')
-	// sysnode: the 0x27 state its gates bring is its journal's one writer, on an NM node — each
-	// state write may land in bus sleep and lay a clean marker
+	// sysnode: the 0x27 state its gates bring and the memory of its one fault, the crash's, on an NM
+	// node — each write may land in bus sleep and lay a clean marker
 	g := reports['sysnode'] or { []string{} }
-	assert g.len > 0 && g[0].contains('23 records/h') && g[0].contains('live set 2'), g.join('\n')
+	assert g.len > 0 && g[0].contains('127 records/h') && g[0].contains('live set 9'), g.join('\n')
 	assert share(g, 'the 0x27 state (10 B = 1 record)').starts_with('4 records/h'), g.join('\n')
-	assert share(g, 'clean markers').starts_with('19 records/h'), g.join('\n')
+	assert share(g, 'clean markers').starts_with('71 records/h'), g.join('\n')
+	assert share(g, 'fault memory status image (12 B = 1 records)').starts_with('48 records/h'), g.join('\n')
+	assert share(g, 'fault memory snapshots').starts_with('4 records/h'), g.join('\n')
 }

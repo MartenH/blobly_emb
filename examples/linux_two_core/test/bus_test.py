@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """bus_test.py <chip> <image>... - the node checked from its bus (`make test`): the application on both
-cores, the diagnostic server, the shell, a reset and the persisted count. The bus is a datagram socket this
+cores, the diagnostic server, the shell, a reset, a crash and the persisted count. The bus is a datagram socket this
 program holds (driver/can/can_linux.c), so it needs no CAN driver. About twenty seconds."""
 import os
 import signal
@@ -98,6 +98,18 @@ def warns(bus, kph):
     return f and words(f)[0]
 
 
+def crash(bus):
+    """what this start says of a crash before it (ecu/crash.v), 28 bytes"""
+    answer = bus.uds(0x22, 0x01, 0x21) or b""
+    return answer[3:] if answer[:3] == b"\x62\x01\x21" else None
+
+
+def core_pids(chip):
+    """the cores' processes, core 0's first: chip starts them in that order"""
+    with open(f"/proc/{chip.pid}/task/{chip.pid}/children") as f:
+        return sorted(map(int, f.read().split()))
+
+
 def starts(bus):
     """the persisted count, once the node has counted this start"""
     end = time.monotonic() + 5
@@ -153,6 +165,15 @@ def run(bus, chip):
     check(bus.frame(CPU_LOAD, 5) is not None, "CpuLoad again after the reset")
     check(starts(bus) == 2, "the count outlived the reset: the second start")
     cores(bus, 3, "after the reset")
+
+    check(crash(bus) == bytes(28), "no crash before this start")
+    os.kill(core_pids(chip)[1], signal.SIGSEGV)
+    bus.drain()
+    check(bus.frame(CPU_LOAD, 5) is not None, "core 1 crashes: the node restarts")
+    did = crash(bus) or bytes(28)
+    check(did[:2] == b"\x01\x02" and did[3] == 1 and did[6] == 3, f"the crash is read back as core 1's: {did.hex()}")
+    check(starts(bus) == 3, "the third start")
+    cores(bus, 3, "after the crash")
     check(chip.poll() is None, "both cores run")
 
 

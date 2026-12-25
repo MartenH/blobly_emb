@@ -43,6 +43,15 @@ unsigned char *xcore_trace_buf(void);
  * (xcore_layout_request, whatever the satellite needs first, then xcore_clk_release) --- */
 void xcore_clocks_ready(void);
 
+/* --- the doorbell (board.mk BOARD_DOORBELL, or doorbell_none.c): the satellite interrupts the
+ * owner when it has moved a buffer of a pool they share, so that what waits for it there looks at
+ * once. It carries nothing, and is never needed for correctness: whoever is woken looks in the
+ * pool, and looks on its own clock too --- */
+void xcore_doorbell_open(void); /* owner, before it releases the satellite: a ring can be sent */
+void xcore_doorbell_arm(void);  /* owner, once what the handler wakes exists: a ring interrupts */
+void xcore_doorbell_rung(void); /* owner, generated: called by the handler, wakes what holds an end */
+void xcore_doorbell_ring(void); /* satellite, after bulk_publish or bulk_release */
+
 /* --- satellite, the owner-written window: st = {owner nonce, rd_seq, lanes[words]}; 1 = the
  * lanes hold a value published in this owner boot, 0 = default (lanes zero) --- */
 int xcore_down_read(uint32_t off, uint32_t words, uint32_t *st);

@@ -68,8 +68,8 @@ rather than in sysnode (rung 5):
    zone_a's button and headlamp, with domain deciding across the gateway; the two-core stack is domain and domain_m4.
    `h755_threadx`'s configuration is loom2v testdata (`two_core`), and `scripts/glue_link_check.sh`
    links its extra shapes from domain.
-4. 🧭 `h755_io_analog` last: its ADC input and register checks move into domain, and it goes once
-   they have passed on the board.
+4. ⏳ `h755_io_analog` last: domain has its analog input, its 20 kHz PWM and its register checks
+   (`nodes/domain/io_regs_bench.sh`), and it goes once they have passed on the board.
 
 ---
 
@@ -131,8 +131,7 @@ rather than in sysnode (rung 5):
   satellite, live DIDs on satellite values. The pool, layout handshake, load and trace
   functions the generated code calls (`xcore_pub`/`poll`/`layout_*`/`trace_*`) are in the
   shared files too, one implementation for every two-core board; an image keeps its
-  satellite's release (`xcore_clocks_ready`). Follow-up: a CM4 HSEM doorbell for
-  drain-on-publish.
+  satellite's release (`xcore_clocks_ready`).
 - ✅ **Bulk P1 portable core** (`#213`, REQ-BULK-001..003) — `boards/common/bulk.h`
   pool + SPSC descriptor rings, fallible counted loans, host-proven cross-process
   (fork+`MAP_SHARED`); `bulk-ring-silicon` closed on the H755 (`#228`, below).
@@ -156,7 +155,9 @@ rather than in sysnode (rung 5):
   of polling. (A plain SW interrupt can't cross cores; HSEM is the H755's inter-core
   doorbell — no IPCC.) Bench: eliminated the backpressure drops (tx_full ~50% →
   ~0.2%). Also extended the shared vector table to the full IRQ range (was truncated
-  at IRQ61 — an unexpected high IRQ jumped into `reset_handler`).
+  at IRQ61 — an unexpected high IRQ jumped into `reset_handler`). Since then generated for any
+  two-core board from its `BOARD_DOORBELL` (docs/xcore.md "The doorbell"), waking the service or the
+  comm thread at the owner's end; that version is not run on a board yet.
 - ✅ **Bulk capability split** (`#231`) — the generated cross-core wrappers are
   role-restricted per image (producer: init/loan/publish; consumer: valid/take/
   release), so a wrong-role call is a compile error.
@@ -374,6 +375,14 @@ brought in line with it. Decisions made and questions still open:
 - 🧭 **HSE-CSS** — arm the Clock Security System so a *runtime* crystal loss lands in the reset
   path instead of a silent HSI downgrade. Touches the shared NMI
   vector; not bench-verifiable without physically killing the crystal.
+- ✅ **A crash is recorded and resets the ECU** — a processor fault, a V panic or an unhandled
+  interrupt, on any core, writes a record that survives the reset; the next start reports it as a DTC
+  and a data identifier ([docs/lifecycle.md](docs/lifecycle.md#a-crash)). Run on the simulated board;
+  not yet on a real one.
+- 🔨 **Memory protection** (decided 2026-12-25) — seven steps, one PR each, the record above the
+  first ([docs/memory-protection.md](docs/memory-protection.md)).
+- 🧭 **An ECU that crashes at every start** restarts for ever: when to stop trying belongs to the
+  watchdog's design.
 - ✅ **The ECU fault model** (decided 2026-12-01) — a fault resets the ECU. A bring-up fault
   before the watchdog runs (the clock fault above) still hangs for SWD; the lifecycle
   requirements supervise only once the watchdog has started (REQ-ECU-014).

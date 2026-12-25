@@ -1,8 +1,8 @@
 /* chip.c — the chip of the PC's board: `chip [-f flash-file] <core 0's image> [<core 1's image> ...]`.
  *
  * It makes the RAM the cores share and opens the data flash, starts each core's image as a process,
- * and does what the chip does when one stops: a reset asked for by an image (0x11) restarts them all, the
- * shared RAM kept as a system reset keeps it. Any other end of a core ends the program, with status 1.
+ * and does what the chip does when one stops: a reset asked for by an image (0x11, or a crash it has
+ * recorded) restarts them all, the shared RAM kept as a system reset keeps it. Any other end of a core ends the program, with status 1.
  * SIGINT and SIGTERM switch it off. */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -47,7 +47,7 @@ int main(int argc, char **argv) {
 	}
 
 	int ram = memfd_create("chip-ram", 0);
-	if (ram < 0 || ftruncate(ram, XCORE_SIZE + TX_LINUX_LINES_SIZE) != 0) return die("chip: RAM");
+	if (ram < 0 || ftruncate(ram, XCORE_SIZE + TX_LINUX_LINES_SIZE + CRASH_SIZE) != 0) return die("chip: RAM");
 	int flash = file ? open(file, O_RDWR | O_CREAT, 0644) : memfd_create("chip-flash", 0);
 	struct stat st;
 	if (flash < 0 || fstat(flash, &st) != 0) return die(file ? file : "chip: flash");

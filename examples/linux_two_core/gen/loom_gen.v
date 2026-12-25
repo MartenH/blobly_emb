@@ -68,6 +68,9 @@ fn C._tx_thread_sleep(u32) u32
 fn C._tx_initialize_kernel_enter()
 fn C._tx_thread_create(voidptr, &char, fn (u32), u32, voidptr, u32, u32, u32, u32, u32) u32
 fn C.core_load_tick() // total core load window (trace_hooks.c; weak no-op without the hooks)
+fn C.crash_bind(voidptr, voidptr, u32, voidptr) // names a thread in a crash record (boards/common/crash.h)
+fn C.crash_read(u32, &u32) u32
+fn C.crash_clear(u32)
 fn C.shell_ps(&u8, int) int
 fn C.shell_bmc(&u8, int) int
 fn C.xcore_poll(int, &u32, &u32) int // xioc reader (xcore_owner.c): 1 = fresh value
@@ -118,7 +121,7 @@ fn life_step(now u64) {
 		life_publish()
 	}
 }
-fn C.xcore_clocks_ready() // release the parked satellite: final HCLK + HSEM en + XCORE_CLK_MAGIC (xcore.h)
+fn C.xcore_clocks_ready() // release the satellite: this core's clocks stand (xcore_api.h)
 // [nvm]: the journal storage map + flash driver (boards layer / example glue)
 fn C.nvm_map_a() u32
 fn C.nvm_map_b() u32
@@ -182,6 +185,29 @@ fn shell_stat_cmd(_ &u8, _ int, _ u64, mut rsp shell.Rsp) {
 	stat_vals(mut rsp, g_sched_app.stat(1))
 	rsp.write_padded('Ping.on_1ms', 20)
 	stat_vals(mut rsp, g_sched_app.stat(2))
+}
+
+// crash_handler_id: the id gen/trace-manifest.csv gives handler `place` of a thread
+fn crash_handler_id(core u32, thr u32, place u32) u32 {
+	match core << 8 | thr {
+		0x2 {
+			if place < 3 {
+				return place
+			}
+		}
+		0x101 {
+			if place < 1 {
+				return place + 3
+			}
+		}
+		0x102 {
+			if place < 1 {
+				return place + 4
+			}
+		}
+		else {}
+	}
+	return ecu.crash_no_handler
 }
 fn C.comm_rx_irq_enable()
 fn C.comm_rx_wait(u32) u32 // block up to N ticks; returns 0 if woken by rx
@@ -379,6 +405,8 @@ __global (
 	g_life_self ecu.Participant // this core's own part in the lifecycle
 	g_life_ack [2][4]u32 // per satellite core: the acknowledgement reader {rd_seq, lanes}
 	g_life_up_app bool // thread app has done its init (life_up_line)
+	g_crash_names [2][4]u32 // struct crash_thread, one a thread
+	g_crash ecu.Crash // the crash the run before ended in, if it did
 )
 @[export: 'g_rx_count']
 __global g_rx_count u32
@@ -473,9 +501,26 @@ fn comm_thread_entry(_ u32) {
 	g_diag.server.dids[0].data[19] = u8(0x52)
 	g_diag.server.dids[0].data[20] = u8(0x45)
 	g_diag.server.dids[0].len = 21
-	g_diag.server.ndid = 1
+	g_diag.server.dids[1] = uds.Did{
+		id: u16(0x121)
+	}
+	g_diag.server.dids[1].len = 28
+	g_diag.server.ndid = 2
 	g_diag.owner_resets = true // the comm thread restarts the MCU (diag_target_reset)
 	mut diag_reset_tries := 0 // passes a failed NvM flush has held a due reset
+	if C.crash_read(1, &g_crash.w[0]) != 0 {
+		g_crash.left(1)
+	}
+	if C.crash_read(0, &g_crash.w[0]) != 0 {
+		g_crash.left(0)
+	}
+	g_crash.handler = crash_handler_id(u32(g_crash.core), g_crash.w[ecu.crash_w_thread], g_crash.w[ecu.crash_w_handler])
+	for i in 0 .. ecu.crash_did_len {
+		g_diag.server.dids[1].data[i] = g_crash.did(i)
+	}
+	g_diag.server.dids[1].len = ecu.crash_did_len
+	C.crash_clear(0)
+	C.crash_clear(1)
 	mut st := &g_comm_st
 	g_sh.register('nm', 'NM state; nm req|rel', shell_nm_cmd)
 	g_sh.register('stat', 'per-handler us: last, max, mean, count', shell_stat_cmd)
@@ -636,6 +681,8 @@ fn tx_application_define(_ voidptr) {
 		&g_app_stack[0], u32(g_app_stack.len), u32(10), u32(10), u32(0), u32(1))
 	C._tx_thread_create(&g_comm_tcb[0], c'comm', comm_thread_entry, u32(0),
 		&g_comm_stack[0], u32(g_comm_stack.len), u32(1), u32(1), u32(0), u32(1))
+	C.crash_bind(&g_crash_names[0][0], &g_comm_tcb[0], u32(1), unsafe { nil })
+	C.crash_bind(&g_crash_names[1][0], &g_app_tcb[0], u32(2), g_sched_app.running_ref())
 }
 
 // boot: hand control to the ThreadX kernel (never returns; calls

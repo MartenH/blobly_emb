@@ -9,11 +9,21 @@
 
 #include <stdlib.h>
 
-/* exit stops the image where it is, as bare_panic does: a debugger finds it, a watchdog resets */
+/* vrt_trap: an instruction the processor refuses, so what V cannot go on from ends as a processor
+ * fault does (boards/common/crash.c): UDF, or what the compiler has for it on boards/linux's x86 */
+static inline __attribute__((noreturn, always_inline)) void vrt_trap(void) {
+#ifdef __arm__
+	__asm__ volatile("udf #0");
+	__builtin_unreachable();
+#else
+	__builtin_trap();
+#endif
+}
+
+/* exit ends the image as bare_panic does */
 void exit(int status) {
 	(void)status;
-	for (;;) {
-	}
+	vrt_trap();
 }
 
 char *getenv(const char *name) {

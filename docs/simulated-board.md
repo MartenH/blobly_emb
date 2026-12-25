@@ -11,8 +11,9 @@ make -C examples/system_full/nodes/zone_a sim     # build, compare, run, check: 
 
 `make sim` builds zone_a twice, for its own board (h723) and for the simulated one, and **compares the
 generated C of the two, byte for byte**, the application's and the boot manager's. Then
-`sim_test.py` starts the boot manager and the application in QEMU and plays the rest of the edge bus.
-CI runs it in the cross job.
+`sim_test.py` starts the boot manager and the application in QEMU and plays the rest of the edge bus,
+and `sim_crash_test.py` crashes the application on purpose ([below](#crashing-it-on-purpose)). CI runs
+both in the cross job.
 
 ## What runs, and what stands in
 
@@ -49,6 +50,22 @@ payload is padded up to a length a controller can send.
 
 `boards/sim_m7/sim_m7.py` starts a node and gives a test its buses: `send`, `cyclic`, `wait` for a
 frame, and `uds` for a diagnostic request.
+
+## Crashing it on purpose
+
+`sim_crash_test.py` starts the node with QEMU's debugger port open (`Node.debugger()`), stops the
+processor at a function of its choosing, changes registers and lets go: a pointer that leads nowhere,
+a program counter that does, a stack pointer that does. What follows is the image's own doing. It
+records the crash and resets ([lifecycle.md](lifecycle.md) "A crash"), QEMU restarts it, and the test
+reads the DTC and the crash's data identifier over UDS.
+
+Two things differ from a board:
+
+- QEMU does not say in DHCSR that a debugger is attached, so the breakpoint a board stops at first is
+  passed over.
+- QEMU does not model `CCR.BFHFNMIGN`. Where a board ignores the crash code's own read of a stack that
+  is not there, QEMU gives up (`Lockup: can't escalate 3 to HardFault`). A crash with the stack
+  pointer outside every memory is therefore on the list of board tests, not in this one.
 
 ## Another node
 

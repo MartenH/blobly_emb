@@ -180,7 +180,7 @@ fn test_a_queue_between_two_cores_images() {
 	service := q_far(sat, 'far', 'far_main', 'app', 'slow').replace_once('[[fb]]\nname = "Count"\nthread = "slow"\n',
 		'[[service]]\nname = "Taker"\nthread = "slow"\nreads = ["Step"]\n\n[[fb]]\nname = "Count"\nthread = "slow"\n').replace_once('  [[fb.handler]]\n  name = "on_step_received"\n  on = "Step"\n  reads = ["Step"]\n',
 		'')
-	assert errs_of(service).any(it.contains('nothing wakes a service across cores')), errs_of(service).str()
+	assert errs_of(service).any(it.contains('a queue wakes no service across cores')), errs_of(service).str()
 }
 
 fn test_the_port_names_are_unique() {

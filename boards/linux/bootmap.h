@@ -1,5 +1,5 @@
 /* boards/linux/bootmap.h — the data flash of the Linux board, a file that board.c maps here, and the
- * NvM journal's halves in it (docs/nvm.md). There is no boot manager, so no application slot. */
+ * NvM journal's halves in it (docs/nvm.md), and the crash records. There is no boot manager, so no application slot. */
 #ifndef BLOBLY_LINUX_BOOTMAP_H
 #define BLOBLY_LINUX_BOOTMAP_H
 
@@ -8,5 +8,10 @@
 #define NVM_A_ADDR 0x50000000u
 #define NVM_B_ADDR 0x50008000u
 #define NVM_SIZE 0x00008000u /* 32 KB each */
+
+/* The crash records (boards/common/crash.h), 64 bytes per core: a page of the RAM the cores share, past
+ * the window, that a reset leaves alone (chip.c). */
+#define CRASH_ADDR 0x40010000u
+#define CRASH_SIZE 0x00001000u
 
 #endif

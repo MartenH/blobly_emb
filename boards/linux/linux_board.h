@@ -9,8 +9,11 @@
 uint32_t board_clock_ns(void);
 #define TRACE_CLOCK_READ() board_clock_ns()
 
+/* a processor fault is recorded and resets the chip (crash_signal.c): from board.c, once the memory is there */
+void crash_signals(int core);
+
 /* What chip.c leaves open for an image, by number: the RAM the cores share, then their interrupt
- * lines (tx_linux.h), in one file; and the data flash. An image is started as `<image> <core>`. */
+ * lines (tx_linux.h) and the crash records, in one file; and the data flash. An image is started as `<image> <core>`. */
 #define CHIP_FD_RAM   100
 #define CHIP_FD_FLASH 101
 
