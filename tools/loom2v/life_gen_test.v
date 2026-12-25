@@ -120,7 +120,7 @@ fn test_the_owner_commands_and_the_satellite_acknowledges() {
 	}
 	assert serve.contains('if g_life_part.take(c) {')
 	assert serve.contains('C.xcore_life_ack_pub(g_life_part.core, &l[0])')
-	assert r.build.contains(r'LOOM_GLUE_SRCS = $(BOARD_XCORE_SAT)')
+	assert r.build.contains(r' $(BOARD_XCORE_SAT) ')
 }
 
 fn test_the_transition_time_is_configured() {

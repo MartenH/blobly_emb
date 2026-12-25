@@ -112,6 +112,7 @@ ELF_CMD = $(CC) $(CFLAGS) $(LDFLAGS) $(BUILD)/app.c $(BSP) $(REPO)/driver/can/ca
 $(BUILD)/app.elf: $(BUILD)/app.c $(BSP) $(REPO)/driver/can/can_backend.c $(TX_A) $(BOARD_LD_THREADX) $(call c_unrecorded,$(BUILD)/app.elf) $$(call c_sign,$$@,$$(ELF_CMD))
 	$(call c_build,$(ELF_CMD))
 	$(SIZE) $@
+	$(REPO)/scripts/check_app_reach.sh $@
 -include $(BUILD)/app.elf.d
 
 $(BUILD)/app.bin: $(BUILD)/app.elf

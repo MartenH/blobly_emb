@@ -18,6 +18,7 @@ core      = 0
 [[partition]]
 name    = "app"
 core    = 0
+# its handlers keep every privilege until the rig has run them without (docs/memory-protection.md)
 trusted = true
 
   [[partition.thread]]
@@ -152,6 +153,7 @@ tick_ms = 1
 name  = "sat"
 core  = 1
 image = "../s32k358_cm7_2_app"
+trusted = true # as CM7_0's
 
   [[partition.thread]]
   name     = "sat_main"

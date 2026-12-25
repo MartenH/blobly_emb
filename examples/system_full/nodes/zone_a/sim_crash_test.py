@@ -5,17 +5,18 @@ node restarts by itself, and its start says where it crashed.
     make BOARD=sim_m7 BUILD=build/sim all image && ./sim_crash_test.py
 
 A debugger connection to QEMU stops the machine at a function, bends one register as a bug would,
-and lets go. The image is the one sim_test.py runs. The ids are ecu.toml's and
+and lets go. Then a handler's place is taken by code that misbehaves on purpose (boards/sim_m7/misdeeds.c):
+handlers run without privileges (docs/memory-protection.md), so none of it may reach the platform's
+memory or its registers. The image is the one sim_test.py runs. The ids are ecu.toml's and
 gen/trace-manifest.csv's, the DID's layout ecu/crash.v's, written out here.
 """
 import os
-import struct
 import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../../../boards/sim_m7"))
-from sim_m7 import Node  # noqa: E402
+from sim_m7 import DACCVIOL, IACCVIOL, MSTKERR, PRECISERR, UNDEFINSTR, Crash, Misdeeds, Node  # noqa: E402
 
 UDS_RX, UDS_TX, STEERING = 0x7C0, 0x7C8, 306
 DID = b"\x01\x21"
@@ -23,9 +24,11 @@ DTC = b"\x06\x06\x00"
 COMM, FRONT = 1, 2  # threads
 LIMITER, MONITOR = 1, 2  # handlers
 NOWHERE = 0x90000000  # no memory there
-HARD_FAULT = 3
-PRECISERR, IBUSERR, UNDEFINSTR = 1 << 9, 1 << 8, 1 << 16  # CFSR
-IACCVIOL, DACCVIOL, MSTKERR = 1 << 0, 1 << 1, 1 << 4  # CFSR, by the memory map
+HARD_FAULT, SVCALL = 3, 11
+UART0, AIRCR, MPU_CTRL = 0x40004000, 0xE000ED0C, 0xE000ED94
+GAP = 128  # below application memory, tools/loom2v/gen_app.v app_mem_gap
+# turns of a loop in misdeeds.c, each some tens of milliseconds here, the tick being one
+WORK_TURNS, STACK_TURNS = 3_000_000, 60_000_000
 
 
 def check(cond, what):
@@ -34,23 +37,13 @@ def check(cond, what):
         raise SystemExit(1)
 
 
-class Crash:
-    def __init__(self, raw):
-        (self.core, self.cores, self.thread, self.count, self.handler, self.exception, self.vector, self.pc,
-         self.lr, self.address, self.cfsr, self.hfsr) = struct.unpack(">BBBBHBBIIIII", raw)
-        self.raw = raw
-
-    def __repr__(self):
-        return " ".join(f"{k}={v:#x}" for k, v in vars(self).items() if k != "raw")
-
-
 def uds(*req):
     return can.uds(bytes(req), UDS_RX, UDS_TX)
 
 
 def crash_did():
     got = uds(0x22, *DID)
-    assert got[:3] == b"\x62" + DID and len(got) == 3 + 28, got.hex(" ")
+    assert got[:3] == b"\x62" + DID and len(got) == 3 + Crash.SIZE, got.hex(" ")
     return Crash(got[3:])
 
 
@@ -68,7 +61,7 @@ def dtc_status():
 def snapshot():
     """The crash DID as the DTC's snapshot holds it."""
     got = uds(0x19, 0x04, *DTC, 0xFF)
-    return Crash(got[got.index(DID) + 2:][:28])
+    return Crash(got[got.index(DID) + 2:][:Crash.SIZE])
 
 
 def crash(*steps):
@@ -83,11 +76,94 @@ def crash(*steps):
     check(can.wait(lambda f: f.id == STEERING, since=mark), "restarts by itself")
 
 
+def misdeed(name, *args, watch=None, then="crash_entry"):
+    """Has a misdeed run in the place of a handler, until the node reaches `then`. Returns how often the
+    comm thread ran meanwhile."""
+    kept, runs = misdeeds.run("app__SteerLimiter__on_50ms", name, *args, watch=watch, then=then,
+                              interrupts="gen__g_comm_tcb")
+    mark = can.mark()
+    if watch:
+        check(kept, "the memory there is as it was")
+    check(can.wait(lambda f: f.id == STEERING, since=mark), "restarts by itself" if then == "crash_entry" else "goes on")
+    return runs
+
+
+def refused(what, cfsr, address=None):
+    c = crash_did()
+    check((c.thread, c.handler, c.vector) == (FRONT, LIMITER, 0), f"names the thread and the handler ({c})")
+    check(c.cfsr & cfsr and (address is None or c.address == address), what)
+
+
+def misbehave():
+    """Application code against everything docs/memory-protection.md says it cannot do."""
+    area, area_end = node.symbol("__app_front_start__"), node.symbol("__app_front_end__")
+    platform = node.symbol("g_life")
+    code = node.symbol("app__SafetyMonitor__on_50ms") & ~3
+    for what, at, cfsr in (("the platform's state", platform, DACCVIOL),
+                           ("the first word past its own memory", area_end, DACCVIOL),
+                           ("the word below it", area - 4, DACCVIOL),
+                           ("the record of its own memory", node.symbol("gen__g_apparea_front"), DACCVIOL),
+                           ("the platform's stack in its own thread", node.symbol("gen__g_front_stack") + 1024, DACCVIOL),
+                           ("the program", code, DACCVIOL),
+                           ("a peripheral", UART0, DACCVIOL),
+                           ("the register that resets the chip", AIRCR, PRECISERR),
+                           ("the register that turns the protection off", MPU_CTRL, PRECISERR)):
+        print(f"application code writes {what}")
+        misdeed("store", at, 0x05FA0004, watch=(at, 4))
+        refused("refused, at that address", cfsr, at)
+
+    print("it reads the platform's state")
+    misdeed("load", platform)
+    refused("refused, at that address", DACCVIOL, platform)
+
+    print("it asks for privileges, for the interrupts to stop, and writes")
+    misdeed("ask_for_privileges", platform, 1, watch=(platform, 4))
+    refused("refused, at that address", DACCVIOL, platform)
+    print("it only asks")
+    misdeed("ask_for_privileges", 0, 0, then="app__SafetyMonitor__on_50ms")
+
+    print("it makes a system call of its own")
+    misdeed("stray_call")
+    c = crash_did()
+    check((c.thread, c.handler, c.exception, c.pc - 2) == (FRONT, LIMITER, SVCALL, misdeeds.at["stray_call"]),
+          f"recorded as that ({c})")
+
+    print("it calls itself until its stack is full")
+    misdeed("recurse", 0, watch=(area - 256, 128))
+    refused("refused at the end of its memory", DACCVIOL | MSTKERR)
+
+    print("its stack pointer is in the comm thread's stack when an interrupt comes")
+    sp = (node.symbol("gen__g_comm_stack") + 127 & ~127) + 512
+    misdeed("lose_stack", sp, STACK_TURNS, watch=(sp - 256, 256))
+    refused("the interrupt saves nothing there", MSTKERR)
+
+    print("its stack is full but for the interrupt's 104 bytes when its thread is switched out")
+    with node.debugger() as d:
+        d.run_to(node.symbol("app__SteerLimiter__on_50ms") & ~1)
+        d.write(area - GAP, b"\xa5" * GAP)
+    runs = misdeed("lose_stack", area + 104, STACK_TURNS, watch=(area - GAP, GAP - 100),
+                   then="app__SafetyMonitor__on_50ms")
+    with node.debugger() as d:
+        used = d.read(area - GAP, GAP)[GAP - 100:]
+    check(runs > 0 and used != b"\xa5" * 100, f"{runs} times: the kernel's 100 bytes fit in the gap below its memory")
+
+    print("it works for long, is interrupted and switched out")
+    runs = misdeed("work", 0, WORK_TURNS, then="app__SafetyMonitor__on_50ms")
+    check(runs > 0, f"{runs} times, and finds its registers as they were")
+    runs = misdeed("work", platform, WORK_TURNS, watch=(platform, 4))
+    check(runs > 0, f"{runs} times, and then writes the platform's state")
+    refused("refused still, at that address", DACCVIOL, platform)
+
+    print("it ends with every register spoiled")
+    misdeed("spoil", then="app__SafetyMonitor__on_50ms")
+
+
 def inside(pc, name):
     return 0 <= pc - (node.symbol(name) & ~1) < 0x400
 
 
 with Node(os.path.join(HERE, "build/sim")) as node:
+    misdeeds = Misdeeds(node)
     can = node.can
     can.cyclic(0x510, 0.5, lambda: bytes([0x10, 0x50]) + bytes(6))  # a peer keeps the network awake
     check(can.wait(lambda f: f.id == STEERING), "running")
@@ -99,7 +175,7 @@ with Node(os.path.join(HERE, "build/sim")) as node:
     c = crash_did()
     check((c.core, c.cores, c.thread, c.handler) == (0, 1, FRONT, LIMITER), f"names the thread and the handler ({c})")
     check(inside(c.pc, "app__SteerLimiter__on_50ms"), "the instruction, inside that handler")
-    check(c.address >> 16 == NOWHERE >> 16 and c.cfsr & PRECISERR, "the address it tried to reach, and why")
+    check(c.address >> 16 == NOWHERE >> 16 and c.cfsr & DACCVIOL, "the address it tried to reach, and why")
     check((c.exception, c.vector, c.count) == (HARD_FAULT, 0, 1), "one crash, a HardFault, in no interrupt")
     check(dtc_status() & 0x09 == 0x09, "the DTC failed, and confirmed")
     check(snapshot().raw == c.raw, "with the record in its snapshot")
@@ -108,7 +184,7 @@ with Node(os.path.join(HERE, "build/sim")) as node:
     crash(("app__SafetyMonitor__on_50ms", {15: NOWHERE}))
     c = crash_did()
     check((c.thread, c.handler, c.pc) == (FRONT, MONITOR, NOWHERE), f"names the thread, the handler and the address ({c})")
-    check(c.cfsr & IBUSERR and c.count == 1, "an instruction fetch, counted from one again")
+    check(c.cfsr & IACCVIOL and c.count == 1, "an instruction fetch, counted from one again")
 
     print("a handler returns through a wrong stack pointer")
     crash(("app__SteerLimiter__on_50ms", {13: 0x1FFFFFF0}))
@@ -142,11 +218,13 @@ with Node(os.path.join(HERE, "build/sim")) as node:
     check(c.cfsr & IACCVIOL, "refused as an instruction fetch")
 
     print("a stack runs over: a handler's, the comm thread's, the interrupts'")
-    for at, stack, where in (("app__SteerLimiter__on_50ms", "gen__g_front_stack", (FRONT, LIMITER, 0)),
+    for at, stack, where in (("app__SteerLimiter__on_50ms", "gen__g_appmem_front", (FRONT, LIMITER, 0)),
                              ("diag__next_frame", "gen__g_comm_stack", (COMM, 0xFFFF, 0)),
                              ("UARTRX0_IRQHandler", "__stack_start__", None)):
-        guard = (node.symbol(stack) + 127) & ~127
-        crash((at, {13: guard + 128}))
+        end = node.symbol(stack)
+        if stack != "gen__g_appmem_front":
+            end = (end + 127 & ~127) + 128  # its guard's end. A handler's stack ends where its area does
+        crash((at, {13: end}))
         c = crash_did()
         if where:
             check((c.thread, c.handler, c.vector) == where, f"names the thread and the handler ({c})")
@@ -163,6 +241,8 @@ with Node(os.path.join(HERE, "build/sim")) as node:
     crash(("app__SteerLimiter__on_50ms", {15: NOWHERE}), ("_tx_initialize_kernel_enter", {15: NOWHERE}))
     c = crash_did()
     check((c.thread, c.count) == (0, 2), f"the last is told, and both are counted ({c})")
+
+    misbehave()
 
     print("then a reset a tester asks for")
     time.sleep(1.5)  # [nvm] min_write_ms

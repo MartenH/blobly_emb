@@ -29,12 +29,13 @@ struct mpu_region {
 #define MPU_2MB MPU_SIZE(21)
 #define MPU_512MB MPU_SIZE(29)
 
-/* what an access may do. All code is privileged today; the unprivileged half is what code without
- * privileges gets from it: flash to read and execute, nothing else */
+/* what an access may do. Application code runs without privileges (app_call.c) and gets the second half
+ * of each line; the platform has privileges and gets the first */
 #define MPU_CLOSED ((1u << 28) | (0u << 24)) /* no access at all */
-#define MPU_DATA ((1u << 28) | (1u << 24))   /* read and write, never executed */
-#define MPU_CONST ((1u << 28) | (5u << 24))  /* read only, never executed */
-#define MPU_CODE (6u << 24)                  /* read only, executed */
+#define MPU_DATA ((1u << 28) | (1u << 24))   /* read and write, never executed; the application: nothing */
+#define MPU_APP ((1u << 28) | (3u << 24))    /* read and write, never executed; the application too */
+#define MPU_CONST ((1u << 28) | (5u << 24))  /* read only, never executed; the application: nothing */
+#define MPU_CODE (6u << 24)                  /* read only, executed; the application too */
 
 /* the memory type, the one the default map has at that address: the map changes what an access may do,
  * never how it is done */
@@ -56,5 +57,25 @@ void mpu_start(void);
 
 /* mpu_thread(): the thread about to run, by the low end of its stack: the guard moves there. */
 void mpu_thread(const void *stack_low);
+
+/* An application thread's memory (gen_app.v): the one place its FBs' code may write. Four words, in
+ * storage the generated code reserves. */
+struct app_area {
+	uint32_t rbar; /* the region that opens it, as the MPU's two registers take it */
+	uint32_t rasr;
+	uint32_t top; /* where the application's stack starts, which grows down to the area's low end */
+	uint32_t sp;  /* the platform's stack pointer while application code runs, else 0 */
+};
+
+/* the running thread's, 0 where it has none (tx_switch.c) */
+extern struct app_area *g_app_now;
+
+/* mpu_area(): fills in the region over `len` bytes at `base`, which gen/app_mem.ld placed so that one can
+ * open them and no others. */
+void mpu_area(struct app_area *a, uint32_t base, uint32_t len);
+/* mpu_app(): opens that region for the thread that runs, in place of the last thread's. */
+void mpu_app(const struct app_area *a);
+/* app_thread(): the thread about to run, by its application memory. */
+void app_thread(struct app_area *a);
 
 #endif

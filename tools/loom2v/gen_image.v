@@ -104,6 +104,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 		if tcells.len > 0 {
 			g << iocb_decls() // its FBs' signals between two threads (gen_xthread.v)
 		}
+		g << app_bind_decls(m, part)
 		g << life_sat_decls() // the lifecycle's participant (gen_life.v)
 		g << xlane_helpers(xcore_sigs(m))
 		g << 'fn C._tx_thread_sleep(u32) u32'
@@ -300,7 +301,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 				''
 			},
 		])
-		write_out(os.join_path(img, 'gen/app_mem.ld'), app_mem_ld(app_areas(m, part)))
+		write_out(os.join_path(img, 'gen/app_mem.ld'), app_mem_ld(app_areas(m, part), app_shut(m, part)))
 		if tcells.len > 0 {
 			write_out(os.join_path(img, 'gen/ioc_cells.h'), ioc_cells_h(m, g, 0, 0))
 		}

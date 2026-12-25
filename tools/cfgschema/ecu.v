@@ -201,7 +201,7 @@ fn ecu_schema() Schema {
 		tbl('partition', '[[partition]]', 'A memory-protection partition, pinned to a core, with its threads.', [
 			k('name', .str).required_by_model().doc('identifier, unique (required; "io" is reserved)'),
 			k('core', .int).required_by_model().doc('the core index it is pinned to (required)'),
-			k('trusted', .boolean).d('false').doc('privileged: the MPU domain with peripheral / IO access'),
+			k('trusted', .boolean).d('false').doc("its handlers run as the platform does, reaching everything; otherwise, on a ThreadX target, they run without privileges and reach their thread's own memory, constants and code alone (docs/memory-protection.md)"),
 			k('external', .boolean).d('false').doc("declared but hand-written: a satellite core's image built elsewhere"),
 			k('image', .str).doc("emit this partition's image into this directory (docs/multi-image.md; ThreadX)"),
 			sub('thread', .arr, 'thread').required_by_model().doc('its threads, 1..4 (required)'),
@@ -209,6 +209,7 @@ fn ecu_schema() Schema {
 		tbl('thread', '[[partition.thread]]', 'A thread; an fb names it to run there.', [
 			k('name', .str).required_by_model().doc('identifier, unique across the node (required)'),
 			k('priority', .int).d('10').doc('scheduling priority, lower = higher (ThreadX: 0..31)'),
+			k('stack', .int).range(512, 65536).doc('the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs'),
 		]),
 		tbl('fb', '[[fb]]', 'A Function Block: the application unit, scheduled on one thread.', [
 			k('name', .str).required_by_model().doc('PascalCase, unique (required)'),

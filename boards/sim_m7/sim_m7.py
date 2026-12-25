@@ -129,27 +129,33 @@ class Bus:
             self.send(tx, (bytes([0, len(req)]) + bytes(req)).ljust(size, b"\0"), fd=True)
         end = time.monotonic() + timeout
         while True:
+            got, at = self._message(rx, tx, at, end)
+            if got[:1] != b"\x7f" or got[2:] != b"\x78":
+                return got
+
+    def shell(self, line, ids, timeout=10.0):
+        """One line to the node's shell, and its answer; `ids` as [shell] in ecu.toml: in, out, fc."""
+        at = self.mark()
+        self.send(ids[0], line.encode())
+        return self._message(ids[1], ids[2], at, time.monotonic() + timeout)[0].decode()
+
+    def _message(self, rx, fc, at, end):
+        """The next ISO-TP message on `rx`, its flow control sent on `fc`, and where the frames after it begin."""
+        f = self._next(rx, at, end)
+        at = self.frames.index(f) + 1
+        if f.data[0] >> 4 == 0:
+            n = f.data[0] & 0xF
+            return (f.data[1:1 + n] if n else f.data[2:2 + f.data[1]]), at
+        assert f.data[0] >> 4 == 1, f"not the start of an answer: {f}"
+        n = (f.data[0] & 0xF) << 8 | f.data[1]
+        got, seq = f.data[2:], 1
+        self.send(fc, bytes([0x30, 0, 0]))
+        while len(got) < n:
             f = self._next(rx, at, end)
-            pci = f.data[0] >> 4
-            if pci == 0:
-                n = f.data[0] & 0xF
-                got = f.data[1:1 + n] if n else f.data[2:2 + f.data[1]]
-                at = self.frames.index(f) + 1
-            elif pci == 1:
-                n = (f.data[0] & 0xF) << 8 | f.data[1]
-                got, seq, at = f.data[2:], 1, self.frames.index(f) + 1
-                self.send(tx, bytes([0x30, 0, 0]))
-                while len(got) < n:
-                    f = self._next(rx, at, end)
-                    at = self.frames.index(f) + 1
-                    assert f.data[0] == 0x20 | seq & 0xF, f"consecutive frame {seq}: {f}"
-                    got, seq = got + f.data[1:], seq + 1
-                got = got[:n]
-            else:
-                raise AssertionError(f"not the start of an answer: {f}")
-            if got[:1] == b"\x7f" and got[2:] == b"\x78":
-                continue
-            return got
+            at = self.frames.index(f) + 1
+            assert f.data[0] == 0x20 | seq & 0xF, f"consecutive frame {seq}: {f}"
+            got, seq = got + f.data[1:], seq + 1
+        return got[:n], at
 
     def _next(self, rx, at, end):
         f = self.wait(lambda f: f.id == rx, max(0.0, end - time.monotonic()), at)
@@ -173,6 +179,7 @@ class Debugger:
         self._sock.settimeout(20)
         self._sock.connect(self._path)
         self._ask("?")
+        self._done("Qqemu.PhyMemMode:1")  # else it reads what the stopped code may, by the MPU
         return self
 
     def __exit__(self, failed, *_):
@@ -212,6 +219,18 @@ class Debugger:
     def set_reg(self, n, value):
         self._done(f"P{n:x}={struct.pack('<I', value).hex()}")
 
+    def read(self, addr, n):
+        """`n` bytes of memory, whatever the stopped code may reach."""
+        return bytes.fromhex(self._ask(f"m{addr:x},{n:x}"))
+
+    def word(self, addr):
+        return struct.unpack("<I", self.read(addr, 4))[0]
+
+    def write(self, addr, data):
+        for i in range(0, len(data), 512):
+            part = data[i:i + 512]
+            self._done(f"M{addr + i:x},{len(part):x}:{part.hex()}")
+
     def run_to(self, addr):
         """Lets the machine run until it reaches the instruction at `addr`."""
         self._done(f"Z0,{addr:x},2")
@@ -219,6 +238,73 @@ class Debugger:
         self._done(f"z0,{addr:x},2")
         if self.reg(15) != addr:
             raise AssertionError(f"stopped at {self.reg(15):#x}, not at {addr:#x}")
+
+
+# CFSR, why a processor fault came: by the memory map, on the bus, by the instruction
+IACCVIOL, DACCVIOL, MSTKERR, PRECISERR, UNDEFINSTR = 1 << 0, 1 << 1, 1 << 4, 1 << 9, 1 << 16
+
+
+class Crash:
+    """The record of a crash, as a `[[did]] crash = true` answers it (ecu/crash.v)."""
+
+    SIZE = 28
+
+    def __init__(self, raw):
+        (self.core, self.cores, self.thread, self.count, self.handler, self.exception, self.vector, self.pc,
+         self.lr, self.address, self.cfsr, self.hfsr) = struct.unpack(">BBBBHBBIIIII", raw)
+        self.raw = raw
+
+    def __repr__(self):
+        return " ".join(f"{k}={v:#x}" for k, v in vars(self).items() if k != "raw")
+
+
+class Misdeeds:
+    """Application code that misbehaves (misdeeds.c), run in the place of a handler. It is built to run at
+    `addr`, which has to be in the image's erased flash."""
+
+    RUN_COUNT = 4  # tx_thread_run_count's place in ThreadX's TX_THREAD
+
+    def __init__(self, node, addr=0xBF000):  # the last 4 KB of the application's slot
+        src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "misdeeds.c")
+        with tempfile.TemporaryDirectory(prefix="misdeeds.") as tmp:
+            elf, raw = os.path.join(tmp, "misdeeds.elf"), os.path.join(tmp, "misdeeds.bin")
+            subprocess.run(["arm-none-eabi-gcc", "-mcpu=cortex-m7", "-mfpu=fpv5-d16", "-mfloat-abi=hard", "-mthumb",
+                            "-Os", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-infinite-recursion",
+                            "-fno-optimize-sibling-calls", "-ffreestanding", "-nostdlib", "-Wl,-e,store", f"-Wl,-Ttext={addr:#x}", "-o", elf, src],
+                           check=True)
+            subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", elf, raw], check=True)
+            with open(raw, "rb") as f:
+                self.code = f.read()
+            self.at = {name: at & ~1 for name, at in symbols(elf).items()}
+        self.node, self.addr = node, addr
+
+    def run(self, handler, name, *args, watch=None, then="crash_entry", interrupts=None):
+        """The next call of `handler` goes to a misdeed, with `args`. Returns once the node reaches `then`:
+        whether the memory `watch` (address, bytes) is as it was, and how often the thread with the
+        control block `interrupts` ran meanwhile."""
+        with self.node.debugger() as d:
+            d.run_to(self.node.symbol(handler) & ~1)
+            have = d.read(self.addr, len(self.code))
+            if have not in (self.code, b"\xff" * len(self.code)):
+                raise AssertionError(f"the image has something at {self.addr:#x}")
+            d.write(self.addr, self.code)
+            for r, v in enumerate(args):
+                d.set_reg(r, v)
+            d.set_reg(15, self.at[name])
+
+            def look():
+                runs = d.word(self.node.symbol(interrupts) + self.RUN_COUNT) if interrupts else 0
+                return d.read(*watch) if watch else b"", runs
+            kept, before = look()
+            d.run_to(self.node.symbol(then) & ~1)
+            now, after = look()
+        return now == kept, after - before
+
+
+def symbols(elf):
+    """The address of every function and variable of an ELF file."""
+    rows = subprocess.run(["arm-none-eabi-nm", elf], check=True, capture_output=True, text=True)
+    return {r[2]: int(r[0], 16) for r in map(str.split, rows.stdout.splitlines()) if len(r) == 3}
 
 
 class Node:
@@ -271,9 +357,7 @@ class Node:
     def symbol(self, name):
         """The address of a function or variable of the application image."""
         if not hasattr(self, "_symbols"):
-            elf = os.path.join(self.build, f"{self.name}.elf")
-            rows = subprocess.run(["arm-none-eabi-nm", elf], check=True, capture_output=True, text=True)
-            self._symbols = {r[2]: int(r[0], 16) for r in map(str.split, rows.stdout.splitlines()) if len(r) == 3}
+            self._symbols = symbols(os.path.join(self.build, f"{self.name}.elf"))
         return self._symbols[name]
 
     def __exit__(self, *_):

@@ -19,6 +19,8 @@
 [[partition]]
 name = "powertrain"
 core = 0
+# its handlers keep every privilege until the rig has run them without (docs/memory-protection.md)
+trusted = true
 
   [[partition.thread]]
   name = "fast"
@@ -305,6 +307,8 @@ stack   = 2048
 name  = "dynamics"
 core  = 1
 image = "nodes/domain_m4"
+# this core's memory protection has 8 regions, none of them to spare for its threads' own memory
+trusted = true
 
   [[partition.thread]]
   name     = "model"

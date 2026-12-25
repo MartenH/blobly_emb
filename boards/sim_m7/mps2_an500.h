@@ -5,8 +5,9 @@
 
 #include <stdint.h>
 
-/* the interrupt lines the machine wires (QEMU gives the AN500 32) */
+/* the interrupt lines the machine wires (QEMU gives the AN500 32), and the tick, which CMSIS names */
 typedef enum {
+	SysTick_IRQn = -1,
 	UARTRX0_IRQn = 0,
 	UARTTX0_IRQn = 1,
 	UARTRX1_IRQn = 2,
@@ -15,6 +16,14 @@ typedef enum {
 	UARTTX2_IRQn = 5,
 	SPARE31_IRQn = 31
 } IRQn_Type;
+
+/* the core as QEMU has it, for core_cm7.h (board_mcu.h) */
+#define __CM7_REV 0x0000U
+#define __FPU_PRESENT 1U
+#define __FPU_DP 1U
+#define __MPU_PRESENT 1U
+#define __NVIC_PRIO_BITS 8U
+#define __Vendor_SysTickConfig 0U
 
 /* CMSDK APB UART: one byte in each direction; QEMU holds the sender while RXFULL is set, so none is
  * lost however slowly it is read */

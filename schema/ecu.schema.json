@@ -243,7 +243,7 @@
       "properties": {
         "name": {"type": "string", "description": "identifier, unique (required; \"io\" is reserved)"},
         "core": {"type": "integer", "description": "the core index it is pinned to (required)"},
-        "trusted": {"type": "boolean", "default": false, "description": "privileged: the MPU domain with peripheral / IO access Default: false."},
+        "trusted": {"type": "boolean", "default": false, "description": "its handlers run as the platform does, reaching everything; otherwise, on a ThreadX target, they run without privileges and reach their thread's own memory, constants and code alone (docs/memory-protection.md) Default: false."},
         "external": {"type": "boolean", "default": false, "description": "declared but hand-written: a satellite core's image built elsewhere Default: false."},
         "image": {"type": "string", "description": "emit this partition's image into this directory (docs/multi-image.md; ThreadX)"},
         "thread": {"type": "array", "items": {"$ref": "#/definitions/thread"}, "description": "its threads, 1..4 (required)"}
@@ -257,7 +257,8 @@
       "type": "object",
       "properties": {
         "name": {"type": "string", "description": "identifier, unique across the node (required)"},
-        "priority": {"type": "integer", "default": 10, "description": "scheduling priority, lower = higher (ThreadX: 0..31) Default: 10."}
+        "priority": {"type": "integer", "default": 10, "description": "scheduling priority, lower = higher (ThreadX: 0..31) Default: 10."},
+        "stack": {"type": "integer", "minimum": 512, "maximum": 65536, "description": "the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs"}
       },
       "required": ["name"],
       "additionalProperties": false

@@ -36,7 +36,8 @@ method = 0x0001
 [[partition]]
 name    = "app"
 core    = 0
-trusted = false
+# its handlers keep every privilege until the rig has run them without (docs/memory-protection.md)
+trusted = true
   [[partition.thread]]
   name     = "app_main"
   priority = 10

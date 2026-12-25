@@ -81,6 +81,7 @@ ELF_CMD = $(CC) $(CFLAGS) $(LDFLAGS) $(BUILD)/app.c $(BSP) $(TX_A)
 $(BUILD)/app.elf: $(BUILD)/app.c $(BSP) $(TX_A) $(BOARD_LD_SAT_THREADX) $(call c_unrecorded,$(BUILD)/app.elf) $$(call c_sign,$$@,$$(ELF_CMD))
 	$(call c_build,$(ELF_CMD))
 	$(SIZE) $@
+	$(REPO)/scripts/check_app_reach.sh $@
 -include $(BUILD)/app.elf.d
 
 $(BUILD):

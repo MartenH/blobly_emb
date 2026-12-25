@@ -134,6 +134,9 @@ jobs:
       - name: No-heap gate tests (scripts/check_no_heap_test.sh)
         run: bash scripts/check_no_heap_test.sh
 
+      - name: Handlers' RAM gate tests (scripts/check_app_reach_test.sh)
+        run: scripts/check_app_reach_test.sh
+
       # Every docs/*.drawio.svg is what its script in docs/diagrams/ draws, so a diagram is
       # always regenerable and editable from its source.
       - name: Diagrams match their scripts (scripts/diagrams_check.sh)
@@ -370,6 +373,12 @@ jobs:
       - name: zone_a runs on the simulated board (make sim)
         timeout-minutes: 10
         run: make -j"$(nproc)" -C examples/system_full/nodes/zone_a sim
+
+      # Two threads whose handlers run without privileges, on the simulated board: one interrupts the
+      # other inside a handler, which no committed image does. Built in a scratch copy.
+      - name: Two threads of application code stay apart (scripts/app_threads_check.sh)
+        timeout-minutes: 5
+        run: scripts/app_threads_check.sh
 
       # A shape no committed image has: a multi-thread GATEWAY (sysnode + a second app thread),
       # the one that once could link neither glue file (#359). And domain with its CM4 image, with

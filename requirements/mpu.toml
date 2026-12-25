@@ -1,7 +1,7 @@
 # Memory protection (MPU): what the processor's memory protection unit stops, in every image an
 # application runs in (docs/memory-protection.md "The map"). What is stopped ends in a crash record
-# and a restart: REQ-ECU-031..033. Separating one application thread from another is a later step.
-# Map: boards/<board>/mpu_map.h; code: boards/common/mpu.c, tx_switch.c.
+# and a restart: REQ-ECU-031..033. Map: boards/<board>/mpu_map.h; code: boards/common/mpu.c, tx_switch.c,
+# and app_call.c for application code, which runs without privileges ("The call").
 
 [[req]]
 id = "REQ-MPU-001"
@@ -69,7 +69,7 @@ derives = "SYS-REQ-SAFE-004"
 [[req]]
 id = "REQ-MPU-008"
 title = "One way into application code"
-text = "Generated code shall call every handler of an FB, and every on_wake of a service, through one function of the platform. What runs behind it shall name nothing but the thread's application memory and, for a service, the ends of its pools."
+text = "Generated code shall call every handler of an FB, and every on_wake of a service, through one gate of the platform. What runs behind it shall name nothing but the thread's application memory and, for a service, the ends of its pools."
 status = "agreed"
 method = "test"
 asil = "QM"
@@ -79,6 +79,51 @@ derives = "SYS-REQ-SAFE-004"
 id = "REQ-MPU-009"
 title = "Application code keeps no state of its own"
 text = "The checks run on every change shall refuse application code that declares a global or a static variable, or that calls a C function."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-010"
+title = "Application code reaches its own memory"
+text = "On a board with a kernel, a handler of a partition that is not `trusted` shall write its thread's application memory alone, read that and the image's code and constants alone, and execute the image's code alone. Any other access shall be stopped before it takes effect, also when another thread has run in the middle of the handler."
+status = "draft"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-011"
+title = "The map gives application code flash alone"
+text = "Of what a board's map lets the platform reach, code without privileges shall be able to read and execute the flash that holds code and constants, and nothing else, and to write nothing."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-012"
+title = "Handlers run without privileges"
+text = "Generated code for a board with a kernel shall run the handlers of every partition without privileges, on a stack that lies in their thread's application memory, unless the partition says `trusted = true`. A target that cannot do so shall be refused without it."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-013"
+title = "Privileges come back when a handler ends"
+text = "Code that runs without privileges shall get them back by returning from its handler alone. A system call from any other instruction shall be recorded as a crash."
+status = "draft"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-014"
+title = "A handler that reaches RAM outside its memory is refused"
+text = "An image in which a handler that runs without privileges reaches, by its code and the functions it calls, an address of RAM outside its thread's memory, a constant that lies in RAM included, shall not build."
 status = "agreed"
 method = "test"
 asil = "QM"
