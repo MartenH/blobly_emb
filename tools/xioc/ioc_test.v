@@ -2,10 +2,10 @@ module main
 
 // boards/common/ioc.h on the host, through the two pools an image links (ioc_pool.c, iocb.c) and
 // under a concurrent writer: the cell of one word, a plain aligned store and load, and the triple
-// buffer every wider signal takes. The triple buffer's index exchange is ioc_swap: masked on a
-// Cortex-M (no load/store-exclusive instruction), the compiler's atomic exchange here, and this is
-// the test of the protocol around it: a reader running beside a writer only ever takes a complete
-// value, only moves forward, and ends on the last one published.
+// buffer every wider signal takes. The triple buffer's index exchange is ioc_swap: by the MCU's
+// features on a Cortex-M (mcu_features.h), the compiler's atomic exchange here, and this is the test
+// of the protocol around it: a reader running beside a writer only ever takes a complete value, only
+// moves forward, and ends on the last one published.
 //
 // Every assertion is independent of how the two threads interleave: the writer publishes a fixed
 // count, and the end state is asked after it has joined.

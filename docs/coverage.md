@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 56 | 6 | 4214 | 92.1% | 94.7% |
+| 56 | 6 | 4226 | 92.3% | 94.9% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -18,7 +18,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | boot/boot.v | 38 | 37 | 97.4% | 97.4% |
 | boot/bufs/bufs.v | 6 | 6 | 100.0% | 100.0% |
 | boot/link.v | 3 | 0 | 0.0% | 100.0% |
-| boot/prog.v | 275 | 241 | 87.6% | 89.1% |
+| boot/prog.v | 279 | 249 | 89.2% | 90.7% |
 | boot/target/main.v | — | — | not built | not built |
 | boot/target/serve_d_boot_doip.v | — | — | not built | not built |
 | boot/target/serve_notd_boot_doip.v | — | — | not built | not built |
@@ -50,7 +50,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/telem/telem.v | 38 | 26 | 68.4% | 68.4% |
 | comm/trace/capture.v | 52 | 45 | 86.5% | 86.5% |
 | comm/trace/control.v | 47 | 47 | 100.0% | 100.0% |
-| comm/trace/module.v | 87 | 80 | 92.0% | 92.0% |
+| comm/trace/module.v | 95 | 89 | 93.7% | 93.7% |
 | comm/trace/multicore.v | 32 | 29 | 90.6% | 90.6% |
 | comm/trace/trace.v | 128 | 121 | 94.5% | 94.5% |
 | comm/uds/auth.v | 81 | 80 | 98.8% | 98.8% |

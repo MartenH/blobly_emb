@@ -7,8 +7,8 @@ code, and the application FBs never change. This is the seam, how to pick a back
 and what each one has to provide.
 
 Four boards exist today: three STM32H7 boards (`h723`, `h735dk`, `h755zi`) with all
-three layers, and the NXP FRDM-A-S32K358 (`s32k358frdm`), which has the board layer
-only — a bare-metal bring-up, no CAN backend and no OSAL backend yet
+three layers, and the NXP FRDM-A-S32K358 (`s32k358frdm`), which has them too: FlexCAN
+(`driver/can/can_flexcan.c`), ThreadX on both cores, the NvM journal and the boot manager
 ([s32k358.md](s32k358.md)).
 
 ## The CAN driver port
@@ -156,6 +156,7 @@ and the board, as make variables:
 | `MCU` | the compiler's core and FPU flags (`-mfpu=fpv5-d16` on the H7s, `fpv5-sp-d16` on the S32K358: its FPU is single precision) |
 | `CMSIS` | the include paths of the device headers and CMSIS core |
 | `BOARD_DEFS` | the part's define (`-DSTM32H735xx`, `-DS32K358`), the clock it runs at |
+| `MCU_EXCLUSIVES` | 1 where `LDREX`/`STREX` make a read-modify-write atomic between the threads and handlers of one core, 0 where the part does not support them. `BOARD_DEFS` (and `BOARD_DEFS_SAT`) carry it, and shared C picks its exchange by it (`boards/common/mcu_features.h`); a target that states neither does not compile |
 | `BOARD_BSP_BARE`, `BOARD_LD_BARE` | the sources and linker script of a bare-metal image |
 | `BOARD_BSP_THREADX`, `BOARD_LD_THREADX` | the same for a ThreadX image (the H7 boards) |
 | `BOARD_INCS` | include paths, and `boards/common/board.h` forced into every translation unit |

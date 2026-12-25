@@ -21,9 +21,9 @@ uint32_t boot_take_request(uint32_t *handoff) {
 	return why != 0;
 }
 
-/* the boot info cell's reasons (bootmap.h BOOT_REASON_*), named here so the V side holds no copy */
-void boot_info_normal(void) { bootcell_set_info(BOOT_REASON_NORMAL); }
-void boot_info_programmed(void) { bootcell_set_info(BOOT_REASON_PROGRAMMED); }
+/* the boot info cell's reasons (bootcell.h), named here so the V side holds no copy */
+void boot_info_start(void) { bootcell_info_start(); }
+void boot_info_reset(int programmed) { bootcell_info_reset(programmed); }
 void boot_info_no_app(void) { bootcell_set_info(BOOT_REASON_NO_APP); }
 
 uint32_t boot_app_base(void) { return APP_BASE; }

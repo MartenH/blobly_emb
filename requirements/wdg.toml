@@ -35,3 +35,15 @@ status = "agreed"
 method = "test"
 asil = "B"
 derives = "SYS-REQ-SAFE-002"
+
+# REQ-WDG-001..004 are the supervisor's own rules, tested on the host (wdg/wdg_test.v). No generated
+# image runs it yet, and no board services a hardware watchdog, so a hung partition resets nothing
+# today: this requirement carries that half of SYS-REQ-SAFE-002, open until the generator emits it.
+[[req]]
+id = "REQ-WDG-005"
+title = "Supervised image"
+text = "A generated ECU image shall start a hardware watchdog and service it only through the supervisor, with every periodic function block's thread and the communication thread among the supervised entities."
+status = "draft"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-002"

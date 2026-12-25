@@ -186,6 +186,13 @@ pub mut:
 	// announcement sequence (gen/boot_gen.h BOOT_DOIP_NET_WAIT_MS — every announcement goes out
 	// before the DoIP listener opens); 0 = net_wait_default_us
 	net_wait_us u64
+	// an image downloaded, checked and marked valid since the last erase: what the owner's reset
+	// tells the application it starts (the info cell's "programmed", boards/common/bootcell.h). Of
+	// this run of the boot manager, not of a session: a session that expired leaves the image it
+	// marked. A check over an image nobody downloaded here is not one: `downloaded` says a transfer
+	// was completed (0x37) since that erase.
+	programmed bool
+	downloaded bool
 }
 
 // the transports a request reaches the programming server over: the bus (ISO-TP on CAN) and the
@@ -506,6 +513,7 @@ pub fn (mut p Prog) step(now u64, resp &u8) int {
 	p.work_ready = false
 	if p.work == work_check {
 		ok := p.check_and_mark()
+		p.programmed = p.programmed || (ok && p.downloaded)
 		return p.answer_out(resp, routine_rsp(resp, routine_check, if ok { u8(0x00) } else { u8(0x01) }))
 	}
 	// erase the unit holding work_addr, up to the next unit boundary (units count from app_base)
@@ -516,6 +524,8 @@ pub fn (mut p Prog) step(now u64, resp &u8) int {
 			next = b
 		}
 	}
+	p.programmed = false // whatever was marked is going
+	p.downloaded = false
 	if !p.flash.erase(p.flash.ctx, p.work_addr, next - p.work_addr) {
 		return p.answer_out(resp, negative(resp, 0x31, nrc_general_programming_failure))
 	}
@@ -842,6 +852,7 @@ fn (mut p Prog) transfer_exit(_ &u8, _ int, resp &u8) int {
 		}
 	}
 	p.downloading = false
+	p.downloaded = true
 	unsafe {
 		resp[0] = 0x77
 	}

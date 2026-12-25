@@ -2,8 +2,10 @@
 # check_exclusives_test.sh — pins what scripts/check_exclusives.sh must refuse and must pass: two
 # images GCC builds for the Cortex-M7 (a byte __atomic_exchange_n, which compiles to LDREXB/STREXB,
 # and the same code with a plain store), and the forms GCC rarely emits (clrex with no operands, a
-# doubleword, a conditional or .w one) through a fake objdump; and the two shared helpers that
-# replace an exclusive (blob_cas.h, ioc.h), which must pass.
+# doubleword, a conditional or .w one) through a fake objdump. And that the two shared helpers
+# (blob_cas.h, ioc.h) follow the MCU's feature (mcu_features.h): masked where MCU_EXCLUSIVES is 0,
+# exclusive and masking nothing where it is 1, refused by the compiler where it is not stated; and
+# that every board states it.
 #
 # Needs the ARM toolchain, so CI runs it in the cross job; without it this exits 2 (SKIP).
 set -u
@@ -47,8 +49,9 @@ check 0 'the same code with a plain store' "$tmp/plain.elf"
 check 1 'one bad image among clean ones' "$tmp/plain.elf" "$tmp/swap.elf" "$tmp/plain.elf"
 check 2 'no image'
 
-# boards/common/blob_cas.h, the trace freeze word's compare-and-swap: masked on the Cortex-M7, so
-# an image holding it passes; the compiler's own compare-exchange, which it replaces, does not
+# boards/common/blob_cas.h, the trace freeze word's compare-and-swap, and boards/common/ioc.h, the
+# cross-thread triple buffer's exchange (ioc_swap), each built for an MCU with exclusives and for one
+# without. The compiler's own compare-exchange is what blob_cas.h stands in for where there are none
 cat >"$tmp/cas.c" <<'EOF'
 #include "blob_cas.h"
 volatile uint32_t word;
@@ -65,17 +68,6 @@ bool raise_freeze(uint32_t gen) {
 }
 void entry(void) { raise_freeze(3u); }
 EOF
-for s in cas atomic_cas; do
-	arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -O2 -ffreestanding \
-		-nostdlib -nostartfiles -Wl,-e,entry -Wl,-Ttext=0x00400000 -I"$here/../boards/common" \
-		-o "$tmp/$s.elf" "$tmp/$s.c" || { echo "check_exclusives_test: could not build $s.elf"; exit 1; }
-done
-check 0 'blob_cas_u32 on the Cortex-M7 (masked)' "$tmp/cas.elf"
-check 1 "the compiler's compare-exchange it replaces (LDREX/STREX)" "$tmp/atomic_cas.elf"
-check 2 'an image that is not there' "$tmp/none.elf"
-
-# boards/common/ioc.h, the cross-thread triple buffer: its exchange is ioc_swap, masked on the
-# Cortex-M7, so an image that publishes and reads a channel passes
 cat >"$tmp/ioc.c" <<'EOF'
 #include "ioc.h"
 static ioc_ctl_t ctl;
@@ -87,12 +79,57 @@ void entry(void) {
 	(void)ioc_tri_get(&ctl, mem, sizeof v, &v);
 }
 EOF
-arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -O2 -ffreestanding \
-	-nostdlib -nostartfiles -Wl,-e,entry -Wl,-Ttext=0x00400000 -I"$here/../boards/common" \
-	-o "$tmp/ioc.elf" "$tmp/ioc.c" || { echo "check_exclusives_test: could not build ioc.elf"; exit 1; }
-check 0 'the IOC triple buffer on the Cortex-M7 (ioc_swap, masked)' "$tmp/ioc.elf"
-arm-none-eabi-objdump -d "$tmp/ioc.elf" | grep -q 'cpsid' \
-	|| { echo "FAIL: ioc.elf holds no cpsid: the exchange is not the masked one"; fail=1; }
+build() { # build <cpu> <source> <out> <flag>...
+	local cpu=$1 src=$2 out=$3
+	shift 3
+	arm-none-eabi-gcc -mcpu="$cpu" -mthumb -mfloat-abi=soft -O2 -ffreestanding "$@" \
+		-nostdlib -nostartfiles -Wl,-e,entry -Wl,-Ttext=0x00400000 -I"$here/../boards/common" \
+		-o "$tmp/$out.elf" "$tmp/$src.c"
+}
+must_build() { build "$@" || { echo "check_exclusives_test: could not build $3.elf"; exit 1; }; }
+masks() { arm-none-eabi-objdump -d "$tmp/$1.elf" | grep 'cpsid' >/dev/null; }
+must_build cortex-m7 atomic_cas atomic_cas
+check 1 "the compiler's compare-exchange (LDREX/STREX)" "$tmp/atomic_cas.elf"
+check 2 'an image that is not there' "$tmp/none.elf"
+for cpu in cortex-m7 cortex-m4; do
+	for s in cas ioc; do
+		must_build "$cpu" "$s" "${s}_mask" -DMCU_EXCLUSIVES=0
+		check 0 "$s.c on a $cpu without exclusives" "$tmp/${s}_mask.elf"
+		masks "${s}_mask" || { echo "FAIL: $s.c on a $cpu without exclusives masks nothing"; fail=1; }
+		must_build "$cpu" "$s" "${s}_excl" -DMCU_EXCLUSIVES=1
+		check 1 "$s.c on a $cpu with exclusives" "$tmp/${s}_excl.elf"
+		! masks "${s}_excl" || { echo "FAIL: $s.c on a $cpu with exclusives masks interrupts"; fail=1; }
+	done
+done
+for s in cas ioc; do
+	if build cortex-m7 "$s" unstated 2>"$tmp/err"; then
+		echo "FAIL: $s.c builds for a target that does not state MCU_EXCLUSIVES"; fail=1
+	elif ! grep -q 'MCU_EXCLUSIVES is not stated' "$tmp/err"; then
+		echo "FAIL: $s.c without MCU_EXCLUSIVES is refused for another reason"; sed 's/^/    /' "$tmp/err"; fail=1
+	fi
+done
+
+# --board: whether the gate applies is the board's own word, which every board states and hands to
+# each core's compile
+check 0 'a board with exclusives' --board h755zi "$tmp/ioc_excl.elf"
+check 1 'a board without exclusives' --board s32k358frdm "$tmp/ioc_excl.elf"
+check 0 'a clean image of a board without exclusives' --board s32k358frdm "$tmp/ioc_mask.elf"
+check 2 'an image that is not there, of a board with exclusives' --board h755zi "$tmp/none.elf"
+check 2 'an unknown board' --board nosuch "$tmp/ioc_mask.elf"
+check 2 'no board name' --board '' "$tmp/ioc_mask.elf"
+check 2 'a board and no image' --board h755zi
+for mk in "$here"/../boards/*/board.mk; do
+	b=$(basename "$(dirname "$mk")")
+	check 0 "board $b states MCU_EXCLUSIVES" --board "$b" "$tmp/ioc_mask.elf"
+	for v in BOARD_DEFS BOARD_DEFS_SAT; do
+		defs=$(MAKEFLAGS='' make -s --no-print-directory -f "$mk" --eval="defs: ; @echo '\$($v)'" REPO="$here/.." defs)
+		[ -n "$defs" ] || [ $v = BOARD_DEFS ] || continue # a board with one core
+		case " $defs " in
+			*' -DMCU_EXCLUSIVES='[01]' '*) ;;
+			*) echo "FAIL: boards/$b/board.mk $v does not carry MCU_EXCLUSIVES"; fail=1 ;;
+		esac
+	done
+done
 
 # the forms GCC rarely emits, as objdump prints them
 fake() { # fake <instruction lines, tab-separated as objdump's>
