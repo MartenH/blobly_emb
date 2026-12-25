@@ -321,7 +321,18 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 			g << '}'
 			g << ''
 			g << 'pub fn bulk_${p.name}_take(len &u32) int {'
-			g << '\treturn bulk.take(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}), len)'
+			take := 'bulk.take(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}), len)'
+			if p.prod_svc >= 0 && image_part == '' {
+				// one refused for its length goes back to the pool: the producer may wait for it
+				g << '\twas := bulk.released(bulk_${p.name}_ptr())'
+				g << '\tidx := ${take}'
+				g << '\tif bulk.released(bulk_${p.name}_ptr()) != was {'
+				g << '\t\t${service_wake_call(p.host, p.prod_svc)}'
+				g << '\t}'
+				g << '\treturn idx'
+			} else {
+				g << '\treturn ${take}'
+			}
 			g << '}'
 			g << ''
 			g << 'pub fn bulk_${p.name}_release(idx int) bool {'

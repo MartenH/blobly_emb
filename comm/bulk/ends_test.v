@@ -163,7 +163,7 @@ fn test_an_end_stays_inside_a_pool_that_was_written_over() {
 	mut tx := Tx{}
 	mut rx := Rx{}
 	tx.attach(p, 2, 256, unsafe { nil }, 0)
-	rx.attach(p, 2, 256, unsafe { nil }, 0)
+	rx.attach(p, 2, 256, note, 0)
 	mut w := unsafe { &u32(voidptr(p)) }
 	first := unsafe { uint(voidptr(p)) + 128 } // the header and the three index arrays
 	end := first + 512
@@ -191,7 +191,9 @@ fn test_an_end_stays_inside_a_pool_that_was_written_over() {
 		w[24 + 5] = 257
 	}
 	rx.begin()
+	g_woken = [2]int{}
 	assert !rx.take() && rx.len() == 0 && !rx.pending() && rx.rejected() == 1
+	assert g_woken[0] == 1, 'the producer may wait for the buffer that went back'
 	assert tx.loan() && tx.publish(0) && tx.loan(), 'its buffer went back to the pool'
 
 	// another size of pool than this image was built for

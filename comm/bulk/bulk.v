@@ -25,6 +25,7 @@ fn C.bulk_overflows(b &C.bulk_t) u32
 fn C.bulk_rejected(b &C.bulk_t) u32
 fn C.bulk_free(b &C.bulk_t, nbuf u32) u32
 fn C.bulk_published(b &C.bulk_t) u32
+fn C.bulk_released(b &C.bulk_t) u32
 
 @[inline]
 pub fn init(b &C.bulk_t, nbuf u32, bufsz u32) {
@@ -89,4 +90,9 @@ pub fn free(b &C.bulk_t, nbuf u32) u32 {
 @[inline]
 pub fn published(b &C.bulk_t) u32 {
 	return C.bulk_published(b)
+}
+
+@[inline]
+pub fn released(b &C.bulk_t) u32 {
+	return C.bulk_released(b)
 }
