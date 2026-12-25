@@ -15,7 +15,7 @@ module evq
 
 fn C.evq_push(q &u32, cap u32, size u32, item voidptr) i32
 fn C.evq_drop(q &u32, n u32)
-fn C.evq_pending(q &u32) i32
+fn C.evq_pending(q &u32, cap u32) i32
 fn C.evq_pop(q &u32, cap u32, size u32, item voidptr, seen &u32, lost &u32) i32
 fn C.evq_lost(q &u32) u32
 fn C.evq_peak(q &u32) u32
@@ -32,14 +32,14 @@ pub fn drop(off u32, n u32) {
 	C.evq_drop(at(off), n)
 }
 
-// pending: an item is waiting
+// pending: pop has something to do, nearly always an item to take
 @[inline]
-pub fn pending(off u32) bool {
-	return C.evq_pending(at(off)) != 0
+pub fn pending(off u32, cap u32) bool {
+	return C.evq_pending(at(off), cap) != 0
 }
 
-// pop takes the oldest item, with how many were lost just before it; false (nothing written) when
-// none waits. `seen` is the consumer's own state, 0 at start.
+// pop takes the oldest item, with how many were lost just before it; false when none waits, and then
+// `item` and `lost` are as they were. `seen` is the consumer's own state, 0 at start.
 @[inline]
 pub fn pop(off u32, cap u32, size u32, item voidptr, seen &u32, lost &u32) bool {
 	return C.evq_pop(at(off), cap, size, item, seen, lost) != 0

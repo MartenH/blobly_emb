@@ -2,7 +2,7 @@ module evq
 
 import time
 
-// @verifies REQ-EVQ-001 REQ-EVQ-002 REQ-EVQ-003
+// @verifies REQ-EVQ-001 REQ-EVQ-002 REQ-EVQ-003 REQ-EVQ-009
 
 struct Item {
 mut:
@@ -41,7 +41,7 @@ fn (mut r Reader) take(q u32) bool {
 fn test_fifo_over_many_wraps() {
 	q := u32(0)
 	mut r := Reader{}
-	assert !pending(q)
+	assert !pending(q, cap)
 	assert !r.take(q)
 	mut next := u32(0)
 	for round in u32(0) .. 50 {
@@ -50,12 +50,12 @@ fn test_fifo_over_many_wraps() {
 			assert put(q, next + i)
 		}
 		for i in u32(0) .. n {
-			assert pending(q)
+			assert pending(q, cap)
 			assert r.take(q)
 			assert r.item.n == next + i && r.item.tag == u8(next + i) && r.item.inv == ~(next + i)
 			assert r.lost == 0
 		}
-		assert !pending(q)
+		assert !pending(q, cap)
 		next += n
 	}
 	assert lost(q) == 0
@@ -140,10 +140,60 @@ fn test_queues_do_not_touch_each_other() {
 	for n in u32(0) .. 4 {
 		put(a, n)
 	}
-	assert !pending(b) && lost(b) == 0 && peak(b) == 0
+	assert !pending(b, cap) && lost(b) == 0 && peak(b) == 0
 	assert put(b, 9)
 	assert r.take(b) && r.item.n == 9 && r.lost == 0
 	assert lost(a) == 1 && peak(a) == cap
+}
+
+// A head or a tail that no push and take leaves (the words are in memory something else may have
+// written, and between two cores the other core writes one of them) names no slot, whichever side
+// comes first: no old item is taken and no word outside the queue changes. From the first event sent
+// after both sides have been there the queue is itself again, and that event says something was lost.
+fn test_a_queue_with_a_wrong_position_recovers() {
+	q := u32(224)
+	words := at(q - 16)
+	for pos in [[u32(2 * cap), 0], [u32(0), 2 * cap], [u32(2 * cap), 2 * cap],
+		[u32(0xFFFF_FFFF), 0], [u32(0), 0xFFFF_FFFF], [u32(0x8000_0001), 0x8000_0000], [u32(4), 0],
+		[u32(0), 1], [u32(2), 4]] {
+		for reader_first in [true, false] {
+			at_pos := '${pos}, the reader first: ${reader_first}'
+			for i in 0 .. 48 {
+				unsafe {
+					words[i] = 0xA500_0000 + u32(i)
+				}
+			}
+			unsafe {
+				words[16], words[19] = pos[0], pos[1]
+			}
+			mut r := Reader{
+				seen: 0xA500_0011
+			}
+			if reader_first {
+				assert !r.take(q), '${at_pos}: an old item was taken'
+			}
+			put(q, 1)
+			for n := 0; pending(q, cap); n++ {
+				assert n <= int(cap), '${at_pos}: never done'
+				if r.take(q) {
+					assert r.item.n == 1 && r.lost > 0, '${at_pos}: ${r}'
+				}
+			}
+			mut gone := r.lost
+			for n in u32(2) .. 12 {
+				assert put(q, n) && pending(q, cap) && r.take(q), '${at_pos}: event ${n} did not get through'
+				gone += r.lost
+				assert r.item.n == n && r.item.inv == ~n
+				assert (r.lost > 0) == (n == 2 && gone == r.lost && gone > 0), '${at_pos}: event ${n} says ${r.lost} lost'
+			}
+			assert gone > 0 && gone <= 3, '${at_pos}: ${gone} lost'
+			for i in 0 .. 48 {
+				if i < 16 || i >= 32 {
+					assert unsafe { words[i] } == 0xA500_0000 + u32(i), '${at_pos}: word ${i} changed'
+				}
+			}
+		}
+	}
 }
 
 // Two threads at full rate: no item is torn, none is repeated or out of order, and every one that

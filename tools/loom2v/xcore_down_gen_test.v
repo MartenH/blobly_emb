@@ -183,7 +183,7 @@ fn test_a_satellite_local_signal_read_on_the_owner_rides_an_up_channel() {
 	assert r.header.contains('#define XCORE_XW_SAT_LOC_OFF 0u')
 	assert r.header.contains('#define XCORE_XW_CELLS 1u')
 	assert r.sat.contains('st.cell_sat_loc = outp.sat_loc')
-	assert r.sat.contains('C.xcore_pub_n(u32(0), &xw_sat_loc[0])')
+	assert r.sat.contains('C.xcore_pub_n(u32(0), 1, &xw_sat_loc[0])')
 	assert r.owner.contains('C.xcore_poll_n(u32(0), 1, &xr_sat_loc[0], &xr_sat_loc[1])')
 	assert !r.owner.contains('st.cell_sat_loc')
 	quiet := gen_scratch('satloc_quiet', fn (src string) string {
@@ -287,7 +287,7 @@ fn test_a_satellite_output_fans_out_to_both_cores_with_derived_endpoints() {
 	})
 	assert r.code == 0, r.output
 	assert r.sat.contains('st.cell_fan = outp.fan')
-	assert r.sat.contains('C.xcore_pub_n(u32(0), &xw_fan[0])')
+	assert r.sat.contains('C.xcore_pub_n(u32(0), 1, &xw_fan[0])')
 	assert r.owner.contains('C.xcore_poll_n(u32(0), 1, &xr_fan[0], &xr_fan[1])')
 }
 
@@ -350,7 +350,7 @@ fn test_a_parameter_reaches_satellite_fbs_through_its_publish_point() {
 	assert r.header.contains('#define XCORE_OW_M4_GAIN_WORDS 1u') // i16 and bool in one word
 	// owner: the one publish point writes the owner cell and the channel
 	assert r.owner.contains('\t\t\tC.ioc_pub(')
-	assert r.owner.contains('\t\t\tl := [u32(u16(a)) | (u32(u8(b)) << 16)]!\n\t\t\tC.xcore_opub_n(u32(0), &l[0])')
+	assert r.owner.contains('\t\t\tl := [u32(u16(a)) | (u32(u8(b)) << 16)]!\n\t\t\tC.xcore_opub_n(u32(0), 1, &l[0])')
 	// owner boot: the window up, the journal restored and published, THEN the satellite released
 	c := r.owner.index('\tC.xcore_owner_commit()') or { -1 }
 	res := r.owner.index('\tg_param.restore(') or { -1 }
@@ -576,7 +576,7 @@ queue  = 8
 
 [[signal]]
 name   = "Order"
-fields = { id = "u32", at = "u64" }
+fields = { id = "u32", at = "u64", last = "bool" }
 from   = "app"
 to     = "m4"
 queue  = 4
@@ -671,7 +671,7 @@ fn test_queues_cross_both_ways_in_one_generated_node() {
 	assert r.owner.contains('C.xcore_oq_push(xq_ring_key_far, xq_end_key_far, u32(8), u32(sizeof(sig.KeyFar)), &')
 	assert r.owner.contains('C.xcore_oq_push(xq_ring_order, xq_end_order, u32(4), u32(sizeof(sig.Order)), &outp.order.items[i])')
 	assert r.owner.contains('C.xcore_oq_drop(xq_ring_order, outp.order.refused)')
-	assert r.owner.contains('return C.xcore_uq_pending(xq_ring_done, xq_end_done) != 0')
+	assert r.owner.contains('return C.xcore_uq_pending(xq_ring_done, xq_end_done, 6) != 0')
 	assert r.owner.contains('if C.xcore_uq_pop(xq_ring_done, xq_end_done, u32(6), u32(sizeof(sig.Done)), &inp.done, &inp.done_lost) == 0 {')
 	assert !r.owner.contains('import comm.evq') && !r.owner.contains('evq_seen_') // no queue on the owner alone
 
@@ -685,7 +685,10 @@ fn test_queues_cross_both_ways_in_one_generated_node() {
 		}
 	}
 	assert r.sat.contains('sched.on_event(evq_pending_order, 4, ')
-	assert r.sat.contains('return C.xcore_oq_pending(xq_ring_order, xq_end_order) != 0')
+	assert r.sat.contains('return C.xcore_oq_pending(xq_ring_order, xq_end_order, 4) != 0')
+	// a bool the other core left is read as its byte, so it is 0 or 1 here whatever it was
+	in_order(r.sat, ['C.xcore_oq_pop(xq_ring_order, xq_end_order, u32(4), ', '\t\treturn // no event',
+		'\tinp.order.last = unsafe { *(&u8(&inp.order.last)) } != 0\n', 'loom.app_call'])
 	assert r.sat.contains('C.xcore_uq_push(xq_ring_done, xq_end_done, u32(6), u32(sizeof(sig.Done)), &outp.done.items[i])')
 	assert r.sat.contains('import comm.evq') && r.sat.contains('const evq_off_sat_step = u32(0)')
 	assert r.sat.contains('evq.push(evq_off_sat_step, 5, ')

@@ -80,8 +80,8 @@ void xcore_owner_commit(void) {
 	XIOC_DMB();
 }
 
-void xcore_opub_n(uint32_t off, const uint32_t *src) {
-	xioc_win_write((uintptr_t)XCORE_OW_CH_ADDR, XCORE_OW_CELLS, off, src);
+void xcore_opub_n(uint32_t off, uint32_t words, const uint32_t *src) {
+	xioc_win_write((uintptr_t)XCORE_OW_CH_ADDR, XCORE_OW_CELLS, off, words, src);
 }
 
 /* --- event queues (xevq.h; gen/xcore_gen.h XCORE_OQ_* owner -> satellite, XCORE_UQ_* up): offsets
@@ -106,8 +106,8 @@ void xcore_oq_drop(uint32_t ring, uint32_t n) {
 }
 
 /* a queue from the satellite: nothing is waiting while its image has not acknowledged this build */
-int xcore_uq_pending(uint32_t ring, uint32_t end) {
-	return xcore_layout_ok() && xevq_pending(XEVQ_AT(XCORE_XW_ADDR, ring), XEVQ_AT(XCORE_OW_CH_ADDR, end));
+int xcore_uq_pending(uint32_t ring, uint32_t end, uint32_t cap) {
+	return xcore_layout_ok() && xevq_pending(XEVQ_AT(XCORE_XW_ADDR, ring), XEVQ_AT(XCORE_OW_CH_ADDR, end), cap);
 }
 
 int xcore_uq_pop(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, void *item, uint32_t *lost) {
@@ -121,7 +121,7 @@ uint32_t xcore_owner_nonce(void) {
 
 /* the ECU manager's command to every satellite core (ecu.Command.lanes) */
 void xcore_life_pub(const uint32_t *lanes) {
-	xioc_n_write(life_cmd(), lanes);
+	xioc_n_write(life_cmd(), XCORE_LIFE_CMD_WORDS, lanes);
 }
 
 /* satellite core `core`'s acknowledgement: st = {rd_seq, lanes[XCORE_LIFE_ACK_WORDS]}, the

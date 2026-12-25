@@ -193,6 +193,15 @@ not use is refused by the same map as if the service had used it itself.
 What it costs: about 100 instructions and one exception a call, beside what the call does, not timed on a
 board yet.
 
+### Between two cores
+
+An MPU belongs to one core. On a board with two, each has its own, and neither stops the other core from
+writing the memory they share. Two things stand there instead: application code on either core has no way
+to that memory, since signals, events and pool calls all go through the platform, and the platform on each
+side checks every position, width and length it reads from it before using it
+([xcore.md](xcore.md#three-handshakes) has the list). A core that has gone wrong can then give the
+other wrong values, but cannot make it read or write outside the queue, channel or pool the values are in.
+
 ## Roadmap to enforcement
 
 One step, one pull request, in this order:
@@ -212,7 +221,9 @@ One step, one pull request, in this order:
 5. **Services** (`[[service]]`) run unprivileged too (built, not yet run on a board, where `domain`, the
    one node with a service, still says `trusted = true`), their pool calls through a checked system call
    ([a service's pools](#a-services-pools)).
-6. **Pools between cores**: each side checks the positions and lengths it reads from the other.
+6. **Memory two cores share** (built, not yet run on a board): each side checks the positions and
+   lengths it reads from the other, in queues, channels and buffer pools
+   ([between two cores](#between-two-cores)).
 7. **The H755's Cortex-M4**, with 8 regions where every Cortex-M7 here has 16: one fixed fence
    around the whole core, and a build that refuses it a bus of its own, DMA, flash and clocks. FBs on
    it are not separated from each other.

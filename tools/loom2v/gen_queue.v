@@ -162,16 +162,22 @@ fn queue_push_line(m Model, si SigInfo, ptr string) string {
 	return 'evq.push(${queue_off_name(si.name)}, ${si.queue}, u32(sizeof(sig.${si.name})), ${ptr})'
 }
 
-// queue_take_lines: the event this run is for
+// queue_take_lines: the event this run is for. One of the other core's is copied as that core left
+// it, and a V bool holds 0 or 1 only, so each bool of it is read as its byte first.
 fn queue_take_lines(m Model, name string) []string {
 	si := m.sig_of[name] or { return []string{} }
 	f := snake(name)
 	if q := xqueue_of(m, name) {
-		return [
+		mut out := [
 			'\tif ${q.fns()}_pop(${q.ring_name()}, ${q.end_name()}, u32(${si.queue}), u32(sizeof(sig.${name})), &inp.${f}, &inp.${f}_lost) == 0 {',
 			'\t\treturn // no event: nothing to run on',
 			'\t}',
 		]
+		for b in si.fields.filter(it.typ == 'bool') {
+			at := 'inp.${f}.${snake(b.name)}'
+			out << '\t${at} = unsafe { *(&u8(&${at})) } != 0'
+		}
+		return out
 	}
 	return [
 		'\tif !evq.pop(${queue_off_name(name)}, ${si.queue}, u32(sizeof(sig.${name})), &inp.${f}, &st.evq_seen_${f}, &inp.${f}_lost) {',
@@ -210,10 +216,11 @@ fn queue_pending_name(signal string) string {
 
 // queue_pending_fn: the scheduler's question for the handler `signal` runs
 fn queue_pending_fn(m Model, signal string) []string {
+	si := m.sig_of[signal] or { return []string{} }
 	ask := if q := xqueue_of(m, signal) {
-		'${q.fns()}_pending(${q.ring_name()}, ${q.end_name()}) != 0'
+		'${q.fns()}_pending(${q.ring_name()}, ${q.end_name()}, ${q.depth}) != 0'
 	} else {
-		'evq.pending(${queue_off_name(signal)})'
+		'evq.pending(${queue_off_name(signal)}, ${si.queue})'
 	}
 	return [
 		'',

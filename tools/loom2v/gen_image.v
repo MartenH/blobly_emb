@@ -122,7 +122,7 @@ fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu str
 		g << 'fn C.xcore_pub(int, u32, u32) // xioc writer — slots from gen/xcore_gen.h'
 		if wide_writes.len > 0 || sat_faults.len > 0 {
 			g << 'fn C.xcore_xw_init(u32, u32) // init of one window channel (writer side, boot)'
-			g << 'fn C.xcore_pub_n(u32, &u32) // its writer — offsets from gen/xcore_gen.h'
+			g << 'fn C.xcore_pub_n(u32, u32, &u32) // its writer — offsets and widths from gen/xcore_gen.h'
 		}
 		g << xqueue_decls(m, part)
 		g << xdown_reader_decls(m, part) // owner -> satellite reader (gen_xdown.v)

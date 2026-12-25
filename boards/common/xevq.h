@@ -22,7 +22,9 @@
  * to the queue's depth. No step of either side waits for the other.
  *
  * Whether the producer's image is of this build at all is the window's gate (xcore_owner.c,
- * xcore_sat.c), asked before the ring is read. */
+ * xcore_sat.c), asked before the ring is read. A core that has gone wrong can put anything into either
+ * piece: `cap` and `size` are each side's own, from its build, and a position is used only where evq.h
+ * finds it one of the queue, and put right where it does not. What an item holds is the reader's to judge. */
 #ifndef BLOBLY_XEVQ_H
 #define BLOBLY_XEVQ_H
 
@@ -80,11 +82,12 @@ static inline int xevq_room(uint32_t *ring, uint32_t *end, uint32_t cap)
 	volatile uint32_t *q = ring;
 	volatile uint32_t *e = end;
 	uint32_t boot = XIOC_LD(&q[3]);
-	return XIOC_LD(&e[3]) == boot && evq_fill(XIOC_LD(&q[0]), xevq_tail(end, boot), cap) < cap;
+	uint32_t tail = xevq_tail(end, boot);
+	return XIOC_LD(&e[3]) == boot && evq_fill(evq_head(ring, tail, cap), tail, cap) < cap;
 }
 
-/* xevq_pending — CONSUMER: an item is waiting. */
-static inline int xevq_pending(uint32_t *ring, uint32_t *end)
+/* xevq_pending — CONSUMER: xevq_pop has something to do, nearly always an item to take. */
+static inline int xevq_pending(uint32_t *ring, uint32_t *end, uint32_t cap)
 {
 	volatile uint32_t *q = ring;
 	uint32_t boot = XIOC_LD(&q[3]);
@@ -92,7 +95,7 @@ static inline int xevq_pending(uint32_t *ring, uint32_t *end)
 		return 0;
 	}
 	XIOC_DMB();
-	return XIOC_LD(&q[0]) != xevq_tail(end, boot);
+	return evq_due(XIOC_LD(&q[0]), xevq_tail(end, boot), cap);
 }
 
 /* xevq_pop — CONSUMER: take the oldest item. *lost is how many were dropped between the item taken
@@ -114,7 +117,13 @@ static inline int xevq_pop(uint32_t *ring, uint32_t *end, uint32_t cap, uint32_t
 		XIOC_ST(&e[0], boot);
 	}
 	uint32_t tail = XIOC_LD(&e[1]);
+	uint32_t head = XIOC_LD(&q[0]);
 	uint32_t stamp;
+	if (evq_astray(head, tail, cap)) {
+		XIOC_ST(&e[2], XIOC_LD(&e[2]) - 1u); /* the next item's *lost is one more */
+		XIOC_ST(&e[1], head);
+		return 0;
+	}
 	if (!evq_look(ring, tail, cap, size, item, &stamp)) {
 		return 0;
 	}

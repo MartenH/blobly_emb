@@ -90,7 +90,7 @@ fn test_a_threadx_node_runs_a_service() {
 	run := sg_body(glue, 'run_pack')
 	assert run.contains('sched.every(0, handler_app_packer_on_wake, st)')
 	// the queue decides, not the wake: one left over from an event already taken runs nothing
-	assert run.contains('for !evq.pending(evq_off_command) {\n\t\t\twaited := C.board_now_us() - wait0\n\t\t\tif waited >= 50000 {')
+	assert run.contains('for !evq.pending(evq_off_command, 8) {\n\t\t\twaited := C.board_now_us() - wait0\n\t\t\tif waited >= 50000 {')
 	// asleep, it still publishes its load, so that falls
 	idle := run.all_after('C.service_wait(0, if left > 100000 { u32(100) }')
 	assert idle.contains('sched.account(0, C.board_now_us())') && idle.contains('C.load_pub_slot(3, ')
@@ -259,7 +259,7 @@ fn test_two_services_pass_blocks() {
 	assert tx.all_after('C.app_bind(').contains('\tg_appmem_pack.pools_packer.log = g_st_pack.end_log.open(0)'), tx
 	assert rx.all_after('C.app_bind(').contains('\tg_appmem_load_mid.pools_sender.log = g_st_load_mid.end_log.open(1)'), rx
 	// a buffer that moved is a reason to run, beside the queue, and wakes the other side
-	assert tx.contains('for !evq.pending(evq_off_command) && !st.end_log.pending() {'), tx
+	assert tx.contains('for !evq.pending(evq_off_command, 8) && !st.end_log.pending() {'), tx
 	assert rx.contains('for !st.end_log.pending() {'), rx
 	assert glue.contains('fn bulk_wake(id int) {\n\tC.service_wake(id)\n}')
 	// no function moves a buffer past the service that holds the end

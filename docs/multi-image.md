@@ -64,7 +64,7 @@ receives, or a satellite partition); the readers are the FBs that list the signa
 the signal's single `to`. So an owner FB and a satellite FB may read one signal, its one writer
 feeding both.
 
-- Satellite side: the generated handler wrapper publishes with `C.xcore_pub_n(offset, lanes)` (a pair slot:
+- Satellite side: the generated handler wrapper publishes with `C.xcore_pub_n(offset, lanes, &lane[0])` (a pair slot:
   `C.xcore_pub(slot, a, b)`), and reads an owner signal with `C.xcore_down_read`, gated on the owner's ack.
 - Owner side: the EXISTING cyclic tx producer, reading `C.xcore_poll_n` (a pair slot: `C.xcore_poll`) instead of
   `C.ioc_get(cell)` — same pacing, same encode, same frame path. An owner FB reads a pair slot
@@ -252,7 +252,7 @@ on the network: one diagnostic server, one network management, one fault memory,
 | what | where | why |
 |---|---|---|
 | a received frame | decoded, checked and timed on **each core whose FBs read it** | an FB's value never waits for the other core, and each core judges a protection by its own code and its own clock |
-| a received frame the other core reads | crosses **whole**, in a queue of 32, and goes through the owner's receive path | the owner trusts nothing the satellite concluded: it asks for the id, the format and the exact length, then checks E2E or SecOC itself |
+| a received frame the other core reads | crosses **whole**, in a queue of 32, and goes through the owner's receive path | the owner trusts nothing the satellite concluded: it asks for the id, the format and the exact length, then checks E2E or SecOC itself ([what neither side trusts](xcore.md#three-handshakes)) |
 | a plain frame whose signals are all written on the satellite | built and sent there | nothing of it is the owner's |
 | any other sent frame: a signal of the owner's, E2E, SecOC, a value a DID reads or controls | built on the owner, crosses whole in a queue of 16, put on the wire by the satellite | one counter and one freshness a frame, and the diagnostic server sees what is sent |
 | 0x28 and the network's sleep | one word the owner publishes every pass; the satellite sends nothing before the first | both buses fall silent and come back together ([diagnostics.md](diagnostics.md) "CommunicationControl") |

@@ -3,13 +3,13 @@ module main
 import sync.stdatomic
 import time
 
-// @verifies REQ-EVQ-001 REQ-EVQ-002 REQ-EVQ-003 REQ-EVQ-008
+// @verifies REQ-EVQ-001 REQ-EVQ-002 REQ-EVQ-003 REQ-EVQ-008 REQ-EVQ-009 REQ-MPU-017
 // The event queues between two cores (boards/common/xevq.h through xcore_owner.c and xcore_sat.c) on
 // the host, against a two-core board's xcore.h as xcore_down_test.v: the two windows are ordinary
 // arrays, and the two halves run as two threads. Covered in both directions: events in order through
 // many turns of the ring, a loss counted and in its place, events sent before the reader is up or
-// while it restarts, a sender's restart under a reader that keeps taking, and a reader of another
-// build taking nothing.
+// while it restarts, a sender's restart under a reader that keeps taking, a reader of another build
+// taking nothing, and a core that writes anything at all into the words the two share.
 
 #flag -I @VMODROOT/tools/xioc/testdata
 
@@ -35,16 +35,17 @@ fn C.xcore_oq_push(ring u32, end u32, cap u32, size u32, item voidptr) int
 fn C.xcore_oq_room(ring u32, end u32, cap u32) int
 fn C.xcore_oq_taking(ring u32, end u32, on int)
 fn C.xcore_oq_drop(ring u32, n u32)
-fn C.xcore_oq_pending(ring u32, end u32) int
+fn C.xcore_oq_pending(ring u32, end u32, cap u32) int
 fn C.xcore_oq_pop(ring u32, end u32, cap u32, size u32, item voidptr, lost &u32) int
 fn C.xcore_uq_init(ring u32)
 fn C.xcore_uq_push(ring u32, end u32, cap u32, size u32, item voidptr) int
 fn C.xcore_uq_drop(ring u32, n u32)
-fn C.xcore_uq_pending(ring u32, end u32) int
+fn C.xcore_uq_pending(ring u32, end u32, cap u32) int
 fn C.xcore_uq_pop(ring u32, end u32, cap u32, size u32, item voidptr, lost &u32) int
 fn C.xcore_test_sram() &u32
 fn C.xcore_test_up_sram() &u32
 fn C.xcore_test_handshake() &u32
+fn C.EVQ_WORDS(cap u32, size u32) u32
 
 struct Event {
 mut:
@@ -121,9 +122,9 @@ fn (w Way) drop(n u32) {
 
 fn (w Way) pending() bool {
 	return if w.up {
-		C.xcore_uq_pending(ring, end) != 0
+		C.xcore_uq_pending(ring, end, cap) != 0
 	} else {
-		C.xcore_oq_pending(ring, end) != 0
+		C.xcore_oq_pending(ring, end, cap) != 0
 	}
 }
 
@@ -330,6 +331,109 @@ fn test_a_sender_of_another_build_is_not_read() {
 		}
 		w.take(0, 0)
 	}
+}
+
+// the two windows' first channel byte, as words of the test's arrays
+const ow_at = int((C.XCORE_OW_CH_ADDR - C.XCORE_OW_BASE) / 4)
+const xw_at = 0
+
+// of the queue's two pieces, the one in the array of the satellite's window (`up_array`) or the owner's:
+// its first word and how many it has
+fn (w Way) piece(up_array bool) (int, int) {
+	base := if up_array { xw_at } else { ow_at }
+	if up_array == w.up {
+		return base + int(ring / 4), int(C.EVQ_WORDS(cap, size))
+	}
+	return base + int(end / 4), int(C.XEVQ_END_WORDS)
+}
+
+fn window(up_array bool) &u32 {
+	return if up_array { C.xcore_test_up_sram() } else { C.xcore_test_sram() }
+}
+
+struct Odd {
+mut:
+	seed u32
+}
+
+// next is a value at an edge of what a queue's words may hold, or any at all
+fn (mut o Odd) next() u32 {
+	edges := [u32(0), 1, cap - 1, cap, cap + 1, 2 * cap - 1, 2 * cap, 2 * cap + 1, 0x7FFF_FFFF,
+		0x8000_0000, 0xFFFF_FFFE, 0xFFFF_FFFF]!
+	o.seed = o.seed * 1664525 + 1013904223
+	v := o.seed >> 8
+	return if v & 0xF0000 == 0 { v * 2654435761 } else { edges[v % u32(edges.len)] }
+}
+
+// Whatever a core that has gone wrong leaves in the words the two share, neither side writes a word
+// that is not the queue's, says that an event waits which it then cannot take, or takes for ever.
+fn test_no_word_the_cores_share_leads_out_of_the_queue() {
+	mut odd := Odd{}
+	mut taken := 0
+	mut refused := 0
+	for w in ways {
+		ring_word, _ := w.piece(w.up)
+		end_word, _ := w.piece(!w.up)
+		for round in u32(0) .. 4000 {
+			w.boot(round * 0x01000193)
+			unsafe {
+				mut r := &window(w.up)[ring_word]
+				mut e := &window(!w.up)[end_word]
+				for i in 0 .. 3 {
+					r[i] = odd.next()
+					e[1 + i] = odd.next()
+				}
+				if odd.next() & 1 == 0 {
+					r[3] = odd.next()
+				}
+				e[0] = if odd.next() & 1 == 0 { r[3] } else { odd.next() }
+			}
+			mut before := [][]u32{len: 2, init: []u32{len: 1024}}
+			for k in 0 .. 2 {
+				for i in 0 .. 1024 {
+					before[k][i] = unsafe { window(k == 1)[i] }
+				}
+			}
+			if !w.push(event(1, 1)) {
+				refused++
+			}
+			if !w.up {
+				C.xcore_oq_room(ring, end, cap)
+			}
+			mut n := 0
+			for looks := 0; w.pending(); looks++ {
+				assert looks <= int(cap), '${w}: more events than the queue holds'
+				mut e := Event{}
+				mut lost := u32(0)
+				if w.pop(mut e, &lost) {
+					n++
+				} else {
+					assert !w.pending(), '${w}: an event waits and there is none'
+				}
+			}
+			taken += n
+			// both sides have been there: the queue is itself again, unless its boot says it is not there
+			if unsafe { window(w.up)[ring_word + 3] } != 0 {
+				w.push(event(1, 2))
+				mut e := Event{}
+				mut lost := u32(0)
+				for _ in 0 .. 2 {
+					if w.pop(mut e, &lost) {
+						break
+					}
+				}
+				assert e == event(1, 2), '${w}: the queue did not recover'
+			}
+			for k in 0 .. 2 {
+				first, count := w.piece(k == 1)
+				for i in 0 .. 1024 {
+					own := i >= first && i < first + count
+					assert own || unsafe { window(k == 1)[i] } == before[k][i], '${w}: word ${i} of window ${k} is not the queue\'s'
+				}
+			}
+		}
+	}
+	assert taken > 1000 && refused > 1000, 'one side of the checks only: ${taken} taken, ${refused} refused'
 }
 
 const stress_boots = u32(400)

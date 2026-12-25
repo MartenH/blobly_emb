@@ -116,7 +116,7 @@ void xcore_life_ack_init(int core) {
 void xcore_life_ack_pub(int core, const uint32_t *lanes) {
 	if (core < 1 || core >= (int)XCORE_LIFE_CORES)
 		return;
-	xioc_n_write(life_ack(core), lanes);
+	xioc_n_write(life_ack(core), XCORE_LIFE_ACK_WORDS, lanes);
 }
 
 /* this core's total busy share (basis points, 0.01 %; -1 = not measurable) into its XCORE_BUSY_ADDR slot with
@@ -171,8 +171,8 @@ void xcore_xw_init(uint32_t off, uint32_t words) {
 	xioc_win_init((uintptr_t)XCORE_XW_ADDR, XCORE_XW_CELLS, off, words, g_boot_seed);
 }
 
-void xcore_pub_n(uint32_t off, const uint32_t *src) {
-	xioc_win_write((uintptr_t)XCORE_XW_ADDR, XCORE_XW_CELLS, off, src);
+void xcore_pub_n(uint32_t off, uint32_t words, const uint32_t *src) {
+	xioc_win_write((uintptr_t)XCORE_XW_ADDR, XCORE_XW_CELLS, off, words, src);
 }
 
 /* --- event queues (xevq.h; gen/xcore_gen.h XCORE_UQ_* satellite -> owner, XCORE_OQ_* down):
@@ -192,8 +192,8 @@ void xcore_uq_drop(uint32_t ring, uint32_t n) {
 }
 
 /* a queue from the owner: nothing is waiting while the owner's window is not open for this build */
-int xcore_oq_pending(uint32_t ring, uint32_t end) {
-	return ow_gate_open() && xevq_pending(XEVQ_AT(XCORE_OW_CH_ADDR, ring), XEVQ_AT(XCORE_XW_ADDR, end));
+int xcore_oq_pending(uint32_t ring, uint32_t end, uint32_t cap) {
+	return ow_gate_open() && xevq_pending(XEVQ_AT(XCORE_OW_CH_ADDR, ring), XEVQ_AT(XCORE_XW_ADDR, end), cap);
 }
 
 /* whether this core passes on at once what the owner queues from here on (xcore_oq_room's answer) */

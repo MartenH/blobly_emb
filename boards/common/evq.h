@@ -21,6 +21,12 @@
  * head and tail count 0 .. 2*cap-1 and wrap there, so full and empty differ without a spare slot
  * and any cap works (a free-running counter would need a power of two to survive its own wrap).
  *
+ * Both are read back from memory another core may write (xevq.h), so neither is believed: a pair that
+ * no push and take could have left names no slot, and no byte outside the queue is touched. Each side
+ * then puts right the word it writes itself, and only that, so the two never pull at one word: the
+ * producer a head the queue does not have (evq_head), the consumer its tail beside a head it has
+ * (evq_pop). What was waiting is given up, and the next event says that something was lost (REQ-EVQ-009).
+ *
  * The stamp is what puts a loss in its place: the consumer learns of dropped items with the first
  * item queued after them, not while it is still taking older ones.
  */
@@ -45,10 +51,25 @@ static inline volatile uint32_t *evq_slot(volatile uint32_t *q, uint32_t i, uint
 	return &q[EVQ_HDR_WORDS + ((i >= cap) ? i - cap : i) * (1u + EVQ_ITEM_WORDS(size))];
 }
 
-/* items waiting, as either side sees it */
+/* items waiting, as either side sees it; more than the queue holds where the two are no state of it */
 static inline uint32_t evq_fill(uint32_t head, uint32_t tail, uint32_t cap)
 {
+	if (head >= 2u * cap || tail >= 2u * cap) {
+		return UINT32_MAX;
+	}
 	return (head >= tail) ? head - tail : head + 2u * cap - tail;
+}
+
+/* whether the consumer has something to do: an item to take, or its tail to put right */
+static inline int evq_due(uint32_t head, uint32_t tail, uint32_t cap)
+{
+	return head < 2u * cap && head != tail;
+}
+
+/* whether that is its tail: the head is one of the queue's, and no push and take left the two so */
+static inline int evq_astray(uint32_t head, uint32_t tail, uint32_t cap)
+{
+	return head < 2u * cap && evq_fill(head, tail, cap) > cap;
 }
 
 /* evq_drop — PRODUCER: count n items that never reached the queue. */
@@ -56,6 +77,20 @@ static inline void evq_drop(uint32_t *mem, uint32_t n)
 {
 	volatile uint32_t *q = mem;
 	XIOC_ST(&q[1], XIOC_LD(&q[1]) + n);
+}
+
+/* evq_head — PRODUCER: the head. One the queue does not have goes to where the consumer is, and what
+ * was waiting, nobody knows how much, is counted as one loss. */
+static inline uint32_t evq_head(uint32_t *mem, uint32_t tail, uint32_t cap)
+{
+	volatile uint32_t *q = mem;
+	uint32_t head = XIOC_LD(&q[0]);
+	if (head >= 2u * cap) {
+		head = (tail < 2u * cap) ? tail : 0u;
+		evq_drop(mem, 1u);
+		XIOC_ST(&q[0], head);
+	}
+	return head;
 }
 
 /* an item into and out of its slot, a whole word at a time: a slot may be in memory two cores
@@ -82,7 +117,7 @@ static inline void evq_copy_out(void *item, const volatile uint32_t *slot, uint3
 static inline int evq_put(uint32_t *mem, uint32_t tail, uint32_t cap, uint32_t size, const void *item)
 {
 	volatile uint32_t *q = mem;
-	uint32_t head = XIOC_LD(&q[0]);
+	uint32_t head = evq_head(mem, tail, cap);
 	uint32_t fill = evq_fill(head, tail, cap);
 	if (fill >= cap) {
 		evq_drop(mem, 1u);
@@ -107,11 +142,11 @@ static inline int evq_push(uint32_t *mem, uint32_t cap, uint32_t size, const voi
 	return evq_put(mem, XIOC_LD(&q[3]), cap, size, item);
 }
 
-/* evq_pending — CONSUMER: an item is waiting. */
-static inline int evq_pending(uint32_t *mem)
+/* evq_pending — CONSUMER: evq_pop has something to do, nearly always an item to take. */
+static inline int evq_pending(uint32_t *mem, uint32_t cap)
 {
 	volatile uint32_t *q = mem;
-	return XIOC_LD(&q[0]) != XIOC_LD(&q[3]);
+	return evq_due(XIOC_LD(&q[0]), XIOC_LD(&q[3]), cap);
 }
 
 /* evq_look — CONSUMER: copy out the oldest item, which stays queued until the tail moves; *stamp is
@@ -120,7 +155,8 @@ static inline int evq_look(uint32_t *mem, uint32_t tail, uint32_t cap, uint32_t 
 			   uint32_t *stamp)
 {
 	volatile uint32_t *q = mem;
-	if (XIOC_LD(&q[0]) == tail) {
+	uint32_t fill = evq_fill(XIOC_LD(&q[0]), tail, cap);
+	if (fill == 0u || fill > cap) {
 		return 0;
 	}
 	XIOC_DMB(); /* the slot was written before the head we just read */
@@ -133,13 +169,19 @@ static inline int evq_look(uint32_t *mem, uint32_t tail, uint32_t cap, uint32_t 
 
 /* evq_pop — CONSUMER: take the oldest item. *lost is how many were dropped between the item taken
  * before it and this one; *seen is the consumer's own memory of the last stamp (start it at 0).
- * 0 when nothing is waiting, and then nothing is written. */
+ * 0 when nothing is waiting, and then `item` and `lost` are as they were. */
 static inline int evq_pop(uint32_t *mem, uint32_t cap, uint32_t size, void *item, uint32_t *seen,
 			  uint32_t *lost)
 {
 	volatile uint32_t *q = mem;
 	uint32_t tail = XIOC_LD(&q[3]);
+	uint32_t head = XIOC_LD(&q[0]);
 	uint32_t stamp;
+	if (evq_astray(head, tail, cap)) {
+		XIOC_ST(&q[3], head);
+		*seen -= 1u; /* the next item's *lost is one more */
+		return 0;
+	}
 	if (!evq_look(mem, tail, cap, size, item, &stamp)) {
 		return 0;
 	}

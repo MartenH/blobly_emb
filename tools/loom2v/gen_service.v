@@ -105,7 +105,7 @@ const service_nap_ms = 100
 fn service_wait_lines(m Model, s ServiceCfg, slot int) []string {
 	id := service_idx(m, s.name)
 	now := if m.target.on { 'C.board_now_us()' } else { 'osal.now_us()' }
-	mut news := s.queues.map('!evq.pending(${queue_off_name(it)})')
+	mut news := s.queues.map('!evq.pending(${queue_off_name(it)}, ${m.sig_of[it].queue})')
 	news << service_pools(m, s.name).map('!st.${pool_end(it)}.pending()')
 	cond := news.join(' && ')
 	mut g := ['\t\twait0 := ${now}', if cond == '' { '\t\tfor {' } else { '\t\tfor ${cond} {' },

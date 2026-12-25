@@ -146,3 +146,12 @@ status = "draft"
 method = "test"
 asil = "B"
 derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-017"
+title = "What the other core wrote is checked before it is used"
+text = "The platform on one core shall use a position, a width or a length read from memory that another core can write as an address, a count or a size only after it has been checked against its own build, and shall take no more from a queue in one pass than the queue holds."
+status = "draft"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-004"
