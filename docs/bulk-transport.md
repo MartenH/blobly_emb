@@ -263,9 +263,11 @@ shared state reached outside the IOC, which the architecture forbids as an ad-ho
 arrangement. MPU region permissions alone do **not** repair that: they bound the blast
 radius, but the boundary the rule demands is the *API*, not the page table. So an application
 never gets the buffer: a `[[service]]` holds an **end** of the pool (`bulk.Tx` / `bulk.Rx`,
-`comm/bulk/ends.v`), typed by its side, which copies in or out and hands out no address
-([service-threads.md](service-threads.md)). An FB holds none. The region table with directional
-permissions behind that API is not built.
+`comm/bulk/handles.v`), typed by its side, which copies in or out and hands out no address
+([service-threads.md](service-threads.md)). An FB holds none. On a board the end is the platform's and the
+pool out of the service's reach: each call is a checked system call
+([memory-protection.md](memory-protection.md#a-services-pools)). So no region with directional permissions
+is needed within a core; between two cores each side has to check what the other wrote.
 
 One decision left to make deliberately, not by default:
 

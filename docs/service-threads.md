@@ -47,8 +47,10 @@ A `[[bulk]]` end that names a service's thread belongs to that service. One that
 platform code's, as the CM4 end of [domain](../examples/system_full/nodes/domain/ecu.toml)'s `model`
 pool is.
 
-`wait_ms` is the longest it waits for data, 1..60000. `stack` is the ThreadX stack in bytes (4096
-unless stated), to which generation adds what unusually large ports take; the host ignores it.
+`wait_ms` is the longest it waits for data, 1..60000. `stack` is the stack `on_wake` runs on, on a ThreadX
+board, in bytes (4096 unless stated), to which generation adds what unusually large ports take. It lies in
+the service's own memory, beside a stack of the platform's; in a partition that says `trusted = true` it is
+the thread's one stack. The PC ignores it.
 
 Refused at generation:
 
@@ -123,7 +125,7 @@ halfway through something keeps that in its state, not in its place in the code.
 
 ## The buffer interface
 
-`bulk.Tx` and `bulk.Rx` (`comm/bulk/ends.v`), over `boards/common/bulk.h`:
+`bulk.Tx` and `bulk.Rx` (`comm/bulk/handles.v`), over `boards/common/bulk.h`:
 
 | end | calls |
 |---|---|
@@ -139,19 +141,28 @@ payload, and the producer's has none that takes or releases. Three rules make mi
   so a published buffer cannot be touched afterwards.
 - **`loan` never waits.** An empty pool returns false and is counted (REQ-BULK-002).
 
+**What a service holds is a number**, no buffer and no address. The end it stands for, which knows the pool
+and the buffer it holds, is the platform's (`comm/bulk/ends.v`), and each call above is one call to the
+platform. On a board where the service [runs without privileges](memory-protection.md#the-call) that is a
+system call, and the only way to a buffer:
+
+- The platform answers for the thread the end was opened on and no other. A service that uses another
+  service's number, or a number it has written over, is recorded as a crash and the ECU restarts.
+- The bytes are copied to and from the service's memory **with the service's rights**. An address it may
+  not use is its fault, at that address, though the platform makes the access. So the platform cannot be
+  used to write where the service may not.
+
+On the PC the same call is a plain one, and a wrong number stops the program.
+
 The price is a copy at each end between the application's own memory and the buffer; nothing is copied
 in between. An application that must fill a buffer where it lies, from DMA for example, needs a further
 call, added when there is a user for it.
 
-`comm/bulk/ends_test.v` holds the ends to all three, and `examples/service/blocks_e2e_test.v` passes 20,003
-blocks of 1 KB whole and in order between two host threads. That proves the interface, not the silicon.
-
-**What does not enforce it.** The docs ask for the pool to be in the generated region table with
-directional permissions. No such table exists yet: the MPU guards code,
-constants and stacks, one map for the whole core ([memory-protection.md](memory-protection.md)). Until then the boundary is the interface and the
-generator, exactly as for signals. When the table comes, a pool is not one RW/RO region: the consumer
-writes its own cursors and the free ring. Payload (producer RW, consumer RO) and each side's control
-words become separate regions, which means splitting `bulk.h`'s index arrays by owner.
+`comm/bulk/ends_test.v` and `handles_test.v` hold the ends to all three, and
+`examples/service/blocks_e2e_test.v` passes 20,003 blocks of 1 KB whole and in order between two host
+threads. `scripts/app_threads_check.sh` runs two services without privileges on the simulated board and has
+each of them misuse its end ([simulated-board.md](simulated-board.md#application-code-that-misbehaves)).
+None of it has run on a board yet, where the one service so far, `domain`'s, still says `trusted = true`.
 
 ## Waking
 

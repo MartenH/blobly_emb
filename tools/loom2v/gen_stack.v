@@ -96,9 +96,9 @@ const app_stack_ports = 256
 
 // app_stack_bytes: the stack a thread's handlers run on (gen_app.v), 0 where they run on the thread's own.
 // The call hands an FB a copy of its In port. What an FB itself needs is the application's to say:
-// [[partition.thread]] stack.
+// [[partition.thread]] stack, or for a service its own `stack`, to which its ports add.
 fn app_stack_bytes(m Model, part string, thr string) int {
-	if !app_protected(m, part, thr) {
+	if !app_protected(m, part) {
 		return 0
 	}
 	if stated := m.part.app_stack[thr] {
@@ -114,7 +114,8 @@ fn app_stack_bytes(m Model, part string, thr string) int {
 			most = int_max(most, need)
 		}
 	}
-	return app_stack_bytes_least + stack_over(most, app_stack_ports)
+	least := if s := service_on(m, thr) { s.stack } else { app_stack_bytes_least }
+	return least + stack_over(most, app_stack_ports)
 }
 
 // comm_stack_bytes: `base` (what the modules it hosts need) and the frame with the most signals. Each

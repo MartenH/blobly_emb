@@ -104,6 +104,7 @@ struct App_blocks {
 mut:
 	relay app.Relay
 	ports Ports_blocks // of the handler that is running
+	pools_relay ports.RelayPools // which pool ends it holds
 }
 
 __global (
@@ -112,13 +113,14 @@ __global (
 
 struct Partition_blocks_state {
 mut:
-	pools_relay ports.RelayPools
+	end_blocks_in bulk.RxEnd // the end of pool "blocks_in" that Relay holds
+	end_blocks_out bulk.TxEnd // the end of pool "blocks_out" that Relay holds
 }
 
 fn app_blocks_relay_on_wake() {
 	unsafe {
 		mut p := &g_appmem_blocks.ports.relay_on_wake
-		g_appmem_blocks.relay.on_wake(p.inp, mut p.outp, mut g_st_blocks.pools_relay)
+		g_appmem_blocks.relay.on_wake(p.inp, mut p.outp, mut g_appmem_blocks.pools_relay)
 	}
 }
 
@@ -127,9 +129,9 @@ fn handler_blocks_relay_on_wake(ctx voidptr) {
 	mut p := unsafe { &g_appmem_blocks.ports.relay_on_wake }
 	p.inp = ports.RelayIn{}
 	p.outp = ports.RelayOut{}
-	st.pools_relay.blocks_in.begin()
-	st.pools_relay.blocks_out.begin()
-	loom.app_call_trusted(app_blocks_relay_on_wake)
+	st.end_blocks_in.begin()
+	st.end_blocks_out.begin()
+	loom.app_call(app_blocks_relay_on_wake)
 }
 
 __global (
@@ -142,10 +144,12 @@ pub fn partition_blocks(core i32, _ voidptr) {
 	mut st := &g_st_blocks
 	mut sched := &g_sched_blocks
 	g_appmem_blocks.relay = app.Relay{} // its field defaults: bss is all zero
-	st.pools_relay.blocks_in.attach(bulk_blocks_in_ptr(), u32(8), u32(1408), unsafe { nil }, 0)
+	st.end_blocks_in.attach(bulk_blocks_in_ptr(), u32(8), u32(1408), unsafe { nil }, 0)
+	g_appmem_blocks.pools_relay.blocks_in = g_st_blocks.end_blocks_in.open(0)
 	bulk.init(bulk_blocks_out_ptr(), u32(4), u32(1408))
-	st.pools_relay.blocks_out.attach(bulk_blocks_out_ptr(), u32(4), u32(1408), unsafe { nil }, 0)
-	st.pools_relay.blocks_out.limit(1400)
+	st.end_blocks_out.attach(bulk_blocks_out_ptr(), u32(4), u32(1408), unsafe { nil }, 0)
+	st.end_blocks_out.limit(1400)
+	g_appmem_blocks.pools_relay.blocks_out = g_st_blocks.end_blocks_out.open(1)
 	sched.every(0, handler_blocks_relay_on_wake, st) // each pass: the thread waits for data between them
 	for {
 		loom_t0 := osal.now_us()
@@ -153,7 +157,7 @@ pub fn partition_blocks(core i32, _ voidptr) {
 		loom_t1 := osal.now_us()
 		sched.account(loom_t1 - loom_t0, loom_t1) // per-core load
 		wait0 := osal.now_us()
-		for !st.pools_relay.blocks_in.pending() && !st.pools_relay.blocks_out.pending() {
+		for !st.end_blocks_in.pending() && !st.end_blocks_out.pending() {
 			waited := osal.now_us() - wait0
 			if waited >= 5000000 {
 				break
@@ -285,8 +289,8 @@ __global (
 	g_eth_last_bench_echo [1]u8 // the payload last sent
 	g_eth_due_bench_wave_out com.TxEvent
 	g_eth_last_bench_wave_out [1400]u8 // the payload last sent
-	g_eth_pool_bench_block_in bulk.Tx // the blocks it receives as BenchBlockIn
-	g_eth_pool_bench_block_out bulk.Rx // the blocks it sends as BenchBlockOut
+	g_eth_pool_bench_block_in bulk.TxEnd // the blocks it receives as BenchBlockIn
+	g_eth_pool_bench_block_out bulk.RxEnd // the blocks it sends as BenchBlockOut
 	g_eth_tx [1424]u8 // the header and the largest event sent
 	g_eth_sigs [175]u64 // the signals of the event being sent or received
 )

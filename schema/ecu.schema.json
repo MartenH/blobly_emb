@@ -258,7 +258,7 @@
       "properties": {
         "name": {"type": "string", "description": "identifier, unique across the node (required)"},
         "priority": {"type": "integer", "default": 10, "description": "scheduling priority, lower = higher (ThreadX: 0..31) Default: 10."},
-        "stack": {"type": "integer", "minimum": 512, "maximum": 65536, "description": "the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs"}
+        "stack": {"type": "integer", "minimum": 512, "maximum": 65536, "description": "the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs. A service states its own"}
       },
       "required": ["name"],
       "additionalProperties": false
@@ -298,7 +298,7 @@
         "name": {"type": "string", "description": "PascalCase, unique among the fbs and services (required)"},
         "thread": {"type": "string", "description": "the [[partition.thread]] it runs on, which hosts nothing else (required); on the host simulation in a partition of its own"},
         "wait_ms": {"type": "integer", "minimum": 1, "maximum": 60000, "description": "the longest it waits before it runs again without data (ms; required)"},
-        "stack": {"type": "integer", "minimum": 1024, "maximum": 65536, "default": 4096, "description": "its stack on a ThreadX target, bytes, a multiple of 8 Default: 4096."},
+        "stack": {"type": "integer", "minimum": 1024, "maximum": 65536, "default": 4096, "description": "the stack its `on_wake` runs on, on a ThreadX target, bytes, a multiple of 8; its ports add to it where they are large Default: 4096."},
         "reads": {"type": "array", "items": {"type": "string"}, "description": "the signals (and params) it reads; a queued one wakes it, any other is its latest value Default: []."},
         "writes": {"type": "array", "items": {"type": "string"}, "description": "the signals it writes, published when `on_wake` returns Default: []."}
       },

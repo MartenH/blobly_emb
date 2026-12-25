@@ -13,7 +13,7 @@ make -C examples/system_full/nodes/zone_a sim     # build, compare, run, check: 
 generated C of the two, byte for byte**, the application's and the boot manager's. Then
 `sim_test.py` starts the boot manager and the application in QEMU and plays the rest of the edge bus,
 and `sim_crash_test.py` crashes the application on purpose ([below](#crashing-it-on-purpose)). CI runs
-both in the cross job, and a node with two threads of handlers besides
+both in the cross job, and a node with four threads of application code besides
 ([below](#application-code-that-misbehaves)).
 
 ## What runs, and what stands in
@@ -91,10 +91,14 @@ itself is the one that ships.
   interrupted and switched out in the middle, also with its stack full, and when it ends with every
   register spoiled.
 
-`scripts/app_threads_check.sh` runs what no node in the repo has: two threads with handlers of their own.
-It builds zone_a for this board with the two FBs of `scripts/app_threads/`, and `check.py` lets one
-interrupt the other inside a handler. Both keep their registers, and neither reaches the other's memory
-even then.
+`scripts/app_threads_check.sh` runs what no node in the repo has: four threads with application code of
+their own. It builds zone_a for this board with the two FBs and the two services of `scripts/app_threads/`,
+and `check.py` lets one FB interrupt the other inside a handler. Both keep their registers, and neither
+reaches the other's memory even then. The services pass blocks through a pool all the while, each whole and
+in order. Then they misuse it: one has the platform copy the platform's memory into its buffer, or a block
+over an FB's memory, one asks for the other's end, for a call its side does not have, or for an end there
+is none of, and an FB that is no service asks for one. Each is recorded and the node restarts, with nothing
+copied.
 
 ## Another node
 

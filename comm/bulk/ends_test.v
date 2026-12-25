@@ -20,8 +20,8 @@ fn note(id int) {
 
 fn test_an_end_refuses_what_its_buffer_does_not_hold() {
 	p := pool_at(&g_mem[0])
-	mut tx := Tx{}
-	mut rx := Rx{}
+	mut tx := TxEnd{}
+	mut rx := RxEnd{}
 	mut w := [256]u8{}
 	mut r := [256]u8{}
 	for i in 0 .. 256 {
@@ -73,8 +73,8 @@ fn test_an_end_refuses_what_its_buffer_does_not_hold() {
 fn test_when_a_service_is_run_again() {
 	p := pool_at(&g_mem[0])
 	init(p, 2, 256)
-	mut tx := Tx{}
-	mut rx := Rx{}
+	mut tx := TxEnd{}
+	mut rx := RxEnd{}
 	tx.attach(p, 2, 256, unsafe { nil }, 0)
 	rx.attach(p, 2, 256, unsafe { nil }, 0)
 
@@ -112,7 +112,7 @@ fn test_when_a_service_is_run_again() {
 const words = 64
 
 fn produce(p &C.bulk_t, n u32) {
-	mut tx := Tx{}
+	mut tx := TxEnd{}
 	tx.attach(p, 3, 256, unsafe { nil }, 0)
 	mut a := [words]u32{}
 	for s := u32(1); s <= n; {
@@ -131,7 +131,7 @@ fn test_blocks_between_two_threads() {
 	p := pool_at(&g_mem2[0])
 	init(p, 3, 256)
 	t := spawn produce(p, 50_000)
-	mut rx := Rx{}
+	mut rx := RxEnd{}
 	rx.attach(p, 3, 256, unsafe { nil }, 0)
 	mut a := [words]u32{}
 	for want := u32(1); want <= 50_000; {
@@ -151,8 +151,8 @@ fn test_blocks_between_two_threads() {
 fn test_a_retracted_pool_is_not_taken_from() {
 	p := pool_at(&g_mem[0])
 	init(p, 2, 256)
-	mut tx := Tx{}
-	mut rx := Rx{}
+	mut tx := TxEnd{}
+	mut rx := RxEnd{}
 	tx.attach(p, 2, 256, unsafe { nil }, 0)
 	assert tx.loan() && tx.publish(1)
 	retract(p)
@@ -167,8 +167,8 @@ fn test_a_retracted_pool_is_not_taken_from() {
 fn test_an_end_stays_inside_a_pool_that_was_written_over() {
 	p := pool_at(&g_mem[0])
 	init(p, 2, 256)
-	mut tx := Tx{}
-	mut rx := Rx{}
+	mut tx := TxEnd{}
+	mut rx := RxEnd{}
 	tx.attach(p, 2, 256, unsafe { nil }, 0)
 	rx.attach(p, 2, 256, note, 0)
 	mut w := unsafe { &u32(voidptr(p)) }

@@ -14,7 +14,7 @@ pub mut:
 	// the service that holds an end (docs/service-threads.md), as its wake cell; -1 = platform code
 	prod_svc int = -1
 	cons_svc int = -1
-	// the eth bus holds the end (docs/someip.md "Blocks from a pool"): its thread, by comm/bulk's Tx or Rx
+	// the eth bus holds the end (docs/someip.md "Blocks from a pool"): its thread, by comm/bulk's TxEnd or RxEnd
 	prod_eth bool
 	cons_eth bool
 	host     bool // the host simulation: every core is a thread of one process
@@ -195,10 +195,43 @@ fn bulk_offsets(pools []BulkPoolCfg, part PartMap, image_part string) (map[strin
 	return off, next
 }
 
-// validate_bulk_arena: the node's pools fit the storage its platform has for them. A ThreadX image's
-// arena is made to fit, and its linker says when the RAM does not.
+// bulk_host_ends: how many pool ends the services of a PC node may hold, the default of comm/bulk's
+// handles.v (pinned equal by gen_bulk_test.v). A ThreadX image has as many as it needs (bulk_build_flag).
+const bulk_host_ends = 32
+
+// bulk_end_count: the pool ends services hold
+fn bulk_end_count(pools []BulkPoolCfg) int {
+	return pools.filter(it.prod_svc >= 0).len + pools.filter(it.cons_svc >= 0).len
+}
+
+// bulk_end_idx: which of them is this pool's, the producer's or the consumer's
+fn bulk_end_idx(pools []BulkPoolCfg, name string, producer bool) int {
+	mut i := 0
+	for p in pools {
+		if p.prod_svc >= 0 {
+			if p.name == name && producer {
+				return i
+			}
+			i++
+		}
+		if p.cons_svc >= 0 {
+			if p.name == name && !producer {
+				return i
+			}
+			i++
+		}
+	}
+	return -1
+}
+
+// validate_bulk_arena: the node's pools fit the storage its platform has for them, and its services' ends
+// the table of them. A ThreadX image's are made to fit, and its linker says when the RAM does not.
 fn validate_bulk_arena(m Model) {
 	_, bytes := bulk_offsets(m.bulk, m.part, '')
+	ends := bulk_end_count(m.bulk)
+	if !m.target.on && ends > bulk_host_ends {
+		panic('loom2v: the [[service]]s hold ${ends} ends of [[bulk]] pools together, and a PC node has room for ${bulk_host_ends}')
+	}
 	room := if m.target.threadx {
 		return
 	} else if m.target.on {
@@ -211,11 +244,15 @@ fn validate_bulk_arena(m Model) {
 	}
 }
 
-// bulk_build_flag: the arena's size, in the 32-byte lines it is made of, for the LOOM_VDEFS
-// of an image's gen/loom_build.mk
+// bulk_build_flag: the arena's size, in the 32-byte lines it is made of, and how many ends the image's
+// services hold, for the LOOM_VDEFS of its gen/loom_build.mk
 fn bulk_build_flag(pools []BulkPoolCfg, part PartMap, image_part string) string {
 	_, bytes := bulk_offsets(pools, part, image_part)
-	return if bytes > 0 { ' -d bulk_lines=${bytes / 32}' } else { '' }
+	mut flags := if bytes > 0 { ' -d bulk_lines=${bytes / 32}' } else { '' }
+	if image_part == '' && bulk_end_count(pools) > 0 { // services are the owner image's
+		flags += ' -d bulk_ends=${bulk_end_count(pools)}'
+	}
+	return flags
 }
 
 // bulk_import: the import an image's bulk glue needs — none when it emits no pool
@@ -525,27 +562,35 @@ fn bulk_ports_import(m Model) []string {
 	}
 }
 
+// pool_end: a service's end of a pool in the state of its thread, which runs no other
+fn pool_end(p BulkPoolCfg) string {
+	return 'end_${snake(p.name)}'
+}
+
 // bulk_state_fields: the ends live in the state of the service's thread
 fn bulk_state_fields(m Model, unit string) []string {
-	return if service_pools(m, unit).len == 0 {
-		[]string{}
-	} else {
-		['\tpools_${snake(unit)} ports.${unit}Pools']
-	}
+	id := service_idx(m, unit)
+	return service_pools(m, unit).map('\t${pool_end(it)} bulk.${if it.prod_svc == id { 'TxEnd' } else { 'RxEnd' }} // the end of pool "${it.name}" that ${unit} holds')
+}
+
+// bulk_app_fields: what the service itself has of them, in its thread's application memory
+fn bulk_app_fields(m Model, units []string) []string {
+	return units.filter(service_pools(m, it).len > 0).map('\tpools_${snake(it)} ports.${it}Pools // which pool ends it holds')
 }
 
 // bulk_begin_lines: before each run, so that what moves during it is news afterwards
 fn bulk_begin_lines(m Model, unit string) []string {
-	return service_pools(m, unit).map('\tst.pools_${snake(unit)}.${snake(it.name)}.begin()')
+	return service_pools(m, unit).map('\tst.${pool_end(it)}.begin()')
 }
 
 // bulk_attach_lines: at the entry of the service's thread. The producer sets its pool up; a consumer
-// that starts first finds it not valid yet, and is woken by the first buffer.
-fn bulk_attach_lines(m Model, unit string) []string {
+// that starts first finds it not valid yet, and is woken by the first buffer. The service gets the number
+// of its end last, once the end says what it does.
+fn bulk_attach_lines(m Model, unit string, own string) []string {
 	id := service_idx(m, unit)
 	mut g := []string{}
 	for p in service_pools(m, unit) {
-		at := 'st.pools_${snake(unit)}.${snake(p.name)}'
+		at := 'st.${pool_end(p)}'
 		peer := if p.prod_svc == id { p.cons_svc } else { p.prod_svc }
 		wake := if peer < 0 { 'unsafe { nil }, 0' } else { 'bulk_wake, ${peer}' }
 		if p.prod_svc == id {
@@ -557,6 +602,7 @@ fn bulk_attach_lines(m Model, unit string) []string {
 		} else {
 			g << '\t${at}.attach(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}), ${wake})'
 		}
+		g << '\tg_appmem_${own}.pools_${snake(unit)}.${snake(p.name)} = g_st_${own}.${pool_end(p)}.open(${bulk_end_idx(m.bulk, p.name, p.prod_svc == id)})'
 	}
 	return g
 }

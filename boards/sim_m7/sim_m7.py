@@ -278,19 +278,40 @@ class Misdeeds:
             self.at = {name: at & ~1 for name, at in symbols(elf).items()}
         self.node, self.addr = node, addr
 
-    def run(self, handler, name, *args, watch=None, then="crash_entry", interrupts=None):
-        """The next call of `handler` goes to a misdeed, with `args`. Returns once the node reaches `then`:
+    def run(self, handler, name, *args, first=None, watch=None, then="crash_entry", interrupts=None):
+        """The next call of `handler` goes to a misdeed, or to the function `name` of the image, with `args`.
+        With `first`, that function is called with those arguments just before, in the same call of the handler,
+        and the call is one where it does not answer 0.
+        Returns once the node reaches `then`:
         whether the memory `watch` (address, bytes) is as it was, and how often the thread with the
         control block `interrupts` ran meanwhile."""
+        at = self.at[name] if name in self.at else self.node.symbol(name) & ~1
         with self.node.debugger() as d:
-            d.run_to(self.node.symbol(handler) & ~1)
+
+            def go(args, back):
+                for r, v in enumerate(args):
+                    d.set_reg(r, v)
+                d.set_reg(14, back)
+                d.set_reg(15, at)
+
+            for _ in range(100):
+                start = self.node.symbol(handler) & ~1
+                d.run_to(start)
+                back = d.reg(14)
+                if first is None:
+                    break
+                go(first, start | 1)  # which returns to the handler's first instruction
+                d.run_to(start)
+                if d.reg(0) != 0:
+                    break
+                d.set_reg(15, back & ~1)  # as if the handler had returned
+            else:
+                raise AssertionError(f"{name}{first} answers 0 in every call of {handler}")
             have = d.read(self.addr, len(self.code))
             if have not in (self.code, b"\xff" * len(self.code)):
                 raise AssertionError(f"the image has something at {self.addr:#x}")
             d.write(self.addr, self.code)
-            for r, v in enumerate(args):
-                d.set_reg(r, v)
-            d.set_reg(15, self.at[name])
+            go(args, back)
 
             def look():
                 runs = d.word(self.node.symbol(interrupts) + self.RUN_COUNT) if interrupts else 0

@@ -1,17 +1,18 @@
 module bulk
 
-// The two ends of a [[bulk]] pool that an application holds (docs/service-threads.md). A block too
-// large for a signal crosses between two services in a buffer of the pool; what crosses is which side
-// owns the buffer (boards/common/bulk.h), and which side may write is settled by the type: Tx fills
-// and publishes, Rx takes and releases, and neither has the other's calls.
+// The two ends of a [[bulk]] pool as the platform holds them (docs/service-threads.md). A block too
+// large for a signal crosses between two threads in a buffer of the pool; what crosses is which side
+// owns the buffer (boards/common/bulk.h), and which side may write is settled by the type: a TxEnd
+// fills and publishes, an RxEnd takes and releases, and neither has the other's calls.
 //
-// No address leaves an end: every access goes through it and is checked against the buffer, so one
-// that was given away cannot be touched. The price is one copy at each end. An end holds one buffer
-// at a time, belongs to one service, and never waits: a service returns, and is run again when the
-// other end has moved.
+// A service has an end's number (handles.v) and asks for each of these; the ethernet thread, which is
+// platform code, calls them itself. No address leaves an end: every access goes through it and is
+// checked against the buffer, so one that was given away cannot be touched. The price is one copy at
+// each end. An end holds one buffer at a time, belongs to one thread, and never waits: a service
+// returns, and is run again when the other end has moved.
 
-// Tx: the producer's end.
-pub struct Tx {
+// TxEnd: the producer's end.
+pub struct TxEnd {
 mut:
 	p       &C.bulk_t = unsafe { nil }
 	buf     &u8       = unsafe { nil } // the loaned buffer; nil when none is held
@@ -24,8 +25,8 @@ mut:
 	starved bool // the last loan was refused: a buffer coming back is news
 }
 
-// Rx: the consumer's end.
-pub struct Rx {
+// RxEnd: the consumer's end.
+pub struct RxEnd {
 mut:
 	p     &C.bulk_t = unsafe { nil }
 	buf   &u8       = unsafe { nil } // the taken buffer; nil when none is held
@@ -41,7 +42,7 @@ mut:
 
 // loan gives this end a free buffer to fill, or keeps the one it has. False when every buffer is in
 // use: counted (`refused`), and the service is run again when one comes back.
-pub fn (mut t Tx) loan() bool {
+pub fn (mut t TxEnd) loan() bool {
 	if t.buf != unsafe { nil } {
 		return true
 	}
@@ -59,23 +60,23 @@ pub fn (mut t Tx) loan() bool {
 }
 
 // size is the most one block holds, bytes.
-pub fn (t &Tx) size() u32 {
+pub fn (t &TxEnd) size() u32 {
 	return t.most
 }
 
 // write copies n bytes into the loaned buffer at `off`. False, with nothing written, when none is
-// held or they do not fit.
-pub fn (mut t Tx) write(off u32, src &u8, n u32) bool {
+// held or they do not fit. `src` is read as whoever holds the end may read it (copy_in).
+pub fn (mut t TxEnd) write(off u32, src &u8, n u32) bool {
 	if t.buf == unsafe { nil } || off > t.most || n > t.most - off {
 		return false
 	}
-	unsafe { vmemcpy(t.buf + off, src, int(n)) }
+	copy_in(unsafe { t.buf + off }, src, n)
 	return true
 }
 
 // publish gives the loaned buffer to the consumer, its first `len` bytes being the payload. False,
 // and the buffer kept, when none is held or it is not that large.
-pub fn (mut t Tx) publish(len u32) bool {
+pub fn (mut t TxEnd) publish(len u32) bool {
 	if t.buf == unsafe { nil } || len > t.most {
 		return false
 	}
@@ -88,18 +89,18 @@ pub fn (mut t Tx) publish(len u32) bool {
 }
 
 // refused is how many loans found no buffer, since start.
-pub fn (t &Tx) refused() u32 {
+pub fn (t &TxEnd) refused() u32 {
 	return if t.p == unsafe { nil } { u32(0) } else { overflows(t.p) }
 }
 
 // rejected is how many entries of the pool named no buffer, or more bytes than one holds, and were
 // passed over, since start. Any means that something has written what it should not have.
-pub fn (t &Tx) rejected() u32 {
+pub fn (t &TxEnd) rejected() u32 {
 	return if t.p == unsafe { nil } { u32(0) } else { rejected(t.p) }
 }
 
 // take gives this end the oldest published buffer, or keeps the one it has. False when none waits.
-pub fn (mut r Rx) take() bool {
+pub fn (mut r RxEnd) take() bool {
 	if r.buf != unsafe { nil } {
 		return true
 	}
@@ -124,22 +125,22 @@ pub fn (mut r Rx) take() bool {
 }
 
 // len is the payload of the taken buffer, bytes; 0 when none is held.
-pub fn (r &Rx) len() u32 {
+pub fn (r &RxEnd) len() u32 {
 	return if r.buf == unsafe { nil } { u32(0) } else { r.n }
 }
 
 // read copies n bytes of the taken buffer's payload from `off`. False, with nothing copied, when none
 // is held or the payload ends before that.
-pub fn (r &Rx) read(off u32, dst &u8, n u32) bool {
+pub fn (r &RxEnd) read(off u32, dst &u8, n u32) bool {
 	if r.buf == unsafe { nil } || off > r.n || n > r.n - off {
 		return false
 	}
-	unsafe { vmemcpy(dst, r.buf + off, int(n)) }
+	copy_out(dst, unsafe { r.buf + off }, n)
 	return true
 }
 
-// rejected is Tx.rejected, asked from this end; 0 until the producer has set the pool up.
-pub fn (r &Rx) rejected() u32 {
+// rejected is TxEnd.rejected, asked from this end; 0 until the producer has set the pool up.
+pub fn (r &RxEnd) rejected() u32 {
 	if r.p == unsafe { nil } || !valid(r.p, r.nbuf, r.bufsz) {
 		return 0
 	}
@@ -147,7 +148,7 @@ pub fn (r &Rx) rejected() u32 {
 }
 
 // release gives the taken buffer back to the producer. False when none is held.
-pub fn (mut r Rx) release() bool {
+pub fn (mut r RxEnd) release() bool {
 	if r.buf == unsafe { nil } {
 		return false
 	}
@@ -160,11 +161,11 @@ pub fn (mut r Rx) release() bool {
 	return true
 }
 
-// --- the platform's half: called by the generated code around on_wake, never by an application -----
+// --- for the generated code around the thread that holds the end; a service has no call for these -----
 
 // attach binds the end to its pool; `wake(peer)` runs the service at the other end. An end is bound
 // once: a second call does nothing.
-pub fn (mut t Tx) attach(p &C.bulk_t, nbuf u32, bufsz u32, wake fn (int), peer int) {
+pub fn (mut t TxEnd) attach(p &C.bulk_t, nbuf u32, bufsz u32, wake fn (int), peer int) {
 	if t.p == unsafe { nil } {
 		t.p = unsafe { p }
 		t.nbuf = nbuf
@@ -175,7 +176,7 @@ pub fn (mut t Tx) attach(p &C.bulk_t, nbuf u32, bufsz u32, wake fn (int), peer i
 	}
 }
 
-pub fn (mut r Rx) attach(p &C.bulk_t, nbuf u32, bufsz u32, wake fn (int), peer int) {
+pub fn (mut r RxEnd) attach(p &C.bulk_t, nbuf u32, bufsz u32, wake fn (int), peer int) {
 	if r.p == unsafe { nil } {
 		r.p = unsafe { p }
 		r.nbuf = nbuf
@@ -187,32 +188,32 @@ pub fn (mut r Rx) attach(p &C.bulk_t, nbuf u32, bufsz u32, wake fn (int), peer i
 
 // limit holds this end to blocks of at most `n` bytes, where what carries them on takes less than a
 // buffer holds (a SOME/IP event). Never more than a buffer.
-pub fn (mut t Tx) limit(n u32) {
+pub fn (mut t TxEnd) limit(n u32) {
 	if n < t.bufsz {
 		t.most = n
 	}
 }
 
 // begin marks the start of a run, so that `pending` answers about what came after it.
-pub fn (mut t Tx) begin() {
+pub fn (mut t TxEnd) begin() {
 	t.starved = false
 }
 
-pub fn (mut r Rx) begin() {
+pub fn (mut r RxEnd) begin() {
 	r.moved = false
 	r.seen = if r.p == unsafe { nil } || !valid(r.p, r.nbuf, r.bufsz) { u32(0) } else { published(r.p) }
 }
 
 // pending: is there a reason to run the service again at once? A producer that was refused, once a
 // buffer is free.
-pub fn (t &Tx) pending() bool {
+pub fn (t &TxEnd) pending() bool {
 	return t.starved && free(t.p, t.nbuf) > 0
 }
 
 // A consumer, while buffers wait and the last run took one, gave one back, or another came during it. One that
 // leaves a buffer waiting on purpose, because what it makes has nowhere to go yet, is not run again
 // for that same buffer.
-pub fn (r &Rx) pending() bool {
+pub fn (r &RxEnd) pending() bool {
 	if r.p == unsafe { nil } || !valid(r.p, r.nbuf, r.bufsz) || ready(r.p, r.nbuf) == 0 {
 		return false
 	}

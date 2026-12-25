@@ -283,7 +283,7 @@ fn handler_jobs_digester_on_wake(ctx voidptr) {
 	inp.job_new = evq.pop(evq_off_job, 8, u32(sizeof(sig.Job)), &inp.job, &st.evq_seen_job, &inp.job_lost)
 	p.outp = ports.DigesterOut{}
 	mut outp := &p.outp
-	loom.app_call_trusted(app_jobs_digester_on_wake)
+	loom.app_call(app_jobs_digester_on_wake)
 	C.iocb_pub(digest_state_ch, &outp.digest_state)
 }
 
@@ -331,6 +331,7 @@ struct App_pack {
 mut:
 	packer app.Packer
 	ports Ports_pack // of the handler that is running
+	pools_packer ports.PackerPools // which pool ends it holds
 }
 
 __global (
@@ -340,13 +341,13 @@ __global (
 struct Partition_pack_state {
 mut:
 	evq_seen_order u32 // the losses it has reported
-	pools_packer ports.PackerPools
+	end_log bulk.TxEnd // the end of pool "log" that Packer holds
 }
 
 fn app_pack_packer_on_wake() {
 	unsafe {
 		mut p := &g_appmem_pack.ports.packer_on_wake
-		g_appmem_pack.packer.on_wake(p.inp, mut p.outp, mut g_st_pack.pools_packer)
+		g_appmem_pack.packer.on_wake(p.inp, mut p.outp, mut g_appmem_pack.pools_packer)
 	}
 }
 
@@ -358,8 +359,8 @@ fn handler_pack_packer_on_wake(ctx voidptr) {
 	inp.order_new = evq.pop(evq_off_order, 8, u32(sizeof(sig.Order)), &inp.order, &st.evq_seen_order, &inp.order_lost)
 	p.outp = ports.PackerOut{}
 	mut outp := &p.outp
-	st.pools_packer.log.begin()
-	loom.app_call_trusted(app_pack_packer_on_wake)
+	st.end_log.begin()
+	loom.app_call(app_pack_packer_on_wake)
 	C.iocb_pub(pack_state_ch, &outp.pack_state)
 }
 
@@ -374,7 +375,8 @@ pub fn partition_pack(core i32, _ voidptr) {
 	mut sched := &g_sched_pack
 	g_appmem_pack.packer = app.Packer{} // its field defaults: bss is all zero
 	bulk.init(bulk_log_ptr(), u32(4), u32(1024))
-	st.pools_packer.log.attach(bulk_log_ptr(), u32(4), u32(1024), bulk_wake, 2)
+	st.end_log.attach(bulk_log_ptr(), u32(4), u32(1024), bulk_wake, 2)
+	g_appmem_pack.pools_packer.log = g_st_pack.end_log.open(0)
 	sched.every(0, handler_pack_packer_on_wake, st) // each pass: the thread waits for data between them
 	for {
 		loom_t0 := osal.now_us()
@@ -382,7 +384,7 @@ pub fn partition_pack(core i32, _ voidptr) {
 		loom_t1 := osal.now_us()
 		sched.account(loom_t1 - loom_t0, loom_t1) // per-core load
 		wait0 := osal.now_us()
-		for !evq.pending(evq_off_order) && !st.pools_packer.log.pending() {
+		for !evq.pending(evq_off_order) && !st.end_log.pending() {
 			waited := osal.now_us() - wait0
 			if waited >= 5000000 {
 				break
@@ -409,6 +411,7 @@ struct App_check {
 mut:
 	checker app.Checker
 	ports Ports_check // of the handler that is running
+	pools_checker ports.CheckerPools // which pool ends it holds
 }
 
 __global (
@@ -417,13 +420,13 @@ __global (
 
 struct Partition_check_state {
 mut:
-	pools_checker ports.CheckerPools
+	end_log bulk.RxEnd // the end of pool "log" that Checker holds
 }
 
 fn app_check_checker_on_wake() {
 	unsafe {
 		mut p := &g_appmem_check.ports.checker_on_wake
-		g_appmem_check.checker.on_wake(p.inp, mut p.outp, mut g_st_check.pools_checker)
+		g_appmem_check.checker.on_wake(p.inp, mut p.outp, mut g_appmem_check.pools_checker)
 	}
 }
 
@@ -433,8 +436,8 @@ fn handler_check_checker_on_wake(ctx voidptr) {
 	p.inp = ports.CheckerIn{}
 	p.outp = ports.CheckerOut{}
 	mut outp := &p.outp
-	st.pools_checker.log.begin()
-	loom.app_call_trusted(app_check_checker_on_wake)
+	st.end_log.begin()
+	loom.app_call(app_check_checker_on_wake)
 	C.iocb_pub(check_state_ch, &outp.check_state)
 }
 
@@ -448,7 +451,8 @@ pub fn partition_check(core i32, _ voidptr) {
 	mut st := &g_st_check
 	mut sched := &g_sched_check
 	g_appmem_check.checker = app.Checker{} // its field defaults: bss is all zero
-	st.pools_checker.log.attach(bulk_log_ptr(), u32(4), u32(1024), bulk_wake, 1)
+	st.end_log.attach(bulk_log_ptr(), u32(4), u32(1024), bulk_wake, 1)
+	g_appmem_check.pools_checker.log = g_st_check.end_log.open(1)
 	sched.every(0, handler_check_checker_on_wake, st) // each pass: the thread waits for data between them
 	for {
 		loom_t0 := osal.now_us()
@@ -456,7 +460,7 @@ pub fn partition_check(core i32, _ voidptr) {
 		loom_t1 := osal.now_us()
 		sched.account(loom_t1 - loom_t0, loom_t1) // per-core load
 		wait0 := osal.now_us()
-		for !st.pools_checker.log.pending() {
+		for !st.end_log.pending() {
 			waited := osal.now_us() - wait0
 			if waited >= 5000000 {
 				break

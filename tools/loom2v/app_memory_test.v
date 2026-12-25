@@ -41,12 +41,7 @@ fn app_side(glue string) []string {
 				own = l.all_after('&').all_before('.')
 			}
 		}
-		// a service's pool ends are the platform's still, handed to it by name
-		mut code := l
-		if at := l.index(', mut g_st_') {
-			code = l[..at]
-		}
-		for w in code.split_any(' \t(),&.{}') {
+		for w in l.split_any(' \t(),&.{}') {
 			if w == 'C' || w == 'st' || (w.starts_with('g_') && w != own) {
 				wrong << '${own}: ${l.trim_space()}'
 			}
@@ -237,13 +232,13 @@ fn test_a_thread_runs_its_handlers_without_privileges() {
 		bind := '\tC.app_bind(&g_apparea_${thr}, &g_appmem_${thr}, u32(sizeof(App_${thr})), 1024)'
 		assert entry.contains(bind), entry
 		assert !entry.all_before(bind).contains('g_appmem_') && entry.all_after(bind).contains('sched.'), entry
-		assert g.ld.contains('.app_${thr} ALIGN(. + 128, MAX(')
+		assert g.ld.contains('.app_${thr} ALIGN(. + 192, MAX(')
 	}
 	assert g.glue.contains('loom.app_call(app_') && !g.glue.contains('app_call_trusted')
 	t := am_generate_with('trusted', am_more, 'trusted = false', 'trusted = true')
 	assert t.glue.contains('loom.app_call_trusted(app_') && !t.glue.contains('loom.app_call(')
 	assert !t.glue.contains('app_bind') && !t.glue.contains('g_apparea_') && !t.glue.contains('\tstack [')
-	assert !t.ld.contains('. + 128')
+	assert !t.ld.contains('. + 192')
 }
 
 // A stack is as large as the thread states, or 1024 bytes and room for its largest inputs.
