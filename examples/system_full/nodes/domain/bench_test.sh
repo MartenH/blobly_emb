@@ -311,16 +311,16 @@ done
 # --- 6. the lifecycle across cores (REQ-ECU-016, REQ-ECU-017) ----------------------
 # The ECU manager (g_life, an ecu.Coordinator on the CM7) commands startup to both cores and Run
 # once both have acknowledged it; the CM4 takes each command from the command cell and acknowledges
-# it in its own cell (boards/h755zi/xcore.h). After a boot: Run, acknowledged by both cores, nothing
+# it in its own cell (boards/common/xcore_map.h). After a boot: Run, acknowledged by both cores, nothing
 # failed, every cell carrying this boot's identity — the CM7's owner nonce. Then, with --flash only (a
 # destructive run, on the board BLOB_H755_SERIAL names), a reset: a new nonce, and the same again under
 # it, so an acknowledgement of the earlier boot is never what completes this one. A read-only run
 # never resets the board.
 LIFE=$(sym g_life)
 [ -n "$LIFE" ] || { echo "FAIL: could not resolve g_life"; exit 1; }
-NONCE_ADDR=0x3800F004   # XCORE_OW_NONCE_ADDR
-CMD_CH=0x3800F020       # XCORE_OW_LIFE_ADDR: xioc_n {latest, wseq, words, pad[5]}, 4 slots of {seq, lanes[4]}
-ACK_CH=0x38000C40       # XCORE_LIFE_ACK_ADDR, core 1: 4 slots of {seq, lanes[3]}
+NONCE_ADDR=0x38001004   # XCORE_OW_NONCE_ADDR
+CMD_CH=0x38001020       # XCORE_OW_LIFE_ADDR: xioc_n {latest, wseq, words, pad[5]}, 4 slots of {seq, lanes[4]}
+ACK_CH=0x38008C40       # XCORE_LIFE_ACK_ADDR, core 1: 4 slots of {seq, lanes[3]}
 hexaddr() { printf '0x%X' "$1"; }
 # xioc_n_latest <channel> <words> — the lanes of the channel's last publish, into LANES (an array)
 xioc_n_latest() {

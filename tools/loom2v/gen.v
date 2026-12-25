@@ -1626,7 +1626,7 @@ mut:
 	word_cells  map[string]int // a CAN signal -> its cell in the ThreadX target's scalar pool, once numbered (gen_tx.v rx_word, tx_word)
 	xcore_names []string
 	// remote signals in the window (si.wide): byte offset of each signal's channel from the board's
-	// XCORE_XW_ADDR (xcore.h), word cells first and then the rings (xwin_layout);
+	// XCORE_XW_ADDR (xcore_map.h), word cells first and then the rings (xwin_layout);
 	// xcore_xw_total is the window budget consumed (checked against XCORE_XW_MAX in xcore_gen.h).
 	xcore_xw_off   map[string]int
 	xcore_xw_total int
@@ -2745,7 +2745,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << emit_bulk_service_decls(m.bulk, m.part, '') // owner-side cross-core bulk service
 			if comm_thread_on && m.part.image.len > 0 {
 				// cross-core CpuLoad: the comm thread reads each satellite core's published load
-				glue << "fn C.xcore_load_get(int) u16 // a satellite core's per-mille load (xcore.h; weak 0)"
+				glue << "fn C.xcore_load_get(int) u16 // a satellite core's per-mille load (xcore_map.h; weak 0)"
 			}
 			glue << shell_cmd_fns(m, comm_thread_on)
 			glue << diag_target_fns(m, ioc_idx)
@@ -6421,14 +6421,14 @@ const xcore_sat_syms = ['xcore_down_read', 'xcore_busy_pub', 'xcore_sat_boot', '
 const doorbell_syms = ['xcore_doorbell_open', 'xcore_doorbell_arm', 'xcore_doorbell_ring']
 const flash_driver_syms = ['bflash_erase', 'bflash_program', 'bflash_read', 'bflash_blank']
 
-// xcore_pair_slots: the satellite pair pool, XCORE_IOC_N in every two-core board's xcore.h (pinned
+// xcore_pair_slots: the satellite pair pool, XCORE_IOC_N in boards/common/xcore_map.h (pinned
 // equal by xcore_down_test.v) — a {u32, u32} satellite signal past it rides a ring in the window
 // (REQ-PLACE-004)
 const xcore_pair_slots = 4
 
-// xcore_bulk_max: the cross-core bulk window, XCORE_BULK_MAX in every two-core board's xcore.h
+// xcore_bulk_max: what each core writes of the cross-core pools, XCORE_BULK_MAX in boards/common/xcore_map.h
 // (pinned equal by xcore_down_test.v)
-const xcore_bulk_max = 0xD000
+const xcore_bulk_max = 0x6000
 
 // glue_build_lines: what a ThreadX image links for its generic glue, for gen/loom_build.mk — each
 // shared glue file whose symbols the generated code declares, read off the emitted declarations

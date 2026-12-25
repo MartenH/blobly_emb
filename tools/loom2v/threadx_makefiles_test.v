@@ -389,12 +389,12 @@ fn test_a_boot_node_flashes_through_its_bootloader() {
 	assert seen >= 3, 'found ${seen} [boot] nodes — system_full has three'
 }
 
-// The CM4's clock release is a CONSUMED handshake with one statement (boards/h755zi/xcore.h): SRAM4
-// survives a reset, so a release left in it would start the satellite's kernel before anybody set
-// the clocks — and under a boot manager that stays for programming and changes them. So no file but
-// xcore.h touches the cell, every satellite takes it through xcore_clk_take (which consumes it), and
-// the boot manager parks the satellite before its first clock change.
-fn test_the_satellite_clock_release_is_consumed_and_retracted() {
+// The satellite's clock release is taken ONCE, with one statement of it (boards/common/xcore_map.h): the
+// shared memory survives a reset, so a release left in it would start the satellite's kernel before
+// anybody set the clocks — and under a boot manager that stays for programming and changes them. So no
+// file but that map touches the cell, every satellite takes it through xcore_clk_take (which notes it as
+// taken), and the boot manager parks the satellite before its first clock change.
+fn test_the_satellite_clock_release_is_taken_once_and_retracted() {
 	mut files := []string{}
 	for top in ['examples', 'boards', 'boot'] {
 		files << os.walk_ext(os.join_path(@VMODROOT, top), '.c').filter(!it.contains('/build/'))
@@ -402,23 +402,18 @@ fn test_the_satellite_clock_release_is_consumed_and_retracted() {
 	mut waits := []string{}
 	for f in files {
 		src := os.read_file(f) or { panic(err) }
-		assert !src.contains('XCORE_CLK_ADDR'), '${f} touches the clock-release cell itself — go through xcore.h'
+		assert !src.contains('XCORE_CLK_ADDR'), '${f} touches the clock-release cell itself — go through xcore_map.h'
 		if src.contains('void xcore_wait_clocks(void)') {
 			waits << f
-			assert src.all_after('void xcore_wait_clocks(void)').all_before('}').contains('xcore_clk_take()'), '${f}: the satellite does not consume the release'
+			assert src.all_after('void xcore_wait_clocks(void)').all_before('\n}').contains('xcore_clk_take()'), '${f}: the satellite does not take the release'
 		}
 	}
 	// every satellite's wait is the shared one
 	assert waits == [os.join_path(@VMODROOT, 'boards', 'common', 'xcore_sat.c')], 'xcore_wait_clocks is defined in ${waits}'
-	boards := os.join_path(@VMODROOT, 'boards')
-	mut two_core := 0
-	for b in os.ls(boards) or { panic(err) } {
-		xc := os.read_file(os.join_path(boards, b, 'xcore.h')) or { continue }
-		two_core++
-		take := xc.all_after('static inline void xcore_clk_take(void)').all_before('\n}')
-		assert take.contains('*clk = 0u;'), '${b}: xcore_clk_take does not consume'
-	}
-	assert two_core >= 2, 'found ${two_core} boards with an xcore.h'
+	// every two-core board's (life_gen_test.v)
+	xc := os.read_file(os.join_path(@VMODROOT, 'boards', 'common', 'xcore_map.h')) or { panic(err) }
+	take := xc.all_after('static inline void xcore_clk_take(void)').all_before('\n}')
+	assert take.contains('*(volatile uint32_t *)XCORE_CLK_TAKEN_ADDR = id;'), 'xcore_clk_take does not note what it took'
 	boot := os.read_file(os.join_path(@VMODROOT, 'boot', 'target', 'main.v')) or { panic(err) }
 	body := boot.all_after('fn entry() {') // the boot's entry (crt0 jumps to blob_entry)
 	park := body.index('C.boot_park_satellite()') or { -1 }

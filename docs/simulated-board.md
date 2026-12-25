@@ -100,6 +100,25 @@ over an FB's memory, one asks for the other's end, for a call its side does not 
 is none of, and an FB that is no service asks for one. Each is recorded and the node restarts, with nothing
 copied.
 
+## The helper core's fence
+
+The H755's Cortex-M4 has [one fixed memory map around its whole image](memory-protection.md#the-helper-core).
+QEMU has no H755, but it has a board with a Cortex-M4 and 8 MPU regions, `mps2-an386`.
+`scripts/fence_check.sh` builds system_full's `domain_m4` for it: a scratch copy of the tree in which
+the H755's addresses and its clock are changed to that machine's, and nothing else. The memory it shares
+with the Cortex-M7 is plain RAM there, and `scripts/fence/check.py` plays the owner: it opens the window
+and releases the core.
+
+- **Inside**, the image runs: it takes the release, answers the layout request, publishes its signals and
+  its blocks and goes on.
+- **It may** read the owner's half of the shared memory, write its own half, and ring the owner.
+- **It is stopped** when it writes the owner's half, its own program, a peripheral or the clocks it could
+  reach before the fence, and when it reads the parameter journal, the other core's program or RAM, or
+  address 0. Each is recorded with the address, and the core restarts.
+
+What this cannot say is that the H755's own registers lie where the map has them: that is checked against
+the reference manual (`tools/mpumap`), and on the board.
+
 ## Another node
 
 A ThreadX node of one Cortex-M7 core with only CAN buses builds with

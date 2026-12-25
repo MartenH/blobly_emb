@@ -63,7 +63,8 @@ peripheral region: application code physically cannot touch the bus.
 
 `boards/common/mpu.c` programs the MPU from the board's `mpu_map.h` at the start of every image, with
 a kernel or without, on both cores of a two-core board. One map holds for the whole core. This is what
-the platform's code may do; application code gets less ([the call](#the-call)):
+the platform's code may do; application code gets less ([the call](#the-call)), and so does all code on
+the one core with 8 regions ([the helper core](#the-helper-core)):
 
 | Memory | Read | Write | Execute |
 |---|---|---|---|
@@ -169,7 +170,7 @@ address of the instruction, so it leads to the FB.
 - **The FBs on one thread are not separated from each other.** They run one after another and share that
   thread's application memory. FBs that must not reach each other go on different threads.
 - **`trusted = true` is needed** without a kernel (`kind = "baremetal"`), where there is no thread to give a
-  stack of its own, and on a core with 8 MPU regions, the H755's Cortex-M4, which has none to spare. The
+  stack of its own, and on [the helper core](#the-helper-core), which has no region to spare. The
   build refuses the rest. Every node for a real board says it too, until this has run on the bench;
   zone_a does not, and runs on the simulated board in CI.
 
@@ -196,11 +197,58 @@ board yet.
 ### Between two cores
 
 An MPU belongs to one core. On a board with two, each has its own, and neither stops the other core from
-writing the memory they share. Two things stand there instead: application code on either core has no way
+writing the memory they share. That memory is in two halves, one for each core to write
+([xcore.md](xcore.md#the-shared-window)); only the helper core's map holds it to its own half. Two more
+things stand there: application code on either core has no way
 to that memory, since signals, events and pool calls all go through the platform, and the platform on each
 side checks every position, width and length it reads from it before using it
 ([xcore.md](xcore.md#three-handshakes) has the list). A core that has gone wrong can then give the
 other wrong values, but cannot make it read or write outside the queue, channel or pool the values are in.
+
+## The helper core
+
+The H755's Cortex-M4 has 8 MPU regions where every Cortex-M7 here has 16: too few to give each of its
+threads a map of its own. So it is a helper, with **one fixed fence around the whole core**
+(`boards/h755zi/mpu_map.h`). Its code runs with privileges, and may still reach only this:
+
+| Memory | Read | Write | Execute |
+|---|---|---|---|
+| its own program, without the journal's two sectors at the end of that flash bank | yes | no | yes |
+| its own RAM, 256 KB | yes | yes | no |
+| the shared memory, the half this core writes | yes | yes | no |
+| the shared memory, the main core's half | yes | no | no |
+| the block with the hardware semaphores, which interrupt the main core | yes | yes | no |
+| everything else: the main core's program and RAM, the journal, every other peripheral | no | no | no |
+
+The guard under each stack is there as on any core. The processor's own registers (its timer, its interrupt
+controller, the MPU) are not subject to an MPU and stay open. One region is left, for one block of registers
+of a peripheral a board may want to give this core.
+
+The FBs on this core are **not separated from each other**: what must be kept apart from other application code
+belongs on the main core. A fault here is recorded in the main core's half of the shared memory with the map
+off, as every crash is, and resets the whole ECU.
+
+What the fence closes is refused when it is built, not found when it runs:
+
+- **In the configuration**, by `loom2v` and the board's build files, each by name: a CAN bus or the Ethernet
+  bus on this core, an end of a SOME/IP event, an io point, a `[[service]]`, an FB that runs a
+  diagnostic routine, a signal of its own in the journal, a second partition, and a partition that does not say
+  `trusted = true`. Diagnostics, fault memory, keys and the parameters are the main core's by
+  construction, and so are clocks, power, reset and the start of this core.
+- **In C written by hand** for the image, by `scripts/check_fence.sh`, which every link of an image of this
+  core ends in. It reads the fence out of the image and refuses code that uses an address outside it, naming the
+  function and what lies there (`boards/h755zi/closed.txt`): a DMA controller, the flash controller,
+  clocks, a CAN controller. An address taken from a table or worked out at run time is left to the fault.
+
+The fence closes the one register block this core needs before it is on, too: its flash cache is switched on
+first (`xcore_sat_art_on`).
+
+`scripts/fence_check.sh` runs the image of system_full's `domain_m4` inside this fence on an emulated
+Cortex-M4, sees it work, then makes it reach outside eight times
+([simulated-board.md](simulated-board.md#the-helper-cores-fence)).
+
+The S32K358's second core is not a helper: it is a Cortex-M7 with 16 regions, it may have buses of its own,
+and its handlers can run without privileges.
 
 ## Roadmap to enforcement
 
@@ -224,6 +272,6 @@ One step, one pull request, in this order:
 6. **Memory two cores share** (built, not yet run on a board): each side checks the positions and
    lengths it reads from the other, in queues, channels and buffer pools
    ([between two cores](#between-two-cores)).
-7. **The H755's Cortex-M4**, with 8 regions where every Cortex-M7 here has 16: one fixed fence
-   around the whole core, and a build that refuses it a bus of its own, DMA, flash and clocks. FBs on
-   it are not separated from each other.
+7. **The H755's Cortex-M4** (built, not yet run on a board), with 8 regions where every Cortex-M7 here
+   has 16: one fixed fence around the whole core, and a build that refuses it a bus of its own, DMA, flash and
+   clocks. FBs on it are not separated from each other ([the helper core](#the-helper-core)).

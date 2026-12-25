@@ -89,10 +89,10 @@ fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu str
 			g << '// this image owns NO clocks, NO pins, NO bus — the owner core brings those up.'
 		}
 		g << "fn C.board_now_us() u64 // DWT-based µs (this core's own counter, glue C)"
-		g << 'fn C.xcore_wait_clocks() // park until the owner signals clocks-ready (xcore.h)'
+		g << 'fn C.xcore_wait_clocks() // park until the owner signals clocks-ready (xcore_map.h)'
 		g << 'fn C.board_timebase_init()'
 		g << 'fn C.xcore_ioc_init() // the shared xioc pool (satellite is the writer side)'
-		g << "fn C.xcore_load_pub(int, u16) // publish this core's per-mille load for the owner's CpuLoad (xcore.h)"
+		g << "fn C.xcore_load_pub(int, u16) // publish this core's per-mille load for the owner's CpuLoad (xcore_map.h)"
 		g << 'fn C.core_load_tick() // total core load window (trace_hooks.c)'
 		g << "fn C.core_busy_bp() int // the last window's total busy share in basis points, -1 = not measurable"
 		g << "fn C.xcore_busy_pub(int, int) // this core's total load for the owner (xcore_sat.c)"

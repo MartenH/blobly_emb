@@ -281,7 +281,8 @@ owner core still clocks every controller and sets its pins before it releases th
 
 **What does not protect the cores from each other yet.** On the S32K358 nothing stops a fault in
 CM7_2's platform code from writing CM7_0's memory or its CAN controllers: that is XRDC's to do, and no
-image programs it. Checking what crosses keeps a wrong frame out; it does not keep a wrong pointer
+image programs it. (The H755's CM4 has a [fence](memory-protection.md#the-helper-core) around its whole
+image instead, and so no bus of its own.) Checking what crosses keeps a wrong frame out; it does not keep a wrong pointer
 out. Until XRDC is on, no board example puts a bus on CM7_2.
 
 Generated and cross-built, both S32K358 images with FlexCAN1 on CM7_2 in loopback

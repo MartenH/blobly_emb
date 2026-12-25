@@ -14,6 +14,11 @@ struct Region {
 	rasr u32
 }
 
+struct Map {
+	regions []Region
+	fence   bool // what no region covers is closed, not left to the processor's default map
+}
+
 struct Rights {
 	read  bool
 	write bool
@@ -38,8 +43,8 @@ const cases = [
 	Case{'sim_m7', [], ['bare.ld']},
 ]
 
-// regions_of: the board's table as its compiler sees it
-fn regions_of(c Case, count int) []Region {
+// map_of: the board's table as its compiler sees it
+fn map_of(c Case, count int) Map {
 	dir := os.join_path(os.vtmp_dir(), 'mpumap_${os.getpid()}')
 	os.mkdir_all(dir) or { panic(err) }
 	defer {
@@ -54,6 +59,9 @@ fn regions_of(c Case, count int) []Region {
 int main(void) {
 	for (unsigned i = 0; i < sizeof g_mpu_map / sizeof g_mpu_map[0]; i++)
 		printf("%u %u\\n", (unsigned)g_mpu_map[i].base, (unsigned)g_mpu_map[i].rasr);
+#ifdef MPU_FENCE
+	printf("fence\\n");
+#endif
 	return 0;
 }
 ') or {
@@ -64,7 +72,11 @@ int main(void) {
 	assert built.exit_code == 0, built.output
 	ran := os.execute(exe)
 	assert ran.exit_code == 0
-	return ran.output.trim_space().split_into_lines().map(region(it.all_before(' ').u64(), it.all_after(' ').u32()))
+	lines := ran.output.trim_space().split_into_lines()
+	return Map{
+		regions: lines.filter(it != 'fence').map(region(it.all_before(' ').u64(), it.all_after(' ').u32()))
+		fence:   'fence' in lines
+	}
 }
 
 fn region(base u64, rasr u32) Region {
@@ -75,9 +87,10 @@ fn region(base u64, rasr u32) Region {
 	}
 }
 
-// rights: what the platform's code may do at an address: the last region that covers it decides
-fn rights(map_ []Region, addr u64) ?Rights {
-	r := deciding(map_, addr)?
+// rights: what the platform's code may do at an address: the last region that covers it decides. None where
+// that is the processor's default map
+fn rights(map_ Map, addr u64) ?Rights {
+	r := deciding(map_, addr) or { return if map_.fence { ?Rights(Rights{}) } else { none } }
 	ap := (r.rasr >> 24) & 7
 	return Rights{
 		read:  ap != 0
@@ -88,7 +101,7 @@ fn rights(map_ []Region, addr u64) ?Rights {
 
 // app_rights: what application code may do there, which has no privileges: where no region covers an
 // address, nothing
-fn app_rights(map_ []Region, addr u64) Rights {
+fn app_rights(map_ Map, addr u64) Rights {
 	r := deciding(map_, addr) or { return Rights{} }
 	ap := (r.rasr >> 24) & 7
 	return Rights{
@@ -98,10 +111,11 @@ fn app_rights(map_ []Region, addr u64) Rights {
 	}
 }
 
-fn deciding(map_ []Region, addr u64) ?Region {
+fn deciding(map_ Map, addr u64) ?Region {
 	mut got := ?Region(none)
-	for r in map_ {
-		if addr < r.base || addr >= r.base + r.size {
+	for r in map_.regions {
+		// one of the region's eight parts, which it may leave out
+		if addr < r.base || addr >= r.base + r.size || (r.rasr >> (8 + (addr - r.base) / (r.size / 8))) & 1 == 1 {
 			continue
 		}
 		assert (r.rasr >> 24) & 7 in [u32(0), 1, 3, 5, 6], 'an access right the test does not know: ${r}'
@@ -164,13 +178,14 @@ fn test_a_region_is_one_the_mpu_takes_and_the_table_leaves_room_for_the_others()
 	for c in cases {
 		count := count_of(c)
 		assert count in [8, 16], c.str()
-		got := regions_of(c, count)
+		got := map_of(c, count).regions
 		others := if count == 16 { 3 } else { 2 }
 		assert got.len >= 4 && got.len <= count - others, '${c}: ${got.len} regions of ${count}, ${others} of them the guards and application memory'
 		for r in got {
 			assert r.rasr & 1 == 1 && r.size >= 32, '${c}: ${r}'
 			assert r.base % r.size == 0, '${c}: region at 0x${r.base:x} is not aligned to its size'
-			assert (r.rasr >> 8) & 0xFF == 0, '${c}: a region with parts of it switched off'
+			parts := (r.rasr >> 8) & 0xFF
+			assert parts == 0 || (parts < 0xFF && r.size >= 256), '${c}: ${r}: parts of a region this size are not left out'
 		}
 	}
 }
@@ -178,7 +193,7 @@ fn test_a_region_is_one_the_mpu_takes_and_the_table_leaves_room_for_the_others()
 // @verifies REQ-MPU-005
 fn test_the_map_follows_the_linker_scripts() {
 	for c in cases {
-		got := regions_of(c, count_of(c))
+		got := map_of(c, count_of(c))
 		for ld in c.lds {
 			mem := memories(os.join_path(repo, 'boards', c.board, ld))
 			assert 'FLASH' in mem && 'RAM' in mem, '${c.board}/${ld}: ${mem}'
@@ -208,7 +223,7 @@ fn test_the_map_follows_the_linker_scripts() {
 // @verifies REQ-MPU-011
 fn test_application_code_reaches_flash_alone() {
 	for c in cases {
-		got := regions_of(c, count_of(c))
+		got := map_of(c, count_of(c))
 		for ld in c.lds {
 			for name, m in memories(os.join_path(repo, 'boards', c.board, ld)) {
 				last := m[0] + if m[1] > 0 { m[1] - 1 } else { 0 }
@@ -232,14 +247,90 @@ fn test_application_code_reaches_flash_alone() {
 
 fn test_address_0_is_closed_and_unlisted_flash_is_read_only() {
 	for c in cases {
-		got := regions_of(c, count_of(c))
+		got := map_of(c, count_of(c))
 		if c.board == 'sim_m7' && c.defs.len == 0 {
 			continue // the one image that lies at address 0
 		}
 		for addr in [u64(0), 4, 0xFFFC] {
 			assert rights(got, addr)? == Rights{}, '${c}: 0x${addr:x}'
 		}
-		assert rights(got, 0x1FF00000)? == Rights{true, false, false}, c.str()
+		// the chip's own constants, which a fenced core does not get either
+		assert rights(got, 0x1FF00000)? == Rights{!got.fence, false, false}, c.str()
+	}
+}
+
+// The core with too few regions to separate its threads is fenced in as a whole: beside its own code and RAM
+// it reaches the shared memory, of which it writes its own half, and the semaphore block. Everything else is
+// closed to the platform's code as well, and one region is left.
+// @verifies REQ-MPU-018
+fn test_a_core_with_8_regions_is_fenced() {
+	for c in cases {
+		count := count_of(c)
+		got := map_of(c, count)
+		assert got.fence == (count == 8), '${c}: ${count} regions'
+		if !got.fence {
+			continue
+		}
+		assert c.board == 'h755zi' && c.defs == ['CORE_CM4'], '${c}: say below what this core reaches'
+		assert got.regions.len == count - 3, 'one region is left for one block of registers'
+		open, read := Rights{true, true, false}, Rights{true, false, false}
+		for addr, want in {
+			u64(0x08000000): Rights{} // the Cortex-M7's program
+			0x080FFFFC:      Rights{}
+			0x08100000:      Rights{true, false, true}
+			0x081BFFFC:      Rights{true, false, true}
+			0x081C0000:      Rights{} // the journal
+			0x081FFFFC:      Rights{}
+			0x10040000:      Rights{} // SRAM3, the ADC's
+			0x20000000:      Rights{} // the Cortex-M7's RAM
+			0x24000000:      Rights{}
+			0x30000000:      Rights{}
+			0x38000000:      read // the shared memory, the owner's half
+			0x38007FFC:      read
+			0x38008000:      open // and this core's
+			0x3800FFFC:      open
+			0x38010000:      Rights{}
+			0x38800000:      Rights{} // the backup RAM
+			0x40020000:      Rights{} // DMA1
+			0x4000A000:      Rights{} // FDCAN1
+			0x40024400:      Rights{} // the flash cache of this core, set up before
+			0x52002000:      Rights{} // the flash controller
+			0x58024400:      Rights{} // clocks
+			0x58024800:      Rights{} // power
+			0x58026400:      open // HSEM
+			0x580264FC:      open
+			0x58026500:      Rights{} // its interrupt enables and its key
+		} {
+			assert rights(got, addr)? == want, '${c}: 0x${addr:x}'
+		}
+	}
+}
+
+// The list the build names a closed address by (scripts/check_fence.sh) says what the map does: what is on
+// it is closed, and no peripheral that is closed is missing.
+// @verifies REQ-MPU-019
+fn test_what_the_fence_closes_has_a_name() {
+	c := cases.filter('CORE_CM4' in it.defs)[0]
+	got := map_of(c, count_of(c))
+	list := os.read_lines(os.join_path(repo, 'boards', c.board, 'closed.txt')) or { panic(err) }
+	mut named := []u64{}
+	for line in list.filter(!it.starts_with('#')) {
+		from, to := '0x${line.fields()[0]}'.u64(), '0x${line.fields()[1]}'.u64()
+		assert from < to && line.fields().len > 2, line
+		for addr in [from, to & ~u64(3)] {
+			assert rights(got, addr)? == Rights{}, '0x${addr:x} is open: ${line}'
+		}
+		for k := from & ~u64(0x3FF); k <= to; k += 0x400 {
+			named << k
+		}
+	}
+	// the start of every block of registers of the chip (RM0399, table 8)
+	for block in [u64(0x40000000), 0x40004400, 0x4000A000, 0x4000AC00, 0x40010000, 0x40013000, 0x40020000,
+		0x40020400, 0x40022000, 0x40024400, 0x40028000, 0x40040000, 0x40080000, 0x48020000, 0x48021800,
+		0x50000000, 0x52000000, 0x52001000, 0x52002000, 0x52005000, 0x52007000, 0x58000000, 0x58004800,
+		0x58020000, 0x58024400, 0x58024800, 0x58025400, 0x58026000, 0x58027000] {
+		assert rights(got, block)? == Rights{}
+		assert block in named, '0x${block:x} is closed and has no name'
 	}
 }
 
@@ -249,7 +340,7 @@ fn test_the_journal_is_written_as_the_board_writes_it() {
 		if 'CORE_CM4' in c.defs {
 			continue // has no journal
 		}
-		got := regions_of(c, count_of(c))
+		got := map_of(c, count_of(c))
 		bm := os.read_file(os.join_path(repo, 'boards', c.board, 'bootmap.h')) or { panic(err) }
 		at := fn [bm] (name string) u64 {
 			return bm.all_after('#define ${name} ').all_before('u').u64()

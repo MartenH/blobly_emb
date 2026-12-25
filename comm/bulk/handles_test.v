@@ -6,7 +6,7 @@ module bulk
 // @verifies REQ-SVC-007 REQ-MPU-015
 
 __global (
-	g_hmem  [2080]u8 // BULK_BYTES(3, 256) = 96 + 64 + 768, and room to align it
+	g_hmem  [2080]u8 // BULK_BYTES(3, 256) = 32 + 32 + 768 + 64, and room to align it
 	g_hmem2 [2080]u8
 	g_htx   TxEnd
 	g_hrx   RxEnd
@@ -14,8 +14,8 @@ __global (
 	g_hrx2  RxEnd
 )
 
-fn hpool(p &u8) &C.bulk_t {
-	return unsafe { &C.bulk_t(voidptr((uint(voidptr(p)) + 31) & ~uint(31))) }
+fn hpool(p &u8) C.bulk_t {
+	return in_mem(voidptr((uint(voidptr(p)) + 31) & ~uint(31)), 3, 256)
 }
 
 fn want(end int, op Op) u32 {
@@ -64,7 +64,7 @@ fn test_a_handle_answers_as_its_end_does() {
 	// a buffer's number written over in the pool: both ends say so
 	assert tx.loan() && tx.publish(2)
 	unsafe {
-		(&u32(voidptr(p)))[24 + 3] = 9
+		(&u32(p.tx))[8] = 9 // the ready ring, after the 8 words of the producer's cursors
 	}
 	assert !rx.take() && rx.rejected() == 1 && tx.rejected() == 1
 }

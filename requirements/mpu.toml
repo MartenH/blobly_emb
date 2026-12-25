@@ -155,3 +155,21 @@ status = "draft"
 method = "test"
 asil = "B"
 derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-018"
+title = "A core with 8 regions runs inside one fence"
+text = "On a core whose memory protection unit has 8 regions, the platform shall close to all code, privileged code included, every address outside that core's program and RAM, the memory it shares with the main core and the registers by which it interrupts that core. Of the shared memory it shall be able to write only the half that is its own."
+status = "draft"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-019"
+title = "What the fence closes is refused at build"
+text = "The build shall refuse, by name, a configuration that gives such a core a bus, a DMA controller, an io point, a service, a diagnostic routine, a persistent signal, a second partition or handlers without privileges, and shall refuse an image of that core whose code uses a fixed address outside the fence."
+status = "draft"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-004"

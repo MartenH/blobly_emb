@@ -20,18 +20,17 @@ static uint32_t xcore_test_hs[3];
 static inline uint32_t *xcore_test_handshake(void) { return xcore_test_hs; }
 static uint16_t xcore_test_load[8];
 #define XCORE_LOAD_ADDR ((uintptr_t)xcore_test_load)
-/* the busy slots (xcore.h XCORE_BUSY_ADDR), likewise */
+/* the busy slots (xcore_map.h XCORE_BUSY_ADDR), likewise */
 static uint32_t xcore_test_busy[8];
 #define XCORE_BUSY_ADDR ((uintptr_t)xcore_test_busy)
 static inline uint32_t *xcore_test_busy_slots(void) { return xcore_test_busy; }
-/* the release cells (xcore.h XCORE_CLK_ADDR / XCORE_CLK_ID_ADDR), and the satellite's consuming of
- * the release without xcore_clk_take's cache bring-up, which only the silicon has */
-static uint32_t xcore_test_clk[2];
+/* the release cells (xcore_map.h XCORE_CLK_ADDR, XCORE_CLK_ID_ADDR and the satellite's own) */
+static uint32_t xcore_test_clk[3];
 #define XCORE_CLK_ADDR ((uintptr_t)&xcore_test_clk[0])
 #define XCORE_CLK_ID_ADDR ((uintptr_t)&xcore_test_clk[1])
-static inline void xcore_test_take(void) { *(volatile uint32_t *)XCORE_CLK_ADDR = 0u; }
+#define XCORE_CLK_TAKEN_ADDR ((uintptr_t)&xcore_test_clk[2])
 static inline uint32_t *xcore_test_clk_cells(void) { return xcore_test_clk; }
-/* the lifecycle acknowledgement cells (xcore.h XCORE_LIFE_ACK_ADDR): 7 cores x 96 B, and one more
+/* the lifecycle acknowledgement cells (xcore_map.h XCORE_LIFE_ACK_ADDR): 7 cores x 96 B, and one more
  * where a core 8 would be, so a write past the last core shows */
 static uint32_t xcore_test_life_ack[8 * 24] __attribute__((aligned(32)));
 #define XCORE_LIFE_ACK_ADDR ((uintptr_t)xcore_test_life_ack)

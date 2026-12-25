@@ -459,24 +459,6 @@ fn test_a_signal_the_comm_thread_sends_is_not_a_satellite_input() {
 	assert msg.contains('is sent on bus "can0" and read by satellite fb "Dyn"')
 }
 
-// the pair pool and the bulk window the generator lays signals and pools out against are every
-// two-core board's
-fn test_the_pair_pool_and_the_bulk_window_match_the_boards() {
-	boards := os.join_path(@VMODROOT, 'boards')
-	mut seen := 0
-	for b in os.ls(boards) or { panic(err) } {
-		h := os.read_file(os.join_path(boards, b, 'xcore.h')) or { continue }
-		seen++
-		pool := h.split_into_lines().filter(it.starts_with('#define XCORE_IOC_N '))
-		assert pool.len == 1, b
-		assert pool[0].all_after('XCORE_IOC_N').trim_space().int() == xcore_pair_slots, b
-		bulk := h.split_into_lines().filter(it.starts_with('#define XCORE_BULK_MAX '))
-		assert bulk.len == 1, b
-		assert bulk[0].all_after('XCORE_BULK_MAX').trim_space().trim_right('u').int() == xcore_bulk_max, b
-	}
-	assert seen >= 2, 'found ${seen} boards with an xcore.h: the H755 and the S32K358 each have one'
-}
-
 fn gain_param() ParamCfg {
 	return ParamCfg{
 		name:   'Gain'

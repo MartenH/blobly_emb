@@ -51,11 +51,11 @@ events.
 | Buffer | Where | What |
 |---|---|---|
 | the **ring** (per core) | `g_ring[256][8]` — a `static` in that image's `trace_hooks.c`, in **that core's own** bss/SRAM | the flight recorder each core fills; overwrites oldest |
-| the **handoff cell** | `XCORE_TRC_ADDR` in shared SRAM4 | `{req_seq, op, ack_seq, count, svc_us}` — the owner↔satellite control channel |
-| the **shared record buffer** | `XCORE_TRC_BUF_ADDR` (256×8) in shared SRAM4 | where a satellite copies a *snapshot* of its ring for the owner to read |
+| the **handoff cells** | in the shared window, one a core: `XCORE_TRC_REQ_ADDR`, `XCORE_TRC_ANS_ADDR` | the owner's `{req_seq, op}` and the satellite's `{ack_seq, count, svc_us}` |
+| the **shared record buffer** | `XCORE_TRC_BUF_ADDR` (256×8), in the satellite's half of the window | where a satellite copies a *snapshot* of its ring for the owner to read |
 
-So the rings themselves are **private** — the only cross-core trace memory is the small handoff
-cell and the one shared snapshot buffer. A satellite's ring is never mapped into the owner; it is
+So the rings themselves are **private** — the only cross-core trace memory is the two small handoff
+cells and the one shared snapshot buffer. A satellite's ring is never mapped into the owner; it is
 *copied* into the shared buffer on demand.
 
 ## Who sends it

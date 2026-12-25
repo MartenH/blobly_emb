@@ -211,7 +211,7 @@ ThreadX. A service's thread does not count as one, so a service fits beside them
 | same image, same partition | the platform's arena in that image | a service or platform code, at either end |
 | same image, two partitions | the same | a service at both ends |
 | same image, a service and the network | the same | a service, and the Ethernet thread as `eth0`: each block is one SOME/IP event ([someip.md](someip.md) "Blocks from a pool") |
-| two cores, ThreadX | the board's shared window | the owner's image: a service or platform code; the satellite's: platform code |
+| two cores, ThreadX | the board's shared window, each end's part in the half its core writes | the owner's image: a service or platform code; the satellite's: platform code |
 | two cores, host simulation | the platform's arena: the partitions are threads of one process | a service at both ends |
 
 The platform's arena is `comm/bulk`'s, and the generated code of both partitions holds only a pool's

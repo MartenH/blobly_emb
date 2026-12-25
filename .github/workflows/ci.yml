@@ -137,6 +137,9 @@ jobs:
       - name: Handlers' RAM gate tests (scripts/check_app_reach_test.sh)
         run: scripts/check_app_reach_test.sh
 
+      - name: Helper core's fence gate tests (scripts/check_fence_test.sh)
+        run: scripts/check_fence_test.sh
+
       # Every docs/*.drawio.svg is what its script in docs/diagrams/ draws, so a diagram is
       # always regenerable and editable from its source.
       - name: Diagrams match their scripts (scripts/diagrams_check.sh)
@@ -379,6 +382,12 @@ jobs:
       - name: Two threads of application code stay apart (scripts/app_threads_check.sh)
         timeout-minutes: 5
         run: scripts/app_threads_check.sh
+
+      # The image of the H755's Cortex-M4 inside its fence, on an emulated Cortex-M4: it works there, and
+      # each access outside is stopped and recorded. Built in a scratch copy.
+      - name: The helper core stays inside its fence (scripts/fence_check.sh)
+        timeout-minutes: 5
+        run: scripts/fence_check.sh
 
       # A shape no committed image has: a multi-thread GATEWAY (sysnode + a second app thread),
       # the one that once could link neither glue file (#359). And domain with its CM4 image, with

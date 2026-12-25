@@ -118,7 +118,7 @@ rather than in sysnode (rung 5):
 - ✅ **Owner → satellite signals** (built, host-tested, run on the H755 2026-11-05) — an
   owner FB's output, or a frame the owner's comm thread receives, read by a
   satellite FB rides an `xioc_n` channel in the H755's owner-written window
-  (`xcore.h` `XCORE_OW_*`; the bulk window shrank to 52 KB for it), gated by an
+  (`XCORE_OW_*`), gated by an
   owner ack + retained boot nonce committed before the CM4 is released, so a new
   owner boot never shows the previous boot's value. Readers derive from FB `reads`
   (fan-out to an owner and a satellite FB from one writer); the owner's wide read of
@@ -136,9 +136,9 @@ rather than in sysnode (rung 5):
   pool + SPSC descriptor rings, fallible counted loans, host-proven cross-process
   (fork+`MAP_SHARED`); `bulk-ring-silicon` closed on the H755 (`#228`, below).
 - ✅ **Bulk cross-core `ecu.toml` surface** (`#225`) — a `[[bulk]]` whose
-  producer/consumer sit on different cores is placed in the H755 shared window (both
-  images derive the same pointer from a board seam `xcore_bulk_base()`, deterministic
-  32 B-aligned offsets, static-checked vs the region budget); each image emits the
+  producer/consumer sit on different cores is placed in the shared window (each side's part in the
+  half of the core that writes it, deterministic
+  32 B-aligned offsets, static-checked vs the budget); each image emits the
   pools it is an endpoint of; the cross-partition guard allows cross-**core** and
   rejects same-core cross-partition (host has no backend); `[[bulk]]` schema added.
   **Bulk is an OS-thread/platform job, never an FB** (settled) — the consumer is a

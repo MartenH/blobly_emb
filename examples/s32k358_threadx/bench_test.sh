@@ -30,7 +30,7 @@
 #      fewer where two frames sent together share a wake, 2 either way for the ends of the window),
 #      and the comm thread empties the FIFO. Without it ECR is printed, not judged: it says whether anything
 #      acknowledges on J15
-#   6. the two cores, read out of the shared window (boards/s32k358frdm/xcore.h; the channel
+#   6. the two cores, read out of the shared window (boards/common/xcore_map.h; the channel
 #      formats are boards/common/xioc.h's):
 #      - the layout handshake completed for this build: CM7_2 acknowledged CM7_0's request with the
 #        generated layout id (gen/xcore_gen.h)
@@ -198,15 +198,15 @@ timed() {
   TT[$1]=$(((t0 + t1) / 2))
 }
 
-# --- the shared window (boards/s32k358frdm/xcore.h), read as boards/common/xioc.h lays it out -----
+# --- the shared window (boards/common/xcore_map.h, from this board's XCORE_BASE), read as boards/common/xioc.h lays it out -----
 xdef() { awk -v k="$1" '$1 == "#define" && $2 == k { print $3; exit }' "$2" | tr -d 'u'; }
 XBASE=$(xdef XCORE_BASE "$REPO/boards/s32k358frdm/xcore.h")
 LAYOUT_ID=$(xdef XCORE_LAYOUT_ID "$XGEN")
 OWN_BEAT_OFF=$(xdef XCORE_OW_OWN_BEAT_OFF "$XGEN")
 [ -n "$XBASE" ] && [ -n "$LAYOUT_ID" ] && [ -n "$OWN_BEAT_OFF" ] || infra "XCORE_BASE, XCORE_LAYOUT_ID or XCORE_OW_OWN_BEAT_OFF not read"
-X_LAYOUT_REQ=$((XBASE + 0x10)) X_LAYOUT_ACK=$((XBASE + 0x14)) X_PAIRS=$((XBASE + 0x20))
-X_LOAD=$((XBASE + 0xC10)) X_LIFE_ACK=$((XBASE + 0xC40))
-X_OW_NONCE=$((XBASE + 0xF004)) X_LIFE_CMD=$((XBASE + 0xF020)) X_OWN_BEAT=$((XBASE + 0xF0A0 + OWN_BEAT_OFF))
+X_LAYOUT_REQ=$((XBASE + 0x10)) X_LAYOUT_ACK=$((XBASE + 0x8014)) X_PAIRS=$((XBASE + 0x8020))
+X_LOAD=$((XBASE + 0x8C10)) X_LIFE_ACK=$((XBASE + 0x8C40))
+X_OW_NONCE=$((XBASE + 0x1004)) X_LIFE_CMD=$((XBASE + 0x1020)) X_OWN_BEAT=$((XBASE + 0x10A0 + OWN_BEAT_OFF))
 # slot <signal>: its pair channel, from the manifest's duo signals
 slot() { awk -F, -v k="$1" '/^# duo signals/ { on = 1; next } /^#/ { on = 0 } on && $1 == k { print $2; exit }' "$MAN"; }
 S_COUNT=$(slot SatCount) S_BAD=$(slot XcoreBad)
@@ -271,7 +271,7 @@ cores_joined() {
   rd t2 sat:_tx_timer_system_clock
   req=$(reg $X_LAYOUT_REQ) && ack=$(reg $X_LAYOUT_ACK) || infra "the SWD read of the layout cells failed"
   want=$(((req ^ LAYOUT_ID) & 0xFFFFFFFF))
-  [ $want != 0 ] || want=$((0x4C594F31)) # xcore.h xcore_ow_ack
+  [ $want != 0 ] || want=$((0x4C594F31)) # xcore_map.h xcore_ow_ack
   JOIN="g_core2_fault $c2, CM7_2's tick $t1 then $t2, layout request $(hex "$req") acknowledged $(hex "$ack") (want $(hex $want))"
   [ "$c2" = 0 ] && [ "$t2" -gt "$t1" ] && [ $((ack)) = $want ]
 }
@@ -418,7 +418,7 @@ tick_rate CM7_2 tick2A tick2B
 rd LOAD g_load_bp
 [ "$LOAD" -le 10000 ] && ok "CM7_0's load is measured: $(awk -v b="$LOAD" 'BEGIN { printf "%.1f", b / 100 }')% busy over the last window" \
   || fail "g_load_bp $(hex "$LOAD"): no load window closed (the execution-change hooks did not fire, or the trace clock stands)"
-# xcore.h XCORE_LOAD_ADDR: a per-mille u16 a core, CM7_2's the second
+# xcore_map.h XCORE_LOAD_ADDR: a per-mille u16 a core, CM7_2's the second
 words $X_LOAD 1
 LOAD2=$((W[0] >> 16 & 0xFFFF))
 [ $LOAD2 -ge 50 ] && [ $LOAD2 -le 600 ] && ok "CM7_2's load reaches CM7_0: $(awk -v p=$LOAD2 'BEGIN { printf "%.1f", p / 10 }')% (its FBs' work is about a tenth of the core)" \

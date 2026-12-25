@@ -72,9 +72,19 @@ fn parse_bulk(doc toml.Doc) []BulkPoolCfg {
 	return pools
 }
 
-// bulk_bytes = BULK_BYTES(nbuf, bufsz): the exact pool footprint (header + rings + buffers).
+// bulk_tx_bytes, bulk_rx_bytes: BULK_TX_BYTES(nbuf, bufsz) and BULK_RX_BYTES(nbuf) of boards/common/bulk.h,
+// the part of a pool its producer writes (with the buffers) and the one its consumer writes.
+fn bulk_tx_bytes(nbuf int, bufsz int) int {
+	return 32 + (((2 * 4 * nbuf) + 31) & ~31) + nbuf * bufsz
+}
+
+fn bulk_rx_bytes(nbuf int) int {
+	return 32 + (((4 * nbuf) + 31) & ~31)
+}
+
+// bulk_bytes: the whole pool, one part after the other
 fn bulk_bytes(nbuf int, bufsz int) int {
-	return 96 + (((3 * 4 * nbuf) + 31) & ~31) + nbuf * bufsz
+	return bulk_tx_bytes(nbuf, bufsz) + bulk_rx_bytes(nbuf)
 }
 
 // bulk_ep_part resolves a [[bulk]] producer/consumer endpoint (a partition OR a thread name)
@@ -145,7 +155,7 @@ fn bulk_image_role(bulk []BulkPoolCfg, part PartMap, image_part string) (bool, b
 }
 
 // emit_bulk_service_decls externs the platform bulk-service seams this image needs. The glue C
-// (the same TU that provides xcore_bulk_base) implements them: the producer service loans a buffer,
+// implements them: the producer service loans a buffer,
 // fills it, and publishes; the consumer service polls valid/take, uses the buffer, and releases.
 // The app sees a pool only where a [[service]] holds the end, and then as comm.bulk's Tx or Rx.
 fn emit_bulk_service_decls(bulk []BulkPoolCfg, part PartMap, image_part string) []string {
@@ -263,11 +273,51 @@ fn bulk_import(pools []BulkPoolCfg, part PartMap, image_part string) []string {
 	return []string{}
 }
 
+// XPool is where a cross-core pool lies: its producer's part and its consumer's (REQ-BULK-005), each at
+// this offset into the half of the shared window that the core of that side writes.
+struct XPool {
+	tx     int
+	rx     int
+	tx_own bool // the owner's half holds the producer's part, and the satellite's the consumer's; else the other way round
+}
+
+// bulk_xcore_places: every cross-core pool of the node in declaration order, 32 B-aligned in each half,
+// whichever image is emitted: so the owner and a satellite address the same bytes.
+fn bulk_xcore_places(pools []BulkPoolCfg, part PartMap) map[string]XPool {
+	mut at := map[string]XPool{}
+	mut own, mut sat := 0, 0
+	for p in pools {
+		if !bulk_cross_core(p, part) {
+			continue
+		}
+		tx := (bulk_tx_bytes(p.nbuf, p.bufsz) + 31) & ~31
+		rx := bulk_rx_bytes(p.nbuf)
+		if bulk_part_local(bulk_ep_part(p.producer, part), part) {
+			at[p.name] = XPool{own, sat, true}
+			own += tx
+			sat += rx
+		} else {
+			at[p.name] = XPool{sat, own, false}
+			sat += tx
+			own += rx
+		}
+	}
+	for half, bytes in {
+		'the owner':     own
+		'the satellite': sat
+	} {
+		if bytes > xcore_bulk_max {
+			panic('loom2v: cross-core [[bulk]] pools need ${bytes} B of the shared memory that ${half} writes, and ' +
+				'there are ${xcore_bulk_max} B of it for pools (XCORE_BULK_MAX, boards/common/xcore_map.h) — lower an `nbuf` or a `bufsz`')
+		}
+	}
+	return at
+}
+
 // emit_bulk_glue generates V declarations and wrapper functions for bulk pools. An INTRA-core
-// pool gets a place in the arena the platform owns (bulk_offsets), so no partition's code holds its memory; a CROSS-CORE pool (producer/consumer on different cores)
-// is placed at a fixed address in the H755 shared window (xcore.h XCORE_BULK_ADDR) so both images
-// address the SAME pool. Cross-core placement is deterministic (declaration order, 32 B-aligned)
-// and static-checked against XCORE_BULK_MAX, so the two images agree without exchanging state.
+// pool gets a place in the arena the platform owns (bulk_offsets), so no partition's code holds its memory;
+// a CROSS-CORE pool (producer/consumer on different cores) is placed at fixed addresses in the board's
+// shared window (bulk_xcore_places), so both images address the SAME pool without exchanging state.
 //
 // image_part selects WHICH image this is emitting for: '' = the bus OWNER (emits pools whose
 // endpoints are its local partitions — intra-core ones in its arena, plus the shared window pools
@@ -278,22 +328,7 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 	if pools.len == 0 {
 		return []string{}
 	}
-	// Lay cross-core pools out in the shared window, in declaration order, 32 B-aligned. This
-	// runs over ALL pools regardless of image_part, so the owner and a satellite agree on the
-	// offset of every shared pool.
-	mut xcore_off := map[string]int{}
-	mut off := 0
-	for p in pools {
-		if bulk_cross_core(p, part) {
-			xcore_off[p.name] = off
-			off += (bulk_bytes(p.nbuf, p.bufsz) + 31) & ~31
-		}
-	}
-	if off > xcore_bulk_max {
-		panic('loom2v: cross-core [[bulk]] pools need ${off} B of the shared window but ' +
-			"XCORE_BULK_MAX is ${xcore_bulk_max} B (the board's xcore.h) — shrink a pool (bufsz*nbuf) " +
-			'or raise the window')
-	}
+	places := bulk_xcore_places(pools, part)
 	// Each image emits the pools it owns an endpoint of (owner = its local partitions; a
 	// satellite = itself). This keeps an intra-core satellite-local pool in the satellite.
 	scoped := pools.filter(bulk_in_image(it, part, image_part))
@@ -301,17 +336,16 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 		return []string{}
 	}
 	local_off, _ := bulk_offsets(pools, part, image_part)
-	has_shared := scoped.any(it.name in xcore_off)
 	mut g := []string{}
 	g << ''
 	g << '// --- Bulk Transport Pools (docs/bulk-transport.md) ---'
 	// the pool API is comm.bulk's (bulk_import): bulk.h is a C include, and in this module it would
 	// stop V3 declaring every other C function the image calls
-	if has_shared {
-		// The cross-core region base comes from a PLATFORM seam, exactly like xcore_pub/xcore_ioc_init:
-		// generated code externs it and the board's glue C provides it (from xcore.h's XCORE_BULK_ADDR
-		// on the H755). Generated code never includes a board header — it stays board-agnostic.
-		g << 'fn C.xcore_bulk_base() uint // cross-core bulk region base (board glue; H755 = XCORE_BULK_ADDR)'
+	if scoped.any(it.name in places) {
+		// where the two halves start is a PLATFORM seam (boards/common/xcore_owner.c, xcore_sat.c):
+		// generated code includes no board header
+		g << 'fn C.xcore_bulk_own(u32) voidptr // what the owner writes of the shared pools, at this offset'
+		g << 'fn C.xcore_bulk_sat(u32) voidptr // and what the satellite writes'
 	}
 	if image_part != '' && scoped.any(bulk_rings(it, part)) {
 		g << "fn C.xcore_doorbell_ring() // interrupt the owner, whose end of the pool waits (the board's doorbell)"
@@ -319,23 +353,21 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 	g << ''
 
 	for p in scoped {
-		cross := p.name in xcore_off
-		place := if cross {
-			'shared window @ base+0x${xcore_off[p.name].hex()}'
-		} else {
-			'the platform\'s arena'
-		}
+		cross := p.name in places
+		place := if cross { 'the shared window' } else { "the platform's arena" }
 		g << '// --- Bulk pool: ${p.name} (${p.nbuf} x ${p.bufsz} B; ${p.producer} -> ${p.consumer}; ${place}) ---'
 		if cross {
 			// no per-image global — the pool IS the shared window bytes; both images derive the
-			// SAME pointer from the platform base. One side (the producer image) calls _init; the
-			// other polls _valid() before first use (bulk.h attach handshake).
-			g << 'fn bulk_${p.name}_ptr() &C.bulk_t {'
-			g << '\treturn &C.bulk_t(voidptr(C.xcore_bulk_base() + uint(${xcore_off[p.name]})))'
+			// SAME addresses. One side (the producer image) calls _init; the other polls _valid()
+			// before first use (bulk.h attach handshake).
+			at := places[p.name]
+			tx, rx := if at.tx_own { 'own', 'sat' } else { 'sat', 'own' }
+			g << 'fn bulk_${p.name}_ptr() C.bulk_t {'
+			g << '\treturn bulk.parts(C.xcore_bulk_${tx}(${at.tx}), C.xcore_bulk_${rx}(${at.rx}))'
 			g << '}'
 		} else {
-			g << 'fn bulk_${p.name}_ptr() &C.bulk_t {'
-			g << '\treturn bulk.at(${local_off[p.name]}) // ${bulk_bytes(p.nbuf, p.bufsz)} bytes of comm/bulk'
+			g << 'fn bulk_${p.name}_ptr() C.bulk_t {'
+			g << '\treturn bulk.at(${local_off[p.name]}, u32(${p.nbuf}), u32(${p.bufsz})) // ${bulk_bytes(p.nbuf, p.bufsz)} bytes of comm/bulk'
 			g << '}'
 		}
 		g << ''
@@ -443,10 +475,12 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 }
 
 // bulk_boot_lines: before the owner releases its satellite, no shared pool of an earlier boot is left
-// to attach to; whichever side produces sets it up again
+// to take from: the owner takes back those it fills, and takes nothing of those the satellite filled.
+// Whichever side produces sets the pool up again.
 fn bulk_boot_lines(m Model) []string {
+	places := bulk_xcore_places(m.bulk, m.part)
 	return m.bulk.filter(bulk_cross_core(it, m.part)
-		&& bulk_in_image(it, m.part, '')).map('\tbulk.retract(bulk_${it.name}_ptr()) // the window outlives a reset')
+		&& bulk_in_image(it, m.part, '')).map('\tbulk.${if places[it.name].tx_own { 'retract' } else { 'forget' }}(bulk_${it.name}_ptr()) // the window outlives a reset')
 }
 
 // --- the doorbell between the cores (boards/common/xcore_api.h) ---------------------------------

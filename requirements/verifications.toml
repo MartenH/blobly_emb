@@ -151,6 +151,24 @@ command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; scripts/app_thre
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
 verifies = ["REQ-MPU-010", "REQ-MPU-013", "REQ-MPU-015", "REQ-MPU-016"]
 
+# The image of the H755's Cortex-M4 inside its fence, on an emulated Cortex-M4 (docs/simulated-board.md "The
+# helper core's fence"). CI's cross job runs it too.
+[[check]]
+id = "helper-core-sim"
+method = "test"
+context = "h755-cm4/simulated"
+command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; scripts/fence_check.sh || exit 1'"
+skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
+verifies = ["REQ-MPU-018"]
+
+# the gate every image of a core with a fence goes through, against samples of what it has to refuse
+[[check]]
+id = "fence-reach"
+method = "test"
+context = "host"
+command = "scripts/check_fence_test.sh"
+verifies = ["REQ-MPU-019"]
+
 # the gate every ThreadX image's link ends in, against samples of what it has to refuse
 [[check]]
 id = "app-reach"

@@ -218,12 +218,12 @@ fn C.bflash_erase(addr u32, size u32) int
 fn C.bflash_program(addr u32, data &u8, len u32) int
 fn C.bflash_read(addr u32, out &u8, len u32) int
 fn C.bflash_blank(addr u32, len u32) int
-fn C.xcore_trace_req(u32) // post arm(1)/snapshot(2) to the satellite (xcore.h dtrace cell)
+fn C.xcore_trace_req(u32) // post arm(1)/snapshot(2) to the satellite (xcore_map.h dtrace cell)
 fn C.xcore_trace_ready() int
 fn C.xcore_trace_count() u32
 fn C.xcore_trace_buf() &u8
 fn C.xcore_trace_offset(&i32, &u32) int // satellite clock - ours, + its error bound
-fn C.xcore_load_get(int) u16 // a satellite core's per-mille load (xcore.h; weak 0)
+fn C.xcore_load_get(int) u16 // a satellite core's per-mille load (xcore_map.h; weak 0)
 
 fn shell_ps_cmd(_ &u8, _ int, _ u64, mut rsp shell.Rsp) {
 	n := C.shell_ps(&rsp.buf[0], 520)
