@@ -446,8 +446,7 @@ fn emit_eth_bridge(m Model) []string {
 			glue << '\t\tif got_${fb} {'
 			for s in fr.signals {
 				ss := snake(s)
-				tr := (m.sig_of[s] or { SigInfo{} }).transport
-				glue << '\t\t\tosal.${publish_fn(tr)}(${ss}_ch, &rxs_${ss}, u8(sizeof(rxs_${ss})))'
+				glue << host_pub_lines(m, s, 'rxs_${ss}', '\t\t\t')
 			}
 			glue << '\t\t}'
 		}
@@ -464,11 +463,8 @@ fn emit_eth_bridge(m Model) []string {
 		glue << '\t\tmut any_${fb} := false'
 		for s in fr.signals {
 			ss := snake(s)
-			// the acquire must match the signal's configured transport — the
-			// FB publishes into that pool, not necessarily the triple buffer
-			tr := (m.sig_of[s] or { SigInfo{} }).transport
 			glue << '\t\tmut s_${ss} := sig.${s}{}'
-			glue << '\t\tif osal.${acquire_fn(tr)}(${ss}_ch, &s_${ss}, u8(sizeof(s_${ss}))) {'
+			glue << '\t\tif C.iocb_get_ever(${host_cell(m, s, ecumodel.bus_reader(m.eth))}, &s_${ss}) != 0 {'
 			glue << '\t\t\tany_${fb} = true'
 			glue << '\t\t}'
 			params << 's_${ss}'
@@ -610,7 +606,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 
 		// SIGNAL routes, two roles per bridge (P2a.2b + the crossing extension):
 		//   rx_routes  — source side (from == this bus): decode on rx; same-core stores the
-		//                value+freshness locally, a crossing PUBLISHES it (one f64) instead.
+		//                value+freshness locally, a crossing PUBLISHES it instead.
 		//   sig_routes — producer side (same-core from here, or crossing TO here): holds the
 		//                value+freshness state, composes the WHOLE destination frame and
 		//                re-emits it per the dest frame's cadence + TX mode. dst_frames = one
@@ -650,8 +646,8 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 			fmem:    'st.fmem'
 			rx_on:   conns.map('st.conn_${snake(it.name)}.server.rx_enabled()').join(' && ')
 			faults:  m.faults.len > 0 && conns.len > 0
-			publish: fn (si SigInfo, fld string) string {
-				return 'osal.${publish_fn(si.transport)}(${snake(si.name)}_ch, &${fld}, u8(sizeof(${fld})))'
+			publish: fn [m] (si SigInfo, fld string) string {
+				return host_pub_lines(m, si.name, fld, '').join('\n')
 			}
 		}
 
@@ -661,9 +657,9 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 			prefix: 'tx_${bb}_'
 			ch:     'st.chan'
 			srv:    if conns.len > 0 { 'st.conn_${snake(conns[0].name)}.server' } else { '' }
-			source: fn (si SigInfo, v string) TxSource {
+			source: fn [m, bname] (si SigInfo, v string) TxSource {
 				return TxSource{
-					have: 'osal.${acquire_fn(si.transport)}(${snake(si.name)}_ch, &${v}, u8(sizeof(${v})))'
+					have: 'C.iocb_get_ever(${host_cell(m, si.name, ecumodel.bus_reader(bname))}, &${v}) != 0'
 				}
 			}
 		}
@@ -711,6 +707,12 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 			rk := route_field(r)
 			glue << '\t${rk}_v f64 // routed physical value'
 			glue << '\t${rk}_fresh u64 // rx timestamp (0 = never received)'
+			if r.crossing(m.bus_core) {
+				glue << '\t${rk}_n u32 // the publication last taken from the source bridge'
+			}
+		}
+		for r in rx_routes.filter(it.crossing(m.bus_core)) {
+			glue << '\txr_${route_field(r)} Crossing // what this bridge last sent to the route\'s destination bridge'
 		}
 		// source-route VERIFY state: a PROTECTED source frame is checked (E2E/SecOC)
 		// before its value is decoded. One RxState per distinct source frame; a frame
@@ -760,7 +762,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 		}
 		glue << '}'
 		for c in conns {
-			glue << did_refresh_fn(m, snake(c.name))
+			glue << did_refresh_fn(m, snake(c.name), bname)
 		}
 		for msg, list in tx_by_msg {
 			glue << tx_frame_fn(m, msg, list, bname, tx_owner)
@@ -857,11 +859,12 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 						ind = '\t\t\t\t'
 					}
 					if r.crossing(m.bus_core) {
-						// crossing (REQ-TOPO-010): the value leaves this core here — one f64
-						// over the route's IOC channel; the DESTINATION bridge stamps its own
+						// crossing (REQ-TOPO-010): the value leaves this core here, in the
+						// route's cell with its count; the DESTINATION bridge stamps its own
 						// freshness on acquire, so no clock ever crosses the boundary.
-						glue << '${ind}xr_${rk} := ${frof}_${snake(r.signal)}_phys(rx.data)'
-						glue << '${ind}osal.ioc_publish(${r.xr_ch()}, &xr_${rk}, 8) // triple: tear-free when rx bursts lap the 10ms consumer (codex #200)'
+						glue << '${ind}st.xr_${rk}.v = ${frof}_${snake(r.signal)}_phys(rx.data)'
+						glue << '${ind}st.xr_${rk}.n++'
+						glue << '${ind}C.iocb_pub(${r.xr_ch()}, &st.xr_${rk})'
 					} else {
 						glue << '${ind}st.${rk}_v = ${frof}_${snake(r.signal)}_phys(rx.data)'
 						glue << '${ind}st.${rk}_fresh = now'
@@ -941,14 +944,16 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 			glue << tx_frame_call(msg, tx_owner, if conns.len > 0 { 'diag_tx_ok' } else { '' }, '', 'now', '\t')
 		}
 		// CROSSING intake (REQ-TOPO-010): a routed value arriving from another core's comm
-		// owner. Freshness is stamped HERE, from the transport's fresh flag — never a
+		// owner. Freshness is stamped HERE, from the count that came with the value — never a
 		// timestamp carried across cores (their clocks are not comparable; the trace
 		// correlation work exists precisely because of that).
 		for r in in_routes {
 			rk := route_field(r)
-			glue << '\tmut xr_in_${rk} := f64(0)'
-			glue << '\tif osal.ioc_acquire_fresh(${r.xr_ch()}, &xr_in_${rk}, 8) { // fresh = NEW publication only — ever-written freshness never trips the staleness deadline (codex #200)'
-			glue << '\t\tst.${rk}_v = xr_in_${rk}'
+			glue << '\tmut xr_in_${rk} := Crossing{}'
+			glue << '\tC.iocb_get(${r.xr_ch()}, &xr_in_${rk})'
+			glue << '\tif xr_in_${rk}.n != st.${rk}_n { // a NEW publication only: the last value read again must not hold off the staleness deadline'
+			glue << '\t\tst.${rk}_n = xr_in_${rk}.n'
+			glue << '\t\tst.${rk}_v = xr_in_${rk}.v'
 			glue << '\t\tst.${rk}_fresh = now'
 			glue << '\t}'
 		}
@@ -1533,7 +1538,7 @@ fn emit_eth_rpc_branch(m Model) []string {
 // did_refresh_fn emits connection `tp`'s live-signal DID refresh — the fn comm/diag calls before
 // every dispatch, physical or functional, so a read answers with the value current then. None when
 // no DID is signal-backed.
-fn did_refresh_fn(m Model, tp string) []string {
+fn did_refresh_fn(m Model, tp string, bname string) []string {
 	if !m.dids.any(it.signal != '') {
 		return []string{}
 	}
@@ -1543,7 +1548,7 @@ fn did_refresh_fn(m Model, tp string) []string {
 			continue
 		}
 		si := m.sig_of[did.signal] or { continue }
-		f := snake(did.signal)
+		cell := host_cell(m, did.signal, ecumodel.bus_reader(bname))
 		// the locals are named by the DID's index, as the target's (diag_target_fns): several live
 		// DIDs may read one signal
 		v := 'v_${idx}'
@@ -1551,12 +1556,12 @@ fn did_refresh_fn(m Model, tp string) []string {
 		if k := io_index(m, did.signal) {
 			// a controlled signal: the FB's value noted for 0x2F 02, and the DID reads what is
 			// published — the control's value, the FB's, or the initial value before its first
-			out << '\t${v}_have := osal.${acquire_fn(si.transport)}(${f}_ch, &${v}, u8(sizeof(${v})))'
+			out << '\t${v}_have := C.iocb_get_ever(${cell}, &${v}) != 0'
 			out << '\tsrv.io_note(${k}, ${as_i64(si.val_type, '${v}.${si.val_field}', false)}, ${v}_have)'
 			out << did_io_encode_lines(idx, k, v, si.val_type)
 			continue
 		}
-		out << '\tif osal.${acquire_fn(si.transport)}(${f}_ch, &${v}, u8(sizeof(${v}))) {'
+		out << '\tif C.iocb_get_ever(${cell}, &${v}) != 0 {'
 		out << did_encode_lines(idx, '${v}.${si.val_field}', si.val_type, '\t\t')
 		out << '\t}'
 	}
@@ -1605,9 +1610,9 @@ fn fault_pass_lines(m Model, owner RxOwner) []string {
 	out << signal_fault_step_lines(m, owner, '\t')
 	for fb in fault_fbs(m) {
 		f := snake(fb)
-		out << '\tosal.${acquire_fn('triple')}(fault_rep_${f}_ch, &st.frep_${f}, u8(sizeof(st.frep_${f})))'
+		out << '\tC.iocb_get(fault_rep_${f}_ch, &st.frep_${f})'
 		out << fault_consume_lines(m, fb, 'st.fmem', 'st.frep_${f}', 'st.fctl_${f}', '\t')
-		out << '\tosal.${publish_fn('triple')}(fault_ctl_${f}_ch, &st.fctl_${f}, u8(sizeof(st.fctl_${f})))'
+		out << '\tC.iocb_pub(fault_ctl_${f}_ch, &st.fctl_${f})'
 	}
 	return out
 }

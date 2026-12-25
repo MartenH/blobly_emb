@@ -4,10 +4,16 @@
  * which can't express the atomics, publishes and reads whole structs through it. loom2v wires which
  * index carries which struct (fn C.iocb_*) and sizes the pool to them (gen/ioc_cells.h: IOCB_N
  * cells, IOCB_MEM_BYTES of storage), so this file is the same for every node. A cell of one word
- * is 8 bytes, a wider one 8 and three slots of its size. */
+ * is 8 bytes, a wider one 8 and three slots of its size. A host program compiles this file too
+ * (osal/osal_cells.c), so its threads exchange signals by the same code. */
 #include <stdint.h>
 #include "ioc.h"
+#ifndef IOCB_N /* osal/osal_cells.c, the host's build of this file, brings its own pool */
 #include "ioc_cells.h"
+#endif
+#ifndef IOCB_PLACE
+#define IOCB_PLACE /* where the pool lies: the host aligns it to pages, to share it with a fork */
+#endif
 
 /* a cell's storage: its word, or the triple buffer's control bytes and slots (loom2v
  * iocb_mem_bytes) */
@@ -21,8 +27,8 @@ typedef struct {
 _Static_assert(sizeof(iocb_t) == 4u && sizeof(ioc_ctl_t) == 4u, "a cell's bookkeeping is 4 bytes");
 _Static_assert(IOCB_MEM_BYTES / 4u <= 0xFFFFu, "iocb_t.at is 16 bits");
 
-static iocb_t g_iocb[IOCB_N];
-static volatile uint32_t g_iocb_mem[IOCB_MEM_BYTES / 4u];
+static iocb_t g_iocb[IOCB_N] IOCB_PLACE;
+static volatile uint32_t g_iocb_mem[IOCB_MEM_BYTES / 4u] IOCB_PLACE;
 static uint32_t g_iocb_used; /* words of it handed out */
 
 static inline ioc_ctl_t *iocb_ctl(const iocb_t *c)

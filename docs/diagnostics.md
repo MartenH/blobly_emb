@@ -358,7 +358,7 @@ thread, never by the diagnostic server: the server and the FB exchange two cells
 fault-owning FB does (§3.3) — the **request** cell the server writes (a sequence number, the
 operation, the option record, and a stop the FB has not been seen to take) and the **result** cell
 the FB writes (the request it answers, the routine's state, an NRC for a refusal, the result
-record). On a ThreadX target they are byte-IOC cells; on the host bridge, triple IOC channels; each
+record). They are byte-IOC cells, on a ThreadX target and on the host bridge alike; each
 holds only its latest value. The server answers responsePending (0x78) until the FB has reported
 (below).
 

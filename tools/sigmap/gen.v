@@ -97,13 +97,11 @@ fn main() {
 	// row) — doc.value('signal') on a missing key returns a single empty element.
 	signals := if s := doc.value_opt('signal') { s.array() } else { []toml.Any{} }
 	ends, _ := ecumodel.signal_endpoints(doc) // as written or derived from the FBs (REQ-INV-007)
-	transport_of := ecumodel.signal_transports(doc)
 	for ch in signals {
 		m := ch.as_map()
 		name := (m['name'] or { toml.Any('') }).string()
 		from := (ends[name] or { ecumodel.SigEnds{} }).from
 		to := (ends[name] or { ecumodel.SigEnds{} }).to
-		tr := transport_of[name]
 		from_bus := from in buses
 		to_bus := to in buses
 		external := from_bus || to_bus
@@ -145,7 +143,7 @@ fn main() {
 		// eth provenance, where the payload is the raw declared value
 		scaling := if eth_frame == '' && d.found && d.factor != 1.0 { 'x${d.factor}' } else { '—' }
 		unit := if eth_frame == '' && d.unit != '' { d.unit } else { '—' }
-		path := if local { '${from} (local cell)' } else { '${from}→IOC(${tr})→${to}' }
+		path := if local { '${from} (local cell)' } else { '${from}→IOC→${to}' }
 		prod := join_or(producers[name] or { []string{} }, '(${from})')
 		cons := join_or(consumers[name] or { []string{} }, '(${to})')
 		b << '| ${name} | ${unit} | ${source} | ${dbc_sig} | ${frame} | ${layout} | ${scaling} | ${path} | ${prod} | ${cons} |'

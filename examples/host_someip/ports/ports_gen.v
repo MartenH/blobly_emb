@@ -5,21 +5,21 @@ import sig
 
 pub struct BenchIn {
 pub mut:
-	// signal "LampCmd" — ch, transport triple, eth0 -> app
+	// signal "LampCmd" — eth0 -> app
 	lamp_cmd sig.LampCmd
-	// signal "LampCmdSafe" — ch, transport triple, eth0 -> app
+	// signal "LampCmdSafe" — eth0 -> app
 	lamp_cmd_safe sig.LampCmdSafe
 }
 pub struct BenchOut {
 pub mut:
-	// signal "BenchLoad" — ch, transport triple, app -> eth0
+	// signal "BenchLoad" — app -> eth0
 	bench_load sig.BenchLoad
-	// signal "BenchTicks" — ch, transport triple, app -> eth0
+	// signal "BenchTicks" — app -> eth0
 	bench_ticks sig.BenchTicks
-	// signal "EventVal" — ch, transport triple, app -> eth0
+	// signal "EventVal" — app -> eth0
 	event_val sig.EventVal
-	// signal "MixedVal" — ch, transport triple, app -> eth0
+	// signal "MixedVal" — app -> eth0
 	mixed_val sig.MixedVal
-	// signal "EchoVal" — ch, transport triple, app -> eth0
+	// signal "EchoVal" — app -> eth0
 	echo_val sig.EchoVal
 }

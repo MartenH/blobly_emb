@@ -19,7 +19,7 @@ pub mut:
 
 pub struct GovernorIn {
 pub mut:
-	// signal "Command" — ch, transport triple, can0 -> app
+	// signal "Command" — can0 -> app
 	command sig.Command
 	// signal "LoadCmd" — local cell in partition "app"
 	load_cmd sig.LoadCmd
@@ -37,7 +37,7 @@ pub mut:
 }
 pub struct LoadSlowOut {
 pub mut:
-	// signal "Workload" — ch, transport triple, app -> can0
+	// signal "Workload" — app -> can0
 	workload sig.Workload
 }
 
@@ -46,7 +46,7 @@ pub mut:
 }
 pub struct M4LoadOut {
 pub mut:
-	// signal "M4Count" — ch, transport triple, m4 -> can0
+	// signal "M4Count" — m4 -> can0
 	m4_count sig.M4Count
 }
 
@@ -55,6 +55,6 @@ pub mut:
 }
 pub struct M4ChurnOut {
 pub mut:
-	// signal "M4Stress" — ch, transport triple, m4 -> app
+	// signal "M4Stress" — m4 -> app
 	m4_stress sig.M4Stress
 }

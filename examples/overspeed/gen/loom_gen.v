@@ -15,6 +15,12 @@ import comm.fault
 import comm.diag
 import comm.uds
 
+// the boards' signal cells (boards/common/iocb.c), which the host compiles too
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
 struct Partition_sense_state {
 mut:
 	speed_filter app.SpeedFilter
@@ -25,7 +31,7 @@ mut:
 fn handler_sense_speed_filter_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_sense_state(ctx) }
 	mut inp := ports.SpeedFilterIn{}
-	osal.ioc_read(vehicle_speed_ch, &inp.vehicle_speed, u8(sizeof(inp.vehicle_speed)))
+	C.iocb_get(vehicle_speed_ch, &inp.vehicle_speed)
 	mut outp := ports.SpeedFilterOut{}
 	st.speed_filter.on_10ms(inp, mut outp)
 	st.cell_filtered_speed = outp.filtered_speed // local
@@ -37,7 +43,7 @@ fn handler_sense_overspeed_detector_on_10ms(ctx voidptr) {
 	inp.filtered_speed = st.cell_filtered_speed // local
 	mut outp := ports.OverspeedDetectorOut{}
 	st.overspeed_detector.on_10ms(inp, mut outp)
-	osal.ioc_publish(overspeed_ch, &outp.overspeed, u8(sizeof(outp.overspeed)))
+	C.iocb_pub(overspeed_ch, &outp.overspeed)
 }
 
 __global (
@@ -77,47 +83,47 @@ mut:
 fn handler_ctrl_engine_monitor_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_ctrl_state(ctx) }
 	mut inp := ports.EngineMonitorIn{}
-	osal.ioc_acquire(engine_speed_ch, &inp.engine_speed, u8(sizeof(inp.engine_speed)))
-	osal.ioc_acquire(ignition_on_ch, &inp.ignition_on, u8(sizeof(inp.ignition_on)))
+	C.iocb_get(engine_speed_ch, &inp.engine_speed)
+	C.iocb_get(ignition_on_ch, &inp.ignition_on)
 	mut outp := ports.EngineMonitorOut{}
 	st.engine_monitor.on_10ms(inp, mut outp)
 	st.cell_high_rev = outp.high_rev // local
 	fault_now := osal.now_us()
-	osal.ioc_acquire(fault_ctl_engine_monitor_ch, &st.fctl_engine_monitor, u8(sizeof(st.fctl_engine_monitor)))
+	C.iocb_get(fault_ctl_engine_monitor_ch, &st.fctl_engine_monitor) // the generations to apply (and held flags), from the bridge
 	st.fdeb_engine_monitor[0].apply(st.fctl_engine_monitor.gen[0], st.fctl_engine_monitor.held[0])
 	st.fdeb_engine_monitor[0].step(outp.fault.engine_over_rev, fault_now, inp.ignition_on.on)
 	st.frep_engine_monitor.r[0] = st.fdeb_engine_monitor[0].rep
 	st.fdeb_engine_monitor[1].apply(st.fctl_engine_monitor.gen[1], st.fctl_engine_monitor.held[1])
 	st.fdeb_engine_monitor[1].step(outp.fault.engine_idle_low, fault_now, true)
 	st.frep_engine_monitor.r[1] = st.fdeb_engine_monitor[1].rep
-	osal.ioc_publish(fault_rep_engine_monitor_ch, &st.frep_engine_monitor, u8(sizeof(st.frep_engine_monitor)))
+	C.iocb_pub(fault_rep_engine_monitor_ch, &st.frep_engine_monitor) // debounced state + counters, to the bridge
 }
 
 fn handler_ctrl_brake_monitor_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_ctrl_state(ctx) }
 	mut inp := ports.BrakeMonitorIn{}
-	osal.ioc_acquire(brake_pressure_ch, &inp.brake_pressure, u8(sizeof(inp.brake_pressure)))
+	C.iocb_get(brake_pressure_ch, &inp.brake_pressure)
 	mut outp := ports.BrakeMonitorOut{}
 	st.brake_monitor.on_10ms(inp, mut outp)
-	osal.ioc_publish(brake_rx_status_ch, &outp.brake_rx_status, u8(sizeof(outp.brake_rx_status)))
-	osal.ioc_publish(brake_lost_ch, &outp.brake_lost, u8(sizeof(outp.brake_lost)))
+	C.iocb_pub(brake_rx_status_ch, &outp.brake_rx_status)
+	C.iocb_pub(brake_lost_ch, &outp.brake_lost)
 }
 
 fn handler_ctrl_lamp_controller_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_ctrl_state(ctx) }
 	mut inp := ports.LampControllerIn{}
-	osal.ioc_acquire(overspeed_ch, &inp.overspeed, u8(sizeof(inp.overspeed)))
+	C.iocb_get(overspeed_ch, &inp.overspeed)
 	inp.high_rev = st.cell_high_rev // local
 	mut outp := ports.LampControllerOut{}
 	st.lamp_controller.on_10ms(inp, mut outp)
-	osal.ioc_publish(warn_lamp_ch, &outp.warn_lamp, u8(sizeof(outp.warn_lamp)))
-	osal.ioc_publish(secure_status_ch, &outp.secure_status, u8(sizeof(outp.secure_status)))
+	C.iocb_pub(warn_lamp_ch, &outp.warn_lamp)
+	C.iocb_pub(secure_status_ch, &outp.secure_status)
 }
 
 fn handler_ctrl_self_checker_on_50ms(ctx voidptr) {
 	mut st := unsafe { &Partition_ctrl_state(ctx) }
 	mut inp := ports.SelfCheckerIn{}
-	osal.ioc_acquire(routine_req_self_check_ch, &st.rtq_self_check, u8(sizeof(st.rtq_self_check))) // routine "SelfCheck": the request the bridge wrote
+	C.iocb_get(routine_req_self_check_ch, &st.rtq_self_check) // routine "SelfCheck": the request the bridge wrote
 	inp.self_check_request.op = st.rtf_self_check.take(&st.rtq_self_check)
 	if inp.self_check_request.op != .none {
 		for k in 0 .. 1 {
@@ -131,7 +137,7 @@ fn handler_ctrl_self_checker_on_50ms(ctx voidptr) {
 			st.rtf_self_check.res.data[k] = outp.self_check_result.record[k]
 		}
 	}
-	osal.ioc_publish(routine_res_self_check_ch, &st.rtf_self_check.res, u8(sizeof(st.rtf_self_check.res))) // routine "SelfCheck": to the bridge
+	C.iocb_pub(routine_res_self_check_ch, &st.rtf_self_check.res) // routine "SelfCheck": to the bridge
 }
 
 __global (
@@ -199,13 +205,13 @@ mut:
 
 fn diag_refresh_diag(mut srv uds.Server) {
 	mut v_1 := sig.VehicleSpeed{} // VehicleSpeed
-	if osal.ioc_read(vehicle_speed_ch, &v_1, u8(sizeof(v_1))) {
+	if C.iocb_get_ever(vehicle_speed_ch, &v_1) != 0 {
 		srv.dids[1].data[0] = u8(v_1.kph >> 8)
 		srv.dids[1].data[1] = u8(v_1.kph)
 		srv.dids[1].len = 2
 	}
 	mut v_6 := sig.WarnLamp{} // WarnLamp
-	v_6_have := osal.ioc_acquire(warn_lamp_ch, &v_6, u8(sizeof(v_6)))
+	v_6_have := C.iocb_get_ever(warn_lamp_ch, &v_6) != 0
 	srv.io_note(0, if v_6.on { i64(1) } else { i64(0) }, v_6_have)
 	v_6_pub := srv.io_published(0)
 	srv.dids[6].data[0] = if v_6_pub != 0 { u8(1) } else { u8(0) }
@@ -228,7 +234,7 @@ fn tx_can0_lamp_frame(mut st Bridge_can0_state, now u64) {
 	fr.data[2] = u8(0x00)
 	mut sat := u32(0) // values com.encode_raw saturated
 	mut v_warn_lamp := sig.WarnLamp{}
-	if osal.ioc_acquire(warn_lamp_ch, &v_warn_lamp, u8(sizeof(v_warn_lamp))) || st.conn_diag.server.io_on(0) { // 0x2F
+	if C.iocb_get_ever(warn_lamp_ch, &v_warn_lamp) != 0 || st.conn_diag.server.io_on(0) { // 0x2F
 		if st.conn_diag.server.io_on(0) {
 			v_warn_lamp.on = st.conn_diag.server.io_published(0) != 0
 		}
@@ -266,13 +272,13 @@ fn tx_can0_brake_report(mut st Bridge_can0_state, now u64) {
 	fr.data[2] = u8(0x00)
 	mut sat := u32(0) // values com.encode_raw saturated
 	mut v_brake_rx_status := sig.BrakeRxStatus{}
-	if osal.ioc_acquire(brake_rx_status_ch, &v_brake_rx_status, u8(sizeof(v_brake_rx_status))) {
+	if C.iocb_get_ever(brake_rx_status_ch, &v_brake_rx_status) != 0 {
 		if brake_report_brake_rx_status_set(mut fr.data, f64(v_brake_rx_status.code)) {
 			sat++
 		}
 	}
 	mut v_brake_lost := sig.BrakeLost{}
-	if osal.ioc_acquire(brake_lost_ch, &v_brake_lost, u8(sizeof(v_brake_lost))) {
+	if C.iocb_get_ever(brake_lost_ch, &v_brake_lost) != 0 {
 		if brake_report_brake_lost_set(mut fr.data, f64(v_brake_lost.count)) {
 			sat++
 		}
@@ -304,7 +310,7 @@ fn tx_can0_secure_frame(mut st Bridge_can0_state, now u64) {
 	fr.data[7] = u8(0x00)
 	mut sat := u32(0) // values com.encode_raw saturated
 	mut v_secure_status := sig.SecureStatus{}
-	if osal.ioc_acquire(secure_status_ch, &v_secure_status, u8(sizeof(v_secure_status))) {
+	if C.iocb_get_ever(secure_status_ch, &v_secure_status) != 0 {
 		if secure_frame_secure_status_set(mut fr.data, f64(v_secure_status.level)) {
 			sat++
 		}
@@ -322,7 +328,7 @@ fn tx_can0_secure_frame(mut st Bridge_can0_state, now u64) {
 fn io_can0_10ms(ctx voidptr) {
 	mut st := unsafe { &Bridge_can0_state(ctx) }
 	now := osal.now_us()
-	osal.ioc_acquire(routine_res_self_check_ch, &st.conn_diag.server.routines[0].res, u8(sizeof(st.conn_diag.server.routines[0].res))) // routine "SelfCheck": its FB's latest report, before the deadline is judged
+	C.iocb_get(routine_res_self_check_ch, &st.conn_diag.server.routines[0].res) // routine "SelfCheck": its FB's latest report, before the deadline is judged
 	st.conn_diag.housekeep(now)
 	if st.rxg.sample(st.conn_diag.server.rx_enabled(), true) { // silent: latch it, frame or not
 		st.rxm_brake_status.silenced()
@@ -352,15 +358,15 @@ fn io_can0_10ms(ctx voidptr) {
 		st.sdeb_4.step(if st.fsrc_brake_pressure == .ok { fault.TestResult.passed } else { fault.TestResult.not_tested }, now, st.rxg.live())
 		st.fmem.consume(4, st.sdeb_4.rep)
 	}
-	osal.ioc_acquire(fault_rep_engine_monitor_ch, &st.frep_engine_monitor, u8(sizeof(st.frep_engine_monitor)))
+	C.iocb_get(fault_rep_engine_monitor_ch, &st.frep_engine_monitor)
 	st.fmem.consume(0, st.frep_engine_monitor.r[0])
 	st.fctl_engine_monitor.gen[0] = st.fmem.control_gen(0)
 	st.fctl_engine_monitor.held[0] = st.fmem.control_held(0)
 	st.fmem.consume(1, st.frep_engine_monitor.r[1])
 	st.fctl_engine_monitor.gen[1] = st.fmem.control_gen(1)
 	st.fctl_engine_monitor.held[1] = st.fmem.control_held(1)
-	osal.ioc_publish(fault_ctl_engine_monitor_ch, &st.fctl_engine_monitor, u8(sizeof(st.fctl_engine_monitor)))
-	osal.ioc_publish(routine_req_self_check_ch, &st.conn_diag.server.routines[0].req, u8(sizeof(st.conn_diag.server.routines[0].req))) // routine "SelfCheck": the request the server wrote
+	C.iocb_pub(fault_ctl_engine_monitor_ch, &st.fctl_engine_monitor)
+	C.iocb_pub(routine_req_self_check_ch, &st.conn_diag.server.routines[0].req) // routine "SelfCheck": the request the server wrote
 	if st.fmem.capture_due() {
 		st.conn_diag.refresh_now()
 		st.fmem.capture(&st.conn_diag.server) // the snapshot: the DIDs as 0x22 reads them now
@@ -375,13 +381,13 @@ fn io_can0_10ms(ctx voidptr) {
 					v_vehicle_speed.kph = u16(powertrain_vehicle_speed_phys(rx.data))
 				}
 				v_vehicle_speed.status = rx_status_of(p_powertrain)
-				osal.ioc_write(vehicle_speed_ch, &v_vehicle_speed, u8(sizeof(v_vehicle_speed)))
+				C.iocb_pub(vehicle_speed_ch, &v_vehicle_speed)
 				mut v_engine_speed := sig.EngineSpeed{}
 				if p_powertrain == .ok {
 					v_engine_speed.rpm = u16(powertrain_engine_speed_phys(rx.data))
 				}
 				v_engine_speed.status = rx_status_of(p_powertrain)
-				osal.ioc_publish(engine_speed_ch, &v_engine_speed, u8(sizeof(v_engine_speed)))
+				C.iocb_pub(engine_speed_ch, &v_engine_speed)
 			}
 		}
 		if rx.id == ignition_id && rx.len == ignition_dlc && rx.ext == false {
@@ -391,7 +397,7 @@ fn io_can0_10ms(ctx voidptr) {
 				if p_ignition == .ok {
 					v_ignition_on.on = ignition_ignition_on_phys(rx.data) != 0.0
 				}
-				osal.ioc_publish(ignition_on_ch, &v_ignition_on, u8(sizeof(v_ignition_on)))
+				C.iocb_pub(ignition_on_ch, &v_ignition_on)
 				if v_ignition_on.on && !st.fcycle_on {
 					st.fmem.cycle_start()
 					st.fcycle_on = true
@@ -412,7 +418,7 @@ fn io_can0_10ms(ctx voidptr) {
 				}
 				v_brake_pressure.status = rx_status_of(p_brake_status)
 				v_brake_pressure.lost = u16(st.rxm_brake_status.lost())
-				osal.ioc_publish(brake_pressure_ch, &v_brake_pressure, u8(sizeof(v_brake_pressure)))
+				C.iocb_pub(brake_pressure_ch, &v_brake_pressure)
 				if st.rxg.receiving() { // asleep: published, not judged
 					st.fsrc_brake_pressure = v_brake_pressure.status
 					st.sdeb_2.apply(st.fmem.control_gen(2), st.fmem.control_held(2))
@@ -460,14 +466,14 @@ fn io_can0_10ms(ctx voidptr) {
 	if st.rxg.live() && st.rxm_powertrain.expire(now) {
 		mut v_vehicle_speed := sig.VehicleSpeed{}
 		v_vehicle_speed.status = .timeout
-		osal.ioc_write(vehicle_speed_ch, &v_vehicle_speed, u8(sizeof(v_vehicle_speed)))
+		C.iocb_pub(vehicle_speed_ch, &v_vehicle_speed)
 		mut v_engine_speed := sig.EngineSpeed{}
 		v_engine_speed.status = .timeout
-		osal.ioc_publish(engine_speed_ch, &v_engine_speed, u8(sizeof(v_engine_speed)))
+		C.iocb_pub(engine_speed_ch, &v_engine_speed)
 	}
 	if st.rxg.live() && st.rxm_ignition.expire(now) {
 		mut v_ignition_on := sig.IgnitionOn{}
-		osal.ioc_publish(ignition_on_ch, &v_ignition_on, u8(sizeof(v_ignition_on)))
+		C.iocb_pub(ignition_on_ch, &v_ignition_on)
 		if v_ignition_on.on && !st.fcycle_on {
 			st.fmem.cycle_start()
 			st.fcycle_on = true
@@ -481,7 +487,7 @@ fn io_can0_10ms(ctx voidptr) {
 		mut v_brake_pressure := sig.BrakePressure{}
 		v_brake_pressure.status = .timeout
 		v_brake_pressure.lost = u16(st.rxm_brake_status.lost())
-		osal.ioc_publish(brake_pressure_ch, &v_brake_pressure, u8(sizeof(v_brake_pressure)))
+		C.iocb_pub(brake_pressure_ch, &v_brake_pressure)
 		if st.rxg.receiving() { // asleep: published, not judged
 			st.fsrc_brake_pressure = v_brake_pressure.status
 			st.sdeb_2.apply(st.fmem.control_gen(2), st.fmem.control_held(2))
@@ -696,6 +702,19 @@ pub fn partition_can0(ch can.Channel) {
 }
 
 pub fn run(can0 can.Channel) {
+	C.iocb_cfg(vehicle_speed_ch, u16(sizeof(sig.VehicleSpeed)))
+	C.iocb_cfg(engine_speed_ch, u16(sizeof(sig.EngineSpeed)))
+	C.iocb_cfg(overspeed_ch, u16(sizeof(sig.Overspeed)))
+	C.iocb_cfg(warn_lamp_ch, u16(sizeof(sig.WarnLamp)))
+	C.iocb_cfg(ignition_on_ch, u16(sizeof(sig.IgnitionOn)))
+	C.iocb_cfg(brake_pressure_ch, u16(sizeof(sig.BrakePressure)))
+	C.iocb_cfg(brake_rx_status_ch, u16(sizeof(sig.BrakeRxStatus)))
+	C.iocb_cfg(brake_lost_ch, u16(sizeof(sig.BrakeLost)))
+	C.iocb_cfg(secure_status_ch, u16(sizeof(sig.SecureStatus)))
+	C.iocb_cfg(fault_rep_engine_monitor_ch, u16(sizeof(fault.Reports)))
+	C.iocb_cfg(fault_ctl_engine_monitor_ch, u16(sizeof(fault.Control)))
+	C.iocb_cfg(routine_req_self_check_ch, u16(sizeof(uds.RoutineRequest)))
+	C.iocb_cfg(routine_res_self_check_ch, u16(sizeof(uds.RoutineResult)))
 	t_can0 := spawn partition_can0(can0)
 	t_sense := spawn partition_sense(0, unsafe { nil })
 	t_ctrl := spawn partition_ctrl(1, unsafe { nil })

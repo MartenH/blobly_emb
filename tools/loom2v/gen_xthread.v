@@ -137,8 +137,9 @@ fn thread_cell_boot(m Model, doc toml.Doc, part string) []string {
 	return g
 }
 
-// iocb_decls: the byte-IOC pool's calls, for an image that uses it.
+// iocb_decls: the byte cells' calls, for an image that uses them and for a host node. i32 is C's int
+// on both: V's own is 64 bits on the host.
 fn iocb_decls() []string {
-	return ['fn C.iocb_cfg(int, u16)', 'fn C.iocb_pub(int, voidptr)', 'fn C.iocb_get(int, voidptr)',
-		'fn C.iocb_get_ever(int, voidptr) int']
+	return ['fn C.iocb_cfg(i32, u16)', 'fn C.iocb_pub(i32, voidptr)', 'fn C.iocb_get(i32, voidptr)',
+		'fn C.iocb_get_ever(i32, voidptr) i32']
 }

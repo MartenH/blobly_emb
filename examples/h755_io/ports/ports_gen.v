@@ -5,14 +5,14 @@ import sig
 
 pub struct ButtonLampIn {
 pub mut:
-	// signal "UserButton" — ch, transport triple, io -> app
+	// signal "UserButton" — io -> app
 	user_button sig.UserButton = sig.UserButton{ pressed: false }
 }
 pub struct ButtonLampOut {
 pub mut:
-	// signal "LedGreen" — ch, transport triple, app -> io
+	// signal "LedGreen" — app -> io
 	led_green sig.LedGreen
-	// signal "BtnPressed" — ch, transport triple, app -> can0
+	// signal "BtnPressed" — app -> can0
 	btn_pressed sig.BtnPressed
 }
 
@@ -21,6 +21,6 @@ pub mut:
 }
 pub struct HeartbeatOut {
 pub mut:
-	// signal "LedYellow" — ch, transport triple, app -> io
+	// signal "LedYellow" — app -> io
 	led_yellow sig.LedYellow
 }

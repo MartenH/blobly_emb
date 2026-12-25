@@ -65,7 +65,7 @@ pub struct SpeedMonitorIn {
 pub mut:
 	// signal "VehicleSpeed" — physical km/h
 	//   from: CAN can0 / DBC Powertrain.VehicleSpeed  frame 0x100  bits 16|12 (x0.1)
-	//   path: COM -> IOC(triple) -> app
+	//   path: COM -> IOC -> app
 	vehicle_speed sig.VehicleSpeed
 }
 pub struct SpeedMonitorOut {
@@ -80,10 +80,10 @@ pub mut:
 fn handler_app_speed_monitor_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
 	mut inp := ports.SpeedMonitorIn{}
-	osal.ioc_acquire(vehicle_speed_ch, &inp.vehicle_speed, u8(sizeof(inp.vehicle_speed)))
+	C.iocb_get(vehicle_speed_ch, &inp.vehicle_speed)
 	mut outp := ports.SpeedMonitorOut{}
 	st.speed_monitor.on_10ms(inp, mut outp)
-	osal.ioc_publish(warn_lamp_ch, &outp.warn_lamp, u8(sizeof(outp.warn_lamp)))
+	C.iocb_pub(warn_lamp_ch, &outp.warn_lamp)
 }
 ```
 
@@ -136,7 +136,7 @@ You follow it two ways, both **generated** (so always accurate):
 
    | Signal | Unit | Source | DBC signal | Frame | Layout | Scaling | Path | Consumers |
    |--------|------|--------|------------|-------|--------|---------|------|-----------|
-   | VehicleSpeed | km/h | CAN can0 | Powertrain.VehicleSpeed | 0x100 | 16\|12 | x0.1 | COM→IOC(triple)→app | SpeedMonitor |
+   | VehicleSpeed | km/h | CAN can0 | Powertrain.VehicleSpeed | 0x100 | 16\|12 | x0.1 | COM→IOC→app | SpeedMonitor |
    | WarnLamp | bool | app | LampFrame | 0x101 | 0\|1 | — | app→IOC→COM | (CAN tx) |
 
 ## Scaling & transformers — scaling at the boundary; other transforms FB code until declared
