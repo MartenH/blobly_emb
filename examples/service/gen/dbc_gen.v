@@ -31,119 +31,338 @@ pub fn job_frame_job_set(mut data [64]u8, phys f64) bool {
 	return saturated
 }
 
-// ===== Progress  id=0x110  dlc=8 =====
-pub const progress_id = u32(0x110)
-pub const progress_dlc = u8(8)
+// ===== CommandFrame  id=0x101  dlc=2 =====
+pub const command_frame_id = u32(0x101)
+pub const command_frame_dlc = u8(2)
 
-// JobsDone: 0|16 @1 (Intel) unsigned (1.0,0.0) ""
-pub fn progress_jobs_done_raw(data [64]u8) u64 {
+// Command: 0|16 @1 (Intel) unsigned (1.0,0.0) "steps"
+pub fn command_frame_command_raw(data [64]u8) u64 {
 	return u64((u32(data[0])) | (u32(data[1]) << 8))
 }
-pub fn progress_jobs_done_phys(data [64]u8) f64 {
-	raw := progress_jobs_done_raw(data)
+pub fn command_frame_command_phys(data [64]u8) f64 {
+	raw := command_frame_command_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
-pub fn progress_jobs_done_phys32(data [64]u8) f32 {
-	raw := u32(progress_jobs_done_raw(data))
+pub fn command_frame_command_phys32(data [64]u8) f32 {
+	raw := u32(command_frame_command_raw(data))
 	return f32(raw)
 }
-pub fn progress_jobs_done_set_raw(mut data [64]u8, raw u64) {
+pub fn command_frame_command_set_raw(mut data [64]u8, raw u64) {
 	data[0] = u8(raw)
 	data[1] = u8(raw >> 8)
 }
-pub fn progress_jobs_done_set(mut data [64]u8, phys f64) bool {
+pub fn command_frame_command_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
 	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
-	progress_jobs_done_set_raw(mut data, raw)
+	command_frame_command_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== OrderFrame  id=0x102  dlc=2 =====
+pub const order_frame_id = u32(0x102)
+pub const order_frame_dlc = u8(2)
+
+// Order: 0|16 @1 (Intel) unsigned (1.0,0.0) "blocks"
+pub fn order_frame_order_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
+}
+pub fn order_frame_order_phys(data [64]u8) f64 {
+	raw := order_frame_order_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn order_frame_order_phys32(data [64]u8) f32 {
+	raw := u32(order_frame_order_raw(data))
+	return f32(raw)
+}
+pub fn order_frame_order_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+}
+pub fn order_frame_order_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	order_frame_order_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== JobProgress  id=0x110  dlc=8 =====
+pub const job_progress_id = u32(0x110)
+pub const job_progress_dlc = u8(8)
+
+// JobsDone: 0|16 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn job_progress_jobs_done_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
+}
+pub fn job_progress_jobs_done_phys(data [64]u8) f64 {
+	raw := job_progress_jobs_done_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn job_progress_jobs_done_phys32(data [64]u8) f32 {
+	raw := u32(job_progress_jobs_done_raw(data))
+	return f32(raw)
+}
+pub fn job_progress_jobs_done_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+}
+pub fn job_progress_jobs_done_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	job_progress_jobs_done_set_raw(mut data, raw)
 	return saturated
 }
 
 // Digest: 16|16 @1 (Intel) unsigned (1.0,0.0) ""
-pub fn progress_digest_raw(data [64]u8) u64 {
+pub fn job_progress_digest_raw(data [64]u8) u64 {
 	return u64((u32(data[2])) | (u32(data[3]) << 8))
 }
-pub fn progress_digest_phys(data [64]u8) f64 {
-	raw := progress_digest_raw(data)
+pub fn job_progress_digest_phys(data [64]u8) f64 {
+	raw := job_progress_digest_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
-pub fn progress_digest_phys32(data [64]u8) f32 {
-	raw := u32(progress_digest_raw(data))
+pub fn job_progress_digest_phys32(data [64]u8) f32 {
+	raw := u32(job_progress_digest_raw(data))
 	return f32(raw)
 }
-pub fn progress_digest_set_raw(mut data [64]u8, raw u64) {
+pub fn job_progress_digest_set_raw(mut data [64]u8, raw u64) {
 	data[2] = u8(raw)
 	data[3] = u8(raw >> 8)
 }
-pub fn progress_digest_set(mut data [64]u8, phys f64) bool {
+pub fn job_progress_digest_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
 	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
-	progress_digest_set_raw(mut data, raw)
+	job_progress_digest_set_raw(mut data, raw)
 	return saturated
 }
 
 // IdleWakes: 32|8 @1 (Intel) unsigned (1.0,0.0) ""
-pub fn progress_idle_wakes_raw(data [64]u8) u64 {
+pub fn job_progress_idle_wakes_raw(data [64]u8) u64 {
 	return u64((u32(data[4])))
 }
-pub fn progress_idle_wakes_phys(data [64]u8) f64 {
-	raw := progress_idle_wakes_raw(data)
+pub fn job_progress_idle_wakes_phys(data [64]u8) f64 {
+	raw := job_progress_idle_wakes_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
-pub fn progress_idle_wakes_phys32(data [64]u8) f32 {
-	raw := u32(progress_idle_wakes_raw(data))
+pub fn job_progress_idle_wakes_phys32(data [64]u8) f32 {
+	raw := u32(job_progress_idle_wakes_raw(data))
 	return f32(raw)
 }
-pub fn progress_idle_wakes_set_raw(mut data [64]u8, raw u64) {
+pub fn job_progress_idle_wakes_set_raw(mut data [64]u8, raw u64) {
 	data[4] = u8(raw)
 }
-pub fn progress_idle_wakes_set(mut data [64]u8, phys f64) bool {
+pub fn job_progress_idle_wakes_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
 	raw, saturated := com.encode_raw(raw_x, 0.0, 255.0, u64(0), u64(255), u64(0), u64(0xff))
-	progress_idle_wakes_set_raw(mut data, raw)
+	job_progress_idle_wakes_set_raw(mut data, raw)
 	return saturated
 }
 
 // JobsLost: 40|8 @1 (Intel) unsigned (1.0,0.0) ""
-pub fn progress_jobs_lost_raw(data [64]u8) u64 {
+pub fn job_progress_jobs_lost_raw(data [64]u8) u64 {
 	return u64((u32(data[5])))
 }
-pub fn progress_jobs_lost_phys(data [64]u8) f64 {
-	raw := progress_jobs_lost_raw(data)
+pub fn job_progress_jobs_lost_phys(data [64]u8) f64 {
+	raw := job_progress_jobs_lost_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
-pub fn progress_jobs_lost_phys32(data [64]u8) f32 {
-	raw := u32(progress_jobs_lost_raw(data))
+pub fn job_progress_jobs_lost_phys32(data [64]u8) f32 {
+	raw := u32(job_progress_jobs_lost_raw(data))
 	return f32(raw)
 }
-pub fn progress_jobs_lost_set_raw(mut data [64]u8, raw u64) {
+pub fn job_progress_jobs_lost_set_raw(mut data [64]u8, raw u64) {
 	data[5] = u8(raw)
 }
-pub fn progress_jobs_lost_set(mut data [64]u8, phys f64) bool {
+pub fn job_progress_jobs_lost_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
 	raw, saturated := com.encode_raw(raw_x, 0.0, 255.0, u64(0), u64(255), u64(0), u64(0xff))
-	progress_jobs_lost_set_raw(mut data, raw)
+	job_progress_jobs_lost_set_raw(mut data, raw)
 	return saturated
 }
 
 // Beat: 48|16 @1 (Intel) unsigned (1.0,0.0) ""
-pub fn progress_beat_raw(data [64]u8) u64 {
+pub fn job_progress_beat_raw(data [64]u8) u64 {
 	return u64((u32(data[6])) | (u32(data[7]) << 8))
 }
-pub fn progress_beat_phys(data [64]u8) f64 {
-	raw := progress_beat_raw(data)
+pub fn job_progress_beat_phys(data [64]u8) f64 {
+	raw := job_progress_beat_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
-pub fn progress_beat_phys32(data [64]u8) f32 {
-	raw := u32(progress_beat_raw(data))
+pub fn job_progress_beat_phys32(data [64]u8) f32 {
+	raw := u32(job_progress_beat_raw(data))
 	return f32(raw)
 }
-pub fn progress_beat_set_raw(mut data [64]u8, raw u64) {
+pub fn job_progress_beat_set_raw(mut data [64]u8, raw u64) {
 	data[6] = u8(raw)
 	data[7] = u8(raw >> 8)
 }
-pub fn progress_beat_set(mut data [64]u8, phys f64) bool {
+pub fn job_progress_beat_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
 	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
-	progress_beat_set_raw(mut data, raw)
+	job_progress_beat_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== StepProgress  id=0x111  dlc=4 =====
+pub const step_progress_id = u32(0x111)
+pub const step_progress_dlc = u8(4)
+
+// StepsDone: 0|16 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn step_progress_steps_done_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
+}
+pub fn step_progress_steps_done_phys(data [64]u8) f64 {
+	raw := step_progress_steps_done_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn step_progress_steps_done_phys32(data [64]u8) f32 {
+	raw := u32(step_progress_steps_done_raw(data))
+	return f32(raw)
+}
+pub fn step_progress_steps_done_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+}
+pub fn step_progress_steps_done_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	step_progress_steps_done_set_raw(mut data, raw)
+	return saturated
+}
+
+// StepsLost: 16|8 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn step_progress_steps_lost_raw(data [64]u8) u64 {
+	return u64((u32(data[2])))
+}
+pub fn step_progress_steps_lost_phys(data [64]u8) f64 {
+	raw := step_progress_steps_lost_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn step_progress_steps_lost_phys32(data [64]u8) f32 {
+	raw := u32(step_progress_steps_lost_raw(data))
+	return f32(raw)
+}
+pub fn step_progress_steps_lost_set_raw(mut data [64]u8, raw u64) {
+	data[2] = u8(raw)
+}
+pub fn step_progress_steps_lost_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 255.0, u64(0), u64(255), u64(0), u64(0xff))
+	step_progress_steps_lost_set_raw(mut data, raw)
+	return saturated
+}
+
+// OutOfOrder: 24|8 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn step_progress_out_of_order_raw(data [64]u8) u64 {
+	return u64((u32(data[3])))
+}
+pub fn step_progress_out_of_order_phys(data [64]u8) f64 {
+	raw := step_progress_out_of_order_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn step_progress_out_of_order_phys32(data [64]u8) f32 {
+	raw := u32(step_progress_out_of_order_raw(data))
+	return f32(raw)
+}
+pub fn step_progress_out_of_order_set_raw(mut data [64]u8, raw u64) {
+	data[3] = u8(raw)
+}
+pub fn step_progress_out_of_order_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 255.0, u64(0), u64(255), u64(0), u64(0xff))
+	step_progress_out_of_order_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== BlockProgress  id=0x112  dlc=6 =====
+pub const block_progress_id = u32(0x112)
+pub const block_progress_dlc = u8(6)
+
+// BlocksSent: 0|16 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn block_progress_blocks_sent_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
+}
+pub fn block_progress_blocks_sent_phys(data [64]u8) f64 {
+	raw := block_progress_blocks_sent_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn block_progress_blocks_sent_phys32(data [64]u8) f32 {
+	raw := u32(block_progress_blocks_sent_raw(data))
+	return f32(raw)
+}
+pub fn block_progress_blocks_sent_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+}
+pub fn block_progress_blocks_sent_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	block_progress_blocks_sent_set_raw(mut data, raw)
+	return saturated
+}
+
+// BlocksGood: 16|16 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn block_progress_blocks_good_raw(data [64]u8) u64 {
+	return u64((u32(data[2])) | (u32(data[3]) << 8))
+}
+pub fn block_progress_blocks_good_phys(data [64]u8) f64 {
+	raw := block_progress_blocks_good_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn block_progress_blocks_good_phys32(data [64]u8) f32 {
+	raw := u32(block_progress_blocks_good_raw(data))
+	return f32(raw)
+}
+pub fn block_progress_blocks_good_set_raw(mut data [64]u8, raw u64) {
+	data[2] = u8(raw)
+	data[3] = u8(raw >> 8)
+}
+pub fn block_progress_blocks_good_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	block_progress_blocks_good_set_raw(mut data, raw)
+	return saturated
+}
+
+// BlocksBad: 32|8 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn block_progress_blocks_bad_raw(data [64]u8) u64 {
+	return u64((u32(data[4])))
+}
+pub fn block_progress_blocks_bad_phys(data [64]u8) f64 {
+	raw := block_progress_blocks_bad_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn block_progress_blocks_bad_phys32(data [64]u8) f32 {
+	raw := u32(block_progress_blocks_bad_raw(data))
+	return f32(raw)
+}
+pub fn block_progress_blocks_bad_set_raw(mut data [64]u8, raw u64) {
+	data[4] = u8(raw)
+}
+pub fn block_progress_blocks_bad_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 255.0, u64(0), u64(255), u64(0), u64(0xff))
+	block_progress_blocks_bad_set_raw(mut data, raw)
+	return saturated
+}
+
+// PoolEmpty: 40|8 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn block_progress_pool_empty_raw(data [64]u8) u64 {
+	return u64((u32(data[5])))
+}
+pub fn block_progress_pool_empty_phys(data [64]u8) f64 {
+	raw := block_progress_pool_empty_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn block_progress_pool_empty_phys32(data [64]u8) f32 {
+	raw := u32(block_progress_pool_empty_raw(data))
+	return f32(raw)
+}
+pub fn block_progress_pool_empty_set_raw(mut data [64]u8, raw u64) {
+	data[5] = u8(raw)
+}
+pub fn block_progress_pool_empty_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 255.0, u64(0), u64(255), u64(0), u64(0xff))
+	block_progress_pool_empty_set_raw(mut data, raw)
 	return saturated
 }

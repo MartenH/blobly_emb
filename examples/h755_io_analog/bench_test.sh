@@ -70,7 +70,7 @@ GCPU_A=$(printf '0x%08x' "$GCPU")
 # Comparing the word to g_adc_dma corroborates the io thread's read
 # path; it is NOT a deterministic proof (a stable input keeps the boot sample within
 # tolerance even if the periodic read broke), so the read-VALUE logic is additionally
-# covered by the host e2e (examples/io_adc).
+# covered by the host e2e (examples/io).
 FLAGB=$(( IOCSET + 2 )) # read as the word that holds it, the byte picked below
 SH=$(printf '0x%08x' $(( FLAGB & ~3 )))
 POTW=$(printf '0x%08x' $(( IOCWORD + 2*4 )))

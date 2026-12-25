@@ -516,8 +516,8 @@ fn emit_eth_bridge(m Model) []string {
 // partition to own it even though no [[signal]] mentions it.
 //
 // Without this a signal-less trace bus was dropped from the bridge set entirely, so it never
-// became a run() parameter and nothing owned the channel — which is how examples/trace_comm and
-// examples/trace_multicore ended up with a run() their own main.v could not call (#191). The
+// became a run() parameter and nothing owned the channel — which is how trace_comm and
+// trace_multicore (testdata/) ended up with a run() their own main.v could not call (#191). The
 // config still declared cmd/rsp/record ids; they simply went nowhere.
 // `trace_host` = the single-partition host runner is already the trace bus's owner, so that bus
 // needs no bridge; generating one anyway produced a partition nothing spawns.
@@ -600,8 +600,8 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 		}
 		// A bus with no signals of its own may still HOST PLATFORM MODULES: the comm thread is
 		// where trace/telemetry live (docs/com-modules.md), so a dedicated diagnostic bus needs
-		// a partition to own it. Skipping it silently is what broke examples/trace_comm and
-		// examples/trace_multicore (#191): the trace bus vanished from run(), taking the dump
+		// a partition to own it. Skipping it silently is what broke trace_comm and
+		// trace_multicore (testdata/, #191): the trace bus vanished from run(), taking the dump
 		// path with it, and the config still declared cmd/rsp/record ids that went nowhere.
 		if tctx.on() && bname == tctx.trace_bus {
 			// P3b: the dedicated trace bus is a run() PARAMETER (so main.v's call is unchanged

@@ -2,11 +2,47 @@
 module ports
 
 import sig
+import comm.bulk // the ends of the pools a service holds
+
+// StepEvents: the "Step" events one run of a handler sends, oldest first
+pub struct StepEvents {
+pub mut:
+	items   [32]sig.Step
+	len     u32 // how many of them are sent
+	refused u32 // sent past the 32 the queue holds: counted as lost
+}
+
+// send adds an event; false when this run has already sent as many as the queue holds
+pub fn (mut q StepEvents) send(e sig.Step) bool {
+	if q.len >= 32 {
+		q.refused++
+		return false
+	}
+	q.items[q.len] = e
+	q.len++
+	return true
+}
+
+pub struct DispatcherCommandIn {
+pub mut:
+	// signal "Command" — events, a queue of 16, can0 -> front
+	command sig.Command
+	command_lost u32 // events dropped just before this one (the queue was full)
+}
+pub struct DispatcherCommandOut {
+pub mut:
+	// signal "Step" — events, a queue of 32, front -> work
+	step StepEvents // send() each event
+}
 
 pub struct ReporterIn {
 pub mut:
-	// signal "DigestState" — work -> front
+	// signal "DigestState" — jobs -> front
 	digest_state sig.DigestState
+	// signal "PackState" — pack -> front
+	pack_state sig.PackState
+	// signal "CheckState" — check -> front
+	check_state sig.CheckState
 }
 pub struct ReporterOut {
 pub mut:
@@ -20,17 +56,80 @@ pub mut:
 	jobs_lost sig.JobsLost
 	// signal "Beat" — front -> can0
 	beat sig.Beat
+	// signal "BlocksSent" — front -> can0
+	blocks_sent sig.BlocksSent
+	// signal "BlocksGood" — front -> can0
+	blocks_good sig.BlocksGood
+	// signal "BlocksBad" — front -> can0
+	blocks_bad sig.BlocksBad
+	// signal "PoolEmpty" — front -> can0
+	pool_empty sig.PoolEmpty
+}
+
+pub struct WorkerStepIn {
+pub mut:
+	// signal "Step" — events, a queue of 32, front -> work
+	step sig.Step
+	step_lost u32 // events dropped just before this one (the queue was full)
+}
+pub struct WorkerStepOut {
+pub mut:
+}
+
+pub struct WorkerIn {
+pub mut:
+}
+pub struct WorkerOut {
+pub mut:
+	// signal "StepsDone" — work -> can0
+	steps_done sig.StepsDone
+	// signal "StepsLost" — work -> can0
+	steps_lost sig.StepsLost
+	// signal "OutOfOrder" — work -> can0
+	out_of_order sig.OutOfOrder
 }
 
 pub struct DigesterIn {
 pub mut:
-	// signal "Job" — events, a queue of 8, can0 -> work
+	// signal "Job" — events, a queue of 8, can0 -> jobs
 	job sig.Job
 	job_lost u32 // events dropped just before this one (the queue was full)
 	job_new bool // this run has an event of it; false: woken by something else, or by its timeout
 }
 pub struct DigesterOut {
 pub mut:
-	// signal "DigestState" — work -> front
+	// signal "DigestState" — jobs -> front
 	digest_state sig.DigestState
+}
+
+pub struct PackerIn {
+pub mut:
+	// signal "Order" — events, a queue of 8, can0 -> pack
+	order sig.Order
+	order_lost u32 // events dropped just before this one (the queue was full)
+	order_new bool // this run has an event of it; false: woken by something else, or by its timeout
+}
+pub struct PackerOut {
+pub mut:
+	// signal "PackState" — pack -> front
+	pack_state sig.PackState
+}
+pub struct PackerPools {
+pub mut:
+	// pool "log" — 4 buffers of 1024 bytes, -> log_check
+	log bulk.Tx
+}
+
+pub struct CheckerIn {
+pub mut:
+}
+pub struct CheckerOut {
+pub mut:
+	// signal "CheckState" — check -> front
+	check_state sig.CheckState
+}
+pub struct CheckerPools {
+pub mut:
+	// pool "log" — 4 buffers of 1024 bytes, <- log_pack
+	log bulk.Rx
 }

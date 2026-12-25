@@ -111,7 +111,7 @@ pub fn (mut fb Dispatcher) on_command_received(inp ports.DispatcherCommandIn, mu
   handler and several of these side by side, sharing its state.
 - A latest-value signal in its `writes` is published on every run, zero if you do not set it, as
   from any handler. Report totals from a periodic handler instead, as
-  [`examples/events`](../../examples/events/) does.
+  [`examples/service`](../../examples/service/)'s `Worker` does.
 
 The rules and the limits are in [../communication.md](../communication.md) ("Queued signals").
 

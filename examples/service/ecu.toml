@@ -1,10 +1,20 @@
-# service example: work that is longer than an FB's period (docs/service-threads.md).
+# service example: the three ways data runs code here, beyond an FB's period.
 #
-#   can0 --Job--> Digester (a service, core1) --DigestState--> Reporter (an FB, core0) --Progress--> can0
+#   can0 --Command--> Dispatcher (an FB, core0) --Step--> Worker (an FB, core1) --StepProgress--> can0
+#   can0 --Job------> Digester (a service, core1) --DigestState--> Reporter (an FB, core0) --JobProgress--> can0
+#   can0 --Order----> Packer (a service, core1) ==pool "log", 4 x 1024 B==> Checker (a service, core0)
+#                         \--PackState--> Reporter <--CheckState--/        Reporter --BlockProgress--> can0
 #
-# Each Job frame asks for a digest over a number of KiB, which can take many of Reporter's periods.
-# It runs in a service: application code on a thread of its own that waits for data. A Job wakes it at
-# once; with none, it runs every `wait_ms` all the same. Reporter keeps its 10 ms throughout.
+# 1. EVENTS (`queue = N`): every Command frame runs Dispatcher.on_command_received once, however close
+#    together they arrive, and every Step it sends runs Worker.on_step_received once, in order.
+#    Compare examples/minimal, whose signals carry their latest value: there, two frames inside one
+#    period are one update. docs/communication.md "Queued signals" has the rules.
+# 2. A SERVICE: application code on a thread of its own, for work longer than an FB's period. A Job
+#    asks for a digest over a number of KiB; it wakes Digester at once, and with no Job it runs every
+#    `wait_ms` all the same. Reporter keeps its 10 ms throughout (docs/service-threads.md).
+# 3. A POOL: data too large for a signal. An Order asks for a number of blocks. Packer fills one buffer
+#    after another; when all four are in use it returns, and is run again when Checker gives one back.
+#    What each has done crosses to Reporter in ordinary signals: an FB never sees a buffer.
 [import]
 dbc = "bus.dbc"
 
@@ -26,22 +36,111 @@ name    = "work"
 core    = 1
 trusted = false
   [[partition.thread]]
+  name     = "work_main"
+  priority = 10
+
+[[partition]]
+name    = "jobs"
+core    = 1
+trusted = false
+  [[partition.thread]]
   name     = "digest"
   priority = 20
+
+[[partition]]
+name    = "check"
+core    = 0
+trusted = false
+  [[partition.thread]]
+  name     = "log_check"
+  priority = 20
+
+[[partition]]
+name    = "pack"
+core    = 1
+trusted = false
+  [[partition.thread]]
+  name     = "log_pack"
+  priority = 21
+
+# ---- 1. events ----
+
+# an event from the bus: each frame is one, up to 16 waiting
+[[signal]]
+name   = "Command"
+fields = { steps = "u16" }
+from   = "can0"
+to     = "front"
+queue  = 16
+
+# an event from an FB, to another partition (another core)
+[[signal]]
+name   = "Step"
+fields = { command = "u16", number = "u16" }
+from   = "front"
+to     = "work"
+queue  = 32
+
+# latest values: what the worker has done, on the bus every 20 ms
+[[signal]]
+name   = "StepsDone"
+fields = { count = "u16" }
+from   = "work"
+to     = "can0"
+
+[[signal]]
+name   = "StepsLost"
+fields = { count = "u8" }
+from   = "work"
+to     = "can0"
+
+[[signal]]
+name   = "OutOfOrder"
+fields = { count = "u8" }
+from   = "work"
+to     = "can0"
+
+[[frame]]
+name = "StepProgress"
+bus  = "can0"
+tx   = { mode = "cyclic", cycle_ms = 20 }
+
+[[fb]]
+name   = "Dispatcher"
+thread = "front_main"
+  [[fb.handler]]
+  name   = "on_command_received"
+  on     = "Command"
+  reads  = ["Command"]
+  writes = ["Step"]
+
+[[fb]]
+name   = "Worker"
+thread = "work_main"
+  [[fb.handler]]
+  name   = "on_step_received"
+  on     = "Step"
+  reads  = ["Step"]
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  writes    = ["StepsDone", "StepsLost", "OutOfOrder"]
+
+# ---- 2. a service ----
 
 # each frame is one job, up to 8 waiting
 [[signal]]
 name   = "Job"
 fields = { kib = "u16" }
 from   = "can0"
-to     = "work"
+to     = "jobs"
 queue  = 8
 
 # what the service has done: a latest value, like any signal
 [[signal]]
 name   = "DigestState"
 fields = { jobs = "u16", digest = "u16", idle = "u8", lost = "u8" }
-from   = "work"
+from   = "jobs"
 to     = "front"
 
 [[signal]]
@@ -75,7 +174,7 @@ from   = "front"
 to     = "can0"
 
 [[frame]]
-name = "Progress"
+name = "JobProgress"
 bus  = "can0"
 tx   = { mode = "cyclic", cycle_ms = 10 }
 
@@ -86,11 +185,85 @@ wait_ms = 500
 reads   = ["Job"]
 writes  = ["DigestState"]
 
+# ---- 3. a pool between two services ----
+
+# each frame orders a number of blocks, up to 8 orders waiting
+[[signal]]
+name   = "Order"
+fields = { blocks = "u16" }
+from   = "can0"
+to     = "pack"
+queue  = 8
+
+[[signal]]
+name   = "PackState"
+fields = { sent = "u16", refused = "u16" }
+from   = "pack"
+to     = "front"
+
+[[signal]]
+name   = "CheckState"
+fields = { good = "u16", bad = "u16" }
+from   = "check"
+to     = "front"
+
+[[signal]]
+name   = "BlocksSent"
+fields = { count = "u16" }
+from   = "front"
+to     = "can0"
+
+[[signal]]
+name   = "BlocksGood"
+fields = { count = "u16" }
+from   = "front"
+to     = "can0"
+
+[[signal]]
+name   = "BlocksBad"
+fields = { count = "u8" }
+from   = "front"
+to     = "can0"
+
+[[signal]]
+name   = "PoolEmpty"
+fields = { count = "u8" }
+from   = "front"
+to     = "can0"
+
+[[frame]]
+name = "BlockProgress"
+bus  = "can0"
+tx   = { mode = "cyclic", cycle_ms = 10 }
+
+# the pool: an end that names a service's thread is that service's `io.log`
+[[bulk]]
+name     = "log"
+producer = "log_pack"
+consumer = "log_check"
+bufsz    = 1024
+nbuf     = 4
+
+[[service]]
+name    = "Packer"
+thread  = "log_pack"
+wait_ms = 5000
+reads   = ["Order"]
+writes  = ["PackState"]
+
+[[service]]
+name    = "Checker"
+thread  = "log_check"
+wait_ms = 5000
+writes  = ["CheckState"]
+
+# ---- what the services have done, from an FB with a period ----
+
 [[fb]]
 name   = "Reporter"
 thread = "front_main"
   [[fb.handler]]
   name      = "on_10ms"
   period_ms = 10
-  reads     = ["DigestState"]
-  writes    = ["JobsDone", "Digest", "IdleWakes", "JobsLost", "Beat"]
+  reads     = ["DigestState", "PackState", "CheckState"]
+  writes    = ["JobsDone", "Digest", "IdleWakes", "JobsLost", "Beat", "BlocksSent", "BlocksGood", "BlocksBad", "PoolEmpty"]
