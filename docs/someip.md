@@ -432,10 +432,13 @@ directions in one service.
   buffer is a multiple of 32 bytes, so one that holds the largest event is 1,408; `publish` refuses more
   than 1,400 of it, and `size()` says so.
 - **Sending** keeps the order and skips none: up to 4 blocks of a pool go out per pass of the Ethernet
-  thread, a pass being about a millisecond. A block that the network does not take is kept and tried
-  again, so with the cable out the pool fills, `loan` answers false, and the service decides what to
-  leave out. When the network is back, the waiting blocks go first. The service is run again when a
-  buffer comes back. UDP itself promises nothing: a block lost on the way is lost.
+  thread, a pass being about a millisecond. A block that the network stack refuses (the link is down) is kept
+  and tried again, so with the cable out the pool fills, `loan` answers false, and the service decides
+  what to leave out. When the link is back, the waiting blocks go first. The service is run again when a
+  buffer comes back. A block the stack has accepted can still be lost, and nothing tells the service:
+  on the way, as with any UDP, but also in the second it takes a board to notice a pulled cable, and
+  before the peer has answered the first address request (ARP). Put a counter in the block where the
+  receiver must notice.
 - **Receiving** never waits: an event that finds no free buffer, or is longer than a block may be, is
   refused whole and counted with the other drops (`g_eth_rx_drops`). Size `nbuf` for the blocks that
   arrive before the service has run. The source filter and the group rules are as for any event.

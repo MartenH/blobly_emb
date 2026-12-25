@@ -37,8 +37,8 @@ fn eth_pool_attach_lines(m Model) []string {
 	return g
 }
 
-// eth_pool_send_fn sends the published blocks in their order, each as one event. One that the socket did
-// not take is held and tried again on the next pass, so none is skipped; meanwhile the pool fills, which
+// eth_pool_send_fn sends the published blocks in their order, each as one event. One that the socket
+// refused is held and tried again on the next pass, so none is skipped; meanwhile the pool fills, which
 // its service sees as a refused loan.
 fn eth_pool_send_fn(side EthSide, fr EthFrame) []string {
 	fb := snake(fr.name)

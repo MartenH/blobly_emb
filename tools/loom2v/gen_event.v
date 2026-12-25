@@ -583,7 +583,7 @@ fn eth_receive_lines(m Model, side EthSide, rx_frames []EthFrame) []string {
 		g << '\t\t\t${kw} rh.method == ${fb}_event_id {'
 		if fr.pool.name != '' {
 			g << eth_src_check(m, fr, drop)
-			g << '\t\t\t\teth_take_${fb}(unsafe { &g_eth_rx[rx_at + someip.header_len] }, u32(rx_n - someip.header_len))'
+			g << '\t\t\t\teth_take_${fb}(unsafe { &g_eth_rx[0] + rx_at + someip.header_len }, u32(rx_n - someip.header_len)) // an empty one may end the buffer'
 			continue
 		}
 		g << '\t\t\t\tif rx_n - someip.header_len != ${fb}_len {'

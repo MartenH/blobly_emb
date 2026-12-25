@@ -679,6 +679,14 @@ fn test_blocks_go_through_the_pools_unchanged() {
 	c.write_to(app_addr, block_datagram([u8(0xA5), 60]))!
 	many := blocks_back(mut c, 60, 5 * time.second)
 	assert many == [][]u8{len: 60, init: [u8(index)]}, 'blocks asked for: ${many}'
+	// an empty block that ends a datagram of the longest length: its payload begins past the buffer
+	mut full := block_datagram([]u8{len: someip.max_event, init: u8(3)})
+	full << block_datagram([]u8{len: someip.max_datagram - full.len - 2 * someip.header_len, init: u8(4)})
+	full << block_datagram([]u8{})
+	assert full.len == someip.max_datagram
+	c.write_to(app_addr, full)!
+	packed := blocks_back(mut c, 3, 2 * time.second)
+	assert packed.map(it.len) == [someip.max_event, 24, 0], 'three blocks in one datagram: ${packed.map(it.len)}'
 	// a payload past an event's limit is refused, although the buffer would hold it
 	long := []u8{len: someip.max_event + 1}
 	c.write_to(app_addr, block_datagram(long))!
