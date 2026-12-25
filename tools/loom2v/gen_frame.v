@@ -108,7 +108,8 @@ fn rx_groups_of(sig_names []string, sig_of map[string]SigInfo, p PartMap, fbs []
 		for r in readers {
 			out << rx_split(all.filter(it in reads_of[r]), sig_of, r, false)
 		}
-		if target.threadx {
+		// a frame of a bus the satellite drives is decoded there: nothing of it goes down
+		if target.threadx && (sig_of[all[0]] or { SigInfo{} }).bus !in p.bus_part {
 			out << rx_split(all.filter(it in sat && it !in by_hand), sig_of, 'satellite', true)
 		}
 	}
@@ -173,12 +174,29 @@ fn rx_group_of(m Model, sname string, reader string, down bool) ?RxGroup {
 	return none
 }
 
+// rx_group_read: the group FB `fb` takes signal `sname` from. In a satellite's image (`image`) that is
+// one the owner handed down, or one of a bus its own comm thread receives.
+fn rx_group_read(m Model, sname string, fb string, image string) ?RxGroup {
+	if image != '' {
+		if g := rx_group_of(m, sname, '', true) {
+			return g
+		}
+		if m.view == '' {
+			return none
+		}
+	}
+	return rx_group_of(m, sname, rx_reader(m, fb), false)
+}
+
 // lane_sig: the signal, or the group of received signals, called `name`.
 fn (m Model) lane_sig(name string) SigInfo {
 	for g in m.rx_groups {
 		if g.name == name {
 			return g.si
 		}
+	}
+	if name == sat_gate_name {
+		return sat_gate_sig()
 	}
 	return m.sig_of[name] or { SigInfo{} }
 }
@@ -194,7 +212,7 @@ fn rx_read_alone(m Model, sname string) bool {
 	if !m.rx_groups.any(!it.down && sname in it.sigs) {
 		return (m.fb_reads_owner[sname] or { 0 }) > 0
 	}
-	return m.fbs.any(sname in it.reads && !(m.part.external[it.part] or { false })
+	return m.fbs.any(sname in it.reads && m.part_here(it.part)
 		&& rx_group_of(m, sname, rx_reader(m, it.name), false) == none)
 }
 

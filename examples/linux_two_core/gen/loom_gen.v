@@ -77,7 +77,7 @@ fn handler_app_overspeed_on_10ms(_ voidptr) {
 	inp.speed.kph = u32(speed_a)
 	p.outp = ports.OverspeedOut{}
 	mut outp := &p.outp
-	loom.app_call(app_app_overspeed_on_10ms)
+	loom.app_call_trusted(app_app_overspeed_on_10ms)
 	C.ioc_pub(1, u32(outp.warning.on), u32(0))
 }
 
@@ -96,7 +96,7 @@ fn handler_app_start_counter_on_100ms(ctx voidptr) {
 	inp.start_count = st.cell_start_count // local
 	p.outp = ports.StartCounterOut{}
 	mut outp := &p.outp
-	loom.app_call(app_app_start_counter_on_100ms)
+	loom.app_call_trusted(app_app_start_counter_on_100ms)
 	st.cell_start_count = outp.start_count // local
 	C.ioc_pub(3, u32(outp.start_count.n), u32(0)) // persist staging
 	C.ioc_pub(2, u32(outp.starts.n), u32(0))
@@ -122,7 +122,7 @@ fn handler_app_ping_on_1ms(_ voidptr) {
 	}
 	p.outp = ports.PingOut{}
 	mut outp := &p.outp
-	loom.app_call(app_app_ping_on_1ms)
+	loom.app_call_trusted(app_app_ping_on_1ms)
 	xdown_pub_down(outp.down)
 }
 

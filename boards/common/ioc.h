@@ -76,7 +76,7 @@ typedef struct {
  *
  * Where it has none (MCU_RMW_MASKED), the load and the store run with interrupts masked (PRIMASK
  * saved and restored, so it nests inside a masked region), between DMBs, in privileged code (CPSID
- * does nothing unprivileged; every ThreadX thread here is privileged). That never repeats, and
+ * does nothing unprivileged; only the platform touches a cell, and it is privileged). That never repeats, and
  * delays an interrupt by those few instructions.
  *
  * tools/xioc's ioc_test runs the host's between two threads; scripts/check_exclusives_test.sh

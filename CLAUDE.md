@@ -36,7 +36,11 @@ loom/   the Loom: scheduler (the de-AUTOSAR'd "RTE"), and app_call, the one way 
         FB's handler: the FBs' state and ports are the thread's application memory `g_appmem_<thread>`
         (tools/loom2v/gen_app.v), placed by the generated gen/app_mem.ld that every board linker script
         includes — an image with no FB links with `-L$(REPO)/boards/common/no_app` in place of `-Lgen`
-        (docs/memory-protection.md "Application memory")
+        (docs/memory-protection.md "Application memory"). On a ThreadX board app_call runs the handler
+        without privileges, on a stack in that memory (`stack` of a `[[partition.thread]]`):
+        boards/common/app_call.c, whose one system call is the way back; `app_call_trusted` is a plain call,
+        for a partition with `trusted = true` (gen_app.v `app_trusted`: bare metal and the H755's CM4 must
+        say it, every real board's node does until the bench has run it, zone_a does not) and for a service
 comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         `_set` of the DBC codec, emitted by tools/candb encode_lines, saturated to the DBC range and
         counted, a `tx_saturations` DID reads it (#306); the host bridge and the ThreadX comm thread
@@ -95,7 +99,8 @@ osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP); txport
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
         and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
         directory, its generated C first compared with the board's, then crashed on purpose
-        (sim_crash_test.py) (docs/simulated-board.md; needs qemu-system-arm; CI's cross job runs it). A
+        (sim_crash_test.py, with misdeeds.c in a handler's place for what application code may not do;
+        `scripts/app_threads_check.sh` runs two threads of handlers there) (docs/simulated-board.md; needs qemu-system-arm; CI's cross job runs it). A
         sixth, linux, is the PC itself with real
         cores: each a pinned process on osal/txport_linux, started by chip.c; its node is
         examples/linux_two_core with linux_two_core_sat, checked by `make test` there (32-bit: needs
@@ -112,9 +117,10 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         `mpu_map.h` (held against its linker scripts by tools/mpumap) and `MCU_MPU_REGIONS`: no write to
         code, no execution from RAM, nothing at address 0, and a 128-byte guard under the main stack and
         the running thread's, which tx_switch.c moves at every switch — so a thread's stack is declared
-        256 bytes larger than it needs, `stack_global` in tools/loom2v and `MPU_GUARD_ROOM` in C. All code
-        is privileged still: docs/memory-protection.md. `-DTRACE_SWITCHES` is what makes an image record
-        its thread switches)
+        256 bytes larger than it needs, `stack_global` in tools/loom2v and `MPU_GUARD_ROOM` in C — and the
+        next thread's application memory with it; tx_user.h, the kernel's configuration in every image,
+        turns that hook on and keeps a word for it in each thread. docs/memory-protection.md.
+        `-DTRACE_SWITCHES` is what makes an image record its thread switches)
 ecu/    the ECU lifecycle: modes (`decide`, the one rule), init order, and across cores the ECU
         manager's `Coordinator`, each core's `Participant` and the link between them (link.v:
         lanes, MemLink) — on the H755 its cells are in SRAM4 (docs/xcore.md "The lifecycle");
@@ -347,7 +353,12 @@ satellite image like `domain_m4` has no `gen` target because its OWNER's generat
 **`scripts/lint_vinit.sh`**, which the example Makefiles invoke and which can only run on the
 freestanding path: V compiles a `__global`'s field defaults into `_vinit()`, a bare-metal image
 never calls it, and those fields then read 0 on target — four bench casualties before that
-script existed, and nothing in CI ran it until now.
+script existed, and nothing in CI ran it until now. It reads `_vinit` as V3 writes it and refuses a file
+without one: written for V1's form, it had passed every image unread since the move to V3, and its test
+now runs the V at hand.
+And every ThreadX image's link ends in **`scripts/check_app_reach.sh`**: it follows the calls from each
+handler that runs without privileges and refuses an address of RAM outside its thread's memory, a `const`
+that V keeps in RAM (a string, an enum's value, anything computed) in `app/` or a module it calls among them.
 And each build log goes through **`scripts/check_implicit_wide.sh`**: a C function the V code
 declares returning u64/i64/f32/f64 that gcc saw with no prototype is truncated to `int`, which is
 how `board_now_us()` made every target's `now` go negative 35.8 minutes after boot (the fix is the
@@ -382,6 +393,16 @@ it moved a buffer of a shared pool, `$(BOARD_DOORBELL)`, one file per board, els
 `boards/common/doorbell_none.c` (docs/xcore.md "The doorbell") — each picked by the symbols the
 generated code declares — so a satellite Makefile lists `$(LOOM_GLUE_SRCS)` too and remakes
 `gen/loom_build.mk` from the owner's gen (docs/multi-image.md "Owner → satellite signals").
+A CAN bus whose `core` is a generated satellite's is driven THERE (REQ-PLACE-012, `tools/loom2v/gen_satcomm.v`,
+docs/multi-image.md "A bus on the second core"), on a board whose board.mk says `BOARD_SAT_CAN = 1`
+(the S32K358's): the satellite image gets a comm thread from the owner's own rx / tx templates, built
+on a VIEW of the node (`sat_view`, `m.view`; the owner's is `''`), and its codec from
+`tools/dbccodec`, which dbc2cfg emits through too. Each core decodes the frames its FBs read; a frame
+for the other core crosses whole in an `xevq` ring, a comm thread at each end, so every E2E, SecOC,
+DID and counter is the owner's; 0x28 and NM reach it in one word (`sat_bus_gate`), and such a node
+serves 0x28 for all networks only (`Server.all_networks`). Diagnostics, NM, telemetry, trace, shell
+and routes stay on the owner's buses, refused by name elsewhere. No committed example has one until
+XRDC is on; `glue_link_check.sh` builds the S32K358's two images with one.
 The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`;
 the boot identity rides the clocks-ready release, `xcore_clk_release(id)` in `xcore.h`):
 an owner of a generated satellite runs `ecu.Coordinator` on its comm thread (else its first FB

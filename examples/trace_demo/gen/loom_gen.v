@@ -61,7 +61,7 @@ fn handler_app_fast_work_on_5ms(_ voidptr) {
 	mut p := unsafe { &g_appmem_app.ports.fast_work_on_5ms }
 	p.inp = ports.FastWorkIn{}
 	p.outp = ports.FastWorkOut{}
-	loom.app_call(app_app_fast_work_on_5ms)
+	loom.app_call_trusted(app_app_fast_work_on_5ms)
 }
 
 fn app_app_med_work_on_10ms() {
@@ -75,7 +75,7 @@ fn handler_app_med_work_on_10ms(_ voidptr) {
 	mut p := unsafe { &g_appmem_app.ports.med_work_on_10ms }
 	p.inp = ports.MedWorkIn{}
 	p.outp = ports.MedWorkOut{}
-	loom.app_call(app_app_med_work_on_10ms)
+	loom.app_call_trusted(app_app_med_work_on_10ms)
 }
 
 fn app_app_slow_work_on_20ms() {
@@ -89,7 +89,7 @@ fn handler_app_slow_work_on_20ms(_ voidptr) {
 	mut p := unsafe { &g_appmem_app.ports.slow_work_on_20ms }
 	p.inp = ports.SlowWorkIn{}
 	p.outp = ports.SlowWorkOut{}
-	loom.app_call(app_app_slow_work_on_20ms)
+	loom.app_call_trusted(app_app_slow_work_on_20ms)
 }
 
 __global (

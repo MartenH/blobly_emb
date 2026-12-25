@@ -196,6 +196,11 @@ int xcore_oq_pending(uint32_t ring, uint32_t end) {
 	return ow_gate_open() && xevq_pending(XEVQ_AT(XCORE_OW_CH_ADDR, ring), XEVQ_AT(XCORE_XW_ADDR, end));
 }
 
+/* whether this core passes on at once what the owner queues from here on (xcore_oq_room's answer) */
+void xcore_oq_taking(uint32_t ring, uint32_t end, int on) {
+	xevq_taking(XEVQ_AT(XCORE_OW_CH_ADDR, ring), XEVQ_AT(XCORE_XW_ADDR, end), on && ow_gate_open());
+}
+
 int xcore_oq_pop(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, void *item, uint32_t *lost) {
 	return ow_gate_open() && xevq_pop(XEVQ_AT(XCORE_OW_CH_ADDR, ring), XEVQ_AT(XCORE_XW_ADDR, end), cap, size, item, lost);
 }

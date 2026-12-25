@@ -29,8 +29,10 @@ fn app_side(glue string) []string {
 			if l.contains('(p.inp, ') || l.contains('(inp, ') {
 				wrong << 'called past the gate: ${l.trim_space()}'
 			}
-			if l.contains('loom.app_call(') {
-				gated[l.all_after('loom.app_call(').all_before(')')]++
+			for gate in ['loom.app_call(', 'loom.app_call_trusted('] {
+				if l.contains(gate) {
+					gated[l.all_after(gate).all_before(')')]++
+				}
 			}
 			continue
 		}
@@ -70,13 +72,17 @@ fn test_the_check_sees_what_it_is_for() {
 // @verifies REQ-MPU-008
 fn test_every_committed_node_reaches_its_fbs_through_the_gate() {
 	mut seen := 0
-	for ex in os.ls(os.join_path(am_root, 'examples')) or { panic(err) } {
-		glue := os.read_file(os.join_path(am_root, 'examples', ex, 'gen', 'loom_gen.v')) or { continue }
-		assert glue.contains('loom.app_call('), ex
-		assert app_side(glue) == [], ex
-		seen++
+	for f in os.walk_ext(os.join_path(am_root, 'examples'), '.v') {
+		if !f.ends_with('/gen/loom_gen.v') {
+			continue
+		}
+		glue := os.read_file(f) or { panic(err) }
+		assert app_side(glue) == [], f
+		if glue.contains('loom.app_call') { // a gateway has no FB
+			seen++
+		}
 	}
-	assert seen >= 10
+	assert seen >= 10 // a system's nodes are generated in the tree, not committed: seen once they are
 }
 
 struct AmGen {
@@ -87,13 +93,28 @@ struct AmGen {
 }
 
 fn am_generate(name string, extra string) AmGen {
+	return am_generate_with(name, extra, '', '')
+}
+
+// am_generate_with: with `was` in its ecu.toml replaced
+fn am_generate_with(name string, extra string, was string, now string) AmGen {
+	r, g := am_run(name, extra, was, now)
+	assert r.exit_code == 0, r.output
+	return g
+}
+
+fn am_run(name string, extra string, was string, now string) (os.Result, AmGen) {
 	tmp := os.join_path(os.temp_dir(), 'app_memory_${name}_${os.getpid()}')
 	defer {
 		os.rmdir_all(tmp) or {}
 	}
 	os.mkdir_all(os.join_path(tmp, 'n')) or { panic(err) }
 	ecu := os.join_path(tmp, 'n', 'ecu.toml')
-	src := os.read_file(os.join_path(am_node, 'ecu.toml')) or { panic(err) }
+	mut src := os.read_file(os.join_path(am_node, 'ecu.toml')) or { panic(err) }
+	if was != '' {
+		assert src.contains(was), was
+		src = src.replace(was, now)
+	}
 	os.write_file(ecu, src + extra) or { panic(err) }
 	dbc := os.join_path(tmp, 'bus.dbc')
 	os.cp(os.join_path(am_node, 'bus.dbc'), dbc) or { panic(err) }
@@ -101,11 +122,10 @@ fn am_generate(name string, extra string) AmGen {
 	r := os.exec([sysmodel.tool_binary('loom2v') or { panic(err) }, ecu, dbc,
 		os.join_path(tmp, 'sig.v'), os.join_path(tmp, 'ports.v'), os.join_path(tmp, 'gen', 'loom_gen.v'),
 		os.join_path(tmp, 'manifest.csv')])
-	assert r.exit_code == 0, r.output
 	rd := fn [tmp] (f string) string {
 		return os.read_file(os.join_path(tmp, f)) or { '' }
 	}
-	return AmGen{rd('gen/loom_gen.v'), rd('gen/app_mem.ld'), rd('sat/gen/loom_gen.v'), rd('sat/gen/app_mem.ld')}
+	return r, AmGen{rd('gen/loom_gen.v'), rd('gen/app_mem.ld'), rd('sat/gen/loom_gen.v'), rd('sat/gen/app_mem.ld')}
 }
 
 // two FBs more, one with two handlers, and a signal between their threads
@@ -205,6 +225,74 @@ fn test_a_run_starts_with_clean_ports() {
 	}
 }
 
+// Handlers without privileges run on a stack at the low end of their thread's area, which the thread makes
+// known before its first FB. A trusted partition's have neither, and are called as the PC's are.
+// @verifies REQ-MPU-012
+fn test_a_thread_runs_its_handlers_without_privileges() {
+	g := am_generate('shut', am_more)
+	for thr in ['load_fast', 'load_mid', 'ctrl_slow'] {
+		body := g.glue.all_after('struct App_${thr} {\nmut:\n').all_before('\n}')
+		assert body.starts_with('\tstack [128]u64 '), body
+		entry := g.glue.all_after('fn run_${thr}(').all_before('\n}\n')
+		bind := '\tC.app_bind(&g_apparea_${thr}, &g_appmem_${thr}, u32(sizeof(App_${thr})), 1024)'
+		assert entry.contains(bind), entry
+		assert !entry.all_before(bind).contains('g_appmem_') && entry.all_after(bind).contains('sched.'), entry
+		assert g.ld.contains('.app_${thr} ALIGN(. + 128, MAX(')
+	}
+	assert g.glue.contains('loom.app_call(app_') && !g.glue.contains('app_call_trusted')
+	t := am_generate_with('trusted', am_more, 'trusted = false', 'trusted = true')
+	assert t.glue.contains('loom.app_call_trusted(app_') && !t.glue.contains('loom.app_call(')
+	assert !t.glue.contains('app_bind') && !t.glue.contains('g_apparea_') && !t.glue.contains('\tstack [')
+	assert !t.ld.contains('. + 128')
+}
+
+// A stack is as large as the thread states, or 1024 bytes and room for its largest inputs.
+fn test_an_application_stack_is_sized() {
+	thr := '  name     = "load_fast"\n'
+	g := am_generate_with('sized', '', thr, thr + '  stack = 2048\n')
+	assert g.glue.contains('\tstack [256]u64 ') && g.glue.contains('u32(sizeof(App_load_fast)), 2048)')
+	mut large := ''
+	names := []string{len: 8, init: 'L${index}'}
+	for n in names {
+		large += '[[signal]]\nname = "${n}"\nfields = { a = "f64", b = "f64", c = "f64", d = "f64", e = "f64", f = "f64", g = "f64", h = "f64" }\n'
+	}
+	for fb in ['From load_fast writes', 'To load_mid reads'] {
+		w := fb.split(' ')
+		large += '[[fb]]\nname = "${w[0]}"\nthread = "${w[1]}"\n[[fb.handler]]\nname = "on_10ms"\nperiod_ms = 10\n${w[2]} = ${names}\n'.replace("'", '"')
+	}
+	l := am_generate('large', '\n' + large)
+	mid := l.glue.all_after('struct App_load_mid {').all_after('\tstack [').all_before(']').int() * 8
+	assert mid >= 1024 + 8 * 64 - 256 && mid < 2048, mid.str()
+	assert l.glue.contains('u32(sizeof(App_load_mid)), ${mid})')
+	assert l.glue.all_after('struct App_load_fast {').all_after('\tstack [').starts_with('128]')
+	for bad in ['stack = 504', 'stack = 65544', 'stack = 1028', 'stack = "1024"'] {
+		r, _ := am_run('bad', '', thr, thr + '  ${bad}\n')
+		assert r.exit_code != 0 && r.output.contains('stack must be an integer 512..65536, a multiple of 8'), '${bad}: ${r.output}'
+	}
+}
+
+// Without a kernel there is no thread to give a stack of its own: the node says its handlers are trusted.
+fn test_bare_metal_is_trusted_or_refused() {
+	src := os.read_file(os.join_path(am_root, 'examples', 'h735_app', 'ecu.toml')) or { panic(err) }
+	assert src.contains('"baremetal"')
+	tmp := os.join_path(os.temp_dir(), 'app_memory_bare_${os.getpid()}')
+	defer {
+		os.rmdir_all(tmp) or {}
+	}
+	os.mkdir_all(os.join_path(tmp, 'gen')) or { panic(err) }
+	ecu := os.join_path(tmp, 'ecu.toml')
+	for trusted in [true, false] {
+		os.write_file(ecu, if trusted { src } else { src.split_into_lines().filter(!it.trim_space().starts_with('trusted')).join('\n') }) or {
+			panic(err)
+		}
+		r := os.exec([sysmodel.tool_binary('loom2v') or { panic(err) }, ecu,
+			os.join_path(am_root, 'examples', 'h735_app', 'bus.dbc'), os.join_path(tmp, 'sig.v'),
+			os.join_path(tmp, 'ports.v'), os.join_path(tmp, 'gen', 'loom_gen.v'), os.join_path(tmp, 'manifest.csv')])
+		assert (r.exit_code == 0) == trusted, r.output
+		assert trusted || r.output.contains('Say `trusted = true`'), r.output
+	}
+}
+
 const am_link_ld = '
 MEMORY { RAM (rwx) : ORIGIN = 0x24000000, LENGTH = 512K }
 SECTIONS
@@ -238,7 +326,9 @@ fn test_an_area_is_what_one_mpu_region_covers() {
 	}
 	c += 'void start(void) {\n' + used.map('\t*(volatile char *)${it} = 1;').join('\n') + '\n}\n'
 	os.write_file(os.join_path(tmp, 'a.c'), c) or { panic(err) }
-	os.write_file(os.join_path(tmp, 'app_mem.ld'), app_mem_ld(sizes.map('a${it}')).join('\n') + '\n') or {
+	// every other one the memory of code without privileges
+	shut := sizes.filter(sizes.index(it) % 2 == 1)
+	os.write_file(os.join_path(tmp, 'app_mem.ld'), app_mem_ld(sizes.map('a${it}'), shut.map('a${it}')).join('\n') + '\n') or {
 		panic(err)
 	}
 	os.write_file(os.join_path(tmp, 'link.ld'), am_link_ld) or { panic(err) }
@@ -269,6 +359,9 @@ fn test_an_area_is_what_one_mpu_region_covers() {
 		assert start % whole == 0, '${n}: ${start:x} is no multiple of ${whole}'
 		assert end >= start + u64(n) && end <= start + whole && (end - start) % (whole / 8) == 0, '${n}: ${start:x}..${end:x}'
 		assert end - start < u64(n) + whole / 8, '${n}: more than an eighth of padding'
+		if n in shut {
+			assert start >= free + app_mem_gap, '${n}: a full stack is saved over what lies below'
+		}
 		free = end
 	}
 	assert at['after'] >= free

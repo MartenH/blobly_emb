@@ -283,7 +283,7 @@ fn handler_jobs_digester_on_wake(ctx voidptr) {
 	inp.job_new = evq.pop(evq_off_job, 8, u32(sizeof(sig.Job)), &inp.job, &st.evq_seen_job, &inp.job_lost)
 	p.outp = ports.DigesterOut{}
 	mut outp := &p.outp
-	loom.app_call(app_jobs_digester_on_wake)
+	loom.app_call_trusted(app_jobs_digester_on_wake)
 	C.iocb_pub(digest_state_ch, &outp.digest_state)
 }
 
@@ -359,7 +359,7 @@ fn handler_pack_packer_on_wake(ctx voidptr) {
 	p.outp = ports.PackerOut{}
 	mut outp := &p.outp
 	st.pools_packer.log.begin()
-	loom.app_call(app_pack_packer_on_wake)
+	loom.app_call_trusted(app_pack_packer_on_wake)
 	C.iocb_pub(pack_state_ch, &outp.pack_state)
 }
 
@@ -434,7 +434,7 @@ fn handler_check_checker_on_wake(ctx voidptr) {
 	p.outp = ports.CheckerOut{}
 	mut outp := &p.outp
 	st.pools_checker.log.begin()
-	loom.app_call(app_check_checker_on_wake)
+	loom.app_call_trusted(app_check_checker_on_wake)
 	C.iocb_pub(check_state_ch, &outp.check_state)
 }
 

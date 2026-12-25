@@ -77,7 +77,8 @@ private to its core. `board.c` maps the rest where the generated code expects it
 **Memory protection.** Of the shared window, the two pages with a single writer are mapped read-only in the core
 that only reads them (`board.c`); a write there is a crash of that core, which prints where it was, and the node restarts. The
 rest of the window holds cells of both directions on the same pages, so it is writable from both. Within a core,
-nothing separates the application threads' memory: the areas of `gen/app_mem.ld` are for a board's linker script.
+nothing separates the application threads' memory, and handlers run with the platform's rights: how a board takes them away
+(`boards/common/app_call.c`) is Arm's, so every partition here says `trusted = true`.
 
 `BLOB_CAN0` names the bus: a CAN interface (`vcan0` when it is unset), or `unix:<path>` for a datagram
 socket on which each datagram is SocketCAN's `struct can_frame` or `canfd_frame`. The second is what

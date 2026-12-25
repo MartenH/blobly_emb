@@ -185,7 +185,7 @@ fn ecu_schema() Schema {
 		tbl('bus', '[bus.*]', "One of the node's buses: a CAN channel or the eth interface.", [
 			req('interface', .str).doc('the platform interface (e.g. "vcan0"), or on eth the node\'s static IPv4 address'),
 			k('fd', .boolean).d('false').doc('open the channel as CAN-FD'),
-			k('core', .int).d('0').doc('the core the bus bridge runs on'),
+			k('core', .int).d('0').doc('the core that drives the bus; on a ThreadX node it may be a generated satellite\'s, for a CAN bus (docs/multi-image.md "A bus on the second core")'),
 			k('kind', .str).d('"can"').one_of(['can', 'eth']).own_check().doc('"can", or "eth" (SOME/IP, docs/someip.md; at most one)'),
 			k('dbc', .str).doc('a per-bus DBC (a multi-bus GATEWAY speaks more than one contract)'),
 			k('netmask', .str).ipv4().doc('eth only (a CAN bus has none): the subnet mask the node is brought up on; contiguous, /1../30, equal to [doip]\'s where the node has one. Absent = 255.255.255.0'),
@@ -201,7 +201,7 @@ fn ecu_schema() Schema {
 		tbl('partition', '[[partition]]', 'A memory-protection partition, pinned to a core, with its threads.', [
 			k('name', .str).required_by_model().doc('identifier, unique (required; "io" is reserved)'),
 			k('core', .int).required_by_model().doc('the core index it is pinned to (required)'),
-			k('trusted', .boolean).d('false').doc('privileged: the MPU domain with peripheral / IO access'),
+			k('trusted', .boolean).d('false').doc("its handlers run as the platform does, reaching everything; otherwise, on a ThreadX target, they run without privileges and reach their thread's own memory, constants and code alone (docs/memory-protection.md)"),
 			k('external', .boolean).d('false').doc("declared but hand-written: a satellite core's image built elsewhere"),
 			k('image', .str).doc("emit this partition's image into this directory (docs/multi-image.md; ThreadX)"),
 			sub('thread', .arr, 'thread').required_by_model().doc('its threads, 1..4 (required)'),
@@ -209,6 +209,7 @@ fn ecu_schema() Schema {
 		tbl('thread', '[[partition.thread]]', 'A thread; an fb names it to run there.', [
 			k('name', .str).required_by_model().doc('identifier, unique across the node (required)'),
 			k('priority', .int).d('10').doc('scheduling priority, lower = higher (ThreadX: 0..31)'),
+			k('stack', .int).range(512, 65536).doc('the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs'),
 		]),
 		tbl('fb', '[[fb]]', 'A Function Block: the application unit, scheduled on one thread.', [
 			k('name', .str).required_by_model().doc('PascalCase, unique (required)'),

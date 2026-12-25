@@ -268,7 +268,7 @@ One of the node's buses: a CAN channel or the eth interface.
 |---|---|---|---|---|---|
 | `interface` | string | yes | — |  | the platform interface (e.g. "vcan0"), or on eth the node's static IPv4 address |
 | `fd` | boolean |  | `false` |  | open the channel as CAN-FD |
-| `core` | integer |  | `0` |  | the core the bus bridge runs on |
+| `core` | integer |  | `0` |  | the core that drives the bus; on a ThreadX node it may be a generated satellite's, for a CAN bus (docs/multi-image.md "A bus on the second core") |
 | `kind` | string |  | `"can"` | `"can"`, `"eth"` | "can", or "eth" (SOME/IP, docs/someip.md; at most one) |
 | `dbc` | string |  | — |  | a per-bus DBC (a multi-bus GATEWAY speaks more than one contract) |
 | `netmask` | string |  | — | dotted IPv4 | eth only (a CAN bus has none): the subnet mask the node is brought up on; contiguous, /1../30, equal to [doip]'s where the node has one. Absent = 255.255.255.0 |
@@ -284,7 +284,7 @@ A memory-protection partition, pinned to a core, with its threads.
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | identifier, unique (required; "io" is reserved) |
 | `core` | integer | yes | — |  | the core index it is pinned to (required) |
-| `trusted` | boolean |  | `false` |  | privileged: the MPU domain with peripheral / IO access |
+| `trusted` | boolean |  | `false` |  | its handlers run as the platform does, reaching everything; otherwise, on a ThreadX target, they run without privileges and reach their thread's own memory, constants and code alone (docs/memory-protection.md) |
 | `external` | boolean |  | `false` |  | declared but hand-written: a satellite core's image built elsewhere |
 | `image` | string |  | — |  | emit this partition's image into this directory (docs/multi-image.md; ThreadX) |
 | `thread` | array of tables → [`[[partition.thread]]`](#ecu-thread) | yes | — |  | its threads, 1..4 (required) |
@@ -299,6 +299,7 @@ A thread; an fb names it to run there.
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | identifier, unique across the node (required) |
 | `priority` | integer |  | `10` |  | scheduling priority, lower = higher (ThreadX: 0..31) |
+| `stack` | integer |  | — | 512..65536 | the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs |
 
 <a id="ecu-fb"></a>
 

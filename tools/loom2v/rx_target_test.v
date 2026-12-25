@@ -274,12 +274,12 @@ fn test_the_target_frame_arm_is_the_host_one() {
 	h := rx_frame_arm(m, 'brake', ['Brake'], false, 'can0', host, '\t').join('\n')
 	t := rx_frame_arm(m, 'brake', ['Brake'], false, 'can0', target, '\t').join('\n')
 	assert h == t, 'host:\n${h}\ntarget:\n${t}'
-	hs := rx_settle_lines(m, ['brake'], {
+	hs := rx_settle_lines(m, frames_on(['brake'], 'can0'), {
 		'brake': ['Brake']
-	}, 'can0', host, '\t').join('\n')
-	ts := rx_settle_lines(m, ['brake'], {
+	}, host, '\t').join('\n')
+	ts := rx_settle_lines(m, frames_on(['brake'], 'can0'), {
 		'brake': ['Brake']
-	}, 'can0', target, '\t').join('\n')
+	}, target, '\t').join('\n')
 	assert hs.replace('st.conn_diag.', 'g_diag.') == ts, 'host:\n${hs}\ntarget:\n${ts}'
 }
 

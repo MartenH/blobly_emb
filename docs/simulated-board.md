@@ -13,7 +13,8 @@ make -C examples/system_full/nodes/zone_a sim     # build, compare, run, check: 
 generated C of the two, byte for byte**, the application's and the boot manager's. Then
 `sim_test.py` starts the boot manager and the application in QEMU and plays the rest of the edge bus,
 and `sim_crash_test.py` crashes the application on purpose ([below](#crashing-it-on-purpose)). CI runs
-both in the cross job.
+both in the cross job, and a node with two threads of handlers besides
+([below](#application-code-that-misbehaves)).
 
 ## What runs, and what stands in
 
@@ -49,7 +50,7 @@ with its receive queue full is lost and counted, a classic bus receives no FD fr
 payload is padded up to a length a controller can send.
 
 `boards/sim_m7/sim_m7.py` starts a node and gives a test its buses: `send`, `cyclic`, `wait` for a
-frame, and `uds` for a diagnostic request.
+frame, `uds` for a diagnostic request and `shell` for a line to the node's shell.
 
 ## Crashing it on purpose
 
@@ -71,6 +72,29 @@ Two things differ from a board:
 - QEMU does not model `CCR.BFHFNMIGN`. Where a board ignores the crash code's own read of a stack that
   is not there, QEMU gives up (`Lockup: can't escalate 3 to HardFault`). A crash with the stack
   pointer outside every memory is therefore on the list of board tests, not in this one.
+
+## Application code that misbehaves
+
+zone_a's handlers run without privileges on this board ([memory-protection.md](memory-protection.md#the-call)),
+so `sim_crash_test.py` also plays an application with a bug. It loads `boards/sim_m7/misdeeds.c` into the
+RAM of the stopped machine, opens that for execution, and turns one call of a handler to a function there.
+That function runs where the handler would have: without privileges, on the application's stack. The image
+itself is the one that ships.
+
+- **It is stopped**, and the memory it aimed at is as it was, when it writes to the platform's memory, to
+  the words on either side of its own, to the stack its thread's platform code uses, to the program, to a
+  peripheral, or to the registers that reset the chip and turn the protection off; when it reads the
+  platform's memory; when it asks for privileges first; when it makes a system call; when its stack runs
+  over; and when its stack pointer is in another thread's stack as an interrupt comes. Each is recorded
+  with the thread and the handler, most with the address too, and the node restarts.
+- **It does no harm**, and the node goes on, when it asks for privileges and does no more, when it is
+  interrupted and switched out in the middle, also with its stack full, and when it ends with every
+  register spoiled.
+
+`scripts/app_threads_check.sh` runs what no node in the repo has: two threads with handlers of their own.
+It builds zone_a for this board with the two FBs of `scripts/app_threads/`, and `check.py` lets one
+interrupt the other inside a handler. Both keep their registers, and neither reaches the other's memory
+even then.
 
 ## Another node
 

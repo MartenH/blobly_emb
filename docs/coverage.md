@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 64 | 7 | 4355 | 92.5% | 95.0% |
+| 64 | 7 | 4357 | 92.5% | 95.0% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -66,7 +66,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/uds/remote.v | 7 | 0 | 0.0% | 100.0% |
 | comm/uds/routine.v | 78 | 75 | 96.2% | 96.2% |
 | comm/uds/sa_store.v | 32 | 31 | 96.9% | 96.9% |
-| comm/uds/uds.v | 355 | 254 | 71.5% | 95.8% |
+| comm/uds/uds.v | 356 | 255 | 71.6% | 95.8% |
 | comm/udsauth/udsauth.v | 22 | 21 | 95.5% | 95.5% |
 | driver/can/can.v | 23 | 16 | 69.6% | 69.6% |
 | driver/doipnet/doipnet.v | 24 | 22 | 91.7% | 91.7% |
@@ -80,7 +80,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | ecu/link.v | 24 | 24 | 100.0% | 100.0% |
 | ecu/modes.v | 13 | 13 | 100.0% | 100.0% |
 | ecu/power/power.v | 114 | 114 | 100.0% | 100.0% |
-| loom/app_call.v | 1 | 1 | 100.0% | 100.0% |
+| loom/app_call.v | 2 | 2 | 100.0% | 100.0% |
 | loom/loom.v | 60 | 52 | 86.7% | 86.7% |
 | nvm/journal.v | 374 | 331 | 88.5% | 89.6% |
 | wdg/sentinel.v | 16 | 16 | 100.0% | 100.0% |

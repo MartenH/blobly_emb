@@ -18,7 +18,7 @@ core      = 0
 [[partition]]
 name    = "app"
 core    = 0
-trusted = true
+trusted = false
 
   [[partition.thread]]
   name     = "load_fast"

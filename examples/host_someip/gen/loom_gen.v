@@ -129,7 +129,7 @@ fn handler_blocks_relay_on_wake(ctx voidptr) {
 	p.outp = ports.RelayOut{}
 	st.pools_relay.blocks_in.begin()
 	st.pools_relay.blocks_out.begin()
-	loom.app_call(app_blocks_relay_on_wake)
+	loom.app_call_trusted(app_blocks_relay_on_wake)
 }
 
 __global (

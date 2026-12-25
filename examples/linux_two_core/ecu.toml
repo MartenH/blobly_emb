@@ -137,6 +137,7 @@ tick_ms = 1
 [[partition]]
 name  = "sat"
 core  = 1
+trusted = true
 image = "../linux_two_core_sat"
 
   [[partition.thread]]

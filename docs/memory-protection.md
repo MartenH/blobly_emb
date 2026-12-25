@@ -1,9 +1,10 @@
 # Memory protection design
 
 Every target image runs with the processor's memory protection unit (MPU) on, under one map
-for the whole core ([the map](#the-map)). Partitions are not separated from each other yet; that is
-built in steps ([below](#roadmap-to-enforcement)), on a structure that has kept them apart from day
-one. An app on the PC runs as an ordinary process, without any of this; the board's image on the PC
+for the whole core ([the map](#the-map)). Application code can run without privileges, in reach of its own
+thread's memory and nothing else ([the call](#the-call)). The rest is built in steps
+([below](#roadmap-to-enforcement)), on a structure that has kept partitions apart from day one. An app on
+the PC runs as an ordinary process, without any of this; the board's image on the PC
 ([simulated-board.md](simulated-board.md)) runs with it.
 
 ## The unit: a partition
@@ -55,14 +56,14 @@ What the last steps below lead to; [the map](#the-map) is what runs today.
 | IOC slot(s) — read side | RO | the `to` partition |
 | CAN peripheral / MCAL | RW | **trusted** (IO) partition only |
 
-`trusted = false` partitions (e.g. `app`) run unprivileged with no peripheral
-region — application code physically cannot touch the bus.
+A partition that does not say `trusted = true` (e.g. `app`) runs its handlers unprivileged with no
+peripheral region: application code physically cannot touch the bus.
 
 ## The map
 
 `boards/common/mpu.c` programs the MPU from the board's `mpu_map.h` at the start of every image, with
-a kernel or without, on both cores of a two-core board. All code is still privileged, so one map holds
-for the whole core:
+a kernel or without, on both cores of a two-core board. One map holds for the whole core. This is what
+the platform's code may do; application code gets less ([the call](#the-call)):
 
 | Memory | Read | Write | Execute |
 |---|---|---|---|
@@ -117,8 +118,8 @@ One run of a handler is three steps, in a wrapper the generator writes:
    the thread's application memory.
 3. It copies the outputs out: to signals, queues, fault reports and io points.
 
-Today the gate is a plain function call and nothing stops an FB that writes elsewhere; step 4 makes the
-application's side of it unprivileged. The PC runs the same lines as the boards.
+The PC runs the same lines as the boards. There the gate is a plain function call; on a ThreadX board it is
+[the call](#the-call) below.
 
 On a board each of these globals has **an area that one MPU region can cover**. `loom2v` writes
 `gen/app_mem.ld`, which every board's linker script includes. An area starts at a multiple of the power
@@ -127,12 +128,57 @@ eighth can be left out. No other global lies in what the region would open. The 
 with the rest of `.bss`.
 
 What the generator cannot see it cannot place, so application code keeps no state of its own outside its
-FBs' fields: `make lint` refuses a `__global`, a `static` and a call to C in any `app/` folder.
+FBs' fields: `make lint` refuses a `__global`, a `static` and a call to C in any `app/` folder. A `const`
+is in flash, where every FB may read it, but V keeps a string, an enum's value and anything it computes
+at the start in RAM, in the application's module and in any other that it calls. A handler without
+privileges that uses one would fault at its first run. So the build follows the calls from every such
+handler through the linked image and stops at an address of RAM outside its thread's area
+(`scripts/check_app_reach.sh`). It reads calls and addresses from the code; one taken from a table or
+worked out at run time is left to the fault.
 
 What it costs, against the same images before it: 32 to 1,200 bytes of flash (the largest is `domain`, with
 the most handlers), and in RAM from 168 bytes more to 192 less. The ports are no longer on the thread's
 stack, so a stack that was sized to large ones shrinks
 ([multicore-perf.md](multicore-perf.md#what-a-signal-costs-in-ram-target)).
+
+## The call
+
+On a ThreadX board a handler runs **without privileges**, unless its partition says `trusted = true`
+(`boards/common/app_call.c`). While it runs, the processor allows it this and stops everything else:
+
+| Memory | Read | Write | Execute |
+|---|---|---|---|
+| its thread's application memory | yes | yes | no |
+| code and constants, in flash | yes | no | yes |
+| everything else: other threads' memory, the platform's, the journal, peripherals, the MPU itself | no | no | no |
+
+`loom.app_call` changes to a stack of the application's own, gives up the privileges and calls the
+handler. The way back is a system call, which counts only from the one instruction in `app_call.c` that
+makes it. A system call from anywhere else, like any access outside the table, is recorded as a crash and
+the ECU restarts ([lifecycle.md](lifecycle.md#a-crash)). The crash record names the thread and holds the
+address of the instruction, so it leads to the FB.
+
+- **The application's stack** is at the low end of the thread's application memory, so one region covers
+  both and a stack that runs over leaves the area instead of overwriting something. It is 1024 bytes and
+  room for the largest inputs a handler takes; a `[[partition.thread]]` states another with `stack`. The
+  shell's `ps` shows how much of it was ever used. The thread's own stack is the platform's.
+- **A thread switch in the middle of a handler** is an ordinary one. `boards/common/tx_switch.c` gives the
+  next thread its own application memory, and its privileges back unless it was in a handler too.
+- **The FBs on one thread are not separated from each other.** They run one after another and share that
+  thread's application memory. FBs that must not reach each other go on different threads.
+- **A service's `on_wake` still runs with privileges** until step 5, since its pool ends are the platform's.
+- **`trusted = true` is needed** without a kernel (`kind = "baremetal"`), where there is no thread to give a
+  stack of its own, and on a core with 8 MPU regions, the H755's Cortex-M4, which has none to spare,
+  and on the Linux board, whose processor this is not written for. The
+  build refuses the rest. Every node for a real board says it too, until step 4 has run on the bench;
+  zone_a does not, and runs on the simulated board in CI.
+
+An image is proven on the simulated board ([simulated-board.md](simulated-board.md#application-code-that-misbehaves)):
+application code that writes, reads and calls where it may not is stopped before it changes anything.
+
+What it costs: about 45 instructions and one exception each time a handler runs, not timed on a board
+yet; on zone_a, with one thread of handlers, 352 bytes of flash and 1,200 of RAM, most of it the
+application's stack.
 
 ## Roadmap to enforcement
 
@@ -146,8 +192,10 @@ One step, one pull request, in this order:
 3. **The generator splits application memory from platform memory** (built, not yet run on a
    board), one area per application thread, and calls each handler through one gate
    ([application memory](#application-memory)).
-4. **Handlers run unprivileged** behind that gate: a handler reaches its own thread's area and
-   constants, and the generated wrapper around it copies the signals in and out. No FB source changes.
+4. **Handlers run unprivileged** (built, not yet run on a board, where every node still says
+   `trusted = true`) behind that gate: a handler reaches its own thread's area and constants, and the
+   generated wrapper around it copies the signals in and out. No FB source changes
+   ([the call](#the-call)).
 5. **Services** (`[[service]]`): unprivileged too, their pool calls through checked system calls.
 6. **Pools between cores**: each side checks the positions and lengths it reads from the other.
 7. **The H755's Cortex-M4**, with 8 regions where every Cortex-M7 here has 16: one fixed fence

@@ -18,6 +18,7 @@
 [[partition]]
 name = "front"
 core = 0
+trusted = false # its handlers run without privileges (docs/memory-protection.md)
 
   [[partition.thread]]
   name = "front_thread"

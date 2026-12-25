@@ -34,7 +34,7 @@ security level its row names (unlocked by 0x27, or by 0x29 on an authenticating 
 | 0x22 | **ReadDataByIdentifier**<br>several DIDs per request; up to 16 DIDs of up to 32 bytes: constants, live signals, parameters and their status, `tx_saturations`; 0xF186 (the active session) and, with `[boot]`, 0xF195 (the running image's version), served by the server itself. A live DID of a controlled signal reads the value published (the FB's held to its range as the encoder sends it; the initial value before the FB's first publish) | ISO identification DIDs not declared as constants |
 | 0x27 | **SecurityAccess**<br>levels 1–8, a 4-byte seed, attempt limit and lockout delay, the failed-key count kept across a reset — on a node with `access = "seed_key"` (the default) | a power-up delay; a securityAccessDataRecord is accepted and ignored; on a node with `access = "authentication"` (answered 0x11) |
 | 0x29 | **Authentication**<br>on a node with `access = "authentication"`: 00 deAuthenticate, 05 requestChallengeForAuthentication, 06 verifyProofOfOwnershipUnidirectional — ISO's challenge-response with Ed25519, unlocking the same levels 0x27 would (§3.1). The bootloader has its own profile ([bootloader.md](bootloader.md)) | 01 verifyCertificateUnidirectional, 02 verifyCertificateBidirectional, 03 proofOfOwnership, 04 transmitCertificate (the certificate exchange, APCE); 07 verifyProofOfOwnershipBidirectional (bidirectional ACR); 08 authenticationConfiguration — all answered 0x12; on a `seed_key` node, 0x29 itself (answered 0x11) |
-| 0x28 | **CommunicationControl**<br>00–03 on normal messages, this network (or all networks on a node with one) | network-management message types; 04 / 05 (enhanced address information) |
+| 0x28 | **CommunicationControl**<br>00–03 on normal messages, this network (or all networks on a node with one; on a node with a bus on each core, all networks and nothing less) | network-management message types; 04 / 05 (enhanced address information) |
 | 0x2E | **WriteDataByIdentifier**<br>writable RAM DIDs (a record of exactly the DID's size) and parameters (stored before the answer) | — |
 | 0x2F | **InputOutputControlByIdentifier**<br>00 return control, 01 reset to default, 02 freeze current state, 03 short-term adjustment, on a live `[[did]]` declared with a `control` (up to 4), applied where the node publishes the signal, never inside an FB (§3.1) | a controlEnableMask (signals of several fields); a signal whose DBC names values outside its range, whose scaling leaves a whole value between raw steps, or whose raw mapping f64 cannot hold exactly; a multiplexed signal or a multiplexor; functional requests (ignored) |
 | 0x31 | **RoutineControl**<br>01 start, 02 stop, 03 results, per `[[routine]]`, each run by an FB and answered responsePending (0x78) while it runs (§3.1 "Routines"); in the bootloader, its erase and check routines ([bootloader.md](bootloader.md)) | functional requests; identifiers outside 0x0200–0xDFFF and 0xF000–0xFEFF |
@@ -577,6 +577,11 @@ not queued, while the physical connection is busy ([can-tp.md](can-tp.md) §3.6)
 The comm thread (and the host bridge) gate the application's frames on it: on reception the plain
 and the checked frames, on transmission the COM producers, a satellite's included. Routed and
 diagnostic traffic is never gated. While reception is off no receive deadline fires (§3.2).
+
+Which networks a request may name is what the node can silence: the one it arrived on (subnet F);
+"all networks" (subnet 0) where the node has one. A ThreadX node whose second core drives a bus
+([multi-image.md](multi-image.md) "A bus on the second core") is one ECU with one server, and its
+buses fall silent together: it serves subnet 0 and refuses F with 0x31.
 
 #### Input/output control (0x2F)
 
