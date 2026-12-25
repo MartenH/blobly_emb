@@ -117,8 +117,10 @@ fn service_wait_lines(m Model, s ServiceCfg, slot int) []string {
 
 // load_pub_slot_lines: a thread's load, to the slot the comm thread sums
 fn load_pub_slot_lines(slot int) []string {
-	return ['\t\tC.load_pub_slot(${slot}, u32(sched.load_permille()), u32(sched.load_permille_100ms()),',
-		'\t\t\tu32(sched.load_permille_1s()), u32(sched.load_permille_10s()), sched.overruns())']
+	return [
+		'\t\tC.load_pub_slot(${slot}, u32(sched.load_permille()), u32(sched.load_permille_100ms()),',
+		'\t\t\tu32(sched.load_permille_1s()), u32(sched.load_permille_10s()), sched.overruns())',
+	]
 }
 
 // validate_service_prio: the threads the platform places below the FBs, the network's and the
@@ -187,7 +189,7 @@ fn service_target_decls(m Model) []string {
 		return []string{}
 	}
 	return ['fn C.service_init(int)', 'fn C.service_wake(int)', 'fn C.service_wait(int, u32)',
-		'fn C.thread_exec_add(int, u32) // a thread\'s own execution µs, slot by slot',
+		"fn C.thread_exec_add(int, u32) // a thread's own execution µs, slot by slot",
 		'fn C.thread_exec_us(u32) u32 // the sum over a mask of slots: what preempted a service']
 }
 
@@ -306,7 +308,7 @@ fn thread_cell_pubs(m Model, signal string) []string {
 }
 
 // thread_cell_restore_lines: a value restored into its writer's cell at thread entry, to the
-// services that read it. They run below the writer, so never before this.
+// services that read it. validate_thread_cells keeps those below the writer, so none runs before this.
 fn thread_cell_restore_lines(m Model, thr string) []string {
 	return thread_cells(m).filter(it.writer == thr && restored(m, it.signal)).map('\tC.iocb_pub(${it.idx}, &st.cell_${snake(it.signal)}) // restored: to thread ${it.reader}')
 }
@@ -328,6 +330,12 @@ fn validate_thread_cells(m Model) {
 			panic('loom2v: persistent signal "${c.signal}" is written on thread "${c.writer}" and read by an fb on ' +
 				'thread "${c.reader}" — the value is restored on the writer\'s thread, and the reader could run ' +
 				'before it; keep the writer and its fb readers on one thread')
+		}
+		wp, rp := m.part.thread_prio[c.writer] or { 10 }, m.part.thread_prio[c.reader] or { 10 }
+		if restored(m, c.signal) && rp <= wp {
+			panic('loom2v: retained signal "${c.signal}" is written on thread "${c.writer}" (priority ${wp}) and read by a service on ' +
+				'thread "${c.reader}" (priority ${rp}), which could run before it is restored — the value is restored ' +
+				"on the writer's thread; give the reading service's thread a higher number than ${wp}")
 		}
 		size := sig_struct_size(m.sig_of[c.signal] or { SigInfo{} })
 		if size > ioc_max {

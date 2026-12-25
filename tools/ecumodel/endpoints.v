@@ -192,7 +192,7 @@ pub fn signal_endpoints(doc toml.Doc) (map[string]SigEnds, []string) {
 // agree on it: loom2v's calls, cfg2v's table, sigmap's path. An io endpoint and a service's output
 // are the triple buffer, which is whole at any rate; the double buffer relies on the writer's interval
 // being longer than a read, and a service with several events waiting has no interval. The triple
-// buffer has one reader, so a service's output read in two partitions is the seqlock.
+// buffer has one reader, so a service's output that several threads read is the seqlock.
 pub fn signal_transport(doc toml.Doc, sm map[string]toml.Any) string {
 	if str_of(sm, 'from') == 'io' || str_of(sm, 'to') == 'io' {
 		return 'triple'
@@ -203,22 +203,40 @@ pub fn signal_transport(doc toml.Doc, sm map[string]toml.Any) string {
 	name := str_of(sm, 'name')
 	for s in toml_arr(doc, 'service') {
 		if arr_of(s.as_map(), 'writes').any(it.string() == name) {
-			return if reading_partitions(doc, name) > 1 { 'seqlock' } else { 'triple' }
+			return if signal_readers(doc, sm).len > 1 { 'seqlock' } else { 'triple' }
 		}
 	}
 	return 'double'
 }
 
-// reading_partitions: how many partitions have a unit that reads `name`
-fn reading_partitions(doc toml.Doc, name string) int {
-	thread_part := thread_partitions(doc)
-	mut parts := []string{}
-	for u in app_units(doc) {
-		um := u.as_map()
-		p := thread_part[str_of(um, 'thread')] or { continue }
-		if p !in parts && arr_of(um, 'handler').any(arr_of(it.as_map(), 'reads').any(it.string() == name)) {
-			parts << p
+// signal_readers: the host threads that read a signal's channel. One per partition, whose units share
+// it, and one per bus: the bridge of the bus the signal goes to, and the bridge that serves [isotp],
+// for a signal a [[did]] reads.
+fn signal_readers(doc toml.Doc, sm map[string]toml.Any) []string {
+	name := str_of(sm, 'name')
+	mut out := []string{}
+	for u in fb_places(doc) {
+		who := 'partition "${u.part}"'
+		if u.part != '' && name in u.reads && who !in out {
+			out << who
 		}
 	}
-	return parts.len
+	ends, _ := signal_endpoints(doc)
+	to := (ends[name] or { SigEnds{} }).to
+	mut bridges := []string{}
+	if buses := doc.value_opt('bus') {
+		if to in buses.as_map() {
+			bridges << to
+		}
+	}
+	if toml_arr(doc, 'did').any(str_of(it.as_map(), 'signal') == name) {
+		diag := if iso := doc.value_opt('isotp') { str_of(iso.as_map(), 'bus') } else { '' }
+		if diag !in bridges {
+			bridges << diag
+		}
+	}
+	for b in bridges {
+		out << 'the bridge of bus "${b}"'
+	}
+	return out
 }

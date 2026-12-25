@@ -169,6 +169,20 @@ fn test_a_services_output_rides_the_triple_buffer() {
 	two := toml.parse_text(svc_host + third) or { panic(err) }
 	assert signal_transport(two, sm) == 'seqlock'
 	svc_refused(svc_host + third, 'to = "front"', 'to = "front"\ntransport = "triple"', 'the triple buffer has one reader')
+	// a bus's bridge reads the channel too: the bus the signal goes to, and [isotp]'s for a live DID
+	bus := '\n[bus.can0]\ninterface = "vcan0"\ncore = 0\n'
+	to_bus := svc_host.replace('to = "front"', 'to = "can0"') + bus
+	sent := toml.parse_text(to_bus) or { panic(err) }
+	sent_sm := toml_arr(sent, 'signal')[0].as_map()
+	assert signal_readers(sent, sent_sm) == ['partition "front"', 'the bridge of bus "can0"']
+	assert signal_transport(sent, sent_sm) == 'seqlock'
+	svc_refused(to_bus, 'to = "can0"', 'to = "can0"\ntransport = "triple"', 'the triple buffer has one reader')
+	did := '\n[isotp]\nbus = "can0"\n\n[[did]]\nid = 0x0101\nsignal = "State"\n'
+	live := toml.parse_text(svc_host + bus + did) or { panic(err) }
+	assert signal_transport(live, sm) == 'seqlock'
+	// one bridge that both sends it and serves its DID is one reader
+	only_bus := toml.parse_text(to_bus.replace('reads = ["State"]', 'reads = []') + did) or { panic(err) }
+	assert signal_transport(only_bus, sent_sm) == 'triple'
 	fb := toml.parse_text(svc_host.replace('writes = ["State"]', '')) or { panic(err) }
 	assert signal_transport(fb, sm) == 'double'
 }

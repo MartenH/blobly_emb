@@ -174,8 +174,10 @@ words become separate regions, which means splitting `bulk.h`'s index arrays by 
 
 - On the host a service's output rides the triple buffer, never the double: with several events
   waiting it writes again at once, and the double buffer needs the time between two writes to be
-  longer than a read. Read in two partitions it rides the seqlock, since the triple buffer has one
-  reader.
+  longer than a read. Read by several threads (two partitions, or a partition and the bridge that sends
+  it to a bus or answers a DID with it) it rides the seqlock, since the triple buffer has one reader.
+- A service that reads another service's retained signal sits below it: the value is restored on the
+  writer's thread, and a reader above it could run first. Generation refuses the rest.
 - On ThreadX a signal between a service and an FB on another thread crosses in one of the image's 8
   byte-sized channels (`boards/common/ioc.h`), one per reading thread. The bus signals use the same 8;
   generation says so when they run out.

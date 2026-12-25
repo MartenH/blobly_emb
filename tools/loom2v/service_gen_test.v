@@ -191,6 +191,29 @@ fn test_a_node_without_a_comm_thread_runs_a_service() {
 	assert text.count('fn C.load_pub_slot(') == 1 && text.contains('\tC.load_pub_slot(1, ')
 }
 
+// a value kept across a reset is restored on its writer's thread, so a service reads it only from below
+fn test_a_restored_signal_is_read_below_its_writer() {
+	for prio, ok in {
+		21: true
+		20: false
+		19: false
+	} {
+		code, out, glue, _ := sg_generate_with('restored_${prio}', {
+			'name     = "load_mid"\n  priority = 12':          'name     = "load_mid"\n  priority = ${prio}'
+			'thread    = "load_mid"':                          'thread    = "load_fast"'
+			'name   = "PackState"\nfields = { done = "u32" }': 'name   = "PackState"\nfields = { done = "u32" }\nretain = true'
+			'["PackState", "LoadCmd"]':                        '["LoadCmd"]'
+		}, '\n[[service]]\nname    = "Tally"\nthread  = "load_mid"\nwait_ms = 50\nreads   = ["PackState"]\n')
+		if ok {
+			assert code == 0, out
+			assert sg_body(glue, 'run_pack').contains('// restored: to thread load_mid')
+		} else {
+			assert code != 0
+			assert out.contains('priority ${prio}') && out.contains('before it is restored'), out
+		}
+	}
+}
+
 // the wake cells and load slots are counted in three places: the check, ThreadX's and the host's
 fn test_the_counts_agree() {
 	read := fn (path string) string {

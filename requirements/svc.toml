@@ -41,7 +41,7 @@ derives = "SYS-REQ-COMMS-001"
 [[req]]
 id = "REQ-SVC-005"
 title = "An unsound service is refused when the node is generated"
-text = "Generation shall refuse a service with no longest wait, one that shares its thread, one whose thread a Function Block on its core or a network or display thread does not preempt, one given a duty that is counted against a period, and a buffer pool end given to a Function Block's thread or twice to one service."
+text = "Generation shall refuse a service with no longest wait, one that shares its thread, one whose thread a Function Block on its core or a network or display thread does not preempt, one given a duty that is counted against a period, one that could read a retained signal before it is restored, and a buffer pool end given to a Function Block's thread or twice to one service."
 status = "draft"
 method = "test"
 asil = "QM"
