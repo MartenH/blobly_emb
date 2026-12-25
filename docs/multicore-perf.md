@@ -111,6 +111,15 @@ Between threads of one core, a signal pays for its own size and a few bytes of b
 | two words published together (a `u64` a DID reads, a two-field parameter) | three slots of 8 and 4 control bytes (`ioc_pool.c`) | **28** |
 | a struct of up to 4 bytes (a checked received signal, an eth signal, a signal between two FBs) | the word and 4 bytes of bookkeeping (`iocb.c`) | **8** |
 | a struct of *n* bytes, *n* > 4 (*n* rounded up to a word) | three slots and 8 bytes of bookkeeping (`iocb.c`) | **3*n* + 8** |
+| the signals of one received frame that a thread reads, two or more (`tools/loom2v/gen_frame.v`) | one struct with every value, one status and one lost count, in a cell as above | **3*n* + 8** for the frame |
+
+**A received frame is one value.** Its signals arrive together, one thread decodes them and one check
+covers them all, so a thread that reads two or more of them gets them from one cell, in one read:
+they are always of one reception, and the status and the lost count are there once. Eight checked
+16-bit signals are 20 bytes and so a 68-byte cell, where a cell each was 8 × 32. A frame without a
+check has nothing to share, and there this costs RAM: four `u16` are 32 bytes in one cell and 20 in
+four words. It is the price of never seeing half of one frame beside half of the next. A signal read
+alone, a queued one and one received over SOME/IP keep their own.
 
 So a node with 1,000 one-word signals between its threads pays 5 KB in scalar cells, or 8 KB in
 struct cells (`tools/loom2v/many_signals_test.v` generates such a node). The generator puts no limit

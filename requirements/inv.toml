@@ -53,12 +53,11 @@ asil = "QM"
 # lands (feat/wide-remote-signals) and the silicon tear re-run passes (bench queue);
 # until then the report's "verified" reads as mechanism-level evidence, status stays draft.
 # SCOPE NOTE (issue #212, a USER design decision): lane types decided 2026-11-05, the
-# same in both directions between the cores — bool/u8/u16/u32/i8/i16/i32/f32 one u32
-# lane each (signed as two's complement, f32 by its bits), u64/i64/f64 two lanes (low
-# word first); a channel carries 1..16 lanes and is copied whole under its sequence
+# same in both directions between the cores — u64/i64/f64 two u32 lanes (low word
+# first), u32/i32/f32 one, two of u16/i16 and four of bool/u8/i8 packed in one (signed as
+# two's complement, f32 by its bits), so 64 bytes of fields always fit; a channel carries 1..16 lanes and is copied whole under its sequence
 # stamp, so a 64-bit field never tears. A signal sent on a CAN bus by the comm thread
 # still carries only bool/u8/u16/u32/i8/i16/i32, as on one core. Still undecided:
-# packing several narrow fields into one lane (past 16 lanes is REJECTED loudly), and
 # unifying the local/remote bus encode paths (a multi-field local bus producer is
 # REJECTED loudly). Built and host-tested only; status stays draft and the ledger stays
 # 'covered' behind the pending silicon review.

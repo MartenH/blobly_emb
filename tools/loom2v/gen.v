@@ -64,8 +64,8 @@ mut:
 	// a coherent single-image target would derive `false` here and use ordinary IOC.
 	io_in  bool // `from` is the io endpoint class (docs/io.md): the io thread publishes it
 	io_out bool // `to` is the io endpoint class: the io thread acquires + applies it
-	wide   bool // remote signal that outgrows the {a,b} pair cell (fields > 2, non-u32 types,
-	// or a `valid` field): rides a wide xioc_n channel, one u32 lane per field
+	wide   bool // remote signal in the board's window instead of a {u32, u32} pair slot: one of a
+	// single lane as a word cell, a wider one as a ring
 	// (docs/multi-image.md "Wide remote signals", REQ-INV-006)
 }
 
@@ -1564,6 +1564,8 @@ mut:
 	eth_frames   []EthFrame
 	sig_of       map[string]SigInfo
 	host_cells   []ecumodel.HostCell // a host node's signal cells (gen_cells.v)
+	host_numbered int // how many of them cfg2v numbered: those below and those a group replaced
+	rx_groups    []RxGroup // the received frames read as one value (gen_frame.v)
 	sig_names    []string
 	has_external bool // any bus-endpoint signal (CAN or eth)
 	has_can_ext  bool // any CAN bus-endpoint signal (drives driver.can/DBC paths)
@@ -1596,11 +1598,12 @@ mut:
 	xcore_idx   map[string]int
 	word_cells  map[string]int // a CAN signal -> its cell in the ThreadX target's scalar pool, once numbered (gen_tx.v rx_word, tx_word)
 	xcore_names []string
-	// WIDE remote signals (si.wide): byte offset of each signal's xioc_n channel inside the
-	// board's wide window (xcore.h XCORE_XW_ADDR), 32-aligned, allocation in declaration order;
+	// remote signals in the window (si.wide): byte offset of each signal's channel from the board's
+	// XCORE_XW_ADDR (xcore.h), word cells first and then the rings (xwin_layout);
 	// xcore_xw_total is the window budget consumed (checked against XCORE_XW_MAX in xcore_gen.h).
 	xcore_xw_off   map[string]int
 	xcore_xw_total int
+	xcore_xw_cells int // its one-word channels, laid first (xwin_layout)
 	// OWNER -> SATELLITE channels (gen_xdown.v): a signal produced on this image that a satellite
 	// FB reads, laid out in the board's owner-written window — derived, never configured.
 	xdown_names []string
@@ -1609,6 +1612,7 @@ mut:
 	xdown_param map[string]bool // a [[param]]: its fields, published by param_pub (gen_param.v)
 	xdown_persist map[string]bool // a persisted signal a satellite FB writes: the restore (gen_nvm.v)
 	xdown_total int
+	xdown_cells int // its one-word channels, laid first (xwin_layout)
 	// a fault-owning FB on a generated satellite (gen_xfault.v, REQ-PLACE-008): its reports' wide
 	// up channel and its control's down channel, in place of the two byte-IOC cells
 	fault_xup_off map[string]int
@@ -1690,8 +1694,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	// from the topology, never configured). The satellite side publishes, this image polls.
 	mut xcore_idx := map[string]int{}
 	mut xcore_names := []string{}
-	mut xcore_xw_off := map[string]int{}
-	mut xcore_xw_total := 0
+	mut xw_lanes := map[string]int{}
 	mut xcore_pair_n := 0
 	// fan-out across cores: a signal whose readers span images and include its writer's own
 	// partition is held in the writer's local cell AS WELL as crossing (REQ-PLACE-003) — readers
@@ -1752,11 +1755,8 @@ fn build_model(doc toml.Doc, dbc string) Model {
 			continue
 		}
 		si.remote = true
-		// One u32 LANE per field (docs/multi-image.md "Wide remote signals", REQ-INV-006:
-		// capacity is placement-independent). A 1-2 x u32 signal without `valid` keeps the
-		// bench-verified {a,b} pair cell byte-identically; anything else rides a wide
-		// xioc_n channel (words = field count, <= one PDU). 64-bit fields stay rejected
-		// until a signal earns them; past one PDU it is not a signal on ANY transport —
+		// Its fields packed into u32 LANES (docs/multi-image.md "Wide remote signals", REQ-INV-006:
+		// capacity is placement-independent), at most one PDU of them. Past one PDU it is not a signal on ANY transport —
 		// that is the bulk ring's job.
 		for f in si.fields {
 			issue := lane_type_issue(sname, f, false)
@@ -1769,17 +1769,15 @@ fn build_model(doc toml.Doc, dbc string) Model {
 				'1..${xlane_max} u32 lanes (one PDU, 64 B); a bigger payload is bulk, not a signal ' +
 				'(docs/bulk-transport.md)')
 		}
-		// a 1-2 x u32 signal takes a pair slot while the board's pool has one; past it, a wide
-		// channel (same semantics, the larger window) — never an overflow the C build finds
-		// — and a wide one when a live DID reads it, whose refresh then holds its own reader state
+		// one lane is a word cell, which any number of readers share; a 2 x u32 signal takes a
+		// bench-verified pair slot while the board's pool has one; past it, a ring in the window
+		// (same semantics) — never an overflow the C build finds — and a ring when a live DID reads it, whose refresh then holds its own reader state
 		// beside the comm thread's other reader of it (a pair slot has one, and its freshness is
 		// taken by whoever polls first)
-		si.wide = si.fields.len > 2 || si.fields.any(it.typ != 'u32') || xcore_pair_n >= xcore_pair_slots
+		si.wide = si.fields.len != 2 || si.fields.any(it.typ != 'u32') || xcore_pair_n >= xcore_pair_slots
 			|| (did_read && generated)
 		if si.wide {
-			// xioc_n geometry (xioc_n_bytes): neighbouring channels never share a 32 B line
-			xcore_xw_off[sname] = xcore_xw_total
-			xcore_xw_total += xioc_n_bytes(sig_lanes(si))
+			xw_lanes[sname] = sig_lanes(si)
 		} else {
 			xcore_idx[sname] = xcore_pair_n
 			xcore_pair_n++
@@ -1787,6 +1785,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		xcore_names << sname
 		sig_of[sname] = si
 	}
+	xw := xwin_layout(xcore_names.filter(it in xw_lanes), xw_lanes)
 	// ONE satellite producer per model, counting BOTH generated (image =) and
 	// hand-written (external = true) satellites: every producer publishes the layout-id
 	// acknowledgement into the single XCORE_LAYOUT_ADDR cell, so a second satellite of
@@ -1868,8 +1867,12 @@ fn build_model(doc toml.Doc, dbc string) Model {
 			'(${xcore_producers.join(', ')}) — the cross-core layout handshake carries ONE ' +
 			'satellite today (generated or hand-written); see the per-cell design note here')
 	}
+	rx_groups := rx_groups_of(sig_names, sig_of, part, fb_rws, eth, parse_target(doc))
+	host_cells := ecumodel.host_cells(doc)
 	mut m := Model{
-		host_cells:   ecumodel.host_cells(doc)
+		host_cells:   host_cells_used(doc, host_cells, rx_groups)
+		host_numbered: host_cells.len
+		rx_groups:    rx_groups
 		buses:        buses
 		bus_core:     bus_core
 		sig_of:       sig_of
@@ -1907,8 +1910,9 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		display:      parse_display(doc)
 		xcore_idx:      xcore_idx
 		xcore_names:    xcore_names
-		xcore_xw_off:   xcore_xw_off
-		xcore_xw_total: xcore_xw_total
+		xcore_xw_off:   xw.off
+		xcore_xw_total: xw.total
+		xcore_xw_cells: xw.cells
 		nvm:          parse_nvm(doc)
 		bulk:         parse_bulk(doc)
 		services:     parse_services(doc, sig_of)
@@ -1938,7 +1942,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	}
 	display_reads_check(m.display, m.sig_of, fb_rws, part)
 	// owner -> satellite channels: needs the built model
-	xd := xdown_derive(m.sig_names, m.sig_of, m.params, m.part, fb_rws, m.eth) or {
+	xd := xdown_derive(m.sig_names, m.sig_of, m.rx_groups, m.params, m.part, fb_rws, m.eth) or {
 		panic('loom2v: ${err}')
 	}
 	m.xdown_names = xd.names
@@ -1947,6 +1951,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	m.xdown_param = xd.param
 	m.xdown_persist = xd.persist
 	m.xdown_total = xd.total
+	m.xdown_cells = xd.cells
 	fault_xcore_derive(mut m)
 	validate_signal_routes_model(m, doc)
 	validate_nm_buses(m)
@@ -2611,7 +2616,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			// [[io.gpio]]-only node and an eth-only node — both app entries are
 			// channel-free; the eth thread opens a socket, not an FDCAN index)
 			tx_bus_fd = ecumodel.bus_fd(doc, m.telem.bus)
-			// CAN-FD on a generated target: the fdcan backend handles FD framing (h755_canfd) and
+			// CAN-FD on a generated target: the fdcan backend handles FD framing and
 			// the pack/unpack paths carry up to com.max_pdu (64) bytes, so a bus.fd = true opens the
 			// channel FD (can.v flags every send from Channel.fd). The per-board data-phase timing
 			// (BLOB_FDCAN_D*) must be harmonized across every node on the bus — done by giving the
@@ -2672,6 +2677,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << xdown_owner_decls(m)
 			glue << life_owner_decls(m)
 			glue << xlane_helpers(xcore_sigs(m))
+			glue << rx_group_types(m)
 			glue << xdown_pub_fns(m)
 			glue << life_owner_fns(m, life_owner_threads(part, app_threads))
 			glue << display_c_decls(m)
@@ -3986,8 +3992,16 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				glue << 'fn ${gname}(ctx voidptr) {'
 				glue << '\tmut st := unsafe { &${ctx_struct}(ctx) }'
 				glue << '\tmut inp := ports.${pbase}In{}'
+				mut groups_read := []string{} // a frame read as one value fills all its signals (gen_frame.v)
 				for r in reads {
 					rn := r.string()
+					if gr := rx_group_of(m, rn, rx_reader(m, cname), image_part != '') {
+						if gr.name !in groups_read {
+							groups_read << gr.name
+							glue << rx_group_read_lines(m, gr, reads.map(it.string()))
+						}
+						continue
+					}
 					if queued(m, rn) {
 						glue << if is_service(m, cname) { service_take_lines(m, rn) } else { queue_take_lines(m, rn) }
 						continue
@@ -4450,6 +4464,7 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 		glue << '// the boards\' signal cells (boards/common/iocb.c), which the host compiles too'
 		glue << iocb_decls()
 		glue << crossing_decl(m)
+		glue << rx_group_types(m)
 	}
 	return ports, glue
 }
@@ -4567,6 +4582,7 @@ fn main() {
 		m.xcore_names.clear()
 		m.xcore_xw_off.clear()
 		m.xcore_xw_total = 0
+		m.xcore_xw_cells = 0
 	}
 	if m.xdown_names.len > 0 && !(m.target.threadx) {
 		eprintln('loom2v: WARNING: owner->satellite signals need the ThreadX target (satellite ' +
@@ -4577,6 +4593,7 @@ fn main() {
 		m.xdown_param.clear()
 		m.xdown_persist.clear()
 		m.xdown_total = 0
+		m.xdown_cells = 0
 	}
 	if m.trace.on && m.target.threadx {
 		validate_trace_threadx(m)
@@ -4894,7 +4911,7 @@ fn main() {
 				// validate_signal_routes_model before this path splits
 				if si.remote {
 					// remote TX (satellite -> bus): the satellite image publishes into the signal's
-					// xioc slot, a u32 lane per field; the comm thread polls it (gen_tx.v) — no owner
+					// channel or pair slot; the comm thread polls it (gen_tx.v) — no owner
 					// IOC cell. The frame it goes out in is the codec's, as on the owner
 					for f in si.fields {
 						if f.typ !in lane_field_types {
@@ -4941,7 +4958,7 @@ fn main() {
 			// a word for the readers on THIS image, where a word carries it (else a byte-IOC cell,
 			// rx_iocb_idx): a satellite reader gets its owner->satellite channel instead (gen_xdown.v),
 			// published beside this cell from the same decode
-			if (m.fb_reads_owner[sname] or { 0 }) > 0 && rx_word(si) && si.queue == 0 {
+			if rx_read_alone(m, sname) && rx_word(si) && si.queue == 0 {
 				ioc_idx[sname] = ioc_idx.len
 			}
 		}
@@ -6318,7 +6335,7 @@ const xcore_sat_syms = ['xcore_down_read', 'xcore_busy_pub', 'xcore_sat_boot', '
 const flash_driver_syms = ['bflash_erase', 'bflash_program', 'bflash_read', 'bflash_blank']
 
 // xcore_pair_slots: the satellite pair pool, XCORE_IOC_N in every two-core board's xcore.h (pinned
-// equal by xcore_down_test.v) — a satellite signal past it rides a wide channel instead
+// equal by xcore_down_test.v) — a {u32, u32} satellite signal past it rides a ring in the window
 // (REQ-PLACE-004)
 const xcore_pair_slots = 4
 

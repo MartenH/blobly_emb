@@ -14,10 +14,10 @@
  *   +0x20   cross-core IOC pool: xioc_t[XCORE_IOC_N], satellite-written
  *   +0x200  the two-core trace handoff cell, its records from +0x220
  *   +0xC10  per-core load, +0xC20 per-core busy share, +0xC40 lifecycle acknowledgements
- *   +0x1000 wide xioc_n channels, satellite-written
+ *   +0x1000 signal channels, satellite-written: word cells, then xioc_n rings
  *   +0x2000 cross-core bulk pools
  *   +0xF000 the owner-written window: layout ack, boot nonce, the lifecycle command channel, then
- *           the owner -> satellite xioc_n channels
+ *           the owner -> satellite channels, laid out the same way
  *
  * What differs from the H755:
  *  - CM7_2 does not run until CM7_0 starts it (board_core2_start), and a reset stops it again, so

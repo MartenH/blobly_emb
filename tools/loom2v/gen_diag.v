@@ -893,7 +893,7 @@ fn diag_target_fns(m Model, ioc_idx map[string]int) []string {
 fn did_xup_read_lines(m Model, idx int, si SigInfo, sname string, off int) []string {
 	r := 'g_didx_${snake(sname)}'
 	// lanes from [1]: [0] is the reader's seq
-	lane := 1 + field_lane(si, si.val_field)
+	val := field_value(si, si.val_field, r, 1)
 	mut g := ['\tif C.xcore_layout_ok() != 0 { // ${sname}: an FB on the satellite writes it']
 	if k := io_index(m, sname) {
 		// a controlled signal: whether a value ever came, latched, for 0x2F's notes; the DID reads
@@ -902,13 +902,13 @@ fn did_xup_read_lines(m Model, idx int, si SigInfo, sname string, off int) []str
 		g << '\t\t\t${r}_ever = true'
 		g << '\t\t}'
 		g << '\t}'
-		g << '\tsrv.io_note(${k}, ${as_i64(si.val_type, '${r}[${lane}]', true)}, ${r}_ever)'
+		g << '\tsrv.io_note(${k}, ${as_i64(si.val_type, val, false)}, ${r}_ever)'
 		g << did_io_encode_lines(idx, k, 'v_${idx}', si.val_type)
 		return g
 	}
 	g << '\t\tC.xcore_poll_n(u32(${off}), ${sig_lanes(si)}, &${r}[0], &${r}[1])'
 	g << '\t}'
-	g << did_encode_lines(idx, lane_value(si.val_type, r, lane), si.val_type, '\t')
+	g << did_encode_lines(idx, val, si.val_type, '\t')
 	return g
 }
 

@@ -309,13 +309,13 @@ committed trace example's manifest, ident row and runner to the same value.
 **Also gated now:** the cross builds, the STM32H7 boards' and the S32K358's — **every image, ThreadX
 and NetX Duo included** — in their own CI job (still named `cross • bare-metal STM32H7 images`,
 since branch protection requires that name): apt's `gcc-arm-none-eabi` plus `make deps` (its
-sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 22 images in
-a few minutes (17 STM32H7, 5 S32K358) — 18 applications and the bootloaders of the four `[boot]`
-nodes (the loop visits 20 directories: `system_full/` and `system_io/` build their nodes). Every
+sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 19 images in
+a few minutes (15 STM32H7, 4 S32K358) — 15 applications and the bootloaders of the four `[boot]`
+nodes (the loop visits 17 directories: `system_full/` and `system_io/` build their nodes). Every
 image also goes through `scripts/check_exclusives.sh --board <its BOARD>`: a board's `board.mk` states
 `MCU_EXCLUSIVES` (`boards/common/mcu_features.h`), 1 on the STM32H7s, whose `ioc_swap` and
 `blob_cas_u32` use LDREX/STREX, 0 on the S32K358, which masks interrupts instead and whose images may
-hold no LDREX/STREX/CLREX (nor may an example that names no board, h755_canfd); and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
+hold no LDREX/STREX/CLREX (nor may an example that names no board); and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
 Two passes, generate-then-build: a
 satellite image like `h755_m4_app` has no `gen` target because its OWNER's generation writes the
 `xcore_gen.h` it includes, so a from-clean build in directory order reaches it first and fails. Each one ends in
@@ -404,7 +404,7 @@ Source builds broke before (2026-09-08,
 master's own `unknown module builder`) because `make` cloned vc's default branch; with the
 bootstrap pinned and `make local=1` nothing moves under it. Bump both pins together, here and in
 blobly_net, and re-run the
-full local gate on the new compiler — the host suite AND the 21 cross images. Run the host suite with
+full local gate on the new compiler — the host suite AND the 19 cross images. Run the host suite with
 `make unit`: V3's test runner allows one parallel job per 8 GB, three on a 32 GB machine, while a
 compile here peaks near 1 GB, so `make unit` sets `VJOBS` to the core count (CI sets 4). Your local V does
 **not** have to match the pin, but it usually explains a local/CI disagreement — `make v-pin`
@@ -478,8 +478,8 @@ Know five things before running it on the bench:
   script; without it the script skips. Set it, and reflash zone_a afterwards for a CAN bench. It
   probes over UDP from the Windows host (powershell.exe, an Ethernet link — the H723's RJ45 must
   be on the LAN), binding the tester's port and sending first.
-- **`examples/s32k358_can`, `examples/s32k358_app` and
-  `examples/s32k358_threadx` flash the FRDM-A-S32K358 only given `BLOB_S32K358_SERIAL`** (the J-Link's S/N, decimal), through `scripts/jlink.sh` alone. Each skips
+- **`examples/s32k358_can` and `examples/s32k358_threadx` flash the FRDM-A-S32K358 only given
+  `BLOB_S32K358_SERIAL`** (the J-Link's S/N, decimal), through `scripts/jlink.sh` alone. Each skips
   when the variable is unset, when that J-Link is not on USB, or when the chip does not read part
   358. That part check is itself a J-Link session running SEGGER's S32K3 script, not yet known to
   be harmless to another board, so never set the variable to a probe wired to anything else. Each
@@ -792,6 +792,10 @@ Enforce these as high-priority (P0/P1); they are the project's hard invariants.
   host's generated code calls the same `C.iocb_*` (`tools/loom2v/gen_cells.v`; which cells a node
   has: `tools/ecumodel/cells.v`, one per reading thread for a signal wider than a word). Never give
   the PC a signal path of its own; there is no `transport` key.
+  The signals of ONE received CAN frame that a thread reads, two or more, are one value with one
+  status and one lost count, on the PC, a board and between cores (`tools/loom2v/gen_frame.v`,
+  REQ-PLACE-015; run on the PC by `testdata/frame_node`, whose `driver/can` is a script); any other
+  signal crosses alone.
   The cell's size picks the form (`boards/common/ioc.h`, `IOC_WORD`): up to 4 bytes
   between threads of one core is one aligned word with a sticky published flag, no buffers and
   no interrupt mask; wider is the triple buffer. loom2v tells the pool which cells carry two

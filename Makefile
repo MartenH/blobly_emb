@@ -178,7 +178,7 @@ coverage-check: $(TOOL_cover)
 # system.toml — single-writer per bus, identity uniqueness, NM cluster
 # coherence, routes. The build gate for a system of ECUs, as `check` is per node.
 # Override with SYSTEM=path/to/system.toml.
-SYSTEM ?= examples/system_bench/system.toml
+SYSTEM ?= examples/system_full/system.toml
 # The tools the system checks run per node (and syscheck's sysgen run), built by tools.mk and
 # handed over through BLOB_TOOL_DIR (tools/sysmodel tool_dir_env): as prerequisites they are
 # current, and the checks run them instead of compiling their own copies each run.

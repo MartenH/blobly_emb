@@ -66,8 +66,8 @@ fn xcore_gen_h(m Model) []string {
 	g << ' * different generator runs never exchange slots. */'
 	g << '#define XCORE_LAYOUT_ID 0x${xcore_layout_id(m).hex()}u'
 	if m.xcore_xw_total > 0 {
-		g << '/* wide (xioc_n) channels: byte offsets inside the board window (xcore.h XCORE_XW_ADDR);'
-		g << ' * words = u32 lanes, one per field. The satellite inits + writes, the owner polls. */'
+		g << '/* channels (xioc.h: one word or a ring): byte offsets inside the board window (xcore.h XCORE_XW_ADDR);'
+		g << ' * words = u32 lanes, the fields packed into them. The satellite inits + writes, the owner polls. */'
 		for sname in m.xcore_names {
 			si := m.sig_of[sname] or { continue }
 			if !si.wide {
@@ -78,6 +78,9 @@ fn xcore_gen_h(m Model) []string {
 			g << '#define XCORE_XW_${u}_WORDS ${sig_lanes(si)}u'
 		}
 		g << fault_xw_gen_h(m)
+		if m.xcore_xw_cells > 0 {
+			g << '#define XCORE_XW_CELLS ${m.xcore_xw_cells}u /* the one-word channels, first in the window */'
+		}
 		g << '#define XCORE_XW_TOTAL ${m.xcore_xw_total}u'
 		g << '#if defined(XCORE_XW_MAX) && (XCORE_XW_TOTAL > XCORE_XW_MAX)'
 		g << '#error "wide xioc channels overflow the board window — grow XCORE_XW_MAX (xcore.h) or shed signals"'
@@ -88,9 +91,21 @@ fn xcore_gen_h(m Model) []string {
 	return g
 }
 
-// xcore_wide_on: any wide (xioc_n) remote signals in the model.
+// xcore_wide_on: any remote signal in the satellite-written window (word cells and rings).
 fn xcore_wide_on(m Model) bool {
 	return m.xcore_xw_total > 0
+}
+
+// field_schema: a value's fields as the layout id knows them: name, type and the place each has in the
+// lanes. The place is what a change of the packing itself moves while names, types and the lane count
+// stay: an image packed the old way would read the wrong fields.
+fn field_schema(fields []SigField) string {
+	pos, _ := lane_layout(fields)
+	mut fs := ''
+	for i, f in fields {
+		fs += '${f.name}=${f.typ}@${pos[i].lane}.${pos[i].shift},'
+	}
+	return fs
 }
 
 // xcore_layout_id hashes the complete cross-core map — pair slots, wide offsets, lane
@@ -104,13 +119,11 @@ fn xcore_layout_id(m Model) u32 {
 		// the ORDERED field schema is part of the contract: same name + same lane count
 		// with reordered/renamed/retyped fields would otherwise hash identically and a
 		// stale image would misinterpret lanes instead of going quiet (codex #211 r6)
-		mut fs := ''
-		for f in si.fields {
-			fs += '${f.name}=${f.typ},'
-		}
 		if si.wide {
+			fs := field_schema(si.fields)
 			desc += '${sname}:xw+${m.xcore_xw_off[sname] or { 0 }}:${sig_lanes(si)}[${fs}]|'
-		} else {
+		} else { // a pair slot: one field a lane, in declaration order
+			fs := si.fields.map('${it.name}=${it.typ},').join('')
 			desc += '${sname}:${m.xcore_idx[sname] or { 0 }}[${fs}]|'
 		}
 	}
@@ -119,6 +132,11 @@ fn xcore_layout_id(m Model) u32 {
 	desc += xdown_layout_desc(m)
 	desc += fault_layout_desc(m)
 	desc += life_layout_desc() // the board's fixed cells (gen_life.v)
+	if m.xcore_xw_cells > 0 || m.xdown_cells > 0 {
+		// an offset alone does not say that a channel there is a word cell (xioc.h xioc_win_*): an
+		// image from before there were any reads the same offset and lane count as a ring
+		desc += 'cells:${m.xcore_xw_cells}/${m.xdown_cells}|'
+	}
 	mut h := u32(2166136261)
 	for b in desc.bytes() {
 		h = (h ^ u32(b)) * 16777619
@@ -138,7 +156,7 @@ fn xcore_c_decls(m Model) []string {
 	mut g := ['fn C.xcore_poll(int, &u32, &u32) int // xioc reader (xcore_owner.c): 1 = fresh value']
 	g << 'fn C.xcore_layout_ok() int // layout-id handshake: 0 = satellite absent or a DIFFERENT build'
 	if xcore_wide_on(m) {
-		g << 'fn C.xcore_poll_n(u32, u32, &u32, &u32) int // wide xioc_n reader: (window off, OUR lane count, &rd seq, &lanes[0]) — a mismatched writer reads as never-fresh'
+		g << 'fn C.xcore_poll_n(u32, u32, &u32, &u32) int // reader of one channel in the window: (its offset, OUR lane count, &rd seq, &lanes[0]) — a mismatched writer reads as never-fresh'
 	}
 	return g
 }
@@ -181,7 +199,7 @@ fn xcore_trace_locals(m Model) []string {
 		'\tg_tm.set_remote(u8(1), &g_xcore_trace_ring[0], ${m.trace.buffer_records + 1}) // satellite blocks ride our dump link',
 		'\tmut xcore_trc_wait := false // a satellite snapshot was requested by op_dump',
 		'\tmut xcore_trc_off := i32(0) // satellite clock - ours, µs (measured by the ack round trip)',
-		'\tmut xcore_trc_bound := u32(0) // half round-trip: that measurement\'s uncertainty',
+		"\tmut xcore_trc_bound := u32(0) // half round-trip: that measurement's uncertainty",
 	]
 }
 
@@ -223,7 +241,7 @@ fn xcore_trace_poll(m Model) []string {
 		'\t\t\tif C.xcore_trace_offset(&xcore_trc_off, &xcore_trc_bound) != 0 && xcore_trc_bound <= 0xffff {',
 		'\t\t\t\tg_tm.set_core_offset(xcore_trc_off, u16(xcore_trc_bound))',
 		'\t\t\t} else {',
-		'\t\t\t\tg_tm.clear_core_offset() // a REJECTED measurement must not ship the previous dump\'s offset (codex #207)',
+		"\t\t\t\tg_tm.clear_core_offset() // a REJECTED measurement must not ship the previous dump's offset (codex #207)",
 		'\t\t\t}',
 		'\t\t\tg_tm.load_remote(C.xcore_trace_buf(), C.xcore_trace_count())',
 		'\t\t\txcore_trc_wait = false',

@@ -2,7 +2,7 @@
  * H755's CM4, the S32K358's CM7_2), one implementation for every board (xcore_api.h).
  *
  * First the window the owner writes, which this core reads. The reader state is the caller's:
- * st[0] the owner nonce it was filled under, st[1] the xioc_n read sequence, st[2..] the
+ * st[0] the owner nonce it was filled under, st[1] the channel read sequence, st[2..] the
  * last-good lanes. Then what this core writes: the boot handshake, the pair pool and the wide
  * channels, the layout acknowledgement, its load slot, the trace handoff. Plain loads, stores
  * and barriers only (xioc.h), so the host tests run the first part (tools/xioc). */
@@ -11,6 +11,13 @@
 #include "xioc.h"
 #include "xcore_gen.h"
 
+#ifndef XCORE_XW_CELLS
+#define XCORE_XW_CELLS 0u /* no one-word channel in the satellite-written window */
+#endif
+#ifndef XCORE_OW_CELLS
+#define XCORE_OW_CELLS 0u /* none in the owner-written one */
+#endif
+
 static void down_reset(uint32_t words, uint32_t *st) {
 	st[1] = 0u;
 	for (uint32_t i = 0; i < words; i++) {
@@ -18,9 +25,10 @@ static void down_reset(uint32_t words, uint32_t *st) {
 	}
 }
 
-/* read one owner-written channel behind the window's gate. 1 = the lanes hold a value the owner
+/* read the owner-written channel at `off` of the window at `base` (`cells` word cells) behind the
+ * window's gate. 1 = the lanes hold a value the owner
  * published in its current boot; 0 = default, lanes zero */
-static int gated_read(xioc_n_t *ch, uint32_t words, uint32_t *st) {
+static int gated_read(uintptr_t base, uint32_t cells, uint32_t off, uint32_t words, uint32_t *st) {
 	uint32_t ack = XIOC_LD((volatile uint32_t *)(uintptr_t)XCORE_OW_ACK_ADDR);
 	uint32_t nonce = XIOC_LD((volatile uint32_t *)(uintptr_t)XCORE_OW_NONCE_ADDR);
 	/* gate closed: retracted, a different build, or a torn view of an owner re-init */
@@ -35,7 +43,7 @@ static int gated_read(xioc_n_t *ch, uint32_t words, uint32_t *st) {
 		st[0] = nonce;
 		down_reset(words, st);
 	}
-	(void)xioc_n_read(ch, &st[1], &st[2], words);
+	(void)xioc_win_read(base, cells, off, words, &st[1], &st[2]);
 	/* the gate again, after the read — fresh or not: an owner re-init that began meanwhile (it
 	 * retracts the ack first) must leave neither a new copy nor the kept value standing under the
 	 * old nonce */
@@ -51,7 +59,7 @@ static int gated_read(xioc_n_t *ch, uint32_t words, uint32_t *st) {
 
 /* 1 = the lanes hold a value the owner published in its current boot; 0 = default, lanes zero */
 int xcore_down_read(uint32_t off, uint32_t words, uint32_t *st) {
-	return gated_read((xioc_n_t *)(uintptr_t)(XCORE_OW_CH_ADDR + off), words, st);
+	return gated_read((uintptr_t)XCORE_OW_CH_ADDR, XCORE_OW_CELLS, off, words, st);
 }
 
 static uint32_t g_sat_boot; /* the owner nonce this satellite was released under */
@@ -76,7 +84,7 @@ uint32_t xcore_sat_boot(void) {
 /* the ECU manager's command: st = {owner nonce, rd_seq, lanes[XCORE_LIFE_CMD_WORDS]}, the
  * caller's; as xcore_down_read */
 int xcore_life_cmd_read(uint32_t *st) {
-	return gated_read((xioc_n_t *)(uintptr_t)XCORE_OW_LIFE_ADDR, XCORE_LIFE_CMD_WORDS, st);
+	return gated_read((uintptr_t)XCORE_OW_LIFE_ADDR, 0u, 0u, XCORE_LIFE_CMD_WORDS, st);
 }
 
 static xioc_n_t *life_ack(int core) {
@@ -142,8 +150,8 @@ void xcore_pub(int i, uint32_t a, uint32_t b) {
 	}
 }
 
-/* Signals past the {a,b} pair (3+ fields, sub-u32 types, or `valid`) ride size-proportional
- * xioc_n channels in the XCORE_XW window; per-signal offsets are generated (gen/xcore_gen.h
+/* Every signal but a {u32, u32} pair rides the XCORE_XW window: one of a single lane as a word
+ * cell, a wider one as a ring of its width (xioc.h). Per-signal offsets are generated (gen/xcore_gen.h
  * XCORE_XW_<SIG>_OFF) and the generated boot inits each channel this image writes. */
 static uint32_t g_boot_seed; /* set by xcore_layout_retract, boot's first act */
 
@@ -151,11 +159,11 @@ void xcore_xw_init(uint32_t off, uint32_t words) {
 	/* the sequence space is seeded per BOOT from the retained epoch (xcore_layout_retract, which
 	 * boot runs first): a reader preempted across this core's restart can never meet a colliding
 	 * sequence number from the new boot */
-	xioc_n_init((xioc_n_t *)(uintptr_t)(XCORE_XW_ADDR + off), words, g_boot_seed);
+	xioc_win_init((uintptr_t)XCORE_XW_ADDR, XCORE_XW_CELLS, off, words, g_boot_seed);
 }
 
 void xcore_pub_n(uint32_t off, const uint32_t *src) {
-	xioc_n_write((xioc_n_t *)(uintptr_t)(XCORE_XW_ADDR + off), src);
+	xioc_win_write((uintptr_t)XCORE_XW_ADDR, XCORE_XW_CELLS, off, src);
 }
 
 /* xcore_layout_retract — the satellite's FIRST act at boot, before any channel init: on a

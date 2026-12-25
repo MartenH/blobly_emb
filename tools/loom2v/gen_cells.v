@@ -23,7 +23,7 @@ fn host_cell(m Model, sname string, reader string) string {
 // host_pub_lines: value `v` published to each of `sname`'s cells.
 fn host_pub_lines(m Model, sname string, v string, ind string) []string {
 	cells := m.host_cells.filter(it.sig == sname)
-	if cells.len == 0 {
+	if cells.len == 0 && !m.rx_groups.any(sname in it.sigs) {
 		panic('loom2v: signal "${sname}" is published on the host and has no cell (tools/ecumodel cells.v)')
 	}
 	return cells.map('${ind}C.iocb_pub(${it.name}, &${v})')
@@ -41,6 +41,10 @@ fn host_cell_cfg(m Model) []string {
 		si := m.sig_of[c.sig] or { SigInfo{} }
 		typ_of[c.name] = 'sig.${c.sig}'
 		size_of[c.name] = ecumodel.signal_struct_size(si.fields.map(it.typ))
+	}
+	for g in m.rx_groups {
+		typ_of[rx_group_cell(m, g)] = g.name
+		size_of[rx_group_cell(m, g)] = ecumodel.signal_struct_size(g.si.fields.map(it.typ))
 	}
 	for r in m.routes {
 		if r.signal != '' && r.crossing(m.bus_core) {
@@ -64,8 +68,9 @@ fn host_cell_cfg(m Model) []string {
 	for _, size in size_of {
 		mem += iocb_mem_bytes(size)
 	}
-	if typ_of.len > ecumodel.host_pool_cells || mem > ecumodel.host_pool_bytes {
-		panic('loom2v: ${typ_of.len} signal cells of ${mem} bytes exceed the host pool ' +
+	cells := host_cell_numbers(m, typ_of.len)
+	if cells > ecumodel.host_pool_cells || mem > ecumodel.host_pool_bytes {
+		panic('loom2v: ${cells} signal cells of ${mem} bytes exceed the host pool ' +
 			'(${ecumodel.host_pool_cells} cells, ${ecumodel.host_pool_bytes} bytes: osal/osal_cells.c) — split the config')
 	}
 	mut g := []string{}
@@ -90,4 +95,11 @@ fn crossing_decl(m Model) []string {
 		'\tn u32',
 		'}',
 	]
+}
+
+// host_cell_numbers: the cell numbers taken where `used` cells are set up. cfg2v numbers every
+// signal's cell from 0, those read only with their frame too, and the frames' cells come down from the
+// pool's end (rx_group_types), so the numbers nobody uses count: past the pool the two would meet.
+fn host_cell_numbers(m Model, used int) int {
+	return used + m.host_numbered - m.host_cells.len
 }

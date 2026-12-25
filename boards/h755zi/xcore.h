@@ -25,10 +25,10 @@
  *          boards/common/xioc.h: plain-store seq-stamped slots; ioc.h's exchange-based
  *          triple buffer is NOT cross-core safe on this fabric, measured 2026-07-12).
  *          Satellite-written; slot assignments are generated (gen/xcore_gen.h XCORE_SLOT_*)
- *   +0x1000 wide xioc_n channels, satellite-written (XCORE_XW_*)
+ *   +0x1000 signal channels, satellite-written (XCORE_XW_*): word cells, then xioc_n rings
  *   +0x2000 cross-core bulk pools (XCORE_BULK_*)
  *   +0xF000 owner-written window (XCORE_OW_*): the owner's layout ack + boot nonce, the lifecycle
- *          command channel, then the owner -> satellite xioc_n channels (generated offsets,
+ *          command channel, then the owner -> satellite channels, laid out the same way (generated offsets,
  *          gen/xcore_gen.h XCORE_OW_*)
  */
 #ifndef BLOBLY_H755_XCORE_H
@@ -165,9 +165,9 @@ static inline void xcore_clk_take(void) {
 #define XCORE_TRC_OP_ARM   1u
 #define XCORE_TRC_OP_SNAP  2u
 
-/* Wide xioc_n channels (remote signals past the {a,b} pair cell — REQ-INV-006): the
- * generator lays out per-signal offsets inside this window (gen/xcore_gen.h
- * XCORE_XW_<SIG>_OFF, 32 B-aligned) and static-checks the budget against XCORE_XW_MAX.
+/* The satellite-written signal channels (every remote signal but the {u32, u32} ones in the pair
+ * pool — REQ-INV-006): the generator lays out per-signal offsets inside this window
+ * (gen/xcore_gen.h XCORE_XW_<SIG>_OFF; the one-word cells first, then 32 B-aligned rings) and static-checks the budget against XCORE_XW_MAX.
  * 0x38001000 clears the dtrace record buffer (0x38000220 + 256*8 = 0x38000A20). */
 #define XCORE_XW_ADDR 0x38001000u
 #define XCORE_XW_MAX  0x1000u
@@ -187,7 +187,7 @@ static inline void xcore_clk_take(void) {
  *          (xcore_owner_commit); 0 = retracted (owner re-initialising, or a boot manager parked
  *          the satellite). A reader opens the gate only on an exact match, so a different build
  *          or a previous owner boot reads as never-fresh.
- * The channels are xioc_n channels at generated 32 B-aligned offsets from XCORE_OW_CH_ADDR
+ * The channels are word cells, then 32 B-aligned xioc_n rings, at generated offsets from XCORE_OW_CH_ADDR
  * (gen/xcore_gen.h XCORE_OW_<SIG>_OFF), budgeted against XCORE_OW_MAX. The base is overridable so
  * the host test can place the window in an ordinary array. */
 #ifndef XCORE_OW_BASE
@@ -204,7 +204,7 @@ static inline void xcore_clk_take(void) {
 #define XCORE_OW_LIFE_OFF   0x20u
 #define XCORE_OW_CH_OFF     0xA0u
 #define XCORE_OW_LIFE_ADDR  (XCORE_OW_BASE + XCORE_OW_LIFE_OFF) /* the lifecycle command channel, below */
-#define XCORE_OW_CH_ADDR    (XCORE_OW_BASE + XCORE_OW_CH_OFF)   /* xioc_n channels, generator offsets from here */
+#define XCORE_OW_CH_ADDR    (XCORE_OW_BASE + XCORE_OW_CH_OFF)   /* the channels, generator offsets from here */
 #define XCORE_OW_MAX        0x0F60u
 #if XCORE_OW_CH_OFF + XCORE_OW_MAX > 0x1000u
 #error "the owner window's channels run past the window"

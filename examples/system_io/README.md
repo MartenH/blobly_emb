@@ -30,7 +30,7 @@ make syscheck   SYSTEM=examples/system_io/system.toml   # cross-node checks (sin
 `gen-h755.toml` comes out as a complete ecu.toml: the generated `[bus.can0]`,
 `[nm]`, `BtnPressed` `[[signal]]` + `ButtonState` `[[frame]]`, **followed by** the
 authored `[io]`, the local io signals, and the `ButtonLamp` / `Heartbeat` FBs —
-equivalent to the hand-written `h755_io`, but derived from the system.
+what a hand-written node would hold, but derived from the system.
 
 ## Build + flash both boards
 
@@ -41,7 +41,7 @@ make flash-h735 H735_SERIAL=<st-link>   # STM32H735G-DK   (lamp)
 ```
 
 Each node builds from its **generated** `gen-<node>.toml` through the same io+comm
-ThreadX pipeline as `h755_io`, parameterized by `BOARD`. Wire both
+ThreadX pipeline, parameterized by `BOARD`. Wire both
 boards on one CAN bus, then **press B1 on the H755 → the H735 LED follows**; the
 H755's green LED mirrors locally and its yellow blinks as a heartbeat.
 
