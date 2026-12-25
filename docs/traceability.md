@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 411 | 284 | 38 | 89 | 0 |
+| 412 | 285 | 38 | 89 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -225,13 +225,14 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MODE-001 | QM | test | verified | ecu_test.v (pass) |
 | REQ-MODE-002 | QM | test | verified | ecu_test.v (pass) |
 | REQ-MODE-003 | QM | test | verified | ecu_test.v (pass) |
-| REQ-EVQ-001 | QM | test | verified | e2e_test.v (pass), evq_test.v (pass) |
-| REQ-EVQ-002 | QM | test | verified | e2e_test.v (pass), evq_test.v (pass) |
-| REQ-EVQ-003 | QM | test | verified | evq_test.v (pass) |
+| REQ-EVQ-001 | QM | test | verified | e2e_test.v (pass), evq_test.v (pass), xcore_queue_test.v (pass) |
+| REQ-EVQ-002 | QM | test | verified | e2e_test.v (pass), evq_test.v (pass), xcore_queue_test.v (pass) |
+| REQ-EVQ-003 | QM | test | verified | evq_test.v (pass), xcore_queue_test.v (pass) |
 | REQ-EVQ-004 | QM | test | verified | e2e_test.v (pass), loom_test.v (pass), loom_test.v (pass), loom_test.v (pass), queue_gen_test.v (pass) |
 | REQ-EVQ-005 | QM | test | verified | loom_test.v (pass) |
 | REQ-EVQ-006 | QM | test | verified | e2e_test.v (pass), queue_gen_test.v (pass), queue_test.v (pass) |
 | REQ-EVQ-007 | QM | test | verified | queue_gen_test.v (pass), queue_test.v (pass) |
+| REQ-EVQ-008 | QM | test | verified | queue_test.v (pass), xcore_down_gen_test.v (pass), xcore_queue_test.v (pass) |
 | REQ-INV-001 | QM | analysis | verified | noalloc-driver-lint (pass) |
 | REQ-INV-002 | B | analysis | verified | h755-duo-signal (approved), h755-multi-image (approved), h755-xioc (approved), s32k358-xioc (approved) |
 | REQ-INV-003 | B | analysis | uncovered | — |
@@ -648,6 +649,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-EVQ-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-EVQ-006 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-EVQ-007 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-EVQ-008 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-INV-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | ✓ | |
 | REQ-INV-002 | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | ✓ | | |
 | REQ-INV-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
