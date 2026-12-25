@@ -1802,8 +1802,8 @@ fn test_bulk_good_config_has_no_errors() {
 	assert errs_of('
 [[bulk]]
 name     = "trace_dump"
-producer = "app_main"
-consumer = "app_main"
+producer = "app"
+consumer = "app"
 bufsz    = 64
 nbuf     = 4
 ' + app) == []
@@ -1839,7 +1839,7 @@ name = "thread_b"
 
 [[bulk]]
 name     = "cross_bulk"
-producer = "app_main"
+producer = "app"
 consumer = "thread_b"
 bufsz    = 64
 nbuf     = 4
@@ -1860,7 +1860,7 @@ name = "thread_b"
 
 [[bulk]]
 name     = "cross_bulk"
-producer = "app_main"
+producer = "app"
 consumer = "thread_b"
 bufsz    = 64
 nbuf     = 4
@@ -1874,8 +1874,8 @@ fn test_bulk_oversize_dimensions_rejected() {
 	e := errs_of('
 [[bulk]]
 name     = "huge"
-producer = "app_main"
-consumer = "app_main"
+producer = "app"
+consumer = "app"
 bufsz    = 33554432
 nbuf     = 67108864
 ' + app)
@@ -1895,7 +1895,7 @@ name = "thread_c"
 
 [[bulk]]
 name     = "same_core_bulk"
-producer = "app_main"
+producer = "app"
 consumer = "thread_c"
 bufsz    = 64
 nbuf     = 4

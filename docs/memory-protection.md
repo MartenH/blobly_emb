@@ -31,11 +31,14 @@ Two deliberate choices, enforced now on host, make the retrofit trivial:
 2. **Cross-partition data flows ONLY through IOC.** The IOC pool
    ([`osal/osal_cells.c`](../osal/osal_cells.c)) is the single shared region.
    Each channel is directional: the `from` partition gets RW, the `to` partition
-   gets RO. Two kinds of channel are written from both ends, each word by one side
+   gets RO. Three kinds of channel are written from both ends, each word by one side
    only, and would need RW for both or one region per side: the triple buffer (the
-   reader swaps buffers with the writer) and an event queue (the reader moves its
-   `tail`). The queues' storage is part of the pool, `evq` in it on the host and
-   `g_evq` in `comm/evq` on a target; a partition's generated code holds an offset. The Loom-level lint already forbids the App partition from importing a
+   reader swaps buffers with the writer), an event queue (the reader moves its
+   `tail`) and a `[[bulk]]` pool (the consumer moves its cursors and gives buffers back).
+   The queues' and pools' storage is part of the IOC pool, `evq` and `bulk` in it on the
+   host, and `g_evq` in `comm/evq` and `g_bulk` in `comm/bulk` on a target; a partition's
+   generated code holds an offset. A pool between two cores is in the board's shared
+   window instead. The Loom-level lint already forbids the App partition from importing a
    driver, mirroring the MPU rule that it has no peripheral access.
 
 ## Target MPU region map (per core)

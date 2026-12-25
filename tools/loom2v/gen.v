@@ -1376,7 +1376,7 @@ fn parse_partitions(doc toml.Doc) PartMap {
 			p.thread_prio[tname] = int((tm['priority'] or { toml.Any(10) }).int())
 		}
 	}
-	for c in ecumodel.toml_arr(doc, 'fb') {
+	for c in ecumodel.app_units(doc) {
 		cm := c.as_map()
 		fbname := (cm['name'] or { toml.Any('') }).string()
 		thr := (cm['thread'] or { toml.Any('') }).string()
@@ -1630,6 +1630,7 @@ mut:
 	fault_grace_us  u64 // the cycle-end barrier: twice the longest period of a fault-testing handler
 	sa_block_id     u16 // the 0x27 failed-key state's journal block (derive_sa_nvm; 0 = none)
 	bulk      []BulkPoolCfg
+	services  []ServiceCfg // [[service]] in declaration order = the wake cells' (gen_service.v)
 	fb_reads    map[string]int      // signal -> how many FB handlers read it
 	fb_reads_owner map[string]int   // signal -> how many FBs on THIS image read it (owner cells are for them)
 	nm_demand_owned bool // the [nm] demand is written on one owner thread and on no satellite (gen_nm.v)
@@ -1807,7 +1808,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	// thread run serially and are one valid producer (codex #211 r14, the same rule
 	// ecumodel's writer_threads uses).
 	mut remote_writer_ctx := map[string][]string{} // signal -> distinct writing threads
-	for fb in ecumodel.toml_arr(doc, 'fb') {
+	for fb in ecumodel.app_units(doc) {
 		fbm := fb.as_map()
 		fbname := (fbm['name'] or { toml.Any('') }).string()
 		thr := part.fb_thread[fbname] or { fbname } // unassigned fb: itself as context
@@ -1835,7 +1836,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	// value. Count owner-side reader THREADS (external/image partitions read via their own image,
 	// not xcore_poll); >1 is the rung-2c (FB-held reader state) boundary, rejected until it lands.
 	mut remote_reader_ctx := map[string][]string{} // signal -> distinct owner reader threads
-	for fb in ecumodel.toml_arr(doc, 'fb') {
+	for fb in ecumodel.app_units(doc) {
 		fbm := fb.as_map()
 		fbname := (fbm['name'] or { toml.Any('') }).string()
 		thr := part.fb_thread[fbname] or { fbname }
@@ -1910,6 +1911,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		xcore_xw_total: xcore_xw_total
 		nvm:          parse_nvm(doc)
 		bulk:         parse_bulk(doc)
+		services:     parse_services(doc, sig_of)
 		fb_reads:     fb_read_counts(doc)
 		fb_reads_by:  fb_reads_of(doc)
 		fbs:          fb_rws
@@ -1956,7 +1958,9 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	validate_max_message(m) // after the DIDs and faults it measures are known good
 	validate_e2e_timeouts(m)
 	validate_queue_frames(m)
+	validate_service_prio(m)
 	validate_queue_arena(m)
+	validate_bulk_arena(m)
 	for sname in m.sig_names {
 		si := m.sig_of[sname] or { continue }
 		// the lost counter is what the E2E sequence check counts: without E2E on the frame it
@@ -2648,8 +2652,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			// _tx_thread_sleep).
 			glue << 'fn C._tx_thread_sleep(u32) u32'
 			glue << 'fn C._tx_initialize_kernel_enter()'
-			if !comm_thread_on && m.io_points.len > 0 {
-				// no-comm + io (emb#150 r5): run() publishes its scratch slot and the
+			if !comm_thread_on && (multi || m.io_points.len > 0) {
+				// no-comm + several threads or io (emb#150 r5): run() publishes its scratch slot and the
 				// inline CpuLoad producer reads the sums — the comm branch declares
 				// these for itself; this cut needs them here
 				glue << 'fn C.load_pub(u32, u32, u32, u32, u32)'
@@ -2755,6 +2759,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << 'fn C.blob_eth_send(int, &u8, u16, &u8, int) int'
 				glue << 'fn C.blob_eth_recv(int, &u8, &u16, &u8, int) int'
 			}
+			glue << service_target_decls(m)
 			if iocb_on(m) {
 				// the byte IOC pool (boards/common/iocb.c): struct-bearing eth signals, CAN signals
 				// a word does not carry (rx_word, tx_word), the fault cells and the FB signals between two threads cross
@@ -2782,7 +2787,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			for thr in app_threads {
 				own := if multi { thr } else { part }
 				glue << '\tg_${own}_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned'
-				glue << '\tg_${own}_stack [${fb_stack_bytes(m, part, thr)}]u8'
+				glue << '\tg_${own}_stack [${thread_stack(m, part, thr)}]u8'
 				// The Scheduler lives for the thread's lifetime — as an entry-frame local it would
 				// permanently sit under every deeper frame (1.6 KB at the host default of 32 slots;
 				// gen/loom_build.mk right-sizes it, but the placement rule doesn't depend on that).
@@ -2875,7 +2880,10 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			// (fb-traced) hook; each publishes its load to its own scratch slot (the comm thread
 			// sums them for CpuLoad). Priorities come from the config; ThreadX preempts by them —
 			// exactly what the trace's swimlane is for.
+			glue << service_excl_fns(m, app_threads)
+			first_fb := app_threads.index(app_threads.filter(service_on(m, it) == none)[0] or { app_thread })
 			for ti, thr in app_threads {
+				svc := service_on(m, thr)
 				glue << 'fn run_${thr}() {'
 				glue << '\tg_st_${thr} = Thread_${thr}_state{} // the FB field defaults, at entry: bss is all zero'
 				glue << '\tmut st := &g_st_${thr}'
@@ -2885,66 +2893,102 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				for r in all_regs['${part}/${thr}'] or { []string{} } {
 					glue << r
 				}
-				glue << '\ttick_us := u64(${m.target.tick_us})'
+				if svc == none {
+					glue << '\ttick_us := u64(${m.target.tick_us})'
+				}
 				if m.trace.on && m.trace.level == 'all' {
 					glue << '\tsched.set_trace_hook(trace_fb_hook_${thr}, unsafe { nil })'
 				}
 				io_here := m.io_points.len > 0
+				// what preempts this thread and counts its own time: the io thread, and under a service
+				// every application thread above it too
+				excl_here := io_here || svc != none
+				excl_now := if svc != none { '${service_excl_name(thr)}()' } else { 'C.io_exec_us()' }
+				excl_clock := if svc != none { service_excl_name(thr) } else { 'io_exec_clock' }
+				// an FB thread's own time for the services below leaves out the FB threads above it,
+				// which report theirs: counted twice, it would hide the services' load
+				above := if m.services.len > 0 && svc == none { preempt_mask(m, app_threads, thr) } else { u32(0) }
 				if life_on(m) {
 					glue << life_up_line(thr)
-					if ti == 0 && !comm_thread_on {
+					if ti == first_fb && !comm_thread_on {
 						glue << life_comm_start(m) // no comm thread: the first FB thread steps the manager
 					}
 				}
 				glue << '\tfor {'
-				if life_on(m) && ti == 0 && !comm_thread_on {
+				if life_on(m) && ti == first_fb && !comm_thread_on {
 					glue << life_comm_line(m)
 				}
 				glue << '\t\tt0 := C.board_now_us()'
-				if io_here {
+				if above != 0 {
+					glue << '\t\tabove0 := C.thread_exec_us(0x${above.hex()})'
+				}
+				if excl_here {
 					// the io thread is HIGHER priority: its execution inside this bracket
 					// inflates the wall time. Sample its monotonic exec counter and subtract,
 					// so per-thread load is EXECUTION time and the core sum never double-
 					// counts io (codex on emb#150 r10).
-					glue << '\t\tio0 := C.io_exec_us()'
+					glue << '\t\tio0 := ${excl_now}'
 				}
 				if m.trace.on && m.trace.level == 'all' {
-					if io_here {
+					if excl_here {
 						// per-handler brackets exclude the io thread's preemption via its exec
 						// counter (loom.run_profiled_excl) — the same correction as below, per handler
-						glue << '\t\tsched.run_profiled_excl(trace_clock, io_exec_clock)'
-						glue << '\t\tio_dt := u64(C.io_exec_us() - io0) // BEFORE t1: contained in the bracket (codex #264 r2)'
+						glue << '\t\tsched.run_profiled_excl(trace_clock, ${excl_clock})'
+						glue << '\t\tio_dt := u64(${excl_now} - io0) // BEFORE t1: contained in the bracket (codex #264 r2)'
+						if above != 0 {
+							glue << '\t\tabove_dt := u64(C.thread_exec_us(0x${above.hex()}) - above0) // before t1, as io_dt'
+						}
 						glue << '\t\tt1 := C.board_now_us()'
 					} else {
 						glue << '\t\tsched.run_profiled(trace_clock)'
+						if above != 0 {
+							glue << '\t\tabove_dt := u64(C.thread_exec_us(0x${above.hex()}) - above0) // before t1, as io_dt'
+						}
 						glue << '\t\tt1 := C.board_now_us()'
 					}
 				} else {
 					glue << '\t\tsched.run(t0)'
-					if io_here {
-						glue << '\t\tio_dt := u64(C.io_exec_us() - io0) // BEFORE t1 (codex #264 r2)'
+					if excl_here {
+						glue << '\t\tio_dt := u64(${excl_now} - io0) // BEFORE t1 (codex #264 r2)'
+					}
+					if above != 0 {
+						glue << '\t\tabove_dt := u64(C.thread_exec_us(0x${above.hex()}) - above0) // before t1, as io_dt'
 					}
 					glue << '\t\tt1 := C.board_now_us()'
-					if io_here {
+					if excl_here {
 						glue << '\t\tfb_busy := if t1 - t0 > io_dt { t1 - t0 - io_dt } else { u64(0) }'
 						glue << "\t\tsched.account(fb_busy, t1) // handler time (io preemption excluded)"
 					} else {
 						glue << "\t\tsched.account(t1 - t0, t1) // handler time -> this thread's load"
 					}
 				}
-				if io_here {
+				if excl_here {
 					glue << '\t\tpass_us := if t1 - t0 > io_dt { t1 - t0 - io_dt } else { u64(0) }'
-					glue << '\t\tif pass_us > tick_us { // OWN work exceeded the tick (io excluded)'
-					glue << '\t\t\tsched.mark_overrun()'
-					glue << '\t\t}'
+					if svc == none {
+						// a service has no tick to exceed: it takes as long as it takes
+						glue << '\t\tif pass_us > tick_us { // OWN work exceeded the tick (io excluded)'
+						glue << '\t\t\tsched.mark_overrun()'
+						glue << '\t\t}'
+					}
 				} else {
 					glue << '\t\tif t1 - t0 > tick_us { // pass exceeded its tick budget -> overrun'
 					glue << '\t\t\tsched.mark_overrun()'
 					glue << '\t\t}'
 				}
-				glue << '\t\tC.load_pub_slot(${ti}, u32(sched.load_permille()), u32(sched.load_permille_100ms()),'
-				glue << '\t\t\tu32(sched.load_permille_1s()), u32(sched.load_permille_10s()), sched.overruns())'
-				glue << '\t\tC._tx_thread_sleep(u32(${tx_sleep_ticks}))'
+				if m.services.len > 0 {
+					own := if excl_here { 'pass_us' } else { 't1 - t0' }
+					if above != 0 {
+						glue << '\t\town_us := if ${own} > above_dt { ${own} - above_dt } else { u64(0) }'
+					}
+					mine := if above != 0 { 'own_us' } else { own }
+					glue << '\t\tC.thread_exec_add(${ti}, u32(${mine})) // what a service below subtracts from its own'
+				}
+				glue << load_pub_slot_lines(ti)
+				if s := svc {
+					glue << service_wait_lines(m, s, ti)
+				} else {
+					glue << '\t\tC._tx_thread_sleep(u32(${tx_sleep_ticks}))'
+				}
 				glue << '\t}'
 				glue << '}'
 				glue << ''
@@ -3401,6 +3445,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << ''
 				glue << "@[export: 'tx_application_define']"
 				glue << 'fn tx_application_define(_ voidptr) {'
+				glue << service_target_init(m)
 				glue << emit_io_target_boot(m, ioc_idx)
 				if multi {
 					for thr in app_threads {
@@ -3479,6 +3524,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << ''
 				glue << "@[export: 'tx_application_define']"
 				glue << 'fn tx_application_define(_ voidptr) {'
+				glue << service_target_init(m)
 				glue << emit_io_target_boot(m, ioc_idx)
 				if multi {
 					for thr in app_threads {
@@ -3564,6 +3610,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				// release the satellite once every restored value is published — a parameter
 				// down its channel among them — so its FBs' first dispatch reads it, as the
 				// owner's do (REQ-PLACE-007)
+				glue << bulk_boot_lines(m)
 				glue << '\tC.xcore_clocks_ready()'
 			}
 			glue << '\tC._tx_initialize_kernel_enter()'
@@ -3752,7 +3799,7 @@ fn fb_port_lines(m Model, cname string, hm map[string]toml.Any) []string {
 			}
 		}
 		ports << '\t${snake(r.string())} sig.${r.string()}${dflt}'
-		ports << queue_port_read(m, r.string())
+		ports << queue_port_read(m, cname, r.string())
 	}
 	ports << '}'
 	hfaults := m.faults.filter(it.fb == cname && it.handler == hname)
@@ -3782,6 +3829,7 @@ fn fb_port_lines(m Model, cname string, hm map[string]toml.Any) []string {
 		ports << '\tfault ${cname}Faults'
 	}
 	ports << '}'
+	ports << bulk_port_lines(m, cname)
 	return ports
 }
 
@@ -3877,6 +3925,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				}
 				glue << routine_state_fields(m, cname)
 				glue << queue_state_fields(m, cname)
+				glue << bulk_state_fields(m, cname)
 			}
 			for sname in m.sig_names {
 				si := m.sig_of[sname] or { continue }
@@ -3934,7 +3983,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				for r in reads {
 					rn := r.string()
 					if queued(m, rn) {
-						glue << queue_take_lines(m, rn)
+						glue << if is_service(m, cname) { service_take_lines(m, rn) } else { queue_take_lines(m, rn) }
 						continue
 					}
 					si := m.sig_of[rn] or { SigInfo{} }
@@ -4055,7 +4104,9 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 					}
 				}
 				glue << '\tmut outp := ports.${pbase}Out{}'
-				glue << '\tst.${field}.${hname}(inp, mut outp)'
+				glue << bulk_begin_lines(m, cname)
+				pools := if service_pools(m, cname).len > 0 { ', mut st.pools_${field}' } else { '' }
+				glue << '\tst.${field}.${hname}(inp, mut outp${pools})'
 				for w in writes {
 					wn := w.string()
 					si := m.sig_of[wn] or { SigInfo{} }
@@ -4144,16 +4195,20 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				// own handler writes — zone_a's SteerLimiter and SteeringAngle)
 				glue << fault_step_lines(m, cname, hname)
 				glue << '}'
-				reg := if event == '' {
+				reg := if is_service(m, cname) {
+					'\tsched.every(0, ${gname}, st) // each pass: the thread waits for data between them'
+				} else if event == '' {
 					'\tsched.every(${period_us}, ${gname}, st)'
 				} else {
 					glue << queue_pending_fn(event)
 					'\tsched.on_event(${queue_pending_name(event)}, ${(m.sig_of[event] or { SigInfo{} }).queue}, ${gname}, st)'
 				}
+				mut entry := bulk_attach_lines(m, cname)
+				entry << reg
 				if multi {
-					all_regs['${part}/${fb_thr[cname]}'] << reg
+					all_regs['${part}/${fb_thr[cname]}'] << entry
 				} else {
-					regs << reg
+					regs << entry
 				}
 			}
 		}
@@ -4213,7 +4268,11 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 			for p in producers {
 				glue << p.partition_loop_body('p:${part}')
 			}
-			glue << '\t\tosal.sleep_us(1000)'
+			if svc := service_on(m, threads[0]) {
+				glue << service_wait_lines(m, svc, 0)
+			} else {
+				glue << '\t\tosal.sleep_us(1000)'
+			}
 			glue << '\t}'
 			glue << '}'
 		}
@@ -4251,6 +4310,7 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 	if m.faults.any(it.signal == '') {
 		ports << 'import comm.fault' // the fault port's TestResult (signal-status faults have no port)
 	}
+	ports << bulk_ports_import(m)
 
 	// glue references sig.* only for local-cell types; import it only if needed.
 	mut has_local := false
@@ -4754,11 +4814,10 @@ fn main() {
 		// the owner-side cross-core bulk service (xcore_bulk_produce/consume) is polled from the
 		// comm loop; without a bus bridge there is no comm thread, so the satellite would publish
 		// into a pool this image never drains (or vice versa). Fail loud rather than silently
-		// generate a dead endpoint — a busless/eth-only owner needs the declarable bulk service
-		// thread (docs/bulk-transport.md), not yet built.
+		// generate a dead endpoint. An end a [[service]] holds needs no comm thread.
 		panic('loom2v: a cross-core [[bulk]] endpoint on this owner needs the comm thread to ' +
 			'service it, but the node has no bus bridge (external signal / route / isotp) — give ' +
-			'it a bus, or wait for the declarable bulk service thread')
+			'it a bus, or let a [[service]] hold that end')
 	}
 	// rx signals an FB reads flow bus -> comm(decode) -> target IOC pool cell -> FB input (6b-2b).
 	// ioc_idx maps each such signal to its pool cell; visible to the comm emitter + handler glue.
@@ -4784,7 +4843,7 @@ fn main() {
 		// written). Everything else external is still deferred (rejected below).
 		read_count := m.fb_reads.clone() // how many FB handlers read each signal (fb_read_counts)
 		mut written_count := map[string]int{} // how many FB handlers write each signal
-		for fb in ecumodel.toml_arr(doc, 'fb') {
+		for fb in ecumodel.app_units(doc) {
 			for h in (fb.as_map()['handler'] or { toml.Any([]toml.Any{}) }).array() {
 				hm := h.as_map()
 				for w in (hm['writes'] or { toml.Any([]toml.Any{}) }).array() {
@@ -5138,6 +5197,7 @@ fn main() {
 	} else {
 		glue << emit_run_host(m, telem_iface, bus_names, bus_dests, extra_dest_buses, tctx, doc)
 	}
+	glue << bulk_wake_fn(m)
 	if why := ioc_width_refusal(glue, ioc_one_n) {
 		panic(why)
 	}
@@ -5228,7 +5288,7 @@ fn main() {
 		}
 		mkpath := os.join_path(os.dir(args[5]), 'loom_build.mk')
 		os.write_file(mkpath, '# generated by loom2v from ecu.toml — do not edit\n' +
-			'LOOM_VDEFS := -d loom_max_tasks=${slots}${queue_build_flag(m)}\n' + glue_build_lines(glue, m.doip.on) +
+			'LOOM_VDEFS := -d loom_max_tasks=${slots}${queue_build_flag(m)}${bulk_build_flag(m.bulk, m.part, '')}\n' + glue_build_lines(glue, m.doip.on) +
 			net_build_lines(m) + fault_build_lines(m) + display_build_lines(m) + boot_mk) or {
 			panic('write ${mkpath}: ${err}')
 		}
@@ -6156,7 +6216,7 @@ fn fault_target_cycle(m Model, now string, ind string) []string {
 // a fault, so every dispatch begun before the end has published its report by then.
 fn fault_grace_us(m Model, doc toml.Doc) u64 {
 	mut longest := u64(0)
-	for c in ecumodel.toml_arr(doc, 'fb') {
+	for c in ecumodel.app_units(doc) {
 		cm := c.as_map()
 		fb := (cm['name'] or { toml.Any('') }).string()
 		for h in (cm['handler'] or { toml.Any([]toml.Any{}) }).array() {
@@ -6219,6 +6279,10 @@ const comm_glue_syms = ['load_pub',
 	'load_sum_permille', 'load_sum_100ms', 'load_sum_1s', 'load_sum_10s', 'load_sum_overruns',
 	'io_exec_add', 'io_exec_us', 'comm_rx_irq_enable', 'comm_rx_irq_enable_idx', 'comm_rx_wait']
 
+// service_glue_syms: the services' wake and the threads' execution time, boards/common/service.c
+const service_glue_syms = ['service_init', 'service_wake', 'service_wait', 'thread_exec_add',
+	'thread_exec_us']
+
 // ioc_pool_syms: the cross-thread scalar signal cells, boards/common/ioc_pool.c, sized by
 // gen/ioc_cells.h (ioc_cells_h)
 const ioc_pool_syms = ['ioc_pool_init', 'ioc_pub', 'ioc_get', 'ioc_get_ever']
@@ -6275,6 +6339,9 @@ fn glue_build_lines(glue []string, doip bool) string {
 	if doip || comm_glue_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/comm_glue.c'
 		srcs << r'$(BOARD_CAN_GLUE)'
+	}
+	if service_glue_syms.any(declared[it]) {
+		srcs << r'$(REPO)/boards/common/service.c'
 	}
 	if ioc_pool_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/ioc_pool.c'
@@ -6347,7 +6414,7 @@ fn bool_field_of(m Model, ref string, what string) {
 
 // handler_reads: the signals the named FB handler reads, or none if there is no such handler.
 fn handler_reads(doc toml.Doc, fb string, handler string) ?[]string {
-	for c in ecumodel.toml_arr(doc, 'fb') {
+	for c in ecumodel.app_units(doc) {
 		cm := c.as_map()
 		if (cm['name'] or { toml.Any('') }).string() != fb {
 			continue

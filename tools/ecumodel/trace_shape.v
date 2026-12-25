@@ -31,6 +31,7 @@ pub:
 	level         string // [trace].level — a polled superloop records FB dispatches only ("fb")
 	off_telem_bus bool   // the trace bus is not the enabled [telemetry] bus run() is handed
 	push_ms_set   bool   // [trace].push_ms asks for the HandlerStat heartbeat no runner emits here
+	has_service   bool   // a [[service]]: a partition that waits for data instead of ticking (docs/service-threads.md)
 }
 
 // trace_shape_blocker names the ONE reason [trace] cannot be generated on this shape, or '' when it
@@ -65,6 +66,10 @@ pub fn trace_shape_blocker(s TraceShape) string {
 		if s.push_ms_set {
 			return 'the bare-metal superloop sends no HandlerStat heartbeat — remove [trace].push_ms'
 		}
+	}
+	if s.has_service {
+		return 'it has a [[service]], which waits for data on a thread of its own — the host trace ' +
+			'runners drive every partition by its tick'
 	}
 	if s.partition_count < 1 || s.partition_count > 2 {
 		// One partition is the single-core host runner; two is P3a's multi-core runner (one dump

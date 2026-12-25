@@ -17,6 +17,8 @@
 # Last the same owner with EVENT QUEUES (docs/communication.md "Queued signals"), one from
 # CAN through the comm thread and one between two app threads. No committed target image has one yet,
 # so this is what holds the generated queue code to the image rules: it links, and no heap is reachable.
+# The same image then gets a SERVICE (docs/service-threads.md) that a queue wakes, and then two services
+# with buffer pools.
 #
 # Builds a scratch copy of the tracked tree, so the checkout is never touched. Needs the ARM
 # toolchain and `make deps` (third_party/), as the cross job has.
@@ -356,3 +358,150 @@ make -C "$node" all
 [ "$(grep -c 'evq.push(' "$node/gen/loom_gen.v")" = 2 ] || { echo "glue_link_check: the queues' two senders were not generated" >&2; exit 1; }
 "$repo/scripts/check_no_heap.sh" "$node/build/h755_threadx.elf"
 echo "glue_link_check: an image with event queues links, and allocates nothing"
+
+# ... and a service below its FB threads, woken by an FB's events and heard by another
+awk '{ print }
+	/^ *name *= "ctrl_slow"/ { hit = 1 }
+	hit && /^ *priority/ { print "\n  [[partition.thread]]\n  name     = \"pack\"\n  priority = 14"; hit = 0 }' \
+	"$node/ecu.toml" > "$node/ecu.toml.new"
+mv "$node/ecu.toml.new" "$node/ecu.toml"
+grep -q 'name     = "pack"' "$node/ecu.toml" || { echo "glue_link_check: h755_threadx's ecu.toml changed shape" >&2; exit 1; }
+cat >> "$node/ecu.toml" <<'EOF'
+
+[[signal]]
+name   = "PackStart"
+fields = { n = "u32" }
+from   = "app"
+to     = "app"
+queue  = 4
+
+[[signal]]
+name   = "PackState"
+fields = { done = "u32" }
+from   = "app"
+to     = "app"
+
+[[fb]]
+name   = "PackOrder"
+thread = "load_fast"
+
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+  reads     = ["PackState"]
+  writes    = ["PackStart"] # trailing comment terminates the nested block (vlang/v#27684)
+
+[[service]]
+name    = "Packer"
+thread  = "pack"
+wait_ms = 50
+stack   = 2048
+reads   = ["PackStart"]
+writes  = ["PackState"]
+EOF
+cat > "$node/app/packer.v" <<'EOF'
+module app
+
+import ports
+import sig
+
+pub struct PackOrder {}
+
+pub fn (mut fb PackOrder) on_100ms(inp ports.PackOrderIn, mut out ports.PackOrderOut) {
+	out.pack_start.send(sig.PackStart{ n: inp.pack_state.done })
+}
+
+pub struct Packer {
+pub mut:
+	done u32
+}
+
+pub fn (mut s Packer) on_wake(inp ports.PackerIn, mut out ports.PackerOut) {
+	if inp.pack_start_new {
+		s.done++
+	}
+	out.pack_state.done = s.done
+}
+EOF
+make -C "$node" all
+grep -q 'C.service_wait(0' "$node/gen/loom_gen.v" || { echo "glue_link_check: the service was not generated" >&2; exit 1; }
+"$repo/scripts/check_no_heap.sh" "$node/build/h755_threadx.elf"
+echo "glue_link_check: an image with a service links, and allocates nothing"
+
+# ... and buffer pools: one between two services of this image, one the other core's platform code
+# fills in the shared window. load_mid becomes the second service's thread (an image has four), its
+# FBs moving to load_fast.
+sed -i -e '/name  *= "load_mid"/,/priority/ s/= 12/= 15/' -e 's/^thread  *= "load_mid"/thread = "load_fast"/' \
+	-e '/^name     = "xfer"/,/^consumer/ s/^consumer = "app"/consumer = "load_mid"/' "$node/ecu.toml"
+grep -q '^consumer = "load_mid"' "$node/ecu.toml" || { echo "glue_link_check: h755_threadx's ecu.toml changed shape" >&2; exit 1; }
+cat >> "$node/ecu.toml" <<'EOF'
+
+[[service]]
+name    = "Sender"
+thread  = "load_mid"
+wait_ms = 50
+
+[[bulk]]
+name     = "log"
+producer = "pack"
+consumer = "load_mid"
+bufsz    = 512
+nbuf     = 2 # trailing comment terminates the nested block (vlang/v#27684)
+EOF
+cat > "$node/app/packer.v" <<'EOF'
+module app
+
+import ports
+import sig
+
+pub struct PackOrder {}
+
+pub fn (mut fb PackOrder) on_100ms(inp ports.PackOrderIn, mut out ports.PackOrderOut) {
+	out.pack_start.send(sig.PackStart{ n: inp.pack_state.done })
+}
+
+pub struct Packer {
+pub mut:
+	done  u32
+	block [512]u8
+}
+
+pub fn (mut s Packer) on_wake(inp ports.PackerIn, mut out ports.PackerOut, mut io ports.PackerPools) {
+	if inp.pack_start_new && io.log.loan() {
+		io.log.write(0, &s.block[0], 512)
+		io.log.publish(512)
+		s.done++
+	}
+	out.pack_state.done = s.done
+}
+
+pub struct Sender {
+pub mut:
+	n     u32
+	block [512]u8
+}
+
+pub fn (mut s Sender) on_wake(_ ports.SenderIn, mut _ ports.SenderOut, mut io ports.SenderPools) {
+	for io.log.take() {
+		io.log.read(0, &s.block[0], io.log.len())
+		io.log.release()
+		s.n++
+	}
+	for io.xfer.take() {
+		io.xfer.read(0, &s.block[0], io.xfer.len())
+		io.xfer.release()
+		s.n++
+	}
+}
+EOF
+make -C "$node" all
+grep -q 'bulk.retract(bulk_xfer_ptr())' "$node/gen/loom_gen.v" || { echo "glue_link_check: the shared pool outlives a reset" >&2; exit 1; }
+grep -q 'st.pools_sender.xfer.attach(bulk_xfer_ptr(), unsafe { nil }, 0)' "$node/gen/loom_gen.v" || { echo "glue_link_check: the shared pool's end was not generated" >&2; exit 1; }
+if grep -q 'xcore_bulk_consume' "$node/gen/loom_gen.v"; then echo "glue_link_check: the comm thread still drains a service's pool" >&2; exit 1; fi
+# the pools' arena in the image: as large as the generator asked for, and on a cache line
+arena=$(arm-none-eabi-nm -S "$node/build/h755_threadx.elf" | awk '$4 == "g_bulk" {print $1, $2}')
+want=$(sed -nE 's/.*-d bulk_lines=([0-9]+).*/\1/p' "$node/gen/loom_build.mk")
+[ -n "$arena" ] && [ -n "$want" ] || { echo "glue_link_check: no arena for the pools ('$arena', '$want')" >&2; exit 1; }
+[ $((16#${arena#* })) = $((want * 32)) ] && [ $((16#${arena% *} % 32)) = 0 ] || { echo "glue_link_check: the pools' arena is '$arena', not $want lines of 32 bytes, on 32" >&2; exit 1; }
+"$repo/scripts/check_no_heap.sh" "$node/build/h755_threadx.elf"
+echo "glue_link_check: an image with buffer pools links, and allocates nothing"

@@ -637,7 +637,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 			faults:  m.faults.len > 0 && conns.len > 0
 			publish: fn [m] (si SigInfo, fld string) string {
 				if si.queue > 0 {
-					return queue_push_line(si, '&${fld}')
+					return queue_publish(m, si, '&${fld}')
 				}
 				return host_pub_lines(m, si.name, fld, '').join('\n')
 			}
