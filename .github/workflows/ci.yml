@@ -282,7 +282,7 @@ jobs:
         run: |
           for try in 1 2 3; do
             if timeout 240 sudo apt-get update -qq &&
-               timeout 300 sudo apt-get install -y -qq gcc-arm-none-eabi; then
+               timeout 300 sudo apt-get install -y -qq gcc-arm-none-eabi qemu-system-arm; then
               exit 0
             fi
             echo "apt-get failed (try $try of 3)"
@@ -364,6 +364,12 @@ jobs:
               scripts/check_exclusives.sh ${board:+--board "$board"} "$elf" || exit 1
             done
           done
+
+      # A board's image, run: zone_a's generated threads on the simulated board (QEMU), a tester's
+      # frames going in and out (docs/simulated-board.md). Its C is first compared with the board's.
+      - name: zone_a runs on the simulated board (make sim)
+        timeout-minutes: 10
+        run: make -j"$(nproc)" -C examples/system_full/nodes/zone_a sim
 
       # A shape no committed image has: a multi-thread GATEWAY (sysnode + a second app thread),
       # the one that once could link neither glue file (#359). Built in a scratch copy.

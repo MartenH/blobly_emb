@@ -11,6 +11,7 @@
  *   -DBLOB_CAN_FDCAN   STM32 H7      FDCAN, registers         (can_fdcan.c)
  *   -DBLOB_CAN_FLEXCAN S32K358       FlexCAN0, registers      (can_flexcan.c)
  *   -DBLOB_CAN_STHAL   STM32 H7      FDCAN via ST HAL         (can_sthal.c)
+ *   -DBLOB_CAN_SIM     QEMU          the simulated board     (can_sim.c)
  *   -DBLOB_CAN_CANIF   AUTOSAR ECU   above CanIf as a CDD     (can_canif.c)
  *
  * `name` identifies the bus: a netdev ("vcan0") on SocketCAN, a bus index
