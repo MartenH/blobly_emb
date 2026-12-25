@@ -24,6 +24,7 @@ static UCHAR svc_thread_stack[1024] __attribute__((aligned(8)));
 static TX_THREAD svc_thread;
 static NX_UDP_SOCKET udp_sock;
 static int eth_open_done;
+static unsigned short eth_port; /* the port udp_sock is bound to */
 
 /* bench-observable (SWD, openocd not st-util) */
 volatile ULONG someip_tx_ok;
@@ -61,7 +62,26 @@ int blob_eth_open(const char *bind_ip, unsigned short port) {
 	                 svc_thread_stack, sizeof(svc_thread_stack),
 	                 5, 5, TX_NO_TIME_SLICE, TX_AUTO_START);
 	eth_open_done = 1;
+	eth_port = port;
 	return 0;
+}
+
+/* blob_eth_join: what is sent to group[4]:port arrives on the node's socket too (REQ-NET-022). The
+ * socket takes every datagram sent to its port, so a group on another port is refused — loom2v has
+ * refused it already. NetX answers IGMP queries for the group from here on; the MAC passes every
+ * multicast frame from the first join (nx_driver_stm32h7.c), and NetX drops the other groups'.
+ * Returns 0, or -1 (NetX's table is full: NX_MAX_MULTICAST_GROUPS, 7). */
+int blob_eth_join(int fd, const unsigned char *group, unsigned short port) {
+	(void)fd;
+	if (!eth_open_done || port != eth_port) {
+		return -1;
+	}
+	UINT st = nx_igmp_enable(blob_net_ip());
+	if (st != NX_SUCCESS && st != NX_ALREADY_ENABLED) {
+		return -1;
+	}
+	ULONG addr = IP_ADDRESS(group[0], group[1], group[2], group[3]);
+	return nx_igmp_multicast_join(blob_net_ip(), addr) == NX_SUCCESS ? 0 : -1;
 }
 
 /* blob_eth_send: one datagram to ip[4]:port. 0 = handed to the stack. The

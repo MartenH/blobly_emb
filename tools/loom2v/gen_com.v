@@ -36,6 +36,9 @@ mut:
 	// of more than two exchanges different events with different members: a tx event goes to,
 	// and an rx event is accepted only from, its own peer (docs/someip.md)
 	peer string
+	// the multicast group ("address:port") a tx event is sent to in place of a peer, and an rx
+	// event's node joins; '' = none
+	group string
 }
 
 fn parse_someip(doc toml.Doc) SomeipCfg {
@@ -73,6 +76,7 @@ fn parse_eth_frames(doc toml.Doc, eth string, sig_of map[string]SigInfo) []EthFr
 			tx_mode:     'cyclic'
 			tx_cycle_us: 100_000
 			peer:        (fm['peer'] or { toml.Any('') }).string()
+			group:       (fm['group'] or { toml.Any('') }).string()
 		}
 		if txv := fm['tx'] {
 			txm := txv.as_map()
@@ -167,6 +171,14 @@ fn someip_manifest(m Model) []string {
 			}
 		}
 	}
+	if m.eth_frames.any(it.group != '') {
+		rows << '# eth frame groups (an event sent to a multicast group): frame,group'
+		for fr in m.eth_frames {
+			if fr.group != '' {
+				rows << 'ethgroup,${fr.name},${fr.group}'
+			}
+		}
+	}
 	rows << '# eth layout: frame,signal,field,offset,width,type'
 	for fr in m.eth_frames {
 		for cell in fr.layout {
@@ -241,6 +253,12 @@ fn emit_eth_codec(m Model) []string {
 			foct, fport := peer_parts(fr.peer)
 			glue << 'pub const ${fb}_peer_ip = [u8(${foct[0]}), ${foct[1]}, ${foct[2]}, ${foct[3]}]!'
 			glue << 'pub const ${fb}_peer_port = u16(${fport})'
+		}
+		if fr.group != '' {
+			// the multicast group it is sent to (docs/someip.md)
+			goct, gport := peer_parts(fr.group)
+			glue << 'pub const ${fb}_group_ip = [u8(${goct[0]}), ${goct[1]}, ${goct[2]}, ${goct[3]}]!'
+			glue << 'pub const ${fb}_group_port = u16(${gport})'
 		}
 		if fr.e2e_on {
 			// the trailer sits after the signal layout: counter, then CRC
@@ -384,6 +402,13 @@ fn emit_eth_bridge(m Model) []string {
 		glue << '\tmut rx_drops_told := u32(0)'
 		glue << '\tmut rx_told_at := u64(0)'
 	}
+	for fr in group_joins(rx_frames) {
+		fb := snake(fr.name)
+		glue << '\tif !sock.join(${fb}_group_ip, ${fb}_group_port) {'
+		glue << "\t\teprintln('someip: failed to join the multicast group ${fr.group}')"
+		glue << '\t\treturn // a dead endpoint, as on a board: the rest of the node runs on'
+		glue << '\t}'
+	}
 	glue << '\tfor {'
 	glue << '\t\tnow := osal.now_us()'
 	if rx_frames.len > 0 {
@@ -470,7 +495,7 @@ fn emit_eth_bridge(m Model) []string {
 		glue << '\t\t\tfor i in 0 .. int(${fb}_len) {'
 		glue << '\t\t\t\tdgram[n_${fb} + i] = pay_${fb}[i]'
 		glue << '\t\t\t}'
-		pip, pport := eth_peer_consts(fr)
+		pip, pport := eth_dest_consts(fr)
 		glue << '\t\t\tif sock.send(${pip}, ${pport}, &dgram[0], n_${fb} + int(${fb}_len)) {'
 		glue << '\t\t\t\ttx_${fb}_st.mark_sent(now, pre_${fb}, ${fb}_len)'
 		if fr.e2e_on {
@@ -1298,6 +1323,15 @@ fn emit_eth_thread_target(m Model) []string {
 	glue << '\t\t\tC._tx_thread_sleep(1000) // dead endpoint — park, never fake a service'
 	glue << '\t\t}'
 	glue << '\t}'
+	for fr in group_joins(rx_frames) {
+		fb := snake(fr.name)
+		glue << '\tgroup_ip_${fb} := ${fb}_group_ip // ${fr.group}'
+		glue << '\tif C.blob_eth_join(0, &group_ip_${fb}[0], ${fb}_group_port) != 0 {'
+		glue << '\t\tfor {'
+		glue << '\t\t\tC._tx_thread_sleep(1000) // as a dead endpoint: never a service that misses its events'
+		glue << '\t\t}'
+		glue << '\t}'
+	}
 	glue << shell_eth_init(m)
 	if shell_on_eth(m) {
 		glue << '\tmut rpc_buf := [1040]u8{} // someip.header_len + someip.max_rpc: ONE response datagram'
@@ -1318,7 +1352,9 @@ fn emit_eth_thread_target(m Model) []string {
 	}
 	glue << '\tpeer_ip := someip_peer_ip // local copy: a stable address for the send seam'
 	for fr in tx_frames {
-		if fr.peer != '' {
+		if fr.group != '' {
+			glue << '\tgroup_ip_${snake(fr.name)} := ${snake(fr.name)}_group_ip // this event\'s group'
+		} else if fr.peer != '' {
 			glue << '\tpeer_ip_${snake(fr.name)} := ${snake(fr.name)}_peer_ip // this event\'s own peer'
 		}
 	}
@@ -1434,7 +1470,14 @@ fn emit_eth_thread_target(m Model) []string {
 		glue << '\t\t\tfor i in 0 .. int(${fb}_len) {'
 		glue << '\t\t\t\tdgram[n_${fb} + i] = pay_${fb}[i]'
 		glue << '\t\t\t}'
-		tip, tport := if fr.peer != '' { 'peer_ip_${fb}', '${fb}_peer_port' } else { 'peer_ip', 'someip_peer_port' }
+		_, tport := eth_dest_consts(fr)
+		tip := if fr.group != '' {
+			'group_ip_${fb}'
+		} else if fr.peer != '' {
+			'peer_ip_${fb}'
+		} else {
+			'peer_ip'
+		}
 		glue << '\t\t\tif C.blob_eth_send(0, &${tip}[0], ${tport}, &dgram[0], n_${fb} + int(${fb}_len)) == 0 {'
 		glue << '\t\t\t\ttx_${fb}_st.mark_sent(now, pre_${fb}, ${fb}_len)'
 		if fr.e2e_on {
@@ -1838,8 +1881,29 @@ fn eth_rx_next_message(m Model, rx_frames []EthFrame, recv string, drop string) 
 	return out
 }
 
-// eth_peer_consts: the generated consts naming where event `fr` goes / comes from — its own peer
-// when it has one, else [someip].peer.
+// group_joins: one received event for each multicast group the node joins, in the order declared.
+fn group_joins(rx_frames []EthFrame) []EthFrame {
+	mut out := []EthFrame{}
+	for fr in rx_frames {
+		if fr.group != '' && !out.any(it.group == fr.group) {
+			out << fr
+		}
+	}
+	return out
+}
+
+// eth_dest_consts: the generated consts naming where tx event `fr` is sent — its multicast group
+// when it has one, else its peer.
+fn eth_dest_consts(fr EthFrame) (string, string) {
+	if fr.group != '' {
+		return '${snake(fr.name)}_group_ip', '${snake(fr.name)}_group_port'
+	}
+	return eth_peer_consts(fr)
+}
+
+// eth_peer_consts: the generated consts naming the node event `fr` is exchanged with — its own peer
+// when it has one, else [someip].peer. A received event is accepted from there alone, whether it
+// came to the node's address or to a group.
 fn eth_peer_consts(fr EthFrame) (string, string) {
 	if fr.peer != '' {
 		return '${snake(fr.name)}_peer_ip', '${snake(fr.name)}_peer_port'

@@ -330,6 +330,31 @@ fn scalar_width(t string) int {
 	}
 }
 
+// group_problem says why s is not the multicast group of an event, '' when it is one: an address:port
+// as a peer's, its address in 224.0.0.0/4 and outside 224.0.0.0/24, which is the routers' own (RFC
+// 5771) and which a switch floods whoever joined. Groups are compared as text, here and in sysmodel,
+// so a group has one spelling.
+pub fn group_problem(s string) string {
+	if !peer_ok(s) {
+		return 'must be an address:port pair with a valid port (1..65535)'
+	}
+	octets := s.all_before(':').split('.').map(it.int())
+	if s != '${octets.map(it.str()).join('.')}:${s.all_after(':').int()}' {
+		return 'is written with a leading zero'
+	}
+	if octets[0] < 224 || octets[0] > 239 {
+		return 'is not a multicast address (224.0.0.0 to 239.255.255.255; 239.x.y.z is the range for private use)'
+	}
+	if octets[0] == 224 && octets[1] == 0 && octets[2] == 0 {
+		return 'is in 224.0.0.0/24, which is reserved for routing protocols (239.x.y.z is the range for private use)'
+	}
+	return ''
+}
+
+// group_max is how many groups a node can be in: NetX's table (NX_MAX_MULTICAST_GROUPS), and the
+// PC's driver keeps to it (driver/eth/eth_udp.c).
+pub const group_max = 7
+
 // peer_ok reports whether s parses as an IPv4 address:port pair — narrowing
 // and resolution happen in socket setup, so a bad peer must fail the build
 // instead. IPv4 dotted-quad only: the static NetX path takes an IP, not a
@@ -560,13 +585,14 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 	mut seen_ids := map[i64]string{} // event id -> frame (unique across bindings)
 	mut sig_frame := map[string]string{} // signal -> frame (a signal rides one frame)
 	mut n_eth_frames := 0
+	mut rx_groups := map[string]string{} // the groups this node joins -> an event that arrives on it
 	for f in toml_arr(doc, 'frame') {
 		fm := f.as_map()
 		if eth == '' || str_of(fm, 'bus') != eth {
 			// on a CAN bus the eth-frame keys are silently ignored by loom2v
 			// (identity/layout come from the DBC) — reject them loud instead
-			if 'id' in fm || 'signals' in fm || 'peer' in fm {
-				errs << 'frame "${str_of(fm, 'name')}" is not on an eth bus but declares eth-frame keys (`id`/`signals`/`peer`) — CAN identity and layout come from the DBC, and a CAN bus has no peer'
+			if 'id' in fm || 'signals' in fm || 'peer' in fm || 'group' in fm {
+				errs << 'frame "${str_of(fm, 'name')}" is not on an eth bus but declares eth-frame keys (`id`/`signals`/`peer`/`group`) — CAN identity and layout come from the DBC, and a CAN bus has no peer'
 			}
 			continue
 		}
@@ -601,6 +627,13 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 		// accepted from — when it is not [someip].peer (a member of a larger segment, docs/someip.md)
 		if 'peer' in fm && !peer_ok(str_of(fm, 'peer')) {
 			errs << 'eth frame "${fname}" peer "${str_of(fm, 'peer')}" must be an address:port pair with a valid port (1..65535)'
+		}
+		group := str_of(fm, 'group')
+		if 'group' in fm {
+			why := group_problem(group)
+			if why != '' {
+				errs << 'eth frame "${fname}" group "${group}" ${why}'
+			}
 		}
 		sigs := arr_of(fm, 'signals')
 		if sigs.len == 0 {
@@ -705,6 +738,12 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 		if ntx > 0 && nrx > 0 {
 			errs << 'eth frame "${fname}" mixes tx and rx signals — one direction per frame (a mixed frame would make the bridge a second writer on an SPSC channel)'
 		}
+		if 'group' in fm && ntx > 0 && 'peer' in fm {
+			errs << 'eth frame "${fname}" is sent to its `group`, so it has no `peer` — a received one has both: the group it arrives on, and the one node it is accepted from'
+		}
+		if 'group' in fm && nrx > 0 {
+			rx_groups[group] = fname
+		}
 		// the tx mode + timings are authoritative manifest metadata with no
 		// compiled com.TxMode reference to catch a typo, and the generator
 		// narrows/multiplies them (ms -> us int) — validate values AND bounds
@@ -787,6 +826,9 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 			errs << 'eth frame "${fname}" derived payload is ${size} bytes (E2E trailer included) — the shared PDU bound is 64 (comm.com max_pdu); a wider eth PDU is its own rung, not a silent relaxation'
 		}
 	}
+	if rx_groups.len > group_max {
+		errs << 'eth [[frame]]s arrive on ${rx_groups.len} multicast groups — a node joins at most ${group_max}, the size of the network stack\'s table (events sent to the same nodes can share one group)'
+	}
 	// [target] images: the generated eth thread is a ThreadX thread over the
 	// NetX seam (docs/someip.md target rung) — the bare-metal superloop has no
 	// threads to run it on, so only kind = "threadx" carries eth frames. An
@@ -807,6 +849,15 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 			tm := tv.as_map()
 			if (tm['kind'] or { toml.Any('') }).string() != 'threadx' {
 				errs << 'eth [[frame]]s need [target] kind = "threadx" — the eth comm thread is a ThreadX thread over the NetX seam; the bare-metal superloop has no thread to run it on (docs/someip.md)'
+			}
+			// a board has ONE UDP socket, bound to [someip].port: a datagram sent to a group's
+			// other port reaches no socket, with nothing to show for it
+			spv := doc.value_opt('someip') or { toml.Any(map[string]toml.Any{}) }
+			someip_port := (spv.as_map()['port'] or { toml.Any(0) }).int()
+			for g, fname in rx_groups {
+				if g.all_after_last(':').int() != someip_port {
+					errs << 'eth frame "${fname}" arrives on group "${g}", but a board receives on one port, [someip].port = ${someip_port} — give the group that port'
+				}
 			}
 			// the NetX backend binds a dotted-quad only — a hostname or typo'd
 			// interface would make blob_eth_open return -1 and the eth thread

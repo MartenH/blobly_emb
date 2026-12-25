@@ -87,6 +87,7 @@ fn system_schema() Schema {
 				k('bus', .str).required_by_model().doc('the someip bus it is on'),
 				k('id', .int).range(0x8000, 0xFFFF).hex().required_by_model().doc('the SOME/IP event id (bit 15 set; methods own 0x0001..0x7FFF); unique per bus'),
 				k('signals', .str_arr).required_by_model().doc('its payload signals, in packing order; non-empty, all on the same bus'),
+				k('group', .str).doc('the multicast group it is sent to, "<address>:<port>" (e.g. "239.77.0.1:30490"): several nodes may then receive it, and a tester on the segment can listen without being one of them; the port is that of the receivers built for a board. Required when more than one node reads the event; absent, it is sent to its one receiver\'s endpoint'),
 				sub('tx', .tbl, 'sys_frame_tx').doc('how the producer sends it; absent = cyclic every 100 ms'),
 				sub('e2e', .tbl, 'sys_frame_e2e').doc('AUTOSAR E2E Profile 1 trailer'),
 			]),

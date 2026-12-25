@@ -69,6 +69,8 @@ signals = ["CpuLoad", "BenchCounters"]
 tx      = { mode = "cyclic", cycle_ms = 100 }
 # optional: peer = "192.168.0.11:30491" — THIS event's static endpoint when it is not
 # [someip].peer (a member of a segment of more than two; see the rx filter below)
+# optional: group = "239.77.0.1:30490" — tx: the multicast group it is sent to in place of a
+# peer; rx: the group this node joins to receive it ("Events to a multicast group" below)
 
 # Module-owned frames don't use [[frame]] at all: a ComModule block binds its
 # endpoints to eth event ids exactly as it binds CAN ids (docs/com-modules.md
@@ -131,6 +133,8 @@ What ecucheck adds (same rule family as the io bindings, docs/io.md):
   datagram. A wider eth PDU type is its own later rung (open question below),
   never a silent relaxation; segmentation (SOME/IP-TP) stays out of scope, so
   an oversize frame is a config error, not a runtime surprise;
+- a frame's `group` must be a multicast address:port outside 224.0.0.0/24, and is the
+  only destination of the event it is on (`peer` beside it is refused on a tx frame);
 - `[someip]` requires the (single) `kind = "eth"` bus; a `[someip]` block
   without eth frames, eth frames without a `[someip]` block, or a second eth
   bus are all errors — half-configured transports fail loud at build time.
@@ -184,6 +188,52 @@ stale buffer bytes), while a flexible endpoint (`dlc: 0`, the existing
 dropped (REQ-NET-015) — a configured event id under a foreign service never
 enters the shared routing/codec path.
 
+### Events to a multicast group
+
+An event is sent to one address. When several nodes need it, or a tester should see it beside
+its receiver, that address is a multicast **group** (REQ-NET-022):
+
+```toml
+[[frame]]                       # system.toml
+name    = "PowerStatusEvent"
+bus     = "tel"
+id      = 0x8021
+signals = ["PowerStatus"]
+group   = "239.77.0.1:30490"
+tx      = { mode = "mixed", cycle_ms = 1000, min_delay_ms = 100 }
+```
+
+The producer sends one datagram to the group. Every node whose FBs read the event joins the group
+before its first pass, and there is still no discovery and no subscription: who sends, who receives
+and where are all fixed by the configuration. What else holds:
+
+- **The source is judged as ever.** The group says where a datagram goes, not who may send it: a
+  receiver takes the event only from its producer's address:port, and counts anything else sent to
+  the group as a drop (REQ-NET-017).
+- **Any tool may listen.** It joins the group and hears the event without being in the
+  configuration (blobly_net: a `someip` row with `group:`). An event without a `group` is seen by
+  its one receiver only, as a switch sends it to no other port.
+- **Whoever joins a group gets every event sent to it**, so events that share a group must have the
+  same receivers; `syscheck` refuses others. Give each set of receivers its own group.
+- **The port is the receivers' own on a board**, `[someip].port`, because its one UDP socket hears that
+  port alone. On the PC each group has a socket of its own, at the group's port.
+- **At most seven groups a node**: NetX's group table (`NX_MAX_MULTICAST_GROUPS`), and the PC's.
+- 224.0.0.0/24 is refused: it is the routing protocols', and a switch floods it. 239.0.0.0/8 is the
+  range set aside for private use.
+- **A switch with IGMP snooping** sends a group only to the ports it was asked for on. Such a switch
+  needs an IGMP querier on the segment, or it forgets who joined; without one, turn snooping off.
+
+An RPC never goes to a group, and an event sent to a group does not make its receivers candidates
+for a node's RPC client where another event names one.
+
+On a board nothing filters groups in hardware: from the first join on, the MAC passes every multicast frame and
+NetX drops those of groups the node did not join, so multicast that is not for a node costs it an
+interrupt and a look at the header. A group costs no RAM (the table is part of NetX's IP instance).
+
+Tested on the PC with two built images on one group (`tools/loom2v/eth_frame_peer_test.v`) and the
+socket seam by itself (`driver/eth/eth_test.v`). Built for the boards (system_full's sysnode sends
+`PowerStatusEvent`, telem receives it) and not yet run on one.
+
 **A datagram may carry several messages**, each with its own header, back to back
 and with no alignment ([PRS_SOMEIP_00535], 00140 to 00142); a stack that packs does
 it without being asked, as vsomeip does. `someip.Walk` finds them: a message ends
@@ -211,10 +261,9 @@ from. Blobly itself sends one message to a datagram.
 - **No segmentation (SOME/IP-TP), no dynamic-length types.** An event fits one
   datagram, checked at build time. The trace/telemetry rings already batch into
   bounded records; nothing needs a 4 KB payload yet.
-- **No client/subscriber management.** One configured peer per event (the
-  node's `[someip].peer` unless the event names its own). Multicast
-  eventgroups (one send, N listeners) are the natural first relaxation and the
-  header doesn't change — an open question below, not a P1 feature.
+- **No client/subscriber management.** One configured destination per event: a
+  peer (the node's `[someip].peer` unless the event names its own), or a multicast
+  group ("Events to a multicast group" below). Nobody subscribes.
 - **Nothing tester-shaped.** Listening to a foreign service, decoding SD,
   subscribing, driving a SUT — that is blobly_net's half, and it stays there.
   The split of one protocol across the two repos, with what the tester does and
@@ -327,9 +376,6 @@ behalf. Beside a vsomeip node in a vehicle, something must do the same, or the P
 
 ## Open questions (for when the phase starts)
 
-- **Multicast events.** Unicast-to-one-peer is P1; a multicast group per
-  eventgroup is the standard's answer to N listeners and NetX supports IGMP.
-  Decide when a second listener actually exists.
 - **PDUs wider than 64 bytes.** The datagram could carry ~1.4 KB, but the
   shared codec/router path is sized to `max_pdu = 64`; a wider payload means a
   separate statically bounded eth PDU type through that whole path. Decide

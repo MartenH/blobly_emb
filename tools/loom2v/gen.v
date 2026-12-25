@@ -2769,6 +2769,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << 'fn C.blob_eth_open(&char, u16) int'
 				glue << 'fn C.blob_eth_send(int, &u8, u16, &u8, int) int'
 				glue << 'fn C.blob_eth_recv(int, &u8, &u16, &u8, int) int'
+				if m.eth_frames.any(!it.tx && it.group != '') {
+					glue << 'fn C.blob_eth_join(int, &u8, u16) int'
+				}
 			}
 			glue << service_target_decls(m)
 			if iocb_on(m) {
