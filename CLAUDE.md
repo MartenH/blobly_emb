@@ -773,6 +773,10 @@ Enforce these as high-priority (P0/P1); they are the project's hard invariants.
   host's generated code calls the same `C.iocb_*` (`tools/loom2v/gen_cells.v`; which cells a node
   has: `tools/ecumodel/cells.v`, one per reading thread for a signal wider than a word). Never give
   the PC a signal path of its own; there is no `transport` key.
+  The signals of ONE received CAN frame that a thread reads, two or more, are one value with one
+  status and one lost count, on the PC, a board and between cores (`tools/loom2v/gen_frame.v`,
+  REQ-PLACE-015; run on the PC by `testdata/frame_node`, whose `driver/can` is a script); any other
+  signal crosses alone.
   The cell's size picks the form (`boards/common/ioc.h`, `IOC_WORD`): up to 4 bytes
   between threads of one core is one aligned word with a sticky published flag, no buffers and
   no interrupt mask; wider is the triple buffer. loom2v tells the pool which cells carry two

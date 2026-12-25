@@ -72,6 +72,12 @@ pub fn host_cells(doc toml.Doc) []HostCell {
 	return out
 }
 
+// host_cell_readers: the threads that read signal `name` on a host node.
+pub fn host_cell_readers(doc toml.Doc, name string) []string {
+	ends, _ := signal_endpoints(doc)
+	return host_readers(doc, name, ends[name] or { SigEnds{} })
+}
+
 // host_readers: the threads of a host node that read signal `name` out of a cell: a partition, whose
 // FBs share one thread, the bridge of the bus the signal goes to, the bridge that serves [isotp],
 // where a [[did]] reads the signal, and the io thread.

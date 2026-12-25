@@ -278,7 +278,7 @@ fn xcore_sigs(m Model) []SigInfo {
 		out << m.sig_of[n] or { continue }
 	}
 	for n in m.xdown_names {
-		out << m.sig_of[n] or { continue }
+		out << m.lane_sig(n)
 	}
 	return out
 }
@@ -345,7 +345,7 @@ mut:
 
 // xdown_derive decides which signals need a down channel and lays them out, or says why a
 // satellite reader cannot be served. `params` are the node's [[param]]s. `eth` the eth bus name ('' = none).
-fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, params []ParamCfg, p PartMap, fbs []FbRW, eth string) !XDown {
+fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, groups []RxGroup, params []ParamCfg, p PartMap, fbs []FbRW, eth string) !XDown {
 	mut d := XDown{}
 	for sname in sig_names {
 		si := sig_of[sname] or { continue }
@@ -363,6 +363,9 @@ fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, params []ParamCfg
 					'a hand-written satellite (external = true) — owner->satellite channels are ' +
 					'generated for image = partitions only (docs/multi-image.md)')
 			}
+		}
+		if groups.any(it.down && sname in it.sigs) {
+			continue // it crosses with its frame, below
 		}
 		if si.io_in || si.from == 'io' {
 			return error('signal "${sname}" comes from an io point, which the io thread publishes on ' +
@@ -407,6 +410,11 @@ fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, params []ParamCfg
 		}
 		d.names << sname
 		d.lanes[sname] = lanes
+	}
+	// a received frame of which the satellite reads several signals: one channel (gen_frame.v)
+	for g in groups.filter(it.down) {
+		d.names << g.name
+		d.lanes[g.name] = sig_lanes(g.si)
 	}
 	// a parameter a satellite FB reads: its fields as param_pub lays them (REQ-PLACE-007)
 	for pc in params {
@@ -494,7 +502,7 @@ fn xdown_layout_desc(m Model) string {
 			desc += 'o:${sname}:ow+${m.xdown_off[sname] or { 0 }}:${m.xdown_lanes[sname] or { 0 }}[p:${fs}]|'
 			continue
 		}
-		si := m.sig_of[sname] or { continue }
+		si := m.lane_sig(sname)
 		if m.xdown_persist[sname] or { false } {
 			fs = 'n:' // the journal's restore, not an FB input
 		}
@@ -552,11 +560,11 @@ fn xdown_pub_fns(m Model) []string {
 		if (m.xdown_param[sname] or { false }) || (m.xdown_persist[sname] or { false }) {
 			continue // param_pub, or the journal's restore, writes these
 		}
-		si := m.sig_of[sname] or { continue }
+		si := m.lane_sig(sname)
 		n := snake(sname)
 		g << ''
 		g << '// ${sname} -> the satellite (owner->satellite channel, xcore_gen.h XCORE_OW_${n.to_upper()}_OFF)'
-		g << 'fn xdown_pub_${n}(v sig.${sname}) {'
+		g << 'fn xdown_pub_${n}(v ${m.v_type(sname)}) {'
 		g << '\tmut l := [${m.xdown_lanes[sname] or { 0 }}]u32{}'
 		g << lane_pack_lines(si, 'v', 'l', '\t')
 		g << '\tC.xcore_opub_n(u32(${m.xdown_off[sname] or { 0 }}), &l[0])'
@@ -580,7 +588,8 @@ fn xdown_reads(m Model, part string) bool {
 	}
 	for c in m.part.by_part[part] or { []toml.Any{} } {
 		name := (c.as_map()['name'] or { toml.Any('') }).string()
-		if (m.fb_reads_by[name] or { []string{} }).any(it in m.xdown_off) {
+		if (m.fb_reads_by[name] or { []string{} }).any(it in m.xdown_off
+			|| rx_group_of(m, it, '', true) != none) {
 			return true
 		}
 	}
@@ -594,7 +603,15 @@ fn xdown_reads(m Model, part string) bool {
 // keeps nothing (xreader_local).
 fn xreader_state_fields(m Model, reads []string, image_part string) []string {
 	mut g := []string{}
+	mut names := []string{}
 	for rn in reads {
+		gr := rx_group_of(m, rn, '', true) or { RxGroup{} }
+		n := if image_part != '' && gr.name != '' { gr.name } else { rn }
+		if n !in names {
+			names << n
+		}
+	}
+	for rn in names {
 		if image_part != '' && xdown_fb_input(m, rn) {
 			if m.xdown_lanes[rn] or { 0 } == 1 {
 				continue

@@ -132,3 +132,12 @@ status = "draft"
 method = "test"
 asil = "QM"
 derives = "REQ-INV-007"
+
+[[req]]
+id = "REQ-PLACE-015"
+title = "The signals of one received frame stay together"
+text = "Where one thread, or a satellite's FBs, read two or more signals of one received CAN frame, the owner shall hand those signals on as one value with one reception status and one lost count, so that a handler never sees signals of two receptions of the frame side by side, on the PC and on the boards alike. A frame whose signals exceed the 64 bytes one cell carries shall be handed on in as few such values as they need. A queued signal and one received over SOME/IP are handed on alone."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "REQ-INV-007"

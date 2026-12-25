@@ -281,7 +281,7 @@ grep -q 'IOCB_N 1 ' "$sat/gen/ioc_cells.h" || {
 }
 # the board packs with the DBC codec, in the frame's own function
 for want in 'pack_frame_pack_press_set(mut fr.data' 'pack_frame_pack_temp_set(mut fr.data' \
-	'in_frame_in_gear_phys(rx.data)' 'st.e2e_tx_pack_frame.' 'st.secoc_tx_pack_frame.'; do
+	'in_frame_in_gear_raw(rx.data)' 'st.e2e_tx_pack_frame.' 'st.secoc_tx_pack_frame.'; do
 	grep -qF "$want" "$node/gen/loom_gen.v" || { echo "glue_link_check: the owner lacks $want" >&2; exit 1; }
 done
 for elf in "$node/build/h755_threadx.elf" "$sat/build/h755_m4_app.elf"; do

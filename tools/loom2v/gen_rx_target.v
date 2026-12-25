@@ -93,12 +93,13 @@ fn rx_iocb_idx(m Model) map[string]int {
 	for _, list in rx_target_sigs(m) {
 		for sname in list {
 			si := m.sig_of[sname] or { continue }
-			if (m.fb_reads_owner[sname] or { 0 }) > 0 && !rx_word(si) && si.queue == 0
+			if rx_read_alone(m, sname) && !rx_word(si) && si.queue == 0
 				&& sname !in idx {
 				names << sname
 			}
 		}
 	}
+	names << m.rx_groups.filter(!it.down).map(it.name)
 	for _, list in tx_target_sigs(m) {
 		for sname in list {
 			si := m.sig_of[sname] or { continue }
@@ -357,7 +358,7 @@ fn rx_target_boot(m Model) []string {
 	mut names := idx.keys().filter(it !in eth)
 	names.sort()
 	for n in names {
-		out << '\tC.iocb_cfg(${idx[n]}, u16(sizeof(sig.${n}))) // ${n}'
+		out << '\tC.iocb_cfg(${idx[n]}, u16(sizeof(${m.v_type(n)}))) // ${n}'
 	}
 	return out
 }
@@ -385,7 +386,8 @@ fn validate_rx_target(m Model) {
 			if m.part.external[m.part.thread_part[thr] or { '' }] or { false } {
 				continue // a satellite reader has its owner->satellite channel, not this cell
 			}
-			if sname in (m.fb_reads_by[fb] or { []string{} }) && thr !in threads {
+			if sname in (m.fb_reads_by[fb] or { []string{} }) && thr !in threads
+				&& rx_group_of(m, sname, thr, false) == none {
 				threads << thr
 			}
 		}

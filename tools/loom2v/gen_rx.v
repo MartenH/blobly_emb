@@ -61,6 +61,11 @@ fn rx_state_fields(m Model, msgs []string, bname string, owner RxOwner) []string
 			out << '\tsecoc_rx_${msg} secoc.RxState'
 		}
 	}
+	for g in m.rx_groups {
+		if g.msg in msgs && g.bus == bname && rx_group_held(m, g) {
+			out << '\trxf_${snake(g.name)} ${g.name} // frame ${g.msg} as last handed on'
+		}
+	}
 	if owner.gated() {
 		out << '\trxg com.RxGate // reception: UDS 0x28 on, the network awake'
 	}
@@ -294,6 +299,7 @@ fn rx_publish_block(m Model, msg string, bname string, list []string, p string, 
 			}
 		}
 	}
+	out << rx_group_lines(m, msg, bname, p, fixed, integ, i)
 	guard := if integ { '${p} != .integrity && ' } else { '' }
 	out << rx_group_hooks(m, list, owner, guard, i)
 	if p != '' {

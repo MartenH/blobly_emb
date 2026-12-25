@@ -206,6 +206,10 @@ channel.
 - **Writers.** The comm thread writes a received signal as every field, its `RxStatus`
   included, on receipt and, for a frame with a deadline, on timeout. An owner FB's output is written by that FB's thread; a down channel has one
   writer thread (SPSC). The owner allocates IOC / byte-IOC cells only for owner readers.
+- **A received frame is one channel.** Two or more signals of one frame read on the satellite share
+  one channel, with one status and one lost count (`Rx_<bus>_<frame>_down`, `tools/loom2v/gen_frame.v`),
+  so a handler sees them all of one reception. Eight checked 16-bit signals are 5 lanes, 128 bytes,
+  where a channel each took 768; two unchecked `u16` are one word.
 - **Boot.** Before the satellite is released, the owner's `boot()` retracts its ack, takes a
   new retained odd nonce, initialises each down channel seeded from it, and commits
   `ack(nonce ^ XCORE_LAYOUT_ID)` (`boards/common/xcore_owner.c`).

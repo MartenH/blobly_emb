@@ -1564,6 +1564,8 @@ mut:
 	eth_frames   []EthFrame
 	sig_of       map[string]SigInfo
 	host_cells   []ecumodel.HostCell // a host node's signal cells (gen_cells.v)
+	host_numbered int // how many of them cfg2v numbered: those below and those a group replaced
+	rx_groups    []RxGroup // the received frames read as one value (gen_frame.v)
 	sig_names    []string
 	has_external bool // any bus-endpoint signal (CAN or eth)
 	has_can_ext  bool // any CAN bus-endpoint signal (drives driver.can/DBC paths)
@@ -1864,8 +1866,12 @@ fn build_model(doc toml.Doc, dbc string) Model {
 			'(${xcore_producers.join(', ')}) — the cross-core layout handshake carries ONE ' +
 			'satellite today (generated or hand-written); see the per-cell design note here')
 	}
+	rx_groups := rx_groups_of(sig_names, sig_of, part, fb_rws, eth, parse_target(doc))
+	host_cells := ecumodel.host_cells(doc)
 	mut m := Model{
-		host_cells:   ecumodel.host_cells(doc)
+		host_cells:   host_cells_used(doc, host_cells, rx_groups)
+		host_numbered: host_cells.len
+		rx_groups:    rx_groups
 		buses:        buses
 		bus_core:     bus_core
 		sig_of:       sig_of
@@ -1934,7 +1940,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	}
 	display_reads_check(m.display, m.sig_of, fb_rws, part)
 	// owner -> satellite channels: needs the built model
-	xd := xdown_derive(m.sig_names, m.sig_of, m.params, m.part, fb_rws, m.eth) or {
+	xd := xdown_derive(m.sig_names, m.sig_of, m.rx_groups, m.params, m.part, fb_rws, m.eth) or {
 		panic('loom2v: ${err}')
 	}
 	m.xdown_names = xd.names
@@ -2667,6 +2673,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << xdown_owner_decls(m)
 			glue << life_owner_decls(m)
 			glue << xlane_helpers(xcore_sigs(m))
+			glue << rx_group_types(m)
 			glue << xdown_pub_fns(m)
 			glue << life_owner_fns(m, life_owner_threads(part, app_threads))
 			glue << display_c_decls(m)
@@ -3927,8 +3934,16 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				glue << 'fn ${gname}(ctx voidptr) {'
 				glue << '\tmut st := unsafe { &${ctx_struct}(ctx) }'
 				glue << '\tmut inp := ports.${pbase}In{}'
+				mut groups_read := []string{} // a frame read as one value fills all its signals (gen_frame.v)
 				for r in reads {
 					rn := r.string()
+					if gr := rx_group_of(m, rn, rx_reader(m, cname), image_part != '') {
+						if gr.name !in groups_read {
+							groups_read << gr.name
+							glue << rx_group_read_lines(m, gr, reads.map(it.string()))
+						}
+						continue
+					}
 					if queued(m, rn) {
 						glue << queue_take_lines(m, rn)
 						continue
@@ -4380,6 +4395,7 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 		glue << '// the boards\' signal cells (boards/common/iocb.c), which the host compiles too'
 		glue << iocb_decls()
 		glue << crossing_decl(m)
+		glue << rx_group_types(m)
 	}
 	return ports, glue
 }
@@ -4874,7 +4890,7 @@ fn main() {
 			// a word for the readers on THIS image, where a word carries it (else a byte-IOC cell,
 			// rx_iocb_idx): a satellite reader gets its owner->satellite channel instead (gen_xdown.v),
 			// published beside this cell from the same decode
-			if (m.fb_reads_owner[sname] or { 0 }) > 0 && rx_word(si) && si.queue == 0 {
+			if rx_read_alone(m, sname) && rx_word(si) && si.queue == 0 {
 				ioc_idx[sname] = ioc_idx.len
 			}
 		}

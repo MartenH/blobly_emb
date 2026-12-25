@@ -49,8 +49,15 @@ fn fb_stack_bytes(m Model, part string, thr string) int {
 			hm := h.as_map()
 			mut need := 0
 			if reads := hm['reads'] {
+				mut frames := []string{} // a frame read as one value is on the stack whole
 				for r in reads.array() {
 					need += 3 * signal_stack_bytes(m, r.string()) + 8
+					down := m.part.external[part] or { false }
+					g := rx_group_of(m, r.string(), rx_reader(m, cname), down) or { continue }
+					if g.name !in frames {
+						frames << g.name
+						need += ecumodel.signal_struct_size(g.si.fields.map(it.typ))
+					}
 				}
 			}
 			if writes := hm['writes'] {
@@ -87,6 +94,11 @@ fn comm_stack_bytes(m Model, base int) int {
 				most = int_max(most, need[key])
 			}
 		}
+	}
+	for g in m.rx_groups {
+		// the frame as each reader's one value (gen_frame.v), beside the signals it is filled from
+		need['${g.bus}/${g.msg}'] += ecumodel.signal_struct_size(g.si.fields.map(it.typ))
+		most_rx = int_max(most_rx, need['${g.bus}/${g.msg}'])
 	}
 	return base + stack_over(most + most_rx, comm_stack_frame)
 }

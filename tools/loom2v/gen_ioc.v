@@ -88,6 +88,11 @@ fn iocb_struct_size(m Model, typ string) int {
 		si := m.sig_of[typ['sig.'.len..]] or { panic('loom2v: byte IOC cell of unknown ${typ}') }
 		return ecumodel.signal_struct_size(si.fields.map(it.typ))
 	}
+	for g in m.rx_groups {
+		if g.name == typ {
+			return ecumodel.signal_struct_size(g.si.fields.map(it.typ))
+		}
+	}
 	// fixed-width fields only, so the host's size is the target's
 	return match typ {
 		'fault.Reports' { int(sizeof(fault.Reports)) }

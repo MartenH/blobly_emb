@@ -104,7 +104,9 @@ The ThreadX target has rules of its own (loom2v enforces them loudly):
 - everything rides the comm thread's buses: `[telemetry] bus`, and those a `[[route]]` crosses;
   a frame with a COM receive check (deadline, E2E, SecOC) is received on `[telemetry] bus`,
 - a received signal that crosses to its FBs as a whole struct (a status, a lost count, a value
-  wider than 32 bits) is read from one FB thread; any other from as many as you like.
+  wider than 32 bits) is read from one FB thread; any other from as many as you like. A thread that
+  reads two or more signals of the frame reads them together, in a cell of its own, and does not
+  count.
 
 **What the DBC match covers.** The signal's **name, layout, and transmitter** are
 enforced against the DBC: the name must be an `SG_`, the fields must match its
@@ -132,7 +134,7 @@ works the same: a signal produced on the owner (an owner FB's output, or one rec
 a bus) that an FB on a generated satellite (`image =`) lists in its `reads` gets an owner →
 satellite channel. Readers come from the FBs' `reads`, not from `to`, so an owner FB and a
 satellite FB may both read it. Constraints: up to 64 bytes, as on one core (the
-fields are packed); to a bus, `DLC ≥ 4 × fields` with the full lane contract
+fields are packed; the signals of one received frame cross together, as one channel); to a bus, `DLC ≥ 4 × fields` with the full lane contract
 of [move-data.md](move-data.md), only the types the comm thread encodes (`bool`…`i32`), and
 3+ lanes waits for the FD comm owner. A satellite FB reads a parameter like any input (its own
 channel, restored before the satellite starts), and writes a persisted signal as an owner FB does

@@ -417,7 +417,7 @@ fn test_a_signed_control_on_the_target() {
 		io_params), sat_dbc)
 	assert t.code == 0, t.output
 	for want in ['width:    2', 'signed:   true', 'lo:       i64(0)', 'hi:       i64(1000)',
-		'srv.io_note(0, i64(i32(g_didx_m4_temp[1])), g_didx_m4_temp_ever)'] {
+		'srv.io_note(0, i64(i16(g_didx_m4_temp[1])), g_didx_m4_temp_ever)'] {
 		assert t.glue.contains(want), 'missing: ${want}'
 	}
 	io_in_order(t.glue, ['v_m4_temp.c = i16(st.xs_m4_temp_lanes[0])',
