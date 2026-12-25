@@ -9,6 +9,11 @@ module main
 
 import osal
 
+// The boards' signal cells (boards/common/iocb.c), which the host compiles too.
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
 struct Rec {
 mut:
 	seq u64
@@ -50,7 +55,7 @@ fn writer_entry(_ i32, _ voidptr) {
 	for osal.now_us() < deadline {
 		n++
 		fill(mut r, n)
-		osal.ioc_publish(ch, &r, u8(sizeof(r)))
+		C.iocb_pub(ch, &r)
 	}
 	mut sc := scratch()
 	unsafe {
@@ -64,7 +69,7 @@ fn reader_entry(_ i32, _ voidptr) {
 	mut n := u64(0)
 	mut tear := u64(0)
 	for osal.now_us() < deadline {
-		if osal.ioc_acquire(ch, &r, u8(sizeof(r))) && !consistent(r) {
+		if C.iocb_get_ever(ch, &r) != 0 && !consistent(r) {
 			tear++
 		}
 		n++
@@ -78,6 +83,7 @@ fn reader_entry(_ i32, _ voidptr) {
 
 fn main() {
 	osal.ioc_shared_init() // MUST be before any start_core (fork)
+	C.iocb_cfg(ch, u16(sizeof(Rec)))
 	pid_w := osal.start_core(0, writer_entry, unsafe { nil })
 	pid_r := osal.start_core(1, reader_entry, unsafe { nil })
 	osal.wait_core(pid_w)

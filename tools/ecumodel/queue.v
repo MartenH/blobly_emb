@@ -106,7 +106,7 @@ fn validate_queues(doc toml.Doc, ends map[string]SigEnds, bus_names map[string]b
 			continue
 		}
 		depth := queue_depth(sm)
-		for k in ['persist', 'retain', 'transport', 'nvm_id'] {
+		for k in ['persist', 'retain', 'nvm_id'] {
 			if k in sm {
 				errs << '${at} sets `${k}`, which describes a latest value — an event has none; drop it'
 			}

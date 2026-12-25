@@ -6,22 +6,22 @@ import comm.bulk // the ends of the pools a service holds
 
 pub struct ReporterIn {
 pub mut:
-	// signal "PackState" — ch, transport triple, pack -> front
+	// signal "PackState" — pack -> front
 	pack_state sig.PackState
-	// signal "CheckState" — ch, transport triple, check -> front
+	// signal "CheckState" — check -> front
 	check_state sig.CheckState
 }
 pub struct ReporterOut {
 pub mut:
-	// signal "BlocksSent" — ch, transport triple, front -> can0
+	// signal "BlocksSent" — front -> can0
 	blocks_sent sig.BlocksSent
-	// signal "BlocksGood" — ch, transport triple, front -> can0
+	// signal "BlocksGood" — front -> can0
 	blocks_good sig.BlocksGood
-	// signal "BlocksBad" — ch, transport triple, front -> can0
+	// signal "BlocksBad" — front -> can0
 	blocks_bad sig.BlocksBad
-	// signal "PoolEmpty" — ch, transport triple, front -> can0
+	// signal "PoolEmpty" — front -> can0
 	pool_empty sig.PoolEmpty
-	// signal "Beat" — ch, transport triple, front -> can0
+	// signal "Beat" — front -> can0
 	beat sig.Beat
 }
 
@@ -34,7 +34,7 @@ pub mut:
 }
 pub struct PackerOut {
 pub mut:
-	// signal "PackState" — ch, transport triple, pack -> front
+	// signal "PackState" — pack -> front
 	pack_state sig.PackState
 }
 pub struct PackerPools {
@@ -48,7 +48,7 @@ pub mut:
 }
 pub struct CheckerOut {
 pub mut:
-	// signal "CheckState" — ch, transport triple, check -> front
+	// signal "CheckState" — check -> front
 	check_state sig.CheckState
 }
 pub struct CheckerPools {

@@ -11,6 +11,12 @@ import driver.can
 import comm.com
 import comm.evq // the event queues, over boards/common/evq.h
 
+// the boards' signal cells (boards/common/iocb.c), which the host compiles too
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
 // events of "Command": 16 waiting at most, at this word of the platform's arena (comm/evq)
 const evq_off_command = u32(0)
 
@@ -87,9 +93,9 @@ fn handler_work_worker_on_10ms(ctx voidptr) {
 	mut inp := ports.WorkerIn{}
 	mut outp := ports.WorkerOut{}
 	st.worker.on_10ms(inp, mut outp)
-	osal.ioc_publish(steps_done_ch, &outp.steps_done, u8(sizeof(outp.steps_done)))
-	osal.ioc_publish(steps_lost_ch, &outp.steps_lost, u8(sizeof(outp.steps_lost)))
-	osal.ioc_publish(out_of_order_ch, &outp.out_of_order, u8(sizeof(outp.out_of_order)))
+	C.iocb_pub(steps_done_ch, &outp.steps_done)
+	C.iocb_pub(steps_lost_ch, &outp.steps_lost)
+	C.iocb_pub(out_of_order_ch, &outp.out_of_order)
 }
 
 __global (
@@ -136,19 +142,19 @@ fn tx_can0_progress(mut st Bridge_can0_state, now u64) {
 	fr.data[3] = u8(0x00)
 	mut sat := u32(0) // values com.encode_raw saturated
 	mut v_steps_done := sig.StepsDone{}
-	if osal.ioc_acquire(steps_done_ch, &v_steps_done, u8(sizeof(v_steps_done))) {
+	if C.iocb_get_ever(steps_done_ch, &v_steps_done) != 0 {
 		if progress_steps_done_set(mut fr.data, f64(v_steps_done.count)) {
 			sat++
 		}
 	}
 	mut v_steps_lost := sig.StepsLost{}
-	if osal.ioc_acquire(steps_lost_ch, &v_steps_lost, u8(sizeof(v_steps_lost))) {
+	if C.iocb_get_ever(steps_lost_ch, &v_steps_lost) != 0 {
 		if progress_steps_lost_set(mut fr.data, f64(v_steps_lost.count)) {
 			sat++
 		}
 	}
 	mut v_out_of_order := sig.OutOfOrder{}
-	if osal.ioc_acquire(out_of_order_ch, &v_out_of_order, u8(sizeof(v_out_of_order))) {
+	if C.iocb_get_ever(out_of_order_ch, &v_out_of_order) != 0 {
 		if progress_out_of_order_set(mut fr.data, f64(v_out_of_order.count)) {
 			sat++
 		}
@@ -196,6 +202,9 @@ pub fn partition_can0(ch can.Channel) {
 }
 
 pub fn run(can0 can.Channel) {
+	C.iocb_cfg(steps_done_ch, u16(sizeof(sig.StepsDone)))
+	C.iocb_cfg(steps_lost_ch, u16(sizeof(sig.StepsLost)))
+	C.iocb_cfg(out_of_order_ch, u16(sizeof(sig.OutOfOrder)))
 	t_can0 := spawn partition_can0(can0)
 	t_front := spawn partition_front(0, unsafe { nil })
 	t_work := spawn partition_work(1, unsafe { nil })

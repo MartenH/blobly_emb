@@ -253,7 +253,7 @@ belong to one endpoint concept.
 
 One isolation consequence to face rather than wave at: a consumer that receives a loaned
 buffer **by reference** has the shared pool mapped into its own partition — cross-core
-shared state reached outside `osal.ioc_*`, which the architecture forbids as an ad-hoc
+shared state reached outside the IOC, which the architecture forbids as an ad-hoc
 arrangement. MPU region permissions alone do **not** repair that: they bound the blast
 radius, but the boundary the rule demands is the *API*, not the page table. So an application
 never gets the buffer: a `[[service]]` holds an **end** of the pool (`bulk.Tx` / `bulk.Rx`,

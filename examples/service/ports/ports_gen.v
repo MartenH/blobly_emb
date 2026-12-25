@@ -5,20 +5,20 @@ import sig
 
 pub struct ReporterIn {
 pub mut:
-	// signal "DigestState" — ch, transport triple, work -> front
+	// signal "DigestState" — work -> front
 	digest_state sig.DigestState
 }
 pub struct ReporterOut {
 pub mut:
-	// signal "JobsDone" — ch, transport triple, front -> can0
+	// signal "JobsDone" — front -> can0
 	jobs_done sig.JobsDone
-	// signal "Digest" — ch, transport triple, front -> can0
+	// signal "Digest" — front -> can0
 	digest sig.Digest
-	// signal "IdleWakes" — ch, transport triple, front -> can0
+	// signal "IdleWakes" — front -> can0
 	idle_wakes sig.IdleWakes
-	// signal "JobsLost" — ch, transport triple, front -> can0
+	// signal "JobsLost" — front -> can0
 	jobs_lost sig.JobsLost
-	// signal "Beat" — ch, transport triple, front -> can0
+	// signal "Beat" — front -> can0
 	beat sig.Beat
 }
 
@@ -31,6 +31,6 @@ pub mut:
 }
 pub struct DigesterOut {
 pub mut:
-	// signal "DigestState" — ch, transport triple, work -> front
+	// signal "DigestState" — work -> front
 	digest_state sig.DigestState
 }

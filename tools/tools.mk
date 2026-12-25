@@ -22,7 +22,7 @@
 # compiles under a name of its own and renames into place, under a lock per tool.
 V ?= v
 # The C compiler a HOST program (an example's app, the demo) is built with. Named, not left to V:
-# V tries its bundled tcc first, and the host OSAL's GCC __atomic builtins (osal/osal_native.c)
+# V tries its bundled tcc first, and the host OSAL's GCC __atomic builtins (osal/osal_cells.c)
 # do not link there, so every build failed once and was redone with cc behind a warning.
 HOST_CC ?= cc
 

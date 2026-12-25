@@ -155,7 +155,7 @@ output.
   (they wait in its `Out` port, on the thread's stack);
 - a received frame with a deadline, E2E or SecOC: their verdict is a status, which an event has no
   place for;
-- a `status`, `lost` or `valid` field, `persist`, `retain`, `transport` or `nvm_id`: they describe a
+- a `status`, `lost` or `valid` field, `persist`, `retain` or `nvm_id`: they describe a
   latest value. For the same reason a live `[[did]]`, a fault's signal, a display field or a route
   cannot name a queued signal;
 - a `[[fault]]` test, a routine or a persistent signal in a handler that runs on events: each of them

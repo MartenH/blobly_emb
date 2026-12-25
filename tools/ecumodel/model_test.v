@@ -497,7 +497,7 @@ to   = "io"
 	assert e.any(it.contains('default is an input'))
 }
 
-fn test_io_rejects_bus_to_pin_and_explicit_transport() {
+fn test_io_rejects_bus_to_pin() {
 	e := errs_of(
 		'
 [bus.can0]
@@ -515,11 +515,9 @@ name = "Led"
 fields = { on = "bool" }
 from = "can0"
 to   = "io"
-transport = "seqlock"
 ' +
 		app)
 	assert e.any(it.contains('never bus-to-pin'))
-	assert e.any(it.contains('transport is derived'))
 }
 
 fn test_io_pin_exclusive_and_harmonic_periods() {

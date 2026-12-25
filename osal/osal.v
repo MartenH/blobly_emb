@@ -6,6 +6,7 @@ module osal
 
 #flag -I @VMODROOT/osal
 #flag @VMODROOT/osal/osal_native.c
+#flag @VMODROOT/osal/osal_cells.c
 #flag @VMODROOT/osal/osal_threadx.c
 #flag -pthread
 #include <time.h>
@@ -30,11 +31,6 @@ fn C.blob_start_core(int, fn (i32, voidptr), voidptr) int
 fn C.blob_wait_core(int) int
 fn C.blob_tx_start_core(int, fn (i32, voidptr), voidptr) int // ThreadX backend
 fn C.blob_tx_sleep_us(u64)
-fn C.blob_ioc_write(int, &u8, u8)
-fn C.blob_ioc_read(int, &u8, u8) int
-fn C.blob_ioc_pub(int, &u8, u8)
-fn C.blob_ioc_acq(int, &u8, u8) int
-fn C.blob_ioc_acq_fresh(int, &u8, u8) int
 fn C.blob_evq_at(u32) &u32
 fn C.blob_bulk_at(u32) voidptr
 
@@ -77,14 +73,14 @@ pub fn service_wait(idx int, us u64) {
 	C.blob_service_wait(idx, us)
 }
 
-// --- Multi-process AMP: one process per core, sharing only the IOC region ---
+// --- Multi-process AMP: one process per core, sharing only the cells, the queues, the pools and the scratch ---
 
 // The core id is i32: C calls entry as `void (*)(int, void *)`, and V's int is 64-bit on a
 // 64-bit host.
 pub type CoreEntry = fn (core i32, arg voidptr)
 
-// ioc_shared_init places the IOC region in shared memory. Call ONCE, before any
-// start_core, so every per-core process sees the same channels.
+// ioc_shared_init places the signal cells, the event queues and the scratch in shared memory.
+// Call it once, before any start_core, so every per-core process sees the same ones.
 pub fn ioc_shared_init() {
 	C.blob_ioc_shared_init()
 }
@@ -117,7 +113,7 @@ pub const scratch_slots = 16
 // scratch_set / scratch_get: store/load a u64 in the shared scratch (slot 0..15).
 // An aligned 64-bit access is single-copy atomic, so these are safe for low-rate
 // cross-core telemetry (one writer per slot) — e.g. per-partition processor load —
-// without a full IOC channel. Out-of-band from the signal channels.
+// without a signal cell. Out-of-band from the signals.
 pub fn scratch_set(slot int, v u64) {
 	if slot < 0 || slot >= scratch_slots {
 		return
@@ -136,46 +132,22 @@ pub fn scratch_get(slot int) u64 {
 	return unsafe { p[slot] }
 }
 
-// --- IOC: the only memory shared between partitions (last-is-best mailboxes, and the event
-// queues' arena) ---
+// --- Signal cells ---
+//
+// A signal between two partitions, each a thread here, crosses in the boards' byte cells
+// (boards/common/iocb.c), which osal_cells.c compiles in: C.iocb_cfg gives a cell its storage before
+// any thread starts, C.iocb_pub publishes the whole struct, and C.iocb_get / C.iocb_get_ever read
+// the latest one (the second answers whether one was ever published). One writer a cell, and one
+// reader where the struct is wider than 4 bytes. The generated code makes those calls itself, as a
+// board's does (tools/loom2v gen_cells.v), so osal wraps none of them.
 
-// ioc_write publishes a value to a channel. Only the owning partition writes it — the
-// generator's rule; no MPU guards the region (none is configured on any target).
-pub fn ioc_write(idx int, src voidptr, len u8) {
-	C.blob_ioc_write(idx, unsafe { &u8(src) }, len)
-}
-
-// ioc_read returns the latest value on a channel; false if nothing was ever
-// written (so a reader treats an unwritten channel as "no data / invalid").
-pub fn ioc_read(idx int, dst voidptr, max_len u8) bool {
-	return C.blob_ioc_read(idx, unsafe { &u8(dst) }, max_len) != 0
-}
-
-// ioc_publish / ioc_acquire: lock-free triple-buffer variant. Wait-free for both
-// sides (never retries) for arbitrary non-scalar payloads, at 3x memory. Use for
-// readers that must never spin; otherwise prefer ioc_write/ioc_read.
-pub fn ioc_publish(idx int, src voidptr, len u8) {
-	C.blob_ioc_pub(idx, unsafe { &u8(src) }, len)
-}
-
-pub fn ioc_acquire(idx int, dst voidptr, max_len u8) bool {
-	return C.blob_ioc_acq(idx, unsafe { &u8(dst) }, max_len) != 0
-}
-
-// ioc_acquire_fresh: triple-buffer acquire that returns true only for a NEW publication
-// (dst still receives the best-known value either way). For consumers with a staleness
-// deadline — "ever written" would satisfy the deadline forever on one old value.
-pub fn ioc_acquire_fresh(idx int, dst voidptr, max_len u8) bool {
-	return C.blob_ioc_acq_fresh(idx, unsafe { &u8(dst) }, max_len) != 0
-}
-
-// evq_at is where the event queue at word `off` of the shared region starts; comm/evq is its one
+// evq_at is where the event queue at word `off` of the arena starts; comm/evq is its one
 // caller, and the ring in it is boards/common/evq.h.
 pub fn evq_at(off u32) &u32 {
 	return C.blob_evq_at(off)
 }
 
-// bulk_at is where the buffer pool at byte `off` of the shared region starts; comm/bulk is its one
+// bulk_at is where the buffer pool at byte `off` of the pools' arena starts; comm/bulk is its one
 // caller, and the pool in it is boards/common/bulk.h.
 pub fn bulk_at(off u32) voidptr {
 	return C.blob_bulk_at(off)

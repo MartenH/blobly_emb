@@ -227,8 +227,8 @@ the FB never calls a service API.
   a satellite partition, 0x78 for a write that waits on flash (§7)
 - 🧭 **U1 / U2a routines in the application** — *built:* RoutineControl (0x31) per `[[routine]]`
   (sync or async, stop and results opt-in, fixed records, a gate like a DID's), run by the FB that
-  reads its `<Name>Request` and writes its `<Name>Result` through two cells (byte IOC on ThreadX,
-  triple channels on the host; comm/uds routine.v, tools/loom2v/gen_routine.v); responsePending
+  reads its `<Name>Request` and writes its `<Name>Result` through two cells (byte IOC;
+  comm/uds routine.v, tools/loom2v/gen_routine.v); responsePending
   (0x78) generic in comm/uds (pending.v): at once, every 4 s, the final answer whatever the suppress
   bit, requests dropped and S3 held meanwhile, a timeout answered 0x22, on CAN and over DoIP (pushed);
   the DoIP gateway forwards each 0x78 (REQ-DIAG-086). zone_a runs a sync and an async routine (bench

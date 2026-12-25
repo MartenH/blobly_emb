@@ -31,7 +31,7 @@ codegen output) and must not be hand-edited — change `config/` or the generato
 |---------|-------|--------------------|
 | `[[partition]]` | platform | `gen.partition_cores/_trusted/_count`; core pinning + MPU domains |
 | `[bus.*]` (+`core`,`fd`), `[import] dbc` | communication | bus params; bridge core; `dbc2cfg` → signal codec (decode+encode) |
-| `[[signal]]` (+`from`/`to`/`fields`/`transport`) | comm/app | signal types (`sig`), ports, `gen.<name>_ch`, routing; bus endpoint → bridge rx/tx via `loom2v` |
+| `[[signal]]` (+`from`/`to`/`fields`) | comm/app | signal types (`sig`), ports, `gen.<name>_ch`, routing; bus endpoint → bridge rx/tx via `loom2v` |
 | `[[frame]]` (`tx`/`rx`/`e2e`/`secoc`) | communication | per-PDU COM behaviour: tx mode/timing + rx deadline → `com.TxState`/`RxState`; `e2e` → `e2e.TxState`/`RxState` (AUTOSAR E2E Profile 1 or 5); `secoc` → `secoc.*` (AES-CMAC + freshness) |
 | `[uds]` (`s3_ms`/`access`/`security_*`/`auth_keys`/`services`) | communication | the node's ONE ISO 14229 diagnostic server: its session settings, how a level is unlocked (0x27 or 0x29) and with what, and its service table (docs/diagnostics.md §3.1) |
 | `[isotp]` (`bus`/`rx_id`/`tx_id`/`functional_id`/`bs`/`stmin_ms`) | communication | the server's ISO 15765-2 transport on CAN → a `diag.Connection` in the owner (`comm/diag`: link + UDS server) |
@@ -56,10 +56,10 @@ const ioc_speed = gen.vehicle_speed_ch   // not a hardcoded 0
 
 ## Status / next
 
-Done: IOC channel ids + transport + partition tables (`cfg2v`); **Loom wiring**
+Done: signal cell ids + partition tables (`cfg2v`); **Loom wiring**
 (`loom2v` → `gen.partition_*`) — `main.v`'s app partition is now generated, so
-adding a component is config-only. Each handler's glue uses the channel's
-transport (`triple`, the default → `ioc_publish`/`ioc_acquire`).
+adding a component is config-only. Each handler's glue reads and writes
+the signals' cells (`iocb_get` / `iocb_pub`).
 
 Next: the IO/driver partition (bus rx/tx) from comm config, and the NM/NvM blocks
 once those subsystems exist.

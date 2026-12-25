@@ -12,6 +12,12 @@ import comm.com
 import comm.bulk // the pool API over boards/common/bulk.h
 import comm.evq // the event queues, over boards/common/evq.h
 
+// the boards' signal cells (boards/common/iocb.c), which the host compiles too
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
 // events of "Order": 8 waiting at most, at this word of the platform's arena (comm/evq)
 const evq_off_order = u32(0)
 
@@ -23,15 +29,15 @@ mut:
 fn handler_front_reporter_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_front_state(ctx) }
 	mut inp := ports.ReporterIn{}
-	osal.ioc_acquire(pack_state_ch, &inp.pack_state, u8(sizeof(inp.pack_state)))
-	osal.ioc_acquire(check_state_ch, &inp.check_state, u8(sizeof(inp.check_state)))
+	C.iocb_get(pack_state_ch, &inp.pack_state)
+	C.iocb_get(check_state_ch, &inp.check_state)
 	mut outp := ports.ReporterOut{}
 	st.reporter.on_10ms(inp, mut outp)
-	osal.ioc_publish(blocks_sent_ch, &outp.blocks_sent, u8(sizeof(outp.blocks_sent)))
-	osal.ioc_publish(blocks_good_ch, &outp.blocks_good, u8(sizeof(outp.blocks_good)))
-	osal.ioc_publish(blocks_bad_ch, &outp.blocks_bad, u8(sizeof(outp.blocks_bad)))
-	osal.ioc_publish(pool_empty_ch, &outp.pool_empty, u8(sizeof(outp.pool_empty)))
-	osal.ioc_publish(beat_ch, &outp.beat, u8(sizeof(outp.beat)))
+	C.iocb_pub(blocks_sent_ch, &outp.blocks_sent)
+	C.iocb_pub(blocks_good_ch, &outp.blocks_good)
+	C.iocb_pub(blocks_bad_ch, &outp.blocks_bad)
+	C.iocb_pub(pool_empty_ch, &outp.pool_empty)
+	C.iocb_pub(beat_ch, &outp.beat)
 }
 
 __global (
@@ -67,7 +73,7 @@ fn handler_pack_packer_on_wake(ctx voidptr) {
 	mut outp := ports.PackerOut{}
 	st.pools_packer.log.begin()
 	st.packer.on_wake(inp, mut outp, mut st.pools_packer)
-	osal.ioc_publish(pack_state_ch, &outp.pack_state, u8(sizeof(outp.pack_state)))
+	C.iocb_pub(pack_state_ch, &outp.pack_state)
 }
 
 __global (
@@ -111,7 +117,7 @@ fn handler_check_checker_on_wake(ctx voidptr) {
 	mut outp := ports.CheckerOut{}
 	st.pools_checker.log.begin()
 	st.checker.on_wake(inp, mut outp, mut st.pools_checker)
-	osal.ioc_publish(check_state_ch, &outp.check_state, u8(sizeof(outp.check_state)))
+	C.iocb_pub(check_state_ch, &outp.check_state)
 }
 
 __global (
@@ -170,31 +176,31 @@ fn tx_can0_progress(mut st Bridge_can0_state, now u64) {
 	fr.data[7] = u8(0x00)
 	mut sat := u32(0) // values com.encode_raw saturated
 	mut v_blocks_sent := sig.BlocksSent{}
-	if osal.ioc_acquire(blocks_sent_ch, &v_blocks_sent, u8(sizeof(v_blocks_sent))) {
+	if C.iocb_get_ever(blocks_sent_ch, &v_blocks_sent) != 0 {
 		if progress_blocks_sent_set(mut fr.data, f64(v_blocks_sent.count)) {
 			sat++
 		}
 	}
 	mut v_blocks_good := sig.BlocksGood{}
-	if osal.ioc_acquire(blocks_good_ch, &v_blocks_good, u8(sizeof(v_blocks_good))) {
+	if C.iocb_get_ever(blocks_good_ch, &v_blocks_good) != 0 {
 		if progress_blocks_good_set(mut fr.data, f64(v_blocks_good.count)) {
 			sat++
 		}
 	}
 	mut v_blocks_bad := sig.BlocksBad{}
-	if osal.ioc_acquire(blocks_bad_ch, &v_blocks_bad, u8(sizeof(v_blocks_bad))) {
+	if C.iocb_get_ever(blocks_bad_ch, &v_blocks_bad) != 0 {
 		if progress_blocks_bad_set(mut fr.data, f64(v_blocks_bad.count)) {
 			sat++
 		}
 	}
 	mut v_pool_empty := sig.PoolEmpty{}
-	if osal.ioc_acquire(pool_empty_ch, &v_pool_empty, u8(sizeof(v_pool_empty))) {
+	if C.iocb_get_ever(pool_empty_ch, &v_pool_empty) != 0 {
 		if progress_pool_empty_set(mut fr.data, f64(v_pool_empty.count)) {
 			sat++
 		}
 	}
 	mut v_beat := sig.Beat{}
-	if osal.ioc_acquire(beat_ch, &v_beat, u8(sizeof(v_beat))) {
+	if C.iocb_get_ever(beat_ch, &v_beat) != 0 {
 		if progress_beat_set(mut fr.data, f64(v_beat.count)) {
 			sat++
 		}
@@ -243,6 +249,13 @@ pub fn partition_can0(ch can.Channel) {
 }
 
 pub fn run(can0 can.Channel) {
+	C.iocb_cfg(pack_state_ch, u16(sizeof(sig.PackState)))
+	C.iocb_cfg(check_state_ch, u16(sizeof(sig.CheckState)))
+	C.iocb_cfg(blocks_sent_ch, u16(sizeof(sig.BlocksSent)))
+	C.iocb_cfg(blocks_good_ch, u16(sizeof(sig.BlocksGood)))
+	C.iocb_cfg(blocks_bad_ch, u16(sizeof(sig.BlocksBad)))
+	C.iocb_cfg(pool_empty_ch, u16(sizeof(sig.PoolEmpty)))
+	C.iocb_cfg(beat_ch, u16(sizeof(sig.Beat)))
 	t_can0 := spawn partition_can0(can0)
 	t_front := spawn partition_front(0, unsafe { nil })
 	t_pack := spawn partition_pack(1, unsafe { nil })

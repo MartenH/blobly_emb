@@ -7,9 +7,23 @@ import osal
 import driver.can
 import comm.com
 
+// the boards' signal cells (boards/common/iocb.c), which the host compiles too
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
+// Crossing — a routed signal value on its way to another core's bridge, and how many were sent
+struct Crossing {
+mut:
+	v f64
+	n u32
+}
+
 struct Bridge_can0_state {
 mut:
 	chan can.Channel
+	xr_rt_can1_dst_frame_speed Crossing // what this bridge last sent to the route's destination bridge
 }
 
 fn io_can0_10ms(ctx voidptr) {
@@ -17,8 +31,9 @@ fn io_can0_10ms(ctx voidptr) {
 	mut rx := &g_rx_br_can0
 	for st.chan.recv(mut rx) {
 		if rx.id == u32(0x100) && rx.len == 8 && rx.ext == false {
-			xr_rt_can1_dst_frame_speed := src_frame_speed_phys(rx.data)
-			osal.ioc_publish(xr_can1_dst_frame_speed_ch, &xr_rt_can1_dst_frame_speed, 8) // triple: tear-free when rx bursts lap the 10ms consumer (codex #200)
+			st.xr_rt_can1_dst_frame_speed.v = src_frame_speed_phys(rx.data)
+			st.xr_rt_can1_dst_frame_speed.n++
+			C.iocb_pub(xr_can1_dst_frame_speed_ch, &st.xr_rt_can1_dst_frame_speed)
 		}
 	}
 }
@@ -51,15 +66,18 @@ mut:
 	tx_sat com.TxSaturations // sent values com.encode_raw saturated (docs/communication.md)
 	rt_can1_dst_frame_speed_v f64 // routed physical value
 	rt_can1_dst_frame_speed_fresh u64 // rx timestamp (0 = never received)
+	rt_can1_dst_frame_speed_n u32 // the publication last taken from the source bridge
 	rt_tx_can1_dst_frame com.TxState
 }
 
 fn io_can1_10ms(ctx voidptr) {
 	mut st := unsafe { &Bridge_can1_state(ctx) }
 	now := osal.now_us()
-	mut xr_in_rt_can1_dst_frame_speed := f64(0)
-	if osal.ioc_acquire_fresh(xr_can1_dst_frame_speed_ch, &xr_in_rt_can1_dst_frame_speed, 8) { // fresh = NEW publication only — ever-written freshness never trips the staleness deadline (codex #200)
-		st.rt_can1_dst_frame_speed_v = xr_in_rt_can1_dst_frame_speed
+	mut xr_in_rt_can1_dst_frame_speed := Crossing{}
+	C.iocb_get(xr_can1_dst_frame_speed_ch, &xr_in_rt_can1_dst_frame_speed)
+	if xr_in_rt_can1_dst_frame_speed.n != st.rt_can1_dst_frame_speed_n { // a NEW publication only: the last value read again must not hold off the staleness deadline
+		st.rt_can1_dst_frame_speed_n = xr_in_rt_can1_dst_frame_speed.n
+		st.rt_can1_dst_frame_speed_v = xr_in_rt_can1_dst_frame_speed.v
 		st.rt_can1_dst_frame_speed_fresh = now
 	}
 	mut rf_can1_dst_frame := can.Frame{
@@ -111,6 +129,7 @@ pub fn partition_can1(ch can.Channel) {
 }
 
 pub fn run(can0 can.Channel, can1 can.Channel) {
+	C.iocb_cfg(xr_can1_dst_frame_speed_ch, u16(sizeof(Crossing)))
 	t_can0 := spawn partition_can0(can0)
 	t_can1 := spawn partition_can1(can1)
 	t_can0.wait()

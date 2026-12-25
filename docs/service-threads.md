@@ -173,10 +173,8 @@ words become separate regions, which means splitting `bulk.h`'s index arrays by 
 
 ## Its signals and its load
 
-- On the host a service's output rides the triple buffer, never the double: with several events
-  waiting it writes again at once, and the double buffer needs the time between two writes to be
-  longer than a read. Read by several threads (two partitions, or a partition and the bridge that sends
-  it to a bus or answers a DID with it) it rides the seqlock, since the triple buffer has one reader.
+- On the PC a service's signals use the boards' cells (`boards/common/iocb.c`), as an FB's do: with
+  several events waiting it writes again at once, and a write never waits for a reader.
 - On ThreadX a signal between a service and an FB on another thread crosses as one between two FBs
   does: one cell for a signal of up to 4 bytes, one per reading thread for a wider one, in a pool
   sized to the node (`tools/loom2v/gen_xthread.v`). A persisted or retained value is in the cell

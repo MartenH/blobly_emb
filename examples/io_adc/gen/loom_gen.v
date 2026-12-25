@@ -9,6 +9,12 @@ import loom
 import osal
 import driver.io
 
+// the boards' signal cells (boards/common/iocb.c), which the host compiles too
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
 struct Partition_app_state {
 mut:
 	meter app.Meter
@@ -17,10 +23,13 @@ mut:
 fn handler_app_meter_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
 	mut inp := ports.MeterIn{}
-	osal.ioc_acquire(pot_volt_ch, &inp.pot_volt, u8(sizeof(inp.pot_volt)))
+	mut pot_volt_v := sig.PotVolt{}
+	if C.iocb_get_ever(pot_volt_ch, &pot_volt_v) != 0 {
+		inp.pot_volt = pot_volt_v
+	}
 	mut outp := ports.MeterOut{}
 	st.meter.on_10ms(inp, mut outp)
-	osal.ioc_publish(led_hi_ch, &outp.led_hi, u8(sizeof(outp.led_hi)))
+	C.iocb_pub(led_hi_ch, &outp.led_hi)
 }
 
 __global (
@@ -71,12 +80,12 @@ fn partition_io() {
 		}
 		loom_t0 := osal.now_us()
 		mut led_hi := sig.LedHi{}
-		if osal.ioc_acquire(led_hi_ch, &led_hi, u8(sizeof(led_hi))) {
+		if C.iocb_get_ever(led_hi_ch, &led_hi) != 0 {
 			io.gpio_write(0, led_hi.on) // freshness-gated: init holds until the first publish
 		}
 		if pot_volt_v := io.adc_read_checked(1) {
 			mut pot_volt := sig.PotVolt{ count: u16(pot_volt_v) }
-			osal.ioc_publish(pot_volt_ch, &pot_volt, u8(sizeof(pot_volt)))
+			C.iocb_pub(pot_volt_ch, &pot_volt)
 		}
 		loom_t1 := osal.now_us()
 		sched.account(loom_t1 - loom_t0, loom_t1) // per-core load
@@ -90,6 +99,8 @@ fn partition_io() {
 __global io_startup_faults u32
 
 pub fn run() {
+	C.iocb_cfg(pot_volt_ch, u16(sizeof(sig.PotVolt)))
+	C.iocb_cfg(led_hi_ch, u16(sizeof(sig.LedHi)))
 	if !io.cfg(0, 'LedHi', 'PB0', true, 0, 0, 0, u32(0)) {
 		panic('io cfg failed: LedHi')
 	}
@@ -101,7 +112,7 @@ pub fn run() {
 	}
 	if boot_pot_volt_v := io.adc_read_checked(1) {
 		mut boot_pot_volt := sig.PotVolt{ count: u16(boot_pot_volt_v) }
-		osal.ioc_publish(pot_volt_ch, &boot_pot_volt, u8(sizeof(boot_pot_volt)))
+		C.iocb_pub(pot_volt_ch, &boot_pot_volt)
 	} else {
 		io_startup_faults++ // no first sample: publish NOTHING (the port
 		// default holds; a published default would be a fabricated fresh sample)

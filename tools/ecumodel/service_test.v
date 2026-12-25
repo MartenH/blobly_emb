@@ -158,23 +158,6 @@ fn test_there_are_no_more_than_the_node_has_wake_cells() {
 	svc_refused(svc_base, '[[fb]]', '${more}\n[[fb]]', 'a node has at most ${service_max}')
 }
 
-// a service's reader and writer count in the one transport rule (transport.v), like an FB's
-fn test_a_services_output_rides_the_triple_buffer() {
-	state := fn (text string) string {
-		return signal_transports(toml.parse_text(text) or { panic(err) })['State'] or { '' }
-	}
-	assert state(svc_host) == 'triple'
-	svc_refused(svc_host, 'to = "front"', 'to = "front"\ntransport = "double"', 'whose transport is "double"')
-	// read in two partitions it has two readers, and the triple buffer has room for one
-	third := '\n[[partition]]\nname = "log"\ncore = 1\n  [[partition.thread]]\n  name = "logger"\n\n[[fb]]\nname = "Log"\nthread = "logger"\n  [[fb.handler]]\n  name = "on_10ms"\n  period_ms = 10\n  reads = ["State"]\n'
-	assert state(svc_host + third) == 'seqlock'
-	svc_refused(svc_host + third, 'to = "front"', 'to = "front"\ntransport = "triple"', 'which has one reader')
-	// and so is the bridge of the bus it goes to beside an FB
-	to_bus := svc_host.replace('to = "front"', 'to = "can0"') + '\n[bus.can0]\ninterface = "vcan0"\ncore = 0\n'
-	assert state(to_bus) == 'seqlock'
-	svc_refused(to_bus, 'to = "can0"', 'to = "can0"\ntransport = "triple"', 'which has one reader')
-}
-
 // pools between services -------------------------------------------------------------------------
 
 fn svc_errs_of(text string) []string {

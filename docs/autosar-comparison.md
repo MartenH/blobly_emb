@@ -15,7 +15,7 @@ lock-free, no-alloc — and skips the rest.
 | Pattern | AUTOSAR (RTE / COM) | blobly | Status |
 |---|---|---|---|
 | Implicit sender-receiver — coherent input snapshot in, outputs committed out | `Rte_IRead` / `Rte_IWrite` | Loom snapshots the In ports before the handler, publishes Out after | ✅ have (it's the core model) |
-| Last-is-best data semantics | S/R "data" element | IOC: seqlock / triple per signal on the host; on a target one aligned word (up to 4 bytes) or the triple buffer between threads, xioc across cores | ✅ have |
+| Last-is-best data semantics | S/R "data" element | IOC, the same on the PC and on a board: one aligned word (up to 4 bytes) or the triple buffer between threads, xioc across cores | ✅ have |
 | Typed ports | PortInterface / data elements | generated `In`/`Out` port structs | ✅ have |
 | Periodic trigger | `TimingEvent` | `[[fb.handler]] period_ms` (the `on_<period>` name is convention, not syntax) | ✅ have |
 | Per-runnable private state | Inter-Runnable Variables (IRV) | the FB's private struct | ✅ have |

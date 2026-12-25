@@ -10,6 +10,12 @@ import osal
 import driver.can
 import comm.com
 
+// the boards' signal cells (boards/common/iocb.c), which the host compiles too
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
 struct Partition_app_state {
 mut:
 	speed_monitor app.SpeedMonitor
@@ -18,10 +24,10 @@ mut:
 fn handler_app_speed_monitor_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
 	mut inp := ports.SpeedMonitorIn{}
-	osal.ioc_acquire(vehicle_speed_ch, &inp.vehicle_speed, u8(sizeof(inp.vehicle_speed)))
+	C.iocb_get(vehicle_speed_ch, &inp.vehicle_speed)
 	mut outp := ports.SpeedMonitorOut{}
 	st.speed_monitor.on_10ms(inp, mut outp)
-	osal.ioc_publish(warn_lamp_ch, &outp.warn_lamp, u8(sizeof(outp.warn_lamp)))
+	C.iocb_pub(warn_lamp_ch, &outp.warn_lamp)
 }
 
 __global (
@@ -65,7 +71,7 @@ fn tx_can0_lamp_frame(mut st Bridge_can0_state, now u64) {
 	fr.data[0] = u8(0x00)
 	mut sat := u32(0) // values com.encode_raw saturated
 	mut v_warn_lamp := sig.WarnLamp{}
-	if osal.ioc_acquire(warn_lamp_ch, &v_warn_lamp, u8(sizeof(v_warn_lamp))) {
+	if C.iocb_get_ever(warn_lamp_ch, &v_warn_lamp) != 0 {
 		if lamp_frame_warn_lamp_set(mut fr.data, if v_warn_lamp.on { f64(1) } else { f64(0) }) {
 			sat++
 		}
@@ -92,14 +98,14 @@ fn io_can0_10ms(ctx voidptr) {
 					v_vehicle_speed.kph = u16(powertrain_vehicle_speed_phys(rx.data))
 				}
 				v_vehicle_speed.status = rx_status_of(p_powertrain)
-				osal.ioc_publish(vehicle_speed_ch, &v_vehicle_speed, u8(sizeof(v_vehicle_speed)))
+				C.iocb_pub(vehicle_speed_ch, &v_vehicle_speed)
 			}
 		}
 	}
 	if st.rxm_powertrain.expire(now) {
 		mut v_vehicle_speed := sig.VehicleSpeed{}
 		v_vehicle_speed.status = .timeout
-		osal.ioc_publish(vehicle_speed_ch, &v_vehicle_speed, u8(sizeof(v_vehicle_speed)))
+		C.iocb_pub(vehicle_speed_ch, &v_vehicle_speed)
 	}
 	tx_can0_lamp_frame(mut st, now)
 }
@@ -134,6 +140,8 @@ pub fn partition_can0(ch can.Channel) {
 }
 
 pub fn run(can0 can.Channel) {
+	C.iocb_cfg(vehicle_speed_ch, u16(sizeof(sig.VehicleSpeed)))
+	C.iocb_cfg(warn_lamp_ch, u16(sizeof(sig.WarnLamp)))
 	t_can0 := spawn partition_can0(can0)
 	t_app := spawn partition_app(1, unsafe { nil })
 	t_can0.wait()

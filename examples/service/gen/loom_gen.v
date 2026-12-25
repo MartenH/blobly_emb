@@ -11,6 +11,12 @@ import driver.can
 import comm.com
 import comm.evq // the event queues, over boards/common/evq.h
 
+// the boards' signal cells (boards/common/iocb.c), which the host compiles too
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
 // events of "Job": 8 waiting at most, at this word of the platform's arena (comm/evq)
 const evq_off_job = u32(0)
 
@@ -22,14 +28,14 @@ mut:
 fn handler_front_reporter_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_front_state(ctx) }
 	mut inp := ports.ReporterIn{}
-	osal.ioc_acquire(digest_state_ch, &inp.digest_state, u8(sizeof(inp.digest_state)))
+	C.iocb_get(digest_state_ch, &inp.digest_state)
 	mut outp := ports.ReporterOut{}
 	st.reporter.on_10ms(inp, mut outp)
-	osal.ioc_publish(jobs_done_ch, &outp.jobs_done, u8(sizeof(outp.jobs_done)))
-	osal.ioc_publish(digest_ch, &outp.digest, u8(sizeof(outp.digest)))
-	osal.ioc_publish(idle_wakes_ch, &outp.idle_wakes, u8(sizeof(outp.idle_wakes)))
-	osal.ioc_publish(jobs_lost_ch, &outp.jobs_lost, u8(sizeof(outp.jobs_lost)))
-	osal.ioc_publish(beat_ch, &outp.beat, u8(sizeof(outp.beat)))
+	C.iocb_pub(jobs_done_ch, &outp.jobs_done)
+	C.iocb_pub(digest_ch, &outp.digest)
+	C.iocb_pub(idle_wakes_ch, &outp.idle_wakes)
+	C.iocb_pub(jobs_lost_ch, &outp.jobs_lost)
+	C.iocb_pub(beat_ch, &outp.beat)
 }
 
 __global (
@@ -63,7 +69,7 @@ fn handler_work_digester_on_wake(ctx voidptr) {
 	inp.job_new = evq.pop(evq_off_job, 8, u32(sizeof(sig.Job)), &inp.job, &st.evq_seen_job, &inp.job_lost)
 	mut outp := ports.DigesterOut{}
 	st.digester.on_wake(inp, mut outp)
-	osal.ioc_publish(digest_state_ch, &outp.digest_state, u8(sizeof(outp.digest_state)))
+	C.iocb_pub(digest_state_ch, &outp.digest_state)
 }
 
 __global (
@@ -121,31 +127,31 @@ fn tx_can0_progress(mut st Bridge_can0_state, now u64) {
 	fr.data[7] = u8(0x00)
 	mut sat := u32(0) // values com.encode_raw saturated
 	mut v_jobs_done := sig.JobsDone{}
-	if osal.ioc_acquire(jobs_done_ch, &v_jobs_done, u8(sizeof(v_jobs_done))) {
+	if C.iocb_get_ever(jobs_done_ch, &v_jobs_done) != 0 {
 		if progress_jobs_done_set(mut fr.data, f64(v_jobs_done.count)) {
 			sat++
 		}
 	}
 	mut v_digest := sig.Digest{}
-	if osal.ioc_acquire(digest_ch, &v_digest, u8(sizeof(v_digest))) {
+	if C.iocb_get_ever(digest_ch, &v_digest) != 0 {
 		if progress_digest_set(mut fr.data, f64(v_digest.value)) {
 			sat++
 		}
 	}
 	mut v_idle_wakes := sig.IdleWakes{}
-	if osal.ioc_acquire(idle_wakes_ch, &v_idle_wakes, u8(sizeof(v_idle_wakes))) {
+	if C.iocb_get_ever(idle_wakes_ch, &v_idle_wakes) != 0 {
 		if progress_idle_wakes_set(mut fr.data, f64(v_idle_wakes.count)) {
 			sat++
 		}
 	}
 	mut v_jobs_lost := sig.JobsLost{}
-	if osal.ioc_acquire(jobs_lost_ch, &v_jobs_lost, u8(sizeof(v_jobs_lost))) {
+	if C.iocb_get_ever(jobs_lost_ch, &v_jobs_lost) != 0 {
 		if progress_jobs_lost_set(mut fr.data, f64(v_jobs_lost.count)) {
 			sat++
 		}
 	}
 	mut v_beat := sig.Beat{}
-	if osal.ioc_acquire(beat_ch, &v_beat, u8(sizeof(v_beat))) {
+	if C.iocb_get_ever(beat_ch, &v_beat) != 0 {
 		if progress_beat_set(mut fr.data, f64(v_beat.count)) {
 			sat++
 		}
@@ -194,6 +200,12 @@ pub fn partition_can0(ch can.Channel) {
 }
 
 pub fn run(can0 can.Channel) {
+	C.iocb_cfg(digest_state_ch, u16(sizeof(sig.DigestState)))
+	C.iocb_cfg(jobs_done_ch, u16(sizeof(sig.JobsDone)))
+	C.iocb_cfg(digest_ch, u16(sizeof(sig.Digest)))
+	C.iocb_cfg(idle_wakes_ch, u16(sizeof(sig.IdleWakes)))
+	C.iocb_cfg(jobs_lost_ch, u16(sizeof(sig.JobsLost)))
+	C.iocb_cfg(beat_ch, u16(sizeof(sig.Beat)))
 	t_can0 := spawn partition_can0(can0)
 	t_front := spawn partition_front(0, unsafe { nil })
 	t_work := spawn partition_work(1, unsafe { nil })

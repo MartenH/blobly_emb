@@ -492,6 +492,7 @@ fn emit_run_trace_host(m Model, all_regs map[string][]string, telem_iface string
 	g << thread_globals(['g_st_${part} Partition_${part}_state', 'g_sched_${part} loom.Scheduler',
 		'g_run_ring [${m.trace.buffer_records}]trace.Record'])
 	g << 'pub fn run(chp can.Channel) {'
+	g << host_cell_cfg(m)
 	// ONE loop runs the handlers AND serves the bus, so it runs where the handlers are declared —
 	// the same core the module reports (single_trace_core). Pinning to the trace bus's core
 	// instead let the label, the manifest and the actual execution core disagree (codex #282 r2).
@@ -1052,6 +1053,7 @@ fn emit_run_trace_multicore(m Model, doc toml.Doc, all_regs map[string][]string,
 	g << ''
 	g << trace_run_globals(m)
 	g << 'pub fn run(chp can.Channel) {'
+	g << host_cell_cfg(m)
 	g << '	g_sat_buf = trace.new_buffer(&g_sat_ring[0], ${cap}, ${mode}, ${m.trace.pre_pct})'
 	g << '	g_sat_buf.start()'
 	g << '	// one capture origin for BOTH cores: a per-thread origin would skew the two lanes by'

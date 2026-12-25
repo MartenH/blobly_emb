@@ -18,7 +18,7 @@ graph TB
     LOOM["Loom (loom/): static handler table<br/>fires each handler on its own period_ms<br/>(on_10ms / on_100ms are handlers here, NOT threads)<br/>snapshot In -> call FB -> publish Out"]
   end
 
-  IOC[("IOC channels (osal/)<br/>lock-free latest-value: triple / seqlock / xioc<br/>the only cross-thread / cross-core crossing<br/>(same-thread FB -> FB: local cell, no sync)")]
+  IOC[("signal cells (boards/common/)<br/>lock-free latest-value: word / triple buffer / xioc<br/>the only cross-thread / cross-core crossing<br/>(same-thread FB -> FB: local cell, no sync)")]
 
   subgraph COMMTH["comm thread — one per core, owns its buses"]
     COM["COM · DBC codec · E2E/SecOC<br/>router · ISO-TP/UDS · NM frames<br/>rx: CAN Rx IRQ -> decode -> publish<br/>tx: cyclic, TX modes"]
@@ -86,7 +86,7 @@ endpoint; the io thread is the *pin* endpoint. They are symmetric peers, and
 both talk to the app only through IOC:
 
 - **in**: pin → io thread samples it at the point's `period_ms` →
-  `ioc_publish` → the Loom snapshots it into the FB's In port.
+  publishes it to its cell → the Loom snapshots it into the FB's In port.
 - **out**: the FB writes its Out port → the Loom publishes → the io thread
   acquires and applies it to the pin (freshness-gated: the configured `init`
   until the FB has published once).
@@ -107,32 +107,24 @@ to widest:
 | same core, cross-thread | **IOC** — wait-free, latest-value: one aligned word where the signal fits in it, else a multi-buffer (`boards/common/ioc.h`) | this node's own pools: `boards/common/ioc_pool.c` for the scalar cells, `boards/common/iocb.c` for the struct cells, both sized by `gen/ioc_cells.h` |
 | cross-core | **xioc** — plain, sequence-stamped slots (`boards/common/xioc.h`) | the shared **xcore** SRAM region (`XCORE_IOC_ADDR`; **wide** signals at `XCORE_XW_ADDR`) |
 
-**Same-core IOC** is a set of buffers exchanged through one atomic index byte: the writer fills a
-private buffer, the reader gets the latest COMPLETE value — no lock. The size is
-**backend-specific**: on target a cell takes what its own signal needs
-([what a signal costs](multicore-perf.md#what-a-signal-costs-in-ram-target)); on host it's a fixed
-`IOC_MAX` slab per channel. Two variants, picked per signal by `transport =`; neither hands a reader
-a torn value:
-- `transport = "seqlock"` → one buffer, sequence-stamped → `osal.ioc_write` / `osal.ioc_read`
-  (the lightest; a reader that catches a write in flight simply retries). Its readers write
-  nothing, so there may be several: a signal that states no transport and is read on more than one
-  host thread takes it.
-- `transport = "triple"` (**the default**, and what a target uses) → three buffers, wait-free → `osal.ioc_publish` / `osal.ioc_acquire`
-  (plus `osal.ioc_acquire_fresh`, which returns true only on a *new* publication — the
-  route-staleness gate — **not** the io-output init gate (io "out" above), which is
-  `ioc_get_ever` on target / an ordinary acquire on host).
+**Same-core IOC** has two forms, and the signal's size picks one; neither hands a reader a torn value.
+The PC runs the same code (`osal/osal_cells.c` compiles the boards' `iocb.c`), so there is nothing to
+choose per signal and nothing that differs between a host test and a board:
 
-> **Target caveat:** `transport =` selects the buffer count on **host** today. On target the
-> signal's size decides, whatever the setting (`C.ioc_pub/get`, `boards/common/ioc_pool.c`).
-> A value that fits in one aligned word (4 bytes: a `bool`, a `u16`, an `f32`) is stored and loaded
-> as that word, with no buffers, no index exchange and no interrupt mask. The core already does an
-> aligned word in one step, so there is nothing to tear. Beside it sits a **published** flag, set
-> after the first value and never cleared, which is what `ioc_get_ever` reports: a consumer that
-> sees it set also sees the value. A wider signal (a `u64`, a struct, an NM demand with `keep`)
-> goes through the wait-free **triple** buffer. So don't count on seqlock retry semantics on
-> target. loom2v works out which cells carry two words, sizes the pools to the node's own signals
-> and refuses to generate a publish that a one-word cell would cut.
-> `ecucheck` warns about a `transport =` stated on a `[target]` node.
+- **one aligned word**, for a signal that fits in 4 bytes (a `bool`, a `u16`, an `f32`, a small
+  struct). The core stores and loads an aligned word in one step, so there is nothing to tear: no
+  buffers, no index exchange, no interrupt mask. Beside it sits a **published** flag, set after the
+  first value and never cleared: a consumer that sees it set also sees the value. Any number of
+  threads may read it.
+- **a triple buffer**, for a wider signal (a `u64`, a struct, an NM demand with `keep`): the writer
+  fills a private buffer, the reader gets the latest COMPLETE one, and they are exchanged through one
+  atomic index byte. It has one reader, so a signal several threads read has a cell for each.
+
+A read before the first publication gives zeros; `iocb_get_ever` (`ioc_get_ever` for the scalar
+cells) also says whether there has been one, which is what the io-output init gate, an io input's
+default and the bus sends ask. loom2v works out which cells there are, sizes a board's pools to the
+node's own signals ([what a signal costs](multicore-perf.md#what-a-signal-costs-in-ram-target)) and
+refuses to generate a publish that a one-word cell would cut.
 
 **Why cross-core is different.** The triple buffer is **not** cross-core safe on the H7
 fabric — its index exchange uses LDREX/STREX, which don't arbitrate across cores (162/200k torn
@@ -148,7 +140,7 @@ subject of the next section.
 |---|---|---|---|
 | **Function Block** | its `ports` In/Out only | typed fields | pure transform; knows nothing of buses, cores, or other FBs |
 | **Loom** | FB handlers; IOC / local cells | snapshot In → call handler → publish Out | dispatch on a period; coherent input snapshot |
-| **IOC / xioc** | the Loom (app side), the COM/io bridge | `ioc_acquire/publish` same-core, or `xcore_poll/pub` cross-core | lock-free latest-value signal transport — see "the crossing ladder" |
+| **IOC / xioc** | the Loom (app side), the COM/io bridge | `iocb_get/pub` same-core, or `xcore_poll/pub` cross-core | lock-free latest-value signal transport — see "the crossing ladder" |
 | **local cell** | the Loom only | direct struct field | same-core FB→FB, no sync |
 | **COM** | IOC (signals), DBC codec, E2E/SecOC, driver | encode/decode + send/recv | signal⇄PDU, TX modes, RX deadline |
 | **DBC codec** | COM | generated `*_phys` / `*_set` over `[64]u8` | raw↔physical bit packing |
@@ -244,11 +236,11 @@ end of it (docs/service-threads.md); an FB never does.
 ## Data-flow paths
 
 **Bus → FB (rx).** `driver.recv` a frame → COM matches the id → (E2E/SecOC verify)
-→ DBC-decode each signal → `ioc_publish` to the channel → next cycle the **Loom**
+→ DBC-decode each signal → `iocb_pub` to its cell → next cycle the **Loom**
 snapshots it into the consumer FB's In port → the FB reads it in physical units.
 
-**FB → bus (tx).** The FB writes its Out port → the **Loom** `ioc_publish`es it →
-the bridge `ioc_acquire`s it → DBC-encode into the frame → (E2E/SecOC stamp) → the
+**FB → bus (tx).** The FB writes its Out port → the **Loom** publishes it →
+the bridge reads its cell → DBC-encode into the frame → (E2E/SecOC stamp) → the
 PDU's **TX mode** decides whether to send → `driver.send`.
 
 **FB → FB.** Same thread → a **local cell** (direct copy, no sync). Same core, **different
@@ -258,7 +250,7 @@ through an **IOC cell** too, on a ThreadX image (`tools/loom2v/gen_xthread.v`); 
 thread per partition and refuses more.
 
 **Diagnostics.** Frames on the diag id → **ISO-TP** reassembles a request → **UDS**
-dispatches it; a ReadDataByIdentifier mapped to a live signal `ioc_acquire`s it from
+dispatches it; a ReadDataByIdentifier mapped to a live signal reads it from
 the same IOC the FBs use → the response is re-segmented and sent. So a tester reads
 an FB's output straight off the IOC.
 
@@ -276,12 +268,12 @@ sequenceDiagram
   Bus->>Drv: frame
   Drv->>Br: recv()
   Br->>Br: (E2E/SecOC check) + DBC decode
-  Br->>IOC: ioc_publish(signal)
-  Loom->>IOC: ioc_acquire(signal)
+  Br->>IOC: iocb_pub(signal)
+  Loom->>IOC: iocb_get(signal)
   Loom->>FB: on_10ms(In snapshot)
   FB-->>Loom: Out
-  Loom->>IOC: ioc_publish(Out)
-  IOC->>Br: ioc_acquire(Out)
+  Loom->>IOC: iocb_pub(Out)
+  IOC->>Br: iocb_get(Out)
   Br->>Br: DBC encode + (E2E/SecOC stamp) + TX mode
   Br->>Drv: send()
   Drv->>Bus: frame
@@ -356,8 +348,8 @@ smaller-footprint alternative for a single-core ECU, at the price of that separa
 
 ### One primitive, two planes
 
-- **IOC** (`osal/`) — the **data-plane** primitive: lock-free, **latest-value** (seqlock /
-  seqlock / triple buffer). "What is signal X now?"
+- **IOC** (`boards/common/ioc.h`) — the **data-plane** primitive: lock-free, **latest-value** (one
+  word / triple buffer). "What is signal X now?"
 - **a cell carrying an identity** — what the **management plane**'s commands ride across
   threads: the same single-writer, latest-value cell, its value stamped with a sequence number
   the reader takes once. Nothing is queued: the ECU manager's command `{boot, wake, seq, mode}`

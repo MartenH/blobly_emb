@@ -158,7 +158,7 @@ writes the port structs:
 ```v
 pub struct OverspeedDetectorOut {
 pub mut:
-	// signal "Overspeed" — ch, transport triple, sense -> ctrl
+	// signal "Overspeed" — sense -> ctrl
 	overspeed sig.Overspeed
 }
 ```
@@ -202,7 +202,8 @@ that writes it to its readers and, for a bus signal, to its DBC frame, bits and 
   persisted signals, read coded parameters and own faults.
 - **Cross-core bulk transfer**: a zero-copy block ring with an interrupt doorbell, about 33 MB/s
   measured on the H755 bench.
-- **Selectable buffering** per signal on the host: seqlock or triple buffer.
+- **One set of signal cells** on the PC and on the boards: a word for a signal of up to 4 bytes, a
+  triple buffer for a wider one.
 
 ### Communication
 

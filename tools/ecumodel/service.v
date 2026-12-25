@@ -126,13 +126,6 @@ fn validate_services(doc toml.Doc, mut scope SnakeScope) []string {
 			}
 		}
 		errs << service_signals(doc, name, sm, signals)
-		if on_host {
-			for w in arr_of(sm, 'writes') {
-				if str_of(signals[w.string()] or { map[string]toml.Any{} }, 'transport') == 'double' {
-					errs << '${at} writes signal "${w.string()}", whose transport is "double" — that needs the time between two writes to be longer than a read, and a service with events waiting writes again at once; leave `transport` out (it is then the triple buffer, or the seqlock with several readers)'
-				}
-			}
-		}
 
 		thr := str_of(sm, 'thread')
 		if 'thread' !in sm {
