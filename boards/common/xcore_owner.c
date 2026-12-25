@@ -11,6 +11,13 @@
 #include "xioc.h"
 #include "xcore_gen.h"
 
+#ifndef XCORE_XW_CELLS
+#define XCORE_XW_CELLS 0u /* no one-word channel in the satellite-written window */
+#endif
+#ifndef XCORE_OW_CELLS
+#define XCORE_OW_CELLS 0u /* none in the owner-written one */
+#endif
+
 static uint32_t g_ow_nonce; /* this owner boot's nonce */
 static uint32_t g_ow_seed;  /* this owner boot's xioc_n sequence seed */
 static uint32_t g_busy_seen[8]; /* each busy slot's publish count at the last load window */
@@ -18,10 +25,6 @@ static uint8_t g_busy_live[8];  /* it moved in that window: the core is reportin
 
 _Static_assert(XIOC_N_BYTES(XCORE_LIFE_CMD_WORDS) == XCORE_LIFE_CMD_BYTES, "lifecycle command channel size");
 _Static_assert(XIOC_N_BYTES(XCORE_LIFE_ACK_WORDS) == XCORE_LIFE_ACK_STRIDE, "lifecycle ack channel size");
-
-static xioc_n_t *ow_chan(uint32_t off) {
-	return (xioc_n_t *)(uintptr_t)(XCORE_OW_CH_ADDR + off);
-}
 
 static xioc_n_t *life_cmd(void) {
 	return (xioc_n_t *)(uintptr_t)XCORE_OW_LIFE_ADDR;
@@ -66,7 +69,7 @@ int xcore_busy_get(int core) {
 }
 
 void xcore_ow_init(uint32_t off, uint32_t words) {
-	xioc_n_init(ow_chan(off), words, g_ow_seed);
+	xioc_win_init((uintptr_t)XCORE_OW_CH_ADDR, XCORE_OW_CELLS, off, words, g_ow_seed);
 }
 
 /* open the gate for this build and this boot, after every channel is initialised */
@@ -77,7 +80,7 @@ void xcore_owner_commit(void) {
 }
 
 void xcore_opub_n(uint32_t off, const uint32_t *src) {
-	xioc_n_write(ow_chan(off), src);
+	xioc_win_write((uintptr_t)XCORE_OW_CH_ADDR, XCORE_OW_CELLS, off, src);
 }
 
 /* this boot's identity: the nonce xcore_owner_begin took, the lifecycle's boot (REQ-ECU-016) */
@@ -164,14 +167,14 @@ int xcore_poll(int i, uint32_t *a, uint32_t *b) {
 	return fresh;
 }
 
-/* xcore_poll_n — the wide-channel (xioc_n) reader: rd_seq/dst are the CALLER's per-signal state
+/* xcore_poll_n — the reader of a satellite's channel, one word or a ring (xioc.h): rd_seq/dst are the CALLER's per-signal state
  * (the generated comm loop declares one seq + lane buffer per wide signal), so this stays
- * stateless — any number of wide channels, no static table to size. `words` is the READER's
+ * stateless — any number of channels, no static table to size. `words` is the READER's
  * build-time lane count: a channel whose shared geometry disagrees (a stale satellite image after
  * a partial reflash) reads as never-fresh instead of overrunning the lane buffer. 1 = dst now
- * holds a newer complete value; on 0 dst is untouched (last-good retention). */
+ * holds the newest complete value; on 0 dst is untouched (last-good retention). */
 int xcore_poll_n(uint32_t off, uint32_t words, uint32_t *rd_seq, uint32_t *dst) {
-	return xioc_n_read((xioc_n_t *)(uintptr_t)(XCORE_XW_ADDR + off), rd_seq, dst, words);
+	return xioc_win_read((uintptr_t)XCORE_XW_ADDR, XCORE_XW_CELLS, off, words, rd_seq, dst);
 }
 
 /* dtrace: the owner's half of the two-core trace handoff (xcore.h). Single writer per field: the

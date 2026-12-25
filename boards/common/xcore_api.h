@@ -23,7 +23,7 @@ int xcore_busy_get(int core);                     /* a core's busy share in basi
 void xcore_layout_request(void); /* before the satellite is released: a new request nonce, the load slots at 0 */
 int xcore_layout_ok(void);       /* 1 = a satellite of this build acknowledged this boot's request */
 int xcore_poll(int i, uint32_t *a, uint32_t *b); /* pair slot i: 1 = newer than the last poll */
-int xcore_poll_n(uint32_t off, uint32_t words, uint32_t *rd_seq, uint32_t *dst); /* a wide channel */
+int xcore_poll_n(uint32_t off, uint32_t words, uint32_t *rd_seq, uint32_t *dst); /* a window channel */
 uint16_t xcore_load_get(int core); /* a satellite core's per-mille scheduler load */
 void xcore_trace_req(uint32_t op); /* the two-core trace handoff: XCORE_TRC_OP_* */
 int xcore_trace_ready(void);
@@ -48,7 +48,7 @@ void xcore_busy_pub(int core, int bp); /* this core's busy share into its slot *
 void xcore_wait_clocks(void);    /* park until released, and consume the release */
 void xcore_layout_retract(void); /* first act at boot, before any channel init */
 void xcore_ioc_init(void);       /* the pair pool */
-void xcore_xw_init(uint32_t off, uint32_t words); /* a wide channel this image writes */
+void xcore_xw_init(uint32_t off, uint32_t words); /* a window channel this image writes */
 void xcore_layout_publish(void); /* after every init, and again each tick */
 void xcore_pub(int i, uint32_t a, uint32_t b);
 void xcore_pub_n(uint32_t off, const uint32_t *src);

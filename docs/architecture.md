@@ -197,9 +197,9 @@ own bank. The SRAM4 *map* anticipates more (the CpuLoad array is indexed by core
 "N satellites"), but **today it is exactly one**: the layout-ack and IOC cells are singular
 (`XCORE_LAYOUT_ACK_ADDR`, `XCORE_IOC_ADDR`), and the model validator rejects a second satellite
 producer. Cross-core signals flow **both ways**, derived from where the FBs sit: a satellite's
-output goes up to an owner bus or an owner FB (xioc slots / wide channels the satellite writes),
+output goes up to an owner bus or an owner FB (channels the satellite writes: one word for up to 4 bytes, a ring above),
 and an owner FB's output or a frame the owner receives goes down to a satellite FB that reads it
-(`xioc_n` channels in an owner-written window, behind an owner-side ack). No channel runs
+(the same two kinds in an owner-written window, behind an owner-side ack). No channel runs
 satellite to satellite: a value reaches another satellite only through an owner FB.
 
 **Boot — there is no boot thread.** Bring-up runs in bare `main()` / the generated `gen.boot()`,

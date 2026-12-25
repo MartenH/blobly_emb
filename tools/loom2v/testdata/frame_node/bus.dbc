@@ -1,0 +1,8 @@
+VERSION "blobly-1.0"
+
+BU_: SUT Tester
+
+BO_ 257 Speeds: 8 Tester
+ SG_ SpeedA : 0|16@1+ (1,0) [0|65535] "" SUT
+ SG_ SpeedB : 16|16@1+ (1,0) [0|65535] "" SUT
+ SG_ Mode : 32|8@1+ (1,0) [0|255] "" SUT

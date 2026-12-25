@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 410 | 283 | 38 | 89 | 0 |
+| 411 | 284 | 38 | 89 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -237,7 +237,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-INV-003 | B | analysis | uncovered | — |
 | REQ-INV-004 | QM | analysis | verified | noalloc-driver-lint (pass) |
 | REQ-INV-005 | QM | review | covered | naming-review (pending) |
-| REQ-INV-006 | QM | test | covered | wide-xioc-derivation-and-silicon (pending), xcore-owner-to-sat-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (pass), xcore_wide_test.v (pass), xioc_test.v (pass) |
+| REQ-INV-006 | QM | test | covered | wide-xioc-derivation-and-silicon (pending), xcore-owner-to-sat-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (pass), xcore_down_test.v (pass), xcore_wide_test.v (pass), xioc_test.v (pass) |
 | REQ-INV-007 | QM | test | verified | endpoints_test.v (pass), fb_move_test.v (pass) |
 | REQ-IO-001 | QM | test | verified | e2e_test.v (pass) |
 | REQ-IO-002 | QM | test | verified | e2e_test.v (pass) |
@@ -328,6 +328,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-PLACE-012 | QM | test | uncovered | — |
 | REQ-PLACE-013 | QM | test | uncovered | — |
 | REQ-PLACE-014 | QM | test | verified | xthread_test.v (pass) |
+| REQ-PLACE-015 | QM | test | verified | gen_frame_test.v (pass) |
 | REQ-SEC-001 | QM | test | verified | secoc_test.v (pass) |
 | REQ-SEC-002 | QM | test | uncovered | — |
 | REQ-SEC-003 | QM | test | uncovered | — |
@@ -743,6 +744,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-PLACE-012 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-PLACE-013 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-PLACE-014 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-PLACE-015 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-SEC-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-SEC-002 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-SEC-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |

@@ -8,7 +8,7 @@ or a bus — and that's all you say; the generator derives the transport from th
 | same partition, same thread | struct cell in the thread state | `st.cell_<name> = outp...` |
 | bus → partition | COM decode → IOC cell | `C.ioc_get(n, ...)` in the wrapper |
 | partition → bus | IOC cell → cyclic tx in the comm loop | `C.ioc_pub(n, ...)` + a producer |
-| satellite partition → bus/partition | **xioc slot** (cross-core) | `C.xcore_pub(slot, ...)` |
+| satellite partition → bus/partition | **satellite → owner channel** (cross-core) | `C.xcore_pub_n(...)` / `C.xcore_poll_n(...)` |
 | owner partition or bus → a satellite FB's `reads` | **owner → satellite channel** (cross-core) | `C.xcore_opub_n(...)` / `C.xcore_down_read(...)` |
 
 A signal between FBs of one node may leave `from` and `to` out: they then follow the FB that writes
@@ -65,8 +65,7 @@ multiplexor too, or give that a `GenSigStartValue` of `N`. Sent with its multipl
 in the frames whose multiplexor selects it.
 A signal on the wire is one value field, whatever its type. Several value fields hit the
 wire only where the frame is laid out in lanes — one u32 lane
-per field (up to 16 of `u32`/`u16`/`u8`/`bool`; 1–2 plain u32s without `valid` keep the
-{a, b} pair cell), `DLC ≥ 4 × lanes` with every lane SG-owned, checked. Past 2 lanes the
+per field (up to 16 of `u32`/`u16`/`u8`/`bool`), `DLC ≥ 4 × lanes` with every lane SG-owned, checked. Past 2 lanes the
 frame is FD-sized and waits for the FD comm owner — see
 [move-data.md](move-data.md) for the full lane contract.
 
@@ -105,7 +104,9 @@ The ThreadX target has rules of its own (loom2v enforces them loudly):
 - everything rides the comm thread's buses: `[telemetry] bus`, and those a `[[route]]` crosses;
   a frame with a COM receive check (deadline, E2E, SecOC) is received on `[telemetry] bus`,
 - a received signal that crosses to its FBs as a whole struct (a status, a lost count, a value
-  wider than 32 bits) is read from one FB thread; any other from as many as you like.
+  wider than 32 bits) is read from one FB thread; any other from as many as you like. A thread that
+  reads two or more signals of the frame reads them together, in a cell of its own, and does not
+  count.
 
 **What the DBC match covers.** The signal's **name, layout, and transmitter** are
 enforced against the DBC: the name must be an `SG_`, the fields must match its
@@ -127,14 +128,13 @@ bookkeeping, not safety. See [system-from-nodes.md](system-from-nodes.md).
 ## Cross-core signals
 
 Nothing new to learn: give `from` a partition that lives on another core (one declared
-with `image =` or `external = true`) and the generator allocates an xioc slot — or, past
-the {a, b} pair shape, a wide `xioc_n` channel — instead of an IOC cell. The other way
+with `image =` or `external = true`) and the generator gives it a channel in the memory
+both cores see — one word for a signal of up to 4 bytes, a ring above that — instead of an IOC cell. The other way
 works the same: a signal produced on the owner (an owner FB's output, or one received from
 a bus) that an FB on a generated satellite (`image =`) lists in its `reads` gets an owner →
 satellite channel. Readers come from the FBs' `reads`, not from `to`, so an owner FB and a
-satellite FB may both read it. Constraints: up to 16 u32 lanes — `bool`/`u8`/`u16`/`u32`/
-`i8`/`i16`/`i32`/`f32` one lane each, `u64`/`i64`/`f64` two (1–2 plain u32s without `valid`
-keep the bench-verified pair cell); to a bus, `DLC ≥ 4 × lanes` with the full lane contract
+satellite FB may both read it. Constraints: up to 64 bytes, as on one core (the
+fields are packed; the signals of one received frame cross together, as one channel); to a bus, `DLC ≥ 4 × fields` with the full lane contract
 of [move-data.md](move-data.md), only the types the comm thread encodes (`bool`…`i32`), and
 3+ lanes waits for the FD comm owner. A satellite FB reads a parameter like any input (its own
 channel, restored before the satellite starts), and writes a persisted signal as an owner FB does

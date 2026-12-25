@@ -87,6 +87,9 @@ received signal of an E2E frame that reaches the application, CAN and SOME/IP al
 verdict for a gap is `ok` (the value is valid; only the gap is news), so the counter is the
 only way the FB hears that frames went missing (REQ-E2E-002), and generation refuses a
 signal without it (#334).
+An FB that reads several signals of one CAN frame gets them from one reception: they are handed to
+its thread as one value, with the status and the lost count in it once (REQ-PLACE-015,
+[multicore-perf.md](multicore-perf.md)). Nothing is configured, and the FB's inputs look the same.
 The bridge owns `status` and `lost` on a received signal (a `valid` field there fails
 generation); on an internal signal they are ordinary fields an FB may forward. See
 [diagnostics.md](diagnostics.md) §3.2.

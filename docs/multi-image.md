@@ -53,8 +53,8 @@ transport:
 |--------------------------------|----------------------------------------------|
 | same thread                    | local cell in the thread state (today)       |
 | threads on one core            | intra-core IOC cell (today)                  |
-| satellite -> owner (bus or FB) | **xioc slot** (or wide `xioc_n` channel) in the board's shared window |
-| owner (FB or rx bus) -> satellite FB | **`xioc_n` channel** in the owner-written window |
+| satellite -> owner (bus or FB) | one lane (up to 4 bytes): **a word**; `{u32, u32}`: a pair slot; wider: an `xioc_n` ring; in the board's shared window |
+| owner (FB or rx bus) -> satellite FB | one lane: **a word**; wider: an `xioc_n` ring; in the owner-written window |
 | rx bus -> FB (owner core)      | comm decode -> IOC cell (today)              |
 
 The producer's core is where its `from` sits (an owner partition, a bus the owner's comm thread
@@ -62,12 +62,13 @@ receives, or a satellite partition); the readers are the FBs that list the signa
 the signal's single `to`. So an owner FB and a satellite FB may read one signal, its one writer
 feeding both.
 
-- Satellite side: the generated handler wrapper publishes `C.xcore_pub(slot, a, b)` (wide:
-  `C.xcore_pub_n`), and reads an owner signal with `C.xcore_down_read`, gated on the owner's ack.
-- Owner side: the EXISTING cyclic tx producer, reading `C.xcore_poll(slot)` instead of
+- Satellite side: the generated handler wrapper publishes with `C.xcore_pub_n(offset, lanes)` (a pair slot:
+  `C.xcore_pub(slot, a, b)`), and reads an owner signal with `C.xcore_down_read`, gated on the owner's ack.
+- Owner side: the EXISTING cyclic tx producer, reading `C.xcore_poll_n` (a pair slot: `C.xcore_poll`) instead of
   `C.ioc_get(cell)` — same pacing, same encode, same frame path. An owner FB reads a pair slot
   through `C.xcore_poll` (one owner reader thread: its last-good state is one static per slot) and
-  a wide channel through `C.xcore_poll_n`, into reader state in its own thread's state struct.
+  any other through `C.xcore_poll_n`: a ring into reader state in its own thread's state struct, a
+  word into a local, since it is read whole every time.
   A down channel is written with `C.xcore_opub_n` by the comm thread (a received signal) or by the
   thread of the owner FB that writes it.
 - A satellite signal no owner FB reads still gets its slot — platform C (shell m4sig/iocx) is a
@@ -80,7 +81,7 @@ feeding both.
 
 Into `<image>/`: `sig/signals_gen.v`, `ports/ports_gen.v`, `gen/loom_gen.v` containing:
 per-thread `__global` tcb/stack/scheduler (all the stack-discipline lessons baked in),
-state structs, handler wrappers (cross-core writes -> xcore_pub, reads of owner signals ->
+state structs, handler wrappers (cross-core writes -> xcore_pub_n / xcore_pub, reads of owner signals ->
 xcore_down_read), `run_<thr>` loops,
 `tx_application_define` with deterministic `trace_bind_thread` order, trace FB hooks with
 WALK-ASSIGNED global handler ids, the dtrace service poll (highest-priority thread's
@@ -126,9 +127,12 @@ examples regenerate byte-identical. blobly_net needed zero changes.
 > never the communication contract.
 
 **The lane model.** A remote signal's fields ride u32 **lanes** in a wide xioc channel
-(`words = lanes`, ≤ `XIOC_MAX_WORDS` 16 = one PDU). `bool`/`u8`/`u16`/`u32`/`i8`/`i16`/
-`i32`/`f32` take one lane each (signed as two's complement, `f32` by its bits), `u64`/`i64`/
-`f64` two (low word first) — the same rule in both directions (user decision, 2026-11-05).
+(`words = lanes`, ≤ `XIOC_MAX_WORDS` 16 = one PDU). Fields are packed, widest first:
+`u64`/`i64`/`f64` take two lanes (low word first), `u32`/`i32`/`f32` one, two of `u16`/`i16` share
+one, and so do four of `bool`/`u8`/`i8` (signed as two's complement, `f32` by its bits) — the same
+rule in both directions, for every image (`tools/loom2v/gen_xdown.v` `lane_layout`). Packed that way
+nothing is padded but the last lane, so a signal of 64 bytes, the most a signal may have, always
+fits, whatever its fields: moving an FB to another core never makes its signal too large.
 The channel is copied whole under its sequence stamp, so a 64-bit field never tears
 across its two lanes. A signal sent on a CAN bus still carries only what the comm thread's
 encode takes (`bool`/`u8`/`u16`/`u32`/`i8`/`i16`/`i32`, `lane_field_types`), the same rule
@@ -138,20 +142,28 @@ moving cores — transport freshness is still the slot stamp, `valid` is app dat
 Deterministic by construction: no V-struct layout mirroring in the generator, no
 packing drift — the same rule the {a,b} pair already followed, generalized.
 
-**Placement.** The pair pool (`XCORE_IOC_ADDR`, bench-verified) is untouched; signals
-that fit it (1–2 u32-typed fields, no valid) keep generating byte-identical pair code.
-Wider signals get offsets in a **wide window** the board reserves (`XCORE_XW_ADDR` /
-`XCORE_XW_MAX` in `xcore.h`), laid out by the generator in `xcore_gen.h`
-(`XCORE_XW_<SIG>_OFF`, `XIOC_N_BYTES`-sized, with a budget static-assert). Glue gains two
-thin wrappers (`xcore_pub_n` / `xcore_poll_n` over `xioc_n_write/read`); the pair fns stay.
+**One lane is a word.** A signal of one lane (up to 4 bytes) is one aligned 32-bit word, written by
+one core and loaded by the other: such a load or store cannot tear on ARMv7-M, so it needs no slots
+and no sequence (`xioc.h` `xioc_word_*`). Beside the word is one byte that says a value was ever
+published, stored once per boot of the writer, so a reader keeps its default, and a sent frame its
+initial payload, until the first value. That is 5 bytes a signal where a one-lane ring takes 64: a
+thousand small signals would be 5 KB instead of 64.
+
+**Placement.** The pair pool (`XCORE_IOC_ADDR`, bench-verified) carries `{u32, u32}` signals, four
+of them. Every other signal gets an offset in a **window** the board reserves (`XCORE_XW_ADDR` /
+`XCORE_XW_MAX` in `xcore.h`, 4 KB), laid out by the generator in `xcore_gen.h`
+(`XCORE_XW_<SIG>_OFF`, with a budget static-assert): the word cells first (`XCORE_XW_CELLS` of them,
+their words and then their published bytes), then the rings, `XIOC_N_BYTES` each. The owner-written
+window is laid out by the same rule (`XCORE_OW_CELLS`). The offset says which of the two a channel
+is, so `xcore_pub_n` / `xcore_poll_n` / `xcore_opub_n` / `xcore_down_read` serve both.
 
 **Destinations.** Satellite → bus: the comm drain polls the wide channel (`xcore_poll_n`,
 per-signal seq + lane buffer in the comm loop; the reader passes its OWN lane count, so
 a stale satellite image with different geometry reads as never-fresh instead of
-overrunning the buffer) and encodes one u32 lane per 4 bytes into a frame of DLC ≥ `4 × lanes`,
+overrunning the buffer) and encodes each field into its DBC signal, one per 4 bytes of a frame of DLC ≥ `4 × fields`,
 sent every period from boot like an owner FB's frame (its initial payload until the first value).
-**Reachable today up to 2 lanes** (classic DLC 8 — e.g. a `{u16, u16}` or `{u32, valid}`
-signal): 3+ lanes need an FD frame, and the ThreadX comm thread still rejects both FD
+**Reachable today up to 2 fields** (classic DLC 8 — e.g. a `{u16, u16}` or `{u32, valid}`
+signal): 3+ fields need an FD frame, and the ThreadX comm thread still rejects both FD
 buses and DLC > 8, so that emitter path is exercised by the generator tests only until
 the FD comm owner lands (ROADMAP "target multi-bus comm owner"). Satellite → owner FB:
 the wrapper unpacks the lanes into the FB's `In` struct (`xcore_poll_n`), its reader state
@@ -171,7 +183,8 @@ finding ever-deeper skew hypotheticals: the mechanism hardening they surfaced wa
 the protocol arms race was stopped.
 
 **Verification honesty.** Host: generator-level tests + the committed example regen;
-the xioc_n mechanism itself is host-tear-tested (tools/xioc), and the down direction's
+the xioc_n mechanism itself is host-tear-tested (tools/xioc), the word cells run in the host tests
+and have not run on a board, and the down direction's
 seams are host-tested over a fake SRAM4 (`tools/xioc/xcore_down_test.v`; the derivation in
 `tools/loom2v/xcore_down_test.v`). The down direction ran on the H755 on 2026-11-05
 (`examples/system_full` `test/xcore_domain.lua`, 7/7: the checked, lean fan-out and FB → FB
@@ -185,7 +198,7 @@ the bench demo.
 What an FB can and cannot do on each core, as a matrix of requirements: [fb-placement.md](fb-placement.md).
 
 A signal produced on the owner image — an owner FB's output, or a frame the owner's comm
-thread receives — that a satellite FB reads gets a **down channel**: an `xioc_n` channel in
+thread receives — that a satellite FB reads gets a **down channel** (a word for one lane, an `xioc_n` ring above) in
 the owner-written window (`xcore.h` `XCORE_OW_*`, offsets in `xcore_gen.h`), 1..16 lanes by
 the lane model above. Nothing is configured; moving the reading FB between cores moves the
 channel.
@@ -193,13 +206,17 @@ channel.
 - **Writers.** The comm thread writes a received signal as every field, its `RxStatus`
   included, on receipt and, for a frame with a deadline, on timeout. An owner FB's output is written by that FB's thread; a down channel has one
   writer thread (SPSC). The owner allocates IOC / byte-IOC cells only for owner readers.
+- **A received frame is one channel.** Two or more signals of one frame read on the satellite share
+  one channel, with one status and one lost count (`Rx_<bus>_<frame>_down`, `tools/loom2v/gen_frame.v`),
+  so a handler sees them all of one reception. Eight checked 16-bit signals are 5 lanes, 128 bytes,
+  where a channel each took 768; two unchecked `u16` are one word.
 - **Boot.** Before the satellite is released, the owner's `boot()` retracts its ack, takes a
   new retained odd nonce, initialises each down channel seeded from it, and commits
   `ack(nonce ^ XCORE_LAYOUT_ID)` (`boards/common/xcore_owner.c`).
 - **Reader.** `xcore_down_read` (`boards/common/xcore_sat.c`) checks the ack on every read and
   resets to the port default when the owner nonce changes, so a new owner boot never shows the
   previous boot's value. Its state is in the reading thread's state struct.
-- **A parameter read on a satellite** rides a down channel of its own, one lane per field,
+- **A parameter read on a satellite** rides a down channel of its own, packed like any signal,
   written by `param_pub` at the restore and on every 0x2E; the owner releases the satellite only
   after the restore (REQ-PLACE-007).
 - **A persisted signal written on a satellite** goes up a channel the owner's journal service
