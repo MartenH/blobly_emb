@@ -209,14 +209,14 @@ pub fn bulk_xfer_init() {
 }
 
 pub fn bulk_xfer_loan() int {
-	return bulk.loan(bulk_xfer_ptr())
+	return bulk.loan(bulk_xfer_ptr(), u32(4))
 }
 
 pub fn bulk_xfer_publish(idx int, len u32) bool {
 	if idx < 0 || idx >= 4 || len > u32(256) {
 		return false
 	}
-	bulk.publish(bulk_xfer_ptr(), u32(idx), len)
+	bulk.publish(bulk_xfer_ptr(), u32(4), u32(idx), len)
 	return true
 }
 
@@ -224,10 +224,15 @@ pub fn bulk_xfer_overflows() u32 {
 	return bulk.overflows(bulk_xfer_ptr())
 }
 
+// entries of either end that named no buffer, or more bytes than one holds: passed over
+pub fn bulk_xfer_rejected() u32 {
+	return bulk.rejected(bulk_xfer_ptr())
+}
+
 pub fn bulk_xfer_buf(idx int) &u8 {
 	if idx < 0 || idx >= 4 {
 		return unsafe { nil }
 	}
-	return bulk.buf(bulk_xfer_ptr(), u32(idx))
+	return bulk.buf(bulk_xfer_ptr(), u32(4), u32(256), u32(idx))
 }
 
