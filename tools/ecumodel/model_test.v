@@ -515,7 +515,7 @@ name = "Led"
 fields = { on = "bool" }
 from = "can0"
 to   = "io"
-transport = "double"
+transport = "seqlock"
 ' +
 		app)
 	assert e.any(it.contains('never bus-to-pin'))

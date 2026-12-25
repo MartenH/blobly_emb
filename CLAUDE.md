@@ -752,7 +752,7 @@ Enforce these as high-priority (P0/P1); they are the project's hard invariants.
   stack, etc.). That is NOT the heap (no `malloc`/fragmentation); the static
   worst-case footprint is preserved. See [docs/no-alloc.md](docs/no-alloc.md).
 - **IOC is single-writer-per-channel (SPSC).** Each channel has exactly one
-  producing partition. The lock-free seqlock/double/triple algorithms are only
+  producing partition. The lock-free seqlock/triple algorithms are only
   valid under SPSC — flag any second writer, any cross-core shared mutable state
   reached without the IOC, and any removal of the cache-line padding or the
   `vcopy` (volatile) payload copy.

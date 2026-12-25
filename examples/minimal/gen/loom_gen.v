@@ -18,10 +18,10 @@ mut:
 fn handler_app_speed_monitor_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
 	mut inp := ports.SpeedMonitorIn{}
-	osal.ioc_acquire2(vehicle_speed_ch, &inp.vehicle_speed, u8(sizeof(inp.vehicle_speed)))
+	osal.ioc_acquire(vehicle_speed_ch, &inp.vehicle_speed, u8(sizeof(inp.vehicle_speed)))
 	mut outp := ports.SpeedMonitorOut{}
 	st.speed_monitor.on_10ms(inp, mut outp)
-	osal.ioc_publish2(warn_lamp_ch, &outp.warn_lamp, u8(sizeof(outp.warn_lamp)))
+	osal.ioc_publish(warn_lamp_ch, &outp.warn_lamp, u8(sizeof(outp.warn_lamp)))
 }
 
 __global (
@@ -64,14 +64,14 @@ fn io_can0_10ms(ctx voidptr) {
 					vehicle_speed.kph = u16(powertrain_vehicle_speed_phys(rx.data))
 				}
 				vehicle_speed.status = rx_status_of(p_powertrain)
-				osal.ioc_publish2(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
+				osal.ioc_publish(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
 			}
 		}
 	}
 	if st.rxm_powertrain.expire(now) {
 		mut vehicle_speed := sig.VehicleSpeed{}
 		vehicle_speed.status = .timeout
-		osal.ioc_publish2(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
+		osal.ioc_publish(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
 	}
 	mut tx_lamp_frame := can.Frame{
 		id:  lamp_frame_id
@@ -82,7 +82,7 @@ fn io_can0_10ms(ctx voidptr) {
 	mut tx_lamp_frame_any := false
 	mut tx_lamp_frame_sat := u32(0) // values com.encode_raw saturated
 	mut warn_lamp := sig.WarnLamp{}
-	if osal.ioc_acquire2(warn_lamp_ch, &warn_lamp, u8(sizeof(warn_lamp))) {
+	if osal.ioc_acquire(warn_lamp_ch, &warn_lamp, u8(sizeof(warn_lamp))) {
 		if lamp_frame_warn_lamp_set(mut tx_lamp_frame.data, if warn_lamp.on { f64(1) } else { f64(0) }) {
 			tx_lamp_frame_sat++
 		}

@@ -320,30 +320,6 @@ fn rx_target_boot(m Model) []string {
 	return out
 }
 
-// ioc_max: boards/common/ioc.h IOC_MAX, the most one IOC cell carries (pinned by rx_target_test.v)
-const ioc_max = 64
-
-// sig_struct_size: the byte size of a signal's generated struct (sig.<Name>), laid out as C lays
-// out its fields in declaration order — each aligned to its own size, the whole to the largest.
-fn sig_struct_size(si SigInfo) int {
-	mut off := 0
-	mut align := 1
-	for f in si.fields {
-		n := match f.typ {
-			'bool', 'u8', 'i8', 'RxStatus' { 1 }
-			'u16', 'i16' { 2 }
-			'u32', 'i32', 'f32' { 4 }
-			else { 8 }
-		}
-		// u64, i64, f64
-		off = (off + n - 1) / n * n + n
-		if n > align {
-			align = n
-		}
-	}
-	return (off + align - 1) / align * align
-}
-
 // diag_tx_gate: the comm thread's application producers wait on 0x28's transmit gate too.
 fn diag_tx_gate(m Model) string {
 	if m.target.threadx && m.isotp_conns.len > 0 {
@@ -359,12 +335,6 @@ fn validate_rx_target(m Model) {
 	idx := rx_iocb_idx(m)
 	eth := eth_iocb_idx(m)
 	for sname, _ in idx {
-		// a cell carries one whole signal struct, at most IOC_MAX bytes: iocb_cfg parks the image at
-		// boot on a larger one, so it is refused here
-		size := sig_struct_size(m.sig_of[sname] or { SigInfo{} })
-		if size > ioc_max {
-			panic('loom2v: [target] kind="threadx": signal "${sname}" is ${size} bytes as a struct, but a byte-IOC cell carries at most ${ioc_max} (boards/common/ioc.h IOC_MAX) — split it')
-		}
 		if sname in eth {
 			continue
 		}

@@ -33,7 +33,6 @@ void blob_pin_to_cpu(int cpu) {
 #define DB_SLOTS  256
 #define DB_DIRTY  0x4u
 #define DB_IDX    0x3u
-#define DB2_SLOTS 256
 
 typedef struct __attribute__((aligned(CACHELINE))) {
 	volatile unsigned seq; /* even=stable, odd=write in progress, 0=never written */
@@ -50,19 +49,12 @@ typedef struct __attribute__((aligned(CACHELINE))) {
 	unsigned char buf[3][IOC_MAX];
 } db_slot_t;
 
-typedef struct __attribute__((aligned(CACHELINE))) {
-	unsigned      active; /* index 0/1 of the readable buffer (atomic) */
-	unsigned char len[2];
-	unsigned char buf[2][IOC_MAX];
-} db2_slot_t;
-
 /* All cross-core IOC state in one block. For AMP this is placed in a shared
  * region (mmap MAP_SHARED) before fork, so every per-core process shares it —
  * the host-Linux equivalent of the target's shared SRAM. */
 typedef struct {
 	ioc_slot_t         ioc[IOC_SLOTS];
 	db_slot_t          db[DB_SLOTS];
-	db2_slot_t         db2[DB2_SLOTS];
 	unsigned long long scratch[16]; /* small shared scratch (bench results, etc.) */
 } ioc_shared_t;
 
@@ -72,7 +64,6 @@ static ioc_shared_t *g_shared = &g_static; /* single-process default; AMP swaps 
 /* Access the live region through the pointer, so single-process and AMP share code. */
 #define g_ioc (g_shared->ioc)
 #define g_db  (g_shared->db)
-#define g_db2 (g_shared->db2)
 
 /* GCC's memory-order macros, when nothing else supplied them. This file uses the __atomic_*
  * builtins, whose orders normally arrive with the system <stdatomic.h>; TinyCC ships no
@@ -222,25 +213,5 @@ int blob_ioc_acq(int idx, unsigned char *dst, unsigned char max_len) {
 	unsigned char len = s->len[rf];
 	if (len > max_len) len = max_len;
 	vcopy(dst, s->buf[rf], len);
-	return len > 0;
-}
-
-/* --- IOC variant 3: double buffer (2x, wait-free if reader keeps up) -------*/
-void blob_ioc_pub2(int idx, const unsigned char *src, unsigned char len) {
-	if (idx < 0 || idx >= DB2_SLOTS || len > IOC_MAX) return;
-	db2_slot_t *s = &g_db2[idx];
-	unsigned w = __atomic_load_n(&s->active, __ATOMIC_RELAXED) ^ 1u; /* inactive buffer */
-	s->len[w] = len;
-	vcopy(s->buf[w], src, len);
-	__atomic_store_n(&s->active, w, __ATOMIC_RELEASE); /* publish the flip */
-}
-
-int blob_ioc_acq2(int idx, unsigned char *dst, unsigned char max_len) {
-	if (idx < 0 || idx >= DB2_SLOTS) return 0;
-	db2_slot_t *s = &g_db2[idx];
-	unsigned a = __atomic_load_n(&s->active, __ATOMIC_ACQUIRE);
-	unsigned char len = s->len[a];
-	if (len > max_len) len = max_len;
-	vcopy(dst, s->buf[a], len);
 	return len > 0;
 }

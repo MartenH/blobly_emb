@@ -26,18 +26,17 @@ changes. Software shared-memory backends today:
 | transport | writer | reader | non-scalar snapshot | memory | failure mode |
 |-----------|--------|--------|--------------------|--------|--------------|
 | `seqlock` (1×) | wait-free | may retry | yes | 1× | reader starves if writer saturates |
-| `double` (2×) | wait-free | wait-free | yes *if reader keeps up* | 2× | torn if writer laps reader |
 | `triple` (3×) | wait-free | wait-free | always | 3× | none† (bounded, constant) |
 
 † triple's wait-free `exchange` needs a **cross-core exclusive monitor** for the
-IOC region — see *What the atomics require of the memory* below. seqlock and double
-do not.
+IOC region — see *What the atomics require of the memory* below. seqlock
+does not.
 
 ## How each transport is implemented
 
-All three live in [`osal/osal_native.c`](../osal/osal_native.c) and share one shape:
+Both live in [`osal/osal_native.c`](../osal/osal_native.c) and share one shape:
 a **cache-line-aligned, cache-line-padded** slot holding the payload (`[64]u8` +
-length) plus a small atomic index/counter. All three assume **one writer per
+length) plus a small atomic index/counter. Both assume **one writer per
 channel** (SPSC) — that invariant is what makes them correct without locks. The
 payload copy is a `volatile` byte loop (`vcopy`) so the compiler can't hoist or
 reorder the data access across the atomic that guards it.
@@ -90,25 +89,10 @@ the writer is idle almost always, so the retry path is essentially never taken �
 share one cache line, so each write invalidates it in every reader's cache and they
 re-fetch: inherent to fan-out, and cheap.
 
-### double buffer (2×) — two buffers + an active index
-
-Two buffers, one atomic `active` index. The writer always fills the *inactive*
-buffer, then flips:
-
-```c
-// writer (blob_ioc_pub2)
-w = active ^ 1                   // the buffer the reader isn't on
-write buf[w]
-store active = w (RELEASE)       // publish the flip
-
-// reader (blob_ioc_acq2)
-a = load active (ACQUIRE);  copy buf[a]
-```
-
-Both sides are **wait-free** — a load and a store, no retry, no exchange. The
-catch: if the writer **laps** the reader (flips twice during one copy), `buf[a]`
-is being overwritten → a torn read (the `torn=612686` under saturation). Tear-free
-whenever the reader keeps up — i.e. interval signals, the common case.
+There is no double buffer. It was the third choice and once the default: two buffers and an
+active index, with nothing to stop the writer coming round to the buffer a preempted reader was
+still copying. That reader got a mix of two values and no sign of it (612,686 torn reads below), so
+it was removed; both remaining transports always hand over one whole value.
 
 ### triple buffer (3×) — three buffers, ownership rotated by one exchange
 
@@ -146,17 +130,17 @@ peer sees the payload of the buffer it just took.
 
 ### What the atomics require of the memory (local vs global monitor)
 
-The three schemes don't make the same hardware demand. On Cortex-M7 the atomics
+The two schemes don't make the same hardware demand. On Cortex-M7 the atomics
 compile to:
 
 ```
-load  (relaxed/acquire)  ->  LDR        (+ DMB ish on acquire)      // seqlock, double
-store (release)          ->  DMB ish + STR                          // seqlock, double
+load  (relaxed/acquire)  ->  LDR        (+ DMB ish on acquire)      // seqlock
+store (release)          ->  DMB ish + STR                          // seqlock
 exchange (acq_rel)       ->  DMB + LDREX/STREX retry loop + DMB      // triple, MCU_EXCLUSIVES 1
                              or LDRB + STRB between DMBs, interrupts masked  // MCU_EXCLUSIVES 0
 ```
 
-**seqlock and double use only plain load/store.** The memory just has to give
+**seqlock uses only plain load/store.** The memory just has to give
 single-copy atomicity for an aligned 32-bit access — architectural on any Normal
 memory — and honour the `DMB` barrier. No exclusive-access signalling at all. On a
 **cache-coherent** multicore that is everything you need; on a **non-coherent** one
@@ -197,7 +181,7 @@ So the requirement ladder:
 
 | scheme | what the IOC memory must provide |
 |---|---|
-| seqlock, double | aligned word + `DMB`; on non-coherent multicore, non-cacheable / cache-maintained for visibility |
+| seqlock | aligned word + `DMB`; on non-coherent multicore, non-cacheable / cache-maintained for visibility |
 | triple | the above **+ a cross-core global exclusive monitor** for the region |
 
 **Rule of thumb:** on a multicore target whose shared SRAM has no global monitor,
@@ -205,25 +189,25 @@ keep cross-core channels off the triple buffer. The H755's cores do not arbitrat
 `LDREX`/`STREX` against each other (162 torn reads in 200k), so its cross-core signals
 ride **`xioc`** ([`boards/common/xioc.h`](../boards/common/xioc.h)): sequence-stamped
 slots written with plain stores, no exclusive access, derived from where the FBs sit
-rather than configured ([`xcore.md`](xcore.md)). seqlock and double stay valid because
-they never take an exclusive lock.
+rather than configured ([`xcore.md`](xcore.md)). seqlock stays valid because
+it never takes an exclusive lock.
 
 ## Measured (host, 2 pinned cores, 64-byte non-scalar record, 1 s/side)
 
 ```
  saturated writer (worst case):
   seqlock 1x  :   216200 reads  (4625.35 ns/op)  torn=0        <- reader spins on retries
-  double 2x   :  6404140 reads  ( 156.15 ns/op)  torn=612686   <- laps reader -> tears
+  double 2x   :  6404140 reads  ( 156.15 ns/op)  torn=612686   <- why it was removed
   triple 3x   :  6701371 reads  ( 149.22 ns/op)  torn=0        <- wait-free, tear-free on this host†
  paced writer @100us (realistic "signals at intervals"):
   seqlock 1x  : 30073529 reads  (  33.25 ns/op)  torn=0
   double 2x   : 28127863 reads  (  35.55 ns/op)  torn=0
-  triple 3x   : 29659307 reads  (  33.72 ns/op)  torn=0        <- all three identical & safe
+  triple 3x   : 29659307 reads  (  33.72 ns/op)  torn=0
 ```
 
-**Takeaway: for interval signals, 1× and 2× are tear-free and just as fast as
-3×.** Don't triple SRAM by default — reserve `triple` for the few channels with
-a saturating writer that also need wait-free reads.
+**Takeaway:** at an interval rate the two are equally fast. `triple` is the default because it
+never retries and is what a board runs between threads; `seqlock` serves a signal with several
+readers, or one where 3× the memory is too much.
 
 ## Running the benchmarks
 
@@ -292,10 +276,10 @@ software memory cost:
 | HW mechanism | maps to | why / when |
 |--------------|---------|------------|
 | **HW semaphore** (NXP SEMA42, ST HSEM, AURIX) | guards a **1× single buffer** | hardware-arbitrated mutual exclusion, a few cycles, bounded — no software spin, no 2×/3× SRAM. Best for memory-tight channels with low contention. |
-| **Inter-core DMA** | fills the inactive **2× double** buffer, then flips | the DMA engine moves the payload; cores spend ~0 cycles copying. Wins for **large** records and frees CPU. |
+| **Inter-core DMA** | fills the writer's back buffer, then publishes it | the DMA engine moves the payload; cores spend ~0 cycles copying. Wins for **large** records and frees CPU. |
 | **HW mailbox / messaging unit** (NXP MU, ST IPCC, TI IPC) | small fixed message + **doorbell IRQ** | best for **events/commands** and as the *notify* half: replace a polling `acquire` with an interrupt when new data lands. |
 
-None of these is built, so `[[signal]] transport` takes `double`, `triple` and `seqlock`
+None of these is built, so `[[signal]] transport` takes `triple` and `seqlock`
 only: the build refuses any other name rather than build something else under it.
 
 ## Cache coherency & placement (target reality)
@@ -308,7 +292,7 @@ placement; app/comm code is unaffected.
 
 ## Notes
 
-The seqlock/double/triple algorithms above are the **host/sim** backends; the
+The seqlock and triple algorithms above are the **host/sim** backends; the
 per-channel transport choice is config (`[[signal]] transport = …` in
 `config/ecu.toml`) and the generators pick the OSAL call for it,
 so app/comm code never sees which scheme a channel uses. On a `[target]` node the setting has

@@ -18,7 +18,7 @@ graph TB
     LOOM["Loom (loom/): static handler table<br/>fires each handler on its own period_ms<br/>(on_10ms / on_100ms are handlers here, NOT threads)<br/>snapshot In -> call FB -> publish Out"]
   end
 
-  IOC[("IOC channels (osal/)<br/>lock-free latest-value: triple / double / seqlock / xioc<br/>the only cross-thread / cross-core crossing<br/>(same-thread FB -> FB: local cell, no sync)")]
+  IOC[("IOC channels (osal/)<br/>lock-free latest-value: triple / seqlock / xioc<br/>the only cross-thread / cross-core crossing<br/>(same-thread FB -> FB: local cell, no sync)")]
 
   subgraph COMMTH["comm thread — one per core, owns its buses"]
     COM["COM · DBC codec · E2E/SecOC<br/>router · ISO-TP/UDS · NM frames<br/>rx: CAN Rx IRQ -> decode -> publish<br/>tx: cyclic, TX modes"]
@@ -110,16 +110,12 @@ to widest:
 private buffer, the reader gets the latest COMPLETE value — no lock. The arena size is
 **backend-specific**: on target each channel is `IOC_ARENA_BYTES(sizeof(sig))` — the buffers
 cache-line-rounded to the signal's own size (not the worst-case bound); on host it's a fixed
-`IOC_MAX` slab per channel. Three variants, picked per signal by `transport =`, trade memory for
-tear-freedom:
+`IOC_MAX` slab per channel. Two variants, picked per signal by `transport =`; neither hands a reader
+a torn value:
 - `transport = "seqlock"` → one buffer, sequence-stamped → `osal.ioc_write` / `osal.ioc_read`
   (the lightest; a reader that catches a write in flight simply retries). Its readers write
   nothing, so there may be several: a signal that states no transport and is read on more than one
   host thread takes it.
-- `transport = "double"` → two buffers → `osal.ioc_publish2` /
-  `osal.ioc_acquire2`. Tear-free **as long as the reader keeps up** — if a reader is preempted long
-  enough for the writer to lap it twice, the writer reclaims the held buffer; `triple` is what
-  removes that last window.
 - `transport = "triple"` (**the default**, and what a target uses) → three buffers, wait-free → `osal.ioc_publish` / `osal.ioc_acquire`
   (plus `osal.ioc_acquire_fresh`, which returns true only on a *new* publication — the
   route-staleness gate — **not** the io-output init gate (io "out" above), which is
@@ -354,7 +350,7 @@ smaller-footprint alternative for a single-core ECU, at the price of that separa
 ### One primitive, two planes
 
 - **IOC** (`osal/`) — the **data-plane** primitive: lock-free, **latest-value** (seqlock /
-  double / triple buffer). "What is signal X now?"
+  seqlock / triple buffer). "What is signal X now?"
 - **a cell carrying an identity** — what the **management plane**'s commands ride across
   threads: the same single-writer, latest-value cell, its value stamped with a sequence number
   the reader takes once. Nothing is queued: the ECU manager's command `{boot, wake, seq, mode}`

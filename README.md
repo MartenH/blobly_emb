@@ -199,7 +199,7 @@ that writes it to its readers and, for a bus signal, to its DBC frame, bits and 
   persisted signals, read coded parameters and own faults.
 - **Cross-core bulk transfer**: a zero-copy block ring with an interrupt doorbell, about 33 MB/s
   measured on the H755 bench.
-- **Selectable buffering** per signal on the host: seqlock, double or triple buffer.
+- **Selectable buffering** per signal on the host: seqlock or triple buffer.
 
 ### Communication
 

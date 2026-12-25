@@ -25,7 +25,6 @@ const run_us = u64(1_000_000)
 // transport under test
 enum Tx {
 	seqlock // 1x memory, reader may retry
-	double  // 2x memory, wait-free, tear-free if reader keeps up
 	triple  // 3x memory, wait-free, always tear-free
 }
 
@@ -59,7 +58,6 @@ fn run(tx Tx, pace_us u64) Res {
 			fill(mut r, n)
 			match tx {
 				.seqlock { osal.ioc_write(ch, &r, u8(sizeof(r))) }
-				.double { osal.ioc_publish2(ch, &r, u8(sizeof(r))) }
 				.triple { osal.ioc_publish(ch, &r, u8(sizeof(r))) }
 			}
 			if pace_us > 0 {
@@ -78,7 +76,6 @@ fn run(tx Tx, pace_us u64) Res {
 		for osal.now_us() < deadline {
 			got := match tx {
 				.seqlock { osal.ioc_read(ch, &r, u8(sizeof(r))) }
-				.double { osal.ioc_acquire2(ch, &r, u8(sizeof(r))) }
 				.triple { osal.ioc_acquire(ch, &r, u8(sizeof(r))) }
 			}
 			if got && !consistent(r) {
@@ -103,10 +100,8 @@ fn main() {
 	println('IOC non-scalar (${sizeof(Rec)} B record), 2 pinned cores, 1s/side:')
 	println(' saturated writer (worst case):')
 	report('seqlock 1x', run(.seqlock, 0))
-	report('double 2x', run(.double, 0))
 	report('triple 3x', run(.triple, 0))
 	println(' paced writer @100us (realistic "signals at intervals"):')
 	report('seqlock 1x', run(.seqlock, 100))
-	report('double 2x', run(.double, 100))
 	report('triple 3x', run(.triple, 100))
 }

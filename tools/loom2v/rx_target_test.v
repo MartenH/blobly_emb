@@ -388,20 +388,15 @@ fn test_a_checked_frame_without_a_deadline_reads_no_clock() {
 	assert !glue.contains('now := C.board_now_us()'), 'an unused clock read'
 }
 
-// A byte-IOC cell carries at most IOC_MAX bytes (iocb.c parks the image at boot past it): a checked
-// signal whose struct is larger is refused at generation, and the bound is ioc.h's.
+// A checked signal rides a byte-IOC cell whole, and iocb.c parks the image at boot past IOC_MAX: a
+// larger one is refused at generation (ecumodel.signal_max, pinned to the C bounds there).
 fn test_a_checked_signal_too_big_for_a_cell_is_refused() {
-	h := os.read_file(os.join_path(@VMODROOT, 'boards', 'common', 'ioc.h')) or { panic(err) }
-	assert h.contains('#define IOC_MAX ${ioc_max}\n'), 'ioc_max is not ioc.h IOC_MAX'
-	assert sig_struct_size(SigInfo{
-		fields: [SigField{'level', 'u16'}, SigField{'status', 'RxStatus'}, SigField{'lost', 'u32'}]
-	}) == 8
 	wide := 'fields = { a = "f64", b = "f64", c = "f64", d = "f64", e = "f64", f = "f64", g = "f64", h = "f64", status = "RxStatus" }'
 	code, out, _ := rt_generate('toobig', fn [wide] (src string) string {
 		return src.replace('fields = { code = "u32" }', wide)
 	}, '', false)
 	assert code != 0
-	assert out.contains('is 72 bytes as a struct, but a byte-IOC cell carries at most 64'), out
+	assert out.contains('is 72 bytes after alignment — a signal carries at most 64'), out
 }
 
 // The comm pass runs in ONE order (comm_pass_order), with the gate re-sampled wherever it can change
@@ -585,7 +580,7 @@ fn test_a_standard_id_past_11_bits_is_refused() {
 fn test_a_standard_and_an_extended_frame_of_one_number_are_two_frames() {
 	code, out, glue := rt_generate_dbc('samenum', fn (src string) string {
 		return src.replace('reads     = ["Command", "LoadCmd"]', 'reads     = ["Command", "LoadCmd", "CommandX"]') +
-			'\n[[signal]]\nname = "CommandX"\nfields = { code = "u32" }\nfrom = "can0"\nto   = "app"\ntransport = "double"\n'
+			'\n[[signal]]\nname = "CommandX"\nfields = { code = "u32" }\nfrom = "can0"\nto   = "app"\n'
 	}, rt_conn, fn (dbc string) string {
 		return dbc + '\nBO_ 2147483939 CmdFrameX: 4 Tester\n SG_ CommandX : 0|32@1+ (1,0) [0|4294967295] "" SUT\n'
 	})
@@ -638,7 +633,7 @@ fn test_a_signal_on_a_route_bus_rides_its_channel() {
 	assert o3.contains('TX signal "Workload" is on bus "can2"') && o3.contains('the buses it routes on (can1)'), o3
 	// one frame id received on both buses
 	c4, o4, _ := rt_generate_dbc('route_bus_twice', fn (src string) string {
-		return on_route_bus(src) + '\n[[signal]]\nname = "Command2"\nfields = { code = "u32" }\nfrom = "can0"\nto   = "app"\ntransport = "double"\n'
+		return on_route_bus(src) + '\n[[signal]]\nname = "Command2"\nfields = { code = "u32" }\nfrom = "can0"\nto   = "app"\n'
 	}, '', fn (dbc string) string {
 		return with_fwd_frame(dbc).replace('BO_ 512 WorkloadFrame:', 'BO_ 291 CmdFrameB: 4 Tester\n SG_ Command2 : 0|32@1+ (1,0) [0|4294967295] "" SUT\n\nBO_ 512 WorkloadFrame:')
 	})

@@ -101,8 +101,7 @@ signal:
   slot protocol) — exactly the derivation ordinary signals already use, and for
   the recorded reason: triple
   across H755 cores tore 162 reads before xioc replaced it, while `seqlock`
-  retries under a saturating writer (not wait-free) and `double` tears when the
-  reader is preempted across two publishes (docs/multicore-perf.md). An explicit
+  retries under a saturating writer (not wait-free; docs/multicore-perf.md). An explicit
   `transport =` on an io-bound signal is a config error — the generator derives
   the only correct one per edge;
 - **periods harmonic**: every `period_ms` is at least 1 ms, the Loom tick (zero
@@ -151,7 +150,7 @@ name through and never touches pins or peripherals:
 - **Fan-out stays SPSC.** The io thread is the single producer of every input
   signal; a point consumed by several threads gets **one generated channel per
   consumer edge** (the io thread publishes the same sample into each), because
-  `double`/`triple` are single-reader transports — fan-out by channel
+  `triple` is a single-reader transport — fan-out by channel
   multiplication, never by multi-reader channels or re-sampling the pin. One
   hardware sample per period, every consumer sees the same value, wait-free on
   both sides. **Representation**: today a signal's `to` is a single endpoint,

@@ -520,8 +520,8 @@ fn test_a_signal_named_like_a_controls_temporary_builds() {
 	cfg := fn (s string) string {
 		t := io_replace(s, '  writes    = ["WarnLamp", "SecureStatus"]', '  writes    = ["WarnLamp", "SecureStatus", "WarnLampIoOn", "WarnLampIoV"]')
 		return t +
-			'\n[[signal]]\nname = "WarnLampIoOn"\nfields = { on = "bool" }\nfrom = "ctrl"\nto   = "can0"\ntransport = "double"\n' +
-			'\n[[signal]]\nname = "WarnLampIoV"\nfields = { on = "bool" }\nfrom = "ctrl"\nto   = "can0"\ntransport = "double"\n'
+			'\n[[signal]]\nname = "WarnLampIoOn"\nfields = { on = "bool" }\nfrom = "ctrl"\nto   = "can0"\n' +
+			'\n[[signal]]\nname = "WarnLampIoV"\nfields = { on = "bool" }\nfrom = "ctrl"\nto   = "can0"\n'
 	}
 	dbc := fn (d string) string {
 		return io_replace(d, ' SG_ WarnLamp : 0|1@1+ (1,0) [0|1] "" Tester', ' SG_ WarnLamp : 0|1@1+ (1,0) [0|1] "" Tester\n SG_ WarnLampIoOn : 1|1@1+ (1,0) [0|1] "" Tester\n SG_ WarnLampIoV : 2|1@1+ (1,0) [0|1] "" Tester')
