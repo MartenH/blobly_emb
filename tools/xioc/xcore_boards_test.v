@@ -2,7 +2,7 @@ module main
 
 import os
 
-// The cross-core host tests (xcore_down_test.v, xcore_life_test.v) compile the shared owner and
+// The cross-core host tests (xcore_down_test.v, xcore_life_test.v, xcore_queue_test.v) compile the shared owner and
 // satellite halves against ONE board's xcore.h, the H755's unless a define names another. This
 // runs them against every other two-core board's, so a board's map is held to the same tests.
 const other_boards = {
@@ -21,7 +21,7 @@ fn test_every_two_core_board_has_its_run() {
 
 fn test_the_cross_core_tests_pass_on_every_board() {
 	for b, define in other_boards {
-		for t in ['xcore_down_test.v', 'xcore_life_test.v'] {
+		for t in ['xcore_down_test.v', 'xcore_life_test.v', 'xcore_queue_test.v'] {
 			// a test file compiled by name is run
 			r := os.exec([@VEXE, '-cc', 'cc', '-enable-globals', '-d', define,
 				os.join_path(@VMODROOT, 'tools', 'xioc', t)])

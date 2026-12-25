@@ -64,3 +64,12 @@ status = "draft"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-COMMS-001"
+
+[[req]]
+id = "REQ-EVQ-008"
+title = "A queue between two cores keeps its promises"
+text = "A queued signal between the platform owner's image and a generated satellite's, in either direction, shall deliver its events as one within a core does. When the sending core restarts, no event of its earlier boot shall be delivered as one of the new boot; when the reading core restarts, the events waiting shall stay in the queue."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-COMMS-001"

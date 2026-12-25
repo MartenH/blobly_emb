@@ -19,6 +19,14 @@ int xcore_life_ack_read(int core, uint32_t *st); /* st = {rd_seq, lanes[3]}: 1 =
 void xcore_busy_watch(void);                      /* once per load window: which cores report */
 int xcore_busy_get(int core);                     /* a core's busy share in basis points, -1 = not reported */
 
+/* --- owner, its ends of the event queues (xevq.h): init with the channels above; `ring` and `end`
+ * are offsets in the window of the core that writes each --- */
+void xcore_oq_init(uint32_t ring);
+int xcore_oq_push(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, const void *item);
+void xcore_oq_drop(uint32_t ring, uint32_t n);
+int xcore_uq_pending(uint32_t ring, uint32_t end);
+int xcore_uq_pop(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, void *item, uint32_t *lost);
+
 /* --- owner, what the satellites write --- */
 void xcore_layout_request(void); /* before the satellite is released: a new request nonce, the load slots at 0 */
 int xcore_layout_ok(void);       /* 1 = a satellite of this build acknowledged this boot's request */
@@ -49,6 +57,11 @@ void xcore_wait_clocks(void);    /* park until released, and consume the release
 void xcore_layout_retract(void); /* first act at boot, before any channel init */
 void xcore_ioc_init(void);       /* the pair pool */
 void xcore_xw_init(uint32_t off, uint32_t words); /* a window channel this image writes */
+void xcore_uq_init(uint32_t ring); /* an event queue this image sends into, and its ends of them */
+int xcore_uq_push(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, const void *item);
+void xcore_uq_drop(uint32_t ring, uint32_t n);
+int xcore_oq_pending(uint32_t ring, uint32_t end);
+int xcore_oq_pop(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, void *item, uint32_t *lost);
 void xcore_layout_publish(void); /* after every init, and again each tick */
 void xcore_pub(int i, uint32_t a, uint32_t b);
 void xcore_pub_n(uint32_t off, const uint32_t *src);

@@ -150,11 +150,13 @@ static inline void xcore_clk_take(void) {
 	xcore_sat_art_on();
 }
 
+#ifndef XCORE_LAYOUT_REQ_ADDR /* the three together, overridable for the host test */
 #define XCORE_LAYOUT_REQ_ADDR 0x38000010u
 #define XCORE_LAYOUT_ACK_ADDR 0x38000014u
 #define XCORE_EPOCH_ADDR      0x38000018u /* retained satellite boot-epoch: bumped once per
                                          * boot (SRAM4 survives resets) -> restart-unique
                                          * wide-channel sequence seeds (DWT restarts at 0) */
+#endif
 #define XCORE_IOC_ADDR   0x38000020u
 #define XCORE_IOC_N      4
 
@@ -169,7 +171,9 @@ static inline void xcore_clk_take(void) {
  * pool — REQ-INV-006): the generator lays out per-signal offsets inside this window
  * (gen/xcore_gen.h XCORE_XW_<SIG>_OFF; the one-word cells first, then 32 B-aligned rings) and static-checks the budget against XCORE_XW_MAX.
  * 0x38001000 clears the dtrace record buffer (0x38000220 + 256*8 = 0x38000A20). */
+#ifndef XCORE_XW_ADDR /* overridable for the host test */
 #define XCORE_XW_ADDR 0x38001000u
+#endif
 #define XCORE_XW_MAX  0x1000u
 
 /* Cross-core BULK pools (docs/bulk-transport.md, ROADMAP "bulk ecu.toml surface"): a
@@ -255,7 +259,9 @@ static inline uint32_t xcore_ow_ack(uint32_t v) {
  * (loom sched.load_permille(), 0..1000) into its slot here; the owner's comm thread reads the
  * satellite slots into the CpuLoad frame so it reports EVERY core, not just its own. u16[8],
  * indexed by core (owner writes nothing — it has its own sched). In the SRAM4 gap. */
+#ifndef XCORE_LOAD_ADDR /* overridable for the host test */
 #define XCORE_LOAD_ADDR 0x38000C10u
+#endif
 
 /* Cross-core TOTAL core load: each satellite publishes its core's busy share (basis points, every
  * thread and ISR — trace_hooks.c core_load_tick) into its slot here every tick, beside the FB-only
