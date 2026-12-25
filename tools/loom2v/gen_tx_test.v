@@ -5,14 +5,13 @@ import tools.candb
 
 // The CAN send template (gen_tx.v): one function per sent frame, the same on the PC and on the boards.
 
-fn tx_sig(name string, val_type string, transport string) SigInfo {
+fn tx_sig(name string, val_type string) SigInfo {
 	return SigInfo{
 		name:      name
 		from:      'app'
 		to:        'can0'
 		bus:       'can0'
 		external:  true
-		transport: transport
 		fields:    [SigField{
 			name: 'v'
 			typ:  val_type
@@ -38,9 +37,9 @@ fn tx_model(mode string) Model {
 			bus: 'can0'
 		}
 	}
-	m.sig_of['Speed'] = tx_sig('Speed', 'u16', 'triple')
-	m.sig_of['Temp'] = tx_sig('Temp', 'f32', 'triple')
-	m.sig_of['On'] = tx_sig('On', 'bool', 'triple')
+	m.sig_of['Speed'] = tx_sig('Speed', 'u16')
+	m.sig_of['Temp'] = tx_sig('Temp', 'f32')
+	m.sig_of['On'] = tx_sig('On', 'bool')
 	m.frames.tx_mode['status_frame'] = mode
 	m.frames.tx_cycle_us['status_frame'] = 20_000
 	return m
@@ -111,9 +110,9 @@ fn test_a_board_packs_several_signals_into_one_frame() {
 // A cyclic or mixed frame goes out from boot; one that says something happened waits for a value.
 fn test_an_event_frame_waits_for_a_value_and_a_cyclic_one_does_not() {
 	for mode, waits in {
-		'cyclic':    false
-		'mixed':     false
-		'event':     true
+		'cyclic': false
+		'mixed':  false
+		'event':  true
 	} {
 		g := tx_target_fns(with_cells(tx_model(mode))).join('\n')
 		assert g.contains('if !any || !st.tx_status_frame_st.should_send(') == waits, '${mode}\n${g}'
@@ -148,14 +147,14 @@ fn test_a_refused_send_rewinds_the_counter_on_the_board() {
 fn test_a_multiplexed_signal_is_sent_with_its_multiplexor() {
 	mut m := with_cells(tx_model('cyclic'))
 	m.sig_of['Speed'] = SigInfo{
-		...tx_sig('Speed', 'u16', 'triple')
+		...tx_sig('Speed', 'u16')
 		dbc_lanes: [candb.Signal{
 			name:           'Speed'
 			is_multiplexor: true
 		}]
 	}
 	m.sig_of['Temp'] = SigInfo{
-		...tx_sig('Temp', 'f32', 'triple')
+		...tx_sig('Temp', 'f32')
 		dbc_lanes:    [candb.Signal{
 			name:              'Temp'
 			is_multiplexed:    true
@@ -173,7 +172,7 @@ fn test_a_multiplexed_signal_is_sent_with_its_multiplexor() {
 fn test_a_received_one_word_struct_has_any_number_of_reader_threads() {
 	mut m := tx_model('cyclic')
 	m.sig_of['Temp'] = SigInfo{
-		...tx_sig('Temp', 'f32', 'triple')
+		...tx_sig('Temp', 'f32')
 		rx: true
 	}
 	m.part.fb_thread = {

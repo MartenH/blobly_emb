@@ -28,13 +28,13 @@ fn er_model(frames []EthFrame) Model {
 	}
 }
 
-// er_head: the lines that find the next message, with the receive call and the drop counter, which
-// are the platform's own, named alike
+// er_head: the receive loop up to a message being decoded, with the receive call and the drop
+// counter, which are the platform's own, named alike
 fn er_head(glue []string, recv string, drop string) []string {
 	mut out := []string{}
 	mut on := false
 	for l in glue.join('\n').split_into_lines() {
-		if l.contains('if rx_walk.done() {') {
+		if l.contains('mut rx_walk := ') {
 			on = true
 		}
 		if l.contains(' := someip.decode(') {
@@ -55,6 +55,13 @@ fn test_a_board_takes_the_messages_of_a_datagram_as_the_pc_does() {
 	assert pc.any(it.contains('rx_walk.next(&g_eth_rx[0])')), pc.join('\n')
 	assert pc.any(it.contains('RECV')) && pc.any(it.contains('DROP')), pc.join('\n')
 	assert board == pc
+	// a pass is bounded in datagrams, never in messages: one left half read would keep the socket's
+	// queue full, and on a board that queue holds the packets the node sends from
+	head := pc.map(it.trim_space())
+	at := head.index('rx_budget--')
+	assert at > head.index('if rx_walk.done() {') && at < head.index('rx_len := RECV'), pc.join('\n')
+	assert head.filter(it.starts_with('for ')) == ['for {'], pc.join('\n')
+	assert head.filter(it.contains('rx_budget')).len == 3, pc.join('\n')
 }
 
 // a node that only sends has nothing to read: it drains its socket and holds no datagram
@@ -70,5 +77,5 @@ fn test_only_a_node_that_receives_holds_a_datagram() {
 	mut shell := er_model([])
 	shell.shell.on = true
 	shell.shell.bus = 'eth0'
-	assert eth_receives(shell), 'the shell\'s requests arrive here too'
+	assert eth_receives(shell), "the shell's requests arrive here too"
 }

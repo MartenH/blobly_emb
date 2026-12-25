@@ -17,7 +17,7 @@ TX=$PWD/threadx
 gcc -g -std=c99 -D_GNU_SOURCE -DTX_LINUX_MULTI_CORE -DTX_ENABLE_EVENT_TRACE \
     -DTX_LINUX_DEBUG_ENABLE \
     -I "$TX/common/inc" -I "$TX/ports/linux/gnu/inc" -I ../../osal \
-    tx_amp.c ../../osal/osal_native.c \
+    tx_amp.c ../../osal/osal_native.c ../../osal/osal_cells.c \
     "$TX/ports/linux/gnu/example_build/tx.a" -lpthread -lrt -o tx_amp
 
 # 3. run

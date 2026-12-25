@@ -115,8 +115,7 @@ pub fn decode(data &u8, data_len int) (Header, bool) {
 // Walk takes the SOME/IP messages of one received datagram in turn: a sender may put several in
 // one, each with its own header, and the Length field is where one ends and the next begins
 // (AUTOSAR PRS_SOMEIP_00535/_00140; at any alignment, _00142). vsomeip packs the events it sends
-// close together by default. The owner keeps the datagram's bytes and the Walk across calls, so
-// a drain bounded in messages leaves the rest of a datagram for its next pass.
+// close together by default.
 pub struct Walk {
 mut:
 	len int // the datagram's bytes

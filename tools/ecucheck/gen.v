@@ -42,9 +42,6 @@ fn main() {
 		eprintln('ecucheck: ${errs.len} schema error(s) in ${fname}')
 		exit(1)
 	}
-	for w in ecumodel.unused_transports(doc) {
-		eprintln('${fname}: WARNING: ${w}')
-	}
 	eprintln('ecucheck: ${fname} ok')
 }
 

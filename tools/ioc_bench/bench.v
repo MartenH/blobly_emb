@@ -1,14 +1,19 @@
-// ioc_bench — measure the lock-free IOC under concurrent cross-core access with
-// a NON-SCALAR record, and check for torn reads. Writer on core 0, reader on
-// core 1. Compares the seqlock (write/read) and triple-buffer (publish/acquire)
-// variants. Reports ns/op and tear count (must be 0 = consistent snapshots).
+// ioc_bench — measure the signal cells under concurrent access from two cores, and check for torn
+// reads. Writer on core 0, reader on core 1. The two forms of a cell: one word (a signal of at most
+// 4 bytes) and the triple buffer (anything wider), as boards/common/iocb.c picks them. Reports ns/op
+// and tear count (must be 0 = consistent snapshots).
 //
 //   v -prod run tools/ioc_bench/bench.v
 module main
 
 import osal
 
-// A non-scalar signal record (~64 B): multiple fields that must stay mutually
+// The boards' signal cells (boards/common/iocb.c), which the host compiles too.
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
+// A wide signal record (~64 B): multiple fields that must stay mutually
 // consistent. The reader checks the cross-field invariant to detect tearing.
 struct Rec {
 mut:
@@ -19,13 +24,19 @@ mut:
 	pad [40]u8
 }
 
-const ch = 0
+// A small one, which fits a word: two fields that must stay mutually consistent.
+struct Small {
+mut:
+	seq u16
+	inv u16
+}
+
 const run_us = u64(1_000_000)
 
-// transport under test
-enum Tx {
-	seqlock // 1x memory, reader may retry
-	triple  // 3x memory, wait-free, always tear-free
+// the cell under test, by its id
+enum Cell {
+	word
+	triple
 }
 
 fn fill(mut r Rec, n u64) {
@@ -47,44 +58,49 @@ struct Res {
 	tear u64
 }
 
-fn run(tx Tx, pace_us u64) Res {
-	wt := spawn fn (tx Tx, pace_us u64) u64 {
+fn run(cell Cell, pace_us u64) Res {
+	wt := spawn fn (cell Cell, pace_us u64) u64 {
 		osal.pin_to_core(0)
 		mut r := Rec{}
+		mut s := Small{}
 		deadline := osal.now_us() + run_us
 		mut n := u64(0)
 		for osal.now_us() < deadline {
 			n++
-			fill(mut r, n)
-			match tx {
-				.seqlock { osal.ioc_write(ch, &r, u8(sizeof(r))) }
-				.triple { osal.ioc_publish(ch, &r, u8(sizeof(r))) }
+			if cell == .word {
+				s.seq = u16(n)
+				s.inv = u16(~s.seq)
+				C.iocb_pub(int(cell), &s)
+			} else {
+				fill(mut r, n)
+				C.iocb_pub(int(cell), &r)
 			}
 			if pace_us > 0 {
 				osal.sleep_us(pace_us) // periodic writer, like a real signal cycle
 			}
 		}
 		return n
-	}(tx, pace_us)
+	}(cell, pace_us)
 
-	rt := spawn fn (tx Tx) Res {
+	rt := spawn fn (cell Cell) Res {
 		osal.pin_to_core(1)
 		mut r := Rec{}
+		mut s := Small{}
 		deadline := osal.now_us() + run_us
 		mut n := u64(0)
 		mut tear := u64(0)
 		for osal.now_us() < deadline {
-			got := match tx {
-				.seqlock { osal.ioc_read(ch, &r, u8(sizeof(r))) }
-				.triple { osal.ioc_acquire(ch, &r, u8(sizeof(r))) }
-			}
-			if got && !consistent(r) {
+			if cell == .word {
+				if C.iocb_get_ever(int(cell), &s) != 0 && s.inv != u16(~s.seq) {
+					tear++
+				}
+			} else if C.iocb_get_ever(int(cell), &r) != 0 && !consistent(r) {
 				tear++
 			}
 			n++
 		}
 		return Res{n, tear}
-	}(tx)
+	}(cell)
 
 	wt.wait()
 	rr := rt.wait()
@@ -97,11 +113,13 @@ fn report(name string, r Res) {
 }
 
 fn main() {
-	println('IOC non-scalar (${sizeof(Rec)} B record), 2 pinned cores, 1s/side:')
+	C.iocb_cfg(int(Cell.word), u16(sizeof(Small)))
+	C.iocb_cfg(int(Cell.triple), u16(sizeof(Rec)))
+	println('signal cells, 2 pinned cores, 1s/side:')
 	println(' saturated writer (worst case):')
-	report('seqlock 1x', run(.seqlock, 0))
-	report('triple 3x', run(.triple, 0))
+	report('word, 4 B', run(.word, 0))
+	report('triple, ${sizeof(Rec)} B', run(.triple, 0))
 	println(' paced writer @100us (realistic "signals at intervals"):')
-	report('seqlock 1x', run(.seqlock, 100))
-	report('triple 3x', run(.triple, 100))
+	report('word, 4 B', run(.word, 100))
+	report('triple, ${sizeof(Rec)} B', run(.triple, 100))
 }

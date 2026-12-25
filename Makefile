@@ -221,7 +221,7 @@ bench-scale:
 # The host unit suite, as CI's host job runs it. V3's test runner allows one parallel job
 # per 8 GB of memory (three on 32 GB) while a compile here peaks near 1 GB, so the suite runs
 # one job per core unless VJOBS says otherwise. With HOST_CC (tools/tools.mk), not V's default
-# tcc: the host OSAL's atomics (osal/osal_native.c) do not link under tcc, whose runtime forms are
+# tcc: the host OSAL's atomics (osal/osal_cells.c) do not link under tcc, whose runtime forms are
 # not atomic against each other anyway, so V redid those builds with cc behind a warning.
 # -nocache: V3's module cache, with -cc named, emits a builtin module cc cannot compile.
 UNIT_DIRS := comm driver tools ecu loom nvm wdg bcrypto boot

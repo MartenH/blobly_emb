@@ -192,10 +192,10 @@ the datagram; every message then goes through the checks above on its own, so a
 refused one costs its neighbours nothing. A Length the datagram does not hold, or
 bytes too few for a header, end the walk with one counted drop, because nothing says
 where another message would begin. The limit is one Ethernet frame,
-`someip.max_datagram` = 1472 bytes; a longer datagram is dropped whole. The thread
-takes at most 16 messages a pass and continues in the same datagram on the next, so a
-packed datagram costs a pass no more than 16 single ones. Blobly itself sends one
-message to a datagram.
+`someip.max_datagram` = 1472 bytes; a longer datagram is dropped whole. A pass takes at
+most 16 datagrams and reads each to its end, so it empties the socket's queue whatever
+they hold: on a board the packets waiting there come out of the pool the node sends
+from. Blobly itself sends one message to a datagram.
 
 ## What this deliberately is NOT
 

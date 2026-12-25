@@ -114,7 +114,7 @@ fn emit_partition_io(m Model, producers []Producer) []string {
 		}
 		if pt.output {
 			glue << '${ind}mut ${fld} := sig.${pt.name}{}'
-			glue << '${ind}if osal.${acquire_fn(si.transport)}(${fld}_ch, &${fld}, u8(sizeof(${fld}))) {'
+			glue << '${ind}if C.iocb_get_ever(${host_cell(m, pt.name, ecumodel.io_reader)}, &${fld}) != 0 {'
 			if pt.kind == 'pwm' {
 				glue << '${ind}\tio.pwm_write(${pt.ch}, u32(${fld}.${si.val_field})) // duty permille; freshness-gated'
 			} else {
@@ -124,14 +124,14 @@ fn emit_partition_io(m Model, producers []Producer) []string {
 		} else if pt.kind == 'adc' {
 			glue << '${ind}if ${fld}_v := io.adc_read_checked(${pt.ch}) {'
 			glue << '${ind}\tmut ${fld} := sig.${pt.name}{ ${si.val_field}: ${adc_cast(si.val_type)}(${fld}_v) }'
-			glue << '${ind}\tosal.${publish_fn(si.transport)}(${fld}_ch, &${fld}, u8(sizeof(${fld})))'
+			glue << host_pub_lines(m, pt.name, fld, '${ind}\t')
 			glue << '${ind}}'
 		} else {
 			// checked read: only REAL parsed values publish — after a failed boot
 			// sample a plain read would fabricate the cfg init as the first sample
 			glue << '${ind}if ${fld}_v := io.gpio_read_checked(${pt.ch}) {'
 			glue << '${ind}\tmut ${fld} := sig.${pt.name}{ ${si.val_field}: ${fld}_v }'
-			glue << '${ind}\tosal.${publish_fn(si.transport)}(${fld}_ch, &${fld}, u8(sizeof(${fld})))'
+			glue << host_pub_lines(m, pt.name, fld, '${ind}\t')
 			glue << '${ind}}'
 		}
 		if mult > 1 {

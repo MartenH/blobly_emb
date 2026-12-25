@@ -10,89 +10,38 @@ to spinning on a lock**, including for **non-scalar** (multi-field) signals.
    synchronization. Only signals that genuinely cross cores touch the IOC.
 2. **No locks, anywhere, in steady state.** The IOC is lock-free. There is no
    mutex in any runtime path.
-3. **No false sharing.** Every IOC slot is cache-line aligned and padded to whole
-   cache lines, so a writer on one channel never invalidates another channel's
-   line. This is the difference between "lock-free" and "actually fast."
-4. **Single-writer per channel (SPSC).** Each IOC channel has exactly one `from`
-   partition (enforced by config). This invariant is what makes the lock-free
-   algorithms valid.
+3. **Single-writer per cell (SPSC).** Each cell has exactly one writing thread
+   (enforced by config), and one reading thread where it is wider than a word. This
+   invariant is what makes the lock-free algorithms valid.
+4. **One implementation.** The PC runs the boards' cells, not a stand-in for them, so a
+   host test of a signal is a test of what the board does with it.
 
-## IOC is a per-channel transport, not one fixed scheme
+## The signal cells: one code on the PC and on the boards
 
-The IOC API (`publish`/`acquire`) is uniform; each channel picks a **transport**
-by its timing needs, payload size, and memory budget. App/comm code never
-changes. Software shared-memory backends today:
+A signal between two threads is carried by a **cell**. Nothing about it is configured: its form
+follows from its size, how many cells it has from its readers.
 
-| transport | writer | reader | non-scalar snapshot | memory | failure mode |
-|-----------|--------|--------|--------------------|--------|--------------|
-| `seqlock` (1×) | wait-free | may retry | yes | 1× | reader starves if writer saturates |
-| `triple` (3×) | wait-free | wait-free | always | 3× | none† (bounded, constant) |
+| the signal's struct | the cell | writer | reader | readers |
+|---|---|---|---|---|
+| up to 4 bytes | one aligned **word** | wait-free | wait-free | any number |
+| wider | a **triple buffer** | wait-free | wait-free | one; the generator makes a cell per reading thread |
 
-† triple's wait-free `exchange` needs a **cross-core exclusive monitor** for the
-IOC region — see *What the atomics require of the memory* below. seqlock
-does not.
+The code is [`boards/common/ioc.h`](../boards/common/ioc.h) and the pool of struct cells over it,
+[`boards/common/iocb.c`](../boards/common/iocb.c). A board links it with a pool sized to its node; the
+PC compiles the same file ([`osal/osal_cells.c`](../osal/osal_cells.c)) with one size for every
+program (4096 cells, 240 KB; the generator refuses a node past it). The generated code makes the same
+calls on both: `iocb_cfg` before the first thread, then `iocb_pub`, `iocb_get`, and
+`iocb_get_ever`, which also says whether anything was ever published. Before the first publication
+a read gives zeros. What differs between two boards, how the triple buffer's exchange is made, is
+the MCU's (`MCU_EXCLUSIVES`, below); the PC uses the atomic exchange.
 
-## How each transport is implemented
+Between two *cores* of a board the cells are not used: see
+[What the atomics require of the memory](#what-the-atomics-require-of-the-memory-local-vs-global-monitor).
+The PC's cores are cache-coherent, so its partitions share the one pool wherever they are pinned.
 
-Both live in [`osal/osal_native.c`](../osal/osal_native.c) and share one shape:
-a **cache-line-aligned, cache-line-padded** slot holding the payload (`[64]u8` +
-length) plus a small atomic index/counter. Both assume **one writer per
-channel** (SPSC) — that invariant is what makes them correct without locks. The
-payload copy is a `volatile` byte loop (`vcopy`) so the compiler can't hoist or
-reorder the data access across the atomic that guards it.
-
-### seqlock (1×) — one buffer + a version counter
-
-One buffer guarded by a sequence counter: **even = stable, odd = write in
-progress, 0 = never written.**
-
-```c
-// writer (blob_ioc_write)
-seq++  (-> odd, "in progress");  release-fence
-write len; write data
-store seq+1 (RELEASE)            // -> even, "published"
-
-// reader (blob_ioc_read), retry loop
-seq0 = load(ACQUIRE)
-if seq0 == 0:   return empty     // never written
-if seq0 is odd: retry            // writer mid-update
-copy len, data;  acquire-fence
-seq1 = load(ACQUIRE)
-if seq0 == seq1: done            // counter unchanged across the copy -> consistent
-else:            retry           // a write landed mid-copy -> torn, try again
-```
-
-The reader never blocks the writer but **may retry** if a write lands during its
-copy — under a saturating writer that retry loop is the 4.6 µs worst case above.
-Cheapest memory (1×) and the only valid scheme for **single-writer / many-readers**
-fan-out (the `load_bench` fan-out reads use it).
-
-**It's optimistic retry, not a spinlock.** No one takes a lock and no one owns
-anything. The writer is **wait-free and oblivious to readers** — it bumps the
-counter, copies, bumps again, never testing reader state (five readers or zero, it
-does identical work). The reader doesn't *lock* either; it reads, then checks
-whether the writer moved underneath it (`seq0 != seq1`, or `seq0` odd) and redoes
-the copy if so. Consistency is **reader-detected, not writer-enforced**: the writer
-may stomp the buffer mid-copy and the reader simply notices and copies again, so it
-never returns torn data (the only undetectable tear would need 2³¹ writes during one
-copy — never). One reader retrying never affects the writer or the other readers.
-
-That is what makes seqlock the **fan-out** transport (one writer, *N* readers): all
-readers share the one buffer (1× memory), and because they only *read* the shared
-counter and payload they coexist freely and cannot starve the writer. Triple can't
-do this — its reader *writes* the index via `exchange`, so it is strictly
-single-reader; seqlock's read-only readers scale to any number. Example: a CAN
-**Speed** signal written by the bus bridge and read by 5 FBs on 5 cores → one
-seqlock slot, each reader independent. At an interval rate (Speed every 10–20 ms)
-the writer is idle almost always, so the retry path is essentially never taken — the
-4.6 µs cost only appears under a saturating writer. Across the *N* cores the readers
-share one cache line, so each write invalidates it in every reader's cache and they
-re-fetch: inherent to fan-out, and cheap.
-
-There is no double buffer. It was the third choice and once the default: two buffers and an
-active index, with nothing to stop the writer coming round to the buffer a preempted reader was
-still copying. That reader got a mix of two values and no sign of it (612,686 torn reads below), so
-it was removed; both remaining transports always hand over one whole value.
+Until December 2026 the PC had cells of its own (a sequence-stamped buffer with retrying readers, a
+triple buffer and a double buffer, chosen by `[[signal]] transport`), each padded to a cache line. A
+test on the PC then ran an algorithm no board ran, so they and the key are gone.
 
 ### triple buffer (3×) — three buffers, ownership rotated by one exchange
 
@@ -103,12 +52,12 @@ The low 2 bits of `shared` are the index; bit 2 is a **DIRTY** flag ("published
 since the reader last took it").
 
 ```c
-// writer (blob_ioc_pub)
+// writer
 write buf[wb]                              // fill our private back-buffer
 old = exchange(shared, wb | DIRTY) (ACQ_REL)
 wb  = old & IDX                            // old published buffer becomes our back-buffer
 
-// reader (blob_ioc_acq)
+// reader
 cur = load shared (ACQUIRE)
 if cur & DIRTY:                            // new data since last time
     old = exchange(shared, rf) (ACQ_REL)   // swap our front in, take the published one
@@ -120,9 +69,8 @@ Writer and reader each keep their own buffer and only ever swap the *third* one
 through `shared`, so neither waits and there is no shared payload to tear on —
 **wait-free for a payload of any size or shape.** The DIRTY bit lets a reader
 polling faster than the writer skip the exchange and just re-read its current
-front, so a fast poller costs a single atomic load. Costs 3× memory; reserve it
-for the few channels with a saturating writer that still need wait-free, tear-free
-reads. Indices start at the permutation `{wb=0, shared=1, rf=2}` (`init_db_indices`).
+front, so a fast poller costs a single atomic load. The reader *writes* `shared`, which is why there
+is one reader per cell. Indices start at the permutation `{wb=0, shared=1, rf=2}`.
 
 The `ACQ_REL` on each exchange is the publish/observe barrier: **release** so the
 payload write is visible before the index that publishes it, **acquire** so the
@@ -131,8 +79,8 @@ peer sees the payload of the buffer it just took.
 ### one word (1×) — no buffers, for a value the core stores in one step
 
 An aligned 32-bit store is a single step on every core we build for: a reader sees the old value
-or the new one, never half of each. All three schemes above exist for payloads wider than that. So
-on target a cell of 4 bytes or less between threads of one core is the word itself
+or the new one, never half of each. The triple buffer exists for payloads wider than that. So
+a cell of 4 bytes or less is the word itself
 (`boards/common/ioc.h`, `IOC_WORD`):
 
 ```c
@@ -151,8 +99,7 @@ never cleared, so no read can use up the only publication. There is no exchange,
 `LDREX`/`STREX` and no interrupt mask either.
 
 It says nothing about two signals together: values that must be seen as one belong in one struct
-signal, which is wider than a word and takes the triple buffer. On host the variants above are
-still picked by `transport`.
+signal, which is one word when it fits and takes the triple buffer when it does not.
 
 ### What a signal costs in RAM (target)
 
@@ -202,22 +149,22 @@ Two things keep it there:
   window).
 
 The payload is copied a word at a time, not a byte at a time, which is why a slot is whole words.
-The host's channels are not packed this way: `osal/osal_native.c` pads each to a line, because there
-the partitions do run on different cores.
+The PC's cells are packed the same way, so there two cores may write into one cache line; it costs
+some speed (the table below) and no correctness.
 
 ### What the atomics require of the memory (local vs global monitor)
 
-The two schemes don't make the same hardware demand. On Cortex-M7 the atomics
+The word and the triple buffer don't make the same hardware demand. On Cortex-M7 the atomics
 compile to:
 
 ```
-load  (relaxed/acquire)  ->  LDR        (+ DMB ish on acquire)      // seqlock
-store (release)          ->  DMB ish + STR                          // seqlock
+load  (relaxed/acquire)  ->  LDR        (+ DMB ish on acquire)      // word, xioc
+store (release)          ->  DMB ish + STR                          // word, xioc
 exchange (acq_rel)       ->  DMB + LDREX/STREX retry loop + DMB      // triple, MCU_EXCLUSIVES 1
                              or LDRB + STRB between DMBs, interrupts masked  // MCU_EXCLUSIVES 0
 ```
 
-**seqlock uses only plain load/store.** The memory just has to give
+**The word, and `xioc` between cores, use only plain load/store.** The memory just has to give
 single-copy atomicity for an aligned 32-bit access — architectural on any Normal
 memory — and honour the `DMB` barrier. No exclusive-access signalling at all. On a
 **cache-coherent** multicore that is everything you need; on a **non-coherent** one
@@ -226,7 +173,7 @@ the barrier's *ordering* turns into cross-core *visibility* (the coherency axis 
 see *Cache coherency & placement* below). That is a separate concern from the
 monitor.
 
-**triple's exchange follows the MCU.** The board's `board.mk` states `MCU_EXCLUSIVES`
+**The triple buffer's exchange follows the MCU.** The board's `board.mk` states `MCU_EXCLUSIVES`
 ([`boards/common/mcu_features.h`](../boards/common/mcu_features.h)) and `ioc_swap`
 (`boards/common/ioc.h`) is built by it:
 
@@ -258,40 +205,41 @@ So the requirement ladder:
 
 | scheme | what the IOC memory must provide |
 |---|---|
-| seqlock | aligned word + `DMB`; on non-coherent multicore, non-cacheable / cache-maintained for visibility |
-| triple | the above **+ a cross-core global exclusive monitor** for the region |
+| word, `xioc` | aligned word + `DMB`; on non-coherent multicore, non-cacheable / cache-maintained for visibility |
+| triple buffer | the above **+ a cross-core global exclusive monitor** for the region |
 
 **Rule of thumb:** on a multicore target whose shared SRAM has no global monitor,
 keep cross-core channels off the triple buffer. The H755's cores do not arbitrate
 `LDREX`/`STREX` against each other (162 torn reads in 200k), so its cross-core signals
 ride **`xioc`** ([`boards/common/xioc.h`](../boards/common/xioc.h)): sequence-stamped
 slots written with plain stores, no exclusive access, derived from where the FBs sit
-rather than configured ([`xcore.md`](xcore.md)). seqlock stays valid because
-it never takes an exclusive lock.
+rather than configured ([`xcore.md`](xcore.md)).
 
-## Measured (host, 2 pinned cores, 64-byte non-scalar record, 1 s/side)
+## Measured (PC, 2 pinned cores, 1 s/side)
 
 ```
  saturated writer (worst case):
-  seqlock 1x  :   216200 reads  (4625.35 ns/op)  torn=0        <- reader spins on retries
-  double 2x   :  6404140 reads  ( 156.15 ns/op)  torn=612686   <- why it was removed
-  triple 3x   :  6701371 reads  ( 149.22 ns/op)  torn=0        <- wait-free, tear-free on this host†
+  word, 4 B   :      4793562 reads  (208.61 ns/op)  torn=0
+  triple, 64 B:      3072853 reads  (325.43 ns/op)  torn=0
  paced writer @100us (realistic "signals at intervals"):
-  seqlock 1x  : 30073529 reads  (  33.25 ns/op)  torn=0
-  double 2x   : 28127863 reads  (  35.55 ns/op)  torn=0
-  triple 3x   : 29659307 reads  (  33.72 ns/op)  torn=0
+  word, 4 B   :     34360457 reads  (  29.1 ns/op)  torn=0
+  triple, 64 B:     24775016 reads  ( 40.36 ns/op)  torn=0
 ```
 
-**Takeaway:** at an interval rate the two are equally fast. `triple` is the default because it
-never retries and is what a board runs between threads; `seqlock` serves a signal with several
-readers, or one where 3× the memory is too much.
+Most of a paced read is the benchmark reading its clock. **Takeaway:** a word is the cheaper of the
+two, neither ever retries, and neither tears.
+
+For the record, what the PC ran before, with a 64-byte record and a saturated writer: the sequence-stamped buffer
+made its reader retry (216,200 reads, 4625 ns each), and the double buffer handed over 612,686 torn
+values in 6.4 million reads, two buffers having nothing to stop the writer coming round to the one a
+preempted reader is still copying. That is why a wide cell has three.
 
 ## Running the benchmarks
 
-`make bench` runs all three:
+`make bench` runs these:
 
-- **`ioc_bench`** — IOC transport cross-**thread** (2 pinned cores): the table above.
-- **`ioc_bench_mp`** — IOC transport cross-**process** (fork-per-core + `MAP_SHARED`):
+- **`ioc_bench`** — the signal cells cross-**thread** (2 pinned cores): the table above.
+- **`ioc_bench_mp`** — the signal cells cross-**process** (fork-per-core + `MAP_SHARED`):
   the AMP model a per-core ThreadX instance sits on (see `threadx-amp.md`). Proves
   the lock-free IOC works across processes, not just threads (~200 ns/op, tear-free).
 - **`loom_bench`** — the **Loom scheduler**'s dispatch tax: a static-table scan +
@@ -299,9 +247,9 @@ readers, or one where 3× the memory is too much.
   Negligible next to the IOC transfer — scheduling is not the cost, the data hop is.
 - **`load_bench`** — a whole-system load *micro-model*: 4 cores (fork-per-core,
   shared IOC), **8 CAN buses on core0**, **50 FBs per core**, each FB reading 10 +
-  writing 10 signals (CAN-bridged + cross-core internal) every 10 ms. Fan-out reads
-  use the **seqlock** transport (single-writer / multi-reader — the valid transport
-  when many FBs read one signal). Reports per-core CPU load:
+  writing 10 signals (CAN-bridged + cross-core internal) every 10 ms. Each
+  signal has a cell per reading core, as the generator makes for a wide signal. Reports
+  per-core CPU load (measured before the PC ran the boards' cells):
 
   ```
   core  role              load    work/cycle
@@ -346,9 +294,8 @@ used (`bin/app.c`, ~32k lines / 1.4 MB) for inspection.
 
 ## Hardware transports (not built)
 
-Real automotive MCUs provide dedicated IPC hardware that maps onto the same
-per-channel transport slot — so you get isolation/throughput **without** the
-software memory cost:
+Real automotive MCUs provide dedicated IPC hardware that could carry a signal
+between cores **without** the software memory cost:
 
 | HW mechanism | maps to | why / when |
 |--------------|---------|------------|
@@ -356,8 +303,8 @@ software memory cost:
 | **Inter-core DMA** | fills the writer's back buffer, then publishes it | the DMA engine moves the payload; cores spend ~0 cycles copying. Wins for **large** records and frees CPU. |
 | **HW mailbox / messaging unit** (NXP MU, ST IPCC, TI IPC) | small fixed message + **doorbell IRQ** | best for **events/commands** and as the *notify* half: replace a polling `acquire` with an interrupt when new data lands. |
 
-None of these is built, so `[[signal]] transport` takes `triple` and `seqlock`
-only: the build refuses any other name rather than build something else under it.
+None of these is built. If one is, it follows from the board and where the FBs sit, as the cells do;
+it is not a key on the signal.
 
 ## Cache coherency & placement (target reality)
 
@@ -366,14 +313,3 @@ IOC shared memory must therefore live in a non-cached shared SRAM region (or be
 explicitly cache-maintained). HW mailbox/DMA transports would sidestep this because the
 peripheral, not a shared cache line, carries the data. The OSAL backend owns this
 placement; app/comm code is unaffected.
-
-## Notes
-
-The seqlock and triple algorithms above are the **host/sim** backends; the
-per-channel transport choice is config (`[[signal]] transport = …` in
-`config/ecu.toml`) and the generators pick the OSAL call for it,
-so app/comm code never sees which scheme a channel uses. On a `[target]` node the setting has
-no effect — the generator picks the mechanism from where the FBs sit — and `ecucheck` warns
-when a config states it there. On a non-cache-coherent
-target the shared slots must live in non-cached shared SRAM (see *Cache coherency*
-above); the math (permutation of buffers, single atomic index) is unchanged.

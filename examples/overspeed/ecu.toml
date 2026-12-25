@@ -45,7 +45,7 @@ trusted = false
 #   EXTERNAL = an endpoint is a bus  -> COM-encoded via the DBC, on that bus
 #   INTERNAL = both endpoints partitions:
 #       from == to  -> LOCAL cell (same-partition FB->FB, no IOC, no sync)
-#       from != to  -> IOC channel (cross-partition; `transport` applies)
+#       from != to  -> IOC channel (cross-partition)
 [[signal]]
 name = "VehicleSpeed"
 fields = { kph = "u16", status = "RxStatus" }

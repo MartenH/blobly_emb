@@ -421,8 +421,7 @@ fn test_rx_gate_filter_router() {
 	c.write_to(app_addr, packed)!
 	echoes = drain_echoes(mut c, 1000 * time.millisecond)
 	assert 26 in echoes, 'two events in one datagram were not both taken (REQ-NET-015): ${echoes}'
-	// more than a pass takes (16 messages), so the rest waits for the next pass: the last one
-	// still arrives
+	// a pass is bounded in datagrams (16), not in messages: the last of 40 arrives too
 	packed = []u8{}
 	for i in 0 .. 40 {
 		packed << cmd_datagram(if i == 39 { u8(44) } else { u8(1) })

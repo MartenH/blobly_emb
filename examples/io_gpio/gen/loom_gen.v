@@ -9,6 +9,12 @@ import loom
 import osal
 import driver.io
 
+// the boards' signal cells (boards/common/iocb.c), which the host compiles too
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
 struct Partition_app_state {
 mut:
 	button_lamp app.ButtonLamp
@@ -17,10 +23,13 @@ mut:
 fn handler_app_button_lamp_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
 	mut inp := ports.ButtonLampIn{}
-	osal.ioc_acquire(user_button_ch, &inp.user_button, u8(sizeof(inp.user_button)))
+	mut user_button_v := sig.UserButton{}
+	if C.iocb_get_ever(user_button_ch, &user_button_v) != 0 {
+		inp.user_button = user_button_v
+	}
 	mut outp := ports.ButtonLampOut{}
 	st.button_lamp.on_10ms(inp, mut outp)
-	osal.ioc_publish(led_green_ch, &outp.led_green, u8(sizeof(outp.led_green)))
+	C.iocb_pub(led_green_ch, &outp.led_green)
 }
 
 __global (
@@ -72,10 +81,10 @@ fn partition_io() {
 		loom_t0 := osal.now_us()
 		if user_button_v := io.gpio_read_checked(0) {
 			mut user_button := sig.UserButton{ pressed: user_button_v }
-			osal.ioc_publish(user_button_ch, &user_button, u8(sizeof(user_button)))
+			C.iocb_pub(user_button_ch, &user_button)
 		}
 		mut led_green := sig.LedGreen{}
-		if osal.ioc_acquire(led_green_ch, &led_green, u8(sizeof(led_green))) {
+		if C.iocb_get_ever(led_green_ch, &led_green) != 0 {
 			io.gpio_write(1, led_green.on) // freshness-gated: init holds until the first publish
 		}
 		loom_t1 := osal.now_us()
@@ -90,6 +99,8 @@ fn partition_io() {
 __global io_startup_faults u32
 
 pub fn run() {
+	C.iocb_cfg(user_button_ch, u16(sizeof(sig.UserButton)))
+	C.iocb_cfg(led_green_ch, u16(sizeof(sig.LedGreen)))
 	if !io.cfg(0, 'UserButton', 'PC13', false, 0, 0, 0, u32(0)) {
 		panic('io cfg failed: UserButton')
 	}
@@ -101,7 +112,7 @@ pub fn run() {
 	}
 	if boot_user_button_v := io.gpio_read_checked(0) {
 		mut boot_user_button := sig.UserButton{ pressed: boot_user_button_v }
-		osal.ioc_publish(user_button_ch, &boot_user_button, u8(sizeof(boot_user_button)))
+		C.iocb_pub(user_button_ch, &boot_user_button)
 	} else {
 		io_startup_faults++ // unreadable at boot: publish NOTHING
 	}

@@ -12,6 +12,12 @@ import comm.someip
 import driver.eth
 import comm.e2e
 
+// the boards' signal cells (boards/common/iocb.c), which the host compiles too
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
 struct Partition_app_state {
 mut:
 	bench app.Bench
@@ -20,15 +26,15 @@ mut:
 fn handler_app_bench_on_100ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
 	mut inp := ports.BenchIn{}
-	osal.ioc_acquire(lamp_cmd_ch, &inp.lamp_cmd, u8(sizeof(inp.lamp_cmd)))
-	osal.ioc_acquire(lamp_cmd_safe_ch, &inp.lamp_cmd_safe, u8(sizeof(inp.lamp_cmd_safe)))
+	C.iocb_get(lamp_cmd_ch, &inp.lamp_cmd)
+	C.iocb_get(lamp_cmd_safe_ch, &inp.lamp_cmd_safe)
 	mut outp := ports.BenchOut{}
 	st.bench.on_100ms(inp, mut outp)
-	osal.ioc_publish(bench_load_ch, &outp.bench_load, u8(sizeof(outp.bench_load)))
-	osal.ioc_publish(bench_ticks_ch, &outp.bench_ticks, u8(sizeof(outp.bench_ticks)))
-	osal.ioc_publish(event_val_ch, &outp.event_val, u8(sizeof(outp.event_val)))
-	osal.ioc_publish(mixed_val_ch, &outp.mixed_val, u8(sizeof(outp.mixed_val)))
-	osal.ioc_publish(echo_val_ch, &outp.echo_val, u8(sizeof(outp.echo_val)))
+	C.iocb_pub(bench_load_ch, &outp.bench_load)
+	C.iocb_pub(bench_ticks_ch, &outp.bench_ticks)
+	C.iocb_pub(event_val_ch, &outp.event_val)
+	C.iocb_pub(mixed_val_ch, &outp.mixed_val)
+	C.iocb_pub(echo_val_ch, &outp.echo_val)
 }
 
 __global (
@@ -151,7 +157,6 @@ pub fn partition_eth0(sock eth.Socket) {
 		timeout_us: 500000
 	}
 	e2e_rx_bench_cmd_safe.arm(osal.now_us()) // from start: a sender absent since then times out too
-	mut rx_walk := someip.Walk{} // the messages of the datagram in g_eth_rx still to take
 	mut rx_ip := [4]u8{}
 	mut rx_port := u16(0)
 	mut rx_drops := u32(0) // every refusal counted, never faulting (REQ-NET-015)
@@ -167,8 +172,14 @@ pub fn partition_eth0(sock eth.Socket) {
 		mut rxs_lamp_cmd := sig.LampCmd{}
 		mut got_bench_cmd_safe := false
 		mut rxs_lamp_cmd_safe := sig.LampCmdSafe{}
-		for _ in 0 .. 16 {
+		mut rx_walk := someip.Walk{}
+		mut rx_budget := 16 // datagrams, each read to its end: a pass empties the socket's queue
+		for {
 			if rx_walk.done() {
+				if rx_budget == 0 {
+					break
+				}
+				rx_budget--
 				rx_len := sock.recv(mut rx_ip, &rx_port, &g_eth_rx[0], 1472)
 				if rx_len < 0 {
 					break // nothing pending — a zero-length datagram is REAL, and counted below
@@ -247,10 +258,10 @@ pub fn partition_eth0(sock eth.Socket) {
 			got_bench_cmd_safe = true
 		}
 		if got_bench_cmd {
-			osal.ioc_publish(lamp_cmd_ch, &rxs_lamp_cmd, u8(sizeof(rxs_lamp_cmd)))
+			C.iocb_pub(lamp_cmd_ch, &rxs_lamp_cmd)
 		}
 		if got_bench_cmd_safe {
-			osal.ioc_publish(lamp_cmd_safe_ch, &rxs_lamp_cmd_safe, u8(sizeof(rxs_lamp_cmd_safe)))
+			C.iocb_pub(lamp_cmd_safe_ch, &rxs_lamp_cmd_safe)
 		}
 		if rx_drops != rx_drops_told && now - rx_told_at > 1_000_000 {
 			eprintln('someip: rx drops counted') // no count in the text: -gc none forbids interpolation
@@ -260,11 +271,11 @@ pub fn partition_eth0(sock eth.Socket) {
 		mut pay_bench_telem := [64]u8{} // com.max_pdu
 		mut any_bench_telem := false
 		mut s_bench_load := sig.BenchLoad{}
-		if osal.ioc_acquire(bench_load_ch, &s_bench_load, u8(sizeof(s_bench_load))) {
+		if C.iocb_get_ever(bench_load_ch, &s_bench_load) != 0 {
 			any_bench_telem = true
 		}
 		mut s_bench_ticks := sig.BenchTicks{}
-		if osal.ioc_acquire(bench_ticks_ch, &s_bench_ticks, u8(sizeof(s_bench_ticks))) {
+		if C.iocb_get_ever(bench_ticks_ch, &s_bench_ticks) != 0 {
 			any_bench_telem = true
 		}
 		bench_telem_pack(mut pay_bench_telem, s_bench_load, s_bench_ticks)
@@ -286,7 +297,7 @@ pub fn partition_eth0(sock eth.Socket) {
 		mut pay_bench_event := [64]u8{} // com.max_pdu
 		mut any_bench_event := false
 		mut s_event_val := sig.EventVal{}
-		if osal.ioc_acquire(event_val_ch, &s_event_val, u8(sizeof(s_event_val))) {
+		if C.iocb_get_ever(event_val_ch, &s_event_val) != 0 {
 			any_bench_event = true
 		}
 		bench_event_pack(mut pay_bench_event, s_event_val)
@@ -304,7 +315,7 @@ pub fn partition_eth0(sock eth.Socket) {
 		mut pay_bench_mixed := [64]u8{} // com.max_pdu
 		mut any_bench_mixed := false
 		mut s_mixed_val := sig.MixedVal{}
-		if osal.ioc_acquire(mixed_val_ch, &s_mixed_val, u8(sizeof(s_mixed_val))) {
+		if C.iocb_get_ever(mixed_val_ch, &s_mixed_val) != 0 {
 			any_bench_mixed = true
 		}
 		bench_mixed_pack(mut pay_bench_mixed, s_mixed_val)
@@ -322,7 +333,7 @@ pub fn partition_eth0(sock eth.Socket) {
 		mut pay_bench_echo := [64]u8{} // com.max_pdu
 		mut any_bench_echo := false
 		mut s_echo_val := sig.EchoVal{}
-		if osal.ioc_acquire(echo_val_ch, &s_echo_val, u8(sizeof(s_echo_val))) {
+		if C.iocb_get_ever(echo_val_ch, &s_echo_val) != 0 {
 			any_bench_echo = true
 		}
 		bench_echo_pack(mut pay_bench_echo, s_echo_val)
@@ -342,6 +353,13 @@ pub fn partition_eth0(sock eth.Socket) {
 }
 
 pub fn run(eth0_sock eth.Socket) {
+	C.iocb_cfg(bench_load_ch, u16(sizeof(sig.BenchLoad)))
+	C.iocb_cfg(bench_ticks_ch, u16(sizeof(sig.BenchTicks)))
+	C.iocb_cfg(event_val_ch, u16(sizeof(sig.EventVal)))
+	C.iocb_cfg(mixed_val_ch, u16(sizeof(sig.MixedVal)))
+	C.iocb_cfg(lamp_cmd_ch, u16(sizeof(sig.LampCmd)))
+	C.iocb_cfg(lamp_cmd_safe_ch, u16(sizeof(sig.LampCmdSafe)))
+	C.iocb_cfg(echo_val_ch, u16(sizeof(sig.EchoVal)))
 	t_app := spawn partition_app(0, unsafe { nil })
 	t_eth0 := spawn partition_eth0(eth0_sock)
 	t_app.wait()

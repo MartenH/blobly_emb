@@ -73,7 +73,9 @@ driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boa
         AUTOSAR CanIf (CDD); see docs/porting.md
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
-        and clocks. Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
+        and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
+        directory, its generated C first compared with the board's (docs/simulated-board.md;
+        needs qemu-system-arm; CI's cross job runs it). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
         S32K358: ThreadX on both cores; CM7_0 starts CM7_2, whose images link the same board.c with
         -DBOARD_SATELLITE; the NvM journal in the C40 data flash behind flash_c40.c, which
         refuses every address but data-flash sectors 1..15 and, in the boot manager's image, the
@@ -769,17 +771,20 @@ Enforce these as high-priority (P0/P1); they are the project's hard invariants.
   stack, etc.). That is NOT the heap (no `malloc`/fragmentation); the static
   worst-case footprint is preserved. See [docs/no-alloc.md](docs/no-alloc.md).
 - **IOC is single-writer-per-channel (SPSC).** Each channel has exactly one
-  producing partition. The lock-free seqlock/triple algorithms are only
-  valid under SPSC — flag any second writer, any cross-core shared mutable state
-  reached without the IOC, and any removal of the cache-line padding or the
-  `vcopy` (volatile) payload copy.
-  On target the cell's size picks the form (`boards/common/ioc.h`, `IOC_WORD`): up to 4 bytes
+  producing partition. The lock-free algorithms are only
+  valid under SPSC — flag any second writer, any second reader of a triple buffer, and any
+  cross-core shared mutable state reached without the IOC.
+  The PC runs the boards' cells: `osal/osal_cells.c` compiles `boards/common/iocb.c`, and the
+  host's generated code calls the same `C.iocb_*` (`tools/loom2v/gen_cells.v`; which cells a node
+  has: `tools/ecumodel/cells.v`, one per reading thread for a signal wider than a word). Never give
+  the PC a signal path of its own; there is no `transport` key.
+  The cell's size picks the form (`boards/common/ioc.h`, `IOC_WORD`): up to 4 bytes
   between threads of one core is one aligned word with a sticky published flag, no buffers and
   no interrupt mask; wider is the triple buffer. loom2v tells the pool which cells carry two
   words and refuses a publish a one-word cell would cut (`tools/loom2v/gen_ioc.v`). The pools and
   the FB, comm and eth thread stacks are sized to the node's signals (`tools/loom2v/gen_stack.v`).
 - **Partition isolation.** `app/` must never import a driver; cross-core data
-  flows only through the IOC (`osal.ioc_*`). Flag direct cross-partition memory
+  flows only through the IOC (generated `C.iocb_*` / xioc calls). Flag direct cross-partition memory
   access — it breaks the memory-protection model.
 - **No AUTOSAR vocabulary** in the developer-facing surface: **Loom** (not RTE),
   **handler** (not runnable), **Function Block / FB** for the application unit
