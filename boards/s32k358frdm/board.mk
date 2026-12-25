@@ -91,6 +91,9 @@ BOARD_LD_SAT_THREADX  = $(BOARD_DIR)/threadx_cm7_2.ld
 # BOARD_XCORE_OWNER, with this board's release of CM7_2, the satellite image BOARD_XCORE_SAT
 BOARD_XCORE_OWNER     = $(BOARD_COMMON)/xcore_owner.c $(BOARD_DIR)/xcore_release.c
 BOARD_XCORE_SAT       = $(BOARD_COMMON)/xcore_sat.c
+# CM7_2 is a full core with interrupts of its own: its image may drive a CAN bus
+# (docs/multi-image.md "A bus on the second core"). CM7_0 clocks the controller and sets its pins.
+BOARD_SAT_CAN         = 1
 # the interrupt one core raises on the other (xcore_api.h). A two-core board without one leaves it
 # out, and the images get doorbell_none.c.
 BOARD_DOORBELL        = $(BOARD_DIR)/doorbell.c

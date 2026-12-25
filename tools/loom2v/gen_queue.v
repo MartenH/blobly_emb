@@ -32,7 +32,12 @@ const evq_bare_words = 1024
 // queue_words: what a queue takes of the arena — EVQ_WORDS of boards/common/evq.h, rounded up to 16
 // words so that no two queues share a cache line
 fn queue_words(si SigInfo) int {
-	ring := 4 + si.queue * (1 + (ecumodel.signal_struct_size(si.fields.map(it.typ)) + 3) / 4)
+	return ring_words(si.queue, ecumodel.signal_struct_size(si.fields.map(it.typ)))
+}
+
+// ring_words: the same for `depth` items of `size` bytes
+fn ring_words(depth int, size int) int {
+	ring := 4 + depth * (1 + (size + 3) / 4)
 	return (ring + 15) / 16 * 16
 }
 
@@ -85,9 +90,8 @@ fn queue_consts(m Model, image string) []string {
 		out << 'const ${queue_off_name(name)} = u32(${at})'
 	}
 	for q in m.xqueues {
-		si := m.sig_of[q.name] or { continue }
-		if image == '' || image in [ep_part(m.part, si.from), ep_part(m.part, si.to)] {
-			out << q.consts(si.queue)
+		if image in ['', q.sat] {
+			out << q.consts()
 		}
 	}
 	return out

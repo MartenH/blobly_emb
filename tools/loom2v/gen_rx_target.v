@@ -53,7 +53,14 @@ fn rx_target_sigs(m Model) map[string][]string {
 		if !si.external || !si.rx || (m.eth != '' && si.bus == m.eth) {
 			continue
 		}
-		if (m.fb_reads[sname] or { 0 }) == 0 && sname !in sources {
+		if m.view != '' && !m.bus_here(si.bus) {
+			continue // the owner receives it, and hands it down
+		}
+		// each core decodes what its own FBs read of a bus a satellite drives; of the owner's, the
+		// owner decodes for both
+		by_core := m.view != '' || si.bus in m.part.bus_part
+		reads := if by_core { m.fb_reads_owner[sname] or { 0 } } else { m.fb_reads[sname] or { 0 } }
+		if reads == 0 && sname !in sources {
 			continue
 		}
 		out[si.dbc_msg] << sname
@@ -83,17 +90,30 @@ fn rx_checked_msgs(m Model) []string {
 	return out
 }
 
+// rx_checked_frames: those frames, each with the bus it is judged on: the comm thread's
+// [telemetry].bus, or the bus another core drives (gen_satcomm.v).
+fn rx_checked_frames(m Model) []RxFrame {
+	mut out := []RxFrame{}
+	sigs := rx_target_sigs(m)
+	for msg in rx_checked_msgs(m) {
+		bus := (m.sig_of[sigs[msg][0]] or { SigInfo{} }).bus
+		out << RxFrame{msg, if bus in m.part.bus_part { bus } else { rx_target_bus(m) }}
+	}
+	return out
+}
+
 // rx_iocb_idx: each signal crossing threads through the byte IOC — the eth signals first, at the
 // indexes eth_iocb_idx gives them, then by name the CAN signals a word does not carry: a received one
 // an FB reads (rx_word), a sent one an FB of this core writes (tx_word). The one numbering the FB
-// glue, the comm and eth threads and boot share.
+// glue, the comm and eth threads and boot share. A satellite's image has no pool of words: there every
+// one is a byte cell, which holds a struct of one word as a word.
 fn rx_iocb_idx(m Model) map[string]int {
 	mut idx := eth_iocb_idx(m)
 	mut names := []string{}
 	for _, list in rx_target_sigs(m) {
 		for sname in list {
 			si := m.sig_of[sname] or { continue }
-			if rx_read_alone(m, sname) && !rx_word(si) && si.queue == 0
+			if rx_read_alone(m, sname) && (!rx_word(si) || m.view != '') && si.queue == 0
 				&& sname !in idx {
 				names << sname
 			}
@@ -103,7 +123,7 @@ fn rx_iocb_idx(m Model) map[string]int {
 	for _, list in tx_target_sigs(m) {
 		for sname in list {
 			si := m.sig_of[sname] or { continue }
-			if !si.remote && !tx_word(si) && sname !in idx {
+			if !si.remote && (!tx_word(si) || m.view != '') && sname !in idx {
 				names << sname
 			}
 		}
@@ -194,7 +214,8 @@ fn rx_target_bus(m Model) string {
 // rx_target_on: the comm thread has a receive path to keep state for — frames somebody uses, or a
 // reception gate because a diagnostic server can switch reception off (0x28).
 fn rx_target_on(m Model) bool {
-	return m.target.threadx && (rx_target_sigs(m).len > 0 || m.isotp_conns.len > 0)
+	return m.target.threadx
+		&& (rx_target_sigs(m).len > 0 || (m.isotp_conns.len > 0 && m.view == ''))
 }
 
 // rx_target_owner: the comm thread as an owner of the receive path — the fault memory g_fmem, the
@@ -205,8 +226,20 @@ fn rx_target_owner(m Model) RxOwner {
 	down := m.xdown_names.clone()
 	return RxOwner{
 		fmem: 'g_fmem'
-		rx_on: if m.isotp_conns.len > 0 { 'g_diag.server.rx_enabled()' } else { '' }
-		awake: if m.nm.on && rx_checked_msgs(m).len > 0 { 'g_nm.awake()' } else { '' }
+		rx_on: if m.isotp_conns.len == 0 {
+			''
+		} else if m.view != '' {
+			'rx_on' // from the gate word (gen_satcomm.v)
+		} else {
+			'g_diag.server.rx_enabled()'
+		}
+		awake: if !m.nm.on || rx_checked_msgs(m).len == 0 {
+			''
+		} else if m.view != '' {
+			'awake'
+		} else {
+			'g_nm.awake()'
+		}
 		faults: m.faults.any(it.signal != '')
 		publish: fn [m, idx, words, down] (si SigInfo, fld string) string {
 			if si.queue > 0 {
@@ -231,7 +264,7 @@ fn rx_target_owner(m Model) RxOwner {
 fn comm_state_fields(m Model) []string {
 	mut out := []string{}
 	if rx_target_on(m) {
-		out << rx_state_fields(m, rx_checked_msgs(m), rx_target_bus(m), rx_target_owner(m))
+		out << rx_state_fields(m, rx_checked_frames(m), rx_target_owner(m))
 		out << signal_fault_fields(m)
 	}
 	out << tx_target_fields(m)
@@ -269,7 +302,7 @@ fn comm_state_init(m Model) []string {
 	}
 	mut out := ['\tmut st := &g_comm_st']
 	if rx_target_on(m) {
-		out << rx_state_init(m, rx_checked_msgs(m), rx_target_bus(m), 'C.board_now_us()', '\t')
+		out << rx_state_init(m, rx_checked_frames(m), 'C.board_now_us()', '\t')
 		out << signal_fault_init(m, '\t')
 	}
 	out << tx_target_init(m)
@@ -285,10 +318,10 @@ fn rx_target_top(m Model) []string {
 	}
 	owner := rx_target_owner(m)
 	mut out := []string{}
-	if rx_checked_msgs(m).any(rx_monitored(m, it, rx_target_bus(m))) || owner.faults {
+	if rx_checked_frames(m).any(rx_monitored(m, it.msg, it.bus)) || owner.faults {
 		out << "\t\tnow := C.board_now_us() // the receive rule's clock for this pass"
 	}
-	out << rx_gate_lines(m, rx_checked_msgs(m), rx_target_bus(m), owner, '\t\t')
+	out << rx_gate_lines(m, rx_checked_frames(m), owner, '\t\t')
 	if owner.faults {
 		out << signal_fault_step_lines(m, owner, '\t\t')
 	}
@@ -308,6 +341,9 @@ fn rx_target_arms(m Model, bus string) []string {
 		if !si.external || !si.rx || si.bus != bus || si.dbc_msg in seen
 			|| (m.eth != '' && si.bus == m.eth) {
 			continue
+		}
+		if m.view == '' && bus in m.part.bus_part && si.dbc_msg !in used {
+			continue // it never crosses: the core that drives the bus counts it
 		}
 		seen << si.dbc_msg
 		arm := if list := used[si.dbc_msg] {
@@ -330,7 +366,7 @@ fn rx_target_resample(m Model, ind string) []string {
 	if !rx_target_on(m) {
 		return []string{}
 	}
-	return rx_gate_lines(m, rx_checked_msgs(m), rx_target_bus(m), rx_target_owner(m), ind)
+	return rx_gate_lines(m, rx_checked_frames(m), rx_target_owner(m), ind)
 }
 
 // rx_target_settle: after the drain, NM's tick and the cycle it moves — the gate's last sampling,
@@ -346,7 +382,7 @@ fn rx_target_settle(m Model) []string {
 	for msg in rx_checked_msgs(m) {
 		list_of[msg] = sigs[msg] or { []string{} }
 	}
-	out << rx_settle_lines(m, rx_checked_msgs(m), list_of, rx_target_bus(m), owner, '\t\t')
+	out << rx_settle_lines(m, rx_checked_frames(m), list_of, owner, '\t\t')
 	return out
 }
 
@@ -365,7 +401,7 @@ fn rx_target_boot(m Model) []string {
 
 // diag_tx_gate: the comm thread's application producers wait on 0x28's transmit gate too.
 fn diag_tx_gate(m Model) string {
-	if m.target.threadx && m.isotp_conns.len > 0 {
+	if m.target.threadx && m.isotp_conns.len > 0 && m.view == '' {
 		return 'g_diag.server.tx_enabled() && '
 	}
 	return ''
@@ -383,7 +419,7 @@ fn validate_rx_target(m Model) {
 		}
 		mut threads := []string{}
 		for fb, thr in m.part.fb_thread {
-			if m.part.external[m.part.thread_part[thr] or { '' }] or { false } {
+			if !m.part_here(m.part.thread_part[thr] or { '' }) {
 				continue // a satellite reader has its owner->satellite channel, not this cell
 			}
 			if sname in (m.fb_reads_by[fb] or { []string{} }) && thr !in threads

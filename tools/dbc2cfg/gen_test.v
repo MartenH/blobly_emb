@@ -3,6 +3,7 @@ module main
 import os
 import tools.sysmodel
 import tools.candb
+import tools.dbccodec
 
 // A DBC may spell its names however its owner likes; what dbc2cfg refuses is two of them emitting
 // one generated identifier.
@@ -20,7 +21,7 @@ BO_ 259 A: 8 ECU
 ') or {
 		panic(err)
 	}
-	errs := name_errors(db)
+	errs := dbccodec.name_errors(db)
 	assert errs.any(it == 'frame "AbsStatus" collides with "ABSStatus": both generate `abs_status`'), errs.str()
 	assert errs.any(it == 'frame signal "A.B_C" collides with "A_B.C": both generate `a_b_c`'), errs.str()
 	assert errs.len == 2, errs.str()

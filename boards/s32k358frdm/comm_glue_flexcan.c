@@ -65,13 +65,20 @@ void FlexCAN0_1_IRQHandler(void) { comm_rx_isr(IP_CAN_0); }
 void FlexCAN1_1_IRQHandler(void) { comm_rx_isr(IP_CAN_1); }
 void FlexCAN2_1_IRQHandler(void) { comm_rx_isr(IP_CAN_2); }
 
-/* Route the controller's line to CM7_0 (MSCM IRSPRC) and enable it at SysTick's priority (no
- * nesting). The FIFO's own enable is comm_can_rx_rearm's. */
+/* the core this image runs on, as MSCM IRSPRC names it */
+#ifdef BOARD_SATELLITE
+#define COMM_CAN_CORE MSCM_IRSPRC_M7_2_MASK
+#else
+#define COMM_CAN_CORE MSCM_IRSPRC_M7_0_MASK
+#endif
+
+/* Route the controller's line to this core, whose image drives it, and to no other (MSCM IRSPRC),
+ * and enable it at SysTick's priority (no nesting). The FIFO's own enable is comm_can_rx_rearm's. */
 void comm_can_rx_arm(int idx)
 {
     IRQn_Type irq;
     if (!comm_inst(idx, &irq)) return;
-    IP_MSCM->IRSPRC[irq] = MSCM_IRSPRC_M7_0_MASK;
+    IP_MSCM->IRSPRC[irq] = COMM_CAN_CORE;
     NVIC_SetPriority(irq, 4u); /* 4<<4 = 0x40 == SysTick */
     NVIC_EnableIRQ(irq);
     g_comm_can_armed |= 1u << idx;

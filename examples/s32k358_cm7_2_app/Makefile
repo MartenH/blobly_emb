@@ -26,7 +26,7 @@ include $(REPO)/tools/tools.mk
 # TRACE_SWITCHES: this core records its own thread and interrupt trace
 # (boards/common/trace_hooks.c, the owner's recorder with its ring in this image's bss).
 CFLAGS  = $(MCU_SAT) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
-          $(BOARD_DEFS_SAT) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES \
+          $(BOARD_DEFS_SAT) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES $(CAN_DEFS) \
           -I. -Igen -I$(REPO)/examples/$(OWNER)/gen $(BOARD_INCS) -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
 LDFLAGS = $(MCU_SAT) -T $(BOARD_LD_SAT_THREADX) -Lgen -nostartfiles -Wl,--gc-sections \
           --specs=nano.specs --specs=nosys.specs -Wl,-Map=$(BUILD)/app.map

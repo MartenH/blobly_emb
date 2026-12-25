@@ -347,9 +347,15 @@ mut:
 	cells   int // the one-word channels, laid first (xwin_layout)
 }
 
+// XDownAlso is what goes down beside the signals.
+@[params]
+struct XDownAlso {
+	gate bool // what silences a bus the satellite drives (gen_satcomm.v)
+}
+
 // xdown_derive decides which signals need a down channel and lays them out, or says why a
 // satellite reader cannot be served. `params` are the node's [[param]]s. `eth` the eth bus name ('' = none).
-fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, groups []RxGroup, params []ParamCfg, p PartMap, fbs []FbRW, eth string) !XDown {
+fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, groups []RxGroup, params []ParamCfg, p PartMap, fbs []FbRW, eth string, also XDownAlso) !XDown {
 	mut d := XDown{}
 	for sname in sig_names {
 		si := sig_of[sname] or { continue }
@@ -359,6 +365,9 @@ fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, groups []RxGroup,
 		sat := fbs.filter(sname in it.reads && (p.external[it.part] or { false }))
 		if sat.len == 0 {
 			continue
+		}
+		if si.rx && si.bus in p.bus_part {
+			continue // received on the core that reads it (gen_satcomm.v)
 		}
 		fp := ep_part(p, si.from)
 		if fp != '' && (p.external[fp] or { false }) {
@@ -454,6 +463,10 @@ fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, groups []RxGroup,
 		d.names << sname
 		d.lanes[sname] = sig_lanes(si)
 		d.persist[sname] = true
+	}
+	if also.gate {
+		d.names << sat_gate_name
+		d.lanes[sat_gate_name] = 1
 	}
 	w := xwin_layout(d.names, d.lanes)
 	d.off = w.off.clone()
@@ -566,6 +579,9 @@ fn xdown_pub_fns(m Model) []string {
 		if (m.xdown_param[sname] or { false }) || (m.xdown_persist[sname] or { false }) {
 			continue // param_pub, or the journal's restore, writes these
 		}
+		if sname == sat_gate_name {
+			continue // the comm thread's pass writes it (sat_gate_publish)
+		}
 		si := m.lane_sig(sname)
 		n := snake(sname)
 		g << ''
@@ -591,6 +607,9 @@ fn xdown_reader_decls(m Model, part string) []string {
 fn xdown_reads(m Model, part string) bool {
 	if fault_sat_fbs(m, part).len > 0 {
 		return true // a fault-owning FB reads its control
+	}
+	if sat_gate_on(m) && sat_buses(m, part).len > 0 {
+		return true // its comm thread reads the gate word
 	}
 	for c in m.part.by_part[part] or { []toml.Any{} } {
 		name := (c.as_map()['name'] or { toml.Any('') }).string()

@@ -48,11 +48,24 @@ fn rx_monitored(m Model, msg string, bname string) bool {
 	return has_deadline(m, msg, bname) || m.frames.e2e_here(msg, bname) || m.frames.secoc_here(msg, bname)
 }
 
-// rx_state_fields: the owner state of the received frames `msgs` on `bname` — a monitor per
-// monitored frame, SecOC's key and freshness, the reception gate.
-fn rx_state_fields(m Model, msgs []string, bname string, owner RxOwner) []string {
+// RxFrame is one received frame of an owner: its DBC message and the bus it arrives on. An owner
+// has one reception gate for all its frames, whichever of its buses each comes in on.
+struct RxFrame {
+	msg string
+	bus string
+}
+
+// frames_on: the frames `msgs`, all received on `bus`.
+fn frames_on(msgs []string, bus string) []RxFrame {
+	return msgs.map(RxFrame{it, bus})
+}
+
+// rx_state_fields: the owner state of its received frames — a monitor per monitored frame, SecOC's
+// key and freshness, the reception gate.
+fn rx_state_fields(m Model, frames []RxFrame, owner RxOwner) []string {
 	mut out := []string{}
-	for msg in msgs {
+	for fr in frames {
+		msg, bname := fr.msg, fr.bus
 		if rx_monitored(m, msg, bname) {
 			out << '\trxm_${msg} com.RxMonitor // its deadlines, E2E receive state and silences (comm/com)'
 		}
@@ -62,7 +75,7 @@ fn rx_state_fields(m Model, msgs []string, bname string, owner RxOwner) []string
 		}
 	}
 	for g in m.rx_groups {
-		if g.msg in msgs && g.bus == bname && rx_group_held(m, g) {
+		if RxFrame{g.msg, g.bus} in frames && rx_group_held(m, g) {
 			out << '\trxf_${snake(g.name)} ${g.name} // frame ${g.msg} as last handed on'
 		}
 	}
@@ -113,9 +126,10 @@ fn signal_fault_init(m Model, ind string) []string {
 
 // rx_state_init: the monitors' deadlines, armed from the owner's start (a sender absent since
 // boot still reaches `timeout`, docs/diagnostics.md §6), and SecOC's keys.
-fn rx_state_init(m Model, msgs []string, bname string, now string, ind string) []string {
+fn rx_state_init(m Model, frames []RxFrame, now string, ind string) []string {
 	mut out := []string{}
-	for msg in msgs {
+	for fr in frames {
+		msg, bname := fr.msg, fr.bus
 		if rx_monitored(m, msg, bname) {
 			if (m.frames.rx_timeout_us[msg] or { 0 }) > 0 {
 				out << '${ind}st.rxm_${msg}.com.timeout_us = ${m.frames.rx_timeout_us[msg]}'
@@ -139,7 +153,7 @@ fn rx_state_init(m Model, msgs []string, bname string, now string, ind string) [
 // is latched (com.RxGate), each E2E frame's next gap is marked commanded, and a watched signal's
 // status goes stale — reset HERE, never after the drain, so a publication after the re-enable is
 // not overwritten.
-fn rx_gate_lines(m Model, msgs []string, bname string, owner RxOwner, ind string) []string {
+fn rx_gate_lines(m Model, frames []RxFrame, owner RxOwner, ind string) []string {
 	if !owner.gated() {
 		return []string{}
 	}
@@ -147,9 +161,9 @@ fn rx_gate_lines(m Model, msgs []string, bname string, owner RxOwner, ind string
 	awake := if owner.awake != '' { owner.awake } else { 'true' }
 	call := 'st.rxg.sample(${rx_on}, ${awake})'
 	mut quiet := []string{}
-	for msg in msgs {
-		if m.frames.e2e_here(msg, bname) {
-			quiet << '${ind}\tst.rxm_${msg}.silenced()'
+	for fr in frames {
+		if m.frames.e2e_here(fr.msg, fr.bus) {
+			quiet << '${ind}\tst.rxm_${fr.msg}.silenced()'
 		}
 	}
 	if owner.faults {
@@ -308,26 +322,27 @@ fn rx_publish_block(m Model, msg string, bname string, list []string, p string, 
 	return out
 }
 
-// rx_settle_lines: the pass's end for the frames `msgs` — the gate re-sampled after the pass's
+// rx_settle_lines: the pass's end for the owner's `frames` — the gate re-sampled after the pass's
 // requests were served (a 0x28 answered now suspends the deadlines before any can fire), every
 // deadline restarted when reception has come back, and each deadline polled: one silence, one
 // `timeout`, whichever of the COM deadline (REQ-COM-005) and E2E's own (REQ-E2E-002) saw it.
-fn rx_settle_lines(m Model, msgs []string, list_of map[string][]string, bname string, owner RxOwner, ind string) []string {
+fn rx_settle_lines(m Model, frames []RxFrame, list_of map[string][]string, owner RxOwner, ind string) []string {
 	mut out := []string{}
 	if owner.gated() {
-		out << rx_gate_lines(m, msgs, bname, owner, ind)
-		mon := msgs.filter(rx_monitored(m, it, bname))
+		out << rx_gate_lines(m, frames, owner, ind)
+		mon := frames.filter(rx_monitored(m, it.msg, it.bus))
 		if mon.len > 0 {
 			out << '${ind}if st.rxg.settle() { // reception is back: every deadline runs from now'
-			for msg in mon {
-				out << '${ind}\tst.rxm_${msg}.restart(now)'
+			for fr in mon {
+				out << '${ind}\tst.rxm_${fr.msg}.restart(now)'
 			}
 			out << '${ind}}'
 		} else {
 			out << '${ind}st.rxg.settle()'
 		}
 	}
-	for msg in msgs {
+	for fr in frames {
+		msg, bname := fr.msg, fr.bus
 		if !has_deadline(m, msg, bname) {
 			continue
 		}
