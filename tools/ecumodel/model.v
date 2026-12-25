@@ -204,6 +204,7 @@ pub fn validate(doc toml.Doc) []string {
 
 	// [bulk] — bulk transport pools (docs/bulk-transport.md). Must stay BEFORE [trace].
 	errs << validate_bulk(doc, part_names, thread_part, part_core)
+	errs << validate_pool_events(doc)
 
 	// [isotp] / [uds] — the diagnostic layout. Must stay BEFORE [trace].
 	errs << validate_diag_layout(doc)
@@ -591,8 +592,8 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 		if eth == '' || str_of(fm, 'bus') != eth {
 			// on a CAN bus the eth-frame keys are silently ignored by loom2v
 			// (identity/layout come from the DBC) — reject them loud instead
-			if 'id' in fm || 'signals' in fm || 'peer' in fm || 'group' in fm {
-				errs << 'frame "${str_of(fm, 'name')}" is not on an eth bus but declares eth-frame keys (`id`/`signals`/`peer`/`group`) — CAN identity and layout come from the DBC, and a CAN bus has no peer'
+			if 'id' in fm || 'signals' in fm || 'peer' in fm || 'group' in fm || 'pool' in fm {
+				errs << 'frame "${str_of(fm, 'name')}" is not on an eth bus but declares eth-frame keys (`id`/`signals`/`peer`/`group`/`pool`) — CAN identity and layout come from the DBC, and a CAN bus has no peer'
 			}
 			continue
 		}
@@ -635,9 +636,16 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 				errs << 'eth frame "${fname}" group "${group}" ${why}'
 			}
 		}
+		if 'pool' in fm {
+			errs << pool_event_rules(doc, fm)
+			if 'group' in fm && pool_event_end(doc, str_of(fm, 'pool')) == 'producer' {
+				rx_groups[group] = fname
+			}
+			continue
+		}
 		sigs := arr_of(fm, 'signals')
 		if sigs.len == 0 {
-			errs << 'eth frame "${fname}" needs a non-empty `signals` list — membership and the derived layout come from it (docs/someip.md; module frames bind through their module block instead)'
+			errs << 'eth frame "${fname}" needs a non-empty `signals` list, or a `pool` — membership and the derived layout come from it (docs/someip.md; module frames bind through their module block instead)'
 			continue
 		}
 		mut ntx := 0
@@ -1474,6 +1482,7 @@ pub fn validate_bulk(doc toml.Doc, part_names map[string]bool, thread_part map[s
 	}
 
 	services := service_threads(doc)
+	eth := eth_bus_of(doc) // may hold an end (pool_event.v)
 	for b in toml_arr(doc, 'bulk') {
 		bm := b.as_map()
 		bname := str_of(bm, 'name')
@@ -1490,14 +1499,14 @@ pub fn validate_bulk(doc toml.Doc, part_names map[string]bool, thread_part map[s
 		prod := str_of(bm, 'producer')
 		if 'producer' !in bm {
 			errs << 'bulk pool "${bname}" is missing `producer`'
-		} else if prod !in thread_part && prod !in part_names {
+		} else if prod !in thread_part && prod !in part_names && (eth == '' || prod != eth) {
 			errs << 'bulk pool "${bname}" producer "${prod}" is not a declared partition or thread'
 		}
 
 		cons := str_of(bm, 'consumer')
 		if 'consumer' !in bm {
 			errs << 'bulk pool "${bname}" is missing `consumer`'
-		} else if cons !in thread_part && cons !in part_names {
+		} else if cons !in thread_part && cons !in part_names && (eth == '' || cons != eth) {
 			errs << 'bulk pool "${bname}" consumer "${cons}" is not a declared partition or thread'
 		}
 

@@ -44,7 +44,7 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         Profiles 1 and 5 — P05 on CAN frames only, chosen per frame by `[[frame]].e2e.profile` or the DBC's
         `E2EProfile`; `tools/loom2v` FrameCfg.e2e_call the ONE spelling of a CAN frame's protect/check call; the SOME/IP trailer is P01 only and spelled in gen_event.v), someip (the header, `check_event`, and
         `Walk`: the several messages one datagram may carry, taken by the host bridge and the ThreadX eth thread
-        through the same generated lines, tools/loom2v/gen_event.v — the ONE emitter of an event's packing, sending and receiving, for the PC and the boards; an event carries up to `max_event`, 1,400 bytes, its signals arrays too (`"[50]f32"`), 64 with E2E; an event goes to one peer or, with
+        through the same generated lines, tools/loom2v/gen_event.v — the ONE emitter of an event's packing, sending and receiving, for the PC and the boards; an event carries up to `max_event`, 1,400 bytes, its signals arrays too (`"[50]f32"`), 64 with E2E, or in place of signals the blocks of a `[[bulk]]` pool with the eth bus at one end and a service at the other (`pool = "<name>"`, gen_pool_event.v, tools/ecumodel/pool_event.v); an event goes to one peer or, with
         `[[frame]] group`, to a multicast group its receivers join, system_full's PowerStatusEvent; against vsomeip by hand,
         `make deps-vsomeip` then `make -C examples/host_someip interop`, docs/someip.md "Interop"), secoc (AES-CMAC), isotp (15765-2: a link holds no buffer — its owner binds them, sized by the node's `[isotp] max_message`, 8..4095, default 520; it transmits at the node's `[isotp] tx_dl` — 8, or a CAN-FD length up to 64 on an fd bus — and receives any frame length; N_Bs / N_Cr / N_Ar; ids by normal addressing, 11-bit or 29-bit with `ext`, or normal fixed addressing — `sa` / `ta`, `addressing.v` `fixed_id` — read by ONE reader, `tools/ecumodel` `diag_ids`, for `[isotp]` and a system node's `diag` alike — a dissolved node's `[isotp]` that states no physical ids takes its `diag`, which sysgen lowers into it (a `functional_id`, and an `ext` agreeing with the allocation, may be stated beside a normal-addressing one), and one that states them must equal it (REQ-TOPO-014); a `diag` with one of `req` / `rsp` is refused; the format is part of the id everywhere; run on silicon once (zone_a, `isotp-29bit-silicon`); no extended or mixed addressing, no hardware acceptance filters; docs/can-tp.md), uds (14229 — it
         serves 0x31 `[[routine]]`s, each run by an FB through two cells, and answers responsePending
@@ -207,8 +207,7 @@ describes itself (`$(CC) -v`, the `cc1` it resolves, `$(AR) --version`, each run
 wrapper or a `VAR=val` prefix is no special case), in `<target>.sig`, rewritten only when it differs and
 compared as written, never `strip`ped (whitespace inside a quoted define is part of the program, #395;
 `tool_holds` allows only the trailing newline GNU make 4.3's `$(file <)` sometimes keeps) — so `DEBUG=1`, a `board.mk` edit
-to `CAN_DEFS` or `SYSTEM_CLOCK`, or a link address remakes the image (h755_threadx's old
-`LINKSTAMP` is gone), and `c_build` refuses a command its signature does not record. `tools.mk`
+to `CAN_DEFS` or `SYSTEM_CLOCK`, or a link address remakes the image, and `c_build` refuses a command its signature does not record. `tools.mk`
 turns on `.SECONDEXPANSION` for the `$$`: the signature is taken once the whole Makefile is read,
 `CFLAGS +=` lines after an include included. The ThreadX/NetX/LVGL archive objects get the same
 two records per object: `$(call c_object,$(TX_CMD))` compiles with `-MMD -MP`, the archive's
@@ -315,15 +314,15 @@ committed trace example's manifest, ident row and runner to the same value.
 **Also gated now:** the cross builds, the STM32H7 boards' and the S32K358's — **every image, ThreadX
 and NetX Duo included** — in their own CI job (still named `cross • bare-metal STM32H7 images`,
 since branch protection requires that name): apt's `gcc-arm-none-eabi` plus `make deps` (its
-sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 19 images in
-a few minutes (15 STM32H7, 4 S32K358) — 15 applications and the bootloaders of the four `[boot]`
-nodes (the loop visits 17 directories: `system_full/` and `system_io/` build their nodes). Every
+sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 15 images in
+a few minutes (11 STM32H7, 4 S32K358) — 11 applications and the bootloaders of the four `[boot]`
+nodes (the loop visits 12 directories: `system_full/` builds its nodes). Every
 image also goes through `scripts/check_exclusives.sh --board <its BOARD>`: a board's `board.mk` states
 `MCU_EXCLUSIVES` (`boards/common/mcu_features.h`), 1 on the STM32H7s, whose `ioc_swap` and
 `blob_cas_u32` use LDREX/STREX, 0 on the S32K358, which masks interrupts instead and whose images may
 hold no LDREX/STREX/CLREX (nor may an example that names no board); and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
 Two passes, generate-then-build: a
-satellite image like `h755_m4_app` has no `gen` target because its OWNER's generation writes the
+satellite image like `domain_m4` has no `gen` target because its OWNER's generation writes the
 `xcore_gen.h` it includes, so a from-clean build in directory order reaches it first and fails. Each one ends in
 **`scripts/lint_vinit.sh`**, which the example Makefiles invoke and which can only run on the
 freestanding path: V compiles a `__global`'s field defaults into `_vinit()`, a bare-metal image
@@ -335,13 +334,14 @@ how `board_now_us()` made every target's `now` go negative 35.8 minutes after bo
 `-include board.h` in each `boards/*/board.mk`). No image is compiled with `-w`: V3 declares every
 `fn C.` function itself unless the declaring module has a C `#include` (it then trusts the header),
 so a generated `gen` module carries none — bulk.h is `comm/bulk`'s.
-The job then links three shapes no committed image has (`scripts/glue_link_check.sh`, in a scratch
-copy): a **multi-thread gateway** (sysnode plus a second app thread), and h755_threadx with its
-satellite, each with **signals between two of its threads** (`tools/loom2v/gen_xthread.v`: a byte-IOC
+The job then links two shapes no committed image has (`scripts/glue_link_check.sh`, in a scratch
+copy): a **multi-thread gateway** (sysnode plus a second app thread, and a queue between the two), and
+**domain with its satellite**, their complete ecu.toml (`gen-domain.toml`) extended with **signals between
+two threads** of each core (`tools/loom2v/gen_xthread.v`: a byte-IOC
 cell a signal of up to 4 bytes, one a reader thread for a wider one; one writer thread; a satellite's
-image then writes its own `gen/ioc_cells.h`, so its Makefile puts `-Igen` before its owner's gen), then
-the owner again with **event queues**, one fed by CAN and one between threads, then both images with **queues between the cores**, then the owner with a service and with services that
-hold pool ends, one in the shared window. Every
+image then writes its own `gen/ioc_cells.h`, so its Makefile puts `-Igen` before its owner's gen),
+**event queues**, one fed by CAN and one between threads, **queues between the cores**, a second service
+with a pool to the first, and a pool between the cores that platform code drains on the comm thread. Every
 ThreadX image links ONE generic glue, `boards/common/comm_glue.c`, and its board's CAN Rx glue,
 which the board names (`BOARD_CAN_GLUE` in board.mk: `boards/common/comm_glue_fdcan.c` on the
 STM32H7 boards, `boards/s32k358frdm/comm_glue_flexcan.c`), both through `gen/loom_build.mk`'s
@@ -413,7 +413,7 @@ Source builds broke before (2026-09-08,
 master's own `unknown module builder`) because `make` cloned vc's default branch; with the
 bootstrap pinned and `make local=1` nothing moves under it. Bump both pins together, here and in
 blobly_net, and re-run the
-full local gate on the new compiler — the host suite AND the 19 cross images. Run the host suite with
+full local gate on the new compiler — the host suite AND the 15 cross images. Run the host suite with
 `make unit`: V3's test runner allows one parallel job per 8 GB, three on a 32 GB machine, while a
 compile here peaks near 1 GB, so `make unit` sets `VJOBS` to the core count (CI sets 4). Your local V does
 **not** have to match the pin, but it usually explains a local/CI disagreement — `make v-pin`

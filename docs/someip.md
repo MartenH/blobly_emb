@@ -400,6 +400,57 @@ prints it for each event over 64 bytes. An event sent on change compares its who
 pass, so one that always differs is better `cyclic`. `examples/host_someip` sends 1,400 bytes there
 and back on a PC. The board images are built, not run: no board has carried an event over 64 bytes.
 
+## Blocks from a pool
+
+A signal is copied whole through its cells, which costs several times its size
+([docs/service-threads.md](service-threads.md)). For large data made or used by a
+[service](service-threads.md), an event can carry the buffers of a pool instead: the service holds one
+end, and the eth bus is named at the other.
+
+```toml
+[[bulk]]
+name     = "scope"
+producer = "scope_thread"   # the service that fills the blocks
+consumer = "eth0"           # each published block is sent as one event
+bufsz    = 1408
+nbuf     = 4
+
+[[frame]]
+name = "ScopeBlock"
+bus  = "eth0"
+id   = 0x8006
+pool = "scope"              # in place of `signals`
+```
+
+With `producer = "eth0"` the pool is filled from the network: each event of that id is a block for the
+service that consumes it. In the service nothing differs from a pool between two services: `loan`,
+`write`, `publish` on one side, `take`, `read`, `release` on the other. `examples/host_someip` has both
+directions in one service.
+
+- **The payload is the block's bytes**, as long as the block is, from 0 to 1,400. The build knows no
+  layout for it: the service gives it one, and a check (`e2e` is refused here) where it needs one. A
+  buffer is a multiple of 32 bytes, so one that holds the largest event is 1,408; `publish` refuses more
+  than 1,400 of it, and `size()` says so.
+- **Sending** keeps the order and skips none: up to 4 blocks of a pool go out per pass of the Ethernet
+  thread, a pass being about a millisecond. A block that the network stack refuses (the link is down) is kept
+  and tried again, so with the cable out the pool fills, `loan` answers false, and the service decides
+  what to leave out. When the link is back, the waiting blocks go first. The service is run again when a
+  buffer comes back. A block the stack has accepted can still be lost, and nothing tells the service:
+  on the way, as with any UDP, but also in the second it takes a board to notice a pulled cable, and
+  before the peer has answered the first address request (ARP). Put a counter in the block where the
+  receiver must notice.
+- **Receiving** never waits: an event that finds no free buffer, or is longer than a block may be, is
+  refused whole and counted with the other drops (`g_eth_rx_drops`). Size `nbuf` for the blocks that
+  arrive before the service has run. The source filter and the group rules are as for any event.
+- **RAM** is the pool's: `nbuf` x (`bufsz` + 12) bytes and a 96-byte header, whatever the number of threads. The
+  build prints it. The code for one pool in each direction was 3 KB of flash on the H723, with
+  a service that uses them.
+- **Where**: a service and the Ethernet thread of one image. The end that fills a pool sets it up, and a
+  pool is carried by exactly one event.
+- **Not yet**: a node of a system (`system.toml`) declares its events there, which has no `pool`, so
+  this is for a node configured by its own `ecu.toml`. Run on a PC only, over loopback; the board code
+  is built and its generated functions are compared with the PC's, but no board has run it.
+
 ## Open questions (for when the phase starts)
 
 - **E2E on an event wider than 64 bytes.** Profile 1's 8-bit checksum is not meant for

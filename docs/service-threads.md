@@ -44,7 +44,8 @@ nbuf     = 4
 ```
 
 A `[[bulk]]` end that names a service's thread belongs to that service. One that names a partition is
-platform code's, as both of `examples/h755_threadx` are.
+platform code's, as the CM4 end of [domain](../examples/system_full/nodes/domain/ecu.toml)'s `model`
+pool is.
 
 `wait_ms` is the longest it waits for data, 1..60000. `stack` is the ThreadX stack in bytes (4096
 unless stated), to which generation adds what unusually large ports take; the host ignores it.
@@ -126,8 +127,8 @@ halfway through something keeps that in its state, not in its place in the code.
 
 | end | calls |
 |---|---|
-| producer, `bulk.Tx` | `loan`, `size`, `write(off, src, n)`, `publish(len)`, `refused` |
-| consumer, `bulk.Rx` | `take`, `len`, `read(off, dst, n)`, `release` |
+| producer, `bulk.Tx` | `loan`, `size`, `write(off, src, n)`, `publish(len)`, `refused`, `rejected` |
+| consumer, `bulk.Rx` | `take`, `len`, `read(off, dst, n)`, `release`, `rejected` |
 
 **Which side may write** is settled by the type: the consumer's end has no call that writes the
 payload, and the producer's has none that takes or releases. Three rules make misuse harmless:
@@ -198,6 +199,7 @@ ThreadX. A service's thread does not count as one, so a service fits beside them
 |---|---|---|
 | same image, same partition | the platform's arena in that image | a service or platform code, at either end |
 | same image, two partitions | the same | a service at both ends |
+| same image, a service and the network | the same | a service, and the Ethernet thread as `eth0`: each block is one SOME/IP event ([someip.md](someip.md) "Blocks from a pool") |
 | two cores, ThreadX | the board's shared window | the owner's image: a service or platform code; the satellite's: platform code |
 | two cores, host simulation | the platform's arena: the partitions are threads of one process | a service at both ends |
 
@@ -210,6 +212,14 @@ generator; so is a bare-metal one past 8 KB.
 The shared window keeps its bytes across a reset, so the owner marks its pools unusable before it
 releases the other core; a pool is used once its producer has set it up in this boot.
 
+**A pool is checked as it is read.** The other core can write anything into the shared window, so what
+comes out of it is checked before it is used: a buffer number that is not one of the pool's, or a
+length above a buffer's size, is passed over and counted (`rejected`, at either end), and each side
+works with the pool's size from its own build, never the one in the window. A core that has gone wrong
+can give the other wrong content, but cannot make it read or write outside the pool
+(`boards/common/bulk.h`, REQ-BULK-004). A wrong number that is still one of the pool's is not found:
+content that matters needs a check of its own.
+
 If one core of a running pair resets, its pools are not recovered; the system shuts down, as decided
 for bulk already.
 
@@ -220,5 +230,6 @@ service, and stack use. `domain`'s bench script checks all three, and that a poo
 works again after a reset (`BLOB_H755_SERIAL=<serial> ./bench_test.sh --flash` in
 `examples/system_full/nodes/domain`). No board image has a pool between two services of one core yet.
 
-Not part of this: sockets for applications, and pools that reach another ECU. Both would become
+Not part of this: sockets for applications, and a pool between a service on the second core and the
+network (no board here has both). Both would become
 further kinds of end on the same service.

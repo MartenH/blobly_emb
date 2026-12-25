@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 413 | 286 | 38 | 89 | 0 |
+| 415 | 288 | 38 | 89 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -38,6 +38,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BULK-001 | QM | test | verified | bulk_test.v (pass) |
 | REQ-BULK-002 | QM | test | verified | bulk_test.v (pass) |
 | REQ-BULK-003 | QM | test | verified | bulk-ring-silicon (approved), bulk_test.v (pass) |
+| REQ-BULK-004 | QM | test | verified | bulk_test.v (pass), ends_test.v (pass) |
 | REQ-CAN-DRV-001 | QM | test | covered | h735-fdcan-hardware (approved), h755-dualcore-heartbeat (approved), h755-fdcan-hardware (approved), route.lua (pending) |
 | REQ-CAN-DRV-002 | QM | test | covered | h735-fdcan-hardware (approved), h755-fdcan-hardware (approved), route.lua (pending) |
 | REQ-CAN-DRV-003 | QM | test | verified | h735-fdcan-hardware (approved), h755-fdcan-hardware (approved) |
@@ -285,6 +286,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NET-018 | QM | test | uncovered | — |
 | REQ-NET-022 | QM | test | verified | eth_frame_peer_test.v (pass), eth_rx_test.v (pass), eth_rx_test.v (pass), eth_test.v (pass), someip_test.v (pass) |
 | REQ-NET-023 | QM | test | verified | e2e_test.v (pass), model_test.v (pass), someip_test.v (pass) |
+| REQ-NET-024 | QM | test | verified | e2e_test.v (pass), pool_event_test.v (pass), pool_event_test.v (pass) |
 | REQ-NET-019 | QM | test | verified | diagroute_test.v (pass), doip_target_test.v (pass), doipnet_test.v (pass), route_test.v (pass), someip_test.v (pass), sysnode-doip-routing-hardware (approved) |
 | REQ-NET-020 | QM | test | verified | diag_test.v (pass), diagroute_test.v (pass), doip_mb_test.v (pass), doip_target_test.v (pass), sysnode-doip-routing-hardware (approved) |
 | REQ-NET-021 | QM | test | verified | addressing_test.v (pass), diag_format_test.v (pass), diagroute_test.v (pass), diagroute_test.v (pass), doip_target_test.v (pass), doip_target_test.v (pass), fb_move_test.v (pass), someip_test.v (pass) |
@@ -456,6 +458,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BULK-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-BULK-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-BULK-003 | | | | | | | | | | | | | | | | ✓ | | | | ✓ | | | | | | | | | |
+| REQ-BULK-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-CAN-DRV-001 | | | | | | | | | ✓ | | | | ✓ | | | ✓ | | | · | | | | | | | | | | |
 | REQ-CAN-DRV-002 | | | | | | | | | ✓ | | | | ✓ | | | | | | · | | | | | | | | | | |
 | REQ-CAN-DRV-003 | | | | | | | | | ✓ | | | | ✓ | | | | | | | | | | | | | | | | |
@@ -703,6 +706,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NET-018 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-022 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-023 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-NET-024 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-019 | | | | | | ✓ | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-020 | | | | | | ✓ | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-021 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |

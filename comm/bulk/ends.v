@@ -16,7 +16,9 @@ mut:
 	p       &C.bulk_t = unsafe { nil }
 	buf     &u8       = unsafe { nil } // the loaned buffer; nil when none is held
 	idx     int
+	nbuf    u32 // the pool as this image was built for it, never as the shared memory says
 	bufsz   u32
+	most    u32 // the most bytes of one block: bufsz, or less (limit)
 	wake    fn (int) = unsafe { nil } // wakes the service at the other end, `peer`; nil when that end is the platform's
 	peer    int
 	starved bool // the last loan was refused: a buffer coming back is news
@@ -29,6 +31,8 @@ mut:
 	buf   &u8       = unsafe { nil } // the taken buffer; nil when none is held
 	idx   int
 	n     u32 // its bytes
+	nbuf  u32 // the pool as this image was built for it, never as the shared memory says
+	bufsz u32
 	wake  fn (int) = unsafe { nil }
 	peer  int
 	seen  u32  // what had been published when this run began
@@ -44,25 +48,25 @@ pub fn (mut t Tx) loan() bool {
 	if t.p == unsafe { nil } {
 		return false
 	}
-	i := C.bulk_loan(t.p)
+	i := C.bulk_loan(t.p, t.nbuf)
 	t.starved = i < 0
 	if i < 0 {
 		return false
 	}
 	t.idx = i
-	t.buf = C.bulk_buf(t.p, u32(i))
+	t.buf = C.bulk_buf(t.p, t.nbuf, t.bufsz, u32(i))
 	return true
 }
 
-// size is what one buffer holds, bytes.
+// size is the most one block holds, bytes.
 pub fn (t &Tx) size() u32 {
-	return t.bufsz
+	return t.most
 }
 
 // write copies n bytes into the loaned buffer at `off`. False, with nothing written, when none is
 // held or they do not fit.
 pub fn (mut t Tx) write(off u32, src &u8, n u32) bool {
-	if t.buf == unsafe { nil } || off > t.bufsz || n > t.bufsz - off {
+	if t.buf == unsafe { nil } || off > t.most || n > t.most - off {
 		return false
 	}
 	unsafe { vmemcpy(t.buf + off, src, int(n)) }
@@ -72,11 +76,11 @@ pub fn (mut t Tx) write(off u32, src &u8, n u32) bool {
 // publish gives the loaned buffer to the consumer, its first `len` bytes being the payload. False,
 // and the buffer kept, when none is held or it is not that large.
 pub fn (mut t Tx) publish(len u32) bool {
-	if t.buf == unsafe { nil } || len > t.bufsz {
+	if t.buf == unsafe { nil } || len > t.most {
 		return false
 	}
 	t.buf = unsafe { nil }
-	C.bulk_publish(t.p, u32(t.idx), len)
+	C.bulk_publish(t.p, t.nbuf, u32(t.idx), len)
 	if t.wake != unsafe { nil } {
 		t.wake(t.peer)
 	}
@@ -88,23 +92,33 @@ pub fn (t &Tx) refused() u32 {
 	return if t.p == unsafe { nil } { u32(0) } else { overflows(t.p) }
 }
 
+// rejected is how many entries of the pool named no buffer, or more bytes than one holds, and were
+// passed over, since start. Any means that something has written what it should not have.
+pub fn (t &Tx) rejected() u32 {
+	return if t.p == unsafe { nil } { u32(0) } else { rejected(t.p) }
+}
+
 // take gives this end the oldest published buffer, or keeps the one it has. False when none waits.
 pub fn (mut r Rx) take() bool {
 	if r.buf != unsafe { nil } {
 		return true
 	}
 	// a pool shared with another core is set up by its producer, which may start later
-	if r.p == unsafe { nil } || !valid(r.p) {
+	if r.p == unsafe { nil } || !valid(r.p, r.nbuf, r.bufsz) {
 		return false
 	}
 	mut n := u32(0)
-	i := C.bulk_take(r.p, &n)
+	was := released(r.p)
+	i := C.bulk_take(r.p, r.nbuf, r.bufsz, &n)
+	if released(r.p) != was && r.wake != unsafe { nil } {
+		r.wake(r.peer) // a buffer refused for its length went back: the producer may wait for one
+	}
 	if i < 0 {
 		return false
 	}
 	r.idx = i
 	r.n = n
-	r.buf = C.bulk_buf(r.p, u32(i))
+	r.buf = C.bulk_buf(r.p, r.nbuf, r.bufsz, u32(i))
 	r.moved = true
 	return true
 }
@@ -124,6 +138,14 @@ pub fn (r &Rx) read(off u32, dst &u8, n u32) bool {
 	return true
 }
 
+// rejected is Tx.rejected, asked from this end; 0 until the producer has set the pool up.
+pub fn (r &Rx) rejected() u32 {
+	if r.p == unsafe { nil } || !valid(r.p, r.nbuf, r.bufsz) {
+		return 0
+	}
+	return rejected(r.p)
+}
+
 // release gives the taken buffer back to the producer. False when none is held.
 pub fn (mut r Rx) release() bool {
 	if r.buf == unsafe { nil } {
@@ -131,7 +153,7 @@ pub fn (mut r Rx) release() bool {
 	}
 	r.buf = unsafe { nil }
 	r.moved = true // also one held since an earlier run: the next can be taken now
-	C.bulk_release(r.p, u32(r.idx))
+	C.bulk_release(r.p, r.nbuf, u32(r.idx))
 	if r.wake != unsafe { nil } {
 		r.wake(r.peer)
 	}
@@ -142,20 +164,32 @@ pub fn (mut r Rx) release() bool {
 
 // attach binds the end to its pool; `wake(peer)` runs the service at the other end. An end is bound
 // once: a second call does nothing.
-pub fn (mut t Tx) attach(p &C.bulk_t, bufsz u32, wake fn (int), peer int) {
+pub fn (mut t Tx) attach(p &C.bulk_t, nbuf u32, bufsz u32, wake fn (int), peer int) {
 	if t.p == unsafe { nil } {
 		t.p = unsafe { p }
+		t.nbuf = nbuf
 		t.bufsz = bufsz
+		t.most = bufsz
 		t.wake = wake
 		t.peer = peer
 	}
 }
 
-pub fn (mut r Rx) attach(p &C.bulk_t, wake fn (int), peer int) {
+pub fn (mut r Rx) attach(p &C.bulk_t, nbuf u32, bufsz u32, wake fn (int), peer int) {
 	if r.p == unsafe { nil } {
 		r.p = unsafe { p }
+		r.nbuf = nbuf
+		r.bufsz = bufsz
 		r.wake = wake
 		r.peer = peer
+	}
+}
+
+// limit holds this end to blocks of at most `n` bytes, where what carries them on takes less than a
+// buffer holds (a SOME/IP event). Never more than a buffer.
+pub fn (mut t Tx) limit(n u32) {
+	if n < t.bufsz {
+		t.most = n
 	}
 }
 
@@ -166,20 +200,20 @@ pub fn (mut t Tx) begin() {
 
 pub fn (mut r Rx) begin() {
 	r.moved = false
-	r.seen = if r.p == unsafe { nil } || !valid(r.p) { u32(0) } else { published(r.p) }
+	r.seen = if r.p == unsafe { nil } || !valid(r.p, r.nbuf, r.bufsz) { u32(0) } else { published(r.p) }
 }
 
 // pending: is there a reason to run the service again at once? A producer that was refused, once a
 // buffer is free.
 pub fn (t &Tx) pending() bool {
-	return t.starved && free(t.p) > 0
+	return t.starved && free(t.p, t.nbuf) > 0
 }
 
 // A consumer, while buffers wait and the last run took one, gave one back, or another came during it. One that
 // leaves a buffer waiting on purpose, because what it makes has nowhere to go yet, is not run again
 // for that same buffer.
 pub fn (r &Rx) pending() bool {
-	if r.p == unsafe { nil } || !valid(r.p) || ready(r.p) == 0 {
+	if r.p == unsafe { nil } || !valid(r.p, r.nbuf, r.bufsz) || ready(r.p, r.nbuf) == 0 {
 		return false
 	}
 	return r.moved || published(r.p) != r.seen

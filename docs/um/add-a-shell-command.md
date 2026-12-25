@@ -10,7 +10,7 @@ example-specific commands are one config entry + one C function.
 
 ```toml
 [shell]
-commands = ["m4sig", "iocx"]   # each name X -> C `shell_X(out, cap)` in the glue
+commands = ["bulkperf"]        # each name X -> C `shell_X(out, cap)` in the glue
 bus = "can0"
 in  = 0x7F0                    # command line (raw frame, <= 8 chars)
 out = 0x7F1                    # response (ISO-TP block)
@@ -19,18 +19,20 @@ fc  = 0x7F2                    # host flow control
 
 ## 2. Implement it in the example's `target_ext.c`
 
-`target_ext.c` is the example's own C beside the shared glue (`h755_threadx` and
-system_full's `domain` have one). A node without one creates it and lists it in its
+`target_ext.c` is the example's own C beside the shared glue (system_full's
+[`domain`](../../examples/system_full/nodes/domain/target_ext.c) has one). A node without one creates it and lists it in its
 Makefile's `BSP` next to `$(LOOM_GLUE_SRCS)`; it defines only its own symbols — never one the
 shared glue files define (`tools/loom2v/threadx_makefiles_test.v` refuses that).
 
 ```c
 /* return the number of bytes written into out (cap is the response buffer size) */
-int shell_m4sig(unsigned char *out, int cap) {
+int shell_bulkperf(unsigned char *out, int cap) {
     char *p = (char *)out, *end = (char *)out + cap;
-    p = ps_str(p, end, "M4 FB: n ");
-    p = ps_u32(p, end, value);
-    p = ps_str(p, end, "\n");
+    /* ... let the CM4 burst for 0.2 s and count the blocks ... */
+    p = ps_u32(p, end, blocks);
+    p = ps_str(p, end, " blk in ");
+    p = ps_u32(p, end, us);
+    p = ps_str(p, end, " us\n");
     return (int)(p - (char *)out);
 }
 ```
@@ -45,7 +47,7 @@ From the blobly_net GUI: the Shell panel (`Shl`). From a Linux host with can-uti
 
 ```sh
 isotprecv -s 7F2 -d 7F1 -b 0 can0 &          # listen for the ISO-TP response
-cansend can0 7F0#$(echo -n "m4sig" | xxd -p) # send the command line
+cansend can0 7F0#$(echo -n "bulkperf" | xxd -p) # send the command line
 ```
 
 Commands that take arguments receive the raw line: the generated adapter passes

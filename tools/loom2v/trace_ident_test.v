@@ -70,7 +70,7 @@ fn test_the_ident_row_leads_the_trace_section() {
 // Every committed example agrees with itself: a manifest with a trace section carries exactly one
 // ident row, equal to the hash of its rows, and the image's runner reports that identity and the
 // manifest's handler count — exactly once. A manifest without a trace section carries neither.
-// The examples and the two generated nodes below cover every runner shape loom2v emits (host single
+// The examples and the three generated nodes below cover every runner shape loom2v emits (host single
 // and two-core, the COM-bridge owner, the bare-metal superloop, the ThreadX comm thread), so this
 // pins all five emitters, and the "Generated outputs are fresh" gate keeps the committed files what
 // loom2v writes.
@@ -89,7 +89,7 @@ fn test_every_committed_trace_image_reports_its_manifest() {
 			reporting << name
 		}
 	}
-	for shape in ['trace_demo', 'h735_app', 'h755_threadx'] {
+	for shape in ['trace_demo', 'h735_app'] {
 		assert shape in reporting, '${shape}: no committed image reports its manifest'
 	}
 }
@@ -121,20 +121,10 @@ fn test_the_two_lane_host_shapes_build_and_report_their_manifest() {
 		'trace_multicore': 'thread,2,ctrl_main,1,10'
 		'trace_comm':      ',comm_can0,0,'
 	} {
-		tmp := os.join_path(os.vtmp_dir(), 'trace_shape_${name}_${os.getpid()}')
-		os.rmdir_all(tmp) or {}
-		os.cp_all(os.join_path(@DIR, 'testdata', name), tmp, true) or { panic(err) }
-		for d in ['gen', 'sig', 'ports'] {
-			os.mkdir_all(os.join_path(tmp, d)) or { panic(err) }
-		}
-		ecu, dbc := os.join_path(tmp, 'ecu.toml'), os.join_path(tmp, 'bus.dbc')
-		if os.exists(dbc) {
-			shape_step([shape_tool('dbc2cfg'), dbc, os.join_path(tmp, 'gen', 'dbc_gen.v')])
-		}
-		shape_step([shape_tool('cfg2v'), ecu, os.join_path(tmp, 'gen', 'ecu_gen.v')])
-		shape_step([shape_tool('loom2v'), ecu, dbc, os.join_path(tmp, 'sig', 'signals_gen.v'),
-			os.join_path(tmp, 'ports', 'ports_gen.v'), os.join_path(tmp, 'gen', 'loom_gen.v'),
-			os.join_path(tmp, 'gen', 'trace-manifest.csv')])
+		root := os.join_path(os.vtmp_dir(), 'trace_shape_${name}_${os.getpid()}')
+		tmp := gen_shape(root, name)
+		shape_step([shape_tool('cfg2v'), os.join_path(tmp, 'ecu.toml'),
+			os.join_path(tmp, 'gen', 'ecu_gen.v')])
 		assert reports_its_manifest(name, os.join_path(tmp, 'gen')), name
 		man := os.read_file(os.join_path(tmp, 'gen', 'trace-manifest.csv')) or { panic(err) }
 		assert man.contains(lane), '${name}: no lane `${lane}`\n${man}'
@@ -145,8 +135,37 @@ fn test_the_two_lane_host_shapes_build_and_report_their_manifest() {
 		allocs := out.split_into_lines().filter(it.contains('/gen/')
 			&& it.contains(': warning: allocation'))
 		assert allocs.len == 0, '${name} allocates in its generated code:\n${allocs.join('\n')}'
-		os.rmdir_all(tmp) or {}
+		os.rmdir_all(root) or {}
 	}
+}
+
+// A ThreadX node's comm thread owns the module, and the manifest covers the second core's image.
+fn test_a_threadx_node_reports_its_manifest() {
+	root := os.join_path(os.vtmp_dir(), 'trace_shape_two_core_${os.getpid()}')
+	tmp := gen_shape(root, 'two_core')
+	assert reports_its_manifest('two_core', os.join_path(tmp, 'gen'))
+	man := os.read_file(os.join_path(tmp, 'gen', 'trace-manifest.csv')) or { panic(err) }
+	assert man.contains(',m4_app,1,'), 'no lane of the second core\n${man}'
+	os.rmdir_all(root) or {}
+}
+
+// gen_shape generates a testdata node into its own directory under root, and returns that directory.
+fn gen_shape(root string, name string) string {
+	os.rmdir_all(root) or {}
+	tmp := os.join_path(root, name)
+	os.mkdir_all(root) or { panic(err) }
+	os.cp_all(os.join_path(@DIR, 'testdata', name), tmp, true) or { panic(err) }
+	for d in ['gen', 'sig', 'ports'] {
+		os.mkdir_all(os.join_path(tmp, d)) or { panic(err) }
+	}
+	dbc := os.join_path(tmp, 'bus.dbc')
+	if os.exists(dbc) {
+		shape_step([shape_tool('dbc2cfg'), dbc, os.join_path(tmp, 'gen', 'dbc_gen.v')])
+	}
+	shape_step([shape_tool('loom2v'), os.join_path(tmp, 'ecu.toml'), dbc,
+		os.join_path(tmp, 'sig', 'signals_gen.v'), os.join_path(tmp, 'ports', 'ports_gen.v'),
+		os.join_path(tmp, 'gen', 'loom_gen.v'), os.join_path(tmp, 'gen', 'trace-manifest.csv')])
+	return tmp
 }
 
 fn shape_tool(name string) string {

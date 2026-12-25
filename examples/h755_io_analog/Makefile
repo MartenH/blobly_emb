@@ -5,7 +5,7 @@
 # one boot publish at the top of tx_application_define (REQ-IO-009: before any thread
 # exists), the io thread (AUTO_START OFF, resumed after the boot publish, priority
 # just above the FB thread), and the FB superloop in a ThreadX thread — see
-# examples/h755_threadx for the full comm-thread stack; this example is the analog slice.
+# system_full's domain for the full comm-thread stack; this example is the analog slice.
 #
 #   make -C ../.. deps      # once: ThreadX + CMSIS
 #   make flash              # st-flash the .bin
@@ -85,7 +85,7 @@ $(BUILD)/app.c: main.v gen/.stamp $(call v_unrecorded,$(BUILD)/app.c) $(call v_s
 # what V compiled into it (tools/tools.mk v_deps)
 -include $(BUILD)/app.c.d
 
-# 2) ThreadX kernel objects (same as examples/h755_threadx).
+# 2) ThreadX kernel objects (same as system_full's domain).
 $(BUILD)/tx/%.o: $(PORT)/src/%.S $$(call c_unrecorded,$$@) $$(call c_sign,$(BUILD)/tx,$$(TX_CMD))
 	@mkdir -p $(BUILD)/tx
 	$(call c_object,$(TX_CMD))

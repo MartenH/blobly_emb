@@ -36,7 +36,7 @@ static char *ps_u32(char *p, char *end, unsigned v) {
 int shell_bulkperf(unsigned char *out, int cap) {
     char *p = (char *)out, *end = (char *)out + cap;
     bulk_t *bp = (bulk_t *)XCORE_BULK_ADDR;
-    if (!bulk_valid(bp))
+    if (!bulk_valid(bp, 32u, 256u))
         return (int)(ps_str(p, end, "bulkperf: pool not up (CM4 producer idle)\n") - (char *)out);
 
     volatile uint32_t *burst = (volatile uint32_t *)XCORE_BULK_BURST_ADDR;
@@ -86,9 +86,6 @@ void xcore_clocks_ready(void) {
 
 #include "xioc.h"
 #include "xcore_gen.h" /* generated: the cross-core slot contract (gen/xcore_gen.h) */
-/* NOTE: m4sig / iocx / boot shell commands are h755_threadx-specific (M4 signal slots, the
- * boot request cell) and are NOT part of this node's [shell] (commands = ["bulkperf"]). They
- * were trimmed from this per-node copy — the domain shell is bulkperf + the built-in ps/bmc. */
 
 /* The exec-change trace hooks (trace_hooks.c), bracketing the doorbell ISR as comm_glue_fdcan.c
  * brackets the FDCAN Rx one — guarded the same way. */

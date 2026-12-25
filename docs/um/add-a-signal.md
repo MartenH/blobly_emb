@@ -151,8 +151,7 @@ to     = "can0"
 ```
 
 An owner FB that reads a satellite's signal gets it unpacked into its `In` struct. A
-satellite signal no FB reads still gets its slot — that's for platform C readers (the
-`iocx` health check reads one this way).
+satellite signal no FB reads still gets its slot — that's for platform C readers.
 
 ## Verify
 

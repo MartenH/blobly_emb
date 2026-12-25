@@ -1,4 +1,4 @@
-/* h755_m4_app board/platform glue for the Cortex-M4 — the second core owns NO clocks,
+/* domain_m4's board/platform glue for the Cortex-M4 — the second core owns NO clocks,
  * NO pins, NO peripherals (the CM7 brings those up); it gets a timebase, the shared-SRAM
  * IOC pool, and the boot handshake. */
 #include <stdint.h>
@@ -7,7 +7,7 @@
 #include "xcore.h"
 #include "xioc.h"
 #include "bulk.h" /* the portable SPSC pool (boards/common) — cross-core bulk lives in the window */
-#include "xcore_gen.h" /* the GENERATED slot contract (../h755_threadx/gen — one generator run
+#include "xcore_gen.h" /* the GENERATED slot contract (../domain/gen — one generator run
                       * owns the cross-core map; this satellite image consumes it) */
 
 /* --- timebase (same contract as board_now_us on the CM7) ------------------------------ */
@@ -59,15 +59,15 @@ static int s_model_inited = 0;
 
 /* One block of 64 words: its number, then number + i. 0 when every buffer is in use. */
 static int model_block(bulk_t *p, uint32_t seq) {
-	int idx = bulk_loan(p);
+	int idx = bulk_loan(p, 32u);
 	if (idx < 0) {
 		return 0;
 	}
-	uint32_t *w = (uint32_t *)bulk_buf(p, (uint32_t)idx);
+	uint32_t *w = (uint32_t *)bulk_buf(p, 32u, 256u, (uint32_t)idx);
 	for (uint32_t i = 0; i < 64u; i++) {
 		w[i] = seq + i;
 	}
-	bulk_publish(p, (uint32_t)idx, 256u);
+	bulk_publish(p, 32u, (uint32_t)idx, 256u);
 
 	/* Order the publication before the doorbell: bulk_publish()'s DMB sits BEFORE its ready-head
 	 * store, and the HSEM release below is a Device write with no implicit ordering against that

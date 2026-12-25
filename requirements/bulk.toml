@@ -29,3 +29,12 @@ status = "draft"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-MC-001"
+
+[[req]]
+id = "REQ-BULK-004"
+title = "Nothing outside the pool"
+text = "Neither side of a bulk pool shall read or write memory outside the pool because of what the other side, or a fault, wrote into it. Each side shall use the pool's geometry of its own build, shall pass over and count an entry whose buffer index is not one of the pool's or whose length exceeds a buffer, and shall treat a ring whose cursors are further apart than the pool is large as empty."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-MC-001"

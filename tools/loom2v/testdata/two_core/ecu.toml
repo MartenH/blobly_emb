@@ -1,6 +1,6 @@
-# h755_threadx: FBs + Loom + CpuLoad telemetry on [target] kind "threadx" — loom2v wraps the
-# FB work in real ThreadX threads (created by tx_application_define, paced by tx_thread_sleep),
-# with a comm thread owning the bus, trace, the CAN shell, NM, NvM and a CM4 satellite.
+# A ThreadX node on two cores, for the generator tests: FBs on three threads, a comm thread owning
+# the bus, trace, the CAN shell, NM, NvM, and a satellite image on the second core. The tests add to
+# it and read what loom2v writes; no image is built from it (system_full's domain is that image).
 #
 # NOTE: no inline comments inside [[...]] tables — a comment in a nested table trips V's
 # TOML parser (drops the next key). See vlang/v#27684.
@@ -154,14 +154,14 @@ bufsz    = 256
 nbuf     = 4
 
 # --- the satellite core (docs/multi-image.md): an ORDINARY partition whose image the
-# generator emits into examples/h755_m4_app (image = <dir>). Its signals are ordinary
+# generator emits into the directory `image` names. Its signals are ordinary
 # signals — `from = "m4"` derives an xioc slot (gen/xcore_gen.h); M4Count rides
 # M4LoadFrame on this image's comm loop, M4Stress is slot-only (read by platform C,
 # the iocx health check). Keep [[blocks]] comment-free (vlang/v#27684).
 [[partition]]
 name  = "m4"
 core  = 1
-image = "../h755_m4_app"
+image = "../two_core_m4"
 
 [[partition.thread]]
 name     = "m4_app"
