@@ -198,6 +198,6 @@ grep -q 'IOCB_N 1 ' "$sat/gen/ioc_cells.h" || {
 }
 for elf in "$node/build/h755_threadx.elf" "$sat/build/h755_m4_app.elf"; do
 	"$repo/scripts/check_no_heap.sh" "$elf"
-	"$repo/scripts/check_exclusives.sh" "$elf"
+	"$repo/scripts/check_exclusives.sh" --board h755zi "$elf" # its MCU has them
 done
 echo "glue_link_check: signals between two threads link on both cores"
