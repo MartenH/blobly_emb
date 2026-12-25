@@ -16,11 +16,11 @@
 #include <string.h>
 #include "app_sys.h"
 #include "mpu.h"
-#include "tx_api.h"
 
 #if MCU_MPU_REGIONS < 16
 #error "app_call.c: this core has no region to spare for application memory. Say `trusted = true` in its partitions' [[partition]]"
 #endif
+#include "tx_api.h"
 
 /* what the assembly below and the generated code go by */
 _Static_assert(offsetof(struct app_area, top) == 8 && offsetof(struct app_area, sp) == 12, "app_gate reads these");

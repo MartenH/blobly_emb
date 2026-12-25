@@ -2,7 +2,7 @@
 //
 // A signal produced on the OWNER image (by an owner FB, or decoded from a bus by the comm thread)
 // that an FB in a satellite image READS gets a down channel in the board's owner-written window
-// (xcore.h XCORE_OW_*): a word cell when it has one lane, an xioc_n ring when wider; written by the one owner context that produces the
+// (xcore_map.h XCORE_OW_*): a word cell when it has one lane, an xioc_n ring when wider; written by the one owner context that produces the
 // signal and read by the satellite FB wrapper. Readers are derived from the FBs' `reads`, never
 // from a signal's single `to`, so an owner FB and a satellite FB may read one signal (the writer
 // feeds both). Nothing is configured: the channel exists because of where the FBs are placed
@@ -494,7 +494,7 @@ fn xdown_gen_h(m Model) []string {
 	}
 	mut g := [
 		'/* owner -> satellite channels (xioc.h): byte offsets inside the owner-written window',
-		' * (xcore.h XCORE_OW_CH_ADDR); words = u32 lanes. The owner inits + writes, the satellite reads. */',
+		' * (xcore_map.h XCORE_OW_CH_ADDR); words = u32 lanes. The owner inits + writes, the satellite reads. */',
 	]
 	for sname in m.xdown_names {
 		u := snake(sname).to_upper()
@@ -507,7 +507,7 @@ fn xdown_gen_h(m Model) []string {
 	}
 	g << '#define XCORE_OW_TOTAL ${m.xdown_total}u'
 	g << '#if defined(XCORE_OW_MAX) && (XCORE_OW_TOTAL > XCORE_OW_MAX)'
-	g << '#error "owner->satellite channels overflow the owner window — grow XCORE_OW_MAX (xcore.h) or shed signals"'
+	g << '#error "owner->satellite channels overflow the owner window — grow XCORE_OW_MAX (xcore_map.h) or shed signals"'
 	g << '#endif'
 	return g
 }

@@ -32,18 +32,10 @@
 #   scripts/glue_link_check.sh
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-[ -d "$repo/third_party/threadx" ] || { echo "glue_link_check: run 'make deps' first" >&2; exit 2; }
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# the tracked tree as it stands in the working tree (edits, new files; a deleted one skipped),
-# plus the third-party sources by link
-(cd "$repo" && git ls-files -z --cached --others --exclude-standard --deduplicate \
-	| while IFS= read -r -d '' f; do
-		case "$f" in third_party/*) continue ;; esac
-		if [ -f "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi
-	done | xargs -0 cp --parents -t "$tmp")
-ln -s "$repo/third_party" "$tmp/third_party"
+"$repo/scripts/scratch_tree.sh" "$tmp"
 
 node="$tmp/examples/system_full/nodes/sysnode"
 # a second app thread in the gateway partition ...
@@ -565,11 +557,11 @@ pub fn (mut s Packer) on_wake(inp ports.PackerIn, mut out ports.PackerOut, mut i
 	out.pack_state.done = s.done
 }
 EOF
-# the CM7's end of `raw`, which starts behind `model` in the shared window
+# the CM7's end of `raw`, whose two parts lie behind those of `model`, each in the half of its writer
 cat >> "$node/target_ext.c" <<'EOF'
 
 void xcore_bulk_consume(void) {
-    bulk_t *p = (bulk_t *)(XCORE_BULK_ADDR + ((BULK_BYTES(32u, 256u) + 31u) & ~31u));
+    bulk_t p = bulk_parts(xcore_bulk_sat(BULK_TX_BYTES(32u, 256u)), xcore_bulk_own(BULK_RX_BYTES(32u)));
     uint32_t len;
     int idx;
     if (!bulk_valid(p, 2u, 64u)) return;
@@ -595,7 +587,7 @@ gen="$node/gen/loom_gen.v"
 # service its wait, and each pool its end
 for want in 'pack_frame_pack_press_set(mut fr.data' 'pack_frame_pack_temp_set(mut fr.data' \
 	'in_frame_in_gear_raw(rx.data)' 'st.e2e_tx_pack_frame.' 'st.secoc_tx_pack_frame.' 'C.service_wait(1' \
-	'bulk.retract(bulk_model_ptr())' 'st.end_model.attach(bulk_model_ptr(), u32(32), u32(256), unsafe { nil }, 0)'; do
+	'bulk.forget(bulk_model_ptr())' 'st.end_model.attach(bulk_model_ptr(), u32(32), u32(256), unsafe { nil }, 0)'; do
 	grep -qF "$want" "$gen" || { echo "glue_link_check: the owner lacks $want" >&2; exit 1; }
 done
 [ "$(grep -c 'evq.push(' "$gen")" = 3 ] || { echo "glue_link_check: the three queues' senders were not generated" >&2; exit 1; }
@@ -668,17 +660,12 @@ pub fn (mut s Drain) on_wake(_ ports.DrainIn, mut _ ports.DrainOut, mut io ports
 	}
 }
 EOF
-cat > "$node/pool_ext.c" <<'EOF'
-#include <stddef.h>
-#include "xcore.h"
-size_t xcore_bulk_base(void) { return (size_t)XCORE_BULK_ADDR; }
-EOF
-cat "$node/pool_ext.c" - > "$sat/pool_ext.c" <<'EOF'
+cat > "$sat/pool_ext.c" <<'EOF'
 #include "bulk.h"
 #include "xcore_api.h"
 void xcore_bulk_produce(void) {
 	static int up;
-	bulk_t *p = (bulk_t *)XCORE_BULK_ADDR;
+	bulk_t p = bulk_parts(xcore_bulk_sat(0u), xcore_bulk_own(0u));
 	if (!up) {
 		bulk_init(p, 4u, 256u);
 		up = 1;
@@ -690,10 +677,8 @@ void xcore_bulk_produce(void) {
 	}
 }
 EOF
-for d in "$node" "$sat"; do
-	sed -i '/^BSP *= /s/ = / = pool_ext.c /' "$d/Makefile"
-	grep -q '^BSP *= pool_ext.c' "$d/Makefile" || { echo "glue_link_check: $d/Makefile changed shape" >&2; exit 1; }
-done
+sed -i '/^BSP *= /s/ = / = pool_ext.c /' "$sat/Makefile"
+grep -q '^BSP *= pool_ext.c' "$sat/Makefile" || { echo "glue_link_check: $sat/Makefile changed shape" >&2; exit 1; }
 make -C "$node" all
 make -C "$sat" all
 grep -q 'C.service_wake(0) // Drain' "$node/gen/loom_gen.v" || { echo "glue_link_check: the S32K358's doorbell does not wake the pool's service" >&2; exit 1; }

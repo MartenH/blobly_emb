@@ -14,8 +14,8 @@ module bulk
 // TxEnd: the producer's end.
 pub struct TxEnd {
 mut:
-	p       &C.bulk_t = unsafe { nil }
-	buf     &u8       = unsafe { nil } // the loaned buffer; nil when none is held
+	p       C.bulk_t // nowhere until attached (bound)
+	buf     &u8 = unsafe { nil } // the loaned buffer; nil when none is held
 	idx     int
 	nbuf    u32 // the pool as this image was built for it, never as the shared memory says
 	bufsz   u32
@@ -28,8 +28,8 @@ mut:
 // RxEnd: the consumer's end.
 pub struct RxEnd {
 mut:
-	p     &C.bulk_t = unsafe { nil }
-	buf   &u8       = unsafe { nil } // the taken buffer; nil when none is held
+	p     C.bulk_t // nowhere until attached (bound)
+	buf   &u8 = unsafe { nil } // the taken buffer; nil when none is held
 	idx   int
 	n     u32 // its bytes
 	nbuf  u32 // the pool as this image was built for it, never as the shared memory says
@@ -40,13 +40,19 @@ mut:
 	moved bool // this run took a buffer or gave one back
 }
 
+// bound: this end has been given its pool
+@[inline]
+fn bound(p C.bulk_t) bool {
+	return p.tx != unsafe { nil }
+}
+
 // loan gives this end a free buffer to fill, or keeps the one it has. False when every buffer is in
 // use: counted (`refused`), and the service is run again when one comes back.
 pub fn (mut t TxEnd) loan() bool {
 	if t.buf != unsafe { nil } {
 		return true
 	}
-	if t.p == unsafe { nil } {
+	if !bound(t.p) {
 		return false
 	}
 	i := C.bulk_loan(t.p, t.nbuf)
@@ -90,13 +96,13 @@ pub fn (mut t TxEnd) publish(len u32) bool {
 
 // refused is how many loans found no buffer, since start.
 pub fn (t &TxEnd) refused() u32 {
-	return if t.p == unsafe { nil } { u32(0) } else { overflows(t.p) }
+	return if !bound(t.p) { u32(0) } else { overflows(t.p) }
 }
 
 // rejected is how many entries of the pool named no buffer, or more bytes than one holds, and were
 // passed over, since start. Any means that something has written what it should not have.
 pub fn (t &TxEnd) rejected() u32 {
-	return if t.p == unsafe { nil } { u32(0) } else { rejected(t.p) }
+	return if !bound(t.p) { u32(0) } else { rejected(t.p) }
 }
 
 // take gives this end the oldest published buffer, or keeps the one it has. False when none waits.
@@ -105,7 +111,7 @@ pub fn (mut r RxEnd) take() bool {
 		return true
 	}
 	// a pool shared with another core is set up by its producer, which may start later
-	if r.p == unsafe { nil } || !valid(r.p, r.nbuf, r.bufsz) {
+	if !bound(r.p) || !valid(r.p, r.nbuf, r.bufsz) {
 		return false
 	}
 	mut n := u32(0)
@@ -141,7 +147,7 @@ pub fn (r &RxEnd) read(off u32, dst &u8, n u32) bool {
 
 // rejected is TxEnd.rejected, asked from this end; 0 until the producer has set the pool up.
 pub fn (r &RxEnd) rejected() u32 {
-	if r.p == unsafe { nil } || !valid(r.p, r.nbuf, r.bufsz) {
+	if !bound(r.p) || !valid(r.p, r.nbuf, r.bufsz) {
 		return 0
 	}
 	return rejected(r.p)
@@ -165,9 +171,9 @@ pub fn (mut r RxEnd) release() bool {
 
 // attach binds the end to its pool; `wake(peer)` runs the service at the other end. An end is bound
 // once: a second call does nothing.
-pub fn (mut t TxEnd) attach(p &C.bulk_t, nbuf u32, bufsz u32, wake fn (int), peer int) {
-	if t.p == unsafe { nil } {
-		t.p = unsafe { p }
+pub fn (mut t TxEnd) attach(p C.bulk_t, nbuf u32, bufsz u32, wake fn (int), peer int) {
+	if !bound(t.p) {
+		t.p = p
 		t.nbuf = nbuf
 		t.bufsz = bufsz
 		t.most = bufsz
@@ -176,9 +182,9 @@ pub fn (mut t TxEnd) attach(p &C.bulk_t, nbuf u32, bufsz u32, wake fn (int), pee
 	}
 }
 
-pub fn (mut r RxEnd) attach(p &C.bulk_t, nbuf u32, bufsz u32, wake fn (int), peer int) {
-	if r.p == unsafe { nil } {
-		r.p = unsafe { p }
+pub fn (mut r RxEnd) attach(p C.bulk_t, nbuf u32, bufsz u32, wake fn (int), peer int) {
+	if !bound(r.p) {
+		r.p = p
 		r.nbuf = nbuf
 		r.bufsz = bufsz
 		r.wake = wake
@@ -201,7 +207,7 @@ pub fn (mut t TxEnd) begin() {
 
 pub fn (mut r RxEnd) begin() {
 	r.moved = false
-	r.seen = if r.p == unsafe { nil } || !valid(r.p, r.nbuf, r.bufsz) { u32(0) } else { published(r.p) }
+	r.seen = if !bound(r.p) || !valid(r.p, r.nbuf, r.bufsz) { u32(0) } else { published(r.p) }
 }
 
 // pending: is there a reason to run the service again at once? A producer that was refused, once a
@@ -214,7 +220,7 @@ pub fn (t &TxEnd) pending() bool {
 // leaves a buffer waiting on purpose, because what it makes has nowhere to go yet, is not run again
 // for that same buffer.
 pub fn (r &RxEnd) pending() bool {
-	if r.p == unsafe { nil } || !valid(r.p, r.nbuf, r.bufsz) || ready(r.p, r.nbuf) == 0 {
+	if !bound(r.p) || !valid(r.p, r.nbuf, r.bufsz) || ready(r.p, r.nbuf) == 0 {
 		return false
 	}
 	return r.moved || published(r.p) != r.seen

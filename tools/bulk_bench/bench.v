@@ -27,13 +27,19 @@ import time
 #include <sys/wait.h>
 #include <unistd.h>
 
-fn C.bulk_init(b voidptr, nbuf u32, bufsz u32)
-fn C.bulk_loan(b voidptr, nbuf u32) int
-fn C.bulk_buf(b voidptr, nbuf u32, bufsz u32, idx u32) &u8
-fn C.bulk_publish(b voidptr, nbuf u32, idx u32, len u32)
-fn C.bulk_take(b voidptr, nbuf u32, bufsz u32, len &u32) int
-fn C.bulk_release(b voidptr, nbuf u32, idx u32)
-fn C.bulk_overflows(b voidptr) u32
+struct C.bulk_t {
+	tx voidptr
+	rx voidptr
+}
+
+fn C.bulk_in(mem voidptr, nbuf u32, bufsz u32) C.bulk_t
+fn C.bulk_init(b C.bulk_t, nbuf u32, bufsz u32)
+fn C.bulk_loan(b C.bulk_t, nbuf u32) int
+fn C.bulk_buf(b C.bulk_t, nbuf u32, bufsz u32, idx u32) &u8
+fn C.bulk_publish(b C.bulk_t, nbuf u32, idx u32, len u32)
+fn C.bulk_take(b C.bulk_t, nbuf u32, bufsz u32, len &u32) int
+fn C.bulk_release(b C.bulk_t, nbuf u32, idx u32)
+fn C.bulk_overflows(b C.bulk_t) u32
 
 fn C.mmap(addr voidptr, len uint, prot int, flags int, fd int, off i64) voidptr
 fn C.munmap(addr voidptr, len uint) int
@@ -70,13 +76,14 @@ fn region_new() voidptr {
 // ---- 1. ring throughput ----------------------------------------------------------
 
 fn bench_ring_throughput(bufsz u32, fill bool, cpu_a int, cpu_b int) {
-	b := region_new()
+	mem := region_new()
+	b := C.bulk_in(mem, nbuf, bufsz)
 	C.bulk_init(b, nbuf, bufsz)
 	// the stop flag lives at the region tail: the parent raises it when ITS window
 	// ends, so the producer's lifetime is synchronized with the measurement instead
 	// of guessed via slack — a delayed rendezvous can no longer leave the window
 	// half-empty while the child exits 'ok' (codex #216 r4)
-	stop := unsafe { voidptr(uint(b) + region_bytes - 4) }
+	stop := unsafe { voidptr(uint(mem) + region_bytes - 4) }
 	pid := C.fork()
 	if pid < 0 {
 		panic('fork failed')
@@ -189,13 +196,14 @@ fn bench_ring_throughput(bufsz u32, fill bool, cpu_a int, cpu_b int) {
 	} else {
 		println('  ${bufsz:5} B ownership: ${rate:6.2f} M transfers/s  (transport cost only; ${ovf} failed loans at saturation)')
 	}
-	C.munmap(b, region_bytes)
+	C.munmap(mem, region_bytes)
 }
 
 // ---- 2. ring latency -------------------------------------------------------------
 
 fn bench_ring_latency(bufsz u32, cpu_a int, cpu_b int) {
-	b := region_new()
+	mem := region_new()
+	b := C.bulk_in(mem, nbuf, bufsz)
 	C.bulk_init(b, nbuf, bufsz)
 	pid := C.fork()
 	if pid < 0 {
@@ -251,7 +259,7 @@ fn bench_ring_latency(bufsz u32, cpu_a int, cpu_b int) {
 	median := f64(lats[lats.len / 2]) / 1000.0
 	p99 := f64(lats[(lats.len - 1) * 99 / 100]) / 1000.0
 	println('  median ${median:7.1f} us   p99 ${p99:7.1f} us (publish -> take, paced, distinct physical cores)')
-	C.munmap(b, region_bytes)
+	C.munmap(mem, region_bytes)
 }
 
 // ---- 3. ISO-TP, same payload -----------------------------------------------------

@@ -148,7 +148,8 @@ fn test_the_core_bound_is_the_coordinators() {
 	assert life_max_cores == ecu.max_cores
 }
 
-// the value of `#define <name> <v>u` or `#define <name> (<other name> + <v>u)` in a board's xcore.h
+// the value of `#define <name> <v>u` or `#define <name> (<other name> + <v>u)` in a board's xcore.h or the
+// map it includes
 fn xcore_define(h string, name string) u32 {
 	for line in h.split_into_lines() {
 		f := line.fields()
@@ -164,12 +165,31 @@ fn xcore_define(h string, name string) u32 {
 	panic('xcore.h defines no ${name}')
 }
 
-// every two-core board's xcore.h, by board name
+// the pair pool and the room for pools the generator lays signals and pools out against are the map's,
+// which is every two-core board's (test_the_layout_map_is_the_boards)
+fn test_the_pair_pool_and_the_bulk_window_match_the_boards() {
+	h := os.read_file(os.join_path(@VMODROOT, 'boards', 'common', 'xcore_map.h')) or { panic(err) }
+	assert xcore_define(h, 'XCORE_IOC_N') == u32(xcore_pair_slots)
+	assert xcore_define(h, 'XCORE_BULK_MAX') == u32(xcore_bulk_max)
+	// from where the pools start to the end of each half
+	map_h := '#define XCORE_BASE 0u\n' + h
+	for name, half in {
+		'XCORE_BULK_OWN_ADDR': u32(0)
+		'XCORE_BULK_SAT_ADDR': xcore_define(map_h, 'XCORE_SAT_BASE')
+	} {
+		assert xcore_define(map_h, name) + u32(xcore_bulk_max) == half + xcore_define(h, 'XCORE_HALF'), name
+	}
+}
+
+// every two-core board's xcore.h with the shared map it includes, by board name
 fn xcore_headers() map[string]string {
 	mut out := map[string]string{}
 	boards := os.join_path(@VMODROOT, 'boards')
+	shared := os.read_file(os.join_path(boards, 'common', 'xcore_map.h')) or { panic(err) }
 	for b in os.ls(boards) or { panic(err) } {
-		out[b] = os.read_file(os.join_path(boards, b, 'xcore.h')) or { continue }
+		own := os.read_file(os.join_path(boards, b, 'xcore.h')) or { continue }
+		assert own.contains('#include "xcore_map.h"'), '${b}: another map than the shared one'
+		out[b] = own + shared
 	}
 	assert out.len >= 2, 'found ${out.keys()}: the H755 and the S32K358 each have an xcore.h'
 	return out
@@ -184,7 +204,7 @@ fn test_the_layout_map_is_the_boards() {
 			',ack${xcore_define(h, 'XCORE_LIFE_ACK_WORDS')}@+0x${ack_off.hex().to_upper()}/0x${xcore_define(h,
 			'XCORE_LIFE_ACK_STRIDE').hex()}' + ',ch@ow+0x${xcore_define(h, 'XCORE_OW_CH_OFF').hex().to_upper()}'
 		assert life_map == want, b
-		assert xcore_define(h, 'XCORE_OW_BASE') - xcore_define(h, 'XCORE_HB_ADDR') == 0xF000, '${b}: the owner-written window'
+		assert xcore_define(h, 'XCORE_OW_BASE') - xcore_define(h, 'XCORE_HB_ADDR') == 0x1000, '${b}: the owner-written window'
 		assert xcore_define(h, 'XCORE_LIFE_CMD_WORDS') == u32(ecu.command_lanes), b
 		assert xcore_define(h, 'XCORE_LIFE_ACK_WORDS') == u32(ecu.ack_lanes), b
 	}

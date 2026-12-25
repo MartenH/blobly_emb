@@ -58,15 +58,15 @@ fn xcore_gen_h(m Model) []string {
 	}
 	g << '#define XCORE_GEN_SLOTS ${pairs}'
 	g << '#if defined(XCORE_IOC_N) && (XCORE_GEN_SLOTS > XCORE_IOC_N)'
-	g << '#error "cross-core pair signals overflow the board pool — grow XCORE_IOC_N (xcore.h) or make one wide"'
+	g << '#error "cross-core pair signals overflow the board pool — grow XCORE_IOC_N (xcore_map.h) or make one wide"'
 	g << '#endif'
 	g << '/* the layout id: an FNV-1a hash of the WHOLE slot/offset/schema map. The'
-	g << ' * satellite acks it against the owner boot nonce (xcore.h REQ/ACK cells) after'
+	g << ' * satellite acks it against the owner boot nonce (xcore_map.h REQ/ACK cells) after'
 	g << ' * init; the owner polls nothing until the ack matches — two images from'
 	g << ' * different generator runs never exchange slots. */'
 	g << '#define XCORE_LAYOUT_ID 0x${xcore_layout_id(m).hex()}u'
 	if m.xcore_xw_total > 0 {
-		g << '/* channels (xioc.h: one word or a ring): byte offsets inside the board window (xcore.h XCORE_XW_ADDR);'
+		g << '/* channels (xioc.h: one word or a ring): byte offsets inside the board window (xcore_map.h XCORE_XW_ADDR);'
 		g << ' * words = u32 lanes, the fields packed into them. The satellite inits + writes, the owner polls. */'
 		for sname in m.xcore_names {
 			si := m.sig_of[sname] or { continue }
@@ -83,7 +83,7 @@ fn xcore_gen_h(m Model) []string {
 		}
 		g << '#define XCORE_XW_TOTAL ${m.xcore_xw_total}u'
 		g << '#if defined(XCORE_XW_MAX) && (XCORE_XW_TOTAL > XCORE_XW_MAX)'
-		g << '#error "wide xioc channels overflow the board window — grow XCORE_XW_MAX (xcore.h) or shed signals"'
+		g << '#error "wide xioc channels overflow the board window — grow XCORE_XW_MAX (xcore_map.h) or shed signals"'
 		g << '#endif'
 	}
 	g << xdown_gen_h(m)
@@ -176,7 +176,7 @@ fn xcore_trace_c_decls(m Model) []string {
 		return []string{}
 	}
 	return [
-		'fn C.xcore_trace_req(u32) // post arm(1)/snapshot(2) to the satellite (xcore.h dtrace cell)',
+		'fn C.xcore_trace_req(u32) // post arm(1)/snapshot(2) to the satellite (xcore_map.h dtrace cell)',
 		'fn C.xcore_trace_ready() int',
 		'fn C.xcore_trace_count() u32',
 		'fn C.xcore_trace_buf() &u8',

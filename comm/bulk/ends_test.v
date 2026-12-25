@@ -5,13 +5,13 @@ module bulk
 // @verifies REQ-SVC-006 REQ-SVC-007 REQ-BULK-004
 
 __global (
-	g_mem   [2080]u8 // BULK_BYTES(3, 256) = 96 + 64 + 768, and room to align it
+	g_mem   [2080]u8 // BULK_BYTES(3, 256) = 32 + 32 + 768 + 64, and room to align it
 	g_mem2  [2080]u8
 	g_woken [2]int
 )
 
-fn pool_at(p &u8) &C.bulk_t {
-	return unsafe { &C.bulk_t(voidptr((uint(voidptr(p)) + 31) & ~uint(31))) }
+fn pool_at(p &u8, nbuf u32) C.bulk_t {
+	return in_mem(voidptr((uint(voidptr(p)) + 31) & ~uint(31)), nbuf, 256)
 }
 
 fn note(id int) {
@@ -19,7 +19,7 @@ fn note(id int) {
 }
 
 fn test_an_end_refuses_what_its_buffer_does_not_hold() {
-	p := pool_at(&g_mem[0])
+	p := pool_at(&g_mem[0], 3)
 	mut tx := TxEnd{}
 	mut rx := RxEnd{}
 	mut w := [256]u8{}
@@ -71,7 +71,7 @@ fn test_an_end_refuses_what_its_buffer_does_not_hold() {
 }
 
 fn test_when_a_service_is_run_again() {
-	p := pool_at(&g_mem[0])
+	p := pool_at(&g_mem[0], 2)
 	init(p, 2, 256)
 	mut tx := TxEnd{}
 	mut rx := RxEnd{}
@@ -111,7 +111,7 @@ fn test_when_a_service_is_run_again() {
 
 const words = 64
 
-fn produce(p &C.bulk_t, n u32) {
+fn produce(p C.bulk_t, n u32) {
 	mut tx := TxEnd{}
 	tx.attach(p, 3, 256, unsafe { nil }, 0)
 	mut a := [words]u32{}
@@ -128,7 +128,7 @@ fn produce(p &C.bulk_t, n u32) {
 }
 
 fn test_blocks_between_two_threads() {
-	p := pool_at(&g_mem2[0])
+	p := pool_at(&g_mem2[0], 3)
 	init(p, 3, 256)
 	t := spawn produce(p, 50_000)
 	mut rx := RxEnd{}
@@ -149,7 +149,7 @@ fn test_blocks_between_two_threads() {
 
 // a shared window keeps its bytes across a reset: a retracted pool is not used until it is set up again
 fn test_a_retracted_pool_is_not_taken_from() {
-	p := pool_at(&g_mem[0])
+	p := pool_at(&g_mem[0], 2)
 	init(p, 2, 256)
 	mut tx := TxEnd{}
 	mut rx := RxEnd{}
@@ -163,22 +163,48 @@ fn test_a_retracted_pool_is_not_taken_from() {
 	assert !rx.take(), 'the old block is gone'
 }
 
+// the producer's core restarts while the consumer has a buffer: that one is not given to the new pool,
+// which has every buffer already
+fn test_a_buffer_of_an_earlier_pool_is_not_given_back() {
+	p := pool_at(&g_mem[0], 2)
+	init(p, 2, 256)
+	mut tx := TxEnd{}
+	mut rx := RxEnd{}
+	tx.attach(p, 2, 256, unsafe { nil }, 0)
+	rx.attach(p, 2, 256, unsafe { nil }, 0)
+	assert tx.loan() && tx.publish(7) && rx.take()
+	init(p, 2, 256)
+	tx = TxEnd{}
+	tx.attach(p, 2, 256, unsafe { nil }, 0)
+	rx.begin()
+	assert rx.len() == 7 && rx.release() && !rx.take()
+	assert free(p, 2) == 2
+	for n in u32(1) .. 20 {
+		assert tx.loan() && tx.publish(n) && tx.loan() && tx.publish(100 + n) && !tx.loan()
+		assert rx.take() && rx.len() == n && rx.release()
+		assert rx.take() && rx.len() == 100 + n && rx.release() && !rx.take()
+	}
+}
+
 // the other core has gone wrong and written over the pool: neither end leaves it
 fn test_an_end_stays_inside_a_pool_that_was_written_over() {
-	p := pool_at(&g_mem[0])
+	p := pool_at(&g_mem[0], 2)
 	init(p, 2, 256)
 	mut tx := TxEnd{}
 	mut rx := RxEnd{}
 	tx.attach(p, 2, 256, unsafe { nil }, 0)
 	rx.attach(p, 2, 256, note, 0)
-	mut w := unsafe { &u32(voidptr(p)) }
-	first := unsafe { uint(voidptr(p)) + 128 } // the header and the three index arrays
+	// the producer's part: 8 words, the published buffers' numbers, their lengths, to the 32 B line
+	mut w := unsafe { &u32(p.tx) }
+	// the consumer's: 8 words, then the numbers of the buffers given back
+	mut c := unsafe { &u32(p.rx) }
+	first := unsafe { uint(p.tx) + 64 }
 	end := first + 512
 
 	assert tx.loan() && tx.publish(1) && tx.loan() && tx.publish(2)
 	rx.begin()
 	unsafe {
-		w[24 + 2] = 0x00FF_FFFF // the oldest published buffer's number
+		w[8] = 0x00FF_FFFF // the oldest published buffer's number
 	}
 	assert rx.take() && rx.len() == 2, 'the next one'
 	at := uint(voidptr(rx.buf))
@@ -186,7 +212,7 @@ fn test_an_end_stays_inside_a_pool_that_was_written_over() {
 	assert rx.rejected() == 1 && tx.rejected() == 1
 	assert rx.release()
 	unsafe {
-		w[24] = 2 // the first free buffer's number, one past the last
+		c[8] = 2 // the number of the first buffer given back, one past the last
 	}
 	assert !tx.loan() && tx.rejected() == 2 && !tx.pending(), 'nothing to run again for'
 
@@ -194,8 +220,8 @@ fn test_an_end_stays_inside_a_pool_that_was_written_over() {
 	init(p, 2, 256)
 	assert tx.loan() && tx.publish(256)
 	unsafe {
-		w[24 + 4] = 257
-		w[24 + 5] = 257
+		w[10] = 257
+		w[11] = 257
 	}
 	rx.begin()
 	g_woken = [2]int{}

@@ -712,7 +712,7 @@ fn bulk_wake(id int) {
 // --- Bulk Transport Pools (docs/bulk-transport.md) ---
 
 // --- Bulk pool: log (4 x 1024 B; log_pack -> log_check; the platform's arena) ---
-fn bulk_log_ptr() &C.bulk_t {
-	return bulk.at(0) // 4256 bytes of comm/bulk
+fn bulk_log_ptr() C.bulk_t {
+	return bulk.at(0, u32(4), u32(1024)) // 4224 bytes of comm/bulk
 }
 

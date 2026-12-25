@@ -47,17 +47,16 @@ void ETH_IRQHandler(void) {
 }
 
 /* --- cross-core bulk PRODUCER (docs/bulk-transport.md, nodes/domain/ecu.toml [[bulk]] "model") ------
- * The pool lives in the H755 shared window; the generated code externs xcore_bulk_base() and this
- * file is the pool's producer: once per service pass it fills a block and rings the doorbell. A
- * service on the CM7 (nodes/domain/app/model_detail.v) takes the blocks and checks every word. */
-size_t xcore_bulk_base(void) { return (size_t)XCORE_BULK_ADDR; }
+ * The pool lives in the shared window, and this file is its producer: once per service pass it fills
+ * a block and rings the doorbell. A service on the CM7 (nodes/domain/app/model_detail.v) takes the
+ * blocks and checks every word. */
 
 uint32_t g_bulk_tx_seq  = 0; /* the next block's number */
 uint32_t g_bulk_tx_full = 0; /* loans refused, every buffer in use (REQ-BULK-002) */
 static int s_model_inited = 0;
 
 /* One block of 64 words: its number, then number + i. 0 when every buffer is in use. */
-static int model_block(bulk_t *p, uint32_t seq) {
+static int model_block(bulk_t p, uint32_t seq) {
 	int idx = bulk_loan(p, 32u);
 	if (idx < 0) {
 		return 0;
@@ -73,9 +72,10 @@ static int model_block(bulk_t *p, uint32_t seq) {
 }
 
 void xcore_bulk_produce(void) {
-	/* "model" is the only cross-core pool, so it sits at offset 0 = XCORE_BULK_ADDR, and its
-	 * geometry here is ecu.toml's (nbuf 32, bufsz 256). A second pool would move the offset. */
-	bulk_t *p = (bulk_t *)XCORE_BULK_ADDR;
+	/* "model" is the only cross-core pool, so each of its parts is the first in its half, this core's
+	 * with the blocks, and its geometry here is ecu.toml's (nbuf 32, bufsz 256). A second pool would
+	 * move the offsets. */
+	bulk_t p = bulk_parts(xcore_bulk_sat(0u), xcore_bulk_own(0u));
 	/* the producer owns bring-up: init once, the consumer polls bulk_valid() before first use */
 	if (!s_model_inited) {
 		bulk_init(p, 32u, 256u);

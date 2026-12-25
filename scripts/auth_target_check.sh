@@ -17,18 +17,10 @@
 #   scripts/auth_target_check.sh
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-[ -d "$repo/third_party/threadx" ] || { echo "auth_target_check: run 'make deps' first" >&2; exit 2; }
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# the tracked tree as it stands in the working tree (edits, new files; a deleted one skipped),
-# plus the third-party sources by link
-(cd "$repo" && git ls-files -z --cached --others --exclude-standard --deduplicate \
-	| while IFS= read -r -d '' f; do
-		case "$f" in third_party/*) continue ;; esac
-		if [ -f "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi
-	done | xargs -0 cp --parents -t "$tmp")
-ln -s "$repo/third_party" "$tmp/third_party"
+"$repo/scripts/scratch_tree.sh" "$tmp"
 
 node="$tmp/examples/system_full/nodes/zone_a"
 grep -q '^security_key      = "reference"$' "$node/ecu.toml" \

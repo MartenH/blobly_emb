@@ -331,7 +331,7 @@ The rates do **not** drift apart — both cores run off the same HSE/PLL tree, a
 already normalises each to µs — so a single scalar offset is sufficient; there is no skew term to
 track.
 
-**The measurement rides the handoff that already exists.** The dtrace cell in `xcore.h` is a
+**The measurement rides the handoff that already exists.** The trace cells in `xcore_map.h` are a
 request/ack exchange the bus owner performs on every snapshot, which is exactly the round trip a
 clock sync needs:
 

@@ -177,7 +177,7 @@ NM. On a **ThreadX target** it is a **comm thread**, owning its core's buses (wo
 runtime trace **by name**, so the platform is never hidden (bridge / ISO-TP overhead is often
 where the time goes; see `telemetry.md`). Cross-core traffic crosses one
 shared region and nowhere else (the basis for MPU isolation) — but the **mechanism differs by
-backend**: on target it is the **xcore** SRAM4 map (`XCORE_*_ADDR`, uncached); on host the cores are
+backend**: on target it is the **xcore** map (`XCORE_*_ADDR`, uncached); on host the cores are
 processes sharing a POSIX segment (`ioc_shared_t` / `blob_ioc_shared_init`, `mmap MAP_SHARED`). The
 `XCORE_*` map is a **target-only** construct; the host sim reproduces the *semantics*, not the
 addresses.
@@ -188,7 +188,7 @@ More than one core means **AMP** — an independent kernel per core, coordinated
 shared, uncached region for *data/state* plus a **doorbell** for *wake* (a bulk publish on
 the satellite interrupts the owner, so the consumer needn't poll). That region and its protocols
 are the **xcore** layer;
-[xcore.md](xcore.md) is its full design (the SRAM4 map, the handshakes, the primitives). The
+[xcore.md](xcore.md) is its full design (the map, the handshakes, the primitives). The
 essentials:
 
 **One owner, one satellite — laid out for N.** One core (the H755's CM7) is the **owner**: it brings
@@ -219,19 +219,15 @@ before any kernel:
    `system_full`'s domain CM4) skips the layout handshake and relies on the bulk attach instead.
    (Warm-reset caveat: SRAM4 is retained, so a lone-core restart is not yet safe — see xcore.md.)
 
-**Bulk buffers, and sizing them.** Yes, the xcore region holds the cross-core **bulk** pools, in a
-dedicated window (`XCORE_BULK_ADDR`, budget `XCORE_BULK_MAX` — 52 KB, up to the owner-written window
-at the top of SRAM4). A pool's
-footprint is *more* than `bufsz × nbuf`: each pool adds a 96-B header + a `12 × nbuf` descriptor
-area, then rounds to 32 B (`bulk_bytes()` in `gen_bulk.v`) — so size against that `BULK_BYTES`, not
-payload alone, or a pool that looks like it fits can fail generation. The generator packs all pools
-32-B-aligned and **static-checks the total against the budget** (overflow is a build error, not a
-silent stomp). To make a pool bigger, raise `bufsz`/`nbuf` in `ecu.toml`. Growing the *window* is more than one knob:
-`XCORE_BULK_MAX` (`0xD000`) is defined in the board's `xcore.h`, but the generator's `emit_bulk_glue`
-currently **hard-codes the same `0xD000`**, so both must change together — and the owner-written
-window sits above it (`XCORE_OW_BASE`, the last 4 KB; `xcore.h` refuses an overlap at compile time),
-so the window can only extend *down* over the wide-signal region (if unused) or take from the owner
-window. An application reaches a pool only through a `[[service]]`, which holds an
+**Bulk buffers, and sizing them.** Yes, the xcore region holds the cross-core **bulk** pools, 24 KB in
+each core's half (`XCORE_BULK_OWN_ADDR`, `XCORE_BULK_SAT_ADDR`, budget `XCORE_BULK_MAX`). A pool is two
+parts, each in the half of the core that writes it: the producer's holds the buffers, and the two take
+*more* than `bufsz × nbuf` (64 B of headers, a `12 × nbuf` descriptor area, each piece rounded to 32 B:
+`bulk_tx_bytes()` and `bulk_rx_bytes()` in `gen_bulk.v`). So size against `BULK_BYTES`, not payload
+alone, or a pool that looks like it fits can fail generation. The generator packs the parts
+32-B-aligned and **checks each half's total against the budget** (overflow is a build error, not a
+silent stomp). To make a pool bigger, raise `bufsz`/`nbuf` in `ecu.toml`. The budget is stated in
+`boards/common/xcore_map.h` and once more in the generator, and a test holds the two equal. An application reaches a pool only through a `[[service]]`, which holds an
 end of it (docs/service-threads.md); an FB never does.
 
 ## Data-flow paths

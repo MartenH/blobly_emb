@@ -645,12 +645,12 @@ fn bulk_wake(id int) {
 // --- Bulk Transport Pools (docs/bulk-transport.md) ---
 
 // --- Bulk pool: blocks_in (8 x 1408 B; eth0 -> relay; the platform's arena) ---
-fn bulk_blocks_in_ptr() &C.bulk_t {
-	return bulk.at(0) // 11456 bytes of comm/bulk
+fn bulk_blocks_in_ptr() C.bulk_t {
+	return bulk.at(0, u32(8), u32(1408)) // 11424 bytes of comm/bulk
 }
 
 // --- Bulk pool: blocks_out (4 x 1408 B; relay -> eth0; the platform's arena) ---
-fn bulk_blocks_out_ptr() &C.bulk_t {
-	return bulk.at(11456) // 5792 bytes of comm/bulk
+fn bulk_blocks_out_ptr() C.bulk_t {
+	return bulk.at(11456, u32(4), u32(1408)) // 5760 bytes of comm/bulk
 }
 

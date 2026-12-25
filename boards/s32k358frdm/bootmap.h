@@ -41,7 +41,7 @@
 #define NVM_B_ADDR 0x1000A000u /* sectors 5..8 */
 #define NVM_SIZE 0x00008000u   /* 32 KB each */
 
-/* The handshake cells: the last words of SRAM_2, past everything xcore.h lays out in it and in
+/* The handshake cells: the last words of SRAM_2, past everything xcore_map.h lays out in it and in
  * neither image's RAM region, so the reset entry's fill after a functional reset (reset.S: the
  * image's own RAM) leaves them. A destructive reset's fill zeroes them, so a power-on reads as no
  * request. Layout: [magic, arg] each. */

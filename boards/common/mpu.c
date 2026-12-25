@@ -25,6 +25,11 @@
 
 #define MAP_LEN (sizeof g_mpu_map / sizeof g_mpu_map[0])
 _Static_assert(MAP_LEN <= MAP_MAX, "mpu_map.h has more regions than the part leaves for it");
+#ifdef MPU_FENCE
+/* in the image's symbols, which scripts/check_fence.sh reads */
+__asm__(".global mpu_fence\n.set mpu_fence, 1");
+#endif
+
 _Static_assert((1u << 7) == MPU_GUARD, "the guard is one region of MPU_GUARD bytes");
 
 extern char __stack_start__[]; /* the linker script's: the low end of the main stack */
@@ -41,14 +46,20 @@ void mpu_start(void) {
 	if (((MPU_TYPE >> 8) & 0xFFu) < MCU_MPU_REGIONS) __asm__ volatile("udf #0");
 	__asm__ volatile("dmb" ::: "memory");
 	MPU_CTRL = 0;
+#ifdef MPU_FIRST
+	MPU_FIRST(); /* what the core sets up once, with registers its map then closes */
+#endif
 	for (uint32_t i = 0; i < MCU_MPU_REGIONS; i++) region(i, 0, 0);
 	for (uint32_t i = 0; i < MAP_LEN; i++) region(i, g_mpu_map[i].base, g_mpu_map[i].rasr);
 	/* until the first thread runs, both guards are the main stack's */
 	region(MAIN_GUARD, MPU_GUARD_AT(__stack_start__), GUARD_RASR);
 	region(THREAD_GUARD, MPU_GUARD_AT(__stack_start__), GUARD_RASR);
-	/* on, with the default map where no region is, and off inside a HardFault or an NMI: crash.c
-	 * writes its record whatever the map says */
-	MPU_CTRL = (1u << 2) | 1u;
+	/* on, and off inside a HardFault or an NMI: crash.c writes its record whatever the map says */
+#ifdef MPU_FENCE
+	MPU_CTRL = 1u; /* where no region is, nothing */
+#else
+	MPU_CTRL = (1u << 2) | 1u; /* where no region is, the default map */
+#endif
 	__asm__ volatile("dsb\n\tisb" ::: "memory");
 }
 

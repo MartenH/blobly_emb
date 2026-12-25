@@ -87,7 +87,7 @@ BOARD_BSP_SAT_THREADX = $(BOARD_DIR)/reset.S $(BOARD_COMMON)/crt0.S $(BOARD_DIR)
                         $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/tx_switch.c $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH) \
                         $(BOARD_DIR)/board.c
 BOARD_LD_SAT_THREADX  = $(BOARD_DIR)/threadx_cm7_2.ld
-# the two halves of the shared window (boards/common, over xcore.h's map): the owner image links
+# the two halves of the shared window (boards/common, over xcore_map.h): the owner image links
 # BOARD_XCORE_OWNER, with this board's release of CM7_2, the satellite image BOARD_XCORE_SAT
 BOARD_XCORE_OWNER     = $(BOARD_COMMON)/xcore_owner.c $(BOARD_DIR)/xcore_release.c
 BOARD_XCORE_SAT       = $(BOARD_COMMON)/xcore_sat.c

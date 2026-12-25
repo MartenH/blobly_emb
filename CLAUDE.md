@@ -353,6 +353,12 @@ now runs the V at hand.
 And every ThreadX image's link ends in **`scripts/check_app_reach.sh`**: it follows the calls from each
 handler or service that runs without privileges and refuses an address of RAM outside its thread's memory, a `const`
 that V keeps in RAM (a string, an enum's value, anything computed) in `app/` or a module it calls among them.
+An image of the H755's CM4, the helper core with one fixed MPU fence around it (docs/memory-protection.md
+"The helper core"), also ends in **`scripts/check_fence.sh`**: it reads the fence out of the image and refuses
+code that uses an address outside it, by the names in `boards/h755zi/closed.txt`; `loom2v` and the board files refuse
+the configuration such a core cannot have (`tools/loom2v/helper_core_test.v`). `scripts/fence_check.sh` runs
+that image inside its fence on QEMU's `mps2-an386`, from a copy of the tree (`scripts/scratch_tree.sh`) whose
+addresses are that machine's (docs/simulated-board.md).
 And each build log goes through **`scripts/check_implicit_wide.sh`**: a C function the V code
 declares returning u64/i64/f32/f64 that gcc saw with no prototype is truncated to `int`, which is
 how `board_now_us()` made every target's `now` go negative 35.8 minutes after boot (the fix is the
@@ -381,8 +387,11 @@ nothing rounded to a cache line, since one core's threads share its cache (docs/
 satellite release) is its `target_ext.c` and redefines nothing of it
 (`threadx_makefiles_test.v`, #359).
 The two halves of a two-core board's shared window are on the same list — `$(BOARD_XCORE_OWNER)` /
-`$(BOARD_XCORE_SAT)` (`boards/common/xcore_owner.c`, `xcore_sat.c`: one implementation over each
-board's `xcore.h`, declared in `boards/common/xcore_api.h`), and the doorbell a satellite rings when
+`$(BOARD_XCORE_SAT)` (`boards/common/xcore_owner.c`, `xcore_sat.c`: one implementation over one
+layout, `boards/common/xcore_map.h`, which each board's `xcore.h` includes once it has said where the window is;
+declared in `boards/common/xcore_api.h`). The layout is two halves, one per writing core, and a buffer pool two parts, each in
+the half of the core that writes it (REQ-MPU-018, REQ-BULK-005): a new cell goes into its writer's half, and both images are
+flashed together when it changes. Beside them is the doorbell a satellite rings when
 it moved a buffer of a shared pool, `$(BOARD_DOORBELL)`, one file per board, else
 `boards/common/doorbell_none.c` (docs/xcore.md "The doorbell") — each picked by the symbols the
 generated code declares — so a satellite Makefile lists `$(LOOM_GLUE_SRCS)` too and remakes
@@ -402,7 +411,7 @@ serves 0x28 for all networks only (`Server.all_networks`). Diagnostics, NM, tele
 and routes stay on the owner's buses, refused by name elsewhere. No committed example has one until
 XRDC is on; `glue_link_check.sh` builds the S32K358's two images with one.
 The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`;
-the boot identity rides the clocks-ready release, `xcore_clk_release(id)` in `xcore.h`):
+the boot identity rides the clocks-ready release, `xcore_clk_release(id)` in `xcore_map.h`):
 an owner of a generated satellite runs `ecu.Coordinator` on its comm thread (else its first FB
 thread) and every generated satellite serves it from its first thread, each core acknowledging startup
 once all its FB threads have done their init (`tools/loom2v/gen_life.v`, `[lifecycle] transition_ms`);

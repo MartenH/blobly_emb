@@ -7,17 +7,17 @@ module bulk
 @[export: 'g_bulk']
 __global g_bulk [$d('bulk_lines', 256)]Line
 
-// Line is a cache line of the Cortex-M7, which bulk_t is aligned to. The alignment is the element
+// Line is a cache line of the Cortex-M7, which a pool's parts are aligned to. The alignment is the element
 // type's because V drops `@[aligned]` on a global.
 @[aligned: 32]
 struct Line {
 	b [32]u8
 }
 
-// at is the pool whose storage starts `off` bytes into the arena
+// at is the pool of this geometry whose storage starts `off` bytes into the arena
 @[inline]
-pub fn at(off u32) &C.bulk_t {
-	return unsafe { &C.bulk_t(&u8(&g_bulk[0]) + off) }
+pub fn at(off u32, nbuf u32, bufsz u32) C.bulk_t {
+	return in_mem(unsafe { &u8(&g_bulk[0]) + off }, nbuf, bufsz)
 }
 
 // boards/common/app_call.c: the system call, and copies that reach only what the service may reach
