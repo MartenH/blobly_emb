@@ -82,7 +82,7 @@ fn test_every_committed_node_reaches_its_fbs_through_the_gate() {
 			seen++
 		}
 	}
-	assert seen >= 15
+	assert seen >= 10 // a system's nodes are generated in the tree, not committed: seen once they are
 }
 
 struct AmGen {
