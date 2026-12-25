@@ -169,7 +169,7 @@ fn io_can0_10ms(ctx voidptr) {
 	for st.chan.recv(mut rx) {
 		if rx.id == job_frame_id && rx.len == job_frame_dlc && rx.ext == false {
 			mut v_job := sig.Job{}
-			v_job.kib = u16(job_frame_job_phys(rx.data))
+			v_job.kib = u16(job_frame_job_raw(rx.data))
 			evq.push(evq_off_job, 8, u32(sizeof(sig.Job)), &v_job)
 			osal.service_wake(0) // the service that takes it
 		}

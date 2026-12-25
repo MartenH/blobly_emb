@@ -218,7 +218,7 @@ fn io_can0_10ms(ctx voidptr) {
 	for st.chan.recv(mut rx) {
 		if rx.id == order_frame_id && rx.len == order_frame_dlc && rx.ext == false {
 			mut v_order := sig.Order{}
-			v_order.blocks = u16(order_frame_order_phys(rx.data))
+			v_order.blocks = u16(order_frame_order_raw(rx.data))
 			evq.push(evq_off_order, 8, u32(sizeof(sig.Order)), &v_order)
 			osal.service_wake(0) // the service that takes it
 		}
