@@ -16,13 +16,16 @@ import comm.com
 // exist on target (static endpoints, REQ-NET-017).
 
 pub const header_len = 16
-pub const max_payload = com.max_pdu // one event = one PDU: the shared 64-byte bound
+pub const max_payload = com.max_pdu // of a request: the shell's command line
+
+// max_event bounds an event's payload: with this header, UDP's 8 bytes and IP's 20 it stays inside one
+// 1500-byte Ethernet packet, so an event is never fragmented and never segmented (no SOME/IP-TP).
+pub const max_event = 1400
 
 // max_rpc bounds a method RESPONSE payload — the one place a real payload
 // outgrows a CAN-FD frame (the doc's open-question trigger: shell help/ps
-// run to hundreds of bytes). RESPONSES ONLY: events and requests stay at
-// max_payload, so the whole codec/router path keeps its 64-byte sizing; a
-// response rides one datagram (~1.4 KB available), never segmentation.
+// run to hundreds of bytes). RESPONSES ONLY: a request stays at
+// max_payload; a response rides one datagram (~1.4 KB available), never segmentation.
 pub const max_rpc = 1024
 
 // max_datagram bounds what is RECEIVED: the largest UDP payload one unfragmented Ethernet frame
@@ -297,7 +300,7 @@ pub fn check_event(h Header, msg_len int, service u16, iface u8) Drop {
 	if h.length != u32(msg_len - 8) {
 		return .length
 	}
-	if msg_len - header_len > max_payload {
+	if msg_len - header_len > max_event {
 		return .oversize
 	}
 	return .none

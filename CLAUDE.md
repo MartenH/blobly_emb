@@ -42,9 +42,9 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         pdu_init_lines alone (#399); the receive rule — RxMonitor / RxGate in rxmon.v, ONE rule the host
         bridge and the ThreadX comm thread both run, emitted by tools/loom2v/gen_rx.v), e2e (AUTOSAR E2E
         Profiles 1 and 5 — P05 on CAN frames only, chosen per frame by `[[frame]].e2e.profile` or the DBC's
-        `E2EProfile`; `tools/loom2v` FrameCfg.e2e_call the ONE spelling of a CAN frame's protect/check call; the SOME/IP trailer is P01 only and spelled in gen_com.v's eth paths), someip (the header, `check_event`, and
+        `E2EProfile`; `tools/loom2v` FrameCfg.e2e_call the ONE spelling of a CAN frame's protect/check call; the SOME/IP trailer is P01 only and spelled in gen_event.v), someip (the header, `check_event`, and
         `Walk`: the several messages one datagram may carry, taken by the host bridge and the ThreadX eth thread
-        through the same generated lines, `eth_rx_next_message` in tools/loom2v/gen_com.v; an event goes to one peer or, with
+        through the same generated lines, tools/loom2v/gen_event.v — the ONE emitter of an event's packing, sending and receiving, for the PC and the boards; an event carries up to `max_event`, 1,400 bytes, its signals arrays too (`"[50]f32"`), 64 with E2E; an event goes to one peer or, with
         `[[frame]] group`, to a multicast group its receivers join, system_full's PowerStatusEvent; against vsomeip by hand,
         `make deps-vsomeip` then `make -C examples/host_someip interop`, docs/someip.md "Interop"), secoc (AES-CMAC), isotp (15765-2: a link holds no buffer — its owner binds them, sized by the node's `[isotp] max_message`, 8..4095, default 520; it transmits at the node's `[isotp] tx_dl` — 8, or a CAN-FD length up to 64 on an fd bus — and receives any frame length; N_Bs / N_Cr / N_Ar; ids by normal addressing, 11-bit or 29-bit with `ext`, or normal fixed addressing — `sa` / `ta`, `addressing.v` `fixed_id` — read by ONE reader, `tools/ecumodel` `diag_ids`, for `[isotp]` and a system node's `diag` alike — a dissolved node's `[isotp]` that states no physical ids takes its `diag`, which sysgen lowers into it (a `functional_id`, and an `ext` agreeing with the allocation, may be stated beside a normal-addressing one), and one that states them must equal it (REQ-TOPO-014); a `diag` with one of `req` / `rsp` is refused; the format is part of the id everywhere; run on silicon once (zone_a, `isotp-29bit-silicon`); no extended or mixed addressing, no hardware acceptance filters; docs/can-tp.md), uds (14229 — it
         serves 0x31 `[[routine]]`s, each run by an FB through two cells, and answers responsePending
@@ -824,7 +824,7 @@ Enforce these as high-priority (P0/P1); they are the project's hard invariants.
   hand-written). So there, uniquely, `app/` is generated; nothing in `scale/` is
   committed except the `Makefile` (everything is materialized by `make all`).
 - **Memory safety.** Scrutinize `unsafe` blocks, pointer casts, and that payloads
-  fit `IOC_MAX` (64 bytes); `sizeof` must not exceed it.
+  fit their limit: 64 bytes, and `IOC_MAX` (1400) for a signal of a SOME/IP event.
 
 ## Conventions
 

@@ -318,8 +318,8 @@ pub fn validate(doc toml.Doc) []string {
 }
 
 // scalar_width returns the wire width of a fixed-width scalar field type, or 0
-// for anything the derived eth layout cannot carry (strings, arrays — no fixed
-// natural width, and heap-shaped types violate no-alloc in generated code).
+// for anything else (a string has no fixed natural width, and heap-shaped types
+// violate no-alloc in generated code; an array is names.v's field_width).
 fn scalar_width(t string) int {
 	return match t {
 		'bool', 'u8', 'i8' { 1 }
@@ -411,7 +411,7 @@ pub:
 	sig    string
 	field  string
 	offset int
-	width  int
+	width  int // of the whole field: an array's elements lie one after another, in index order
 	typ    string
 }
 
@@ -482,7 +482,7 @@ pub fn eth_layouts(doc toml.Doc) []EthLayoutCell {
 			mut fnames := fields.keys()
 			fnames.sort()
 			for fn_ in fnames {
-				w := scalar_width(fields[fn_])
+				w := field_width(fields[fn_])
 				if w == 0 {
 					continue
 				}
@@ -505,8 +505,8 @@ pub fn eth_layouts(doc toml.Doc) []EthLayoutCell {
 // validate_someip checks the eth bus + [someip] + eth [[frame]] rules
 // (docs/someip.md): one eth bus per image, the [someip]/eth-traffic pairing,
 // event-class ids unique across bindings, the signals list with its canonical
-// fixed-width layout, one direction per frame, and the shared 64-byte PDU
-// bound (comm.com max_pdu — the codec/router path is sized for it).
+// fixed-width layout, one direction per frame, and the payload's bounds
+// (names.v event_max, and e2e_event_max with a trailer).
 fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]bool, thread_part map[string]string, bus_names map[string]bool) []string {
 	mut errs := []string{}
 	mut eth_buses := []string{}
@@ -548,7 +548,7 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 				if eth != '' && fname == 'lost' && sig_from[sname] == eth && ftyp.string() in ['u16', 'u32'] {
 					continue
 				}
-				w := scalar_width(ftyp.string())
+				w := field_width(ftyp.string())
 				if w == 0 {
 					sig_badfield[sname] = '${fname} "${ftyp.string()}"'
 					continue
@@ -822,8 +822,11 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 			}
 			size += 2
 		}
-		if size > 64 {
-			errs << 'eth frame "${fname}" derived payload is ${size} bytes (E2E trailer included) — the shared PDU bound is 64 (comm.com max_pdu); a wider eth PDU is its own rung, not a silent relaxation'
+		if 'e2e' in fm && size > e2e_event_max {
+			errs << 'eth frame "${fname}" derived payload is ${size} bytes with its E2E trailer — Profile 1 protects at most ${e2e_event_max}: its 8-bit CRC is made for short data'
+		}
+		if size > event_max {
+			errs << 'eth frame "${fname}" derived payload is ${size} bytes (E2E trailer included) — an event carries at most ${event_max}, which is one Ethernet packet (SOME/IP-TP is not implemented): split it into several events'
 		}
 	}
 	if rx_groups.len > group_max {

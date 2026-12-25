@@ -309,7 +309,7 @@
       "type": "object",
       "properties": {
         "name": {"type": "string", "description": "PascalCase; a signal a bus carries takes its DBC name"},
-        "fields": {"type": "object", "additionalProperties": {"type": "string"}, "description": "field name -> type, the signal's struct; a received signal may add `status = \"RxStatus\"`, and one from an E2E frame needs it and `lost = \"u16\"` or `\"u32\"` (the bridge fills both)"},
+        "fields": {"type": "object", "additionalProperties": {"type": "string"}, "description": "field name -> type, the signal's struct (a fixed-width scalar; in a signal of a SOME/IP event also an array of one, as `[50]f32`); a received signal may add `status = \"RxStatus\"`, and one from an E2E frame needs it and `lost = \"u16\"` or `\"u32\"` (the bridge fills both)"},
         "from": {"type": "string", "description": "the producer: a partition, thread, bus or \"io\"; left out, the partition of the fb that writes it (REQ-INV-007)"},
         "to": {"type": "string", "description": "the consumer: a partition, thread, bus or \"io\"; left out, the partition of an fb that reads it (REQ-INV-007)"},
         "queue": {"type": "integer", "minimum": 1, "maximum": 64, "description": "makes it an event: up to this many wait, in order, for the one handler that runs `on` it or the service that reads it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md)"},

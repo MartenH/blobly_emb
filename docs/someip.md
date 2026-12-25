@@ -121,18 +121,18 @@ What ecucheck adds (same rule family as the io bindings, docs/io.md):
   message type. Two rx bindings on one id would route to only one of them;
   two tx bindings would give peers one id with two payload schemas;
 - every field of an eth-frame signal must be a fixed-width scalar (`bool`,
-  `u8`..`u64`, `i8`..`i64`, `f32`/`f64`) — the layout derivation has no
+  `u8`..`u64`, `i8`..`i64`, `f32`/`f64`) or an array of one with its length in the type
+  (`samples = "[50]f32"`, "Large events and arrays" below) — the layout derivation has no
   meaning for strings, slices, or anything heap-shaped, and the no-alloc
   invariant forbids them in generated runtime code anyway;
 - `service` must fit 16 bits, `version` 8 bits, `port` is 1..65535, and
   `peer` must parse as an address:port pair — narrowing happens
   in the header packing, so an over-wide value would otherwise silently
   collide instead of failing the build;
-- the derived payload must fit the SHARED PDU bound — `comm.com`'s 64-byte
-  `max_pdu`, which the whole codec/router path is sized for — not merely the
-  datagram. A wider eth PDU type is its own later rung (open question below),
-  never a silent relaxation; segmentation (SOME/IP-TP) stays out of scope, so
-  an oversize frame is a config error, not a runtime surprise;
+- the derived payload must fit one unfragmented Ethernet packet: `comm/someip`'s
+  `max_event`, 1,400 bytes. With an E2E trailer it is 64 bytes, the trailer included,
+  since that is what Profile 1's checksum is meant for. Segmentation (SOME/IP-TP) stays
+  out of scope, so an oversize event is a config error, not a runtime surprise;
 - a frame's `group` must be a multicast address:port outside 224.0.0.0/24, and is the
   only destination of the event it is on (`peer` beside it is refused on a tx frame);
 - `[someip]` requires the (single) `kind = "eth"` bus; a `[someip]` block
@@ -259,8 +259,8 @@ from. Blobly itself sends one message to a datagram.
   is `ecu.toml`, same as everything else. An ARXML importer is host tooling
   (blobly_net territory) if a customer artifact ever forces it.
 - **No segmentation (SOME/IP-TP), no dynamic-length types.** An event fits one
-  datagram, checked at build time. The trace/telemetry rings already batch into
-  bounded records; nothing needs a 4 KB payload yet.
+  datagram, checked at build time: 1,400 bytes of payload, decided 2026-12-25. An array
+  has the length its type states, and all of it is sent.
 - **No client/subscriber management.** One configured destination per event: a
   peer (the node's `[someip].peer` unless the event names its own), or a multicast
   group ("Events to a multicast group" below). Nobody subscribes.
@@ -374,12 +374,37 @@ behalf. Beside a vsomeip node in a vehicle, something must do the same, or the P
    for a third-party consumer. Not scheduled; exists so the config surface
    above doesn't paint it out.
 
+## Large events and arrays
+
+An event carries up to **1,400 bytes of payload** in one datagram, and a signal in it may hold arrays:
+
+```toml
+[[signal]]
+name   = "Scope"
+fields = { channel = "u8", samples = "[50]f32" }   # 201 bytes: 1 + 50 x 4
+from   = "app"
+to     = "eth0"
+```
+
+- **In the FB** the field is a V fixed array: `out.scope.samples[i] = v`.
+- **On the wire** the elements follow one another in index order, each little-endian, with no length
+  in front and no padding. The fields keep their order by name.
+- **An array holds** any of the fixed-width scalars. A struct, an array of arrays and a varying
+  length are refused.
+- **The event must be the signal's only way.** A signal that also goes to CAN, to another core or
+  into a queue stays at 64 bytes of scalars, and so does one a DID reads.
+- **The manifest** names it once: `ethlayout,<event>,<signal>,samples,1,200,[50]f32`.
+
+What it costs is in [multicore-perf.md](multicore-perf.md) "What a large event costs"; `loom2v`
+prints it for each event over 64 bytes. An event sent on change compares its whole payload each
+pass, so one that always differs is better `cyclic`. `examples/host_someip` sends 1,400 bytes there
+and back on a PC. The board images are built, not run: no board has carried an event over 64 bytes.
+
 ## Open questions (for when the phase starts)
 
-- **PDUs wider than 64 bytes.** The datagram could carry ~1.4 KB, but the
-  shared codec/router path is sized to `max_pdu = 64`; a wider payload means a
-  separate statically bounded eth PDU type through that whole path. Decide
-  when a real payload outgrows a CAN-FD frame — not before.
+- **E2E on an event wider than 64 bytes.** Profile 1's 8-bit checksum is not meant for
+  it; AUTOSAR's profiles for long payloads (4, 5, 7) are not implemented on SOME/IP, so
+  such an event is refused with `e2e`.
 - **The `[someip]`/bus schema split.** `kind = "eth"` on the bus vs inferring
   from the `[someip]` binding — settle in ecumodel when the schema lands
   (reserved-name and validation details follow the io.md precedent).
@@ -435,9 +460,8 @@ proto/iface/NOTIFICATION), little-endian derived payload with the ticks
 counter advancing, E2E trailer counter incrementing at the derived offsets,
 ~100 ms cyclic cadence, correct static source endpoint. And the pincer: the
 same captured datagram parses + validates through blobly_net's
-`blobly/someip` oracle (net#49). One codegen note: V mishandles const-sized
-mut fixed-array params, so the pack fns take a literal `[64]u8` exactly as the
-DBC codec does.
+`blobly/someip` oracle (net#49). The pack functions write through a pointer into
+the one datagram buffer, each event at its own length.
 
 Next: the automated on-wire test (@verifies REQ-NET-013 needs all three tx
 modes exercised by a harness, not a hand check), then the H735 NetX rung.
@@ -542,7 +566,7 @@ bench note below.) What the rung built:
 - **Size-proportional IOC** (`boards/common/ioc.h`): the triple-buffer payload
   generalized from the demo-sized `sig_t{2xu32}` to caller-owned byte arenas —
   3 x the SIGNAL's struct per channel, length-bounded volatile copies, IOC_MAX
-  64 as the loud ceiling only (since then the pool is also sized to the node's own
+  64 then and one event's 1,400 bytes now, as the loud ceiling only (since then the pool is also sized to the node's own
   channels, `gen/ioc_cells.h`). Anything bigger is not signal state and stays
   on owner-buffer paths (trace ring, ISO-TP link). The scalar `sig_t` layer
   survives as wrappers, so every existing pool glue and generated contract is
@@ -573,10 +597,10 @@ BenchEcho; a wrong-iface frame refused. SWD counters exact: g_eth_rx_ok = 1,
 g_eth_rx_drops = 2 (the firewall-priming short datagram + the wrong-iface
 frame — counted, never faulting).
 
-The eth thread and the host bridge deliberately stay two straight-line
-emitters sharing the codec/manifest (parameterizing one emitter over both
-seam sets would trade review clarity for indirection); NM-gating eth tx is an
-open question for the NM-on-eth rung.
+The eth thread and the host bridge are one emitter (`tools/loom2v/gen_event.v`): each event's
+packing, timing, E2E and checks are the same generated functions on a PC and on a board, which
+differ only in the clock, the cells' names and the socket call. NM-gating eth tx is an open
+question for the NM-on-eth rung.
 
 ## P3 routing status (2026-07-20, BENCH-VERIFIED — a served method on silicon)
 

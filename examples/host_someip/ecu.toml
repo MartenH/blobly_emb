@@ -137,11 +137,38 @@ id      = 0x8004
 signals = ["EchoVal"]
 tx      = { mode = "event", min_delay_ms = 30 }
 
+# As large as an event may be: 1,400 bytes, one Ethernet packet. What the peer sends comes back, so every
+# byte is proven both ways (docs/someip.md "Large events and arrays").
+[[signal]]
+name = "WaveIn"
+fields = { active = "[4]bool", samples = "[349]f32" }
+from = "eth0"
+to   = "app"
+
+[[frame]]
+name    = "BenchWaveIn"
+bus     = "eth0"
+id      = 0x8012
+signals = ["WaveIn"]
+
+[[signal]]
+name = "WaveOut"
+fields = { active = "[4]bool", samples = "[349]f32" }
+from = "app"
+to   = "eth0"
+
+[[frame]]
+name    = "BenchWaveOut"
+bus     = "eth0"
+id      = 0x8005
+signals = ["WaveOut"]
+tx      = { mode = "event", min_delay_ms = 30 }
+
 [[fb]]
 name   = "Bench"
 thread = "app_main"
   [[fb.handler]]
   name      = "on_100ms"
   period_ms = 100
-  reads     = ["LampCmd", "LampCmdSafe"]
-  writes    = ["BenchLoad", "BenchTicks", "EventVal", "MixedVal", "EchoVal"]
+  reads     = ["LampCmd", "LampCmdSafe", "WaveIn"]
+  writes    = ["BenchLoad", "BenchTicks", "EventVal", "MixedVal", "EchoVal", "WaveOut"]

@@ -186,6 +186,15 @@ method = "test"
 asil = "QM"
 derives = "SYS-REQ-NET-002"
 
+[[req]]
+id = "REQ-NET-023"
+title = "Events up to one Ethernet packet"
+text = "An event's payload shall hold up to 1400 bytes, one unfragmented Ethernet packet with its headers, and a signal in it shall be able to hold arrays of the fixed-width scalars: elements in index order, little-endian, with no padding. A configuration past that, or past the 64 bytes an E2E Profile 1 trailer protects, shall be refused when the node is built, and a received event of any other length than its configured one shall be refused whole."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-NET-002"
+
 # 019..021: diagnostics routed through a gateway — refining SYS-REQ-NET-001 like 007..012: a node
 # with no network of its own is diagnosed and reprogrammed over the network through the gateway
 # on its bus (DoIP: ISO 13400-2 diagnostic message routing, comm/diagroute).

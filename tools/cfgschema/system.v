@@ -42,7 +42,7 @@ fn system_schema() Schema {
 			]),
 			tbl('sys_signal', '[[signal]]', 'A cross-node signal, declared exactly once: who produces it, on which bus and in which frame.', [
 				k('name', .str).required_by_model().doc('the signal name; FBs read and write it by this name'),
-				k('fields', .str_map).required_by_model().doc('payload fields, name -> scalar type (bool, u8/i8, u16/i16, u32/i32, f32, f64; u64/i64 not on CAN); one value field on CAN'),
+				k('fields', .str_map).required_by_model().doc('payload fields, name -> scalar type (bool, u8/i8, u16/i16, u32/i32, f32, f64; u64/i64 not on CAN), or in a SOME/IP event an array of one, as `[50]f32`; one value field on CAN'),
 				k('producer', .str).required_by_model().doc('the node that transmits it; must be on `bus` and have an FB that writes it'),
 				k('bus', .str).required_by_model().doc('the system bus it rides'),
 				k('frame', .str).required_by_model().doc('CAN: the DBC message carrying it (sent by the producer); someip: the [[frame]] event carrying it'),

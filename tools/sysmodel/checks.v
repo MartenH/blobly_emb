@@ -750,11 +750,19 @@ fn check_signals_dissolved(s System) []Issue {
 				continue
 			}
 			n_value++
-			if type_bits(ftype) == 0 {
+			if carries_struct(s, sig) && ftype.starts_with('[') {
+				if ecumodel.field_width(ftype) == 0 {
+					issues << Issue{
+						severity: .error
+						req:      'REQ-TOPO-001'
+						msg:      'signal "${sig.name}": field "${fname}" has unsupported type "${ftype}" (an array is a count and a fixed scalar, as `[50]f32`)'
+					}
+				}
+			} else if type_bits(ftype) == 0 {
 				issues << Issue{
 					severity: .error
 					req:      'REQ-TOPO-001'
-					msg:      'signal "${sig.name}": field "${fname}" has unsupported type "${ftype}" (use a fixed scalar: bool/u8/i8/u16/i16/u32/i32/f32/f64)'
+					msg:      'signal "${sig.name}": field "${fname}" has unsupported type "${ftype}" (use a fixed scalar: bool/u8/i8/u16/i16/u32/i32/f32/f64; an array, as `[50]f32`, only in a SOME/IP event)'
 				}
 			} else if (ftype == 'u64' || ftype == 'i64') && !carries_struct(s, sig) {
 				issues << Issue{

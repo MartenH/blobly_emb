@@ -28,6 +28,7 @@ fn handler_app_bench_on_100ms(ctx voidptr) {
 	mut inp := ports.BenchIn{}
 	C.iocb_get(lamp_cmd_ch, &inp.lamp_cmd)
 	C.iocb_get(lamp_cmd_safe_ch, &inp.lamp_cmd_safe)
+	C.iocb_get(wave_in_ch, &inp.wave_in)
 	mut outp := ports.BenchOut{}
 	st.bench.on_100ms(inp, mut outp)
 	C.iocb_pub(bench_load_ch, &outp.bench_load)
@@ -35,6 +36,7 @@ fn handler_app_bench_on_100ms(ctx voidptr) {
 	C.iocb_pub(event_val_ch, &outp.event_val)
 	C.iocb_pub(mixed_val_ch, &outp.mixed_val)
 	C.iocb_pub(echo_val_ch, &outp.echo_val)
+	C.iocb_pub(wave_out_ch, &outp.wave_out)
 }
 
 __global (
@@ -66,112 +68,326 @@ pub const someip_peer_port = u16(30491)
 
 // BenchTelem: tx event 0x8001, 9-byte payload (incl. 2-byte E2E trailer)
 pub const bench_telem_event_id = u16(0x8001)
-pub const bench_telem_len = u8(9)
+pub const bench_telem_len = 9
 pub const bench_telem_e2e_id = u16(0x21)
 pub const bench_telem_e2e_ctr = 7
 pub const bench_telem_e2e_crc = 8
-// 64 = com.max_pdu (a literal: V codegen mishandles const-sized mut fixed-array params)
-pub fn bench_telem_pack(mut d [64]u8, s_bench_load sig.BenchLoad, s_bench_ticks sig.BenchTicks) {
-	d[0] = u8(s_bench_load.load)
-	d[1] = u8(s_bench_ticks.ticks)
-	d[2] = u8(u64(s_bench_ticks.ticks) >> 8)
-	d[3] = u8(u64(s_bench_ticks.ticks) >> 16)
-	d[4] = u8(u64(s_bench_ticks.ticks) >> 24)
-	d[5] = u8(s_bench_ticks.wraps)
-	d[6] = u8(u64(s_bench_ticks.wraps) >> 8)
+pub fn bench_telem_pack(d &u8, s_bench_load &sig.BenchLoad, s_bench_ticks &sig.BenchTicks) {
+	unsafe {
+		d[0] = u8(s_bench_load.load)
+		d[1] = u8(s_bench_ticks.ticks)
+		d[2] = u8(u64(s_bench_ticks.ticks) >> 8)
+		d[3] = u8(u64(s_bench_ticks.ticks) >> 16)
+		d[4] = u8(u64(s_bench_ticks.ticks) >> 24)
+		d[5] = u8(s_bench_ticks.wraps)
+		d[6] = u8(u64(s_bench_ticks.wraps) >> 8)
+	}
 }
 
 // BenchEvent: tx event 0x8002, 1-byte payload
 pub const bench_event_event_id = u16(0x8002)
-pub const bench_event_len = u8(1)
-// 64 = com.max_pdu (a literal: V codegen mishandles const-sized mut fixed-array params)
-pub fn bench_event_pack(mut d [64]u8, s_event_val sig.EventVal) {
-	d[0] = u8(s_event_val.level)
+pub const bench_event_len = 1
+pub fn bench_event_pack(d &u8, s_event_val &sig.EventVal) {
+	unsafe {
+		d[0] = u8(s_event_val.level)
+	}
 }
 
 // BenchMixed: tx event 0x8003, 2-byte payload
 pub const bench_mixed_event_id = u16(0x8003)
-pub const bench_mixed_len = u8(2)
-// 64 = com.max_pdu (a literal: V codegen mishandles const-sized mut fixed-array params)
-pub fn bench_mixed_pack(mut d [64]u8, s_mixed_val sig.MixedVal) {
-	d[0] = u8(s_mixed_val.setpoint)
-	d[1] = u8(u64(s_mixed_val.setpoint) >> 8)
+pub const bench_mixed_len = 2
+pub fn bench_mixed_pack(d &u8, s_mixed_val &sig.MixedVal) {
+	unsafe {
+		d[0] = u8(s_mixed_val.setpoint)
+		d[1] = u8(u64(s_mixed_val.setpoint) >> 8)
+	}
 }
 
 // BenchCmd: rx event 0x8010, 1-byte payload
 pub const bench_cmd_event_id = u16(0x8010)
-pub const bench_cmd_len = u8(1)
-// 64 = com.max_pdu (a literal: V codegen mishandles const-sized mut fixed-array params)
-pub fn bench_cmd_unpack(d [64]u8, mut s_lamp_cmd sig.LampCmd) {
-	s_lamp_cmd.level = u8(u64(d[0]))
+pub const bench_cmd_len = 1
+pub fn bench_cmd_unpack(d &u8, mut s_lamp_cmd sig.LampCmd) {
+	unsafe {
+		s_lamp_cmd.level = u8(u64(d[0]))
+	}
 }
 
 // BenchCmdSafe: rx event 0x8011, 3-byte payload (incl. 2-byte E2E trailer)
 pub const bench_cmd_safe_event_id = u16(0x8011)
-pub const bench_cmd_safe_len = u8(3)
+pub const bench_cmd_safe_len = 3
 pub const bench_cmd_safe_e2e_id = u16(0x22)
 pub const bench_cmd_safe_e2e_ctr = 1
 pub const bench_cmd_safe_e2e_crc = 2
-// 64 = com.max_pdu (a literal: V codegen mishandles const-sized mut fixed-array params)
-pub fn bench_cmd_safe_unpack(d [64]u8, mut s_lamp_cmd_safe sig.LampCmdSafe) {
-	s_lamp_cmd_safe.level = u8(u64(d[0]))
+pub fn bench_cmd_safe_unpack(d &u8, mut s_lamp_cmd_safe sig.LampCmdSafe) {
+	unsafe {
+		s_lamp_cmd_safe.level = u8(u64(d[0]))
+	}
 }
 
 // BenchEcho: tx event 0x8004, 1-byte payload
 pub const bench_echo_event_id = u16(0x8004)
-pub const bench_echo_len = u8(1)
-// 64 = com.max_pdu (a literal: V codegen mishandles const-sized mut fixed-array params)
-pub fn bench_echo_pack(mut d [64]u8, s_echo_val sig.EchoVal) {
-	d[0] = u8(s_echo_val.level)
+pub const bench_echo_len = 1
+pub fn bench_echo_pack(d &u8, s_echo_val &sig.EchoVal) {
+	unsafe {
+		d[0] = u8(s_echo_val.level)
+	}
 }
 
-// --- eth comm thread (eth0): SOME/IP event tx over the UDP seam ---
+// BenchWaveIn: rx event 0x8012, 1400-byte payload
+pub const bench_wave_in_event_id = u16(0x8012)
+pub const bench_wave_in_len = 1400
+pub fn bench_wave_in_unpack(d &u8, mut s_wave_in sig.WaveIn) {
+	unsafe {
+		for i in 0 .. 4 {
+			s_wave_in.active[i] = d[0 + i] != 0
+		}
+		vmemcpy(&s_wave_in.samples, d + 4, 1396)
+	}
+}
+
+// BenchWaveOut: tx event 0x8005, 1400-byte payload
+pub const bench_wave_out_event_id = u16(0x8005)
+pub const bench_wave_out_len = 1400
+pub fn bench_wave_out_pack(d &u8, s_wave_out &sig.WaveOut) {
+	unsafe {
+		for i in 0 .. 4 {
+			d[0 + i] = if s_wave_out.active[i] { u8(1) } else { u8(0) }
+		}
+		vmemcpy(d + 4, &s_wave_out.samples, 1396)
+	}
+}
+
+// --- the SOME/IP thread (eth0, docs/someip.md) ---
 __global (
 	g_eth_rx [1472]u8 // someip.max_datagram: a datagram may carry several messages
+	g_eth_due_bench_telem com.TxCyclic
+	g_eth_e2e_bench_telem e2e.TxState
+	g_eth_due_bench_event com.TxEvent
+	g_eth_last_bench_event [1]u8 // the payload last sent
+	g_eth_due_bench_mixed com.TxEvent
+	g_eth_last_bench_mixed [2]u8 // the payload last sent
+	g_eth_e2e_bench_cmd_safe e2e.RxState
+	g_eth_due_bench_echo com.TxEvent
+	g_eth_last_bench_echo [1]u8 // the payload last sent
+	g_eth_due_bench_wave_out com.TxEvent
+	g_eth_last_bench_wave_out [1400]u8 // the payload last sent
+	g_eth_tx [1416]u8 // the header and the largest event sent
+	g_eth_sigs [175]u64 // the signals of the event being sent or received
 )
+@[export: 'g_eth_rx_ok']
+__global g_eth_rx_ok u32
+@[export: 'g_eth_rx_drops']
+__global g_eth_rx_drops u32
+
+// BenchCmd, received
+@[noinline]
+fn eth_take_bench_cmd(_ u64, p &u8) {
+	unsafe { vmemset(&g_eth_sigs[0], 0, 8) }
+	mut s_lamp_cmd := unsafe { &sig.LampCmd(&g_eth_sigs[0]) }
+	bench_cmd_unpack(p, mut s_lamp_cmd)
+	C.iocb_pub(lamp_cmd_ch, s_lamp_cmd)
+	g_eth_rx_ok++
+}
+
+// BenchCmdSafe without a value: only its status
+@[noinline]
+fn eth_withhold_bench_cmd_safe(st sig.RxStatus) {
+	unsafe { vmemset(&g_eth_sigs[0], 0, 8) }
+	mut s_lamp_cmd_safe := unsafe { &sig.LampCmdSafe(&g_eth_sigs[0]) }
+	s_lamp_cmd_safe.status = st
+	s_lamp_cmd_safe.lost = u16(g_eth_e2e_bench_cmd_safe.lost_frames)
+	C.iocb_pub(lamp_cmd_safe_ch, s_lamp_cmd_safe)
+}
+
+// BenchCmdSafe, received
+@[noinline]
+fn eth_take_bench_cmd_safe(now u64, p &u8) {
+	st := g_eth_e2e_bench_cmd_safe.check(p, bench_cmd_safe_len, bench_cmd_safe_e2e_id, bench_cmd_safe_e2e_crc, bench_cmd_safe_e2e_ctr)
+	match g_eth_e2e_bench_cmd_safe.receive(now, st) {
+		.ok {}
+		.timeout {
+			eth_withhold_bench_cmd_safe(.timeout)
+			return
+		}
+		.integrity {
+			g_eth_rx_drops++
+			eth_withhold_bench_cmd_safe(.integrity)
+			return
+		}
+		.none {
+			g_eth_rx_drops++ // a repeat: the last value stands
+			return
+		}
+	}
+	unsafe { vmemset(&g_eth_sigs[0], 0, 8) }
+	mut s_lamp_cmd_safe := unsafe { &sig.LampCmdSafe(&g_eth_sigs[0]) }
+	bench_cmd_safe_unpack(p, mut s_lamp_cmd_safe)
+	s_lamp_cmd_safe.status = .ok
+	s_lamp_cmd_safe.lost = u16(g_eth_e2e_bench_cmd_safe.lost_frames)
+	C.iocb_pub(lamp_cmd_safe_ch, s_lamp_cmd_safe)
+	g_eth_rx_ok++
+}
+
+// BenchWaveIn, received
+@[noinline]
+fn eth_take_bench_wave_in(_ u64, p &u8) {
+	unsafe { vmemset(&g_eth_sigs[0], 0, 1400) }
+	mut s_wave_in := unsafe { &sig.WaveIn(&g_eth_sigs[0]) }
+	bench_wave_in_unpack(p, mut s_wave_in)
+	C.iocb_pub(wave_in_ch, s_wave_in)
+	g_eth_rx_ok++
+}
+
+// BenchTelem, sent when it is due
+@[noinline]
+fn eth_send_bench_telem(now u64, sock eth.Socket) {
+	if !g_eth_due_bench_telem.due(now, 300000) {
+		return
+	}
+	mut any := false
+	unsafe { vmemset(&g_eth_sigs[0], 0, 16) }
+	mut s_bench_load := unsafe { &sig.BenchLoad(&g_eth_sigs[0]) }
+	mut s_bench_ticks := unsafe { &sig.BenchTicks(&g_eth_sigs[1]) }
+	if C.iocb_get_ever(bench_load_ch, s_bench_load) != 0 {
+		any = true
+	}
+	if C.iocb_get_ever(bench_ticks_ch, s_bench_ticks) != 0 {
+		any = true
+	}
+	if !any {
+		return // nothing published yet
+	}
+	pay := unsafe { &g_eth_tx[16] }
+	bench_telem_pack(pay, s_bench_load, s_bench_ticks)
+	e2e_was := g_eth_e2e_bench_telem
+	unsafe { vmemset(pay + 7, 0, 2) } // the trailer: g_eth_tx last held another event
+	g_eth_e2e_bench_telem.protect(pay, bench_telem_len, bench_telem_e2e_id, bench_telem_e2e_crc, bench_telem_e2e_ctr)
+	someip.encode(someip.notification(someip_service, bench_telem_event_id, someip_version, bench_telem_len), &g_eth_tx[0])
+	if sock.send(someip_peer_ip, someip_peer_port, &g_eth_tx[0], 16 + bench_telem_len) {
+		g_eth_due_bench_telem.mark_sent(now)
+	} else {
+		g_eth_e2e_bench_telem = e2e_was // unsent: the counter stands
+	}
+}
+
+// BenchEvent, sent when it is due
+@[noinline]
+fn eth_send_bench_event(now u64, sock eth.Socket) {
+	if !g_eth_due_bench_event.ready(now, .event, 100000, 350000) {
+		return
+	}
+	mut any := false
+	unsafe { vmemset(&g_eth_sigs[0], 0, 8) }
+	mut s_event_val := unsafe { &sig.EventVal(&g_eth_sigs[0]) }
+	if C.iocb_get_ever(event_val_ch, s_event_val) != 0 {
+		any = true
+	}
+	if !any {
+		return // nothing published yet
+	}
+	pay := unsafe { &g_eth_tx[16] }
+	bench_event_pack(pay, s_event_val)
+	if !g_eth_due_bench_event.should_send(now, .event, 100000, 350000, com.differs(pay, &g_eth_last_bench_event[0], 1)) {
+		return
+	}
+	someip.encode(someip.notification(someip_service, bench_event_event_id, someip_version, bench_event_len), &g_eth_tx[0])
+	if sock.send(someip_peer_ip, someip_peer_port, &g_eth_tx[0], 16 + bench_event_len) {
+		g_eth_due_bench_event.mark_sent(now)
+		unsafe { vmemcpy(&g_eth_last_bench_event[0], pay, 1) }
+	}
+}
+
+// BenchMixed, sent when it is due
+@[noinline]
+fn eth_send_bench_mixed(now u64, sock eth.Socket) {
+	if !g_eth_due_bench_mixed.ready(now, .mixed, 300000, 30000) {
+		return
+	}
+	mut any := false
+	unsafe { vmemset(&g_eth_sigs[0], 0, 8) }
+	mut s_mixed_val := unsafe { &sig.MixedVal(&g_eth_sigs[0]) }
+	if C.iocb_get_ever(mixed_val_ch, s_mixed_val) != 0 {
+		any = true
+	}
+	if !any {
+		return // nothing published yet
+	}
+	pay := unsafe { &g_eth_tx[16] }
+	bench_mixed_pack(pay, s_mixed_val)
+	if !g_eth_due_bench_mixed.should_send(now, .mixed, 300000, 30000, com.differs(pay, &g_eth_last_bench_mixed[0], 2)) {
+		return
+	}
+	someip.encode(someip.notification(someip_service, bench_mixed_event_id, someip_version, bench_mixed_len), &g_eth_tx[0])
+	if sock.send(someip_peer_ip, someip_peer_port, &g_eth_tx[0], 16 + bench_mixed_len) {
+		g_eth_due_bench_mixed.mark_sent(now)
+		unsafe { vmemcpy(&g_eth_last_bench_mixed[0], pay, 2) }
+	}
+}
+
+// BenchEcho, sent when it is due
+@[noinline]
+fn eth_send_bench_echo(now u64, sock eth.Socket) {
+	if !g_eth_due_bench_echo.ready(now, .event, 100000, 30000) {
+		return
+	}
+	mut any := false
+	unsafe { vmemset(&g_eth_sigs[0], 0, 8) }
+	mut s_echo_val := unsafe { &sig.EchoVal(&g_eth_sigs[0]) }
+	if C.iocb_get_ever(echo_val_ch, s_echo_val) != 0 {
+		any = true
+	}
+	if !any {
+		return // nothing published yet
+	}
+	pay := unsafe { &g_eth_tx[16] }
+	bench_echo_pack(pay, s_echo_val)
+	if !g_eth_due_bench_echo.should_send(now, .event, 100000, 30000, com.differs(pay, &g_eth_last_bench_echo[0], 1)) {
+		return
+	}
+	someip.encode(someip.notification(someip_service, bench_echo_event_id, someip_version, bench_echo_len), &g_eth_tx[0])
+	if sock.send(someip_peer_ip, someip_peer_port, &g_eth_tx[0], 16 + bench_echo_len) {
+		g_eth_due_bench_echo.mark_sent(now)
+		unsafe { vmemcpy(&g_eth_last_bench_echo[0], pay, 1) }
+	}
+}
+
+// BenchWaveOut, sent when it is due
+@[noinline]
+fn eth_send_bench_wave_out(now u64, sock eth.Socket) {
+	if !g_eth_due_bench_wave_out.ready(now, .event, 100000, 30000) {
+		return
+	}
+	mut any := false
+	unsafe { vmemset(&g_eth_sigs[0], 0, 1400) }
+	mut s_wave_out := unsafe { &sig.WaveOut(&g_eth_sigs[0]) }
+	if C.iocb_get_ever(wave_out_ch, s_wave_out) != 0 {
+		any = true
+	}
+	if !any {
+		return // nothing published yet
+	}
+	pay := unsafe { &g_eth_tx[16] }
+	bench_wave_out_pack(pay, s_wave_out)
+	if !g_eth_due_bench_wave_out.should_send(now, .event, 100000, 30000, com.differs(pay, &g_eth_last_bench_wave_out[0], 1400)) {
+		return
+	}
+	someip.encode(someip.notification(someip_service, bench_wave_out_event_id, someip_version, bench_wave_out_len), &g_eth_tx[0])
+	if sock.send(someip_peer_ip, someip_peer_port, &g_eth_tx[0], 16 + bench_wave_out_len) {
+		g_eth_due_bench_wave_out.mark_sent(now)
+		unsafe { vmemcpy(&g_eth_last_bench_wave_out[0], pay, 1400) }
+	}
+}
+
 pub fn partition_eth0(sock eth.Socket) {
 	osal.pin_to_core(0)
-	mut tx_bench_telem_st := com.TxState{
-		mode: com.TxMode.cyclic
-		cycle_us: 300000
-		min_delay_us: 0
-	}
-	mut e2e_tx_bench_telem := e2e.TxState{}
-	mut tx_bench_event_st := com.TxState{
-		mode: com.TxMode.event
-		cycle_us: 100000
-		min_delay_us: 350000
-	}
-	mut tx_bench_mixed_st := com.TxState{
-		mode: com.TxMode.mixed
-		cycle_us: 300000
-		min_delay_us: 30000
-	}
-	mut tx_bench_echo_st := com.TxState{
-		mode: com.TxMode.event
-		cycle_us: 100000
-		min_delay_us: 30000
-	}
-	mut dgram := [80]u8{} // someip.header_len + com.max_pdu
-	mut e2e_rx_bench_cmd_safe := e2e.RxState{
-		timeout_us: 500000
-	}
-	e2e_rx_bench_cmd_safe.arm(osal.now_us()) // from start: a sender absent since then times out too
+	g_eth_e2e_bench_cmd_safe.timeout_us = 500000
+	g_eth_e2e_bench_cmd_safe.arm(osal.now_us()) // from start: a sender absent since then times out too
+	mut drops_told := u32(0)
+	mut told_at := u64(0)
 	mut rx_ip := [4]u8{}
 	mut rx_port := u16(0)
-	mut rx_drops := u32(0) // every refusal counted, never faulting (REQ-NET-015)
-	mut rx_drops_told := u32(0)
-	mut rx_told_at := u64(0)
 	for {
 		now := osal.now_us()
-		// drain what was received — BOUNDED, so a flood cannot starve
-		// the tx work below — and COALESCE per frame: signals are state (IOC
-		// keeps only the latest), so one publish per pass delivers the same
-		// values without back-to-back publishes lapping an app-side reader
-		mut got_bench_cmd := false
-		mut rxs_lamp_cmd := sig.LampCmd{}
-		mut got_bench_cmd_safe := false
-		mut rxs_lamp_cmd_safe := sig.LampCmdSafe{}
 		mut rx_walk := someip.Walk{}
 		mut rx_budget := 16 // datagrams, each read to its end: a pass empties the socket's queue
 		for {
@@ -185,169 +401,66 @@ pub fn partition_eth0(sock eth.Socket) {
 					break // nothing pending — a zero-length datagram is REAL, and counted below
 				}
 				if rx_len > 1472 {
-					rx_drops++ // the REAL length: the buffer holds a prefix, never decoded
+					g_eth_rx_drops++ // the REAL length: the buffer holds a prefix, never decoded
 					continue
 				}
 				// static-peer source filter (REQ-NET-017): SD-less, a configured endpoint is
 				// the only legal talker — anyone else is a counted drop
 				if rx_ip[0] != someip_peer_ip[0] || rx_ip[1] != someip_peer_ip[1] || rx_ip[2] != someip_peer_ip[2] || rx_ip[3] != someip_peer_ip[3] || rx_port != someip_peer_port {
-					rx_drops++
+					g_eth_rx_drops++
 					continue
 				}
 				rx_walk.begin(rx_len)
 			}
 			rx_at, rx_n := rx_walk.next(&g_eth_rx[0])
 			if rx_n == 0 {
-				rx_drops++ // not a whole message: nothing says where another would begin
+				g_eth_rx_drops++ // not a whole message: nothing says where another would begin
 				continue
 			}
 			rh, rh_ok := someip.decode(&g_eth_rx[rx_at], rx_n)
-			if !rh_ok || someip.check_event(rh, rx_n, someip_service, someip_version) != .none {
-				rx_drops++
+			if !rh_ok {
+				g_eth_rx_drops++
+				continue
+			}
+			if someip.check_event(rh, rx_n, someip_service, someip_version) != .none {
+				g_eth_rx_drops++
 				continue
 			}
 			if rh.method == bench_cmd_event_id {
-				// the router's length check: the payload IS the frame, exactly
-				if rx_n - someip.header_len != int(bench_cmd_len) {
-					rx_drops++
+				if rx_n - someip.header_len != bench_cmd_len {
+					g_eth_rx_drops++ // the router: the payload IS the frame, exactly
 					continue
 				}
-				mut pay_rx_bench_cmd := [64]u8{} // com.max_pdu
-				for i in 0 .. int(bench_cmd_len) {
-					pay_rx_bench_cmd[i] = g_eth_rx[rx_at + someip.header_len + i]
-				}
-				bench_cmd_unpack(pay_rx_bench_cmd, mut rxs_lamp_cmd)
-				got_bench_cmd = true
+				eth_take_bench_cmd(now, unsafe { &g_eth_rx[rx_at + someip.header_len] })
 			} else if rh.method == bench_cmd_safe_event_id {
-				// the router's length check: the payload IS the frame, exactly
-				if rx_n - someip.header_len != int(bench_cmd_safe_len) {
-					rx_drops++
+				if rx_n - someip.header_len != bench_cmd_safe_len {
+					g_eth_rx_drops++ // the router: the payload IS the frame, exactly
 					continue
 				}
-				mut pay_rx_bench_cmd_safe := [64]u8{} // com.max_pdu
-				for i in 0 .. int(bench_cmd_safe_len) {
-					pay_rx_bench_cmd_safe[i] = g_eth_rx[rx_at + someip.header_len + i]
+				eth_take_bench_cmd_safe(now, unsafe { &g_eth_rx[rx_at + someip.header_len] })
+			} else if rh.method == bench_wave_in_event_id {
+				if rx_n - someip.header_len != bench_wave_in_len {
+					g_eth_rx_drops++ // the router: the payload IS the frame, exactly
+					continue
 				}
-				e2e_bench_cmd_safe := e2e_rx_bench_cmd_safe.check(&pay_rx_bench_cmd_safe[0], int(bench_cmd_safe_len), bench_cmd_safe_e2e_id, bench_cmd_safe_e2e_crc, bench_cmd_safe_e2e_ctr)
-				match e2e_rx_bench_cmd_safe.receive(now, e2e_bench_cmd_safe) {
-					.ok {
-						bench_cmd_safe_unpack(pay_rx_bench_cmd_safe, mut rxs_lamp_cmd_safe)
-						rxs_lamp_cmd_safe.status = .ok
-						rxs_lamp_cmd_safe.lost = u16(e2e_rx_bench_cmd_safe.lost_frames)
-						got_bench_cmd_safe = true
-					}
-					.timeout {
-						rxs_lamp_cmd_safe = sig.LampCmdSafe{ status: .timeout, lost: u16(e2e_rx_bench_cmd_safe.lost_frames) }
-						got_bench_cmd_safe = true
-					}
-					.integrity {
-						rx_drops++
-						rxs_lamp_cmd_safe = sig.LampCmdSafe{ status: .integrity, lost: u16(e2e_rx_bench_cmd_safe.lost_frames) }
-						got_bench_cmd_safe = true
-					}
-					.none {
-						rx_drops++ // a repeat: the last value stands
-					}
-				}
+				eth_take_bench_wave_in(now, unsafe { &g_eth_rx[rx_at + someip.header_len] })
 			} else {
-				rx_drops++ // an event id the config does not route
+				g_eth_rx_drops++ // an event id the config does not route
 			}
 		}
-		if e2e_rx_bench_cmd_safe.expired(now) {
-			rxs_lamp_cmd_safe = sig.LampCmdSafe{ status: .timeout, lost: u16(e2e_rx_bench_cmd_safe.lost_frames) }
-			got_bench_cmd_safe = true
+		if g_eth_e2e_bench_cmd_safe.expired(now) {
+			eth_withhold_bench_cmd_safe(.timeout) // nothing valid within its timeout
 		}
-		if got_bench_cmd {
-			C.iocb_pub(lamp_cmd_ch, &rxs_lamp_cmd)
-		}
-		if got_bench_cmd_safe {
-			C.iocb_pub(lamp_cmd_safe_ch, &rxs_lamp_cmd_safe)
-		}
-		if rx_drops != rx_drops_told && now - rx_told_at > 1_000_000 {
+		if g_eth_rx_drops != drops_told && now - told_at > 1_000_000 {
 			eprintln('someip: rx drops counted') // no count in the text: -gc none forbids interpolation
-			rx_drops_told = rx_drops
-			rx_told_at = now
+			drops_told = g_eth_rx_drops
+			told_at = now
 		}
-		mut pay_bench_telem := [64]u8{} // com.max_pdu
-		mut any_bench_telem := false
-		mut s_bench_load := sig.BenchLoad{}
-		if C.iocb_get_ever(bench_load_ch, &s_bench_load) != 0 {
-			any_bench_telem = true
-		}
-		mut s_bench_ticks := sig.BenchTicks{}
-		if C.iocb_get_ever(bench_ticks_ch, &s_bench_ticks) != 0 {
-			any_bench_telem = true
-		}
-		bench_telem_pack(mut pay_bench_telem, s_bench_load, s_bench_ticks)
-		if any_bench_telem && tx_bench_telem_st.should_send(now, pay_bench_telem, bench_telem_len) {
-			pre_bench_telem := pay_bench_telem // pre-E2E payload, for change detection
-			e2e_save_bench_telem := e2e_tx_bench_telem
-			e2e_tx_bench_telem.protect(&pay_bench_telem[0], int(bench_telem_len), bench_telem_e2e_id, bench_telem_e2e_crc, bench_telem_e2e_ctr)
-			h_bench_telem := someip.notification(someip_service, bench_telem_event_id, someip_version, int(bench_telem_len))
-			n_bench_telem := someip.encode(h_bench_telem, &dgram[0])
-			for i in 0 .. int(bench_telem_len) {
-				dgram[n_bench_telem + i] = pay_bench_telem[i]
-			}
-			if sock.send(someip_peer_ip, someip_peer_port, &dgram[0], n_bench_telem + int(bench_telem_len)) {
-				tx_bench_telem_st.mark_sent(now, pre_bench_telem, bench_telem_len)
-			} else {
-				e2e_tx_bench_telem = e2e_save_bench_telem // unsent: keep the counter honest
-			}
-		}
-		mut pay_bench_event := [64]u8{} // com.max_pdu
-		mut any_bench_event := false
-		mut s_event_val := sig.EventVal{}
-		if C.iocb_get_ever(event_val_ch, &s_event_val) != 0 {
-			any_bench_event = true
-		}
-		bench_event_pack(mut pay_bench_event, s_event_val)
-		if any_bench_event && tx_bench_event_st.should_send(now, pay_bench_event, bench_event_len) {
-			pre_bench_event := pay_bench_event // pre-E2E payload, for change detection
-			h_bench_event := someip.notification(someip_service, bench_event_event_id, someip_version, int(bench_event_len))
-			n_bench_event := someip.encode(h_bench_event, &dgram[0])
-			for i in 0 .. int(bench_event_len) {
-				dgram[n_bench_event + i] = pay_bench_event[i]
-			}
-			if sock.send(someip_peer_ip, someip_peer_port, &dgram[0], n_bench_event + int(bench_event_len)) {
-				tx_bench_event_st.mark_sent(now, pre_bench_event, bench_event_len)
-			}
-		}
-		mut pay_bench_mixed := [64]u8{} // com.max_pdu
-		mut any_bench_mixed := false
-		mut s_mixed_val := sig.MixedVal{}
-		if C.iocb_get_ever(mixed_val_ch, &s_mixed_val) != 0 {
-			any_bench_mixed = true
-		}
-		bench_mixed_pack(mut pay_bench_mixed, s_mixed_val)
-		if any_bench_mixed && tx_bench_mixed_st.should_send(now, pay_bench_mixed, bench_mixed_len) {
-			pre_bench_mixed := pay_bench_mixed // pre-E2E payload, for change detection
-			h_bench_mixed := someip.notification(someip_service, bench_mixed_event_id, someip_version, int(bench_mixed_len))
-			n_bench_mixed := someip.encode(h_bench_mixed, &dgram[0])
-			for i in 0 .. int(bench_mixed_len) {
-				dgram[n_bench_mixed + i] = pay_bench_mixed[i]
-			}
-			if sock.send(someip_peer_ip, someip_peer_port, &dgram[0], n_bench_mixed + int(bench_mixed_len)) {
-				tx_bench_mixed_st.mark_sent(now, pre_bench_mixed, bench_mixed_len)
-			}
-		}
-		mut pay_bench_echo := [64]u8{} // com.max_pdu
-		mut any_bench_echo := false
-		mut s_echo_val := sig.EchoVal{}
-		if C.iocb_get_ever(echo_val_ch, &s_echo_val) != 0 {
-			any_bench_echo = true
-		}
-		bench_echo_pack(mut pay_bench_echo, s_echo_val)
-		if any_bench_echo && tx_bench_echo_st.should_send(now, pay_bench_echo, bench_echo_len) {
-			pre_bench_echo := pay_bench_echo // pre-E2E payload, for change detection
-			h_bench_echo := someip.notification(someip_service, bench_echo_event_id, someip_version, int(bench_echo_len))
-			n_bench_echo := someip.encode(h_bench_echo, &dgram[0])
-			for i in 0 .. int(bench_echo_len) {
-				dgram[n_bench_echo + i] = pay_bench_echo[i]
-			}
-			if sock.send(someip_peer_ip, someip_peer_port, &dgram[0], n_bench_echo + int(bench_echo_len)) {
-				tx_bench_echo_st.mark_sent(now, pre_bench_echo, bench_echo_len)
-			}
-		}
+		eth_send_bench_telem(now, sock)
+		eth_send_bench_event(now, sock)
+		eth_send_bench_mixed(now, sock)
+		eth_send_bench_echo(now, sock)
+		eth_send_bench_wave_out(now, sock)
 		osal.sleep_us(1000)
 	}
 }
@@ -360,6 +473,8 @@ pub fn run(eth0_sock eth.Socket) {
 	C.iocb_cfg(lamp_cmd_ch, u16(sizeof(sig.LampCmd)))
 	C.iocb_cfg(lamp_cmd_safe_ch, u16(sizeof(sig.LampCmdSafe)))
 	C.iocb_cfg(echo_val_ch, u16(sizeof(sig.EchoVal)))
+	C.iocb_cfg(wave_in_ch, u16(sizeof(sig.WaveIn)))
+	C.iocb_cfg(wave_out_ch, u16(sizeof(sig.WaveOut)))
 	t_app := spawn partition_app(0, unsafe { nil })
 	t_eth0 := spawn partition_eth0(eth0_sock)
 	t_app.wait()

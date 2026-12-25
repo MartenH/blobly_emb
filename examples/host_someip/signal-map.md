@@ -12,3 +12,5 @@ DO NOT EDIT — follow a signal here, or via the provenance comments in `sig/por
 | LampCmd | — | eth0 | derived (eth) | 0x8010 (BenchCmd) | level@0+1 | — | eth0→IOC→app | (eth0) | Bench |
 | LampCmdSafe | — | eth0 | derived (eth) | 0x8011 (BenchCmdSafe) | level@0+1 | — | eth0→IOC→app | (eth0) | Bench |
 | EchoVal | — | eth0 | derived (eth) | 0x8004 (BenchEcho) | level@0+1 | — | app→IOC→eth0 | Bench | (eth0) |
+| WaveIn | — | eth0 | derived (eth) | 0x8012 (BenchWaveIn) | active@0+4 samples@4+1396 | — | eth0→IOC→app | (eth0) | Bench |
+| WaveOut | — | eth0 | derived (eth) | 0x8005 (BenchWaveOut) | active@0+4 samples@4+1396 | — | app→IOC→eth0 | Bench | (eth0) |
