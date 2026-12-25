@@ -4,17 +4,26 @@ module gen
 
 // Signal cells — const = cell id: a signal between two threads, one cell a reading thread where
 // it is wider than a word (tools/ecumodel cells.v), then the crossings, faults and routines
-pub const digest_state_ch = 0
-pub const jobs_done_ch = 1
-pub const digest_ch = 2
-pub const idle_wakes_ch = 3
-pub const jobs_lost_ch = 4
-pub const beat_ch = 5
+pub const steps_done_ch = 0
+pub const steps_lost_ch = 1
+pub const out_of_order_ch = 2
+pub const digest_state_ch = 3
+pub const jobs_done_ch = 4
+pub const digest_ch = 5
+pub const idle_wakes_ch = 6
+pub const jobs_lost_ch = 7
+pub const beat_ch = 8
+pub const pack_state_ch = 9
+pub const check_state_ch = 10
+pub const blocks_sent_ch = 11
+pub const blocks_good_ch = 12
+pub const blocks_bad_ch = 13
+pub const pool_empty_ch = 14
 
 // Partitions — index = partition id
-pub const partition_count = 2
-pub const partition_cores = [0, 1]!
-pub const partition_trusted = [false, false]!
+pub const partition_count = 5
+pub const partition_cores = [0, 1, 1, 0, 1]!
+pub const partition_trusted = [false, false, false, false, false]!
 
 // Bus config (per bus)
 pub const can0_fd = false

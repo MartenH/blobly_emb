@@ -60,9 +60,10 @@ rather than in sysnode (rung 5):
    in `s32k358_threadx`) and `h755_canfd` (a hand-written two-bus echo). No image runs the H755's
    second CAN controller, or CAN-FD on the H755, any more, and the superloop is built for the H735
    alone.
-2. 🔨 PC examples merged. ✅ `gw_*` into `gateway`, which now has every kind of route, the
-   cross-core one too, and `system_gw` into `system_fw`. 🧭 `io_adc` and `io_pwm` into `io_gpio`
-   (as `io`); `events` and `blocks` into `service`; `trace_multicore` and `trace_comm` into `trace_demo`, their configs kept as loom2v testdata.
+2. ✅ PC examples merged: `gw_*` into `gateway`, which now has every kind of route, the cross-core
+   one too, and `system_gw` into `system_fw`; `io_gpio`, `io_adc` and `io_pwm` into `io`; `events`
+   and `blocks` into `service`. `trace_demo` is the trace example; `trace_multicore` and
+   `trace_comm` are loom2v testdata now, generated and compiled by `trace_ident_test.v`.
 3. 🧭 `system_io`, `h755_threadx` and `h755_m4_app` folded into `system_full`.
 4. 🧭 `h755_io_analog` last: its ADC input and register checks move into domain, and it goes once
    they have passed on the board.
@@ -413,7 +414,7 @@ trigger is main-only; feature branches are gated via their PR).
 (`#216`), the full blind-merge codex backlog worked through (`#203` → 10 PRs
 merged), CI hardened twice over (`#209`/`#215`). Remaining host items wait on
 **user calls**: `#191` (trace raw-mode restore — also unblocks the
-`trace_comm`/`trace_multicore` builds the CI gate skips) and `#212` (its lane-type half
+`trace_comm`/`trace_multicore` builds the CI gate skipped) and `#212` (its lane-type half
 decided 2026-11-05; the packing / encode-unification half remains).
 
 **Bench queue (on return):** xioc-route silicon check (H755); wide-width tear

@@ -1,8 +1,8 @@
--- Integration test: drive the `service` example (Digester, Reporter) on vcan0. Every Job frame asks
--- a service for work that outlasts the FB's period; the FB's Progress frames must keep coming.
+-- Integration test: a service in the `service` example (Digester, Reporter) on vcan0. Every Job
+-- frame asks for work that outlasts the FB's period; the FB's JobProgress frames must keep coming.
 local CH = "CAN1"
 
--- Every Progress frame heard within ms.
+-- Every JobProgress frame heard within ms.
 local function progress(ms)
   local heard = {}
   for _ = 1, ms / 10 do
@@ -18,7 +18,7 @@ end
 
 test("a job is done once, without waiting for the timeout", function()
   local before = progress(200)
-  check.truthy(#before > 0, "no Progress frame: is bin/service running on vcan0?")
+  check.truthy(#before > 0, "no JobProgress frame: is bin/app running on vcan0?")
   bus.send_message(CH, "JobFrame", { Job = 1 })
   local after = progress(200)
   check.equal((after[#after].JobsDone - before[#before].JobsDone) % 65536, 1, "jobs done")
