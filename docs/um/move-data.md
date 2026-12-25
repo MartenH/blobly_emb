@@ -315,7 +315,7 @@ header plus the build-time payload layout, legible to Wireshark and to blobly_ne
 | event payload (tx and rx) | **64 B** (`com.max_pdu`) |
 | rx datagram buffer | `[80]u8` = 16 B header + 64 B — **an oversize datagram truncates and is dropped by the Length gate** |
 | method response | **1024 B** (`max_rpc`) — the one payload allowed past the PDU bound |
-| addressing | one static peer ip/port; a datagram from anywhere else is discarded |
+| addressing | one static peer ip/port, or for an event a multicast group that several nodes join (`group`, [someip.md](../someip.md#events-to-a-multicast-group)); a datagram from anywhere but its configured sender is discarded |
 
 ### TCP/UDP from an application — the service-thread pattern
 

@@ -79,3 +79,58 @@ fn test_only_a_node_that_receives_holds_a_datagram() {
 	shell.shell.bus = 'eth0'
 	assert eth_receives(shell), "the shell's requests arrive here too"
 }
+
+// a node joins the group of an event it receives once its endpoint is open and before it reads, one
+// join a group however many events arrive on it; the event is still taken from its peer alone
+// @verifies REQ-NET-022
+fn test_a_received_group_is_joined_once_before_the_loop() {
+	m := er_model([
+		EthFrame{
+			...er_cmd
+			group: '239.77.0.1:30490'
+		},
+		EthFrame{
+			name:  'Other'
+			id:    0x8011
+			len:   1
+			group: '239.77.0.1:30490'
+		},
+	])
+	board := emit_eth_thread_target(m).join('\n')
+	open_at := board.index('C.blob_eth_open(') or { panic(board) }
+	join_at := board.index('if C.blob_eth_join(0, &group_ip_cmd[0], cmd_group_port) != 0 {') or { panic(board) }
+	assert open_at < join_at && join_at < board.index('mut rx_walk := ') or { panic(board) }, board
+	pc := emit_eth_bridge(m).join('\n')
+	assert pc.contains('if !sock.join(cmd_group_ip, cmd_group_port) {'), pc
+	assert board.count('_join(') == 1 && pc.count('.join(') == 1
+	codec := emit_eth_codec(m).join('\n')
+	assert codec.contains('pub const cmd_group_ip = [u8(239), 77, 0, 1]!'), codec
+	assert codec.contains('pub const cmd_group_port = u16(30490)'), codec
+	// the source filter is the one it was without a group
+	plain := er_model([er_cmd, EthFrame{
+		name: 'Other'
+		id:   0x8011
+		len:  1
+	}])
+	assert er_head(emit_eth_thread_target(m), '', '') == er_head(emit_eth_thread_target(plain), '', '')
+}
+
+// the sender joins nothing: it sends to the group in place of its peer
+// @verifies REQ-NET-022
+fn test_an_event_with_a_group_is_sent_to_it() {
+	m := er_model([EthFrame{
+		...er_cmd
+		tx:      true
+		tx_mode: 'cyclic'
+		group:   '239.77.0.1:30490'
+	}])
+	board := emit_eth_thread_target(m).join('\n')
+	assert !board.contains('_join('), board
+	assert board.contains('group_ip_cmd := cmd_group_ip'), board
+	assert board.contains('C.blob_eth_send(0, &group_ip_cmd[0], cmd_group_port, '), board
+	pc := emit_eth_bridge(m).join('\n')
+	assert !pc.contains('.join('), pc
+	assert pc.contains('sock.send(cmd_group_ip, cmd_group_port, '), pc
+	assert someip_manifest(m).contains('ethgroup,Cmd,239.77.0.1:30490')
+	assert !someip_manifest(er_model([er_cmd])).join('\n').contains('group')
+}

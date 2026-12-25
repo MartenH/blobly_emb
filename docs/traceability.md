@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 410 | 283 | 38 | 89 | 0 |
+| 411 | 284 | 38 | 89 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -282,6 +282,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NET-016 | QM | test | covered | telem-someip-hwtest (pending) |
 | REQ-NET-017 | QM | test | verified | e2e_test.v (pass), eth_frame_peer_test.v (pass) |
 | REQ-NET-018 | QM | test | uncovered | — |
+| REQ-NET-022 | QM | test | verified | eth_frame_peer_test.v (pass), eth_rx_test.v (pass), eth_rx_test.v (pass), eth_test.v (pass), someip_test.v (pass) |
 | REQ-NET-019 | QM | test | verified | diagroute_test.v (pass), doip_target_test.v (pass), doipnet_test.v (pass), route_test.v (pass), someip_test.v (pass), sysnode-doip-routing-hardware (approved) |
 | REQ-NET-020 | QM | test | verified | diag_test.v (pass), diagroute_test.v (pass), doip_mb_test.v (pass), doip_target_test.v (pass), sysnode-doip-routing-hardware (approved) |
 | REQ-NET-021 | QM | test | verified | addressing_test.v (pass), diag_format_test.v (pass), diagroute_test.v (pass), diagroute_test.v (pass), doip_target_test.v (pass), doip_target_test.v (pass), fb_move_test.v (pass), someip_test.v (pass) |
@@ -697,6 +698,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NET-016 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-017 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-018 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NET-022 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-019 | | | | | | ✓ | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-020 | | | | | | ✓ | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-021 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |

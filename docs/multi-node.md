@@ -162,22 +162,24 @@ into one generated config (no route touches the segment).
 
 **Naming the same bus does not connect two nodes.** There is no service discovery
 on the target: the generated bridge sends each event only *to* a configured static
-peer, accepts it only *from* one, and dispatches a received payload on the **event
+address, accepts it only *from* one, and dispatches a received payload on the **event
 id**. A CAN wire connects whoever is on it; a SOME/IP link is wired point to point —
 per **event**. So membership is credited as reachability only when the wiring agrees:
 
 | must hold | why |
 |---|---|
-| each event has exactly **one** receiver — the member whose FBs read it — and it reads **all** of the event's signals | the datagram goes to one static address (no SD, no multicast), and arrives whole at fixed offsets |
+| each event has exactly **one** receiver — the member whose FBs read it — unless it names a multicast `group`, and every receiver reads **all** of the event's signals | the datagram goes to one static address (no SD): the receiver's, or the group's, which several members join (docs/someip.md "Events to a multicast group"); it arrives whole at fixed offsets |
+| events sent to one `group` have the same receivers | whoever joins a group gets every event sent to it |
 | every member exchanges at least one event (on a segment of two, the other member is its peer regardless) | its peer is whoever an event connects it to; a member nothing reaches has nobody to talk to |
-| a member that serves RPC (a `[shell]` on the segment) exchanges events with ONE member | an RPC is answered to, and accepted only from, the node's default peer — with several partners nothing says which is the client |
+| a member that serves RPC (a `[shell]` on the segment) exchanges events with ONE member, not counting those only a `group`'s event connects it to | an RPC is answered to, and accepted only from, the node's default peer — with several partners nothing says which is the client |
 | a node joins at most one segment | it has one endpoint and is lowered with one `[someip]` |
 | one endpoint address per member | two nodes at one IP bring up the same address on the segment (ARP conflict) |
 | a shared signal rides the **same event id** on both ends | the receive bridge dispatches on the id, so matching names alone never deliver |
 
 A segment of two is the original shape: each member's `[someip].peer` is the other's
 `<address>:<port>`. On a larger one (system_full's `tel`: telem, sysnode and the bench
-tool) a member's `[someip].peer` is the partner of its first event in `[[frame]]` order,
+tool) a member's `[someip].peer` is the partner of its first event in `[[frame]]` order (those sent to
+one receiver before those sent to a group),
 and an event exchanged with anybody else carries that partner as its own `peer` — the
 bench tool receives telem's telemetry and sysnode's `GwStatus`, and the generated bridge
 accepts each only from its producer (loom2v's per-event `peer`, docs/someip.md). The

@@ -368,17 +368,17 @@ test("a node that keeps a network awake past the sleep bound is named", function
   if not ok then error(err, 0) end
 end)
 
--- PowerStatus on tel (system.toml PowerStatusEvent 0x8021, each second and on a change), heard at
--- the tester's endpoint: compute u32 LE @0 and edge u32 LE @5 (the nodes requesting each network,
+-- PowerStatus on tel (system.toml PowerStatusEvent 0x8021, each second and on a change), heard in
+-- the multicast group sysnode sends it to: compute u32 LE @0 and edge u32 LE @5 (the nodes requesting each network,
 -- bit n NM node n), demand @4, keep @9 (bit 0 compute, bit 1 edge), mode @10, reasons @11, the
--- newest wake record u16 LE @12 (test/tel_layout_test.v pins them). Each read first sends sysnode a datagram, since a WSL bench hears an endpoint only once
--- it has sent to it; sysnode's tel endpoint only sends, and counts it among its drops. The
--- addresses are sysgen's gen-net.env.
-local function sysnode_endpoint()
+-- newest wake record u16 LE @12 (test/tel_layout_test.v pins them, and the group). The group is joined on the interface that
+-- holds the tester's address (sysgen's gen-net.env). A WSL bench hears it only once the firewall lets
+-- its port in: the rule is in system_full.blobnet.
+local STATUS_GROUP, STATUS_PORT = "239.77.0.1", 30490
+local function status_group()
   local net = dofile((debug.getinfo(1, "S").source:match("^@(.*)[/\\]") or ".") .. "/net_env.lua")
-  assert(net.SYSNODE_ADDR and net.SYSNODE_PORT,
-    "no SYSNODE_ADDR in gen-net.env, regenerate it: make -C examples/system_full gen")
-  return net.SYSNODE_ADDR .. ":" .. net.SYSNODE_PORT
+  assert(net.TESTER_ADDR, "no TESTER_ADDR in gen-net.env, regenerate it: make -C examples/system_full gen")
+  return { port = STATUS_PORT, group = STATUS_GROUP, group_iface = net.TESTER_ADDR }
 end
 local function status_of(p)
   local b = { string.byte(p, 1, 14) }
@@ -388,9 +388,9 @@ local function status_of(p)
 end
 -- the first PowerStatus within about `ms` that `want` accepts
 local function status_until(want, ms, what)
-  local sysnode, t0, last, size = sysnode_endpoint(), now_ms(), nil, nil
+  local group, t0, last, size = status_group(), now_ms(), nil, nil
   repeat
-    local heard = someip.send(sysnode, { { service = 0x0100, method = 0x8010, payload = "\0" } }, { window_ms = 1200 })
+    local heard = someip.listen(1200, group)
     for _, m in ipairs(heard) do
       if m.method == 0x8021 and #m.payload ~= 14 then size = #m.payload end
       if m.method == 0x8021 and #m.payload == 14 then

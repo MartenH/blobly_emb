@@ -1,6 +1,6 @@
 module main
 
-// The tel segment's events the bench decodes at fixed offsets, as BOTH ends lower them from
+// The tel segment's events the bench decodes at fixed offsets, as every end lowers them from
 // system.toml: telem's E2E command / status pair, and sysnode's PowerStatus. An event's
 // payload is laid out by ecumodel.eth_layouts — signals in list order, fields NAME-SORTED — so
 // renaming a SafeStatus field moves its bytes. telem_e2e.lua decodes BenchSafeStatus and builds
@@ -19,7 +19,8 @@ struct Cell {
 	width  int
 }
 
-fn lowered(node string) []ecumodel.EthLayoutCell {
+// every node's lowered config, from one run of sysgen
+fn lowered() map[string]toml.Doc {
 	out := os.join_path(os.vtmp_dir(), 'tel_layout_${os.getpid()}')
 	os.mkdir_all(out) or { panic(err) }
 	defer {
@@ -29,12 +30,15 @@ fn lowered(node string) []ecumodel.EthLayoutCell {
 	sys := os.join_path(repo, 'examples', 'system_full', 'system.toml')
 	r := os.exec([sysgen, sys, '--out', out])
 	assert r.exit_code == 0, r.output
-	doc := toml.parse_file(os.join_path(out, 'gen-${node}.toml')) or { panic(err) }
-	return ecumodel.eth_layouts(doc)
+	mut docs := map[string]toml.Doc{}
+	for node in ['sysnode', 'telem', 'tester'] {
+		docs[node] = toml.parse_file(os.join_path(out, 'gen-${node}.toml')) or { panic(err) }
+	}
+	return docs
 }
 
-fn cells(layout []ecumodel.EthLayoutCell, frame string) []Cell {
-	return layout.filter(it.frame == frame).map(Cell{
+fn cells(doc toml.Doc, frame string) []Cell {
+	return ecumodel.eth_layouts(doc).filter(it.frame == frame).map(Cell{
 		field:  it.field
 		offset: it.offset
 		width:  it.width
@@ -50,13 +54,42 @@ const cmd_safe = [Cell{'level', 0, 1}]
 const power_status = [Cell{'compute', 0, 4}, Cell{'demand', 4, 1}, Cell{'edge', 5, 4},
 	Cell{'keep', 9, 1}, Cell{'mode', 10, 1}, Cell{'reasons', 11, 1}, Cell{'wake', 12, 2}]
 
+// the group system.toml sends PowerStatusEvent to
+const power_group = '239.77.0.1:30490'
+
 fn test_both_ends_lower_the_layout_the_bench_decodes() {
+	docs := lowered()
 	for node in ['telem', 'tester'] {
-		layout := lowered(node)
-		assert cells(layout, 'BenchSafeStatus') == safe_status, '${node}: BenchSafeStatus'
-		assert cells(layout, 'BenchCmdSafe') == cmd_safe, '${node}: BenchCmdSafe'
+		doc := docs[node] or { panic(node) }
+		assert cells(doc, 'BenchSafeStatus') == safe_status, '${node}: BenchSafeStatus'
+		assert cells(doc, 'BenchCmdSafe') == cmd_safe, '${node}: BenchCmdSafe'
 	}
-	for node in ['sysnode', 'tester'] {
-		assert cells(lowered(node), 'PowerStatusEvent') == power_status, '${node}: PowerStatusEvent'
+}
+
+// The gateway sends PowerStatus to one multicast group: telem and the tester both join it, and the
+// bench's project and script listen there. Each receiver takes it from the gateway alone.
+fn test_power_status_reaches_telem_and_the_bench_by_one_group() {
+	docs := lowered()
+	gw := docs['sysnode'] or { panic('sysnode') }
+	gateway := '${gw.value('bus.eth0.interface').string()}:${gw.value('someip.port').int()}'
+	for node in ['sysnode', 'telem', 'tester'] {
+		doc := docs[node] or { panic(node) }
+		assert cells(doc, 'PowerStatusEvent') == power_status, '${node}: PowerStatusEvent'
+		for f in doc.value('frame').array() {
+			fr := f.as_map()
+			if (fr['name'] or { continue }).string() != 'PowerStatusEvent' {
+				continue
+			}
+			assert (fr['group'] or { panic('${node}: no group') }).string() == power_group, node
+			peer := (fr['peer'] or { toml.Any('') }).string()
+			assert peer == if node == 'sysnode' { '' } else { gateway }, node
+		}
 	}
+	dir := os.join_path(repo, 'examples', 'system_full')
+	addr, port := power_group.all_before(':'), power_group.all_after(':')
+	lua := os.read_file(os.join_path(dir, 'test', 'power_modes.lua')) or { panic(err) }
+	assert lua.contains('STATUS_GROUP, STATUS_PORT = "${addr}", ${port}\n')
+	project := os.read_file(os.join_path(dir, 'system_full.blobnet')) or { panic(err) }
+	row := project.all_after('- name: tel_group')
+	assert row.contains('address: "0.0.0.0:${port}"') && row.contains('group: "${addr}"'), row
 }

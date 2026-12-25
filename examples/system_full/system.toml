@@ -325,12 +325,13 @@ frame  = "BenchTelem"
 
 [[signal]]
 name   = "EchoVal"
-fields = { level = "u8" }
+fields = { level = "u8", power_mode = "u8" }
 producer = "telem"
 bus    = "tel"
 frame  = "BenchEcho"
 
-# the rx round trip: the bench sends BenchCmd, the app mirrors the level back on BenchEcho
+# the rx round trip: the bench sends BenchCmd, the app mirrors the level back on BenchEcho, beside
+# the power mode it last received from sysnode's PowerStatus (level@0, power_mode@1)
 [[signal]]
 name   = "LampCmd"
 fields = { level = "u8" }
@@ -401,7 +402,8 @@ tx      = { mode = "event", min_delay_ms = 30 }
 # member of tel beside telem — its endpoint below is its one network identity, which its DoIP
 # server answers at too — and it publishes how long it has been up, once a second, to the
 # bench tool. The segment now has three members, so each EVENT is the point-to-point unit: one
-# producer, one receiver (the one whose FB reads it), and the lowering gives the tester a `peer`
+# producer, one receiver (the one whose FB reads it) unless it is sent to a multicast group
+# (PowerStatus below), and the lowering gives the tester a `peer`
 # per event it exchanges with somebody other than its default peer. No route touches tel —
 # translating between CAN and SOME/IP is still its own rung.
 [[signal]]
@@ -424,6 +426,8 @@ tx      = { mode = "cyclic", cycle_ms = 1000 }
 # frames request each network (`compute` and `edge`: bit n is NM node n, 0..31), and the newest
 # wake record (`wake`: the networks woken in bits 12..15, the source in bits 8..11, the active
 # waker's NM node id in bits 0..7, as DID 0x0110's first two bytes; 0 before the first).
+# It is sent to a multicast `group`: telem and the bench tester both receive it, and so does any
+# tool that joins the group. The group's port is the one telem listens at (its endpoint's).
 [[signal]]
 name     = "PowerStatus"
 fields   = { mode = "u8", reasons = "u8", demand = "u8", keep = "u8", compute = "u32", edge = "u32", wake = "u16" }
@@ -436,6 +440,7 @@ name    = "PowerStatusEvent"
 bus     = "tel"
 id      = 0x8021
 signals = ["PowerStatus"]
+group   = "239.77.0.1:30490"
 tx      = { mode = "mixed", cycle_ms = 1000, min_delay_ms = 100 }
 
 # --- Node declarations ---

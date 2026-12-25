@@ -1189,6 +1189,103 @@ fn test_someip_frame_peer() {
 	assert errs_of(eth_head + bad + app).any(it.contains('eth frame "BenchTelem" peer') && it.contains('address:port'))
 }
 
+// an event's multicast group: where a tx event goes in place of a peer, what a node joins for an rx
+// one — which still names the one node it is accepted from (docs/someip.md)
+fn test_someip_frame_group() {
+	with_group := fn (group string, more string) string {
+		return eth_tx_frame.replace('signals = ["CpuLoad"]', 'signals = ["CpuLoad"]\ngroup   = "${group}"${more}')
+	}
+	assert errs_of(eth_head + with_group('239.77.0.1:30490', '') + app) == []
+	for bad, why in {
+		'239.77.0.1':          'address:port'
+		'239.77.0.1:0':        'address:port'
+		'192.168.0.11:30490':  'is not a multicast address'
+		'240.0.0.1:30490':     'is not a multicast address'
+		'224.0.0.1:30490':     'reserved for routing protocols'
+		'224.0.0.251:30490':   'reserved for routing protocols'
+		'239.77.0.01:30490':   'leading zero'
+		'239.77.0.1:030490':   'leading zero'
+	} {
+		e := errs_of(eth_head + with_group(bad, '') + app)
+		assert e.any(it.contains('eth frame "BenchTelem" group "${bad}"') && it.contains(why)), '${bad}: ${e}'
+	}
+	assert errs_of(eth_head + with_group('224.0.1.1:30490', '') + app) == []
+	// one destination: the group, or a peer
+	e := errs_of(eth_head + with_group('239.77.0.1:30490', '\npeer    = "192.168.0.11:30491"') + app)
+	assert e.any(it.contains('is sent to its `group`, so it has no `peer`')), e.str()
+}
+
+// n events received, the i-th on group 239.77.0.<i % groups>:<port>
+fn rx_group_frames(n int, groups int, port int) string {
+	mut out := ''
+	for i in 0 .. n {
+		out += '
+[[signal]]
+name   = "Mode${i}"
+fields = { v = "u8" }
+from   = "eth0"
+to     = "app"
+
+[[frame]]
+name    = "ModeEvt${i}"
+bus     = "eth0"
+id      = ${0x8100 + i}
+signals = ["Mode${i}"]
+group   = "239.77.0.${1 + i % groups}:${port}"
+peer    = "192.168.0.11:30490"
+'
+	}
+	return out
+}
+
+fn mode_readers(n int) string {
+	return app + '
+[[fb]]
+name   = "Reader"
+type   = "Reader"
+thread = "app"
+[[fb.handler]]
+name      = "on_10ms"
+period_ms = 10
+reads     = [${[]string{len: n, init: '"Mode${index}"'}.join(', ')}]
+'
+}
+
+// A board has one socket, on [someip].port, and a table of seven groups; the PC keeps to the table
+// and may take a group on a port of its own.
+fn test_someip_received_groups() {
+	target := '
+[target]
+kind  = "threadx"
+board = "h723"
+'
+	group_errs := fn (cfg string) []string {
+		return errs_of(cfg).filter(it.contains('group'))
+	}
+	assert group_errs(eth_head + rx_group_frames(1, 1, 30490) + mode_readers(1)) == []
+	assert group_errs(eth_head + rx_group_frames(1, 1, 30499) + mode_readers(1)) == []
+	assert group_errs(eth_head + target + rx_group_frames(1, 1, 30490) + mode_readers(1)) == []
+	e := group_errs(eth_head + target + rx_group_frames(1, 1, 30499) + mode_readers(1))
+	assert e.len == 1 && e[0].contains('a board receives on one port, [someip].port = 30490'), e.str()
+	// nine events on seven groups fit; on eight they do not
+	assert group_errs(eth_head + rx_group_frames(9, 7, 30490) + mode_readers(9)) == []
+	e8 := group_errs(eth_head + rx_group_frames(9, 8, 30490) + mode_readers(9))
+	assert e8.len == 1 && e8[0].contains('arrive on 8 multicast groups'), e8.str()
+}
+
+fn test_a_can_frame_has_no_group() {
+	e := errs_of('
+[bus.can0]
+
+[[frame]]
+name  = "Legacy"
+bus   = "can0"
+group = "239.77.0.1:30490"
+' +
+		app)
+	assert e.any(it.contains('declares eth-frame keys')), e.str()
+}
+
 fn test_someip_round3_gates() {
 	// telemetry without explicit id; trace dump_fc; route touching eth;
 	// e2e data_id over 16 bits — each must fail loud

@@ -290,7 +290,10 @@ CAN routes are unchanged: nothing routes between CAN and SOME/IP. So the image r
 comm thread (routes, NM, the diagnostic server), the eth thread (SOME/IP) and the doip
 threads on one NetX, and its node `ecu.toml` authors none of its network. The tel segment
 now has three members, so each EVENT is the point-to-point unit (docs/multi-node.md) and
-the bench tool's generated config names `GwStatus`'s producer as that event's own `peer`.
+the bench tool's generated config names `GwStatus`'s producer as that event's own `peer`. Its
+`PowerStatusEvent` goes to a multicast group instead, which telem and the bench tool both join
+([someip.md](someip.md#events-to-a-multicast-group)): from its first join on, a board's MAC passes every
+multicast frame and NetX picks out the groups the node joined.
 
 **The subnet rides beside the address.** `endpoint` also takes `netmask` and `gateway`, both
 optional: absent, the node comes up on a /24 whose first host (`.1`) is the gateway — the
