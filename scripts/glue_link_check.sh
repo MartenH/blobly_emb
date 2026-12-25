@@ -496,7 +496,7 @@ pub fn (mut s Sender) on_wake(_ ports.SenderIn, mut _ ports.SenderOut, mut io po
 EOF
 make -C "$node" all
 grep -q 'bulk.retract(bulk_xfer_ptr())' "$node/gen/loom_gen.v" || { echo "glue_link_check: the shared pool outlives a reset" >&2; exit 1; }
-grep -q 'st.pools_sender.xfer.attach(bulk_xfer_ptr(), unsafe { nil }, 0)' "$node/gen/loom_gen.v" || { echo "glue_link_check: the shared pool's end was not generated" >&2; exit 1; }
+grep -q 'st.pools_sender.xfer.attach(bulk_xfer_ptr(), u32(4), u32(256), unsafe { nil }, 0)' "$node/gen/loom_gen.v" || { echo "glue_link_check: the shared pool's end was not generated" >&2; exit 1; }
 if grep -q 'xcore_bulk_consume' "$node/gen/loom_gen.v"; then echo "glue_link_check: the comm thread still drains a service's pool" >&2; exit 1; fi
 # the pools' arena in the image: as large as the generator asked for, and on a cache line
 arena=$(arm-none-eabi-nm -S "$node/build/h755_threadx.elf" | awk '$4 == "g_bulk" {print $1, $2}')

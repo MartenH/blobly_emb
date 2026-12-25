@@ -292,14 +292,14 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 			g << '}'
 			g << ''
 			g << 'pub fn bulk_${p.name}_loan() int {'
-			g << '\treturn bulk.loan(bulk_${p.name}_ptr())'
+			g << '\treturn bulk.loan(bulk_${p.name}_ptr(), u32(${p.nbuf}))'
 			g << '}'
 			g << ''
 			g << 'pub fn bulk_${p.name}_publish(idx int, len u32) bool {'
 			g << '\tif idx < 0 || idx >= ${p.nbuf} || len > u32(${p.bufsz}) {'
 			g << '\t\treturn false'
 			g << '\t}'
-			g << '\tbulk.publish(bulk_${p.name}_ptr(), u32(idx), len)'
+			g << '\tbulk.publish(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(idx), len)'
 			if p.cons_svc >= 0 && image_part == '' {
 				g << '\t${service_wake_call(p.host, p.cons_svc)}'
 			}
@@ -313,22 +313,22 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 		}
 		if cons_here && p.cons_svc < 0 {
 			g << 'pub fn bulk_${p.name}_valid() bool {'
-			g << '\treturn bulk.valid(bulk_${p.name}_ptr())'
+			g << '\treturn bulk.valid(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}))'
 			g << '}'
 			g << ''
 			g << 'pub fn bulk_${p.name}_ready() u32 {'
-			g << '\treturn bulk.ready(bulk_${p.name}_ptr())'
+			g << '\treturn bulk.ready(bulk_${p.name}_ptr(), u32(${p.nbuf}))'
 			g << '}'
 			g << ''
 			g << 'pub fn bulk_${p.name}_take(len &u32) int {'
-			g << '\treturn bulk.take(bulk_${p.name}_ptr(), len)'
+			g << '\treturn bulk.take(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}), len)'
 			g << '}'
 			g << ''
 			g << 'pub fn bulk_${p.name}_release(idx int) bool {'
 			g << '\tif idx < 0 || idx >= ${p.nbuf} {'
 			g << '\t\treturn false'
 			g << '\t}'
-			g << '\tbulk.release(bulk_${p.name}_ptr(), u32(idx))'
+			g << '\tbulk.release(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(idx))'
 			if p.prod_svc >= 0 && image_part == '' {
 				g << '\t${service_wake_call(p.host, p.prod_svc)}'
 			}
@@ -339,11 +339,16 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 		if !(prod_here && p.prod_svc < 0) && !(cons_here && p.cons_svc < 0) {
 			continue // no platform end here: nobody to hand a buffer's address to
 		}
+		g << '// entries of either end that named no buffer, or more bytes than one holds: passed over'
+		g << 'pub fn bulk_${p.name}_rejected() u32 {'
+		g << '\treturn bulk.rejected(bulk_${p.name}_ptr())'
+		g << '}'
+		g << ''
 		g << 'pub fn bulk_${p.name}_buf(idx int) &u8 {'
 		g << '\tif idx < 0 || idx >= ${p.nbuf} {'
 		g << '\t\treturn unsafe { nil }'
 		g << '\t}'
-		g << '\treturn bulk.buf(bulk_${p.name}_ptr(), u32(idx))'
+		g << '\treturn bulk.buf(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}), u32(idx))'
 		g << '}'
 		g << ''
 	}
@@ -424,9 +429,9 @@ fn bulk_attach_lines(m Model, unit string) []string {
 		wake := if peer < 0 { 'unsafe { nil }, 0' } else { 'bulk_wake, ${peer}' }
 		if p.prod_svc == id {
 			g << '\tbulk.init(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}))'
-			g << '\t${at}.attach(bulk_${p.name}_ptr(), u32(${p.bufsz}), ${wake})'
+			g << '\t${at}.attach(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}), ${wake})'
 		} else {
-			g << '\t${at}.attach(bulk_${p.name}_ptr(), ${wake})'
+			g << '\t${at}.attach(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}), ${wake})'
 		}
 	}
 	return g

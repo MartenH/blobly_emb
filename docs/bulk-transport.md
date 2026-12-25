@@ -166,12 +166,16 @@ So the layering is:
 | **board ops** (tiny, optional) | `bulk_notify()` doorbell; `bulk_flush()/bulk_invalidate()` cache hooks | yes |
 | **config/codegen** | the endpoint in `ecu.toml`: name, buffer size × count, endpoints; the generator places the pool in the board window and derives the transport | no |
 
-Three rules keep it universal rather than accidentally ST-shaped:
+Four rules keep it universal rather than accidentally ST-shaped:
 
 - **Plain stores, never exclusives.** The xioc lesson generalises: `LDREX`/`STREX` (and
   their equivalents) are not guaranteed to arbitrate between *sides* — cores, a core and a
   DMA engine, a core and an accelerator. Aligned-word stores + barriers are the lowest
   common denominator that is correct everywhere the three primitives hold.
+- **What the other side wrote is checked before it is used.** The window is writable by both sides, so a
+  buffer index or a length read from it is bounded against the reader's own build, and the pool's
+  geometry is never taken from the window (REQ-BULK-004). One wrong store on one core then costs a
+  buffer, not the other core's memory.
 - **The doorbell is an optimization, never a correctness requirement.** Define it as an
   edge that may be lost or coalesced, carrying no data — the ring state is the only truth.
   Then IPCC (ST), MU (NXP), IPC (TI), an SGI on A-class, an `eventfd` on the host, or

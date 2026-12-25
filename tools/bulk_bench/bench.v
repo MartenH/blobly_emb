@@ -28,11 +28,11 @@ import time
 #include <unistd.h>
 
 fn C.bulk_init(b voidptr, nbuf u32, bufsz u32)
-fn C.bulk_loan(b voidptr) int
-fn C.bulk_buf(b voidptr, idx u32) &u8
-fn C.bulk_publish(b voidptr, idx u32, len u32)
-fn C.bulk_take(b voidptr, len &u32) int
-fn C.bulk_release(b voidptr, idx u32)
+fn C.bulk_loan(b voidptr, nbuf u32) int
+fn C.bulk_buf(b voidptr, nbuf u32, bufsz u32, idx u32) &u8
+fn C.bulk_publish(b voidptr, nbuf u32, idx u32, len u32)
+fn C.bulk_take(b voidptr, nbuf u32, bufsz u32, len &u32) int
+fn C.bulk_release(b voidptr, nbuf u32, idx u32)
 fn C.bulk_overflows(b voidptr) u32
 
 fn C.mmap(addr voidptr, len uint, prot int, flags int, fd int, off i64) voidptr
@@ -92,11 +92,11 @@ fn bench_ring_throughput(bufsz u32, fill bool, cpu_a int, cpu_b int) {
 		sw := time.new_stopwatch()
 		for {
 			for _ in 0 .. 1024 {
-				idx := C.bulk_loan(b)
+				idx := C.bulk_loan(b, nbuf)
 				if idx < 0 {
 					continue
 				}
-				mut p := unsafe { &u8(C.bulk_buf(b, u32(idx))) }
+				mut p := unsafe { &u8(C.bulk_buf(b, nbuf, bufsz, u32(idx))) }
 				if fill {
 					// FILLED mode: write every byte, so the rate includes the real
 					// cache traffic a producing FB pays — the honest bytes/s
@@ -113,7 +113,7 @@ fn bench_ring_throughput(bufsz u32, fill bool, cpu_a int, cpu_b int) {
 						p[bufsz - 1] = 2
 					}
 				}
-				C.bulk_publish(b, u32(idx), bufsz)
+				C.bulk_publish(b, nbuf, u32(idx), bufsz)
 			}
 			if C.stop_get(stop) != 0 {
 				break
@@ -130,15 +130,15 @@ fn bench_ring_throughput(bufsz u32, fill bool, cpu_a int, cpu_b int) {
 	// rendezvous: the window starts at the FIRST observed payload, so child scheduling
 	// delay is not counted as dead time
 	mut len := u32(0)
-	mut first := C.bulk_take(b, &len)
+	mut first := C.bulk_take(b, nbuf, bufsz, &len)
 	first_sw := time.new_stopwatch()
 	for first < 0 {
 		if first_sw.elapsed().milliseconds() > 5000 {
 			panic('producer never published — child dead?')
 		}
-		first = C.bulk_take(b, &len)
+		first = C.bulk_take(b, nbuf, bufsz, &len)
 	}
-	C.bulk_release(b, u32(first))
+	C.bulk_release(b, nbuf, u32(first))
 	// overflow BASELINE at the rendezvous: the producer may have spun against the
 	// full pool for the whole startup interval — those failed loans belong to
 	// harness startup, not the measured window (codex #216 r6)
@@ -148,13 +148,13 @@ fn bench_ring_throughput(bufsz u32, fill bool, cpu_a int, cpu_b int) {
 	sw := time.new_stopwatch()
 	for {
 		for _ in 0 .. 1024 {
-			idx := C.bulk_take(b, &len)
+			idx := C.bulk_take(b, nbuf, bufsz, &len)
 			if idx < 0 {
 				continue
 			}
 			if fill {
 				// consume every byte — the reader's half of the real cache traffic
-				p := unsafe { &u8(C.bulk_buf(b, u32(idx))) }
+				p := unsafe { &u8(C.bulk_buf(b, nbuf, bufsz, u32(idx))) }
 				for i in u32(0) .. len {
 					unsafe {
 						sink += u64(p[i])
@@ -162,7 +162,7 @@ fn bench_ring_throughput(bufsz u32, fill bool, cpu_a int, cpu_b int) {
 				}
 			}
 			got++
-			C.bulk_release(b, u32(idx))
+			C.bulk_release(b, nbuf, u32(idx))
 		}
 		if sw.elapsed().milliseconds() >= run_ms {
 			break
@@ -210,15 +210,15 @@ fn bench_ring_latency(bufsz u32, cpu_a int, cpu_b int) {
 		}
 		mut sent := 0
 		for sent < lat_samples {
-			idx := C.bulk_loan(b)
+			idx := C.bulk_loan(b, nbuf)
 			if idx < 0 {
 				continue
 			}
-			mut p := unsafe { &i64(C.bulk_buf(b, u32(idx))) }
+			mut p := unsafe { &i64(C.bulk_buf(b, nbuf, bufsz, u32(idx))) }
 			unsafe {
 				*p = time.sys_mono_now()
 			}
-			C.bulk_publish(b, u32(idx), bufsz)
+			C.bulk_publish(b, nbuf, u32(idx), bufsz)
 			sent++
 			time.sleep(200 * time.microsecond)
 		}
@@ -234,13 +234,13 @@ fn bench_ring_latency(bufsz u32, cpu_a int, cpu_b int) {
 			panic('latency producer stalled — child dead?') // loud, never a hung make bench
 		}
 		mut len := u32(0)
-		idx := C.bulk_take(b, &len)
+		idx := C.bulk_take(b, nbuf, bufsz, &len)
 		if idx < 0 {
 			continue
 		}
-		stamp := unsafe { *(&i64(C.bulk_buf(b, u32(idx)))) }
+		stamp := unsafe { *(&i64(C.bulk_buf(b, nbuf, bufsz, u32(idx)))) }
 		lats << time.sys_mono_now() - stamp
-		C.bulk_release(b, u32(idx))
+		C.bulk_release(b, nbuf, u32(idx))
 	}
 	mut status := 0
 	C.waitpid(pid, &status, 0)

@@ -86,7 +86,7 @@ pub fn partition_pack(core i32, _ voidptr) {
 	mut st := &g_st_pack
 	mut sched := &g_sched_pack
 	bulk.init(bulk_log_ptr(), u32(4), u32(1024))
-	st.pools_packer.log.attach(bulk_log_ptr(), u32(1024), bulk_wake, 1)
+	st.pools_packer.log.attach(bulk_log_ptr(), u32(4), u32(1024), bulk_wake, 1)
 	sched.every(0, handler_pack_packer_on_wake, st) // each pass: the thread waits for data between them
 	for {
 		loom_t0 := osal.now_us()
@@ -129,7 +129,7 @@ pub fn partition_check(core i32, _ voidptr) {
 	g_st_check = Partition_check_state{} // the FB field defaults
 	mut st := &g_st_check
 	mut sched := &g_sched_check
-	st.pools_checker.log.attach(bulk_log_ptr(), bulk_wake, 0)
+	st.pools_checker.log.attach(bulk_log_ptr(), u32(4), u32(1024), bulk_wake, 0)
 	sched.every(0, handler_check_checker_on_wake, st) // each pass: the thread waits for data between them
 	for {
 		loom_t0 := osal.now_us()
