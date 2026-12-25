@@ -533,7 +533,7 @@ pub fn partition_eth0(sock eth.Socket) {
 				}
 				eth_take_bench_wave_in(now, unsafe { &g_eth_rx[rx_at + someip.header_len] })
 			} else if rh.method == bench_block_in_event_id {
-				eth_take_bench_block_in(unsafe { &g_eth_rx[rx_at + someip.header_len] }, u32(rx_n - someip.header_len))
+				eth_take_bench_block_in(unsafe { &g_eth_rx[0] + rx_at + someip.header_len }, u32(rx_n - someip.header_len)) // an empty one may end the buffer
 			} else {
 				g_eth_rx_drops++ // an event id the config does not route
 			}
