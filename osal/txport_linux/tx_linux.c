@@ -1,0 +1,483 @@
+/* tx_linux.c — the ThreadX port for Linux: context switch, interrupts, tick, idle
+ * (docs/threadx-linux-port.md).
+ *
+ * One process is one core and its ThreadX threads all run on the process's one Linux thread, each on
+ * a stack of its own, so exactly one runs, as on the core. An interrupt is a signal:
+ *
+ *   the tick      a POSIX timer, TX_TIMER_TICKS_PER_SECOND
+ *   a doorbell    tx_linux_irq_raise, from another core's process
+ *   a device      a file descriptor with something to read (tx_linux_irq_fd)
+ *
+ * A signal handler runs on the stack of the thread it interrupts, and the kernel has put that thread's
+ * registers there. So preemption is an ordinary switch made from inside the handler: the thread is left
+ * with its handler unfinished, and when it is switched back in, the handler returns and Linux restores
+ * the registers. A preempted thread and one that waits are therefore switched the same way.
+ *
+ * The rules that hold it together:
+ *   - _tx_linux_int_off is the core's interrupt mask. Every switch is made with it set, and
+ *     whoever is switched in clears it, taking what became pending meanwhile (int_on).
+ *   - a handler first records its interrupt, then acts on it if the mask is clear. So a thread
+ *     switched out inside a handler takes no interrupt along with it.
+ *   - the signals are blocked while a handler runs. They are unblocked before a switch, since the
+ *     thread switched to may not be inside a handler, whose return would do it. */
+#ifndef _GNU_SOURCE
+#  define _GNU_SOURCE
+#endif
+#define TX_SOURCE_CODE
+#include "tx_api.h"
+#include "tx_initialize.h"
+#include "tx_thread.h"
+#include "tx_timer.h"
+#include "tx_linux.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+
+#if !defined(__x86_64__) && !defined(__i386__)
+#error "osal/txport_linux: x86-64 and i386 only; another CPU needs its own _tx_linux_switch and first frame"
+#endif
+
+/* gdb passes these on without stopping, and an unhandled SIGURG is ignored */
+#define SIG_TICK SIGALRM
+#define SIG_BELL SIGURG
+#define SIG_FD   SIGIO
+
+#define GUARD 4096
+#define BARRIER() __asm__ volatile("" ::: "memory")
+
+#if defined(TX_ENABLE_EXECUTION_CHANGE_NOTIFY) || defined(TX_EXECUTION_PROFILE_ENABLE)
+extern VOID _tx_execution_thread_enter(VOID);
+extern VOID _tx_execution_thread_exit(VOID);
+extern VOID _tx_execution_isr_enter(VOID);
+extern VOID _tx_execution_isr_exit(VOID);
+#define NOTIFY(what) _tx_execution_##what()
+#else
+#define NOTIFY(what) ((void)0)
+#endif
+
+#ifdef TX_LINUX_TICK_HOOK /* ThreadX's regression tests run their ISR in the tick */
+extern VOID TX_LINUX_TICK_HOOK(VOID);
+#endif
+
+VOID _tx_timer_interrupt(VOID);
+
+/* ---- the switch ---- */
+
+/* Save the callee-saved registers and the floating-point control words on this stack, its pointer in *save, and
+ * go on where `sp` was saved. The caller-saved ones the compiler has spilled at the call. */
+VOID _tx_linux_switch(VOID **save, VOID *sp);
+
+#ifdef __x86_64__
+__asm__(".text\n.p2align 4\n.globl _tx_linux_switch\n.type _tx_linux_switch,@function\n"
+        "_tx_linux_switch:\n"
+        ".cfi_startproc\n"
+        "	pushq %rbp\n	.cfi_adjust_cfa_offset 8\n	.cfi_rel_offset rbp,0\n"
+        "	pushq %rbx\n	.cfi_adjust_cfa_offset 8\n	.cfi_rel_offset rbx,0\n"
+        "	pushq %r12\n	.cfi_adjust_cfa_offset 8\n	.cfi_rel_offset r12,0\n"
+        "	pushq %r13\n	.cfi_adjust_cfa_offset 8\n	.cfi_rel_offset r13,0\n"
+        "	pushq %r14\n	.cfi_adjust_cfa_offset 8\n	.cfi_rel_offset r14,0\n"
+        "	pushq %r15\n	.cfi_adjust_cfa_offset 8\n	.cfi_rel_offset r15,0\n"
+        "	subq $8,%rsp\n	.cfi_adjust_cfa_offset 8\n"
+        "	stmxcsr (%rsp)\n	fnstcw 4(%rsp)\n"
+        "	movq %rsp,(%rdi)\n"
+        "	movq %rsi,%rsp\n"
+        "	ldmxcsr (%rsp)\n	fldcw 4(%rsp)\n"
+        "	addq $8,%rsp\n	.cfi_adjust_cfa_offset -8\n"
+        "	popq %r15\n	.cfi_adjust_cfa_offset -8\n	.cfi_restore r15\n"
+        "	popq %r14\n	.cfi_adjust_cfa_offset -8\n	.cfi_restore r14\n"
+        "	popq %r13\n	.cfi_adjust_cfa_offset -8\n	.cfi_restore r13\n"
+        "	popq %r12\n	.cfi_adjust_cfa_offset -8\n	.cfi_restore r12\n"
+        "	popq %rbx\n	.cfi_adjust_cfa_offset -8\n	.cfi_restore rbx\n"
+        "	popq %rbp\n	.cfi_adjust_cfa_offset -8\n	.cfi_restore rbp\n"
+        "	ret\n"
+        ".cfi_endproc\n.size _tx_linux_switch,.-_tx_linux_switch\n");
+#define SAVED_REGS 6
+#else
+#ifdef __SSE__
+#define SSE_SAVE "	stmxcsr (%esp)\n"
+#define SSE_LOAD "	ldmxcsr (%esp)\n"
+#else
+#define SSE_SAVE
+#define SSE_LOAD
+#endif
+__asm__(".text\n.p2align 4\n.globl _tx_linux_switch\n.type _tx_linux_switch,@function\n"
+        "_tx_linux_switch:\n"
+        ".cfi_startproc\n"
+        "	movl 4(%esp),%eax\n	movl 8(%esp),%edx\n"
+        "	pushl %ebp\n	.cfi_adjust_cfa_offset 4\n	.cfi_rel_offset ebp,0\n"
+        "	pushl %ebx\n	.cfi_adjust_cfa_offset 4\n	.cfi_rel_offset ebx,0\n"
+        "	pushl %esi\n	.cfi_adjust_cfa_offset 4\n	.cfi_rel_offset esi,0\n"
+        "	pushl %edi\n	.cfi_adjust_cfa_offset 4\n	.cfi_rel_offset edi,0\n"
+        "	subl $8,%esp\n	.cfi_adjust_cfa_offset 8\n" SSE_SAVE
+        "	fnstcw 4(%esp)\n"
+        "	movl %esp,(%eax)\n"
+        "	movl %edx,%esp\n" SSE_LOAD
+        "	fldcw 4(%esp)\n"
+        "	addl $8,%esp\n	.cfi_adjust_cfa_offset -8\n"
+        "	popl %edi\n	.cfi_adjust_cfa_offset -4\n	.cfi_restore edi\n"
+        "	popl %esi\n	.cfi_adjust_cfa_offset -4\n	.cfi_restore esi\n"
+        "	popl %ebx\n	.cfi_adjust_cfa_offset -4\n	.cfi_restore ebx\n"
+        "	popl %ebp\n	.cfi_adjust_cfa_offset -4\n	.cfi_restore ebp\n"
+        "	ret\n"
+        ".cfi_endproc\n.size _tx_linux_switch,.-_tx_linux_switch\n");
+#define SAVED_REGS 4
+#endif
+
+/* ---- state ---- */
+
+volatile UINT _tx_linux_int_off = 1; /* the core's interrupt mask */
+volatile UINT _tx_linux_pending;     /* ticks waiting, plus BELL: look at the interrupt lines */
+#define BELL 0x80000000u
+volatile int _tx_linux_vector;       /* the ISR running, numbered as on a Cortex-M: 15 the tick, 16 + irq */
+
+static VOID *g_idle_sp;             /* where the scheduler's own context was switched out */
+static volatile int g_sigs_blocked; /* the signals are blocked now */
+static sigset_t g_sigs;
+static pid_t g_pid, g_tid;
+
+/* the cores' interrupt lines: `raised` is written by every core, the rest by its own */
+typedef struct {
+	unsigned raised;
+	pid_t pid, tid; /* tid 0: not started */
+} __attribute__((aligned(64))) line_t;
+static line_t g_own_line[1];
+static line_t *g_lines = g_own_line;
+static int g_n_lines = 1;
+static int g_core;
+static void (*volatile g_isr[TX_LINUX_IRQS])(int irq);
+static unsigned g_fd_irqs;   /* the lines a file descriptor raises */
+static unsigned g_fd_raised; /* of those, raised: this process's own, so not in the shared line */
+
+static VOID fatal(const char *what) {
+	perror(what);
+	_exit(1);
+}
+
+static VOID sigs_unblock(VOID) {
+	if (g_sigs_blocked) {
+		g_sigs_blocked = 0; /* before: a handler taken in the call sets and clears it itself */
+		BARRIER();
+		sigprocmask(SIG_UNBLOCK, &g_sigs, NULL);
+	}
+}
+
+/* ---- scheduling: all of it with the mask set ---- */
+
+/* Leave the context whose stack pointer goes in *save, `self` or the scheduler (NULL), for the thread the
+ * kernel has chosen, or for the scheduler when there is none. Returns when this context is chosen again. */
+static VOID switch_out(TX_THREAD *self) {
+	VOID **save = self ? &self->tx_thread_linux_sp : &g_idle_sp;
+	int e = errno; /* the process's, so a thread's own only if it is kept here */
+	sigs_unblock();
+	TX_THREAD *next = _tx_thread_execute_ptr;
+	if (next) {
+		_tx_thread_current_ptr = next;
+		next->tx_thread_run_count++;
+		_tx_timer_time_slice = next->tx_thread_time_slice;
+		NOTIFY(thread_enter);
+		if (next != self) _tx_linux_switch(save, next->tx_thread_linux_sp);
+	} else {
+		_tx_linux_switch(save, g_idle_sp);
+	}
+	errno = e;
+}
+
+/* the running thread stops running: what every ThreadX port does to its bookkeeping */
+static VOID thread_out(TX_THREAD *self) {
+	NOTIFY(thread_exit);
+	if (_tx_timer_time_slice) {
+		self->tx_thread_time_slice = _tx_timer_time_slice;
+		_tx_timer_time_slice = 0;
+	}
+	_tx_thread_current_ptr = TX_NULL;
+	switch_out(self);
+}
+
+static VOID isr_enter(int vector) {
+	_tx_thread_system_state++;
+	_tx_linux_vector = vector;
+	NOTIFY(isr_enter);
+}
+
+static VOID isr_exit(VOID) {
+	NOTIFY(isr_exit);
+	_tx_linux_vector = 0;
+	_tx_thread_system_state--;
+}
+
+static VOID line_isrs(VOID) {
+	unsigned raised = __atomic_exchange_n(&g_lines[g_core].raised, 0u, __ATOMIC_SEQ_CST);
+	raised |= __atomic_exchange_n(&g_fd_raised, 0u, __ATOMIC_RELAXED);
+	while (raised) {
+		int irq = __builtin_ctz(raised);
+		raised &= raised - 1u;
+		void (*isr)(int) = g_isr[irq];
+		if (!isr) continue;
+		isr_enter(16 + irq);
+		isr(irq);
+		isr_exit();
+	}
+}
+
+/* Take the pending interrupts. When the machine was late, the ticks it owes are taken here one after
+ * another, so ThreadX's clock is right again at once and a thread one of them woke finds it later than it asked. */
+static VOID take_pending(VOID) {
+	while (_tx_linux_pending) {
+		UINT p = __atomic_fetch_and(&_tx_linux_pending, ~BELL, __ATOMIC_RELAXED);
+		if (p & BELL) line_isrs();
+		if (p & ~BELL) {
+			__atomic_fetch_sub(&_tx_linux_pending, 1u, __ATOMIC_RELAXED);
+			isr_enter(15);
+#ifdef TX_LINUX_TICK_HOOK
+			TX_LINUX_TICK_HOOK();
+#endif
+			_tx_timer_interrupt();
+			isr_exit();
+		}
+		TX_THREAD *self = _tx_thread_current_ptr;
+		if (self && self != _tx_thread_execute_ptr && _tx_thread_preempt_disable == 0) thread_out(self);
+	}
+}
+
+/* clear the mask, leaving nothing pending behind it */
+static VOID int_on(VOID) {
+	for (;;) {
+		take_pending();
+		BARRIER();
+		_tx_linux_int_off = 0;
+		BARRIER();
+		if (!_tx_linux_pending) return;
+		_tx_linux_int_off = 1;
+		BARRIER();
+	}
+}
+
+/* TX_RESTORE found the mask clear and something pending */
+VOID _tx_linux_int_take(VOID) {
+	_tx_linux_int_off = 1;
+	BARRIER();
+	int_on();
+}
+
+VOID _tx_thread_system_return(VOID) {
+	UINT was = _tx_linux_int_disable();
+	thread_out(_tx_thread_current_ptr);
+	if (was == 0) int_on(); /* else the mask is the thread's own: it stays */
+}
+
+UINT _tx_thread_interrupt_control(UINT new_posture) {
+	UINT was = _tx_linux_int_disable();
+	_tx_linux_int_restore(new_posture);
+	return was;
+}
+
+/* ---- signals ---- */
+
+static VOID note(const siginfo_t *si) {
+	if (si->si_signo == SIG_BELL) {
+		__atomic_fetch_or(&_tx_linux_pending, BELL, __ATOMIC_RELAXED);
+	} else if (si->si_signo == SIG_FD) {
+		/* one signal may stand for several descriptors: each line's ISR runs and looks */
+		__atomic_fetch_or(&g_fd_raised, g_fd_irqs, __ATOMIC_RELAXED);
+		__atomic_fetch_or(&_tx_linux_pending, BELL, __ATOMIC_RELAXED);
+	} else if (si->si_code == SI_TIMER) {
+		/* the expiries this signal stands for: ThreadX's clock keeps up with the machine's */
+		__atomic_fetch_add(&_tx_linux_pending, 1u + (UINT)si->si_overrun, __ATOMIC_RELAXED);
+	}
+}
+
+static void on_signal(int sig, siginfo_t *si, void *uc) {
+	(void)uc;
+	if ((pid_t)syscall(SYS_gettid) != g_tid) { /* sent to the process and taken by a helper thread */
+		syscall(SYS_tgkill, g_pid, g_tid, sig);
+		return;
+	}
+	note(si);
+	if (_tx_linux_int_off) return;
+	int e = errno;
+	_tx_linux_int_off = 1;
+	g_sigs_blocked = 1;
+	BARRIER();
+	take_pending();
+	g_sigs_blocked = 0; /* the return unblocks them, or a switch has */
+	int_on();
+	errno = e;
+}
+
+/* ---- start, idle ---- */
+
+static UCHAR g_memory[TX_LINUX_MEMORY_SIZE] __attribute__((aligned(16)));
+
+VOID _tx_initialize_low_level(VOID) {
+	_tx_linux_int_off = 1;
+	_tx_initialize_unused_memory = g_memory;
+}
+
+VOID _tx_linux_start_interrupts(VOID) {
+	struct sigaction sa;
+	struct sigevent ev;
+	struct itimerspec every;
+	timer_t timer;
+
+	g_pid = getpid();
+	g_tid = (pid_t)syscall(SYS_gettid);
+	sigemptyset(&g_sigs);
+	sigaddset(&g_sigs, SIG_TICK);
+	sigaddset(&g_sigs, SIG_BELL);
+	sigaddset(&g_sigs, SIG_FD);
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_sigaction = on_signal;
+	sa.sa_flags = SA_SIGINFO | SA_RESTART;
+	sa.sa_mask = g_sigs;
+	if (sigaction(SIG_TICK, &sa, NULL) != 0 || sigaction(SIG_BELL, &sa, NULL) != 0 || sigaction(SIG_FD, &sa, NULL) != 0)
+		fatal("tx_linux: sigaction");
+	sigprocmask(SIG_UNBLOCK, &g_sigs, NULL);
+
+	/* the tid, then a look at what was raised before it stood there: tx_linux_irq_raise does the
+	 * two the other way round, so one of them sees the other's */
+	line_t *line = &g_lines[g_core];
+	line->pid = g_pid;
+	__atomic_store_n(&line->tid, g_tid, __ATOMIC_SEQ_CST);
+	if (__atomic_load_n(&line->raised, __ATOMIC_SEQ_CST)) {
+		__atomic_fetch_or(&_tx_linux_pending, BELL, __ATOMIC_RELAXED);
+	}
+
+	memset(&ev, 0, sizeof(ev));
+	ev.sigev_notify = SIGEV_THREAD_ID;
+	ev.sigev_signo = SIG_TICK;
+#ifndef sigev_notify_thread_id
+#define sigev_notify_thread_id _sigev_un._tid
+#endif
+	ev.sigev_notify_thread_id = g_tid;
+	if (timer_create(CLOCK_MONOTONIC, &ev, &timer) != 0) fatal("tx_linux: timer_create");
+	every.it_interval.tv_sec = 1 / TX_TIMER_TICKS_PER_SECOND;
+	every.it_interval.tv_nsec = (long)(1000000000ul / TX_TIMER_TICKS_PER_SECOND) % 1000000000l;
+	every.it_value = every.it_interval;
+	if (timer_settime(timer, 0, &every, NULL) != 0) fatal("tx_linux: timer_settime");
+}
+
+/* The scheduler's context, on the process's own stack: it runs when no thread is ready. */
+VOID _tx_thread_schedule(VOID) {
+	_tx_linux_int_off = 1;
+	for (;;) {
+		take_pending();
+		if (_tx_thread_execute_ptr) {
+			switch_out(TX_NULL);
+			continue;
+		}
+		if (!g_sigs_blocked) {
+			sigprocmask(SIG_BLOCK, &g_sigs, NULL);
+			g_sigs_blocked = 1;
+			continue; /* one may have come just before: look again, then wait */
+		}
+		siginfo_t si;
+		if (sigwaitinfo(&g_sigs, &si) > 0) note(&si);
+	}
+}
+
+/* ---- a thread's stack ---- */
+
+static VOID first_run(VOID) {
+	int_on();
+	_tx_thread_shell_entry();
+}
+
+VOID _tx_thread_stack_build(TX_THREAD *t, VOID (*function_ptr)(VOID)) {
+	(VOID)function_ptr; /* always _tx_thread_shell_entry */
+	if (!t->tx_thread_linux_stack) {
+		CHAR *m = mmap(NULL, GUARD + TX_LINUX_STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+		if (m == MAP_FAILED || mprotect(m, GUARD, PROT_NONE) != 0) fatal("tx_linux: a thread's stack");
+		t->tx_thread_linux_stack = m;
+	}
+	/* as if first_run's caller had called _tx_linux_switch: control words, registers, the
+	 * return into first_run, and a null return address where a backtrace ends */
+	uintptr_t *sp = (uintptr_t *)((CHAR *)t->tx_thread_linux_stack + GUARD + TX_LINUX_STACK_SIZE - 64);
+	*--sp = 0;
+	*--sp = (uintptr_t)first_run;
+	for (int i = 0; i < SAVED_REGS; i++) *--sp = 0;
+	UINT *fp = (UINT *)((UCHAR *)sp - 8);
+	fp[0] = 0x1F80u; /* MXCSR and the x87 control word at process start */
+	fp[1] = 0x037Fu;
+	t->tx_thread_linux_sp = fp;
+
+	/* the kernel's stack checks look at the caller's stack, where nothing runs */
+	t->tx_thread_stack_ptr = (VOID *)((CHAR *)t->tx_thread_stack_end - 8);
+	*((ULONG *)t->tx_thread_stack_ptr) = 0;
+}
+
+VOID _tx_linux_stack_free(TX_THREAD *t) {
+	if (t->tx_thread_linux_stack) munmap(t->tx_thread_linux_stack, GUARD + TX_LINUX_STACK_SIZE);
+	t->tx_thread_linux_stack = NULL;
+}
+
+/* ---- the tick ---- */
+
+VOID _tx_timer_interrupt(VOID) {
+	_tx_timer_system_clock++;
+	if (_tx_timer_time_slice && --_tx_timer_time_slice == 0) _tx_timer_expired_time_slice = TX_TRUE;
+	if (*_tx_timer_current_ptr) {
+		_tx_timer_expired = TX_TRUE;
+	} else if (++_tx_timer_current_ptr == _tx_timer_list_end) {
+		_tx_timer_current_ptr = _tx_timer_list_start;
+	}
+	if (_tx_timer_expired) _tx_timer_expiration_process();
+	if (_tx_timer_expired_time_slice) _tx_thread_time_slice();
+}
+
+ULONG _tx_linux_time_stamp(VOID) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (ULONG)((uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec);
+}
+
+/* ---- the cores ---- */
+
+int tx_linux_cores_init(void) {
+	void *l = mmap(NULL, TX_LINUX_LINES_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+	if (l == MAP_FAILED) return -1;
+	tx_linux_cores_at(l);
+	return 0;
+}
+
+_Static_assert(TX_LINUX_CORES * sizeof(line_t) <= TX_LINUX_LINES_SIZE, "TX_LINUX_LINES_SIZE");
+void tx_linux_cores_at(void *shared) {
+	g_lines = shared;
+	g_n_lines = TX_LINUX_CORES;
+}
+
+void tx_linux_core_set(int core) {
+	if (core >= 0 && core < g_n_lines) g_core = core;
+}
+
+void tx_linux_irq_attach(int irq, void (*isr)(int irq)) {
+	if (irq >= 0 && irq < TX_LINUX_IRQS) g_isr[irq] = isr;
+}
+
+void tx_linux_irq_raise(int core, int irq) {
+	if (core < 0 || core >= g_n_lines || irq < 0 || irq >= TX_LINUX_IRQS) return;
+	line_t *line = &g_lines[core];
+	/* another one still standing has its signal on the way */
+	if (__atomic_fetch_or(&line->raised, 1u << irq, __ATOMIC_SEQ_CST)) return;
+	pid_t tid = __atomic_load_n(&line->tid, __ATOMIC_SEQ_CST);
+	if (tid) {
+		int e = errno;
+		syscall(SYS_tgkill, line->pid, tid, SIG_BELL);
+		errno = e;
+	}
+}
+
+int tx_linux_irq_fd(int irq, int fd) {
+	struct f_owner_ex to = {F_OWNER_TID, g_tid};
+	if (irq < 0 || irq >= TX_LINUX_IRQS) return -1;
+	g_fd_irqs |= 1u << irq;
+	if (fcntl(fd, F_SETOWN_EX, &to) != 0 || fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_ASYNC | O_NONBLOCK) != 0) return -1;
+	/* what arrived before this raised nothing */
+	syscall(SYS_tgkill, g_pid, g_tid, SIG_FD);
+	return 0;
+}

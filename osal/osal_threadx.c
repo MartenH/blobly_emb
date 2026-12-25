@@ -1,11 +1,12 @@
 /* ThreadX OSAL backend (host AMP). Compiled into the binary always, but inert
  * unless BLOBLY_THREADX is defined (set by the `make demo-threadx` build, which
  * also passes -d threadx to V and links ThreadX). One ThreadX kernel per forked,
- * pinned process = one AMP core; the partition's V entry runs as a ThreadX thread.
+ * pinned process = one AMP core; the partition's V entry runs as a ThreadX thread,
+ * on the port in osal/txport_linux (docs/threadx-linux-port.md).
  * The IOC + shared memory + waitpid live in osal_native.c and are reused as-is. */
 #ifdef BLOBLY_THREADX
-#define _GNU_SOURCE
 #include "tx_api.h"
+#include "tx_linux.h"
 #include <unistd.h>
 
 extern void blob_pin_to_cpu(int);
@@ -26,7 +27,6 @@ static void part_trampoline(ULONG in) {
 /* ThreadX calls this after _tx_initialize_low_level, inside tx_kernel_enter. */
 void tx_application_define(void *first_unused_memory) {
 	(void)first_unused_memory;
-	blob_pin_to_cpu(g_core); /* deterministic core (override the port's random pin) */
 	tx_thread_create(&g_part_thread, "partition", part_trampoline, 0,
 	                 g_part_stack, sizeof(g_part_stack), 1, 1,
 	                 TX_NO_TIME_SLICE, TX_AUTO_START);
@@ -41,15 +41,16 @@ int blob_tx_start_core(int core_id, void (*entry)(int, void *), void *arg) {
 		g_entry = entry;
 		g_arg = arg;
 		blob_pin_to_cpu(core_id);
+		tx_linux_core_set(core_id);
 		tx_kernel_enter(); /* never returns */
 		_exit(0);
 	}
 	return (int)pid;
 }
 
-/* osal.sleep_us under -d threadx: yield via the ThreadX scheduler (10ms tick). */
+/* osal.sleep_us under -d threadx: yield via the ThreadX scheduler, by the tick. */
 void blob_tx_sleep_us(unsigned long long us) {
-	ULONG ticks = (ULONG)(us / 10000); /* 100 ticks/s => 10 ms per tick */
+	ULONG ticks = (ULONG)(us * TX_TIMER_TICKS_PER_SECOND / 1000000u);
 	if (ticks == 0) ticks = 1;
 	tx_thread_sleep(ticks);
 }

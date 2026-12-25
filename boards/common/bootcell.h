@@ -22,7 +22,9 @@ static inline void bootcell_request(uint32_t why) {
 	volatile uint32_t *c = (volatile uint32_t *)BOOTCELL_REQ_ADDR;
 	c[1] = why; /* first: the magic that makes the pair valid lands last */
 	c[0] = BOOTCELL_REQ_MAGIC;
+#ifdef __arm__
 	__asm__ volatile("dsb");
+#endif
 }
 
 /* boot: the pending request's kind (0 = none) — consumed, so a later reset decides afresh. A kind

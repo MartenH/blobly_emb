@@ -13,6 +13,8 @@
 #define __CM7_REV 0x0102U
 #endif
 #include "core_cm7.h"
+#elif defined(BLOB_LINUX)
+#include "linux_mcu.h" /* boards/linux: no such registers */
 #else
 #include <stm32h7xx.h> /* CMSIS family dispatcher (build sets -DSTM32H72x/H75x); no HAL */
 #endif

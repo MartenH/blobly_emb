@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 413 | 286 | 38 | 89 | 0 |
+| 413 | 279 | 36 | 89 | 9 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -194,18 +194,18 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-003 | QM | test | verified | ecu_test.v (pass), handoff_test.v (pass) |
 | REQ-ECU-004 | QM | test | verified | ecu_test.v (pass), handoff_test.v (pass) |
 | REQ-ECU-005 | QM | test | verified | ecu_test.v (pass) |
-| REQ-ECU-006 | QM | test | verified | life_gen_test.v (pass) |
-| REQ-ECU-007 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass), lifecycle_gen_test.v (pass) |
+| REQ-ECU-006 | QM | test | failed | life_gen_test.v (fail) |
+| REQ-ECU-007 | QM | test | failed | coordinator_test.v (pass), life_gen_test.v (fail), lifecycle_gen_test.v (pass) |
 | REQ-ECU-008 | QM | review | uncovered | — |
-| REQ-ECU-009 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass), link_test.v (pass), xcore_life_test.v (pass) |
+| REQ-ECU-009 | QM | test | failed | coordinator_test.v (pass), life_gen_test.v (fail), link_test.v (pass), xcore_life_test.v (pass) |
 | REQ-ECU-010 | QM | test | verified | coordinator_test.v (pass), link_test.v (pass), xcore_life_test.v (pass) |
 | REQ-ECU-011 | QM | test | verified | coordinator_test.v (pass), link_test.v (pass), xcore_life_test.v (pass) |
 | REQ-ECU-012 | QM | test | verified | coordinator_test.v (pass) |
 | REQ-ECU-013 | QM | test | verified | coordinator_test.v (pass) |
 | REQ-ECU-014 | QM | test | uncovered | — |
 | REQ-ECU-015 | QM | test | uncovered | — |
-| REQ-ECU-016 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass), link_test.v (pass), xcore_life_test.v (pass) |
-| REQ-ECU-017 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass), link_test.v (pass), xcore_life_test.v (pass) |
+| REQ-ECU-016 | QM | test | failed | coordinator_test.v (pass), life_gen_test.v (fail), link_test.v (pass), xcore_life_test.v (pass) |
+| REQ-ECU-017 | QM | test | failed | coordinator_test.v (pass), life_gen_test.v (fail), link_test.v (pass), xcore_life_test.v (pass) |
 | REQ-ECU-018 | QM | test | uncovered | — |
 | REQ-ECU-019 | QM | test | uncovered | — |
 | REQ-ECU-020 | QM | test | uncovered | — |
@@ -238,7 +238,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-INV-003 | B | analysis | uncovered | — |
 | REQ-INV-004 | QM | analysis | verified | noalloc-driver-lint (pass) |
 | REQ-INV-005 | QM | review | covered | naming-review (pending) |
-| REQ-INV-006 | QM | test | covered | wide-xioc-derivation-and-silicon (pending), xcore-owner-to-sat-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (pass), xcore_down_test.v (pass), xcore_wide_test.v (pass), xioc_test.v (pass) |
+| REQ-INV-006 | QM | test | failed | wide-xioc-derivation-and-silicon (pending), xcore-owner-to-sat-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (fail), xcore_down_test.v (fail), xcore_wide_test.v (pass), xioc_test.v (pass) |
 | REQ-INV-007 | QM | test | verified | endpoints_test.v (pass), fb_move_test.v (pass) |
 | REQ-IO-001 | QM | test | verified | e2e_test.v (pass) |
 | REQ-IO-002 | QM | test | verified | e2e_test.v (pass) |
@@ -316,13 +316,13 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NVM-013 | QM | test | verified | journal_test.v (pass) |
 | REQ-NVM-014 | QM | test | verified | fault_target_test.v (pass) |
 | REQ-NVM-015 | QM | test | verified | fault_target_test.v (pass), param_target_test.v (pass) |
-| REQ-PLACE-001 | QM | test | verified | xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
-| REQ-PLACE-002 | QM | test | verified | xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
+| REQ-PLACE-001 | QM | test | failed | xcore_down_gen_test.v (pass), xcore_down_test.v (fail) |
+| REQ-PLACE-002 | QM | test | failed | xcore_down_gen_test.v (pass), xcore_down_test.v (fail) |
 | REQ-PLACE-003 | QM | test | verified | xcore_down_gen_test.v (pass) |
 | REQ-PLACE-004 | QM | test | verified | xcore_down_gen_test.v (pass) |
 | REQ-PLACE-005 | QM | test | verified | gen_tx_test.v (pass), xcore_down_gen_test.v (pass), xcore_wide_test.v (pass) |
 | REQ-PLACE-006 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass) |
-| REQ-PLACE-007 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
+| REQ-PLACE-007 | QM | test | failed | placement-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (fail) |
 | REQ-PLACE-008 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass) |
 | REQ-PLACE-009 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass) |
 | REQ-PLACE-010 | QM | test | uncovered | — |
@@ -612,18 +612,18 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-ECU-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-ECU-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
-| REQ-ECU-006 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
-| REQ-ECU-007 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-ECU-006 | | | | | | | | | | | | | | | | | | | | ✗ | | | | | | | | | |
+| REQ-ECU-007 | | | | | | | | | | | | | | | | | | | | ✗ | | | | | | | | | |
 | REQ-ECU-008 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-009 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-ECU-009 | | | | | | | | | | | | | | | | | | | | ✗ | | | | | | | | | |
 | REQ-ECU-010 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-ECU-011 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-ECU-012 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-ECU-013 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-ECU-014 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-015 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-016 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
-| REQ-ECU-017 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-ECU-016 | | | | | | | | | | | | | | | | | | | | ✗ | | | | | | | | | |
+| REQ-ECU-017 | | | | | | | | | | | | | | | | | | | | ✗ | | | | | | | | | |
 | REQ-ECU-018 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-019 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-020 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
@@ -656,7 +656,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-INV-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-INV-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | ✓ | |
 | REQ-INV-005 | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | |
-| REQ-INV-006 | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | | | | | |
+| REQ-INV-006 | | | | | | | | | | | | | | | | · | | | | ✗ | | | | | | | | | |
 | REQ-INV-007 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-IO-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-IO-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
@@ -734,13 +734,13 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NVM-013 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NVM-014 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NVM-015 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
-| REQ-PLACE-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
-| REQ-PLACE-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-PLACE-001 | | | | | | | | | | | | | | | | | | | | ✗ | | | | | | | | | |
+| REQ-PLACE-002 | | | | | | | | | | | | | | | | | | | | ✗ | | | | | | | | | |
 | REQ-PLACE-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-PLACE-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-PLACE-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-PLACE-006 | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | | | | | |
-| REQ-PLACE-007 | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | | | | | |
+| REQ-PLACE-007 | | | | | | | | | | | | | | | | · | | | | ✗ | | | | | | | | | |
 | REQ-PLACE-008 | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | | | | | |
 | REQ-PLACE-009 | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | | | | | |
 | REQ-PLACE-010 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
