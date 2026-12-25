@@ -326,7 +326,7 @@
       "description": "How a frame is sent (comm/com).",
       "type": "object",
       "properties": {
-        "mode": {"type": "string", "enum": ["cyclic", "event", "mixed", "triggered"], "default": "cyclic", "description": "periodic, on a change, both, or on an explicit trigger (eth: not triggered) Default: \"cyclic\"."},
+        "mode": {"type": "string", "enum": ["cyclic", "event", "mixed"], "default": "cyclic", "description": "periodic, on a change, or both (no generated code triggers a send yet, so `triggered` is not offered) Default: \"cyclic\"."},
         "cycle_ms": {"type": "integer", "description": "the period of a cyclic or mixed frame (ms). Absent: CAN takes the DBC's GenMsgCycleTime, else 100, in multiples of 10; eth takes 100, within 1..1000000"},
         "min_delay_ms": {"type": "integer", "default": 0, "description": "the least gap between two event sends (ms; eth: 0..1000000) Default: 0."}
       },

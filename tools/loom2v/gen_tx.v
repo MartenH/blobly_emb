@@ -123,17 +123,26 @@ fn tx_puts(si SigInfo) []TxPut {
 	}]
 }
 
-// tx_mux_check: a multiplexed signal is sent on the page the initial payload selects, or beside its
-// multiplexor. The codec writes a signal's bits and nothing else, so any other would go out under a
-// page that is not its own.
+// tx_mux: the multiplexor among a frame's sent signals, '' = the node does not send it.
+fn tx_mux(m Model, list []string) string {
+	for sname in list {
+		if ((m.sig_of[sname] or { SigInfo{} }).dbc_lanes[0] or { candb.Signal{} }).is_multiplexor {
+			return sname
+		}
+	}
+	return ''
+}
+
+// tx_mux_check: without its multiplexor, a multiplexed signal can only be sent on the page the initial
+// payload selects. The codec writes a signal's bits and nothing else, so any other would go out under
+// a page that is not its own.
 fn tx_mux_check(m Model, list []string) {
-	sis := list.map(m.sig_of[it] or { SigInfo{} })
-	if sis.any((it.dbc_lanes[0] or { candb.Signal{} }).is_multiplexor) {
+	if tx_mux(m, list) != '' {
 		return
 	}
-	for si in sis {
-		if si.dbc_off_page {
-			panic('loom2v: TX signal "${si.name}" is multiplexed in the DBC, on another page than the frame\'s initial payload selects, and the node does not send the multiplexor — it would go out as another signal')
+	for sname in list {
+		if (m.sig_of[sname] or { SigInfo{} }).dbc_off_page {
+			panic('loom2v: TX signal "${sname}" is multiplexed in the DBC, on another page than the frame\'s initial payload selects, and the node does not send the multiplexor — it would go out as another page\'s bits. Send the multiplexor too, or make its initial value select this page')
 		}
 	}
 }
@@ -156,14 +165,18 @@ fn tx_frame_call(msg string, owner TxOwner, gate string, ch string, now string, 
 // tx_frame_fn: the function that sends frame `msg` when it is due, from the signals `list`.
 //
 // A cyclic or mixed frame goes out from boot, at its initial payload until a signal has a value
-// (REQ-PLACE-005, REQ-COM-011); an event or triggered one says something happened, so it waits for one.
+// (REQ-PLACE-005, REQ-COM-011); an event one says something happened, so it waits for one.
 // tx_ready() is asked BEFORE the decision, so a full Tx FIFO neither advances the E2E / SecOC counter
 // nor consumes the change or the trigger: the frame retries on the next pass (REQ-COM-006).
 fn tx_frame_fn(m Model, msg string, list []string, bname string, owner TxOwner) []string {
 	tx_mux_check(m, list)
+	// the multiplexor first: which page the frame is decides which of the others are in it
+	mux := tx_mux(m, list)
+	mut order := if mux != '' { [mux] } else { []string{} }
+	order << list.filter(it != mux)
 	mode := tx_mode_of(m, msg)
 	cyclic := mode == 'cyclic'
-	waits := mode == 'event' || mode == 'triggered'
+	waits := mode == 'event'
 	first := m.sig_of[list[0]] or { SigInfo{} }
 	arg := if owner.ch == 'ch' { ', mut ch can.Channel' } else { '' }
 	mut g := ['']
@@ -189,7 +202,7 @@ fn tx_frame_fn(m Model, msg string, list []string, bname string, owner TxOwner) 
 	if waits {
 		g << '\tmut any := false // a signal has a value'
 	}
-	for sname in list {
+	for sname in order {
 		si := m.sig_of[sname] or { continue }
 		v := 'v_${snake(sname)}'
 		src := owner.source(si, v)
@@ -213,8 +226,14 @@ fn tx_frame_fn(m Model, msg string, list []string, bname string, owner TxOwner) 
 			g << '\t\t\t${v}.${si.val_field} = ${io_field_of(si.val_type, '${owner.srv}.io_published(${k})')}'
 			g << '\t\t}'
 		}
+		sg := si.dbc_lanes[0] or { candb.Signal{} }
+		page := if mux != '' && sg.is_multiplexed {
+			'${msg}_${snake(mux)}_raw(fr.data) == ${sg.multiplexor_value} && '
+		} else {
+			''
+		}
 		for p in tx_puts(si) {
-			g << '\t\tif ${msg}_${p.sg}_set(mut fr.data, ${tx_phys(p.typ, '${v}.${p.field}')}) {'
+			g << '\t\tif ${page}${msg}_${p.sg}_set(mut fr.data, ${tx_phys(p.typ, '${v}.${p.field}')}) {'
 			g << '\t\t\tsat++'
 			g << '\t\t}'
 		}
@@ -314,6 +333,13 @@ fn tx_target_sigs(m Model) map[string][]string {
 	for sname in m.sig_names {
 		si := m.sig_of[sname] or { continue }
 		if si.external && !si.rx && (m.eth == '' || si.bus != m.eth) {
+			if list := out[si.dbc_msg] {
+				first := m.sig_of[list[0]] or { SigInfo{} }
+				if first.bus != si.bus {
+					// one function, one schedule and one protection counter per DBC message
+					panic('loom2v: [target] kind="threadx": DBC message "${si.dbc_msg}" is sent on two buses ("${first.name}" on "${first.bus}", "${sname}" on "${si.bus}") — the comm thread sends a message on one; give the other bus a message of its own')
+				}
+			}
 			out[si.dbc_msg] << sname
 		}
 	}

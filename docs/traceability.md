@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 394 | 258 | 38 | 98 | 0 |
+| 395 | 268 | 38 | 89 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -18,10 +18,10 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BOOT-001 | QM | test | verified | boot_test.v (pass), s32k358-boot-chain (approved) |
 | REQ-BOOT-002 | QM | test | verified | boot_test.v (pass), s32k358-boot-chain (approved) |
 | REQ-BOOT-003 | QM | test | verified | diag_target_test.v (pass), diag_test.v (pass), prog_test.v (pass), s32k358-boot-chain (approved), uds_test.v (pass) |
-| REQ-BOOT-004 | QM | test | uncovered | — |
+| REQ-BOOT-004 | QM | test | verified | prog_test.v (pass) |
 | REQ-BOOT-005 | QM | test | verified | prog_test.v (pass), s32k358-boot-flash (approved) |
 | REQ-BOOT-006 | QM | analysis | uncovered | — |
-| REQ-BOOT-007 | QM | test | uncovered | — |
+| REQ-BOOT-007 | QM | test | verified | prog_test.v (pass) |
 | REQ-BOOT-008 | QM | test | verified | prog_test.v (pass), s32k358-boot-flash (approved) |
 | REQ-BOOT-009 | QM | test | verified | prog_test.v (pass) |
 | REQ-BOOT-010 | QM | test | uncovered | — |
@@ -81,8 +81,8 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-CAN-TP-041 | QM | test | verified | addressing_test.v (pass), addressing_test.v (pass), diag_target_test.v (pass), fb_move_test.v (pass), isotp-29bit-silicon (approved) |
 | REQ-CAN-TP-042 | QM | test | verified | diag_target_test.v (pass), diag_test.v (pass), diagroute_test.v (pass), isotp-29bit-silicon (approved), main_test.v (pass), step_test.v (pass) |
 | REQ-CAN-TP-043 | QM | test | verified | addressing_test.v (pass), diag_test.v (pass) |
-| REQ-COM-001 | QM | test | uncovered | — |
-| REQ-COM-002 | QM | test | uncovered | — |
+| REQ-COM-001 | QM | test | verified | gen_test.v (pass) |
+| REQ-COM-002 | QM | test | verified | gen_test.v (pass) |
 | REQ-COM-003 | QM | test | verified | com_test.v (pass) |
 | REQ-COM-004 | QM | test | uncovered | — |
 | REQ-COM-005 | QM | test | verified | com_test.v (pass), rxmon_test.v (pass) |
@@ -194,7 +194,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-003 | QM | test | verified | ecu_test.v (pass), handoff_test.v (pass) |
 | REQ-ECU-004 | QM | test | verified | ecu_test.v (pass), handoff_test.v (pass) |
 | REQ-ECU-005 | QM | test | verified | ecu_test.v (pass) |
-| REQ-ECU-006 | QM | test | uncovered | — |
+| REQ-ECU-006 | QM | test | verified | life_gen_test.v (pass) |
 | REQ-ECU-007 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass), lifecycle_gen_test.v (pass) |
 | REQ-ECU-008 | QM | review | uncovered | — |
 | REQ-ECU-009 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass), link_test.v (pass), xcore_life_test.v (pass) |
@@ -266,11 +266,11 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NET-007 | QM | test | verified | doip_test.v (pass), doipnet_test.v (pass), entity_test.v (pass), h735-doip-hardware (approved), sysnode-doip-hardware (approved) |
 | REQ-NET-008 | QM | test | uncovered | — |
 | REQ-NET-009 | QM | test | uncovered | — |
-| REQ-NET-010 | QM | test | uncovered | — |
-| REQ-NET-011 | QM | test | uncovered | — |
+| REQ-NET-010 | QM | test | verified | prog_test.v (pass) |
+| REQ-NET-011 | QM | test | verified | diag_target_test.v (pass) |
 | REQ-NET-012 | QM | test | verified | auth_bench_key_test.v (pass), auth_test.v (pass), auth_test.v (pass), diag_test.v (pass), doip_target_test.v (pass), doip_target_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), sysnode-doip-hardware (approved) |
 | REQ-NET-013 | QM | test | verified | e2e_test.v (pass) |
-| REQ-NET-014 | QM | test | uncovered | — |
+| REQ-NET-014 | QM | test | verified | someip_test.v (pass) |
 | REQ-NET-015 | QM | test | verified | e2e_test.v (pass) |
 | REQ-NET-016 | QM | test | covered | telem-someip-hwtest (pending) |
 | REQ-NET-017 | QM | test | verified | e2e_test.v (pass), eth_frame_peer_test.v (pass) |
@@ -296,15 +296,15 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NVM-003 | QM | test | verified | journal_test.v (pass), s32k358-journal (approved) |
 | REQ-NVM-004 | QM | review | uncovered | — |
 | REQ-NVM-005 | QM | analysis | uncovered | — |
-| REQ-NVM-006 | QM | test | uncovered | — |
+| REQ-NVM-006 | QM | test | verified | fault_target_test.v (pass) |
 | REQ-NVM-007 | QM | test | uncovered | — |
-| REQ-NVM-008 | QM | test | uncovered | — |
+| REQ-NVM-008 | QM | test | verified | param_test.v (pass) |
 | REQ-NVM-009 | QM | test | uncovered | — |
 | REQ-NVM-010 | QM | analysis | verified | persist_test.v (pass), wear_test.v (pass) |
 | REQ-NVM-011 | QM | analysis | uncovered | — |
 | REQ-NVM-012 | QM | test | uncovered | — |
 | REQ-NVM-013 | QM | test | verified | journal_test.v (pass) |
-| REQ-NVM-014 | QM | test | uncovered | — |
+| REQ-NVM-014 | QM | test | verified | fault_target_test.v (pass) |
 | REQ-NVM-015 | QM | test | verified | fault_target_test.v (pass), param_target_test.v (pass) |
 | REQ-PLACE-001 | QM | test | verified | xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
 | REQ-PLACE-002 | QM | test | verified | xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
@@ -332,7 +332,7 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-COMMS-002 | QM | test | covered | overspeed.lua (pending) |
 | SYS-REQ-COMMS-003 | QM | test | verified | com_test.v (pass) |
 | SYS-REQ-SAFE-001 | B | test | verified | e2e_test.v (pass) |
-| SYS-REQ-SAFE-002 | B | test | verified | ↳ derived (all children verified) |
+| SYS-REQ-SAFE-002 | B | test | uncovered | — |
 | SYS-REQ-SAFE-003 | B | analysis | uncovered | — |
 | SYS-REQ-SEC-001 | QM | test | verified | secoc_test.v (pass) |
 | SYS-REQ-DIAG-001 | QM | test | verified | uds_test.v (pass) |
@@ -409,6 +409,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-WDG-002 | B | test | verified | wdg_test.v (pass) |
 | REQ-WDG-003 | B | test | verified | wdg_test.v (pass) |
 | REQ-WDG-004 | B | test | verified | wdg_test.v (pass) |
+| REQ-WDG-005 | B | test | uncovered | — |
 
 ## Matrix — requirement × execution context
 
@@ -417,10 +418,10 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BOOT-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | ✓ | | | | | |
 | REQ-BOOT-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | ✓ | | | | | |
 | REQ-BOOT-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | ✓ | | | | | |
-| REQ-BOOT-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-BOOT-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-BOOT-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | |
 | REQ-BOOT-006 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-BOOT-007 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-BOOT-007 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-BOOT-008 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | |
 | REQ-BOOT-009 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-BOOT-010 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
@@ -480,8 +481,8 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-CAN-TP-041 | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-CAN-TP-042 | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-CAN-TP-043 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
-| REQ-COM-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-COM-002 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-COM-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-COM-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-COM-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-COM-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-COM-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
@@ -593,7 +594,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-ECU-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-ECU-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
-| REQ-ECU-006 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-006 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-ECU-007 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-ECU-008 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-009 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
@@ -665,11 +666,11 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NET-007 | | | | | ✓ | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-008 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-009 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NET-010 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NET-011 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NET-010 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-NET-011 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-012 | | | | | ✓ | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-013 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
-| REQ-NET-014 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NET-014 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-015 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-016 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-017 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
@@ -695,15 +696,15 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NVM-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | ✓ | | | |
 | REQ-NVM-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NVM-005 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NVM-006 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NVM-006 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NVM-007 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NVM-008 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NVM-008 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NVM-009 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NVM-010 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NVM-011 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NVM-012 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NVM-013 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
-| REQ-NVM-014 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NVM-014 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NVM-015 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-PLACE-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-PLACE-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
@@ -808,3 +809,4 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-WDG-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-WDG-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-WDG-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-WDG-005 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |

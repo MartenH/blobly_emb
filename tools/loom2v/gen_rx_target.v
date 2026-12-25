@@ -366,13 +366,14 @@ fn diag_tx_gate(m Model) string {
 }
 
 // validate_rx_target: each byte-IOC cell has ONE reader slot, so a received signal that crosses whole
-// is read from one FB thread. A word has any number of readers.
+// is read from one FB thread — unless the struct is one word, which any number of threads may read.
 fn validate_rx_target(m Model) {
 	idx := rx_iocb_idx(m)
 	eth := eth_iocb_idx(m)
 	for sname, _ in idx {
-		if sname in eth {
-			continue
+		si := m.sig_of[sname] or { continue }
+		if sname in eth || ecumodel.signal_struct_size(si.fields.map(it.typ)) <= 4 {
+			continue // a struct of one word is one plain load, for any number of readers
 		}
 		mut threads := []string{}
 		for fb, thr in m.part.fb_thread {

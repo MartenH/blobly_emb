@@ -90,7 +90,19 @@ fn test_the_comm_stack_grows_with_the_fullest_frame() {
 			dbc_msg: 'm${i / 200}'
 		}
 	}
-	assert comm_stack_bytes(m, 8192) >= 8192 + 200 * 24 - 512
+	sent := comm_stack_bytes(m, 8192)
+	assert sent >= 8192 + 200 * 24 - 512
+	// a received frame is decoded in the thread's own body, beneath the sending
+	for i in 0 .. 100 {
+		m.sig_names << 'R${i}'
+		m.fb_reads['R${i}'] = 1
+		m.sig_of['R${i}'] = SigInfo{
+			...u32_sig('R${i}', 'can0')
+			rx:      true
+			dbc_msg: 'received'
+		}
+	}
+	assert comm_stack_bytes(m, 8192) >= sent + 100 * 24 - 8
 }
 
 // the eth thread's own frame, measured: 3568 bytes with telem's five events and one more, 5936 with

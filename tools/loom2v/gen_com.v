@@ -651,7 +651,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 			rx_on:   conns.map('st.conn_${snake(it.name)}.server.rx_enabled()').join(' && ')
 			faults:  m.faults.len > 0 && conns.len > 0
 			publish: fn (si SigInfo, fld string) string {
-				return 'osal.${publish_fn(si.transport)}(${fld}_ch, &${fld}, u8(sizeof(${fld})))'
+				return 'osal.${publish_fn(si.transport)}(${snake(si.name)}_ch, &${fld}, u8(sizeof(${fld})))'
 			}
 		}
 

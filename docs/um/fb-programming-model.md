@@ -156,7 +156,7 @@ at the bus, in the generated codec, both ways. Two things are yours to get right
   ways, so an integer is exact only up to 2^53 — a 64-bit counter or identifier on the wire needs
   care.
 - **Before your first publish: the signal's initial value.** A `cyclic` or `mixed` frame goes out
-  from boot, an `event` or `triggered` one once any of its signals has a value, on the PC and on a
+  from boot, an `event` one once any of its signals has a value, on the PC and on a
   target alike, so a signal nobody has published yet
   goes out at its initial value — the DBC's `GenSigStartValue` (a raw value inside the range, or one
   the VAL_ table names), else the in-range value nearest 0 — never as raw 0 outside its range
@@ -194,9 +194,9 @@ verifies SecOC first, then E2E, and delivers the value only if both pass. What r
 verdict: `status` becomes `integrity` on a failed SecOC check (MAC or freshness / replay) or E2E CRC
 (an E2E repeat is dropped, not flagged), `timeout` when E2E's own timeout runs out,
 and `lost` counts the frames the sequence showed missing. The FB never sees a CRC, a counter, a
-MAC or a key — it decides what a bad status means (a substitute value, a safe state). Host only
-today; the keys are plain config, fine for test keys, not for production. See
-[../communication.md](../communication.md).
+MAC or a key — it decides what a bad status means (a substitute value, a safe state). A ThreadX
+target checks what it receives the same way, but does not send protected frames yet. The keys are
+plain config, fine for test keys, not for production. See [../communication.md](../communication.md).
 
 ### Drive or read a pin
 

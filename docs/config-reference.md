@@ -367,7 +367,7 @@ How a frame is sent (comm/com).
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
-| `mode` | string |  | `"cyclic"` | `"cyclic"`, `"event"`, `"mixed"`, `"triggered"` | periodic, on a change, both, or on an explicit trigger (eth: not triggered) |
+| `mode` | string |  | `"cyclic"` | `"cyclic"`, `"event"`, `"mixed"` | periodic, on a change, or both (no generated code triggers a send yet, so `triggered` is not offered) |
 | `cycle_ms` | integer |  | — |  | the period of a cyclic or mixed frame (ms). Absent: CAN takes the DBC's GenMsgCycleTime, else 100, in multiples of 10; eth takes 100, within 1..1000000 |
 | `min_delay_ms` | integer |  | `0` |  | the least gap between two event sends (ms; eth: 0..1000000) |
 

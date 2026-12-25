@@ -61,7 +61,8 @@ signal may start at any bit, span byte borders, be Motorola or signed, and scale
 may carry as many signals as fit. The PC and the boards pack and unpack it with the same
 generated code (`gen/dbc_gen.v`), so what runs in the sim is what runs on target. The one
 thing refused is sending a multiplexed signal (`m<N>`) under another page: send its
-multiplexor too, or give that a `GenSigStartValue` of `N`.
+multiplexor too, or give that a `GenSigStartValue` of `N`. Sent with its multiplexor, it is packed only
+in the frames whose multiplexor selects it.
 A signal on the wire is one value field, whatever its type. Several value fields hit the
 wire only where the frame is laid out in lanes — one u32 lane
 per field (up to 16 of `u32`/`u16`/`u8`/`bool`; 1–2 plain u32s without `valid` keep the

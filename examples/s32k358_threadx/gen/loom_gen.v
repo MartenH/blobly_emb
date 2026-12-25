@@ -623,6 +623,9 @@ fn comm_thread_entry(_ u32) {
 		if nm_up && g_diag.server.tx_enabled() {
 			comm_tx_xcore_frame(mut st, mut ch, t1)
 		}
+		if !nm_up {
+			g_tm.withhold() // asleep: one current answer after wake, no queue of stale ones
+		}
 		for nm_up && ch.tx_ready() && g_tm.produce(t1, mut trace_txf) {
 			ch.send(trace_txf)
 		}

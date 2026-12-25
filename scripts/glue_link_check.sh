@@ -282,7 +282,7 @@ for want in 'pack_frame_pack_press_set(mut fr.data' 'pack_frame_pack_temp_set(mu
 done
 for elf in "$node/build/h755_threadx.elf" "$sat/build/h755_m4_app.elf"; do
 	"$repo/scripts/check_no_heap.sh" "$elf"
-	"$repo/scripts/check_exclusives.sh" "$elf"
+	"$repo/scripts/check_exclusives.sh" --board h755zi "$elf" # its MCU has them
 done
 echo "glue_link_check: signals between two threads link on both cores"
 echo "glue_link_check: a board packs and unpacks frames of several signals"

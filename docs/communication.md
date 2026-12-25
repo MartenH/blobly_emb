@@ -70,7 +70,7 @@ tx   = { mode = "mixed", cycle_ms = 100, min_delay_ms = 20 }
 | `cyclic` | every `cycle_ms` |
 | `event` | when a contributing signal changes, debounced by `min_delay_ms`, repeated `repeat` × `repeat_ms` |
 | `mixed` | both: cyclic heartbeat + immediate on change |
-| `triggered` | only on an explicit `trigger` (e.g. from an FB or diag) |
+| `triggered` | only on an explicit `trigger` — not offered in a config yet: no generated code calls it (REQ-COM-004) |
 
 **RX deadline monitoring** (per rx PDU): if no frame arrives within `timeout_ms` — counted
 from bridge start, so a sender absent since boot times out too — the signals are published
@@ -145,8 +145,8 @@ maximum (blobly_net#415).
 ### Initial values
 
 A PDU goes out as soon as it is due, not once every one of its signals has been published: on the PC
-and on a target alike a `cyclic` or `mixed` frame goes out from boot (#399), and an `event` or
-`triggered` one, which says that something happened, once any of its signals has a value. So every signal of a PDU a node sends starts at an **initial value**,
+and on a target alike a `cyclic` or `mixed` frame goes out from boot (#399), and an `event`
+one, which says that something happened, once any of its signals has a value. So every signal of a PDU a node sends starts at an **initial value**,
 as AUTOSAR COM's signal init value does, and the frame is built over it:
 
 - the DBC's `BA_ "GenSigStartValue" SG_ <id> <signal> <raw>;` where the signal declares one — a RAW
@@ -289,8 +289,9 @@ security_delay_ms = 1000      # 0x27 lockout delay (default 10000)
 The server starts in the **default session** and returns to it after `s3_ms` (default
 5 s) without a request; every session request relocks security (re-entering the active one
 included), and returning to default
-re-enables communication. An application server refuses the programming session — erase
-and download live in the bootloader, and the handoff into it is not built yet. `0x11` is
+re-enables communication. An application server has no programming session of its own — erase
+and download live in the bootloader. On a ThreadX node with `[boot]`, `0x10 02` hands over to it
+([bootloader.md](bootloader.md)); any other node refuses it. `0x11` is
 answered first and performed once the response has left (on the host that resets the
 *diagnostic* state; a ThreadX target's comm thread restarts the MCU once its controller has sent
 the answer, flushing the NvM journal first and keeping the 0x27 state across the restart). `0x28` —
@@ -561,7 +562,7 @@ bus-bridge partition; signals still cross to app partitions via the IOC.
 ## Phased plan
 
 1. **COM TX modes + RX deadline** — ✅ **done**. `[[frame]]` config; the generated
-   bridge, and a target's comm thread, holds a `com.TxState` per tx PDU (event/mixed/triggered;
+   bridge, and a target's comm thread, holds a `com.TxState` per tx PDU (event/mixed;
    a cyclic one its last time, `com.TxCyclic`) and a
    `com.RxState` per monitored rx PDU. Runtime in `comm/com/` (unit-tested);
    blobly_net asserts cadence + invalidate-on-silence.
@@ -574,12 +575,12 @@ bus-bridge partition; signals still cross to app partitions via the IOC.
    (unit-tested both directions). Reassembled requests go to the UDS server (§4)
    and responses are re-segmented. blobly_net's UDS
    client (`:raw`) asserts single- and multi-frame round-trips on the bus.
-4. **Diagnostics (UDS)** — the request/response half, on the **host**. `comm/uds`
+4. **Diagnostics (UDS)** — ✅ **done**, on the host and on a ThreadX target's comm thread. `comm/uds`
    table-driven server (sessions + S3, ISO NRC order, per-DID session/security gating,
    multi-DID reads, functional requests, 0x11, 0x27, 0x28) above each ISO-TP connection;
    `[[did]]` sources (constant / live signal / RAM). blobly_net's `uds` client asserts
-   all of it on vcan (`examples/overspeed/test/diag.lua`). Not yet: UDS on the target,
-   fault memory (0x19/0x14/0x85) — the rungs in [diagnostics.md](diagnostics.md).
+   all of it on vcan (`examples/overspeed/test/diag.lua`). The fault memory (0x19/0x14/0x85) and
+   what is still open are in [diagnostics.md](diagnostics.md).
 
 ## Testing
 

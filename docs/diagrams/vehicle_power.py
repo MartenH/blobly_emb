@@ -187,8 +187,8 @@ t.text(20, yb + 44, 1060, 104,
        'are system.toml\'s defaults. Green ticks: sysnode\'s NM frames, the last one at the release in the worst case. ready_sleep\n'
        'counts timeout_ms from the last NM frame on the bus, its own included; orange: prepare_bus_sleep, 150 ms.\n'
        'The bound (SYS-REQ-PWR-016, proposed) is repeat_ms + timeout_ms + wait_sleep_ms + 1000 ms after the last demand ends.\n'
-       'domain released compute at ignition off, before this starts; zone_a releases edge at the lock.\n'
-       'Today domain and zone_a request from boot and nothing releases zone_a, so edge never gets here (Q1).',
+       'domain released compute at ignition off, before this starts; zone_a releases edge at the lock. Both follow the power-mode\n'
+       'frame and request nothing from boot (Q1). The bench projects\' workshop NM node keeps each network it is on awake.',
        fs=11, color=NOTE, valign='top')
 t.write(f'{out}/vehicle-power-sleep-timeline.drawio.svg')
 
@@ -221,8 +221,8 @@ f.box(GW - 110, 716, 220, 56, 'no reason left: the after-run\nover compute and e
 f.box(20, 790, 970, 30, 'every node in ready_sleep: compute and edge reach bus sleep about 3.15 s after their last NM frame',
       'yellow', fs=11)
 f.text(20, 835, 970, 100,
-       'Today domain reads RemoteRequest and does not act on it (nodes/domain/ecu.toml), and edge is awake anyway, since\n'
-       'zone_a and sysnode request it from boot. The tcu\'s NM frames must be 8 bytes: comm/nm_can drops a shorter one.\n'
+       'Today domain reads RemoteRequest and does not act on it (nodes/domain/ecu.toml), and nothing wakes edge\n'
+       'for it. The tcu\'s NM frames must be 8 bytes: comm/nm_can drops a shorter one.\n'
        'On the bench blobly_net stands in for the tcu (NM node 0x14 and RemoteRequest) until its daemon exists; its NM frame\n'
        'carries no active wake-up bit. sysnode wakes edge only as Q3 decides; option (b) needs domain to say it needs edge.',
        fs=11, color=NOTE, valign='top')

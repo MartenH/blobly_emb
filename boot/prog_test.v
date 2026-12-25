@@ -36,15 +36,36 @@ mut:
 	// a read that reaches this offset fails (a flash whose torn word cannot be read at all)
 	unreadable    u32
 	has_unreadable bool
+	// power lost inside the flash operation numbered `cut_at` (0 = never): it is torn, an erase from
+	// `tear` bytes into its range, and nothing written after it
+	cut_at int
+	tear   u32
+	ops    int
+	dead   bool
+}
+
+// powered: false once the supply is gone; `torn` true for the operation it goes in
+fn (mut f TestFlash) powered() (bool, bool) {
+	if f.dead {
+		return false, false
+	}
+	f.ops++
+	f.dead = f.cut_at != 0 && f.ops == f.cut_at
+	return true, f.dead
 }
 
 fn tf_erase(ctx voidptr, addr u32, size u32) bool {
 	mut f := unsafe { &TestFlash(ctx) }
-	for i in u32(0) .. size {
+	on, torn := f.powered()
+	if !on {
+		return false
+	}
+	from := if torn { f.tear } else { u32(0) }
+	for i in from .. size {
 		f.mem[addr - t_base + i] = 0xFF
 	}
 	f.erases++
-	return true
+	return !torn
 }
 
 fn tf_program(ctx voidptr, addr u32, data &u8, len u32) bool {
@@ -52,11 +73,16 @@ fn tf_program(ctx voidptr, addr u32, data &u8, len u32) bool {
 	if f.fail_prog {
 		return false
 	}
-	for i in u32(0) .. len {
+	on, torn := f.powered()
+	if !on {
+		return false
+	}
+	n := if torn { len / 16 } else { len } // 2 bytes of a 32-byte flash word
+	for i in u32(0) .. n {
 		f.mem[addr - t_base + i] = unsafe { data[i] }
 	}
-	f.programmed += len
-	return true
+	f.programmed += n
+	return !torn
 }
 
 fn tf_read(ctx voidptr, addr u32, out &u8, len u32) bool {
@@ -200,13 +226,30 @@ fn test_full_session_marks_valid() {
 	transfer(mut p, img)
 	// before the check routine: transferred but NOT valid (mark not on the wire)
 	assert !check_header(&f.mem[0])
+	assert !p.programmed
 	// check routine verifies and writes the mark
 	assert ask(mut p, [u8(0x31), 0x01, 0xFF, 0x01]) == [u8(0x71), 0x01, 0xFF, 0x01, 0x00]
 	assert check_image(&f.mem[0])
 	assert decide(false, check_image(&f.mem[0])) == .run_app
+	assert p.programmed, 'the reset tells the application it was programmed (bootcell.h)'
 	// reset completes the session
 	assert ask(mut p, [u8(0x11), 0x01]) == [u8(0x51), 0x01]
 	assert p.reset_pending
+}
+
+// The same image checked again by a later stay: valid, but not programmed by that stay.
+fn test_a_check_without_a_download_is_no_programming() {
+	mut f := &TestFlash{}
+	mut first := new_prog(mut f)
+	unlock(mut first)
+	transfer(mut first, signed_image(700))
+	ask(mut first, [u8(0x31), 0x01, 0xFF, 0x01])
+	assert first.programmed
+
+	mut p := new_prog(mut f)
+	unlock(mut p)
+	assert ask(mut p, [u8(0x31), 0x01, 0xFF, 0x01]) == [u8(0x71), 0x01, 0xFF, 0x01, 0x00]
+	assert !p.programmed
 }
 
 // A corrupted transfer fails the check routine and stays unbootable
@@ -618,6 +661,127 @@ fn test_session_change_clears_auth() {
 }
 
 // ---- two transports: the DoIP binding ----
+
+// download_requests: the requests of a whole programming session after its unlock — erase, request, the
+// blocks, exit, check
+fn download_requests(img []u8, block int) [][]u8 {
+	sz := u32(img.len)
+	mut reqs := [
+		[u8(0x31), 0x01, 0xFF, 0x00, u8(t_base >> 24), u8(t_base >> 16), u8(t_base >> 8), u8(t_base),
+			u8(t_size >> 24), u8(t_size >> 16), u8(t_size >> 8), u8(t_size)],
+		[u8(0x34), 0x00, 0x44, u8(t_base >> 24), u8(t_base >> 16), u8(t_base >> 8), u8(t_base),
+			u8(sz >> 24), u8(sz >> 16), u8(sz >> 8), u8(sz)],
+	]
+	mut blk := u8(1)
+	for off := 0; off < img.len; off += block {
+		end := if off + block > img.len { img.len } else { off + block }
+		mut req := [u8(0x36), blk]
+		req << img[off..end]
+		reqs << req
+		blk++
+	}
+	reqs << [u8(0x37)]
+	reqs << [u8(0x31), 0x01, 0xFF, 0x01]
+	return reqs
+}
+
+const check_passed = [u8(0x71), 0x01, 0xFF, 0x01, 0x00]
+const check_failed = [u8(0x71), 0x01, 0xFF, 0x01, 0x01]
+
+// @verifies REQ-BOOT-004, REQ-BOOT-007
+// An update of a marked application, the supply lost inside each flash operation of the session in
+// turn (an erase torn at several places, a program after its first bytes) and no request pending at
+// the next reset. The boot manager then starts the old application whole or the new one whole, or
+// stays, and where it stays its server takes the update again.
+fn test_an_update_cut_anywhere_leaves_an_application_or_the_boot_manager() {
+	new_img := signed_image(700)
+	// another program than the new one in every byte, already installed and marked
+	mut old_img := []u8{len: int(hdr_size) + 900}
+	for i in 0 .. 900 {
+		old_img[int(hdr_size) + i] = u8(~(i ^ (i >> 3)))
+	}
+	mut hdr := [64]u8{}
+	make_header(mut hdr, 900, crc32(unsafe { &old_img[int(hdr_size)] }, 900), 6, true)
+	for i in 0 .. 64 {
+		old_img[i] = hdr[i]
+	}
+	reqs := download_requests(new_img, 256)
+	mut ran_old := 0
+	mut ran_new := 0
+	mut stayed := 0
+	for tear in [u32(0), 48, 512, 4096] {
+		mut whole := false
+		for cut := 1; !whole; cut++ {
+			mut f := &TestFlash{
+				cut_at: cut
+				tear:   tear
+			}
+			for i in 0 .. old_img.len {
+				f.mem[i] = old_img[i]
+			}
+			assert decide(false, check_image_slot(&f.mem[0], t_size)) == .run_app
+			mut p := new_prog(mut f)
+			unlock(mut p)
+			for r in reqs {
+				ask(mut p, r)
+				if f.dead {
+					break
+				}
+			}
+			whole = !f.dead // past the session's last operation
+			// the next reset
+			f.dead = false
+			f.cut_at = 0
+			if decide(false, check_image_slot(&f.mem[0], t_size)) == .run_app {
+				is_old := f.mem[..old_img.len] == old_img
+				is_new := f.mem[..32] == new_img[..32]
+					&& f.mem[int(hdr_size)..new_img.len] == new_img[int(hdr_size)..]
+				assert is_old != is_new, 'tear ${tear}, cut in operation ${cut}: a mixture runs'
+				ran_old += int(is_old)
+				ran_new += int(is_new)
+				continue
+			}
+			stayed++
+			mut q := new_prog(mut f)
+			unlock(mut q)
+			mut last := []u8{}
+			for r in reqs {
+				last = ask(mut q, r)
+			}
+			assert last == check_passed, 'tear ${tear}, cut in operation ${cut}: the update cannot be repeated'
+			assert decide(false, check_image_slot(&f.mem[0], t_size)) == .run_app
+		}
+	}
+	assert ran_old > 0 && ran_new == 4 && stayed > 50, 'old ${ran_old}, new ${ran_new}, stayed ${stayed}'
+}
+
+// @verifies REQ-NET-010
+// The same download over the bus and over the network: a signed image is marked, and a corrupt one,
+// one signed with another key and one with no signature are each refused, whichever transport.
+fn test_an_image_is_verified_the_same_over_either_transport() {
+	pf := proof()
+	mut corrupt := signed_image(700)
+	corrupt[int(hdr_size) + 100] ^= 0x01
+	mut unsigned := payload_image(700)
+	unsigned << []u8{len: 64, init: 0xFF}
+	for via in [via_bus, via_net] {
+		for i, img in [signed_image(700), corrupt, signed_image_with(700, tester_seed), unsigned] {
+			mut f := &TestFlash{}
+			mut p := new_prog(mut f)
+			reqs := download_requests(img, 256)
+			assert ask_via(mut p, via, [u8(0x10), 0x02], 0)[0] == 0x50
+			assert ask_via(mut p, via, reqs[0], 0) == [u8(0x7F), 0x31, 0x33], 'an erase before the unlock'
+			assert ask_via(mut p, via, [u8(0x29), 0x01], 0)[0] == 0x69
+			assert ask_via(mut p, via, pf, 0) == [u8(0x69), 0x02]
+			for r in reqs[..reqs.len - 1] {
+				assert ask_via(mut p, via, r, 0)[0] == r[0] + 0x40, 'transport ${via}, image ${i}'
+			}
+			want := if i == 0 { check_passed } else { check_failed }
+			assert ask_via(mut p, via, reqs.last(), 0) == want, 'transport ${via}, image ${i}'
+			assert check_image(&f.mem[0]) == (i == 0)
+		}
+	}
+}
 
 // @verifies REQ-BOOT-019
 // The programming server reached over two transports — the bus (ISO-TP) and the network (DoIP,

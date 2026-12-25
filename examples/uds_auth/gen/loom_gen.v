@@ -98,12 +98,12 @@ fn io_can0_10ms(ctx voidptr) {
 		if rx.id == powertrain_id && rx.len == powertrain_dlc && rx.ext == false {
 			p_powertrain := st.rxm_powertrain.received(now, st.rxg.on)
 			if p_powertrain != .none {
-				mut vehicle_speed := sig.VehicleSpeed{}
+				mut v_vehicle_speed := sig.VehicleSpeed{}
 				if p_powertrain == .ok {
-					vehicle_speed.kph = u16(powertrain_vehicle_speed_phys(rx.data))
+					v_vehicle_speed.kph = u16(powertrain_vehicle_speed_phys(rx.data))
 				}
-				vehicle_speed.status = rx_status_of(p_powertrain)
-				osal.ioc_publish(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
+				v_vehicle_speed.status = rx_status_of(p_powertrain)
+				osal.ioc_publish(vehicle_speed_ch, &v_vehicle_speed, u8(sizeof(v_vehicle_speed)))
 			}
 		}
 		match st.conn_diag.on_frame(now, rx) {
@@ -121,9 +121,9 @@ fn io_can0_10ms(ctx voidptr) {
 		st.rxm_powertrain.restart(now)
 	}
 	if st.rxg.live() && st.rxm_powertrain.expire(now) {
-		mut vehicle_speed := sig.VehicleSpeed{}
-		vehicle_speed.status = .timeout
-		osal.ioc_publish(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
+		mut v_vehicle_speed := sig.VehicleSpeed{}
+		v_vehicle_speed.status = .timeout
+		osal.ioc_publish(vehicle_speed_ch, &v_vehicle_speed, u8(sizeof(v_vehicle_speed)))
 	}
 	diag_tx_ok := st.conn_diag.server.tx_enabled()
 	if diag_tx_ok {

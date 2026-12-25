@@ -529,9 +529,9 @@ fn comm_thread_entry(_ u32) {
 			if rx.id == cmd_frame_id && rx.len == cmd_frame_dlc && rx.ext == false {
 				g_rx_count++
 				g_rx_last = u32(rx.data[0]) | (u32(rx.data[1]) << 8) | (u32(rx.data[2]) << 16) | (u32(rx.data[3]) << 24)
-				mut command := sig.Command{}
-				command.code = u32(cmd_frame_command_phys(rx.data))
-				C.ioc_pub(1, u32(command.code), u32(0)) // to the FBs
+				mut v_command := sig.Command{}
+				v_command.code = u32(cmd_frame_command_phys(rx.data))
+				C.ioc_pub(1, u32(v_command.code), u32(0)) // to the FBs
 			}
 			if rx.id == u32(0x7e2) && rx.len == 8 && !rx.ext { // trace.cmd -> the module
 				op := rx.data[0]
@@ -608,6 +608,9 @@ fn comm_thread_entry(_ u32) {
 		}
 		if nm_up {
 			comm_tx_m4_load_frame(mut st, mut ch, t1)
+		}
+		if !nm_up {
+			g_tm.withhold() // asleep: one current answer after wake, no queue of stale ones
 		}
 		for nm_up && ch.tx_ready() && g_tm.produce(t1, mut trace_txf) {
 			ch.send(trace_txf)

@@ -370,33 +370,33 @@ fn io_can0_10ms(ctx voidptr) {
 		if rx.id == powertrain_id && rx.len == powertrain_dlc && rx.ext == false {
 			p_powertrain := st.rxm_powertrain.received(now, st.rxg.on)
 			if p_powertrain != .none {
-				mut vehicle_speed := sig.VehicleSpeed{}
+				mut v_vehicle_speed := sig.VehicleSpeed{}
 				if p_powertrain == .ok {
-					vehicle_speed.kph = u16(powertrain_vehicle_speed_phys(rx.data))
+					v_vehicle_speed.kph = u16(powertrain_vehicle_speed_phys(rx.data))
 				}
-				vehicle_speed.status = rx_status_of(p_powertrain)
-				osal.ioc_write(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
-				mut engine_speed := sig.EngineSpeed{}
+				v_vehicle_speed.status = rx_status_of(p_powertrain)
+				osal.ioc_write(vehicle_speed_ch, &v_vehicle_speed, u8(sizeof(v_vehicle_speed)))
+				mut v_engine_speed := sig.EngineSpeed{}
 				if p_powertrain == .ok {
-					engine_speed.rpm = u16(powertrain_engine_speed_phys(rx.data))
+					v_engine_speed.rpm = u16(powertrain_engine_speed_phys(rx.data))
 				}
-				engine_speed.status = rx_status_of(p_powertrain)
-				osal.ioc_publish(engine_speed_ch, &engine_speed, u8(sizeof(engine_speed)))
+				v_engine_speed.status = rx_status_of(p_powertrain)
+				osal.ioc_publish(engine_speed_ch, &v_engine_speed, u8(sizeof(v_engine_speed)))
 			}
 		}
 		if rx.id == ignition_id && rx.len == ignition_dlc && rx.ext == false {
 			p_ignition := st.rxm_ignition.received(now, st.rxg.on)
 			if p_ignition != .none {
-				mut ignition_on := sig.IgnitionOn{}
+				mut v_ignition_on := sig.IgnitionOn{}
 				if p_ignition == .ok {
-					ignition_on.on = ignition_ignition_on_phys(rx.data) != 0.0
+					v_ignition_on.on = ignition_ignition_on_phys(rx.data) != 0.0
 				}
-				osal.ioc_publish(ignition_on_ch, &ignition_on, u8(sizeof(ignition_on)))
-				if ignition_on.on && !st.fcycle_on {
+				osal.ioc_publish(ignition_on_ch, &v_ignition_on, u8(sizeof(v_ignition_on)))
+				if v_ignition_on.on && !st.fcycle_on {
 					st.fmem.cycle_start()
 					st.fcycle_on = true
 				}
-				if !ignition_on.on && st.fcycle_on {
+				if !v_ignition_on.on && st.fcycle_on {
 					st.fmem.cycle_end()
 					st.fcycle_on = false
 				}
@@ -406,28 +406,28 @@ fn io_can0_10ms(ctx voidptr) {
 			chk_brake_status := st.rxm_brake_status.e2e.check(&rx.data[0], int(brake_status_dlc), u16(0x44), 4, 5)
 			p_brake_status := st.rxm_brake_status.checked(now, chk_brake_status, st.rxg.on, st.rxg.receiving(), st.rxg.suspended())
 			if p_brake_status != .none {
-				mut brake_pressure := sig.BrakePressure{}
+				mut v_brake_pressure := sig.BrakePressure{}
 				if p_brake_status == .ok {
-					brake_pressure.kpa = u16(brake_status_brake_pressure_phys(rx.data))
+					v_brake_pressure.kpa = u16(brake_status_brake_pressure_phys(rx.data))
 				}
-				brake_pressure.status = rx_status_of(p_brake_status)
-				brake_pressure.lost = u16(st.rxm_brake_status.lost())
-				osal.ioc_publish(brake_pressure_ch, &brake_pressure, u8(sizeof(brake_pressure)))
+				v_brake_pressure.status = rx_status_of(p_brake_status)
+				v_brake_pressure.lost = u16(st.rxm_brake_status.lost())
+				osal.ioc_publish(brake_pressure_ch, &v_brake_pressure, u8(sizeof(v_brake_pressure)))
 				if st.rxg.receiving() { // asleep: published, not judged
-					st.fsrc_brake_pressure = brake_pressure.status
+					st.fsrc_brake_pressure = v_brake_pressure.status
 					st.sdeb_2.apply(st.fmem.control_gen(2), st.fmem.control_held(2))
-					st.sdeb_2.step(if brake_pressure.status == .timeout { fault.TestResult.failed } else if brake_pressure.status == .ok { fault.TestResult.passed } else { fault.TestResult.not_tested }, now, true)
+					st.sdeb_2.step(if v_brake_pressure.status == .timeout { fault.TestResult.failed } else if v_brake_pressure.status == .ok { fault.TestResult.passed } else { fault.TestResult.not_tested }, now, true)
 					st.fmem.consume(2, st.sdeb_2.rep)
 					st.sev_2 = true
 					st.sdeb_3.apply(st.fmem.control_gen(3), st.fmem.control_held(3))
-					st.sdeb_3.step(if brake_pressure.status == .integrity { fault.TestResult.failed } else if brake_pressure.status == .ok { fault.TestResult.passed } else { fault.TestResult.not_tested }, now, true)
+					st.sdeb_3.step(if v_brake_pressure.status == .integrity { fault.TestResult.failed } else if v_brake_pressure.status == .ok { fault.TestResult.passed } else { fault.TestResult.not_tested }, now, true)
 					st.fmem.consume(3, st.sdeb_3.rep)
 					st.sev_3 = true
 					st.sdeb_4.apply(st.fmem.control_gen(4), st.fmem.control_held(4))
-					st.sdeb_4.step(if u16(brake_pressure.lost - st.slost_4) != 0 && u16(brake_pressure.lost - st.slost_4) < 0x8000 { fault.TestResult.failed } else if brake_pressure.status == .ok { fault.TestResult.passed } else { fault.TestResult.not_tested }, now, true)
+					st.sdeb_4.step(if u16(v_brake_pressure.lost - st.slost_4) != 0 && u16(v_brake_pressure.lost - st.slost_4) < 0x8000 { fault.TestResult.failed } else if v_brake_pressure.status == .ok { fault.TestResult.passed } else { fault.TestResult.not_tested }, now, true)
 					st.fmem.consume(4, st.sdeb_4.rep)
 					st.sev_4 = true
-					st.slost_4 = brake_pressure.lost
+					st.slost_4 = v_brake_pressure.lost
 				}
 			}
 		}
@@ -458,45 +458,45 @@ fn io_can0_10ms(ctx voidptr) {
 		st.rxm_brake_status.restart(now)
 	}
 	if st.rxg.live() && st.rxm_powertrain.expire(now) {
-		mut vehicle_speed := sig.VehicleSpeed{}
-		vehicle_speed.status = .timeout
-		osal.ioc_write(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
-		mut engine_speed := sig.EngineSpeed{}
-		engine_speed.status = .timeout
-		osal.ioc_publish(engine_speed_ch, &engine_speed, u8(sizeof(engine_speed)))
+		mut v_vehicle_speed := sig.VehicleSpeed{}
+		v_vehicle_speed.status = .timeout
+		osal.ioc_write(vehicle_speed_ch, &v_vehicle_speed, u8(sizeof(v_vehicle_speed)))
+		mut v_engine_speed := sig.EngineSpeed{}
+		v_engine_speed.status = .timeout
+		osal.ioc_publish(engine_speed_ch, &v_engine_speed, u8(sizeof(v_engine_speed)))
 	}
 	if st.rxg.live() && st.rxm_ignition.expire(now) {
-		mut ignition_on := sig.IgnitionOn{}
-		osal.ioc_publish(ignition_on_ch, &ignition_on, u8(sizeof(ignition_on)))
-		if ignition_on.on && !st.fcycle_on {
+		mut v_ignition_on := sig.IgnitionOn{}
+		osal.ioc_publish(ignition_on_ch, &v_ignition_on, u8(sizeof(v_ignition_on)))
+		if v_ignition_on.on && !st.fcycle_on {
 			st.fmem.cycle_start()
 			st.fcycle_on = true
 		}
-		if !ignition_on.on && st.fcycle_on {
+		if !v_ignition_on.on && st.fcycle_on {
 			st.fmem.cycle_end()
 			st.fcycle_on = false
 		}
 	}
 	if st.rxg.live() && st.rxm_brake_status.expire(now) {
-		mut brake_pressure := sig.BrakePressure{}
-		brake_pressure.status = .timeout
-		brake_pressure.lost = u16(st.rxm_brake_status.lost())
-		osal.ioc_publish(brake_pressure_ch, &brake_pressure, u8(sizeof(brake_pressure)))
+		mut v_brake_pressure := sig.BrakePressure{}
+		v_brake_pressure.status = .timeout
+		v_brake_pressure.lost = u16(st.rxm_brake_status.lost())
+		osal.ioc_publish(brake_pressure_ch, &v_brake_pressure, u8(sizeof(v_brake_pressure)))
 		if st.rxg.receiving() { // asleep: published, not judged
-			st.fsrc_brake_pressure = brake_pressure.status
+			st.fsrc_brake_pressure = v_brake_pressure.status
 			st.sdeb_2.apply(st.fmem.control_gen(2), st.fmem.control_held(2))
-			st.sdeb_2.step(if brake_pressure.status == .timeout { fault.TestResult.failed } else if brake_pressure.status == .ok { fault.TestResult.passed } else { fault.TestResult.not_tested }, now, true)
+			st.sdeb_2.step(if v_brake_pressure.status == .timeout { fault.TestResult.failed } else if v_brake_pressure.status == .ok { fault.TestResult.passed } else { fault.TestResult.not_tested }, now, true)
 			st.fmem.consume(2, st.sdeb_2.rep)
 			st.sev_2 = true
 			st.sdeb_3.apply(st.fmem.control_gen(3), st.fmem.control_held(3))
-			st.sdeb_3.step(if brake_pressure.status == .integrity { fault.TestResult.failed } else if brake_pressure.status == .ok { fault.TestResult.passed } else { fault.TestResult.not_tested }, now, true)
+			st.sdeb_3.step(if v_brake_pressure.status == .integrity { fault.TestResult.failed } else if v_brake_pressure.status == .ok { fault.TestResult.passed } else { fault.TestResult.not_tested }, now, true)
 			st.fmem.consume(3, st.sdeb_3.rep)
 			st.sev_3 = true
 			st.sdeb_4.apply(st.fmem.control_gen(4), st.fmem.control_held(4))
-			st.sdeb_4.step(if u16(brake_pressure.lost - st.slost_4) != 0 && u16(brake_pressure.lost - st.slost_4) < 0x8000 { fault.TestResult.failed } else if brake_pressure.status == .ok { fault.TestResult.passed } else { fault.TestResult.not_tested }, now, true)
+			st.sdeb_4.step(if u16(v_brake_pressure.lost - st.slost_4) != 0 && u16(v_brake_pressure.lost - st.slost_4) < 0x8000 { fault.TestResult.failed } else if v_brake_pressure.status == .ok { fault.TestResult.passed } else { fault.TestResult.not_tested }, now, true)
 			st.fmem.consume(4, st.sdeb_4.rep)
 			st.sev_4 = true
-			st.slost_4 = brake_pressure.lost
+			st.slost_4 = v_brake_pressure.lost
 		}
 	}
 	diag_tx_ok := st.conn_diag.server.tx_enabled()

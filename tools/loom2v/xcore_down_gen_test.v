@@ -520,3 +520,30 @@ fn test_a_fault_on_a_hand_written_satellite_is_refused() {
 	assert r.code != 0
 	assert r.output.contains('M4Load lives in a hand-written satellite (external = true)'), r.output
 }
+
+// one DBC message has one function, one schedule and one protection counter on the comm thread, so
+// it goes out on one bus
+fn test_a_message_sent_on_two_buses_is_refused() {
+	r := gen_scratch_dbc('two_buses', fn (src string) string {
+		return src + '\n[bus.can1]\ninterface = "can1"\nbitrate = 500000\n\n' +
+			'[[signal]]\nname = "Workload2"\nfields = { n = "u8" }\nfrom = "app"\nto = "can1"\n'
+	}, fn (d string) string {
+		wide := must_replace(d, 'BO_ 512 WorkloadFrame: 4 SUT', 'BO_ 512 WorkloadFrame: 5 SUT')
+		return must_replace(wide, ' SG_ Workload : 0|32@1+ (1,0) [0|4294967295] "" Tester',
+			' SG_ Workload : 0|32@1+ (1,0) [0|4294967295] "" Tester\n SG_ Workload2 : 32|8@1+ (1,0) [0|255] "" Tester')
+	})
+	assert r.code != 0
+	assert r.output.contains('is sent on two buses'), r.output
+}
+
+// a received signal named like a local of the comm thread's loop is decoded into a local of its own
+fn test_a_received_signal_may_be_named_like_a_local() {
+	r := gen_scratch_dbc('local_name', fn (src string) string {
+		return src.replace('"Command"', '"Now"').replace('Command.', 'Now.')
+	}, fn (d string) string {
+		return must_replace(d, ' SG_ Command : ', ' SG_ Now : ')
+	})
+	assert r.code == 0, r.output
+	assert r.owner.contains('mut v_now := sig.Now{}'), r.owner
+	assert !r.owner.contains('mut now := sig.')
+}

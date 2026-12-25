@@ -162,9 +162,9 @@ rx   = { timeout_ms = 200 }
 		'if rx.id == cmd_frame_id && rx.len == cmd_frame_dlc && rx.ext == false {',
 		'p_cmd_frame := st.rxm_cmd_frame.received(now, st.rxg.on)',
 		'if p_cmd_frame == .ok {', // the value only from a good frame
-		'command.code = u32(cmd_frame_command_phys(rx.data))',
-		'command.status = rx_status_of(p_cmd_frame)',
-		'C.iocb_pub(0, &command)',
+		'v_command.code = u32(cmd_frame_command_phys(rx.data))',
+		'v_command.status = rx_status_of(p_cmd_frame)',
+		'C.iocb_pub(0, &v_command)',
 		'nm_up := g_nm.awake()', // after NM's tick ...
 	])
 	in_order_rt(glue, [
@@ -172,7 +172,7 @@ rx   = { timeout_ms = 200 }
 		'if st.rxg.settle() {', // ... the silence's end and the deadline judged on this pass's NM state
 		'st.rxm_cmd_frame.restart(now)',
 		'if st.rxg.live() && st.rxm_cmd_frame.expire(now) {',
-		'command.status = .timeout',
+		'v_command.status = .timeout',
 	])
 	// the FB reads the whole struct where the comm thread published it, and boot sized its cell
 	assert glue.contains('C.iocb_get(0, &inp.command)'), glue
@@ -193,8 +193,8 @@ fn test_an_e2e_frame_is_checked_on_the_comm_thread() {
 		'st.rxm_cmd_frame.silenced()',
 		'chk_cmd_frame := st.rxm_cmd_frame.e2e.check(&rx.data[0], int(cmd_frame_dlc), u16(0x55), 4, 5)',
 		'p_cmd_frame := st.rxm_cmd_frame.checked(now, chk_cmd_frame, st.rxg.on, st.rxg.receiving(), st.rxg.suspended())',
-		'command.lost = u16(st.rxm_cmd_frame.lost())',
-		'C.iocb_pub(0, &command)',
+		'v_command.lost = u16(st.rxm_cmd_frame.lost())',
+		'C.iocb_pub(0, &v_command)',
 		'match g_diag.on_frame(',
 		// a 0x28 served now gates what follows it in the drain
 		'g_diag.serve()\n\t\t\t\t\t\tif st.rxg.sample(g_diag.server.rx_enabled(), g_nm.awake())',
@@ -221,18 +221,18 @@ fn test_a_signal_status_fault_is_debounced_on_the_comm_thread() {
 		'st.sdeb_0.step(if st.fsrc_command == .timeout',
 		'now, st.rxg.live())', // the level is not judged while reception is paused
 		'g_fmem.consume(0, st.sdeb_0.rep)',
-		'C.iocb_pub(0, &command)',
+		'C.iocb_pub(0, &v_command)',
 		// a frame published while the network sleeps is no result and caches nothing: the
 		// status, the steps, the event flags and the lost baseline all wait on receiving
 		'if st.rxg.receiving() { // asleep: published, not judged',
-		'st.fsrc_command = command.status',
+		'st.fsrc_command = v_command.status',
 		'st.sdeb_0.apply(g_fmem.control_gen(0), g_fmem.control_held(0))',
 		'g_fmem.consume(2, st.sdeb_2.rep)',
-		'st.slost_2 = command.lost',
+		'st.slost_2 = v_command.lost',
 	])
 	// an occurrence the drain or a deadline consumed has its snapshot taken after the pass's last
 	// consume and before the journal write
-	in_order_rt(glue, ['C.iocb_pub(0, &command)', 't1 := C.board_now_us()', 'if st.rxg.settle()',
+	in_order_rt(glue, ['C.iocb_pub(0, &v_command)', 't1 := C.board_now_us()', 'if st.rxg.settle()',
 		'st.rxm_cmd_frame.expire(now)', 'if g_fmem.capture_due() {', 'g_fmem.persist('])
 	// the receive status feeds no fault through the host's channels on a target
 	assert !glue.contains('st.fmem'), "a target fault hook named the host bridge's memory"
@@ -304,7 +304,7 @@ fn test_an_unchecked_frame_crosses_in_a_word() {
 	assert code == 0, out
 	assert !glue.contains('rxm_'), 'a plain frame grew a monitor'
 	in_order_rt(glue, ['if rx.id == cmd_frame_id && rx.len == cmd_frame_dlc', 'if st.rxg.on {',
-		'command.code = u32(cmd_frame_command_phys(rx.data))', 'C.ioc_pub('])
+		'v_command.code = u32(cmd_frame_command_phys(rx.data))', 'C.ioc_pub('])
 }
 
 // A deadline is a check too: a frame with one takes the checked path even when its signal has no
@@ -320,8 +320,8 @@ rx   = { timeout_ms = 200 }
 ', false)
 	assert code == 0, out
 	in_order_rt(glue, ['p_cmd_frame := st.rxm_cmd_frame.received(now, st.rxg.on)',
-		'u32(command.code), u32(0)) // to the FBs', 'if st.rxg.live() && st.rxm_cmd_frame.expire(now) {',
-		'mut command := sig.Command{}', 'u32(command.code), u32(0)) // to the FBs'])
+		'u32(v_command.code), u32(0)) // to the FBs', 'if st.rxg.live() && st.rxm_cmd_frame.expire(now) {',
+		'mut v_command := sig.Command{}', 'u32(v_command.code), u32(0)) // to the FBs'])
 }
 
 // The byte-IOC numbering: the checked signals first, then each fault-owning FB's two cells — one
@@ -343,7 +343,7 @@ cycle = "power"
 min_write_ms = 1000
 ', false)
 	assert code == 0, out
-	for want in ['C.iocb_pub(0, &command)', 'C.iocb_get(0, &inp.command)',
+	for want in ['C.iocb_pub(0, &v_command)', 'C.iocb_get(0, &inp.command)',
 		'C.iocb_pub(1, &st.frep_load_slow)', 'C.iocb_get(1, &g_frep_load_slow)',
 		'C.iocb_get(2, &st.fctl_load_slow)', 'C.iocb_pub(2, &g_fctl_load_slow)',
 		'C.iocb_cfg(0, u16(sizeof(sig.Command)))', 'C.iocb_cfg(1, u16(sizeof(fault.Reports)))'] {

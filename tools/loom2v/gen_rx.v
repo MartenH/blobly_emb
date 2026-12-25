@@ -223,6 +223,12 @@ fn rx_frame_arm(m Model, msg string, list []string, ext bool, bname string, owne
 	return out
 }
 
+// rx_local: the local a received signal is decoded into, prefixed since a DBC signal may be named
+// like a local of the owner's loop.
+fn rx_local(sname string) string {
+	return 'v_${snake(sname)}'
+}
+
 // rx_publish_block: the publication of a frame's signals, with what com.RxMonitor answered in the
 // variable `p` — or, with p = '', the fixed status `fixed` ('ok' / 'timeout'). A signal's value is
 // decoded only from a good frame (`decode` = a received frame is in scope); a timeout or an
@@ -239,8 +245,8 @@ fn rx_publish_block(m Model, msg string, bname string, list []string, p string, 
 	}
 	for sname in list {
 		si := m.sig_of[sname] or { continue }
-		fld := snake(sname)
-		dec := '${msg}_${fld}_phys(rx.data)'
+		fld := rx_local(sname)
+		dec := '${msg}_${snake(sname)}_phys(rx.data)'
 		val := if si.val_type == 'bool' { '${dec} != 0.0' } else { '${si.val_type}(${dec})' }
 		out << '${i}mut ${fld} := sig.${sname}{}'
 		if decode && si.val_field != '' {
@@ -405,16 +411,16 @@ fn rx_group_hooks(m Model, list []string, owner RxOwner, guard string, ind strin
 	g := if has_cycle && (m.sig_of[cyc] or { SigInfo{} }).has_status { '' } else { guard }
 	fm := owner.fmem
 	if has_cycle {
-		out << '${ind}if ${g}${snake(cyc)}.${cf} && !st.fcycle_on {'
+		out << '${ind}if ${g}${rx_local(cyc)}.${cf} && !st.fcycle_on {'
 		out << '${ind}\t${fm}.cycle_start()'
 		out << '${ind}\tst.fcycle_on = true'
 		out << '${ind}}'
 	}
 	for sname in list {
-		out << rx_publish_hooks(m, sname, snake(sname), owner, ind)
+		out << rx_publish_hooks(m, sname, rx_local(sname), owner, ind)
 	}
 	if has_cycle {
-		out << '${ind}if ${g}!${snake(cyc)}.${cf} && st.fcycle_on {'
+		out << '${ind}if ${g}!${rx_local(cyc)}.${cf} && st.fcycle_on {'
 		out << '${ind}\t${fm}.cycle_end()'
 		out << '${ind}\tst.fcycle_on = false'
 		out << '${ind}}'

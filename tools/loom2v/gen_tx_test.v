@@ -38,9 +38,9 @@ fn tx_model(mode string) Model {
 			bus: 'can0'
 		}
 	}
-	m.sig_of['Speed'] = tx_sig('Speed', 'u16', 'double')
-	m.sig_of['Temp'] = tx_sig('Temp', 'f32', 'double')
-	m.sig_of['On'] = tx_sig('On', 'bool', 'double')
+	m.sig_of['Speed'] = tx_sig('Speed', 'u16', 'triple')
+	m.sig_of['Temp'] = tx_sig('Temp', 'f32', 'triple')
+	m.sig_of['On'] = tx_sig('On', 'bool', 'triple')
 	m.frames.tx_mode['status_frame'] = mode
 	m.frames.tx_cycle_us['status_frame'] = 20_000
 	return m
@@ -70,7 +70,7 @@ fn stub_owner(state string, prefix string, ch string) TxOwner {
 
 // Every mode, protected or not: the comm thread's function for a frame is the host bridge's.
 fn test_the_board_sends_a_frame_with_the_pc_s_code() {
-	for mode in ['cyclic', 'event', 'mixed', 'triggered'] {
+	for mode in ['cyclic', 'event', 'mixed'] {
 		for protected in [false, true] {
 			mut m := tx_model(mode)
 			if protected {
@@ -114,7 +114,6 @@ fn test_an_event_frame_waits_for_a_value_and_a_cyclic_one_does_not() {
 		'cyclic':    false
 		'mixed':     false
 		'event':     true
-		'triggered': true
 	} {
 		g := tx_target_fns(with_cells(tx_model(mode))).join('\n')
 		assert g.contains('if !any || !st.tx_status_frame_st.should_send(') == waits, '${mode}\n${g}'
@@ -149,14 +148,14 @@ fn test_a_refused_send_rewinds_the_counter_on_the_board() {
 fn test_a_multiplexed_signal_is_sent_with_its_multiplexor() {
 	mut m := with_cells(tx_model('cyclic'))
 	m.sig_of['Speed'] = SigInfo{
-		...tx_sig('Speed', 'u16', 'double')
+		...tx_sig('Speed', 'u16', 'triple')
 		dbc_lanes: [candb.Signal{
 			name:           'Speed'
 			is_multiplexor: true
 		}]
 	}
 	m.sig_of['Temp'] = SigInfo{
-		...tx_sig('Temp', 'f32', 'double')
+		...tx_sig('Temp', 'f32', 'triple')
 		dbc_lanes:    [candb.Signal{
 			name:              'Temp'
 			is_multiplexed:    true
@@ -164,5 +163,27 @@ fn test_a_multiplexed_signal_is_sent_with_its_multiplexor() {
 		}]
 		dbc_off_page: true
 	}
-	assert tx_target_fns(m).join('\n').contains('status_frame_temp_set(mut fr.data')
+	g := tx_target_fns(m).join('\n')
+	assert g.contains('if status_frame_speed_raw(fr.data) == 1 && status_frame_temp_set(mut fr.data'), g
+	assert g.all_before('status_frame_temp_set').contains('status_frame_speed_set'), 'packed before its page'
+}
+
+// A received signal that needs the byte IOC but is one word (an f32) may be read on any number of
+// threads: its cell is one plain load.
+fn test_a_received_one_word_struct_has_any_number_of_reader_threads() {
+	mut m := tx_model('cyclic')
+	m.sig_of['Temp'] = SigInfo{
+		...tx_sig('Temp', 'f32', 'triple')
+		rx: true
+	}
+	m.part.fb_thread = {
+		'A': 'fast'
+		'B': 'slow'
+	}
+	m.fb_reads_by['A'] = ['Temp']
+	m.fb_reads_by['B'] = ['Temp']
+	m.fb_reads_owner['Temp'] = 2
+	m.fb_reads['Temp'] = 2
+	assert 'Temp' in rx_iocb_idx(m)
+	validate_rx_target(m) // refuses by panic
 }

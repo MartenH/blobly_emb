@@ -68,21 +68,25 @@ fn fb_stack_bytes(m Model, part string, thr string) int {
 
 // comm_stack_bytes: `base` (what the modules it hosts need) and the frame with the most signals. Each
 // sent frame has a function of its own (gen_tx.v), called one after another: per signal its struct,
-// the words it is read into and a copy. What outlives the call is in bss (Comm_state).
+// the words it is read into and a copy. What outlives the call is in bss (Comm_state). A received
+// frame is decoded in the thread's own body, so the largest of those is under the sending too.
 fn comm_stack_bytes(m Model, base int) int {
 	mut need := map[string]int{}
 	mut most := 0
+	mut most_rx := 0
 	for name in m.sig_names {
 		si := m.sig_of[name] or { continue }
-		if si.external && !si.rx && (m.eth == '' || si.bus != m.eth) {
+		if si.external && (m.eth == '' || si.bus != m.eth) {
 			key := '${si.bus}/${si.dbc_msg}'
 			need[key] += 2 * signal_stack_bytes(m, name) + 16
-			if need[key] > most {
-				most = need[key]
+			if si.rx {
+				most_rx = int_max(most_rx, need[key])
+			} else {
+				most = int_max(most, need[key])
 			}
 		}
 	}
-	return base + stack_over(most, comm_stack_frame)
+	return base + stack_over(most + most_rx, comm_stack_frame)
 }
 
 // eth_stack_bytes: the eth thread's own frame (the RPC response and one datagram each way), the
