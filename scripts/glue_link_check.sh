@@ -1,24 +1,26 @@
 #!/usr/bin/env bash
-# glue_link_check.sh — cross-link a MULTI-THREAD GATEWAY: system_full's sysnode (three FDCAN
-# buses, routes, DoIP) with a second app thread carrying an FB of its own. No committed image has
-# that shape, and it is the one that once could not link: the glue with the multi-bus Rx had no
-# per-thread load cells and the glue with the load cells had no multi-bus Rx (#359). The host
-# test (tools/loom2v/threadx_makefiles_test.v) pins that boards/common/comm_glue.c defines every
-# symbol the generator can declare; this proves one such image actually links.
+# glue_link_check.sh — cross-link what no committed board image has, in a scratch copy of the tree.
 #
-# Then h755_threadx and its satellite, each with signals between two of its threads (gen_xthread.v),
-# which no committed node has either: a word two threads read, a wide one, and LoadCmd, persisted
-# and now read on another thread than its writer's. Both images must link and reach no heap.
+# First a MULTI-THREAD GATEWAY: system_full's sysnode (three FDCAN buses, routes, DoIP) with a second
+# app thread carrying an FB of its own. It is the shape that once could not link: the glue with the
+# multi-bus Rx had no per-thread load cells and the glue with the load cells had no multi-bus Rx
+# (#359). The host test (tools/loom2v/threadx_makefiles_test.v) pins that boards/common/comm_glue.c
+# defines every symbol the generator can declare; this proves one such image actually links. The new
+# FB sends EVENTS to one on the first thread, so a queue links in a node with no service too.
 #
-# The owner also packs and unpacks what no committed board image does (gen_tx.v, gen_rx.v): a frame of
-# several signals — Motorola, signed, scaled, a float — sent on a change with E2E and SecOC, and one
-# received with several signals.
-#
-# Last the same owner with EVENT QUEUES (docs/communication.md "Queued signals"), one from
-# CAN through the comm thread and one between two app threads. No committed target image has one yet,
-# so this is what holds the generated queue code to the image rules: it links, and no heap is reachable.
-# The same image then gets a SERVICE (docs/service-threads.md) that a queue wakes, and then two services
-# with buffer pools.
+# Then system_full's domain and its CM4 image, with two more CM7 threads and one more on the CM4:
+#   - signals between two threads of one core, on both (gen_xthread.v): a word two threads read, a
+#     wide one, and DriveMode, persisted and now read on another thread than its writer's;
+#   - a frame of several signals — Motorola, signed, scaled, a float — sent on a change with E2E and
+#     SecOC, and one received with several signals (gen_tx.v, gen_rx.v);
+#   - EVENT QUEUES (docs/communication.md "Queued signals"), one from CAN through the comm thread and
+#     one between two app threads;
+#   - the same between the two cores' images (tools/loom2v/gen_xqueue.v): from CAN and from an FB to
+#     the CM4, back to the CM7, and between the CM4's own two threads;
+#   - a second SERVICE (docs/service-threads.md) that a queue wakes, with a buffer pool to the first;
+#   - a buffer pool between the cores that the owner's PLATFORM code drains on the comm thread
+#     (docs/bulk-transport.md), beside the one a service holds.
+# Both images must link, reach no heap and use the exclusives their MCU has.
 #
 # And the S32K358's two images with a pool CM7_2 fills and a service on CM7_0 empties: no committed
 # image there has one, and its doorbell (boards/s32k358frdm/doorbell.c) is linked nowhere else.
@@ -57,32 +59,95 @@ thread = "gw_aux"
 
   [[fb.handler]]
   name      = "on_100ms"
-  period_ms = 100 # trailing comment terminates the nested block (vlang/v#27684)
+  period_ms = 100
+  writes    = ["GwStep"]
+
+[[signal]]
+name   = "GwStep"
+fields = { n = "u32", at = "u64" }
+queue  = 8
+
+[[fb]]
+name   = "GwCount"
+thread = "gw_main"
+
+  [[fb.handler]]
+  name  = "on_gw_step_received"
+  on    = "GwStep"
+  reads = ["GwStep"] # trailing comment terminates the nested block (vlang/v#27684)
 EOF
 cat > "$node/app/gw_tick.v" <<'EOF'
 module app
 
 import ports
+import sig
 
 pub struct GwTick {
 pub mut:
 	n u32
 }
 
-pub fn (mut fb GwTick) on_100ms(inp ports.GwTickIn, mut out ports.GwTickOut) {
+pub fn (mut fb GwTick) on_100ms(_ ports.GwTickIn, mut out ports.GwTickOut) {
 	fb.n++
+	out.gw_step.send(sig.GwStep{ n: fb.n })
+}
+
+pub struct GwCount {
+pub mut:
+	last sig.GwStep
+}
+
+pub fn (mut fb GwCount) on_gw_step_received(inp ports.GwCountGwStepIn, mut _ ports.GwCountGwStepOut) {
+	fb.last = inp.gw_step
 }
 EOF
 
-make -C "$node" all
-grep -q 'g_sched_gw_aux' "$node/gen/loom_gen.v" || { echo "glue_link_check: the variant did not generate two app threads" >&2; exit 1; }
-grep -q 'comm_rx_irq_enable_idx' "$node/gen/loom_gen.v" || { echo "glue_link_check: the variant is not a gateway" >&2; exit 1; }
-echo "glue_link_check: a multi-thread gateway links"
+make -j"$(nproc)" -C "$node" all
+gen="$node/gen/loom_gen.v"
+grep -q 'g_sched_gw_aux' "$gen" || { echo "glue_link_check: the variant did not generate two app threads" >&2; exit 1; }
+grep -q 'comm_rx_irq_enable_idx' "$gen" || { echo "glue_link_check: the variant is not a gateway" >&2; exit 1; }
+[ "$(grep -c 'evq.push(' "$gen")" = 1 ] || { echo "glue_link_check: the gateway's queue has no sender" >&2; exit 1; }
+if grep -q 'C.service_wait(' "$gen"; then echo "glue_link_check: the gateway has a service, so no image has a queue without one" >&2; exit 1; fi
+"$repo/scripts/check_no_heap.sh" "$node/build/sysnode.elf"
+echo "glue_link_check: a multi-thread gateway links, with a queue between its threads"
 
-# --- signals between two threads ---
-node="$tmp/examples/h755_threadx"
-sat="$tmp/examples/h755_m4_app"
-cat >> "$node/ecu.toml" <<'EOF'
+# --- two cores ---
+sys="examples/system_full"
+node="$tmp/$sys/nodes/domain"
+sat="$tmp/$sys/nodes/domain_m4"
+ecu="$tmp/$sys/gen-domain.toml"
+dbc="$tmp/$sys/compute.dbc"
+cells() { # cells <node dir>: the byte cells its image has
+	if [ -f "$1/gen/ioc_cells.h" ]; then sed -nE 's/^#define IOCB_N ([0-9]+) .*/\1/p' "$1/gen/ioc_cells.h"; else echo 0; fi
+}
+make -C "$node" gen
+if grep -q 'xcore_bulk_consume' "$node/gen/loom_gen.v"; then echo "glue_link_check: the comm thread drains a service's pool" >&2; exit 1; fi
+own_cells=$(cells "$node") sat_cells=$(cells "$sat")
+# What is added goes into the COMPLETE ecu.toml sysgen wrote (gen-domain.toml), generated again by
+# hand: a dissolved node's own ecu.toml may state no bus signal and no [[frame]].
+threads='$1 == "name" { hit = $0 ~ ("\"" after "\"") }
+	{ print }
+	hit && $1 == (after == "fast" ? "name" : "priority") {
+		n = split(add, t, " ")
+		for (i = 1; i <= n; i++) {
+			split(t[i], kv, ":")
+			print "\n  [[partition.thread]]\n  name     = \"" kv[1] "\"\n  priority = " kv[2]
+		}
+		hit = 0
+	}'
+awk -v after=fast -v add="mid:12 pack:18" "$threads" "$ecu" | awk -v after=model -v add="aux:12" "$threads" > "$ecu.new"
+mv "$ecu.new" "$ecu"
+for t in mid pack aux; do
+	[ "$(grep -c "^  name     = \"$t\"$" "$ecu")" = 1 ] || { echo "glue_link_check: domain's ecu.toml changed shape (no thread $t)" >&2; exit 1; }
+done
+# A partition whose FB owns a [[fault]] has one thread (loom2v refuses more), so the CM4's fault goes.
+fb="$node/app/dynamics.v"
+awk '$0 == "[[fault]]" { skip = 1 } skip && $0 == "" { skip = 0 } !skip' "$ecu" > "$ecu.new"
+mv "$ecu.new" "$ecu"
+awk '/^\tout\.fault\./ { skip = 1 } !skip { print } skip && $0 == "\t}" { skip = 0 }' "$fb" > "$fb.new"
+mv "$fb.new" "$fb"
+if grep -q '^\[\[fault' "$ecu" || grep -q 'out\.fault' "$fb"; then echo "glue_link_check: domain's fault changed shape" >&2; exit 1; fi
+cat >> "$ecu" <<'EOF'
 
 [[signal]]
 name   = "XWord"
@@ -98,7 +163,7 @@ fields = { a = "u32", b = "u32", c = "u32" }
 
 [[fb]]
 name   = "XWriter"
-thread = "load_fast"
+thread = "fast"
 
   [[fb.handler]]
   name      = "on_10ms"
@@ -107,25 +172,16 @@ thread = "load_fast"
 
 [[fb]]
 name   = "XMid"
-thread = "load_mid"
+thread = "mid"
 
   [[fb.handler]]
   name      = "on_20ms"
   period_ms = 20
-  reads     = ["XWord", "XWide", "LoadCmd"]
-
-[[fb]]
-name   = "XSlow"
-thread = "ctrl_slow"
-
-  [[fb.handler]]
-  name      = "on_100ms"
-  period_ms = 100
-  reads     = ["XWord", "XWide"]
+  reads     = ["XWord", "XWide", "DriveMode"]
 
 [[fb]]
 name   = "XSatW"
-thread = "m4_app"
+thread = "model"
 
   [[fb.handler]]
   name      = "on_10ms"
@@ -134,7 +190,7 @@ thread = "m4_app"
 
 [[fb]]
 name   = "XSatR"
-thread = "m4_stress"
+thread = "aux"
 
   [[fb.handler]]
   name      = "on_10ms"
@@ -144,32 +200,32 @@ thread = "m4_stress"
 [[signal]]
 name   = "PackPress"
 fields = { kpa = "f32" }
-from   = "app"
+from   = "powertrain"
 to     = "can0"
 
 [[signal]]
 name   = "PackTemp"
 fields = { c = "i16" }
-from   = "app"
+from   = "powertrain"
 to     = "can0"
 
 [[signal]]
 name   = "PackOn"
 fields = { on = "bool" }
-from   = "app"
+from   = "powertrain"
 to     = "can0"
 
 [[signal]]
 name   = "InPress"
 fields = { kpa = "f32" }
 from   = "can0"
-to     = "app"
+to     = "powertrain"
 
 [[signal]]
 name   = "InGear"
 fields = { g = "u8" }
 from   = "can0"
-to     = "app"
+to     = "powertrain"
 
 [[frame]]
 name  = "PackFrame"
@@ -180,24 +236,216 @@ secoc = { key = "00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f", data_id = 0x2
 
 [[fb]]
 name   = "Pack"
-thread = "load_fast"
+thread = "fast"
 
   [[fb.handler]]
   name      = "on_20ms"
   period_ms = 20
   reads     = ["InPress", "InGear"]
-  writes    = ["PackPress", "PackTemp", "PackOn"] # trailing comment terminates the nested block (vlang/v#27684)
+  writes    = ["PackPress", "PackTemp", "PackOn"]
+
+[[signal]]
+name   = "KeyEvent"
+fields = { key = "u16" }
+from   = "can0"
+to     = "powertrain"
+queue  = 8
+
+[[signal]]
+name   = "KeyStep"
+fields = { key = "u16", at = "u64" }
+queue  = 16
+
+[[fb]]
+name   = "KeyPad"
+thread = "mid"
+
+  [[fb.handler]]
+  name   = "on_key_event_received"
+  on     = "KeyEvent"
+  reads  = ["KeyEvent"]
+  writes = ["KeyStep"]
+
+[[fb]]
+name   = "KeyCount"
+thread = "fast"
+
+  [[fb.handler]]
+  name  = "on_key_step_received"
+  on    = "KeyStep"
+  reads = ["KeyStep"]
+
+[[signal]]
+name   = "PackStart"
+fields = { n = "u32" }
+queue  = 4
+
+[[signal]]
+name   = "PackState"
+fields = { done = "u32" }
+
+[[fb]]
+name   = "PackOrder"
+thread = "fast"
+
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+  reads     = ["PackState"]
+  writes    = ["PackStart"] # trailing comment terminates the nested block (vlang/v#27684)
+
+[[service]]
+name    = "Packer"
+thread  = "pack"
+wait_ms = 50
+stack   = 2048
+reads   = ["PackStart", "XWord", "XWide"]
+writes  = ["PackState"]
+
+[[bulk]]
+name     = "log"
+producer = "pack"
+consumer = "detail"
+bufsz    = 512
+nbuf     = 2 # trailing comment terminates the nested block (vlang/v#27684)
+
+[[bulk]]
+name     = "raw"
+producer = "dynamics"
+consumer = "powertrain"
+bufsz    = 64
+nbuf     = 2 # trailing comment terminates the nested block (vlang/v#27684)
+
+[[signal]]
+name   = "KeyFar"
+fields = { key = "u16" }
+from   = "can0"
+to     = "dynamics"
+queue  = 8
+
+[[signal]]
+name   = "Order"
+fields = { id = "u32", at = "u64" }
+from   = "powertrain"
+to     = "dynamics"
+queue  = 4
+
+[[signal]]
+name   = "Done"
+fields = { id = "u32" }
+from   = "dynamics"
+to     = "powertrain"
+queue  = 6
+
+[[signal]]
+name   = "SatStep"
+fields = { n = "u32" }
+from   = "dynamics"
+to     = "dynamics"
+queue  = 5
+
+[[fb]]
+name   = "Orders"
+thread = "fast"
+
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+  writes    = ["Order"]
+
+  [[fb.handler]]
+  name  = "on_done_received"
+  on    = "Done"
+  reads = ["Done"]
+
+[[fb]]
+name   = "Worker"
+thread = "model"
+
+  [[fb.handler]]
+  name   = "on_order_received"
+  on     = "Order"
+  reads  = ["Order"]
+  writes = ["Done", "SatStep"]
+
+  [[fb.handler]]
+  name  = "on_key_far_received"
+  on    = "KeyFar"
+  reads = ["KeyFar"]
+
+[[fb]]
+name   = "SatCount"
+thread = "aux"
+
+  [[fb.handler]]
+  name  = "on_sat_step_received"
+  on    = "SatStep"
+  reads = ["SatStep"] # trailing comment terminates the nested block (vlang/v#27684)
 EOF
-cat >> "$node/bus.dbc" <<'EOF'
+cat >> "$dbc" <<'EOF'
 
-BO_ 768 PackFrame: 8 SUT
- SG_ PackPress : 7|12@0+ (0.1,0) [0|400] "kPa" Tester
- SG_ PackTemp : 16|9@1- (0.5,0) [-40|120] "C" Tester
- SG_ PackOn : 25|1@1+ (1,0) [0|1] "" Tester
+BO_ 768 PackFrame: 8 domain
+ SG_ PackPress : 7|12@0+ (0.1,0) [0|400] "kPa" tester
+ SG_ PackTemp : 16|9@1- (0.5,0) [-40|120] "C" tester
+ SG_ PackOn : 25|1@1+ (1,0) [0|1] "" tester
 
-BO_ 769 InFrame: 4 Tester
- SG_ InPress : 7|12@0+ (0.1,0) [0|400] "kPa" SUT
- SG_ InGear : 16|3@1+ (1,0) [0|7] "" SUT
+BO_ 769 InFrame: 4 tester
+ SG_ InPress : 7|12@0+ (0.1,0) [0|400] "kPa" domain
+ SG_ InGear : 16|3@1+ (1,0) [0|7] "" domain
+
+BO_ 770 EventFrame: 8 tester
+ SG_ KeyEvent : 8|12@1+ (1,0) [0|4095] "" domain
+
+BO_ 771 KeyFrame: 8 tester
+ SG_ KeyFar : 8|12@1+ (1,0) [0|4095] "" domain
+EOF
+cat > "$node/app/xthread.v" <<'EOF'
+module app
+
+import ports
+
+pub struct XWriter {
+pub mut:
+	n u16
+}
+
+pub fn (mut fb XWriter) on_10ms(_ ports.XWriterIn, mut out ports.XWriterOut) {
+	fb.n++
+	out.x_word.v = fb.n
+	out.x_word.ok = true
+	out.x_wide.a = f64(fb.n)
+	out.x_wide.b = u8(fb.n)
+}
+
+pub struct XMid {
+pub mut:
+	sum u32
+}
+
+pub fn (mut fb XMid) on_20ms(inp ports.XMidIn, mut _ ports.XMidOut) {
+	fb.sum += u32(inp.x_word.v) + u32(inp.x_wide.b) + inp.drive_mode.mode
+}
+
+pub struct XSatW {
+pub mut:
+	n u32
+}
+
+pub fn (mut fb XSatW) on_10ms(_ ports.XSatWIn, mut out ports.XSatWOut) {
+	fb.n++
+	out.x_sat.a = fb.n
+	out.x_sat.b = fb.n
+	out.x_sat.c = fb.n
+}
+
+pub struct XSatR {
+pub mut:
+	sum u32
+}
+
+pub fn (mut fb XSatR) on_10ms(inp ports.XSatRIn, mut _ ports.XSatROut) {
+	fb.sum += inp.x_sat.a + inp.x_sat.b + inp.x_sat.c
+}
 EOF
 cat > "$node/app/pack.v" <<'EOF'
 module app
@@ -215,123 +463,6 @@ pub fn (mut fb Pack) on_20ms(inp ports.PackIn, mut out ports.PackOut) {
 	out.pack_temp.c = i16(fb.n % 100)
 	out.pack_on.on = inp.in_gear.g > 1
 }
-EOF
-cat > "$node/app/xthread.v" <<'EOF'
-module app
-
-import ports
-
-pub struct XWriter {
-pub mut:
-	n u16
-}
-
-pub fn (mut fb XWriter) on_10ms(inp ports.XWriterIn, mut out ports.XWriterOut) {
-	fb.n++
-	out.x_word.v = fb.n
-	out.x_word.ok = true
-	out.x_wide.a = f64(fb.n)
-	out.x_wide.b = u8(fb.n)
-}
-
-pub struct XMid {
-pub mut:
-	sum u32
-}
-
-pub fn (mut fb XMid) on_20ms(inp ports.XMidIn, mut out ports.XMidOut) {
-	fb.sum += u32(inp.x_word.v) + u32(inp.x_wide.b) + inp.load_cmd.iters
-}
-
-pub struct XSlow {
-pub mut:
-	sum u32
-}
-
-pub fn (mut fb XSlow) on_100ms(inp ports.XSlowIn, mut out ports.XSlowOut) {
-	fb.sum += u32(inp.x_word.v) + u32(inp.x_wide.b)
-}
-
-pub struct XSatW {
-pub mut:
-	n u32
-}
-
-pub fn (mut fb XSatW) on_10ms(inp ports.XSatWIn, mut out ports.XSatWOut) {
-	fb.n++
-	out.x_sat.a = fb.n
-	out.x_sat.b = fb.n
-	out.x_sat.c = fb.n
-}
-
-pub struct XSatR {
-pub mut:
-	sum u32
-}
-
-pub fn (mut fb XSatR) on_10ms(inp ports.XSatRIn, mut out ports.XSatROut) {
-	fb.sum += inp.x_sat.a + inp.x_sat.b + inp.x_sat.c
-}
-EOF
-make -C "$node" all
-make -C "$sat" all
-# LoadCmd and XWord, a cell each; XWide one per reader thread; the two floats, whole
-grep -q 'IOCB_N 6 ' "$node/gen/ioc_cells.h" || {
-	echo "glue_link_check: the owner's cells are not the six expected" >&2
-	exit 1
-}
-grep -q 'IOCB_N 1 ' "$sat/gen/ioc_cells.h" || {
-	echo "glue_link_check: the satellite's cell is missing" >&2
-	exit 1
-}
-# the board packs with the DBC codec, in the frame's own function
-for want in 'pack_frame_pack_press_set(mut fr.data' 'pack_frame_pack_temp_set(mut fr.data' \
-	'in_frame_in_gear_raw(rx.data)' 'st.e2e_tx_pack_frame.' 'st.secoc_tx_pack_frame.'; do
-	grep -qF "$want" "$node/gen/loom_gen.v" || { echo "glue_link_check: the owner lacks $want" >&2; exit 1; }
-done
-for elf in "$node/build/h755_threadx.elf" "$sat/build/h755_m4_app.elf"; do
-	"$repo/scripts/check_no_heap.sh" "$elf"
-	"$repo/scripts/check_exclusives.sh" --board h755zi "$elf" # its MCU has them
-done
-echo "glue_link_check: signals between two threads link on both cores"
-echo "glue_link_check: a board packs and unpacks frames of several signals"
-
-# --- event queues ---
-sed -i 's/^BO_ 512 WorkloadFrame/BO_ 292 EventFrame: 8 Tester\n SG_ KeyEvent : 8|12@1+ (1,0) [0|4095] "" SUT\n\n&/' "$node/bus.dbc"
-cat >> "$node/ecu.toml" <<'EOF'
-
-[[signal]]
-name   = "KeyEvent"
-fields = { key = "u16" }
-from   = "can0"
-to     = "app"
-queue  = 8
-
-[[signal]]
-name   = "KeyStep"
-fields = { key = "u16", at = "u64" }
-from   = "app"
-to     = "app"
-queue  = 16
-
-[[fb]]
-name   = "KeyPad"
-thread = "ctrl_slow"
-
-  [[fb.handler]]
-  name   = "on_key_event_received"
-  on     = "KeyEvent"
-  reads  = ["KeyEvent"]
-  writes = ["KeyStep"]
-
-[[fb]]
-name   = "KeyCount"
-thread = "load_fast"
-
-  [[fb.handler]]
-  name  = "on_key_step_received"
-  on    = "KeyStep"
-  reads = ["KeyStep"] # trailing comment terminates the nested block (vlang/v#27684)
 EOF
 cat > "$node/app/keys.v" <<'EOF'
 module app
@@ -357,82 +488,8 @@ pub fn (mut fb KeyCount) on_key_step_received(inp ports.KeyCountKeyStepIn, mut _
 	fb.last = inp.key_step
 }
 EOF
-make -C "$node" all
-[ "$(grep -c 'evq.push(' "$node/gen/loom_gen.v")" = 2 ] || { echo "glue_link_check: the queues' two senders were not generated" >&2; exit 1; }
-"$repo/scripts/check_no_heap.sh" "$node/build/h755_threadx.elf"
-echo "glue_link_check: an image with event queues links, and allocates nothing"
-
-# ... and queues between the two cores' images (tools/loom2v/gen_xqueue.v): a frame's event and an
-# owner FB's to the satellite, a satellite FB's back, and one between the satellite's own threads
-sed -i 's/^BO_ 512 WorkloadFrame/BO_ 293 KeyFrame: 8 Tester\n SG_ KeyFar : 8|12@1+ (1,0) [0|4095] "" SUT\n\n&/' "$node/bus.dbc"
-cat >> "$node/ecu.toml" <<'EOF'
-
-[[signal]]
-name   = "KeyFar"
-fields = { key = "u16" }
-from   = "can0"
-to     = "m4"
-queue  = 8
-
-[[signal]]
-name   = "Order"
-fields = { id = "u32", at = "u64" }
-from   = "app"
-to     = "m4"
-queue  = 4
-
-[[signal]]
-name   = "Done"
-fields = { id = "u32" }
-from   = "m4"
-to     = "app"
-queue  = 6
-
-[[signal]]
-name   = "SatStep"
-fields = { n = "u32" }
-from   = "m4"
-to     = "m4"
-queue  = 5
-
-[[fb]]
-name   = "Orders"
-thread = "load_fast"
-
-  [[fb.handler]]
-  name      = "on_100ms"
-  period_ms = 100
-  writes    = ["Order"]
-
-  [[fb.handler]]
-  name  = "on_done_received"
-  on    = "Done"
-  reads = ["Done"]
-
-[[fb]]
-name   = "Worker"
-thread = "m4_app"
-
-  [[fb.handler]]
-  name   = "on_order_received"
-  on     = "Order"
-  reads  = ["Order"]
-  writes = ["Done", "SatStep"]
-
-  [[fb.handler]]
-  name  = "on_key_far_received"
-  on    = "KeyFar"
-  reads = ["KeyFar"]
-
-[[fb]]
-name   = "SatCount"
-thread = "m4_stress"
-
-  [[fb.handler]]
-  name  = "on_sat_step_received"
-  on    = "SatStep"
-  reads = ["SatStep"] # trailing comment terminates the nested block (vlang/v#27684)
-EOF
+# the ends of the queues between the two images: a frame's event and an owner FB's to the satellite, a
+# satellite FB's back, and one between the satellite's own threads
 cat > "$node/app/xqueues.v" <<'EOF'
 module app
 
@@ -479,111 +536,6 @@ pub fn (mut fb SatCount) on_sat_step_received(inp ports.SatCountSatStepIn, mut _
 	fb.n += inp.sat_step.n
 }
 EOF
-make -C "$node" all
-make -C "$sat" all
-calls() { # calls <file> <function>: how often generated code calls it, its declaration aside
-	grep -v '^fn C\.' "$1/gen/loom_gen.v" | grep -c "$2(" || true
-}
-got="$(calls "$node" C.xcore_oq_push) $(calls "$node" C.xcore_uq_pop) $(calls "$sat" C.xcore_oq_pop) $(calls "$sat" C.xcore_uq_push) $(calls "$sat" evq.push)"
-[ "$got" = "2 1 2 1 1" ] || {
-	echo "glue_link_check: the queues between the cores were not generated ($got)" >&2
-	exit 1
-}
-for elf in "$node/build/h755_threadx.elf" "$sat/build/h755_m4_app.elf"; do
-	"$repo/scripts/check_no_heap.sh" "$elf"
-	"$repo/scripts/check_exclusives.sh" --board h755zi "$elf"
-done
-echo "glue_link_check: queues between the two cores link in both images"
-
-# ... and a service below its FB threads, woken by an FB's events and heard by another
-awk '{ print }
-	/^ *name *= "ctrl_slow"/ { hit = 1 }
-	hit && /^ *priority/ { print "\n  [[partition.thread]]\n  name     = \"pack\"\n  priority = 14"; hit = 0 }' \
-	"$node/ecu.toml" > "$node/ecu.toml.new"
-mv "$node/ecu.toml.new" "$node/ecu.toml"
-grep -q 'name     = "pack"' "$node/ecu.toml" || { echo "glue_link_check: h755_threadx's ecu.toml changed shape" >&2; exit 1; }
-cat >> "$node/ecu.toml" <<'EOF'
-
-[[signal]]
-name   = "PackStart"
-fields = { n = "u32" }
-from   = "app"
-to     = "app"
-queue  = 4
-
-[[signal]]
-name   = "PackState"
-fields = { done = "u32" }
-from   = "app"
-to     = "app"
-
-[[fb]]
-name   = "PackOrder"
-thread = "load_fast"
-
-  [[fb.handler]]
-  name      = "on_100ms"
-  period_ms = 100
-  reads     = ["PackState"]
-  writes    = ["PackStart"] # trailing comment terminates the nested block (vlang/v#27684)
-
-[[service]]
-name    = "Packer"
-thread  = "pack"
-wait_ms = 50
-stack   = 2048
-reads   = ["PackStart"]
-writes  = ["PackState"]
-EOF
-cat > "$node/app/packer.v" <<'EOF'
-module app
-
-import ports
-import sig
-
-pub struct PackOrder {}
-
-pub fn (mut fb PackOrder) on_100ms(inp ports.PackOrderIn, mut out ports.PackOrderOut) {
-	out.pack_start.send(sig.PackStart{ n: inp.pack_state.done })
-}
-
-pub struct Packer {
-pub mut:
-	done u32
-}
-
-pub fn (mut s Packer) on_wake(inp ports.PackerIn, mut out ports.PackerOut) {
-	if inp.pack_start_new {
-		s.done++
-	}
-	out.pack_state.done = s.done
-}
-EOF
-make -C "$node" all
-grep -q 'C.service_wait(0' "$node/gen/loom_gen.v" || { echo "glue_link_check: the service was not generated" >&2; exit 1; }
-"$repo/scripts/check_no_heap.sh" "$node/build/h755_threadx.elf"
-echo "glue_link_check: an image with a service links, and allocates nothing"
-
-# ... and buffer pools: one between two services of this image, one the other core's platform code
-# fills in the shared window. load_mid becomes the second service's thread (an image has four), its
-# FBs moving to load_fast.
-sed -i -e '/name  *= "load_mid"/,/priority/ s/= 12/= 15/' -e 's/^thread  *= "load_mid"/thread = "load_fast"/' \
-	-e '/^name     = "xfer"/,/^consumer/ s/^consumer = "app"/consumer = "load_mid"/' "$node/ecu.toml"
-grep -q '^consumer = "load_mid"' "$node/ecu.toml" || { echo "glue_link_check: h755_threadx's ecu.toml changed shape" >&2; exit 1; }
-cat >> "$node/ecu.toml" <<'EOF'
-
-[[service]]
-name    = "Sender"
-thread  = "load_mid"
-wait_ms = 50
-
-[[bulk]]
-name     = "log"
-producer = "pack"
-consumer = "load_mid"
-bufsz    = 512
-nbuf     = 2 # trailing comment terminates the nested block (vlang/v#27684)
-EOF
 cat > "$node/app/packer.v" <<'EOF'
 module app
 
@@ -604,46 +556,76 @@ pub mut:
 
 pub fn (mut s Packer) on_wake(inp ports.PackerIn, mut out ports.PackerOut, mut io ports.PackerPools) {
 	if inp.pack_start_new && io.log.loan() {
+		s.block[0] = u8(inp.x_word.v) + inp.x_wide.b
 		io.log.write(0, &s.block[0], 512)
 		io.log.publish(512)
 		s.done++
 	}
 	out.pack_state.done = s.done
 }
+EOF
+# the CM7's end of `raw`, which starts behind `model` in the shared window
+cat >> "$node/target_ext.c" <<'EOF'
 
-pub struct Sender {
-pub mut:
-	n     u32
-	block [512]u8
-}
-
-pub fn (mut s Sender) on_wake(_ ports.SenderIn, mut _ ports.SenderOut, mut io ports.SenderPools) {
-	for io.log.take() {
-		io.log.read(0, &s.block[0], io.log.len())
-		io.log.release()
-		s.n++
-	}
-	for io.xfer.take() {
-		io.xfer.read(0, &s.block[0], io.xfer.len())
-		io.xfer.release()
-		s.n++
-	}
+void xcore_bulk_consume(void) {
+    bulk_t *p = (bulk_t *)(XCORE_BULK_ADDR + ((BULK_BYTES(32u, 256u) + 31u) & ~31u));
+    uint32_t len;
+    int idx;
+    if (!bulk_valid(p, 2u, 64u)) return;
+    while ((idx = bulk_take(p, 2u, 64u, &len)) >= 0) bulk_release(p, 2u, (uint32_t)idx);
 }
 EOF
-make -C "$node" all
-grep -q 'bulk.retract(bulk_xfer_ptr())' "$node/gen/loom_gen.v" || { echo "glue_link_check: the shared pool outlives a reset" >&2; exit 1; }
-grep -q 'C.service_wake(1) // Sender' "$node/gen/loom_gen.v" || { echo "glue_link_check: the other core's doorbell does not wake the pool's service" >&2; exit 1; }
-grep -q 'st.pools_sender.xfer.attach(bulk_xfer_ptr(), u32(4), u32(256), unsafe { nil }, 0)' "$node/gen/loom_gen.v" || { echo "glue_link_check: the shared pool's end was not generated" >&2; exit 1; }
-if grep -q 'xcore_bulk_consume' "$node/gen/loom_gen.v"; then echo "glue_link_check: the comm thread still drains a service's pool" >&2; exit 1; fi
+# ModelDetail takes the log's blocks beside the CM4's
+sed -i 's/^	for io.model.take() {$/	for io.log.take() {\n		io.log.release()\n	}\n&/' "$node/app/model_detail.v"
+grep -q 'io.log.take()' "$node/app/model_detail.v" || { echo "glue_link_check: model_detail.v changed shape" >&2; exit 1; }
+(cd "$tmp" && bin/.tool-dbc2cfg "$dbc" "$node/gen/dbc_gen.v" \
+	&& bin/.tool-loom2v "$ecu" "$dbc" "$node/sig/signals_gen.v" "$node/ports/ports_gen.v" \
+		"$node/gen/loom_gen.v" "$node/gen/trace-manifest.csv")
+touch "$node/gen/.stamp" # so the build takes these, and does not generate the node again
+make -j"$(nproc)" -C "$node" all
+make -j"$(nproc)" -C "$sat" all
+gen="$node/gen/loom_gen.v"
+# XWord, DriveMode, PackState a cell each; XWide one per reader thread; the two floats, whole
+[ "$(cells "$node")" = $((own_cells + 7)) ] && [ "$(cells "$sat")" = $((sat_cells + 1)) ] || {
+	echo "glue_link_check: the images have $(cells "$node") and $(cells "$sat") byte cells, not $own_cells + 7 and $sat_cells + 1" >&2
+	exit 1
+}
+# the board packs with the DBC codec, in the frame's own function; the queues have their senders, the
+# service its wait, and each pool its end
+for want in 'pack_frame_pack_press_set(mut fr.data' 'pack_frame_pack_temp_set(mut fr.data' \
+	'in_frame_in_gear_raw(rx.data)' 'st.e2e_tx_pack_frame.' 'st.secoc_tx_pack_frame.' 'C.service_wait(1' \
+	'bulk.retract(bulk_model_ptr())' 'st.pools_model_detail.model.attach(bulk_model_ptr(), u32(32), u32(256), unsafe { nil }, 0)'; do
+	grep -qF "$want" "$gen" || { echo "glue_link_check: the owner lacks $want" >&2; exit 1; }
+done
+[ "$(grep -c 'evq.push(' "$gen")" = 3 ] || { echo "glue_link_check: the three queues' senders were not generated" >&2; exit 1; }
+calls() { # calls <node dir> <function>: how often generated code calls it, its declaration aside
+	grep -v '^fn C\.' "$1/gen/loom_gen.v" | grep -c "$2(" || true
+}
+got="$(calls "$node" C.xcore_oq_push) $(calls "$node" C.xcore_uq_pop) $(calls "$sat" C.xcore_oq_pop) $(calls "$sat" C.xcore_uq_push) $(calls "$sat" evq.push)"
+[ "$got" = "2 1 2 1 1" ] || { echo "glue_link_check: the queues between the cores were not generated ($got)" >&2; exit 1; }
+[ "$(calls "$node" C.xcore_bulk_consume)" = 1 ] || { echo "glue_link_check: the comm thread does not drain the platform's pool" >&2; exit 1; }
+# the CM4's doorbell wakes both: the service that holds `model`, and the comm thread for `raw`
+rung=$(sed -n '/^fn xcore_doorbell_rung() {/,/^}/p' "$gen")
+[ "$(grep -c 'C.service_wake(.*// ModelDetail$' <<< "$rung")" = 1 ] && [ "$(grep -c 'C.comm_wake()' <<< "$rung")" = 1 ] || {
+	echo "glue_link_check: the other core's doorbell does not wake both ends of the shared pools" >&2
+	exit 1
+}
 # the pools' arena in the image: as large as the generator asked for, and on a cache line
-arena=$(arm-none-eabi-nm -S "$node/build/h755_threadx.elf" | awk '$4 == "g_bulk" {print $1, $2}')
+arena=$(arm-none-eabi-nm -S "$node/build/domain.elf" | awk '$4 == "g_bulk" {print $1, $2}')
 want=$(sed -nE 's/.*-d bulk_lines=([0-9]+).*/\1/p' "$node/gen/loom_build.mk")
 [ -n "$arena" ] && [ -n "$want" ] || { echo "glue_link_check: no arena for the pools ('$arena', '$want')" >&2; exit 1; }
 [ $((16#${arena#* })) = $((want * 32)) ] && [ $((16#${arena% *} % 32)) = 0 ] || { echo "glue_link_check: the pools' arena is '$arena', not $want lines of 32 bytes, on 32" >&2; exit 1; }
-"$repo/scripts/check_no_heap.sh" "$node/build/h755_threadx.elf"
-echo "glue_link_check: an image with buffer pools links, and allocates nothing"
+for elf in "$node/build/domain.elf" "$sat/build/domain_m4.elf"; do
+	"$repo/scripts/check_no_heap.sh" "$elf"
+	"$repo/scripts/check_exclusives.sh" --board h755zi "$elf" # its MCU has them
+done
+echo "glue_link_check: signals between two threads link on both cores"
+echo "glue_link_check: a board packs and unpacks frames of several signals"
+echo "glue_link_check: queues between the two cores link in both images"
+echo "glue_link_check: event queues, a second service and a pool between two services link, and allocate nothing"
+echo "glue_link_check: a pool between the cores that platform code drains links beside a service's"
 
-# the S32K358: the same shape over its own doorbell
+# the S32K358: a service on CM7_0 holds the end of a pool CM7_2 fills, over that board's own doorbell
 node="$tmp/examples/s32k358_threadx"
 sat="$tmp/examples/s32k358_cm7_2_app"
 awk '{ print }

@@ -15,9 +15,9 @@ pub const wave_in_ch = 7
 pub const wave_out_ch = 8
 
 // Partitions — index = partition id
-pub const partition_count = 1
-pub const partition_cores = [0]!
-pub const partition_trusted = [false]!
+pub const partition_count = 2
+pub const partition_cores = [0, 0]!
+pub const partition_trusted = [false, false]!
 
 // Bus config (per bus)
 pub const eth0_fd = false

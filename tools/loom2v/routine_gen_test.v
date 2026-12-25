@@ -13,7 +13,7 @@ import tools.sysmodel
 
 const rt_target_ex = os.join_path(@DIR, 'testdata', 'threadx_node')
 const rt_host_ex = os.join_path(@VMODROOT, 'examples', 'overspeed')
-const rt_sat_ex = os.join_path(@VMODROOT, 'examples', 'h755_threadx')
+const rt_sat_ex = os.join_path(@DIR, 'testdata', 'two_core')
 
 const rt_nvm = '
 [nvm]
@@ -249,7 +249,7 @@ fn test_a_routine_is_generated_only_where_it_can_run() {
 	gs := rt_gen('refuse_sat', rt_sat_ex, sat, sat_extra)
 	assert gs.code != 0 && gs.out.contains('REQ-PLACE-013') && gs.out.contains('satellite core'), gs.out
 	gx := rt_gen('refuse_ext', rt_sat_ex, fn [sat] (s string) string {
-		return sat(s).replace('image = "../h755_m4_app"', 'external = true')
+		return sat(s).replace('image = "../two_core_m4"', 'external = true')
 	}, sat_extra)
 	assert gx.code != 0 && gx.out.contains('hand-written satellite'), gx.out
 	// a host FB in a multi-thread partition too

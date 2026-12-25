@@ -76,9 +76,6 @@ void xcore_clocks_ready(void) {
 
 #include "xioc.h"
 #include "xcore_gen.h" /* generated: the cross-core slot contract (gen/xcore_gen.h) */
-/* NOTE: m4sig / iocx / boot shell commands are h755_threadx-specific (M4 signal slots, the
- * boot request cell) and are NOT part of this node's [shell] (commands = ["bulkperf"]). They
- * were trimmed from this per-node copy — the domain shell is bulkperf + the built-in ps/bmc. */
 
 /* --- [nvm]: the journal's sectors are the board's (boards/h755zi/bootmap.h NVM_*), linked
  * by the generator with the board's flash driver (boards/common/nvm_map.c, BOARD_FLASH). */

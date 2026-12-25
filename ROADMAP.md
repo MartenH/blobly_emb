@@ -28,10 +28,10 @@ Rungs — each folds a feature-set AND retires the matching examples, one review
    `[[bulk]]` "model" stream + `bulkperf` (28 MB/s over CAN) + cross-core **CpuLoad** (both cores
    in the frame) + `[shell]` + nvm/persist `DriveMode` + the NM cluster it needs. Fixed two real
    loom2v bugs: a single-thread satellite registered no FBs (ran an empty scheduler) and the
-   matching state-struct name mismatch. Retiring h755_threadx/h755_m4_app waits for rung 2.
+   matching state-struct name mismatch.
 2. 🧭 **domain two-core trace + xioc signals** — the owner-FB cross-core read shipped (#238), and
    signals cross the domain's cores both ways (`DynCmd`/`HostLedLevel`/`PtState` down, `DynEcho`/`DynLed`/`DynPt` up;
-   on the H755 2026-11-05, see *Owner → satellite signals*) → retire h755_threadx + h755_m4_app
+   on the H755 2026-11-05, see *Owner → satellite signals*) → h755_threadx + h755_m4_app retired
 3. 🧭 **domain nm + nvm/persist** (nm + persist already landed in rung 1)
 4. 🧭 **zone_a IO** (GPIO/ADC/PWM) → retire io_*
 5. 🧭 **sysnode protected routes + ext-id + FD payloads** (the `gw_*` examples went into `gateway`
@@ -46,17 +46,17 @@ Kept standalone (not features of a running system): `bulk_bench` (host micro-ben
 and `h735_app` — the one bare-metal target (`[target] kind = "baremetal"`), so the single-core
 superloop emitter and its P3c-0 trace runner stay built, bench-tested and verified.
 
-Retired without a rung (#340): `h735_io_lamp` (its rx node is `system_io`'s `h735`) and
-`h735_threadx` (the same demo runs as `h755_threadx`; the H735 ThreadX image is sysnode; the
+Retired without a rung (#340): `h735_io_lamp` (an LED driven from a CAN frame, as zone_a's headlamp is) and
+`h735_threadx` (the H735 ThreadX image is sysnode; the
 loom2v target tests generate from its config, kept as `tools/loom2v/testdata/threadx_node`). The
-CAN shell and the exec-hook trace now run on silicon on the H755 only (`h755_threadx`, domain):
+CAN shell and the exec-hook trace now run on silicon on the H755 only (domain):
 no H735 image carries them until sysnode gains a `[shell]` / `[trace]`.
 
 **The rest of the cut, 38 examples to 17**, in four steps, one PR each. The boards forward only
 frames whose layout does not change, so signal routes and protected routes stay in PC examples
 rather than in sysnode (rung 5):
 1. ✅ Removed: `system_bench` (the first multi-node demo, no build;
-   `system_full`), `h755_io` (`system_io`'s `h755` node, written by hand), `s32k358_app` (its FBs run
+   `system_full`), `h755_io` (the H755 GPIO node, written by hand), `s32k358_app` (its FBs run
    in `s32k358_threadx`) and `h755_canfd` (a hand-written two-bus echo). No image runs the H755's
    second CAN controller, or CAN-FD on the H755, any more, and the superloop is built for the H735
    alone.
@@ -64,7 +64,10 @@ rather than in sysnode (rung 5):
    one too, and `system_gw` into `system_fw`; `io_gpio`, `io_adc` and `io_pwm` into `io`; `events`
    and `blocks` into `service`. `trace_demo` is the trace example; `trace_multicore` and
    `trace_comm` are loom2v testdata now, generated and compiled by `trace_ident_test.v`.
-3. 🧭 `system_io`, `h755_threadx` and `h755_m4_app` folded into `system_full`.
+3. ✅ `system_io`, `h755_threadx` and `h755_m4_app` folded into `system_full`: the two-node I/O demo is
+   zone_a's button and headlamp, with domain deciding across the gateway; the two-core stack is domain and domain_m4.
+   `h755_threadx`'s configuration is loom2v testdata (`two_core`), and `scripts/glue_link_check.sh`
+   links its extra shapes from domain.
 4. 🧭 `h755_io_analog` last: its ADC input and register checks move into domain, and it goes once
    they have passed on the board.
 
@@ -141,7 +144,7 @@ rather than in sysnode (rung 5):
   **Bulk is an OS-thread/platform job, never an FB** (settled) — the consumer is a
   service thread; until an `osal.bulk` transport exists, bulk termination stays in a
   platform module and the app never touches the pool.
-- ✅ **Bulk on-silicon** (`#228`) — `examples/h755_threadx` `[[bulk]]` "xfer": the M4
+- ✅ **Bulk on-silicon** (`#228`) — `h755_threadx`'s `[[bulk]]` "xfer" (domain's `model` now): the M4
   produces seq-tagged 256 B blocks, the CM7 comm thread consumes + verifies. loom2v
   emits per-image service hooks (`xcore_bulk_produce/consume`, like `xcore_trace_service`);
   the platform glue owns the pool. Bench: **rx_bad = 0** over 32k+ blocks (byte-exact,

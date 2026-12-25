@@ -56,7 +56,7 @@ generator the rest:
 - **The generator** calls them where a node has such a pool: open before the satellite is released, arm
   once the kernel has the services' wake cells, and a ring after each `bulk_<pool>_publish` or
   `_release` on the satellite, and after a `_take` that gave a buffer back for its length. A satellite's C that works on the pool itself rings itself
-  (`examples/h755_m4_app/m4_glue.c`).
+  (`examples/system_full/nodes/domain_m4/m4_glue.c`).
 - **The handler** calls the generated `xcore_doorbell_rung`, which wakes every service that holds an end
   of a shared pool, and the comm thread where the owner's end is platform code. The ring says nothing
   about which pool moved: a service whose pool did not looks once and waits again.

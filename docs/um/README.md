@@ -1,7 +1,7 @@
 # User manual — how do I ...?
 
 Task-oriented guides for working on a blobly ECU. Each page is a recipe against a real
-example (usually `examples/h755_threadx`, the two-core reference); the design rationale
+example (usually a node of `examples/system_full`; `domain` is the two-core one); the design rationale
 lives in the sibling `docs/*.md` files and is linked, not repeated.
 
 | I want to... | page |

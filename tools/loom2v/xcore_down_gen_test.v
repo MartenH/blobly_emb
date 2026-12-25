@@ -4,13 +4,13 @@ import os
 import tools.sysmodel
 
 // @verifies REQ-INV-006, REQ-PLACE-001, REQ-PLACE-002, REQ-PLACE-005, REQ-PLACE-006, REQ-PLACE-007, REQ-PLACE-008, REQ-PLACE-009, REQ-EVQ-008
-// Owner -> satellite signals end to end: loom2v run on a scratch copy of examples/h755_threadx
+// Owner -> satellite signals end to end: loom2v run on a scratch copy of testdata/two_core
 // (an owner with a generated CM4 image) with signals added in each shape — a received signal read
 // on both cores, an owner FB output in the wider lane types, a wide satellite signal an owner FB
 // reads — and the one refusal that needs the whole model. Then the generated lane code itself is
 // compiled and run, since no committed image carries f32/f64/signed/64-bit lanes.
 
-const owner_ex = os.join_path(@VMODROOT, 'examples', 'h755_threadx')
+const owner_ex = os.join_path(@DIR, 'testdata', 'two_core')
 
 struct GenRun {
 	code   int
@@ -33,7 +33,7 @@ fn gen_scratch(name string, edit fn (string) string) GenRun {
 fn gen_scratch_dbc(name string, edit fn (string) string, edit_dbc fn (string) string) GenRun {
 	tmp := os.join_path(os.vtmp_dir(), 'xdown_gen_${name}_${os.getpid()}')
 	os.rmdir_all(tmp) or {}
-	ex := os.join_path(tmp, 'h755_threadx')
+	ex := os.join_path(tmp, 'two_core')
 	os.mkdir_all(ex) or { panic(err) }
 	src := os.read_file(os.join_path(owner_ex, 'ecu.toml')) or { panic(err) }
 	ecu := os.join_path(ex, 'ecu.toml')
@@ -44,7 +44,7 @@ fn gen_scratch_dbc(name string, edit fn (string) string, edit_dbc fn (string) st
 	bin := sysmodel.tool_binary('loom2v') or { panic(err) }
 	r := os.exec([bin, ecu, os.join_path(ex, 'bus.dbc'), os.join_path(tmp, 'sig.v'), os.join_path(tmp,
 		'ports.v'), glue, os.join_path(tmp, 'manifest.csv')])
-	sat := os.join_path(tmp, 'h755_m4_app', 'gen')
+	sat := os.join_path(tmp, 'two_core_m4', 'gen')
 	out := GenRun{
 		code:   r.exit_code
 		output: r.output
@@ -52,7 +52,7 @@ fn gen_scratch_dbc(name string, edit fn (string) string, edit_dbc fn (string) st
 		sat:    os.read_file(os.join_path(sat, 'loom_gen.v')) or { '' }
 		header: os.read_file(os.join_path(tmp, 'xcore_gen.h')) or { '' }
 		build:  os.read_file(os.join_path(sat, 'loom_build.mk')) or { '' }
-		satsig: os.read_file(os.join_path(tmp, 'h755_m4_app', 'sig', 'signals_gen.v')) or { '' }
+		satsig: os.read_file(os.join_path(tmp, 'two_core_m4', 'sig', 'signals_gen.v')) or { '' }
 	}
 	os.rmdir_all(tmp) or {}
 	return out
@@ -422,7 +422,7 @@ fn test_a_satellite_persisted_signal_has_the_journal_as_its_one_owner_reader() {
 
 fn test_a_persisted_signal_on_a_hand_written_satellite_is_refused() {
 	r := gen_scratch('persist_external', fn (src string) string {
-		return must_replace(persist_on_satellite(src), 'image = "../h755_m4_app"', 'external = true')
+		return must_replace(persist_on_satellite(src), 'image = "../two_core_m4"', 'external = true')
 	})
 	assert r.code != 0
 	assert r.output.contains('persistent signal "M4Keep" is local to partition "m4", a hand-written satellite'), r.output
@@ -517,7 +517,7 @@ fn test_a_live_did_reads_a_value_a_satellite_fb_writes() {
 
 fn test_a_live_did_on_a_hand_written_satellite_signal_is_refused() {
 	r := gen_scratch('did_external', fn (src string) string {
-		mut s := must_replace(src, 'image = "../h755_m4_app"', 'external = true')
+		mut s := must_replace(src, 'image = "../two_core_m4"', 'external = true')
 		s += '\n[isotp]\nbus   = "can0"\nrx_id = 0x7B0\ntx_id = 0x7B8\n'
 		return s + '\n[[did]]\nid     = 0xF1A2\nsignal = "M4Count"\n'
 	})
@@ -528,7 +528,7 @@ fn test_a_live_did_on_a_hand_written_satellite_signal_is_refused() {
 
 fn test_a_fault_on_a_hand_written_satellite_is_refused() {
 	r := gen_scratch('fault_external', fn (src string) string {
-		return must_replace(fault_on_satellite(src), 'image = "../h755_m4_app"', 'external = true')
+		return must_replace(fault_on_satellite(src), 'image = "../two_core_m4"', 'external = true')
 	})
 	assert r.code != 0
 	assert r.output.contains('M4Load lives in a hand-written satellite (external = true)'), r.output

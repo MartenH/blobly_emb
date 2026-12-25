@@ -243,8 +243,7 @@ for y0, y1 in [(230, 244), (288, 302), (360, 374), (404, 418), (462, 476)]:
     r.line([(CT, y0), (CT, y1)])
 r.text(20, 550, 600, 80,
        'Both sub-functions do the same on a target. The CM4 is never told: no lifecycle command goes out.\n'
-       'Without [boot] the reset simply restarts the application. The h755_threadx example\'s shell "boot"\n'
-       'command resets at once, with no answer, drain or flush.',
+       'Without [boot] the reset simply restarts the application.',
        fs=11, color='#333333', valign='top')
 r.box(660, 20, 320, 30, 'Power loss', 'grey', bold=True, fs=12)
 steps = [('no handler runs: there is no\nbrown-out or PVD code', 'red'),

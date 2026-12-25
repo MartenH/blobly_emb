@@ -5,9 +5,11 @@
 > Design + phase log for the multi-image emitter (2026-07-13). Prereqs all shipped and
 > bench-proven: xioc (the cross-core SPSC channel, boards/common/xioc.h), external
 > partitions (identity without code), the generated xcore contract header, the two-core
-> trace, and `examples/h755_m4_app` — the hand-written satellite image this emitter
-> absorbs, exactly as a hand-written ThreadX image (since retired) was absorbed by the
-> generated `h735_threadx` (itself retired in #340).
+> trace, and `h755_m4_app` — the hand-written satellite image this emitter
+> absorbs, exactly as a hand-written ThreadX image was absorbed by the generated `h735_threadx`.
+> The examples this page was written around (`h755_threadx`, `h755_m4_app`, `h735_threadx`) are
+> gone: [system_full](../examples/system_full/)'s domain and domain_m4 are the pair to read, and
+> `h755_threadx`'s configuration is loom2v's test data (`tools/loom2v/testdata/two_core`).
 
 ## Directives (user, recorded in the plan)
 
@@ -27,7 +29,7 @@
 [[partition]]
 name  = "m4"
 core  = 1
-image = "../h755_m4_app"   # emit this partition's image files into <dir>/gen etc.
+image = "../domain_m4"     # emit this partition's image files into <dir>/gen etc.
 ```
 
 - `image = <dir>`: generated satellite. One partition per image dir.
@@ -71,7 +73,7 @@ feeding both.
   word into a local, since it is read whole every time.
   A down channel is written with `C.xcore_opub_n` by the comm thread (a received signal) or by the
   thread of the owner FB that writes it.
-- A satellite signal no owner FB reads still gets its slot — platform C (shell m4sig/iocx) is a
+- A satellite signal no owner FB reads still gets its slot — platform C (a node's shell command, say) is a
   legitimate reader via the contract header.
 - Slot numbers and window offsets appear ONLY in the generated `gen/xcore_gen.h` (both images +
   glue C compile against it), exactly as shipped — now derived from signals instead of
@@ -110,8 +112,8 @@ example's config; the satellite's gen step is "make gen in the owner dir".
 
 ## Status (2026-07-13): SHIPPED + bench-verified
 
-One `make gen` in examples/h755_threadx now emits BOTH images. h755_m4_app's main.v is a
-`gen.boot()` shim; its FBs (M4Load, M4Churn) are ports-convention app code; the generated
+One `make gen` in the owner's directory (then `h755_threadx`) emits BOTH images. The satellite's
+main.v is a `gen.boot()` shim; its FBs (M4Load, M4Churn) are ports-convention app code; the generated
 wrappers publish `C.xcore_pub(slot, ...)`; the owner's comm loop transmits M4LoadFrame from
 the same signal declaration. Bench (NUCLEO-H755ZI-Q): M4Count +10 per 100 ms frame exactly;
 `iocx` 200k reads / 0 tears / 0 regressions through the generated 500 Hz M4Stress channel;
