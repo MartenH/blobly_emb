@@ -32,7 +32,8 @@ pub fn (mut fb EngineMonitor) on_10ms(inp ports.EngineMonitorIn, mut out ports.E
 - `out` starts **zeroed on every dispatch** and every field in it is published after the call —
   an output you do not write this dispatch goes out as its zero value. Keep values you need across
   dispatches in the FB's own state.
-- The only trigger is the period (`[[fb.handler]] period_ms`); the method name is free
+- A handler runs on its period (`[[fb.handler]] period_ms`), or once per event of a queued signal
+  (`on = "<Signal>"`, [below](#receive-every-event-not-the-latest-value)); the method name is free
   ([add-an-fb.md](add-an-fb.md)). No heap, no strings, bounded work ([../no-alloc.md](../no-alloc.md)).
 
 ### Names
@@ -63,6 +64,8 @@ An acronym is a word of its own, so `ABSActive` is `abs_active` and `LED5State` 
 | send a value on CAN | `to = "can0"`; the signal name is the DBC signal; `[[frame]]` sets timing / E2E / SecOC | `out.x.field = v` (physical units) | ✅ | cyclic tx, plain u32 layouts, no E2E / SecOC yet |
 | receive a value from CAN | `from = "can0"` | `inp.x.field` | ✅ | plain u32 layouts only |
 | … and know if it is fresh | add `status = "RxStatus"`, and give its frame a deadline | `inp.x.status` | ✅ | not yet (R5) |
+| react to every event, not the latest value | `queue = 16` on the `[[signal]]`, and a handler with `on = "<Signal>"` | `inp.x`, one event per run; `inp.x_lost` | ✅ | ✅ |
+| send an event to another FB | the same signal, in my `writes` | `out.x.send(sig.X{ ... })` | ✅ | ✅ |
 | drive an output pin | `to = "io"` + an `[[io.gpio]]` / `[[io.pwm]]` point of the same name | `out.led_green.on = true` | sim | ✅ |
 | read an input pin / ADC | `from = "io"` + an `[[io.gpio]]` / `[[io.adc]]` point | `inp.pot_volt.count` | sim | ✅ |
 | keep a value across power cycles | `persist = "now"` / `"shutdown"` on the signal, plus `[nvm]` and `[nm]` | read it and write it like any signal | builds, not stored | ✅ |
@@ -73,6 +76,44 @@ common case, not every combination** — generation refuses one it cannot build 
 The ones you are most likely to meet: FBs on two *threads* of one partition cannot exchange a
 signal yet (endpoints are partitions or buses — keep them on one thread, or use two partitions),
 and an I/O point must be on the same core as the FB that reads or writes it ([../io.md](../io.md)).
+
+### Receive every event, not the latest value
+
+A signal carries its latest value: two CAN frames inside one period reach the FB as one. When each
+arrival counts, make the signal a queue and give it a handler of its own:
+
+```toml
+[[signal]]
+name   = "Command"
+fields = { steps = "u16" }
+from   = "can0"
+to     = "front"
+queue  = 16                  # up to 16 may wait
+
+[[fb.handler]]
+name   = "on_command_received"
+on     = "Command"           # instead of period_ms
+reads  = ["Command"]
+writes = ["Step"]            # Step is queued too
+```
+
+```v
+pub fn (mut fb Dispatcher) on_command_received(inp ports.DispatcherCommandIn, mut out ports.DispatcherCommandOut) {
+	for n in u16(0) .. inp.command.steps {
+		out.step.send(sig.Step{ number: n }) // none, one or several; false when it cannot fit
+	}
+}
+```
+
+- It runs once per event, in the order they were sent. `inp.command_lost` is how many were dropped
+  just before this one because the queue was full, so 0 is the usual answer.
+- The port structs carry the signal's name (`DispatcherCommandIn`), so the FB can have a periodic
+  handler and several of these side by side, sharing its state.
+- A latest-value signal in its `writes` is published on every run, zero if you do not set it, as
+  from any handler. Report totals from a periodic handler instead, as
+  [`examples/events`](../../examples/events/) does.
+
+The rules and the limits are in [../communication.md](../communication.md) ("Queued signals").
 
 ### Receive a value — and know whether to trust it
 
@@ -306,6 +347,6 @@ Host only today. See [../communication.md](../communication.md) and
 - **Parameters / variant coding** — a `[[param]]` read as an In field, written by a tester over a
   DID and persisted ([../diagnostics.md](../diagnostics.md) §3.4).
 - **Declared transforms** on a connection (clamp, unit conversion, rate limit) — for now, FB code.
-- **Event-triggered handlers** (`on_<signal>_received`) and **queued events** (every occurrence,
-  not the latest value) — [../autosar-comparison.md](../autosar-comparison.md).
+- **Mode management** — running a handler only in some ECU modes
+  ([../autosar-comparison.md](../autosar-comparison.md)).
 - Faults on the target, freeze frames, and faults raised by a signal's receive status (R4c, R6).

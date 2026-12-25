@@ -14,6 +14,7 @@ from each ID prefix (`REQ-<AREA>-NNN` / `SYS-REQ-<AREA>-NNN`).
 |---|---|---|---|
 | **osal** | platform line: cores, time, init primitives | OSAL | planned |
 | **ioc** | lock-free cross-core signal transport | IOC | planned |
+| **evq** | event queues under queued signals, and the handlers they run | EVQ | ✅ |
 | **can** | CAN/CAN-FD driver port + backends (socket / fdcan / hal / canif) | CAN-DRV | ✅ |
 | **loom** | static scheduler — snapshot In, run handlers, publish Out | SCHED | none yet |
 | **app** | Function Block model + the application contract | APP | none yet |

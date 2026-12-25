@@ -47,6 +47,9 @@ fn main() {
 		if from == to {
 			continue // local signal — no IOC channel
 		}
+		if ecumodel.queue_depth(m) > 0 {
+			continue // an event signal crosses in its queue (loom2v gen_queue.v)
+		}
 		// the runtime table must match loom2v's glue: one reading for both
 		tr := transport_of[name]
 		b << claim_channel(mut chans, '${snake(name)}_ch', 'signal "${name}"', chcount)

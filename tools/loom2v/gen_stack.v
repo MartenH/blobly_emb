@@ -35,7 +35,7 @@ fn signal_stack_bytes(m Model, name string) int {
 
 // fb_stack_bytes: the stack of a partition's thread, by the handler with the largest ports on it
 // (handlers run one after another, never nested). A signal read is its field, the two words it is
-// read into and a copy of both; one written its field and a copy.
+// read into and a copy of both; one written its field and a copy, for each event of a queued one.
 fn fb_stack_bytes(m Model, part string, thr string) int {
 	threads := m.part.threads_of[part] or { [''] }
 	mut most := 0
@@ -55,7 +55,9 @@ fn fb_stack_bytes(m Model, part string, thr string) int {
 			}
 			if writes := hm['writes'] {
 				for w in writes.array() {
-					need += 2 * signal_stack_bytes(m, w.string())
+					// a queued one holds every event the run may send (gen_queue.v)
+					held := int_max(1, (m.sig_of[w.string()] or { SigInfo{} }).queue)
+					need += 2 * held * signal_stack_bytes(m, w.string())
 				}
 			}
 			if need > most {

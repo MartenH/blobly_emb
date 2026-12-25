@@ -1,0 +1,66 @@
+# Event queues (EVQ): signals whose every occurrence counts, and the handlers that run on them.
+# Everything else a signal carries is its latest value (docs/communication.md "Queued signals").
+# Ring: boards/common/evq.h; generation: tools/loom2v/gen_queue.v; rules: tools/ecumodel/queue.v.
+
+[[req]]
+id = "REQ-EVQ-001"
+title = "Events delivered in order, once each"
+text = "A signal declared queued shall deliver each value sent to its reader exactly once, whole, and in the order sent, as long as no more than its declared depth is waiting."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-COMMS-001"
+
+[[req]]
+id = "REQ-EVQ-002"
+title = "A lost event is counted at its reader"
+text = "When a queue is full, the event being sent shall be dropped and those waiting kept. The reader shall be told how many events were dropped immediately before each event it takes."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-COMMS-001"
+
+[[req]]
+id = "REQ-EVQ-003"
+title = "Neither side of a queue waits for the other"
+text = "Sending an event and taking one shall each finish in a bounded number of steps whatever the other side is doing, with no lock and no exclusive-access instruction, between one sending and one reading thread."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-MC-001"
+
+[[req]]
+id = "REQ-EVQ-004"
+title = "A received handler runs once per event"
+text = "A handler declared to run on a queued signal shall be run once for each event of that signal, with that event as its input, and shall not be run when no event is waiting."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-COMMS-001"
+
+[[req]]
+id = "REQ-EVQ-005"
+title = "Events do not starve periodic handlers"
+text = "In one pass of its thread's schedule a received handler shall be run no more times than its queue's declared depth, so that a sender that never stops leaves the periodic handlers beside it their turn."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-COMMS-001"
+
+[[req]]
+id = "REQ-EVQ-006"
+title = "A frame from the bus is an event"
+text = "Each received bus frame carrying a queued signal shall be one event of that signal, however close together frames arrive."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-COMMS-001"
+
+[[req]]
+id = "REQ-EVQ-007"
+title = "An unsound queue is refused when the node is generated"
+text = "Generation shall refuse a queued signal with more than one sending thread or more than one reading handler, one read by a periodic handler, one used where a latest value is needed, one whose memory is not bounded by its declaration, and one carried by a path that cannot deliver every event."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-COMMS-001"
