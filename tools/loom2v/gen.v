@@ -58,6 +58,7 @@ mut:
 	fields    []SigField // the signal's fields in declaration order (for the `sig` struct emit)
 	persist   string // '' | 'now' | 'shutdown' — restored + journaled by the platform
 	retain    bool   // kept across a reset, lost at power-on (gen_keep.v)
+	queue     int    // > 0: an event signal, this many waiting for its handler (gen_queue.v)
 	nvm_id    u16 // explicit schema-identity pin (0 = derive by hash); see gen_nvm.v
 	remote    bool // `from` is a partition on ANOTHER image (external/imaged) — the crossing
 	// rides an xioc slot (gen_xcore.v); derived in build_model, never configured. SMP note:
@@ -383,6 +384,7 @@ fn parse_signals(doc toml.Doc, dbc string, buses map[string]bool, eth string) (m
 			transport: transport
 			persist:   (m['persist'] or { toml.Any('') }).string()
 			retain:    (m['retain'] or { toml.Any(false) }).bool()
+			queue:     ecumodel.queue_depth(m)
 			nvm_id:    parse_nvm_id(name, schema_int(m, 'signal', 'nvm_id', 0, 'signal "${name}"'))
 			from:      from
 			to:        to
@@ -1958,6 +1960,8 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	m.routine_fbs = validate_routines(m, doc)
 	validate_max_message(m) // after the DIDs and faults it measures are known good
 	validate_e2e_timeouts(m)
+	validate_queue_frames(m)
+	validate_queue_arena(m)
 	for sname in m.sig_names {
 		si := m.sig_of[sname] or { continue }
 		// the lost counter is what the E2E sequence check counts: without E2E on the frame it
@@ -3716,10 +3720,14 @@ fn emit_run_host(m Model, telem_iface string, bus_names []string, bus_dests map[
 // fb_port_lines: one handler's port structs (module ports) — the FB's In, its Faults when it owns
 // any, and its Out. Every image of a node declares every FB's ports (emit_handlers), so the node's
 // one app module compiles on each core whichever FBs that core hosts (REQ-INV-007).
-fn fb_port_lines(m Model, cname string, hname string, reads []toml.Any, writes []toml.Any) []string {
+fn fb_port_lines(m Model, cname string, hm map[string]toml.Any) []string {
+	hname := (hm['name'] or { toml.Any('') }).string()
+	reads := (hm['reads'] or { toml.Any([]toml.Any{}) }).array()
+	writes := (hm['writes'] or { toml.Any([]toml.Any{}) }).array()
+	base := ecumodel.handler_ports(cname, hm)
 	mut ports := []string{}
 	ports << ''
-	ports << 'pub struct ${cname}In {'
+	ports << 'pub struct ${base}In {'
 	ports << 'pub mut:'
 	for r in reads {
 		if p := param_of(m, r.string()) {
@@ -3745,6 +3753,7 @@ fn fb_port_lines(m Model, cname string, hname string, reads []toml.Any, writes [
 			}
 		}
 		ports << '\t${snake(r.string())} sig.${r.string()}${dflt}'
+		ports << queue_port_read(m, r.string())
 	}
 	ports << '}'
 	hfaults := m.faults.filter(it.fb == cname && it.handler == hname)
@@ -3756,7 +3765,7 @@ fn fb_port_lines(m Model, cname string, hname string, reads []toml.Any, writes [
 		}
 		ports << '}'
 	}
-	ports << 'pub struct ${cname}Out {'
+	ports << 'pub struct ${base}Out {'
 	ports << 'pub mut:'
 	for w in writes {
 		if rt := routine_res_of(m, w.string()) {
@@ -3764,6 +3773,10 @@ fn fb_port_lines(m Model, cname string, hname string, reads []toml.Any, writes [
 			continue
 		}
 		ports << provenance(w.string(), m.sig_of)
+		if queued(m, w.string()) {
+			ports << queue_port_write(w.string())
+			continue
+		}
 		ports << '\t${snake(w.string())} sig.${w.string()}'
 	}
 	if hfaults.len > 0 {
@@ -3780,9 +3793,7 @@ fn partition_port_lines(m Model, clist []toml.Any) []string {
 		cm := c.as_map()
 		cname := (cm['name'] or { toml.Any('') }).string()
 		for h in (cm['handler'] or { toml.Any([]toml.Any{}) }).array() {
-			hm := h.as_map()
-			out << fb_port_lines(m, cname, (hm['name'] or { toml.Any('') }).string(),
-				(hm['reads'] or { toml.Any([]toml.Any{}) }).array(), (hm['writes'] or { toml.Any([]toml.Any{}) }).array())
+			out << fb_port_lines(m, cname, h.as_map())
 		}
 	}
 	return out
@@ -3798,10 +3809,13 @@ fn partition_port_lines(m Model, clist []toml.Any) []string {
 // a partition name emits ONLY that satellite partition (the multi-image pass, gen_image.v)
 // — same structs/wrappers, with remote writes going to xcore_pub instead of an IOC cell.
 fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_owns_run bool, image_part string, tctx TraceHostCtx) ([]string, []string, map[string][]string) {
-	mut ports := []string{}
+	mut ports := queue_out_types(m)
 	mut glue := []string{}
 	mut all_regs := map[string][]string{}
 	iocb_of := rx_iocb_idx(m) // the byte-IOC numbering, once per pass
+	if image_part == '' {
+		glue << queue_consts(m)
+	}
 	for part, clist in m.part.by_part {
 		if image_part == '' && m.part.external[part] {
 			ports << partition_port_lines(m, clist) // its FBs' ports: the node's app compiles here too
@@ -3863,10 +3877,11 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 					}
 				}
 				glue << routine_state_fields(m, cname)
+				glue << queue_state_fields(m, cname)
 			}
 			for sname in m.sig_names {
 				si := m.sig_of[sname] or { continue }
-				if si.local && ep_part(m.part, si.from) == part {
+				if si.local && si.queue == 0 && ep_part(m.part, si.from) == part {
 					if multi && (sig_writer_thr[sname] or { threads[0] }) != thr {
 						continue
 					}
@@ -3906,7 +3921,9 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				writes := (hm['writes'] or { toml.Any([]toml.Any{}) }).array()
 
 				// --- port structs (module ports) ---
-				ports << fb_port_lines(m, cname, hname, reads, writes)
+				ports << fb_port_lines(m, cname, hm)
+				pbase := ecumodel.handler_ports(cname, hm)
+				event := ecumodel.handler_on(hm) // the queued signal that runs it, '' for a periodic one
 
 				// --- glue handler (module gen) ---
 				gname := 'handler_${part}_${field}_${hname}'
@@ -3914,9 +3931,13 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				glue << ''
 				glue << 'fn ${gname}(ctx voidptr) {'
 				glue << '\tmut st := unsafe { &${ctx_struct}(ctx) }'
-				glue << '\tmut inp := ports.${cname}In{}'
+				glue << '\tmut inp := ports.${pbase}In{}'
 				for r in reads {
 					rn := r.string()
+					if queued(m, rn) {
+						glue << queue_take_lines(m, rn)
+						continue
+					}
 					si := m.sig_of[rn] or { SigInfo{} }
 					if rt := routine_req_of(m, rn) {
 						glue << routine_read_lines(m, rt) // a routine's request (gen_routine.v)
@@ -4025,11 +4046,15 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						glue << '\tosal.${acquire_fn(si.transport)}(${snake(rn)}_ch, &inp.${snake(rn)}, u8(sizeof(inp.${snake(rn)})))'
 					}
 				}
-				glue << '\tmut outp := ports.${cname}Out{}'
+				glue << '\tmut outp := ports.${pbase}Out{}'
 				glue << '\tst.${field}.${hname}(inp, mut outp)'
 				for w in writes {
 					wn := w.string()
 					si := m.sig_of[wn] or { SigInfo{} }
+					if si.queue > 0 {
+						glue << queue_send_lines(m, wn)
+						continue
+					}
 					if didx := ioc_idx[display_cell_key(wn)] {
 						glue << display_pub_line(si, wn, didx)
 					}
@@ -4111,10 +4136,16 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				// own handler writes — zone_a's SteerLimiter and SteeringAngle)
 				glue << fault_step_lines(m, cname, hname)
 				glue << '}'
-				if multi {
-					all_regs['${part}/${fb_thr[cname]}'] << '\tsched.every(${period_us}, ${gname}, st)'
+				reg := if event == '' {
+					'\tsched.every(${period_us}, ${gname}, st)'
 				} else {
-					regs << '\tsched.every(${period_us}, ${gname}, st)'
+					glue << queue_pending_fn(event)
+					'\tsched.on_event(${queue_pending_name(event)}, ${(m.sig_of[event] or { SigInfo{} }).queue}, ${gname}, st)'
+				}
+				if multi {
+					all_regs['${part}/${fb_thr[cname]}'] << reg
+				} else {
+					regs << reg
 				}
 			}
 		}
@@ -4218,7 +4249,7 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 	for part, _ in m.part.by_part {
 		for sname in m.sig_names {
 			si := m.sig_of[sname] or { continue }
-			if si.local && ep_part(m.part, si.from) == part {
+			if si.queue > 0 || (si.local && ep_part(m.part, si.from) == part) {
 				has_local = true
 			}
 		}
@@ -4320,6 +4351,7 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 		glue << 'import comm.param' // the parameters (docs/diagnostics.md §3.4)
 	}
 	glue << bulk_import(m.bulk, m.part, '')
+	glue << queue_import(m)
 	if m.doip.on {
 		glue << 'import comm.doip' // the diagnostic server over DoIP too (gen_doip.v)
 		glue << 'import driver.doipnet' // its network loop, shared with the node's bootloader
@@ -4830,7 +4862,7 @@ fn main() {
 			// a word for the readers on THIS image, where a word carries it (else a byte-IOC cell,
 			// rx_iocb_idx): a satellite reader gets its owner->satellite channel instead (gen_xdown.v),
 			// published beside this cell from the same decode
-			if (m.fb_reads_owner[sname] or { 0 }) > 0 && rx_word(si) {
+			if (m.fb_reads_owner[sname] or { 0 }) > 0 && rx_word(si) && si.queue == 0 {
 				ioc_idx[sname] = ioc_idx.len
 			}
 		}
@@ -5182,7 +5214,7 @@ fn main() {
 		}
 		mkpath := os.join_path(os.dir(args[5]), 'loom_build.mk')
 		os.write_file(mkpath, '# generated by loom2v from ecu.toml — do not edit\n' +
-			'LOOM_VDEFS := -d loom_max_tasks=${slots}\n' + glue_build_lines(glue, m.doip.on) +
+			'LOOM_VDEFS := -d loom_max_tasks=${slots}${queue_build_flag(m)}\n' + glue_build_lines(glue, m.doip.on) +
 			net_build_lines(m) + fault_build_lines(m) + display_build_lines(m) + boot_mk) or {
 			panic('write ${mkpath}: ${err}')
 		}
@@ -5474,6 +5506,9 @@ fn dbc_message_of(db candb.Database, signame string) ?string {
 
 fn provenance(name string, sig_of map[string]SigInfo) string {
 	s := sig_of[name] or { return '\t// signal "${name}"' }
+	if s.queue > 0 {
+		return '\t// signal "${name}" — events, a queue of ${s.queue}, ${s.from} -> ${s.to}'
+	}
 	if s.local {
 		return '\t// signal "${name}" — local cell in partition "${s.from}"'
 	}

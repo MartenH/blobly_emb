@@ -14,6 +14,10 @@
 # several signals — Motorola, signed, scaled, a float — sent on a change with E2E and SecOC, and one
 # received with several signals.
 #
+# Last the same owner with EVENT QUEUES (docs/communication.md "Queued signals"), one from
+# CAN through the comm thread and one between two app threads. No committed target image has one yet,
+# so this is what holds the generated queue code to the image rules: it links, and no heap is reachable.
+#
 # Builds a scratch copy of the tracked tree, so the checkout is never touched. Needs the ARM
 # toolchain and `make deps` (third_party/), as the cross job has.
 #
@@ -286,3 +290,69 @@ for elf in "$node/build/h755_threadx.elf" "$sat/build/h755_m4_app.elf"; do
 done
 echo "glue_link_check: signals between two threads link on both cores"
 echo "glue_link_check: a board packs and unpacks frames of several signals"
+
+# --- event queues ---
+sed -i 's/^BO_ 512 WorkloadFrame/BO_ 292 EventFrame: 8 Tester\n SG_ KeyEvent : 8|12@1+ (1,0) [0|4095] "" SUT\n\n&/' "$node/bus.dbc"
+cat >> "$node/ecu.toml" <<'EOF'
+
+[[signal]]
+name   = "KeyEvent"
+fields = { key = "u16" }
+from   = "can0"
+to     = "app"
+queue  = 8
+
+[[signal]]
+name   = "KeyStep"
+fields = { key = "u16", at = "u64" }
+from   = "app"
+to     = "app"
+queue  = 16
+
+[[fb]]
+name   = "KeyPad"
+thread = "ctrl_slow"
+
+  [[fb.handler]]
+  name   = "on_key_event_received"
+  on     = "KeyEvent"
+  reads  = ["KeyEvent"]
+  writes = ["KeyStep"]
+
+[[fb]]
+name   = "KeyCount"
+thread = "load_fast"
+
+  [[fb.handler]]
+  name  = "on_key_step_received"
+  on    = "KeyStep"
+  reads = ["KeyStep"] # trailing comment terminates the nested block (vlang/v#27684)
+EOF
+cat > "$node/app/keys.v" <<'EOF'
+module app
+
+import ports
+import sig
+
+pub struct KeyPad {}
+
+pub fn (mut fb KeyPad) on_key_event_received(inp ports.KeyPadKeyEventIn, mut out ports.KeyPadKeyEventOut) {
+	out.key_step.send(sig.KeyStep{ key: inp.key_event.key })
+	out.key_step.send(sig.KeyStep{ key: inp.key_event.key, at: inp.key_event_lost })
+}
+
+pub struct KeyCount {
+pub mut:
+	n    u32
+	last sig.KeyStep
+}
+
+pub fn (mut fb KeyCount) on_key_step_received(inp ports.KeyCountKeyStepIn, mut _ ports.KeyCountKeyStepOut) {
+	fb.n++
+	fb.last = inp.key_step
+}
+EOF
+make -C "$node" all
+[ "$(grep -c 'evq.push(' "$node/gen/loom_gen.v")" = 2 ] || { echo "glue_link_check: the queues' two senders were not generated" >&2; exit 1; }
+"$repo/scripts/check_no_heap.sh" "$node/build/h755_threadx.elf"
+echo "glue_link_check: an image with event queues links, and allocates nothing"

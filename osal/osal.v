@@ -33,6 +33,7 @@ fn C.blob_ioc_read(int, &u8, u8) int
 fn C.blob_ioc_pub(int, &u8, u8)
 fn C.blob_ioc_acq(int, &u8, u8) int
 fn C.blob_ioc_acq_fresh(int, &u8, u8) int
+fn C.blob_evq_at(u32) &u32
 
 const clock_monotonic = 1 // Linux CLOCK_MONOTONIC
 
@@ -119,7 +120,8 @@ pub fn scratch_get(slot int) u64 {
 	return unsafe { p[slot] }
 }
 
-// --- IOC: the only memory shared between partitions (last-is-best mailbox) ---
+// --- IOC: the only memory shared between partitions (last-is-best mailboxes, and the event
+// queues' arena) ---
 
 // ioc_write publishes a value to a channel. Only the owning partition writes it — the
 // generator's rule; no MPU guards the region (none is configured on any target).
@@ -149,4 +151,10 @@ pub fn ioc_acquire(idx int, dst voidptr, max_len u8) bool {
 // deadline — "ever written" would satisfy the deadline forever on one old value.
 pub fn ioc_acquire_fresh(idx int, dst voidptr, max_len u8) bool {
 	return C.blob_ioc_acq_fresh(idx, unsafe { &u8(dst) }, max_len) != 0
+}
+
+// evq_at is where the event queue at word `off` of the shared region starts; comm/evq is its one
+// caller, and the ring in it is boards/common/evq.h.
+pub fn evq_at(off u32) &u32 {
+	return C.blob_evq_at(off)
 }

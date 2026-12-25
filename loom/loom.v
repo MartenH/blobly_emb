@@ -10,6 +10,10 @@ module loom
 
 pub type Handler = fn (ctx voidptr)
 
+// Pending answers whether an event-triggered handler has something to run on: an event waiting in
+// its queue. Asked with the handler's own context.
+pub type Pending = fn (ctx voidptr) bool
+
 // The table capacity is the compile value $d('loom_max_tasks', 32): a target image
 // right-sizes every fixed table below with `v -d loom_max_tasks=N` (loom2v derives N from
 // the real per-thread handler count and emits it into the example's gen/loom_build.mk) —
@@ -51,6 +55,8 @@ mut:
 	ctx      [$d('loom_max_tasks', 32)]voidptr
 	period   [$d('loom_max_tasks', 32)]u64 // microseconds
 	due      [$d('loom_max_tasks', 32)]u64 // next due time, microseconds
+	pending  [$d('loom_max_tasks', 32)]Pending // set: runs on events, not on period/due
+	burst    [$d('loom_max_tasks', 32)]u32 // its most dispatches in one pass
 	count    int
 	// Per-core load accounting, per window. The run loop feeds time spent in run() to
 	// account(); once per window the busy/elapsed ratio latches into load_pm[win].
@@ -90,11 +96,32 @@ pub fn (mut s Scheduler) every(period_us u64, h Handler, ctx voidptr) {
 	s.count++
 }
 
-// run dispatches every handler whose period has elapsed. Call frequently with
-// the current monotonic time.
+// on_event registers a handler that runs when `pending` says so, instead of on a period: once per
+// event, at the entry's place in the table, up to `burst` times in one pass. The bound is what keeps
+// a producer that outruns the handler from holding every other handler on the thread; what is left
+// waits for the next pass. The event is seen on the first pass after it was queued — by a handler
+// registered later on the same thread, in the pass that queued it.
+pub fn (mut s Scheduler) on_event(pending Pending, burst u32, handler Handler, ctx voidptr) {
+	if s.count >= s.handlers.len || burst == 0 {
+		return
+	}
+	s.pending[s.count] = pending
+	s.burst[s.count] = burst
+	s.every(0, handler, ctx)
+}
+
+// run dispatches every handler whose period has elapsed, and every event handler with an event
+// waiting. Call frequently with the current monotonic time.
 pub fn (mut s Scheduler) run(now_us u64) {
 	for i in 0 .. s.count {
-		if now_us >= s.due[i] {
+		if !isnil(s.pending[i]) {
+			for _ in 0 .. s.burst[i] {
+				if !s.pending[i](s.ctx[i]) {
+					break
+				}
+				s.handlers[i](s.ctx[i])
+			}
+		} else if now_us >= s.due[i] {
 			s.handlers[i](s.ctx[i])
 			s.due[i] = next_due(s.due[i], s.period[i], now_us)
 		}
@@ -142,28 +169,41 @@ pub fn (mut s Scheduler) run_profiled_excl(clock fn () u64, preempt fn () u32) {
 	now := clock()
 	mut busy := u64(0)
 	for i in 0 .. s.count {
-		if now >= s.due[i] {
-			t0 := clock()
-			p0 := preempt()
-			s.handlers[i](s.ctx[i])
-			pd := u64(preempt() - p0) // u32 modulo, then widen
-			wall := clock() - t0
-			dt := if wall > pd { wall - pd } else { u64(0) }
-			busy += dt
-			mut st := &s.stats[i]
-			st.last_us = u32(dt)
-			if u32(dt) > st.max_us {
-				st.max_us = u32(dt)
+		if !isnil(s.pending[i]) {
+			for _ in 0 .. s.burst[i] {
+				if !s.pending[i](s.ctx[i]) {
+					break
+				}
+				busy += s.dispatch_timed(i, clock, preempt)
 			}
-			st.count++
-			st.total_us += dt
-			if !isnil(s.trace_hook) {
-				s.trace_hook(s.trace_ctx, i, t0, dt)
-			}
+		} else if now >= s.due[i] {
+			busy += s.dispatch_timed(i, clock, preempt)
 			s.due[i] = next_due(s.due[i], s.period[i], now)
 		}
 	}
 	s.account(busy, clock())
+}
+
+// dispatch_timed runs handler i once and books its time: its stats, its trace record. Returns the
+// handler's own time, preemption excluded.
+fn (mut s Scheduler) dispatch_timed(i int, clock fn () u64, preempt fn () u32) u64 {
+	t0 := clock()
+	p0 := preempt()
+	s.handlers[i](s.ctx[i])
+	pd := u64(preempt() - p0) // u32 modulo, then widen
+	wall := clock() - t0
+	dt := if wall > pd { wall - pd } else { u64(0) }
+	mut st := &s.stats[i]
+	st.last_us = u32(dt)
+	if u32(dt) > st.max_us {
+		st.max_us = u32(dt)
+	}
+	st.count++
+	st.total_us += dt
+	if !isnil(s.trace_hook) {
+		s.trace_hook(s.trace_ctx, i, t0, dt)
+	}
+	return dt
 }
 
 // set_trace_hook installs (or clears, with a nil hook) the per-invocation trace sink that

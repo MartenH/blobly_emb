@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 56 | 6 | 4229 | 92.3% | 94.9% |
+| 58 | 7 | 4245 | 92.3% | 94.9% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -33,6 +33,9 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/doip/doip.v | 201 | 194 | 96.5% | 96.5% |
 | comm/doip/policy.v | 4 | 4 | 100.0% | 100.0% |
 | comm/e2e/e2e.v | 61 | 61 | 100.0% | 100.0% |
+| comm/evq/evq.v | 6 | 6 | 100.0% | 100.0% |
+| comm/evq/store_d_freestanding.v | — | — | not built | not built |
+| comm/evq/store_notd_freestanding.v | 1 | 1 | 100.0% | 100.0% |
 | comm/fault/entry.v | 90 | 86 | 95.6% | 95.6% |
 | comm/fault/fault.v | 153 | 152 | 99.3% | 99.3% |
 | comm/fault/persist.v | 212 | 204 | 96.2% | 96.2% |
@@ -72,6 +75,6 @@ drops below what is recorded here, and CI fails when this file is stale.
 | ecu/link.v | 24 | 24 | 100.0% | 100.0% |
 | ecu/modes.v | 13 | 13 | 100.0% | 100.0% |
 | ecu/power/power.v | 114 | 114 | 100.0% | 100.0% |
-| loom/loom.v | 48 | 40 | 83.3% | 83.3% |
+| loom/loom.v | 57 | 49 | 86.0% | 86.0% |
 | nvm/journal.v | 374 | 331 | 88.5% | 89.6% |
 | wdg/sentinel.v | 16 | 16 | 100.0% | 100.0% |

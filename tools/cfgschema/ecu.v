@@ -215,7 +215,8 @@ fn ecu_schema() Schema {
 		]),
 		tbl('handler', '[[fb.handler]]', 'A handler: an FB entry point the Loom dispatches.', [
 			k('name', .str).required_by_model().doc('identifier (required)'),
-			k('period_ms', .int).required_by_model().doc('the period it runs at (ms; the trigger, required)'),
+			k('period_ms', .int).doc('the period it runs at (ms); a handler has this trigger or `on`'),
+			k('on', .str).doc('the queued signal it runs on, once per event (also listed in `reads`); a handler has this trigger or `period_ms`'),
 			k('irq', .str).doc('reserved: an interrupt trigger, refused until it is generated'),
 			k('reads', .str_arr).d('[]').doc('the signals (and params) it reads'),
 			k('writes', .str_arr).d('[]').doc('the signals it writes'),
@@ -226,6 +227,7 @@ fn ecu_schema() Schema {
 			k('from', .str).doc('the producer: a partition, thread, bus or "io"; left out, the partition of the fb that writes it (REQ-INV-007)'),
 			k('to', .str).doc('the consumer: a partition, thread, bus or "io"; left out, the partition of an fb that reads it (REQ-INV-007)'),
 			k('transport', .str).d('"triple"').one_of(['triple', 'seqlock']).doc('the IOC buffer between partitions on host (derived for io signals; left out, a signal read on several host threads takes seqlock, since a triple buffer has one reader). No effect on a `[target]` node, and ecucheck says so there: the size decides (one aligned word up to 4 bytes, the triple buffer above), and xioc carries it across cores'),
+			k('queue', .int).range(1, 64).doc('makes it an event: up to this many wait, in order, for the one handler that runs `on` it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md)'),
 			k('persist', .str).one_of(['now', 'shutdown']).doc('keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md)'),
 			k('nvm_id', .int).d('0').range(0, 0xFFFE).doc('pins the NvM record id (0 = derived; only to resolve a reported collision)'),
 			k('retain', .boolean).d('false').doc('kept across a reset, lost at power-on: a node-internal signal of u32 fields an FB writes, restored before the first dispatch (ThreadX; the board keep cell, boards/common/keep.c)'),

@@ -53,6 +53,7 @@ The only thing an example needs from the main repo is the path back to it
 | Example | What it shows |
 |---------|---------------|
 | [`minimal`](minimal/) | one FB, **FB ↔ COM** only (bus in → SpeedMonitor → bus out) |
+| [`events`](events/) | **queued signals** (`queue = N`) and the handlers that run on them (`on = "Command"`): CAN → FB → FB on another core, every event in order, the lost ones counted |
 | [`io_gpio`](io_gpio/) | one FB, **FB ↔ IO** only, no bus (`[[io.gpio]]` button in → ButtonLamp → LED out; host pins are `io/<name>` files, poked with `tools/ioset`) |
 | [`overspeed`](overspeed/) | 4 FBs on 2 cores, **every** signal path (FB↔COM, same-core local cell, cross-core IOC) **+ diagnostics** (ISO-TP + UDS: per-PDU TX modes, RX deadline, DIDs incl. a live signal) |
 | [`uds_auth`](uds_auth/) | the minimal node whose diagnostic server unlocks with **0x29 Authentication** (ACR, Ed25519, `access = "authentication"`) instead of 0x27; its vcan suite uses blobly_net's `diag:authenticate` |

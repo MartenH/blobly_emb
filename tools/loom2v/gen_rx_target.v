@@ -6,8 +6,9 @@ import tools.ecumodel
 // The ThreadX comm thread's receive path (docs/diagnostics.md §3.2): the host bridge's templates
 // (gen_rx.v) over the target's seams. Every received frame somebody uses is decoded by the DBC codec,
 // so a frame carries what its DBC says, as on the PC; one with a deadline, E2E or SecOC is judged by
-// com.RxMonitor too. A signal crosses to the FBs in a word of the scalar IOC pool, or, where it has a
-// status, a lost count or a wide value, as its whole struct through the byte IOC (boards/common/iocb.c).
+// com.RxMonitor too. A signal crosses to the FBs in a word of the scalar IOC pool; where it has a
+// status, a lost count or a wide value, as its whole struct through the byte IOC (boards/common/iocb.c);
+// a queued one into its queue (gen_queue.v), which has no cell.
 
 // fb_read_counts: how many FB handlers read each signal.
 fn fb_read_counts(doc toml.Doc) map[string]int {
@@ -92,7 +93,8 @@ fn rx_iocb_idx(m Model) map[string]int {
 	for _, list in rx_target_sigs(m) {
 		for sname in list {
 			si := m.sig_of[sname] or { continue }
-			if (m.fb_reads_owner[sname] or { 0 }) > 0 && !rx_word(si) && sname !in idx {
+			if (m.fb_reads_owner[sname] or { 0 }) > 0 && !rx_word(si) && si.queue == 0
+				&& sname !in idx {
 				names << sname
 			}
 		}
@@ -206,6 +208,9 @@ fn rx_target_owner(m Model) RxOwner {
 		awake: if m.nm.on && rx_checked_msgs(m).len > 0 { 'g_nm.awake()' } else { '' }
 		faults: m.faults.any(it.signal != '')
 		publish: fn [idx, words, down] (si SigInfo, fld string) string {
+			if si.queue > 0 {
+				return queue_push_line(si, '&${fld}')
+			}
 			mut lines := []string{}
 			if i := idx[si.name] {
 				lines << 'C.iocb_pub(${i}, &${fld}) // to the FBs, status and all'

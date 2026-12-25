@@ -278,12 +278,13 @@
       "type": "object",
       "properties": {
         "name": {"type": "string", "description": "identifier (required)"},
-        "period_ms": {"type": "integer", "description": "the period it runs at (ms; the trigger, required)"},
+        "period_ms": {"type": "integer", "description": "the period it runs at (ms); a handler has this trigger or `on`"},
+        "on": {"type": "string", "description": "the queued signal it runs on, once per event (also listed in `reads`); a handler has this trigger or `period_ms`"},
         "irq": {"type": "string", "description": "reserved: an interrupt trigger, refused until it is generated"},
         "reads": {"type": "array", "items": {"type": "string"}, "description": "the signals (and params) it reads Default: []."},
         "writes": {"type": "array", "items": {"type": "string"}, "description": "the signals it writes Default: []."}
       },
-      "required": ["name", "period_ms"],
+      "required": ["name"],
       "additionalProperties": false
     },
     "signal": {
@@ -296,6 +297,7 @@
         "from": {"type": "string", "description": "the producer: a partition, thread, bus or \"io\"; left out, the partition of the fb that writes it (REQ-INV-007)"},
         "to": {"type": "string", "description": "the consumer: a partition, thread, bus or \"io\"; left out, the partition of an fb that reads it (REQ-INV-007)"},
         "transport": {"type": "string", "enum": ["triple", "seqlock"], "default": "triple", "description": "the IOC buffer between partitions on host (derived for io signals; left out, a signal read on several host threads takes seqlock, since a triple buffer has one reader). No effect on a `[target]` node, and ecucheck says so there: the size decides (one aligned word up to 4 bytes, the triple buffer above), and xioc carries it across cores Default: \"triple\"."},
+        "queue": {"type": "integer", "minimum": 1, "maximum": 64, "description": "makes it an event: up to this many wait, in order, for the one handler that runs `on` it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md)"},
         "persist": {"type": "string", "enum": ["now", "shutdown"], "description": "keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md)"},
         "nvm_id": {"type": "integer", "minimum": 0, "maximum": 65534, "default": 0, "description": "pins the NvM record id (0 = derived; only to resolve a reported collision) Default: 0."},
         "retain": {"type": "boolean", "default": false, "description": "kept across a reset, lost at power-on: a node-internal signal of u32 fields an FB writes, restored before the first dispatch (ThreadX; the board keep cell, boards/common/keep.c) Default: false."}

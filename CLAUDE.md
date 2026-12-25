@@ -50,6 +50,10 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         fault (debounce + fault memory behind 0x19/0x14/0x85; snapshots, extended data, displacement
         and its persistence in the NvM journal — entry.v, persist.v), param (variant coding: read-only
         FB inputs coded with 0x2E on a bound DID, one NvM journal record each, docs/diagnostics.md §3.4),
+        evq (boards/common/evq.h's API for generated code: the ring under a queued `[[signal]]`,
+        `queue = N`, its storage one platform-owned arena that generated code holds offsets into, whose events run a handler with `on = "<Signal>"` once each — rules in
+        tools/ecumodel/queue.v, emission in tools/loom2v/gen_queue.v, REQ-EVQ; docs/communication.md
+        "Queued signals"; examples/events),
         bulk (bulk.h's pool API for generated code — its own module because V3 stops declaring a
         module's `fn C.` functions once a file in it includes a C header), diag (the UDS server on its ISO-TP
         connection and the order a pass runs it — the host bridge calls it; the ThreadX comm
@@ -310,11 +314,12 @@ how `board_now_us()` made every target's `now` go negative 35.8 minutes after bo
 `-include board.h` in each `boards/*/board.mk`). No image is compiled with `-w`: V3 declares every
 `fn C.` function itself unless the declaring module has a C `#include` (it then trusts the header),
 so a generated `gen` module carries none — bulk.h is `comm/bulk`'s.
-The job then links two shapes no committed image has (`scripts/glue_link_check.sh`, in a scratch
+The job then links three shapes no committed image has (`scripts/glue_link_check.sh`, in a scratch
 copy): a **multi-thread gateway** (sysnode plus a second app thread), and h755_threadx with its
 satellite, each with **signals between two of its threads** (`tools/loom2v/gen_xthread.v`: a byte-IOC
 cell a signal of up to 4 bytes, one a reader thread for a wider one; one writer thread; a satellite's
-image then writes its own `gen/ioc_cells.h`, so its Makefile puts `-Igen` before its owner's gen). Every
+image then writes its own `gen/ioc_cells.h`, so its Makefile puts `-Igen` before its owner's gen), then
+the owner again with **event queues**, one fed by CAN and one between threads. Every
 ThreadX image links ONE generic glue, `boards/common/comm_glue.c`, and its board's CAN Rx glue,
 which the board names (`BOARD_CAN_GLUE` in board.mk: `boards/common/comm_glue_fdcan.c` on the
 STM32H7 boards, `boards/s32k358frdm/comm_glue_flexcan.c`), both through `gen/loom_build.mk`'s
