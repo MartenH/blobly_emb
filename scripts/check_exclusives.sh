@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# check_exclusives.sh <image.elf>... — the no-exclusives gate, for every cross image (plan D18):
-# the S32K3 cannot run them, and the code the images share (boards/common/ioc.h's ioc_swap,
-# blob_cas.h) is one copy, so no Cortex-M image carries one.
+# check_exclusives.sh [--board <board>] <image.elf>... — the no-exclusives gate (plan D18), for an
+# image whose MCU does not support them.
+#
+# With --board, the board's board.mk says whether it applies: MCU_EXCLUSIVES 1 (the STM32H7s) passes
+# the images unread, 0 (the S32K358) checks them, and a board that states neither is an error, never
+# a pass. Without it the images are checked. The code the images share (boards/common/ioc.h's
+# ioc_swap, blob_cas.h) chooses by the same variable (boards/common/mcu_features.h).
 #
 # "S32K3 does not support the ARM load- and store-exclusive instructions" (S32K3xx RM Rev 12
 # §17.1.1), and the cores share no coherent cache, so an LDREX/STREX pair there promises no
@@ -12,16 +16,35 @@
 # every exclusive access in it: ldrex, strex and clrex with any width (b, h, d), condition or
 # encoding (.w) suffix.
 #
-# Exit: 0 = no exclusive access, 1 = found (each printed with its function and address), 2 = usage,
-# or an image objdump cannot read.
+# Exit: 0 = no exclusive access, or a board that has them; 1 = found (each printed with its function
+# and address); 2 = usage, an unknown board, or an image objdump cannot read.
 #
 #   OBJDUMP=<objdump>   the disassembler (default arm-none-eabi-objdump)
 set -uo pipefail
-[ $# -ge 1 ] || { echo "usage: check_exclusives.sh <image.elf>..." >&2; exit 2; }
+usage() { echo "usage: check_exclusives.sh [--board <board>] <image.elf>..." >&2; exit 2; }
+has='' board=''
+if [ "${1:-}" = --board ]; then
+	[ $# -ge 2 ] || usage
+	board=$2
+	shift 2
+	repo=$(cd "$(dirname "$0")/.." && pwd)
+	mk=$repo/boards/$board/board.mk
+	[ -n "$board" ] && [ -f "$mk" ] || { echo "check_exclusives: no board '$board' ($mk)" >&2; exit 2; }
+	# asked of make, not read as text: the value the build itself compiles with. This runs inside
+	# no make, so a caller's flags are dropped
+	has=$(MAKEFLAGS='' make -s --no-print-directory -f "$mk" --eval='mcu-exclusives: ; @echo $(MCU_EXCLUSIVES)' \
+		REPO="$repo" mcu-exclusives) || { echo "check_exclusives: make could not read $mk" >&2; exit 2; }
+	case $has in
+		0 | 1) ;;
+		*) echo "check_exclusives: $mk states no MCU_EXCLUSIVES of 1 or 0 (it reads '$has')" >&2; exit 2 ;;
+	esac
+fi
+[ $# -ge 1 ] || usage
 objdump=${OBJDUMP:-arm-none-eabi-objdump}
 found=0
 for elf in "$@"; do
 	[ -f "$elf" ] || { echo "check_exclusives: $elf: no such file" >&2; exit 2; }
+	[ "$has" != 1 ] || continue
 	dis=$("$objdump" -d "$elf" 2>&1) || { echo "check_exclusives: $objdump could not read $elf" >&2; exit 2; }
 	# objdump -d prints a header `<addr> <function>:`, then one instruction a line, tab-separated:
 	# `  <addr>:`, the encoding, the mnemonic, the operands (clrex has none)
@@ -32,7 +55,7 @@ for elf in "$@"; do
 			printf "  %s: 0x%s: %s %s\n", (fn == "" ? "?" : fn), at, $3, (NF >= 4 ? $4 : "")
 		}')
 	if [ -n "$hits" ]; then
-		echo "check_exclusives: $elf uses load/store-exclusive instructions, which the S32K3 does not support (RM §17.1.1) and no cross image carries (plan D18):" >&2
+		echo "check_exclusives: $elf uses load/store-exclusive instructions, which its MCU does not support${board:+ (boards/$board/board.mk MCU_EXCLUSIVES 0)} (S32K3 RM §17.1.1, plan D18):" >&2
 		printf '%s\n' "$hits" >&2
 		found=1
 	fi

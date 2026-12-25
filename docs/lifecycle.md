@@ -340,6 +340,6 @@ how (the CM7 watching the CM4, or hardware reset coupling) is still open.
 
 REQ-ECU-001..005 (the modes, Run after init, the sleep gate, wake to Run, ordered shutdown) are
 agreed and tested on the host (`ecu/ecu_test.v`, `ecu/handoff_test.v`). REQ-ECU-006..030, the
-lifecycle across cores, are draft and stay draft until each step lands. Of them, 007, 009-013, 016,
-017 and 022 are linked from the coordinator, link and generator tests (`@verifies`); the rest have
+lifecycle across cores, are draft and stay draft until each step lands. Of them, 006, 007, 009-013,
+016, 017 and 022 are linked from the coordinator, link and generator tests (`@verifies`); the rest have
 no test yet ([traceability.md](traceability.md)).

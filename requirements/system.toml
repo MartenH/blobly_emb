@@ -38,7 +38,9 @@ asil = "B"
 id = "SYS-REQ-SAFE-002"
 title = "Reset on hung partition"
 text = "A non-responsive partition shall not prevent a watchdog-triggered reset of the ECU."
-status = "agreed"
+# draft again, not agreed: the supervisor is tested, but no image runs it (REQ-WDG-005), and an
+# agreed requirement has to be verified (make trace-check).
+status = "draft"
 method = "test"
 asil = "B"
 

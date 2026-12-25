@@ -135,7 +135,7 @@ a torn value:
 
 **Why cross-core is different.** The triple buffer is **not** cross-core safe on the H7
 fabric — its index exchange uses LDREX/STREX, which don't arbitrate across cores (162/200k torn
-reads measured). So a signal whose two endpoints sit on **different cores** rides **xioc** instead:
+reads measured), or on the S32K358 masks interrupts, which stops only its own core. So a signal whose two endpoints sit on **different cores** rides **xioc** instead:
 plain sequence-stamped stores; on a torn/not-yet-fresh stamp the reader **keeps its last-good
 value** (it does not spin). xioc slots live in the shared, uncached **xcore** region, not a per-core
 arena — that region, and everything else two cores share (bulk, trace, the boot handshakes), is the
@@ -176,14 +176,12 @@ partition); a handler's trigger is a **period** (dispatched on its thread) or an
 is a generator rule on every target (an FB reaches only its ports, and partitions meet only through
 IOC channels), and its MPU enforcement is design — see `memory-protection.md`.)*
 
-Today the **bus bridge** runs as a **polled** per-bus loop on the IO core — it drains
-`recv`, DBC-decodes rx into IOC, encodes tx from IOC, and serves ISO-TP/UDS + routing. The
-**target** model makes it a first-class **comm thread** per core, owning that core's buses
-(rx driven by the CAN **Rx interrupt**, tx periodic) so that *every* thread — app **and** platform — appears in the
-runtime trace **by name** and the platform is never hidden (bridge / ISO-TP overhead is often
-where the time goes; see `telemetry.md`). *(The comm thread, its Rx-interrupt path, and its
-manifest entry are all target — today the bridge polls and the manifest names app threads
-only; NM is configured but not yet generated into the bridge.)* Cross-core traffic crosses one
+On the **host** the **bus bridge** runs as a **polled** per-bus loop on the IO core — it drains
+`recv`, DBC-decodes rx into IOC, encodes tx from IOC, and serves ISO-TP/UDS + routing; it does not run
+NM. On a **ThreadX target** it is a **comm thread**, owning its core's buses (woken by the CAN
+**Rx interrupt**, tx periodic), and `[nm]` runs in it. Either way *every* thread — app **and** platform — appears in the
+runtime trace **by name**, so the platform is never hidden (bridge / ISO-TP overhead is often
+where the time goes; see `telemetry.md`). Cross-core traffic crosses one
 shared region and nowhere else (the basis for MPU isolation) — but the **mechanism differs by
 backend**: on target it is the **xcore** SRAM4 map (`XCORE_*_ADDR`, uncached); on host the cores are
 processes sharing a POSIX segment (`ioc_shared_t` / `blob_ioc_shared_init`, `mmap MAP_SHARED`). The
@@ -479,8 +477,9 @@ Adding **automotive Ethernet** later is therefore not a rewrite — it slots in
 The Ethernet side is now partially built (docs/net.md): the H735 ETH driver +
 NetX Duo carry link/ICMP/UDP/TCP on silicon (REQ-NET-001..006), and **DoIP is
 implemented** — `comm/doip` is the networked binding of the same `comm/uds`
-server the bus transport uses (REQ-NET-007, `[doip]` on system_full's sysnode). SOME/IP,
-signal-over-UDP, and UDP-NM remain unbuilt; this section still marks that
+server the bus transport uses (REQ-NET-007, `[doip]` on system_full's sysnode). **SOME/IP**
+carries events both ways and the shell's request/response (docs/someip.md, system_full's
+telem). UDP-NM remains unbuilt; this section still marks that
 **seam** so new code doesn't deepen the CAN assumptions needlessly. The module
 naming already reflects it: `comm/nm` (transport-agnostic state machine) vs
 `comm/nm_can` (the CAN binding).

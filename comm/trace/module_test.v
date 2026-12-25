@@ -185,7 +185,8 @@ fn test_fb_hook_records_and_triggers() {
 
 	m.on_cmd(cmd_frame(op_dump))
 	mut f := can.Frame{}
-	assert m.produce(0, mut f) // rsp
+	assert m.produce(0, mut f) // the arm's answer
+	assert m.produce(0, mut f) // the dump's
 	assert m.produce(0, mut f) // record 1: fb id 10, no flags
 	assert u16(f.data[0]) | (u16(f.data[1]) << 8) == entity(kind_fb, 10)
 	assert m.produce(0, mut f) // record 2: fb id 12, overran flag
@@ -502,4 +503,59 @@ fn test_a_first_frame_on_the_dump_fc_id_is_dropped() {
 	assert m.produce(2, mut f) && f.data[0] == 0x21
 	for m.produce(2, mut f) {}
 	assert !m.link.busy()
+}
+
+// #466: a second command read before the first one's answer left replaced that answer — a dump that
+// began with none, a stop the host never heard of. Each acts when it is read; the answers queue.
+fn test_commands_given_together_are_each_answered_in_order() {
+	mut backing := [8]Record{}
+	buf := new_buffer(&backing[0], 8, .ring, 0)
+	mut m := new_module(0x713, 0x7e5, 0, false, buf)
+	m.set_ident(7, 1)
+	sent := [op_arm, op_ident, op_stop, op_status]
+	for _ in 0 .. 2 { // twice: the queue is empty again once they are sent
+		for op in sent {
+			m.on_cmd(cmd_frame(op))
+		}
+		assert m.state() == .frozen, 'the stop waited for an answer to leave'
+		mut answered := []u8{}
+		mut f := can.Frame{}
+		for m.produce(0, mut f) {
+			assert f.id == 0x713
+			answered << f.data[0]
+		}
+		assert answered == sent
+		assert !m.rsp_pending()
+	}
+}
+
+fn test_answers_past_the_bound_keep_the_oldest_and_the_newest() {
+	mut backing := [8]Record{}
+	buf := new_buffer(&backing[0], 8, .ring, 0)
+	mut m := new_module(0x713, 0x7e5, 0, false, buf)
+	for op in [op_arm, op_status, op_status, op_status, op_status, op_stop] {
+		m.on_cmd(cmd_frame(op))
+	}
+	mut answered := []u8{}
+	mut f := can.Frame{}
+	for m.produce(0, mut f) {
+		answered << f.data[0]
+	}
+	assert answered == [op_arm, op_status, op_status, op_stop]
+}
+
+// asleep, nothing leaves: the commands still act, and a wake sends one answer, the newest
+fn test_a_sleeping_network_keeps_the_newest_answer_alone() {
+	mut backing := [8]Record{}
+	buf := new_buffer(&backing[0], 8, .ring, 0)
+	mut m := new_module(0x713, 0x7e5, 0, false, buf)
+	for op in [op_arm, op_status, op_stop] {
+		m.on_cmd(cmd_frame(op))
+		m.withhold()
+	}
+	assert m.state() == .frozen
+	mut f := can.Frame{}
+	assert m.produce(0, mut f)
+	assert f.data[0] == op_stop
+	assert !m.produce(0, mut f)
 }
