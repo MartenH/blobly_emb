@@ -50,6 +50,60 @@ fn test_a_thousand_signals_have_a_cell_each() {
 	one_cell_each(glue, 'C.ioc_pub(', 'C.ioc_get', scalars)
 	assert h.contains('#define IOCB_N ${many / 2} ') && h.contains('#define IOCB_MEM_BYTES ${4 * many / 2} '), h
 	one_cell_each(glue, 'C.iocb_pub(', 'C.iocb_get', many / 2)
+	// the reading thread's stack holds what it reads: 16 bytes a u32 measured on the target, 4 a u16
+	assert stack_of(glue, 'load_mid') >= 4096 - fb_stack_ports + many / 2 * 16 + many / 2 * 4
+	// and a thread that reads none keeps its own
+	assert stack_of(glue, 'load_fast') == 4096
+}
+
+fn stack_of(glue string, thr string) int {
+	return glue.all_after('g_${thr}_stack [').all_before(']').int()
+}
+
+fn u32_sig(name string, bus string) SigInfo {
+	return SigInfo{
+		name:     name
+		bus:      bus
+		external: true
+		fields:   [SigField{
+			name: 'v'
+			typ:  'u32'
+		}]
+	}
+}
+
+// the comm thread keeps 8 bytes per signal it sends; the size stands until they need more
+fn test_the_comm_stack_grows_with_the_signals_sent() {
+	mut m := Model{}
+	for i in 0 .. 64 {
+		m.sig_names << 'S${i}'
+		m.sig_of['S${i}'] = u32_sig('S${i}', 'can0')
+	}
+	assert comm_stack_bytes(m, 8192) == 8192
+	for i in 64 .. 1000 {
+		m.sig_names << 'S${i}'
+		m.sig_of['S${i}'] = u32_sig('S${i}', 'can0')
+	}
+	assert comm_stack_bytes(m, 8192) >= 8192 + 936 * 8
+}
+
+// the eth thread's own frame, measured: 3568 bytes with telem's five events and one more, 5936 with
+// eleven more. The stack holds it and leaves the calls under it their room.
+fn test_the_eth_stack_grows_with_the_events() {
+	mut m := Model{
+		eth: 'eth0'
+	}
+	m.sig_of['S'] = u32_sig('S', 'eth0')
+	for n, frame in {
+		6:  3568
+		16: 5936
+	} {
+		m.eth_frames = []EthFrame{len: n, init: EthFrame{
+			tx:      true
+			signals: ['S']
+		}}
+		assert eth_stack_bytes(m) >= frame + 1024, '${n} events'
+	}
 }
 
 // one_cell_each: indexes 0..n are each published in the glue and read in it, once, and no other is

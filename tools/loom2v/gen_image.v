@@ -118,7 +118,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 		g << '__global ('
 		for thr in threads {
 			g << '\tg_${thr}_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned'
-			g << '\tg_${thr}_stack [4096]u8'
+			g << '\tg_${thr}_stack [${fb_stack_bytes(m, part, thr)}]u8'
 			g << '\tg_sched_${thr} loom.Scheduler // bss, never an entry-frame local'
 			// the FB state: the scheduler keeps its address for the thread's lifetime (gen.v)
 			gsname := if threads.len > 1 { 'Thread_${thr}_state' } else { 'Partition_${part}_state' }

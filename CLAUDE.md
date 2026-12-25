@@ -761,7 +761,8 @@ Enforce these as high-priority (P0/P1); they are the project's hard invariants.
   On target the cell's size picks the form (`boards/common/ioc.h`, `IOC_WORD`): up to 4 bytes
   between threads of one core is one aligned word with a sticky published flag, no buffers and
   no interrupt mask; wider is the triple buffer. loom2v tells the pool which cells carry two
-  words and refuses a publish a one-word cell would cut (`tools/loom2v/gen_ioc.v`).
+  words and refuses a publish a one-word cell would cut (`tools/loom2v/gen_ioc.v`). The pools and
+  the FB, comm and eth thread stacks are sized to the node's signals (`tools/loom2v/gen_stack.v`).
 - **Partition isolation.** `app/` must never import a driver; cross-core data
   flows only through the IOC (`osal.ioc_*`). Flag direct cross-partition memory
   access — it breaks the memory-protection model.

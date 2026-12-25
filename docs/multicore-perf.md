@@ -166,8 +166,20 @@ Between threads of one core, a signal pays for its own size and a few bytes of b
 | a struct of *n* bytes, *n* > 4 (*n* rounded up to a word) | three slots and 8 bytes of bookkeeping (`iocb.c`) | **3*n* + 8** |
 
 So a node with 1,000 one-word signals between its threads pays 5 KB in scalar cells, or 8 KB in
-struct cells, and there is no limit on the count but RAM (`tools/loom2v/many_signals_test.v`
-generates such a node). A signal between two FBs on one thread has no cell at all: it is a field.
+struct cells (`tools/loom2v/many_signals_test.v` generates such a node). The generator puts no limit
+on the count. A signal between two FBs on one thread has no cell at all: it is a field.
+
+The threads' stacks are sized to the signals too (`tools/loom2v/gen_stack.v`), because their frames
+hold them, measured with `-fstack-usage`:
+
+| the thread | holds, per signal | its stack |
+|---|---|---|
+| an FB thread | about 16 bytes for each `u32` one handler reads, 4 for each it writes | 4 KB, more when a handler's ports need it |
+| the comm thread | 8 bytes for each signal it sends (the last time) | 4, 8 or 16 KB by its modules, plus that past 64 signals |
+| the eth thread | about 240 bytes for each event (its `com.TxState` and two 64-byte payloads) | by the events; 5.25 KB with `telem`'s five |
+
+An FB thread pays for its largest handler only, since handlers run one after another. So a thousand
+signals read by one handler cost it 16 KB of stack, and read by twenty handlers of fifty, under 1 KB.
 
 Two things keep it there:
 
