@@ -23,6 +23,10 @@
 #define SIM_FLASH_DONE_ADDR 0x203FE000u
 #define SIM_FLASH_MADE_ADDR 0x203FFFD0u /* flash_sim.c: the flash has its first content */
 
+/* The crash records (boards/common/crash.h), 64 bytes per core: what a processor fault leaves for the
+ * next start. */
+#define CRASH_ADDR 0x203FFF40u /* to 0x203FFFC0 */
+
 /* Where the harness loads the application slot's first content (sim_m7.py), in the machine's PSRAM.
  * Not in the slot itself: QEMU writes a loaded file back at every reset, over what was flashed since. */
 #define SIM_STAGE_ADDR 0x60000000u

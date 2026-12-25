@@ -116,6 +116,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 			g << 'fn C.trace_bind_thread(voidptr)'
 			g << 'fn C.xcore_trace_service() // the dtrace handoff (owner posts, we snapshot/ack)'
 		}
+		g << crash_decls()
 		if fb_traced {
 			g << 'fn C.trace_fb(u32, u64, u32)'
 			// the same GLOBAL handler-id tables the owner emits — the walk covers every
@@ -133,6 +134,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 			g << '\tg_st_${thr} ${gsname} // bss; its field defaults are set at thread entry'
 		}
 		g << life_sat_globals(threads)
+		g << crash_name_globals(threads.len)
 		g << ')'
 		g << life_sat_fns(threads)
 		for ti, thr in threads {
@@ -221,10 +223,8 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 			pr := m.part.thread_prio[thr] or { 10 }
 			g << '\tC._tx_thread_create(&g_${thr}_tcb[0], c\'${thr}\', ${thr}_thread_entry, u32(0),'
 			g << '\t\t&g_${thr}_stack[0], u32(g_${thr}_stack.len), u32(${pr}), u32(${pr}), u32(0), u32(1))'
-			if m.trace.on {
-				g << '\tC.trace_bind_thread(&g_${thr}_tcb[0]) // deterministic thread ids, creation order'
-			}
 		}
+		g << thread_name_lines(m, sat_thread_names(threads)) // deterministic thread ids, creation order
 		g << '}'
 		g << ''
 		g << '// boot: the whole image entry — the example\'s main.v is just `gen.boot()`.'

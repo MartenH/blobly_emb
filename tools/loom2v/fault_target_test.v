@@ -175,6 +175,10 @@ fn test_the_target_serves_0x14_0x19_0x85_from_its_table() {
 	c2, o2, _, _ := ft_generate('table_nofault', same, ft_conn + table)
 	assert c2 != 0
 	assert o2.contains('0x14: this build cannot perform it — the node has no fault memory'), o2
+	// and a table that hides the faults a node declares is refused too
+	c3, o3, _, _ := ft_generate('table_unread', same, ft_conn + ft_fault + table.replace('"0x19" = {}\n', ''))
+	assert c3 != 0
+	assert o3.contains('[uds] services leaves out 0x19 — nothing could read the faults'), o3
 }
 
 // a node with no NM states its cycle: the power cycle begins with the comm thread

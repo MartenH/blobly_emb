@@ -30,9 +30,12 @@ CAN_DEFS   = -DBLOB_CAN_FDCAN -DBLOB_FDCAN_KCLK_HZ=80000000 -DBLOB_FDCAN_TQ=16 \
 # driver/io GPIO backend (register-level, io_stm32.c). On-board: LD1 = PB0, B1 = PC13.
 IO_DEFS    = -DBLOB_IO_STM32
 
+# a processor fault is recorded and the chip restarts (docs/lifecycle.md "A crash")
+BOARD_CRASH       = $(BOARD_COMMON)/crash.c $(BOARD_COMMON)/sys_reset.c
 BOARD_BSP_THREADX = $(BOARD_COMMON)/crt0.S $(BOARD_COMMON)/vectors_h75x.S $(BOARD_COMMON)/diag_board.c \
-                    $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/weak_irq.c $(BOARD_DIR)/board.c
-BOARD_BSP_BARE    = $(BOARD_COMMON)/startup.c $(BOARD_DIR)/board.c
+                    $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH) \
+                    $(BOARD_DIR)/board.c
+BOARD_BSP_BARE    = $(BOARD_COMMON)/startup.c $(BOARD_CRASH) $(BOARD_DIR)/board.c
 BOARD_LD_THREADX  = $(BOARD_DIR)/threadx.ld
 BOARD_LD_BARE     = $(BOARD_DIR)/bare.ld
 # the embedded flash driver (the bootloader's FlashOps, the NvM journal) — boot/boot.mk links it
@@ -58,7 +61,7 @@ BOARD_DEFS_SAT = -DSTM32H755xx -DMCU_EXCLUSIVES=$(MCU_EXCLUSIVES) -DCORE_CM4 -DT
 BOARD_BSP_SAT_BARE    = $(BOARD_COMMON)/startup.c
 BOARD_LD_SAT_BARE     = $(BOARD_DIR)/cm4_bare.ld
 BOARD_BSP_SAT_THREADX = $(BOARD_COMMON)/crt0.S $(BOARD_COMMON)/vectors_h75x.S \
-                        $(BOARD_COMMON)/weak_irq.c $(BOARD_COMMON)/tx_initialize_low_level.S
+                        $(BOARD_COMMON)/weak_irq.c $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_CRASH)
 BOARD_LD_SAT_THREADX  = $(BOARD_DIR)/cm4_threadx.ld
 # the two halves of the shared window (boards/common, over xcore.h's map): the owner image
 # links BOARD_XCORE_OWNER, the satellite image BOARD_XCORE_SAT

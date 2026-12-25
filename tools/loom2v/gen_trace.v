@@ -687,21 +687,7 @@ fn trace_fb_hooks(m Model, doc toml.Doc, app_threads []string, multi bool, io_he
 		g << '}'
 		return g
 	}
-	// global handler ids per thread, in manifest order
-	mut hids := map[string][]int{}
-	mut hid := 0
-	for p in ecumodel.toml_arr(doc, 'partition') {
-		pname := (p.as_map()['name'] or { toml.Any('') }).string()
-		for c in m.part.by_part[pname] {
-			cm := c.as_map()
-			fbname := (cm['name'] or { toml.Any('') }).string()
-			thr := m.part.fb_thread[fbname] or { app_threads[0] }
-			for _ in (cm['handler'] or { toml.Any([]toml.Any{}) }).array() {
-				hids[thr] << hid
-				hid++
-			}
-		}
-	}
+	hids := thread_handler_ids(m, doc, app_threads[0])
 	for thr in app_threads {
 		// the local-idx -> global-id map as a match, NOT a const array: V const arrays need the
 		// runtime's _vinit, which a freestanding image never runs — the array would read junk.

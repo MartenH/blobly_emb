@@ -24,6 +24,7 @@ import tools.cfgschema
 import comm.uds
 import comm.fault
 import comm.isotp
+import ecu as ecurt // `ecu` is the configuration here
 
 struct SigInfo {
 mut:
@@ -109,6 +110,7 @@ struct DidCfg {
 	param          string // the [[param]] this DID codes (0x2E) and reads back (0x22); '' = none
 	param_status   bool   // the parameters' status: one byte per [[param]] (comm/param status_*)
 	tx_saturations bool   // the count of sent values com.encode_raw saturated: a u32, big-endian
+	crash          bool   // what the crash record of the run before holds (ecu/crash.v)
 	// `control` (0x2F, gen_ioctl.v): the parameters served (bit p for parameter p, bit 0 —
 	// returnControlToECU — always; 0 = no control), its sessions (uds.in_*, extended by default)
 	// and its 0x27 level (0 = none)
@@ -1208,6 +1210,10 @@ fn parse_dids(doc toml.Doc) []DidCfg {
 			}
 			bytes = [u8(0), 0, 0, 0] // the record's shape; the encoding context writes the count
 		}
+		crash := parse_crash_did(m, id)
+		if crash {
+			bytes = []u8{len: ecurt.crash_did_len} // the record's shape; the comm thread fills it at its start
+		}
 		rd_s, rd_sec := parse_did_access(m, 'read', id)
 		wr_s, wr_sec := parse_did_access(m, 'write', id)
 		mut ctl_p, mut ctl_s, mut ctl_sec := u8(0), u8(0), u8(0)
@@ -1237,6 +1243,7 @@ fn parse_dids(doc toml.Doc) []DidCfg {
 			param:          pname
 			param_status:   pstatus
 			tx_saturations: tx_sat
+			crash:          crash
 			read_sessions:  rd_s
 			write_sessions: wr_s
 			read_security:  rd_sec
@@ -1257,6 +1264,9 @@ fn parse_dids(doc toml.Doc) []DidCfg {
 	}
 	if dids.filter(it.tx_saturations).len > 1 {
 		panic('loom2v: ${dids.filter(it.tx_saturations).len} [[did]]s are the count of saturated sent values — one says it')
+	}
+	if dids.filter(it.crash).len > 1 {
+		panic('loom2v: ${dids.filter(it.crash).len} [[did]]s are the crash record — one says it')
 	}
 	if dids.len > uds.max_dids {
 		panic('loom2v: ${dids.len} [[did]]s — a diagnostic server holds at most ${uds.max_dids} (comm/uds max_dids)')
@@ -1963,6 +1973,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	validate_live_dids(m)
 	validate_io_controls(m)
 	validate_faults(m, doc)
+	validate_crash(m)
 	m.routine_fbs = validate_routines(m, doc)
 	validate_max_message(m) // after the DIDs and faults it measures are known good
 	validate_e2e_timeouts(m)
@@ -2676,6 +2687,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << 'fn C._tx_thread_create(voidptr, &char, fn (u32), u32, voidptr, u32, u32, u32, u32, u32) u32'
 			glue << 'fn C.core_load_tick() // total core load window (trace_hooks.c; weak no-op without the hooks)'
 			glue << trace_c_decls(m)
+			glue << crash_decls()
+			glue << crash_read_decls(m)
 			glue << shell_c_decls(m)
 			glue << xcore_c_decls(m)
 			glue << xdown_owner_decls(m)
@@ -2713,6 +2726,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << stat_shell_fns(m, doc, app_threads, multi)
 			}
 			glue << trace_fb_hooks(m, doc, app_threads, multi, m.io_points.len > 0)
+			glue << crash_handler_fn(m, doc, owner_thread_names(m, part, app_threads, comm_thread_on))
 			if comm_thread_on {
 				// Board glue (boards/common/comm_glue.c and the board's CAN glue, BOARD_CAN_GLUE): the
 				// CAN Rx ISR posts a semaphore that comm_rx_wait blocks on, so the comm thread wakes
@@ -2876,6 +2890,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				}
 			}
 			glue << life_owner_globals(m, life_owner_threads(part, app_threads))
+			glue << crash_name_globals(owner_thread_names(m, part, app_threads, comm_thread_on).len)
+			glue << crash_report_globals(m)
 			glue << ')'
 			glue << swd
 			glue << nvm_globals(m)
@@ -3304,6 +3320,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << shell_module_init(m)
 				glue << diag_target_init(m)
 				glue << fault_target_init(m)
+				glue << crash_target_init(m)
 				glue << comm_state_init(m)
 				glue << doip_target_init(m)
 				glue << doip_route_init(m)
@@ -3482,27 +3499,11 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << emit_eth_target_create(m, comm_prio)
 				glue << doip_target_create(m)
 				glue << display_target_create(m)
-				if m.trace.on {
-					// Deterministic trace thread ids (manifest order): comm = 1, then the app
-					// threads by priority, then the io thread; the ONLY first-sight id left is
-					// the ThreadX timer thread — always last, exactly as the manifest's
-					// tx_system_timer row says.
-					glue << '\tC.trace_bind_thread(&g_comm_tcb[0])'
-					if multi {
-						for thr in app_threads {
-							glue << '\tC.trace_bind_thread(&g_${thr}_tcb[0])'
-						}
-					} else {
-						glue << '\tC.trace_bind_thread(&g_${part}_tcb[0])'
-					}
-					if m.io_points.len > 0 {
-						glue << '\tC.trace_bind_thread(&g_io_tcb[0])'
-					}
-					if eth_thread_on(m) {
-						glue << '\tC.trace_bind_thread(&g_eth_tcb[0])'
-					}
-					glue << doip_target_trace_binds(m)
-				}
+				// Deterministic thread ids (manifest order): comm = 1, then the app threads by
+				// priority, then the io thread; the ONLY first-sight id left to the recorder is
+				// the ThreadX timer thread — always last, exactly as the manifest's
+				// tx_system_timer row says.
+				glue << thread_name_lines(m, owner_thread_names(m, part, app_threads, true))
 				glue << '}'
 			} else {
 				// No comm thread: the io thread (when present) runs just above the FB
@@ -3562,24 +3563,10 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				// completion ahead of a due io cadence (codex #169 r2)
 				glue << emit_eth_target_create(m, min_prio - 2)
 				glue << display_target_create(m)
-				if m.trace.on {
-					// Deterministic ids in MANIFEST order (app threads, then io) — without
-					// explicit binds the io thread, running at min FB - 1, is first-sighted
-					// as id 1 and every lane label swaps (codex on emb#150).
-					if multi {
-						for thr in app_threads {
-							glue << '\tC.trace_bind_thread(&g_${thr}_tcb[0])'
-						}
-					} else {
-						glue << '\tC.trace_bind_thread(&g_${part}_tcb[0])'
-					}
-					if m.io_points.len > 0 {
-						glue << '\tC.trace_bind_thread(&g_io_tcb[0])'
-					}
-					if eth_thread_on(m) {
-						glue << '\tC.trace_bind_thread(&g_eth_tcb[0])'
-					}
-				}
+				// Deterministic ids in MANIFEST order (app threads, then io) — without
+				// explicit binds the io thread, running at min FB - 1, is first-sighted
+				// as id 1 and every lane label swaps (codex on emb#150).
+				glue << thread_name_lines(m, owner_thread_names(m, part, app_threads, false))
 				glue << '}'
 			}
 			glue << ''
@@ -4332,8 +4319,8 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 	if m.sig_names.len > 0 || m.params.len > 0 {
 		ports << 'import sig'
 	}
-	if m.faults.any(it.signal == '') {
-		ports << 'import comm.fault' // the fault port's TestResult (signal-status faults have no port)
+	if m.faults.any(it.fb != '') {
+		ports << 'import comm.fault' // the fault port's TestResult (a fault no FB tests has no port)
 	}
 	ports << bulk_ports_import(m)
 
@@ -4386,8 +4373,8 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 		glue << 'import nvm' // the persistence journal (docs/nvm.md)
 		glue << 'import boot as bootfl' // FlashOps — aliased: gen has its own boot()
 	}
-	if life_on(m) {
-		glue << 'import ecu' // the ECU manager (gen_life.v)
+	if life_on(m) || crash_told(m) {
+		glue << 'import ecu' // the ECU manager (gen_life.v), the crash record (gen_crash.v)
 	}
 	// ...and a MODULE-HOST bridge, which is can.Channel/can.Frame with none of the above: a
 	// multi-partition host with [trace] on a CAN bus and telemetry off has no external signals,
@@ -5737,7 +5724,8 @@ struct FaultCfg {
 	priority   int   // displacement: 1 = the most important .. 255
 	snapshot_ids []int // the snapshot's two journal blocks A, B pinned (empty = derived from the DTC and schema)
 	// a SIGNAL-STATUS fault (R4c): no FB tests it — the diagnostic bridge is the detector, from the
-	// named received signal's status: on = "timeout" | "integrity" | "lost"
+	// named received signal's status: on = "timeout" | "integrity" | "lost"; and on = "crash", with
+	// no signal: the run before ended in a crash (gen_crash.v)
 	signal string
 	on     string
 }
@@ -5777,12 +5765,14 @@ fn parse_faults(doc toml.Doc) []FaultCfg {
 		on := (m['on'] or { toml.Any('') }).string()
 		from := (m['from'] or { toml.Any('') }).string()
 		mut parts := ['', '']
-		if signal != '' || on != '' {
+		if on == fault_on_crash {
+			check_crash_fault(m, name)
+		} else if signal != '' || on != '' {
 			// a signal-status fault: the bridge tests it, so there is no handler and no enable
 			if from != '' || 'enable' in m {
 				panic('loom2v: [[fault]] "${name}": a signal-status fault (signal / on) is tested by the bridge — it takes no `from` or `enable`')
 			}
-			ons := schema_key('fault', 'on').choices
+			ons := schema_key('fault', 'on').choices.filter(it != fault_on_crash)
 			if signal == '' || on !in ons {
 				on_list := ons.map('"' + it + '"').join(' | ')
 				panic('loom2v: [[fault]] "${name}": a signal-status fault needs signal = "<received signal>" and on = ${on_list}')
@@ -5890,7 +5880,7 @@ fn parse_fault_entries(doc toml.Doc) int {
 // (fault_local_fbs, the ones fault_cell numbers; cfg2v allocates the host's), cross-core channels for
 // an FB on a satellite (gen_xfault.v).
 fn fault_fbs(m Model) []string {
-	return ecumodel.fault_fbs(m.faults.filter(it.signal == '').map('${it.fb}.${it.handler}'))
+	return ecumodel.fault_fbs(m.faults.filter(it.fb != '').map('${it.fb}.${it.handler}'))
 }
 
 // fault_sources: the received signals signal-status faults watch, in first-declaration order.
@@ -5948,6 +5938,9 @@ fn validate_faults(m Model, doc toml.Doc) {
 		dtcs[f.dtc] = f.name
 		if f.signal != '' {
 			validate_signal_fault(m, f)
+			continue
+		}
+		if f.on == fault_on_crash {
 			continue
 		}
 		per_fb[f.fb]++
@@ -6132,6 +6125,9 @@ fn fault_target_globals(m Model) []string {
 		return []string{}
 	}
 	mut g := ['\tg_fmem fault.Memory // the node\'s fault memory: the comm thread is its one writer (D2)']
+	if crash_fault(m) >= 0 {
+		g << '\tg_crash_test fault.StartTest // the crash fault: tested once a start'
+	}
 	if m.nm.on && m.fault_cycle == '' {
 		g << '\tg_fcycle_on bool // NM awake as last seen: the operation cycle (D3)'
 	}
@@ -6181,13 +6177,15 @@ fn fault_target_persist(m Model) []string {
 	}
 	// never an erase here: on a node without NM the journal erases only at boot, before the kernel
 	// (nvm_boot_lines), and one with NM only in its sleep edges' choreography
-	return ['\t\tg_fmem.persist(t1, false) // what changed: unwritten snapshots, the status image, tombstones']
+	mut g := ['\t\tg_fmem.persist(t1, false) // what changed: unwritten snapshots, the status image, tombstones']
+	g << crash_taken_lines(m)
+	return g
 }
 
 // fault_target_consume: every fault-owning FB's reports read and consumed, and the clear
 // generations sent back — the pass top's, and again just before NM ends the cycle.
 fn fault_target_consume(m Model, ind string) []string {
-	mut g := []string{}
+	mut g := crash_step_lines(m, ind)
 	for fb in fault_fbs(m) {
 		f := snake(fb)
 		if fault_on_sat(m, fb) {

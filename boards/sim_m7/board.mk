@@ -24,10 +24,13 @@ BOARD_DEFS = -DMPS2_AN500 -DMCU_EXCLUSIVES=$(MCU_EXCLUSIVES) -DTRACE_CPU_MHZ=25 
 CAN_DEFS   = -DBLOB_CAN_SIM
 IO_DEFS    = -DBLOB_IO_SIM
 
+# a processor fault is recorded and the chip restarts (docs/lifecycle.md "A crash")
+BOARD_CRASH       = $(BOARD_COMMON)/crash.c $(BOARD_COMMON)/sys_reset.c
 BOARD_DIAG        = $(BOARD_DIR)/diag_board.c
 BOARD_BSP_THREADX = $(BOARD_COMMON)/crt0.S $(BOARD_DIR)/vectors_sim.S $(BOARD_DIAG) \
-                    $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/weak_irq.c $(BOARD_DIR)/board.c
-BOARD_BSP_BARE    = $(BOARD_COMMON)/startup.c $(BOARD_DIR)/board.c
+                    $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH) \
+                    $(BOARD_DIR)/board.c
+BOARD_BSP_BARE    = $(BOARD_COMMON)/startup.c $(BOARD_CRASH) $(BOARD_DIR)/board.c
 BOARD_LD_THREADX  = $(BOARD_DIR)/threadx.ld
 BOARD_LD_BARE     = $(BOARD_DIR)/bare.ld
 BOARD_FLASH       = $(BOARD_DIR)/flash_sim.c

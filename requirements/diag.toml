@@ -878,3 +878,21 @@ status = "agreed"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-DIAG-001"
+
+[[req]]
+id = "REQ-DIAG-128"
+title = "A data identifier tells the last crash"
+text = "A [[did]] with crash = true shall answer 28 bytes that say where the run before this start crashed: the core, which cores crashed, the thread and the handler by their numbers in the trace manifest, the crashes in a row, the exception, the instruction and return addresses, the address it tried to use and the processor's fault status; and 28 zero bytes when that run did not end in a crash. When both cores of a node crashed, it shall tell the crash of the core that runs the diagnostic server."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-DIAG-001"
+
+[[req]]
+id = "REQ-DIAG-129"
+title = "A crash is one failed test a start"
+text = "A [[fault]] with on = \"crash\" shall be tested once a start: failed when the run before it ended in a crash, on any core of the node, else passed. The result shall be given in the first pass in which the fault memory counts one — an operation cycle open and DTC setting on — and not again until the next start, a 0x14 included; the crash records shall be dropped only once the fault memory took the result and its journal refused nothing of it, so a start that is itself cut short, or meets a full journal, reports it at the next."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-DIAG-001"

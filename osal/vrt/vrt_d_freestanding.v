@@ -17,11 +17,13 @@ fn bare_print(_ &u8, _ u64) {
 fn bare_eprint(_ &u8, _ u64) {
 }
 
-// bare_panic stops the image where it is, as a fault does on these boards (Default_Handler,
-// __tx_BadHandler): a debugger finds it here, and an enabled watchdog resets it
+fn C.vrt_trap()
+
+// bare_panic ends the image as a processor fault does: recorded, and the ECU restarts
+// (boards/common/crash.c), its record's instruction address in here. The message is lost
 @[export: 'bare_panic']
 fn bare_panic(_ string) {
-	for {}
+	C.vrt_trap()
 }
 
 @[export: 'bare_backtrace']

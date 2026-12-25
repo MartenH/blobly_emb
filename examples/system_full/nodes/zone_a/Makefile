@@ -108,7 +108,8 @@ flash: $(BUILD)/$(NAME).bin
 endif
 
 # this node on the PC (docs/simulated-board.md): its image for the simulated board, in QEMU, checked
-# by sim_test.py. The generated threads must be the board's own, so their C is compared first.
+# by sim_test.py, then made to crash by sim_crash_test.py. The generated threads must be the board's
+# own, so their C is compared first.
 SIM = build/sim
 sim:
 	$(MAKE) all image
@@ -116,6 +117,7 @@ sim:
 	cmp $(BUILD)/app.c $(SIM)/app.c
 	cmp $(BUILD)/boot/boot.c $(SIM)/boot/boot.c
 	./sim_test.py
+	./sim_crash_test.py
 
 clean:
 	rm -rf $(BUILD) gen ports sig bin

@@ -12,7 +12,7 @@
  *
  * Why a separate object and NOT a weak alias inside the table: a same-object `.weak`/`.set`
  * alias captures the vector .word's relocation, the real handler goes unreferenced, and
- * --gc-sections deletes it — every edge-bus frame then spins the core in __tx_BadHandler
+ * --gc-sections deletes it — every edge-bus frame then ends in __tx_BadHandler
  * (cost a bench day on FDCAN1, then FDCAN2). A weak *function* in its own object is overridden
  * cleanly by the strong definition (verified by objdump of the vector table). */
 

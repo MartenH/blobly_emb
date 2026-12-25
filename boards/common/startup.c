@@ -12,9 +12,10 @@ extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
 #endif
 extern void BOARD_ENTRY(void);
 
-void Default_Handler(void) {
-	for (;;) {
-	}
+/* A processor fault, or an interrupt nobody handles: recorded, and the ECU restarts (crash.c). A jump
+ * that touches no stack, so crash_entry finds what the processor pushed. */
+__attribute__((naked)) void Default_Handler(void) {
+	__asm__ volatile("b crash_entry");
 }
 
 void Reset_Handler(void) {

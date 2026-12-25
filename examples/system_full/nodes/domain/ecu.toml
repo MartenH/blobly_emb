@@ -187,6 +187,11 @@ control = { parameters = ["reset_to_default", "freeze_current_state", "short_ter
 id     = 0xF1A1
 signal = "LedLevel"
 
+# where the run before this one crashed, 28 bytes, all zero when it did not (docs/lifecycle.md)
+[[did]]
+id    = 0x0121
+crash = true
+
 # a RAM cell: write it, read it back
 [[did]]
 id       = 0x0100
@@ -222,12 +227,12 @@ control = { parameters = ["reset_to_default", "freeze_current_state", "short_ter
 
 # Persistence storage ([nvm], docs/nvm.md): the journal engine over a sector pair the node's comm
 # glue maps (nvm_map_* -> boards flash driver). Two persisted signals: DriveMode (the CM7's) and
-# DynKept (the CM4's), and the fault memory (DynCmdRejected's status and snapshot). Both signals are
-# "now", and each put — and each fault-memory write — that can land in bus sleep reruns the flush
-# for all of them, so the floor is 60 s: at 30 s the three proved 7.9 years of wear, short of
-# min_years.
+# DynKept (the CM4's), and the fault memory (the status and snapshots of DynCmdRejected and
+# Crashed). Both signals are "now", and each put — and each fault-memory write — that can land in
+# bus sleep reruns the flush for all of them, so the floor is 2 minutes: at 60 s they proved 8.8
+# years of wear, short of min_years.
 [nvm]
-min_write_ms   = 60000
+min_write_ms   = 120000
 sector_records = 4096
 endurance      = 10000
 min_years      = 10
@@ -299,6 +304,16 @@ from     = "DynamicsModel.on_5ms"
 debounce = { kind = "counter", fail = 3, pass = 3 }
 confirm  = 1
 freeze   = [0xF1A2]
+
+# A crash on either core (docs/lifecycle.md "A crash"): a processor fault, or a V panic, writes a
+# record and resets the chip, both cores. The start after it fails this fault once and keeps the
+# record in the snapshot, until a tester clears it.
+[[fault]]
+name     = "Crashed"
+dtc      = 0x060600                    # P0606-00: the control module's processor
+on       = "crash"
+priority = 1
+freeze   = [0x0121]
 
 # --- Load FBs: 20 on the CM7's fast thread (MainLoadA..T) and 10 on the CM4's model thread
 # (SatLoadA..J), each a 10 ms handler burning a bounded LCG window (app/load_main.v,
