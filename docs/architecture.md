@@ -114,12 +114,14 @@ cache-line-rounded to the signal's own size (not the worst-case bound); on host 
 `IOC_MAX` slab per channel. Three variants, picked per signal by `transport =`, trade memory for
 tear-freedom:
 - `transport = "seqlock"` → one buffer, sequence-stamped → `osal.ioc_write` / `osal.ioc_read`
-  (the lightest; a reader that catches a write in flight simply retries).
-- `transport = "double"` (**the default**) → two buffers → `osal.ioc_publish2` /
+  (the lightest; a reader that catches a write in flight simply retries). Its readers write
+  nothing, so there may be several: a signal that states no transport and is read on more than one
+  host thread takes it.
+- `transport = "double"` → two buffers → `osal.ioc_publish2` /
   `osal.ioc_acquire2`. Tear-free **as long as the reader keeps up** — if a reader is preempted long
   enough for the writer to lap it twice, the writer reclaims the held buffer; `triple` is what
   removes that last window.
-- `transport = "triple"` → three buffers, wait-free → `osal.ioc_publish` / `osal.ioc_acquire`
+- `transport = "triple"` (**the default**, and what a target uses) → three buffers, wait-free → `osal.ioc_publish` / `osal.ioc_acquire`
   (plus `osal.ioc_acquire_fresh`, which returns true only on a *new* publication — the
   route-staleness gate — **not** the io-output init gate (io "out" above), which is
   `ioc_get_ever` on target / an ordinary acquire on host).
@@ -127,11 +129,12 @@ tear-freedom:
 > **Target caveat:** `transport =` selects the buffer count on **host** today. The ThreadX emitter
 > wires *every* cross-thread cell to the fixed wait-free **triple** buffer (`C.ioc_pub/get`,
 > `boards/common/comm_glue.c`) regardless of the setting — so on target don't budget 1×/2× storage
-> or count on seqlock retry semantics; you get triple's footprint and behavior everywhere.
+> or count on seqlock retry semantics; you get triple's footprint and behavior everywhere,
+> and `ecucheck` warns about a `transport =` stated on a `[target]` node.
 
 **Why cross-core is different.** The triple buffer is **not** cross-core safe on the H7
 fabric — its index exchange uses LDREX/STREX, which don't arbitrate across cores (162/200k torn
-reads measured). So a signal whose two endpoints sit on **different cores** rides **xioc** instead:
+reads measured), or on the S32K358 masks interrupts, which stops only its own core. So a signal whose two endpoints sit on **different cores** rides **xioc** instead:
 plain sequence-stamped stores; on a torn/not-yet-fresh stamp the reader **keeps its last-good
 value** (it does not spin). xioc slots live in the shared, uncached **xcore** region, not a per-core
 arena — that region, and everything else two cores share (bulk, trace, the boot handshakes), is the

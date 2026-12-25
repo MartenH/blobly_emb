@@ -137,8 +137,7 @@ to   = "sense" # local (same core)
 name = "Overspeed"
 fields = { active = "bool" }
 from = "sense"
-to   = "ctrl"
-transport = "double" # across cores
+to   = "ctrl" # across cores
 
 [[fb]]
 name      = "OverspeedDetector"
@@ -157,7 +156,7 @@ writes the port structs:
 ```v
 pub struct OverspeedDetectorOut {
 pub mut:
-	// signal "Overspeed" — ch, transport double, sense -> ctrl
+	// signal "Overspeed" — ch, transport triple, sense -> ctrl
 	overspeed sig.Overspeed
 }
 ```

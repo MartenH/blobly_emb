@@ -25,7 +25,7 @@ mut:
 fn handler_sense_speed_filter_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_sense_state(ctx) }
 	mut inp := ports.SpeedFilterIn{}
-	osal.ioc_acquire2(vehicle_speed_ch, &inp.vehicle_speed, u8(sizeof(inp.vehicle_speed)))
+	osal.ioc_read(vehicle_speed_ch, &inp.vehicle_speed, u8(sizeof(inp.vehicle_speed)))
 	mut outp := ports.SpeedFilterOut{}
 	st.speed_filter.on_10ms(inp, mut outp)
 	st.cell_filtered_speed = outp.filtered_speed // local
@@ -37,7 +37,7 @@ fn handler_sense_overspeed_detector_on_10ms(ctx voidptr) {
 	inp.filtered_speed = st.cell_filtered_speed // local
 	mut outp := ports.OverspeedDetectorOut{}
 	st.overspeed_detector.on_10ms(inp, mut outp)
-	osal.ioc_publish2(overspeed_ch, &outp.overspeed, u8(sizeof(outp.overspeed)))
+	osal.ioc_publish(overspeed_ch, &outp.overspeed, u8(sizeof(outp.overspeed)))
 }
 
 __global (
@@ -77,8 +77,8 @@ mut:
 fn handler_ctrl_engine_monitor_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_ctrl_state(ctx) }
 	mut inp := ports.EngineMonitorIn{}
-	osal.ioc_acquire2(engine_speed_ch, &inp.engine_speed, u8(sizeof(inp.engine_speed)))
-	osal.ioc_acquire2(ignition_on_ch, &inp.ignition_on, u8(sizeof(inp.ignition_on)))
+	osal.ioc_acquire(engine_speed_ch, &inp.engine_speed, u8(sizeof(inp.engine_speed)))
+	osal.ioc_acquire(ignition_on_ch, &inp.ignition_on, u8(sizeof(inp.ignition_on)))
 	mut outp := ports.EngineMonitorOut{}
 	st.engine_monitor.on_10ms(inp, mut outp)
 	st.cell_high_rev = outp.high_rev // local
@@ -96,22 +96,22 @@ fn handler_ctrl_engine_monitor_on_10ms(ctx voidptr) {
 fn handler_ctrl_brake_monitor_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_ctrl_state(ctx) }
 	mut inp := ports.BrakeMonitorIn{}
-	osal.ioc_acquire2(brake_pressure_ch, &inp.brake_pressure, u8(sizeof(inp.brake_pressure)))
+	osal.ioc_acquire(brake_pressure_ch, &inp.brake_pressure, u8(sizeof(inp.brake_pressure)))
 	mut outp := ports.BrakeMonitorOut{}
 	st.brake_monitor.on_10ms(inp, mut outp)
-	osal.ioc_publish2(brake_rx_status_ch, &outp.brake_rx_status, u8(sizeof(outp.brake_rx_status)))
-	osal.ioc_publish2(brake_lost_ch, &outp.brake_lost, u8(sizeof(outp.brake_lost)))
+	osal.ioc_publish(brake_rx_status_ch, &outp.brake_rx_status, u8(sizeof(outp.brake_rx_status)))
+	osal.ioc_publish(brake_lost_ch, &outp.brake_lost, u8(sizeof(outp.brake_lost)))
 }
 
 fn handler_ctrl_lamp_controller_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_ctrl_state(ctx) }
 	mut inp := ports.LampControllerIn{}
-	osal.ioc_acquire2(overspeed_ch, &inp.overspeed, u8(sizeof(inp.overspeed)))
+	osal.ioc_acquire(overspeed_ch, &inp.overspeed, u8(sizeof(inp.overspeed)))
 	inp.high_rev = st.cell_high_rev // local
 	mut outp := ports.LampControllerOut{}
 	st.lamp_controller.on_10ms(inp, mut outp)
-	osal.ioc_publish2(warn_lamp_ch, &outp.warn_lamp, u8(sizeof(outp.warn_lamp)))
-	osal.ioc_publish2(secure_status_ch, &outp.secure_status, u8(sizeof(outp.secure_status)))
+	osal.ioc_publish(warn_lamp_ch, &outp.warn_lamp, u8(sizeof(outp.warn_lamp)))
+	osal.ioc_publish(secure_status_ch, &outp.secure_status, u8(sizeof(outp.secure_status)))
 }
 
 fn handler_ctrl_self_checker_on_50ms(ctx voidptr) {
@@ -199,13 +199,13 @@ mut:
 
 fn diag_refresh_diag(mut srv uds.Server) {
 	mut v_1 := sig.VehicleSpeed{} // VehicleSpeed
-	if osal.ioc_acquire2(vehicle_speed_ch, &v_1, u8(sizeof(v_1))) {
+	if osal.ioc_read(vehicle_speed_ch, &v_1, u8(sizeof(v_1))) {
 		srv.dids[1].data[0] = u8(v_1.kph >> 8)
 		srv.dids[1].data[1] = u8(v_1.kph)
 		srv.dids[1].len = 2
 	}
 	mut v_6 := sig.WarnLamp{} // WarnLamp
-	v_6_have := osal.ioc_acquire2(warn_lamp_ch, &v_6, u8(sizeof(v_6)))
+	v_6_have := osal.ioc_acquire(warn_lamp_ch, &v_6, u8(sizeof(v_6)))
 	srv.io_note(0, if v_6.on { i64(1) } else { i64(0) }, v_6_have)
 	v_6_pub := srv.io_published(0)
 	srv.dids[6].data[0] = if v_6_pub != 0 { u8(1) } else { u8(0) }
@@ -268,13 +268,13 @@ fn io_can0_10ms(ctx voidptr) {
 					vehicle_speed.kph = u16(powertrain_vehicle_speed_phys(rx.data))
 				}
 				vehicle_speed.status = rx_status_of(p_powertrain)
-				osal.ioc_publish2(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
+				osal.ioc_write(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
 				mut engine_speed := sig.EngineSpeed{}
 				if p_powertrain == .ok {
 					engine_speed.rpm = u16(powertrain_engine_speed_phys(rx.data))
 				}
 				engine_speed.status = rx_status_of(p_powertrain)
-				osal.ioc_publish2(engine_speed_ch, &engine_speed, u8(sizeof(engine_speed)))
+				osal.ioc_publish(engine_speed_ch, &engine_speed, u8(sizeof(engine_speed)))
 			}
 		}
 		if rx.id == ignition_id && rx.len == ignition_dlc && rx.ext == false {
@@ -284,7 +284,7 @@ fn io_can0_10ms(ctx voidptr) {
 				if p_ignition == .ok {
 					ignition_on.on = ignition_ignition_on_phys(rx.data) != 0.0
 				}
-				osal.ioc_publish2(ignition_on_ch, &ignition_on, u8(sizeof(ignition_on)))
+				osal.ioc_publish(ignition_on_ch, &ignition_on, u8(sizeof(ignition_on)))
 				if ignition_on.on && !st.fcycle_on {
 					st.fmem.cycle_start()
 					st.fcycle_on = true
@@ -305,7 +305,7 @@ fn io_can0_10ms(ctx voidptr) {
 				}
 				brake_pressure.status = rx_status_of(p_brake_status)
 				brake_pressure.lost = u16(st.rxm_brake_status.lost())
-				osal.ioc_publish2(brake_pressure_ch, &brake_pressure, u8(sizeof(brake_pressure)))
+				osal.ioc_publish(brake_pressure_ch, &brake_pressure, u8(sizeof(brake_pressure)))
 				if st.rxg.receiving() { // asleep: published, not judged
 					st.fsrc_brake_pressure = brake_pressure.status
 					st.sdeb_2.apply(st.fmem.control_gen(2), st.fmem.control_held(2))
@@ -353,14 +353,14 @@ fn io_can0_10ms(ctx voidptr) {
 	if st.rxg.live() && st.rxm_powertrain.expire(now) {
 		mut vehicle_speed := sig.VehicleSpeed{}
 		vehicle_speed.status = .timeout
-		osal.ioc_publish2(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
+		osal.ioc_write(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
 		mut engine_speed := sig.EngineSpeed{}
 		engine_speed.status = .timeout
-		osal.ioc_publish2(engine_speed_ch, &engine_speed, u8(sizeof(engine_speed)))
+		osal.ioc_publish(engine_speed_ch, &engine_speed, u8(sizeof(engine_speed)))
 	}
 	if st.rxg.live() && st.rxm_ignition.expire(now) {
 		mut ignition_on := sig.IgnitionOn{}
-		osal.ioc_publish2(ignition_on_ch, &ignition_on, u8(sizeof(ignition_on)))
+		osal.ioc_publish(ignition_on_ch, &ignition_on, u8(sizeof(ignition_on)))
 		if ignition_on.on && !st.fcycle_on {
 			st.fmem.cycle_start()
 			st.fcycle_on = true
@@ -374,7 +374,7 @@ fn io_can0_10ms(ctx voidptr) {
 		mut brake_pressure := sig.BrakePressure{}
 		brake_pressure.status = .timeout
 		brake_pressure.lost = u16(st.rxm_brake_status.lost())
-		osal.ioc_publish2(brake_pressure_ch, &brake_pressure, u8(sizeof(brake_pressure)))
+		osal.ioc_publish(brake_pressure_ch, &brake_pressure, u8(sizeof(brake_pressure)))
 		if st.rxg.receiving() { // asleep: published, not judged
 			st.fsrc_brake_pressure = brake_pressure.status
 			st.sdeb_2.apply(st.fmem.control_gen(2), st.fmem.control_held(2))
@@ -404,7 +404,7 @@ fn io_can0_10ms(ctx voidptr) {
 	mut tx_lamp_frame_any := false
 	mut tx_lamp_frame_sat := u32(0) // values com.encode_raw saturated
 	mut warn_lamp := sig.WarnLamp{}
-	if osal.ioc_acquire2(warn_lamp_ch, &warn_lamp, u8(sizeof(warn_lamp))) || st.conn_diag.server.io_on(0) { // 0x2F
+	if osal.ioc_acquire(warn_lamp_ch, &warn_lamp, u8(sizeof(warn_lamp))) || st.conn_diag.server.io_on(0) { // 0x2F
 		if st.conn_diag.server.io_on(0) {
 			warn_lamp.on = st.conn_diag.server.io_published(0) != 0
 		}
@@ -435,14 +435,14 @@ fn io_can0_10ms(ctx voidptr) {
 	mut tx_brake_report_any := false
 	mut tx_brake_report_sat := u32(0) // values com.encode_raw saturated
 	mut brake_rx_status := sig.BrakeRxStatus{}
-	if osal.ioc_acquire2(brake_rx_status_ch, &brake_rx_status, u8(sizeof(brake_rx_status))) {
+	if osal.ioc_acquire(brake_rx_status_ch, &brake_rx_status, u8(sizeof(brake_rx_status))) {
 		if brake_report_brake_rx_status_set(mut tx_brake_report.data, f64(brake_rx_status.code)) {
 			tx_brake_report_sat++
 		}
 		tx_brake_report_any = true
 	}
 	mut brake_lost := sig.BrakeLost{}
-	if osal.ioc_acquire2(brake_lost_ch, &brake_lost, u8(sizeof(brake_lost))) {
+	if osal.ioc_acquire(brake_lost_ch, &brake_lost, u8(sizeof(brake_lost))) {
 		if brake_report_brake_lost_set(mut tx_brake_report.data, f64(brake_lost.count)) {
 			tx_brake_report_sat++
 		}
@@ -470,7 +470,7 @@ fn io_can0_10ms(ctx voidptr) {
 	mut tx_secure_frame_any := false
 	mut tx_secure_frame_sat := u32(0) // values com.encode_raw saturated
 	mut secure_status := sig.SecureStatus{}
-	if osal.ioc_acquire2(secure_status_ch, &secure_status, u8(sizeof(secure_status))) {
+	if osal.ioc_acquire(secure_status_ch, &secure_status, u8(sizeof(secure_status))) {
 		if secure_frame_secure_status_set(mut tx_secure_frame.data, f64(secure_status.level)) {
 			tx_secure_frame_sat++
 		}

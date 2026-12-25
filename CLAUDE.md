@@ -293,8 +293,10 @@ since branch protection requires that name): apt's `gcc-arm-none-eabi` plus `mak
 sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 22 images in
 a few minutes (17 STM32H7, 5 S32K358) — 18 applications and the bootloaders of the four `[boot]`
 nodes (the loop visits 20 directories: `system_full/` and `system_io/` build their nodes). Every
-image also goes through `scripts/check_exclusives.sh` (no LDREX/STREX/CLREX: the S32K358 does not
-support them, and `boards/common/ioc.h`'s exchange is one copy for every board), and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
+image also goes through `scripts/check_exclusives.sh --board <its BOARD>`: a board's `board.mk` states
+`MCU_EXCLUSIVES` (`boards/common/mcu_features.h`), 1 on the STM32H7s, whose `ioc_swap` and
+`blob_cas_u32` use LDREX/STREX, 0 on the S32K358, which masks interrupts instead and whose images may
+hold no LDREX/STREX/CLREX (nor may an example that names no board, h755_canfd); and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
 Two passes, generate-then-build: a
 satellite image like `h755_m4_app` has no `gen` target because its OWNER's generation writes the
 `xcore_gen.h` it includes, so a from-clean build in directory order reaches it first and fails. Each one ends in

@@ -228,7 +228,7 @@ fn test_the_host_bridge_substitutes_before_its_encode() {
 	r := io_host('host', io_same, '', io_same)
 	assert r.code == 0, r.output
 	g := r.glue
-	io_in_order(g, ['if osal.ioc_acquire2(warn_lamp_ch, &warn_lamp, u8(sizeof(warn_lamp))) || st.conn_diag.server.io_on(0) { // 0x2F',
+	io_in_order(g, ['if osal.ioc_acquire(warn_lamp_ch, &warn_lamp, u8(sizeof(warn_lamp))) || st.conn_diag.server.io_on(0) { // 0x2F',
 		'if st.conn_diag.server.io_on(0) {', 'warn_lamp.on = st.conn_diag.server.io_published(0) != 0',
 		'lamp_frame_warn_lamp_set(mut tx_lamp_frame.data, if warn_lamp.on {', 'tx_lamp_frame_any = true'])
 	assert g.contains('srv.io_note(0, if v_6.on { i64(1) } else { i64(0) }, v_6_have)')
@@ -501,7 +501,7 @@ fn io_overspeed_signed() string {
 fn test_a_signed_control_on_the_host_bridge_builds() {
 	g := io_overspeed_signed()
 	for want in ['v_8_pub := srv.io_published(1)', 'srv.dids[8].data[0] = u8(v_8_pub >> 8)',
-		'if osal.ioc_acquire2(vehicle_speed_ch, &v_9, u8(sizeof(v_9))) {'] {
+		'if osal.ioc_read(vehicle_speed_ch, &v_9, u8(sizeof(v_9))) {'] {
 		assert g.contains(want), 'missing: ${want}'
 	}
 	for want in ['st.conn_diag.server.ios[1] = uds.IoControl{', 'signed:   true', 'lo:       i64(-100)',

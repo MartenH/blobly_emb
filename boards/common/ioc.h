@@ -9,12 +9,11 @@
  * Three buffers + one atomically-exchanged index byte (2 index bits + a fresh flag) hand
  * ownership over without a lock. The writer and reader are two ThreadX threads on ONE
  * core (a context switch can land mid-operation, so the exchange must be atomic): ioc_swap
- * below, which on a Cortex-M masks interrupts around a byte load and store and uses no
- * load/store-exclusive instruction (the S32K358 does not support them, docs/s32k358.md, and
- * scripts/check_exclusives.sh refuses an image that holds one).
- * CROSS-CORE this exchange is NOT sound: masking interrupts on one core does not stop the
- * other, and the LDREX/STREX exchange it replaced did not arbitrate between the H755's cores
- * either (162/200k torn reads measured 2026-07-12) — cross-core signals use
+ * below, by what the MCU has (mcu_features.h): LDREXB/STREXB on a part that supports them, a
+ * byte load and store with interrupts masked on one that does not (the S32K358).
+ * CROSS-CORE neither form is sound: LDREX/STREX did not arbitrate between the H755's cores
+ * (162/200k torn reads measured 2026-07-12), and masking interrupts on one core does not
+ * stop the other — cross-core signals use
  * boards/common/xioc.h (plain-store seq-stamped slots) instead.
  *
  * Arenas are SIZE-PROPORTIONAL: each channel carries 3 x the SIGNAL's byte size (caller-
@@ -28,6 +27,8 @@
 #define BLOBLY_IOC_H
 
 #include <stdint.h>
+
+#include "mcu_features.h"
 
 /* The IOC payload ceiling. The validator rejects wider signals at build time; this
  * bound exists so glue arenas have a named limit, not so channels allocate it. */
@@ -60,14 +61,24 @@ typedef struct __attribute__((aligned(32))) {
 } ioc_t;
 
 /* ioc_swap: *p takes `v` and what it held is returned, as one step against every thread and
- * handler of this core. On ARMv7E-M (Cortex-M4/M7) the load and the store run with interrupts
- * masked (PRIMASK saved and restored, so it nests inside a masked region), between DMBs, in
- * privileged code (CPSID does nothing unprivileged; every ThreadX thread here is privileged). It
- * never repeats and never waits, so the wait-free promise above holds. Elsewhere — the host —
- * it is the compiler's atomic exchange, which tools/xioc's ioc_test runs between two threads. */
+ * handler of this core.
+ *
+ * Where the MCU has exclusives, and on the host, it is the compiler's atomic exchange. On a
+ * Cortex-M that is LDREXB/STREXB between DMBs: no interrupt is held off and it needs no privilege.
+ * It repeats only when an exception lands between the two (taking one clears the core's monitor),
+ * so a repeat is paid for by an interrupt that was going to run anyway, never by the other side
+ * holding something: neither side waits on the other.
+ *
+ * Where it has none (MCU_RMW_MASKED), the load and the store run with interrupts masked (PRIMASK
+ * saved and restored, so it nests inside a masked region), between DMBs, in privileged code (CPSID
+ * does nothing unprivileged; every ThreadX thread here is privileged). That never repeats, and
+ * delays an interrupt by those few instructions.
+ *
+ * tools/xioc's ioc_test runs the host's between two threads; scripts/check_exclusives_test.sh
+ * compiles both of the target's. */
 static inline unsigned char ioc_swap(volatile unsigned char *p, unsigned char v)
 {
-#if defined(__ARM_ARCH_7EM__)
+#if MCU_RMW_MASKED
 	uint32_t primask;
 	__asm volatile("mrs %0, primask\n\tcpsid i\n\tdmb" : "=r"(primask) : : "memory");
 	unsigned char prev = *p;

@@ -81,10 +81,10 @@ pub mut:
 fn handler_app_speed_monitor_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
 	mut inp := ports.SpeedMonitorIn{}
-	osal.ioc_acquire2(vehicle_speed_ch, &inp.vehicle_speed, u8(sizeof(inp.vehicle_speed)))
+	osal.ioc_acquire(vehicle_speed_ch, &inp.vehicle_speed, u8(sizeof(inp.vehicle_speed)))
 	mut outp := ports.SpeedMonitorOut{}
 	st.speed_monitor.on_10ms(inp, mut outp)
-	osal.ioc_publish2(warn_lamp_ch, &outp.warn_lamp, u8(sizeof(outp.warn_lamp)))
+	osal.ioc_publish(warn_lamp_ch, &outp.warn_lamp, u8(sizeof(outp.warn_lamp)))
 }
 ```
 
@@ -200,13 +200,13 @@ pub fn (mut fb SpeedFilter) on_10ms(inp ports.SpeedFilterIn, mut out ports.Speed
 # ecu.toml: chain bus -> SpeedFilter -> SpeedMonitor
 [[signal]]
 name = "VehicleSpeedRaw"; fields = { kph = "u16", status = "RxStatus" }
-from = "can0"; to = "app"; transport = "double"     # external (bus rx)
+from = "can0"; to = "app"      # external (bus rx)
 [[signal]]
 name = "VehicleSpeed";    fields = { kph = "u16", status = "RxStatus" }
-from = "app";  to = "app"; transport = "double"     # internal FB->FB
+from = "app";  to = "app"      # internal FB->FB
 [[signal]]
 name = "WarnLamp";        fields = { on = "bool" }
-from = "app";  to = "can0"; transport = "double"    # external (bus tx)
+from = "app";  to = "can0"     # external (bus tx)
 
 [[fb]]
 name = "SpeedFilter"; partition = "app"

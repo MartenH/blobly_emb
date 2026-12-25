@@ -32,7 +32,6 @@ name = "LoadCmd"
 fields = { iters = "u32" }
 from = "app"
 to   = "app"
-transport = "double"
 persist = "now"
 
 [[signal]]
@@ -40,7 +39,6 @@ name = "Workload"
 fields = { v = "u32" }
 from = "app"
 to   = "app"
-transport = "double"
 
 [[fb]]
 name      = "Governor"

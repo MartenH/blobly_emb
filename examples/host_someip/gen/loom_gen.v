@@ -20,15 +20,15 @@ mut:
 fn handler_app_bench_on_100ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
 	mut inp := ports.BenchIn{}
-	osal.ioc_acquire2(lamp_cmd_ch, &inp.lamp_cmd, u8(sizeof(inp.lamp_cmd)))
-	osal.ioc_acquire2(lamp_cmd_safe_ch, &inp.lamp_cmd_safe, u8(sizeof(inp.lamp_cmd_safe)))
+	osal.ioc_acquire(lamp_cmd_ch, &inp.lamp_cmd, u8(sizeof(inp.lamp_cmd)))
+	osal.ioc_acquire(lamp_cmd_safe_ch, &inp.lamp_cmd_safe, u8(sizeof(inp.lamp_cmd_safe)))
 	mut outp := ports.BenchOut{}
 	st.bench.on_100ms(inp, mut outp)
-	osal.ioc_publish2(bench_load_ch, &outp.bench_load, u8(sizeof(outp.bench_load)))
-	osal.ioc_publish2(bench_ticks_ch, &outp.bench_ticks, u8(sizeof(outp.bench_ticks)))
-	osal.ioc_publish2(event_val_ch, &outp.event_val, u8(sizeof(outp.event_val)))
-	osal.ioc_publish2(mixed_val_ch, &outp.mixed_val, u8(sizeof(outp.mixed_val)))
-	osal.ioc_publish2(echo_val_ch, &outp.echo_val, u8(sizeof(outp.echo_val)))
+	osal.ioc_publish(bench_load_ch, &outp.bench_load, u8(sizeof(outp.bench_load)))
+	osal.ioc_publish(bench_ticks_ch, &outp.bench_ticks, u8(sizeof(outp.bench_ticks)))
+	osal.ioc_publish(event_val_ch, &outp.event_val, u8(sizeof(outp.event_val)))
+	osal.ioc_publish(mixed_val_ch, &outp.mixed_val, u8(sizeof(outp.mixed_val)))
+	osal.ioc_publish(echo_val_ch, &outp.echo_val, u8(sizeof(outp.echo_val)))
 }
 
 __global (
@@ -240,10 +240,10 @@ pub fn partition_eth0(sock eth.Socket) {
 			got_bench_cmd_safe = true
 		}
 		if got_bench_cmd {
-			osal.ioc_publish2(lamp_cmd_ch, &rxs_lamp_cmd, u8(sizeof(rxs_lamp_cmd)))
+			osal.ioc_publish(lamp_cmd_ch, &rxs_lamp_cmd, u8(sizeof(rxs_lamp_cmd)))
 		}
 		if got_bench_cmd_safe {
-			osal.ioc_publish2(lamp_cmd_safe_ch, &rxs_lamp_cmd_safe, u8(sizeof(rxs_lamp_cmd_safe)))
+			osal.ioc_publish(lamp_cmd_safe_ch, &rxs_lamp_cmd_safe, u8(sizeof(rxs_lamp_cmd_safe)))
 		}
 		if rx_drops != rx_drops_told && now - rx_told_at > 1_000_000 {
 			eprintln('someip: rx drops counted') // no count in the text: -gc none forbids interpolation
@@ -253,11 +253,11 @@ pub fn partition_eth0(sock eth.Socket) {
 		mut pay_bench_telem := [64]u8{} // com.max_pdu
 		mut any_bench_telem := false
 		mut s_bench_load := sig.BenchLoad{}
-		if osal.ioc_acquire2(bench_load_ch, &s_bench_load, u8(sizeof(s_bench_load))) {
+		if osal.ioc_acquire(bench_load_ch, &s_bench_load, u8(sizeof(s_bench_load))) {
 			any_bench_telem = true
 		}
 		mut s_bench_ticks := sig.BenchTicks{}
-		if osal.ioc_acquire2(bench_ticks_ch, &s_bench_ticks, u8(sizeof(s_bench_ticks))) {
+		if osal.ioc_acquire(bench_ticks_ch, &s_bench_ticks, u8(sizeof(s_bench_ticks))) {
 			any_bench_telem = true
 		}
 		bench_telem_pack(mut pay_bench_telem, s_bench_load, s_bench_ticks)
@@ -279,7 +279,7 @@ pub fn partition_eth0(sock eth.Socket) {
 		mut pay_bench_event := [64]u8{} // com.max_pdu
 		mut any_bench_event := false
 		mut s_event_val := sig.EventVal{}
-		if osal.ioc_acquire2(event_val_ch, &s_event_val, u8(sizeof(s_event_val))) {
+		if osal.ioc_acquire(event_val_ch, &s_event_val, u8(sizeof(s_event_val))) {
 			any_bench_event = true
 		}
 		bench_event_pack(mut pay_bench_event, s_event_val)
@@ -297,7 +297,7 @@ pub fn partition_eth0(sock eth.Socket) {
 		mut pay_bench_mixed := [64]u8{} // com.max_pdu
 		mut any_bench_mixed := false
 		mut s_mixed_val := sig.MixedVal{}
-		if osal.ioc_acquire2(mixed_val_ch, &s_mixed_val, u8(sizeof(s_mixed_val))) {
+		if osal.ioc_acquire(mixed_val_ch, &s_mixed_val, u8(sizeof(s_mixed_val))) {
 			any_bench_mixed = true
 		}
 		bench_mixed_pack(mut pay_bench_mixed, s_mixed_val)
@@ -315,7 +315,7 @@ pub fn partition_eth0(sock eth.Socket) {
 		mut pay_bench_echo := [64]u8{} // com.max_pdu
 		mut any_bench_echo := false
 		mut s_echo_val := sig.EchoVal{}
-		if osal.ioc_acquire2(echo_val_ch, &s_echo_val, u8(sizeof(s_echo_val))) {
+		if osal.ioc_acquire(echo_val_ch, &s_echo_val, u8(sizeof(s_echo_val))) {
 			any_bench_echo = true
 		}
 		bench_echo_pack(mut pay_bench_echo, s_echo_val)

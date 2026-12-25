@@ -5,14 +5,14 @@ DO NOT EDIT — follow a signal here, or via the provenance comments in `sig/por
 
 | Signal | Unit | Source | DBC signal | Frame | Layout | Scaling | Path | Producers | Consumers |
 |--------|------|--------|------------|-------|--------|---------|------|-----------|-----------|
-| VehicleSpeed | km/h | can0 | Powertrain.VehicleSpeed | 0x100 | 16|12 | x0.1 | can0→IOC(double)→sense | (can0) | SpeedFilter |
-| EngineSpeed | rpm | can0 | Powertrain.EngineSpeed | 0x100 | 0|16 | x0.25 | can0→IOC(double)→ctrl | (can0) | EngineMonitor |
+| VehicleSpeed | km/h | can0 | Powertrain.VehicleSpeed | 0x100 | 16|12 | x0.1 | can0→IOC(seqlock)→sense | (can0) | SpeedFilter |
+| EngineSpeed | rpm | can0 | Powertrain.EngineSpeed | 0x100 | 0|16 | x0.25 | can0→IOC(triple)→ctrl | (can0) | EngineMonitor |
 | FilteredSpeed | — | sense | — | — | — | — | sense (local cell) | SpeedFilter | OverspeedDetector |
-| Overspeed | — | sense | — | — | — | — | sense→IOC(double)→ctrl | OverspeedDetector | LampController |
+| Overspeed | — | sense | — | — | — | — | sense→IOC(triple)→ctrl | OverspeedDetector | LampController |
 | HighRev | — | ctrl | — | — | — | — | ctrl (local cell) | EngineMonitor | LampController |
-| WarnLamp | — | can0 | LampFrame.WarnLamp | 0x110 | 0|1 | — | ctrl→IOC(double)→can0 | LampController | (can0) |
-| IgnitionOn | — | can0 | Ignition.IgnitionOn | 0x302 | 0|1 | — | can0→IOC(double)→ctrl | (can0) | EngineMonitor |
-| BrakePressure | kPa | can0 | BrakeStatus.BrakePressure | 0x301 | 0|16 | x0.1 | can0→IOC(double)→ctrl | (can0) | BrakeMonitor |
-| BrakeRxStatus | — | can0 | BrakeReport.BrakeRxStatus | 0x131 | 0|8 | — | ctrl→IOC(double)→can0 | BrakeMonitor | (can0) |
-| BrakeLost | — | can0 | BrakeReport.BrakeLost | 0x131 | 8|16 | — | ctrl→IOC(double)→can0 | BrakeMonitor | (can0) |
-| SecureStatus | — | can0 | SecureFrame.SecureStatus | 0x130 | 0|8 | — | ctrl→IOC(double)→can0 | LampController | (can0) |
+| WarnLamp | — | can0 | LampFrame.WarnLamp | 0x110 | 0|1 | — | ctrl→IOC(triple)→can0 | LampController | (can0) |
+| IgnitionOn | — | can0 | Ignition.IgnitionOn | 0x302 | 0|1 | — | can0→IOC(triple)→ctrl | (can0) | EngineMonitor |
+| BrakePressure | kPa | can0 | BrakeStatus.BrakePressure | 0x301 | 0|16 | x0.1 | can0→IOC(triple)→ctrl | (can0) | BrakeMonitor |
+| BrakeRxStatus | — | can0 | BrakeReport.BrakeRxStatus | 0x131 | 0|8 | — | ctrl→IOC(triple)→can0 | BrakeMonitor | (can0) |
+| BrakeLost | — | can0 | BrakeReport.BrakeLost | 0x131 | 8|16 | — | ctrl→IOC(triple)→can0 | BrakeMonitor | (can0) |
+| SecureStatus | — | can0 | SecureFrame.SecureStatus | 0x130 | 0|8 | — | ctrl→IOC(triple)→can0 | LampController | (can0) |

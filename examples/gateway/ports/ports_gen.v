@@ -5,11 +5,11 @@ import sig
 
 pub struct SpeedMonitorIn {
 pub mut:
-	// signal "VehicleSpeed" — ch, transport double, can0 -> mon
+	// signal "VehicleSpeed" — ch, transport triple, can0 -> mon
 	vehicle_speed sig.VehicleSpeed
 }
 pub struct SpeedMonitorOut {
 pub mut:
-	// signal "WarnLamp" — ch, transport double, mon -> can1
+	// signal "WarnLamp" — ch, transport triple, mon -> can1
 	warn_lamp sig.WarnLamp
 }

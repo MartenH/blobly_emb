@@ -39,7 +39,6 @@ name = "LoadCmd"
 fields = { iters = "u32" }
 from = "app"
 to   = "app"
-transport = "double"
 persist = "now"
 
 [[signal]]
@@ -47,7 +46,6 @@ name = "Workload"
 fields = { v = "u32" }
 from = "app"
 to   = "can0"
-transport = "double"
 
 [[frame]]
 name = "WorkloadFrame"
@@ -59,7 +57,6 @@ name = "Command"
 fields = { code = "u32" }
 from = "can0"
 to   = "app"
-transport = "double"
 
 [[fb]]
 name      = "LoadFast"

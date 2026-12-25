@@ -97,15 +97,13 @@ fn main() {
 	// row) — doc.value('signal') on a missing key returns a single empty element.
 	signals := if s := doc.value_opt('signal') { s.array() } else { []toml.Any{} }
 	ends, _ := ecumodel.signal_endpoints(doc) // as written or derived from the FBs (REQ-INV-007)
+	transport_of := ecumodel.signal_transports(doc)
 	for ch in signals {
 		m := ch.as_map()
 		name := (m['name'] or { toml.Any('') }).string()
 		from := (ends[name] or { ecumodel.SigEnds{} }).from
 		to := (ends[name] or { ecumodel.SigEnds{} }).to
-		mut tr := (m['transport'] or { toml.Any('double') }).string()
-		if from == 'io' || to == 'io' {
-			tr = 'triple' // derived for io endpoints (docs/io.md), never configured
-		}
+		tr := transport_of[name]
 		from_bus := from in buses
 		to_bus := to in buses
 		external := from_bus || to_bus

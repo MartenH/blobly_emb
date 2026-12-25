@@ -54,7 +54,6 @@ fields = { need = "u32" }
 [[signal]]
 name = "DriveMode"
 fields = { mode = "u32" }
-transport = "double"
 persist = "now"
 
 # TorqueEstimate: the CM4 "dynamics" co-processor's output, read by the CM7 control loop — a

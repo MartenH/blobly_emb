@@ -196,6 +196,9 @@ pub fn validate(doc toml.Doc) []string {
 	// [someip] / eth buses — must also stay BEFORE [trace] (early return below).
 	errs << validate_someip(doc, ends, part_names, thread_part, bus_names)
 
+	// a triple buffer has one reader (transport.v). Must stay BEFORE [trace].
+	errs << shared_triple_errors(doc, ends)
+
 	// [bulk] — bulk transport pools (docs/bulk-transport.md). Must stay BEFORE [trace].
 	errs << validate_bulk(doc, part_names, thread_part, part_core)
 

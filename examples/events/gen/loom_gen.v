@@ -89,9 +89,9 @@ fn handler_work_worker_on_10ms(ctx voidptr) {
 	mut inp := ports.WorkerIn{}
 	mut outp := ports.WorkerOut{}
 	st.worker.on_10ms(inp, mut outp)
-	osal.ioc_publish2(steps_done_ch, &outp.steps_done, u8(sizeof(outp.steps_done)))
-	osal.ioc_publish2(steps_lost_ch, &outp.steps_lost, u8(sizeof(outp.steps_lost)))
-	osal.ioc_publish2(out_of_order_ch, &outp.out_of_order, u8(sizeof(outp.out_of_order)))
+	osal.ioc_publish(steps_done_ch, &outp.steps_done, u8(sizeof(outp.steps_done)))
+	osal.ioc_publish(steps_lost_ch, &outp.steps_lost, u8(sizeof(outp.steps_lost)))
+	osal.ioc_publish(out_of_order_ch, &outp.out_of_order, u8(sizeof(outp.out_of_order)))
 }
 
 __global (
@@ -144,21 +144,21 @@ fn io_can0_10ms(ctx voidptr) {
 	mut tx_progress_any := false
 	mut tx_progress_sat := u32(0) // values com.encode_raw saturated
 	mut steps_done := sig.StepsDone{}
-	if osal.ioc_acquire2(steps_done_ch, &steps_done, u8(sizeof(steps_done))) {
+	if osal.ioc_acquire(steps_done_ch, &steps_done, u8(sizeof(steps_done))) {
 		if progress_steps_done_set(mut tx_progress.data, f64(steps_done.count)) {
 			tx_progress_sat++
 		}
 		tx_progress_any = true
 	}
 	mut steps_lost := sig.StepsLost{}
-	if osal.ioc_acquire2(steps_lost_ch, &steps_lost, u8(sizeof(steps_lost))) {
+	if osal.ioc_acquire(steps_lost_ch, &steps_lost, u8(sizeof(steps_lost))) {
 		if progress_steps_lost_set(mut tx_progress.data, f64(steps_lost.count)) {
 			tx_progress_sat++
 		}
 		tx_progress_any = true
 	}
 	mut out_of_order := sig.OutOfOrder{}
-	if osal.ioc_acquire2(out_of_order_ch, &out_of_order, u8(sizeof(out_of_order))) {
+	if osal.ioc_acquire(out_of_order_ch, &out_of_order, u8(sizeof(out_of_order))) {
 		if progress_out_of_order_set(mut tx_progress.data, f64(out_of_order.count)) {
 			tx_progress_sat++
 		}
