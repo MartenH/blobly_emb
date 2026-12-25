@@ -129,6 +129,7 @@ fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu str
 		if cells {
 			g << iocb_decls() // its FBs' signals between two threads (gen_xthread.v)
 		}
+		g << app_bind_decls(m, part)
 		if comm {
 			g << sat_comm_decls(cm)
 		}
@@ -355,7 +356,7 @@ fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu str
 			},
 		]
 		write_out(os.join_path(img, 'gen/loom_build.mk'), mk)
-		write_out(os.join_path(img, 'gen/app_mem.ld'), app_mem_ld(app_areas(m, part)))
+		write_out(os.join_path(img, 'gen/app_mem.ld'), app_mem_ld(app_areas(m, part), app_shut(m, part)))
 		if cells {
 			write_out(os.join_path(img, 'gen/ioc_cells.h'), ioc_cells_h(m, g, 0, 0))
 		}

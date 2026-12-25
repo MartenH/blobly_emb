@@ -89,6 +89,34 @@ fn fb_stack_bytes(m Model, part string, thr string) int {
 	return fb_stack_bytes_least + stack_over(most, fb_stack_ports)
 }
 
+// what an application stack has beside a large In port: the FB's own frames, and what an interrupt (104
+// bytes) and a thread switch (100) push there
+const app_stack_bytes_least = 1024
+const app_stack_ports = 256
+
+// app_stack_bytes: the stack a thread's handlers run on (gen_app.v), 0 where they run on the thread's own.
+// The call hands an FB a copy of its In port. What an FB itself needs is the application's to say:
+// [[partition.thread]] stack.
+fn app_stack_bytes(m Model, part string, thr string) int {
+	if !app_protected(m, part, thr) {
+		return 0
+	}
+	if stated := m.part.app_stack[thr] {
+		return stated
+	}
+	mut most := 0
+	for cm in app_fbs(m, part, m.part.by_part[part] or { [] }, thr) {
+		for hm in fb_handlers(cm) {
+			mut need := 0
+			for r in (hm['reads'] or { toml.Any([]toml.Any{}) }).array() {
+				need += signal_stack_bytes(m, r.string())
+			}
+			most = int_max(most, need)
+		}
+	}
+	return app_stack_bytes_least + stack_over(most, app_stack_ports)
+}
+
 // comm_stack_bytes: `base` (what the modules it hosts need) and the frame with the most signals. Each
 // sent frame has a function of its own (gen_tx.v), called one after another: per signal its struct,
 // the words it is read into and a copy. What outlives the call is in bss (Comm_state). A received

@@ -284,7 +284,7 @@ A memory-protection partition, pinned to a core, with its threads.
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | identifier, unique (required; "io" is reserved) |
 | `core` | integer | yes | — |  | the core index it is pinned to (required) |
-| `trusted` | boolean |  | `false` |  | privileged: the MPU domain with peripheral / IO access |
+| `trusted` | boolean |  | `false` |  | its handlers run as the platform does, reaching everything; otherwise, on a ThreadX target, they run without privileges and reach their thread's own memory, constants and code alone (docs/memory-protection.md) |
 | `external` | boolean |  | `false` |  | declared but hand-written: a satellite core's image built elsewhere |
 | `image` | string |  | — |  | emit this partition's image into this directory (docs/multi-image.md; ThreadX) |
 | `thread` | array of tables → [`[[partition.thread]]`](#ecu-thread) | yes | — |  | its threads, 1..4 (required) |
@@ -299,6 +299,7 @@ A thread; an fb names it to run there.
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | identifier, unique across the node (required) |
 | `priority` | integer |  | `10` |  | scheduling priority, lower = higher (ThreadX: 0..31) |
+| `stack` | integer |  | — | 512..65536 | the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs |
 
 <a id="ecu-fb"></a>
 

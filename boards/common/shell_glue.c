@@ -111,8 +111,9 @@ int core_thread_bp(void *tcb);
 int xcore_busy_get(int core);
 
 /* ps's longest row: name 20 + pri 4 + state 6 + stack 12 (two 5-digit sizes) + "100.00%" + newline,
- * and its "+N more" line */
+ * and its "+N more" line; PS_APP is what the last column adds where a thread has it */
 #define PS_ROW  50
+#define PS_APP  12
 #define PS_MORE 12
 
 /* a share in basis points (0.01 %) as "12.34%", or "n/a" when it cannot be measured on this image */
@@ -123,6 +124,17 @@ static char *ps_bp(char *p, char *end, int bp) {
     p = ps_str(p, end, (unsigned)bp % 100u < 10u ? ".0" : ".");
     p = ps_u32(p, end, (unsigned)bp % 100u);
     return ps_str(p, end, "%");
+}
+
+/* how much of the stack at lo..hi was ever used, "used/size". ThreadX fills a stack with TX_STACK_FILL (0xEF)
+ * when it creates the thread (TX_DISABLE_STACK_FILLING is off), and app_bind an application's: the first
+ * byte that is no longer that, from the low end, is as far down as it went. */
+static char *ps_used(char *p, char *end, const unsigned char *lo, const unsigned char *hi) {
+    unsigned size = (unsigned)(hi - lo) + 1u, untouched = 0;
+    while (untouched < size && lo[untouched] == 0xEFu) untouched++;
+    p = ps_u32(p, end, size - untouched);
+    p = ps_str(p, end, "/");
+    return ps_u32(p, end, size);
 }
 
 int shell_ps(unsigned char *out, int cap) {
@@ -149,12 +161,13 @@ int shell_ps(unsigned char *out, int cap) {
         p = ps_bp(p, end, bp);
         p = ps_str(p, end, "\n");
     }
-    p = ps_str(p, end, "name                pri state stack       cpu\n");
+    p = ps_str(p, end, "name                pri state stack       cpu app stack\n");
     TX_THREAD *t = _tx_thread_created_ptr;
     for (ULONG i = 0; i < _tx_thread_created_count && t && i < 16u; i++, t = t->tx_thread_created_next) {
-        /* a row is at most PS_ROW bytes: one that would not fit, or would leave no room to say how
+        const struct app_area *app = t->tx_thread_app; /* its handlers run on a stack of their own there */
+        /* a row is at most PS_ROW bytes, and PS_APP: one that would not fit, or would leave no room to say how
          * many are left out, is not started — the answer ends on a whole row and the count */
-        if (end - p < PS_ROW + PS_MORE) {
+        if (end - p < PS_ROW + (app ? PS_APP : 0) + PS_MORE) {
             p = ps_str(p, end, "+");
             p = ps_u32(p, end, (unsigned)(_tx_thread_created_count - i));
             p = ps_str(p, end, " more\n");
@@ -172,21 +185,15 @@ int shell_ps(unsigned char *out, int cap) {
         col = p + 6;
         p = ps_str(p, end, ps_state((unsigned)t->tx_thread_state));
         while (p < col && p < end) *p++ = ' ';
-        /* high-water: first non-zero byte from the stack's LOW end (stacks grow down) */
-        unsigned char *lo = (unsigned char *)MPU_GUARD_AT(t->tx_thread_stack_start) + MPU_GUARD; /* above the guard */
-        unsigned char *hi = (unsigned char *)t->tx_thread_stack_end;
-        unsigned size = (unsigned)(hi - lo) + 1u;
-        /* ThreadX memsets the whole stack to TX_STACK_FILL (0xEF) at create (default build,
-         * TX_DISABLE_STACK_FILLING off) — the high-water mark is the first byte the thread
-         * overwrote, scanning up from the stack's low end. */
-        unsigned untouched = 0;
-        while (lo + untouched <= hi && lo[untouched] == 0xEFu) untouched++;
         col = p + 12;
-        p = ps_u32(p, end, size - untouched);
-        p = ps_str(p, end, "/");
-        p = ps_u32(p, end, size);
+        p = ps_used(p, end, (unsigned char *)MPU_GUARD_AT(t->tx_thread_stack_start) + MPU_GUARD, /* above the guard */
+                    (unsigned char *)t->tx_thread_stack_end);
         while (p < col && p < end) *p++ = ' ';
         p = ps_bp(p, end, core_thread_bp(t));
+        if (app) {
+            p = ps_str(p, end, " ");
+            p = ps_used(p, end, (unsigned char *)(app->rbar & ~0x1Fu), (unsigned char *)app->top - 1);
+        }
         p = ps_str(p, end, "\n");
     }
     return (int)(p - (char *)out);

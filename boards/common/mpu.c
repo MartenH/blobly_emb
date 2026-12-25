@@ -15,9 +15,16 @@
 #define MAIN_GUARD (MCU_MPU_REGIONS - 2u)
 #define THREAD_GUARD (MCU_MPU_REGIONS - 1u)
 #define GUARD_RASR (MPU_SIZE(7) | MPU_CONST | MPU_WB)
+/* below them, the running thread's application memory. A core with 8 regions has none to spare for it */
+#if MCU_MPU_REGIONS >= 16
+#define APP_REGION (MCU_MPU_REGIONS - 3u)
+#define MAP_MAX APP_REGION
+#else
+#define MAP_MAX MAIN_GUARD
+#endif
 
 #define MAP_LEN (sizeof g_mpu_map / sizeof g_mpu_map[0])
-_Static_assert(MAP_LEN <= MAIN_GUARD, "mpu_map.h has more regions than the part leaves beside the two guards");
+_Static_assert(MAP_LEN <= MAP_MAX, "mpu_map.h has more regions than the part leaves for it");
 _Static_assert((1u << 7) == MPU_GUARD, "the guard is one region of MPU_GUARD bytes");
 
 extern char __stack_start__[]; /* the linker script's: the low end of the main stack */
@@ -50,3 +57,25 @@ void mpu_thread(const void *stack_low) {
 	MPU_RBAR = MPU_GUARD_AT(stack_low) | RBAR_VALID | THREAD_GUARD;
 	__asm__ volatile("dsb" ::: "memory"); /* the exception return into the thread does the rest */
 }
+
+#if MCU_MPU_REGIONS >= 16
+void mpu_area(struct app_area *a, uint32_t base, uint32_t len) {
+	uint32_t n = 8; /* 256 bytes: the smallest region with parts that can be left out */
+	while ((1u << n) < len) n++;
+	uint32_t eighth = 1u << (n - 3u);
+	uint32_t used = (len + eighth - 1u) / eighth;
+	if (base % (1u << n) != 0) __asm__ volatile("udf #0"); /* not where app_mem.ld puts one */
+	a->rbar = base | RBAR_VALID | APP_REGION;
+	a->rasr = MPU_SIZE(n) | ((0xFFu << used) & 0xFFu) << 8 | MPU_APP | MPU_WB;
+}
+
+void mpu_app(const struct app_area *a) {
+	MPU_RNR = APP_REGION;
+	MPU_RASR = 0;
+	if (a != 0) {
+		MPU_RBAR = a->rbar;
+		MPU_RASR = a->rasr;
+	}
+	__asm__ volatile("dsb" ::: "memory"); /* as in mpu_thread */
+}
+#endif

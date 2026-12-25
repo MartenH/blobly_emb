@@ -1,7 +1,7 @@
 /* board_mcu.h — the part's CMSIS device header, for shared C that touches the core's own
  * registers (NVIC, SCB, DWT) or a peripheral by its header name. The board's board.mk names the
  * part (BOARD_DEFS) and the include path (CMSIS): ST's family dispatcher for an STM32H7, hal_nxp's
- * headers for the S32K358. */
+ * headers for the S32K358, the core's own for the simulated board. */
 #ifndef BLOBLY_BOARD_MCU_H
 #define BLOBLY_BOARD_MCU_H
 
@@ -12,6 +12,9 @@
 #ifndef __CM7_REV
 #define __CM7_REV 0x0102U
 #endif
+#include "core_cm7.h"
+#elif defined(MPS2_AN500)
+#include "mps2_an500.h"
 #include "core_cm7.h"
 #else
 #include <stm32h7xx.h> /* CMSIS family dispatcher (build sets -DSTM32H72x/H75x); no HAL */

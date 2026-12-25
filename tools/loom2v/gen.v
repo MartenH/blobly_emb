@@ -516,6 +516,10 @@ mut:
 	// partition (gen_satcomm.v): its comm thread opens the controller, and the owner reaches the
 	// bus through the frames that cross. A bus of the owner's is not here.
 	bus_part map[string]string
+	// trusted = its handlers run as the platform does (gen_app.v app_protected)
+	trusted map[string]bool
+	// a thread's [[partition.thread]].stack, where it states one
+	app_stack map[string]int
 }
 
 // parse_buses returns the declared buses (endpoint names that mean "external / on the wire")
@@ -1382,12 +1386,20 @@ fn parse_partitions(doc toml.Doc) PartMap {
 			p.image[pname] = img
 		}
 		p.external[pname] = (m['external'] or { toml.Any(false) }).bool() || img != ''
+		p.trusted[pname] = (m['trusted'] or { toml.Any(false) }).bool()
 		for t in (m['thread'] or { toml.Any([]toml.Any{}) }).array() {
 			tm := t.as_map()
 			tname := (tm['name'] or { toml.Any('') }).string()
 			p.thread_part[tname] = pname
 			p.threads_of[pname] << tname
 			p.thread_prio[tname] = int((tm['priority'] or { toml.Any(10) }).int())
+			if stack := tm['stack'] {
+				key := schema_key('thread', 'stack')
+				if stack !is i64 || !key.in_range(stack.i64()) || stack.i64() % 8 != 0 {
+					panic('[[partition.thread]] "${tname}": stack must be an integer ${key.min}..${key.max}, a multiple of 8')
+				}
+				p.app_stack[tname] = int(stack.i64())
+			}
 		}
 	}
 	for c in ecumodel.app_units(doc) {
@@ -2810,6 +2822,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				}
 			}
 			glue << service_target_decls(m)
+			glue << app_bind_decls(m, '')
 			if iocb_on(m) {
 				// the byte IOC pool (boards/common/iocb.c): struct-bearing eth signals, CAN signals
 				// a word does not carry (rx_word, tx_word), the fault cells and the FB signals between two threads cross
@@ -3934,7 +3947,8 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 		for thr in threads {
 			sname_t := if multi { 'Thread_${thr}_state' } else { 'Partition_${part}_state' }
 			// what the FBs themselves may write, apart from the platform's state for them (gen_app.v)
-			glue << app_memory_lines(app_owner(part, thr, multi, image_part), app_fbs(m, part, clist, thr))
+			glue << app_memory_lines(app_owner(part, thr, multi, image_part), app_fbs(m, part, clist, thr),
+				app_stack_bytes(m, part, thr))
 			mut fields := []string{}
 			for c in clist {
 				cname := (c.as_map()['name'] or { toml.Any('') }).string()
@@ -3988,12 +4002,19 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 		}
 
 		mut regs := []string{}
+		mut bound := []string{} // threads whose entry lines say where their application memory is
 		for c in clist {
 			cm := c.as_map()
 			cname := (cm['name'] or { toml.Any('') }).string()
 			field := snake(cname)
 			own := app_owner(part, fb_thr[cname], multi, image_part)
-			mut entry := [app_init_line(own, cname)]
+			mut entry := []string{}
+			protected := app_protected(m, part, fb_thr[cname])
+			if protected && own !in bound {
+				entry << app_bind_line(own, app_stack_bytes(m, part, fb_thr[cname]))
+				bound << own
+			}
+			entry << app_init_line(own, cname)
 			for h in (cm['handler'] or { toml.Any([]toml.Any{}) }).array() {
 				hm := h.as_map()
 				hname := (hm['name'] or { toml.Any('') }).string()
@@ -4152,7 +4173,8 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				glue << '\tp.outp = ports.${pbase}Out{}'
 				glue << '\tmut outp := &p.outp'
 				glue << bulk_begin_lines(m, cname)
-				glue << '\tloom.app_call(app_${own}_${app_handler(cname, hname)})'
+				gate := if app_trusted(m, part, fb_thr[cname]) { 'app_call_trusted' } else { 'app_call' }
+				glue << '\tloom.${gate}(app_${own}_${app_handler(cname, hname)})'
 				for w in writes {
 					wn := w.string()
 					si := m.sig_of[wn] or { SigInfo{} }
@@ -4760,6 +4782,16 @@ fn main() {
 			'(every [[signal]] must be partition-local: from == to). The ThreadX target does — ' +
 			'its comm thread services rx (phase 6b-2).')
 	}
+	// bare metal runs its handlers in the platform's own loop: there is no thread whose privileges could
+	// be taken, so an untrusted partition is not one there
+	if m.target.on && !m.target.threadx {
+		for part, _ in m.part.by_part {
+			if !(m.part.trusted[part] or { false }) {
+				panic('loom2v: partition "${part}": its handlers run with every privilege on [target] ' +
+					'kind = "baremetal", which has no threads. Say `trusted = true`, or use kind = "threadx"')
+			}
+		}
+	}
 	// The ThreadX target's trace is the EXEC-CHANGE-HOOK model (trace_hooks.c captures every
 	// real context switch + ISR into a ring), NOT the loom2v polled V-stack capture. So a
 	// [trace] block on a threadx target does not engage the inline/multicore trace machinery
@@ -5348,7 +5380,7 @@ fn main() {
 
 	if m.target.on {
 		apath := os.join_path(os.dir(args[5]), 'app_mem.ld')
-		os.write_file(apath, app_mem_ld(app_areas(m, '')).join('\n') + '\n') or { panic('write ${apath}: ${err}') }
+		os.write_file(apath, app_mem_ld(app_areas(m, ''), app_shut(m, '')).join('\n') + '\n') or { panic('write ${apath}: ${err}') }
 	}
 
 	// --- satellite images (docs/multi-image.md): one generated image per `image =`
@@ -6355,6 +6387,9 @@ const comm_glue_syms = ['load_pub',
 const service_glue_syms = ['service_init', 'service_wake', 'service_wait', 'thread_exec_add',
 	'thread_exec_us']
 
+// app_glue_syms: application code without privileges, boards/common/app_call.c
+const app_glue_syms = ['app_bind']
+
 // ioc_pool_syms: the cross-thread scalar signal cells, boards/common/ioc_pool.c, sized by
 // gen/ioc_cells.h (ioc_cells_h)
 const ioc_pool_syms = ['ioc_pool_init', 'ioc_pub', 'ioc_get', 'ioc_get_ever']
@@ -6416,6 +6451,9 @@ fn glue_build_lines(glue []string, doip bool) string {
 	}
 	if service_glue_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/service.c'
+	}
+	if app_glue_syms.any(declared[it]) {
+		srcs << r'$(REPO)/boards/common/app_call.c'
 	}
 	if ioc_pool_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/ioc_pool.c'

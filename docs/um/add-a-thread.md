@@ -9,11 +9,12 @@ scheduler, 4 KB stack, TCB, load slot, and trace lane — all generated.
 [[partition]]
 name    = "app"
 core    = 0                    # REQUIRED (omitting would silently pin to core 0)
-trusted = true
+# trusted = true               # its handlers reach everything; without it, their thread's own memory
 
   [[partition.thread]]
   name     = "load_fast"       # globally unique — FBs bind by this name
   priority = 11                # ThreadX: LOWER number = HIGHER priority
+  # stack  = 2048              # what its handlers run on, bytes; absent = 1024 and room for large inputs
 
   [[partition.thread]]
   name     = "ctrl_slow"
@@ -37,7 +38,10 @@ trusted = true
 
 ## Partitions
 
-A partition groups threads on a core (and is the future MPU isolation domain). Most
+A partition groups threads on a core. On a ThreadX board its handlers run without privileges, each
+thread's in reach of that thread's memory alone, unless the partition says `trusted = true`
+([memory protection](../memory-protection.md#the-call)). FBs that must not be able to overwrite each
+other's state go on different threads. Most
 nodes have one local partition; the `[target]` build requires **exactly one partition
 that is local** (not `external`/`image`) — additional partitions are other cores'
 images, see [add-a-core.md](add-a-core.md).
@@ -51,4 +55,4 @@ make gen && git diff gen/
 Check the diff: new `g_<thread>_tcb/stack/sched` globals, a `run_<thread>()` loop, the
 `tx_application_define` creation order (which is also the deterministic trace thread-id
 order), and updated manifest `thread,` rows. Then `make && make flash`, and `ps` over
-the shell shows the new thread with its stack high-water.
+the shell shows the new thread with its stack high-water, and that of the stack its handlers run on.

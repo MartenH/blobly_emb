@@ -127,11 +127,11 @@ verifies = ["REQ-IO-018", "REQ-IO-021", "REQ-IO-025"]
 # zone_a's real image on the simulated board (docs/simulated-board.md): `make sim` starts it, drives
 # its bus, then crashes it on purpose (sim_crash_test.py: a wild pointer in a handler, a wild jump, a
 # bad stack pointer, a V panic, a crash in an interrupt, a crash of the start after a crash, a write to
-# the program, a pointer nobody set, a jump into data, and three stacks that run over) and reads
-# each crash back over UDS after the restart. CI's cross job runs `make sim` on every pull request;
-# this check needs qemu-system-arm and the cross compiler, so it runs only when asked for:
-# `BLOB_SIMTEST=1 make trace`. An emulated processor, not a board: what QEMU does not model is in
-# docs/simulated-board.md. It exercises REQ-ECU-032, 033, REQ-DIAG-128 and 129 too, off `verifies`
+# the program, a pointer nobody set, a jump into data, three stacks that run over, and application code
+# that writes, reads and calls where it may not) and reads each crash back over UDS after the restart.
+# CI's cross job runs `make sim` on every pull request; this check needs qemu-system-arm and the cross
+# compiler, so it runs only when asked for: `BLOB_SIMTEST=1 make trace`. An emulated processor, not a
+# board: what QEMU does not model is in docs/simulated-board.md. It exercises REQ-ECU-032, 033, REQ-DIAG-128 and 129 too, off `verifies`
 # since unit tests verify them and a check that did not run would hold them at "covered".
 [[check]]
 id = "zone-a-crash-sim"
@@ -139,7 +139,25 @@ method = "test"
 context = "h723/simulated"
 command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/system_full/nodes/zone_a sim || exit 1'"
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
-verifies = ["REQ-ECU-031", "SYS-REQ-SAFE-004", "REQ-MPU-001", "REQ-MPU-002", "REQ-MPU-003", "REQ-MPU-004"]
+verifies = ["REQ-ECU-031", "SYS-REQ-SAFE-004", "REQ-MPU-001", "REQ-MPU-002", "REQ-MPU-003", "REQ-MPU-004", "REQ-MPU-010", "REQ-MPU-013"]
+
+# Two threads whose handlers run without privileges, one interrupting the other inside a handler
+# (docs/simulated-board.md "Application code that misbehaves"). CI's cross job runs it too.
+[[check]]
+id = "app-threads-sim"
+method = "test"
+context = "h723/simulated"
+command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; scripts/app_threads_check.sh || exit 1'"
+skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
+verifies = ["REQ-MPU-010"]
+
+# the gate every ThreadX image's link ends in, against samples of what it has to refuse
+[[check]]
+id = "app-reach"
+method = "test"
+context = "host"
+command = "scripts/check_app_reach_test.sh"
+verifies = ["REQ-MPU-014"]
 
 [[review]]
 id = "naming-review"

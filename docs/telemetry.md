@@ -227,7 +227,7 @@ field. The real swap point is the context-switch handler (`_tx_thread_schedule` 
 PendSV `__tx_ts_handler`). Build the kernel with **`TX_ENABLE_EXECUTION_CHANGE_NOTIFY`** and
 the port assembly calls four functions at exactly the points we need — **we supply them**
 (`boards/common/tx_switch.c` for the threads, which also moves the guard under the running thread's
-stack, so every image is built with them; an image that traces is built with `TRACE_SWITCHES` too):
+stack and its application memory, so every image is built with them, by `boards/common/tx_user.h`; an image that traces is built with `TRACE_SWITCHES` too):
 
 | we implement | kernel calls it from | we do |
 |---|---|---|

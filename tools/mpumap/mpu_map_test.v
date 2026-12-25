@@ -75,20 +75,37 @@ fn region(base u64, rasr u32) Region {
 	}
 }
 
-// rights: what code may do at an address: the last region that covers it decides
+// rights: what the platform's code may do at an address: the last region that covers it decides
 fn rights(map_ []Region, addr u64) ?Rights {
-	mut got := ?Rights(none)
+	r := deciding(map_, addr)?
+	ap := (r.rasr >> 24) & 7
+	return Rights{
+		read:  ap != 0
+		write: ap in [u32(1), 3]
+		exec:  ap != 0 && r.rasr & (1 << 28) == 0
+	}
+}
+
+// app_rights: what application code may do there, which has no privileges: where no region covers an
+// address, nothing
+fn app_rights(map_ []Region, addr u64) Rights {
+	r := deciding(map_, addr) or { return Rights{} }
+	ap := (r.rasr >> 24) & 7
+	return Rights{
+		read:  ap in [u32(3), 6]
+		write: ap == 3
+		exec:  ap in [u32(3), 6] && r.rasr & (1 << 28) == 0
+	}
+}
+
+fn deciding(map_ []Region, addr u64) ?Region {
+	mut got := ?Region(none)
 	for r in map_ {
 		if addr < r.base || addr >= r.base + r.size {
 			continue
 		}
-		ap := (r.rasr >> 24) & 7
-		assert ap in [u32(0), 1, 5, 6], 'an access right the test does not know: ${ap}'
-		got = Rights{
-			read:  ap != 0
-			write: ap == 1
-			exec:  ap != 0 && r.rasr & (1 << 28) == 0
-		}
+		assert (r.rasr >> 24) & 7 in [u32(0), 1, 3, 5, 6], 'an access right the test does not know: ${r}'
+		got = r
 	}
 	return got
 }
@@ -142,12 +159,14 @@ fn test_every_board_is_here() {
 	}
 }
 
-fn test_a_region_is_one_the_mpu_takes_and_the_table_leaves_room_for_the_guards() {
+// 16 regions leave one for the running thread's application memory; 8 do not, and app_call.c refuses them
+fn test_a_region_is_one_the_mpu_takes_and_the_table_leaves_room_for_the_others() {
 	for c in cases {
 		count := count_of(c)
 		assert count in [8, 16], c.str()
 		got := regions_of(c, count)
-		assert got.len >= 4 && got.len <= count - 2, '${c}: ${got.len} regions of ${count}, two of them the guards'
+		others := if count == 16 { 3 } else { 2 }
+		assert got.len >= 4 && got.len <= count - others, '${c}: ${got.len} regions of ${count}, ${others} of them the guards and application memory'
 		for r in got {
 			assert r.rasr & 1 == 1 && r.size >= 32, '${c}: ${r}'
 			assert r.base % r.size == 0, '${c}: region at 0x${r.base:x} is not aligned to its size'
@@ -180,6 +199,33 @@ fn test_the_map_follows_the_linker_scripts() {
 					assert r == want, '${c.board}/${ld}: ${name} at 0x${addr:x}: ${r}'
 				}
 			}
+		}
+	}
+}
+
+// The map itself gives application code its constants and its code, and no memory: what it may write is the
+// one region mpu.c opens for its thread. What no region covers, a peripheral, is closed to it.
+// @verifies REQ-MPU-011
+fn test_application_code_reaches_flash_alone() {
+	for c in cases {
+		got := regions_of(c, count_of(c))
+		for ld in c.lds {
+			for name, m in memories(os.join_path(repo, 'boards', c.board, ld)) {
+				last := m[0] + if m[1] > 0 { m[1] - 1 } else { 0 }
+				if name == 'FLASH' {
+					code := if c.defs == ['BOARD_BEHIND_BOOT'] { u64(0x20000) } else { last }
+					assert app_rights(got, code) == Rights{true, false, true}, '${c.board}/${ld}: ${name}'
+				} else {
+					assert app_rights(got, m[0]) == Rights{} && app_rights(got, last) == Rights{}, '${c.board}/${ld}: ${name}'
+				}
+			}
+		}
+		if 'CORE_CM4' !in c.defs {
+			bm := os.read_file(os.join_path(repo, 'boards', c.board, 'bootmap.h')) or { panic(err) }
+			assert app_rights(got, bm.all_after('#define NVM_A_ADDR ').all_before('u').u64()) == Rights{}, '${c}: the journal'
+		}
+		for addr in [u64(0x40000000), 0x58024400, 0xE000ED94] {
+			assert app_rights(got, addr) == Rights{}, '${c}: 0x${addr:x}'
 		}
 	}
 }
@@ -279,6 +325,6 @@ fn test_every_c_thread_has_the_guards_room() {
 		}
 	}
 	assert found >= 5, 'found only ${found} threads in C'
-	mk := os.read_file(os.join_path(repo, 'boards/common/mpu.mk')) or { panic(err) }
-	assert mk.contains('-DTX_TIMER_THREAD_STACK_SIZE=${1024 + 256}'), "the kernel's own thread"
+	user := os.read_file(os.join_path(repo, 'boards/common/tx_user.h')) or { panic(err) }
+	assert user.contains('#define TX_TIMER_THREAD_STACK_SIZE ${1024 + 256}\n'), "the kernel's own thread"
 }

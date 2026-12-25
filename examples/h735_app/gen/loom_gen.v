@@ -66,7 +66,7 @@ fn handler_app_governor_on_100ms(ctx voidptr) {
 	p.inp = ports.GovernorIn{}
 	p.outp = ports.GovernorOut{}
 	mut outp := &p.outp
-	loom.app_call(app_app_governor_on_100ms)
+	loom.app_call_trusted(app_app_governor_on_100ms)
 	st.cell_load_cmd = outp.load_cmd // local
 }
 
@@ -85,7 +85,7 @@ fn handler_app_load_on_1ms(ctx voidptr) {
 	inp.load_cmd = st.cell_load_cmd // local
 	p.outp = ports.LoadOut{}
 	mut outp := &p.outp
-	loom.app_call(app_app_load_on_1ms)
+	loom.app_call_trusted(app_app_load_on_1ms)
 	st.cell_workload = outp.workload // local
 }
 
@@ -100,7 +100,7 @@ fn handler_app_heartbeat_on_100ms(_ voidptr) {
 	mut p := unsafe { &g_appmem_app.ports.heartbeat_on_100ms }
 	p.inp = ports.HeartbeatIn{}
 	p.outp = ports.HeartbeatOut{}
-	loom.app_call(app_app_heartbeat_on_100ms)
+	loom.app_call_trusted(app_app_heartbeat_on_100ms)
 }
 
 fn C.board_now_us() u64 // bare-metal monotonic µs (DWT cycle counter)

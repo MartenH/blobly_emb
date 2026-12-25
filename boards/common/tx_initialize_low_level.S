@@ -160,7 +160,7 @@ __tx_HardfaultHandler:
     B       crash_entry
 
 /* added to catch the SVC */
-    .global  __tx_SVCallHandler
+    .weak    __tx_SVCallHandler                  // app_call.c has the one there is a use for
     .thumb_func
 __tx_SVCallHandler:
     B       crash_entry

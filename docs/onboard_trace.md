@@ -14,7 +14,7 @@ region this rides in see [xcore.md](xcore.md).
 Records captured into the ring are 8 bytes in one wire format, from two sources:
 
 - **Thread swaps** — ThreadX's built-in **execution-change hooks**. Built with
-  `-DTX_ENABLE_EXECUTION_CHANGE_NOTIFY`, as every board image is, the M7/M4 port calls `_tx_execution_thread_enter/exit` on
+  `TX_ENABLE_EXECUTION_CHANGE_NOTIFY`, as every board image is (`boards/common/tx_user.h`), the M7/M4 port calls `_tx_execution_thread_enter/exit` on
   *every* context switch (and the port brackets the SysTick tick). `boards/common/trace_hooks.c`
   just **implements those callbacks** — no scheduler instrumentation of our own.
 - **ISRs** — *not* automatic for every interrupt. The port gives you the SysTick, but an
