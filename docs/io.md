@@ -4,7 +4,8 @@
 > the `driver/io` port (host file mirror, STM32 registers), the generator
 > (`tools/loom2v/gen_io.v`), and examples `io` (all three, on the PC), `h755_io_analog` (an ADC
 > input, a PWM and a GPIO output on the H755, the first two checked by its `bench_test.sh`) and
-> `system_full` (zone_a's button, headlamp and PWM, domain's PWM). GPIO was first verified on the
+> `system_full` (zone_a's button, headlamp and PWM; domain's analog input and two PWM outputs, whose
+> checks, `nodes/domain/io_regs_bench.sh`, have not run on a board yet). GPIO was first verified on the
 > H755, in emb#150. What is marked
 > not built below — cross-core io, fan-out to several consumers, the watchdog checkpoint,
 > the io side of sleep and the transceiver port (P4), irq handlers (P5) — is still design.

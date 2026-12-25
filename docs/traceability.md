@@ -258,10 +258,10 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-013 | QM | test | verified | e2e_test.v (pass), h755-io-hardware (approved) |
 | REQ-IO-014 | QM | test | uncovered | — |
 | REQ-IO-017 | QM | test | uncovered | — |
-| REQ-IO-018 | QM | test | covered | h755-io-analog-hwtest (pending) |
+| REQ-IO-018 | QM | test | covered | domain-io-point-trace-hwtest (pending), h755-io-analog-hwtest (pending) |
 | REQ-IO-019 | QM | test | verified | e2e_test.v (pass), io_test.v (pass) |
 | REQ-IO-020 | QM | analysis | uncovered | — |
-| REQ-IO-021 | QM | test | covered | h755-io-analog-hwtest (pending) |
+| REQ-IO-021 | QM | test | covered | domain-io-point-trace-hwtest (pending), h755-io-analog-hwtest (pending) |
 | REQ-IO-022 | QM | analysis | uncovered | — |
 | REQ-IO-023 | QM | test | verified | e2e_test.v (pass), io_test.v (pass) |
 | REQ-IO-024 | QM | analysis | uncovered | — |
