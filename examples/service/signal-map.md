@@ -5,10 +5,22 @@ DO NOT EDIT — follow a signal here, or via the provenance comments in `sig/por
 
 | Signal | Unit | Source | DBC signal | Frame | Layout | Scaling | Path | Producers | Consumers |
 |--------|------|--------|------------|-------|--------|---------|------|-----------|-----------|
-| Job | KiB | can0 | JobFrame.Job | 0x100 | 0|16 | — | can0→queue(8)→work | (can0) | Digester |
-| DigestState | — | work | — | — | — | — | work→IOC→front | Digester | Reporter |
-| JobsDone | — | can0 | Progress.JobsDone | 0x110 | 0|16 | — | front→IOC→can0 | Reporter | (can0) |
-| Digest | — | can0 | Progress.Digest | 0x110 | 16|16 | — | front→IOC→can0 | Reporter | (can0) |
-| IdleWakes | — | can0 | Progress.IdleWakes | 0x110 | 32|8 | — | front→IOC→can0 | Reporter | (can0) |
-| JobsLost | — | can0 | Progress.JobsLost | 0x110 | 40|8 | — | front→IOC→can0 | Reporter | (can0) |
-| Beat | — | can0 | Progress.Beat | 0x110 | 48|16 | — | front→IOC→can0 | Reporter | (can0) |
+| Command | steps | can0 | CommandFrame.Command | 0x101 | 0|16 | — | can0→queue(16)→front | (can0) | Dispatcher |
+| Step | — | front | — | — | — | — | front→queue(32)→work | Dispatcher | Worker |
+| StepsDone | — | can0 | StepProgress.StepsDone | 0x111 | 0|16 | — | work→IOC→can0 | Worker | (can0) |
+| StepsLost | — | can0 | StepProgress.StepsLost | 0x111 | 16|8 | — | work→IOC→can0 | Worker | (can0) |
+| OutOfOrder | — | can0 | StepProgress.OutOfOrder | 0x111 | 24|8 | — | work→IOC→can0 | Worker | (can0) |
+| Job | KiB | can0 | JobFrame.Job | 0x100 | 0|16 | — | can0→queue(8)→jobs | (can0) | Digester |
+| DigestState | — | jobs | — | — | — | — | jobs→IOC→front | Digester | Reporter |
+| JobsDone | — | can0 | JobProgress.JobsDone | 0x110 | 0|16 | — | front→IOC→can0 | Reporter | (can0) |
+| Digest | — | can0 | JobProgress.Digest | 0x110 | 16|16 | — | front→IOC→can0 | Reporter | (can0) |
+| IdleWakes | — | can0 | JobProgress.IdleWakes | 0x110 | 32|8 | — | front→IOC→can0 | Reporter | (can0) |
+| JobsLost | — | can0 | JobProgress.JobsLost | 0x110 | 40|8 | — | front→IOC→can0 | Reporter | (can0) |
+| Beat | — | can0 | JobProgress.Beat | 0x110 | 48|16 | — | front→IOC→can0 | Reporter | (can0) |
+| Order | blocks | can0 | OrderFrame.Order | 0x102 | 0|16 | — | can0→queue(8)→pack | (can0) | Packer |
+| PackState | — | pack | — | — | — | — | pack→IOC→front | Packer | Reporter |
+| CheckState | — | check | — | — | — | — | check→IOC→front | Checker | Reporter |
+| BlocksSent | — | can0 | BlockProgress.BlocksSent | 0x112 | 0|16 | — | front→IOC→can0 | Reporter | (can0) |
+| BlocksGood | — | can0 | BlockProgress.BlocksGood | 0x112 | 16|16 | — | front→IOC→can0 | Reporter | (can0) |
+| BlocksBad | — | can0 | BlockProgress.BlocksBad | 0x112 | 32|8 | — | front→IOC→can0 | Reporter | (can0) |
+| PoolEmpty | — | can0 | BlockProgress.PoolEmpty | 0x112 | 40|8 | — | front→IOC→can0 | Reporter | (can0) |

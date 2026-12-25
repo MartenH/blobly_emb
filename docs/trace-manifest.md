@@ -6,9 +6,8 @@ grouped, deadline-aware timeline lanes. It is the interface a visualization tool
 (blobly_net) loads alongside the frame decoders; `loom2v` will generate it from
 `ecu.toml`. See [telemetry.md](telemetry.md) for the wire formats it complements.
 
-`examples/trace_multicore/trace-manifest.json` is a working fixture (2 cores, 4 handlers).
-(`trace_demo` is now generated from `ecu.toml` — see its `gen/trace-manifest.csv`, the CSV form
-`loom2v` emits, which additionally carries the trace frame ids under `# trace frames`.)
+What `loom2v` writes is the CSV form, which also carries the trace frame ids under `# trace frames`:
+see `examples/trace_demo/gen/trace-manifest.csv`. The JSON below is the original proposal.
 
 ## Schema (v1, JSON)
 

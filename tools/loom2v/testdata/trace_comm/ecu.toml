@@ -1,0 +1,73 @@
+# trace_comm — loom2v's bridge-owner trace shape on the PC (docs/trace-multicore.md 4.2): VehicleSpeed
+# arrives on can0, whose COM bridge decodes it for SpeedWork on core 1. The bridge owns the trace bus
+# (can1, no signals of its own) and the TraceModule, and records its own drain spans as a `comm_can0`
+# lane beside the app's. trace_ident_test.v generates this node and compiles it.
+
+[import]
+dbc = "bus.dbc"
+
+# can0: the app signal bus — an external rx signal makes this a COM bridge (the comm thread).
+[bus.can0]
+interface = "vcan0"
+fd        = false
+core      = 0
+
+# can1: a dedicated trace bus — no signals, so no bridge of its own; the can0 bridge owns it.
+[bus.can1]
+interface = "vcan1"
+fd        = false
+core      = 0
+
+[telemetry]
+enabled   = true
+bus       = "can1"
+id        = 0x7E0
+period_ms = 500
+
+[trace]
+# The BRIDGE-OWNER shape (#191 P3b): the can0 bridge partition owns this bus and the
+# TraceModule, and records its own drain spans (thread_hook) — the comm_can0 lane this
+# example is named for. The app partition on core 1 is the satellite, imported on dump.
+enabled        = true
+bus            = "can1"        # the dedicated trace bus (no bridge) — different-bus P3b
+level          = "thread+fb"
+buffer_records = 64
+mode           = "ring"
+pre_pct        = 50
+push_ms        = 0
+cmd            = 0x7E2
+rsp            = 0x7E3
+record         = 0x7E5
+# A two-lane dump (the bridge owner + the app satellite) needs the ISO-TP block path: only its
+# block header carries the core each window came from, and the raw stream would dump the
+# owner's ring alone.
+dump_fc        = 0x7E6
+trigger        = { source = "overrun", budget_us = 500 }
+
+# One app partition on its own core (core 1); the comm thread (can0 bridge) sits on core 0.
+[[partition]]
+name    = "app"
+core    = 1
+trusted = false
+  [[partition.thread]]
+  name     = "app_main"
+  priority = 10
+
+[[signal]]
+name = "VehicleSpeed"
+fields = { kph = "u16", status = "RxStatus" }
+from = "can0"        # EXTERNAL: in on can0 -> the comm bridge decodes it
+to   = "app"
+
+[[frame]]
+name = "Powertrain"
+bus  = "can0"
+rx   = { timeout_ms = 200 }
+
+[[fb]]
+name   = "SpeedWork"
+thread = "app_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["VehicleSpeed"]

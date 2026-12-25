@@ -57,7 +57,7 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         evq (boards/common/evq.h's API for generated code: the ring under a queued `[[signal]]`,
         `queue = N`, its storage one platform-owned arena that generated code holds offsets into, whose events run a handler with `on = "<Signal>"` once each — rules in
         tools/ecumodel/queue.v, emission in tools/loom2v/gen_queue.v, and gen_xqueue.v for one between two cores' images (boards/common/xevq.h: the ring in the sender's window, the reader's end in its own), REQ-EVQ; docs/communication.md
-        "Queued signals"; examples/events. A queue also wakes a `[[service]]`: application code on a
+        "Queued signals"; examples/service. A queue also wakes a `[[service]]`: application code on a
         thread of its own, for work longer than a period — rules in tools/ecumodel/service.v, which
         lowers it to an fb-shaped unit (`app_units`), emission in tools/loom2v/gen_service.v, the wait
         in boards/common/service.c and osal_native.c, REQ-SVC; docs/service-threads.md;
@@ -70,7 +70,7 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         in tools/loom2v/gen_bulk.v, a moved buffer wakes the service at the other end in the same image;
         its storage one platform-owned arena in store_*.v, generated code holds a pool's offset (`bulk_offsets`),
         a cross-core pool's the shared window;
-        REQ-SVC-006/007; examples/blocks), diag (the UDS server on its ISO-TP
+        REQ-SVC-006/007; examples/service), diag (the UDS server on its ISO-TP
         connection and the order a pass runs it — the host bridge calls it; the ThreadX comm
         thread from R2; its transport step — intake, busy guard, pump/abort, S3 hold, wire
         drain — is step.v, which the bootloader runs whole as serve_step), diagroute (a DoIP
@@ -271,9 +271,9 @@ fresh"** gate. The last one is the usual surprise: a stale committed `gen/` outp
 local command and fails CI. Re-run generation before opening the PR.
 
 **Which `[trace]` shapes generate.** loom2v emits a host trace runner for **one** partition
-(single-core, `examples/trace_demo`), for **two** (`examples/trace_multicore`, #270 — one dump
+(single-core, `examples/trace_demo`), for **two** (`tools/loom2v/testdata/trace_multicore`, #270 — one dump
 owner plus one satellite core, with a system-wide freeze so both windows cover the same instant),
-for a **COM bridge plus one app partition** (`examples/trace_comm`, #191 P3b — the bridge
+for a **COM bridge plus one app partition** (`tools/loom2v/testdata/trace_comm`, #191 P3b — the bridge
 owns the trace bus and the module, the app partition is the satellite), and on a **bare-metal
 target** the superloop itself is the single-core runner (`examples/h735_app`, P3c-0 — one
 partition, no bridge, `level = "fb"`, on the telemetry bus). An enabled `[trace]` on
