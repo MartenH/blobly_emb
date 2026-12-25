@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include "xcore.h"
 #include "xioc.h"
+#include "xevq.h"
 #include "xcore_gen.h"
 
 #ifndef XCORE_XW_CELLS
@@ -81,6 +82,32 @@ void xcore_owner_commit(void) {
 
 void xcore_opub_n(uint32_t off, const uint32_t *src) {
 	xioc_win_write((uintptr_t)XCORE_OW_CH_ADDR, XCORE_OW_CELLS, off, src);
+}
+
+/* --- event queues (xevq.h; gen/xcore_gen.h XCORE_OQ_* owner -> satellite, XCORE_UQ_* up): offsets
+ * of the ring in its sender's window and of the end in its reader's. The offsets, the depth and the
+ * event's size are the generated code's. --- */
+/* an empty queue to the satellite, between xcore_owner_begin and xcore_owner_commit */
+void xcore_oq_init(uint32_t ring) {
+	xevq_init(XEVQ_AT(XCORE_OW_CH_ADDR, ring), g_ow_seed);
+}
+
+int xcore_oq_push(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, const void *item) {
+	return xevq_push(XEVQ_AT(XCORE_OW_CH_ADDR, ring), XEVQ_AT(XCORE_XW_ADDR, end), cap, size, item);
+}
+
+/* n events that never reached the queue */
+void xcore_oq_drop(uint32_t ring, uint32_t n) {
+	evq_drop(XEVQ_AT(XCORE_OW_CH_ADDR, ring), n);
+}
+
+/* a queue from the satellite: nothing is waiting while its image has not acknowledged this build */
+int xcore_uq_pending(uint32_t ring, uint32_t end) {
+	return xcore_layout_ok() && xevq_pending(XEVQ_AT(XCORE_XW_ADDR, ring), XEVQ_AT(XCORE_OW_CH_ADDR, end));
+}
+
+int xcore_uq_pop(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, void *item, uint32_t *lost) {
+	return xcore_layout_ok() && xevq_pop(XEVQ_AT(XCORE_XW_ADDR, ring), XEVQ_AT(XCORE_OW_CH_ADDR, end), cap, size, item, lost);
 }
 
 /* this boot's identity: the nonce xcore_owner_begin took, the lifecycle's boot (REQ-ECU-016) */

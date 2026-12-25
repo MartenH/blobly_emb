@@ -94,9 +94,11 @@ static inline void xcore_clk_take(void) {
 	XCORE_DSB();
 }
 
+#ifndef XCORE_LAYOUT_REQ_ADDR /* the three together, overridable for the host test */
 #define XCORE_LAYOUT_REQ_ADDR (XCORE_BASE + 0x0010u)
 #define XCORE_LAYOUT_ACK_ADDR (XCORE_BASE + 0x0014u)
 #define XCORE_EPOCH_ADDR      (XCORE_BASE + 0x0018u)
+#endif
 #define XCORE_IOC_ADDR        (XCORE_BASE + 0x0020u)
 #define XCORE_IOC_N           4
 
@@ -107,12 +109,16 @@ static inline void xcore_clk_take(void) {
 #define XCORE_TRC_OP_ARM   1u
 #define XCORE_TRC_OP_SNAP  2u
 
+#ifndef XCORE_LOAD_ADDR /* overridable for the host test */
 #define XCORE_LOAD_ADDR (XCORE_BASE + 0x0C10u)
+#endif
 #ifndef XCORE_BUSY_ADDR
 #define XCORE_BUSY_ADDR (XCORE_BASE + 0x0C20u)
 #endif
 
+#ifndef XCORE_XW_ADDR /* overridable for the host test */
 #define XCORE_XW_ADDR (XCORE_BASE + 0x1000u)
+#endif
 #define XCORE_XW_MAX  0x1000u
 
 #define XCORE_BULK_ADDR (XCORE_BASE + 0x2000u)
