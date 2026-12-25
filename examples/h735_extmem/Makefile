@@ -13,7 +13,7 @@ include $(REPO)/tools/tools.mk
 BUILD    = build
 CFLAGS   = $(MCU) -ffreestanding -Os -Wall -Wextra -ffunction-sections -fdata-sections \
            $(CMSIS) $(BOARD_INCS) $(BOARD_DEFS) -DBOARD_ENTRY=extmem_entry
-LDFLAGS  = $(MCU) -T $(BOARD_LD_BARE) -nostartfiles --specs=nano.specs --specs=nosys.specs \
+LDFLAGS  = $(MCU) -T $(BOARD_LD_BARE) -L$(REPO)/boards/common/no_app -nostartfiles --specs=nano.specs --specs=nosys.specs \
            -Wl,--gc-sections -Wl,-Map=$(BUILD)/app.map
 CSRC     = extmem.c $(BOARD_DIR)/hyperram.c $(BOARD_DIR)/norflash.c $(BOARD_BSP_BARE)
 

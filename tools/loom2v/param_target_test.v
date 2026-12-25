@@ -150,7 +150,7 @@ fn test_parameters_are_restored_before_the_kernel_and_bound_on_the_comm_thread()
 	// the handler reads each from its cell — every field, as the comm thread published it
 	in_order(o.glue, ['fn handler_app_load_slow_on_100ms(', 'C.ioc_get(', '&load_cap_a, &load_cap_b)',
 		'inp.load_cap.iters = u16(load_cap_a)', 'inp.load_cap.strict = load_cap_b != 0',
-		'&trim_a, &trim_b)', 'inp.trim.x = i8(trim_a)', 'st.load_slow.on_100ms(inp, mut outp)'])
+		'&trim_a, &trim_b)', 'inp.trim.x = i8(trim_a)', 'loom.app_call(app_app_load_slow_on_100ms)'])
 	// boot: the journal mounted, the parameter blocks kept by the prune, the table configured and
 	// restored — publishing into the cells — all before the kernel starts
 	in_order(o.glue, ['pub fn boot() {', 'C.ioc_pool_init()', 'g_nvm.mount()', 'if g_nvm.mounted {',

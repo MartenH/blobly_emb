@@ -84,7 +84,7 @@ BOOT_CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections 
                -DBOARD_ENTRY=blob_entry $(BOOT_RT_DEFS) \
                -Igen $(BOARD_INCS) -I$(REPO)/driver/can $(CMSIS)
 # the boot may not outgrow its region: the link fails instead of the flash overwriting APP_BASE
-BOOT_LDFLAGS = $(MCU) -T $(BOOT_LD) -nostartfiles -Wl,--gc-sections \
+BOOT_LDFLAGS = $(MCU) -T $(BOOT_LD) -L$(REPO)/boards/common/no_app -nostartfiles -Wl,--gc-sections \
                -Wl,--defsym,__flash_len__=$(call boot_layout,boot-size) \
                --specs=nano.specs --specs=nosys.specs -Wl,-Map=$(BOOT_DIR)/boot.map
 BOOT_SRCS    = $(BOOT_RT_SRCS) $(REPO)/boards/common/boot_glue.c $(BOARD_FLASH) $(REPO)/driver/can/can_backend.c

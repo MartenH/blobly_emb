@@ -79,7 +79,8 @@ there next time.
 
 **Memory protection.** Of the shared window, the two pages with a single writer are mapped read-only in the core
 that only reads them (`board.c`); a write there is a crash of that core, which prints where it was, and the node restarts. The
-rest of the window holds cells of both directions on the same pages, so it is writable from both.
+rest of the window holds cells of both directions on the same pages, so it is writable from both. Within a core,
+nothing separates the application threads' memory: the areas of `gen/app_mem.ld` are for a board's linker script.
 
 `BLOB_CAN0` names the bus: a CAN interface (`vcan0` when it is unset), or `unix:<path>` for a datagram
 socket on which each datagram is SocketCAN's `struct can_frame` or `canfd_frame`. The second is what

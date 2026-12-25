@@ -19,19 +19,47 @@ fn C.iocb_pub(i32, voidptr)
 fn C.iocb_get(i32, voidptr)
 fn C.iocb_get_ever(i32, voidptr) i32
 
-struct Partition_app_state {
+struct Ports_bench_on_100ms {
 mut:
-	bench app.Bench
+	inp  ports.BenchIn
+	outp ports.BenchOut
 }
 
-fn handler_app_bench_on_100ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.BenchIn{}
+union Ports_app {
+mut:
+	bench_on_100ms Ports_bench_on_100ms
+}
+
+// App_app: what the application code on this thread may write (docs/memory-protection.md)
+struct App_app {
+mut:
+	bench app.Bench
+	ports Ports_app // of the handler that is running
+}
+
+__global (
+	g_appmem_app App_app // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_app_state {}
+
+fn app_app_bench_on_100ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.bench_on_100ms
+		g_appmem_app.bench.on_100ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_bench_on_100ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.bench_on_100ms }
+	p.inp = ports.BenchIn{}
+	mut inp := &p.inp
 	C.iocb_get(lamp_cmd_ch, &inp.lamp_cmd)
 	C.iocb_get(lamp_cmd_safe_ch, &inp.lamp_cmd_safe)
 	C.iocb_get(wave_in_ch, &inp.wave_in)
-	mut outp := ports.BenchOut{}
-	st.bench.on_100ms(inp, mut outp)
+	p.outp = ports.BenchOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_bench_on_100ms)
 	C.iocb_pub(bench_load_ch, &outp.bench_load)
 	C.iocb_pub(bench_ticks_ch, &outp.bench_ticks)
 	C.iocb_pub(event_val_ch, &outp.event_val)
@@ -46,9 +74,10 @@ __global (
 )
 pub fn partition_app(core i32, _ voidptr) {
 	osal.pin_to_core(0)
-	g_st_app = Partition_app_state{} // the FB field defaults
+	g_st_app = Partition_app_state{} // its field defaults
 	mut st := &g_st_app
 	mut sched := &g_sched_app
+	g_appmem_app.bench = app.Bench{} // its field defaults: bss is all zero
 	sched.every(100000, handler_app_bench_on_100ms, st)
 	for {
 		loom_t0 := osal.now_us()
@@ -59,19 +88,48 @@ pub fn partition_app(core i32, _ voidptr) {
 	}
 }
 
-struct Partition_blocks_state {
+struct Ports_relay_on_wake {
+mut:
+	inp  ports.RelayIn
+	outp ports.RelayOut
+}
+
+union Ports_blocks {
+mut:
+	relay_on_wake Ports_relay_on_wake
+}
+
+// App_blocks: what the application code on this thread may write (docs/memory-protection.md)
+struct App_blocks {
 mut:
 	relay app.Relay
+	ports Ports_blocks // of the handler that is running
+}
+
+__global (
+	g_appmem_blocks App_blocks // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_blocks_state {
+mut:
 	pools_relay ports.RelayPools
+}
+
+fn app_blocks_relay_on_wake() {
+	unsafe {
+		mut p := &g_appmem_blocks.ports.relay_on_wake
+		g_appmem_blocks.relay.on_wake(p.inp, mut p.outp, mut g_st_blocks.pools_relay)
+	}
 }
 
 fn handler_blocks_relay_on_wake(ctx voidptr) {
 	mut st := unsafe { &Partition_blocks_state(ctx) }
-	mut inp := ports.RelayIn{}
-	mut outp := ports.RelayOut{}
+	mut p := unsafe { &g_appmem_blocks.ports.relay_on_wake }
+	p.inp = ports.RelayIn{}
+	p.outp = ports.RelayOut{}
 	st.pools_relay.blocks_in.begin()
 	st.pools_relay.blocks_out.begin()
-	st.relay.on_wake(inp, mut outp, mut st.pools_relay)
+	loom.app_call(app_blocks_relay_on_wake)
 }
 
 __global (
@@ -80,9 +138,10 @@ __global (
 )
 pub fn partition_blocks(core i32, _ voidptr) {
 	osal.pin_to_core(0)
-	g_st_blocks = Partition_blocks_state{} // the FB field defaults
+	g_st_blocks = Partition_blocks_state{} // its field defaults
 	mut st := &g_st_blocks
 	mut sched := &g_sched_blocks
+	g_appmem_blocks.relay = app.Relay{} // its field defaults: bss is all zero
 	st.pools_relay.blocks_in.attach(bulk_blocks_in_ptr(), u32(8), u32(1408), unsafe { nil }, 0)
 	bulk.init(bulk_blocks_out_ptr(), u32(4), u32(1408))
 	st.pools_relay.blocks_out.attach(bulk_blocks_out_ptr(), u32(4), u32(1408), unsafe { nil }, 0)

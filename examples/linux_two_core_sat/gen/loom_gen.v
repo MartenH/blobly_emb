@@ -8,37 +8,95 @@ import app
 import loom
 import ecu
 
-struct Thread_sat_main_state {
+struct Ports_pong_on_1ms {
+mut:
+	inp  ports.PongIn
+	outp ports.PongOut
+}
+
+union Ports_sat_main {
+mut:
+	pong_on_1ms Ports_pong_on_1ms
+}
+
+// App_sat_main: what the application code on this thread may write (docs/memory-protection.md)
+struct App_sat_main {
 mut:
 	pong app.Pong
+	ports Ports_sat_main // of the handler that is running
+}
+
+__global (
+	g_appmem_sat_main App_sat_main // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Thread_sat_main_state {
+mut:
 	xr_down [5]u32 // Down: owner nonce, seq, lanes (xcore_down_read)
 }
 
-struct Thread_sat_work_state {
+struct Ports_worker_on_100ms {
+mut:
+	inp  ports.WorkerIn
+	outp ports.WorkerOut
+}
+
+union Ports_sat_work {
+mut:
+	worker_on_100ms Ports_worker_on_100ms
+}
+
+// App_sat_work: what the application code on this thread may write (docs/memory-protection.md)
+struct App_sat_work {
 mut:
 	worker app.Worker
+	ports Ports_sat_work // of the handler that is running
+}
+
+__global (
+	g_appmem_sat_work App_sat_work // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Thread_sat_work_state {}
+
+fn app_sat_main_pong_on_1ms() {
+	unsafe {
+		mut p := &g_appmem_sat_main.ports.pong_on_1ms
+		g_appmem_sat_main.pong.on_1ms(p.inp, mut p.outp)
+	}
 }
 
 fn handler_sat_pong_on_1ms(ctx voidptr) {
 	mut st := unsafe { &Thread_sat_main_state(ctx) }
-	mut inp := ports.PongIn{}
+	mut p := unsafe { &g_appmem_sat_main.ports.pong_on_1ms }
+	p.inp = ports.PongIn{}
+	mut inp := &p.inp
 	// Down from the owner image: the port default (a parameter's declared one) until the owner publishes in this boot
 	if C.xcore_down_read(u32(0), u32(3), &st.xr_down[0]) != 0 {
 		inp.down.seq = st.xr_down[2]
 		inp.down.up_bad = st.xr_down[3]
 		inp.down.chk = st.xr_down[4]
 	}
-	mut outp := ports.PongOut{}
-	st.pong.on_1ms(inp, mut outp)
+	p.outp = ports.PongOut{}
+	mut outp := &p.outp
+	loom.app_call(app_sat_main_pong_on_1ms)
 	C.xcore_pub(0, u32(outp.up.seq), u32(outp.up.chk))
 	C.xcore_pub(1, u32(outp.verdict.seen), u32(outp.verdict.bad))
 }
 
-fn handler_sat_worker_on_100ms(ctx voidptr) {
-	mut st := unsafe { &Thread_sat_work_state(ctx) }
-	mut inp := ports.WorkerIn{}
-	mut outp := ports.WorkerOut{}
-	st.worker.on_100ms(inp, mut outp)
+fn app_sat_work_worker_on_100ms() {
+	unsafe {
+		mut p := &g_appmem_sat_work.ports.worker_on_100ms
+		g_appmem_sat_work.worker.on_100ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_sat_worker_on_100ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_sat_work.ports.worker_on_100ms }
+	p.inp = ports.WorkerIn{}
+	p.outp = ports.WorkerOut{}
+	mut outp := &p.outp
+	loom.app_call(app_sat_work_worker_on_100ms)
 	C.xcore_pub(2, u32(outp.work.rounds), u32(outp.work.acc))
 }
 
@@ -100,9 +158,10 @@ fn life_serve() {
 }
 
 fn run_sat_main() {
-	g_st_sat_main = Thread_sat_main_state{} // the FB field defaults, at entry: bss is all zero
+	g_st_sat_main = Thread_sat_main_state{} // its field defaults, at entry: bss is all zero
 	mut st := &g_st_sat_main
 	mut sched := &g_sched_sat_main // module-sized: lives in bss, not this lifetime frame
+	g_appmem_sat_main.pong = app.Pong{} // its field defaults: bss is all zero
 	sched.every(1000, handler_sat_pong_on_1ms, st)
 	tick_us := u64(1000)
 	g_life_up_sat_main = true // this thread's init is done: the core's startup waits for it (gen_life.v)
@@ -126,9 +185,10 @@ fn run_sat_main() {
 }
 
 fn run_sat_work() {
-	g_st_sat_work = Thread_sat_work_state{} // the FB field defaults, at entry: bss is all zero
+	g_st_sat_work = Thread_sat_work_state{} // its field defaults, at entry: bss is all zero
 	mut st := &g_st_sat_work
 	mut sched := &g_sched_sat_work // module-sized: lives in bss, not this lifetime frame
+	g_appmem_sat_work.worker = app.Worker{} // its field defaults: bss is all zero
 	sched.every(100000, handler_sat_worker_on_100ms, st)
 	tick_us := u64(1000)
 	g_life_up_sat_work = true // this thread's init is done: the core's startup waits for it (gen_life.v)

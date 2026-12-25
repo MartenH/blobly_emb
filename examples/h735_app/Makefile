@@ -34,7 +34,7 @@ include $(REPO)/tools/tools.mk
 INCS = $(CMSIS) $(BOARD_INCS) -I$(REPO)/driver/can
 CFLAGS   = $(MCU) -ffreestanding $(OPT) $(CDBG) -ffunction-sections -fdata-sections $(INCS) \
            $(BOARD_DEFS) $(CAN_DEFS)
-LDFLAGS  = $(MCU) -T $(BOARD_LD_BARE) -nostartfiles --specs=nano.specs --specs=nosys.specs \
+LDFLAGS  = $(MCU) -T $(BOARD_LD_BARE) -Lgen -nostartfiles --specs=nano.specs --specs=nosys.specs \
            -Wl,--gc-sections -Wl,-Map=$(BUILD)/app.map
 OOCD_CFG = -f interface/stlink.cfg -f target/stm32h7x.cfg
 

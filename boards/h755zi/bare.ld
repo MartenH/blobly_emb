@@ -40,9 +40,16 @@ SECTIONS
         _edata = .;
     } > RAM AT> FLASH
 
-    .bss : {
+    /* What the startup zeroes: each application thread's memory, in an area of its own
+     * (gen/app_mem.ld, docs/memory-protection.md "Application memory"), then everything else. */
+    .bss_start : {
         . = ALIGN(4);
         _sbss = .;
+    } > RAM
+
+    INCLUDE app_mem.ld
+
+    .bss : {
         *(.bss*)
         *(COMMON)
         . = ALIGN(4);

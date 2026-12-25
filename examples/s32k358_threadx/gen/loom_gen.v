@@ -18,45 +18,122 @@ import comm.com
 import comm.diag
 import comm.uds
 
-struct Partition_app_state {
+struct Ports_governor_on_100ms {
+mut:
+	inp  ports.GovernorIn
+	outp ports.GovernorOut
+}
+
+struct Ports_load_on_1ms {
+mut:
+	inp  ports.LoadIn
+	outp ports.LoadOut
+}
+
+struct Ports_heartbeat_on_100ms {
+mut:
+	inp  ports.HeartbeatIn
+	outp ports.HeartbeatOut
+}
+
+struct Ports_xcore_check_on_1ms {
+mut:
+	inp  ports.XcoreCheckIn
+	outp ports.XcoreCheckOut
+}
+
+union Ports_app {
+mut:
+	governor_on_100ms Ports_governor_on_100ms
+	load_on_1ms Ports_load_on_1ms
+	heartbeat_on_100ms Ports_heartbeat_on_100ms
+	xcore_check_on_1ms Ports_xcore_check_on_1ms
+}
+
+// App_app: what the application code on this thread may write (docs/memory-protection.md)
+struct App_app {
 mut:
 	governor app.Governor
 	load app.Load
 	heartbeat app.Heartbeat
 	xcore_check app.XcoreCheck
+	ports Ports_app // of the handler that is running
+}
+
+__global (
+	g_appmem_app App_app // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_app_state {
+mut:
 	cell_load_cmd sig.LoadCmd // local FB->FB signal
 	cell_workload sig.Workload // local FB->FB signal
 }
 
+fn app_app_governor_on_100ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.governor_on_100ms
+		g_appmem_app.governor.on_100ms(p.inp, mut p.outp)
+	}
+}
+
 fn handler_app_governor_on_100ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.GovernorIn{}
+	mut p := unsafe { &g_appmem_app.ports.governor_on_100ms }
+	p.inp = ports.GovernorIn{}
+	mut inp := &p.inp
 	inp.load_cmd = st.cell_load_cmd // local
-	mut outp := ports.GovernorOut{}
-	st.governor.on_100ms(inp, mut outp)
+	p.outp = ports.GovernorOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_governor_on_100ms)
 	st.cell_load_cmd = outp.load_cmd // local
 	C.ioc_pub(0, u32(outp.load_cmd.iters), u32(0)) // persist staging
 }
 
+fn app_app_load_on_1ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.load_on_1ms
+		g_appmem_app.load.on_1ms(p.inp, mut p.outp)
+	}
+}
+
 fn handler_app_load_on_1ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.LoadIn{}
+	mut p := unsafe { &g_appmem_app.ports.load_on_1ms }
+	p.inp = ports.LoadIn{}
+	mut inp := &p.inp
 	inp.load_cmd = st.cell_load_cmd // local
-	mut outp := ports.LoadOut{}
-	st.load.on_1ms(inp, mut outp)
+	p.outp = ports.LoadOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_load_on_1ms)
 	st.cell_workload = outp.workload // local
 }
 
-fn handler_app_heartbeat_on_100ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.HeartbeatIn{}
-	mut outp := ports.HeartbeatOut{}
-	st.heartbeat.on_100ms(inp, mut outp)
+fn app_app_heartbeat_on_100ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.heartbeat_on_100ms
+		g_appmem_app.heartbeat.on_100ms(p.inp, mut p.outp)
+	}
 }
 
-fn handler_app_xcore_check_on_1ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.XcoreCheckIn{}
+fn handler_app_heartbeat_on_100ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.heartbeat_on_100ms }
+	p.inp = ports.HeartbeatIn{}
+	p.outp = ports.HeartbeatOut{}
+	loom.app_call(app_app_heartbeat_on_100ms)
+}
+
+fn app_app_xcore_check_on_1ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.xcore_check_on_1ms
+		g_appmem_app.xcore_check.on_1ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_xcore_check_on_1ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.xcore_check_on_1ms }
+	p.inp = ports.XcoreCheckIn{}
+	mut inp := &p.inp
 	if C.xcore_layout_ok() != 0 { // trust cross-core slots only once the satellite acks a matched build
 		mut sat_stress_a := u32(0)
 		mut sat_stress_b := u32(0)
@@ -64,8 +141,9 @@ fn handler_app_xcore_check_on_1ms(ctx voidptr) {
 		inp.sat_stress.k = u32(sat_stress_a)
 		inp.sat_stress.chk = u32(sat_stress_b)
 	}
-	mut outp := ports.XcoreCheckOut{}
-	st.xcore_check.on_1ms(inp, mut outp)
+	p.outp = ports.XcoreCheckOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_xcore_check_on_1ms)
 	xdown_pub_own_beat(outp.own_beat)
 }
 
@@ -371,15 +449,19 @@ __global g_life ecu.Coordinator
 __global g_trace_ring [256]trace.Record
 
 pub fn run() {
-	g_st_app = Partition_app_state{} // the FB field defaults, at entry: bss is all zero
+	g_st_app = Partition_app_state{} // its field defaults, at entry: bss is all zero
 	mut st := &g_st_app
 	if g_nvmres_load_cmd_n == 4 { // restored before first dispatch
 		st.cell_load_cmd.iters = u32(u32(g_nvmres_load_cmd[0]) | (u32(g_nvmres_load_cmd[1]) << 8) | (u32(g_nvmres_load_cmd[2]) << 16) | (u32(g_nvmres_load_cmd[3]) << 24))
 	}
 	mut sched := &g_sched_app // module-sized: lives in bss, not this lifetime frame
+	g_appmem_app.governor = app.Governor{} // its field defaults: bss is all zero
 	sched.every(100000, handler_app_governor_on_100ms, st)
+	g_appmem_app.load = app.Load{} // its field defaults: bss is all zero
 	sched.every(1000, handler_app_load_on_1ms, st)
+	g_appmem_app.heartbeat = app.Heartbeat{} // its field defaults: bss is all zero
 	sched.every(100000, handler_app_heartbeat_on_100ms, st)
+	g_appmem_app.xcore_check = app.XcoreCheck{} // its field defaults: bss is all zero
 	sched.every(1000, handler_app_xcore_check_on_1ms, st)
 	tick_us := u64(1000)
 	sched.set_trace_hook(trace_fb_hook, unsafe { nil })

@@ -67,8 +67,15 @@ SECTIONS
         _edata = .;
     } > RAM AT> FLASH
 
-    .bss (NOLOAD) : ALIGN(8) {
+    /* What the startup zeroes: each application thread's memory, in an area of its own
+     * (gen/app_mem.ld, docs/memory-protection.md "Application memory"), then everything else. */
+    .bss_start (NOLOAD) : ALIGN(8) {
         _sbss = .;
+    } > RAM
+
+    INCLUDE app_mem.ld
+
+    .bss (NOLOAD) : ALIGN(8) {
         *(.bss*)
         *(COMMON)
         . = ALIGN(4);

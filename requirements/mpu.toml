@@ -56,3 +56,30 @@ status = "agreed"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-007"
+title = "What application code writes is one area a thread"
+text = "The state of the FBs of an application thread and the inputs and outputs of their handlers shall lie in one area of that thread. On a board, one MPU region shall be able to open the area with nothing else in it."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-008"
+title = "One way into application code"
+text = "Generated code shall call every handler of an FB, and every on_wake of a service, through one function of the platform. What runs behind it shall name nothing but the thread's application memory and, for a service, the ends of its pools."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-009"
+title = "Application code keeps no state of its own"
+text = "The checks run on every change shall refuse application code that declares a global or a static variable, or that calls a C function."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-004"

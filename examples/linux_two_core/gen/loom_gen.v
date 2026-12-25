@@ -17,40 +17,102 @@ import comm.com
 import comm.diag
 import comm.uds
 
-struct Partition_app_state {
+struct Ports_overspeed_on_10ms {
+mut:
+	inp  ports.OverspeedIn
+	outp ports.OverspeedOut
+}
+
+struct Ports_start_counter_on_100ms {
+mut:
+	inp  ports.StartCounterIn
+	outp ports.StartCounterOut
+}
+
+struct Ports_ping_on_1ms {
+mut:
+	inp  ports.PingIn
+	outp ports.PingOut
+}
+
+union Ports_app {
+mut:
+	overspeed_on_10ms Ports_overspeed_on_10ms
+	start_counter_on_100ms Ports_start_counter_on_100ms
+	ping_on_1ms Ports_ping_on_1ms
+}
+
+// App_app: what the application code on this thread may write (docs/memory-protection.md)
+struct App_app {
 mut:
 	overspeed app.Overspeed
 	start_counter app.StartCounter
 	ping app.Ping
+	ports Ports_app // of the handler that is running
+}
+
+__global (
+	g_appmem_app App_app // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_app_state {
+mut:
 	cell_start_count sig.StartCount // local FB->FB signal
 }
 
-fn handler_app_overspeed_on_10ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.OverspeedIn{}
+fn app_app_overspeed_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.overspeed_on_10ms
+		g_appmem_app.overspeed.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_overspeed_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.overspeed_on_10ms }
+	p.inp = ports.OverspeedIn{}
+	mut inp := &p.inp
 	mut speed_a := u32(0)
 	mut speed_b := u32(0)
 	C.ioc_get(0, &speed_a, &speed_b)
 	inp.speed.kph = u32(speed_a)
-	mut outp := ports.OverspeedOut{}
-	st.overspeed.on_10ms(inp, mut outp)
+	p.outp = ports.OverspeedOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_overspeed_on_10ms)
 	C.ioc_pub(1, u32(outp.warning.on), u32(0))
+}
+
+fn app_app_start_counter_on_100ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.start_counter_on_100ms
+		g_appmem_app.start_counter.on_100ms(p.inp, mut p.outp)
+	}
 }
 
 fn handler_app_start_counter_on_100ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.StartCounterIn{}
+	mut p := unsafe { &g_appmem_app.ports.start_counter_on_100ms }
+	p.inp = ports.StartCounterIn{}
+	mut inp := &p.inp
 	inp.start_count = st.cell_start_count // local
-	mut outp := ports.StartCounterOut{}
-	st.start_counter.on_100ms(inp, mut outp)
+	p.outp = ports.StartCounterOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_start_counter_on_100ms)
 	st.cell_start_count = outp.start_count // local
 	C.ioc_pub(3, u32(outp.start_count.n), u32(0)) // persist staging
 	C.ioc_pub(2, u32(outp.starts.n), u32(0))
 }
 
-fn handler_app_ping_on_1ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.PingIn{}
+fn app_app_ping_on_1ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.ping_on_1ms
+		g_appmem_app.ping.on_1ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_ping_on_1ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.ping_on_1ms }
+	p.inp = ports.PingIn{}
+	mut inp := &p.inp
 	if C.xcore_layout_ok() != 0 { // trust cross-core slots only once the satellite acks a matched build
 		mut up_a := u32(0)
 		mut up_b := u32(0)
@@ -58,8 +120,9 @@ fn handler_app_ping_on_1ms(ctx voidptr) {
 		inp.up.seq = u32(up_a)
 		inp.up.chk = u32(up_b)
 	}
-	mut outp := ports.PingOut{}
-	st.ping.on_1ms(inp, mut outp)
+	p.outp = ports.PingOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_ping_on_1ms)
 	xdown_pub_down(outp.down)
 }
 
@@ -430,14 +493,17 @@ __global g_nvm_pack [8]u8 // a value packed for its put
 __global g_life ecu.Coordinator
 
 pub fn run() {
-	g_st_app = Partition_app_state{} // the FB field defaults, at entry: bss is all zero
+	g_st_app = Partition_app_state{} // its field defaults, at entry: bss is all zero
 	mut st := &g_st_app
 	if g_nvmres_start_count_n == 4 { // restored before first dispatch
 		st.cell_start_count.n = u32(u32(g_nvmres_start_count[0]) | (u32(g_nvmres_start_count[1]) << 8) | (u32(g_nvmres_start_count[2]) << 16) | (u32(g_nvmres_start_count[3]) << 24))
 	}
 	mut sched := &g_sched_app // module-sized: lives in bss, not this lifetime frame
+	g_appmem_app.overspeed = app.Overspeed{} // its field defaults: bss is all zero
 	sched.every(10000, handler_app_overspeed_on_10ms, st)
+	g_appmem_app.start_counter = app.StartCounter{} // its field defaults: bss is all zero
 	sched.every(100000, handler_app_start_counter_on_100ms, st)
+	g_appmem_app.ping = app.Ping{} // its field defaults: bss is all zero
 	sched.every(1000, handler_app_ping_on_1ms, st)
 	tick_us := u64(1000)
 	g_life_up_app = true // this thread's init is done: the core's startup waits for it (gen_life.v)

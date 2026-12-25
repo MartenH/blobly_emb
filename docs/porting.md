@@ -170,7 +170,11 @@ Beside it the board's own sources: `board.c` (clocks, the cycle counter, LEDs), 
 linker scripts, `mpu_map.h` (what may be written and executed where:
 [memory-protection.md](memory-protection.md#the-map); `tools/mpumap` holds it against the linker
 scripts), and on a ThreadX board its Ethernet, flash and cross-core files. A linker script defines
-`__stack_start__`, the low end of the main stack, which the guard under it needs.
+`__stack_start__`, the low end of the main stack, which the guard under it needs, and has the line
+`INCLUDE app_mem.ld` between a `.bss_start` section that sets the startup's first zeroed address and
+`.bss` ([memory-protection.md](memory-protection.md#application-memory)). The generator writes that file
+in `gen/`, which the example's Makefile hands the linker with `-Lgen`; an image with no FB takes the
+empty one in `boards/common/no_app/`.
 `boards/common/` holds what every board shares: `startup.c` (the vector table and
 `Reset_Handler` of a bare image, sized for each part's interrupts and checked against
 its device header by `tools/vectab/vectab_test.v`), `board.h` and the ThreadX glue.
