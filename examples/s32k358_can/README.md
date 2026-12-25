@@ -4,8 +4,8 @@ PR 1's bring-up image, kept and given FlexCAN0. CM7_0 (checked by CM7_1, the loc
 to 240 MHz by `boards/s32k358frdm`, blinking D16 every 500 ms off the STM_0 time base, with globals a
 probe reads while the image runs; and FlexCAN0 open on J15 through `driver/can/can_flexcan.c`,
 answering a tester on the bus, so what the CAN driver promises (`driver/can/can_port.h`) can be asked
-of this silicon. No generation step and no function block: `examples/s32k358_app` is the generated
-image on this board.
+of this silicon. No generation step and no function block:
+[`s32k358_threadx`](../s32k358_threadx/) is the generated image on this board.
 
 ```
 main.v ──V -freestanding──▶ build/app.c ──┐

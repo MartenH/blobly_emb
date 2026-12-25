@@ -19,9 +19,9 @@ node's own io and FBs; nothing here is hand-written wiring. Design:
 | bus | publishes `ButtonState` 0x310 (100 ms cyclic) | consumes it |
 
 The shared contract is one CAN frame — **`ButtonState` / 0x310**, carrying
-`BtnPressed` — declared once in `system.toml` (`body.dbc`). `examples/h755_io` is the
-same tx node written as a complete `ecu.toml` with its own DBC; it talks to the
-`h735` node unchanged, since the two meet only at the frame id. On the tx side the button is a signal
+`BtnPressed` — declared once in `system.toml` (`body.dbc`). A tx node written as a complete
+`ecu.toml` with its own DBC would talk to the `h735` node unchanged, since the two meet only at
+the frame id. On the tx side the button is a signal
 `from = "io"`; the `ButtonLamp` FB reads it, writes the green LED (`to = "io"`)
 AND the bus frame. On the rx side `BtnPressed` arrives `from = "can0"`, the
 `RemoteLamp` FB copies it to `LedRemote` (`to = "io"`). Neither app knows the
@@ -81,5 +81,4 @@ button. First run on silicon as the hand-written pair (emb#150), then as
 - Board wiring (pad polarity, which LED, active-high vs -low) lives in the point
   declaration and the boards layer — never in the application signal.
 - Two images built from two `ecu.toml`s interoperate on nothing but a shared
-  frame id, exactly as a real vehicle bus does — the standalone `h755_io` and
-  the generated `h735` node are such a pair.
+  frame id, exactly as a real vehicle bus does.

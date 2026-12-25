@@ -5,7 +5,7 @@ NM cluster, and the signals that cross the wire — belongs to *the system*, not
 any one node. `system.toml` is where you declare it **once**; `tools/sysgen`
 lowers it into a complete `gen-<node>.toml` per node by merging that system
 contract with each node's authored internals. The *manual* way is a node that
-authors its own DBC and meets the others at a frame id (`examples/h755_io`); this
+authors its own complete `ecu.toml` and DBC and meets the others at a frame id; this
 page is the **dissolved** way, where nobody re-declares the shared contract.
 
 Worked example: [`examples/system_io`](../../examples/system_io) — the button→lamp

@@ -2616,7 +2616,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			// [[io.gpio]]-only node and an eth-only node — both app entries are
 			// channel-free; the eth thread opens a socket, not an FDCAN index)
 			tx_bus_fd = ecumodel.bus_fd(doc, m.telem.bus)
-			// CAN-FD on a generated target: the fdcan backend handles FD framing (h755_canfd) and
+			// CAN-FD on a generated target: the fdcan backend handles FD framing and
 			// the pack/unpack paths carry up to com.max_pdu (64) bytes, so a bus.fd = true opens the
 			// channel FD (can.v flags every send from Channel.fd). The per-board data-phase timing
 			// (BLOB_FDCAN_D*) must be harmonized across every node on the bus — done by giving the
