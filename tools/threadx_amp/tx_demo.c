@@ -19,8 +19,10 @@
 
 /* blobly IOC shim (compiled in) */
 extern void  blob_ioc_shared_init(void);
-extern void  blob_ioc_pub(int, const unsigned char *, unsigned char);
-extern int   blob_ioc_acq(int, unsigned char *, unsigned char);
+/* the boards' signal cells (boards/common/iocb.c, compiled by osal/osal_cells.c) */
+extern void  iocb_cfg(int, unsigned short);
+extern void  iocb_pub(int, const void *);
+extern int   iocb_get_ever(int, void *);
 extern void *blob_shared_scratch(void);
 extern void  blob_pin_to_cpu(int);
 
@@ -49,13 +51,13 @@ static void app_partition(ULONG in) {
 	(void)in;
 	for (;;) {
 		VehicleSpeed speed = {0, 0};
-		blob_ioc_acq(CH_SPEED, (unsigned char *)&speed, sizeof(speed));
+		(void)iocb_get_ever(CH_SPEED, &speed);
 		WarnLamp lamp = {0};
 		speed_monitor_on_tick(&speed, &lamp);
-		blob_ioc_pub(CH_LAMP, (unsigned char *)&lamp, sizeof(lamp));
+		iocb_pub(CH_LAMP, &lamp);
 
 		PartitionCtrl ctrl = {0};
-		if (blob_ioc_acq(CH_CTRL, (unsigned char *)&ctrl, sizeof(ctrl)) && ctrl.stop)
+		if (iocb_get_ever(CH_CTRL, &ctrl) && ctrl.stop)
 			break;
 		tx_thread_sleep(1); /* 10 ms at 100 ticks/s */
 	}
@@ -69,17 +71,17 @@ static void io_partition(ULONG in) {
 	printf("SpeedMonitor on ThreadX AMP (core0=IO, core1=App, IOC shared):\n");
 	for (int cycle = 0; cycle < CYCLES; cycle++) {
 		VehicleSpeed vs = {(uint16_t)(cycle * 10), 1};
-		blob_ioc_pub(CH_SPEED, (unsigned char *)&vs, sizeof(vs));
+		iocb_pub(CH_SPEED, &vs);
 		tx_thread_sleep(3); /* 30 ms: let the App partition run */
 		WarnLamp lamp = {0};
-		blob_ioc_acq(CH_LAMP, (unsigned char *)&lamp, sizeof(lamp));
+		(void)iocb_get_ever(CH_LAMP, &lamp);
 		if (lamp.on && first_on < 0) first_on = vs.kph;
 		if (cycle % 5 == 0 || (lamp.on && first_on == vs.kph))
 			printf("  kph=%3u -> lamp=%u%s\n", vs.kph, lamp.on,
 			       (lamp.on && first_on == vs.kph) ? "   <- threshold crossed" : "");
 	}
 	PartitionCtrl ctrl = {1}; /* stop the App partition — over IOC, not scratch */
-	blob_ioc_pub(CH_CTRL, (unsigned char *)&ctrl, sizeof(ctrl));
+	iocb_pub(CH_CTRL, &ctrl);
 	printf("lamp first turned ON at kph=%d (expected 130, i.e. first >120)\n", first_on);
 	_exit(0);
 }
@@ -98,6 +100,9 @@ void tx_application_define(void *first_unused_memory) {
 int main(void) {
 	setvbuf(stdout, NULL, _IONBF, 0); /* unbuffered: _exit() in children won't drop output */
 	blob_ioc_shared_init();
+	iocb_cfg(CH_SPEED, sizeof(VehicleSpeed));
+	iocb_cfg(CH_LAMP, sizeof(WarnLamp));
+	iocb_cfg(CH_CTRL, sizeof(PartitionCtrl));
 	pid_t pids[2];
 	for (int core = 0; core < 2; core++) {
 		pid_t pid = fork();

@@ -5,11 +5,11 @@ import sig
 
 pub struct ButtonLampIn {
 pub mut:
-	// signal "UserButton" — ch, transport triple, io -> app
+	// signal "UserButton" — io -> app
 	user_button sig.UserButton = sig.UserButton{ pressed: false }
 }
 pub struct ButtonLampOut {
 pub mut:
-	// signal "LedGreen" — ch, transport triple, app -> io
+	// signal "LedGreen" — app -> io
 	led_green sig.LedGreen
 }

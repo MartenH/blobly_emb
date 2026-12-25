@@ -150,7 +150,7 @@ fn test_the_comm_thread_owns_the_fault_memory_and_nm_moves_its_cycle() {
 	// both cells' arenas exist before any thread runs
 	in_order(glue, ['fn tx_application_define(', 'C.iocb_cfg(0, u16(sizeof(fault.Reports)))',
 		'C.iocb_cfg(1, u16(sizeof(fault.Control)))', 'C._tx_initialize_kernel_enter()'])
-	assert glue.contains('fn C.iocb_get(int, voidptr)')
+	assert glue.contains('fn C.iocb_get(i32, voidptr)')
 	// the image links the byte IOC
 	assert mk.contains('LOOM_FAULT_SRCS = $(REPO)/boards/common/iocb.c'), mk
 }

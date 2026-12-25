@@ -7,6 +7,6 @@ DO NOT EDIT — follow a signal here, or via the provenance comments in `sig/por
 |--------|------|--------|------------|-------|--------|---------|------|-----------|-----------|
 | Command | — | can0 | CommandFrame.Command | 0x100 | 0|16 | — | can0→queue(16)→front | (can0) | Dispatcher |
 | Step | — | front | — | — | — | — | front→queue(32)→work | Dispatcher | Worker |
-| StepsDone | — | can0 | Progress.StepsDone | 0x110 | 0|16 | — | work→IOC(triple)→can0 | Worker | (can0) |
-| StepsLost | — | can0 | Progress.StepsLost | 0x110 | 16|8 | — | work→IOC(triple)→can0 | Worker | (can0) |
-| OutOfOrder | — | can0 | Progress.OutOfOrder | 0x110 | 24|8 | — | work→IOC(triple)→can0 | Worker | (can0) |
+| StepsDone | — | can0 | Progress.StepsDone | 0x110 | 0|16 | — | work→IOC→can0 | Worker | (can0) |
+| StepsLost | — | can0 | Progress.StepsLost | 0x110 | 16|8 | — | work→IOC→can0 | Worker | (can0) |
+| OutOfOrder | — | can0 | Progress.OutOfOrder | 0x110 | 24|8 | — | work→IOC→can0 | Worker | (can0) |

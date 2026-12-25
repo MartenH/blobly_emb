@@ -32,7 +32,7 @@
 // A satellite FB's (REQ-PLACE-006) stages through its up channel instead, and its
 // restore goes down a channel before the satellite is released (nvm_read_lines,
 // nvm_sat_restore_lines).
-// Wider/chained persistent signals arrive with a seqlock stage; the JOURNAL
+// Wider/chained persistent signals arrive with a cell that carries them; the JOURNAL
 // already handles chains (platform blocks use them today).
 module main
 

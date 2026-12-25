@@ -28,7 +28,6 @@ import comm.isotp
 struct SigInfo {
 mut:
 	name      string // the signal name (so a bare SigInfo still knows its own name)
-	transport string
 	from      string
 	to        string
 	local     bool
@@ -312,7 +311,6 @@ fn parse_signals(doc toml.Doc, dbc string, buses map[string]bool, eth string) (m
 	// endpoints as written, or derived from the FBs that write / read the signal (REQ-INV-007);
 	// ecucheck (ecumodel.validate) has already refused what cannot be settled
 	ends, _ := ecumodel.signal_endpoints(doc)
-	transport_of := ecumodel.signal_transports(doc)
 	for s in ecumodel.toml_arr(doc, 'signal') {
 		m := s.as_map()
 		name := (m['name'] or { toml.Any('') }).string()
@@ -327,12 +325,8 @@ fn parse_signals(doc toml.Doc, dbc string, buses map[string]bool, eth string) (m
 		}
 		// io is a RESERVED endpoint class (docs/io.md), never a bus or partition —
 		// without this an io endpoint would fall through as a phantom partition.
-		// Its transport is DERIVED, never configured: same-core consumer -> triple
-		// (wait-free both sides); cross-core (xioc) arrives with the target phase
-		// (checked in build_model).
 		io_in := from == 'io'
 		io_out := to == 'io'
-		transport := transport_of[name]
 
 		fields := (m['fields'] or { toml.Any(map[string]toml.Any{}) }).as_map()
 		if fields.len == 0 {
@@ -381,7 +375,6 @@ fn parse_signals(doc toml.Doc, dbc string, buses map[string]bool, eth string) (m
 
 		sig_of[name] = SigInfo{
 			name:      name
-			transport: transport
 			persist:   (m['persist'] or { toml.Any('') }).string()
 			retain:    (m['retain'] or { toml.Any(false) }).bool()
 			queue:     ecumodel.queue_depth(m)
@@ -1570,6 +1563,7 @@ mut:
 	someip       SomeipCfg
 	eth_frames   []EthFrame
 	sig_of       map[string]SigInfo
+	host_cells   []ecumodel.HostCell // a host node's signal cells (gen_cells.v)
 	sig_names    []string
 	has_external bool // any bus-endpoint signal (CAN or eth)
 	has_can_ext  bool // any CAN bus-endpoint signal (drives driver.can/DBC paths)
@@ -1874,6 +1868,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 			'satellite today (generated or hand-written); see the per-cell design note here')
 	}
 	mut m := Model{
+		host_cells:   ecumodel.host_cells(doc)
 		buses:        buses
 		bus_core:     bus_core
 		sig_of:       sig_of
@@ -3618,6 +3613,7 @@ fn emit_run_host(m Model, telem_iface string, bus_names []string, bus_dests map[
 		} else {
 			glue << 'pub fn run(${params.join(', ')}) {'
 		}
+		glue << host_cell_cfg(m) // the cells' storage, before a thread uses one
 		if m.io_points.len > 0 {
 			// io before EVERYTHING (REQ-IO-009): declare + init the points — outputs
 			// hold their configured init from here — then publish ONE initial sample
@@ -3646,7 +3642,7 @@ fn emit_run_host(m Model, telem_iface string, bus_names []string, bus_dests map[
 				if pt.kind == 'adc' {
 					glue << '\tif boot_${fld}_v := io.adc_read_checked(${pt.ch}) {'
 					glue << '\t\tmut boot_${fld} := sig.${pt.name}{ ${si.val_field}: ${adc_cast(si.val_type)}(boot_${fld}_v) }'
-					glue << '\t\tosal.${publish_fn(si.transport)}(${fld}_ch, &boot_${fld}, u8(sizeof(boot_${fld})))'
+					glue << host_pub_lines(m, si.name, 'boot_${fld}', '\t\t')
 					glue << '\t} else {'
 					glue << '\t\tio_startup_faults++ // no first sample: publish NOTHING (the port'
 					glue << '\t\t// default holds; a published default would be a fabricated fresh sample)'
@@ -3654,7 +3650,7 @@ fn emit_run_host(m Model, telem_iface string, bus_names []string, bus_dests map[
 				} else {
 					glue << '\tif boot_${fld}_v := io.gpio_read_checked(${pt.ch}) {'
 					glue << '\t\tmut boot_${fld} := sig.${pt.name}{ ${si.val_field}: boot_${fld}_v }'
-					glue << '\t\tosal.${publish_fn(si.transport)}(${fld}_ch, &boot_${fld}, u8(sizeof(boot_${fld})))'
+					glue << host_pub_lines(m, si.name, 'boot_${fld}', '\t\t')
 					glue << '\t} else {'
 					glue << '\t\tio_startup_faults++ // unreadable at boot: publish NOTHING'
 					glue << '\t}'
@@ -4043,7 +4039,16 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 								'"${rn}", which is neither thread-local nor carried from the owner image ' +
 								'(nothing on the owner produces it) — docs/multi-image.md')
 						}
-						glue << '\tosal.${acquire_fn(si.transport)}(${snake(rn)}_ch, &inp.${snake(rn)}, u8(sizeof(inp.${snake(rn)})))'
+						cell := host_cell(m, rn, ecumodel.part_reader(part))
+						if si.from == 'io' {
+							// an io input before its first good read: the port's default, as on a board
+							glue << '\tmut ${snake(rn)}_v := sig.${rn}{}'
+							glue << '\tif C.iocb_get_ever(${cell}, &${snake(rn)}_v) != 0 {'
+							glue << '\t\tinp.${snake(rn)} = ${snake(rn)}_v'
+							glue << '\t}'
+						} else {
+							glue << '\tC.iocb_get(${cell}, &inp.${snake(rn)})'
+						}
 					}
 				}
 				glue << '\tmut outp := ports.${pbase}Out{}'
@@ -4128,7 +4133,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 								'"${wn}", which is neither thread-local nor a remote xioc signal — a ' +
 								'satellite image has no other transport (docs/multi-image.md)')
 						}
-						glue << '\tosal.${publish_fn(si.transport)}(${snake(wn)}_ch, &outp.${snake(wn)}, u8(sizeof(outp.${snake(wn)})))'
+						glue << host_pub_lines(m, wn, 'outp.${snake(wn)}', '\t')
 					}
 				}
 				// the fault report AFTER the outputs: a snapshot the owner takes on reading it then
@@ -4370,6 +4375,12 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 		if auth_on(m) {
 			glue << 'import comm.udsauth' // 0x29 Authentication: the keys and the Ed25519 verify
 		}
+	}
+	if host_cell_cfg(m).len > 0 {
+		glue << ''
+		glue << '// the boards\' signal cells (boards/common/iocb.c), which the host compiles too'
+		glue << iocb_decls()
+		glue << crossing_decl(m)
 	}
 	return ports, glue
 }
@@ -5512,23 +5523,7 @@ fn provenance(name string, sig_of map[string]SigInfo) string {
 	if s.local {
 		return '\t// signal "${name}" — local cell in partition "${s.from}"'
 	}
-	return '\t// signal "${name}" — ch, transport ${s.transport}, ${s.from} -> ${s.to}'
-}
-
-fn acquire_fn(tr string) string {
-	return match tr {
-		'seqlock' { 'ioc_read' }
-		'triple' { 'ioc_acquire' }
-		else { panic('loom2v: transport "${tr}" has no backend') }
-	}
-}
-
-fn publish_fn(tr string) string {
-	return match tr {
-		'seqlock' { 'ioc_write' }
-		'triple' { 'ioc_publish' }
-		else { panic('loom2v: transport "${tr}" has no backend') }
-	}
+	return '\t// signal "${name}" — ${s.from} -> ${s.to}'
 }
 
 fn snake(name string) string {
@@ -6415,7 +6410,7 @@ fn fault_step_lines(m Model, fb string, handler string) []string {
 		out << '\tC.iocb_get(${fault_cell(m, fb, true)}, &st.fctl_${f}) // the generations to apply (and held flags), from the comm thread'
 	} else {
 		out << '\tfault_now := osal.now_us()'
-		out << '\tosal.${acquire_fn('triple')}(fault_ctl_${f}_ch, &st.fctl_${f}, u8(sizeof(st.fctl_${f})))'
+		out << '\tC.iocb_get(fault_ctl_${f}_ch, &st.fctl_${f}) // the generations to apply (and held flags), from the bridge'
 	}
 	for k, fc in fbf {
 		if fc.handler != handler {
@@ -6435,7 +6430,7 @@ fn fault_step_lines(m Model, fb string, handler string) []string {
 	} else if m.target.threadx {
 		out << '\tC.iocb_pub(${fault_cell(m, fb, false)}, &st.frep_${f}) // debounced state + counters, to the comm thread'
 	} else {
-		out << '\tosal.${publish_fn('triple')}(fault_rep_${f}_ch, &st.frep_${f}, u8(sizeof(st.frep_${f})))'
+		out << '\tC.iocb_pub(fault_rep_${f}_ch, &st.frep_${f}) // debounced state + counters, to the bridge'
 	}
 	return out
 }

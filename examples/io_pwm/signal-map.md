@@ -5,5 +5,5 @@ DO NOT EDIT — follow a signal here, or via the provenance comments in `sig/por
 
 | Signal | Unit | Source | DBC signal | Frame | Layout | Scaling | Path | Producers | Consumers |
 |--------|------|--------|------------|-------|--------|---------|------|-----------|-----------|
-| Pot | — | io | — | — | — | — | io→IOC(triple)→app | (io) | Dimmer |
-| FanDuty | — | app | — | — | — | — | app→IOC(triple)→io | Dimmer | (io) |
+| Pot | — | io | — | — | — | — | io→IOC→app | (io) | Dimmer |
+| FanDuty | — | app | — | — | — | — | app→IOC→io | Dimmer | (io) |

@@ -5,4 +5,4 @@ DO NOT EDIT — follow a signal here, or via the provenance comments in `sig/por
 
 | Signal | Unit | Source | DBC signal | Frame | Layout | Scaling | Path | Producers | Consumers |
 |--------|------|--------|------------|-------|--------|---------|------|-----------|-----------|
-| VehicleSpeed | km/h | can0 | Powertrain.VehicleSpeed | 0x100 | 16|12 | x0.1 | can0→IOC(triple)→app | (can0) | SpeedWork |
+| VehicleSpeed | km/h | can0 | Powertrain.VehicleSpeed | 0x100 | 16|12 | x0.1 | can0→IOC→app | (can0) | SpeedWork |

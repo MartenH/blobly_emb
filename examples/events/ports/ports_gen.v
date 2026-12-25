@@ -49,10 +49,10 @@ pub mut:
 }
 pub struct WorkerOut {
 pub mut:
-	// signal "StepsDone" — ch, transport triple, work -> can0
+	// signal "StepsDone" — work -> can0
 	steps_done sig.StepsDone
-	// signal "StepsLost" — ch, transport triple, work -> can0
+	// signal "StepsLost" — work -> can0
 	steps_lost sig.StepsLost
-	// signal "OutOfOrder" — ch, transport triple, work -> can0
+	// signal "OutOfOrder" — work -> can0
 	out_of_order sig.OutOfOrder
 }

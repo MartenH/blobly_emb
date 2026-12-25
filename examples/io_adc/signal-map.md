@@ -5,5 +5,5 @@ DO NOT EDIT — follow a signal here, or via the provenance comments in `sig/por
 
 | Signal | Unit | Source | DBC signal | Frame | Layout | Scaling | Path | Producers | Consumers |
 |--------|------|--------|------------|-------|--------|---------|------|-----------|-----------|
-| PotVolt | — | io | — | — | — | — | io→IOC(triple)→app | (io) | Meter |
-| LedHi | — | app | — | — | — | — | app→IOC(triple)→io | Meter | (io) |
+| PotVolt | — | io | — | — | — | — | io→IOC→app | (io) | Meter |
+| LedHi | — | app | — | — | — | — | app→IOC→io | Meter | (io) |

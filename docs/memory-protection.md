@@ -29,7 +29,7 @@ Two deliberate choices, enforced now on host, make the retrofit trivial:
    in `.bss`.
 
 2. **Cross-partition data flows ONLY through IOC.** The IOC pool
-   ([`osal/osal_native.c`](../osal/osal_native.c)) is the single shared region.
+   ([`osal/osal_cells.c`](../osal/osal_cells.c)) is the single shared region.
    Each channel is directional: the `from` partition gets RW, the `to` partition
    gets RO. Two kinds of channel are written from both ends, each word by one side
    only, and would need RW for both or one region per side: the triple buffer (the
@@ -57,5 +57,4 @@ region — application code physically cannot touch the bus.
    or an MMU/MPU-guarded thread group, pinned to its core.
 2. Generate the MPU region table above directly from `[[partition]]` + the cross-partition
    `[[signal]]` entries (each one an IOC channel).
-3. IOC becomes a lock-free seqlock in a shared MPU region (the host shim already
-   uses that algorithm), so no cross-domain locks are ever needed.
+3. The signal cells (`boards/common/iocb.c`, lock-free) move to a shared MPU region, so no cross-domain locks are ever needed.

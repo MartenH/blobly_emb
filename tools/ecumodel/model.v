@@ -197,8 +197,8 @@ pub fn validate(doc toml.Doc) []string {
 	// [someip] / eth buses — must also stay BEFORE [trace] (early return below).
 	errs << validate_someip(doc, ends, part_names, thread_part, bus_names)
 
-	// a triple buffer has one reader (transport.v). Must stay BEFORE [trace].
-	errs << shared_triple_errors(doc, ends)
+	// the removed [[signal]] transport (cells.v). Must stay BEFORE [trace].
+	errs << transport_errors(doc)
 
 	// [bulk] — bulk transport pools (docs/bulk-transport.md). Must stay BEFORE [trace].
 	errs << validate_bulk(doc, part_names, thread_part, part_core)
@@ -1140,13 +1140,11 @@ fn validate_io(doc toml.Doc, ends map[string]SigEnds, part_names map[string]bool
 	mut sig_to := map[string]string{}
 	mut sig_nfields := map[string]int{}
 	mut sig_ftype := map[string]string{} // the single field's type when nfields == 1
-	mut sig_has_transport := map[string]bool{}
 	for sg in toml_arr(doc, 'signal') {
 		sm := sg.as_map()
 		sname := str_of(sm, 'name')
 		sig_from[sname] = (ends[sname] or { SigEnds{} }).from
 		sig_to[sname] = (ends[sname] or { SigEnds{} }).to
-		sig_has_transport[sname] = 'transport' in sm
 		if f := sm['fields'] {
 			fm := f.as_map()
 			sig_nfields[sname] = fm.len
@@ -1283,9 +1281,6 @@ fn validate_io(doc toml.Doc, ends map[string]SigEnds, part_names map[string]bool
 			other = thread_part[other] // a thread endpoint resolves to its partition
 		} else if other !in part_names {
 			errs << 'signal "${name}": endpoint "${other}" is not a declared partition or thread'
-		}
-		if sig_has_transport[name] {
-			errs << 'signal "${name}": transport is derived for io signals (triple same-core, xioc cross-core) — remove the explicit transport'
 		}
 		// shape: exactly one field, bool, for gpio
 		nf := sig_nfields[name] or { 0 }

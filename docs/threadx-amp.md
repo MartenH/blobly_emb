@@ -69,7 +69,7 @@ The OSAL now has a **build-selectable ThreadX backend** — and the actual V app
   process per core and enters `tx_kernel_enter`; `tx_application_define` runs the
   partition's V entry as a ThreadX thread; `blob_tx_sleep_us` yields via
   `tx_thread_sleep`. IOC + shared memory + `waitpid` are reused from
-  `osal_native.c`.
+  `osal_native.c` and `osal_cells.c`.
 - `osal/osal.v`: `start_core` and `sleep_us` pick the backend with
   `$if threadx ? { ...ThreadX... } $else { ...POSIX... }`. `app/`, `comm/`,
   `loom/` are untouched.
