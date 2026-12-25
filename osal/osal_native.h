@@ -37,14 +37,6 @@ int  blob_ioc_acq(int idx, unsigned char *dst, unsigned char max_len); /* 1=valu
  * previous acquire (and the value is not empty); 0 when it served the last good value again. */
 int  blob_ioc_acq_fresh(int idx, unsigned char *dst, unsigned char max_len);
 
-/* IOC variant 3: DOUBLE BUFFER (2x memory). Wait-free both sides, but tear-free
- * only when the reader keeps up (read latency < write interval) — the common
- * "signals at intervals" case. The memory-conscious middle ground between the
- * 1x seqlock and the 3x triple buffer. On target this slot maps naturally onto
- * a HW-semaphore- or DMA-backed double buffer. */
-void blob_ioc_pub2(int idx, const unsigned char *src, unsigned char len);
-int  blob_ioc_acq2(int idx, unsigned char *dst, unsigned char max_len);
-
 /* The event queues of the region: the words from `off` on. The ring in them (one writer per word)
  * is boards/common/evq.h, reached through comm/evq. */
 unsigned *blob_evq_at(unsigned off);

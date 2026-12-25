@@ -27,8 +27,8 @@ const nch = 8 // IOC channels (seqlock: single-writer, multi-reader — see belo
 
 // Transport: signals here FAN OUT — many FBs read the same channel — so reads use
 // the seqlock transport (ioc_read), which is single-writer / multi-reader. The
-// triple/double buffers are single-reader (acquire mutates reader state), so they
-// are not valid for a fan-out topology. Writes stay single-writer per channel:
+// triple buffer is single-reader (acquire mutates reader state), so it
+// is not valid for a fan-out topology. Writes stay single-writer per channel:
 // each core owns its own write channels and its FBs run sequentially.
 
 // A small signal record (value + a few fields), like a real signal payload.

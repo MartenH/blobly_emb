@@ -10,7 +10,7 @@
 [[req]]
 id = "REQ-PLACE-001"
 title = "A received signal reaches an FB on any core"
-text = "An FB on any core of a node shall read a signal its node receives on a bus — from a lean frame, or a checked one (deadline, E2E, SecOC) with the receive status and the lost count."
+text = "An FB on any core of a node shall read a signal its node receives on a bus — from a plain frame, or a checked one (deadline, E2E, SecOC) with the receive status and the lost count."
 status = "draft"
 method = "test"
 asil = "QM"
@@ -120,6 +120,15 @@ id = "REQ-PLACE-013"
 title = "A routine run by an FB on any core"
 text = "A routine (RoutineControl 0x31) shall be runnable by an FB on any core of the node, the diagnostic server staying on the platform owner."
 status = "draft"   # a gap with no test: generation refuses a routine's FB on a satellite until it is built
+method = "test"
+asil = "QM"
+derives = "REQ-INV-007"
+
+[[req]]
+id = "REQ-PLACE-014"
+title = "A signal between two threads of one core"
+text = "On a ThreadX image, the platform owner's or a satellite's, a node-internal signal one FB writes shall reach every FB reading it on any thread of its core, whole and latest-value, a persisted or retained one restored for all of them before any thread runs. Each such signal shall have one writer thread; generation shall refuse a second."
+status = "draft"
 method = "test"
 asil = "QM"
 derives = "REQ-INV-007"

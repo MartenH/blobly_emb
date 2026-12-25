@@ -64,9 +64,10 @@ all: $(BUILD)/app.elf
 # 0) generate the ThreadX target (gen/ports/sig) from ecu.toml via loom2v.
 GEN = gen/loom_gen.v ports/ports_gen.v sig/signals_gen.v
 gen: gen/.stamp
-gen/.stamp: ecu.toml bus.dbc $(wildcard app/*.v) $(TOOL_ecucheck) $(TOOL_loom2v)
+gen/.stamp: ecu.toml bus.dbc $(wildcard app/*.v) $(TOOL_ecucheck) $(TOOL_dbc2cfg) $(TOOL_loom2v)
 	@mkdir -p gen ports sig
 	cd $(REPO) && $(TOOL_ecucheck) examples/$(NAME)/ecu.toml
+	cd $(REPO) && $(TOOL_dbc2cfg) examples/$(NAME)/bus.dbc examples/$(NAME)/gen/dbc_gen.v
 	cd $(REPO) && $(TOOL_loom2v) examples/$(NAME)/ecu.toml examples/$(NAME)/bus.dbc \
 	  examples/$(NAME)/sig/signals_gen.v examples/$(NAME)/ports/ports_gen.v examples/$(NAME)/gen/loom_gen.v \
 	  examples/$(NAME)/gen/trace-manifest.csv

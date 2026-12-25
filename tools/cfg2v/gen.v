@@ -26,7 +26,6 @@ fn main() {
 	b << ''
 	b << 'pub enum Transport {'
 	b << '\tseqlock // 1x'
-	b << '\tdouble  // 2x'
 	b << '\ttriple  // 3x'
 	b << '}'
 
@@ -83,9 +82,8 @@ fn main() {
 		tf := (tm['frame'] or { toml.Any('') }).string()
 		b << claim_channel(mut chans, 'xr_${snake(tb)}_${snake(tf)}_${snake(sig)}_ch', 'the crossing of route "${sig}"',
 			chcount)
-		// triple, not double: an rx burst (source cadence < the 10 ms bridge tick) laps the
-		// consumer, and the double buffer tears exactly then; the triple buffer's exchange
-		// hands over whole-buffer ownership, tear-free at any rate (codex #200).
+		// triple: one bridge reads it, and an rx burst (source cadence < the 10 ms bridge tick)
+		// laps that reader; the exchange hands over a whole buffer at any rate (codex #200).
 		transports << transport_variant('triple')
 		chcount++
 	}
@@ -217,13 +215,12 @@ fn main() {
 }
 
 // transport_variant maps a config string to a Transport enum literal — the host's algorithm; on
-// target the ThreadX glue uses the triple buffer (boards/common/ioc.h) for every cross-thread
-// cell on one core, and xioc (boards/common/xioc.h) across cores.
+// target the ThreadX glue goes by the signal's size (boards/common/ioc.h) for a cross-thread cell
+// on one core, and uses xioc (boards/common/xioc.h) across cores.
 fn transport_variant(s string) string {
 	return match s {
 		'seqlock' { 'Transport.seqlock' }
 		'triple' { 'Transport.triple' }
-		'double' { 'Transport.double' }
 		else { panic('cfg2v: transport "${s}" has no backend') }
 	}
 }

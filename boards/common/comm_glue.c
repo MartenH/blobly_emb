@@ -2,8 +2,9 @@
  *
  * The generated threads (loom2v: the FB thread(s), comm_thread_entry, the io thread) do their
  * work in freestanding V. This is the small, board-independent C they cannot express: the
- * cross-thread signal IOC pool, the per-thread Loom-load cells the CpuLoad telemetry sums, the
- * io thread's execution counter, and the semaphore that wakes the comm thread.
+ * per-thread Loom-load cells the CpuLoad telemetry sums, the io thread's execution counter, and
+ * the semaphore that wakes the comm thread. The cross-thread signal cells are ioc_pool.c's, sized
+ * to the node.
  *
  * It covers every shape loom2v generates — one app thread or several, one bus or a gateway's
  * three, io points or none — so an image never chooses between glue files: which images link it
@@ -22,60 +23,6 @@
  * weak_irq.c) and posts through comm_wake.
  */
 #include "tx_api.h"
-#include "ioc.h"
-
-/* ---- cross-thread signal IOC pool (wait-free triple buffer, ioc.h) ---------------------
- * A small indexed pool loom2v assigns cells out of, so a signal crosses threads without a
- * lock (the blobly IOC invariant): a bus->app rx signal decoded by the comm thread, an app->bus
- * signal it encodes, persist staging, a parameter, the io thread's points, and a signal a
- * [display] screen reads. V can't express
- * the atomics/volatile, so it calls these scalar wrappers by cell index; loom2v wires which index
- * carries which signal. A cell is ~65 B of RAM.
- *
- * MUST equal loom2v's cell ceiling (tools/loom2v ioc_pool_n, which refuses an image needing
- * more): a smaller pool silently drops any generated index >= IOC_POOL_N in ioc_pub/get —
- * system_full zone_a's slot 4 (HeadlightLed) sat at its init level that way (codex, #247). */
-#define IOC_POOL_N 32
-static ioc_t g_ioc_pool[IOC_POOL_N];
-/* size-proportional arenas: 3 x the scalar sig_t per channel, line-rounded + line-aligned
- * so channels never share a cache line (ioc.h invariant). */
-static volatile uint8_t g_ioc_arena[IOC_POOL_N][IOC_ARENA_BYTES(sizeof(sig_t))]
-    __attribute__((aligned(32)));
-void ioc_pool_init(void) {
-    for (int i = 0; i < IOC_POOL_N; i++) ioc_init(&g_ioc_pool[i], g_ioc_arena[i], sizeof(sig_t));
-}
-void ioc_pub(int i, unsigned a, unsigned b) {
-    sig_t v = { a, b };
-    if (i >= 0 && i < IOC_POOL_N) ioc_write(&g_ioc_pool[i], v);
-}
-/* g_ioc_seen[i]: cell i has EVER been published, latched by whichever read consumed its
- * first fresh flag — ioc_get and ioc_get_ever alike, so a plain read of a cell (a DID refresh on
- * the comm thread) cannot eat the one publish the ever gate is waiting for. Per-cell, written only
- * by the cell's one reader thread (each cell has exactly ONE: io thread for outputs, FB thread for
- * inputs, comm thread for TX signals, display thread for its screen's) — disjoint bytes, no race. */
-static unsigned char g_ioc_seen[IOC_POOL_N];
-/* One ioc_read per logical read (it advances the reader's private slot), both fields out. */
-void ioc_get(int i, unsigned *a, unsigned *b) {
-    sig_t v = { 0, 0 };
-    int ever = 0;
-    if (i >= 0 && i < IOC_POOL_N) {
-        v = ioc_read_ever(&g_ioc_pool[i], &ever);
-        if (ever) g_ioc_seen[i] = 1;
-    }
-    *a = v.a; *b = v.b;
-}
-/* ioc_get_ever — the ever-published gate (docs/io.md, REQ-IO-009; REQ-COM-011): returns 1 once
- * the cell has EVER been published, latched race-free by ioc_read_ever from the same atomic
- * exchange that consumes the fresh flag; *a/*b always hold the latest value. Until then the io
- * thread keeps the driver-established init on an output pin, an FB handler keeps an input port's
- * declared default (a zero slot is not a sample), and a comm-thread producer sends its frame's
- * initial payload. */
-int ioc_get_ever(int i, unsigned *a, unsigned *b) {
-    if (i < 0 || i >= IOC_POOL_N) { *a = 0; *b = 0; return 0; }
-    ioc_get(i, a, b); /* latched IN the consuming exchange — a pre-read check could eat a
-        one-sample pulse (emb#150) */
-    return g_ioc_seen[i];
-}
 
 /* ---- [uds] ready ------------------------------------------------------------------------
  * The node's readiness for diagnostics that change it (the vehicle's power mode allows them): the

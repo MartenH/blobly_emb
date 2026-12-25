@@ -33,9 +33,11 @@ examples/<name>/   a FREESTANDING app (own Makefile, `make all`):
    gen/ (module gen)   codec/tables/glue +   │  (incl. the COM bus bridge:
                        COM bus bridge + run() ┘   bus endpoints -> rx/tx codec)
 loom/   the Loom: scheduler (the de-AUTOSAR'd "RTE")
-comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — emitted for the host `_set`
-        and the target producers alike by tools/candb encode_lines, saturated to the DBC range and
-        counted, a `tx_saturations` DID reads it (#306); every sent frame starts at its initial payload — each
+comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
+        `_set` of the DBC codec, emitted by tools/candb encode_lines, saturated to the DBC range and
+        counted, a `tx_saturations` DID reads it (#306); the host bridge and the ThreadX comm thread
+        send through ONE template, a function per frame, emitted by tools/loom2v/gen_tx.v: any DBC
+        layout, every tx mode, E2E and SecOC, only where a signal's latest value is read from differs; every sent frame starts at its initial payload — each
         signal at GenSigStartValue or the in-range value nearest 0, candb init_payload, emitted by loom2v
         pdu_init_lines alone (#399); the receive rule — RxMonitor / RxGate in rxmon.v, ONE rule the host
         bridge and the ThreadX comm thread both run, emitted by tools/loom2v/gen_rx.v), e2e (AUTOSAR E2E
@@ -321,14 +323,21 @@ how `board_now_us()` made every target's `now` go negative 35.8 minutes after bo
 `-include board.h` in each `boards/*/board.mk`). No image is compiled with `-w`: V3 declares every
 `fn C.` function itself unless the declaring module has a C `#include` (it then trusts the header),
 so a generated `gen` module carries none — bulk.h is `comm/bulk`'s.
-The job then links one shape no committed image has, a **multi-thread gateway**
-(`scripts/glue_link_check.sh`: sysnode plus a second app thread, in a scratch copy), and an image
-with event queues, one fed by CAN and one between threads, then with a service and with services that
-hold pool ends, one in the shared window (h755_threadx, the same script). Every
+The job then links three shapes no committed image has (`scripts/glue_link_check.sh`, in a scratch
+copy): a **multi-thread gateway** (sysnode plus a second app thread), and h755_threadx with its
+satellite, each with **signals between two of its threads** (`tools/loom2v/gen_xthread.v`: a byte-IOC
+cell a signal of up to 4 bytes, one a reader thread for a wider one; one writer thread; a satellite's
+image then writes its own `gen/ioc_cells.h`, so its Makefile puts `-Igen` before its owner's gen), then
+the owner again with **event queues**, one fed by CAN and one between threads, then with a service and with services that
+hold pool ends, one in the shared window. Every
 ThreadX image links ONE generic glue, `boards/common/comm_glue.c`, and its board's CAN Rx glue,
 which the board names (`BOARD_CAN_GLUE` in board.mk: `boards/common/comm_glue_fdcan.c` on the
 STM32H7 boards, `boards/s32k358frdm/comm_glue_flexcan.c`), both through `gen/loom_build.mk`'s
-`LOOM_GLUE_SRCS` — never named in a Makefile; a node's own C (shell commands, the H755's
+`LOOM_GLUE_SRCS` — never named in a Makefile. The cells of signals that cross threads are beside it:
+`boards/common/ioc_pool.c` (scalars) and `iocb.c` (structs), one implementation over `ioc.h`, sized to
+the node by the generated `gen/ioc_cells.h` (so an owner image needs `-Igen`): no fixed pool, and
+nothing rounded to a cache line, since one core's threads share its cache (docs/multicore-perf.md
+"What a signal costs in RAM"). A node's own C (shell commands, the H755's
 satellite release and bulk doorbell) is its `target_ext.c` and redefines nothing of it
 (`threadx_makefiles_test.v`, #359).
 The two halves of a two-core board's shared window are on the same list — `$(BOARD_XCORE_OWNER)` /
@@ -769,10 +778,15 @@ Enforce these as high-priority (P0/P1); they are the project's hard invariants.
   stack, etc.). That is NOT the heap (no `malloc`/fragmentation); the static
   worst-case footprint is preserved. See [docs/no-alloc.md](docs/no-alloc.md).
 - **IOC is single-writer-per-channel (SPSC).** Each channel has exactly one
-  producing partition. The lock-free seqlock/double/triple algorithms are only
+  producing partition. The lock-free seqlock/triple algorithms are only
   valid under SPSC — flag any second writer, any cross-core shared mutable state
   reached without the IOC, and any removal of the cache-line padding or the
   `vcopy` (volatile) payload copy.
+  On target the cell's size picks the form (`boards/common/ioc.h`, `IOC_WORD`): up to 4 bytes
+  between threads of one core is one aligned word with a sticky published flag, no buffers and
+  no interrupt mask; wider is the triple buffer. loom2v tells the pool which cells carry two
+  words and refuses a publish a one-word cell would cut (`tools/loom2v/gen_ioc.v`). The pools and
+  the FB, comm and eth thread stacks are sized to the node's signals (`tools/loom2v/gen_stack.v`).
 - **Partition isolation.** `app/` must never import a driver; cross-core data
   flows only through the IOC (`osal.ioc_*`). Flag direct cross-partition memory
   access — it breaks the memory-protection model.

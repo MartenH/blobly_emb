@@ -314,13 +314,13 @@ fn test_an_images_pools_lie_apart_in_its_arena() {
 		end += (64 - end % 64) % 64
 	}
 	assert end == bytes
-	assert bulk_build_flag(pools, pm, '') == ' -d bulk_bytes=${bytes}'
+	assert bulk_build_flag(pools, pm, '') == ' -d bulk_lines=${bytes / 32}'
 	// each image counts its own from 0
 	sat, sat_bytes := bulk_offsets(pools, pm, 'cool')
 	assert sat == {
 		'sat': i64(0)
 	}
-	assert bulk_build_flag(pools, pm, 'cool') == ' -d bulk_bytes=${sat_bytes}'
+	assert bulk_build_flag(pools, pm, 'cool') == ' -d bulk_lines=${sat_bytes / 32}'
 	// the largest pools the schema takes are counted, not wrapped
 	_, large := bulk_offsets([pool('a', 'hot', 'hot_t', 1024, 1048576),
 		pool('b', 'hot', 'hot_t', 1024, 1048576)],
@@ -335,7 +335,7 @@ fn test_the_arenas_are_the_sizes_loom2v_counts_on() {
 	bare := os.read_file(os.join_path(@VMODROOT, 'comm/bulk/store_d_freestanding.v')) or {
 		panic(err)
 	}
-	assert bare.contains('$' + "d('bulk_bytes', ${bulk_bare_bytes})")
+	assert bare.contains('$' + "d('bulk_lines', ${bulk_bare_bytes / 32})")
 }
 
 // the host's arena has a fixed size, so a node past it is refused rather than run outside it

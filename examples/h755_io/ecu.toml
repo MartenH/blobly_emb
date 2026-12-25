@@ -65,8 +65,7 @@ from = "app"
 to   = "io"
 
 # BtnPressed: the button state onto the bus (rx side: examples/system_io's h735 node).
-# The DBC carries it as a 32-bit unsigned value (0/1) at bit 0 — the target
-# comm thread's lean codec only encodes trivial u32@0 signals (loom2v).
+# The DBC carries it as a 32-bit unsigned value (0/1) at bit 0.
 [[signal]]
 name = "BtnPressed"
 fields = { pressed = "bool" }

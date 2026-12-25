@@ -366,9 +366,9 @@ jobs:
           done
 
       # A shape no committed image has: a multi-thread GATEWAY (sysnode + a second app thread),
-      # the one that once could link neither glue file (#359). And one with event queues, linked and
-      # held to no reachable heap. Built in a scratch copy.
-      - name: A multi-thread gateway and an image with event queues link (scripts/glue_link_check.sh)
+      # the one that once could link neither glue file (#359). And one with event queues and signals
+      # between threads, held to no reachable heap. Built in a scratch copy.
+      - name: A multi-thread gateway, event queues and signals between threads link (scripts/glue_link_check.sh)
         run: scripts/glue_link_check.sh
 
       # Another shape no committed image has: a ThreadX node unlocking by 0x29 Authentication

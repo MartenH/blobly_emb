@@ -80,7 +80,7 @@ fn test_a_threadx_node_runs_a_service() {
 	assert code == 0, output
 	assert ports.contains('\tcommand_new bool'), ports
 	// the received event wakes it, and it takes one per run
-	assert glue.contains('evq.push(evq_off_command, 8, u32(sizeof(sig.Command)), &command)\n\t\t\t\t\tC.service_wake(0)')
+	assert glue.contains('evq.push(evq_off_command, 8, u32(sizeof(sig.Command)), &v_command)\n\t\t\t\tC.service_wake(0)')
 	assert glue.contains('inp.command_new = evq.pop(evq_off_command')
 	// its signal reaches an FB on another thread through a cell with one writer and one reader
 	assert glue.contains('C.iocb_pub(0, &outp.pack_state)')
@@ -159,13 +159,14 @@ fn test_the_network_preempts_a_service() {
 	assert bad != 0 && why.contains('the [doip] threads (15) must preempt it'), why
 }
 
-// a cell the platform writes has one reader slot
-fn test_a_received_signal_is_read_on_one_thread() {
-	code, why, _, _ := sg_generate_with('two_readers', {
+// a received signal of one word is a plain load, which an fb and a service may both read
+fn test_a_received_word_is_read_by_an_fb_and_a_service() {
+	code, why, glue, _ := sg_generate_with('two_readers', {
 		'to     = "app"\nqueue  = 8': 'to     = "app"'
 		'["PackState", "LoadCmd"]':   '["PackState", "LoadCmd", "Command"]'
 	}, '')
-	assert code != 0 && why.contains('"Command" comes from the platform and is read on 2 threads (ctrl_slow, pack)'), why
+	assert code == 0, why
+	assert glue.count(', &command_a, &command_b)') == 2, glue
 }
 
 // a node with no comm thread declares what its threads publish their load by
@@ -191,27 +192,21 @@ fn test_a_node_without_a_comm_thread_runs_a_service() {
 	assert text.count('fn C.load_pub_slot(') == 1 && text.contains('\tC.load_pub_slot(1, ')
 }
 
-// a value kept across a reset is restored on its writer's thread, so a service reads it only from below
-fn test_a_restored_signal_is_read_below_its_writer() {
-	for prio, ok in {
-		21: true
-		20: false
-		19: false
-	} {
-		code, out, glue, _ := sg_generate_with('restored_${prio}', {
-			'name     = "load_mid"\n  priority = 12':          'name     = "load_mid"\n  priority = ${prio}'
-			'thread    = "load_mid"':                          'thread    = "load_fast"'
-			'name   = "PackState"\nfields = { done = "u32" }': 'name   = "PackState"\nfields = { done = "u32" }\nretain = true'
-			'["PackState", "LoadCmd"]':                        '["LoadCmd"]'
-		}, '\n[[service]]\nname    = "Tally"\nthread  = "load_mid"\nwait_ms = 50\nreads   = ["PackState"]\n')
-		if ok {
-			assert code == 0, out
-			assert sg_body(glue, 'run_pack').contains('// restored: to thread load_mid')
-		} else {
-			assert code != 0
-			assert out.contains('priority ${prio}') && out.contains('before it is restored'), out
-		}
-	}
+// a value kept across a reset is in a service's cell before any thread runs, whatever its priority
+fn test_a_restored_signal_reaches_a_service_before_it_runs() {
+	code, out, glue, _ := sg_generate_with('restored', {
+		'name     = "load_mid"\n  priority = 12':          'name     = "load_mid"\n  priority = 19'
+		'thread    = "load_mid"':                          'thread    = "load_fast"'
+		'name   = "PackState"\nfields = { done = "u32" }': 'name   = "PackState"\nfields = { done = "u32" }\nretain = true'
+		'["PackState", "LoadCmd"]':                        '["LoadCmd"]'
+	}, '\n[[service]]\nname    = "Tally"\nthread  = "load_mid"\nwait_ms = 50\nreads   = ["PackState"]\n')
+	assert code == 0, out
+	boot := sg_body(glue, 'boot')
+	pubd := boot.index('C.iocb_pub(0, &st.cell_pack_state)') or { -1 }
+	run := boot.index('C._tx_initialize_kernel_enter()') or { -1 }
+	assert pubd >= 0 && pubd < run, boot
+	tally := glue.all_after('fn handler_app_tally_on_wake(').all_before('\n}\n')
+	assert tally.contains('C.iocb_get(0, &inp.pack_state)'), tally
 }
 
 // the wake cells and load slots are counted in three places: the check, ThreadX's and the host's

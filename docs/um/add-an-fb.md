@@ -98,7 +98,7 @@ make
 
 - FBs on the **same thread** run sequentially in declaration order; a local signal
   between them is a plain struct cell (fast path).
-- A local signal read from **another thread** is rejected — cross-thread flow must be a
-  declared signal so it gets an IOC cell ([add-a-signal.md](add-a-signal.md)).
+- On a ThreadX target a local signal read from **another thread** crosses through an IOC cell,
+  with nothing more to configure. It has one writer thread: a second is rejected.
 - Threads have rate-monotonic priorities you control — put fast handlers on high-prio
   threads ([add-a-thread.md](add-a-thread.md)).

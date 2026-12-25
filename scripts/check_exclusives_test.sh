@@ -70,14 +70,13 @@ void entry(void) { raise_freeze(3u); }
 EOF
 cat >"$tmp/ioc.c" <<'EOF'
 #include "ioc.h"
-static ioc_t ch;
-static volatile uint8_t arena[IOC_ARENA_BYTES(sizeof(sig_t))] __attribute__((aligned(32)));
+static ioc_ctl_t ctl;
+static volatile uint32_t mem[3u * IOC_STRIDE(sizeof(sig_t)) / 4u];
 void entry(void) {
-	int ever;
-	ioc_init(&ch, arena, sizeof(sig_t));
-	ioc_write(&ch, (sig_t){1u, 2u});
-	(void)ioc_read(&ch);
-	(void)ioc_read_ever(&ch, &ever);
+	sig_t v = {1u, 2u};
+	ioc_tri_init(&ctl, mem, sizeof v);
+	ioc_tri_put(&ctl, mem, sizeof v, &v);
+	(void)ioc_tri_get(&ctl, mem, sizeof v, &v);
 }
 EOF
 build() { # build <cpu> <source> <out> <flag>...

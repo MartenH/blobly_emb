@@ -186,10 +186,11 @@ fn validate_bulk_arena(m Model) {
 	}
 }
 
-// bulk_build_flag: the arena's size for the LOOM_VDEFS of an image's gen/loom_build.mk
+// bulk_build_flag: the arena's size, in the 32-byte lines it is made of, for the LOOM_VDEFS
+// of an image's gen/loom_build.mk
 fn bulk_build_flag(pools []BulkPoolCfg, part PartMap, image_part string) string {
 	_, bytes := bulk_offsets(pools, part, image_part)
-	return if bytes > 0 { ' -d bulk_bytes=${bytes}' } else { '' }
+	return if bytes > 0 { ' -d bulk_lines=${bytes / 32}' } else { '' }
 }
 
 // bulk_import: the import an image's bulk glue needs — none when it emits no pool

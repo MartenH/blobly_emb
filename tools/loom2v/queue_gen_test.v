@@ -57,9 +57,14 @@ struct QgOut {
 	ports    string
 	manifest string
 	build    string
+	cells    string
 }
 
 fn qg_generate(name string, extra string) QgOut {
+	return qg_generate_with(name, qg_tables + extra)
+}
+
+fn qg_generate_with(name string, tables string) QgOut {
 	tmp := os.join_path(os.temp_dir(), 'queue_gen_${name}_${os.getpid()}')
 	defer {
 		os.rmdir_all(tmp) or {}
@@ -67,10 +72,9 @@ fn qg_generate(name string, extra string) QgOut {
 	os.mkdir_all(tmp) or { panic(err) }
 	src := os.read_file(os.join_path(qg_fixture, 'ecu.toml')) or { panic(err) }
 	ecu := os.join_path(tmp, 'ecu.toml')
-	os.write_file(ecu, src + qg_tables + extra) or { panic(err) }
+	os.write_file(ecu, src + tables) or { panic(err) }
 	dbc := os.read_file(os.join_path(qg_fixture, 'bus.dbc')) or { panic(err) }
 	dbcp := os.join_path(tmp, 'bus.dbc')
-	// a layout the lean whole-frame copy cannot decode, so the event must come through the codec
 	os.write_file(dbcp, dbc.replace('BO_ 512 WorkloadFrame', 'BO_ 292 EventFrame: 8 Tester\n SG_ KeyEvent : 8|12@1+ (1,0) [0|4095] "" SUT\n\nBO_ 512 WorkloadFrame')) or {
 		panic(err)
 	}
@@ -83,6 +87,7 @@ fn qg_generate(name string, extra string) QgOut {
 		ports:    os.read_file(out[1]) or { '' }
 		manifest: os.read_file(out[3]) or { '' }
 		build:    os.read_file(os.join_path(tmp, 'loom_build.mk')) or { '' }
+		cells:    os.read_file(os.join_path(tmp, 'ioc_cells.h')) or { '' }
 	}
 }
 
@@ -95,9 +100,8 @@ fn test_a_threadx_node_queues_events() {
 	assert g.glue.contains('const evq_off_key_step = u32(32)') // 4 + 8 * 2 = 20 words
 	assert !g.glue.split_into_lines().any(it.contains('__global') && it.contains('evq'))
 	assert g.build.contains('-d evq_words=${32 + 96}\n'), g.build // 4 + 16 * 5 = 84 words
-	// the comm thread is the producer of the received one, and no byte-IOC cell is spent on it
-	assert g.glue.contains('evq.push(evq_off_key_event, 8, u32(sizeof(sig.KeyEvent)), &key_event)')
-	assert !g.glue.contains('u16(sizeof(sig.KeyEvent))')
+	// the comm thread is the producer of the received one
+	assert g.glue.contains('evq.push(evq_off_key_event, 8, u32(sizeof(sig.KeyEvent)), &v_key_event)')
 	assert g.glue.contains('evq.push(evq_off_key_step, 16, u32(sizeof(sig.KeyStep)), &outp.key_step.items[i])')
 	// the readers run on events; the periodic handlers beside them are untouched
 	assert g.glue.contains('sched.on_event(evq_pending_key_event, 8, handler_app_key_pad_on_key_event_received, st)'), g.glue
@@ -110,8 +114,20 @@ fn test_a_threadx_node_queues_events() {
 	// two handlers on one thread send it: one port type, and each queues what its run sent
 	assert g.ports.count('pub struct KeyStepEvents {') == 1
 	assert g.glue.count('evq.push(evq_off_key_step') == 2
+	// ctrl_slow holds 16 events of 16 bytes in an Out port, which its stack has room for
+	assert g.glue.contains('g_ctrl_slow_stack [${4096 + 256}]u8'), g.glue
 	// no period in the manifest: 0 says it runs on events
 	assert g.manifest.contains(',KeyPad,on_key_event_received,0,ctrl_slow')
+}
+
+// neither the received event nor the one between two threads is a latest value: no cell is theirs
+fn test_a_queue_takes_no_cell() {
+	with := qg_generate('cells', '')
+	without := qg_generate_with('nocells', '')
+	assert with.code == 0, with.output
+	assert without.code == 0, without.output
+	assert with.cells.contains('#define IOCB_N ')
+	assert with.cells == without.cells
 }
 
 // a receive check's verdict is a status, and an event has no place for one

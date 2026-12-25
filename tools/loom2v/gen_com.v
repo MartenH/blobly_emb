@@ -465,7 +465,7 @@ fn emit_eth_bridge(m Model) []string {
 		for s in fr.signals {
 			ss := snake(s)
 			// the acquire must match the signal's configured transport — the
-			// FB publishes into that pool, not necessarily the double-buffer
+			// FB publishes into that pool, not necessarily the triple buffer
 			tr := (m.sig_of[s] or { SigInfo{} }).transport
 			glue << '\t\tmut s_${ss} := sig.${s}{}'
 			glue << '\t\tif osal.${acquire_fn(tr)}(${ss}_ch, &s_${ss}, u8(sizeof(s_${ss}))) {'
@@ -654,7 +654,20 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 				if si.queue > 0 {
 					return queue_publish(m, si, '&${fld}')
 				}
-				return 'osal.${publish_fn(si.transport)}(${fld}_ch, &${fld}, u8(sizeof(${fld})))'
+				return 'osal.${publish_fn(si.transport)}(${snake(si.name)}_ch, &${fld}, u8(sizeof(${fld})))'
+			}
+		}
+
+		// its send path (gen_tx.v): the values come from the FBs' OSAL channels
+		tx_owner := TxOwner{
+			state:  'Bridge_${bb}_state'
+			prefix: 'tx_${bb}_'
+			ch:     'st.chan'
+			srv:    if conns.len > 0 { 'st.conn_${snake(conns[0].name)}.server' } else { '' }
+			source: fn (si SigInfo, v string) TxSource {
+				return TxSource{
+					have: 'osal.${acquire_fn(si.transport)}(${snake(si.name)}_ch, &${v}, u8(sizeof(${v})))'
+				}
 			}
 		}
 
@@ -662,16 +675,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 		glue << 'struct Bridge_${bb}_state {'
 		glue << 'mut:'
 		glue << '\tchan can.Channel'
-		for msg, _ in tx_by_msg {
-			glue << '\ttx_${msg}_st com.TxState'
-			if m.frames.e2e_here(msg, bname) {
-				glue << '\te2e_tx_${msg} e2e.TxState'
-			}
-			if m.frames.secoc_here(msg, bname) {
-				glue << '\tsecoc_key_${msg} secoc.Key'
-				glue << '\tsecoc_tx_${msg} secoc.TxState'
-			}
-		}
+		glue << tx_state_fields(m, tx_by_msg.keys(), bname)
 		encodes := tx_by_msg.len > 0 || dst_frames.len > 0
 		if encodes {
 			glue << '\ttx_sat com.TxSaturations // sent values com.encode_raw saturated (docs/communication.md)'
@@ -760,6 +764,9 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 		glue << '}'
 		for c in conns {
 			glue << did_refresh_fn(m, snake(c.name))
+		}
+		for msg, list in tx_by_msg {
+			glue << tx_frame_fn(m, msg, list, bname, tx_owner)
 		}
 		glue << ''
 		// A module-host bus has no signal work, so it gets no tick handler at all — see the
@@ -933,101 +940,8 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 			// above already gates this pass's application frames
 			glue << '\tdiag_tx_ok := ${conns.map('st.conn_${snake(it.name)}.server.tx_enabled()').join(' && ')}'
 		}
-		for msg, list in tx_by_msg {
-			glue << '\tmut tx_${msg} := can.Frame{'
-			glue << '\t\tid:  ${msg}_id'
-			glue << '\t\tlen: ${msg}_dlc'
-			if msg_ext[msg] {
-				glue << '\t\text: true // an extended (29-bit) DBC message'
-			}
-			glue << '\t}'
-			// a field no local signal has published this pass goes out at its initial value
-			glue << pdu_init_lines(m.sig_of[list[0]] or { SigInfo{} }, 'tx_${msg}', '\t')
-			glue << '\tmut tx_${msg}_any := false'
-			glue << '\tmut tx_${msg}_sat := u32(0) // values com.encode_raw saturated'
-			for sname in list {
-				si := m.sig_of[sname] or { continue }
-				fld := snake(sname)
-				phys := if si.val_type == 'bool' {
-					'if ${fld}.${si.val_field} { f64(1) } else { f64(0) }'
-				} else {
-					'f64(${fld}.${si.val_field})'
-				}
-				glue << '\tmut ${fld} := sig.${sname}{}'
-				if k := io_index(m, sname) {
-					// a 0x2F control (gen_ioctl.v): the tester's value in place of the FB's, written
-					// over what was acquired before the encode — the FB never sees it. Asked of the
-					// server in place, with no local of its own: this scope's locals are the signals'
-					// snake names, and a DBC signal may be named like any identifier
-					srv := 'st.conn_${snake(conns[0].name)}.server'
-					glue << '\tif osal.${acquire_fn(si.transport)}(${fld}_ch, &${fld}, u8(sizeof(${fld}))) || ${srv}.io_on(${k}) { // 0x2F'
-					glue << '\t\tif ${srv}.io_on(${k}) {'
-					glue << '\t\t\t${fld}.${si.val_field} = ${io_field_of(si.val_type, '${srv}.io_published(${k})')}'
-					glue << '\t\t}'
-				} else {
-					glue << '\tif osal.${acquire_fn(si.transport)}(${fld}_ch, &${fld}, u8(sizeof(${fld}))) {'
-				}
-				glue << '\t\tif ${si.dbc_msg}_${snake(sname)}_set(mut tx_${msg}.data, ${phys}) {'
-				glue << '\t\t\ttx_${msg}_sat++'
-				glue << '\t\t}'
-				glue << '\t\ttx_${msg}_any = true'
-				glue << '\t}'
-			}
-			// Gate on tx_ready() BEFORE the change decision so a full Tx FIFO neither
-			// advances the E2E/SecOC counter nor consumes the change/trigger — the PDU
-			// just retries next tick (REQ-COM-006). mark_sent() commits the send only
-			// once the channel accepts the frame.
-			e2e_here := m.frames.e2e_here(msg, bname)
-			secoc_here := m.frames.secoc_here(msg, bname)
-			needs_pre := e2e_here || secoc_here
-			tx_gate := if conns.len > 0 { ' && diag_tx_ok' } else { '' }
-			glue << '\tif tx_${msg}_any${tx_gate} && st.chan.tx_ready() && st.tx_${msg}_st.should_send(now, tx_${msg}.data, ${msg}_dlc) {'
-			if needs_pre {
-				glue << '\t\ttx_${msg}_pre := tx_${msg}.data // pre-E2E/SecOC payload, for change detection'
-			}
-			if e2e_here {
-				// snapshot the alive counter so a rejected send can rewind it (protect()
-				// advances the counter as a side effect); then stamp CRC + counter after the
-				// change decision (so the counter doesn't make every frame look "changed").
-				// With SecOC on the same frame, the CRC must EXCLUDE the freshness/MAC
-				// bytes SecOC stamps after this call (REQ-E2E-004) — protect_ex windows.
-				glue << '\t\te2e_save_${msg} := st.e2e_tx_${msg}'
-				pm, pa := m.frames.e2e_call(msg, 'protect', secoc_here)
-				glue << '\t\tst.e2e_tx_${msg}.${pm}(&tx_${msg}.data[0], int(${msg}_dlc), u16(0x${(m.frames.e2e_id[msg] or {
-					0
-				}).hex()}), ${pa})'
-			}
-			if secoc_here {
-				// snapshot freshness for the same rewind; then authenticate (stamp freshness
-				// + truncated AES-CMAC) after the change decision.
-				glue << '\t\tsecoc_save_${msg} := st.secoc_tx_${msg}'
-				glue << '\t\tst.secoc_tx_${msg}.protect(&st.secoc_key_${msg}, &tx_${msg}.data[0], int(${msg}_dlc), u16(0x${(m.frames.secoc_id[msg] or {
-					0
-				}).hex()}), ${m.frames.secoc_fresh[msg] or { 0 }}, ${m.frames.secoc_mac[msg] or { 0 }}, ${m.frames.secoc_maclen[msg] or {
-					0
-				}})'
-			}
-			mark_arg := if needs_pre { 'tx_${msg}_pre' } else { 'tx_${msg}.data' }
-			glue << '\t\tif st.chan.send(tx_${msg}) {'
-			glue << '\t\t\tst.tx_${msg}_st.mark_sent(now, ${mark_arg}, ${msg}_dlc)'
-			glue << '\t\t\tst.tx_sat.add(tx_${msg}_sat)'
-			if e2e_here || secoc_here {
-				// send rejected after tx_ready() (e.g. a multi-writer bus race, or a
-				// nonblocking write losing queue space): rewind the protection counter so the
-				// retry re-stamps the SAME value — otherwise the receiver sees a counter skip
-				// and false-alarms a lost frame (E2E is ASIL B).
-				glue << '\t\t} else {'
-				if e2e_here {
-					glue << '\t\t\tst.e2e_tx_${msg} = e2e_save_${msg}'
-				}
-				if secoc_here {
-					glue << '\t\t\tst.secoc_tx_${msg} = secoc_save_${msg}'
-				}
-				glue << '\t\t}'
-			} else {
-				glue << '\t\t}'
-			}
-			glue << '\t}'
+		for msg, _ in tx_by_msg {
+			glue << tx_frame_call(msg, tx_owner, if conns.len > 0 { 'diag_tx_ok' } else { '' }, '', 'now', '\t')
 		}
 		// CROSSING intake (REQ-TOPO-010): a routed value arriving from another core's comm
 		// owner. Freshness is stamped HERE, from the transport's fresh flag — never a
@@ -1182,30 +1096,18 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 			glue << '\tst.route_${snake(d)} = route_${snake(d)}'
 		}
 		for msg, _ in tx_by_msg {
-			mode := m.frames.tx_mode[msg] or { 'cyclic' }
-			mut cyc := m.frames.tx_cycle_us[msg] or { 0 }
-			if cyc == 0 {
-				cyc = 100000 // default cyclic period when unspecified
-			}
+			mode := tx_mode_of(m, msg)
+			cyc := tx_cycle_of(m, msg)
 			// this HOST bridge runs the tx pass once per 10 ms tick: a period below or
 			// unaligned to that tick silently transmits at the wrong rate — reject it
-			// loudly instead of letting should_send hide it (REQ-COM-003, codex #218)
+			// loudly instead of letting the decision hide it (REQ-COM-003, codex #218)
 			if (mode == 'cyclic' || mode == 'mixed') && (cyc < 10000 || cyc % 10000 != 0) {
 				panic('frame "${msg}": cycle ${cyc / 1000} ms is not a multiple of the host ' +
 					"bridge's 10 ms tick — the bridge cannot transmit at that period; use a " +
 					'multiple of 10 ms')
 			}
-			glue << '\tst.tx_${msg}_st = com.TxState{'
-			glue << '\t\tmode: com.TxMode.${mode}'
-			glue << '\t\tcycle_us: ${cyc}'
-			glue << '\t\tmin_delay_us: ${m.frames.tx_min_us[msg] or { 0 }}'
-			glue << '\t}'
-			if m.frames.secoc_here(msg, bname) {
-				glue << '\tst.secoc_key_${msg} = secoc.new_key(${byte16_lit(m.frames.secoc_key[msg] or {
-					[]u8{}
-				})})'
-			}
 		}
+		glue << tx_state_init(m, tx_by_msg.keys(), bname, '\t')
 		// one TxState per routed destination frame: its TX mode + cadence come from an
 		// authored [[frame]].tx if present, else cyclic at the dest DBC GenMsgCycleTime
 		// (default 100 ms). The destination composes + re-emits per this state.

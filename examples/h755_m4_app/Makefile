@@ -23,7 +23,7 @@ include $(REPO)/tools/tools.mk
 # (trace_hooks.c — the same recorder as the M7, its ring in this image's bss).
 CFLAGS  = $(MCU_SAT) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
           $(BOARD_DEFS_SAT) -DBOARD_ENTRY=blob_entry -DTX_ENABLE_EXECUTION_CHANGE_NOTIFY \
-          -I. -I$(REPO)/examples/h755_threadx/gen $(BOARD_INCS) -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
+          -I. -Igen -I$(REPO)/examples/h755_threadx/gen $(BOARD_INCS) -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
 LDFLAGS = $(MCU_SAT) -T $(BOARD_LD_SAT_THREADX) -nostartfiles -Wl,--gc-sections \
           --specs=nano.specs --specs=nosys.specs -Wl,-Map=$(BUILD)/app.map
 

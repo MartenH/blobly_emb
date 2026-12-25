@@ -70,7 +70,7 @@ tx   = { mode = "mixed", cycle_ms = 100, min_delay_ms = 20 }
 | `cyclic` | every `cycle_ms` |
 | `event` | when a contributing signal changes, debounced by `min_delay_ms`, repeated `repeat` × `repeat_ms` |
 | `mixed` | both: cyclic heartbeat + immediate on change |
-| `triggered` | only on an explicit `trigger` (e.g. from an FB or diag) |
+| `triggered` | only on an explicit `trigger` — not offered in a config yet: no generated code calls it (REQ-COM-004) |
 
 **RX deadline monitoring** (per rx PDU): if no frame arrives within `timeout_ms` — counted
 from bridge start, so a sender absent since boot times out too — the signals are published
@@ -170,9 +170,9 @@ reception switched off (UDS 0x28), frames bring no events.
 A value an FB sends is **saturated** to its DBC signal's declared `[min|max]` and to what the
 signal's bit width holds, never wrapped into the bits (#306). `comm/com` `encode_raw` is the one
 rule, and `tools/candb` `encode_lines` the one place that emits the call to it with the signal's
-bounds (`raw_range`): every generated `<frame>_<signal>_set` (`tools/dbc2cfg`) is built from it, and
-so is the ThreadX comm thread's producer — local and a satellite's lanes alike — which writes the
-same raw bits into its lane contract's bytes — and so is a ThreadX gateway's signal route, which
+bounds (`raw_range`): every generated `<frame>_<signal>_set` (`tools/dbc2cfg`) is built from it, which
+the host bridge and the ThreadX comm thread both send through (`tools/loom2v` gen_tx.v, one function
+per frame for either) — and so is a ThreadX gateway's signal route, which
 decodes the forwarded value and re-encodes it (a frame route forwards its payload as it is: those
 bytes are not the gateway's values). So the host bus bridge, a gateway's signal route and the target
 put the same bits on the wire for the same value. The value is rounded half away from
@@ -205,9 +205,9 @@ and no extra bus traffic; a saturation is the FB sending a value its own bus con
 the FB cannot be told about usefully at the moment it writes. The host bridge that serves the
 node's diagnostic connection counts the values it encodes; a host node whose sent signals ride
 another bus's bridge is refused with the DID (each bridge counts its own, and the DID reads one).
-On a target the comm thread encodes everything and serves the DID; a field it sends is carried as a
-u32 (`u32(field)` into the IOC cell), so a float or a 64-bit field on a sent signal is refused there
-rather than truncated before its range is checked.
+On a target the comm thread encodes everything and serves the DID; a value a word cannot hold (a
+float, a 64-bit integer) reaches it as the signal's whole struct, never truncated before its range is
+checked. A satellite's is refused there: its window carries a sent field as a u32.
 
 blobly_net's encoder (`blobly/candb` `raw_from_phys`) agrees with this bit for bit on every value
 this sends unchanged — inside the declared range, the rounding at both ends included — and at the
@@ -218,9 +218,9 @@ maximum (blobly_net#415).
 
 ### Initial values
 
-A PDU goes out as soon as it is due, not once every one of its signals has been published: the host
-bridge sends a frame when any of its local signals has a value, and the target's producers send on
-their cycle from boot (#399). So every signal of a PDU a node sends starts at an **initial value**,
+A PDU goes out as soon as it is due, not once every one of its signals has been published: on the PC
+and on a target alike a `cyclic` or `mixed` frame goes out from boot (#399), and an `event`
+one, which says that something happened, once any of its signals has a value. So every signal of a PDU a node sends starts at an **initial value**,
 as AUTOSAR COM's signal init value does, and the frame is built over it:
 
 - the DBC's `BA_ "GenSigStartValue" SG_ <id> <signal> <raw>;` where the signal declares one — a RAW
@@ -238,9 +238,9 @@ page's unpublished fields from the initial page's bits; no example sends a multi
 signal of a sent message must be able to hold one: a range with no value in it, a signal reaching past
 the DLC, or a refused start value on any page fails generation, a spare signal the node never writes
 included. loom2v emits those bytes in ONE place, `pdu_init_lines`, at the start of every frame
-the host bridge, a target's local producer and its satellite lanes build, before any published field
+either owner builds, before any published field
 is written over them. (A gateway's signal-route frame needs none: generation refuses one with a
-signal no route fills, and a frame route forwards its payload as it is.) A target producer encodes its IOC cell only once the FB has published it
+signal no route fills, and a frame route forwards its payload as it is.) A target encodes a cell only once the FB has published it
 (`ioc_get_ever`): until then the cell holds the slot's zero, which is not a value. An initial value
 is never counted as a saturation.
 
@@ -248,11 +248,9 @@ is never counted as a saturation.
 
 Where a `[[did]]` declares a `control` (0x2F, [diagnostics.md](diagnostics.md) §3.1) and a tester
 holds it, the producer that encodes the signal substitutes the tester's value for the FB's before
-the encode: the host bridge's per-message encode (the field written over what was acquired, before
-its `_set`), the target's local producer (after `ioc_get_ever`, the value `lane_encode_lines`
-encodes), and a satellite's frame (in `xcore_produce_drain`, the value lane of its wide channel,
-in the frame alone — the latched lanes stay the satellite's). `tx_send_lines` and `pdu_init_lines`
-stay the one place a frame is built. This runs on the thread that serves the diagnostic server —
+the encode, in the frame's own function (gen_tx.v `tx_frame_fn`, the one place a frame is built, on
+the host bridge and the comm thread, for an owner FB's signal and a satellite's): the field written
+over what was read, before its `_set`, in the frame alone. This runs on the thread that serves the diagnostic server —
 the comm thread, or the `[isotp]` bus's bridge — which also holds the control, so nothing crosses a
 thread; the FB keeps writing its cell or channel and never sees the override. While a control is
 active the frame goes out with its value even before the FB's first publish. The value is inside
@@ -638,7 +636,8 @@ bus-bridge partition; signals still cross to app partitions via the IOC.
 ## Phased plan
 
 1. **COM TX modes + RX deadline** — ✅ **done**. `[[frame]]` config; the generated
-   bridge holds a `com.TxState` per tx PDU (cyclic/event/mixed/triggered) and a
+   bridge, and a target's comm thread, holds a `com.TxState` per tx PDU (event/mixed;
+   a cyclic one its last time, `com.TxCyclic`) and a
    `com.RxState` per monitored rx PDU. Runtime in `comm/com/` (unit-tested);
    blobly_net asserts cadence + invalidate-on-silence.
 2. **Multi-bus + PDU routing** — ✅ **done**. Multi-bus: a signal flows in on one

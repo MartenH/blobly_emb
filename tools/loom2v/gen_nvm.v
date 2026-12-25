@@ -886,7 +886,7 @@ fn nvm_sat_restore_lines(m Model, doc toml.Doc, thr string) []string {
 		g << '\t{ // ${sname}: the value the owner\'s journal restored, before the first dispatch'
 		g << '\t\tmut xr := [${lanes + 2}]u32{}'
 		g << '\t\tif C.xcore_down_read(u32(${m.xdown_off[sname] or { 0 }}), u32(${lanes}), &xr[0]) != 0 {'
-		g << lane_unpack_lines(si, 'xr', 2, 'st.cell_${snake(sname)}', false, '\t\t\t')
+		g << lane_unpack_lines(si, 'xr', 2, 'st.cell_${snake(sname)}', '\t\t\t')
 		g << '\t\t}'
 		g << '\t}'
 	}

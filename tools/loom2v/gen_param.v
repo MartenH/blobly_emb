@@ -404,14 +404,15 @@ fn param_fns(m Model, ioc_idx map[string]int) []string {
 	]
 	for i, p in m.params {
 		// the owner FBs' cell, and a satellite's channel: one value, every reader
+		second := if p.fields.len > 1 { 'b' } else { 'u32(0)' } // the cell of one field is one word
 		off := m.xdown_off[p.name] or {
 			cell := ioc_idx[p.name] or { panic('loom2v: parameter "${p.name}" has no reader') }
-			g << '\t\t${i} { C.ioc_pub(${cell}, a, b) } // ${p.name}'
+			g << '\t\t${i} { C.ioc_pub(${cell}, a, ${second}) } // ${p.name}'
 			continue
 		}
 		g << '\t\t${i} { // ${p.name}'
 		if cell := ioc_idx[p.name] {
-			g << '\t\t\tC.ioc_pub(${cell}, a, b)'
+			g << '\t\t\tC.ioc_pub(${cell}, a, ${second})'
 		}
 		lanes := if p.fields.len > 1 { '[a, b]!' } else { '[a]!' }
 		g << '\t\t\tl := ${lanes}'

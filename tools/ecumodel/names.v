@@ -108,6 +108,47 @@ fn validate_signal_names(doc toml.Doc, bus_names map[string]bool) []string {
 	return errs
 }
 
+// signal_max: the most bytes one signal may take in memory, on any path — one CAN-FD frame's
+// payload, and the slot every latest-value transport has (osal_native.c, boards/common/ioc.h IOC_MAX;
+// xioc.h XIOC_MAX_WORDS). Anything larger is a [[bulk]] block, not a signal (REQ-INV-006).
+pub const signal_max = 64
+
+// signal_struct_size: the bytes of the struct generated for a signal whose fields have these types,
+// in declaration order — each aligned to its own size, the whole to the largest, as C lays it out.
+pub fn signal_struct_size(types []string) int {
+	mut off := 0
+	mut align := 1
+	for t in types {
+		n := match scalar_width(t) {
+			0 {
+				if t == 'RxStatus' { 1 } else { 8 }
+			} // an enum of u8; else unknown, so the widest
+			else { scalar_width(t) }
+		}
+		off = (off + n - 1) / n * n + n
+		if n > align {
+			align = n
+		}
+	}
+	return (off + align - 1) / align * align
+}
+
+// validate_signal_sizes: every signal fits signal_max, wherever its ends sit today. The transports
+// drop a larger payload without a word, and one between two FBs of one thread would stop working
+// the day an FB moved. Padding counts: a signal can fit the wire and still overflow the slot.
+fn validate_signal_sizes(doc toml.Doc) []string {
+	mut errs := []string{}
+	for sg in toml_arr(doc, 'signal') {
+		sm := sg.as_map()
+		fields := (sm['fields'] or { continue }).as_map()
+		size := signal_struct_size(fields.values().map(it.string().trim_space()))
+		if size > signal_max {
+			errs << 'signal "${str_of(sm, 'name')}" in-memory struct is ${size} bytes after alignment — a signal carries at most ${signal_max} (one CAN-FD frame; IOC_MAX): reorder or shrink its fields, split it, or send the data as a [[bulk]] block'
+		}
+	}
+	return errs
+}
+
 // validate_signal_field_types: a signal is the same bytes on every image that carries it. `int`,
 // `uint`, `isize` and `usize` are the word of whatever builds it — 32 bits on a core, 64 on the
 // host under V3 — so a payload inside the IOC's 64 bytes on target can be over them on the host,

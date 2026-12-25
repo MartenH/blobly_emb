@@ -1065,8 +1065,8 @@ fn io_clock_body(src string) []string {
 // The lowered domain config plus a SECOND thread in its CM7 partition, written beside it. Derived
 // from the real lowering rather than hand-built, so the only difference from the verified config is
 // the thread count — the representativeness the branch check needs is inherited, not invented. The
-// added FB's handler reads and writes nothing: a local signal cannot cross threads (loom2v rejects
-// it, the IOC fan-out is not generated), and the dispatch shape does not depend on its ports.
+// added FB's handler reads and writes nothing: the dispatch shape does not
+// depend on its ports.
 fn two_thread_variant(tmp string) string {
 	path := os.join_path(tmp, 'gen-domain.toml')
 	src := os.read_file(path) or {

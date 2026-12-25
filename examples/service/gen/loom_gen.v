@@ -96,8 +96,64 @@ pub fn partition_work(core i32, _ voidptr) {
 struct Bridge_can0_state {
 mut:
 	chan can.Channel
-	tx_progress_st com.TxState
+	tx_progress_st com.TxCyclic
 	tx_sat com.TxSaturations // sent values com.encode_raw saturated (docs/communication.md)
+}
+
+// tx_can0_progress: sends the frame on "can0" when it is due (cyclic): JobsDone, Digest, IdleWakes, JobsLost, Beat
+@[noinline]
+fn tx_can0_progress(mut st Bridge_can0_state, now u64) {
+	if !st.tx_progress_st.due(now, 10000) || !st.chan.tx_ready() {
+		return
+	}
+	mut fr := can.Frame{
+		id:  progress_id
+		len: progress_dlc
+	}
+	// initial payload of progress: every signal at its initial value (REQ-COM-011)
+	fr.data[0] = u8(0x00)
+	fr.data[1] = u8(0x00)
+	fr.data[2] = u8(0x00)
+	fr.data[3] = u8(0x00)
+	fr.data[4] = u8(0x00)
+	fr.data[5] = u8(0x00)
+	fr.data[6] = u8(0x00)
+	fr.data[7] = u8(0x00)
+	mut sat := u32(0) // values com.encode_raw saturated
+	mut v_jobs_done := sig.JobsDone{}
+	if osal.ioc_acquire(jobs_done_ch, &v_jobs_done, u8(sizeof(v_jobs_done))) {
+		if progress_jobs_done_set(mut fr.data, f64(v_jobs_done.count)) {
+			sat++
+		}
+	}
+	mut v_digest := sig.Digest{}
+	if osal.ioc_acquire(digest_ch, &v_digest, u8(sizeof(v_digest))) {
+		if progress_digest_set(mut fr.data, f64(v_digest.value)) {
+			sat++
+		}
+	}
+	mut v_idle_wakes := sig.IdleWakes{}
+	if osal.ioc_acquire(idle_wakes_ch, &v_idle_wakes, u8(sizeof(v_idle_wakes))) {
+		if progress_idle_wakes_set(mut fr.data, f64(v_idle_wakes.count)) {
+			sat++
+		}
+	}
+	mut v_jobs_lost := sig.JobsLost{}
+	if osal.ioc_acquire(jobs_lost_ch, &v_jobs_lost, u8(sizeof(v_jobs_lost))) {
+		if progress_jobs_lost_set(mut fr.data, f64(v_jobs_lost.count)) {
+			sat++
+		}
+	}
+	mut v_beat := sig.Beat{}
+	if osal.ioc_acquire(beat_ch, &v_beat, u8(sizeof(v_beat))) {
+		if progress_beat_set(mut fr.data, f64(v_beat.count)) {
+			sat++
+		}
+	}
+	if st.chan.send(fr) {
+		st.tx_progress_st.mark_sent(now)
+		st.tx_sat.add(sat)
+	}
 }
 
 fn io_can0_10ms(ctx voidptr) {
@@ -106,68 +162,13 @@ fn io_can0_10ms(ctx voidptr) {
 	mut rx := &g_rx_br_can0
 	for st.chan.recv(mut rx) {
 		if rx.id == job_frame_id && rx.len == job_frame_dlc && rx.ext == false {
-			mut job := sig.Job{}
-			job.kib = u16(job_frame_job_phys(rx.data))
-			evq.push(evq_off_job, 8, u32(sizeof(sig.Job)), &job)
+			mut v_job := sig.Job{}
+			v_job.kib = u16(job_frame_job_phys(rx.data))
+			evq.push(evq_off_job, 8, u32(sizeof(sig.Job)), &v_job)
 			osal.service_wake(0) // the service that takes it
 		}
 	}
-	mut tx_progress := can.Frame{
-		id:  progress_id
-		len: progress_dlc
-	}
-	// initial payload of progress: every signal at its initial value (REQ-COM-011)
-	tx_progress.data[0] = u8(0x00)
-	tx_progress.data[1] = u8(0x00)
-	tx_progress.data[2] = u8(0x00)
-	tx_progress.data[3] = u8(0x00)
-	tx_progress.data[4] = u8(0x00)
-	tx_progress.data[5] = u8(0x00)
-	tx_progress.data[6] = u8(0x00)
-	tx_progress.data[7] = u8(0x00)
-	mut tx_progress_any := false
-	mut tx_progress_sat := u32(0) // values com.encode_raw saturated
-	mut jobs_done := sig.JobsDone{}
-	if osal.ioc_acquire(jobs_done_ch, &jobs_done, u8(sizeof(jobs_done))) {
-		if progress_jobs_done_set(mut tx_progress.data, f64(jobs_done.count)) {
-			tx_progress_sat++
-		}
-		tx_progress_any = true
-	}
-	mut digest := sig.Digest{}
-	if osal.ioc_acquire(digest_ch, &digest, u8(sizeof(digest))) {
-		if progress_digest_set(mut tx_progress.data, f64(digest.value)) {
-			tx_progress_sat++
-		}
-		tx_progress_any = true
-	}
-	mut idle_wakes := sig.IdleWakes{}
-	if osal.ioc_acquire(idle_wakes_ch, &idle_wakes, u8(sizeof(idle_wakes))) {
-		if progress_idle_wakes_set(mut tx_progress.data, f64(idle_wakes.count)) {
-			tx_progress_sat++
-		}
-		tx_progress_any = true
-	}
-	mut jobs_lost := sig.JobsLost{}
-	if osal.ioc_acquire(jobs_lost_ch, &jobs_lost, u8(sizeof(jobs_lost))) {
-		if progress_jobs_lost_set(mut tx_progress.data, f64(jobs_lost.count)) {
-			tx_progress_sat++
-		}
-		tx_progress_any = true
-	}
-	mut beat := sig.Beat{}
-	if osal.ioc_acquire(beat_ch, &beat, u8(sizeof(beat))) {
-		if progress_beat_set(mut tx_progress.data, f64(beat.count)) {
-			tx_progress_sat++
-		}
-		tx_progress_any = true
-	}
-	if tx_progress_any && st.chan.tx_ready() && st.tx_progress_st.should_send(now, tx_progress.data, progress_dlc) {
-		if st.chan.send(tx_progress) {
-			st.tx_progress_st.mark_sent(now, tx_progress.data, progress_dlc)
-			st.tx_sat.add(tx_progress_sat)
-		}
-	}
+	tx_can0_progress(mut st, now)
 }
 
 __global (
@@ -181,11 +182,6 @@ pub fn partition_can0(ch can.Channel) {
 		chan: ch
 	}
 	mut st := &g_br_can0
-	st.tx_progress_st = com.TxState{
-		mode: com.TxMode.cyclic
-		cycle_us: 10000
-		min_delay_us: 0
-	}
 	mut sched := &g_sched_br_can0
 	sched.every(10_000, io_can0_10ms, st)
 	for {

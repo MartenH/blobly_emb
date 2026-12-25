@@ -15,7 +15,7 @@ lock-free, no-alloc — and skips the rest.
 | Pattern | AUTOSAR (RTE / COM) | blobly | Status |
 |---|---|---|---|
 | Implicit sender-receiver — coherent input snapshot in, outputs committed out | `Rte_IRead` / `Rte_IWrite` | Loom snapshots the In ports before the handler, publishes Out after | ✅ have (it's the core model) |
-| Last-is-best data semantics | S/R "data" element | IOC: seqlock / double / triple per signal on the host; on a target the triple buffer between threads, xioc across cores | ✅ have |
+| Last-is-best data semantics | S/R "data" element | IOC: seqlock / triple per signal on the host; on a target one aligned word (up to 4 bytes) or the triple buffer between threads, xioc across cores | ✅ have |
 | Typed ports | PortInterface / data elements | generated `In`/`Out` port structs | ✅ have |
 | Periodic trigger | `TimingEvent` | `[[fb.handler]] period_ms` (the `on_<period>` name is convention, not syntax) | ✅ have |
 | Per-runnable private state | Inter-Runnable Variables (IRV) | the FB's private struct | ✅ have |
@@ -112,10 +112,8 @@ The line we hold: borrow a semantic only when it **extends** the model, lock-fre
 no-alloc. That keeps blobly a lean alternative instead of a re-implementation of the
 thing it avoids.
 
-[^host]: On the host COM bridge. The lean ThreadX target codec generates cyclic tx and
-    the trivial signal layout only for now (reception has the host's deadlines and layouts,
-    from the same templates) — richer tx layouts and tx modes on target fail generation loudly rather than half-work (see
-    [um/add-a-signal.md](um/add-a-signal.md)).
+[^host]: On the host COM bridge and on the ThreadX comm thread, from one template
+    (`tools/loom2v` gen_tx.v, gen_rx.v).
 
 [^spsc]: **SPSC ring** = *single-producer, single-consumer ring buffer*: a fixed array
     with a producer-owned head index and a consumer-owned tail index (both atomic),

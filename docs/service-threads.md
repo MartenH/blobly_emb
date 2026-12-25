@@ -46,7 +46,7 @@ A `[[bulk]]` end that names a service's thread belongs to that service. One that
 platform code's, as both of `examples/h755_threadx` are.
 
 `wait_ms` is the longest it waits for data, 1..60000. `stack` is the ThreadX stack in bytes (4096
-unless stated); the host ignores it.
+unless stated), to which generation adds what unusually large ports take; the host ignores it.
 
 Refused at generation:
 
@@ -58,8 +58,9 @@ Refused at generation:
 - a service thread that the platform's low threads do not preempt either: the network's (`[doip]`) and
   the display's sit between the FBs and the services, so a long computation does not cost a tester its
   connection;
-- a received signal, an io point or a parameter read by a service and by an FB on another thread of a
-  ThreadX image: its cell has one reader. Read it in the FB and pass it on in a signal of its own;
+- a parameter, or a received signal of more than 4 bytes, read by a service and by an FB on another
+  thread of a ThreadX image: its cell has one reader (a received signal of a word is a plain load, for
+  any number). Read it in the FB and pass it on in a signal of its own;
 - `wait_ms` missing or 0: a service always wakes by itself in the end, so a lost wake costs time and
   never the data;
 - a fault's test, a routine or a persistent signal in a service: each is counted or checked against a
@@ -176,11 +177,10 @@ words become separate regions, which means splitting `bulk.h`'s index arrays by 
   waiting it writes again at once, and the double buffer needs the time between two writes to be
   longer than a read. Read by several threads (two partitions, or a partition and the bridge that sends
   it to a bus or answers a DID with it) it rides the seqlock, since the triple buffer has one reader.
-- A service that reads another service's retained signal sits below it: the value is restored on the
-  writer's thread, and a reader above it could run first. Generation refuses the rest.
-- On ThreadX a signal between a service and an FB on another thread crosses in one of the image's 8
-  byte-sized channels (`boards/common/ioc.h`), one per reading thread. The bus signals use the same 8;
-  generation says so when they run out.
+- On ThreadX a signal between a service and an FB on another thread crosses as one between two FBs
+  does: one cell for a signal of up to 4 bytes, one per reading thread for a wider one, in a pool
+  sized to the node (`tools/loom2v/gen_xthread.v`). A persisted or retained value is in the cell
+  before any thread runs, so a service may read one whatever its priority.
 - A service's load leaves out the threads that preempted it, so a long run is not charged for the FBs
   above it. Taking longer than a tick is no overrun for a service.
   A run is counted when it ends, and a waiting service wakes every 100 ms to let its load fall. The
@@ -203,7 +203,7 @@ only one thread on ThreadX, so there is no room for a service beside them.
 
 The platform's arena is `comm/bulk`'s, and the generated code of both partitions holds only a pool's
 place in it, as with a queue. On ThreadX it is `g_bulk`, sized to the image's pools
-(`-d bulk_bytes=N` in `gen/loom_build.mk`), so the linker says when the RAM does not hold them. On the
+(`-d bulk_lines=N` in `gen/loom_build.mk`), so the linker says when the RAM does not hold them. On the
 host it is part of the shared IOC region, 16 MB, and a node that needs more is refused by the
 generator; so is a bare-metal one past 8 KB.
 

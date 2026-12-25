@@ -18,7 +18,7 @@ graph TB
     LOOM["Loom (loom/): static handler table<br/>fires each handler on its own period_ms<br/>(on_10ms / on_100ms are handlers here, NOT threads)<br/>snapshot In -> call FB -> publish Out"]
   end
 
-  IOC[("IOC channels (osal/)<br/>lock-free latest-value: triple / double / seqlock / xioc<br/>the only cross-thread / cross-core crossing<br/>(same-thread FB -> FB: local cell, no sync)")]
+  IOC[("IOC channels (osal/)<br/>lock-free latest-value: triple / seqlock / xioc<br/>the only cross-thread / cross-core crossing<br/>(same-thread FB -> FB: local cell, no sync)")]
 
   subgraph COMMTH["comm thread — one per core, owns its buses"]
     COM["COM · DBC codec · E2E/SecOC<br/>router · ISO-TP/UDS · NM frames<br/>rx: CAN Rx IRQ -> decode -> publish<br/>tx: cyclic, TX modes"]
@@ -104,33 +104,35 @@ to widest:
 | Crossing | Mechanism | Where the buffers live |
 |---|---|---|
 | same thread, FB→FB | a **local cell** — a plain struct field | nowhere; it *is* a field, no sync |
-| same core, cross-thread | **IOC** — a wait-free multi-buffer, latest-value (`boards/common/ioc.h`) | a **per-channel arena**, caller-owned in the comm glue (`g_ioc_arena[]`) |
+| same core, cross-thread | **IOC** — wait-free, latest-value: one aligned word where the signal fits in it, else a multi-buffer (`boards/common/ioc.h`) | this node's own pools: `boards/common/ioc_pool.c` for the scalar cells, `boards/common/iocb.c` for the struct cells, both sized by `gen/ioc_cells.h` |
 | cross-core | **xioc** — plain, sequence-stamped slots (`boards/common/xioc.h`) | the shared **xcore** SRAM region (`XCORE_IOC_ADDR`; **wide** signals at `XCORE_XW_ADDR`) |
 
 **Same-core IOC** is a set of buffers exchanged through one atomic index byte: the writer fills a
-private buffer, the reader gets the latest COMPLETE value — no lock. The arena size is
-**backend-specific**: on target each channel is `IOC_ARENA_BYTES(sizeof(sig))` — the buffers
-cache-line-rounded to the signal's own size (not the worst-case bound); on host it's a fixed
-`IOC_MAX` slab per channel. Three variants, picked per signal by `transport =`, trade memory for
-tear-freedom:
+private buffer, the reader gets the latest COMPLETE value — no lock. The size is
+**backend-specific**: on target a cell takes what its own signal needs
+([what a signal costs](multicore-perf.md#what-a-signal-costs-in-ram-target)); on host it's a fixed
+`IOC_MAX` slab per channel. Two variants, picked per signal by `transport =`; neither hands a reader
+a torn value:
 - `transport = "seqlock"` → one buffer, sequence-stamped → `osal.ioc_write` / `osal.ioc_read`
   (the lightest; a reader that catches a write in flight simply retries). Its readers write
   nothing, so there may be several: a signal that states no transport and is read on more than one
   host thread takes it.
-- `transport = "double"` → two buffers → `osal.ioc_publish2` /
-  `osal.ioc_acquire2`. Tear-free **as long as the reader keeps up** — if a reader is preempted long
-  enough for the writer to lap it twice, the writer reclaims the held buffer; `triple` is what
-  removes that last window.
 - `transport = "triple"` (**the default**, and what a target uses) → three buffers, wait-free → `osal.ioc_publish` / `osal.ioc_acquire`
   (plus `osal.ioc_acquire_fresh`, which returns true only on a *new* publication — the
   route-staleness gate — **not** the io-output init gate (io "out" above), which is
   `ioc_get_ever` on target / an ordinary acquire on host).
 
-> **Target caveat:** `transport =` selects the buffer count on **host** today. The ThreadX emitter
-> wires *every* cross-thread cell to the fixed wait-free **triple** buffer (`C.ioc_pub/get`,
-> `boards/common/comm_glue.c`) regardless of the setting — so on target don't budget 1×/2× storage
-> or count on seqlock retry semantics; you get triple's footprint and behavior everywhere,
-> and `ecucheck` warns about a `transport =` stated on a `[target]` node.
+> **Target caveat:** `transport =` selects the buffer count on **host** today. On target the
+> signal's size decides, whatever the setting (`C.ioc_pub/get`, `boards/common/ioc_pool.c`).
+> A value that fits in one aligned word (4 bytes: a `bool`, a `u16`, an `f32`) is stored and loaded
+> as that word, with no buffers, no index exchange and no interrupt mask. The core already does an
+> aligned word in one step, so there is nothing to tear. Beside it sits a **published** flag, set
+> after the first value and never cleared, which is what `ioc_get_ever` reports: a consumer that
+> sees it set also sees the value. A wider signal (a `u64`, a struct, an NM demand with `keep`)
+> goes through the wait-free **triple** buffer. So don't count on seqlock retry semantics on
+> target. loom2v works out which cells carry two words, sizes the pools to the node's own signals
+> and refuses to generate a publish that a one-word cell would cut.
+> `ecucheck` warns about a `transport =` stated on a `[target]` node.
 
 **Why cross-core is different.** The triple buffer is **not** cross-core safe on the H7
 fabric — its index exchange uses LDREX/STREX, which don't arbitrate across cores (162/200k torn
@@ -251,9 +253,9 @@ PDU's **TX mode** decides whether to send → `driver.send`.
 
 **FB → FB.** Same thread → a **local cell** (direct copy, no sync). Same core, **different
 partition** → an **IOC channel** (the Loom publishes/acquires). Different cores → **xioc** in the
-shared region (see "the crossing ladder"). *(Two FBs on different threads of the **same** partition
-would abort generation today — one thread per partition is the current rule, so a cross-thread
-crossing is always cross-partition.)*
+shared region (see "the crossing ladder"). Two FBs on different threads of the **same** partition cross
+through an **IOC cell** too, on a ThreadX image (`tools/loom2v/gen_xthread.v`); the host runs one
+thread per partition and refuses more.
 
 **Diagnostics.** Frames on the diag id → **ISO-TP** reassembles a request → **UDS**
 dispatches it; a ReadDataByIdentifier mapped to a live signal `ioc_acquire`s it from
@@ -355,7 +357,7 @@ smaller-footprint alternative for a single-core ECU, at the price of that separa
 ### One primitive, two planes
 
 - **IOC** (`osal/`) — the **data-plane** primitive: lock-free, **latest-value** (seqlock /
-  double / triple buffer). "What is signal X now?"
+  seqlock / triple buffer). "What is signal X now?"
 - **a cell carrying an identity** — what the **management plane**'s commands ride across
   threads: the same single-writer, latest-value cell, its value stamped with a sequence number
   the reader takes once. Nothing is queued: the ECU manager's command `{boot, wake, seq, mode}`

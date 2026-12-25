@@ -23,7 +23,7 @@ cell."* Sending bulk as a signal is the mistake this page exists to prevent.
 | crossing | transport (the actual mechanism) | payload cap | generated? |
 |---|---|---|---|
 | same thread | plain struct field | — | ✅ derived |
-| thread → thread, **same core** | IOC cell — the *crossing* is derived. On target the triple buffer of `boards/common/ioc.h`, whatever the signal's `transport` says; on host (`osal/osal_native.c`) the algorithm is the signal's `transport` (**default `triple`**, as on target, or `seqlock` for a signal several host threads read; `double` selectable) | **64 B** (`IOC_MAX`) | ✅ derived |
+| thread → thread, **same core** | IOC cell — the *crossing* is derived. On target the signal's size decides, whatever its `transport` says (`boards/common/ioc.h`): one aligned word for up to 4 bytes, the triple buffer above that; on host (`osal/osal_native.c`) the algorithm is the signal's `transport` (**default `triple`**, or `seqlock` for a signal several host threads read) | **64 B** (`IOC_MAX`) | ✅ derived |
 | thread → thread, same core, **every event** | event queue (`boards/common/evq.h`), a ring declared by `queue = N` on the signal; also CAN frame → FB. On the host the two partitions may sit on different cores | **64 B** an event, 1..64 waiting; the queues one handler sends hold at most 256 B together | ✅ derived |
 | **core → core**, same chip | xioc slot or wide `xioc_n` channel (`boards/common/xioc.h`), **both directions**, derived from where the FBs sit: satellite → owner (to a bus — the owner drain transmits it — or to an owner FB that reads it) and owner → satellite (an owner FB's output, or a frame the owner's comm thread receives, to a satellite FB that reads it — `xioc_n` channels in the owner-written window). Layout-handshake-gated both ways; satellite → satellite has no path | **1..16 u32 lanes** (one PDU): `bool`/`u8`/`u16`/`u32`/`i8`/`i16`/`i32`/`f32` one lane each, `u64`/`i64`/`f64` two; to a bus only what the comm thread encodes (`bool`…`i32`), DLC ≥ 4×lanes, >2 lanes needs FD — see below | ✅ derived |
 | service → service, **a block** | a `[[bulk]]` pool (`boards/common/bulk.h`): each end is a `[[service]]`'s `bulk.Tx` or `bulk.Rx` ([../service-threads.md](../service-threads.md)) | `bufsz` × `nbuf`, stated in `ecu.toml` | ✅ derived |
@@ -92,7 +92,8 @@ bench-queued**, so its runtime assurance is one rung below the pair cell's 200k-
 bench evidence until then. A stale or restarting satellite reads as *never-fresh* (the
 layout REQ/ACK handshake + exact-geometry checks), never as blended values.
 
-**The DBC side of a bus-bound remote signal** (pair AND wide — the same lane contract):
+**The DBC side of a bus-bound signal of several fields** (pair AND wide, on either core — the same
+lane contract; a signal of one field takes any DBC layout):
 `DLC ≥ 4 × lanes` (bytes past the lanes keep the frame's initial payload, as an owner FB's
 frame does, and an SG there is not held to the lane rules); the `[[signal]].name` SG anchored
 at bit 0 (lane 0); **every** lane owned by exactly one SG; each SG unsigned, little-endian, factor 1 / offset 0, ≤32 bits,
@@ -105,10 +106,8 @@ And the ThreadX comm thread still rejects FD entirely, so **3+ lanes to a bus wa
 for the FD comm owner** (the generator says so loudly).
 
 What still rejects, deliberately: more than 16 lanes (packing several narrow fields into
-one lane is not done); on a bus, `f32` and the 64-bit types (the comm thread's encode
-carries `bool`…`i32`, the same rule on one core) — and multi-field/`valid` bus signals
-from a **local** producer (the local encode carries only the value field — placement must
-never *silently* change bytes, so it changes them loudly instead).
+one lane is not done); on a bus, a satellite's `f32` and 64-bit types (the shared
+window's sent signals carry `bool`…`i32`; an owner FB's go out through the codec).
 
 **If it does not fit, an application uses a `[[service]]` and a `[[bulk]]` pool**
 ([../service-threads.md](../service-threads.md)), never a wider signal. A pool's ends are two
