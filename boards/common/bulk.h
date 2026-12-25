@@ -202,6 +202,13 @@ static inline uint32_t bulk_published(bulk_t *b)
 	return XIOC_LD(&b->r_head);
 }
 
+/* bulk_released — how many buffers ever went back to the pool, wrapping (consumer side): a take that
+ * moved it refused a length and gave that buffer back, which a waiting producer wants to know. */
+static inline uint32_t bulk_released(bulk_t *b)
+{
+	return XIOC_LD(&b->f_head);
+}
+
 /* bulk_overflows — the producer's failed-loan count (REQ-BULK-002's observability:
  * back-pressure loss is a number, never silence). */
 static inline uint32_t bulk_overflows(bulk_t *b)
@@ -251,7 +258,7 @@ static inline void bulk_release(bulk_t *b, uint32_t nbuf, uint32_t idx)
 /* bulk_take — pop the oldest published buffer: its index (payload at bulk_buf(), length
  * in *len), or -1 when nothing is pending. The consumer owns the buffer until release. An entry
  * that is refused is passed over for the next one; a buffer refused for its length goes back to
- * the pool. */
+ * the pool (bulk_released tells). */
 static inline int bulk_take(bulk_t *b, uint32_t nbuf, uint32_t bufsz, uint32_t *len)
 {
 	uint32_t t = XIOC_LD(&b->r_tail); /* consumer-owned */

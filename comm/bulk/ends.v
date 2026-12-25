@@ -108,7 +108,11 @@ pub fn (mut r Rx) take() bool {
 		return false
 	}
 	mut n := u32(0)
+	was := released(r.p)
 	i := C.bulk_take(r.p, r.nbuf, r.bufsz, &n)
+	if released(r.p) != was && r.wake != unsafe { nil } {
+		r.wake(r.peer) // a buffer refused for its length went back: the producer may wait for one
+	}
 	if i < 0 {
 		return false
 	}
