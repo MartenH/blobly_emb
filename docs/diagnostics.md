@@ -529,8 +529,7 @@ timing every 0x10 answer announces (`uds.p2_server_us`, `uds.p2_star_server_us`)
 plus no `[isotp]` or a bare-metal target; a request not read by exactly one FB handler, or written by
 any; a result not written by that same handler, written by another or read by any; an FB on a
 satellite core or a hand-written satellite (REQ-PLACE-013), or in a partition with several threads of
-FBs; a gate
-sharing no session or another level with the 0x31 row, or a table leaving 0x31 out; a
+FBs; a gate sharing no session or another level with the 0x31 row, or a table leaving 0x31 out; a
 `<name>Request` / `<name>Result` that is another port's name once snake-cased (the port field); a
 request or answer longer than `[isotp] max_message`; more than 4 routines (`uds.max_routines`), or more byte
 cells than the image has (two per routine, eight per image with the fault and checked-signal cells).
