@@ -38,6 +38,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BULK-001 | QM | test | verified | bulk_test.v (pass) |
 | REQ-BULK-002 | QM | test | verified | bulk_test.v (pass) |
 | REQ-BULK-003 | QM | test | verified | bulk-ring-silicon (approved), bulk_test.v (pass) |
+| REQ-BULK-004 | QM | test | verified | bulk_test.v (pass), ends_test.v (pass) |
 | REQ-CAN-DRV-001 | QM | test | covered | h735-fdcan-hardware (approved), h755-dualcore-heartbeat (approved), h755-fdcan-hardware (approved), route.lua (pending) |
 | REQ-CAN-DRV-002 | QM | test | covered | h735-fdcan-hardware (approved), h755-fdcan-hardware (approved), route.lua (pending) |
 | REQ-CAN-DRV-003 | QM | test | verified | h735-fdcan-hardware (approved), h755-fdcan-hardware (approved) |
@@ -456,6 +457,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BULK-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-BULK-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-BULK-003 | | | | | | | | | | | | | | | | ✓ | | | | ✓ | | | | | | | | | |
+| REQ-BULK-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-CAN-DRV-001 | | | | | | | | | ✓ | | | | ✓ | | | ✓ | | | · | | | | | | | | | | |
 | REQ-CAN-DRV-002 | | | | | | | | | ✓ | | | | ✓ | | | | | | · | | | | | | | | | | |
 | REQ-CAN-DRV-003 | | | | | | | | | ✓ | | | | ✓ | | | | | | | | | | | | | | | | |

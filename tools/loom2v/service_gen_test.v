@@ -251,8 +251,8 @@ fn test_two_services_pass_blocks() {
 	assert glue.contains('.on_wake(inp, mut outp, mut st.pools_packer)'), glue
 	// each thread takes its end at its entry; the producer's sets the pool up first
 	tx, rx := sg_body(glue, 'run_pack'), sg_body(glue, 'run_load_mid')
-	assert tx.contains('bulk.init(bulk_log_ptr(), u32(2), u32(512))\n\tst.pools_packer.log.attach(bulk_log_ptr(), u32(512), bulk_wake, 1)')
-	assert rx.contains('st.pools_sender.log.attach(bulk_log_ptr(), bulk_wake, 0)') && !rx.contains('bulk.init')
+	assert tx.contains('bulk.init(bulk_log_ptr(), u32(2), u32(512))\n\tst.pools_packer.log.attach(bulk_log_ptr(), u32(2), u32(512), bulk_wake, 1)')
+	assert rx.contains('st.pools_sender.log.attach(bulk_log_ptr(), u32(2), u32(512), bulk_wake, 0)') && !rx.contains('bulk.init')
 	// a buffer that moved is a reason to run, beside the queue, and wakes the other side
 	assert tx.contains('for !evq.pending(evq_off_command) && !st.pools_packer.log.pending() {'), tx
 	assert rx.contains('for !st.pools_sender.log.pending() {'), rx
@@ -273,6 +273,6 @@ fn test_platform_code_passes_blocks_to_a_service() {
 	publish := glue.all_after('pub fn bulk_log_publish(').all_before('\n}\n')
 	assert publish.contains('C.service_wake(1)\n\treturn true')
 	assert glue.contains('pub fn bulk_log_loan(') && !glue.contains('pub fn bulk_log_take(')
-	assert sg_body(glue, 'run_load_mid').contains('.log.attach(bulk_log_ptr(), unsafe { nil }, 0)')
+	assert sg_body(glue, 'run_load_mid').contains('.log.attach(bulk_log_ptr(), u32(2), u32(512), unsafe { nil }, 0)')
 	assert !glue.contains('fn bulk_wake(')
 }

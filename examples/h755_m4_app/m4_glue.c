@@ -76,12 +76,12 @@ void xcore_bulk_produce(void) {
 	 * (Advancing only on success would make the published seq contiguous, so rx_gap could never
 	 * report a drop — the whole point of the backpressure metric.) */
 	uint32_t seq = g_bulk_tx_seq++;
-	int idx = bulk_loan(p);
+	int idx = bulk_loan(p, 4u);
 	if (idx < 0) {
 		g_bulk_tx_full++; /* seq is skipped (never published) -> the consumer sees a gap */
 		return;
 	}
-	uint8_t *b = bulk_buf(p, (uint32_t)idx);
+	uint8_t *b = bulk_buf(p, 4u, 256u, (uint32_t)idx);
 	b[0] = (uint8_t)seq;
 	b[1] = (uint8_t)(seq >> 8);
 	b[2] = (uint8_t)(seq >> 16);
@@ -89,7 +89,7 @@ void xcore_bulk_produce(void) {
 	for (uint32_t i = 4; i < 256u; i++) {
 		b[i] = (uint8_t)(seq * XCORE_STRESS_K + i);
 	}
-	bulk_publish(p, (uint32_t)idx, 256u);
+	bulk_publish(p, 4u, (uint32_t)idx, 256u);
 
 	/* Order the publication before the doorbell: bulk_publish()'s DMB sits BEFORE its ready-head
 	 * store, and the HSEM release below is a Device write with no implicit ordering against that

@@ -36,7 +36,7 @@ static char *ps_u32(char *p, char *end, unsigned v) {
 int shell_bulkperf(unsigned char *out, int cap) {
     char *p = (char *)out, *end = (char *)out + cap;
     bulk_t *bp = (bulk_t *)XCORE_BULK_ADDR;
-    if (!bulk_valid(bp))
+    if (!bulk_valid(bp, 32u, 256u))
         return (int)(ps_str(p, end, "bulkperf: pool not up (CM4 producer idle)\n") - (char *)out);
 
     volatile uint32_t *burst = (volatile uint32_t *)XCORE_BULK_BURST_ADDR;
