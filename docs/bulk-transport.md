@@ -8,8 +8,9 @@
 > REQ-BULK-001..003) with host proof cross-thread and cross-process (`tools/bulk`,
 > fork + `MAP_SHARED`). A **cross-core pool is generated** from `[[bulk]]` on a ThreadX target
 > (its placement in the shared window and the calls of each image) and ran on the H755
-> with its HSEM doorbell; both ends are platform C. An endpoint an FB or a bus link owns, and a
-> pool between partitions of one core, are still design, not code.
+> with its HSEM doorbell, both ends platform C. A `[[service]]` owns an end of a pool too, within one
+> core or across two ([service-threads.md](service-threads.md)); an end that a bus link owns is still
+> design, not code.
 > Companion: [um/move-data.md](um/move-data.md) (what exists today and its limits).
 
 ## The short answer

@@ -111,8 +111,9 @@ window's sent signals carry `bool`…`i32`; an owner FB's go out through the cod
 
 **If it does not fit, an application uses a `[[service]]` and a `[[bulk]]` pool**
 ([../service-threads.md](../service-threads.md)), never a wider signal. A pool's ends are two
-services', or a service's on the owner's core and platform C on the satellite's, or platform C's on
-both cores ([`examples/h755_threadx`](../../examples/h755_threadx), pool `xfer`;
+services', or a service's on the owner's core and platform C on the satellite's (`system_full`'s
+[`domain`](../../examples/system_full/nodes/domain), pool `model`), or platform C's on both cores
+([`examples/h755_threadx`](../../examples/h755_threadx), pool `xfer`;
 [../bulk-transport.md](../bulk-transport.md)). The generator places it and gives each side its own
 calls. Do not place rings or shared-window channels by hand: platform ownership does not exempt a
 crossing from having one declared owner.

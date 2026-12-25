@@ -2898,6 +2898,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << '\tmut st := &g_st_${thr}'
 				glue << nvm_restore_lines(m, cell_writer_thr(m, doc), thr, true)
 				glue << keep_restore_lines(m, cell_writer_thr(m, doc), thr, true)
+				for fb in fault_local_fbs(m).filter((m.part.fb_thread[it] or { '' }) == thr) {
+					glue << fault_init_lines(m, fb)
+				}
 				glue << '\tmut sched := &g_sched_${thr} // module-sized: lives in bss, not this lifetime frame'
 				for r in all_regs['${part}/${thr}'] or { []string{} } {
 					glue << r
@@ -3922,7 +3925,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				glue << '\t${snake(cname)} app.${cname}'
 				nf := m.faults.filter(it.fb == cname).len
 				if nf > 0 {
-					if multi {
+					if fb_threads(m, part).len > 1 {
 						panic('loom2v: fb "${cname}" owns [[fault]]s in a multi-thread partition — not generated yet; put it in a single-thread partition')
 					}
 					glue << '\tfdeb_${snake(cname)} [${nf}]fault.Debounce // its faults, debounced on this thread'

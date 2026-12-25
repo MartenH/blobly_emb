@@ -1,12 +1,12 @@
-/* system_full domain (H755 CM7) target extensions: the dual-core handoff (xcore layout, cross-core trace, bulk
- * consumer and its HSEM doorbell) and the shell's own target commands (the built-in ps/bmc are
+/* system_full domain (H755 CM7) target extensions: the dual-core handoff (xcore layout, cross-core trace, the
+ * bulk pool's HSEM doorbell) and the shell's own target commands (the built-in ps/bmc are
  * boards/common/shell_glue.c).
  *
  * The generic glue every generated image links — the IOC pool, the load cells and the
  * comm-thread wake semaphore — is boards/common/comm_glue.c, and the FDCAN Rx ISR the board's
  * CAN glue (boards/common/comm_glue_fdcan.c), both listed by gen/loom_build.mk (LOOM_GLUE_SRCS). This file adds only what is this image's own, and
  * defines nothing that one does: its one extra wake source arms in comm_wake_sources_arm and
- * posts through comm_wake.
+ * wakes the service that reads the pool.
  */
 #include "tx_api.h"
 #include <stm32h7xx.h>
@@ -14,7 +14,7 @@
 #include "ioc.h"
 #include "board.h" /* board_now_us for the cm4 rate window */
 #include "xcore.h"  /* the dual-core shared-SRAM map (heartbeat, clocks-ready, IOC pool) */
-#include "bulk.h" /* the portable SPSC pool (boards/common) — cross-core bulk consumer side */
+#include "bulk.h" /* the portable SPSC pool (boards/common): bulkperf reads its cursors */
 
 /* output helpers for this node's own shell commands (the built-ins are boards/common/shell_glue.c) */
 static char *ps_str(char *p, char *end, const char *s) {
@@ -28,13 +28,11 @@ static char *ps_u32(char *p, char *end, unsigned v) {
     while (n && p < end) *p++ = d[--n];
     return p;
 }
-/* shell_bulkperf — the `bulkperf` command: measure the cross-core [[bulk]] "model" pool's RAW
- * throughput, unpaced by the M4 service loop. Raises the CM4 burst flag (m4_glue.c produces
- * flat-out, word-wise, no doorbell), spin-drains take+release for a fixed window counting blocks,
- * then lowers the flag. blocks*256 B / window = the pool's cross-core bandwidth. No payload verify
- * (integrity is the paced path's job); this isolates the transport+copy rate, bounded by the CM4's
- * uncached D2->D3 SRAM4 writes. The comm thread is busy for the window (~0.2 s) — operator probe. */
-void xcore_bulk_resync(void); /* re-baseline the paced-demo integrity state (defined by xcore_bulk_consume) */
+/* shell_bulkperf — the `bulkperf` command: what the cross-core [[bulk]] "model" pool gets through when
+ * the CM4 does not pace itself. Raises the CM4's burst flag (m4_glue.c then fills blocks one after
+ * another) for a fixed time and counts the blocks the service (app/model_detail.v) gave back in it:
+ * filled, handed over, copied out and checked. The pool has one consumer and this is not it, so the
+ * comm thread only sleeps here (~0.2 s: an operator's probe) and the FBs keep the core. */
 int shell_bulkperf(unsigned char *out, int cap) {
     char *p = (char *)out, *end = (char *)out + cap;
     bulk_t *bp = (bulk_t *)XCORE_BULK_ADDR;
@@ -42,44 +40,20 @@ int shell_bulkperf(unsigned char *out, int cap) {
         return (int)(ps_str(p, end, "bulkperf: pool not up (CM4 producer idle)\n") - (char *)out);
 
     volatile uint32_t *burst = (volatile uint32_t *)XCORE_BULK_BURST_ADDR;
-    *burst = 1u; /* ask the CM4 to burst */
-    __asm__ volatile("dmb" ::: "memory");
-    uint32_t blocks = 0u, blen = 0u;
-    int idx;
+    uint32_t from = XIOC_LD(&bp->f_head); /* the buffers given back so far */
     uint64_t t0 = board_now_us();
-    do { /* clock checked every iteration so a never-empty pool can't wedge the loop */
-        idx = bulk_take(bp, &blen);
-        if (idx >= 0) {
-            bulk_release(bp, (uint32_t)idx);
-            blocks++;
-        }
-    } while (board_now_us() - t0 < 200000u); /* 0.2 s window */
+    *burst = 1u;
+    tx_thread_sleep(200u);
+    uint32_t blocks = XIOC_LD(&bp->f_head) - from;
     uint64_t us = board_now_us() - t0;
-    __asm__ volatile("dmb" ::: "memory");
-    *burst = 0u; /* stop the CM4 burst */
-
-    /* Resync the shared integrity state before the paced demo resumes. bulkperf shares the pool +
-     * counters with xcore_bulk_consume: the CM4 can publish one residual WORD-pattern block after it
-     * passes its while(*burst) check (xcore_bulk_consume would count it rx_bad), and g_bulk_tx_seq
-     * jumped ~blocks during the burst (which would show as one huge rx_gap on the next paced block).
-     * Let the CM4 land its last block, drain the pool, and re-baseline the consumer (codex #235). */
-    uint64_t tq = board_now_us();
-    while (board_now_us() - tq < 2000u) { /* > one CM4 produce */ }
-    {
-        uint32_t rl = 0u;
-        int ri;
-        while ((ri = bulk_take(bp, &rl)) >= 0) {
-            bulk_release(bp, (uint32_t)ri);
-        }
-    }
-    xcore_bulk_resync(); /* the next paced block re-baselines s_rx_last: no phantom gap or bad */
+    *burst = 0u;
 
     uint32_t blk_s  = us ? (uint32_t)((uint64_t)blocks * 1000000u / us) : 0u;
     uint32_t kb_s   = us ? (uint32_t)((uint64_t)blocks * 256u * 1000u / us) : 0u;
     uint32_t mib_s  = us ? (uint32_t)((uint64_t)blocks * 256u * 1000000u / us / 1048576u) : 0u;
     uint32_t ns_blk = blocks ? (uint32_t)((uint64_t)us * 1000u / blocks) : 0u;
 
-    p = ps_str(p, end, "bulkperf: 256B cross-core CM4->CM7, burst\n");
+    p = ps_str(p, end, "bulkperf: 256B cross-core CM4->CM7, burst, checked\n");
     p = ps_u32(p, end, blocks);       p = ps_str(p, end, " blk in ");
     p = ps_u32(p, end, (uint32_t)us); p = ps_str(p, end, " us\n");
     p = ps_u32(p, end, blk_s);        p = ps_str(p, end, " blk/s  ");
@@ -120,12 +94,13 @@ void xcore_clocks_ready(void) {
  * brackets the FDCAN Rx one — guarded the same way. */
 extern void _tx_execution_isr_enter(void);
 extern void _tx_execution_isr_exit(void);
-extern void comm_wake(void); /* comm_glue.c: post the comm thread's wake semaphore */
+extern void service_wake(int cell); /* boards/common/service.c */
+#define MODEL_DETAIL_CELL 0 /* a service's cell is its place among ecu.toml's [[service]]s */
 
 /* IRQ125 = HSEM1: the cross-core bulk DOORBELL. The CM4 releases the doorbell semaphore after
- * each bulk publish (m4_glue.c), which raises this interrupt on the CM7, so the comm thread wakes
- * and drains the shared pool immediately instead of waiting out the comm_rx_wait timeout. Same
- * tiny-ISR shape as the FDCAN Rx one: clear the flag, post the wake semaphore, defer the work. */
+ * each bulk publish (m4_glue.c), which raises this interrupt on the CM7, so the service that reads
+ * the pool runs at once and not at its next look (every 100 ms, docs/service-threads.md "Waking").
+ * Same tiny-ISR shape as the FDCAN Rx one: clear the flag, post the wake semaphore, defer the work. */
 volatile uint32_t g_bulk_doorbell_irqs = 0u; /* SWD-observable: proves the cross-core IRQ fires */
 void HSEM1_IRQHandler(void)
 {
@@ -134,14 +109,14 @@ void HSEM1_IRQHandler(void)
 #endif
     HSEM->C1ICR = 1u << XCORE_BULK_DOORBELL_SEM;  /* clear THIS core's pending flag for the semaphore */
     g_bulk_doorbell_irqs++;
-    comm_wake();                            /* wake comm -> xcore_bulk_consume drains the block(s) */
+    service_wake(MODEL_DETAIL_CELL);
 #ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
     _tx_execution_isr_exit();
 #endif
 }
 
-/* comm_glue.c calls this once, right after it creates the wake semaphore and FDCAN1 is armed, so
- * the doorbell ISR can post it. Enable CM7 notification on the doorbell semaphore and route
+/* comm_glue.c calls this once, from the comm thread; the service's semaphore is there before any
+ * thread runs. Enable CM7 notification on the doorbell semaphore and route
  * IRQ125 at the comm priority (single trace level — never nests SysTick/the Rx ISR). The HSEM
  * clock is already on (enabled in xcore_clocks_ready, before the CM4 was released). */
 void comm_wake_sources_arm(void)
@@ -155,59 +130,6 @@ void comm_wake_sources_arm(void)
 /* --- [nvm]: the journal's sectors are the board's (boards/h755zi/bootmap.h NVM_*), linked
  * by the generator with the board's flash driver (boards/common/nvm_map.c, BOARD_FLASH). */
 
-/* --- cross-core bulk CONSUMER (docs/bulk-transport.md, ecu.toml [[bulk]] "xfer") -----------
- * The CM7 half of the platform-owned bulk pool: the generated comm loop calls xcore_bulk_consume()
- * each service pass. The M4 produces seq-tagged 256 B blocks into the shared window; here we
- * drain every published block, recompute the seq-derived pattern, and count. No FB touches the
- * pool. Counters are SWD-observable (find them in build/app.map):
- *   g_bulk_rx_ok  — blocks taken AND byte-exact (the shared-window ring works cross-core)
- *   g_bulk_rx_bad — length/pattern mismatch (a torn or corrupt transfer — must stay 0)
- *   g_bulk_rx_gap — seq jumped (blocks dropped under backpressure; pairs with M4 g_bulk_tx_full)
- * A climbing g_bulk_rx_ok with g_bulk_rx_bad == 0 is the pass condition (REQ-BULK-003 on silicon). */
+/* where the shared window's [[bulk]] pools start; this core's end of `model` is a service's
+ * (app/model_detail.v) */
 size_t xcore_bulk_base(void) { return (size_t)XCORE_BULK_ADDR; }
-
-uint32_t g_bulk_rx_ok  = 0;
-uint32_t g_bulk_rx_bad = 0;
-uint32_t g_bulk_rx_gap = 0;
-static uint32_t s_rx_last = 0;
-static int s_rx_started = 0;
-
-/* bulkperf calls this after its burst to re-baseline the paced-demo integrity check: clearing
- * s_rx_started makes the next taken block set s_rx_last afresh (no phantom rx_gap from the burst's
- * ~N-block seq jump). bulkperf also drains the pool first, so no residual word-pattern block
- * reaches the byte-pattern verify below (codex #235). */
-void xcore_bulk_resync(void) { s_rx_started = 0; }
-
-void xcore_bulk_consume(void) {
-	bulk_t *p = (bulk_t *)XCORE_BULK_ADDR;
-	if (!bulk_valid(p)) {
-		return; /* producer hasn't initialized the pool yet (attach handshake) */
-	}
-	uint32_t len = 0;
-	int idx;
-	while ((idx = bulk_take(p, &len)) >= 0) { /* drain all published blocks this pass */
-		uint8_t *b = bulk_buf(p, (uint32_t)idx);
-		uint32_t seq = (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) |
-		               ((uint32_t)b[3] << 24);
-		int ok = (len == 256u);
-		for (uint32_t i = 4; ok && i < 256u; i++) {
-			if (b[i] != (uint8_t)(seq * XCORE_STRESS_K + i)) {
-				ok = 0;
-			}
-		}
-		if (ok) {
-			/* count the NUMBER of skipped sequence numbers (blocks the M4 dropped on a full
-			 * pool), not just the fact of a discontinuity — so g_bulk_rx_gap tracks the M4's
-			 * g_bulk_tx_full. Blocks arrive in publish order (FIFO ring), so seq is monotonic. */
-			if (s_rx_started && seq > s_rx_last + 1u) {
-				g_bulk_rx_gap += seq - s_rx_last - 1u;
-			}
-			s_rx_last = seq;
-			s_rx_started = 1;
-			g_bulk_rx_ok++;
-		} else {
-			g_bulk_rx_bad++;
-		}
-		bulk_release(p, (uint32_t)idx);
-	}
-}

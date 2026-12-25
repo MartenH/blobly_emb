@@ -17,7 +17,7 @@ feature lands there**. Net fewer examples, and one integration test that actuall
 
 The three nodes (all on the bench, one `system.toml`):
 - **domain** (H755, dual-core) — AMP: a CM4 co-processor streaming into a cross-core `[[bulk]]`
-  pool the CM7 control loop consumes; cross-core signals (xioc); `[shell]` (bulkperf/ps/bmc);
+  pool a service on the CM7 consumes; cross-core signals (xioc); `[shell]` (bulkperf/ps/bmc);
   two-core trace; nm; nvm/persist. *Absorbs* h755_threadx, h755_m4_app, gw_xcore, trace_multicore.
 - **sysnode** (H735, gateway) — 2-bus routing (done) + protected routes (E2E/SecOC), ext-id,
   CAN-FD payloads, and the eth/SOME-IP stack on its Ethernet. *Absorbs* gw_*, h735_net/someip/doip.
