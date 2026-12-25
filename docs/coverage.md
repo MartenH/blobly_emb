@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 64 | 7 | 4356 | 92.5% | 95.0% |
+| 64 | 7 | 4357 | 92.5% | 95.0% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
