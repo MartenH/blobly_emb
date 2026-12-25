@@ -201,8 +201,7 @@ describes itself (`$(CC) -v`, the `cc1` it resolves, `$(AR) --version`, each run
 wrapper or a `VAR=val` prefix is no special case), in `<target>.sig`, rewritten only when it differs and
 compared as written, never `strip`ped (whitespace inside a quoted define is part of the program, #395;
 `tool_holds` allows only the trailing newline GNU make 4.3's `$(file <)` sometimes keeps) — so `DEBUG=1`, a `board.mk` edit
-to `CAN_DEFS` or `SYSTEM_CLOCK`, or a link address remakes the image (h755_threadx's old
-`LINKSTAMP` is gone), and `c_build` refuses a command its signature does not record. `tools.mk`
+to `CAN_DEFS` or `SYSTEM_CLOCK`, or a link address remakes the image, and `c_build` refuses a command its signature does not record. `tools.mk`
 turns on `.SECONDEXPANSION` for the `$$`: the signature is taken once the whole Makefile is read,
 `CFLAGS +=` lines after an include included. The ThreadX/NetX/LVGL archive objects get the same
 two records per object: `$(call c_object,$(TX_CMD))` compiles with `-MMD -MP`, the archive's
@@ -309,15 +308,15 @@ committed trace example's manifest, ident row and runner to the same value.
 **Also gated now:** the cross builds, the STM32H7 boards' and the S32K358's — **every image, ThreadX
 and NetX Duo included** — in their own CI job (still named `cross • bare-metal STM32H7 images`,
 since branch protection requires that name): apt's `gcc-arm-none-eabi` plus `make deps` (its
-sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 19 images in
-a few minutes (15 STM32H7, 4 S32K358) — 15 applications and the bootloaders of the four `[boot]`
-nodes (the loop visits 17 directories: `system_full/` and `system_io/` build their nodes). Every
+sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 15 images in
+a few minutes (11 STM32H7, 4 S32K358) — 11 applications and the bootloaders of the four `[boot]`
+nodes (the loop visits 12 directories: `system_full/` builds its nodes). Every
 image also goes through `scripts/check_exclusives.sh --board <its BOARD>`: a board's `board.mk` states
 `MCU_EXCLUSIVES` (`boards/common/mcu_features.h`), 1 on the STM32H7s, whose `ioc_swap` and
 `blob_cas_u32` use LDREX/STREX, 0 on the S32K358, which masks interrupts instead and whose images may
 hold no LDREX/STREX/CLREX (nor may an example that names no board); and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
 Two passes, generate-then-build: a
-satellite image like `h755_m4_app` has no `gen` target because its OWNER's generation writes the
+satellite image like `domain_m4` has no `gen` target because its OWNER's generation writes the
 `xcore_gen.h` it includes, so a from-clean build in directory order reaches it first and fails. Each one ends in
 **`scripts/lint_vinit.sh`**, which the example Makefiles invoke and which can only run on the
 freestanding path: V compiles a `__global`'s field defaults into `_vinit()`, a bare-metal image
@@ -329,13 +328,14 @@ how `board_now_us()` made every target's `now` go negative 35.8 minutes after bo
 `-include board.h` in each `boards/*/board.mk`). No image is compiled with `-w`: V3 declares every
 `fn C.` function itself unless the declaring module has a C `#include` (it then trusts the header),
 so a generated `gen` module carries none — bulk.h is `comm/bulk`'s.
-The job then links three shapes no committed image has (`scripts/glue_link_check.sh`, in a scratch
-copy): a **multi-thread gateway** (sysnode plus a second app thread), and h755_threadx with its
-satellite, each with **signals between two of its threads** (`tools/loom2v/gen_xthread.v`: a byte-IOC
+The job then links two shapes no committed image has (`scripts/glue_link_check.sh`, in a scratch
+copy): a **multi-thread gateway** (sysnode plus a second app thread, and a queue between the two), and
+**domain with its satellite**, their complete ecu.toml (`gen-domain.toml`) extended with **signals between
+two threads** of each core (`tools/loom2v/gen_xthread.v`: a byte-IOC
 cell a signal of up to 4 bytes, one a reader thread for a wider one; one writer thread; a satellite's
-image then writes its own `gen/ioc_cells.h`, so its Makefile puts `-Igen` before its owner's gen), then
-the owner again with **event queues**, one fed by CAN and one between threads, then both images with **queues between the cores**, then the owner with a service and with services that
-hold pool ends, one in the shared window. Every
+image then writes its own `gen/ioc_cells.h`, so its Makefile puts `-Igen` before its owner's gen),
+**event queues**, one fed by CAN and one between threads, **queues between the cores**, a second service
+with a pool to the first, and a pool between the cores that platform code drains on the comm thread. Every
 ThreadX image links ONE generic glue, `boards/common/comm_glue.c`, and its board's CAN Rx glue,
 which the board names (`BOARD_CAN_GLUE` in board.mk: `boards/common/comm_glue_fdcan.c` on the
 STM32H7 boards, `boards/s32k358frdm/comm_glue_flexcan.c`), both through `gen/loom_build.mk`'s
@@ -407,7 +407,7 @@ Source builds broke before (2026-09-08,
 master's own `unknown module builder`) because `make` cloned vc's default branch; with the
 bootstrap pinned and `make local=1` nothing moves under it. Bump both pins together, here and in
 blobly_net, and re-run the
-full local gate on the new compiler — the host suite AND the 19 cross images. Run the host suite with
+full local gate on the new compiler — the host suite AND the 15 cross images. Run the host suite with
 `make unit`: V3's test runner allows one parallel job per 8 GB, three on a 32 GB machine, while a
 compile here peaks near 1 GB, so `make unit` sets `VJOBS` to the core count (CI sets 4). Your local V does
 **not** have to match the pin, but it usually explains a local/CI disagreement — `make v-pin`

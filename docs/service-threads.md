@@ -44,7 +44,8 @@ nbuf     = 4
 ```
 
 A `[[bulk]]` end that names a service's thread belongs to that service. One that names a partition is
-platform code's, as both of `examples/h755_threadx` are.
+platform code's, as the CM4 end of [domain](../examples/system_full/nodes/domain/ecu.toml)'s `model`
+pool is.
 
 `wait_ms` is the longest it waits for data, 1..60000. `stack` is the ThreadX stack in bytes (4096
 unless stated), to which generation adds what unusually large ports take; the host ignores it.

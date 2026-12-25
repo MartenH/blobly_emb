@@ -2,9 +2,10 @@
 
 > Status: GPIO, ADC and PWM points are built, for FBs on the io thread's core (P1–P3 below):
 > the `driver/io` port (host file mirror, STM32 registers), the generator
-> (`tools/loom2v/gen_io.v`), examples `io` (all three, on the PC),
-> `h755_io_analog` and `system_io`; all three run on the H755 (GPIO bench-verified in emb#150,
-> ADC and PWM checked by `examples/h755_io_analog/bench_test.sh`). What is marked
+> (`tools/loom2v/gen_io.v`), and examples `io` (all three, on the PC), `h755_io_analog` (an ADC
+> input, a PWM and a GPIO output on the H755, the first two checked by its `bench_test.sh`) and
+> `system_full` (zone_a's button, headlamp and PWM, domain's PWM). GPIO was first verified on the
+> H755, in emb#150. What is marked
 > not built below — cross-core io, fan-out to several consumers, the watchdog checkpoint,
 > the io side of sleep and the transceiver port (P4), irq handlers (P5) — is still design.
 > Requirements: `requirements/io.toml` (draft, deriving from SYS-REQ-IO-001).
@@ -332,8 +333,8 @@ sim's documented cost of file transparency, not a violation the target can hit.
 
 1. **P1 — GPIO** in/out on the H755 ✅ (user LED + button are on-board: button →
    LED and CAN frame — observable with nothing but the bench; examples/io on the PC,
-   and the same FB on the board, bench-verified in emb#150 and now examples/system_io's
-   `h755`). Model + generator + the `driver/io` port + boards glue.
+   and the same FB on the H755, bench-verified in emb#150; today zone_a of `system_full` has the
+   button and the lamp, on the H723). Model + generator + the `driver/io` port + boards glue.
 2. **P2 — ADC** inputs ✅ (continuous-scan + circular-DMA latest-value, no timers —
    the free-running model above; the wait-free contract). `[[io.adc]]`, u16/u32
    count, sim-proven (examples/io); the H7 ADC1+DMA path runs on the H755

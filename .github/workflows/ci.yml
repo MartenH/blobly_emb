@@ -62,7 +62,7 @@ jobs:
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
       #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
-      #   cross — the 19 cross images (15 STM32H7, 4 S32K358), 15 applications and 4 bootloaders (the loop in the cross job below visits 17 directories; system_full/ and system_io/ build their nodes)
+      #   cross — the 15 cross images (11 STM32H7, 4 S32K358), 11 applications and 4 bootloaders (the loop in the cross job below visits 12 directories; system_full/ builds its nodes)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
 
@@ -186,7 +186,7 @@ jobs:
       # Build EVERY host example, not just the ones an e2e test happens to exercise — an example
       # without a test never got compiled by CI, so codegen or API drift only surfaced when a
       # human next ran `make all` there (codex #189). The cross/host split is a RECURSIVE grep:
-      # a system example (system_io) is host at the top level but builds arm-none-eabi nodes
+      # a system example (system_full) is host at the top level but builds arm-none-eabi nodes
       # underneath (codex #209). Cross examples stay bench-compiled per AGENTS.md, but their
       # GENERATION is host work — running `make gen` here keeps their committed generated
       # sources inside the freshness net below instead of exempting them (codex #209).
@@ -203,7 +203,7 @@ jobs:
               # GNU make rebuilds included makefiles BEFORE honoring -n, so the probe
               # itself ran real generation and a generator failure read as "no gen
               # target" (codex #209 r3). Every example defines gen: in its own Makefile
-              # (a satellite image like h755_m4_app deliberately has none — its OWNER's
+              # (a satellite image like domain_m4 deliberately has none — its OWNER's
               # gen regenerates it, which keeps it inside the freshness net below).
               if grep -qE '^gen:' "$d/Makefile"; then
                 echo "== $d (cross: gen only)"
@@ -272,7 +272,7 @@ jobs:
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
       #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
-      #   cross — the 19 cross images (15 STM32H7, 4 S32K358), 15 applications and 4 bootloaders (the loop in the cross job below visits 17 directories; system_full/ and system_io/ build their nodes)
+      #   cross — the 15 cross images (11 STM32H7, 4 S32K358), 11 applications and 4 bootloaders (the loop in the cross job below visits 12 directories; system_full/ builds its nodes)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
 
@@ -321,7 +321,7 @@ jobs:
       # into the example Makefiles): V compiles a __global's field defaults into _vinit(), which a
       # freestanding image never calls, so those fields silently read 0 on target. Four bench
       # casualties before that gate existed — and it can only run here, on generated C.
-      # TWO PASSES. A satellite image (h755_m4_app) has no gen target of its own — its OWNER's
+      # TWO PASSES. A satellite image (domain_m4) has no gen target of its own — its OWNER's
       # generation writes the xcore_gen.h it includes — so a from-clean build in directory order
       # reaches the satellite first and fails. Generate everything, then build everything.
       #
@@ -372,8 +372,9 @@ jobs:
         run: make -j"$(nproc)" -C examples/system_full/nodes/zone_a sim
 
       # A shape no committed image has: a multi-thread GATEWAY (sysnode + a second app thread),
-      # the one that once could link neither glue file (#359). And one with event queues and signals
-      # between threads, held to no reachable heap. Built in a scratch copy.
+      # the one that once could link neither glue file (#359). And domain with its CM4 image, with
+      # signals and event queues between threads and between the cores, held to no reachable heap.
+      # Built in a scratch copy.
       - name: A multi-thread gateway, event queues and signals between threads link (scripts/glue_link_check.sh)
         run: scripts/glue_link_check.sh
 
