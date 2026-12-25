@@ -14,7 +14,7 @@
  * satellite acks it against the owner boot nonce (xcore.h REQ/ACK cells) after
  * init; the owner polls nothing until the ack matches — two images from
  * different generator runs never exchange slots. */
-#define XCORE_LAYOUT_ID 0x4303a139u
+#define XCORE_LAYOUT_ID 0x146e6599u
 /* owner -> satellite channels (xioc.h): byte offsets inside the owner-written window
  * (xcore.h XCORE_OW_CH_ADDR); words = u32 lanes. The owner inits + writes, the satellite reads. */
 #define XCORE_OW_OWN_BEAT_OFF 0u

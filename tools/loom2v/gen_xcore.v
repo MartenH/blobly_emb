@@ -96,6 +96,18 @@ fn xcore_wide_on(m Model) bool {
 	return m.xcore_xw_total > 0
 }
 
+// field_schema: a value's fields as the layout id knows them: name, type and the place each has in the
+// lanes. The place is what a change of the packing itself moves while names, types and the lane count
+// stay: an image packed the old way would read the wrong fields.
+fn field_schema(fields []SigField) string {
+	pos, _ := lane_layout(fields)
+	mut fs := ''
+	for i, f in fields {
+		fs += '${f.name}=${f.typ}@${pos[i].lane}.${pos[i].shift},'
+	}
+	return fs
+}
+
 // xcore_layout_id hashes the complete cross-core map — pair slots, wide offsets, lane
 // counts, in declaration order — so ANY layout difference between two generator runs
 // (a renumbered slot after a signal changed shape, a moved or resized wide channel)
@@ -107,13 +119,11 @@ fn xcore_layout_id(m Model) u32 {
 		// the ORDERED field schema is part of the contract: same name + same lane count
 		// with reordered/renamed/retyped fields would otherwise hash identically and a
 		// stale image would misinterpret lanes instead of going quiet (codex #211 r6)
-		mut fs := ''
-		for f in si.fields {
-			fs += '${f.name}=${f.typ},'
-		}
 		if si.wide {
+			fs := field_schema(si.fields)
 			desc += '${sname}:xw+${m.xcore_xw_off[sname] or { 0 }}:${sig_lanes(si)}[${fs}]|'
-		} else {
+		} else { // a pair slot: one field a lane, in declaration order
+			fs := si.fields.map('${it.name}=${it.typ},').join('')
 			desc += '${sname}:${m.xcore_idx[sname] or { 0 }}[${fs}]|'
 		}
 	}
@@ -189,7 +199,7 @@ fn xcore_trace_locals(m Model) []string {
 		'\tg_tm.set_remote(u8(1), &g_xcore_trace_ring[0], ${m.trace.buffer_records + 1}) // satellite blocks ride our dump link',
 		'\tmut xcore_trc_wait := false // a satellite snapshot was requested by op_dump',
 		'\tmut xcore_trc_off := i32(0) // satellite clock - ours, µs (measured by the ack round trip)',
-		'\tmut xcore_trc_bound := u32(0) // half round-trip: that measurement\'s uncertainty',
+		"\tmut xcore_trc_bound := u32(0) // half round-trip: that measurement's uncertainty",
 	]
 }
 
@@ -231,7 +241,7 @@ fn xcore_trace_poll(m Model) []string {
 		'\t\t\tif C.xcore_trace_offset(&xcore_trc_off, &xcore_trc_bound) != 0 && xcore_trc_bound <= 0xffff {',
 		'\t\t\t\tg_tm.set_core_offset(xcore_trc_off, u16(xcore_trc_bound))',
 		'\t\t\t} else {',
-		'\t\t\t\tg_tm.clear_core_offset() // a REJECTED measurement must not ship the previous dump\'s offset (codex #207)',
+		"\t\t\t\tg_tm.clear_core_offset() // a REJECTED measurement must not ship the previous dump's offset (codex #207)",
 		'\t\t\t}',
 		'\t\t\tg_tm.load_remote(C.xcore_trace_buf(), C.xcore_trace_count())',
 		'\t\t\txcore_trc_wait = false',

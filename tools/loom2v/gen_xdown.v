@@ -159,7 +159,11 @@ fn lane_pack_lines(si SigInfo, src string, arr string, ind string) []string {
 			'i16' { 'u32(u16(${x}))' }
 			else { 'u32(${x})' }
 		}
-		hi << if f.typ == 'f64' { 'u32(xlane_f64_bits(${x}) >> 32)' } else { 'u32(u64(${x}) >> 32)' }
+		hi << if f.typ == 'f64' {
+			'u32(xlane_f64_bits(${x}) >> 32)'
+		} else {
+			'u32(u64(${x}) >> 32)'
+		}
 	}
 	words := lane_words(si.fields, lo, hi)
 	mut g := []string{}
@@ -230,7 +234,7 @@ fn xlane_helpers(sigs []SigInfo) []string {
 	mut g := []string{}
 	if status {
 		g << ''
-		g << '// a received signal\'s RxStatus crosses cores as its enum value, one byte'
+		g << "// a received signal's RxStatus crosses cores as its enum value, one byte"
 		g << 'fn xlane_rx_status(l u8) sig.RxStatus {'
 		g << '\treturn match l {'
 		for i, name in rx_status_names {
@@ -472,8 +476,10 @@ fn xdown_gen_h(m Model) []string {
 	if !xdown_on(m) {
 		return []string{}
 	}
-	mut g := ['/* owner -> satellite channels (xioc.h): byte offsets inside the owner-written window',
-		' * (xcore.h XCORE_OW_CH_ADDR); words = u32 lanes. The owner inits + writes, the satellite reads. */']
+	mut g := [
+		'/* owner -> satellite channels (xioc.h): byte offsets inside the owner-written window',
+		' * (xcore.h XCORE_OW_CH_ADDR); words = u32 lanes. The owner inits + writes, the satellite reads. */',
+	]
 	for sname in m.xdown_names {
 		u := snake(sname).to_upper()
 		g << '#define XCORE_OW_${u}_OFF ${m.xdown_off[sname] or { 0 }}u'
@@ -496,9 +502,7 @@ fn xdown_layout_desc(m Model) string {
 	for sname in m.xdown_names {
 		mut fs := ''
 		if pc := param_of(m, sname) {
-			for f in pc.fields {
-				fs += '${f.name}=${f.typ},'
-			}
+			fs = field_schema(pc.sig().fields)
 			desc += 'o:${sname}:ow+${m.xdown_off[sname] or { 0 }}:${m.xdown_lanes[sname] or { 0 }}[p:${fs}]|'
 			continue
 		}
@@ -506,9 +510,7 @@ fn xdown_layout_desc(m Model) string {
 		if m.xdown_persist[sname] or { false } {
 			fs = 'n:' // the journal's restore, not an FB input
 		}
-		for f in si.fields {
-			fs += '${f.name}=${f.typ},'
-		}
+		fs += field_schema(si.fields)
 		desc += 'o:${sname}:ow+${m.xdown_off[sname] or { 0 }}:${m.xdown_lanes[sname] or { 0 }}[${fs}]|'
 	}
 	return desc
@@ -545,7 +547,7 @@ fn xdown_boot_lines(m Model) []string {
 	}
 	for fb in fault_fbs(m) {
 		if off := m.fault_xdn_off[fb] {
-			g << '\tC.xcore_ow_init(u32(${off}), u32(${fault_ctl_lanes(m, fb)})) // ${fb}\'s fault control'
+			g << "\tC.xcore_ow_init(u32(${off}), u32(${fault_ctl_lanes(m, fb)})) // ${fb}'s fault control"
 		}
 	}
 	g << '\tC.xcore_owner_commit()'
@@ -643,7 +645,7 @@ fn xreader_local(rn string, lanes int, n int, mut g []string) string {
 fn xdown_read_lines(m Model, rn string) []string {
 	n := snake(rn)
 	lanes := m.xdown_lanes[rn] or { 0 }
-	mut g := ['\t// ${rn} from the owner image: the port default (a parameter\'s declared one) until the owner publishes in this boot']
+	mut g := ["\t// ${rn} from the owner image: the port default (a parameter's declared one) until the owner publishes in this boot"]
 	xr := xreader_local(rn, lanes, lanes + 2, mut g)
 	g << '\tif C.xcore_down_read(u32(${m.xdown_off[rn] or { 0 }}), u32(${lanes}), &${xr}[0]) != 0 {'
 	if pc := param_of(m, rn) {
@@ -692,6 +694,10 @@ fn up_pub_lines(m Model, si SigInfo, wn string) []string {
 		g << '\tC.xcore_pub_n(u32(${xoff}), &xw_${n}[0])'
 		return g
 	}
-	b_expr := if si.fields.len > 1 { 'u32(outp.${n}.${snake(si.fields[1].name)})' } else { 'u32(0)' }
+	b_expr := if si.fields.len > 1 {
+		'u32(outp.${n}.${snake(si.fields[1].name)})'
+	} else {
+		'u32(0)'
+	}
 	return ['\tC.xcore_pub(${m.xcore_idx[wn] or { 0 }}, u32(outp.${n}.${snake(si.fields[0].name)}), ${b_expr})']
 }
