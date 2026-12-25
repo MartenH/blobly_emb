@@ -278,7 +278,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NET-012 | QM | test | verified | auth_bench_key_test.v (pass), auth_test.v (pass), auth_test.v (pass), diag_test.v (pass), doip_target_test.v (pass), doip_target_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), sysnode-doip-hardware (approved) |
 | REQ-NET-013 | QM | test | verified | e2e_test.v (pass) |
 | REQ-NET-014 | QM | test | verified | someip_test.v (pass) |
-| REQ-NET-015 | QM | test | verified | e2e_test.v (pass) |
+| REQ-NET-015 | QM | test | verified | e2e_test.v (pass), eth_rx_test.v (pass) |
 | REQ-NET-016 | QM | test | covered | telem-someip-hwtest (pending) |
 | REQ-NET-017 | QM | test | verified | e2e_test.v (pass), eth_frame_peer_test.v (pass) |
 | REQ-NET-018 | QM | test | uncovered | — |

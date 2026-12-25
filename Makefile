@@ -3,7 +3,7 @@ REPO := .
 # every repo tool a target runs is built once into bin/ (tools/tools.mk), never `v run` (#333)
 include tools/tools.mk
 
-.PHONY: example run-example list check deps deps-cmsis deps-s32k3 deps-lvgl trace trace-check coverage coverage-check lint vcan clean demo demo-threadx bench v-pin unit
+.PHONY: example run-example list check deps deps-cmsis deps-s32k3 deps-lvgl deps-vsomeip trace trace-check coverage coverage-check lint vcan clean demo demo-threadx bench v-pin unit
 
 # ---- Examples ---------------------------------------------------------------
 # Each example is a self-contained app under examples/<NAME>/ with its own
@@ -102,6 +102,22 @@ deps-lvgl:
 	@cd third_party/lvgl && [ "$$(git rev-parse -q --verify HEAD 2>/dev/null)" = "$(LVGL_PIN)" ] || \
 	  { git fetch -q --depth 1 --filter=blob:none https://github.com/lvgl/lvgl $(LVGL_PIN) && git checkout -q FETCH_HEAD; }
 	@echo "LVGL ($(LVGL_PIN)) ready under third_party/lvgl ([display] nodes)"
+
+# vsomeip: COVESA's SOME/IP stack, the other end of examples/host_someip's interop test
+# (docs/someip.md "Interop"). A HOST build, linked into that test's peer and nothing else.
+# OPTIONAL — not part of `deps`. Pinned to the 3.8.0 tag's commit. Needs cmake, g++ and
+# libboost-filesystem-dev, and a few minutes.
+VSOMEIP_PIN ?= f1518b369f5ee9684fd01af0f9d147fb04523060
+VSOMEIP_DIR = third_party/vsomeip
+deps-vsomeip:
+	@mkdir -p $(VSOMEIP_DIR)
+	@cd $(VSOMEIP_DIR) && { [ -d .git ] || git init -q; }
+	@cd $(VSOMEIP_DIR) && [ "$$(git rev-parse -q --verify HEAD 2>/dev/null)" = "$(VSOMEIP_PIN)" ] || \
+	  { git fetch -q --depth 1 https://github.com/COVESA/vsomeip $(VSOMEIP_PIN) && git checkout -q FETCH_HEAD; }
+	cmake -S $(VSOMEIP_DIR) -B $(VSOMEIP_DIR)/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$(CURDIR)/$(VSOMEIP_DIR)/install
+	cmake --build $(VSOMEIP_DIR)/build --parallel $$(nproc)
+	cmake --install $(VSOMEIP_DIR)/build
+	@echo "vsomeip ($(VSOMEIP_PIN)) ready under $(VSOMEIP_DIR)/install (examples/host_someip interop)"
 
 deps: deps-cmsis
 	@[ -d third_party/threadx/.git ]     || git clone https://github.com/eclipse-threadx/threadx third_party/threadx

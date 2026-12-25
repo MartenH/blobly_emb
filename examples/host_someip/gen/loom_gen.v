@@ -126,6 +126,9 @@ pub fn bench_echo_pack(mut d [64]u8, s_echo_val sig.EchoVal) {
 }
 
 // --- eth comm thread (eth0): SOME/IP event tx over the UDP seam ---
+__global (
+	g_eth_rx [1472]u8 // someip.max_datagram: a datagram may carry several messages
+)
 pub fn partition_eth0(sock eth.Socket) {
 	osal.pin_to_core(0)
 	mut tx_bench_telem_st := com.TxState{
@@ -154,7 +157,6 @@ pub fn partition_eth0(sock eth.Socket) {
 		timeout_us: 500000
 	}
 	e2e_rx_bench_cmd_safe.arm(osal.now_us()) // from start: a sender absent since then times out too
-	mut rx_buf := [80]u8{} // someip.header_len + com.max_pdu — an oversize datagram truncates here and fails the Length gate
 	mut rx_ip := [4]u8{}
 	mut rx_port := u16(0)
 	mut rx_drops := u32(0) // every refusal counted, never faulting (REQ-NET-015)
@@ -162,34 +164,44 @@ pub fn partition_eth0(sock eth.Socket) {
 	mut rx_told_at := u64(0)
 	for {
 		now := osal.now_us()
-		// drain pending datagrams — BOUNDED, so a flood cannot starve the
-		// tx work below — and COALESCE per frame: signals are state (IOC
+		// drain what was received — BOUNDED, so a flood cannot starve
+		// the tx work below — and COALESCE per frame: signals are state (IOC
 		// keeps only the latest), so one publish per pass delivers the same
 		// values without back-to-back publishes lapping an app-side reader
 		mut got_bench_cmd := false
 		mut rxs_lamp_cmd := sig.LampCmd{}
 		mut got_bench_cmd_safe := false
 		mut rxs_lamp_cmd_safe := sig.LampCmdSafe{}
-		for _ in 0 .. 16 {
-			rx_n := sock.recv(mut rx_ip, &rx_port, &rx_buf[0], 80)
-			if rx_n < 0 {
-				break // nothing pending — a zero-length datagram is REAL
+		mut rx_walk := someip.Walk{}
+		mut rx_budget := 16 // datagrams, each read to its end: a pass empties the socket's queue
+		for {
+			if rx_walk.done() {
+				if rx_budget == 0 {
+					break
+				}
+				rx_budget--
+				rx_len := sock.recv(mut rx_ip, &rx_port, &g_eth_rx[0], 1472)
+				if rx_len < 0 {
+					break // nothing pending — a zero-length datagram is REAL, and counted below
+				}
+				if rx_len > 1472 {
+					rx_drops++ // the REAL length: the buffer holds a prefix, never decoded
+					continue
+				}
+				// static-peer source filter (REQ-NET-017): SD-less, a configured endpoint is
+				// the only legal talker — anyone else is a counted drop
+				if rx_ip[0] != someip_peer_ip[0] || rx_ip[1] != someip_peer_ip[1] || rx_ip[2] != someip_peer_ip[2] || rx_ip[3] != someip_peer_ip[3] || rx_port != someip_peer_port {
+					rx_drops++
+					continue
+				}
+				rx_walk.begin(rx_len)
 			}
-			// ... and falls through: decode rejects it as short, so an empty-
-			// datagram stream is counted AND cannot throttle the bounded drain
-			// recv reports the REAL datagram length (MSG_TRUNC): an oversize
-			// datagram was truncated into the buffer — drop, never decode a prefix
-			if rx_n > 80 {
-				rx_drops++
+			rx_at, rx_n := rx_walk.next(&g_eth_rx[0])
+			if rx_n == 0 {
+				rx_drops++ // not a whole message: nothing says where another would begin
 				continue
 			}
-			// static-peer source filter (REQ-NET-017): SD-less, the configured
-			// endpoint is the only legal talker — anyone else is a counted drop
-			if rx_ip[0] != someip_peer_ip[0] || rx_ip[1] != someip_peer_ip[1] || rx_ip[2] != someip_peer_ip[2] || rx_ip[3] != someip_peer_ip[3] || rx_port != someip_peer_port {
-				rx_drops++
-				continue
-			}
-			rh, rh_ok := someip.decode(&rx_buf[0], rx_n)
+			rh, rh_ok := someip.decode(&g_eth_rx[rx_at], rx_n)
 			if !rh_ok || someip.check_event(rh, rx_n, someip_service, someip_version) != .none {
 				rx_drops++
 				continue
@@ -202,7 +214,7 @@ pub fn partition_eth0(sock eth.Socket) {
 				}
 				mut pay_rx_bench_cmd := [64]u8{} // com.max_pdu
 				for i in 0 .. int(bench_cmd_len) {
-					pay_rx_bench_cmd[i] = rx_buf[someip.header_len + i]
+					pay_rx_bench_cmd[i] = g_eth_rx[rx_at + someip.header_len + i]
 				}
 				bench_cmd_unpack(pay_rx_bench_cmd, mut rxs_lamp_cmd)
 				got_bench_cmd = true
@@ -214,7 +226,7 @@ pub fn partition_eth0(sock eth.Socket) {
 				}
 				mut pay_rx_bench_cmd_safe := [64]u8{} // com.max_pdu
 				for i in 0 .. int(bench_cmd_safe_len) {
-					pay_rx_bench_cmd_safe[i] = rx_buf[someip.header_len + i]
+					pay_rx_bench_cmd_safe[i] = g_eth_rx[rx_at + someip.header_len + i]
 				}
 				e2e_bench_cmd_safe := e2e_rx_bench_cmd_safe.check(&pay_rx_bench_cmd_safe[0], int(bench_cmd_safe_len), bench_cmd_safe_e2e_id, bench_cmd_safe_e2e_crc, bench_cmd_safe_e2e_ctr)
 				match e2e_rx_bench_cmd_safe.receive(now, e2e_bench_cmd_safe) {

@@ -143,7 +143,7 @@ The 16-byte header, big-endian on the wire as the standard requires:
 |---|---|---|
 | Message ID | 32 | `service` (high 16) + frame `id` (low 16) |
 | Length | 32 | 8 + payload length (bytes after this field) |
-| Request ID | 32 | notifications: 0x0000_0000 — strict stacks expect zero, and interop is the point of the header. (A per-frame session counter for loss detection was considered and dropped as nonconforming. Loss detection, when a frame opts in, is the existing `comm/e2e` protection as an explicit TRAILER appended after the derived layout — counter + CRC bytes of their own, counted in the 64-byte bound — never overlaid on signal bytes, which is what `protect` would do if pointed at the bare layout.) Requests: echoed into the response |
+| Request ID | 32 | the notifications we send: 0x0000_0000, which is what a sender without session handling writes ([PRS_SOMEIP_00932]). A received one may carry any Session ID — a sender WITH session handling counts it from 1 (00933), and a receiver without it ignores the number (00935) — while its Client ID must be zero. (A per-frame session counter for loss detection was considered and dropped as nonconforming. Loss detection, when a frame opts in, is the existing `comm/e2e` protection as an explicit TRAILER appended after the derived layout — counter + CRC bytes of their own, counted in the 64-byte bound — never overlaid on signal bytes, which is what `protect` would do if pointed at the bare layout.) Requests: echoed into the response |
 | Protocol version | 8 | 0x01 |
 | Interface version | 8 | the configured `[someip] version`, explicitly managed — bumped in the same reviewed diff that breaks the layout. (A truncated config hash was considered and rejected: 1/256 silent collisions, and unrelated table edits would churn the version. Strict build-identity checking is host-side — the oracle compares the layout table the trace manifest carries.) |
 | Message type | 8 | P1: NOTIFICATION (0x02). P3 adds REQUEST (0x00) / RESPONSE (0x80) / ERROR (0x81) |
@@ -172,9 +172,9 @@ known talker cannot inject another member's event, and an RPC request is still
 the default peer's alone (proven on loopback by `tools/loom2v/eth_frame_peer_test.v`;
 with no per-event peer the generated filter is the single compare it always was).
 Then the complete 32-bit Message ID (service high half, not just the frame id), protocol and interface version, and a message type legal for the
-phase must match; a notification's Request ID and Return Code must be ZERO
-(the wire contract fixes them — a nonzero one is malformed, not tolerated);
-the Length must be consistent with the datagram; and the payload length must
+phase must match; a notification's Client ID and Return Code must be ZERO
+(the wire contract fixes them — a nonzero one is malformed, not tolerated), its
+Session ID is not looked at; and the payload length must
 satisfy the destination's contract — EQUAL to the derived signal-frame size
 or a module endpoint's fixed dlc (the CAN bridge's `rx.len == dlc` rule; a
 self-consistent short datagram must never let a fixed-layout decoder read
@@ -183,6 +183,19 @@ stale buffer bytes), while a flexible endpoint (`dlc: 0`, the existing
 1..bound. Any mismatch is counted and
 dropped (REQ-NET-015) — a configured event id under a foreign service never
 enters the shared routing/codec path.
+
+**A datagram may carry several messages**, each with its own header, back to back
+and with no alignment ([PRS_SOMEIP_00535], 00140 to 00142); a stack that packs does
+it without being asked, as vsomeip does. `someip.Walk` finds them: a message ends
+where its Length says, and what follows is the next. The source is judged once, for
+the datagram; every message then goes through the checks above on its own, so a
+refused one costs its neighbours nothing. A Length the datagram does not hold, or
+bytes too few for a header, end the walk with one counted drop, because nothing says
+where another message would begin. The limit is one Ethernet frame,
+`someip.max_datagram` = 1472 bytes; a longer datagram is dropped whole. A pass takes at
+most 16 datagrams and reads each to its end, so it empties the socket's queue whatever
+they hold: on a board the packets waiting there come out of the pool the node sends
+from. Blobly itself sends one message to a datagram.
 
 ## What this deliberately is NOT
 
@@ -195,7 +208,7 @@ enters the shared routing/codec path.
   config as "ARXML/FIBEX, not DBC"; this design supersedes that — the config
   is `ecu.toml`, same as everything else. An ARXML importer is host tooling
   (blobly_net territory) if a customer artifact ever forces it.
-- **No segmentation (SOME/IP-TP), no dynamic-length types.** One event = one
+- **No segmentation (SOME/IP-TP), no dynamic-length types.** An event fits one
   datagram, checked at build time. The trace/telemetry rings already batch into
   bounded records; nothing needs a 4 KB payload yet.
 - **No client/subscriber management.** One configured peer per event (the
@@ -219,6 +232,32 @@ blobly_net (or `nc`/scapy/Wireshark) as the peer, the proven-on-vcan posture
 carried to proven-on-lo. blobly_net's `blobly/someip` (its deferred phase E3)
 becomes the oracle: host encodes ↔ target decodes and vice versa, the same
 two-repo pincer the CAN stack used.
+
+## Interop
+
+`examples/host_someip/interop` runs that example's image against
+[vsomeip](https://github.com/COVESA/vsomeip) 3.8.0, COVESA's SOME/IP stack, over loopback:
+
+```sh
+make deps-vsomeip                       # once: cmake, g++ and libboost-filesystem-dev; a few minutes
+make -C examples/host_someip interop    # about 10 s, as root (or where a user may make a network namespace)
+```
+
+Run by hand, not in CI, after a change to `comm/someip`, `comm/e2e` or the eth thread's generator.
+What it holds, with vsomeip on its default settings:
+
+| Direction | Checked |
+|---|---|
+| Blobly to vsomeip | every event vsomeip delivers is what Blobly sent, in order, and vsomeip's own E2E Profile 1 check passes; with another data ID in vsomeip it fails |
+| vsomeip to Blobly | an event with a session number is taken; two events in one datagram are both taken, the second protected by vsomeip's own E2E Profile 1; with another data ID that one is refused and the other still taken |
+
+It found what loopback tests of our own could not: until then Blobly refused every event vsomeip
+sent, first for its session number, then for being packed with another.
+
+What it does not show is a mixed network without help. vsomeip neither sends nor delivers an event
+until service discovery has brought the two ends together, and Blobly has none (below the wire
+subset: "What this deliberately is NOT"). `interop.py` therefore speaks discovery on Blobly's
+behalf. Beside a vsomeip node in a vehicle, something must do the same, or the P4 rung is needed.
 
 ## Phasing (bench rungs; H735-DK is the eth board)
 
@@ -382,7 +421,7 @@ no-alloc image (the h735_net lesson, re-paid here).
 The receive direction, host-first: the generated eth comm thread now drains
 its socket every pass — nonblocking `recv` on the driver/eth seam (POSIX
 backend; the NetX seam already carries source ip/port for this) — and runs
-each datagram through the design's rx chain: **source filter** (the configured
+each message through the design's rx chain (several to a datagram since the interop test, above): **source filter** (the configured
 static peer endpoint is the only legal talker, REQ-NET-017) → **envelope
 gate** (`comm/someip check_event`, REQ-NET-015) → **route by event id** →
 router length check (the payload IS the configured frame, exactly) →
