@@ -11,6 +11,7 @@ import comm.com
 import comm.someip
 import driver.eth
 import comm.e2e
+import comm.bulk // the pool API over boards/common/bulk.h
 
 // the boards' signal cells (boards/common/iocb.c), which the host compiles too
 fn C.iocb_cfg(i32, u16)
@@ -55,6 +56,52 @@ pub fn partition_app(core i32, _ voidptr) {
 		loom_t1 := osal.now_us()
 		sched.account(loom_t1 - loom_t0, loom_t1) // per-core load
 		osal.sleep_us(1000)
+	}
+}
+
+struct Partition_blocks_state {
+mut:
+	relay app.Relay
+	pools_relay ports.RelayPools
+}
+
+fn handler_blocks_relay_on_wake(ctx voidptr) {
+	mut st := unsafe { &Partition_blocks_state(ctx) }
+	mut inp := ports.RelayIn{}
+	mut outp := ports.RelayOut{}
+	st.pools_relay.blocks_in.begin()
+	st.pools_relay.blocks_out.begin()
+	st.relay.on_wake(inp, mut outp, mut st.pools_relay)
+}
+
+__global (
+	g_st_blocks Partition_blocks_state
+	g_sched_blocks loom.Scheduler
+)
+pub fn partition_blocks(core i32, _ voidptr) {
+	osal.pin_to_core(0)
+	g_st_blocks = Partition_blocks_state{} // the FB field defaults
+	mut st := &g_st_blocks
+	mut sched := &g_sched_blocks
+	st.pools_relay.blocks_in.attach(bulk_blocks_in_ptr(), u32(8), u32(1408), unsafe { nil }, 0)
+	bulk.init(bulk_blocks_out_ptr(), u32(4), u32(1408))
+	st.pools_relay.blocks_out.attach(bulk_blocks_out_ptr(), u32(4), u32(1408), unsafe { nil }, 0)
+	st.pools_relay.blocks_out.limit(1400)
+	sched.every(0, handler_blocks_relay_on_wake, st) // each pass: the thread waits for data between them
+	for {
+		loom_t0 := osal.now_us()
+		sched.run(loom_t0)
+		loom_t1 := osal.now_us()
+		sched.account(loom_t1 - loom_t0, loom_t1) // per-core load
+		wait0 := osal.now_us()
+		for !st.pools_relay.blocks_in.pending() && !st.pools_relay.blocks_out.pending() {
+			waited := osal.now_us() - wait0
+			if waited >= 5000000 {
+				break
+			}
+			left := 5000000 - waited
+			osal.service_wait(0, left)
+		}
 	}
 }
 
@@ -157,6 +204,14 @@ pub fn bench_wave_out_pack(d &u8, s_wave_out &sig.WaveOut) {
 	}
 }
 
+// BenchBlockIn: rx event 0x8013, a block of pool "blocks_in", up to 1400 bytes
+pub const bench_block_in_event_id = u16(0x8013)
+pub const bench_block_in_len = 1400
+
+// BenchBlockOut: tx event 0x8006, a block of pool "blocks_out", up to 1400 bytes
+pub const bench_block_out_event_id = u16(0x8006)
+pub const bench_block_out_len = 1400
+
 // --- the SOME/IP thread (eth0, docs/someip.md) ---
 __global (
 	g_eth_rx [1472]u8 // someip.max_datagram: a datagram may carry several messages
@@ -171,7 +226,9 @@ __global (
 	g_eth_last_bench_echo [1]u8 // the payload last sent
 	g_eth_due_bench_wave_out com.TxEvent
 	g_eth_last_bench_wave_out [1400]u8 // the payload last sent
-	g_eth_tx [1416]u8 // the header and the largest event sent
+	g_eth_pool_bench_block_in bulk.Tx // the blocks it receives as BenchBlockIn
+	g_eth_pool_bench_block_out bulk.Rx // the blocks it sends as BenchBlockOut
+	g_eth_tx [1424]u8 // the header and the largest event sent
 	g_eth_sigs [175]u64 // the signals of the event being sent or received
 )
 @[export: 'g_eth_rx_ok']
@@ -235,6 +292,16 @@ fn eth_take_bench_wave_in(_ u64, p &u8) {
 	mut s_wave_in := unsafe { &sig.WaveIn(&g_eth_sigs[0]) }
 	bench_wave_in_unpack(p, mut s_wave_in)
 	C.iocb_pub(wave_in_ch, s_wave_in)
+	g_eth_rx_ok++
+}
+
+// BenchBlockIn, received: a block for pool "blocks_in"
+@[noinline]
+fn eth_take_bench_block_in(p &u8, n u32) {
+	if !g_eth_pool_bench_block_in.loan() || !g_eth_pool_bench_block_in.write(0, p, n) || !g_eth_pool_bench_block_in.publish(n) {
+		g_eth_rx_drops++
+		return
+	}
 	g_eth_rx_ok++
 }
 
@@ -378,8 +445,29 @@ fn eth_send_bench_wave_out(now u64, sock eth.Socket) {
 	}
 }
 
+// BenchBlockOut: the blocks waiting in pool "blocks_out"
+@[noinline]
+fn eth_send_bench_block_out(sock eth.Socket) {
+	for _ in 0 .. 4 {
+		if !g_eth_pool_bench_block_out.take() {
+			return
+		}
+		n := g_eth_pool_bench_block_out.len()
+		g_eth_pool_bench_block_out.read(0, unsafe { &g_eth_tx[someip.header_len] }, n)
+		someip.encode(someip.notification(someip_service, bench_block_out_event_id, someip_version, int(n)), &g_eth_tx[0])
+		if !(sock.send(someip_peer_ip, someip_peer_port, &g_eth_tx[0], someip.header_len + int(n))) {
+			return // held: sent on a later pass
+		}
+		g_eth_pool_bench_block_out.release()
+	}
+}
+
 pub fn partition_eth0(sock eth.Socket) {
 	osal.pin_to_core(0)
+	bulk.init(bulk_blocks_in_ptr(), u32(8), u32(1408))
+	g_eth_pool_bench_block_in.attach(bulk_blocks_in_ptr(), u32(8), u32(1408), bulk_wake, 0)
+	g_eth_pool_bench_block_in.limit(1400)
+	g_eth_pool_bench_block_out.attach(bulk_blocks_out_ptr(), u32(4), u32(1408), bulk_wake, 0)
 	g_eth_e2e_bench_cmd_safe.timeout_us = 500000
 	g_eth_e2e_bench_cmd_safe.arm(osal.now_us()) // from start: a sender absent since then times out too
 	mut drops_told := u32(0)
@@ -444,6 +532,8 @@ pub fn partition_eth0(sock eth.Socket) {
 					continue
 				}
 				eth_take_bench_wave_in(now, unsafe { &g_eth_rx[rx_at + someip.header_len] })
+			} else if rh.method == bench_block_in_event_id {
+				eth_take_bench_block_in(unsafe { &g_eth_rx[0] + rx_at + someip.header_len }, u32(rx_n - someip.header_len)) // an empty one may end the buffer
 			} else {
 				g_eth_rx_drops++ // an event id the config does not route
 			}
@@ -461,6 +551,7 @@ pub fn partition_eth0(sock eth.Socket) {
 		eth_send_bench_mixed(now, sock)
 		eth_send_bench_echo(now, sock)
 		eth_send_bench_wave_out(now, sock)
+		eth_send_bench_block_out(sock)
 		osal.sleep_us(1000)
 	}
 }
@@ -476,7 +567,27 @@ pub fn run(eth0_sock eth.Socket) {
 	C.iocb_cfg(wave_in_ch, u16(sizeof(sig.WaveIn)))
 	C.iocb_cfg(wave_out_ch, u16(sizeof(sig.WaveOut)))
 	t_app := spawn partition_app(0, unsafe { nil })
+	t_blocks := spawn partition_blocks(0, unsafe { nil })
 	t_eth0 := spawn partition_eth0(eth0_sock)
 	t_app.wait()
+	t_blocks.wait()
 	t_eth0.wait()
 }
+
+// bulk_wake: a pool end has moved a buffer: runs the service at the other end
+fn bulk_wake(id int) {
+	osal.service_wake(id)
+}
+
+// --- Bulk Transport Pools (docs/bulk-transport.md) ---
+
+// --- Bulk pool: blocks_in (8 x 1408 B; eth0 -> relay; the platform's arena) ---
+fn bulk_blocks_in_ptr() &C.bulk_t {
+	return bulk.at(0) // 11456 bytes of comm/bulk
+}
+
+// --- Bulk pool: blocks_out (4 x 1408 B; relay -> eth0; the platform's arena) ---
+fn bulk_blocks_out_ptr() &C.bulk_t {
+	return bulk.at(11456) // 5792 bytes of comm/bulk
+}
+

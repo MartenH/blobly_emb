@@ -199,6 +199,7 @@ ThreadX. A service's thread does not count as one, so a service fits beside them
 |---|---|---|
 | same image, same partition | the platform's arena in that image | a service or platform code, at either end |
 | same image, two partitions | the same | a service at both ends |
+| same image, a service and the network | the same | a service, and the Ethernet thread as `eth0`: each block is one SOME/IP event ([someip.md](someip.md) "Blocks from a pool") |
 | two cores, ThreadX | the board's shared window | the owner's image: a service or platform code; the satellite's: platform code |
 | two cores, host simulation | the platform's arena: the partitions are threads of one process | a service at both ends |
 
@@ -229,5 +230,6 @@ service, and stack use. `domain`'s bench script checks all three, and that a poo
 works again after a reset (`BLOB_H755_SERIAL=<serial> ./bench_test.sh --flash` in
 `examples/system_full/nodes/domain`). No board image has a pool between two services of one core yet.
 
-Not part of this: sockets for applications, and pools that reach another ECU. Both would become
+Not part of this: sockets for applications, and a pool between a service on the second core and the
+network (no board here has both). Both would become
 further kinds of end on the same service.

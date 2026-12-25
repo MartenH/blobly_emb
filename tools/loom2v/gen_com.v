@@ -38,6 +38,7 @@ mut:
 	// the multicast group ("address:port") a tx event is sent to in place of a peer, and an rx
 	// event's node joins; '' = none
 	group string
+	pool  BulkPoolCfg // the pool whose blocks it carries in place of signals; name '' = none
 }
 
 fn parse_someip(doc toml.Doc) SomeipCfg {
@@ -63,6 +64,7 @@ fn parse_eth_frames(doc toml.Doc, eth string, sig_of map[string]SigInfo) []EthFr
 	if eth == '' {
 		return out
 	}
+	pools := parse_bulk(doc)
 	for f in ecumodel.toml_arr(doc, 'frame') {
 		fm := f.as_map()
 		if (fm['bus'] or { toml.Any('') }).string() != eth {
@@ -82,6 +84,17 @@ fn parse_eth_frames(doc toml.Doc, eth string, sig_of map[string]SigInfo) []EthFr
 			fr.tx_mode = (txm['mode'] or { toml.Any('cyclic') }).string()
 			fr.tx_cycle_us = int((txm['cycle_ms'] or { toml.Any(100) }).int()) * 1000
 			fr.tx_min_us = int((txm['min_delay_ms'] or { toml.Any(0) }).int()) * 1000
+		}
+		if pv := fm['pool'] {
+			fr.pool = pools.filter(it.name == pv.string())[0] or {
+				panic('loom2v: eth frame "${fname}" names unknown pool "${pv.string()}"')
+			}
+			fr.tx = fr.pool.cons_eth
+			fr.tx_mode = 'pool'
+			fr.tx_cycle_us = 0
+			fr.len = fr.pool.event_len() // the most one carries; each is as long as its block
+			out << fr
+			continue
 		}
 		mut off := 0
 		for sv in (fm['signals'] or { toml.Any([]toml.Any{}) }).array() {
