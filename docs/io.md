@@ -2,7 +2,7 @@
 
 > Status: GPIO, ADC and PWM points are built, for FBs on the io thread's core (P1–P3 below):
 > the `driver/io` port (host file mirror, STM32 registers), the generator
-> (`tools/loom2v/gen_io.v`), examples `io_gpio`, `io_adc`, `io_pwm`,
+> (`tools/loom2v/gen_io.v`), examples `io` (all three, on the PC),
 > `h755_io_analog` and `system_io`; all three run on the H755 (GPIO bench-verified in emb#150,
 > ADC and PWM checked by `examples/h755_io_analog/bench_test.sh`). What is marked
 > not built below — cross-core io, fan-out to several consumers, the watchdog checkpoint,
@@ -331,15 +331,15 @@ sim's documented cost of file transparency, not a violation the target can hit.
 ## Phasing (each rung gated; bench when silicon is back)
 
 1. **P1 — GPIO** in/out on the H755 ✅ (user LED + button are on-board: button →
-   LED and CAN frame — observable with nothing but the bench; examples/io_gpio,
-   and the same node on the board, bench-verified in emb#150 and now examples/system_io's
+   LED and CAN frame — observable with nothing but the bench; examples/io on the PC,
+   and the same FB on the board, bench-verified in emb#150 and now examples/system_io's
    `h755`). Model + generator + the `driver/io` port + boards glue.
 2. **P2 — ADC** inputs ✅ (continuous-scan + circular-DMA latest-value, no timers —
    the free-running model above; the wait-free contract). `[[io.adc]]`, u16/u32
-   count, sim-proven (examples/io_adc); the H7 ADC1+DMA path runs on the H755
+   count, sim-proven (examples/io); the H7 ADC1+DMA path runs on the H755
    (examples/h755_io_analog, checked on the board by its `bench_test.sh`).
 3. **P3 — PWM** outputs ✅ (`[[io.pwm]]`, duty permille + freq_hz carrier; sim-proven
-   examples/io_pwm; the timer compare-register write runs on the H755, checked by
+   (examples/io); the timer compare-register write runs on the H755, checked by
    the same `bench_test.sh`).
 4. **P4 — io lifecycle + NM transceiver port**: the transceiver port
    (`blob_can_xcvr_mode`) + wake source, AND the io side of sleep — io-thread

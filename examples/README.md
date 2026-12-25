@@ -52,12 +52,13 @@ The only thing an example needs from the main repo is the path back to it
 | Example | What it shows |
 |---------|---------------|
 | [`minimal`](minimal/) | one FB, **FB ↔ COM** only (bus in → SpeedMonitor → bus out) |
-| [`events`](events/) | **queued signals** (`queue = N`) and the handlers that run on them (`on = "Command"`): CAN → FB → FB on another core, every event in order, the lost ones counted |
-| [`io_gpio`](io_gpio/) | one FB, **FB ↔ IO** only, no bus (`[[io.gpio]]` button in → ButtonLamp → LED out; host pins are `io/<name>` files, poked with `tools/ioset`) |
+| [`service`](service/) | what runs **when data arrives**: **queued signals** (`queue = N`) and the handlers that run on them (`on = "Command"`), CAN → FB → FB on another core, every event in order, the lost ones counted; a **`[[service]]`** on a thread of its own, for work longer than a period; and a **`[[bulk]]` pool** carrying 1 KB blocks from one service to another |
+| [`io`](io/) | **FB ↔ IO** only, no bus: `[[io.gpio]]` button in → ButtonLamp → LED out, `[[io.adc]]` in → Dimmer → `[[io.pwm]]` and LED out; host pins are `io/<name>` files, poked with `tools/ioset` |
 | [`overspeed`](overspeed/) | 4 FBs on 2 cores, **every** signal path (FB↔COM, same-core local cell, cross-core IOC) **+ diagnostics** (ISO-TP + UDS: per-PDU TX modes, RX deadline, DIDs incl. a live signal) |
 | [`uds_auth`](uds_auth/) | the minimal node whose diagnostic server unlocks with **0x29 Authentication** (ACR, Ed25519, `access = "authentication"`) instead of 0x27; its vcan suite uses blobly_net's `diag:authenticate` |
 | [`gateway`](gateway/) | **three CAN channels** and every kind of `[[route]]`: frames forwarded raw (11-bit and 29-bit ids), signals decoded and re-encoded into another frame, E2E and SecOC on either side, and a bus on another core; plus an FB from `can0` to `can1` |
 | [`system_fw`](system_fw/) | a **system** of three nodes on two buses, from one `system.toml`: the generated gateway carries one signal and one frame across and keeps the rest out; the gateway node runs on vcan |
+| [`trace_demo`](trace_demo/) | the **trace** on one core: the overrun trigger freezes the ring, dumped over ISO-TP and drawn by blobly_net |
 | [`scale`](scale/) | **load benchmark** through the real stack: 4 cores, 8 CAN buses, **200 FBs** — config + FB handlers are themselves generated (`tools/scale_gen`). `make all`, then `make bench-scale` for per-core CPU + RAM. |
 
 ### On hardware (bare-metal targets)

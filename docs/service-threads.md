@@ -1,10 +1,10 @@
 # Service threads — application work paced by data
 
 > **Status: built**, service threads and their buffer pools, on the host and ThreadX.
-> [`examples/service`](../examples/service/) runs a service on a queue;
-> [`examples/blocks`](../examples/blocks/) passes blocks from one service to another. In the
-> reference system, [`domain`](../examples/system_full/nodes/domain/)'s ModelDetail checks the blocks
-> its other core fills. The ThreadX images link and allocate nothing, but none has run on a board yet.
+> [`examples/service`](../examples/service/) runs a service on a queue, and passes blocks from one
+> service to another through a pool. In the reference system,
+> [`domain`](../examples/system_full/nodes/domain/)'s ModelDetail checks the blocks its other core
+> fills. The ThreadX images link and allocate nothing, but none has run on a board yet.
 
 ## What it is for
 
@@ -111,7 +111,7 @@ pub fn (mut s LogPacker) on_wake(inp ports.LogPackerIn, mut out ports.LogPackerO
 ```
 
 The consumer drains what is there: `for io.log.take() { io.log.read(...) io.log.release() }`.
-[`examples/blocks/app`](../examples/blocks/app/) has both.
+[`examples/service/app`](../examples/service/app/) has both (`packer.v`, `checker.v`).
 
 **Why the platform owns the loop.** The alternative is a `run()` the application never returns from,
 with blocking calls in it. It reads naturally for a protocol, but then every service needs its own
@@ -142,7 +142,7 @@ The price is a copy at each end between the application's own memory and the buf
 in between. An application that must fill a buffer where it lies, from DMA for example, needs a further
 call, added when there is a user for it.
 
-`comm/bulk/ends_test.v` holds the ends to all three, and `examples/blocks/e2e_test.v` passes 20,003
+`comm/bulk/ends_test.v` holds the ends to all three, and `examples/service/blocks_e2e_test.v` passes 20,003
 blocks of 1 KB whole and in order between two host threads. That proves the interface, not the silicon.
 
 **What does not enforce it.** The docs ask for the pool to be in the generated region table with

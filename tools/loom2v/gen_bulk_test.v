@@ -345,7 +345,7 @@ fn test_a_host_node_past_the_arena_is_refused() {
 		os.rmdir_all(tmp) or {}
 	}
 	os.mkdir_all(tmp) or { panic(err) }
-	ex := os.join_path(@VMODROOT, 'examples', 'blocks')
+	ex := os.join_path(@VMODROOT, 'examples', 'service')
 	src := os.read_file(os.join_path(ex, 'ecu.toml')) or { panic(err) }
 	size := 'bufsz    = 1024'
 	assert src.contains(size)

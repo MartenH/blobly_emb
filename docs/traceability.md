@@ -226,12 +226,12 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MODE-001 | QM | test | verified | ecu_test.v (pass) |
 | REQ-MODE-002 | QM | test | verified | ecu_test.v (pass) |
 | REQ-MODE-003 | QM | test | verified | ecu_test.v (pass) |
-| REQ-EVQ-001 | QM | test | verified | e2e_test.v (pass), evq_test.v (pass), xcore_queue_test.v (pass) |
-| REQ-EVQ-002 | QM | test | verified | e2e_test.v (pass), evq_test.v (pass), xcore_queue_test.v (pass) |
+| REQ-EVQ-001 | QM | test | verified | events_e2e_test.v (pass), evq_test.v (pass), xcore_queue_test.v (pass) |
+| REQ-EVQ-002 | QM | test | verified | events_e2e_test.v (pass), evq_test.v (pass), xcore_queue_test.v (pass) |
 | REQ-EVQ-003 | QM | test | verified | evq_test.v (pass), xcore_queue_test.v (pass) |
-| REQ-EVQ-004 | QM | test | verified | e2e_test.v (pass), loom_test.v (pass), loom_test.v (pass), loom_test.v (pass), queue_gen_test.v (pass) |
+| REQ-EVQ-004 | QM | test | verified | events_e2e_test.v (pass), loom_test.v (pass), loom_test.v (pass), loom_test.v (pass), queue_gen_test.v (pass) |
 | REQ-EVQ-005 | QM | test | verified | loom_test.v (pass) |
-| REQ-EVQ-006 | QM | test | verified | e2e_test.v (pass), queue_gen_test.v (pass), queue_test.v (pass) |
+| REQ-EVQ-006 | QM | test | verified | events_e2e_test.v (pass), queue_gen_test.v (pass), queue_test.v (pass) |
 | REQ-EVQ-007 | QM | test | verified | queue_gen_test.v (pass), queue_test.v (pass) |
 | REQ-EVQ-008 | QM | test | verified | queue_test.v (pass), xcore_down_gen_test.v (pass), xcore_queue_test.v (pass) |
 | REQ-INV-001 | QM | analysis | verified | noalloc-driver-lint (pass) |
@@ -339,13 +339,13 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-SHELL-003 | QM | test | verified | shell_test.v (pass) |
 | REQ-SHELL-004 | QM | test | verified | h735-shell-hardware (approved), h755-threadx-stack (approved) |
 | REQ-SHELL-005 | QM | test | verified | h735-shell-bmc (approved) |
-| REQ-SVC-001 | QM | test | verified | e2e_test.v (pass), service_gen_test.v (pass), wait_test.v (pass) |
-| REQ-SVC-002 | QM | test | verified | e2e_test.v (pass), service_gen_test.v (pass), wait_test.v (pass) |
-| REQ-SVC-003 | QM | test | verified | e2e_test.v (pass) |
+| REQ-SVC-001 | QM | test | verified | jobs_e2e_test.v (pass), service_gen_test.v (pass), wait_test.v (pass) |
+| REQ-SVC-002 | QM | test | verified | jobs_e2e_test.v (pass), service_gen_test.v (pass), wait_test.v (pass) |
+| REQ-SVC-003 | QM | test | verified | jobs_e2e_test.v (pass) |
 | REQ-SVC-004 | QM | test | verified | service_gen_test.v (pass) |
 | REQ-SVC-005 | QM | test | verified | service_test.v (pass) |
-| REQ-SVC-006 | QM | test | verified | e2e_test.v (pass), ends_test.v (pass) |
-| REQ-SVC-007 | QM | test | verified | e2e_test.v (pass), ends_test.v (pass), service_gen_test.v (pass) |
+| REQ-SVC-006 | QM | test | verified | blocks_e2e_test.v (pass), ends_test.v (pass) |
+| REQ-SVC-007 | QM | test | verified | blocks_e2e_test.v (pass), ends_test.v (pass), service_gen_test.v (pass) |
 | SYS-REQ-COMMS-001 | QM | test | covered | overspeed.lua (pending) |
 | SYS-REQ-COMMS-002 | QM | test | covered | overspeed.lua (pending) |
 | SYS-REQ-COMMS-003 | QM | test | verified | com_test.v (pass) |

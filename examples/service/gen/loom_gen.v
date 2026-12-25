@@ -9,6 +9,7 @@ import loom
 import osal
 import driver.can
 import comm.com
+import comm.bulk // the pool API over boards/common/bulk.h
 import comm.evq // the event queues, over boards/common/evq.h
 
 // the boards' signal cells (boards/common/iocb.c), which the host compiles too
@@ -17,18 +18,51 @@ fn C.iocb_pub(i32, voidptr)
 fn C.iocb_get(i32, voidptr)
 fn C.iocb_get_ever(i32, voidptr) i32
 
+// events of "Command": 16 waiting at most, at this word of the platform's arena (comm/evq)
+const evq_off_command = u32(0)
+
+// events of "Step": 32 waiting at most, at this word of the platform's arena (comm/evq)
+const evq_off_step = u32(48)
+
 // events of "Job": 8 waiting at most, at this word of the platform's arena (comm/evq)
-const evq_off_job = u32(0)
+const evq_off_job = u32(128)
+
+// events of "Order": 8 waiting at most, at this word of the platform's arena (comm/evq)
+const evq_off_order = u32(160)
 
 struct Partition_front_state {
 mut:
+	dispatcher app.Dispatcher
+	evq_seen_command u32 // the losses it has reported
 	reporter app.Reporter
+}
+
+fn handler_front_dispatcher_on_command_received(ctx voidptr) {
+	mut st := unsafe { &Partition_front_state(ctx) }
+	mut inp := ports.DispatcherCommandIn{}
+	if !evq.pop(evq_off_command, 16, u32(sizeof(sig.Command)), &inp.command, &st.evq_seen_command, &inp.command_lost) {
+		return // no event: nothing to run on
+	}
+	mut outp := ports.DispatcherCommandOut{}
+	st.dispatcher.on_command_received(inp, mut outp)
+	for i in 0 .. outp.step.len {
+		evq.push(evq_off_step, 32, u32(sizeof(sig.Step)), &outp.step.items[i])
+	}
+	if outp.step.refused > 0 {
+		evq.drop(evq_off_step, outp.step.refused)
+	}
+}
+
+fn evq_pending_command(_ voidptr) bool {
+	return evq.pending(evq_off_command)
 }
 
 fn handler_front_reporter_on_10ms(ctx voidptr) {
 	mut st := unsafe { &Partition_front_state(ctx) }
 	mut inp := ports.ReporterIn{}
 	C.iocb_get(digest_state_ch, &inp.digest_state)
+	C.iocb_get(pack_state_ch, &inp.pack_state)
+	C.iocb_get(check_state_ch, &inp.check_state)
 	mut outp := ports.ReporterOut{}
 	st.reporter.on_10ms(inp, mut outp)
 	C.iocb_pub(jobs_done_ch, &outp.jobs_done)
@@ -36,6 +70,10 @@ fn handler_front_reporter_on_10ms(ctx voidptr) {
 	C.iocb_pub(idle_wakes_ch, &outp.idle_wakes)
 	C.iocb_pub(jobs_lost_ch, &outp.jobs_lost)
 	C.iocb_pub(beat_ch, &outp.beat)
+	C.iocb_pub(blocks_sent_ch, &outp.blocks_sent)
+	C.iocb_pub(blocks_good_ch, &outp.blocks_good)
+	C.iocb_pub(blocks_bad_ch, &outp.blocks_bad)
+	C.iocb_pub(pool_empty_ch, &outp.pool_empty)
 }
 
 __global (
@@ -47,6 +85,7 @@ pub fn partition_front(core i32, _ voidptr) {
 	g_st_front = Partition_front_state{} // the FB field defaults
 	mut st := &g_st_front
 	mut sched := &g_sched_front
+	sched.on_event(evq_pending_command, 16, handler_front_dispatcher_on_command_received, st)
 	sched.every(10000, handler_front_reporter_on_10ms, st)
 	for {
 		loom_t0 := osal.now_us()
@@ -59,17 +98,32 @@ pub fn partition_front(core i32, _ voidptr) {
 
 struct Partition_work_state {
 mut:
-	digester app.Digester
-	evq_seen_job u32 // the losses it has reported
+	worker app.Worker
+	evq_seen_step u32 // the losses it has reported
 }
 
-fn handler_work_digester_on_wake(ctx voidptr) {
+fn handler_work_worker_on_step_received(ctx voidptr) {
 	mut st := unsafe { &Partition_work_state(ctx) }
-	mut inp := ports.DigesterIn{}
-	inp.job_new = evq.pop(evq_off_job, 8, u32(sizeof(sig.Job)), &inp.job, &st.evq_seen_job, &inp.job_lost)
-	mut outp := ports.DigesterOut{}
-	st.digester.on_wake(inp, mut outp)
-	C.iocb_pub(digest_state_ch, &outp.digest_state)
+	mut inp := ports.WorkerStepIn{}
+	if !evq.pop(evq_off_step, 32, u32(sizeof(sig.Step)), &inp.step, &st.evq_seen_step, &inp.step_lost) {
+		return // no event: nothing to run on
+	}
+	mut outp := ports.WorkerStepOut{}
+	st.worker.on_step_received(inp, mut outp)
+}
+
+fn evq_pending_step(_ voidptr) bool {
+	return evq.pending(evq_off_step)
+}
+
+fn handler_work_worker_on_10ms(ctx voidptr) {
+	mut st := unsafe { &Partition_work_state(ctx) }
+	mut inp := ports.WorkerIn{}
+	mut outp := ports.WorkerOut{}
+	st.worker.on_10ms(inp, mut outp)
+	C.iocb_pub(steps_done_ch, &outp.steps_done)
+	C.iocb_pub(steps_lost_ch, &outp.steps_lost)
+	C.iocb_pub(out_of_order_ch, &outp.out_of_order)
 }
 
 __global (
@@ -81,7 +135,42 @@ pub fn partition_work(core i32, _ voidptr) {
 	g_st_work = Partition_work_state{} // the FB field defaults
 	mut st := &g_st_work
 	mut sched := &g_sched_work
-	sched.every(0, handler_work_digester_on_wake, st) // each pass: the thread waits for data between them
+	sched.on_event(evq_pending_step, 32, handler_work_worker_on_step_received, st)
+	sched.every(10000, handler_work_worker_on_10ms, st)
+	for {
+		loom_t0 := osal.now_us()
+		sched.run(loom_t0)
+		loom_t1 := osal.now_us()
+		sched.account(loom_t1 - loom_t0, loom_t1) // per-core load
+		osal.sleep_us(1000)
+	}
+}
+
+struct Partition_jobs_state {
+mut:
+	digester app.Digester
+	evq_seen_job u32 // the losses it has reported
+}
+
+fn handler_jobs_digester_on_wake(ctx voidptr) {
+	mut st := unsafe { &Partition_jobs_state(ctx) }
+	mut inp := ports.DigesterIn{}
+	inp.job_new = evq.pop(evq_off_job, 8, u32(sizeof(sig.Job)), &inp.job, &st.evq_seen_job, &inp.job_lost)
+	mut outp := ports.DigesterOut{}
+	st.digester.on_wake(inp, mut outp)
+	C.iocb_pub(digest_state_ch, &outp.digest_state)
+}
+
+__global (
+	g_st_jobs Partition_jobs_state
+	g_sched_jobs loom.Scheduler
+)
+pub fn partition_jobs(core i32, _ voidptr) {
+	osal.pin_to_core(1)
+	g_st_jobs = Partition_jobs_state{} // the FB field defaults
+	mut st := &g_st_jobs
+	mut sched := &g_sched_jobs
+	sched.every(0, handler_jobs_digester_on_wake, st) // each pass: the thread waits for data between them
 	for {
 		loom_t0 := osal.now_us()
 		sched.run(loom_t0)
@@ -99,24 +188,155 @@ pub fn partition_work(core i32, _ voidptr) {
 	}
 }
 
+struct Partition_pack_state {
+mut:
+	packer app.Packer
+	evq_seen_order u32 // the losses it has reported
+	pools_packer ports.PackerPools
+}
+
+fn handler_pack_packer_on_wake(ctx voidptr) {
+	mut st := unsafe { &Partition_pack_state(ctx) }
+	mut inp := ports.PackerIn{}
+	inp.order_new = evq.pop(evq_off_order, 8, u32(sizeof(sig.Order)), &inp.order, &st.evq_seen_order, &inp.order_lost)
+	mut outp := ports.PackerOut{}
+	st.pools_packer.log.begin()
+	st.packer.on_wake(inp, mut outp, mut st.pools_packer)
+	C.iocb_pub(pack_state_ch, &outp.pack_state)
+}
+
+__global (
+	g_st_pack Partition_pack_state
+	g_sched_pack loom.Scheduler
+)
+pub fn partition_pack(core i32, _ voidptr) {
+	osal.pin_to_core(1)
+	g_st_pack = Partition_pack_state{} // the FB field defaults
+	mut st := &g_st_pack
+	mut sched := &g_sched_pack
+	bulk.init(bulk_log_ptr(), u32(4), u32(1024))
+	st.pools_packer.log.attach(bulk_log_ptr(), u32(4), u32(1024), bulk_wake, 2)
+	sched.every(0, handler_pack_packer_on_wake, st) // each pass: the thread waits for data between them
+	for {
+		loom_t0 := osal.now_us()
+		sched.run(loom_t0)
+		loom_t1 := osal.now_us()
+		sched.account(loom_t1 - loom_t0, loom_t1) // per-core load
+		wait0 := osal.now_us()
+		for !evq.pending(evq_off_order) && !st.pools_packer.log.pending() {
+			waited := osal.now_us() - wait0
+			if waited >= 5000000 {
+				break
+			}
+			left := 5000000 - waited
+			osal.service_wait(1, left)
+		}
+	}
+}
+
+struct Partition_check_state {
+mut:
+	checker app.Checker
+	pools_checker ports.CheckerPools
+}
+
+fn handler_check_checker_on_wake(ctx voidptr) {
+	mut st := unsafe { &Partition_check_state(ctx) }
+	mut inp := ports.CheckerIn{}
+	mut outp := ports.CheckerOut{}
+	st.pools_checker.log.begin()
+	st.checker.on_wake(inp, mut outp, mut st.pools_checker)
+	C.iocb_pub(check_state_ch, &outp.check_state)
+}
+
+__global (
+	g_st_check Partition_check_state
+	g_sched_check loom.Scheduler
+)
+pub fn partition_check(core i32, _ voidptr) {
+	osal.pin_to_core(0)
+	g_st_check = Partition_check_state{} // the FB field defaults
+	mut st := &g_st_check
+	mut sched := &g_sched_check
+	st.pools_checker.log.attach(bulk_log_ptr(), u32(4), u32(1024), bulk_wake, 1)
+	sched.every(0, handler_check_checker_on_wake, st) // each pass: the thread waits for data between them
+	for {
+		loom_t0 := osal.now_us()
+		sched.run(loom_t0)
+		loom_t1 := osal.now_us()
+		sched.account(loom_t1 - loom_t0, loom_t1) // per-core load
+		wait0 := osal.now_us()
+		for !st.pools_checker.log.pending() {
+			waited := osal.now_us() - wait0
+			if waited >= 5000000 {
+				break
+			}
+			left := 5000000 - waited
+			osal.service_wait(2, left)
+		}
+	}
+}
+
 struct Bridge_can0_state {
 mut:
 	chan can.Channel
-	tx_progress_st com.TxCyclic
+	tx_step_progress_st com.TxCyclic
+	tx_job_progress_st com.TxCyclic
+	tx_block_progress_st com.TxCyclic
 	tx_sat com.TxSaturations // sent values com.encode_raw saturated (docs/communication.md)
 }
 
-// tx_can0_progress: sends the frame on "can0" when it is due (cyclic): JobsDone, Digest, IdleWakes, JobsLost, Beat
+// tx_can0_step_progress: sends the frame on "can0" when it is due (cyclic): StepsDone, StepsLost, OutOfOrder
 @[noinline]
-fn tx_can0_progress(mut st Bridge_can0_state, now u64) {
-	if !st.tx_progress_st.due(now, 10000) || !st.chan.tx_ready() {
+fn tx_can0_step_progress(mut st Bridge_can0_state, now u64) {
+	if !st.tx_step_progress_st.due(now, 20000) || !st.chan.tx_ready() {
 		return
 	}
 	mut fr := can.Frame{
-		id:  progress_id
-		len: progress_dlc
+		id:  step_progress_id
+		len: step_progress_dlc
 	}
-	// initial payload of progress: every signal at its initial value (REQ-COM-011)
+	// initial payload of step_progress: every signal at its initial value (REQ-COM-011)
+	fr.data[0] = u8(0x00)
+	fr.data[1] = u8(0x00)
+	fr.data[2] = u8(0x00)
+	fr.data[3] = u8(0x00)
+	mut sat := u32(0) // values com.encode_raw saturated
+	mut v_steps_done := sig.StepsDone{}
+	if C.iocb_get_ever(steps_done_ch, &v_steps_done) != 0 {
+		if step_progress_steps_done_set(mut fr.data, f64(v_steps_done.count)) {
+			sat++
+		}
+	}
+	mut v_steps_lost := sig.StepsLost{}
+	if C.iocb_get_ever(steps_lost_ch, &v_steps_lost) != 0 {
+		if step_progress_steps_lost_set(mut fr.data, f64(v_steps_lost.count)) {
+			sat++
+		}
+	}
+	mut v_out_of_order := sig.OutOfOrder{}
+	if C.iocb_get_ever(out_of_order_ch, &v_out_of_order) != 0 {
+		if step_progress_out_of_order_set(mut fr.data, f64(v_out_of_order.count)) {
+			sat++
+		}
+	}
+	if st.chan.send(fr) {
+		st.tx_step_progress_st.mark_sent(now)
+		st.tx_sat.add(sat)
+	}
+}
+
+// tx_can0_job_progress: sends the frame on "can0" when it is due (cyclic): JobsDone, Digest, IdleWakes, JobsLost, Beat
+@[noinline]
+fn tx_can0_job_progress(mut st Bridge_can0_state, now u64) {
+	if !st.tx_job_progress_st.due(now, 10000) || !st.chan.tx_ready() {
+		return
+	}
+	mut fr := can.Frame{
+		id:  job_progress_id
+		len: job_progress_dlc
+	}
+	// initial payload of job_progress: every signal at its initial value (REQ-COM-011)
 	fr.data[0] = u8(0x00)
 	fr.data[1] = u8(0x00)
 	fr.data[2] = u8(0x00)
@@ -128,36 +348,84 @@ fn tx_can0_progress(mut st Bridge_can0_state, now u64) {
 	mut sat := u32(0) // values com.encode_raw saturated
 	mut v_jobs_done := sig.JobsDone{}
 	if C.iocb_get_ever(jobs_done_ch, &v_jobs_done) != 0 {
-		if progress_jobs_done_set(mut fr.data, f64(v_jobs_done.count)) {
+		if job_progress_jobs_done_set(mut fr.data, f64(v_jobs_done.count)) {
 			sat++
 		}
 	}
 	mut v_digest := sig.Digest{}
 	if C.iocb_get_ever(digest_ch, &v_digest) != 0 {
-		if progress_digest_set(mut fr.data, f64(v_digest.value)) {
+		if job_progress_digest_set(mut fr.data, f64(v_digest.value)) {
 			sat++
 		}
 	}
 	mut v_idle_wakes := sig.IdleWakes{}
 	if C.iocb_get_ever(idle_wakes_ch, &v_idle_wakes) != 0 {
-		if progress_idle_wakes_set(mut fr.data, f64(v_idle_wakes.count)) {
+		if job_progress_idle_wakes_set(mut fr.data, f64(v_idle_wakes.count)) {
 			sat++
 		}
 	}
 	mut v_jobs_lost := sig.JobsLost{}
 	if C.iocb_get_ever(jobs_lost_ch, &v_jobs_lost) != 0 {
-		if progress_jobs_lost_set(mut fr.data, f64(v_jobs_lost.count)) {
+		if job_progress_jobs_lost_set(mut fr.data, f64(v_jobs_lost.count)) {
 			sat++
 		}
 	}
 	mut v_beat := sig.Beat{}
 	if C.iocb_get_ever(beat_ch, &v_beat) != 0 {
-		if progress_beat_set(mut fr.data, f64(v_beat.count)) {
+		if job_progress_beat_set(mut fr.data, f64(v_beat.count)) {
 			sat++
 		}
 	}
 	if st.chan.send(fr) {
-		st.tx_progress_st.mark_sent(now)
+		st.tx_job_progress_st.mark_sent(now)
+		st.tx_sat.add(sat)
+	}
+}
+
+// tx_can0_block_progress: sends the frame on "can0" when it is due (cyclic): BlocksSent, BlocksGood, BlocksBad, PoolEmpty
+@[noinline]
+fn tx_can0_block_progress(mut st Bridge_can0_state, now u64) {
+	if !st.tx_block_progress_st.due(now, 10000) || !st.chan.tx_ready() {
+		return
+	}
+	mut fr := can.Frame{
+		id:  block_progress_id
+		len: block_progress_dlc
+	}
+	// initial payload of block_progress: every signal at its initial value (REQ-COM-011)
+	fr.data[0] = u8(0x00)
+	fr.data[1] = u8(0x00)
+	fr.data[2] = u8(0x00)
+	fr.data[3] = u8(0x00)
+	fr.data[4] = u8(0x00)
+	fr.data[5] = u8(0x00)
+	mut sat := u32(0) // values com.encode_raw saturated
+	mut v_blocks_sent := sig.BlocksSent{}
+	if C.iocb_get_ever(blocks_sent_ch, &v_blocks_sent) != 0 {
+		if block_progress_blocks_sent_set(mut fr.data, f64(v_blocks_sent.count)) {
+			sat++
+		}
+	}
+	mut v_blocks_good := sig.BlocksGood{}
+	if C.iocb_get_ever(blocks_good_ch, &v_blocks_good) != 0 {
+		if block_progress_blocks_good_set(mut fr.data, f64(v_blocks_good.count)) {
+			sat++
+		}
+	}
+	mut v_blocks_bad := sig.BlocksBad{}
+	if C.iocb_get_ever(blocks_bad_ch, &v_blocks_bad) != 0 {
+		if block_progress_blocks_bad_set(mut fr.data, f64(v_blocks_bad.count)) {
+			sat++
+		}
+	}
+	mut v_pool_empty := sig.PoolEmpty{}
+	if C.iocb_get_ever(pool_empty_ch, &v_pool_empty) != 0 {
+		if block_progress_pool_empty_set(mut fr.data, f64(v_pool_empty.count)) {
+			sat++
+		}
+	}
+	if st.chan.send(fr) {
+		st.tx_block_progress_st.mark_sent(now)
 		st.tx_sat.add(sat)
 	}
 }
@@ -167,14 +435,27 @@ fn io_can0_10ms(ctx voidptr) {
 	now := osal.now_us()
 	mut rx := &g_rx_br_can0
 	for st.chan.recv(mut rx) {
+		if rx.id == command_frame_id && rx.len == command_frame_dlc && rx.ext == false {
+			mut v_command := sig.Command{}
+			v_command.steps = u16(command_frame_command_raw(rx.data))
+			evq.push(evq_off_command, 16, u32(sizeof(sig.Command)), &v_command)
+		}
 		if rx.id == job_frame_id && rx.len == job_frame_dlc && rx.ext == false {
 			mut v_job := sig.Job{}
 			v_job.kib = u16(job_frame_job_raw(rx.data))
 			evq.push(evq_off_job, 8, u32(sizeof(sig.Job)), &v_job)
 			osal.service_wake(0) // the service that takes it
 		}
+		if rx.id == order_frame_id && rx.len == order_frame_dlc && rx.ext == false {
+			mut v_order := sig.Order{}
+			v_order.blocks = u16(order_frame_order_raw(rx.data))
+			evq.push(evq_off_order, 8, u32(sizeof(sig.Order)), &v_order)
+			osal.service_wake(1) // the service that takes it
+		}
 	}
-	tx_can0_progress(mut st, now)
+	tx_can0_step_progress(mut st, now)
+	tx_can0_job_progress(mut st, now)
+	tx_can0_block_progress(mut st, now)
 }
 
 __global (
@@ -200,16 +481,44 @@ pub fn partition_can0(ch can.Channel) {
 }
 
 pub fn run(can0 can.Channel) {
+	C.iocb_cfg(steps_done_ch, u16(sizeof(sig.StepsDone)))
+	C.iocb_cfg(steps_lost_ch, u16(sizeof(sig.StepsLost)))
+	C.iocb_cfg(out_of_order_ch, u16(sizeof(sig.OutOfOrder)))
 	C.iocb_cfg(digest_state_ch, u16(sizeof(sig.DigestState)))
 	C.iocb_cfg(jobs_done_ch, u16(sizeof(sig.JobsDone)))
 	C.iocb_cfg(digest_ch, u16(sizeof(sig.Digest)))
 	C.iocb_cfg(idle_wakes_ch, u16(sizeof(sig.IdleWakes)))
 	C.iocb_cfg(jobs_lost_ch, u16(sizeof(sig.JobsLost)))
 	C.iocb_cfg(beat_ch, u16(sizeof(sig.Beat)))
+	C.iocb_cfg(pack_state_ch, u16(sizeof(sig.PackState)))
+	C.iocb_cfg(check_state_ch, u16(sizeof(sig.CheckState)))
+	C.iocb_cfg(blocks_sent_ch, u16(sizeof(sig.BlocksSent)))
+	C.iocb_cfg(blocks_good_ch, u16(sizeof(sig.BlocksGood)))
+	C.iocb_cfg(blocks_bad_ch, u16(sizeof(sig.BlocksBad)))
+	C.iocb_cfg(pool_empty_ch, u16(sizeof(sig.PoolEmpty)))
 	t_can0 := spawn partition_can0(can0)
 	t_front := spawn partition_front(0, unsafe { nil })
 	t_work := spawn partition_work(1, unsafe { nil })
+	t_jobs := spawn partition_jobs(1, unsafe { nil })
+	t_pack := spawn partition_pack(1, unsafe { nil })
+	t_check := spawn partition_check(0, unsafe { nil })
 	t_can0.wait()
 	t_front.wait()
 	t_work.wait()
+	t_jobs.wait()
+	t_pack.wait()
+	t_check.wait()
 }
+
+// bulk_wake: a pool end has moved a buffer: runs the service at the other end
+fn bulk_wake(id int) {
+	osal.service_wake(id)
+}
+
+// --- Bulk Transport Pools (docs/bulk-transport.md) ---
+
+// --- Bulk pool: log (4 x 1024 B; log_pack -> log_check; the platform's arena) ---
+fn bulk_log_ptr() &C.bulk_t {
+	return bulk.at(0) // 4256 bytes of comm/bulk
+}
+

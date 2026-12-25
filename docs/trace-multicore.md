@@ -1,8 +1,11 @@
 # Multi-core + comm-thread trace — design draft
 
-> **Status: P3a and P3b are GENERATED (#191).** `examples/trace_multicore` answers a two-core
-> dump on vcan, verified end to end (four ISO-TP transfers: core 0's window as 64+2 records in two
-> self-describing continuation blocks, then core 1's). `examples/trace_comm` answers the
+> **Status: P3a and P3b are GENERATED (#191).** Their two nodes are loom2v fixtures,
+> `trace_multicore` and `trace_comm` in `tools/loom2v/testdata/`, which `trace_ident_test.v`
+> generates and compiles; they were examples when the runs below were made, and
+> `examples/system_full`'s `domain` is the two-core trace that runs on a board.
+> `trace_multicore` answered a two-core dump on vcan, verified end to end (four ISO-TP transfers: core 0's window as 64+2 records in two
+> self-describing continuation blocks, then core 1's). `trace_comm` answered the
 > BRIDGE-OWNER shape: core 0's block carries the `comm_can0` lane as THREAD spans, core 1's the
 > app partition's FB spans. P3c-0 (bare-metal single-core, `examples/h735_app`) is generated
 > again (§5.0); P3c-1 (real thread/ISR capture) is the larger remaining slice.
@@ -11,18 +14,18 @@
 > (single-core), for TWO (P3a, this document's §3 — one dump owner plus one satellite core), and
 > for a COM BRIDGE plus one app partition (P3b, §4.2 — the bridge owns the trace bus and the
 > module, its drain spans recorded through `trace.thread_hook`).
-> `examples/trace_multicore` is the two-core case and `examples/trace_comm` the bridge-owner one;
+> `trace_multicore` is the two-core case and `trace_comm` the bridge-owner one;
 > both answer a dump. On a bare-metal `[target]` the superloop itself is the single-core module
 > runner (P3c-0, `examples/h735_app`, §5.0). Three partitions are refused. Since #191 an enabled
 > `[trace]` on a shape loom2v cannot generate FAILS generation rather than warning and building a
 > silent no-op, so a config either gets trace or gets an error naming the one condition that
 > tripped. §3, §4.2 and §5.0 are live.
 > The design writeup for the multi-core trace-codegen phase, extending the inline single-core path
-> from #54/#55/#56. **P3a is shipped** — `examples/trace_multicore` (two partitions, cores 0+1): a
+> from #54/#55/#56. **P3a is shipped** — `trace_multicore` (two partitions, cores 0+1): a
 > single dump command streams each core's window as self-describing blocks (multi-block with a
 > continuation more-flag since emb#116), coherent
 > cross-core freeze, decoded natively by blobly_net. **P3b (comm thread visible) is shipped** — the
-> per-bus COM bridge is a traced `comm_<bus>` thread (`examples/trace_comm`), different-bus reusing
+> per-bus COM bridge is a traced `comm_<bus>` thread (`trace_comm`), different-bus reusing
 > the P3a owner; same-bus (piggyback) is the remaining follow-up. **P3c-0 (bare-metal single-core
 > trace) is generated** — `examples/h735_app`'s superloop serves the TraceModule on the board's
 > DWT clock (§5.0). P3c-1 (real preemptive thread/ISR capture via the TX
@@ -144,12 +147,21 @@ assigned across all partitions in the manifest ([gen.v:1359](../tools/loom2v/gen
 owner is no longer the *only* loop: CpuLoad can go out on `[telemetry].bus` from that bus's owner
 while trace rides `trace.bus`.
 
-Deliverable: a `trace_multicore` example (2 partitions, cores 0+1, fb-only) that dumps two blocks;
+Deliverable: `trace_multicore` (2 partitions, cores 0+1, fb-only), which dumps two blocks;
 `cmd/trace_dump` already prints multi-block, and the swimlane already lanes-by-core.
+
+**What a command to both cores answers** (mask `0x0003`):
+
+- One `TraceRsp`, the owner's. A dump's block header carries only the core, the count and the
+  more-flag, so core 1's state is read by asking it alone, with mask `0x0002`.
+- A dump serves stopped windows only. A ring still capturing answers `result_not_ready`: freeze it
+  first, by the trigger or by a `stop`.
+- A dump needs an ISO-TP receiver on the record and flow-control ids. Without one the owner sends each
+  block's First Frame and waits. `cmd/trace_dump` and the GUI are one; so is `isotprecv`.
 
 ## 4. Comm thread visible — **P3b** (different-bus BUILT; same-bus next)
 
-> **Shipped:** the different-bus slice (§4.3) — `examples/trace_comm` (an app FB on core 1 + a
+> **Shipped:** the different-bus slice (§4.3) — `trace_comm` (an app FB on core 1 + a
 > `VehicleSpeed` external signal → a `comm_can0` bridge on core 0 + a dedicated trace bus `can1`).
 > The bridge loop is instrumented as a traced comm thread (ring + THREAD/idle spans per drain cycle
 > + a `comm_can0` manifest row + the P3a shared freeze), and `partition_trace` on `can1`
@@ -182,7 +194,7 @@ and raises the shared `trace.FreezeSync`, and its hook observes the freeze once 
 
 ### 4.2 Core + ring model
 
-**SHIPPED (#191 P3b, the different-bus slice):** `examples/trace_comm` generates it — the COM
+**SHIPPED (#191 P3b, the different-bus slice):** `trace_comm` generates it — the COM
 bridge partition owns the trace bus and the module (`TraceHostCtx` in loom2v), its drain spans
 land through `trace.thread_hook`, and the app partition is the satellite imported on dump. The
 shape's limits are `ecumodel.trace_shape_blocker`'s, not prose: the bridge may not ride the trace

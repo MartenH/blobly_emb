@@ -7,7 +7,7 @@ import tools.sysmodel
 // Queued signals on the ThreadX target (docs/communication.md "Queued signals"): the comm thread
 // queues a received frame's event, an FB's events cross to another thread, and each reader is
 // registered on its queue and not on a period. Runs the real generator on testdata/threadx_node; the
-// host shape runs end to end in examples/events, and a target image is linked by
+// host shape runs end to end in examples/service, and a target image is linked by
 // scripts/glue_link_check.sh.
 const qg_fixture = os.join_path(@DIR, 'testdata', 'threadx_node')
 
