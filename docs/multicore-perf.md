@@ -137,7 +137,7 @@ hold them, measured with `-fstack-usage`:
 
 | the thread | holds, per signal | its stack |
 |---|---|---|
-| an FB thread | about 16 bytes for each `u32` one handler reads, 4 for each it writes | 4 KB, more when a handler's ports need it |
+| an FB thread | 12 bytes for each `u32` one handler reads (the copy the FB is handed, and the two words it is read into), nothing for one it writes. On a second core with an image of its own, 16 for each `u32` from the main core's image and 4 for each it sends there | 4 KB, more when a handler reads that much |
 | the comm thread | 8 bytes for each signal it sends (the last time) | 4, 8 or 16 KB by its modules, plus that past 64 signals |
 | the eth thread | nothing: its events are packed and unpacked in shared buffers outside it | 4 KB |
 
@@ -146,7 +146,14 @@ A node on Ethernet also holds, once and outside the eth thread's stack, the data
 signals of the event it is working on (the largest event's).
 
 An FB thread pays for its largest handler only, since handlers run one after another. So a thousand
-signals read by one handler cost it 16 KB of stack, and read by twenty handlers of fifty, under 1 KB.
+signals read by one handler cost it 12 KB of stack, and read by twenty handlers of fifty, 600 bytes.
+
+The ports themselves, a handler's inputs and outputs, are not on the stack: they lie in the thread's
+application memory ([memory-protection.md](memory-protection.md#application-memory)), one place that all
+its handlers share, as large as the largest of them. The FBs' own state is beside them. The whole is
+padded to what one region of the memory protection unit covers: an eighth more at most, or up to 256
+bytes for a small one. It also starts at a multiple of a power of two, so a gap may be left in front of
+it.
 
 #### What a large event costs
 
@@ -157,12 +164,13 @@ which `loom2v` prints for every event over 64 bytes. For a payload of *n* bytes 
 |---|---|---|---|
 | its cell between the FB's thread and the eth thread | 3*n* + 8 | 608 | 4,208 |
 | the payload last sent, only where a change sends it (`event`, `mixed`) | *n* | 200 | 1,400 |
-| the stack of the FB's thread, for a handler that reads it | 3*n* | 600 | 4,200 |
-| the same, for a handler that writes it | 2*n* | 400 | 2,800 |
+| the thread's application memory, for a handler that reads or writes it; only the handler with the largest ports counts | *n* | 200 | 1,400 |
+| the stack of the FB's thread, for a handler that reads it | *n* | 200 | 1,400 |
 
 `telem` with one 1,400-byte event received and one sent on change (a trial build, not a committed
-one) grew by 672 bytes of code and 19,256 of RAM. gcc reports 7,104 bytes for the frames of the
-handler and the FB function under it, and the generator reserves 10,752 for that thread. The eth
+one) grew by 608 bytes of code and 16,632 of RAM: 2,800 of it application memory, for one handler that
+reads one and writes the other. gcc reports 1,456 bytes for the frames of the handler and the FB
+function under it, and the generator reserves 5,120 for that thread. The eth
 thread's own frame stayed at 2,360 bytes. All of this is calculated or read from the build, nothing
 is timed on a board. A large event costs copies too: each publish and each read copies the whole
 struct, so it belongs on a handler that runs when there is something to send, not on the fastest one.

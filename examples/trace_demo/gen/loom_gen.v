@@ -10,32 +10,86 @@ import comm.telem
 import comm.trace
 import driver.can
 
-struct Partition_app_state {
+struct Ports_fast_work_on_5ms {
+mut:
+	inp  ports.FastWorkIn
+	outp ports.FastWorkOut
+}
+
+struct Ports_med_work_on_10ms {
+mut:
+	inp  ports.MedWorkIn
+	outp ports.MedWorkOut
+}
+
+struct Ports_slow_work_on_20ms {
+mut:
+	inp  ports.SlowWorkIn
+	outp ports.SlowWorkOut
+}
+
+union Ports_app {
+mut:
+	fast_work_on_5ms Ports_fast_work_on_5ms
+	med_work_on_10ms Ports_med_work_on_10ms
+	slow_work_on_20ms Ports_slow_work_on_20ms
+}
+
+// App_app: what the application code on this thread may write (docs/memory-protection.md)
+struct App_app {
 mut:
 	fast_work app.FastWork
 	med_work app.MedWork
 	slow_work app.SlowWork
+	ports Ports_app // of the handler that is running
 }
 
-fn handler_app_fast_work_on_5ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.FastWorkIn{}
-	mut outp := ports.FastWorkOut{}
-	st.fast_work.on_5ms(inp, mut outp)
+__global (
+	g_appmem_app App_app // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_app_state {}
+
+fn app_app_fast_work_on_5ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.fast_work_on_5ms
+		g_appmem_app.fast_work.on_5ms(p.inp, mut p.outp)
+	}
 }
 
-fn handler_app_med_work_on_10ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.MedWorkIn{}
-	mut outp := ports.MedWorkOut{}
-	st.med_work.on_10ms(inp, mut outp)
+fn handler_app_fast_work_on_5ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.fast_work_on_5ms }
+	p.inp = ports.FastWorkIn{}
+	p.outp = ports.FastWorkOut{}
+	loom.app_call(app_app_fast_work_on_5ms)
 }
 
-fn handler_app_slow_work_on_20ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.SlowWorkIn{}
-	mut outp := ports.SlowWorkOut{}
-	st.slow_work.on_20ms(inp, mut outp)
+fn app_app_med_work_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.med_work_on_10ms
+		g_appmem_app.med_work.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_med_work_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.med_work_on_10ms }
+	p.inp = ports.MedWorkIn{}
+	p.outp = ports.MedWorkOut{}
+	loom.app_call(app_app_med_work_on_10ms)
+}
+
+fn app_app_slow_work_on_20ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.slow_work_on_20ms
+		g_appmem_app.slow_work.on_20ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_slow_work_on_20ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.slow_work_on_20ms }
+	p.inp = ports.SlowWorkIn{}
+	p.outp = ports.SlowWorkOut{}
+	loom.app_call(app_app_slow_work_on_20ms)
 }
 
 __global (
@@ -46,11 +100,14 @@ __global (
 pub fn run(chp can.Channel) {
 	osal.pin_to_core(0)
 	mut ch := chp
-	g_st_app = Partition_app_state{} // the FB field defaults
+	g_st_app = Partition_app_state{} // its field defaults
 	mut st := &g_st_app
 	mut sched := &g_sched_app
+	g_appmem_app.fast_work = app.FastWork{} // its field defaults: bss is all zero
 	sched.every(5000, handler_app_fast_work_on_5ms, st)
+	g_appmem_app.med_work = app.MedWork{} // its field defaults: bss is all zero
 	sched.every(10000, handler_app_med_work_on_10ms, st)
+	g_appmem_app.slow_work = app.SlowWork{} // its field defaults: bss is all zero
 	sched.every(20000, handler_app_slow_work_on_20ms, st)
 	// trace: the ring + module (comm/trace) — the platform serves the protocol, this loop
 	// only feeds it: fb_hook records each dispatched handler, on_cmd applies routed commands,

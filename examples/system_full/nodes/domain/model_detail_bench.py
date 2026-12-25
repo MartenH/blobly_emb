@@ -64,7 +64,7 @@ def read(addr, size):
 
 def state():
     """ModelDetail's counters, all from one read. Their places come from the ELF's debug information."""
-    show = [a for f in FIELDS for a in ("-ex", f"output (unsigned long)&gen__g_st_detail.model_detail.{f}",
+    show = [a for f in FIELDS for a in ("-ex", f"output (unsigned long)&gen__g_appmem_detail.model_detail.{f}",
                                         "-ex", "echo \\n")]
     at = [int(a) for a in re.findall(r"^(\d+)$", run("gdb-multiarch", "-nx", "-batch", *show, ELF), re.M)]
     if len(at) != len(FIELDS):

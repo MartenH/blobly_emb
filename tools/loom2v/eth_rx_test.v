@@ -244,8 +244,8 @@ fn test_an_event_costs_its_own_size() {
 	assert eth_globals(m).map(it.all_before(' //')) == ['g_eth_due_large com.TxCyclic',
 		'g_eth_due_small com.TxEvent', 'g_eth_last_small [4]u8', 'g_eth_tx [1416]u8',
 		'g_eth_sigs [175]u64']
-	// and the generator says what the large one costs: its cell, and its struct twice in the handler
+	// and the generator says what the large one costs: its cell, and its struct in the Out port
 	assert eth_ram_lines(m) == [
-		'event "Large" of 1400 bytes costs 4208 bytes for its signals between the threads, and 2800 of stack where a handler writes it',
+		'event "Large" of 1400 bytes costs 4208 bytes for its signals between the threads, and 1400 of application memory where a handler writes it',
 	]
 }

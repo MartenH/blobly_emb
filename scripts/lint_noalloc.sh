@@ -6,6 +6,8 @@
 # Scanned: comm/, loom/, and each example's runtime files (incl. the generated
 # bus bridge in gen/, which stays no-alloc). Excluded: each example's main.v (the
 # thin platform entry — init-time socket open / string ifname is OK) and *_test.v.
+# Also the isolation rules the compiler does not know: who may import a driver, and that application
+# code has no state and no C of its own.
 set -euo pipefail
 
 dirs=("comm" "loom" "ecu" "wdg" "boot" "nvm" "examples")
@@ -40,6 +42,16 @@ if grep -rnE '^\s*import\s+driver' examples/ --include='*.v' 2>/dev/null | grep 
 	echo "  ^ only main.v or the generated bus bridge (gen/loom_gen.v) may import a driver"
 	fail=1
 fi
+
+# Application memory: what an FB writes is its own fields and the outputs it is handed, which the
+# generator places in its thread's application memory (docs/memory-protection.md). A global, a static
+# local or a C function of its own would be state or a call the generator knows nothing of.
+while IFS= read -r -d '' f; do
+	if sed 's://.*$::' "$f" | grep -nE '\b__global\b|\bstatic\b|\bC\.[A-Za-z_]'; then
+		echo "  ^ application code may not declare a global or a static, or call C, in $f"
+		fail=1
+	fi
+done < <(find examples -path '*/app/*.v' -not -name '*_test.v' -print0)
 
 if [ "$fail" -ne 0 ]; then
 	echo "no-alloc lint FAILED"

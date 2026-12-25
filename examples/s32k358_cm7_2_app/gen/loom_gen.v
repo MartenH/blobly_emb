@@ -8,33 +8,93 @@ import app
 import loom
 import ecu
 
-struct Partition_sat_state {
+struct Ports_sat_load_on_10ms {
+mut:
+	inp  ports.SatLoadIn
+	outp ports.SatLoadOut
+}
+
+struct Ports_sat_churn_on_2ms {
+mut:
+	inp  ports.SatChurnIn
+	outp ports.SatChurnOut
+}
+
+struct Ports_sat_check_on_1ms {
+mut:
+	inp  ports.SatCheckIn
+	outp ports.SatCheckOut
+}
+
+union Ports_sat_main {
+mut:
+	sat_load_on_10ms Ports_sat_load_on_10ms
+	sat_churn_on_2ms Ports_sat_churn_on_2ms
+	sat_check_on_1ms Ports_sat_check_on_1ms
+}
+
+// App_sat_main: what the application code on this thread may write (docs/memory-protection.md)
+struct App_sat_main {
 mut:
 	sat_load app.SatLoad
 	sat_churn app.SatChurn
 	sat_check app.SatCheck
+	ports Ports_sat_main // of the handler that is running
+}
+
+__global (
+	g_appmem_sat_main App_sat_main // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_sat_state {
+mut:
 	xr_own_beat [6]u32 // OwnBeat: owner nonce, seq, lanes (xcore_down_read)
 }
 
-fn handler_sat_sat_load_on_10ms(ctx voidptr) {
-	mut st := unsafe { &Partition_sat_state(ctx) }
-	mut inp := ports.SatLoadIn{}
-	mut outp := ports.SatLoadOut{}
-	st.sat_load.on_10ms(inp, mut outp)
+fn app_sat_main_sat_load_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_sat_main.ports.sat_load_on_10ms
+		g_appmem_sat_main.sat_load.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_sat_sat_load_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_sat_main.ports.sat_load_on_10ms }
+	p.inp = ports.SatLoadIn{}
+	p.outp = ports.SatLoadOut{}
+	mut outp := &p.outp
+	loom.app_call(app_sat_main_sat_load_on_10ms)
 	C.xcore_pub(0, u32(outp.sat_count.n), u32(outp.sat_count.acc))
 }
 
-fn handler_sat_sat_churn_on_2ms(ctx voidptr) {
-	mut st := unsafe { &Partition_sat_state(ctx) }
-	mut inp := ports.SatChurnIn{}
-	mut outp := ports.SatChurnOut{}
-	st.sat_churn.on_2ms(inp, mut outp)
+fn app_sat_main_sat_churn_on_2ms() {
+	unsafe {
+		mut p := &g_appmem_sat_main.ports.sat_churn_on_2ms
+		g_appmem_sat_main.sat_churn.on_2ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_sat_sat_churn_on_2ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_sat_main.ports.sat_churn_on_2ms }
+	p.inp = ports.SatChurnIn{}
+	p.outp = ports.SatChurnOut{}
+	mut outp := &p.outp
+	loom.app_call(app_sat_main_sat_churn_on_2ms)
 	C.xcore_pub(1, u32(outp.sat_stress.k), u32(outp.sat_stress.chk))
+}
+
+fn app_sat_main_sat_check_on_1ms() {
+	unsafe {
+		mut p := &g_appmem_sat_main.ports.sat_check_on_1ms
+		g_appmem_sat_main.sat_check.on_1ms(p.inp, mut p.outp)
+	}
 }
 
 fn handler_sat_sat_check_on_1ms(ctx voidptr) {
 	mut st := unsafe { &Partition_sat_state(ctx) }
-	mut inp := ports.SatCheckIn{}
+	mut p := unsafe { &g_appmem_sat_main.ports.sat_check_on_1ms }
+	p.inp = ports.SatCheckIn{}
+	mut inp := &p.inp
 	// OwnBeat from the owner image: the port default (a parameter's declared one) until the owner publishes in this boot
 	if C.xcore_down_read(u32(0), u32(4), &st.xr_own_beat[0]) != 0 {
 		inp.own_beat.seq = st.xr_own_beat[2]
@@ -42,8 +102,9 @@ fn handler_sat_sat_check_on_1ms(ctx voidptr) {
 		inp.own_beat.up_reads = st.xr_own_beat[4]
 		inp.own_beat.up_bad = st.xr_own_beat[5]
 	}
-	mut outp := ports.SatCheckOut{}
-	st.sat_check.on_1ms(inp, mut outp)
+	p.outp = ports.SatCheckOut{}
+	mut outp := &p.outp
+	loom.app_call(app_sat_main_sat_check_on_1ms)
 	C.xcore_pub(2, u32(outp.xcore_bad.bad), u32(outp.xcore_bad.seen))
 }
 
@@ -118,11 +179,14 @@ fn life_serve() {
 }
 
 fn run_sat_main() {
-	g_st_sat_main = Partition_sat_state{} // the FB field defaults, at entry: bss is all zero
+	g_st_sat_main = Partition_sat_state{} // its field defaults, at entry: bss is all zero
 	mut st := &g_st_sat_main
 	mut sched := &g_sched_sat_main // module-sized: lives in bss, not this lifetime frame
+	g_appmem_sat_main.sat_load = app.SatLoad{} // its field defaults: bss is all zero
 	sched.every(10000, handler_sat_sat_load_on_10ms, st)
+	g_appmem_sat_main.sat_churn = app.SatChurn{} // its field defaults: bss is all zero
 	sched.every(2000, handler_sat_sat_churn_on_2ms, st)
+	g_appmem_sat_main.sat_check = app.SatCheck{} // its field defaults: bss is all zero
 	sched.every(1000, handler_sat_sat_check_on_1ms, st)
 	tick_us := u64(1000)
 	sched.set_trace_hook(trace_fb_hook_sat_main, unsafe { nil })

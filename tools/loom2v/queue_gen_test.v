@@ -114,8 +114,8 @@ fn test_a_threadx_node_queues_events() {
 	// two handlers on one thread send it: one port type, and each queues what its run sent
 	assert g.ports.count('pub struct KeyStepEvents {') == 1
 	assert g.glue.count('evq.push(evq_off_key_step') == 2
-	// ctrl_slow holds 16 events of 16 bytes in an Out port, which its stack has room for
-	assert g.glue.contains(stack_global('ctrl_slow', 4096 + 256)), g.glue
+	// the 16 events of 16 bytes in ctrl_slow's Out port are application memory, and none of its stack
+	assert g.glue.contains(stack_global('ctrl_slow', 4096)), g.glue
 	// no period in the manifest: 0 says it runs on events
 	assert g.manifest.contains(',KeyPad,on_key_event_received,0,ctrl_slow')
 }

@@ -46,7 +46,7 @@ include $(REPO)/tools/tools.mk
 INCS     = $(CMSIS) $(BOARD_INCS) -I$(REPO)/driver/can
 CFLAGS   = $(MCU) -ffreestanding $(OPT) $(CDBG) -ffunction-sections -fdata-sections $(INCS) $(BOARD_DEFS) \
            $(CAN_DEFS)
-LDFLAGS  = $(MCU) -T $(BOARD_LD_BARE) -nostartfiles --specs=nano.specs --specs=nosys.specs \
+LDFLAGS  = $(MCU) -T $(BOARD_LD_BARE) -L$(REPO)/boards/common/no_app -nostartfiles --specs=nano.specs --specs=nosys.specs \
            -Wl,--gc-sections -Wl,-Map=$(BUILD)/app.map
 JLINK    = $(REPO)/scripts/jlink.sh --device $(JLINK_DEVICE) --range $(JLINK_FLASH_RANGE)
 
@@ -79,7 +79,7 @@ $(BUILD)/app.elf: $(CSRC) $(BOARD_LD_BARE) $(call c_unrecorded,$(BUILD)/app.elf)
 # handlers go into a vector table it builds in RAM at run time; it adds no table section of its own.
 PROBE         = $(BUILD)/probe
 PROBE_CSRC    = excl_probe.c $(BOARD_BSP_BARE)
-PROBE_LDFLAGS = $(MCU) -T $(BOARD_LD_BARE) -nostartfiles --specs=nano.specs --specs=nosys.specs \
+PROBE_LDFLAGS = $(MCU) -T $(BOARD_LD_BARE) -L$(REPO)/boards/common/no_app -nostartfiles --specs=nano.specs --specs=nosys.specs \
                 -Wl,--gc-sections -Wl,-Map=$(PROBE)/excl_probe.map
 PROBE_CMD     = $(CC) $(CFLAGS) -DBOARD_ENTRY=excl_probe_main $(PROBE_LDFLAGS) $(PROBE_CSRC)
 excl-probe: $(PROBE)/excl_probe.elf

@@ -1,11 +1,12 @@
 module main
 
+import toml
 import tools.ecumodel
 
 // The stacks of the target's threads whose frames grow with the node (docs/multicore-perf.md "What a
-// signal costs in RAM"). A handler holds its port structs in its frame, the comm thread's
-// send function the structs of the signals its frame carries; the number of signals has no limit, so a
-// fixed stack would be overflowed by a large node with nothing said. Each is the size the committed
+// signal costs in RAM"). The application side of a handler's call holds a copy of its In port, the comm
+// thread's send function the structs of the signals its frame carries; the number of signals has no limit,
+// so a fixed stack would be overflowed by a large node with nothing said. Each is the size the committed
 // nodes run with until the signals need more than the room it has for them. The bytes per signal are what
 // arm-none-eabi-gcc -Os -fstack-usage gives the generated code, rounded up; a frame is bounded, not
 // predicted.
@@ -43,11 +44,15 @@ fn signal_stack_bytes(m Model, name string) int {
 	return ecumodel.signal_struct_size(si.fields.map(it.typ))
 }
 
-// fb_stack_bytes: the stack of a partition's thread, by the handler with the largest ports on it
-// (handlers run one after another, never nested). A signal read is its field, the two words it is
-// read into and a copy of both; one written its field and a copy, for each event of a queued one.
+// fb_stack_bytes: the stack of a partition's thread, by the handler that reads the most (handlers run one
+// after another, never nested). The ports themselves are in the thread's application memory (gen_app.v):
+// a signal read costs the copy the FB is handed and the words it is read into, two or, from the owner's
+// image, up to three (gen_xdown.v xreader_local). One written costs nothing, or the words it is packed
+// into on its way to the owner's image (up_pub_lines).
 fn fb_stack_bytes(m Model, part string, thr string) int {
 	threads := m.part.threads_of[part] or { [''] }
+	sat := m.part.external[part] or { false }
+	read_words := if sat { 3 } else { 2 }
 	mut most := 0
 	for c in m.part.by_part[part] or { [] } {
 		cm := c.as_map()
@@ -61,20 +66,19 @@ fn fb_stack_bytes(m Model, part string, thr string) int {
 			if reads := hm['reads'] {
 				mut frames := []string{} // a frame read as one value is on the stack whole
 				for r in reads.array() {
-					need += 3 * signal_stack_bytes(m, r.string()) + 8
-					down := m.part.external[part] or { false }
-					g := rx_group_of(m, r.string(), rx_reader(m, cname), down) or { continue }
+					need += signal_stack_bytes(m, r.string()) + 4 * read_words
+					g := rx_group_of(m, r.string(), rx_reader(m, cname), sat) or { continue }
 					if g.name !in frames {
 						frames << g.name
 						need += ecumodel.signal_struct_size(g.si.fields.map(it.typ))
 					}
 				}
 			}
-			if writes := hm['writes'] {
-				for w in writes.array() {
-					// a queued one holds every event the run may send (gen_queue.v)
-					held := int_max(1, (m.sig_of[w.string()] or { SigInfo{} }).queue)
-					need += 2 * held * signal_stack_bytes(m, w.string())
+			if sat {
+				for w in (hm['writes'] or { toml.Any([]toml.Any{}) }).array() {
+					if w.string() in m.xcore_xw_off {
+						need += 4 * sig_lanes(m.sig_of[w.string()] or { continue })
+					}
 				}
 			}
 			if need > most {

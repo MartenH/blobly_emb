@@ -9,37 +9,98 @@ import comm.telem
 import comm.trace
 import driver.can
 
-struct Partition_app_state {
+struct Ports_governor_on_100ms {
+mut:
+	inp  ports.GovernorIn
+	outp ports.GovernorOut
+}
+
+struct Ports_load_on_1ms {
+mut:
+	inp  ports.LoadIn
+	outp ports.LoadOut
+}
+
+struct Ports_heartbeat_on_100ms {
+mut:
+	inp  ports.HeartbeatIn
+	outp ports.HeartbeatOut
+}
+
+union Ports_app {
+mut:
+	governor_on_100ms Ports_governor_on_100ms
+	load_on_1ms Ports_load_on_1ms
+	heartbeat_on_100ms Ports_heartbeat_on_100ms
+}
+
+// App_app: what the application code on this thread may write (docs/memory-protection.md)
+struct App_app {
 mut:
 	governor app.Governor
 	load app.Load
 	heartbeat app.Heartbeat
+	ports Ports_app // of the handler that is running
+}
+
+__global (
+	g_appmem_app App_app // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_app_state {
+mut:
 	cell_load_cmd sig.LoadCmd // local FB->FB signal
 	cell_workload sig.Workload // local FB->FB signal
 }
 
+fn app_app_governor_on_100ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.governor_on_100ms
+		g_appmem_app.governor.on_100ms(p.inp, mut p.outp)
+	}
+}
+
 fn handler_app_governor_on_100ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.GovernorIn{}
-	mut outp := ports.GovernorOut{}
-	st.governor.on_100ms(inp, mut outp)
+	mut p := unsafe { &g_appmem_app.ports.governor_on_100ms }
+	p.inp = ports.GovernorIn{}
+	p.outp = ports.GovernorOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_governor_on_100ms)
 	st.cell_load_cmd = outp.load_cmd // local
+}
+
+fn app_app_load_on_1ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.load_on_1ms
+		g_appmem_app.load.on_1ms(p.inp, mut p.outp)
+	}
 }
 
 fn handler_app_load_on_1ms(ctx voidptr) {
 	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.LoadIn{}
+	mut p := unsafe { &g_appmem_app.ports.load_on_1ms }
+	p.inp = ports.LoadIn{}
+	mut inp := &p.inp
 	inp.load_cmd = st.cell_load_cmd // local
-	mut outp := ports.LoadOut{}
-	st.load.on_1ms(inp, mut outp)
+	p.outp = ports.LoadOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_load_on_1ms)
 	st.cell_workload = outp.workload // local
 }
 
-fn handler_app_heartbeat_on_100ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.HeartbeatIn{}
-	mut outp := ports.HeartbeatOut{}
-	st.heartbeat.on_100ms(inp, mut outp)
+fn app_app_heartbeat_on_100ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.heartbeat_on_100ms
+		g_appmem_app.heartbeat.on_100ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_heartbeat_on_100ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.heartbeat_on_100ms }
+	p.inp = ports.HeartbeatIn{}
+	p.outp = ports.HeartbeatOut{}
+	loom.app_call(app_app_heartbeat_on_100ms)
 }
 
 fn C.board_now_us() u64 // bare-metal monotonic µs (DWT cycle counter)
@@ -61,11 +122,14 @@ __global (
 
 pub fn run(can0 can.Channel) {
 	mut ch := can0
-	g_st_app = Partition_app_state{} // the FB field defaults, at entry: bss is all zero
+	g_st_app = Partition_app_state{} // its field defaults, at entry: bss is all zero
 	mut st := &g_st_app
 	mut sched := &g_sched_app // bss (declared above run()): V3 would move a local to the heap
+	g_appmem_app.governor = app.Governor{} // its field defaults: bss is all zero
 	sched.every(100000, handler_app_governor_on_100ms, st)
+	g_appmem_app.load = app.Load{} // its field defaults: bss is all zero
 	sched.every(1000, handler_app_load_on_1ms, st)
+	g_appmem_app.heartbeat = app.Heartbeat{} // its field defaults: bss is all zero
 	sched.every(100000, handler_app_heartbeat_on_100ms, st)
 	mut load := [8]u16{}
 	telem_period_us := u64(500000)

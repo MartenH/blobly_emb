@@ -498,7 +498,7 @@ fn emit_run_trace_host(m Model, all_regs map[string][]string, telem_iface string
 	// instead let the label, the manifest and the actual execution core disagree (codex #282 r2).
 	g << '\tosal.pin_to_core(${single_trace_core(m)})'
 	g << '\tmut ch := chp'
-	g << '\tg_st_${part} = Partition_${part}_state{} // the FB field defaults'
+	g << '\tg_st_${part} = Partition_${part}_state{} // its field defaults'
 	g << '\tmut st := &g_st_${part}'
 	g << '\tmut sched := &g_sched_${part}'
 	for r in all_regs[part] or { []string{} } {
@@ -929,7 +929,7 @@ fn emit_run_trace_multicore(m Model, doc toml.Doc, all_regs map[string][]string,
 	g << thread_globals(['g_st_${sat} Partition_${sat}_state', 'g_sched_${sat} loom.Scheduler'])
 	g << 'pub fn partition_${sat}(cap_ptr &trace.Capture) {'
 	g << '	osal.pin_to_core(${sat_core})'
-	g << '	g_st_${sat} = Partition_${sat}_state{} // the FB field defaults'
+	g << '	g_st_${sat} = Partition_${sat}_state{} // its field defaults'
 	g << '	mut st := &g_st_${sat}'
 	g << '	mut sched := &g_sched_${sat}'
 	for r in all_regs[sat] or { []string{} } {
@@ -957,7 +957,7 @@ fn emit_run_trace_multicore(m Model, doc toml.Doc, all_regs map[string][]string,
 	g << '	osal.pin_to_core(${owner_core})'
 	g << '	mut ch := chp'
 	g << '	mut sat := unsafe { sat_buf }'
-	g << '	g_st_${owner} = Partition_${owner}_state{} // the FB field defaults'
+	g << '	g_st_${owner} = Partition_${owner}_state{} // its field defaults'
 	g << '	mut st := &g_st_${owner}'
 	g << '	mut sched := &g_sched_${owner}'
 	for r in all_regs[owner] or { []string{} } {

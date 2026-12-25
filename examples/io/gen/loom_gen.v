@@ -15,33 +15,77 @@ fn C.iocb_pub(i32, voidptr)
 fn C.iocb_get(i32, voidptr)
 fn C.iocb_get_ever(i32, voidptr) i32
 
-struct Partition_app_state {
+struct Ports_button_lamp_on_10ms {
+mut:
+	inp  ports.ButtonLampIn
+	outp ports.ButtonLampOut
+}
+
+struct Ports_dimmer_on_10ms {
+mut:
+	inp  ports.DimmerIn
+	outp ports.DimmerOut
+}
+
+union Ports_app {
+mut:
+	button_lamp_on_10ms Ports_button_lamp_on_10ms
+	dimmer_on_10ms Ports_dimmer_on_10ms
+}
+
+// App_app: what the application code on this thread may write (docs/memory-protection.md)
+struct App_app {
 mut:
 	button_lamp app.ButtonLamp
 	dimmer app.Dimmer
+	ports Ports_app // of the handler that is running
 }
 
-fn handler_app_button_lamp_on_10ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.ButtonLampIn{}
+__global (
+	g_appmem_app App_app // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_app_state {}
+
+fn app_app_button_lamp_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.button_lamp_on_10ms
+		g_appmem_app.button_lamp.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_button_lamp_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.button_lamp_on_10ms }
+	p.inp = ports.ButtonLampIn{}
+	mut inp := &p.inp
 	mut user_button_v := sig.UserButton{}
 	if C.iocb_get_ever(user_button_ch, &user_button_v) != 0 {
 		inp.user_button = user_button_v
 	}
-	mut outp := ports.ButtonLampOut{}
-	st.button_lamp.on_10ms(inp, mut outp)
+	p.outp = ports.ButtonLampOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_button_lamp_on_10ms)
 	C.iocb_pub(led_green_ch, &outp.led_green)
 }
 
-fn handler_app_dimmer_on_10ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.DimmerIn{}
+fn app_app_dimmer_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.dimmer_on_10ms
+		g_appmem_app.dimmer.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_dimmer_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.dimmer_on_10ms }
+	p.inp = ports.DimmerIn{}
+	mut inp := &p.inp
 	mut pot_volt_v := sig.PotVolt{}
 	if C.iocb_get_ever(pot_volt_ch, &pot_volt_v) != 0 {
 		inp.pot_volt = pot_volt_v
 	}
-	mut outp := ports.DimmerOut{}
-	st.dimmer.on_10ms(inp, mut outp)
+	p.outp = ports.DimmerOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_dimmer_on_10ms)
 	C.iocb_pub(fan_duty_ch, &outp.fan_duty)
 	C.iocb_pub(led_hi_ch, &outp.led_hi)
 }
@@ -52,10 +96,12 @@ __global (
 )
 pub fn partition_app(core i32, _ voidptr) {
 	osal.pin_to_core(0)
-	g_st_app = Partition_app_state{} // the FB field defaults
+	g_st_app = Partition_app_state{} // its field defaults
 	mut st := &g_st_app
 	mut sched := &g_sched_app
+	g_appmem_app.button_lamp = app.ButtonLamp{} // its field defaults: bss is all zero
 	sched.every(10000, handler_app_button_lamp_on_10ms, st)
+	g_appmem_app.dimmer = app.Dimmer{} // its field defaults: bss is all zero
 	sched.every(10000, handler_app_dimmer_on_10ms, st)
 	for {
 		loom_t0 := osal.now_us()

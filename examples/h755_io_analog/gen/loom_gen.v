@@ -10,21 +10,49 @@ import comm.telem
 import driver.can
 import comm.com
 
-struct Partition_app_state {
+struct Ports_sweep_on_10ms {
 mut:
-	sweep app.Sweep
+	inp  ports.SweepIn
+	outp ports.SweepOut
 }
 
-fn handler_app_sweep_on_10ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.SweepIn{}
+union Ports_app {
+mut:
+	sweep_on_10ms Ports_sweep_on_10ms
+}
+
+// App_app: what the application code on this thread may write (docs/memory-protection.md)
+struct App_app {
+mut:
+	sweep app.Sweep
+	ports Ports_app // of the handler that is running
+}
+
+__global (
+	g_appmem_app App_app // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_app_state {}
+
+fn app_app_sweep_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.sweep_on_10ms
+		g_appmem_app.sweep.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_sweep_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.sweep_on_10ms }
+	p.inp = ports.SweepIn{}
+	mut inp := &p.inp
 	mut pot_a := u32(0)
 	mut pot_b := u32(0)
 	if C.ioc_get_ever(2, &pot_a, &pot_b) != 0 {
 		inp.pot.count = u16(pot_a)
 	}
-	mut outp := ports.SweepOut{}
-	st.sweep.on_10ms(inp, mut outp)
+	p.outp = ports.SweepOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_sweep_on_10ms)
 	C.ioc_pub(3, u32(outp.fan_duty.duty), u32(0))
 	C.ioc_pub(1, if outp.led_hi.on { u32(1) } else { u32(0) }, u32(0))
 	C.ioc_pub(0, u32(outp.pot_level.level), u32(0))
@@ -119,9 +147,10 @@ __global g_rx_last u32
 __global io_startup_faults u32
 
 pub fn run() {
-	g_st_app = Partition_app_state{} // the FB field defaults, at entry: bss is all zero
+	g_st_app = Partition_app_state{} // its field defaults, at entry: bss is all zero
 	mut st := &g_st_app
 	mut sched := &g_sched_app // module-sized: lives in bss, not this lifetime frame
+	g_appmem_app.sweep = app.Sweep{} // its field defaults: bss is all zero
 	sched.every(10000, handler_app_sweep_on_10ms, st)
 	tick_us := u64(1000)
 	for {

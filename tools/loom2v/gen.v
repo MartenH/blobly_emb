@@ -2914,7 +2914,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			for ti, thr in app_threads {
 				svc := service_on(m, thr)
 				glue << 'fn run_${thr}() {'
-				glue << '\tg_st_${thr} = Thread_${thr}_state{} // the FB field defaults, at entry: bss is all zero'
+				glue << '\tg_st_${thr} = Thread_${thr}_state{} // its field defaults, at entry: bss is all zero'
 				glue << '\tmut st := &g_st_${thr}'
 				glue << nvm_restore_lines(m, cell_writer_thr(m, doc), thr, true)
 				glue << keep_restore_lines(m, cell_writer_thr(m, doc), thr, true)
@@ -3055,7 +3055,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << '\tmut ch := ${chp}'
 		}
 		if !multi {
-		glue << '\tg_st_${part} = Partition_${part}_state{} // the FB field defaults, at entry: bss is all zero'
+		glue << '\tg_st_${part} = Partition_${part}_state{} // its field defaults, at entry: bss is all zero'
 		glue << '\tmut st := &g_st_${part}'
 		if m.target.threadx {
 			glue << nvm_restore_lines(m, cell_writer_thr(m, doc), '', false)
@@ -3906,30 +3906,29 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 		// every existing config generates byte-identically).
 		for thr in threads {
 			sname_t := if multi { 'Thread_${thr}_state' } else { 'Partition_${part}_state' }
-			glue << ''
-			glue << 'struct ${sname_t} {'
-			glue << 'mut:'
+			// what the FBs themselves may write, apart from the platform's state for them (gen_app.v)
+			glue << app_memory_lines(app_owner(part, thr, multi, image_part), app_fbs(m, part, clist, thr))
+			mut fields := []string{}
 			for c in clist {
 				cname := (c.as_map()['name'] or { toml.Any('') }).string()
 				if fb_thr[cname] != thr && multi {
 					continue
 				}
-				glue << '\t${snake(cname)} app.${cname}'
 				nf := m.faults.filter(it.fb == cname).len
 				if nf > 0 {
 					if fb_threads(m, part).len > 1 {
 						panic('loom2v: fb "${cname}" owns [[fault]]s in a multi-thread partition — not generated yet; put it in a single-thread partition')
 					}
-					glue << '\tfdeb_${snake(cname)} [${nf}]fault.Debounce // its faults, debounced on this thread'
-					glue << '\tfctl_${snake(cname)} fault.Control // generations to apply (and held flags), from the diagnostic bridge'
-					glue << '\tfrep_${snake(cname)} fault.Reports // debounced state + counters, to the bridge'
+					fields << '\tfdeb_${snake(cname)} [${nf}]fault.Debounce // its faults, debounced on this thread'
+					fields << '\tfctl_${snake(cname)} fault.Control // generations to apply (and held flags), from the diagnostic bridge'
+					fields << '\tfrep_${snake(cname)} fault.Reports // debounced state + counters, to the bridge'
 					if image_part != '' && fault_on_sat(m, cname) {
-						glue << '\tfxr_${snake(cname)} [${fault_ctl_lanes(m, cname) + 2}]u32 // its control down channel: owner nonce, seq, lanes (xcore_down_read)'
+						fields << '\tfxr_${snake(cname)} [${fault_ctl_lanes(m, cname) + 2}]u32 // its control down channel: owner nonce, seq, lanes (xcore_down_read)'
 					}
 				}
-				glue << routine_state_fields(m, cname)
-				glue << queue_state_fields(m, cname)
-				glue << bulk_state_fields(m, cname)
+				fields << routine_state_fields(m, cname)
+				fields << queue_state_fields(m, cname)
+				fields << bulk_state_fields(m, cname)
 			}
 			for sname in m.sig_names {
 				si := m.sig_of[sname] or { continue }
@@ -3940,7 +3939,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 					if !thread_own_cell(m, tcells, sname) {
 						continue // read on other threads alone: its byte-IOC cell is enough
 					}
-					glue << '\tcell_${snake(sname)} sig.${sname} // local FB->FB signal'
+					fields << '\tcell_${snake(sname)} sig.${sname} // local FB->FB signal'
 				}
 			}
 			// cross-core reader state, one array per signal this thread reads across cores
@@ -3956,8 +3955,9 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 					}
 				}
 			}
-			glue << xreader_state_fields(m, thr_reads, image_part)
-			glue << '}'
+			fields << xreader_state_fields(m, thr_reads, image_part)
+			glue << ''
+			glue << struct_lines(sname_t, fields)
 		}
 
 		mut regs := []string{}
@@ -3965,6 +3965,8 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 			cm := c.as_map()
 			cname := (cm['name'] or { toml.Any('') }).string()
 			field := snake(cname)
+			own := app_owner(part, fb_thr[cname], multi, image_part)
+			mut entry := [app_init_line(own, cname)]
 			for h in (cm['handler'] or { toml.Any([]toml.Any{}) }).array() {
 				hm := h.as_map()
 				hname := (hm['name'] or { toml.Any('') }).string()
@@ -3980,10 +3982,15 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				// --- glue handler (module gen) ---
 				gname := 'handler_${part}_${field}_${hname}'
 				ctx_struct := if multi { 'Thread_${fb_thr[cname]}_state' } else { 'Partition_${part}_state' }
+				pools := if service_pools(m, cname).len > 0 { ', mut g_st_${own}.pools_${field}' } else { '' }
+				glue << app_entry_lines(own, cname, hname, pools)
 				glue << ''
+				start := glue.len
 				glue << 'fn ${gname}(ctx voidptr) {'
 				glue << '\tmut st := unsafe { &${ctx_struct}(ctx) }'
-				glue << '\tmut inp := ports.${pbase}In{}'
+				glue << '\tmut p := unsafe { &g_appmem_${own}.ports.${app_handler(cname, hname)} }'
+				glue << '\tp.inp = ports.${pbase}In{}'
+				glue << '\tmut inp := &p.inp'
 				mut groups_read := []string{} // a frame read as one value fills all its signals (gen_frame.v)
 				for r in reads {
 					rn := r.string()
@@ -4115,10 +4122,10 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						}
 					}
 				}
-				glue << '\tmut outp := ports.${pbase}Out{}'
+				glue << '\tp.outp = ports.${pbase}Out{}'
+				glue << '\tmut outp := &p.outp'
 				glue << bulk_begin_lines(m, cname)
-				pools := if service_pools(m, cname).len > 0 { ', mut st.pools_${field}' } else { '' }
-				glue << '\tst.${field}.${hname}(inp, mut outp${pools})'
+				glue << '\tloom.app_call(app_${own}_${app_handler(cname, hname)})'
 				for w in writes {
 					wn := w.string()
 					si := m.sig_of[wn] or { SigInfo{} }
@@ -4207,6 +4214,9 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				// own handler writes — zone_a's SteerLimiter and SteeringAngle)
 				glue << fault_step_lines(m, cname, hname)
 				glue << '}'
+				for local in ['inp', 'outp', 'st'] {
+					drop_unused_local(mut glue, start, local)
+				}
 				reg := if is_service(m, cname) {
 					'\tsched.every(0, ${gname}, st) // each pass: the thread waits for data between them'
 				} else if event == '' {
@@ -4215,13 +4225,13 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 					glue << queue_pending_fn(m, event)
 					'\tsched.on_event(${queue_pending_name(event)}, ${(m.sig_of[event] or { SigInfo{} }).queue}, ${gname}, st)'
 				}
-				mut entry := bulk_attach_lines(m, cname)
+				entry << bulk_attach_lines(m, cname)
 				entry << reg
-				if multi {
-					all_regs['${part}/${fb_thr[cname]}'] << entry
-				} else {
-					regs << entry
-				}
+			}
+			if multi {
+				all_regs['${part}/${fb_thr[cname]}'] << entry
+			} else {
+				regs << entry
 			}
 		}
 		all_regs[part] = regs.clone()
@@ -4236,7 +4246,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 			glue << thread_globals(['g_st_${part} Partition_${part}_state', 'g_sched_${part} loom.Scheduler'])
 			glue << 'pub fn partition_${part}(core i32, arg voidptr) {'
 			glue << '\tosal.pin_to_core(${m.part.core_of[part] or { 0 }})'
-			glue << '\tg_st_${part} = Partition_${part}_state{} // the FB field defaults'
+			glue << '\tg_st_${part} = Partition_${part}_state{} // its field defaults'
 			glue << '\tmut st := &g_st_${part}'
 			for c in clist {
 				glue << fault_init_lines(m, (c.as_map()['name'] or { toml.Any('') }).string())
@@ -5260,9 +5270,7 @@ fn main() {
 	if m.target.threadx {
 		mut slots := 1
 		for _, regs in all_regs {
-			if regs.len > slots {
-				slots = regs.len
-			}
+			slots = int_max(slots, reg_slots(regs))
 		}
 		if xcore_on(m) || has_satellite(m) {
 			// xcore_gen.h holds XCORE_LAYOUT_ID, which the cross-core boot handshake (xcore_layout_ok /
@@ -5303,6 +5311,11 @@ fn main() {
 			net_build_lines(m) + fault_build_lines(m) + display_build_lines(m) + boot_mk) or {
 			panic('write ${mkpath}: ${err}')
 		}
+	}
+
+	if m.target.on {
+		apath := os.join_path(os.dir(args[5]), 'app_mem.ld')
+		os.write_file(apath, app_mem_ld(app_areas(m, '')).join('\n') + '\n') or { panic('write ${apath}: ${err}') }
 	}
 
 	// --- satellite images (docs/multi-image.md): one generated image per `image =`

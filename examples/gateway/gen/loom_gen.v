@@ -25,17 +25,45 @@ mut:
 	n u32
 }
 
-struct Partition_mon_state {
+struct Ports_speed_monitor_on_10ms {
 mut:
-	speed_monitor app.SpeedMonitor
+	inp  ports.SpeedMonitorIn
+	outp ports.SpeedMonitorOut
 }
 
-fn handler_mon_speed_monitor_on_10ms(ctx voidptr) {
-	mut st := unsafe { &Partition_mon_state(ctx) }
-	mut inp := ports.SpeedMonitorIn{}
+union Ports_mon {
+mut:
+	speed_monitor_on_10ms Ports_speed_monitor_on_10ms
+}
+
+// App_mon: what the application code on this thread may write (docs/memory-protection.md)
+struct App_mon {
+mut:
+	speed_monitor app.SpeedMonitor
+	ports Ports_mon // of the handler that is running
+}
+
+__global (
+	g_appmem_mon App_mon // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_mon_state {}
+
+fn app_mon_speed_monitor_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_mon.ports.speed_monitor_on_10ms
+		g_appmem_mon.speed_monitor.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_mon_speed_monitor_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_mon.ports.speed_monitor_on_10ms }
+	p.inp = ports.SpeedMonitorIn{}
+	mut inp := &p.inp
 	C.iocb_get(vehicle_speed_ch, &inp.vehicle_speed)
-	mut outp := ports.SpeedMonitorOut{}
-	st.speed_monitor.on_10ms(inp, mut outp)
+	p.outp = ports.SpeedMonitorOut{}
+	mut outp := &p.outp
+	loom.app_call(app_mon_speed_monitor_on_10ms)
 	C.iocb_pub(warn_lamp_ch, &outp.warn_lamp)
 }
 
@@ -45,9 +73,10 @@ __global (
 )
 pub fn partition_mon(core i32, _ voidptr) {
 	osal.pin_to_core(1)
-	g_st_mon = Partition_mon_state{} // the FB field defaults
+	g_st_mon = Partition_mon_state{} // its field defaults
 	mut st := &g_st_mon
 	mut sched := &g_sched_mon
+	g_appmem_mon.speed_monitor = app.SpeedMonitor{} // its field defaults: bss is all zero
 	sched.every(10000, handler_mon_speed_monitor_on_10ms, st)
 	for {
 		loom_t0 := osal.now_us()

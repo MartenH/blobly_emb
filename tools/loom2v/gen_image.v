@@ -144,7 +144,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 			// partition-wide name (Partition_<part>_state), only a multi-thread one is per-thread. A
 			// single-thread satellite (e.g. system_full's domain_m4) hit the mismatch otherwise.
 			sname := if threads.len > 1 { 'Thread_${thr}_state' } else { 'Partition_${part}_state' }
-			g << '\tg_st_${thr} = ${sname}{} // the FB field defaults, at entry: bss is all zero'
+			g << '\tg_st_${thr} = ${sname}{} // its field defaults, at entry: bss is all zero'
 			g << '\tmut st := &g_st_${thr}'
 			g << nvm_sat_restore_lines(m, doc, thr)
 			for fb in sat_faults {
@@ -274,9 +274,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 		// loom_build.mk: right-size the Scheduler tables to this image's per-thread max.
 		mut slots := 1
 		for _, regs in sat_regs {
-			if regs.len > slots {
-				slots = regs.len
-			}
+			slots = int_max(slots, reg_slots(regs))
 		}
 
 		for sub in ['sig', 'ports', 'gen'] {
@@ -302,6 +300,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 				''
 			},
 		])
+		write_out(os.join_path(img, 'gen/app_mem.ld'), app_mem_ld(app_areas(m, part)))
 		if tcells.len > 0 {
 			write_out(os.join_path(img, 'gen/ioc_cells.h'), ioc_cells_h(m, g, 0, 0))
 		}

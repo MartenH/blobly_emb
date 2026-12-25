@@ -294,7 +294,7 @@ fn test_the_target_emission() {
 	assert in_order(g.glue, ['\trtq_test uds.RoutineRequest', '\trtf_test uds.RoutineFb']), g.glue
 	assert in_order(g.glue, ['fn handler_app_runner_on_tick(', '\tC.iocb_get(0, &st.rtq_test)',
 		'\tinp.test_request.op = st.rtf_test.take(&st.rtq_test)', '\tif inp.test_request.op != .none {',
-		'inp.test_request.option[k] = st.rtq_test.data[k]', 'st.runner.on_tick(inp, mut outp)',
+		'inp.test_request.option[k] = st.rtq_test.data[k]', 'loom.app_call(app_app_runner_on_tick)',
 		'\tif st.rtf_test.report(outp.test_result.state, outp.test_result.nrc) {',
 		'\t\t\tst.rtf_test.res.data[k] = outp.test_result.record[k]', '\t\t}', '\t}',
 		'\tC.iocb_pub(1, &st.rtf_test.res)']), g.glue
@@ -350,7 +350,7 @@ fn test_the_host_emission() {
 	assert in_order(glue, ['fn handler_ctrl_self_checker_on_50ms(',
 		'C.iocb_get(routine_req_self_check_ch, &st.rtq_self_check)',
 		'inp.self_check_request.op = st.rtf_self_check.take(&st.rtq_self_check)',
-		'st.self_checker.on_50ms(inp, mut outp)',
+		'loom.app_call(app_ctrl_self_checker_on_50ms)',
 		'if st.rtf_self_check.report(outp.self_check_result.state, outp.self_check_result.nrc) {',
 		'st.rtf_self_check.res.data[k] = outp.self_check_result.record[k]',
 		'C.iocb_pub(routine_res_self_check_ch, &st.rtf_self_check.res)']), glue
