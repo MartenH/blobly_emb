@@ -33,22 +33,40 @@ fn mix(a u32, b u32) u32 {
 	return ~((a * u32(0x9E3779B1)) ^ (b * u32(0x85EBCA6B)))
 }
 
+// stuck_passes: a count the other core raises every millisecond has stopped when so many passes in a
+// row, half a second of them, found it where it was. A few do on any PC: the two cores' milliseconds drift.
+const stuck_passes = u32(500)
+
+// Count is what one core has seen of the count the other one sends it.
+struct Count {
+mut:
+	last u32
+	same u32
+}
+
+// wrong: the value read is torn, older than one read before, or has stopped. whole = its chk holds, or
+// nothing has been published yet and it is the port's default.
+fn (mut c Count) wrong(seq u32, whole bool) bool {
+	if !whole || seq < c.last {
+		return true
+	}
+	c.same = if seq == c.last { c.same + 1 } else { u32(0) }
+	c.last = seq
+	return c.same > stuck_passes
+}
+
 // Ping, on core 0, sends a count down every millisecond with what it has found wrong coming up.
 pub struct Ping {
 pub mut:
 	seq    u32
-	last   u32
+	up     Count
 	up_bad u32
 }
 
 pub fn (mut p Ping) on_1ms(inp ports.PingIn, mut out ports.PingOut) {
 	u := inp.up
-	if u.seq == 0 && u.chk == 0 {
-		// nothing published yet: the port's default
-	} else if u.chk != mix(u.seq, 0) || u.seq < p.last {
+	if p.up.wrong(u.seq, u.chk == mix(u.seq, 0) || (u.seq == 0 && u.chk == 0)) {
 		p.up_bad++
-	} else {
-		p.last = u.seq
 	}
 	p.seq++
 	out.down.seq = p.seq
@@ -60,7 +78,7 @@ pub fn (mut p Ping) on_1ms(inp ports.PingIn, mut out ports.PingOut) {
 pub struct Pong {
 pub mut:
 	seq    u32
-	last   u32
+	down   Count
 	seen   u32
 	bad    u32
 	up_bad u32
@@ -68,16 +86,12 @@ pub mut:
 
 pub fn (mut p Pong) on_1ms(inp ports.PongIn, mut out ports.PongOut) {
 	d := inp.down
-	if d.seq == 0 && d.chk == 0 {
-		// nothing published yet
-	} else if d.chk != mix(d.seq, d.up_bad) || d.seq < p.last {
-		p.seen++
+	if p.down.wrong(d.seq, d.chk == mix(d.seq, d.up_bad) || (d.seq == 0 && d.chk == 0)) {
 		p.bad++
 	} else {
-		p.seen++
-		p.last = d.seq
 		p.up_bad = d.up_bad
 	}
+	p.seen++
 	p.seq++
 	out.up.seq = p.seq
 	out.up.chk = mix(p.seq, 0)

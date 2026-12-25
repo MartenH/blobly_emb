@@ -133,11 +133,11 @@ def cores(bus, seconds, when):
         return
     for ident, per_second, what in (
         (WORK, 10, "core 1's long computation runs"),
-        (VERDICT, 1000, "above it, core 1's 1 ms handler takes a new value from core 0"),
+        (VERDICT, 1000, "above it, core 1's 1 ms handler looks at the value from core 0"),
     ):
         rate = (words(last[ident])[0] - words(first[ident])[0]) / (last[ident][0] - first[ident][0])
         check(0.85 * per_second <= rate <= 1.15 * per_second, f"{what} {when}: {rate:.0f} a second")
-    check(words(last[VERDICT])[1] == 0, f"nothing torn or older than the one before, in either direction {when}")
+    check(words(last[VERDICT])[1] == 0, f"both directions between the cores keep coming, nothing torn or older than the one before {when}")
 
 
 def run(bus, chip):

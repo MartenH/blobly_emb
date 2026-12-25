@@ -160,8 +160,8 @@ fields = { seq = "u32", chk = "u32" }
 from   = "sat"
 to     = "app"
 
-# seen: the values from core 0 that core 1 has judged; bad: those torn or older than the one before,
-# in either direction
+# seen: how often core 1 has looked at the value from core 0; bad: how often one was torn, older than
+# the one before or had stopped changing, in either direction
 [[signal]]
 name   = "Verdict"
 fields = { seen = "u32", bad = "u32" }
