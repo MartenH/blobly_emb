@@ -1,7 +1,7 @@
--- The DISSOLUTION frame route, end-to-end on two vcans. system.toml declares ONE
+-- The DISSOLUTION frame route, end-to-end on two vcans. system.toml declares one
 -- raw FRAME route (DiagFrame, compute -> edge); the full-contract compare proved
 -- both buses define DiagFrame identically, so the gateway forwards the PDU UNCHANGED
--- (no decode/re-encode). It is also a FIREWALL: only the routed frame crosses.
+-- (no decode/re-encode). It is also a FIREWALL: only what a route names crosses.
 -- CAN1 = vcan0 (compute), CAN2 = vcan1 (edge).
 -- The running forwarder is the sanctioned transport (intra-thread in the one comm
 -- loop, tx-ready gated, no queue) — REQ-TOPO-010.

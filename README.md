@@ -103,7 +103,7 @@ also need `arm-none-eabi-gcc` and `make deps`. Good places to start:
 | [`service`](examples/service/) | a service: work longer than an FB's period, on a thread that waits for data |
 | [`blocks`](examples/blocks/) | data too large for a signal: 1 KB blocks from one service to another through a buffer pool |
 | [`overspeed`](examples/overspeed/) | six FBs on two cores, every signal path, UDS, faults, E2E and SecOC |
-| [`gateway`](examples/gateway/), [`gw_signal`](examples/gw_signal/) | frame routes and signal routes between two buses |
+| [`gateway`](examples/gateway/) | every kind of route: frames and signals from one bus to another, with E2E, SecOC, 29-bit ids, and a bus on another core |
 | [`io_gpio`](examples/io_gpio/) | a button and an LED as signals; on the host the pins are files |
 | [`boot_sim`](examples/boot_sim/) | the bootloader's programming session on `vcan`, backed by a file |
 | [`system_full`](examples/system_full/) | the reference system: four boards, two CAN buses and Ethernet, from one `system.toml` (cross build; on a PC, `make syscheck` checks it) |

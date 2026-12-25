@@ -9,12 +9,21 @@ import loom
 import osal
 import driver.can
 import comm.com
+import comm.e2e
+import comm.secoc
 
 // the boards' signal cells (boards/common/iocb.c), which the host compiles too
 fn C.iocb_cfg(i32, u16)
 fn C.iocb_pub(i32, voidptr)
 fn C.iocb_get(i32, voidptr)
 fn C.iocb_get_ever(i32, voidptr) i32
+
+// Crossing — a routed signal value on its way to another core's bridge, and how many were sent
+struct Crossing {
+mut:
+	v f64
+	n u32
+}
 
 struct Partition_mon_state {
 mut:
@@ -52,10 +61,39 @@ pub fn partition_mon(core i32, _ voidptr) {
 struct Bridge_can0_state {
 mut:
 	chan can.Channel
+	tx_sat com.TxSaturations // sent values com.encode_raw saturated (docs/communication.md)
 	rxm_powertrain com.RxMonitor // its deadlines, E2E receive state and silences (comm/com)
 	route_can1 can.Channel // gateway: forward to can1
+	rt_can1_cluster_speed_speed_v f64 // routed physical value
+	rt_can1_cluster_speed_speed_fresh u64 // rx timestamp (0 = never received)
+	rt_can1_cluster_rpm_rpm_v f64 // routed physical value
+	rt_can1_cluster_rpm_rpm_fresh u64 // rx timestamp (0 = never received)
+	rt_can1_e2e_speed_speed_v f64 // routed physical value
+	rt_can1_e2e_speed_speed_fresh u64 // rx timestamp (0 = never received)
+	rt_can1_secured_rpm_rpm_v f64 // routed physical value
+	rt_can1_secured_rpm_rpm_fresh u64 // rx timestamp (0 = never received)
+	rt_can1_e2e_secured_speed_speed_v f64 // routed physical value
+	rt_can1_e2e_secured_speed_speed_fresh u64 // rx timestamp (0 = never received)
+	rt_can1_verified_speed_speed_v f64 // routed physical value
+	rt_can1_verified_speed_speed_fresh u64 // rx timestamp (0 = never received)
+	xr_rt_can2_remote_speed_speed Crossing // what this bridge last sent to the route's destination bridge
+	e2e_rx_brake_speed e2e.RxState
+	rt_tx_can1_cluster_speed com.TxState
+	rt_tx_can1_cluster_rpm com.TxState
+	rt_tx_can1_e2e_speed com.TxState
+	e2e_tx_can1_e2e_speed e2e.TxState
+	rt_tx_can1_secured_rpm com.TxState
+	secoc_key_can1_secured_rpm secoc.Key
+	secoc_tx_can1_secured_rpm secoc.TxState
+	rt_tx_can1_e2e_secured_speed com.TxState
+	e2e_tx_can1_e2e_secured_speed e2e.TxState
+	secoc_key_can1_e2e_secured_speed secoc.Key
+	secoc_tx_can1_e2e_secured_speed secoc.TxState
+	rt_tx_can1_verified_speed com.TxState
 	rr_can1_300_s can.Frame // held forward awaiting destination tx-ready
 	rr_can1_300_s_set bool
+	rr_can1_10fd0500_e can.Frame // held forward awaiting destination tx-ready
+	rr_can1_10fd0500_e_set bool
 }
 
 fn io_can0_10ms(ctx voidptr) {
@@ -63,6 +101,9 @@ fn io_can0_10ms(ctx voidptr) {
 	now := osal.now_us()
 	if st.rr_can1_300_s_set && st.route_can1.tx_ready() && st.route_can1.send(st.rr_can1_300_s) {
 		st.rr_can1_300_s_set = false
+	}
+	if st.rr_can1_10fd0500_e_set && st.route_can1.tx_ready() && st.route_can1.send(st.rr_can1_10fd0500_e) {
+		st.rr_can1_10fd0500_e_set = false
 	}
 	mut rx := &g_rx_br_can0
 	for st.chan.recv(mut rx) {
@@ -74,6 +115,46 @@ fn io_can0_10ms(ctx voidptr) {
 				st.rr_can1_300_s = fwd
 				st.rr_can1_300_s_set = true
 			}
+		}
+		if rx.id == u32(0x10fd0500) && rx.len == 8 && rx.ext == true {
+			mut fwd := rx
+			if st.route_can1.tx_ready() && st.route_can1.send(fwd) {
+				st.rr_can1_10fd0500_e_set = false // newer PDU went out; drop any stale held one (freshest-wins)
+			} else {
+				st.rr_can1_10fd0500_e = fwd
+				st.rr_can1_10fd0500_e_set = true
+			}
+		}
+		if rx.id == u32(0x120) && rx.len == 8 && rx.ext == false {
+			st.rt_can1_cluster_speed_speed_v = engine_data_speed_phys(rx.data)
+			st.rt_can1_cluster_speed_speed_fresh = now
+		}
+		if rx.id == u32(0x120) && rx.len == 8 && rx.ext == false {
+			st.rt_can1_cluster_rpm_rpm_v = engine_data_rpm_phys(rx.data)
+			st.rt_can1_cluster_rpm_rpm_fresh = now
+		}
+		if rx.id == u32(0x120) && rx.len == 8 && rx.ext == false {
+			st.rt_can1_e2e_speed_speed_v = engine_data_speed_phys(rx.data)
+			st.rt_can1_e2e_speed_speed_fresh = now
+		}
+		if rx.id == u32(0x120) && rx.len == 8 && rx.ext == false {
+			st.rt_can1_secured_rpm_rpm_v = engine_data_rpm_phys(rx.data)
+			st.rt_can1_secured_rpm_rpm_fresh = now
+		}
+		if rx.id == u32(0x120) && rx.len == 8 && rx.ext == false {
+			st.rt_can1_e2e_secured_speed_speed_v = engine_data_speed_phys(rx.data)
+			st.rt_can1_e2e_secured_speed_speed_fresh = now
+		}
+		if rx.id == u32(0x121) && rx.len == 8 && rx.ext == false {
+			if st.e2e_rx_brake_speed.check(&rx.data[0], int(8), u16(0x33), 6, 7).usable() {
+				st.rt_can1_verified_speed_speed_v = brake_speed_speed_phys(rx.data)
+				st.rt_can1_verified_speed_speed_fresh = now
+			}
+		}
+		if rx.id == u32(0x120) && rx.len == 8 && rx.ext == false {
+			st.xr_rt_can2_remote_speed_speed.v = engine_data_speed_phys(rx.data)
+			st.xr_rt_can2_remote_speed_speed.n++
+			C.iocb_pub(xr_can2_remote_speed_speed_ch, &st.xr_rt_can2_remote_speed_speed)
 		}
 		if rx.id == powertrain_id && rx.len == powertrain_dlc && rx.ext == false {
 			p_powertrain := st.rxm_powertrain.received(now, true)
@@ -92,6 +173,138 @@ fn io_can0_10ms(ctx voidptr) {
 		v_vehicle_speed.status = .timeout
 		C.iocb_pub(vehicle_speed_ch, &v_vehicle_speed)
 	}
+	mut rf_can1_cluster_speed := can.Frame{
+		id:  u32(0x220)
+		len: 8
+		ext: false
+	}
+	mut rf_can1_cluster_speed_ok := true
+	mut rf_can1_cluster_speed_sat := u32(0) // values com.encode_raw saturated
+	if cluster_speed_speed_set(mut rf_can1_cluster_speed.data, st.rt_can1_cluster_speed_speed_v) {
+		rf_can1_cluster_speed_sat++
+	}
+	if st.rt_can1_cluster_speed_speed_fresh == 0 || now - st.rt_can1_cluster_speed_speed_fresh > u64(60000) {
+		rf_can1_cluster_speed_ok = false
+	}
+	if rf_can1_cluster_speed_ok && st.route_can1.tx_ready() && st.rt_tx_can1_cluster_speed.should_send(now, rf_can1_cluster_speed.data, 8) {
+		if st.route_can1.send(rf_can1_cluster_speed) {
+			st.rt_tx_can1_cluster_speed.mark_sent(now, rf_can1_cluster_speed.data, 8)
+			st.tx_sat.add(rf_can1_cluster_speed_sat)
+		}
+	}
+	mut rf_can1_cluster_rpm := can.Frame{
+		id:  u32(0x18ff0200)
+		len: 8
+		ext: true
+	}
+	mut rf_can1_cluster_rpm_ok := true
+	mut rf_can1_cluster_rpm_sat := u32(0) // values com.encode_raw saturated
+	if cluster_rpm_rpm_set(mut rf_can1_cluster_rpm.data, st.rt_can1_cluster_rpm_rpm_v) {
+		rf_can1_cluster_rpm_sat++
+	}
+	if st.rt_can1_cluster_rpm_rpm_fresh == 0 || now - st.rt_can1_cluster_rpm_rpm_fresh > u64(60000) {
+		rf_can1_cluster_rpm_ok = false
+	}
+	if rf_can1_cluster_rpm_ok && st.route_can1.tx_ready() && st.rt_tx_can1_cluster_rpm.should_send(now, rf_can1_cluster_rpm.data, 8) {
+		if st.route_can1.send(rf_can1_cluster_rpm) {
+			st.rt_tx_can1_cluster_rpm.mark_sent(now, rf_can1_cluster_rpm.data, 8)
+			st.tx_sat.add(rf_can1_cluster_rpm_sat)
+		}
+	}
+	mut rf_can1_e2e_speed := can.Frame{
+		id:  u32(0x221)
+		len: 8
+		ext: false
+	}
+	mut rf_can1_e2e_speed_ok := true
+	mut rf_can1_e2e_speed_sat := u32(0) // values com.encode_raw saturated
+	if e2e_speed_speed_set(mut rf_can1_e2e_speed.data, st.rt_can1_e2e_speed_speed_v) {
+		rf_can1_e2e_speed_sat++
+	}
+	if st.rt_can1_e2e_speed_speed_fresh == 0 || now - st.rt_can1_e2e_speed_speed_fresh > u64(60000) {
+		rf_can1_e2e_speed_ok = false
+	}
+	if rf_can1_e2e_speed_ok && st.route_can1.tx_ready() && st.rt_tx_can1_e2e_speed.should_send(now, rf_can1_e2e_speed.data, 8) {
+		rf_can1_e2e_speed_pre := rf_can1_e2e_speed.data // pre-protect payload, for mark_sent
+		e2e_save_can1_e2e_speed := st.e2e_tx_can1_e2e_speed
+		st.e2e_tx_can1_e2e_speed.protect(&rf_can1_e2e_speed.data[0], int(8), u16(0x2a), 6, 7)
+		if st.route_can1.send(rf_can1_e2e_speed) {
+			st.rt_tx_can1_e2e_speed.mark_sent(now, rf_can1_e2e_speed_pre, 8)
+			st.tx_sat.add(rf_can1_e2e_speed_sat)
+		} else {
+			st.e2e_tx_can1_e2e_speed = e2e_save_can1_e2e_speed
+		}
+	}
+	mut rf_can1_secured_rpm := can.Frame{
+		id:  u32(0x222)
+		len: 8
+		ext: false
+	}
+	mut rf_can1_secured_rpm_ok := true
+	mut rf_can1_secured_rpm_sat := u32(0) // values com.encode_raw saturated
+	if secured_rpm_rpm_set(mut rf_can1_secured_rpm.data, st.rt_can1_secured_rpm_rpm_v) {
+		rf_can1_secured_rpm_sat++
+	}
+	if st.rt_can1_secured_rpm_rpm_fresh == 0 || now - st.rt_can1_secured_rpm_rpm_fresh > u64(60000) {
+		rf_can1_secured_rpm_ok = false
+	}
+	if rf_can1_secured_rpm_ok && st.route_can1.tx_ready() && st.rt_tx_can1_secured_rpm.should_send(now, rf_can1_secured_rpm.data, 8) {
+		rf_can1_secured_rpm_pre := rf_can1_secured_rpm.data // pre-protect payload, for mark_sent
+		secoc_save_can1_secured_rpm := st.secoc_tx_can1_secured_rpm
+		st.secoc_tx_can1_secured_rpm.protect(&st.secoc_key_can1_secured_rpm, &rf_can1_secured_rpm.data[0], int(8), u16(0x2b), 1, 2, 4)
+		if st.route_can1.send(rf_can1_secured_rpm) {
+			st.rt_tx_can1_secured_rpm.mark_sent(now, rf_can1_secured_rpm_pre, 8)
+			st.tx_sat.add(rf_can1_secured_rpm_sat)
+		} else {
+			st.secoc_tx_can1_secured_rpm = secoc_save_can1_secured_rpm
+		}
+	}
+	mut rf_can1_e2e_secured_speed := can.Frame{
+		id:  u32(0x223)
+		len: 8
+		ext: false
+	}
+	mut rf_can1_e2e_secured_speed_ok := true
+	mut rf_can1_e2e_secured_speed_sat := u32(0) // values com.encode_raw saturated
+	if e2e_secured_speed_speed_set(mut rf_can1_e2e_secured_speed.data, st.rt_can1_e2e_secured_speed_speed_v) {
+		rf_can1_e2e_secured_speed_sat++
+	}
+	if st.rt_can1_e2e_secured_speed_speed_fresh == 0 || now - st.rt_can1_e2e_secured_speed_speed_fresh > u64(60000) {
+		rf_can1_e2e_secured_speed_ok = false
+	}
+	if rf_can1_e2e_secured_speed_ok && st.route_can1.tx_ready() && st.rt_tx_can1_e2e_secured_speed.should_send(now, rf_can1_e2e_secured_speed.data, 8) {
+		rf_can1_e2e_secured_speed_pre := rf_can1_e2e_secured_speed.data // pre-protect payload, for mark_sent
+		e2e_save_can1_e2e_secured_speed := st.e2e_tx_can1_e2e_secured_speed
+		st.e2e_tx_can1_e2e_secured_speed.protect_ex(&rf_can1_e2e_secured_speed.data[0], int(8), u16(0x2c), 2, 3, 4, 1, 5, 3)
+		secoc_save_can1_e2e_secured_speed := st.secoc_tx_can1_e2e_secured_speed
+		st.secoc_tx_can1_e2e_secured_speed.protect(&st.secoc_key_can1_e2e_secured_speed, &rf_can1_e2e_secured_speed.data[0], int(8), u16(0x2c), 4, 5, 3)
+		if st.route_can1.send(rf_can1_e2e_secured_speed) {
+			st.rt_tx_can1_e2e_secured_speed.mark_sent(now, rf_can1_e2e_secured_speed_pre, 8)
+			st.tx_sat.add(rf_can1_e2e_secured_speed_sat)
+		} else {
+			st.e2e_tx_can1_e2e_secured_speed = e2e_save_can1_e2e_secured_speed
+			st.secoc_tx_can1_e2e_secured_speed = secoc_save_can1_e2e_secured_speed
+		}
+	}
+	mut rf_can1_verified_speed := can.Frame{
+		id:  u32(0x224)
+		len: 8
+		ext: false
+	}
+	mut rf_can1_verified_speed_ok := true
+	mut rf_can1_verified_speed_sat := u32(0) // values com.encode_raw saturated
+	if verified_speed_speed_set(mut rf_can1_verified_speed.data, st.rt_can1_verified_speed_speed_v) {
+		rf_can1_verified_speed_sat++
+	}
+	if st.rt_can1_verified_speed_speed_fresh == 0 || now - st.rt_can1_verified_speed_speed_fresh > u64(60000) {
+		rf_can1_verified_speed_ok = false
+	}
+	if rf_can1_verified_speed_ok && st.route_can1.tx_ready() && st.rt_tx_can1_verified_speed.should_send(now, rf_can1_verified_speed.data, 8) {
+		if st.route_can1.send(rf_can1_verified_speed) {
+			st.rt_tx_can1_verified_speed.mark_sent(now, rf_can1_verified_speed.data, 8)
+			st.tx_sat.add(rf_can1_verified_speed_sat)
+		}
+	}
 }
 
 __global (
@@ -106,6 +319,38 @@ pub fn partition_can0(ch can.Channel, route_can1 can.Channel) {
 	}
 	mut st := &g_br_can0
 	st.route_can1 = route_can1
+	st.rt_tx_can1_cluster_speed = com.TxState{
+		mode: com.TxMode.cyclic
+		cycle_us: 100000
+		min_delay_us: 0
+	}
+	st.rt_tx_can1_cluster_rpm = com.TxState{
+		mode: com.TxMode.cyclic
+		cycle_us: 100000
+		min_delay_us: 0
+	}
+	st.rt_tx_can1_e2e_speed = com.TxState{
+		mode: com.TxMode.cyclic
+		cycle_us: 100000
+		min_delay_us: 0
+	}
+	st.rt_tx_can1_secured_rpm = com.TxState{
+		mode: com.TxMode.cyclic
+		cycle_us: 100000
+		min_delay_us: 0
+	}
+	st.secoc_key_can1_secured_rpm = secoc.new_key([u8(0x10), 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f]!)
+	st.rt_tx_can1_e2e_secured_speed = com.TxState{
+		mode: com.TxMode.cyclic
+		cycle_us: 100000
+		min_delay_us: 0
+	}
+	st.secoc_key_can1_e2e_secured_speed = secoc.new_key([u8(0x20), 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f]!)
+	st.rt_tx_can1_verified_speed = com.TxState{
+		mode: com.TxMode.cyclic
+		cycle_us: 100000
+		min_delay_us: 0
+	}
 	st.rxm_powertrain.com.timeout_us = 200000
 	st.rxm_powertrain.start(osal.now_us())
 	mut sched := &g_sched_br_can0
@@ -187,14 +432,85 @@ pub fn partition_can1(ch can.Channel) {
 	}
 }
 
-pub fn run(can0 can.Channel, can1 can.Channel) {
+struct Bridge_can2_state {
+mut:
+	chan can.Channel
+	tx_sat com.TxSaturations // sent values com.encode_raw saturated (docs/communication.md)
+	rt_can2_remote_speed_speed_v f64 // routed physical value
+	rt_can2_remote_speed_speed_fresh u64 // rx timestamp (0 = never received)
+	rt_can2_remote_speed_speed_n u32 // the publication last taken from the source bridge
+	rt_tx_can2_remote_speed com.TxState
+}
+
+fn io_can2_10ms(ctx voidptr) {
+	mut st := unsafe { &Bridge_can2_state(ctx) }
+	now := osal.now_us()
+	mut xr_in_rt_can2_remote_speed_speed := Crossing{}
+	C.iocb_get(xr_can2_remote_speed_speed_ch, &xr_in_rt_can2_remote_speed_speed)
+	if xr_in_rt_can2_remote_speed_speed.n != st.rt_can2_remote_speed_speed_n { // a NEW publication only: the last value read again must not hold off the staleness deadline
+		st.rt_can2_remote_speed_speed_n = xr_in_rt_can2_remote_speed_speed.n
+		st.rt_can2_remote_speed_speed_v = xr_in_rt_can2_remote_speed_speed.v
+		st.rt_can2_remote_speed_speed_fresh = now
+	}
+	mut rf_can2_remote_speed := can.Frame{
+		id:  u32(0x225)
+		len: 8
+		ext: false
+	}
+	mut rf_can2_remote_speed_ok := true
+	mut rf_can2_remote_speed_sat := u32(0) // values com.encode_raw saturated
+	if remote_speed_speed_set(mut rf_can2_remote_speed.data, st.rt_can2_remote_speed_speed_v) {
+		rf_can2_remote_speed_sat++
+	}
+	if st.rt_can2_remote_speed_speed_fresh == 0 || now - st.rt_can2_remote_speed_speed_fresh > u64(60000) {
+		rf_can2_remote_speed_ok = false
+	}
+	if rf_can2_remote_speed_ok && st.chan.tx_ready() && st.rt_tx_can2_remote_speed.should_send(now, rf_can2_remote_speed.data, 8) {
+		if st.chan.send(rf_can2_remote_speed) {
+			st.rt_tx_can2_remote_speed.mark_sent(now, rf_can2_remote_speed.data, 8)
+			st.tx_sat.add(rf_can2_remote_speed_sat)
+		}
+	}
+}
+
+__global (
+	g_br_can2 Bridge_can2_state
+	g_sched_br_can2 loom.Scheduler
+	g_rx_br_can2 can.Frame
+)
+pub fn partition_can2(ch can.Channel) {
+	osal.pin_to_core(1)
+	g_br_can2 = Bridge_can2_state{
+		chan: ch
+	}
+	mut st := &g_br_can2
+	st.rt_tx_can2_remote_speed = com.TxState{
+		mode: com.TxMode.cyclic
+		cycle_us: 50000
+		min_delay_us: 0
+	}
+	mut sched := &g_sched_br_can2
+	sched.every(10_000, io_can2_10ms, st)
+	for {
+		loom_t0 := osal.now_us()
+		sched.run(loom_t0)
+		loom_t1 := osal.now_us()
+		sched.account(loom_t1 - loom_t0, loom_t1) // per-core load
+		osal.sleep_us(1000)
+	}
+}
+
+pub fn run(can0 can.Channel, can1 can.Channel, can2 can.Channel) {
 	C.iocb_cfg(vehicle_speed_ch, u16(sizeof(sig.VehicleSpeed)))
 	C.iocb_cfg(warn_lamp_ch, u16(sizeof(sig.WarnLamp)))
+	C.iocb_cfg(xr_can2_remote_speed_speed_ch, u16(sizeof(Crossing)))
 	t_can0 := spawn partition_can0(can0, can1)
 	t_can1 := spawn partition_can1(can1)
+	t_can2 := spawn partition_can2(can2)
 	t_mon := spawn partition_mon(1, unsafe { nil })
 	t_can0.wait()
 	t_can1.wait()
+	t_can2.wait()
 	t_mon.wait()
 }
 

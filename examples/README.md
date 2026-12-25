@@ -18,14 +18,13 @@ An example can be driven and asserted on the bus by
 it knows the same DBC, so it encodes/sends stimulus signals and checks responses:
 
 ```sh
-make vcan                                   # bring up vcan0 + vcan1
+make vcan                                   # bring up vcan0..vcan7
 cd examples/overspeed
 make test BLOBLY_NET=/path/to/blobly_net     # build + run the app + drive/assert
 ```
 
-(Multi-bus examples like `gateway` use both `vcan0` and `vcan1`; `make vcan`
-brings up both. Such an example opens each bus by its `[bus.*] interface` and
-`main.v` calls `gen.run(c0, c1)` — one channel per bus.)
+(A multi-bus example uses one vcan per bus: `gateway` uses `vcan0`, `vcan1` and
+`vcan2`. Its `main.v` opens a channel per bus and calls `gen.run(c0, c1, c2)`.)
 
 `make test` runs the built app on `vcan0` (the app *is* the ECU — the blobly_net
 project has no simulation) and runs every `test/*.lua` against it; it exits
@@ -57,7 +56,8 @@ The only thing an example needs from the main repo is the path back to it
 | [`io_gpio`](io_gpio/) | one FB, **FB ↔ IO** only, no bus (`[[io.gpio]]` button in → ButtonLamp → LED out; host pins are `io/<name>` files, poked with `tools/ioset`) |
 | [`overspeed`](overspeed/) | 4 FBs on 2 cores, **every** signal path (FB↔COM, same-core local cell, cross-core IOC) **+ diagnostics** (ISO-TP + UDS: per-PDU TX modes, RX deadline, DIDs incl. a live signal) |
 | [`uds_auth`](uds_auth/) | the minimal node whose diagnostic server unlocks with **0x29 Authentication** (ACR, Ed25519, `access = "authentication"`) instead of 0x27; its vcan suite uses blobly_net's `diag:authenticate` |
-| [`gateway`](gateway/) | **two CAN channels**: VehicleSpeed in on `can0` → SpeedMonitor → WarnLamp out on `can1`; plus a **raw-PDU `[[route]]`** forwarding `WheelSpeeds` `can0`→`can1` untouched |
+| [`gateway`](gateway/) | **three CAN channels** and every kind of `[[route]]`: frames forwarded raw (11-bit and 29-bit ids), signals decoded and re-encoded into another frame, E2E and SecOC on either side, and a bus on another core; plus an FB from `can0` to `can1` |
+| [`system_fw`](system_fw/) | a **system** of three nodes on two buses, from one `system.toml`: the generated gateway carries one signal and one frame across and keeps the rest out; the gateway node runs on vcan |
 | [`scale`](scale/) | **load benchmark** through the real stack: 4 cores, 8 CAN buses, **200 FBs** — config + FB handlers are themselves generated (`tools/scale_gen`). `make all`, then `make bench-scale` for per-core CPU + RAM. |
 
 ### On hardware (bare-metal targets)

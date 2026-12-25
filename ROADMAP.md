@@ -18,9 +18,9 @@ feature lands there**. Net fewer examples, and one integration test that actuall
 The three nodes (all on the bench, one `system.toml`):
 - **domain** (H755, dual-core) — AMP: a CM4 co-processor streaming into a cross-core `[[bulk]]`
   pool the CM7 control loop consumes; cross-core signals (xioc); `[shell]` (bulkperf/ps/bmc);
-  two-core trace; nm; nvm/persist. *Absorbs* h755_threadx, h755_m4_app, gw_xcore, trace_multicore.
+  two-core trace; nm; nvm/persist. *Absorbs* h755_threadx, h755_m4_app.
 - **sysnode** (H735, gateway) — 2-bus routing (done) + protected routes (E2E/SecOC), ext-id,
-  CAN-FD payloads, and the eth/SOME-IP stack on its Ethernet. *Absorbs* gw_*, h735_net/someip/doip.
+  CAN-FD payloads, and the eth/SOME-IP stack on its Ethernet. *Absorbs* h735_net/someip/doip.
 - **zone_a** (H723, edge) — a producer node + IO (GPIO/ADC/PWM). *Absorbs* io_*, h723_*.
 
 Rungs — each folds a feature-set AND retires the matching examples, one reviewable PR:
@@ -31,11 +31,11 @@ Rungs — each folds a feature-set AND retires the matching examples, one review
    matching state-struct name mismatch. Retiring h755_threadx/h755_m4_app waits for rung 2.
 2. 🧭 **domain two-core trace + xioc signals** — the owner-FB cross-core read shipped (#238), and
    signals cross the domain's cores both ways (`DynCmd`/`HostLedLevel`/`PtState` down, `DynEcho`/`DynLed`/`DynPt` up;
-   on the H755 2026-11-05, see *Owner → satellite signals*) → retire trace_multicore, gw_xcore, then
-   h755_threadx + h755_m4_app
+   on the H755 2026-11-05, see *Owner → satellite signals*) → retire h755_threadx + h755_m4_app
 3. 🧭 **domain nm + nvm/persist** (nm + persist already landed in rung 1)
 4. 🧭 **zone_a IO** (GPIO/ADC/PWM) → retire io_*
-5. 🧭 **sysnode protected routes + ext-id + FD payloads** → retire gw_*
+5. 🧭 **sysnode protected routes + ext-id + FD payloads** (the `gw_*` examples went into `gateway`
+   without it, below)
 6. 🧭 **sysnode eth + SOME/IP + DoIP** — incl. a DoIP diagnostic over Ethernet that reads/writes
    the persisted NvM data (e.g. `DriveMode`), tying the networking node to persistence → retire
    h735_net/someip/doip. *Landed 2026-10-02:* DoIP on sysnode (`[doip]`, #338; declared in
@@ -60,9 +60,9 @@ rather than in sysnode (rung 5):
    in `s32k358_threadx`) and `h755_canfd` (a hand-written two-bus echo). No image runs the H755's
    second CAN controller, or CAN-FD on the H755, any more, and the superloop is built for the H735
    alone.
-2. 🧭 PC examples merged: `gw_*` into `gateway`; `gw_xcore` and `system_gw` into `system_fw`;
-   `io_adc` and `io_pwm` into `io_gpio` (as `io`); `events` and `blocks` into `service`;
-   `trace_multicore` and `trace_comm` into `trace_demo`, their configs kept as loom2v testdata.
+2. 🔨 PC examples merged. ✅ `gw_*` into `gateway`, which now has every kind of route, the
+   cross-core one too, and `system_gw` into `system_fw`. 🧭 `io_adc` and `io_pwm` into `io_gpio`
+   (as `io`); `events` and `blocks` into `service`; `trace_multicore` and `trace_comm` into `trace_demo`, their configs kept as loom2v testdata.
 3. 🧭 `system_io`, `h755_threadx` and `h755_m4_app` folded into `system_full`.
 4. 🧭 `h755_io_analog` last: its ADC input and register checks move into domain, and it goes once
    they have passed on the board.
@@ -86,7 +86,7 @@ rather than in sysnode (rung 5):
   different cores lowers to an IOC crossing: cfg2v allocates the channel, the source
   bridge publishes the decoded f64, the destination bridge composes + transmits on
   its own channel. Frame routes cross-core are a CONTRACT error (REQ-TOPO-010 —
-  a raw PDU is bulk's job). vcan-verified (`examples/gw_xcore`); silicon in the
+  a raw PDU is bulk's job). vcan-verified (`examples/gateway`, `RemoteSpeed`); silicon in the
   bench queue
 - 🧭 **Target multi-bus comm owner** — per-bus channel + Rx-ISR multiplexed into
   one core's comm thread: built, and the comm thread forwards routes whose two layouts are
@@ -408,8 +408,8 @@ gate unit tests, `make lint`, `make check`, `make trace-check` (with the drift c
 and the example e2e tests on every PR and on pushes to `main` (the workflow's push
 trigger is main-only; feature branches are gated via their PR).
 
-**Host-only queue: CLEARED (2026-07-24).** Cross-core signal routes ✅ (`gw_xcore`
-on two vcans), wide remote signals ✅ (`#211`), bulk P1 ✅ (`#213`) + measured
+**Host-only queue: CLEARED (2026-07-24).** Cross-core signal routes ✅ (now
+`examples/gateway`'s), wide remote signals ✅ (`#211`), bulk P1 ✅ (`#213`) + measured
 (`#216`), the full blind-merge codex backlog worked through (`#203` → 10 PRs
 merged), CI hardened twice over (`#209`/`#215`). Remaining host items wait on
 **user calls**: `#191` (trace raw-mode restore — also unblocks the
