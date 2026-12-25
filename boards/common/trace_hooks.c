@@ -1,7 +1,7 @@
 /* P3c-1 phase 2 — real preemptive thread/ISR trace from ThreadX.
  *
- * Built with TX_ENABLE_EXECUTION_CHANGE_NOTIFY, so the M7 port's context-switch and
- * ISR-entry asm call these four hooks. We turn each real context switch into a blobly
+ * Built with TRACE_SWITCHES (the image's Makefile), so tx_switch.c calls trace_thread_enter/exit
+ * at every context switch, and SysTick and the CAN interrupt the two ISR hooks. We turn each real context switch into a blobly
  * 8-byte trace record (the same wire format comm/trace emits) in a static ring, and
  * dump the ring over semihosting for the host to decode — no polled loop, no synthesis:
  * these are the true scheduler boundaries.
@@ -177,8 +177,6 @@ static uint64_t g_isr_start;
 static uint32_t g_isr_start_us;
 static unsigned g_isr_vec; /* active exception number of the ISR in progress */
 
-void _tx_execution_initialize(void) {}
-
 /* active exception (ISR) number from IPSR: SysTick = 15, IRQn = 16 + n. */
 static unsigned active_vector(void)
 {
@@ -189,7 +187,7 @@ static unsigned active_vector(void)
 
 /* thread_exit runs while current_ptr is still the OUTGOING thread — close its slice
  * NOW (at the real stop time), not at the next enter, which idle time could delay. */
-void _tx_execution_thread_exit(void)
+void trace_thread_exit(void)
 {
     /* the switch path runs with interrupts enabled: read the slice's ISR time with the clock, in
      * one critical section, so an ISR ending in between is in both or in neither */
@@ -212,7 +210,7 @@ void _tx_execution_thread_exit(void)
 }
 
 /* thread_enter runs after the switch — the incoming thread's slice starts now. */
-void _tx_execution_thread_enter(void)
+void trace_thread_enter(void)
 {
     unsigned prim;
     __asm__ volatile("mrs %0, primask; cpsid i" : "=r"(prim) : : "memory");

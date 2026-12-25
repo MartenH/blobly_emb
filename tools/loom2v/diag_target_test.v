@@ -79,7 +79,7 @@ fn test_the_comm_thread_serves_the_connection_in_order() {
 	code, out, glue := generate('ok', diag_conn)
 	assert code == 0, out
 	assert glue.contains('g_diag diag.Connection')
-	assert glue.contains('g_comm_stack [8192]u8'), 'the dispatch needs the larger comm stack'
+	assert glue.contains(stack_global('comm', 8192)), 'the dispatch needs the larger comm stack'
 	// init before the loop; housekeep, then the drain's arm; the answer drains ahead of the
 	// trace and shell streams; abandoned in NM sleep; a 1-tick wake while it is in flight
 	steps := [
@@ -1301,7 +1301,7 @@ fn test_an_authenticating_target_node_is_wired_through_its_keys() {
 	for want in ['import comm.udsauth', 'g_auth_keys udsauth.Keys',
 		'g_auth_keys.set(1, &udsauth.reference_key[0])', 'g_diag.server.auth = g_auth_keys.ops()',
 		'seed: diag_sa_seed_v', 'C.diag_sa_init()', 'g_diag.server.security_levels = u8(0x01)',
-		'g_diag.server.restore_persisted_security()', 'g_comm_stack [16384]u8'] {
+		'g_diag.server.restore_persisted_security()', stack_global('comm', 16384)] {
 		assert glue.contains(want), 'missing: ${want}'
 	}
 	assert !glue.contains('diag_sa_key_ok') && !glue.contains('key_ok:'), 'a 0x27 key seam on an authenticating node'
@@ -1313,7 +1313,7 @@ fn test_an_authenticating_target_node_is_wired_through_its_keys() {
 	// a seed-key node is unchanged: no udsauth, the 8 KB stack
 	c3, o3, g3 := generate('auth_none', diag_conn + auth_gate)
 	assert c3 == 0, o3
-	assert !g3.contains('udsauth') && g3.contains('g_comm_stack [8192]u8')
+	assert !g3.contains('udsauth') && g3.contains(stack_global('comm', 8192))
 }
 
 // the host bridge: the keys in its state, the reference generator the challenge source

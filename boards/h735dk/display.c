@@ -11,13 +11,14 @@
 #include "tx_api.h"
 #include "board.h"
 #include "display.h"
+#include "mpu.h" /* MPU_GUARD_ROOM */
 #include "hyperram.h"
 #include "lcd.h"
 #include "touch.h"
 #include "lvgl.h"
 #include "cpuprof.h"
 
-#define DISPLAY_STACK 16384u
+#define DISPLAY_STACK (16384u + MPU_GUARD_ROOM)
 #define FB_BYTES (LCD_W * LCD_H * 2u)
 
 volatile int display_state;

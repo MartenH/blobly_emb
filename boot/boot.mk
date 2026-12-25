@@ -17,7 +17,6 @@
 # core's image).
 #
 # What a board may add in its board.mk (each empty elsewhere):
-#   BOARD_BOOT_DEFS         defines of the boot image alone
 #   BOARD_BEHIND_BOOT_DEFS  defines of the application behind it
 #   BOARD_DIAG              its own diagnostic seam (the 0x29 challenge source), where it is not
 #                           boards/common/diag_board.c
@@ -78,8 +77,10 @@ BOOT_LIBS    =
 BOOT_LINKLIBS =
 endif
 
+# BOARD_BOOT_IMAGE: what a source shared with the application does otherwise in the boot manager (no
+# MPU: boards/common/mpu.h; the S32K358 flash driver also writes the application slot)
 BOOT_CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
-               $(filter-out $(BOARD_BEHIND_BOOT_DEFS),$(BOARD_DEFS)) $(BOARD_BOOT_DEFS) $(CAN_DEFS) \
+               $(filter-out $(BOARD_BEHIND_BOOT_DEFS),$(BOARD_DEFS)) -DBOARD_BOOT_IMAGE $(CAN_DEFS) \
                -DBOARD_ENTRY=blob_entry $(BOOT_RT_DEFS) \
                -Igen $(BOARD_INCS) -I$(REPO)/driver/can $(CMSIS)
 # the boot may not outgrow its region: the link fails instead of the flash overwriting APP_BASE

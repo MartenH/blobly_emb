@@ -1,9 +1,10 @@
 # Memory protection design
 
-Memory protection is **accounted for from day one** in the structure, even though
-the host/sim build can't enforce it. The goal: when we add the ThreadX + MPU
-target backend, turning protection *on* is a mechanical mapping from config, not
-a redesign.
+Every target image runs with the processor's memory protection unit (MPU) on, under one map
+for the whole core ([the map](#the-map)). Partitions are not separated from each other yet; that is
+built in steps ([below](#roadmap-to-enforcement)), on a structure that has kept them apart from day
+one. An app on the PC runs as an ordinary process, without any of this; the board's image on the PC
+([simulated-board.md](simulated-board.md)) runs with it.
 
 ## The unit: a partition
 
@@ -44,6 +45,8 @@ Two deliberate choices, enforced now on host, make the retrofit trivial:
 
 ## Target MPU region map (per core)
 
+What the last steps below lead to; [the map](#the-map) is what runs today.
+
 | Region | Perms | Who |
 |--------|-------|-----|
 | Partition private data | RW (priv or unpriv) | owning partition only |
@@ -55,14 +58,54 @@ Two deliberate choices, enforced now on host, make the retrofit trivial:
 `trusted = false` partitions (e.g. `app`) run unprivileged with no peripheral
 region — application code physically cannot touch the bus.
 
+## The map
+
+`boards/common/mpu.c` programs the MPU from the board's `mpu_map.h` at the start of every image, with
+a kernel or without, on both cores of a two-core board. All code is still privileged, so one map holds
+for the whole core:
+
+| Memory | Read | Write | Execute |
+|---|---|---|---|
+| code and constants, in flash | yes | no | yes |
+| the first 64 KB, where a pointer never set leads | no | no | no |
+| every RAM | yes | yes | no |
+| the NvM journal's two flash sectors (STM32H7) | yes | yes | no |
+| anything else below 0x20000000: the other flash, the chip's own constants | yes | no | no |
+| peripherals | yes | yes | no |
+| the lowest 128 bytes of the running thread's stack, and of the main stack | yes | no | no |
+
+An access the map does not allow is a processor fault: it is recorded and the ECU restarts
+([lifecycle.md](lifecycle.md#a-crash)). There is no switch to turn the map off.
+
+- **Peripherals have no row in `mpu_map.h`.** What no region covers keeps the processor's own rules,
+  and each region keeps the memory type the processor gives that address by itself, so the map
+  changes what an access may do and never how it is done.
+- **The STM32H7 programs its flash by storing to it**, so the journal's sectors are writable. The
+  S32K358 goes through its flash controller, so its data flash is not. Its 256 bytes of code that run
+  from RAM while the flash is busy (`.ramfunc`) are the one piece of RAM that is executed and not
+  written.
+- **The guard under a stack** moves with every thread switch (`boards/common/tx_switch.c`, called by
+  the kernel). It lies inside the stack's own memory, so each thread's stack is 256 bytes larger than
+  what the thread needs: 128 for the guard and up to 128 to align it. A single function whose frame is
+  larger than the guard can still step over it without touching it.
+- **Not in a bootloader.** It writes the application's flash, and it starts the application with the
+  MPU off, as a reset leaves it.
+- **A board states how many regions its cores have** (`MCU_MPU_REGIONS` in `board.mk`: 16 on every
+  Cortex-M7 here, 8 on the H755's Cortex-M4). The build stops when the map does not fit, and an image
+  on a processor with fewer regions than stated stops at its start.
+
+What it costs: one register write a thread switch, about 500 bytes of flash an image and 256 bytes of
+RAM a thread.
+
 ## Roadmap to enforcement
 
 One step, one pull request, in this order:
 
 1. **Record and reset** (built, not yet run on a board): every processor fault writes a crash record
    and resets, and the next start reports it ([lifecycle.md](lifecycle.md#a-crash)). No MPU yet.
-2. **The MPU on, everything still privileged**: no write to code or constants, no execution from
-   RAM, a guard under each stack, nothing at address 0.
+2. **The MPU on, everything still privileged** (built, not yet run on a board): no write to code or
+   constants, no execution from RAM, a guard under each stack, nothing at address 0
+   ([the map](#the-map)).
 3. **The generator splits application memory from platform memory**, one area per application
    thread, and calls each handler through one gate.
 4. **Handlers run unprivileged** behind that gate: a handler reaches its own thread's area and

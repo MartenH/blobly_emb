@@ -1,5 +1,6 @@
 /* Minimal Cortex-M startup (M7 and M4F) — vector table + reset.
  * No ST startup file, no CMSIS: init memory and jump to the V main loop. */
+#include "mpu.h"
 #include <stdint.h>
 
 extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
@@ -34,6 +35,9 @@ void Reset_Handler(void) {
 		*dst++ = 0;
 	}
 
+#ifndef BOARD_BOOT_IMAGE
+	mpu_start(); /* memory protection from here on; a bootloader runs without (mpu.h) */
+#endif
 	BOARD_ENTRY();
 	for (;;) {
 	}

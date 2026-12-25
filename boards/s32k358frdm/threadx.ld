@@ -87,9 +87,12 @@ SECTIONS
 	{
 		__data_start__ = .;
 
-		/* code that must run from RAM (board.c's flash wait-state write): copied with .data */
+		/* code that must run from RAM (board.c's flash wait-state write): copied with .data. Nothing
+		 * else in RAM may be executed, and these 256 bytes may not be written (mpu_map.h) */
+		__ramfunc_start__ = .;
 		*(.ramfunc .ramfunc.*)
-		. = ALIGN(4);
+		. = ALIGN(256);
+		__ramfunc_end__ = .;
 
 		*(vtable)
 		*(.data*)
@@ -150,11 +153,11 @@ SECTIONS
 
   /* 8-byte aligned so the initial MSP (= __stack_end__, loaded by _start) meets the
      AAPCS 8-byte stack alignment the hard-float ABI requires. */
-  .stack ALIGN(8) (NOLOAD) :
+  .stack ALIGN(128) (NOLOAD) :
   {
-    __stack_start__ = ALIGN(8);
+    __stack_start__ = .; /* 128 bytes nothing may write: the guard, MPU_GUARD (mpu.h) */
     *(.stack)
-    . = ALIGN(. + __STACKSIZE__, 8);
+    . = ALIGN(. + 128 + __STACKSIZE__, 8);
     __stack_end__ = ALIGN(8);
   } > RAM
 
@@ -166,6 +169,8 @@ _estack = __stack_end__;
 
 ASSERT(SIZEOF(.ivt) == 0 || ADDR(.ivt) == 0x00400000, "threadx.ld: the IVT must sit at 0x00400000, where SBAF looks")
 ASSERT(SIZEOF(.ivt) == (DEFINED(__flash_base__) ? 0 : 256), "threadx.ld: the IVT is 256 bytes, and absent from an image linked into a boot manager's slot")
+ASSERT(__ramfunc_start__ % 256 == 0 && __ramfunc_end__ - __ramfunc_start__ == 256,
+       "threadx.ld: the code that runs from RAM is one MPU region of 256 bytes (mpu_map.h)")
 ASSERT(__vector_table % 1024 == 0, "threadx.ld: VTOR needs the vector table 1 KB aligned")
 ASSERT(__data_load_start__ + SIZEOF(.data) <= ORIGIN(FLASH) + LENGTH(FLASH), "threadx.ld: .data's initial values run past the flash region (a [boot] node's application slot)")
 ASSERT(__ecc_partial_start % 8 == 0 && __ecc_partial_end % 8 == 0, "threadx.ld: the ECC init stores 8 bytes at a time")

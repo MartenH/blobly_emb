@@ -10,6 +10,15 @@ import tools.ecumodel
 // arm-none-eabi-gcc -Os -fstack-usage gives the generated code, rounded up; a frame is bounded, not
 // predicted.
 
+// what every thread's stack is given beside its own need: the guard under it, which nothing may write, and
+// what aligning the guard can lose (boards/common/mpu.h MPU_GUARD_ROOM)
+const stack_guard_room = 256
+
+// stack_global: a thread's stack of `need` bytes as a line of the glue's __global block
+fn stack_global(name string, need int) string {
+	return '\tg_${name}_stack [${need + stack_guard_room}]u8'
+}
+
 // what a stack of the usual size already has room for
 const fb_stack_ports = 512
 const fb_stack_bytes_least = 4096

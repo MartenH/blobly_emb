@@ -43,4 +43,5 @@ SECTIONS
     /* remaining DTCM is heap/stack headroom */
     . = ALIGN(8);
     PROVIDE(end = .);   /* newlib _sbrk uses `end` if malloc is ever pulled in */
+    __stack_start__ = .; /* the stack's low end, where mpu.c puts its guard */
 }

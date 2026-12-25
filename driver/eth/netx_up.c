@@ -5,6 +5,7 @@
 #include "nx_api.h"
 #include "ip4.h"
 #include "netx_up.h"
+#include "mpu.h" /* MPU_GUARD_ROOM */
 
 /* the pool is sized by what the image carries (gen/loom_build.mk's LOOM_NET_DEFS): SOME/IP 8,
  * DoIP 12, both 16 — every socket queue, the TCP window and the driver's RX refill draw on it */
@@ -14,7 +15,7 @@
 #define POOL_PAYLOAD 1568u
 #define POOL_COUNT   BLOB_NET_POOL_COUNT
 static UCHAR pool_mem[POOL_COUNT * (POOL_PAYLOAD + sizeof(NX_PACKET))] __attribute__((aligned(4)));
-static UCHAR ip_thread_stack[2048] __attribute__((aligned(8)));
+static UCHAR ip_thread_stack[2048 + MPU_GUARD_ROOM] __attribute__((aligned(8)));
 static UCHAR arp_cache[1024] __attribute__((aligned(4)));
 
 /* the node's subnet (gen/loom_build.mk's LOOM_NET_ADDR_DEFS, from its endpoint's netmask and

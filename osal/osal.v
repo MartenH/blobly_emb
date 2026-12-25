@@ -2,7 +2,7 @@ module osal
 
 // OS Abstraction Layer. The comms stack, Loom and apps depend only on this —
 // never on the kernel directly. Host/sim backend: POSIX + native shim. Target:
-// ThreadX, one kernel per core (AMP); no MPU backs the partitions.
+// ThreadX, one kernel per core (AMP); the MPU does not separate partitions yet.
 
 #flag -I @VMODROOT/osal
 #flag @VMODROOT/osal/osal_native.c

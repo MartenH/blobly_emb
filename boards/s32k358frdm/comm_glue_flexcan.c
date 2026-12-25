@@ -50,13 +50,13 @@ static FLEXCAN_Type *comm_inst(int idx, IRQn_Type *irq)
 
 static inline void comm_rx_isr(FLEXCAN_Type *c)
 {
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
     _tx_execution_isr_enter();
 #endif
     g_comm_can_irqs++;
     c->ERFIER = 0u;                 /* the frame stays in the FIFO for the comm thread */
     comm_wake();                    /* reschedule deferred to PendSV on exit */
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
     _tx_execution_isr_exit();
 #endif
 }

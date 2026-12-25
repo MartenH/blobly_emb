@@ -89,7 +89,7 @@ fn trace_fb_hook_sat_main(_ voidptr, idx int, start_us u64, dt_us u64) {
 
 __global (
 	g_sat_main_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned
-	g_sat_main_stack [4096]u8
+	g_sat_main_stack [4352]u8
 	g_sched_sat_main loom.Scheduler // bss, never an entry-frame local
 	g_st_sat_main Partition_sat_state // bss; its field defaults are set at thread entry
 	g_life_part ecu.Participant // this core's part in the lifecycle (set by boot())

@@ -225,7 +225,9 @@ the running↔preempted transition: a preempted thread stays `TX_READY` (the run
 just the `TX_READY` one `_tx_thread_current_ptr` points at), so preemption changes no state
 field. The real swap point is the context-switch handler (`_tx_thread_schedule` / the port's
 PendSV `__tx_ts_handler`). Build the kernel with **`TX_ENABLE_EXECUTION_CHANGE_NOTIFY`** and
-the port assembly calls four functions at exactly the points we need — **we supply them**:
+the port assembly calls four functions at exactly the points we need — **we supply them**
+(`boards/common/tx_switch.c` for the threads, which also moves the guard under the running thread's
+stack, so every image is built with them; an image that traces is built with `TRACE_SWITCHES` too):
 
 | we implement | kernel calls it from | we do |
 |---|---|---|
@@ -288,7 +290,8 @@ corrupt record order). Read-out only **reads** a stopped ring: on the host,
 where the partitions share one address space, the bus core copies the stopped ring
 (`load_remote_buffer`); on the H755 it posts a request in the SRAM4 dtrace handoff
 (`boards/h755zi/xcore.h`), the satellite core snapshots its own ring there, and the bus core
-imports that snapshot (`TraceModule.load_remote`). No MPU is configured on any target.
+imports that snapshot (`TraceModule.load_remote`). The MPU does not separate
+partitions yet ([memory-protection.md](memory-protection.md)).
 Records carry the global `handler_id`, so cores never need a shared index.
 
 **Capture modes** — the per-core buffer depth is **configured** (`[trace] buffer_records`),

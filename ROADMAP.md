@@ -318,10 +318,9 @@ the FB never calls a service API.
 - ✅ **Gateway/board hardening** (codex #224 re-review) — mostly landed: NM-gate on the
   gateway forwards (`#226`), effective destination-cadence validation + `boards/h723`
   bonded-pad map (`#229`), and the HSE-fallback path now HANGS rather than reprogramming
-  SysTick (`#229`, see *Fault handling & shutdown*). Deliberately NOT done: the
-  `-DTX_ENABLE_EXECUTION_CHANGE_NOTIFY` define on the system_full nodes — they don't
-  enable `[trace]`, so the port never calls the hooks and gc-sections strips them;
-  adding it would only waste cycles firing into an undumped ring.
+  SysTick (`#229`, see *Fault handling & shutdown*). Deliberately NOT done: recording
+  thread switches (`-DTRACE_SWITCHES`) on the system_full nodes that don't enable `[trace]`;
+  it would only waste cycles firing into an undumped ring.
 
 ## Fault handling & shutdown
 

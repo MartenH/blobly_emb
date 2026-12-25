@@ -1,0 +1,58 @@
+# Memory protection (MPU): what the processor's memory protection unit stops, in every image an
+# application runs in (docs/memory-protection.md "The map"). What is stopped ends in a crash record
+# and a restart: REQ-ECU-031..033. Separating one application thread from another is a later step.
+# Map: boards/<board>/mpu_map.h; code: boards/common/mpu.c, tx_switch.c.
+
+[[req]]
+id = "REQ-MPU-001"
+title = "Code and constants are not written"
+text = "A write by an application image to its code or its constants, or to flash outside its NvM journal, shall be stopped before it changes them. A bootloader, which writes the application, is excepted."
+status = "draft"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-002"
+title = "Data is not executed"
+text = "The processor shall not execute an instruction from RAM, save a block of code the image itself runs there, which nothing shall then be able to write, nor from the NvM journal or a peripheral."
+status = "draft"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-003"
+title = "A pointer nobody set is stopped"
+text = "A read, a write or a jump of an application image to one of the first 64 KB of addresses shall be stopped. An image whose own code lies there is excepted."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-004"
+title = "A stack that runs over is stopped"
+text = "A write to the lowest 128 bytes kept under the stack of the running thread, or under the stack interrupts and the start run on, shall be stopped."
+status = "draft"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-005"
+title = "Every image runs under its board's map"
+text = "Every board shall state how many regions the MPU of each of its cores has and give the map its images run under. Every application image, on every core, with a kernel or without, shall start it before its application's code runs. A map with more regions than the core has shall fail the build."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-006"
+title = "The guard takes none of a stack's room"
+text = "The bytes kept under a thread's stack shall be added to the stack the thread needs, for every thread: a generated one, one written in C, and the kernel's own."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-004"

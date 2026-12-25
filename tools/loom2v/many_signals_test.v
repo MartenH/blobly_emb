@@ -57,7 +57,7 @@ fn test_a_thousand_signals_have_a_cell_each() {
 }
 
 fn stack_of(glue string, thr string) int {
-	return glue.all_after('g_${thr}_stack [').all_before(']').int()
+	return glue.all_after('g_${thr}_stack [').all_before(']').int() - stack_guard_room
 }
 
 fn u32_sig(name string, bus string) SigInfo {

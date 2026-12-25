@@ -25,6 +25,7 @@ LIMITER, MONITOR = 1, 2  # handlers
 NOWHERE = 0x90000000  # no memory there
 HARD_FAULT = 3
 PRECISERR, IBUSERR, UNDEFINSTR = 1 << 9, 1 << 8, 1 << 16  # CFSR
+IACCVIOL, DACCVIOL, MSTKERR = 1 << 0, 1 << 1, 1 << 4  # CFSR, by the memory map
 
 
 def check(cond, what):
@@ -119,6 +120,39 @@ with Node(os.path.join(HERE, "build/sim")) as node:
     c = crash_did()
     check((c.thread, c.handler) == (COMM, 0xFFFF), f"names the thread, which runs no handler ({c})")
     check(c.cfsr & UNDEFINSTR, "by the instruction a panic ends in")
+
+    print("a handler writes over the program")
+    code = node.symbol("app__SafetyMonitor__on_50ms") & ~0xFF
+    crash(("app__SteerLimiter__on_50ms", {0: code, 1: code, 2: code}))
+    c = crash_did()
+    check((c.thread, c.handler) == (FRONT, LIMITER) and c.cfsr & DACCVIOL, f"names the thread and the handler ({c})")
+    check(c.address >> 12 == code >> 12, "the address it tried to write")
+
+    print("a handler follows a pointer nobody set")
+    crash(("app__SteerLimiter__on_50ms", {0: 0, 1: 0, 2: 0}))
+    c = crash_did()
+    check((c.thread, c.handler) == (FRONT, LIMITER) and c.cfsr & DACCVIOL, f"names the thread and the handler ({c})")
+    check(c.address < 0x100, "an address near 0")
+
+    print("a handler jumps into data")
+    data = node.symbol("gen__g_front_stack") & ~1
+    crash(("app__SteerLimiter__on_50ms", {15: data}))
+    c = crash_did()
+    check((c.thread, c.handler, c.pc) == (FRONT, LIMITER, data), f"names the thread, the handler and the address ({c})")
+    check(c.cfsr & IACCVIOL, "refused as an instruction fetch")
+
+    print("a stack runs over: a handler's, the comm thread's, the interrupts'")
+    for at, stack, where in (("app__SteerLimiter__on_50ms", "gen__g_front_stack", (FRONT, LIMITER, 0)),
+                             ("diag__next_frame", "gen__g_comm_stack", (COMM, 0xFFFF, 0)),
+                             ("UARTRX0_IRQHandler", "__stack_start__", None)):
+        guard = (node.symbol(stack) + 127) & ~127
+        crash((at, {13: guard + 128}))
+        c = crash_did()
+        if where:
+            check((c.thread, c.handler, c.vector) == where, f"names the thread and the handler ({c})")
+        else:
+            check(c.thread == 0 and c.vector >= 16, f"names the interrupt ({c})")
+        check(c.cfsr & MSTKERR and c.pc == 0, "a stack with no room left, which is why no instruction is named")
 
     print("the CAN interrupt")
     crash(("UARTRX0_IRQHandler", {15: NOWHERE}))
