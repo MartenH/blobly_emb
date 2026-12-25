@@ -66,11 +66,10 @@ carries the tests of REQ-ECU-001..005 and runs in no image.
 
 **What is wired today.** Every image that can sleep runs the ECU manager: a ThreadX target that owns
 a generated satellite (a partition with an `image`) or runs NM (`life_on`,
-[`tools/loom2v/gen_life.v`](../tools/loom2v/gen_life.v)). That is the H755 owners, such as domain
-and `examples/h755_threadx`, with n = 2, and single-core NM nodes, such as sysnode, zone_a and
-system_io's two nodes, with n = 1: the same Coordinator and Participant, with no cell. On one core
-the boot identity is the constant 1, since nothing crosses a boot in-process. telem (no NM) and
-bare-metal nodes run none. The generated demand is the constant
+[`tools/loom2v/gen_life.v`](../tools/loom2v/gen_life.v)). That is the two-core owners, such as
+domain, with n = 2, and single-core NM nodes, such as sysnode and zone_a, with n = 1: the same
+Coordinator and Participant, with no cell. On one core the boot identity is the constant 1, since
+nothing crosses a boot in-process. telem (no NM) and bare-metal nodes run none. The generated demand is the constant
 `{init_done: true, app_busy: true}`, so the manager takes the ECU from Startup to Run and then has
 nothing to do. Nothing reads `g_life.mode` or `g_life.failed`
 except a debugger over SWD, and FB threads dispatch whatever the mode. `ecu.InitSeq` (the
@@ -185,7 +184,7 @@ nonce.
 
 **A known gap.** A reset that lands between the CM7's release and the CM4's take leaves `CLKR` in
 SRAM4. A `[boot]` node's boot manager retracts it as its first act, which leaves only the moments
-before that open; on a node without `[boot]` (such as `examples/h755_threadx`) nothing retracts it,
+before that open; on a two-core node without `[boot]` (no example is one today) nothing retracts it,
 so the CM4 can start before the clocks are set. A CM4 that takes the leftover release binds the
 earlier boot's identity, and Startup fails naming core 1.
 

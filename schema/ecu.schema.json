@@ -330,6 +330,7 @@
         "bus": {"type": "string", "description": "the [bus.*] it travels on"},
         "id": {"type": "integer", "minimum": 32768, "maximum": 65535, "description": "eth: the SOME/IP event id (required there; CAN ids come from the DBC)"},
         "signals": {"type": "array", "items": {"type": "string"}, "description": "eth: its member signals; the payload layout is derived from them"},
+        "pool": {"type": "string", "description": "eth: in place of `signals`, the [[bulk]] pool whose blocks it carries, one block an event (docs/someip.md \"Blocks from a pool\")"},
         "peer": {"type": "string", "description": "eth: this event's own address:port, when not [someip].peer"},
         "group": {"type": "string", "description": "eth: the multicast group, address:port, this event is sent to in place of one peer; a node that receives it joins the group and still accepts it from its peer alone (docs/someip.md)"},
         "tx": {"allOf": [{"$ref": "#/definitions/tx"}], "description": "how it is sent"},
@@ -729,8 +730,8 @@
       "type": "object",
       "properties": {
         "name": {"type": "string", "description": "identifier, unique"},
-        "producer": {"type": "string", "description": "who fills the buffers: the thread of a [[service]], else a partition (platform code)"},
-        "consumer": {"type": "string", "description": "who empties them, named the same way"},
+        "producer": {"type": "string", "description": "who fills the buffers: the thread of a [[service]], else a partition (platform code), or the eth bus for blocks received as the events of a [[frame]] with this `pool`"},
+        "consumer": {"type": "string", "description": "who empties them, named the same way; the eth bus sends each block as an event"},
         "bufsz": {"type": "integer", "minimum": 1, "maximum": 1048576, "description": "bytes per buffer, a multiple of 32"},
         "nbuf": {"type": "integer", "minimum": 1, "maximum": 1024, "description": "the ring depth"}
       },

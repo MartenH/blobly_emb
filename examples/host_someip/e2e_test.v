@@ -44,6 +44,8 @@ const id_echo = u16(0x8004)
 const id_wave_out = u16(0x8005)
 const id_wave_in = u16(0x8012)
 const id_cmd = u16(0x8010)
+const id_block_in = u16(0x8013)
+const id_block_out = u16(0x8006)
 const id_cmd_safe = u16(0x8011)
 
 struct Rx {
@@ -611,4 +613,84 @@ fn test_the_largest_event_goes_round_unchanged() {
 		h, ok := someip.decode(unsafe { &buf[0] }, n)
 		assert !ok || h.method != id_wave_out, 'an event past its length was taken'
 	}
+}
+
+fn block_datagram(block []u8) []u8 {
+	mut d := []u8{len: someip.header_len + block.len}
+	someip.encode(someip.notification(service, id_block_in, iface_ver, block.len), unsafe { &d[0] })
+	for i, b in block {
+		d[someip.header_len + i] = b
+	}
+	return d
+}
+
+// blocks_back collects the BenchBlockOut payloads until `want` of them have come or the window is over.
+fn blocks_back(mut c net.UdpConn, want int, window time.Duration) [][]u8 {
+	mut out := [][]u8{}
+	mut buf := []u8{len: 2048}
+	start := time.now()
+	for out.len < want && time.since(start) < window {
+		n, _ := c.read(mut buf) or { continue }
+		h, ok := someip.decode(unsafe { &buf[0] }, n)
+		if ok && h.method == id_block_out {
+			out << buf[someip.header_len..n].clone()
+		}
+	}
+	return out
+}
+
+// Blocks from a pool: what arrives is handed to a service in a buffer and sent back from another one,
+// each as long as it is; and more blocks than the pool holds go out in order, none missing.
+// @verifies REQ-NET-024
+fn test_blocks_go_through_the_pools_unchanged() {
+	dir := os.real_path(os.dir(@FILE))
+	build := os.exec(['make', '-C', dir, 'V=${@VEXE}'])
+	assert build.exit_code == 0, build.output
+	held := take_endpoints()!
+	defer {
+		C.close(held)
+	}
+	mut c := net.listen_udp('127.0.0.1:${peer_port}')!
+	c.set_read_timeout(100 * time.millisecond)
+	defer {
+		c.close() or {}
+	}
+	app_addr := net.resolve_addrs('127.0.0.1:${app_port}', .ip, .udp)![0]
+	mut p := os.new_process(os.join_path(dir, 'bin', 'app'))
+	p.run()
+	defer {
+		stop_app(mut p)
+	}
+	time.sleep(500 * time.millisecond)
+	for size in [someip.max_event, 1, 0, 200, someip.max_event] {
+		block := []u8{len: size, init: u8(index * 7 + size)}
+		c.write_to(app_addr, block_datagram(block))!
+		back := blocks_back(mut c, 1, 2 * time.second)
+		assert back.len == 1, 'a block of ${size} bytes did not come back'
+		assert back[0] == block, 'a block of ${size} bytes came back changed (${back[0].len} bytes)'
+	}
+	// as many at once as the pool has buffers
+	for i in 0 .. 8 {
+		c.write_to(app_addr, block_datagram([u8(i), 1, 2]))!
+	}
+	burst := blocks_back(mut c, 8, 2 * time.second)
+	assert burst == [][]u8{len: 8, init: [u8(index), 1, 2]}, 'a burst of 8: ${burst}'
+	// 60 blocks through a pool of 4: the service waits for buffers, and none is lost
+	c.write_to(app_addr, block_datagram([u8(0xA5), 60]))!
+	many := blocks_back(mut c, 60, 5 * time.second)
+	assert many == [][]u8{len: 60, init: [u8(index)]}, 'blocks asked for: ${many}'
+	// an empty block that ends a datagram of the longest length: its payload begins past the buffer
+	mut full := block_datagram([]u8{len: someip.max_event, init: u8(3)})
+	full << block_datagram([]u8{len: someip.max_datagram - full.len - 2 * someip.header_len, init: u8(4)})
+	full << block_datagram([]u8{})
+	assert full.len == someip.max_datagram
+	c.write_to(app_addr, full)!
+	packed := blocks_back(mut c, 3, 2 * time.second)
+	assert packed.map(it.len) == [someip.max_event, 24, 0], 'three blocks in one datagram: ${packed.map(it.len)}'
+	// a payload past an event's limit is refused, although the buffer would hold it
+	long := []u8{len: someip.max_event + 1}
+	c.write_to(app_addr, block_datagram(long))!
+	assert blocks_back(mut c, 1, 300 * time.millisecond).len == 0, 'a block past ${someip.max_event} bytes was taken'
+	c.write_to(app_addr, block_datagram([u8(9)]))!
+	assert blocks_back(mut c, 1, 2 * time.second) == [[u8(9)]], 'the block after a refused one was lost'
 }

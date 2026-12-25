@@ -2,12 +2,11 @@
 //
 // A [[partition]] with image = "<dir>" gets its WHOLE image generated into that directory
 // by the same run that generates the bus owner: sig/signals_gen.v + ports/ports_gen.v +
-// gen/loom_gen.v (+ gen/loom_build.mk). The emitted image is the ThreadX shape the
-// hand-written examples/h755_m4_app pioneered: park on clocks-ready, DWT timebase, xioc
-// pool init, this core's OWN trace recorder (trace_hooks.c, armed from boot), one kernel
-// thread + Loom scheduler per [[partition.thread]], handler wrappers whose remote writes
-// publish via xcore_pub, and the dtrace handoff serviced from the first (highest-priority)
-// thread's loop. The example keeps main.v (a gen.boot() shim), its glue C and its Makefile; its
+// gen/loom_gen.v (+ gen/loom_build.mk). The emitted image is a ThreadX one: park on clocks-ready,
+// DWT timebase, xioc pool init, this core's OWN trace recorder (trace_hooks.c, armed from boot),
+// one kernel thread + Loom scheduler per [[partition.thread]], handler wrappers whose remote
+// writes publish via xcore_pub, and the dtrace handoff serviced from the first
+// (highest-priority) thread's loop. The example keeps main.v (a gen.boot() shim), its glue C and its Makefile; its
 // FBs are the node's one app module, in the owner's folder, which every image of the node compiles.
 //
 // Nothing here is core-kind-specific: arch flags live in the satellite's Makefile/boards

@@ -93,7 +93,7 @@ The tester encodes signals from the same `bus.dbc`; [scripts/integration-test.sh
 is the harness.
 
 Each example builds from its own folder (`make all`; `make list` from the root lists them). The
-host examples need only V; the STM32 ones (`h735_*`, `h755_*`, `system_full`, `system_io`, ...) cross-build and
+host examples need only V; the STM32 ones (`h735_*`, `h755_io_analog`, `system_full`, `s32k358_*`) cross-build and
 also need `arm-none-eabi-gcc` and `make deps`. Good places to start:
 
 | example | what it shows |

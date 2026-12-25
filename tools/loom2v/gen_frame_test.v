@@ -160,9 +160,9 @@ fn test_a_checked_frame_crosses_the_cores_in_one_channel() {
 	defer {
 		os.rmdir_all(tmp) or {}
 	}
-	ex := os.join_path(tmp, 'h755_threadx')
+	ex := os.join_path(tmp, 'two_core')
 	os.mkdir_all(ex) or { panic(err) }
-	src := os.join_path(@VMODROOT, 'examples', 'h755_threadx')
+	src := os.join_path(@DIR, 'testdata', 'two_core')
 	mut ecu := os.read_file(os.join_path(src, 'ecu.toml')) or { panic(err) }
 	mut dbc := os.read_file(os.join_path(src, 'bus.dbc')) or { panic(err) }
 	mut names := []string{}
@@ -197,7 +197,7 @@ fn test_a_checked_frame_crosses_the_cores_in_one_channel() {
 	assert owner.count('&f_rx_can0_chk_f_to_ctrl_slow) // to ctrl_slow') == 2 // the frame, and its timeout
 	assert !owner.contains('&v_chk0)'), owner
 	assert owner.count('xdown_pub_rx_can0_chk_f_down(f_rx_can0_chk_f_down)') == 2
-	sat := os.read_file(os.join_path(tmp, 'h755_m4_app', 'gen', 'loom_gen.v')) or { panic(err) }
+	sat := os.read_file(os.join_path(tmp, 'two_core_m4', 'gen', 'loom_gen.v')) or { panic(err) }
 	assert sat.count('if C.xcore_down_read(') == 1
 	assert sat.contains('inp.chk7.v = i16(st.xr_rx_can0_chk_f_down[5] >> 16)'), sat
 	assert sat.contains('inp.chk7.status = xlane_rx_status(u8(st.xr_rx_can0_chk_f_down[6] >> 16))'), sat

@@ -164,6 +164,48 @@ id      = 0x8005
 signals = ["WaveOut"]
 tx      = { mode = "event", min_delay_ms = 30 }
 
+# Blocks from a pool (docs/someip.md "Blocks from a pool"): events whose payload is a buffer, taken and
+# filled by a service on a thread of its own. A received block goes back out by the other pool, and
+# one that asks for a number of blocks is answered with that many, more than the pool holds.
+[[partition]]
+name    = "blocks"
+core    = 0
+trusted = false
+  [[partition.thread]]
+  name     = "relay"
+  priority = 20
+
+[[bulk]]
+name     = "blocks_in"
+producer = "eth0"
+consumer = "relay"
+bufsz    = 1408
+nbuf     = 8
+
+[[bulk]]
+name     = "blocks_out"
+producer = "relay"
+consumer = "eth0"
+bufsz    = 1408
+nbuf     = 4
+
+[[frame]]
+name = "BenchBlockIn"
+bus  = "eth0"
+id   = 0x8013
+pool = "blocks_in"
+
+[[frame]]
+name = "BenchBlockOut"
+bus  = "eth0"
+id   = 0x8006
+pool = "blocks_out"
+
+[[service]]
+name    = "Relay"
+thread  = "relay"
+wait_ms = 5000
+
 [[fb]]
 name   = "Bench"
 thread = "app_main"

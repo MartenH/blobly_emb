@@ -371,6 +371,7 @@ Per-frame COM settings. CAN: the DBC message `name` and its tx / rx / E2E / SecO
 | `bus` | string | yes | — |  | the [bus.*] it travels on |
 | `id` | integer |  | — | 0x8000..0xFFFF | eth: the SOME/IP event id (required there; CAN ids come from the DBC) |
 | `signals` | array of strings |  | — |  | eth: its member signals; the payload layout is derived from them |
+| `pool` | string |  | — |  | eth: in place of `signals`, the [[bulk]] pool whose blocks it carries, one block an event (docs/someip.md "Blocks from a pool") |
 | `peer` | string |  | — |  | eth: this event's own address:port, when not [someip].peer |
 | `group` | string |  | — |  | eth: the multicast group, address:port, this event is sent to in place of one peer; a node that receives it joins the group and still accepts it from its peer alone (docs/someip.md) |
 | `tx` | table → [`inline tx`](#ecu-tx) |  | — |  | how it is sent |
@@ -778,8 +779,8 @@ A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | identifier, unique |
-| `producer` | string | yes | — |  | who fills the buffers: the thread of a [[service]], else a partition (platform code) |
-| `consumer` | string | yes | — |  | who empties them, named the same way |
+| `producer` | string | yes | — |  | who fills the buffers: the thread of a [[service]], else a partition (platform code), or the eth bus for blocks received as the events of a [[frame]] with this `pool` |
+| `consumer` | string | yes | — |  | who empties them, named the same way; the eth bus sends each block as an event |
 | `bufsz` | integer | yes | — | 1..1048576 | bytes per buffer, a multiple of 32 |
 | `nbuf` | integer | yes | — | 1..1024 | the ring depth |
 

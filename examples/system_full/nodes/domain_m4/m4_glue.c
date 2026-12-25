@@ -1,4 +1,4 @@
-/* h755_m4_app board/platform glue for the Cortex-M4 — the second core owns NO clocks,
+/* domain_m4's board/platform glue for the Cortex-M4 — the second core owns NO clocks,
  * NO pins, NO peripherals (the CM7 brings those up); it gets a timebase, the shared-SRAM
  * IOC pool, and the boot handshake. */
 #include <stdint.h>
@@ -7,7 +7,7 @@
 #include "xcore.h"
 #include "xioc.h"
 #include "bulk.h" /* the portable SPSC pool (boards/common) — cross-core bulk lives in the window */
-#include "xcore_gen.h" /* the GENERATED slot contract (../h755_threadx/gen — one generator run
+#include "xcore_gen.h" /* the GENERATED slot contract (../domain/gen — one generator run
                       * owns the cross-core map; this satellite image consumes it) */
 
 /* --- timebase (same contract as board_now_us on the CM7) ------------------------------ */

@@ -12,6 +12,7 @@ import comm.doip as doippolicy
 
 // the ThreadX node config these tests generate from (test input, never built)
 const fixture_dir = os.join_path(@DIR, 'testdata', 'threadx_node')
+const two_core_dir = os.join_path(@DIR, 'testdata', 'two_core')
 
 const diag_conn = tt_nvm + '
 [isotp]
@@ -465,18 +466,18 @@ signal   = ""
 // on a node with [nvm], the reset is an orderly shutdown: the journal flushed and marked clean
 // first, and a failing flush holds the reset for a bounded number of passes
 fn test_the_reset_flushes_the_journal_first() {
-	src := os.read_file(os.join_path(@VMODROOT, 'examples', 'h755_threadx', 'ecu.toml')) or { panic(err) }
-	assert src.contains('[nvm]'), 'h755_threadx lost its [nvm] — update this test'
+	src := os.read_file(os.join_path(two_core_dir, 'ecu.toml')) or { panic(err) }
+	assert src.contains('[nvm]'), 'testdata/two_core lost its [nvm] — update this test'
 	tmp := os.join_path(os.temp_dir(), 'diag_target_nvm_${os.getpid()}')
 	defer {
 		os.rmdir_all(tmp) or {}
 	}
-	// the satellite partition's `image = "../h755_m4_app"` resolves into the scratch layout
-	code, out, g := run_in_scratch(tmp, example_dir('h755_threadx'), fn (s string) string {
+	// the satellite partition's `image = "../two_core_m4"` resolves into the scratch layout
+	code, out, g := run_in_scratch(tmp, two_core_dir, fn (s string) string {
 		return s
 	}, diag_conn.replace(tt_nvm, ''))
 	assert code == 0, out
-	assert os.exists(os.join_path(tmp, 'h755_m4_app', 'gen')), 'the satellite image was not generated into the scratch layout'
+	assert os.exists(os.join_path(tmp, 'two_core_m4', 'gen')), 'the satellite image was not generated into the scratch layout'
 	steps := ['if g_diag.reset_due() != 0 {', 'diag.wire_drain(mut ch',
 		'if nvm_flush(t1, true) != 0 && diag_reset_tries < 20 {', 'C.diag_sys_reset()',
 		'fn nvm_flush(', 'nvm_flush_ok = g_nvm.mark_clean()']

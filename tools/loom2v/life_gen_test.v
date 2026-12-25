@@ -6,7 +6,7 @@ import tools.sysmodel
 
 // @verifies REQ-ECU-006, REQ-ECU-007, REQ-ECU-009, REQ-ECU-016, REQ-ECU-017
 // The lifecycle across cores as generated (gen_life.v): loom2v run on a scratch copy of
-// examples/h755_threadx (an owner with a generated CM4 image). The owner publishes the startup
+// testdata/two_core (an owner with a generated CM4 image). The owner publishes the startup
 // command under its boot nonce before it releases the satellite, starts its time once its kernel
 // runs, and steps the ECU manager on its comm thread; the satellite binds its participant to the
 // identity of its release and serves the command from its first thread's loop. The
@@ -14,7 +14,7 @@ import tools.sysmodel
 // A one-core ThreadX node with NM (testdata/life_nm.toml) runs the same manager on its one core,
 // with no cell; an image with neither NM nor a generated satellite runs none.
 
-const life_owner_ex = os.join_path(@VMODROOT, 'examples', 'h755_threadx')
+const life_owner_ex = os.join_path(@DIR, 'testdata', 'two_core')
 
 struct LifeRun {
 	code   int
@@ -26,15 +26,15 @@ struct LifeRun {
 
 fn life_gen(name string, edit fn (string) string) LifeRun {
 	src := os.read_file(os.join_path(life_owner_ex, 'ecu.toml')) or { panic(err) }
-	return life_gen_cfg(name, edit(src), 'h755_m4_app')
+	return life_gen_cfg(name, edit(src), 'two_core_m4')
 }
 
-// life_gen_cfg runs loom2v on a whole ecu.toml (beside examples/h755_threadx's DBC); its satellite
+// life_gen_cfg runs loom2v on a whole ecu.toml (beside testdata/two_core's DBC); its satellite
 // image is emitted into the sibling directory `sat_dir`
 fn life_gen_cfg(name string, cfg string, sat_dir string) LifeRun {
 	tmp := os.join_path(os.vtmp_dir(), 'life_gen_${name}_${os.getpid()}')
 	os.rmdir_all(tmp) or {}
-	ex := os.join_path(tmp, 'h755_threadx')
+	ex := os.join_path(tmp, 'two_core')
 	os.mkdir_all(ex) or { panic(err) }
 	ecu_path := os.join_path(ex, 'ecu.toml')
 	os.write_file(ecu_path, cfg) or { panic(err) }

@@ -246,6 +246,7 @@ fn ecu_schema() Schema {
 			req('bus', .str).doc('the [bus.*] it travels on'),
 			k('id', .int).range(0x8000, 0xFFFF).hex().own_check().doc('eth: the SOME/IP event id (required there; CAN ids come from the DBC)'),
 			k('signals', .str_arr).doc('eth: its member signals; the payload layout is derived from them'),
+			k('pool', .str).doc('eth: in place of `signals`, the [[bulk]] pool whose blocks it carries, one block an event (docs/someip.md "Blocks from a pool")'),
 			k('peer', .str).doc("eth: this event's own address:port, when not [someip].peer"),
 			k('group', .str).doc("eth: the multicast group, address:port, this event is sent to in place of one peer; a node that receives it joins the group and still accepts it from its peer alone (docs/someip.md)"),
 			sub('tx', .tbl, 'tx').doc('how it is sent'),
@@ -293,8 +294,8 @@ fn ecu_schema() Schema {
 		]),
 		tbl('bulk', '[[bulk]]', 'A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same image = a place in the platform\'s arena; different cores = the board\'s shared window. An end that names a [[service]]\'s thread is that service\'s (docs/service-threads.md); any other is platform code\'s.', [
 			req('name', .str).doc('identifier, unique'),
-			req('producer', .str).doc('who fills the buffers: the thread of a [[service]], else a partition (platform code)'),
-			req('consumer', .str).doc('who empties them, named the same way'),
+			req('producer', .str).doc('who fills the buffers: the thread of a [[service]], else a partition (platform code), or the eth bus for blocks received as the events of a [[frame]] with this `pool`'),
+			req('consumer', .str).doc('who empties them, named the same way; the eth bus sends each block as an event'),
 			req('bufsz', .int).range(1, 1_048_576).own_check().doc('bytes per buffer, a multiple of 32'),
 			req('nbuf', .int).range(1, 1024).own_check().doc('the ring depth'),
 		]),

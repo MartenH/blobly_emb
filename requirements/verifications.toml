@@ -209,7 +209,7 @@ date = "2026-07-18"
 # and the unknown-command echo answered too. examples/h735_threadx on the STM32H735G-DK
 # vs PCAN, one raw frame in on 0x7F0, ISO-TP response on 0x7F1/0x7F2. That example was
 # retired in #340; the same generated shell and built-in commands (boards/common/
-# shell_glue.c) run in examples/h755_threadx and system_full's domain.
+# shell_glue.c) run in system_full's domain.
 [[review]]
 id = "h735-shell-hardware"
 method = "review"
@@ -261,7 +261,7 @@ approved_by = "Claude bench session — NUCLEO-H755ZI-Q vs PCAN-USB Pro FD"
 date = "2026-07-12"
 
 # The full generated ThreadX stack on the second board: examples/h755_threadx (BOARD :=
-# h755zi, NM node 0x13) ran the entire observability suite over can0 — CpuLoad 63% (the
+# h755zi, NM node 0x13; since folded into system_full's domain) ran the entire observability suite over can0 — CpuLoad 63% (the
 # H735's 43% scaled by exactly 550/400), Workload churning, NM alive 0x513, shell ps/nm/
 # bmc answering (bmc: identical cycle count + CPI 1.05 to the H735, wall time scaled by
 # the clock ratio — the I-cache and DWT timebase both proven), and a trace arm/stop/dump
@@ -290,7 +290,8 @@ verifies = ["REQ-CAN-DRV-001"]
 approved_by = "Claude bench session — NUCLEO-H755ZI-Q vs PCAN-USB Pro FD"
 date = "2026-07-12"
 
-# MULTICORE RUNGS 4+5: examples/h755_m4_app — ThreadX + a V Loom FB on the Cortex-M4,
+# MULTICORE RUNGS 4+5: examples/h755_m4_app (since folded into system_full's domain_m4, without its
+# m4sig and iocx commands) — ThreadX + a V Loom FB on the Cortex-M4,
 # publishing across cores via the shared-SRAM4 IOC (xcore.h). Bench: the M4 FB dispatches
 # at exactly 100 Hz (m4sig: n 500 -> 644 in 1.44 s) read over CAN through the CM7 shell;
 # the iocx stress harness (200k reads vs a max-rate M4 writer) measured 0 regressions
@@ -413,9 +414,9 @@ verifies = ["REQ-TRACE-001"]
 approved_by = "Claude bench session — NUCLEO-H755ZI-Q vs PCAN-USB Pro FD"
 date = "2026-07-13"
 
-# IO P1 target rung on silicon: examples/h755_io on the NUCLEO-H755ZI-Q (since removed; the same
-# node is examples/system_io/nodes/h755) — the generated ThreadX io thread + register backend
-# (BLOB_IO_STM32). Heartbeat FB toggled LD2/PE1 (SWD-sampled 0->0->2 across spaced reads); LD1/PB0 held its
+# IO P1 target rung on silicon: examples/h755_io on the NUCLEO-H755ZI-Q (since removed; zone_a of
+# system_full has the same button and lamp, on the H723) — the generated ThreadX io thread + register
+# backend (BLOB_IO_STM32). Heartbeat FB toggled LD2/PE1 (SWD-sampled 0->0->2 across spaced reads); LD1/PB0 held its
 # init=false until first publish (io_startup_faults=0); B1/PC13 pressed by the
 # user lit LD1 — input sample -> signal -> FB -> signal -> pin, end to end.
 [[review]]
@@ -539,7 +540,8 @@ id = "bulk-ring-silicon"
 method = "review"
 context = "h755/dual-core"
 verifies = ["REQ-BULK-003"]
-# H755 NUCLEO dual-core, examples/h755_threadx [[bulk]] "xfer" (M4 producer -> CM7 comm-thread
+# H755 NUCLEO dual-core, examples/h755_threadx [[bulk]] "xfer" (since folded into system_full's
+# domain, whose pool is "model"; M4 producer -> CM7 comm-thread
 # consumer): 32k+ 256 B blocks attempted cross-core. rx_bad = 0 (byte-exact, no tearing across the
 # AXI fabric) AND full accounting holds — rx_ok + rx_gap == tx_seq (every attempt is either
 # consumed intact or a detected backpressure drop) and rx_gap tracks the M4's tx_full. Counters

@@ -14,6 +14,9 @@ pub mut:
 	// the service that holds an end (docs/service-threads.md), as its wake cell; -1 = platform code
 	prod_svc int = -1
 	cons_svc int = -1
+	// the eth bus holds the end (docs/someip.md "Blocks from a pool"): its thread, by comm/bulk's Tx or Rx
+	prod_eth bool
+	cons_eth bool
 	host     bool // the host simulation: every core is a thread of one process
 }
 
@@ -22,10 +25,31 @@ fn (p BulkPoolCfg) held_by(id int) bool {
 	return id >= 0 && (p.prod_svc == id || p.cons_svc == id)
 }
 
+// prod_platform, cons_platform: is that end platform code's, reached by the generated bulk_<pool>_ calls?
+fn (p BulkPoolCfg) prod_platform() bool {
+	return p.prod_svc < 0 && !p.prod_eth
+}
+
+fn (p BulkPoolCfg) cons_platform() bool {
+	return p.cons_svc < 0 && !p.cons_eth
+}
+
+// event_len: the most bytes a block of a pool the eth bus holds an end of carries: a buffer is a multiple
+// of 32, so the largest one is a little larger than an event.
+fn (p BulkPoolCfg) event_len() int {
+	return int_min(p.bufsz, ecumodel.event_max)
+}
+
+// limit_line: the producer's end of such a pool, held to what an event carries
+fn (p BulkPoolCfg) limit_line(end string) []string {
+	return if p.event_len() < p.bufsz { ['\t${end}.limit(${p.event_len()})'] } else { []string{} }
+}
+
 fn parse_bulk(doc toml.Doc) []BulkPoolCfg {
 	mut pools := []BulkPoolCfg{}
 	host := doc.value_opt('target') or { toml.Any('') } == toml.Any('')
 	service_threads := ecumodel.toml_arr(doc, 'service').map((it.as_map()['thread'] or { toml.Any('') }).string())
+	eth := ecumodel.eth_bus_of(doc)
 	for b in ecumodel.toml_arr(doc, 'bulk') {
 		bm := b.as_map()
 		name := (bm['name'] or { toml.Any('') }).string()
@@ -40,6 +64,8 @@ fn parse_bulk(doc toml.Doc) []BulkPoolCfg {
 			nbuf:     int((bm['nbuf'] or { toml.Any(0) }).int())
 			prod_svc: service_threads.index((bm['producer'] or { toml.Any('') }).string())
 			cons_svc: service_threads.index((bm['consumer'] or { toml.Any('') }).string())
+			prod_eth: eth != '' && (bm['producer'] or { toml.Any('') }).string() == eth
+			cons_eth: eth != '' && (bm['consumer'] or { toml.Any('') }).string() == eth
 			host:     host
 		}
 	}
@@ -67,9 +93,9 @@ fn bulk_ep_core(ep string, part PartMap) int {
 
 // bulk_cross_core: producer and consumer are on different cores -> the pool must live in the
 // shared window (both images address the same bytes), not a per-image global. On the host both are
-// threads of one process.
+// threads of one process, and the eth bus's thread is in the image of the service at the other end.
 fn bulk_cross_core(p BulkPoolCfg, part PartMap) bool {
-	return !p.host && bulk_ep_core(p.producer, part) != bulk_ep_core(p.consumer, part)
+	return !p.host && !p.prod_eth && !p.cons_eth && bulk_ep_core(p.producer, part) != bulk_ep_core(p.consumer, part)
 }
 
 // bulk_part_local: this partition's code is emitted by the OWNER image — i.e. it is NOT a
@@ -286,7 +312,7 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 		cons_here := if image_part == '' { bulk_part_local(cp, part) } else { cp == image_part }
 		// an end a service holds is its own (bulk_attach_lines), and no function here moves it; one of
 		// platform code wakes the service at the other end, when that runs in this image
-		if prod_here && p.prod_svc < 0 {
+		if prod_here && p.prod_platform() {
 			g << 'pub fn bulk_${p.name}_init() {'
 			g << '\tbulk.init(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}))'
 			g << '}'
@@ -311,7 +337,7 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 			g << '}'
 			g << ''
 		}
-		if cons_here && p.cons_svc < 0 {
+		if cons_here && p.cons_platform() {
 			g << 'pub fn bulk_${p.name}_valid() bool {'
 			g << '\treturn bulk.valid(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}))'
 			g << '}'
@@ -347,7 +373,7 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 			g << '}'
 			g << ''
 		}
-		if !(prod_here && p.prod_svc < 0) && !(cons_here && p.cons_svc < 0) {
+		if !(prod_here && p.prod_platform()) && !(cons_here && p.cons_platform()) {
 			continue // no platform end here: nobody to hand a buffer's address to
 		}
 		g << '// entries of either end that named no buffer, or more bytes than one holds: passed over'
@@ -441,6 +467,9 @@ fn bulk_attach_lines(m Model, unit string) []string {
 		if p.prod_svc == id {
 			g << '\tbulk.init(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}))'
 			g << '\t${at}.attach(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}), ${wake})'
+			if p.cons_eth {
+				g << p.limit_line(at)
+			}
 		} else {
 			g << '\t${at}.attach(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}), ${wake})'
 		}
@@ -450,7 +479,7 @@ fn bulk_attach_lines(m Model, unit string) []string {
 
 // bulk_wake_fn: what an end calls when it has moved a buffer
 fn bulk_wake_fn(m Model) []string {
-	if !m.bulk.any(it.prod_svc >= 0 && it.cons_svc >= 0) {
+	if !m.bulk.any((it.prod_svc >= 0 || it.prod_eth) && (it.cons_svc >= 0 || it.cons_eth)) {
 		return []string{}
 	}
 	call := if m.target.on { 'C.service_wake(id)' } else { 'osal.service_wake(id)' }
