@@ -339,3 +339,65 @@ fn test_event_handler_is_timed_per_event() {
 	s.run_profiled(clock)
 	assert s.handler_stat(0).count == 3
 }
+
+struct RunningProbe {
+mut:
+	ref  &u32 = unsafe { nil }
+	seen u32
+	left int
+}
+
+fn probe_running(ctx voidptr) {
+	mut p := unsafe { &RunningProbe(ctx) }
+	p.seen = *p.ref
+	p.left--
+}
+
+fn probe_pending(ctx voidptr) bool {
+	p := unsafe { &RunningProbe(ctx) }
+	return p.left > 0
+}
+
+fn never_preempted() u32 {
+	return 0
+}
+
+// @verifies REQ-ECU-033
+// While a handler runs, the scheduler says which one, 1 + its place, on every way it dispatches one;
+// between handlers it says none.
+fn test_the_running_handler_is_named_while_it_runs() {
+	mut s := Scheduler{}
+	ref := s.running_ref()
+	mut probes := [&RunningProbe{
+		ref: ref
+	}, &RunningProbe{
+		ref:  ref
+		left: 1
+	}, &RunningProbe{
+		ref: ref
+	}]
+	s.every(1000, probe_running, probes[0])
+	s.on_event(probe_pending, 4, probe_running, probes[1])
+	s.every(1000, probe_running, probes[2])
+	for pass in 0 .. 3 {
+		for mut p in probes {
+			p.seen = 0
+		}
+		probes[1].left = 1
+		match pass {
+			0 { s.run(0) }
+			1 {
+				s.run_profiled(fn () u64 {
+					return 1000
+				})
+			}
+			else {
+				s.run_profiled_excl(fn () u64 {
+					return 2000
+				}, never_preempted)
+			}
+		}
+		assert probes.map(it.seen) == [u32(1), 2, 3], 'pass ${pass}'
+		assert *ref == 0, 'pass ${pass}'
+	}
+}

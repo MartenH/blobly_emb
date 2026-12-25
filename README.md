@@ -335,7 +335,7 @@ The ST HAL and AUTOSAR CanIf CAN backends and the ThreadX-on-Linux demo are not 
 - **DoIP** runs on ThreadX targets only, one tester at a time, with no TLS. SOME/IP has no
   Service Discovery.
 - **No MPU enforcement** and no hardware watchdog wiring yet; the supervisor is a host-tested
-  library.
+  library. A processor fault is recorded and resets the ECU, but a hang is not caught.
 - **The bootloader** has no dual-bank activation, anti-rollback or encryption yet.
 - **Pre-release**: version 0.0.1 with no releases; the config format and wire formats still move.
 

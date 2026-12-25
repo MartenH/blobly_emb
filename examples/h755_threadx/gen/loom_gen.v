@@ -81,6 +81,7 @@ fn C.trace_arm()
 fn C.trace_freeze()
 fn C.trace_bind_thread(voidptr)
 fn C.trace_fb(u32, u64, u32)
+fn C.crash_bind(voidptr, voidptr, u32, voidptr) // names a thread in a crash record (boards/common/crash.h)
 fn C.shell_ps(&u8, int) int
 fn C.shell_bmc(&u8, int) int
 fn C.shell_m4sig(&u8, int) int
@@ -367,6 +368,7 @@ __global (
 	g_life_up_load_fast bool // thread load_fast has done its init (life_up_line)
 	g_life_up_load_mid bool // thread load_mid has done its init (life_up_line)
 	g_life_up_ctrl_slow bool // thread ctrl_slow has done its init (life_up_line)
+	g_crash_names [4][4]u32 // struct crash_thread, one a thread
 )
 @[export: 'g_rx_count']
 __global g_rx_count u32
@@ -689,6 +691,10 @@ fn tx_application_define(_ voidptr) {
 	C.trace_bind_thread(&g_load_fast_tcb[0])
 	C.trace_bind_thread(&g_load_mid_tcb[0])
 	C.trace_bind_thread(&g_ctrl_slow_tcb[0])
+	C.crash_bind(&g_crash_names[0][0], &g_comm_tcb[0], u32(1), unsafe { nil })
+	C.crash_bind(&g_crash_names[1][0], &g_load_fast_tcb[0], u32(2), g_sched_load_fast.running_ref())
+	C.crash_bind(&g_crash_names[2][0], &g_load_mid_tcb[0], u32(3), g_sched_load_mid.running_ref())
+	C.crash_bind(&g_crash_names[3][0], &g_ctrl_slow_tcb[0], u32(4), g_sched_ctrl_slow.running_ref())
 }
 
 // boot: hand control to the ThreadX kernel (never returns; calls

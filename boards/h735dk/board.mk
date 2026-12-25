@@ -24,10 +24,13 @@ CAN_DEFS   = -DBLOB_CAN_FDCAN -DBLOB_FDCAN_KCLK_HZ=80000000 -DBLOB_FDCAN_TQ=16 \
 # driver/io GPIO backend (register-level, io_stm32.c).
 IO_DEFS    = -DBLOB_IO_STM32
 
+# a processor fault is recorded and the chip restarts (docs/lifecycle.md "A crash")
+BOARD_CRASH       = $(BOARD_COMMON)/crash.c $(BOARD_COMMON)/sys_reset.c
 # startup/vectors/systick glue + the board.h API are family-generic: boards/common
 BOARD_BSP_THREADX = $(BOARD_COMMON)/crt0.S $(BOARD_COMMON)/vectors_h72x.S $(BOARD_COMMON)/diag_board.c \
-                    $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/weak_irq.c $(BOARD_DIR)/board.c
-BOARD_BSP_BARE    = $(BOARD_COMMON)/startup.c $(BOARD_DIR)/board.c
+                    $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH) \
+                    $(BOARD_DIR)/board.c
+BOARD_BSP_BARE    = $(BOARD_COMMON)/startup.c $(BOARD_CRASH) $(BOARD_DIR)/board.c
 BOARD_LD_THREADX  = $(BOARD_DIR)/threadx.ld
 BOARD_LD_BARE     = $(BOARD_DIR)/bare.ld
 # the embedded flash driver (the bootloader's FlashOps, the NvM journal) — boot/boot.mk links it

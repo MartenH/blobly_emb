@@ -14,11 +14,11 @@ The steps are listed in [ROADMAP.md](../ROADMAP.md) under *Fault handling & shut
 | 2 | the link between cores (SRAM4 cells on the H755) and the generated startup | built, bench-verified on the domain node |
 | 3 | prepare-sleep driven by the ECU manager, replacing the flush on NM's sleep edges | in progress (design decided 2026-12-02): the manager runs on every image that can sleep and the write's rules exist; prepare-sleep itself is not built |
 | 4 | low power through the board seam: H735/H723 Stop mode with CAN wake, then the H755 | planned |
-| 5 | reset and supervision: ECUReset and power-down through the ordered path, a silent core resetting the ECU, watchdog windows | planned |
+| 5 | reset and supervision: a crash recorded and answered with a reset ([A crash](#a-crash)); ECUReset and power-down through the ordered path, a silent core resetting the ECU, watchdog windows | the crash is built, not yet run on a board; the rest is planned |
 
 Today, in short: an ECU starts, runs, and follows its network management (NM) to bus sleep. NM, not
-the ECU manager, decides when values are flushed. Nothing enters a low-power mode, no watchdog
-runs, and the ECU manager only sequences startup.
+the ECU manager, decides when values are flushed. A processor fault is recorded and resets the ECU.
+Nothing enters a low-power mode, no watchdog runs, and the ECU manager only sequences startup.
 
 ## The ECU modes
 
@@ -123,9 +123,9 @@ A ThreadX node, such as `examples/system_full` sysnode on the H735:
    tick. Once every FB thread's flag is set, the manager's core acknowledges startup and the manager
    commands Run.
 
-The eth thread runs once the comm thread blocks, since it has no time slice. No hardware watchdog
-runs anywhere in this sequence, and an exception (HardFault, NMI) hangs rather than resets: both
-belong to step 5.
+The eth thread runs once the comm thread blocks, since it has no time slice. An exception
+(HardFault, NMI) anywhere in this sequence is a crash: recorded, then a reset
+([A crash](#a-crash)). No hardware watchdog runs in it (step 5).
 
 **A bare-metal node** (`examples/h735_app`) has no boot manager, no `boot()` and no kernel:
 `blob_entry` sets the clocks and the timebase, opens CAN and calls `gen.run()`, a superloop.
@@ -302,21 +302,104 @@ it ([nvm.md](nvm.md)):
 
 **Faults.** The decided fault model is that a fault resets the ECU, except a clock that will not
 start: that hangs in `board_clock_fault()` by decision, for SWD, since it comes before any watchdog
-would run. Today the other faults do not reset either:
+would run. A processor fault does that today ([A crash](#a-crash)). Two others do not yet:
 
-- HardFault, NMI and the other fault handlers loop forever;
 - no hardware watchdog runs: `wdg.Supervisor` ([`wdg/sentinel.v`](../wdg/sentinel.v)) is tested on
-  the host only;
+  the host only, so a thread that hangs without faulting hangs for good;
 - a failed lifecycle transition is only latched in `g_life.failed`.
 
 Step 5 plans the rest: ECUReset and power-down through the ordered path, a silent core resetting the
 ECU, and transitions supervised as watchdog windows. A CM4 reset is decided to take both cores down;
 how (the CM7 watching the CM4, or hardware reset coupling) is still open.
 
+## A crash
+
+A **crash** is software the processor stopped: a processor fault (HardFault, MemManage, BusFault,
+UsageFault, NMI), a V panic, or an interrupt no handler was linked for. The core that crashed writes a
+record and resets the chip, both cores of it. Nothing else runs on that core in between: no thread, no
+interrupt, no flush. The next start reports the record and drops it.
+
+An array index past the end is not a crash by itself. The board images are built with
+`-no-bounds-checking`, so it reads or writes whatever lies there, and the processor stops it only
+where nothing does.
+
+This holds in every image: the application, a satellite core, the boot manager, and an image without
+a kernel, whose record names no thread and no handler.
+
+**The record** (`boards/common/crash.h`, 16 words a core) says:
+
+- the thread that was running, by its number in `gen/trace-manifest.csv`, and the handler its
+  scheduler was in, or the interrupt it happened in;
+- the instruction, the return address and the stack pointer;
+- the address the instruction tried to reach, where the processor knows it, and the processor's
+  reason (CFSR, HFSR);
+- how many crashes came in a row without a start in between that reported one.
+
+It lies at `CRASH_ADDR` (the board's `bootmap.h`), in RAM no reset, boot manager or startup code
+writes: SRAM4 on the STM32H7 boards, the top of the standby SRAM on the S32K358. Its magic word is
+written last and a check word covers the rest, so a record cut short by a power loss, and whatever
+RAM holds after power-up, read as no crash. A power cut loses the record: it has not reached flash.
+
+**How it is written** (`boards/common/crash.c`). The code trusts nothing the crashed software left:
+it starts the main stack afresh, and it runs with FAULTMASK set and `CCR.BFHFNMIGN` on, so reading a
+stack frame that is not there gives a wrong number and not a second fault, which would lock the core
+up. It does not use the FPU, whose lazily saved registers would be written through the broken stack.
+On the STM32H7 a write can fault some instructions after the one that did it; CFSR then says
+`IMPRECISERR`, and the recorded instruction is near the culprit, not on it.
+
+**With a debugger attached** the core stops at a breakpoint in `crash_entry` first, one frame below
+the code that crashed; `continue` records and resets. What says so is a bit the debugger sets (DHCSR
+`C_DEBUGEN`). It outlives a system reset and the image cannot clear it, so a board whose flashing tool
+left it set stops at its next crash and stays there: cycle the power after flashing.
+
+**The reset** is `diag_sys_reset()` (`boards/common/sys_reset.c`, the S32K358's its own): the one
+ECUReset uses, without its drain and flush. What `now` values had not reached the journal is lost, as
+on a power cut. On a `[boot]` node the boot manager starts the application again; it leaves the record
+alone, and a crash of its own is recorded the same way.
+
+**What the next start reports** (`tools/loom2v/gen_crash.v`, `ecu/crash.v`, `comm/fault/start.v`).
+The node's core 0 reads both cores' records at init. A node says in its `ecu.toml` what to do with
+them, and either works alone:
+
+```toml
+[[fault]]                 # a DTC: failed once at the start after a crash, passed at any other
+name     = "Crashed"
+dtc      = 0x060600
+on       = "crash"
+priority = 1
+freeze   = [0x0121]       # keep where it was with the DTC, in the snapshot
+
+[[did]]                   # where it was: 28 bytes (ecu/crash.v has the layout)
+id    = 0x0121
+crash = true
+```
+
+- The DTC is an ordinary one ([diagnostics.md](diagnostics.md)): 0x19 reads it, 0x14 clears it, and
+  it is stored with the others. It is tested once a start, in the first pass in which the fault memory
+  counts a result (an operation cycle open, 0x85 not off); a 0x14 does not test it again.
+- The data identifier answers the crash this start followed, or zeros, until the next reset.
+- The record is dropped once the fault memory took the result and the journal refused nothing of it,
+  so a start that is itself cut short, or meets a full journal, leaves it to the next one. On a node with the data identifier alone it is dropped at init. A node
+  with neither leaves it for a debugger, and its count goes on.
+
+`examples/system_full`'s zone_a, domain and sysnode have both. On the domain the CM7 reports a crash
+of its CM4 too, as core 1.
+
+**An ECU that crashes at every start** restarts for ever, about as fast as it boots. The count in the
+record tells such a loop from one crash, and the first start that lives long enough reports it. When
+to stop trying (stay in the boot manager, or run without the application) is a policy for the
+watchdog, and not decided.
+
+**How it is tested.** `make sim` in zone_a's directory crashes the real image on purpose on the
+simulated board, in a handler, in the comm thread, in an interrupt and before the threads run, and
+reads each crash back over UDS after the restart ([simulated-board.md](simulated-board.md)). No board
+has run it yet.
+
 ## Configuration
 
 | key | default | what |
 |---|---|---|
+| `[[fault]] on = "crash"`, `[[did]] crash = true` | none | what a start reports of a crash before it ([A crash](#a-crash)) |
 | `[lifecycle] transition_ms` | 1000 | how long every core has to acknowledge a transition (10..60000) |
 | `[nm] request` | true | request the network at boot, so the node wakes its bus ([nm.md](nm.md)) |
 | `[nvm] min_write_ms` | 1000 | the floor between two puts of one `now` value, and so what a power cut can lose |
@@ -333,6 +416,8 @@ how (the CM7 watching the CM4, or hardware reset coupling) is still open.
 | the generated boot and comm pass | [`tools/loom2v/gen.v`](../tools/loom2v/gen.v) |
 | the flushes and restores | [`tools/loom2v/gen_nvm.v`](../tools/loom2v/gen_nvm.v), [`nvm/journal.v`](../nvm/journal.v) |
 | ECUReset and the handoff | [`tools/loom2v/gen_diag.v`](../tools/loom2v/gen_diag.v), [`comm/diag/diag.v`](../comm/diag/diag.v) |
+| the crash record and the reset | [`boards/common/crash.h`](../boards/common/crash.h), [`crash.c`](../boards/common/crash.c), [`sys_reset.c`](../boards/common/sys_reset.c) |
+| what the next start reports of it | [`tools/loom2v/gen_crash.v`](../tools/loom2v/gen_crash.v), [`ecu/crash.v`](../ecu/crash.v), [`comm/fault/start.v`](../comm/fault/start.v) |
 | NM | [`comm/nm/nm.v`](../comm/nm/nm.v) |
 | the boot manager | [`boot/target/main.v`](../boot/target/main.v), [`boot/boot.v`](../boot/boot.v) |
 
@@ -342,4 +427,5 @@ REQ-ECU-001..005 (the modes, Run after init, the sleep gate, wake to Run, ordere
 agreed and tested on the host (`ecu/ecu_test.v`, `ecu/handoff_test.v`). REQ-ECU-006..030, the
 lifecycle across cores, are draft and stay draft until each step lands. Of them, 006, 007, 009-013,
 016, 017 and 022 are linked from the coordinator, link and generator tests (`@verifies`); the rest have
-no test yet ([traceability.md](traceability.md)).
+no test yet ([traceability.md](traceability.md)). REQ-ECU-031..033 and REQ-DIAG-128 and 129 are the
+crash; they are tested on the host and on the simulated board.

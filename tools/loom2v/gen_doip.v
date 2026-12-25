@@ -586,15 +586,24 @@ fn doip_target_create(m Model) []string {
 	return g
 }
 
-// doip_target_trace_binds: the three threads doip_netx.c runs, bound in manifest order
-fn doip_target_trace_binds(m Model) []string {
+// doip_thread_names: the three threads doip_netx.c runs, in manifest order
+fn doip_thread_names(m Model) []ThreadName {
 	if !m.doip.on {
-		return []string{}
+		return []ThreadName{}
 	}
 	return [
-		'\tC.trace_bind_thread(C.doip_net_tcb(0)) // NetX IP thread',
-		'\tC.trace_bind_thread(C.doip_net_tcb(1)) // doip',
-		'\tC.trace_bind_thread(C.doip_net_tcb(2)) // doip-svc',
+		ThreadName{
+			tcb:  'C.doip_net_tcb(0)'
+			note: 'NetX IP thread'
+		},
+		ThreadName{
+			tcb:  'C.doip_net_tcb(1)'
+			note: 'doip'
+		},
+		ThreadName{
+			tcb:  'C.doip_net_tcb(2)'
+			note: 'doip-svc'
+		},
 	]
 }
 

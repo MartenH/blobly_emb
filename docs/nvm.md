@@ -206,8 +206,8 @@ are in every build log and in review.
 | a `now` signal | its floored puts (writer period vs `min_write_ms`) plus a flush by every choreography run below — never more than its writer's activation rate (a write needs a change) |
 | a `shutdown` signal | a flush by every choreography run, capped the same way |
 | the clean markers | one per choreography run: every ECUReset; on an NM node both sleep edges of every cycle and every write that can land in bus sleep (a `now` put, a coding, any fault-memory write — REQ-NVM-014 re-runs the choreography after each) |
-| the fault memory's status image | its writes × its records (2 + 10 B per fault, chained): per operation cycle `comm/fault` `cycle_images` = start + end + per DTC its first test and first failure + per snapshot DTC its claim; per 0x14 `clear_images` (its own write and the requalification it reopens); per 0x85 change one; one more per flush that can carry deferred occurrence counters (the NM sleep edges and the `now` puts inside the cycle-end barrier's grace, every ECUReset, a tester's or the memory's own write in bus sleep) |
-| the fault memory's snapshots | one capture per snapshot DTC per cycle and per 0x14 (`captures_per_cycle`), its block's records, and one tombstone record per capture |
+| the fault memory's status image | its writes × its records (2 + 10 B per fault, chained): per operation cycle `comm/fault` `cycle_images` = start + end + per DTC its first test and first failure + per snapshot DTC its claim; per 0x14 `clear_images` (its own write and the requalification it reopens); per 0x85 change one; for the crash fault (`on = "crash"`), which has one result a start and none a 0x14 reopens, `start_images` instead: one per cycle, any of which may be a start's first, and its snapshot's claim per crash; one more per flush that can carry deferred occurrence counters (the NM sleep edges and the `now` puts inside the cycle-end barrier's grace, every ECUReset, a tester's or the memory's own write in bus sleep) |
+| the fault memory's snapshots | one capture per snapshot DTC per cycle and per 0x14 (`captures_per_cycle`), the crash fault's one per crash, its block's records, and one tombstone record per capture |
 | the parameters | one record per accepted 0x2E coding |
 | the 0x27 failed-key state | `security_attempts` records per served level once over `min_years` (the counts a tester without the key may leave, which nothing but a correct key clears), plus `security_attempts` + 1 per correct-key unlock, `unlocks_per_day` of them — however many wrong keys a tester sends (`comm/uds` `sa_store_test.v` holds the server to it); on an NM node each write is also a choreography run |
 
@@ -225,6 +225,7 @@ with its failure in practice and is kept as the margin for a claim that commits 
 [nvm.assume]
 cycles_per_day          = 144  # operation cycles: NM wake -> sleep, or power-ups (one every 10 min)
 resets_per_day          = 24   # ECUResets (0x11) — each also ends a cycle
+crashes_per_day         = 24   # starts that follow a crash (only with a fault that has on = "crash") — each also ends a cycle
 clears_per_day          = 24   # 0x14 (counted only with a persisted fault memory)
 setting_changes_per_day = 24   # 0x85 changes (likewise)
 codings_per_day         = 24   # accepted 0x2E codings (only with [[param]]s)
@@ -246,19 +247,21 @@ outside the model: a fault, not traffic.
 
 system_full at the default assumptions (`tools/loom2v/wear_test.v` prints and pins these):
 
-- **domain** — DriveMode (written on the CM7) and DynKept (written on the CM4) floored at 60 s on an
-  NM node, one parameter, the fault memory of one DTC with a snapshot (tested on the CM4) and the
-  0x27 state: 244 records/h each of puts and choreography flushes (a coding, a 0x27 state write or a
-  fault-memory write in bus sleep is one more run) plus 244 clean markers, the status image 88,
-  snapshots 16, the 0x27 state 4 and the parameter 1 = 841 records/h, 11.1 years. At the 10 s
-  floor DriveMode alone had, the second signal took it to 4.2 years; at 30 s the fault memory took
-  the pair to 7.9.
-- **zone_a** — power cycles, 4 DTCs (one with a snapshot), one parameter, the 0x27 state: the status
-  image (42 B = 3 records, 89 writes/h) 267 records/h, snapshots 16, the 0x27 state 4, the parameter
-  1, the resets' markers 1 = 289 records/h, 16.1 years.
-- **sysnode** — the 0x27 state alone, on an NM node: 4 records/h (3 + 1 per unlock, one an hour)
-  and 19 clean markers (the resets, both sleep edges of every cycle, every state write in bus sleep)
-  = 23 records/h, live set 2.
+- **domain** — DriveMode (written on the CM7) and DynKept (written on the CM4) floored at 2 minutes
+  on an NM node, one parameter, the fault memory of two DTCs with snapshots (one tested on the CM4,
+  and the crash fault) and the 0x27 state: 212 records/h each of puts and choreography flushes (a
+  coding, a 0x27 state write or a fault-memory write in bus sleep is one more run) plus 212 clean
+  markers, the status image (22 B = 2 records, 110 writes/h) 220, snapshots 22, the 0x27 state 4 and
+  the parameter 1 = 883 records/h, 10.5 years. At the 10 s floor DriveMode alone had, the second
+  signal took it to 4.2 years; at 30 s the first DTC took the pair to 7.9; at 60 s the crash fault,
+  which makes the image two records, took them to 8.8.
+- **zone_a** — an NM node, 5 DTCs (two with a snapshot, one of them the crash fault), one parameter,
+  the 0x27 state: the status image (52 B = 3 records, 148 writes/h) 444 records/h, 190 clean markers,
+  snapshots 22, the 0x27 state 4, the parameter 1 = 661 records/h, 14.1 years.
+- **sysnode** — the 0x27 state and the memory of the crash fault alone, on an NM node: 71 clean
+  markers (the resets, both sleep edges of every cycle, every write in bus sleep), the status image
+  48, snapshots 4 and the 0x27 state 4 (3 + 1 per unlock, one an hour) = 127 records/h, live set 9,
+  73.4 years.
 
 ## Shutdown choreography (and why GC can't collide with it)
 

@@ -1,0 +1,150 @@
+/* crash.c — a processor fault is recorded and the ECU restarts (docs/lifecycle.md "A crash").
+ *
+ * Every fault handler, and every interrupt without one, branches to crash_entry: the ThreadX images'
+ * from tx_initialize_low_level.S, the bare images' from startup.c. It writes this core's record
+ * (crash.h) and resets the chip; the next start reports it ([[fault]] on = "crash") and drops it.
+ *
+ * With a debugger connected (DHCSR.C_DEBUGEN) the core stops at the breakpoint below instead, with
+ * the stack as the fault left it; `continue` records and resets.
+ *
+ * What the record's writer can rely on is little: the stack may be gone, and any pointer may be
+ * wrong. So it runs with FAULTMASK set and CCR.BFHFNMIGN on, where a data access that faults is
+ * ignored instead of locking the core up; it starts the main stack afresh, since it never returns;
+ * and it is compiled without the FPU, whose lazily saved registers would be written through the
+ * crashed thread's stack at the first FPU instruction. */
+#include "bootmap.h"
+#include "crash.h"
+
+#ifndef CRASH_ADDR
+#error "crash.c: this board's bootmap.h names no crash record (CRASH_ADDR)"
+#endif
+
+#if defined(CORE_CM4) || defined(BOARD_SATELLITE)
+#define CRASH_CORE 1u
+#else
+#define CRASH_CORE 0u
+#endif
+
+#define CRASH_REC(core) ((volatile uint32_t *)CRASH_ADDR + (core) * CRASH_WORDS)
+
+/* gen_crash.v reserves an entry as four words */
+_Static_assert(sizeof(struct crash_thread) == 16, "struct crash_thread is four words");
+
+static const struct crash_thread *g_crash_threads;
+
+void crash_bind(struct crash_thread *t, const void *tcb, uint32_t id, const volatile uint32_t *running) {
+	t->tcb = tcb;
+	t->id = id;
+	t->running = running;
+	t->next = g_crash_threads;
+	g_crash_threads = t;
+}
+
+uint32_t crash_read(uint32_t core, uint32_t *w) {
+	if (core >= CRASH_CORES) return 0;
+	const volatile uint32_t *r = CRASH_REC(core);
+	if (!crash_valid(r)) return 0;
+	for (uint32_t i = 0; i < CRASH_WORDS; i++) w[i] = r[i];
+	return 1;
+}
+
+void crash_clear(uint32_t core) {
+	if (core >= CRASH_CORES) return;
+	CRASH_REC(core)[CRASH_W_MAGIC] = 0;
+	__asm__ volatile("dsb" ::: "memory");
+}
+
+#define NO_FPU __attribute__((target("general-regs-only")))
+
+/* the thread ThreadX is running: absent (address 0) in an image without it */
+extern void *_tx_thread_current_ptr __attribute__((weak));
+
+#define CFSR_MMARVALID (1u << 7)
+#define CFSR_BFARVALID (1u << 15)
+
+/* past the threads any node has: a list a wild write bent into a ring ends here */
+#define CRASH_THREADS_MAX 64u
+
+/* what crash_entry read before it gave up the stack, in the order it pushed it */
+struct crash_regs {
+	uint32_t pad, cfsr, hfsr, mmfar, bfar, sp, lr, pc, psr, exc_return;
+};
+
+NO_FPU static void crash_where(volatile uint32_t *r) {
+	r[CRASH_W_THREAD] = CRASH_NO_THREAD;
+	r[CRASH_W_HANDLER] = CRASH_NO_HANDLER;
+	if (r[CRASH_W_VECTOR] != 0 || &_tx_thread_current_ptr == 0 || _tx_thread_current_ptr == 0) return;
+	r[CRASH_W_THREAD] = CRASH_UNNAMED;
+	const struct crash_thread *t = g_crash_threads;
+	for (uint32_t i = 0; t != 0 && i < CRASH_THREADS_MAX; i++, t = t->next) {
+		if (t->tcb != _tx_thread_current_ptr) continue;
+		uint32_t running = t->running != 0 ? *t->running : 0u;
+		r[CRASH_W_THREAD] = t->id;
+		if (running != 0) r[CRASH_W_HANDLER] = running - 1u;
+		return;
+	}
+}
+
+NO_FPU __attribute__((used, noreturn)) static void crash_record(const struct crash_regs *f) {
+	volatile uint32_t *r = CRASH_REC(CRASH_CORE);
+	uint32_t before = crash_valid(r) ? r[CRASH_W_COUNT] : 0u;
+	uint32_t ipsr;
+	__asm__ volatile("mrs %0, ipsr" : "=r"(ipsr));
+	r[CRASH_W_MAGIC] = 0;
+	__asm__ volatile("dsb" ::: "memory");
+	r[CRASH_W_COUNT] = before < CRASH_COUNT_MAX ? before + 1u : CRASH_COUNT_MAX;
+	r[CRASH_W_EXCEPTION] = ipsr & 0x1FFu;
+	r[CRASH_W_VECTOR] = f->psr & 0x1FFu;
+	r[CRASH_W_PC] = f->pc;
+	r[CRASH_W_LR] = f->lr;
+	r[CRASH_W_PSR] = f->psr;
+	r[CRASH_W_SP] = f->sp;
+	r[CRASH_W_ADDRESS] = f->cfsr & CFSR_MMARVALID ? f->mmfar : f->cfsr & CFSR_BFARVALID ? f->bfar : 0u;
+	r[CRASH_W_CFSR] = f->cfsr;
+	r[CRASH_W_HFSR] = f->hfsr;
+	r[CRASH_W_EXC_RETURN] = f->exc_return;
+	r[CRASH_W_ZERO] = 0;
+	crash_where(r);
+	r[CRASH_W_CHECK] = crash_check(r);
+	__asm__ volatile("dsb" ::: "memory");
+	r[CRASH_W_MAGIC] = CRASH_MAGIC;
+	__asm__ volatile("dsb" ::: "memory");
+	diag_sys_reset();
+	for (;;) {
+	}
+}
+
+__attribute__((naked, used)) void crash_entry(void) {
+	__asm__ volatile("cpsid i\n"
+	                 "movw r2, #0xED00\n" /* the System Control Block */
+	                 "movt r2, #0xE000\n"
+	                 "ldr  r0, [r2, #0xF0]\n" /* DHCSR: is a debugger connected? */
+	                 "lsls r0, r0, #31\n"
+	                 "beq  1f\n"
+	                 "bkpt #0\n" /* the code that crashed is one frame up */
+	                 "1:\n"
+	                 "ldr  r4, [r2, #0x28]\n" /* CFSR, HFSR, MMFAR, BFAR: before any access of ours */
+	                 "ldr  r5, [r2, #0x2C]\n"
+	                 "ldr  r6, [r2, #0x34]\n"
+	                 "ldr  r7, [r2, #0x38]\n"
+	                 "cpsid f\n"
+	                 "ldr  r0, [r2, #0x14]\n" /* CCR.BFHFNMIGN */
+	                 "orr  r0, r0, #0x100\n"
+	                 "str  r0, [r2, #0x14]\n"
+	                 "dsb\n"
+	                 "isb\n"
+	                 "tst  lr, #4\n" /* EXC_RETURN bit 2: the stack the frame is on */
+	                 "ite  eq\n"
+	                 "mrseq r8, msp\n"
+	                 "mrsne r8, psp\n"
+	                 "ldr  r9, [r8, #20]\n" /* the frame's LR, PC and xPSR */
+	                 "ldr  r10, [r8, #24]\n"
+	                 "ldr  r11, [r8, #28]\n"
+	                 "mov  r12, lr\n"
+	                 "ldr  r0, [r2, #0x08]\n" /* the main stack from its top: VTOR's first word */
+	                 "ldr  r0, [r0]\n"
+	                 "mov  sp, r0\n"
+	                 "push {r3-r12}\n" /* struct crash_regs */
+	                 "mov  r0, sp\n"
+	                 "bl   crash_record\n");
+}

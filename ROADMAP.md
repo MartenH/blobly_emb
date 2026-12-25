@@ -371,6 +371,14 @@ brought in line with it. Decisions made and questions still open:
 - 🧭 **HSE-CSS** — arm the Clock Security System so a *runtime* crystal loss lands in the reset
   path instead of a silent HSI downgrade. Touches the shared NMI
   vector; not bench-verifiable without physically killing the crystal.
+- ✅ **A crash is recorded and resets the ECU** — a processor fault, a V panic or an unhandled
+  interrupt, on any core, writes a record that survives the reset; the next start reports it as a DTC
+  and a data identifier ([docs/lifecycle.md](docs/lifecycle.md#a-crash)). Run on the simulated board;
+  not yet on a real one.
+- 🔨 **Memory protection** (decided 2026-12-25) — seven steps, one PR each, the record above the
+  first ([docs/memory-protection.md](docs/memory-protection.md)).
+- 🧭 **An ECU that crashes at every start** restarts for ever: when to stop trying belongs to the
+  watchdog's design.
 - ✅ **The ECU fault model** (decided 2026-12-01) — a fault resets the ECU. A bring-up fault
   before the watchdog runs (the clock fault above) still hangs for SWD; the lifecycle
   requirements supervise only once the watchdog has started (REQ-ECU-014).

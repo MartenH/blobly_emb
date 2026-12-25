@@ -607,6 +607,9 @@ fn validate_uds(m Model) {
 	if sa_levels(m) != 0 && !svc_listed(m, unlock_sid(m)) {
 		panic('loom2v: [uds] services leaves out 0x${unlock_sid(m).hex()}, but a [[did]] gate or service row needs a security level — nothing could unlock it')
 	}
+	if m.faults.len > 0 && !svc_listed(m, 0x19) {
+		panic('loom2v: [[fault]] "${m.faults[0].name}": [uds] services leaves out 0x19 — nothing could read the faults')
+	}
 	validate_did_rows(m)
 }
 
@@ -792,8 +795,10 @@ fn conn_init_lines(m Model, c IsotpConn, conn string) []string {
 			g << '\t\twrite_security: u8(${did.write_security})'
 		}
 		g << '\t}'
-		for bi, b in did.bytes {
-			g << '\t${srv}.dids[${idx}].data[${bi}] = u8(0x${b.hex()})'
+		if !did.crash { // gen_crash.v fills that one
+			for bi, b in did.bytes {
+				g << '\t${srv}.dids[${idx}].data[${bi}] = u8(0x${b.hex()})'
+			}
 		}
 		if did.bytes.len > 0 {
 			g << '\t${srv}.dids[${idx}].len = ${did.bytes.len}'
