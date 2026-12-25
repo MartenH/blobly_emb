@@ -372,13 +372,13 @@ fn io_can0_10ms(ctx voidptr) {
 			if p_powertrain != .none {
 				mut v_vehicle_speed := sig.VehicleSpeed{}
 				if p_powertrain == .ok {
-					v_vehicle_speed.kph = u16(powertrain_vehicle_speed_phys(rx.data))
+					v_vehicle_speed.kph = u16(powertrain_vehicle_speed_phys32(rx.data))
 				}
 				v_vehicle_speed.status = rx_status_of(p_powertrain)
 				osal.ioc_write(vehicle_speed_ch, &v_vehicle_speed, u8(sizeof(v_vehicle_speed)))
 				mut v_engine_speed := sig.EngineSpeed{}
 				if p_powertrain == .ok {
-					v_engine_speed.rpm = u16(powertrain_engine_speed_phys(rx.data))
+					v_engine_speed.rpm = u16(powertrain_engine_speed_phys32(rx.data))
 				}
 				v_engine_speed.status = rx_status_of(p_powertrain)
 				osal.ioc_publish(engine_speed_ch, &v_engine_speed, u8(sizeof(v_engine_speed)))
@@ -389,7 +389,7 @@ fn io_can0_10ms(ctx voidptr) {
 			if p_ignition != .none {
 				mut v_ignition_on := sig.IgnitionOn{}
 				if p_ignition == .ok {
-					v_ignition_on.on = ignition_ignition_on_phys(rx.data) != 0.0
+					v_ignition_on.on = ignition_ignition_on_raw(rx.data) != 0
 				}
 				osal.ioc_publish(ignition_on_ch, &v_ignition_on, u8(sizeof(v_ignition_on)))
 				if v_ignition_on.on && !st.fcycle_on {
@@ -408,7 +408,7 @@ fn io_can0_10ms(ctx voidptr) {
 			if p_brake_status != .none {
 				mut v_brake_pressure := sig.BrakePressure{}
 				if p_brake_status == .ok {
-					v_brake_pressure.kpa = u16(brake_status_brake_pressure_phys(rx.data))
+					v_brake_pressure.kpa = u16(brake_status_brake_pressure_phys32(rx.data))
 				}
 				v_brake_pressure.status = rx_status_of(p_brake_status)
 				v_brake_pressure.lost = u16(st.rxm_brake_status.lost())

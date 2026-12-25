@@ -162,7 +162,7 @@ rx   = { timeout_ms = 200 }
 		'if rx.id == cmd_frame_id && rx.len == cmd_frame_dlc && rx.ext == false {',
 		'p_cmd_frame := st.rxm_cmd_frame.received(now, st.rxg.on)',
 		'if p_cmd_frame == .ok {', // the value only from a good frame
-		'v_command.code = u32(cmd_frame_command_phys(rx.data))',
+		'v_command.code = u32(cmd_frame_command_raw(rx.data))',
 		'v_command.status = rx_status_of(p_cmd_frame)',
 		'C.iocb_pub(0, &v_command)',
 		'nm_up := g_nm.awake()', // after NM's tick ...
@@ -304,7 +304,7 @@ fn test_an_unchecked_frame_crosses_in_a_word() {
 	assert code == 0, out
 	assert !glue.contains('rxm_'), 'a plain frame grew a monitor'
 	in_order_rt(glue, ['if rx.id == cmd_frame_id && rx.len == cmd_frame_dlc', 'if st.rxg.on {',
-		'v_command.code = u32(cmd_frame_command_phys(rx.data))', 'C.ioc_pub('])
+		'v_command.code = u32(cmd_frame_command_raw(rx.data))', 'C.ioc_pub('])
 }
 
 // A deadline is a check too: a frame with one takes the checked path even when its signal has no

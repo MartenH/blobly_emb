@@ -81,7 +81,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-CAN-TP-041 | QM | test | verified | addressing_test.v (pass), addressing_test.v (pass), diag_target_test.v (pass), fb_move_test.v (pass), isotp-29bit-silicon (approved) |
 | REQ-CAN-TP-042 | QM | test | verified | diag_target_test.v (pass), diag_test.v (pass), diagroute_test.v (pass), isotp-29bit-silicon (approved), main_test.v (pass), step_test.v (pass) |
 | REQ-CAN-TP-043 | QM | test | verified | addressing_test.v (pass), diag_test.v (pass) |
-| REQ-COM-001 | QM | test | verified | gen_test.v (pass) |
+| REQ-COM-001 | QM | test | verified | gen_test.v (pass), gen_test.v (pass) |
 | REQ-COM-002 | QM | test | verified | gen_test.v (pass) |
 | REQ-COM-003 | QM | test | verified | com_test.v (pass) |
 | REQ-COM-004 | QM | test | uncovered | — |

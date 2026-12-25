@@ -180,3 +180,87 @@ fn test_infinities_and_not_a_number() {
 		'sat_test.v')])
 	assert r.exit_code == 0, r.output
 }
+
+// @verifies REQ-COM-001
+// The generated shifts against candb, which walks the DBC's layout bit by bit: signals of every width
+// at random places in a 64-byte frame, both byte orders, some running past its end, over random
+// payloads. Every raw value of a 32-bit decode loom2v would choose is held to the 64-bit one.
+fn test_generated_shifts_are_candbs_bits() {
+	tmp := os.join_path(os.vtmp_dir(), 'dbc2cfg_bits_${os.getpid()}')
+	os.mkdir_all(tmp)!
+	defer {
+		os.rmdir_all(tmp) or {}
+	}
+	mut seed := u32(0x1234567)
+	mut next := fn [mut seed] (n int) int {
+		seed = seed * 1664525 + 1013904223
+		return int((seed >> 8) % u32(n))
+	}
+	factors := ['1', '0.25', '0.1', '0.01', '-0.5', '3']
+	offsets := ['0', '0', '-40', '0.3']
+	mut dbc := 'VERSION ""\n'
+	mut calls := ''
+	mut chosen := 0
+	for i in 0 .. 192 {
+		width := 1 + i % 64
+		order := next(2)
+		sign := if next(2) == 0 { '+' } else { '-' }
+		// a multiple of 8 now and then, so whole bytes are covered as well as shared ones
+		at := if i % 5 == 0 { next(64) * 8 + if order == 0 { 7 } else { 0 } } else { next(512) }
+		dbc += 'BO_ ${256 + i} M${i}: 64 ECU\n SG_ S : ${at}|${width}@${order}${sign} (${factors[next(6)]},${offsets[next(4)]}) [0|0] "" ECU\n'
+	}
+	db := candb.parse_dbc(dbc)!
+	assert db.messages.len == 192
+	for i, m in db.messages {
+		s := m.signals[0]
+		calls += '	check(db.messages[${i}].signals[0], m${i}_s_raw, m${i}_s_set_raw, m${i}_s_phys)\n'
+		if s.decode_with('f32') == .phys32 {
+			chosen++
+			calls += '	for r in 0 .. u64(1) << ${s.length} {
+		mut d := [64]u8{}
+		m${i}_s_set_raw(mut d, r)
+		assert m${i}_s_phys32(d) == f32(m${i}_s_phys(d)), "M${i} raw \${r}"
+	}
+'
+		}
+	}
+	assert chosen > 10, 'only ${chosen} signals decode in 32 bits'
+	path := os.join_path(tmp, 'bus.dbc')
+	os.write_file(path, dbc)!
+	out := os.join_path(tmp, 'dbc_gen.v')
+	gen := os.exec([sysmodel.tool_binary('dbc2cfg')!, path, out])
+	assert gen.exit_code == 0, gen.output
+	os.write_file(os.join_path(tmp, 'bits_test.v'), "module gen
+
+import os
+import tools.candb
+
+fn check(s candb.Signal, raw fn (data [64]u8) u64, set_raw fn (mut data [64]u8, raw u64), phys fn (data [64]u8) f64) {
+	mut x := u64(88172645463325252)
+	for _ in 0 .. 50 {
+		mut d := [64]u8{}
+		for i in 0 .. 64 {
+			x ^= x << 13
+			x ^= x >> 7
+			x ^= x << 17
+			d[i] = u8(x >> 24)
+		}
+		mut ref := []u8{len: 64, init: d[index]}
+		assert raw(d) == s.raw_value(ref), s.str()
+		assert phys(d) == s.physical(ref), s.str()
+		set_raw(mut d, x) // bits above the width are nobody's
+		s.set_raw(mut ref, x)
+		for i in 0 .. 64 {
+			assert d[i] == ref[i], 'byte \${i} of \${s}'
+		}
+	}
+}
+
+fn test_bits() {
+	db := candb.load_dbc_file(os.join_path(os.dir(@FILE), 'bus.dbc'))!
+"+calls+"}
+")!
+	r := os.exec([@VEXE, '-enable-globals', '-path', '@vlib|@vmodules|${@VMODROOT}', os.join_path(tmp,
+		'bits_test.v')])
+	assert r.exit_code == 0, r.output
+}

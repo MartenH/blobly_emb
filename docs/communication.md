@@ -161,6 +161,21 @@ output.
 one declared in a `system.toml`, and an early wake of the reading thread. While a tester has
 reception switched off (UDS 0x28), frames bring no events.
 
+### How a received value is unpacked
+
+`dbc2cfg` writes each signal's bytes out as shifts, one term per byte, so nothing on target walks a
+frame bit by bit. The scaling, raw * factor + offset, has three spellings, and `tools/candb`
+`decode_with` picks the cheapest one that gives the field exactly the value 64-bit float gives:
+
+| accessor | taken when |
+|---|---|
+| `_raw` | factor 1 and no offset, and the field holds every raw value: no float at all |
+| `_phys32` | the signal has at most 16 bits, and 32-bit float gave the field the same value for every raw one, tried while generating |
+| `_phys` | every other signal: 64-bit float, which the S32K358's and the Cortex-M4's FPUs do not have, so it runs in software there |
+
+A decimal factor on an `f32` field usually keeps `_phys`: 32-bit scaling ends one step beside the
+value for some raw values. A signal wider than 16 bits with a scale keeps it too.
+
 ### Sent values outside the signal range
 
 A value an FB sends is **saturated** to its DBC signal's declared `[min|max]` and to what the

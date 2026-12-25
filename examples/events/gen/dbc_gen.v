@@ -10,34 +10,19 @@ pub const command_frame_dlc = u8(2)
 
 // Command: 0|16 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn command_frame_command_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
 }
 pub fn command_frame_command_phys(data [64]u8) f64 {
 	raw := command_frame_command_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn command_frame_command_phys32(data [64]u8) f32 {
+	raw := u32(command_frame_command_raw(data))
+	return f32(raw)
+}
 pub fn command_frame_command_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
 }
 pub fn command_frame_command_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -52,34 +37,19 @@ pub const progress_dlc = u8(4)
 
 // StepsDone: 0|16 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn progress_steps_done_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
 }
 pub fn progress_steps_done_phys(data [64]u8) f64 {
 	raw := progress_steps_done_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn progress_steps_done_phys32(data [64]u8) f32 {
+	raw := u32(progress_steps_done_raw(data))
+	return f32(raw)
+}
 pub fn progress_steps_done_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
 }
 pub fn progress_steps_done_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -90,34 +60,18 @@ pub fn progress_steps_done_set(mut data [64]u8, phys f64) bool {
 
 // StepsLost: 16|8 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn progress_steps_lost_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[2])))
 }
 pub fn progress_steps_lost_phys(data [64]u8) f64 {
 	raw := progress_steps_lost_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn progress_steps_lost_phys32(data [64]u8) f32 {
+	raw := u32(progress_steps_lost_raw(data))
+	return f32(raw)
+}
 pub fn progress_steps_lost_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 16 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[2] = u8(raw)
 }
 pub fn progress_steps_lost_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
@@ -128,34 +82,18 @@ pub fn progress_steps_lost_set(mut data [64]u8, phys f64) bool {
 
 // OutOfOrder: 24|8 @1 (Intel) unsigned (1.0,0.0) ""
 pub fn progress_out_of_order_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 8 {
-		g := 24 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[3])))
 }
 pub fn progress_out_of_order_phys(data [64]u8) f64 {
 	raw := progress_out_of_order_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn progress_out_of_order_phys32(data [64]u8) f32 {
+	raw := u32(progress_out_of_order_raw(data))
+	return f32(raw)
+}
 pub fn progress_out_of_order_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 8 {
-		g := 24 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[3] = u8(raw)
 }
 pub fn progress_out_of_order_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0

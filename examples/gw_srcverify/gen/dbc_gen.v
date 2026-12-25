@@ -10,34 +10,19 @@ pub const src_frame_dlc = u8(8)
 
 // Speed: 0|16 @1 (Intel) unsigned (0.1,0.0) "km/h"
 pub fn src_frame_speed_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
 }
 pub fn src_frame_speed_phys(data [64]u8) f64 {
 	raw := src_frame_speed_raw(data)
 	return f64(raw) * 0.1 + 0.0
 }
+pub fn src_frame_speed_phys32(data [64]u8) f32 {
+	raw := u32(src_frame_speed_raw(data))
+	return f32(raw) * f32(0.1)
+}
 pub fn src_frame_speed_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 0 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
 }
 pub fn src_frame_speed_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 0.1
@@ -52,34 +37,19 @@ pub const dst_frame_dlc = u8(8)
 
 // Speed: 8|16 @1 (Intel) unsigned (1.0,0.0) "km/h"
 pub fn dst_frame_speed_raw(data [64]u8) u64 {
-	mut raw := u64(0)
-	for i in 0 .. 16 {
-		g := 8 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit := (data[byte_idx] >> (g % 8)) & 1
-		raw |= u64(bit) << i
-	}
-	return raw
+	return u64((u32(data[1])) | (u32(data[2]) << 8))
 }
 pub fn dst_frame_speed_phys(data [64]u8) f64 {
 	raw := dst_frame_speed_raw(data)
 	return f64(raw) * 1.0 + 0.0
 }
+pub fn dst_frame_speed_phys32(data [64]u8) f32 {
+	raw := u32(dst_frame_speed_raw(data))
+	return f32(raw)
+}
 pub fn dst_frame_speed_set_raw(mut data [64]u8, raw u64) {
-	for i in 0 .. 16 {
-		g := 8 + i
-		byte_idx := g / 8
-		if byte_idx >= 64 {
-			continue
-		}
-		bit_idx := g % 8
-		mask := u8(1) << bit_idx
-		bit := u8((raw >> i) & 1)
-		data[byte_idx] = (data[byte_idx] & ~mask) | (bit << bit_idx)
-	}
+	data[1] = u8(raw)
+	data[2] = u8(raw >> 8)
 }
 pub fn dst_frame_speed_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0

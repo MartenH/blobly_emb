@@ -1,5 +1,7 @@
 module main
 
+import tools.candb
+
 // The CAN receive path — ONE set of templates for both owners of a bus: the host COM bridge
 // (emit_bridges) and the ThreadX comm thread (emit_run_target). A received frame is checked by its
 // protections (comm/secoc, comm/e2e), judged by com.RxMonitor (its deadlines, E2E's receive rule,
@@ -229,6 +231,17 @@ fn rx_local(sname string) string {
 	return 'v_${snake(sname)}'
 }
 
+// rx_value: a received signal's field from its frame, by the cheapest decode that gives the value the
+// DBC means (candb `decode_with`). `acc` is the signal's accessors' common name.
+fn rx_value(si SigInfo, acc string) string {
+	how := if si.dbc_lanes.len > 0 { si.dbc_lanes[0].decode_with(si.val_type) } else { candb.Decode.phys }
+	dec := '${acc}_${how}(rx.data)'
+	if si.val_type != 'bool' {
+		return '${si.val_type}(${dec})'
+	}
+	return if how == .raw { '${dec} != 0' } else { '${dec} != 0.0' }
+}
+
 // rx_publish_block: the publication of a frame's signals, with what com.RxMonitor answered in the
 // variable `p` — or, with p = '', the fixed status `fixed` ('ok' / 'timeout'). A signal's value is
 // decoded only from a good frame (`decode` = a received frame is in scope); a timeout or an
@@ -246,8 +259,7 @@ fn rx_publish_block(m Model, msg string, bname string, list []string, p string, 
 	for sname in list {
 		si := m.sig_of[sname] or { continue }
 		fld := rx_local(sname)
-		dec := '${msg}_${snake(sname)}_phys(rx.data)'
-		val := if si.val_type == 'bool' { '${dec} != 0.0' } else { '${si.val_type}(${dec})' }
+		val := rx_value(si, '${msg}_${snake(sname)}')
 		out << '${i}mut ${fld} := sig.${sname}{}'
 		if decode && si.val_field != '' {
 			if p != '' {
