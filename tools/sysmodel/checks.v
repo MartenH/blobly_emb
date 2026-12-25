@@ -12,6 +12,7 @@ import comm.doip
 import comm.isotp
 import tools.candb
 import tools.doipcfg
+import tools.ecumodel
 import tools.netcfg
 import tools.cfgschema
 
@@ -2581,6 +2582,16 @@ fn check_someip_signal_frames(s System) []Issue {
 				msg:      'frame "${fr.name}": id ${fr.id_raw} is not a SOME/IP event id — a signal frame is an event, so bit 15 is set (0x${id_key.min:X}..0x${id_key.max:X}); methods own 0x0001..0x7FFF'
 			}
 		}
+		if fr.has_group {
+			why := ecumodel.group_problem(fr.group)
+			if why != '' {
+				issues << Issue{
+					severity: .error
+					req:      'REQ-TOPO-005'
+					msg:      'frame "${fr.name}": group "${fr.group}" ${why}'
+				}
+			}
+		}
 		for k in fr.unknown_keys {
 			issues << Issue{
 				severity: .error
@@ -2831,12 +2842,13 @@ fn carries_struct(s System, sig SysSignal) bool {
 }
 
 // check_someip_segment: what a LOWERED someip bus must look like. The generated bridge has no
-// service discovery — every datagram goes to a configured static address — so each EVENT is
-// point-to-point: one producer, one receiver, each the other's peer for it. A segment of two is
-// the original shape (#245); a larger one is several such pairs sharing one service, each member
-// lowered with a `peer` per event whose partner is not its default one (sysnode publishes to the
-// bench beside telem, rung 6). That is not a simplification of the model, it is what the target can
-// express.
+// service discovery — every datagram goes to a configured static address — so an EVENT is
+// point-to-point, one producer and one receiver, each the other's peer for it, unless it names a
+// multicast `group`: the address is then the group's, and every member that reads it receives it.
+// A segment of two is the original shape (#245); a larger one is several such events sharing one
+// service, each member lowered with a `peer` per event whose partner is not its default one
+// (sysnode publishes to the bench beside telem, rung 6). That is not a simplification of the model,
+// it is what the target can express.
 fn check_someip_segment(s System) []Issue {
 	mut issues := []Issue{}
 	for b in s.buses {
@@ -2970,16 +2982,17 @@ fn check_someip_segment(s System) []Issue {
 			issues << Issue{
 				severity: .error
 				req:      'REQ-TOPO-005'
-				msg:      'bus "${b.name}": kind = "someip" has ${members.len} member(s) — a lowered segment needs a far end: the generated bridge sends each event to ONE static peer (no service discovery). Declare the far end as a node (the bench tool is one, like `tester` on a CAN bus)'
+				msg:      'bus "${b.name}": kind = "someip" has ${members.len} member(s) — a lowered segment needs a far end: the generated bridge sends its events to static addresses (no service discovery). Declare the far end as a node (the bench tool is one, like `tester` on a CAN bus)'
 			}
 			continue
 		}
-		// An event is UNICAST: the generated bridge sends each datagram to one static address
-		// (no service discovery, no multicast), so exactly one member receives it. And it arrives
-		// WHOLE — one datagram, one payload, its signals at fixed offsets — so that receiver must
+		// The generated bridge sends each datagram to one static address (no service discovery):
+		// its one receiver's, or the multicast group's, which any number may join. And it arrives
+		// WHOLE — one datagram, one payload, its signals at fixed offsets — so a receiver must
 		// read ALL of them. A partial subscriber cannot be lowered: dropping the unread signals
 		// would shift the offsets of the ones it does read, and declaring them anyway creates rx
 		// channels with no reading handler, which the generated-config gate rejects (codex on #245).
+		mut group_of := map[string]SysFrame{} // a group -> the first event sent to it
 		for fr in s.frames {
 			if fr.bus != b.name || fr.signals.len == 0 {
 				continue
@@ -2996,16 +3009,32 @@ fn check_someip_segment(s System) []Issue {
 				}
 				continue
 			}
-			if receivers.len > 1 {
+			if receivers.len > 1 && !fr.has_group {
 				issues << Issue{
 					severity: .error
 					req:      'REQ-TOPO-005'
-					msg:      'bus "${b.name}": event "${fr.name}" is read by ${receivers.len} members (${receivers.join(', ')}) — an event goes to ONE static peer (no service discovery, no multicast), so it has one receiver'
+					msg:      'bus "${b.name}": event "${fr.name}" is read by ${receivers.len} members (${receivers.join(', ')}) and is sent to one address (no service discovery) — give it a multicast `group` (e.g. "239.77.0.1:30490"), which they all join, or leave it one receiver'
 				}
 				continue
 			}
+			if fr.has_group {
+				// a member of a group gets everything sent to it, and counts what it does not route as
+				// a drop — the count that says something is wrong on the segment
+				if first := group_of[fr.group] {
+					others := s.someip_event_receivers(first)
+					if others != receivers {
+						issues << Issue{
+							severity: .error
+							req:      'REQ-TOPO-005'
+							msg:      'bus "${b.name}": events "${first.name}" and "${fr.name}" are both sent to group ${fr.group} but received by different members (${others.join(', ')} / ${receivers.join(', ')}) — whoever joins a group gets every event sent to it, so give one of them a group of its own'
+						}
+					}
+				} else {
+					group_of[fr.group] = fr
+				}
+			}
 			for n in members {
-				if n.name != receivers[0] {
+				if n.name !in receivers {
 					continue
 				}
 				for sg in fr.signals {
@@ -3033,12 +3062,15 @@ fn check_someip_segment(s System) []Issue {
 			}
 			// An RPC (the [shell] on the segment) is answered to, and accepted only from, the
 			// node's DEFAULT peer — on a member with several partners that is merely the first
-			// event's partner in [[frame]] order, which says nothing about who the client is.
-			if partners.len > 1 && n.view.shell_on && n.view.shell_bus == 'eth0' {
+			// event's partner in [[frame]] order, which says nothing about who the client is. A
+			// partner only a group's event connects it to is not a candidate where there is another.
+			unicast := s.someip_unicast_partners(n, b.name)
+			clients := if unicast.len > 0 { unicast } else { partners }
+			if clients.len > 1 && n.view.shell_on && n.view.shell_bus == 'eth0' {
 				issues << Issue{
 					severity: .error
 					req:      'REQ-TOPO-005'
-					msg:      'node "${n.name}": serves its [shell] over SOME/IP but exchanges events with ${partners.len} members of bus "${b.name}" (${partners.join(', ')}) — an RPC is answered to the node\'s one default peer, and with several partners nothing declares which one is the client'
+					msg:      'node "${n.name}": serves its [shell] over SOME/IP but exchanges events with ${clients.len} members of bus "${b.name}" (${clients.join(', ')}) — an RPC is answered to the node\'s one default peer, and with several partners nothing declares which one is the client'
 				}
 			}
 		}
@@ -3702,14 +3734,14 @@ fn check_doip_policy(n Node) []Issue {
 fn check_composed_unlowered(s System) []Issue {
 	mut issues := []Issue{}
 	for n in s.nodes {
-		// ...and likewise an authored per-event `peer`: the composed segment rules
+		// ...and likewise an authored per-event `peer` or `group`: the composed segment rules
 		// (check_someip_bus) hold each member to its ONE [someip].peer, so an event sent elsewhere
 		// would be reachability nothing checked
 		if n.view.frame_peer {
 			issues << Issue{
 				severity: .error
 				req:      'REQ-TOPO-001'
-				msg:      'node "${n.name}": an eth [[frame]] names its own `peer` — per-event peers are lowered by sysgen from a dissolved system; a composed segment holds each member to its [someip].peer'
+				msg:      'node "${n.name}": an eth [[frame]] names its own `peer` or `group` — where one event goes is lowered by sysgen from a dissolved system; a composed segment holds each member to its [someip].peer'
 			}
 		}
 		if n.has_doip {

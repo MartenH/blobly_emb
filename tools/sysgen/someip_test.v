@@ -229,13 +229,123 @@ fn test_a_third_member_no_event_reaches_is_refused() {
 	assert e.any(it.contains('"extra"') && it.contains('exchanges no event')), e.str()
 }
 
-// An event is UNICAST: two members reading one event would need a second destination the bridge
-// does not have (no service discovery, no multicast).
-fn test_an_event_read_by_two_members_is_refused() {
+// An event is sent to ONE address: two members reading it need the address of a group, and the
+// refusal says so.
+fn test_an_event_read_by_two_members_needs_a_group() {
 	mut sys := tel_system_of_three()
 	sys.nodes[2].view.fb_reads << 'BenchLoad'
 	e := seg_errs(sys)
-	assert e.any(it.contains('event "BenchTelem" is read by 2 members')), e.str()
+	assert e.any(it.contains('event "BenchTelem" is read by 2 members') && it.contains('multicast `group`')), e.str()
+	to_group(mut sys, 'BenchTelem', '239.77.0.1:30490')
+	assert seg_errs(sys).len == 0, seg_errs(sys).str()
+}
+
+fn to_group(mut sys sysmodel.System, frame string, group string) {
+	for mut fr in sys.frames {
+		if fr.name == frame {
+			fr.group = group
+			fr.has_group = true
+			return
+		}
+	}
+	panic('no event ${frame}')
+}
+
+// tel_system_of_three with the gateway's GwStatus sent to a group, which telem reads beside the
+// bench — system_full's PowerStatusEvent.
+fn tel_system_with_a_group() sysmodel.System {
+	mut sys := tel_system_of_three()
+	to_group(mut sys, 'GwStatus', '239.77.0.1:30490')
+	sys.nodes[0].view.fb_reads << 'GwUptime'
+	return sys
+}
+
+// @verifies REQ-NET-022
+fn test_an_event_with_a_group_lowers_to_every_member_that_reads_it() {
+	sys := tel_system_with_a_group()
+	assert seg_errs(sys).len == 0, seg_errs(sys).str()
+	lowered := fn [sys] (at int) (string, string) {
+		n := sys.nodes[at]
+		out := generate_someip_node(sys, n, sys.buses[0], n.view, both({
+			'LampCmd':   'app'
+			'BenchLoad': 'app'
+			'GwUptime':  'app'
+		}), '') or { panic(err) }
+		i := out.index('name    = "GwStatus"') or { panic('GwStatus not lowered on ${n.name}:\n${out}') }
+		return out[..i], out[i..].all_before('\n\n')
+	}
+	// the sender: to the group, and no peer beside it
+	_, gw := lowered(2)
+	assert gw.contains('group   = "239.77.0.1:30490"'), gw
+	assert !gw.contains('peer'), gw
+	// both receivers: join the group, and accept the event from the gateway alone. Each keeps the
+	// member its other events connect it to as the default peer.
+	telem_head, telem := lowered(0)
+	assert telem_head.contains('peer    = "192.168.0.190:30491"'), telem_head
+	bench_head, bench := lowered(1)
+	assert bench_head.contains('peer    = "192.168.0.51:30490"'), bench_head
+	for f in [telem, bench] {
+		assert f.contains('group   = "239.77.0.1:30490"'), f
+		assert f.contains('peer    = "192.168.0.50:30490"'), f
+	}
+}
+
+// Whoever joins a group gets everything sent to it, so events of one group have the same receivers.
+fn test_events_of_one_group_go_to_the_same_members() {
+	mut sys := tel_system_with_a_group()
+	sys.signals << sysmodel.SysSignal{
+		name:     'GwLoad'
+		producer: 'gw'
+		bus:      'tel'
+		frame:    'GwLoadEvent'
+		fields:   {
+			'pct': 'u8'
+		}
+	}
+	sys.frames << sysmodel.SysFrame{
+		name:    'GwLoadEvent'
+		bus:     'tel'
+		id:      0x8022
+		id_raw:  0x8022
+		has_id:  true
+		signals: ['GwLoad']
+	}
+	to_group(mut sys, 'GwLoadEvent', '239.77.0.1:30490')
+	sys.nodes[2].view.fb_writes << 'GwLoad'
+	sys.nodes[1].view.fb_reads << 'GwLoad'
+	e := seg_errs(sys)
+	assert e.len == 1 && e[0].contains('"GwStatus" and "GwLoadEvent" are both sent to group'), e.str()
+	// ...the same members: fine; or a group of its own
+	sys.nodes[0].view.fb_reads << 'GwLoad'
+	assert seg_errs(sys).len == 0, seg_errs(sys).str()
+	sys.nodes[0].view.fb_reads = sys.nodes[0].view.fb_reads.filter(it != 'GwLoad')
+	to_group(mut sys, 'GwLoadEvent', '239.77.0.2:30490')
+	assert seg_errs(sys).len == 0, seg_errs(sys).str()
+}
+
+fn test_a_group_that_is_no_multicast_address_is_refused() {
+	mut sys := tel_system_with_a_group()
+	for bad in ['192.168.0.51:30490', '224.0.0.1:30490', '239.77.0.1', ''] {
+		to_group(mut sys, 'GwStatus', bad)
+		e := sysmodel.validate_system_gen(sys).filter(it.severity == .error).map(it.msg)
+		assert e.any(it.contains('frame "GwStatus": group "${bad}"')), '${bad}: ${e}'
+	}
+}
+
+// A member's RPC client is the partner its own events connect it to: a group's event says who
+// hears it. Where the group is all there is, its members are the candidates.
+fn test_a_group_does_not_give_a_shell_a_second_client() {
+	mut sys := tel_system_with_a_group()
+	sys.nodes[0].view.shell_on = true
+	sys.nodes[0].view.shell_bus = 'eth0'
+	assert seg_errs(sys).len == 0, seg_errs(sys).str()
+	assert sys.someip_partners(sys.nodes[0], 'tel') == ['bench', 'gw']
+	// the gateway sends nothing but that event, to two members
+	assert sys.someip_partners(sys.nodes[2], 'tel') == ['telem', 'bench']
+	sys.nodes[2].view.shell_on = true
+	sys.nodes[2].view.shell_bus = 'eth0'
+	e := seg_errs(sys)
+	assert e.len == 1 && e[0].contains('"gw": serves its [shell] over SOME/IP but exchanges events with 2 members'), e.str()
 }
 
 // ...and an event nobody reads has nowhere to go once the segment is larger than two.
@@ -1340,7 +1450,7 @@ fn test_an_authored_frame_peer_in_a_composed_system_is_refused() {
 	mut sys := tel_system()
 	sys.nodes[0].view.frame_peer = true
 	e := sysmodel.validate_system(sys).filter(it.severity == .error).map(it.msg)
-	assert e.any(it.contains('names its own `peer`')), e.str()
+	assert e.any(it.contains('names its own `peer` or `group`')), e.str()
 }
 
 // The shell's bus is resolved as loom2v resolves it: a [shell] naming no bus rides

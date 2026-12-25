@@ -32,6 +32,7 @@ const conditional = {
 	'sys_diag.req':             "the node has an [isotp], which serves on its allocation (REQ-TOPO-014)"
 	'sys_diag.rsp':             "the node has an [isotp], which serves on its allocation (REQ-TOPO-014)"
 	'sys_frame_e2e.timeout_ms': 'the event is not mode = "event"'
+	'sys_frame.group':          'more than one member reads the event'
 	'sys_node.endpoint':        'a member of a someip bus, or a DoIP entity'
 	'sys_route.signal':         'exactly one of frame / signal'
 }
@@ -146,6 +147,7 @@ fn test_a_required_row_is_exactly_a_key_sysmodel_refuses_to_miss() {
 	drops << Drop{'sys_diag.logical', 'rsp = 0x7C8, logical = 0x07C0 }', 'rsp = 0x7C8 }'}
 	drops << Drop{'sys_diag.req', 'diag     = { req = 0x7A0, rsp', 'diag     = { rsp'}
 	drops << Drop{'sys_diag.rsp', 'req = 0x7A0, rsp = 0x7A8 }', 'req = 0x7A0 }'}
+	drops << Drop{'sys_frame.group', 'group   = "239.77.0.1:30490"\n', ''}
 	drops << Drop{'sys_frame_tx.mode', 'tx      = { mode = "cyclic", cycle_ms = 300 }', 'tx      = { cycle_ms = 300 }'}
 	drops << Drop{'sys_frame_tx.cycle_ms', 'tx      = { mode = "cyclic", cycle_ms = 300 }', 'tx      = { mode = "cyclic" }'}
 	drops << Drop{'sys_frame_tx.min_delay_ms', 'tx      = { mode = "event", min_delay_ms = 30 }', 'tx      = { mode = "event" }'}

@@ -371,6 +371,7 @@ Per-frame COM settings. CAN: the DBC message `name` and its tx / rx / E2E / SecO
 | `id` | integer |  | — | 0x8000..0xFFFF | eth: the SOME/IP event id (required there; CAN ids come from the DBC) |
 | `signals` | array of strings |  | — |  | eth: its member signals; the payload layout is derived from them |
 | `peer` | string |  | — |  | eth: this event's own address:port, when not [someip].peer |
+| `group` | string |  | — |  | eth: the multicast group, address:port, this event is sent to in place of one peer; a node that receives it joins the group and still accepts it from its peer alone (docs/someip.md) |
 | `tx` | table → [`inline tx`](#ecu-tx) |  | — |  | how it is sent |
 | `rx` | table → [`inline rx`](#ecu-rx) |  | — |  | the receive deadline |
 | `e2e` | table → [`inline e2e`](#ecu-e2e) |  | — |  | AUTOSAR E2E Profile 1 or 5 (the DBC's E2E attributes otherwise) |
@@ -939,6 +940,7 @@ A SOME/IP event on a someip bus: its id, its signals and how it is sent. Lowerin
 | `bus` | string | yes | — |  | the someip bus it is on |
 | `id` | integer | yes | — | 0x8000..0xFFFF | the SOME/IP event id (bit 15 set; methods own 0x0001..0x7FFF); unique per bus |
 | `signals` | array of strings | yes | — |  | its payload signals, in packing order; non-empty, all on the same bus |
+| `group` | string |  | — |  | the multicast group it is sent to, "<address>:<port>" (e.g. "239.77.0.1:30490"): several nodes may then receive it, and a tester on the segment can listen without being one of them; the port is that of the receivers built for a board. Required when more than one node reads the event; absent, it is sent to its one receiver's endpoint |
 | `tx` | table → [`[[frame]] tx`](#system-sys-frame-tx) |  | — |  | how the producer sends it; absent = cyclic every 100 ms |
 | `e2e` | table → [`[[frame]] e2e`](#system-sys-frame-e2e) |  | — |  | AUTOSAR E2E Profile 1 trailer |
 

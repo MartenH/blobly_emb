@@ -2,6 +2,7 @@ module main
 
 import comm.e2e
 import comm.someip
+import driver.eth
 import net
 import os
 import time
@@ -29,9 +30,10 @@ const fp_id_echo = u16(0x8004)
 const fp_id_cmd = u16(0x8010)
 const fp_id_cmd_safe = u16(0x8011)
 
-// frame_peer_example generates + builds examples/host_someip with BenchCmd on its own peer, in a
-// scratch dir; returns the scratch dir (bin at <dir>/app) and the generated glue.
-fn frame_peer_example() (string, string) {
+// someip_example generates + builds examples/host_someip in a scratch dir, on this process's ports
+// and with the lines of `more` added to the [[frame]] each names; returns the scratch dir (bin at
+// <dir>/app_bin) and the generated glue.
+fn someip_example(more map[string]string) (string, string) {
 	repo := @VMODROOT
 	ex := os.join_path(repo, 'examples', 'host_someip')
 	tmp := os.join_path(os.temp_dir(), 'eth_frame_peer_${os.getpid()}_${time.now().unix_nano()}')
@@ -42,8 +44,11 @@ fn frame_peer_example() (string, string) {
 	os.cp(os.join_path(ex, 'app', 'bench.v'), os.join_path(tmp, 'app', 'bench.v')) or { panic(err) }
 	mut cfg := os.read_file(os.join_path(ex, 'ecu.toml')) or { panic(err) }
 	cfg = cfg.replace('port    = 30490\npeer    = "127.0.0.1:30491"', 'port    = ${fp_app_port}\npeer    = "127.0.0.1:${fp_default_port}"')
-	cfg = cfg.replace('name    = "BenchCmd"\nbus     = "eth0"\nid      = 0x8010', 'name    = "BenchCmd"\nbus     = "eth0"\nid      = 0x8010\npeer    = "127.0.0.1:${fp_cmd_port}"')
-	assert cfg.contains('peer    = "127.0.0.1:${fp_cmd_port}"'), 'host_someip changed shape: BenchCmd not found'
+	for frame, line in more {
+		head := 'name    = "${frame}"\nbus     = "eth0"\n'
+		assert cfg.contains(head), 'host_someip changed shape: ${frame} not found'
+		cfg = cfg.replace(head, '${head}${line}\n')
+	}
 	assert cfg.contains('port    = ${fp_app_port}'), 'host_someip changed shape: [someip] not found'
 	ecu := os.join_path(tmp, 'ecu.toml')
 	os.write_file(ecu, cfg) or { panic(err) }
@@ -101,7 +106,9 @@ fn fp_echoes(mut c net.UdpConn, window time.Duration) []u8 {
 }
 
 fn test_an_event_is_accepted_only_from_its_own_peer() {
-	dir, glue := frame_peer_example()
+	dir, glue := someip_example({
+		'BenchCmd': 'peer    = "127.0.0.1:${fp_cmd_port}"'
+	})
 	defer {
 		os.rmdir_all(dir) or {}
 	}
@@ -158,6 +165,114 @@ fn test_an_event_is_accepted_only_from_its_own_peer() {
 	def.write_to(app, fp_cmd_safe(mut prot2, 50))!
 	echoes = fp_echoes(mut def, 2000 * time.millisecond)
 	assert 92 in echoes, 'BenchCmdSafe from the default peer was not accepted'
+}
+
+// said waits up to `window` for an event `id` on the endpoint, and returns who sent it
+fn said(s eth.Socket, id u16, window time.Duration) ?u16 {
+	mut buf := [256]u8{}
+	start := time.now()
+	for time.since(start) < window {
+		mut ip := [4]u8{}
+		mut port := u16(0)
+		n := s.recv(mut ip, &port, &buf[0], 256)
+		if n < 0 {
+			time.sleep(5 * time.millisecond)
+			continue
+		}
+		h, ok := someip.decode(&buf[0], n)
+		if ok && h.method == id {
+			return port
+		}
+	}
+	return none
+}
+
+fn fp_opened(port int) eth.Socket {
+	mut s := eth.Socket{}
+	assert s.open('127.0.0.1', u16(port)), 'port ${port} did not open'
+	return s
+}
+
+// An event sent to a multicast group: every node that joined receives the one datagram, a listener
+// that is no part of the segment hears it too, and the source filter still holds a received event
+// to its producer. Two copies of the image are the two receivers, on 127.0.0.1 and 127.0.0.2.
+// @verifies REQ-NET-022
+fn test_an_event_sent_to_a_group_reaches_every_node_that_joined() {
+	telem := [u8(239), 77, 0, 1]!
+	cmd := [u8(239), 77, 0, 2]!
+	dir, glue := someip_example({
+		'BenchTelem': 'group   = "239.77.0.1:${fp_cmd_port}"' // sent to a group
+		'BenchCmd':   'group   = "239.77.0.2:${fp_app_port}"' // received from one
+	})
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	// joined once, before the loop, and no per-event source: BenchCmd is the default peer's
+	assert glue.count('sock.join(') == 1, glue
+	assert glue.contains('if !sock.join(bench_cmd_group_ip, bench_cmd_group_port) {'), glue
+	assert glue.contains('sock.send(bench_telem_group_ip, bench_telem_group_port,'), glue
+	assert !glue.contains('eth_src_is'), glue
+
+	mut peer := fp_opened(fp_default_port)
+	mut listener := fp_opened(fp_cmd_port + 1) // no node of the segment
+	defer {
+		peer.close()
+		listener.close()
+	}
+	assert listener.join(telem, u16(fp_cmd_port))
+	mut nodes := []&os.Process{}
+	defer {
+		for mut p in nodes {
+			p.signal_kill()
+			p.wait()
+		}
+	}
+	for addr in ['127.0.0.1', '127.0.0.2'] {
+		mut p := os.new_process(os.join_path(dir, 'app_bin'))
+		p.set_args([addr])
+		p.set_redirect_stdio()
+		p.run()
+		nodes << p
+	}
+	// the listener hears BenchTelem, from the node's own endpoint; the peer does not get it as well
+	assert said(listener, 0x8001, 10 * time.second) or { 0 } == u16(fp_app_port)
+	assert said(peer, 0x8001, 700 * time.millisecond) == none
+	// one BenchCmd, sent once to the group, is echoed by both nodes. Resent until both have
+	// answered one and the same send, so a slow start-up is waited out, not failed.
+	mut heard := map[u8]map[u8]bool{} // level -> the nodes that echoed it, by last octet
+	for level in u8(1) .. 20 {
+		d := fp_cmd(level)
+		assert peer.send(cmd, u16(fp_app_port), d.data, d.len)
+		collect_echoes(peer, 600 * time.millisecond, mut heard)
+		if heard[level].len == 2 {
+			break
+		}
+	}
+	assert heard.values().any(it.len == 2), heard.str()
+	// ...and from any other endpoint, though it came to the group, by neither
+	d := fp_cmd(99)
+	assert listener.send(cmd, u16(fp_app_port), d.data, d.len)
+	collect_echoes(peer, 800 * time.millisecond, mut heard)
+	assert 99 !in heard, heard.str()
+}
+
+// collect_echoes notes which node echoed which level on the default peer within the window
+fn collect_echoes(peer eth.Socket, window time.Duration, mut heard map[u8]map[u8]bool) {
+	mut buf := [256]u8{}
+	start := time.now()
+	for time.since(start) < window {
+		mut ip := [4]u8{}
+		mut port := u16(0)
+		n := peer.recv(mut ip, &port, &buf[0], 256)
+		if n < 0 {
+			time.sleep(5 * time.millisecond)
+			continue
+		}
+		h, ok := someip.decode(&buf[0], n)
+		if ok && h.method == fp_id_echo && n > someip.header_len {
+			heard[buf[someip.header_len]][ip[3]] = true
+		}
+	}
 }
 
 // tool: the repo tool `name`, one binary shared with every other caller (sysmodel.tool_binary)
