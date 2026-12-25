@@ -207,26 +207,6 @@ struct Use {
 	part  string
 }
 
-// bare_irqs: the interrupts a board's bare images take, slot -> handler: the X(n, handler) entries
-// of BOARD_BARE_IRQS in the board's headers (boards/common/startup.c puts each in its slot)
-fn bare_irqs(board string) map[int]string {
-	mut out := map[int]string{}
-	for f in os.walk_ext(os.join_path(repo, 'boards', board), '.h') {
-		src := os.read_file(f) or { panic(err) }
-		for l in src.split_into_lines() {
-			if !l.starts_with('#define BOARD_BARE_IRQS(X)') {
-				continue
-			}
-			for e in l.all_after('BOARD_BARE_IRQS(X)').split('X(')[1..] {
-				args := e.all_before(')').split(',').map(it.trim_space())
-				assert args.len == 2, '${f}: BOARD_BARE_IRQS entry X(${e}'
-				out[args[0].int()] = args[1]
-			}
-		}
-	}
-	return out
-}
-
 // table_uses: every (vector table, part) an image can link — each board's BSP lists, each list
 // with the part its own defines name (the satellite lists with the satellite core's)
 fn table_uses() []Use {
@@ -339,11 +319,6 @@ fn test_every_vector_table_covers_its_part() {
 			lines := c_irq_lines(path)
 			assert u.part in lines, '${at}: no VECTOR_IRQS for ${u.part}'
 			assert lines[u.part] == top + 1, '${at}: VECTOR_IRQS ${lines[u.part]}, the part defines IRQ0..IRQ${top}'
-			// but for the interrupts the board names, each in the slot of the interrupt it is named for
-			for n, h in bare_irqs(u.board) {
-				name := irqs[n] or { '' }
-				assert handler_of(name) == h, '${at}: BOARD_BARE_IRQS puts ${h} at IRQ${n}, which the part names "${name}"'
-			}
 		}
 	}
 	for h, file in handlers {

@@ -41,9 +41,30 @@ is claimed by either core's linker.
 | `+0xF020` | lifecycle **command** (an `xioc_n` channel, 4 lanes) | owner → sat | the ECU manager's command to every core |
 | `+0xF0A0` | owner-written window channels (`OW`, to top of SRAM4) | owner → sat | **down** signals (owner → satellite) |
 
-One HSEM semaphore (sem 0) is the bulk **doorbell**: the producing core releases it → IRQ125
-(HSEM1) on the owner → what drains the pool there, a service or the comm thread, runs on
-publish instead of polling.
+### The doorbell
+
+A satellite interrupts the owner when it has moved a buffer of a pool the two share, so what waits at
+the owner's end runs at once and not at its next look. The board supplies the interrupt and the
+generator the rest:
+
+- **The board** names one file, `BOARD_DOORBELL` in its `board.mk`, with three functions
+  (`boards/common/xcore_api.h`): `xcore_doorbell_open` (it can be rung), `xcore_doorbell_arm` (a ring
+  interrupts the owner) and `xcore_doorbell_ring`. Each part uses the interrupt it has: the H755
+  releases HSEM semaphore 0, which is IRQ125 on the CM7 (`boards/h755zi/doorbell.c`); the S32K358 uses
+  MSCM's core-to-core interrupt 0 (`boards/s32k358frdm/doorbell.c`). A board that names none gets
+  `boards/common/doorbell_none.c`, which does nothing: the owner then finds a block at its next look.
+- **The generator** calls them where a node has such a pool: open before the satellite is released, arm
+  once the kernel has the services' wake cells, and a ring after each `bulk_<pool>_publish` or
+  `_release` on the satellite, and after a `_take` that gave a buffer back for its length. A satellite's C that works on the pool itself rings itself
+  (`examples/system_full/nodes/domain_m4/m4_glue.c`).
+- **The handler** calls the generated `xcore_doorbell_rung`, which wakes every service that holds an end
+  of a shared pool, and the comm thread where the owner's end is platform code. The ring says nothing
+  about which pool moved: a service whose pool did not looks once and waits again.
+
+The ring carries no data and may be lost or merged with another; the pool is the only truth, and the
+owner still looks by itself (a service every 100 ms). There is no doorbell the other way: a
+satellite's end is its platform code's, which runs each pass. `g_doorbell_rung` on the satellite and
+`g_doorbell_taken` on the owner count them, for a look over SWD.
 
 ### On the S32K358
 
@@ -53,9 +74,9 @@ window: **SRAM_2** (`0x20480000`, 256 KB), which neither core's linker claims. T
 
 - The satellite is not parked on the clock release as the H755's CM4 is: it does not run at all
   until the owner starts it (`board_core2_start`, MC_ME), and the owner writes the release first.
-- The doorbell is MSCM's core-to-core interrupt 0 (`board_doorbell_ring`, NVIC interrupt 0 on the
-  core rung), not an HSEM semaphore. Nothing generated rings it: it is the board's service for a
-  drain on publish, measured by the port's bare-metal bring-up ([s32k358.md](s32k358.md)).
+- The doorbell is MSCM's core-to-core interrupt 0 (NVIC interrupt 0 on the core rung), not an HSEM
+  semaphore. The interrupt itself was measured in both directions by the port's bare-metal bring-up
+  ([s32k358.md](s32k358.md)); the generated use of it is linked in CI and has not run on the board.
 - The D-cache is off on both cores, as on the H755, so the cells need no cache maintenance.
 - The part has no load/store-exclusive instructions. xioc is plain stores, so the channels are
   unchanged; `scripts/check_exclusives.sh` holds both images to it.
@@ -150,7 +171,7 @@ that stays for programming retracts this ACK too (`boot_park_satellite`).
 - **Bulk.** A `[[bulk]]` whose producer and consumer sit on different cores places its SPSC pool
   (`boards/common/bulk.h`) in the bulk window instead of the image's own arena, so both images address
   the same bytes via the `xcore_bulk_base()` seam (glue-provided, never `#include`d by generated
-  code). Ownership transfer, fallible counted loans, HSEM doorbell. ~33 MB/s cross-core on the
+  code). Ownership transfer, fallible counted loans, a doorbell (above). ~33 MB/s cross-core on the
   H755 at 256 B blocks (the CM4's uncached D2→D3 store bandwidth is the wall, not the ring). See
   [bulk-transport.md](bulk-transport.md).
 - **Trace.** A two-core dump handshake: the owner posts arm/snapshot requests in the trace cell,
@@ -193,8 +214,8 @@ that stays for programming retracts this ACK too (`boot_park_satellite`).
   not just the owner's. The owner zeroes the slots before releasing the satellite, so an absent
   core reads 0 rather than retained garbage.
 - **Busy share.** CpuLoad counts the scheduler's handlers; the busy share is the whole core —
-  every thread and every ISR that calls the hooks (SysTick, the FDCAN receive interrupts, the H755
-  examples' bulk doorbell), added up by ThreadX's execution-change hooks
+  every thread and every ISR that calls the hooks (SysTick, the CAN receive interrupts, the
+  doorbell), added up by ThreadX's execution-change hooks
   (`boards/common/trace_hooks.c`) in cycles over a 1 s window, as basis points (0.01 %).
   The owner's comm thread closes its window each pass, a satellite's first thread each tick and
   publishes its share into its busy slot with a publish count (`xcore_busy_pub`). The owner sets
@@ -219,7 +240,7 @@ window, the layout request, the pair and wide readers, the load slots, the trace
 through the image's `gen/loom_build.mk` (`LOOM_GLUE_SRCS`) when its generated code declares
 them. A board's `xcore.h` is the map they work on. What stays outside them is the release itself
 (`xcore_clocks_ready`: the layout request, whatever the satellite needs first, then the release)
-and the bulk pools' base and doorbell, which on the H755 are the examples' own C. See
+and the bulk pools' base, which on the H755 are the examples' own C. See
 [multi-image.md](multi-image.md).
 
 ## Boundaries and known limits

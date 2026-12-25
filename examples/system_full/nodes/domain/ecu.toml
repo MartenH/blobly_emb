@@ -276,7 +276,7 @@ min_years      = 10
 # blocks into a pool in the H755 shared window: its platform code (nodes/domain_m4/m4_glue.c) fills
 # one nearly every millisecond. On the CM7 a service takes them: ModelDetail (app/model_detail.v)
 # checks each block on a thread of its own, below every FB, however long a run of it takes
-# (docs/service-threads.md). The doorbell interrupt in target_ext.c wakes it. 32 buffers hold what
+# (docs/service-threads.md). The CM4's doorbell wakes it (docs/xcore.md). 32 buffers hold what
 # arrives while the FBs above it keep the core.
 [[bulk]]
 name     = "model"

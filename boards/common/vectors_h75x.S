@@ -184,10 +184,9 @@ _vectors:
   .word __tx_BadHandler       // IRQ122
   .word __tx_BadHandler       // IRQ123
   .word __tx_BadHandler       // IRQ124
-  /* IRQ125 = HSEM1 global interrupt (RM0399 NVIC id 125) — the CM7 cross-core doorbell.
-   * Same weak-in-a-separate-object rule as ETH/FDCAN above: the image with a cross-core
-   * [[bulk]] consumer provides the strong HSEM1_IRQHandler; others fall back to the
-   * weak default in weak_irq.c. */
+  /* IRQ125 = HSEM1 global interrupt (RM0399 NVIC id 125) — the doorbell between the
+   * cores. Same weak-in-a-separate-object rule as ETH/FDCAN above: the CM7 image of a node whose
+   * cores share a pool links boards/h755zi/doorbell.c; others fall back to weak_irq.c. */
   .word HSEM1_IRQHandler   // IRQ125
   .word __tx_BadHandler       // IRQ126
   .word __tx_BadHandler       // IRQ127

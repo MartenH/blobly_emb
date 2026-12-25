@@ -1,7 +1,7 @@
 /* boards/s32k358frdm/vectors_s32k358.S — the ThreadX vector table of the S32K358 (hal_nxp
  * S32K358_COMMON.h): IRQ0..IRQ232 (GMAC0_SIUC), 233 lines. Every slot holds __tx_BadHandler
  * unless a handler is named for the interrupt there, under the CMSIS name (FlexCAN0_1_IRQn ->
- * FlexCAN0_1_IRQHandler): the doorbell between the two cores (board.c) and, for each of
+ * FlexCAN0_1_IRQHandler): the doorbell between the two cores (doorbell.c) and, for each of
  * FlexCAN0..2, the line its enhanced Rx FIFO interrupts on, whose strong handler is the board's CAN
  * glue's (comm_glue_flexcan.c) and whose weak default boards/common/weak_irq.c's.
  * tools/vectab/vectab_test.v checks the table against the

@@ -161,8 +161,7 @@ fn emit_bulk_service_decls(bulk []BulkPoolCfg, part PartMap, image_part string) 
 }
 
 // emit_bulk_service_arm emits the per-loop service poll(s) for this image, `indent`-prefixed.
-// First cut is a POLL each service pass; the HSEM doorbell (block until the producer rings) is a
-// later rung (docs/bulk-transport.md).
+// A poll each pass; on the owner the satellite's doorbell also starts a pass (doorbell_rung_fn).
 fn emit_bulk_service_arm(bulk []BulkPoolCfg, part PartMap, image_part string, indent string) []string {
 	produces, consumes := bulk_image_role(bulk, part, image_part)
 	mut out := []string{}
@@ -277,6 +276,9 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 		// on the H755). Generated code never includes a board header — it stays board-agnostic.
 		g << 'fn C.xcore_bulk_base() uint // cross-core bulk region base (board glue; H755 = XCORE_BULK_ADDR)'
 	}
+	if image_part != '' && scoped.any(bulk_rings(it, part)) {
+		g << "fn C.xcore_doorbell_ring() // interrupt the owner, whose end of the pool waits (the board's doorbell)"
+	}
 	g << ''
 
 	for p in scoped {
@@ -328,6 +330,8 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 			g << '\tbulk.publish(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(idx), len)'
 			if p.cons_svc >= 0 && image_part == '' {
 				g << '\t${service_wake_call(p.host, p.cons_svc)}'
+			} else if image_part != '' && bulk_rings(p, part) {
+				g << '\tC.xcore_doorbell_ring()'
 			}
 			g << '\treturn true'
 			g << '}'
@@ -348,12 +352,19 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 			g << ''
 			g << 'pub fn bulk_${p.name}_take(len &u32) int {'
 			take := 'bulk.take(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(${p.bufsz}), len)'
-			if p.prod_svc >= 0 && image_part == '' {
+			back := if p.prod_svc >= 0 && image_part == '' {
+				service_wake_call(p.host, p.prod_svc)
+			} else if image_part != '' && bulk_rings(p, part) {
+				'C.xcore_doorbell_ring()'
+			} else {
+				''
+			}
+			if back != '' {
 				// one refused for its length goes back to the pool: the producer may wait for it
 				g << '\twas := bulk.released(bulk_${p.name}_ptr())'
 				g << '\tidx := ${take}'
 				g << '\tif bulk.released(bulk_${p.name}_ptr()) != was {'
-				g << '\t\t${service_wake_call(p.host, p.prod_svc)}'
+				g << '\t\t${back}'
 				g << '\t}'
 				g << '\treturn idx'
 			} else {
@@ -368,6 +379,8 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 			g << '\tbulk.release(bulk_${p.name}_ptr(), u32(${p.nbuf}), u32(idx))'
 			if p.prod_svc >= 0 && image_part == '' {
 				g << '\t${service_wake_call(p.host, p.prod_svc)}'
+			} else if image_part != '' && bulk_rings(p, part) {
+				g << '\tC.xcore_doorbell_ring()'
 			}
 			g << '\treturn true'
 			g << '}'
@@ -397,6 +410,77 @@ fn emit_bulk_glue(pools []BulkPoolCfg, part PartMap, image_part string) []string
 fn bulk_boot_lines(m Model) []string {
 	return m.bulk.filter(bulk_cross_core(it, m.part)
 		&& bulk_in_image(it, m.part, '')).map('\tbulk.retract(bulk_${it.name}_ptr()) // the window outlives a reset')
+}
+
+// --- the doorbell between the cores (boards/common/xcore_api.h) ---------------------------------
+
+// bulk_rings: does moving a buffer of this pool on a satellite interrupt the owner? Every pool the two
+// share: at the owner's end waits a service, or the comm thread. The other way there is nothing to
+// wake: a satellite's end is its platform code's, which runs each pass.
+fn bulk_rings(p BulkPoolCfg, part PartMap) bool {
+	return bulk_cross_core(p, part) && bulk_in_image(p, part, '')
+}
+
+fn doorbell_on(m Model) bool {
+	return m.target.threadx && m.bulk.any(bulk_rings(it, m.part))
+}
+
+// doorbell_decls: the owner's half
+fn doorbell_decls(m Model) []string {
+	if !doorbell_on(m) {
+		return []string{}
+	}
+	return ["fn C.xcore_doorbell_open() // the board's doorbell between the cores: it can be rung",
+		'fn C.xcore_doorbell_arm() // a ring interrupts this core']
+}
+
+// doorbell_open_lines: before the satellite is released, which may ring at once
+fn doorbell_open_lines(m Model) []string {
+	return if doorbell_on(m) { ['\tC.xcore_doorbell_open()'] } else { []string{} }
+}
+
+// doorbell_arm_lines: with the kernel up and the services' wake cells there. The comm thread's is made
+// later; until then comm_wake does nothing and that thread has not begun to wait.
+fn doorbell_arm_lines(m Model) []string {
+	return if doorbell_on(m) { ['\tC.xcore_doorbell_arm()'] } else { []string{} }
+}
+
+// doorbell_rung_fn: what the board's interrupt handler calls. The ring does not say which pool moved,
+// so everything that holds an end here is woken: one whose pool did not looks once and waits again.
+fn doorbell_rung_fn(m Model) []string {
+	if !doorbell_on(m) {
+		return []string{}
+	}
+	mut cells := []int{}
+	mut names := []string{}
+	mut comm := false
+	for p in m.bulk.filter(bulk_rings(it, m.part)) {
+		id := if bulk_part_local(bulk_ep_part(p.producer, m.part), m.part) {
+			p.prod_svc
+		} else {
+			p.cons_svc
+		}
+		if id < 0 {
+			comm = true
+		} else if id !in cells {
+			cells << id
+			names << m.services[id].name
+		}
+	}
+	mut g := []string{}
+	if comm {
+		g << ['', "fn C.comm_wake() // the comm thread, which runs the platform's end"]
+	}
+	g << ['', '// xcore_doorbell_rung: the other core moved a buffer of a pool the two share (interrupt context)',
+		"@[export: 'xcore_doorbell_rung']", 'fn xcore_doorbell_rung() {']
+	for i, id in cells {
+		g << '\tC.service_wake(${id}) // ${names[i]}'
+	}
+	if comm {
+		g << '\tC.comm_wake()'
+	}
+	g << '}'
+	return g
 }
 
 // --- ends held by a service --------------------------------------------------------------------

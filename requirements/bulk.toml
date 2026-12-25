@@ -1,7 +1,7 @@
 # Bulk transport (BULK): payloads that must arrive whole, moved by REFERENCE through a
 # pre-allocated pool + ownership-transferring descriptor ring (docs/bulk-transport.md).
 # P1 is the portable core in boards/common/bulk.h, proven on the host (threads + fork/
-# mmap); the board doorbell/cache seams and the config/codegen surface come later.
+# mmap); the config/codegen surface and the board's doorbell came later (docs/xcore.md).
 
 [[req]]
 id = "REQ-BULK-001"

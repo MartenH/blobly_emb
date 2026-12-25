@@ -231,5 +231,4 @@ channel.
 - **Not generated yet**, each refused at generation ([fb-placement.md](fb-placement.md)): faults
   owned by a satellite FB, io / eth endpoints in a satellite,
   live DIDs on satellite values; a hand-written satellite (`external = true`) reads nothing
-  down. A CM4 doorbell (drain-on-publish) and moving the hand-written xcore seams into shared
-  code are follow-ups.
+  down.

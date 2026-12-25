@@ -26,8 +26,7 @@
  *    satellite binds to.
  *  - No exclusive (LDREX/STREX) may be used on this part at all, between the cores or within one
  *    (plan D18, scripts/check_exclusives.sh); xioc.h never used one.
- *  - The doorbell is MSCM's core-to-core interrupt 0 (board.c, board_doorbell_ring), not a
- *    semaphore. No current image rings it.
+ *  - The doorbell is MSCM's core-to-core interrupt 0 (doorbell.c), not a semaphore.
  *  - After a destructive reset CM7_0's reset.S has zeroed the window with the rest of SRAM (its
  *    ECC init) before either core reads it. */
 #ifndef BLOBLY_S32K358_XCORE_H

@@ -59,7 +59,7 @@ derives = "SYS-REQ-COMMS-001"
 [[req]]
 id = "REQ-SVC-007"
 title = "A moved buffer runs the service at the other end"
-text = "A published buffer shall wake the service that consumes from the pool, and a released buffer the service that produces into it. A buffer moved while that service is running shall make it run again without waiting."
+text = "A published buffer shall wake the service that consumes from the pool, and a released buffer the service that produces into it. A buffer moved while that service is running shall make it run again without waiting. Where the buffer was moved by another core whose board supplies an interrupt between the cores, that interrupt shall wake the service."
 status = "draft"
 method = "test"
 asil = "QM"

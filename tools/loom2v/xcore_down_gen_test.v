@@ -143,7 +143,7 @@ fn test_both_cores_close_their_load_window_and_the_satellite_publishes_it() {
 	assert w >= 0 && w < t, 'the comm thread closes the window after its wait:\n${r.owner}'
 	assert r.sat.contains('\t\tC.core_load_tick()\n\t\tC.xcore_busy_pub(1, C.core_busy_bp())'), r.sat
 	// with no down channel, the busy publish is what links the satellite glue
-	assert r.build.contains('LOOM_GLUE_SRCS = \$(BOARD_XCORE_SAT)\n'), r.build
+	assert r.build.contains('LOOM_GLUE_SRCS = \$(BOARD_XCORE_SAT) '), r.build
 }
 
 // an owner FB output read on the owner (its writer's thread) AND by a satellite with two threads:
