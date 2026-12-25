@@ -116,6 +116,26 @@ fn test_the_fixture_is_a_valid_segment() {
 	assert seg_errs(tel_system()).len == 0, seg_errs(tel_system()).str()
 }
 
+// @verifies REQ-NET-023
+// an event's signal may hold arrays, which the node's config states as the system does
+fn test_a_segments_signal_may_hold_an_array() {
+	mut sys := tel_system()
+	sys.signals[0].fields = {
+		'samples': '[350]f32'
+	}
+	assert seg_errs(sys) == []
+	out := generate_someip_node(sys, sys.nodes[0], sys.buses[0], sysmodel.NodeView{}, both({
+		'BenchLoad': 'app'
+	}), '') or { panic(err) }
+	assert out.contains('samples = "[350]f32"'), out
+	for typ in ['[0]f32', '[2][2]u8', '[]f32', '[4]string'] {
+		sys.signals[0].fields = {
+			'samples': typ
+		}
+		assert seg_errs(sys).any(it.contains('unsupported type "${typ}"')), typ
+	}
+}
+
 fn test_the_producer_gets_its_endpoint_service_and_event() {
 	sys := tel_system()
 	out := generate_someip_node(sys, sys.nodes[0], sys.buses[0], sysmodel.NodeView{}, both({
@@ -498,7 +518,7 @@ fn test_an_event_id_wider_than_the_header_is_refused() {
 fn test_an_out_of_range_endpoint_port_is_refused() {
 	mut sys := tel_system()
 	sys.nodes[0].port_raw = 70000
-	assert seg_errs(sys).any(it.contains("is outside 1..65535")), seg_errs(sys).str()
+	assert seg_errs(sys).any(it.contains('is outside 1..65535')), seg_errs(sys).str()
 }
 
 // A typo is DISCARDED by a parser that copies only what it recognises: `e2ee` would silently
@@ -872,12 +892,12 @@ fn test_a_tx_that_is_not_a_table_is_refused() {
 fn test_a_someip_leaf_on_an_nm_bus_must_still_allocate_nm() {
 	mut sys := tel_system()
 	sys.buses << sysmodel.Bus{
-		name:            'pt'
-		kind:            'can'
-		interface:       'can0'
-		has_nm_cluster:  true
-		nm_peers_lo:     0x500
-		nm_peers_hi:     0x53f
+		name:           'pt'
+		kind:           'can'
+		interface:      'can0'
+		has_nm_cluster: true
+		nm_peers_lo:    0x500
+		nm_peers_hi:    0x53f
 	}
 	sys.nodes[0].buses << 'pt'
 	sys.nodes[0].view.is_threadx = true
@@ -1117,7 +1137,8 @@ fn test_a_subnet_the_node_cannot_bring_up_is_refused() {
 	for c in [
 		['255.0.255.0', '', 'not a contiguous mask'],
 		['255.255.255.x', '', 'netmask "255.255.255.x" is not a dotted IPv4 address'],
-		['255.255.255.0', '192.168.1.1', 'gateway "192.168.1.1" is not on the subnet 192.168.0.0/255.255.255.0'],
+		['255.255.255.0', '192.168.1.1',
+			'gateway "192.168.1.1" is not on the subnet 192.168.0.0/255.255.255.0'],
 		['', '192.168.0.0', 'gateway "192.168.0.0" is the network address'],
 		['255.255.0.0', '192.168.255.255', 'gateway "192.168.255.255" is the broadcast address'],
 	] {
@@ -1207,39 +1228,39 @@ fn test_the_doip_transport_policy_is_lowered() {
 
 fn test_a_doip_policy_the_entity_cannot_serve_is_refused() {
 	cases := {
-		'0x0001 is not a tester address':          doipcfg.Policy{
+		'0x0001 is not a tester address':  doipcfg.Policy{
 			testers: [i64(0x0001)]
 		}
-		'lists 0x0E00 twice':                      doipcfg.Policy{
+		'lists 0x0E00 twice':              doipcfg.Policy{
 			testers: [i64(0x0E00), 0x0E00]
 		}
-		'lists 9 addresses':                       doipcfg.Policy{
+		'lists 9 addresses':               doipcfg.Policy{
 			testers: []i64{len: 9, init: 0x0E00 + index}
 		}
-		'`testers` is empty':                      doipcfg.Policy{
+		'`testers` is empty':              doipcfg.Policy{
 			has_testers: true
 		}
-		'`activation_types` is empty':             doipcfg.Policy{
+		'`activation_types` is empty':     doipcfg.Policy{
 			has_types: true
 		}
-		'activation type 0xE0 is not one':         doipcfg.Policy{
+		'activation type 0xE0 is not one': doipcfg.Policy{
 			types: [i64(0xE0)]
 		}
-		'activation type 0x02 is not one':         doipcfg.Policy{
+		'activation type 0x02 is not one': doipcfg.Policy{
 			types: [i64(0x02)]
 		}
-		'initial <= general':                      doipcfg.Policy{
+		'initial <= general':              doipcfg.Policy{
 			ints: {
 				'initial_inactivity_ms': i64(20000)
 				'general_inactivity_ms': 10000
 			}
 		}
-		'`announce_count` 11':                     doipcfg.Policy{
+		'`announce_count` 11':             doipcfg.Policy{
 			ints: {
 				'announce_count': i64(11)
 			}
 		}
-		'at most 10000 ms in all':                 doipcfg.Policy{
+		'at most 10000 ms in all':         doipcfg.Policy{
 			ints: {
 				'announce_count':       i64(4)
 				'announce_interval_ms': 3000
@@ -1590,47 +1611,47 @@ fn test_a_29_bit_node_is_routed_in_its_format() {
 
 fn test_a_route_the_system_cannot_serve_is_refused() {
 	cases := {
-		'no such node':                          fn (mut s sysmodel.System) {
+		'no such node':                           fn (mut s sysmodel.System) {
 			s.nodes[0].doip_routes = ['ghost']
 		}
-		'answers its own address itself':        fn (mut s sysmodel.System) {
+		'answers its own address itself':         fn (mut s sysmodel.System) {
 			s.nodes[0].doip_routes = ['zone', s.nodes[0].name]
 		}
-		'is listed twice':                       fn (mut s sysmodel.System) {
+		'is listed twice':                        fn (mut s sysmodel.System) {
 			s.nodes[0].doip_routes = ['zone', 'zone']
 		}
-		'is a DoIP entity itself':               fn (mut s sysmodel.System) {
+		'is a DoIP entity itself':                fn (mut s sysmodel.System) {
 			s.nodes[s.nodes.len - 1].has_doip = true
 		}
-		'and the gateway is not':                fn (mut s sysmodel.System) {
+		'and the gateway is not':                 fn (mut s sysmodel.System) {
 			s.nodes[0].buses = s.nodes[0].buses.filter(it != 'edge')
 		}
-		'has no `diag` allocation':              fn (mut s sysmodel.System) {
+		'has no `diag` allocation':               fn (mut s sysmodel.System) {
 			s.nodes[s.nodes.len - 1].diag = sysmodel.Diag{}
 		}
-		'has no `logical`':                      fn (mut s sysmodel.System) {
+		'has no `logical`':                       fn (mut s sysmodel.System) {
 			s.nodes[s.nodes.len - 1].diag.has_logical = false
 		}
-		'must be an integer':                    fn (mut s sysmodel.System) {
+		'must be an integer':                     fn (mut s sysmodel.System) {
 			s.nodes[s.nodes.len - 1].diag.logical_int = false
 		}
-		'is not an entity address':              fn (mut s sysmodel.System) {
+		'is not an entity address':               fn (mut s sysmodel.System) {
 			s.nodes[s.nodes.len - 1].diag.logical_raw = 0x0E10
 		}
-		'shared by':                             fn (mut s sysmodel.System) {
+		'shared by':                              fn (mut s sysmodel.System) {
 			s.nodes[s.nodes.len - 1].diag.logical = 0x07A0
 			s.nodes[s.nodes.len - 1].diag.logical_raw = 0x07A0
 		}
 		'the gateway forwards to the allocation': fn (mut s sysmodel.System) {
 			s.nodes[s.nodes.len - 1].view.isotp_conns[0].rx_id = 0x7C1
 		}
-		'names an address no gateway routes to': fn (mut s sysmodel.System) {
+		'names an address no gateway routes to':  fn (mut s sysmodel.System) {
 			s.nodes[0].doip_routes = []
 		}
-		'must be a list of node names':          fn (mut s sysmodel.System) {
+		'must be a list of node names':           fn (mut s sysmodel.System) {
 			s.nodes[0].doip_routes_bad = true
 		}
-		'at most 8':                             fn (mut s sysmodel.System) {
+		'at most 8':                              fn (mut s sysmodel.System) {
 			s.nodes[0].doip_routes = ['zone', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
 		}
 	}
@@ -1780,9 +1801,9 @@ fn test_an_authored_route_in_a_composed_system_is_checked_for_other_listeners() 
 	sys.nodes[0].view.doip_routes = view.doip_routes
 	assert unanswered(sys).len == 0, unanswered(sys).str()
 	for bad in [
-		sysmodel.AuthoredRoute{node: 'zone', bus: 'can1', tx_id: 0x7C1, rx_id: 0x7C8}, // another request id
-		sysmodel.AuthoredRoute{node: 'zone', bus: 'can1', tx_id: 0x7C0, rx_id: 0x7C9}, // another response id
-		sysmodel.AuthoredRoute{node: 'chassis', bus: 'can1', tx_id: 0x7C0, rx_id: 0x7C8}, // a node that does not serve there
+		sysmodel.AuthoredRoute{ node: 'zone', bus: 'can1', tx_id: 0x7C1, rx_id: 0x7C8 }, // another request id
+		sysmodel.AuthoredRoute{ node: 'zone', bus: 'can1', tx_id: 0x7C0, rx_id: 0x7C9 }, // another response id
+		sysmodel.AuthoredRoute{ node: 'chassis', bus: 'can1', tx_id: 0x7C0, rx_id: 0x7C8 }, // a node that does not serve there
 	] {
 		sys.nodes[0].view.doip_routes = [bad]
 		assert unanswered(sys).len == 1, '${bad}: ${unanswered(sys)}'

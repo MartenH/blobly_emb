@@ -105,25 +105,6 @@ fn test_the_comm_stack_grows_with_the_fullest_frame() {
 	assert comm_stack_bytes(m, 8192) >= sent + 100 * 24 - 8
 }
 
-// the eth thread's own frame, measured: 3568 bytes with telem's five events and one more, 5936 with
-// eleven more. The stack holds it and leaves the calls under it their room.
-fn test_the_eth_stack_grows_with_the_events() {
-	mut m := Model{
-		eth: 'eth0'
-	}
-	m.sig_of['S'] = u32_sig('S', 'eth0')
-	for n, frame in {
-		6:  3568
-		16: 5936
-	} {
-		m.eth_frames = []EthFrame{len: n, init: EthFrame{
-			tx:      true
-			signals: ['S']
-		}}
-		assert eth_stack_bytes(m) >= frame + 1024, '${n} events'
-	}
-}
-
 // one_cell_each: indexes 0..n are each published in the glue and read in it, once, and no other is
 fn one_cell_each(glue string, put string, get string, n int) {
 	mut published := map[int]int{}

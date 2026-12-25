@@ -45,8 +45,8 @@ extern volatile uint32_t g_core_khz;
 void board_clock_require(void);
 
 /* Which step of board_can_clock_pins_init() did not complete (board.c's CAN_FAULT_*), 0 when every
- * step did; g_can_fault_reg holds the register that stopped it. Any fault leaves FlexCAN0's gate
- * closed, so blob_can_open() then fails rather than run at a wrong bit time. */
+ * step did; g_can_fault_reg holds the register that stopped it. Any fault leaves
+ * FlexCAN0..2's gates closed, so blob_can_open() then fails rather than run at a wrong bit time. */
 extern volatile uint32_t g_can_fault;
 extern volatile uint32_t g_can_fault_reg;
 

@@ -175,7 +175,7 @@ receiver running. The GUI shell panel does all of this for you.
 
 The S32K358 board is flashed, read and debugged only through `scripts/jlink.sh`, over a
 SEGGER J-Link on J9 with **JP11 removed**. Its images are `examples/s32k358_can` (the
-bring-up with FlexCAN0 answering a tester on J15) and `examples/s32k358_threadx` (the generated ThreadX
+bring-up with FlexCAN0 answering a tester on J15, and FlexCAN1 and 2 in loopback) and `examples/s32k358_threadx` (the generated ThreadX
 node on both cores; its `make flash` writes `examples/s32k358_cm7_2_app`, CM7_2's image, too). The board page, [../s32k358.md](../s32k358.md), has the
 wiring, what a connect does to the chip, every refusal and why, and how to restore the
 factory image.

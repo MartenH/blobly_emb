@@ -58,7 +58,7 @@ fn test_the_storage_of_a_byte_cell() {
 	c := os.read_file(os.join_path(@VMODROOT, 'boards', 'common', 'iocb.c')) or { panic(err) }
 	assert c.contains('#define IOCB_MEM(size) ((size) <= IOC_WORD ? 4u : 4u + 3u * IOC_STRIDE(size))\n')
 	assert iocb_mem_bytes(1) == 4 && iocb_mem_bytes(4) == 4 && iocb_mem_bytes(5) == 28
-	assert iocb_mem_bytes(64) == 196
+	assert iocb_mem_bytes(64) == 196 && iocb_mem_bytes(1400) == 4204
 }
 
 fn test_the_generated_header_sizes_the_pools_to_the_node() {

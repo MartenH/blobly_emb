@@ -142,6 +142,16 @@ mut:
 	b [64]u8
 }
 
+struct Large { // its size's low byte is 0
+mut:
+	b [256]u8
+}
+
+struct Packet { // the largest: a SOME/IP event of one Ethernet packet
+mut:
+	b [1400]u8
+}
+
 // the byte pool (iocb.c) picks the cell by the struct's size: small structs beside wide ones, each
 // read back whole, a zero published still a publish, a size that is not whole words included
 fn test_the_byte_pool_carries_structs_of_every_size() {
@@ -150,14 +160,19 @@ fn test_the_byte_pool_carries_structs_of_every_size() {
 	C.iocb_cfg(2, u16(sizeof(u32)))
 	C.iocb_cfg(3, u16(sizeof(Three)))
 	C.iocb_cfg(4, u16(sizeof(Widest)))
+	C.iocb_cfg(5, u16(sizeof(Large)))
+	C.iocb_cfg(6, u16(sizeof(Packet)))
 	mut one := OneByte{}
 	mut pair := Pair{}
 	mut w := u32(9)
 	mut three := Three{}
 	mut widest := Widest{}
+	mut large := Large{}
+	mut packet := Packet{}
 	assert C.iocb_get_ever(0, &one) == 0 && C.iocb_get_ever(1, &pair) == 0
 	assert C.iocb_get_ever(2, &w) == 0 && C.iocb_get_ever(3, &three) == 0
 	assert C.iocb_get_ever(4, &widest) == 0
+	assert C.iocb_get_ever(5, &large) == 0 && C.iocb_get_ever(6, &packet) == 0
 	assert w == 0
 	zero := u32(0)
 	C.iocb_pub(2, &zero)
@@ -171,6 +186,14 @@ fn test_the_byte_pool_carries_structs_of_every_size() {
 	for i in 0 .. 64 {
 		full.b[i] = u8(i + 1)
 	}
+	mut quarter := Large{}
+	for i in 0 .. 256 {
+		quarter.b[i] = u8(255 - i)
+	}
+	mut whole := Packet{}
+	for i in 0 .. 1400 {
+		whole.b[i] = u8(i * 7 + i / 256 + 1)
+	}
 	// three publishes: every slot of a triple buffer has been written
 	for _ in 0 .. 3 {
 		C.iocb_pub(0, &on)
@@ -178,11 +201,15 @@ fn test_the_byte_pool_carries_structs_of_every_size() {
 		C.iocb_pub(2, &val)
 		C.iocb_pub(3, &odd)
 		C.iocb_pub(4, &full)
+		C.iocb_pub(5, &quarter)
+		C.iocb_pub(6, &whole)
 	}
 	C.iocb_get(0, &one)
 	C.iocb_get(2, &w)
 	C.iocb_get(3, &three)
 	assert C.iocb_get_ever(1, &pair) == 1 && C.iocb_get_ever(4, &widest) == 1
+	assert C.iocb_get_ever(5, &large) == 1 && C.iocb_get_ever(6, &packet) == 1
+	assert large.b == quarter.b && packet.b == whole.b
 	assert one.on && pair == wide && w == val && three.v == odd.v && widest.b == full.b
 	assert C.iocb_get_ever(0, &one) == 1 && C.iocb_get_ever(1, &pair) == 1 && one.on && pair == wide
 }
