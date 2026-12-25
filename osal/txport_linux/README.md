@@ -65,7 +65,8 @@ that no switch is made inside it, and may do nothing with ThreadX but call `tx_l
 
 ## A timer
 
-For whole ticks use `tx_timer_create`. For something finer, `tx_linux_timer` raises a line every so many microseconds:
+For whole ticks use `tx_timer_create`. For something finer, `tx_linux_timer` raises a line every so many microseconds,
+20 or more, since signals that come faster than they are handled leave the threads no time:
 
 ```c
 #define SAMPLE_IRQ 5

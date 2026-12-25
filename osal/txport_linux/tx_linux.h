@@ -36,7 +36,9 @@ int tx_linux_irq_fd(int irq, int fd);
 
 /* A timer that raises `irq` on this core every `period_us` microseconds, for what a tick is too coarse for; 0
  * stops it. From a running thread, after tx_linux_irq_attach. One to an irq: a second call sets the period anew. Expiries that come
- * before the ISR has run are one, as with any interrupt. 0, or -1. */
+ * before the ISR has run are one, as with any interrupt. 0, or -1, also for a period under the minimum: signals that
+ * come faster than they are handled leave the threads no time. */
+#define TX_LINUX_TIMER_MIN_US 20
 int tx_linux_timer(int irq, unsigned period_us);
 
 /* The ISR running, as a Cortex-M numbers it: 15 the tick, 16 + irq; 0 in a thread. */

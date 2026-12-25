@@ -84,7 +84,11 @@ static void waiting_isr(int irq) {
 	g_in_isr = 0;
 }
 
-static volatile unsigned g_expired;
+static volatile unsigned g_expired, g_refused;
+static void refused_isr(int irq) {
+	(void)irq;
+	g_refused++;
+}
 static atomic_uint *g_answers;
 static void timer_isr(int irq) {
 	(void)irq;
@@ -180,6 +184,14 @@ static void run(ULONG in) {
 	tx_thread_resume(&g_low);
 	timer(1);
 	check(tx_linux_irq_fd(7, timerfd_create(CLOCK_MONOTONIC, 0)) == -1, "a descriptor that cannot interrupt is refused", 1);
+	/* and its line stays free of the descriptors' signal */
+	int pipe_fd[2];
+	g_refused = 0;
+	tx_linux_irq_attach(7, refused_isr);
+	check(pipe(pipe_fd) == 0 && tx_linux_irq_fd(8, pipe_fd[0]) == 0 && write(pipe_fd[1], "x", 1) == 1, "a pipe interrupts instead", 1);
+	tx_thread_sleep(5);
+	check(g_refused == 0, "ISRs of the refused one's line", g_refused);
+	check(tx_linux_timer(6, TX_LINUX_TIMER_MIN_US - 1) == -1, "a timer too fast to serve is refused", 1);
 	check(g_bad == 0, "times a thread ran inside one", g_bad);
 	puts(g_failed ? "FAILED" : "ok");
 	fflush(stdout);

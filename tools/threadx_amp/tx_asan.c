@@ -86,8 +86,17 @@ static void other_entry(ULONG in) {
 	g_done++;
 	if (g_how < 2) deep(20, g_how); /* 2: it returns */
 }
+static unsigned long mapped_kb(void) {
+	unsigned long pages = 0;
+	FILE *f = fopen("/proc/self/statm", "r");
+	if (!f || fscanf(f, "%lu", &pages) != 1) _exit(5);
+	fclose(f);
+	return pages * 4;
+}
 static void correct(void) {
+	unsigned long before = 0;
 	for (int i = 0; i < 60; i++) {
+		if (i == 6) before = mapped_kb();
 		g_how = i % 3;
 		tx_thread_create(&g_other, "other", other_entry, 0, g_stk[3], sizeof(g_stk[3]), 2, 2, TX_NO_TIME_SLICE, TX_AUTO_START);
 		tx_thread_sleep(2);
@@ -101,6 +110,7 @@ static void correct(void) {
 		tx_thread_delete(&g_other);
 	}
 	if (g_done != 90) _exit(4);
+	if (mapped_kb() > before + 16384) _exit(6); /* a stack's frames are kept in 3 MB: none stay with a thread that is gone */
 }
 
 static const struct {

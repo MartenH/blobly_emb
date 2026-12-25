@@ -182,10 +182,25 @@ static VOID *g_idle_sp;
 static const VOID *g_idle_stack; /* the scheduler's: the process's own, which the first switch leaves */
 static size_t g_idle_stack_size;
 
-/* on the stack just switched to; `frames` is what switch_to kept of it, NULL the first time */
-static VOID switched(VOID *frames) {
+static VOID *g_idle_frames;
+
+/* What it holds of a context's locals (detect_stack_use_after_return) is kept here while that is switched out. */
+static VOID **frames_of(TX_THREAD *t) {
+	return t ? &t->tx_thread_linux_frames : &g_idle_frames;
+}
+
+/* the switch to `t`, or to the scheduler (NULL), begins; `keep` NULL: what is held for the one that leaves goes */
+static VOID announce(VOID **keep, TX_THREAD *t) {
+	if (t) __sanitizer_start_switch_fiber(keep, (CHAR *)t->tx_thread_linux_stack + GUARD, TX_LINUX_STACK_SIZE);
+	else __sanitizer_start_switch_fiber(keep, g_idle_stack, g_idle_stack_size);
+}
+
+/* and is done: `self` runs */
+static VOID switched(TX_THREAD *self) {
 	const VOID *from;
 	size_t size;
+	VOID *frames = *frames_of(self);
+	*frames_of(self) = NULL;
 	__sanitizer_finish_switch_fiber(frames, &from, &size);
 	if (!g_idle_stack) {
 		g_idle_stack = from;
@@ -194,19 +209,31 @@ static VOID switched(VOID *frames) {
 }
 
 static VOID switch_to(VOID **save, TX_THREAD *self, TX_THREAD *next) {
-	VOID *frames = NULL;
-	/* a thread at its end is not switched back in: the sanitizer drops what it holds for it */
+	/* a thread at its end is not switched back in */
 	int ends = self && (self->tx_thread_state == TX_COMPLETED || self->tx_thread_state == TX_TERMINATED);
-	if (next) __sanitizer_start_switch_fiber(ends ? NULL : &frames, (CHAR *)next->tx_thread_linux_stack + GUARD, TX_LINUX_STACK_SIZE);
-	else __sanitizer_start_switch_fiber(ends ? NULL : &frames, g_idle_stack, g_idle_stack_size);
+	announce(ends ? NULL : frames_of(self), next);
 	_tx_linux_switch(save, next ? next->tx_thread_linux_sp : g_idle_sp);
-	switched(frames);
+	switched(self);
+}
+
+/* `t` was switched out and will not go on: a switch to it and back, without leaving this stack, lets go of its locals */
+static VOID frames_drop(TX_THREAD *t) {
+	if (!t->tx_thread_linux_frames) return;
+	TX_INTERRUPT_SAVE_AREA
+	TX_DISABLE
+	TX_THREAD *self = _tx_thread_current_ptr;
+	announce(frames_of(self), t);
+	switched(t);
+	announce(NULL, self);
+	switched(self);
+	TX_RESTORE
 }
 
 /* no trace of the frames a stack held when its thread was terminated */
 #define STACK_CLEAN(m) __asan_unpoison_memory_region((CHAR *)(m) + GUARD, TX_LINUX_STACK_SIZE)
 #else
-#define switched(frames) ((void)0)
+#define switched(self) ((void)0)
+#define frames_drop(t) ((void)0)
 #define switch_to(save, self, next) _tx_linux_switch(save, (next) ? (next)->tx_thread_linux_sp : g_idle_sp)
 #define STACK_CLEAN(m) ((void)0)
 #endif
@@ -507,13 +534,14 @@ VOID _tx_thread_schedule(VOID) {
 /* ---- a thread's stack ---- */
 
 static VOID first_run(VOID) {
-	switched(NULL);
+	switched(_tx_thread_current_ptr);
 	int_on();
 	_tx_thread_shell_entry();
 }
 
 VOID _tx_thread_stack_build(TX_THREAD *t, VOID (*function_ptr)(VOID)) {
 	(VOID)function_ptr; /* always _tx_thread_shell_entry */
+	frames_drop(t); /* of its last run, when it is reset */
 	if (!t->tx_thread_linux_stack) {
 		CHAR *m = mmap(NULL, GUARD + TX_LINUX_STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
 		if (m == MAP_FAILED || mprotect(m, GUARD, PROT_NONE) != 0) fatal("tx_linux: a thread's stack");
@@ -552,6 +580,7 @@ VOID _tx_thread_stack_build(TX_THREAD *t, VOID (*function_ptr)(VOID)) {
 }
 
 VOID _tx_linux_stack_free(TX_THREAD *t) {
+	frames_drop(t);
 	if (t->tx_thread_linux_stack) {
 		STACK_CLEAN(t->tx_thread_linux_stack);
 		munmap(t->tx_thread_linux_stack, GUARD + TX_LINUX_STACK_SIZE);
@@ -618,9 +647,13 @@ void tx_linux_irq_raise(int core, int irq) {
 int tx_linux_irq_fd(int irq, int fd) {
 	struct f_owner_ex to = {F_OWNER_TID, g_tid};
 	if (irq < 0 || irq >= TX_LINUX_IRQS) return -1;
+	int flags = fcntl(fd, F_GETFL);
+	if (fcntl(fd, F_SETOWN_EX, &to) != 0 || fcntl(fd, F_SETFL, flags | O_ASYNC | O_NONBLOCK) != 0) return -1;
+	if (!(fcntl(fd, F_GETFL) & O_ASYNC)) { /* Linux ignores it where it has no such signal to send */
+		fcntl(fd, F_SETFL, flags);
+		return -1;
+	}
 	g_fd_irqs |= 1u << irq;
-	if (fcntl(fd, F_SETOWN_EX, &to) != 0 || fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_ASYNC | O_NONBLOCK) != 0) return -1;
-	if (!(fcntl(fd, F_GETFL) & O_ASYNC)) return -1; /* Linux ignores it where it has no such signal to send */
 	/* what arrived before this raised nothing */
 	syscall(SYS_tgkill, g_pid, g_tid, SIG_FD);
 	return 0;
@@ -628,7 +661,7 @@ int tx_linux_irq_fd(int irq, int fd) {
 
 int tx_linux_timer(int irq, unsigned period_us) {
 	int ok = 0;
-	if (irq < 0 || irq >= TX_LINUX_IRQS || !g_tid) return -1;
+	if (irq < 0 || irq >= TX_LINUX_IRQS || !g_tid || (period_us && period_us < TX_LINUX_TIMER_MIN_US)) return -1;
 	TX_INTERRUPT_SAVE_AREA
 	TX_DISABLE /* two threads may set one */
 	if (g_timers & 1u << irq) {
