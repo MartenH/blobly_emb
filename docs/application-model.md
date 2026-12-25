@@ -65,7 +65,7 @@ pub struct SpeedMonitorIn {
 pub mut:
 	// signal "VehicleSpeed" — physical km/h
 	//   from: CAN can0 / DBC Powertrain.VehicleSpeed  frame 0x100  bits 16|12 (x0.1)
-	//   path: COM -> IOC(double) -> app
+	//   path: COM -> IOC(triple) -> app
 	vehicle_speed sig.VehicleSpeed
 }
 pub struct SpeedMonitorOut {
@@ -136,7 +136,7 @@ You follow it two ways, both **generated** (so always accurate):
 
    | Signal | Unit | Source | DBC signal | Frame | Layout | Scaling | Path | Consumers |
    |--------|------|--------|------------|-------|--------|---------|------|-----------|
-   | VehicleSpeed | km/h | CAN can0 | Powertrain.VehicleSpeed | 0x100 | 16\|12 | x0.1 | COM→IOC(double)→app | SpeedMonitor |
+   | VehicleSpeed | km/h | CAN can0 | Powertrain.VehicleSpeed | 0x100 | 16\|12 | x0.1 | COM→IOC(triple)→app | SpeedMonitor |
    | WarnLamp | bool | app | LampFrame | 0x101 | 0\|1 | — | app→IOC→COM | (CAN tx) |
 
 ## Scaling & transformers — scaling at the boundary; other transforms FB code until declared

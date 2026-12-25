@@ -1,5 +1,6 @@
 module ecumodel
 
+import os
 import toml
 import tools.cfgschema
 
@@ -12,7 +13,7 @@ fn transport_of(extra string) string {
 const p_to_q = 'from = "p"\nto = "q"\n'
 
 fn test_the_transport_is_the_stated_one_else_the_schema_default() {
-	for tr in ['double', 'triple', 'seqlock'] {
+	for tr in ['triple', 'seqlock'] {
 		assert transport_of(p_to_q + 'transport = "${tr}"') == tr
 	}
 	def := cfgschema.ecu.key('signal', 'transport').def.trim('"')
@@ -27,7 +28,7 @@ fn test_an_io_signal_is_triple_whatever_the_default() {
 
 fn test_a_transport_with_no_backend_is_not_offered() {
 	row := cfgschema.ecu.key('signal', 'transport')
-	assert row.choices == ['double', 'triple', 'seqlock']
+	assert row.choices == ['triple', 'seqlock']
 }
 
 fn warnings(src string) []string {
@@ -117,6 +118,9 @@ fn test_a_signal_several_host_threads_read_is_not_triple_by_default() {
 	// one of a signal that bridge already sends
 	did := transports(host_node + speed_did)
 	assert did['Speed'] == 'seqlock' && did['Lamp'] == 'triple'
+	// with no [isotp] nothing serves the DID on a bus, so there is no second reader
+	unserved := speed_did.all_after('tx_id = 0x7E8\n')
+	assert transports(host_node + unserved)['Speed'] == 'triple'
 	// served on another bus than the one the signal goes to, it is a second reader there too
 	two_buses := '[bus.can1]\ninterface = "vcan1"\n' + host_node +
 		speed_did.replace('bus = "can0"', 'bus = "can1"')
@@ -142,10 +146,48 @@ fn test_a_stated_triple_with_two_readers_is_refused() {
 	assert two.len == 1, two.str()
 	assert two[0].contains('signal "Speed"') && two[0].contains('partition "p" and partition "q"')
 	assert errs(stated('triple') + speed_did).len == 1
-	// the two whose readers write nothing stay what the author stated
-	for tr in ['double', 'seqlock'] {
-		src := stated(tr) + second_reader('Speed')
-		assert errs(src) == []
-		assert transports(src)['Speed'] == tr
+	// seqlock's readers write nothing, so it stays what the author stated
+	src := stated('seqlock') + second_reader('Speed')
+	assert errs(src) == []
+	assert transports(src)['Speed'] == 'seqlock'
+}
+
+// n u32 fields between the two ends
+fn wide_signal(n int, from string, to string) string {
+	mut fields := []string{}
+	for i in 0 .. n {
+		fields << 'f${i} = "u32"'
 	}
+	return host_node +
+		'[[signal]]\nname = "Wide"\nfields = { ${fields.join(', ')} }\nfrom = "${from}"\nto = "${to}"\n'
+}
+
+// The transports drop a payload over 64 bytes without a word, so the build refuses it: between
+// partitions, and inside one too, where it would break the day an FB moved (REQ-INV-006).
+fn test_a_signal_over_64_bytes_is_refused_on_every_path() {
+	for ends in [['p', 'q'], ['p', 'p'], ['p', 'can0'], ['can0', 'p']] {
+		errs := fn [ends] (n int) []string {
+			doc := toml.parse_text(wide_signal(n, ends[0], ends[1])) or { panic(err) }
+			return validate(doc).filter(it.contains('in-memory struct'))
+		}
+		assert errs(16) == [], ends.str()
+		over := errs(17)
+		assert over.len == 1 && over[0].contains('"Wide"') && over[0].contains('is 68 bytes'), over.str()
+	}
+}
+
+fn test_a_signal_struct_is_sized_as_c_lays_it_out() {
+	assert signal_struct_size([]) == 0
+	assert signal_struct_size(['u8', 'u64', 'u8']) == 24
+	assert signal_struct_size(['u16', 'RxStatus', 'u32']) == 8
+}
+
+// the bound is the one the transports have
+fn test_the_signal_bound_is_the_transports() {
+	host := os.read_file(os.join_path(@VMODROOT, 'osal', 'osal_native.c')) or { panic(err) }
+	assert host.contains('#define IOC_MAX   ${signal_max}\n')
+	board := os.read_file(os.join_path(@VMODROOT, 'boards', 'common', 'ioc.h')) or { panic(err) }
+	assert board.contains('#define IOC_MAX ${signal_max}\n')
+	cross := os.read_file(os.join_path(@VMODROOT, 'boards', 'common', 'xioc.h')) or { panic(err) }
+	assert cross.contains('XIOC_MAX_WORDS ${signal_max / 4}')
 }

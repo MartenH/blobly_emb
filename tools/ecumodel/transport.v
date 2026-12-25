@@ -71,7 +71,7 @@ fn host_readers(doc toml.Doc, ends map[string]SigEnds) map[string][]string {
 		if e.to in buses {
 			bridges << e.to
 		}
-		if name in dids && diag_bus !in bridges {
+		if diag_bus != '' && name in dids && diag_bus !in bridges {
 			bridges << diag_bus
 		}
 		for b in bridges {
@@ -102,8 +102,7 @@ fn shared_triple_errors(doc toml.Doc, ends map[string]SigEnds) []string {
 // unused_transports: a warning for the signals of a TARGET node that state a `transport`. The key
 // selects the host's algorithm only: on a board the mechanism follows from where the FBs sit (a
 // plain field on one thread, the triple buffer between threads, xioc across cores), so the line
-// has no effect there. A warning and not an error, because the image is right without it: the
-// board's mechanisms never tear, whichever host algorithm was asked for.
+// has no effect there. A warning and not an error, because the image is right without it.
 pub fn unused_transports(doc toml.Doc) []string {
 	if _ := doc.value_opt('target') {
 	} else {

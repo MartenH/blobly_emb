@@ -5735,7 +5735,6 @@ fn acquire_fn(tr string) string {
 	return match tr {
 		'seqlock' { 'ioc_read' }
 		'triple' { 'ioc_acquire' }
-		'double' { 'ioc_acquire2' }
 		else { panic('loom2v: transport "${tr}" has no backend') }
 	}
 }
@@ -5744,7 +5743,6 @@ fn publish_fn(tr string) string {
 	return match tr {
 		'seqlock' { 'ioc_write' }
 		'triple' { 'ioc_publish' }
-		'double' { 'ioc_publish2' }
 		else { panic('loom2v: transport "${tr}" has no backend') }
 	}
 }
