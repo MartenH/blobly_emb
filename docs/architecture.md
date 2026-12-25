@@ -254,9 +254,9 @@ PDU's **TX mode** decides whether to send → `driver.send`.
 
 **FB → FB.** Same thread → a **local cell** (direct copy, no sync). Same core, **different
 partition** → an **IOC channel** (the Loom publishes/acquires). Different cores → **xioc** in the
-shared region (see "the crossing ladder"). *(Two FBs on different threads of the **same** partition
-would abort generation today — one thread per partition is the current rule, so a cross-thread
-crossing is always cross-partition.)*
+shared region (see "the crossing ladder"). Two FBs on different threads of the **same** partition cross
+through an **IOC cell** too, on a ThreadX image (`tools/loom2v/gen_xthread.v`); the host runs one
+thread per partition and refuses more.
 
 **Diagnostics.** Frames on the diag id → **ISO-TP** reassembles a request → **UDS**
 dispatches it; a ReadDataByIdentifier mapped to a live signal `ioc_acquire`s it from

@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 393 | 257 | 38 | 98 | 0 |
+| 394 | 258 | 38 | 98 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -319,6 +319,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-PLACE-011 | QM | test | uncovered | — |
 | REQ-PLACE-012 | QM | test | uncovered | — |
 | REQ-PLACE-013 | QM | test | uncovered | — |
+| REQ-PLACE-014 | QM | test | verified | xthread_test.v (pass) |
 | REQ-SEC-001 | QM | test | verified | secoc_test.v (pass) |
 | REQ-SEC-002 | QM | test | uncovered | — |
 | REQ-SEC-003 | QM | test | uncovered | — |
@@ -717,6 +718,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-PLACE-011 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-PLACE-012 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-PLACE-013 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-PLACE-014 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-SEC-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-SEC-002 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-SEC-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |

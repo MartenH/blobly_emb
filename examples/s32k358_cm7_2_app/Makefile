@@ -27,7 +27,7 @@ include $(REPO)/tools/tools.mk
 # (boards/common/trace_hooks.c, the owner's recorder with its ring in this image's bss).
 CFLAGS  = $(MCU_SAT) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
           $(BOARD_DEFS_SAT) -DBOARD_ENTRY=blob_entry -DTX_ENABLE_EXECUTION_CHANGE_NOTIFY \
-          -I. -I$(REPO)/examples/$(OWNER)/gen $(BOARD_INCS) -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
+          -I. -Igen -I$(REPO)/examples/$(OWNER)/gen $(BOARD_INCS) -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
 LDFLAGS = $(MCU_SAT) -T $(BOARD_LD_SAT_THREADX) -nostartfiles -Wl,--gc-sections \
           --specs=nano.specs --specs=nosys.specs -Wl,-Map=$(BUILD)/app.map
 JLINK   = $(REPO)/scripts/jlink.sh --device $(JLINK_DEVICE) --range $(JLINK_FLASH_RANGE)

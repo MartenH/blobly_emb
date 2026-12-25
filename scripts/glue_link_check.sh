@@ -6,6 +6,10 @@
 # test (tools/loom2v/threadx_makefiles_test.v) pins that boards/common/comm_glue.c defines every
 # symbol the generator can declare; this proves one such image actually links.
 #
+# Then h755_threadx and its satellite, each with signals between two of its threads (gen_xthread.v),
+# which no committed node has either: a word two threads read, a wide one, and LoadCmd, persisted
+# and now read on another thread than its writer's. Both images must link and reach no heap.
+#
 # Builds a scratch copy of the tracked tree, so the checkout is never touched. Needs the ARM
 # toolchain and `make deps` (third_party/), as the cross job has.
 #
@@ -61,3 +65,139 @@ make -C "$node" all
 grep -q 'g_sched_gw_aux' "$node/gen/loom_gen.v" || { echo "glue_link_check: the variant did not generate two app threads" >&2; exit 1; }
 grep -q 'comm_rx_irq_enable_idx' "$node/gen/loom_gen.v" || { echo "glue_link_check: the variant is not a gateway" >&2; exit 1; }
 echo "glue_link_check: a multi-thread gateway links"
+
+# --- signals between two threads ---
+node="$tmp/examples/h755_threadx"
+sat="$tmp/examples/h755_m4_app"
+cat >> "$node/ecu.toml" <<'EOF'
+
+[[signal]]
+name   = "XWord"
+fields = { v = "u16", ok = "bool" }
+
+[[signal]]
+name   = "XWide"
+fields = { a = "f64", b = "u8" }
+
+[[signal]]
+name   = "XSat"
+fields = { a = "u32", b = "u32", c = "u32" }
+
+[[fb]]
+name   = "XWriter"
+thread = "load_fast"
+
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  writes    = ["XWord", "XWide"]
+
+[[fb]]
+name   = "XMid"
+thread = "load_mid"
+
+  [[fb.handler]]
+  name      = "on_20ms"
+  period_ms = 20
+  reads     = ["XWord", "XWide", "LoadCmd"]
+
+[[fb]]
+name   = "XSlow"
+thread = "ctrl_slow"
+
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+  reads     = ["XWord", "XWide"]
+
+[[fb]]
+name   = "XSatW"
+thread = "m4_app"
+
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  writes    = ["XSat"]
+
+[[fb]]
+name   = "XSatR"
+thread = "m4_stress"
+
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["XSat"] # trailing comment terminates the nested block (vlang/v#27684)
+EOF
+cat > "$node/app/xthread.v" <<'EOF'
+module app
+
+import ports
+
+pub struct XWriter {
+pub mut:
+	n u16
+}
+
+pub fn (mut fb XWriter) on_10ms(inp ports.XWriterIn, mut out ports.XWriterOut) {
+	fb.n++
+	out.x_word.v = fb.n
+	out.x_word.ok = true
+	out.x_wide.a = f64(fb.n)
+	out.x_wide.b = u8(fb.n)
+}
+
+pub struct XMid {
+pub mut:
+	sum u32
+}
+
+pub fn (mut fb XMid) on_20ms(inp ports.XMidIn, mut out ports.XMidOut) {
+	fb.sum += u32(inp.x_word.v) + u32(inp.x_wide.b) + inp.load_cmd.iters
+}
+
+pub struct XSlow {
+pub mut:
+	sum u32
+}
+
+pub fn (mut fb XSlow) on_100ms(inp ports.XSlowIn, mut out ports.XSlowOut) {
+	fb.sum += u32(inp.x_word.v) + u32(inp.x_wide.b)
+}
+
+pub struct XSatW {
+pub mut:
+	n u32
+}
+
+pub fn (mut fb XSatW) on_10ms(inp ports.XSatWIn, mut out ports.XSatWOut) {
+	fb.n++
+	out.x_sat.a = fb.n
+	out.x_sat.b = fb.n
+	out.x_sat.c = fb.n
+}
+
+pub struct XSatR {
+pub mut:
+	sum u32
+}
+
+pub fn (mut fb XSatR) on_10ms(inp ports.XSatRIn, mut out ports.XSatROut) {
+	fb.sum += inp.x_sat.a + inp.x_sat.b + inp.x_sat.c
+}
+EOF
+make -C "$node" all
+make -C "$sat" all
+# LoadCmd and XWord, a cell each; XWide one per reader thread
+grep -q 'IOCB_N 4 ' "$node/gen/ioc_cells.h" || {
+	echo "glue_link_check: the owner's cells are not the four expected" >&2
+	exit 1
+}
+grep -q 'IOCB_N 1 ' "$sat/gen/ioc_cells.h" || {
+	echo "glue_link_check: the satellite's cell is missing" >&2
+	exit 1
+}
+for elf in "$node/build/h755_threadx.elf" "$sat/build/h755_m4_app.elf"; do
+	"$repo/scripts/check_no_heap.sh" "$elf"
+	"$repo/scripts/check_exclusives.sh" "$elf"
+done
+echo "glue_link_check: signals between two threads link on both cores"

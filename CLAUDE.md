@@ -304,8 +304,11 @@ how `board_now_us()` made every target's `now` go negative 35.8 minutes after bo
 `-include board.h` in each `boards/*/board.mk`). No image is compiled with `-w`: V3 declares every
 `fn C.` function itself unless the declaring module has a C `#include` (it then trusts the header),
 so a generated `gen` module carries none — bulk.h is `comm/bulk`'s.
-The job then links one shape no committed image has, a **multi-thread gateway**
-(`scripts/glue_link_check.sh`: sysnode plus a second app thread, in a scratch copy). Every
+The job then links two shapes no committed image has (`scripts/glue_link_check.sh`, in a scratch
+copy): a **multi-thread gateway** (sysnode plus a second app thread), and h755_threadx with its
+satellite, each with **signals between two of its threads** (`tools/loom2v/gen_xthread.v`: a byte-IOC
+cell a signal of up to 4 bytes, one a reader thread for a wider one; one writer thread; a satellite's
+image then writes its own `gen/ioc_cells.h`, so its Makefile puts `-Igen` before its owner's gen). Every
 ThreadX image links ONE generic glue, `boards/common/comm_glue.c`, and its board's CAN Rx glue,
 which the board names (`BOARD_CAN_GLUE` in board.mk: `boards/common/comm_glue_fdcan.c` on the
 STM32H7 boards, `boards/s32k358frdm/comm_glue_flexcan.c`), both through `gen/loom_build.mk`'s

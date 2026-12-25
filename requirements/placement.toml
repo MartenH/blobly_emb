@@ -123,3 +123,12 @@ status = "draft"   # a gap with no test: generation refuses a routine's FB on a 
 method = "test"
 asil = "QM"
 derives = "REQ-INV-007"
+
+[[req]]
+id = "REQ-PLACE-014"
+title = "A signal between two threads of one core"
+text = "On a ThreadX image, the platform owner's or a satellite's, a node-internal signal one FB writes shall reach every FB reading it on any thread of its core, whole and latest-value, a persisted or retained one restored for all of them before any thread runs. Each such signal shall have one writer thread; generation shall refuse a second."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "REQ-INV-007"

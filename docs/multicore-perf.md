@@ -162,12 +162,19 @@ Between threads of one core, a signal pays for its own size and a few bytes of b
 |---|---|---|
 | a scalar of one word (`bool` … `u32`, `f32`) | the word and a published flag (`ioc_pool.c`) | **5** |
 | two words published together (a `u64` a DID reads, a two-field parameter) | three slots of 8 and 4 control bytes (`ioc_pool.c`) | **28** |
-| a struct of up to 4 bytes (a checked received signal, an eth signal) | the word and 4 bytes of bookkeeping (`iocb.c`) | **8** |
+| a struct of up to 4 bytes (a checked received signal, an eth signal, a signal between two FBs) | the word and 4 bytes of bookkeeping (`iocb.c`) | **8** |
 | a struct of *n* bytes, *n* > 4 (*n* rounded up to a word) | three slots and 8 bytes of bookkeeping (`iocb.c`) | **3*n* + 8** |
 
 So a node with 1,000 one-word signals between its threads pays 5 KB in scalar cells, or 8 KB in
 struct cells (`tools/loom2v/many_signals_test.v` generates such a node). The generator puts no limit
 on the count. A signal between two FBs on one thread has no cell at all: it is a field.
+
+Between two FBs on *different* threads of one core the cell is `iocb.c`'s
+(`tools/loom2v/gen_xthread.v`). A signal of up to 4 bytes needs one, however many threads read it,
+because a load of the word takes nothing from another reader. A wider one is a triple buffer, which
+has one reader, so it needs one **per reader thread**: a 12-byte signal two other threads read is
+2 × 44 bytes. The writer's thread keeps a copy of its own only when an FB there reads the signal, or
+a reset restores it.
 
 The threads' stacks are sized to the signals too (`tools/loom2v/gen_stack.v`), because their frames
 hold them, measured with `-fstack-usage`:
