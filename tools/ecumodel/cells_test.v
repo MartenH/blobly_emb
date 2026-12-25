@@ -88,13 +88,23 @@ fn test_one_reading_thread_is_one_cell() {
 }
 
 fn test_a_wide_signal_has_a_cell_for_each_reading_thread() {
-	assert cells(wide(host_node + second_reader('Speed'))) == ['Speed partition:p',
-		'Speed partition:q', 'Lamp']
+	assert cells(wide(host_node + second_reader('Speed'))) == ['Speed partition:p', 'Speed partition:q',
+		'Lamp']
 	// a live DID is read by the bus's bridge
 	assert cells(wide(host_node + speed_did)) == ['Speed partition:p', 'Speed bus:can0', 'Lamp']
 	// a partition and a bus of one name are two threads
 	doc := toml.parse_text(wide(host_node + second_reader('Speed'))) or { panic(err) }
-	assert host_cells(doc).map(it.name) == ['speed_to_p_ch', 'speed_to_q_ch', 'lamp_ch']
+	assert host_cells(doc).map(it.name) == ['speed_to_partition_p_ch', 'speed_to_partition_q_ch',
+		'lamp_ch']
+}
+
+// a partition and a bus may share a name: the constant says which of the two reads the cell
+fn test_readers_of_one_name_have_cells_of_their_own() {
+	node := wide(host_node + second_reader('Speed') + speed_did).replace('"p"', '"can0"').replace('from = "can0"\nto = "can0"',
+		'from = "q"\nto = "can0"')
+	names := host_cells(toml.parse_text(node) or { panic(err) }).filter(it.sig == 'Speed').map(it.name)
+	assert 'speed_to_bus_can0_ch' in names, names.str()
+	assert 'speed_to_partition_can0_ch' in names, names.str()
 }
 
 fn test_a_signal_of_one_word_is_one_cell_whoever_reads_it() {

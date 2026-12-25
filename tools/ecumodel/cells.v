@@ -33,7 +33,7 @@ pub struct HostCell {
 pub:
 	sig    string
 	reader string // the one thread that reads it (host_readers), '' for a cell any thread may read
-	name   string // its generated constant
+	name   string // its generated constant, the reader's kind in it (`speed_to_bus_can0_ch`)
 }
 
 // host_cells: every signal's cells, in declaration order: none for a [target] node, whose cells the
@@ -63,7 +63,7 @@ pub fn host_cells(doc toml.Doc) []HostCell {
 			continue
 		}
 		for r in readers {
-			out << HostCell{name, r, '${snake_name(name)}_to_${snake_name(r.all_after(':'))}_ch'}
+			out << HostCell{name, r, '${snake_name(name)}_to_${snake_name(r.replace(':', '_'))}_ch'}
 		}
 	}
 	return out

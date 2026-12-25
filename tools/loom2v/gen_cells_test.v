@@ -42,7 +42,7 @@ fn test_a_wide_signal_with_two_reading_threads_has_two_cells() {
 		return src.replace('fields = { kph = "u16", status = "RxStatus" }',
 			'fields = { kph = "u16", status = "RxStatus", raw = "u32" }')
 	})
-	cells := ['vehicle_speed_to_sense_ch', 'vehicle_speed_to_can0_ch']
+	cells := ['vehicle_speed_to_partition_sense_ch', 'vehicle_speed_to_bus_can0_ch']
 	for c in cells {
 		assert g.count('C.iocb_cfg(${c}, u16(sizeof(sig.VehicleSpeed)))') == 1, c
 		assert g.count('C.iocb_pub(${c}, &v_vehicle_speed)') == 2, c
