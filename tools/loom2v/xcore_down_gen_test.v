@@ -94,14 +94,14 @@ fn test_signals_cross_both_ways_in_one_generated_node() {
 	assert r.owner.contains('C.ioc_get(')
 	// owner: Tune packed by its writer, M4Wide read through the thread's own reader state
 	assert r.owner.contains('xdown_pub_tune(outp.tune)')
-	assert r.owner.contains('l[0] = xlane_f32_bits(v.gain)')
+	assert r.owner.contains('l[2] = xlane_f32_bits(v.gain)')
 	assert r.owner.contains('xr_m4_wide [5]u32')
 	assert r.owner.contains('inp.m4_wide.c = xlane_f64_from(')
 	// satellite: gated reads of both down channels into its thread state, the reader linked
 	assert r.sat.contains('mut xr_command := [3]u32{}')
 	assert r.sat.contains('if C.xcore_down_read(u32(32), u32(4), &st.xr_tune[0]) != 0 {')
-	assert r.sat.contains('inp.tune.big = (u64(st.xr_tune[5]) << 32) | u64(st.xr_tune[4])')
-	assert r.sat.contains('inp.tune.bias = i16(st.xr_tune[3])')
+	assert r.sat.contains('inp.tune.big = (u64(st.xr_tune[3]) << 32) | u64(st.xr_tune[2])')
+	assert r.sat.contains('inp.tune.bias = i16(st.xr_tune[5])')
 	assert r.sat.contains('fn xlane_f32_from(l u32) f32')
 	assert r.build.contains(r'LOOM_GLUE_SRCS = $(BOARD_XCORE_SAT)')
 }
@@ -213,7 +213,7 @@ fn test_generated_lane_code_round_trips_every_type() {
 		]
 	}
 	n := sig_lanes(si)
-	assert n == 15
+	assert n == 11 // 24 bytes of 64-bit fields, 12 of 32-bit ones, 4 of 16-bit ones, 4 single bytes: 44
 	mut p := ['module main', '', 'enum RxStatus as u8 {', '\tnever_received', '\tok', '\ttimeout',
 		'\tintegrity', '}', '', 'struct All {', 'mut:']
 	for fld in si.fields {
@@ -233,6 +233,18 @@ fn test_generated_lane_code_round_trips_every_type() {
 	p << '\tmut w := All{}'
 	p << lane_unpack_lines(si, 'st', 2, 'w', '\t')
 	p << '\tassert w == v'
+	// the same lanes from the u32s a cell or the journal carries, and back into one
+	small := SigInfo{
+		fields: si.fields.filter(field_bytes(it.typ) < 8 && it.typ !in ['f32', 'RxStatus'])
+	}
+	cells := small.fields.map(if it.typ == 'bool' { 'u32(1)' } else { 'u32(v.${it.name})' })
+	p << '\tc := ${cells_to_lanes(small.fields, cells)}'
+	p << '\tmut x := All{g: v.g, h: v.h, i: v.i, j: v.j, status: v.status}'
+	p << lane_unpack_lines(small, 'c', 0, 'x', '\t')
+	p << '\tassert x == v'
+	for i, fld in small.fields {
+		p << '\tassert ${cells[i]} == ${lanes_to_cell(small, fld.name, 'c', 0)}'
+	}
 	p << "\tprintln('round trip ok')"
 	p << '}'
 	dir := os.join_path(os.vtmp_dir(), 'xlane_rt_${os.getpid()}')
@@ -335,10 +347,10 @@ fn param_both_cores(src string) string {
 fn test_a_parameter_reaches_satellite_fbs_through_its_publish_point() {
 	r := gen_scratch('param', param_both_cores)
 	assert r.code == 0, r.output
-	assert r.header.contains('#define XCORE_OW_M4_GAIN_WORDS 2u') // one lane per field
+	assert r.header.contains('#define XCORE_OW_M4_GAIN_WORDS 1u') // i16 and bool in one word
 	// owner: the one publish point writes the owner cell and the channel
 	assert r.owner.contains('\t\t\tC.ioc_pub(')
-	assert r.owner.contains('\t\t\tl := [a, b]!\n\t\t\tC.xcore_opub_n(u32(0), &l[0])')
+	assert r.owner.contains('\t\t\tl := [u32(u16(a)) | (u32(u8(b)) << 16)]!\n\t\t\tC.xcore_opub_n(u32(0), &l[0])')
 	// owner boot: the window up, the journal restored and published, THEN the satellite released
 	c := r.owner.index('\tC.xcore_owner_commit()') or { -1 }
 	res := r.owner.index('\tg_param.restore(') or { -1 }
@@ -346,16 +358,16 @@ fn test_a_parameter_reaches_satellite_fbs_through_its_publish_point() {
 	k := r.owner.index('\tC._tx_initialize_kernel_enter()') or { -1 }
 	assert c >= 0 && c < res && res < rel && rel < k
 	// satellite: each field from its lane, the declared default when nothing of this boot is there
-	assert r.sat.contains('if C.xcore_down_read(u32(0), u32(2), &st.xr_m4_gain[0]) != 0 {')
-	assert r.sat.contains('\t\tinp.m4_gain.k = i16(st.xr_m4_gain[2])')
-	assert r.sat.contains('\t\tinp.m4_gain.on = st.xr_m4_gain[3] != 0')
+	assert r.sat.contains('if C.xcore_down_read(u32(0), u32(1), &xr_m4_gain[0]) != 0 {')
+	assert r.sat.contains('\t\tinp.m4_gain.k = i16(xr_m4_gain[2])')
+	assert r.sat.contains('\t\tinp.m4_gain.on = u8(xr_m4_gain[2] >> 16) != 0')
 	assert r.sat.contains('\t} else {\n\t\tinp.m4_gain.k = i16(-3)\n\t\tinp.m4_gain.on = true\n\t}')
 	assert !r.sat.contains('ioc_get') // never the owner's cell
 	assert r.satsig.contains('pub struct M4Gain {')
 }
 
 // two persisted signals a satellite FB writes: M4Keep (one u32, a word up) floored "now", and
-// M4Mode (u8 + u16, a ring up) at "shutdown" — the floor raised so the wear check passes
+// M4Mode (u8 + u16, packed in one) at "shutdown" — the floor raised so the wear check passes
 fn persist_on_satellite(src string) string {
 	mut s := must_replace(src, 'writes    = ["M4Count"]', 'reads     = ["M4Keep", "M4Mode"]\nwrites    = ["M4Count", "M4Keep", "M4Mode"]')
 	s = must_replace(s, 'min_write_ms   = 10000', 'min_write_ms   = 40000')
@@ -369,9 +381,9 @@ fn test_a_persisted_signal_written_on_a_satellite_is_journalled_and_restored() {
 	assert r.code == 0, r.output
 	// up for the journal, down for the restore
 	assert r.header.contains('#define XCORE_XW_M4_KEEP_WORDS 1u'), r.header
-	assert r.header.contains('#define XCORE_XW_M4_MODE_WORDS 2u'), r.header
+	assert r.header.contains('#define XCORE_XW_M4_MODE_WORDS 1u'), r.header
 	assert r.header.contains('#define XCORE_OW_M4_KEEP_WORDS 1u'), r.header
-	assert r.header.contains('#define XCORE_OW_M4_MODE_WORDS 2u'), r.header
+	assert r.header.contains('#define XCORE_OW_M4_MODE_WORDS 1u'), r.header
 	// owner boot: the window up, the journal restored down the channels, THEN the satellite released
 	c := r.owner.index('\tC.xcore_owner_commit()') or { -1 }
 	keep := r.owner.index('&l[0]) // M4Keep -> the satellite') or { -1 }
@@ -393,7 +405,7 @@ fn test_a_persisted_signal_written_on_a_satellite_is_journalled_and_restored() {
 	sched := r.sat.index('\tmut sched := &g_sched_') or { -1 }
 	assert seed >= 0 && seed < sched, r.sat
 	assert r.sat.contains('\t\t\tst.cell_m4_keep.n = xr[2]')
-	assert r.sat.contains('\t\t\tst.cell_m4_mode.lo = u8(xr[2])\n\t\t\tst.cell_m4_mode.hi = u16(xr[3])')
+	assert r.sat.contains('\t\t\tst.cell_m4_mode.lo = u8(xr[2] >> 16)\n\t\t\tst.cell_m4_mode.hi = u16(xr[2])')
 	assert r.sat.contains('\tinp.m4_keep = st.cell_m4_keep // local') // never a down-channel input
 	assert !r.sat.contains('xr_m4_keep')
 	assert r.sat.contains('C.xcore_pub_n(') && r.sat.contains('&xw_m4_mode[0])')

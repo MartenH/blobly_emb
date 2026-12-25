@@ -67,7 +67,7 @@ fn xcore_gen_h(m Model) []string {
 	g << '#define XCORE_LAYOUT_ID 0x${xcore_layout_id(m).hex()}u'
 	if m.xcore_xw_total > 0 {
 		g << '/* channels (xioc.h: one word or a ring): byte offsets inside the board window (xcore.h XCORE_XW_ADDR);'
-		g << ' * words = u32 lanes, one per field. The satellite inits + writes, the owner polls. */'
+		g << ' * words = u32 lanes, the fields packed into them. The satellite inits + writes, the owner polls. */'
 		for sname in m.xcore_names {
 			si := m.sig_of[sname] or { continue }
 			if !si.wide {

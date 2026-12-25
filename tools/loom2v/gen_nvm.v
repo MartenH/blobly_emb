@@ -675,8 +675,8 @@ fn nvm_boot_lines(m Model, ioc_idx map[string]int) []string {
 		if m.xdown_persist[sname] or { false } {
 			// written by a satellite FB: down its channel, before the satellite is released, which
 			// seeds the writer's cell before its first dispatch (REQ-PLACE-006)
-			g << '\t\t\tl := [${nvm_unpack_expr(si, 0, 'g_nvmres_${n}')}, ${nvm_unpack_expr(si, 1,
-				'g_nvmres_${n}')}]!'
+			cells := []string{len: si.fields.len, init: '(${nvm_unpack_expr(si, index, 'g_nvmres_${n}')})'}
+			g << '\t\t\tl := ${cells_to_lanes(si.fields, cells)}'
 			g << '\t\t\tC.xcore_opub_n(u32(${m.xdown_off[sname] or { 0 }}), &l[0]) // ${sname} -> the satellite'
 		} else {
 			g << '\t\t\tC.ioc_pub(${cell}, ${nvm_unpack_expr(si, 0, 'g_nvmres_${n}')}, ${nvm_unpack_expr(si,
@@ -850,8 +850,9 @@ fn nvm_read_lines(m Model, cell int, sname string, va string, vb string, ind str
 	mut lane_b := 'g_nvm_${n}_xb'
 	if si.wide {
 		g << '${ind}if C.xcore_layout_ok() != 0 && C.xcore_poll_n(u32(${m.xcore_xw_off[sname] or { 0 }}), ${sig_lanes(si)}, &g_nvm_${n}_seq, &g_nvm_${n}_lanes[0]) != 0 {'
-		lane_a = 'g_nvm_${n}_lanes[0]'
-		lane_b = if si.fields.len > 1 { 'g_nvm_${n}_lanes[1]' } else { 'u32(0)' }
+		arr := 'g_nvm_${n}_lanes'
+		lane_a = lanes_to_cell(si, si.fields[0].name, arr, 0)
+		lane_b = if si.fields.len > 1 { lanes_to_cell(si, si.fields[1].name, arr, 0) } else { 'u32(0)' }
 	} else {
 		g << '${ind}if C.xcore_layout_ok() != 0 && C.xcore_poll(${m.xcore_idx[sname] or { 0 }}, &g_nvm_${n}_xa, &g_nvm_${n}_xb) != 0 {'
 		if si.fields.len < 2 {

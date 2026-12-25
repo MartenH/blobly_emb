@@ -360,8 +360,16 @@ fn param_sig_structs(m Model) []string {
 	return g
 }
 
+// sig: the parameter as a signal's fields, for the lanes it crosses cores in.
+fn (p ParamCfg) sig() SigInfo {
+	return SigInfo{
+		name:   p.name
+		fields: p.fields.map(SigField{ name: it.name, typ: it.typ })
+	}
+}
+
 // param_field_lines: `inp`'s fields of parameter `p` from the u32s `srcs` (one per field, as
-// param_pub publishes them: two's complement) — the one decode both cores read a parameter by.
+// param_pub publishes them: two's complement).
 fn param_field_lines(p ParamCfg, srcs []string, ind string) []string {
 	v := snake(p.name)
 	mut g := []string{}
@@ -414,8 +422,7 @@ fn param_fns(m Model, ioc_idx map[string]int) []string {
 		if cell := ioc_idx[p.name] {
 			g << '\t\t\tC.ioc_pub(${cell}, a, ${second})'
 		}
-		lanes := if p.fields.len > 1 { '[a, b]!' } else { '[a]!' }
-		g << '\t\t\tl := ${lanes}'
+		g << '\t\t\tl := ${cells_to_lanes(p.sig().fields, ['a', 'b'])}'
 		g << '\t\t\tC.xcore_opub_n(u32(${off}), &l[0])'
 		g << '\t\t}'
 	}

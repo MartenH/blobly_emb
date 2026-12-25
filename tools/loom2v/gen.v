@@ -65,7 +65,7 @@ mut:
 	io_in  bool // `from` is the io endpoint class (docs/io.md): the io thread publishes it
 	io_out bool // `to` is the io endpoint class: the io thread acquires + applies it
 	wide   bool // remote signal in the board's window instead of a {u32, u32} pair slot: one of a
-	// single lane as a word cell, a wider one as a ring of one u32 lane per field
+	// single lane as a word cell, a wider one as a ring
 	// (docs/multi-image.md "Wide remote signals", REQ-INV-006)
 }
 
@@ -1752,7 +1752,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 			continue
 		}
 		si.remote = true
-		// One u32 LANE per field (docs/multi-image.md "Wide remote signals", REQ-INV-006:
+		// Its fields packed into u32 LANES (docs/multi-image.md "Wide remote signals", REQ-INV-006:
 		// capacity is placement-independent), at most one PDU of them. Past one PDU it is not a signal on ANY transport —
 		// that is the bulk ring's job.
 		for f in si.fields {
@@ -4827,7 +4827,7 @@ fn main() {
 				// validate_signal_routes_model before this path splits
 				if si.remote {
 					// remote TX (satellite -> bus): the satellite image publishes into the signal's
-					// xioc slot, a u32 lane per field; the comm thread polls it (gen_tx.v) — no owner
+					// channel or pair slot; the comm thread polls it (gen_tx.v) — no owner
 					// IOC cell. The frame it goes out in is the codec's, as on the owner
 					for f in si.fields {
 						if f.typ !in lane_field_types {

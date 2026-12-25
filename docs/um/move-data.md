@@ -47,7 +47,7 @@ map one-to-one, because both stacks ultimately bow to the same frames:
 | large `ComSignalLength` byte-arrays (`UINT8_N`/`UINT8_DYN`) — FlexRay-sized L-PDUs (~254 B) **or** a COM signal carried over a TP | any I-PDU, incl. TP-backed | **not a signal here.** No FlexRay (its niche moved to CAN FD / Ethernet), and a COM-signal-over-TP maps to the *bulk* side: ISO-TP, the bootloader block transfer, or a `[[bulk]]` pool between cores — "signal" never exceeds one PDU |
 | **CanTp** (ISO-TP) message | 4095 B (2³²−1 with the 2016 escape) | the node's `[isotp] max_message`, 8–4095 B (no escape), **520 B** by default — configured per node, and only that node's buffers grow |
 | **LdCom** — a payload passed whole, no signal packing | transparent, TP-segmented | the gap this page keeps pointing at: modules own links today. The loan/publish **bulk ring** is generated between two cores' platform code; an FB or a bus link cannot be an end of it yet ([../bulk-transport.md](../bulk-transport.md)) |
-| **OS IOC** cross-core | size is whatever the generator is configured to emit | derived — mechanism AND generator shipped (`xioc_n` + the loom2v lane derivation, REQ-INV-006): a cross-core signal carries up to 16 u32 lanes, both directions. Placement-independence holds **FB to FB** for every lane type up to 16 lanes, and **satellite→bus** within the bus encode's types; it does not hold for more than 16 narrow fields (legal on one core, but packing several fields into one lane is not done), nor for the reverse move of a bus-bound signal (a multi-field producer relocating ONTO the owner core), which rejects loudly until the local/remote encode paths unify. Silicon: tear re-run at wide widths bench-queued; the owner → satellite direction ran on the H755 (`system_full` `test/xcore_domain.lua`, 14/14 on 2026-11-06), not yet tear-stressed |
+| **OS IOC** cross-core | size is whatever the generator is configured to emit | derived — mechanism AND generator shipped (`xioc_n` + the loom2v lane derivation, REQ-INV-006): a cross-core signal carries up to 64 bytes, both directions, its fields packed. Placement-independence holds **FB to FB** for every field type, and **satellite→bus** within the bus encode's types; it does not hold for the reverse move of a bus-bound signal (a multi-field producer relocating ONTO the owner core), which rejects loudly until the local/remote encode paths unify. Silicon: tear re-run at wide widths bench-queued; the owner → satellite direction ran on the H755 (`system_full` `test/xcore_domain.lua`, 14/14 on 2026-11-06), not yet tear-stressed |
 | **SecOC / E2E** on a protected PDU | in-PDU protection fields at profile-defined positions | same — `[[frame]].e2e` / `.secoc` with explicit `crc_pos`/`counter_pos`/`fresh_pos`/`mac_pos` (not necessarily trailing bytes), re-protected on gateway re-encode |
 | J1939 TP / big diag transfers | 1785 B / TP-paced | the bootloader's UDS `0x34`/`0x36`×N block transfer — image-sized, block-paced |
 
@@ -72,19 +72,19 @@ the generator picks the mechanism from where they sit. See
 
 ## "I want to send object data between two cores"
 
-**If it fits in 16 lanes, it is a signal** (a lane per `bool`/`u8`/`u16`/`u32`/`i8`/`i16`/
-`i32`/`f32` field, two per `u64`/`i64`/`f64`; either direction between the cores). A worked example
-that builds end-to-end today (2 lanes → DLC 8, classic CAN):
+**If it fits in 64 bytes, it is a signal** (its fields are packed into 32-bit words, two 16-bit or
+four 8-bit fields to a word; either direction between the cores). A worked example
+that builds end-to-end today (2 fields → DLC 8, classic CAN):
 
 ```toml
 [[signal]]
 name   = "M4Wide"
-fields = { n = "u32", lo = "u16" }   # one u32 LANE per field, field order = wire order
+fields = { n = "u32", lo = "u16" }   # on the wire one u32 LANE per field, in field order
 from   = "m4"
 to     = "can0"
 ```
 
-A signal of one lane is one aligned word (5 bytes with its published byte); `{u32, u32}` takes one of
+A signal of up to 4 bytes is one aligned word (5 bytes with its published byte); `{u32, u32}` takes one of
 the four bench-verified pair cells. A wide (`xioc_n`) channel carries the rest with the same plain-store discipline as the pair
 cell — **host-tear-tested at mechanism level; the H755 silicon re-run at wide widths is
 bench-queued**, so its runtime assurance is one rung below the pair cell's 200k-read
@@ -104,8 +104,8 @@ frame can carry; pad the signal to the next valid count or keep it to-partition)
 And the ThreadX comm thread still rejects FD entirely, so **3+ lanes to a bus waits
 for the FD comm owner** (the generator says so loudly).
 
-What still rejects, deliberately: more than 16 lanes (packing several narrow fields into
-one lane is not done); on a bus, a satellite's `f32` and 64-bit types (the shared
+What still rejects, deliberately: more than 64 bytes; on a bus, more than one u32 lane per field
+(the memory between the cores is packed, a frame laid out in lanes is not); a satellite's `f32` and 64-bit types (the shared
 window's sent signals carry `bool`…`i32`; an owner FB's go out through the codec).
 
 **If it does not fit, there is no supported *application* path today — full stop.** Between

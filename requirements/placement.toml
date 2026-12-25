@@ -19,7 +19,7 @@ derives = "REQ-INV-007"
 [[req]]
 id = "REQ-PLACE-002"
 title = "An FB's output reaches an FB on another core"
-text = "A signal one FB writes shall reach an FB reading it on another core of the node, in either direction, for every lane type (bool, u8..u32, i8..i32, f32 in one lane; u64, i64, f64 in two)."
+text = "A signal one FB writes shall reach an FB reading it on another core of the node, in either direction, for every lane type (bool, u8..u64, i8..i64, f32, f64)."
 status = "draft"
 method = "test"
 asil = "QM"

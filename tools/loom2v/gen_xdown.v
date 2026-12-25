@@ -16,8 +16,8 @@ module main
 import toml
 import tools.ecumodel
 
-// xlane_types: the field types a cross-core lane carries (one u32 lane each; the 64-bit ones two,
-// low word first). A channel is copied whole under its sequence stamp, so a 64-bit field never
+// xlane_types: the field types a cross-core channel carries, packed into its u32 lanes (lane_layout;
+// a 64-bit one takes two, low word first). A channel is copied whole under its sequence stamp, so a 64-bit field never
 // tears across its two lanes.
 const xlane_types = ['bool', 'u8', 'u16', 'u32', 'i8', 'i16', 'i32', 'f32', 'u64', 'i64', 'f64']
 
@@ -31,31 +31,55 @@ const rx_status_notes = ['no good frame yet', 'the value came from a good frame'
 // xlane_max: lanes per channel — one 64 B PDU (xioc.h XIOC_MAX_WORDS).
 const xlane_max = 16
 
-// field_lanes: the u32 lanes one field takes.
-fn field_lanes(typ string) int {
-	return if typ in ['u64', 'i64', 'f64'] { 2 } else { 1 }
+// field_bytes: the bytes a field takes in a channel.
+fn field_bytes(typ string) int {
+	return match typ {
+		'u64', 'i64', 'f64' { 8 }
+		'u16', 'i16' { 2 }
+		'u8', 'i8', 'bool', 'RxStatus' { 1 }
+		else { 4 }
+	}
+}
+
+// LanePos is where a field sits in its signal's lanes: the lane, and the bit in it (0 but for a
+// field narrower than the lane).
+struct LanePos {
+	lane  int
+	shift int
+}
+
+// lane_layout: where each field of a signal sits and the lanes they take together: the widest
+// fields first, then in declaration order, each beside the last, so no field straddles two lanes
+// but a 64-bit one, which takes two whole ones. The one layout both cores' code is written from.
+fn lane_layout(fields []SigField) ([]LanePos, int) {
+	mut pos := []LanePos{len: fields.len}
+	mut at := 0 // bytes
+	for width in [8, 4, 2, 1] {
+		for i, f in fields {
+			if field_bytes(f.typ) == width {
+				pos[i] = LanePos{at / 4, 8 * (at % 4)}
+				at += width
+			}
+		}
+	}
+	return pos, (at + 3) / 4
 }
 
 // sig_lanes: the u32 lanes a signal's whole struct takes.
 fn sig_lanes(si SigInfo) int {
-	mut n := 0
-	for f in si.fields {
-		n += field_lanes(f.typ)
-	}
+	_, n := lane_layout(si.fields)
 	return n
 }
 
-// field_lane: the first lane of field `name` in the signal's lanes — fields in order, as
-// lane_pack_lines lays them
-fn field_lane(si SigInfo, name string) int {
-	mut k := 0
-	for f in si.fields {
+// field_value: field `name` of the signal whose lanes start at `arr`[base].
+fn field_value(si SigInfo, name string, arr string, base int) string {
+	pos, _ := lane_layout(si.fields)
+	for i, f in si.fields {
 		if f.name == name {
-			break
+			return lane_value(f.typ, arr, LanePos{base + pos[i].lane, pos[i].shift})
 		}
-		k += field_lanes(f.typ)
 	}
-	return k
+	panic('loom2v: signal "${si.name}" has no field "${name}"')
 }
 
 // xioc_n_bytes: one xioc_n channel's footprint (xioc.h XIOC_N_BYTES): a 32 B header plus four
@@ -94,7 +118,7 @@ fn xwin_layout(names []string, lanes map[string]int) XWin {
 }
 
 // lane_type_issue: why a field cannot ride a lane ('' = it can). `status_ok` admits a received
-// signal's RxStatus, which a down channel carries as one lane.
+// signal's RxStatus, which a down channel carries as one byte.
 fn lane_type_issue(sname string, f SigField, status_ok bool) string {
 	if f.typ in xlane_types || (status_ok && f.typ == 'RxStatus') {
 		return ''
@@ -103,67 +127,92 @@ fn lane_type_issue(sname string, f SigField, status_ok bool) string {
 		'${xlane_types.join(' / ')}'
 }
 
-// lane_pack_lines: `arr`[..] = the fields of `src` (an expression of the signal's struct), in
-// field order — the one lane encode both directions use.
+// lane_words: each lane of a signal as one u32 expression, from the expressions `lo` (a field's
+// value as a u32, its bits past the field's width 0) and `hi` (a 64-bit field's upper word).
+fn lane_words(fields []SigField, lo []string, hi []string) []string {
+	pos, lanes := lane_layout(fields)
+	mut words := [][]string{len: lanes}
+	for i, f in fields {
+		p := pos[i]
+		words[p.lane] << if p.shift == 0 { lo[i] } else { '(${lo[i]} << ${p.shift})' }
+		if field_bytes(f.typ) == 8 {
+			words[p.lane + 1] << hi[i]
+		}
+	}
+	return words.map(it.join(' | '))
+}
+
+// lane_pack_lines: `arr`[..] = the fields of `src` (an expression of the signal's struct), where
+// lane_layout puts them — the one lane encode both directions use.
 fn lane_pack_lines(si SigInfo, src string, arr string, ind string) []string {
-	mut g := []string{}
-	mut k := 0
+	mut lo := []string{}
+	mut hi := []string{}
 	for f in si.fields {
 		x := '${src}.${snake(f.name)}'
-		match f.typ {
-			'u32' {
-				g << '${ind}${arr}[${k}] = ${x}'
-			}
-			'bool' {
-				g << '${ind}${arr}[${k}] = if ${x} { u32(1) } else { u32(0) }'
-			}
-			'f32' {
-				g << '${ind}${arr}[${k}] = xlane_f32_bits(${x})'
-			}
-			'u64', 'i64' {
-				g << '${ind}${arr}[${k}] = u32(u64(${x}))'
-				g << '${ind}${arr}[${k + 1}] = u32(u64(${x}) >> 32)'
-			}
-			'f64' {
-				g << '${ind}${arr}[${k}] = u32(xlane_f64_bits(${x}))'
-				g << '${ind}${arr}[${k + 1}] = u32(xlane_f64_bits(${x}) >> 32)'
-			}
-			'RxStatus' {
-				g << '${ind}${arr}[${k}] = u32(u8(${x}))'
-			}
-			else {
-				g << '${ind}${arr}[${k}] = u32(${x})'
-			}
+		lo << match f.typ {
+			'u32' { x }
+			'bool' { '(if ${x} { u32(1) } else { u32(0) })' }
+			'f32' { 'xlane_f32_bits(${x})' }
+			'u64', 'i64' { 'u32(u64(${x}))' }
+			'f64' { 'u32(xlane_f64_bits(${x}))' }
+			'i8', 'RxStatus' { 'u32(u8(${x}))' }
+			'i16' { 'u32(u16(${x}))' }
+			else { 'u32(${x})' }
 		}
-		k += field_lanes(f.typ)
+		hi << if f.typ == 'f64' { 'u32(xlane_f64_bits(${x}) >> 32)' } else { 'u32(u64(${x}) >> 32)' }
+	}
+	words := lane_words(si.fields, lo, hi)
+	mut g := []string{}
+	for k, w in words {
+		g << '${ind}${arr}[${k}] = ${w}'
 	}
 	return g
 }
 
-// lane_value: the field value lane `k` (and k+1) of `arr` holds — the inverse of lane_pack_lines.
-fn lane_value(typ string, arr string, k int) string {
-	l := '${arr}[${k}]'
+// cells_to_lanes: a signal's lanes from its fields as the u32s an IOC cell, a parameter or the
+// journal carries (`cells`, one a field: a signed one sign- or zero-extended, a bool 0 or 1), as one
+// array literal. No field of 64 bits: a cell has none.
+fn cells_to_lanes(fields []SigField, cells []string) string {
+	mut lo := []string{}
+	for i, f in fields {
+		lo << match field_bytes(f.typ) {
+			1 { 'u32(u8(${cells[i]}))' }
+			2 { 'u32(u16(${cells[i]}))' }
+			else { cells[i] }
+		}
+	}
+	return '[${lane_words(fields, lo, []string{len: fields.len}).join(', ')}]!'
+}
+
+// lanes_to_cell: field `name` from the lanes at `arr`[base], as the u32 an IOC cell carries.
+fn lanes_to_cell(si SigInfo, name string, arr string, base int) string {
+	v := field_value(si, name, arr, base)
+	if si.fields.any(it.name == name && it.typ == 'bool') {
+		return 'if ${v} { u32(1) } else { u32(0) }'
+	}
+	return 'u32(${v})'
+}
+
+// lane_value: the value of a field of type `typ` at `p` of `arr` — the inverse of lane_pack_lines.
+fn lane_value(typ string, arr string, p LanePos) string {
+	l := '${arr}[${p.lane}]'
+	hi := '${arr}[${p.lane + 1}]'
+	at := if p.shift == 0 { l } else { '${l} >> ${p.shift}' }
 	return match typ {
 		'u32' { l }
-		'bool' { '${l} != 0' }
+		'bool' { 'u8(${at}) != 0' }
 		'f32' { 'xlane_f32_from(${l})' }
-		'u64' { '(u64(${arr}[${k + 1}]) << 32) | u64(${l})' }
-		'i64' { 'i64((u64(${arr}[${k + 1}]) << 32) | u64(${l}))' }
-		'f64' { 'xlane_f64_from((u64(${arr}[${k + 1}]) << 32) | u64(${l}))' }
-		'RxStatus' { 'xlane_rx_status(${l})' }
-		else { '${typ}(${l})' }
+		'u64' { '(u64(${hi}) << 32) | u64(${l})' }
+		'i64' { 'i64((u64(${hi}) << 32) | u64(${l}))' }
+		'f64' { 'xlane_f64_from((u64(${hi}) << 32) | u64(${l}))' }
+		'RxStatus' { 'xlane_rx_status(u8(${at}))' }
+		else { '${typ}(${at})' }
 	}
 }
 
 // lane_unpack_lines: `dst`'s fields from `arr` starting at lane `base`.
 fn lane_unpack_lines(si SigInfo, arr string, base int, dst string, ind string) []string {
-	mut g := []string{}
-	mut k := base
-	for f in si.fields {
-		g << '${ind}${dst}.${snake(f.name)} = ${lane_value(f.typ, arr, k)}'
-		k += field_lanes(f.typ)
-	}
-	return g
+	return si.fields.map('${ind}${dst}.${snake(it.name)} = ${field_value(si, it.name, arr, base)}')
 }
 
 // xlane_helpers: the bit casts f32/f64 lanes need, emitted once into an image that carries one.
@@ -181,8 +230,8 @@ fn xlane_helpers(sigs []SigInfo) []string {
 	mut g := []string{}
 	if status {
 		g << ''
-		g << '// a received signal\'s RxStatus crosses cores as one lane (its enum value)'
-		g << 'fn xlane_rx_status(l u32) sig.RxStatus {'
+		g << '// a received signal\'s RxStatus crosses cores as its enum value, one byte'
+		g << 'fn xlane_rx_status(l u8) sig.RxStatus {'
 		g << '\treturn match l {'
 		for i, name in rx_status_names {
 			if i > 0 {
@@ -359,7 +408,7 @@ fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, params []ParamCfg
 		d.names << sname
 		d.lanes[sname] = lanes
 	}
-	// a parameter a satellite FB reads: one lane per field, as param_pub publishes it (REQ-PLACE-007)
+	// a parameter a satellite FB reads: its fields as param_pub lays them (REQ-PLACE-007)
 	for pc in params {
 		sat := fbs.filter(pc.name in it.reads && (p.external[it.part] or { false }))
 		if sat.len == 0 {
@@ -373,10 +422,10 @@ fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, params []ParamCfg
 			}
 		}
 		d.names << pc.name
-		d.lanes[pc.name] = pc.fields.len
+		d.lanes[pc.name] = sig_lanes(pc.sig())
 		d.param[pc.name] = true
 	}
-	// a persisted signal a satellite FB writes: the restored value, one lane per field, written by
+	// a persisted signal a satellite FB writes: the restored value, written by
 	// the owner's boot before the satellite is released (REQ-PLACE-006)
 	for sname in sig_names {
 		si := sig_of[sname] or { continue }
@@ -581,12 +630,8 @@ fn xdown_read_lines(m Model, rn string) []string {
 	xr := xreader_local(rn, lanes, lanes + 2, mut g)
 	g << '\tif C.xcore_down_read(u32(${m.xdown_off[rn] or { 0 }}), u32(${lanes}), &${xr}[0]) != 0 {'
 	if pc := param_of(m, rn) {
-		// param_pub's lanes, decoded as the owner's cell is
-		mut lanes_of := []string{}
-		for i in 0 .. pc.fields.len {
-			lanes_of << '${xr}[${2 + i}]'
-		}
-		g << param_field_lines(pc, lanes_of, '\t\t')
+		// param_pub's lanes
+		g << lane_unpack_lines(pc.sig(), xr, 2, 'inp.${n}', '\t\t')
 		// no value of this owner boot (a build the gate refuses): what an uncoded vehicle runs
 		g << '\t} else {'
 		for f in pc.fields {

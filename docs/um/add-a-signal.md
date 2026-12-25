@@ -131,8 +131,8 @@ both cores see — one word for a signal of up to 4 bytes, a ring above that —
 works the same: a signal produced on the owner (an owner FB's output, or one received from
 a bus) that an FB on a generated satellite (`image =`) lists in its `reads` gets an owner →
 satellite channel. Readers come from the FBs' `reads`, not from `to`, so an owner FB and a
-satellite FB may both read it. Constraints: up to 16 u32 lanes — `bool`/`u8`/`u16`/`u32`/
-`i8`/`i16`/`i32`/`f32` one lane each, `u64`/`i64`/`f64` two; to a bus, `DLC ≥ 4 × lanes` with the full lane contract
+satellite FB may both read it. Constraints: up to 64 bytes, as on one core (the
+fields are packed); to a bus, `DLC ≥ 4 × fields` with the full lane contract
 of [move-data.md](move-data.md), only the types the comm thread encodes (`bool`…`i32`), and
 3+ lanes waits for the FD comm owner. A satellite FB reads a parameter like any input (its own
 channel, restored before the satellite starts), and writes a persisted signal as an owner FB does

@@ -80,7 +80,7 @@ fn wide_model() Model {
 		xcore_xw_off:   {
 			'M4Wide': 0
 		}
-		// 32 B header + 4 slots x (1 seq + 3 lanes) u32s = 96 -> line-rounded
+		// 32 B header + 4 slots x (1 seq + 2 lanes) u32s = 80 -> line-rounded
 		xcore_xw_total: 96
 	}
 }
@@ -93,7 +93,7 @@ fn test_xcore_gen_h_wide_defines_and_budget_guard() {
 	assert !h.contains('XCORE_SLOT_M4_WIDE')
 	// the wide contract: per-signal offset + lane count, total, and the budget #error
 	assert h.contains('#define XCORE_XW_M4_WIDE_OFF 0u')
-	assert h.contains('#define XCORE_XW_M4_WIDE_WORDS 3u')
+	assert h.contains('#define XCORE_XW_M4_WIDE_WORDS 2u')
 	assert h.contains('#define XCORE_XW_TOTAL 96u')
 	assert h.contains('#if defined(XCORE_XW_MAX) && (XCORE_XW_TOTAL > XCORE_XW_MAX)')
 	assert h.contains('#error')
@@ -105,7 +105,7 @@ fn test_a_satellites_frame_polls_and_encodes_every_field_through_its_signal() {
 	// sent like an owner FB's signal (REQ-PLACE-005): due on its period from boot, the poll inside
 	// it behind the layout gate, the fields encoded only once a value has come
 	in_order := ['fn comm_tx_m4_wide_frame(', 'if !st.tx_m4_wide_frame_st.due(now, 100000) || !ch.tx_ready() {',
-		'if C.xcore_layout_ok() != 0 && C.xcore_poll_n(u32(0), 3, &st.xs_m4_wide_seq, &st.xs_m4_wide_lanes[0]) != 0 {',
+		'if C.xcore_layout_ok() != 0 && C.xcore_poll_n(u32(0), 2, &st.xs_m4_wide_seq, &st.xs_m4_wide_lanes[0]) != 0 {',
 		'st.xs_m4_wide_have = true', 'if st.xs_m4_wide_have {', '= st.xs_m4_wide_lanes[0]',
 		'_set(mut fr.data, f64(v_m4_wide.', 'if ch.send(fr) {', 'st.tx_sat.add(sat)']
 	mut at := 0
@@ -119,7 +119,7 @@ fn test_a_satellites_frame_polls_and_encodes_every_field_through_its_signal() {
 fn test_the_comm_threads_state_holds_what_was_last_polled() {
 	l := tx_target_fields(wide_model())
 	assert '\txs_m4_wide_seq u32' in l
-	assert '\txs_m4_wide_lanes [3]u32' in l
+	assert '\txs_m4_wide_lanes [2]u32' in l
 	assert '\txs_m4_pair_lanes [2]u32' in l
 }
 

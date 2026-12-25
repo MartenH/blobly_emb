@@ -127,9 +127,12 @@ examples regenerate byte-identical. blobly_net needed zero changes.
 > never the communication contract.
 
 **The lane model.** A remote signal's fields ride u32 **lanes** in a wide xioc channel
-(`words = lanes`, ≤ `XIOC_MAX_WORDS` 16 = one PDU). `bool`/`u8`/`u16`/`u32`/`i8`/`i16`/
-`i32`/`f32` take one lane each (signed as two's complement, `f32` by its bits), `u64`/`i64`/
-`f64` two (low word first) — the same rule in both directions (user decision, 2026-11-05).
+(`words = lanes`, ≤ `XIOC_MAX_WORDS` 16 = one PDU). Fields are packed, widest first:
+`u64`/`i64`/`f64` take two lanes (low word first), `u32`/`i32`/`f32` one, two of `u16`/`i16` share
+one, and so do four of `bool`/`u8`/`i8` (signed as two's complement, `f32` by its bits) — the same
+rule in both directions, for every image (`tools/loom2v/gen_xdown.v` `lane_layout`). Packed that way
+nothing is padded but the last lane, so a signal of 64 bytes, the most a signal may have, always
+fits, whatever its fields: moving an FB to another core never makes its signal too large.
 The channel is copied whole under its sequence stamp, so a 64-bit field never tears
 across its two lanes. A signal sent on a CAN bus still carries only what the comm thread's
 encode takes (`bool`/`u8`/`u16`/`u32`/`i8`/`i16`/`i32`, `lane_field_types`), the same rule
@@ -157,10 +160,10 @@ is, so `xcore_pub_n` / `xcore_poll_n` / `xcore_opub_n` / `xcore_down_read` serve
 **Destinations.** Satellite → bus: the comm drain polls the wide channel (`xcore_poll_n`,
 per-signal seq + lane buffer in the comm loop; the reader passes its OWN lane count, so
 a stale satellite image with different geometry reads as never-fresh instead of
-overrunning the buffer) and encodes one u32 lane per 4 bytes into a frame of DLC ≥ `4 × lanes`,
+overrunning the buffer) and encodes each field into its DBC signal, one per 4 bytes of a frame of DLC ≥ `4 × fields`,
 sent every period from boot like an owner FB's frame (its initial payload until the first value).
-**Reachable today up to 2 lanes** (classic DLC 8 — e.g. a `{u16, u16}` or `{u32, valid}`
-signal): 3+ lanes need an FD frame, and the ThreadX comm thread still rejects both FD
+**Reachable today up to 2 fields** (classic DLC 8 — e.g. a `{u16, u16}` or `{u32, valid}`
+signal): 3+ fields need an FD frame, and the ThreadX comm thread still rejects both FD
 buses and DLC > 8, so that emitter path is exercised by the generator tests only until
 the FD comm owner lands (ROADMAP "target multi-bus comm owner"). Satellite → owner FB:
 the wrapper unpacks the lanes into the FB's `In` struct (`xcore_poll_n`), its reader state
@@ -209,7 +212,7 @@ channel.
 - **Reader.** `xcore_down_read` (`boards/common/xcore_sat.c`) checks the ack on every read and
   resets to the port default when the owner nonce changes, so a new owner boot never shows the
   previous boot's value. Its state is in the reading thread's state struct.
-- **A parameter read on a satellite** rides a down channel of its own, one lane per field,
+- **A parameter read on a satellite** rides a down channel of its own, packed like any signal,
   written by `param_pub` at the restore and on every 0x2E; the owner releases the satellite only
   after the restore (REQ-PLACE-007).
 - **A persisted signal written on a satellite** goes up a channel the owner's journal service
