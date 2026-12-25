@@ -73,6 +73,10 @@ class Bus:
     def send(self, id, data, ext=False, fd=False):
         self._sock.sendall(Frame(id, data, ext, fd).encode())
 
+    def send_bytes(self, raw):
+        """Bytes on the stream as they are, for what is not a frame."""
+        self._sock.sendall(raw)
+
     def cyclic(self, id, period_s, make):
         """Send make() on `id` every period_s, until make is None."""
         with self._cond:
@@ -115,10 +119,14 @@ class Bus:
                 self._cond.wait(left)
 
     def uds(self, req, tx, rx, timeout=10.0):
-        """One diagnostic request (a Single Frame, 7 bytes at most) and its answer, past any 0x78."""
-        assert len(req) <= 7
+        """One diagnostic request (a Single Frame: past 7 bytes a CAN-FD one) and its answer, past any 0x78."""
+        assert len(req) <= 62
         at = self.mark()
-        self.send(tx, bytes([len(req)]) + bytes(req))
+        if len(req) <= 7:
+            self.send(tx, bytes([len(req)]) + bytes(req))
+        else:
+            size = next(n for n in (12, 16, 20, 24, 32, 48, 64) if n >= len(req) + 2)
+            self.send(tx, (bytes([0, len(req)]) + bytes(req)).ljust(size, b"\0"), fd=True)
         end = time.monotonic() + timeout
         while True:
             f = self._next(rx, at, end)

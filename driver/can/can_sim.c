@@ -52,11 +52,13 @@ static int plausible(int bus) {
 	return 1;
 }
 
-static void drop_first(int bus) {
+/* the first n bytes go, and any after them that cannot begin a frame */
+static void drop(int bus, uint32_t n) {
 	uint8_t *b = g_bus[bus].in;
 	do {
-		g_bus[bus].have--;
-		for (uint32_t i = 0; i < g_bus[bus].have; i++) b[i] = b[i + 1u];
+		g_bus[bus].have -= n;
+		for (uint32_t i = 0; i < g_bus[bus].have; i++) b[i] = b[i + n];
+		n = 1u;
 	} while (g_bus[bus].have && !plausible(bus));
 }
 
@@ -65,19 +67,20 @@ static int take(int bus) {
 	uint8_t *b = g_bus[bus].in;
 	uint32_t n = SIM_HDR + b[2];
 	if (sum_of(b + 1, n - 1u) != b[n]) {
-		drop_first(bus);
+		drop(bus, 1u);
 		return 0;
 	}
-	g_bus[bus].have = 0;
 	uint32_t id = (uint32_t)b[3] | ((uint32_t)b[4] << 8) | ((uint32_t)b[5] << 16) | ((uint32_t)b[6] << 24);
-	/* a classic controller answers an FD frame with an error frame: never received */
-	if ((b[1] & BLOB_CAN_FLAG_FD) && !g_bus[bus].fd) return 0;
 	id &= (b[1] & BLOB_CAN_FLAG_EXT) ? 0x1FFFFFFFu : 0x7FFu;
-	if (blob_ring_push(&g_bus[bus].ring, id | ((uint32_t)b[1] << RING_FLAGS_SHIFT), b + SIM_HDR, b[2]) != 0) {
-		g_bus[bus].overruns++;
-		return 0;
+	int queued = 0;
+	/* a classic controller answers an FD frame with an error frame: never received */
+	if (!(b[1] & BLOB_CAN_FLAG_FD) || g_bus[bus].fd) {
+		queued = blob_ring_push(&g_bus[bus].ring, id | ((uint32_t)b[1] << RING_FLAGS_SHIFT), b + SIM_HDR, b[2]) == 0;
+		if (!queued) g_bus[bus].overruns++;
 	}
-	return 1;
+	/* after a frame cut short, the next ones may already be here */
+	drop(bus, n + 1u);
+	return queued;
 }
 
 static int rx_drain(int bus) {
@@ -85,7 +88,7 @@ static int rx_drain(int bus) {
 	int frames = 0;
 	while (u->STATE & SIM_UART_RXFULL) {
 		g_bus[bus].in[g_bus[bus].have++] = (uint8_t)u->DATA;
-		if (!plausible(bus)) drop_first(bus);
+		if (!plausible(bus)) drop(bus, 1u);
 		/* after a drop the bytes left may themselves hold a whole frame */
 		while (g_bus[bus].have > SIM_HDR && g_bus[bus].have > SIM_HDR + g_bus[bus].in[2])
 			frames += take(bus);

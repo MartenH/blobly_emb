@@ -19,6 +19,8 @@
 /* The end of the machine's data RAM, past what threadx.ld and bare.ld give an image. QEMU's reset
  * writes only what it loaded from a file, so these outlive a system reset, as SRAM4 does on the
  * STM32H7. */
+/* flash_sim.c: a bit per flash word, set once it is programmed; 4 KB for 1 MB of flash */
+#define SIM_FLASH_DONE_ADDR 0x203FE000u
 #define SIM_FLASH_MADE_ADDR 0x203FFFD0u /* flash_sim.c: the flash has its first content */
 
 /* Where the harness loads the application slot's first content (sim_m7.py), in the machine's PSRAM.

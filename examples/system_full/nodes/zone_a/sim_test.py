@@ -13,7 +13,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../../../boards/sim_m7"))
-from sim_m7 import Node  # noqa: E402
+from sim_m7 import Frame, Node  # noqa: E402
 
 UDS_RX, UDS_TX = 0x7C0, 0x7C8
 SPEED, HEADLIGHT, SAFETY, STEERING, SAFETY_VIEW, LAMP = 304, 305, 296, 306, 308, 309
@@ -105,8 +105,16 @@ with Node(os.path.join(HERE, "build/sim")) as node:
 
     # diagnostics
     check(uds(can, 0x22, 0xF1, 0x90) == b"\x62\xf1\x90BLOBLY-ZONE_A-H723", "0x22 F190")
-    five = uds(can, 0x22, *[0xF1, 0x90] * 3)
-    check(five == b"\x62" + b"\xf1\x90BLOBLY-ZONE_A-H723" * 3, "three DIDs in one answer")
+    at = can.mark()
+    many = uds(can, 0x22, *[0xF1, 0x90] * 8)
+    check(many == b"\x62" + b"\xf1\x90BLOBLY-ZONE_A-H723" * 8, "eight DIDs in one answer")
+    kinds = [f.data[0] >> 4 for f in can.frames[at:] if f.id == UDS_TX]
+    check(kinds == [1, 2, 2], f"in a First Frame and two Consecutive Frames ({kinds})")
+    # a frame cut short, as a reset cuts one, claiming more bytes than the two whole frames behind it
+    at = can.mark()
+    can.send_bytes(Frame(0x123, bytes(32), fd=True).encode()[:8] +
+                   Frame(HEADLIGHT, u32(0)).encode() + Frame(UDS_RX, b"\x02\x3e\x00".ljust(8, b"\0")).encode())
+    check(can.wait(lambda f: f.id == UDS_TX and f.data[1:3] == b"\x7e\x00", since=at), "both frames behind a cut one received")
     check(uds(can, 0x2E, 0x01, 0x10, 0x68, 0x01)[:2] == b"\x7f\x2e", "a parameter write refused while locked")
 
     # a fault: set by the FB, stored in the flash journal, still there after a reset

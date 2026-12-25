@@ -1,7 +1,8 @@
 /* flash_sim.c — the simulated board's flash: RAM behind the rules of the STM32H7's
  * (boards/common/flash_h72x.c), so what the journal and the boot manager do to it succeeds and fails
  * here as it does there. Erased is 0xFF, a sector is erased whole, and a 32-byte flash word is
- * programmed once: programming it again fails, as the ECC makes it fail on the chip. It holds its
+ * programmed once, whatever was written: programming it again fails until its sector is erased, as the
+ * ECC makes it fail on the chip. It holds its
  * content across a system reset, and each run of the machine starts with the factory's application and
  * a blank journal. */
 #include <stdint.h>
@@ -25,6 +26,16 @@ static int writable(uint32_t addr) {
 	return addr >= APP_BASE && addr < FLASH_END;
 }
 
+/* which flash words have been programmed since their sector's erase: a bit each, beside the flash's own
+ * content, so a word programmed with 0xFF is not taken for an erased one */
+static volatile uint32_t *programmed(uint32_t addr) {
+	return word_at(SIM_FLASH_DONE_ADDR + addr / 32u / 32u * 4u);
+}
+
+static uint32_t programmed_bit(uint32_t addr) {
+	return 1u << (addr / 32u % 32u);
+}
+
 static void fill(uint32_t addr, uint32_t size) {
 	for (uint32_t i = 0; i < size; i += 4u) *word_at(addr + i) = 0xFFFFFFFFu;
 }
@@ -34,7 +45,11 @@ static void fill(uint32_t addr, uint32_t size) {
 void sim_flash_init(void) {
 	volatile uint32_t *made = word_at(SIM_FLASH_MADE_ADDR);
 	if (*made == MADE_MAGIC) return;
-	for (uint32_t i = 0; i < APP_SIZE; i += 4u) *word_at(APP_BASE + i) = *word_at(SIM_STAGE_ADDR + i);
+	for (uint32_t i = 0; i < APP_SIZE; i += 4u) {
+		uint32_t w = *word_at(SIM_STAGE_ADDR + i);
+		*word_at(APP_BASE + i) = w;
+		if (w != 0xFFFFFFFFu) *programmed(APP_BASE + i) |= programmed_bit(APP_BASE + i);
+	}
 	fill(NVM_A_ADDR, NVM_SIZE);
 	fill(NVM_B_ADDR, NVM_SIZE);
 	*made = MADE_MAGIC;
@@ -53,6 +68,7 @@ int bflash_erase(uint32_t addr, uint32_t size) {
 		if (!writable(addr)) return 0;
 		uint32_t s = addr & ~(FLASH_SECTOR - 1u);
 		fill(s, FLASH_SECTOR);
+		for (uint32_t w = s; w < s + FLASH_SECTOR; w += 32u) *programmed(w) &= ~programmed_bit(w);
 		addr = s + FLASH_SECTOR;
 	}
 	return 1;
@@ -70,7 +86,8 @@ int bflash_blank(uint32_t addr, uint32_t len) {
 int bflash_program(uint32_t addr, const uint8_t *data, uint32_t len) {
 	if ((addr & 31u) || (len & 31u)) return 0;
 	for (uint32_t off = 0; off < len; off += 32u) {
-		if (!writable(addr + off) || !bflash_blank(addr + off, 32u)) return 0;
+		if (!writable(addr + off) || (*programmed(addr + off) & programmed_bit(addr + off))) return 0;
+		*programmed(addr + off) |= programmed_bit(addr + off);
 		for (uint32_t i = 0; i < 32u; i += 4u) {
 			const uint8_t *s = data + off + i;
 			*word_at(addr + off + i) = (uint32_t)s[0] | ((uint32_t)s[1] << 8) |
