@@ -21,10 +21,12 @@
 
 typedef struct {
 	uint16_t at;                 /* the word of g_iocb_mem its storage starts at */
-	unsigned char size;          /* one struct's bytes (<= IOC_MAX) */
-	volatile unsigned char seen; /* a one-word cell's published flag */
+	unsigned char size;          /* one struct's bytes, below 128; else IOCB_LARGE and their high bits */
+	volatile unsigned char seen; /* a one-word cell's published flag; a large one's low size bits */
 } iocb_t;
+#define IOCB_LARGE 0x80u
 _Static_assert(sizeof(iocb_t) == 4u && sizeof(ioc_ctl_t) == 4u, "a cell's bookkeeping is 4 bytes");
+_Static_assert(IOC_MAX < 0x8000, "iocb_t holds 15 bits of size");
 _Static_assert(IOCB_MEM_BYTES / 4u <= 0xFFFFu, "iocb_t.at is 16 bits");
 
 static iocb_t g_iocb[IOCB_N] IOCB_PLACE;
@@ -34,6 +36,12 @@ static uint32_t g_iocb_used; /* words of it handed out */
 static inline ioc_ctl_t *iocb_ctl(const iocb_t *c)
 {
 	return (ioc_ctl_t *)&g_iocb_mem[c->at]; /* its members are bytes, which may alias the word */
+}
+
+/* the bytes of one struct; a large cell is never of one word, so its `seen` is free to hold them */
+static inline uint16_t iocb_size(const iocb_t *c)
+{
+	return (c->size & IOCB_LARGE) ? (uint16_t)((c->size & 0x7Fu) << 8 | c->seen) : c->size;
 }
 
 /* iocb_cfg gives channel i its storage and starts the protocol. Called from the generated boot()
@@ -47,8 +55,8 @@ void iocb_cfg(int i, unsigned short size)
 	}
 	iocb_t *c = &g_iocb[i];
 	c->at = (uint16_t)g_iocb_used;
-	c->size = (unsigned char)size;
-	c->seen = 0u;
+	c->size = (unsigned char)(size < IOCB_LARGE ? size : IOCB_LARGE | size >> 8);
+	c->seen = (unsigned char)(size < IOCB_LARGE ? 0u : size);
 	g_iocb_used += need;
 	if (size <= IOC_WORD)
 		g_iocb_mem[c->at] = 0u;
@@ -66,7 +74,7 @@ void iocb_pub(int i, const void *src)
 		ioc_copy_in(&w, src, c->size);
 		ioc_word_put(&g_iocb_mem[c->at], &c->seen, w);
 	} else {
-		ioc_tri_put(iocb_ctl(c), &g_iocb_mem[c->at + 1u], c->size, src);
+		ioc_tri_put(iocb_ctl(c), &g_iocb_mem[c->at + 1u], iocb_size(c), src);
 	}
 }
 
@@ -84,7 +92,7 @@ int iocb_get_ever(int i, void *dst)
 		ioc_copy_out(dst, &w, c->size);
 		return ever;
 	}
-	return ioc_tri_get(iocb_ctl(c), &g_iocb_mem[c->at + 1u], c->size, dst);
+	return ioc_tri_get(iocb_ctl(c), &g_iocb_mem[c->at + 1u], iocb_size(c), dst);
 }
 
 void iocb_get(int i, void *dst)

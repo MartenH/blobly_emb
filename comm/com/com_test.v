@@ -194,3 +194,42 @@ fn test_a_cyclic_pdu_decides_as_a_cyclic_tx_state_does() {
 		}
 	}
 }
+
+// TxEvent decides exactly as TxState does, for every mode, spacing and change
+fn test_tx_event_follows_the_tx_state_rule() {
+	for mode in [TxMode.cyclic, .event, .mixed] {
+		mut whole := TxState{
+			mode:         mode
+			cycle_us:     50
+			min_delay_us: 20
+		}
+		mut ev := TxEvent{}
+		mut last := [max_pdu]u8{}
+		mut data := [max_pdu]u8{}
+		mut sends := 0
+		for step in 0 .. 400 {
+			now := u64(step) * 7
+			if step % 5 == 0 && step / 50 % 2 == 0 {
+				data[step % 8]++
+			}
+			changed := differs(&data[0], &last[0], 8)
+			want := whole.should_send(now, data, 8)
+			assert ev.should_send(now, mode, 50, 20, changed) == want, '${mode} at ${now}'
+			assert ev.ready(now, mode, 50, 20) || !want, 'not ready, yet due'
+			if want && step % 11 != 0 { // some sends are refused by the channel
+				whole.mark_sent(now, data, 8)
+				ev.mark_sent(now)
+				last = data
+				sends++
+			}
+		}
+		assert sends > 5
+	}
+}
+
+fn test_differs_looks_at_len_bytes_only() {
+	a := [u8(1), 2, 3]!
+	b := [u8(1), 2, 4]!
+	assert !differs(&a[0], &b[0], 2)
+	assert differs(&a[0], &b[0], 3)
+}

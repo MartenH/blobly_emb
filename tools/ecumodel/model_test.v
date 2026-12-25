@@ -117,8 +117,7 @@ thread = "app_main"
 // --- [trace] block validation ---
 
 fn test_trace_valid_block_ok() {
-	assert errs_of(
-		'
+	assert errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -145,8 +144,7 @@ bus = "can9"
 
 // when trace omits `bus`, the default [telemetry].bus is validated too (must be declared).
 fn test_trace_default_telemetry_bus_flagged() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -171,8 +169,7 @@ level = "thread"
 }
 
 fn test_trace_bad_level_and_mode_flagged() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -187,8 +184,7 @@ mode = "circular"
 }
 
 fn test_trace_pre_pct_and_buffer_range_flagged() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -231,8 +227,7 @@ buffer_records = 0
 
 // buffer_records above 2^32 must be rejected — .int() would truncate 0x100000001 back to 1.
 fn test_trace_buffer_records_above_u32_flagged() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -245,8 +240,7 @@ buffer_records = 0x100000001
 
 // an "overrun" trigger with no positive budget_us never freezes the ring -> reject it.
 fn test_trace_overrun_trigger_needs_budget() {
-	no_budget := errs_of(
-		'
+	no_budget := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -257,8 +251,7 @@ trigger = { source = "overrun" }
 		app)
 	assert no_budget.any(it.contains('positive budget_us'))
 
-	zero_budget := errs_of(
-		'
+	zero_budget := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -269,8 +262,7 @@ trigger = { source = "overrun", budget_us = 0 }
 		app)
 	assert zero_budget.any(it.contains('positive budget_us'))
 
-	ok := errs_of(
-		'
+	ok := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -284,8 +276,7 @@ trigger = { source = "overrun", budget_us = 500 }
 
 // an unsupported/misspelled trigger source is rejected (only "overrun" is generated).
 fn test_trace_unsupported_trigger_source() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -299,8 +290,7 @@ trigger = { source = "signal" }
 
 // a trigger table present but with no source is rejected (omit it entirely for no trigger).
 fn test_trace_trigger_without_source() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -383,8 +373,7 @@ period_ms = 10
 }
 
 fn test_io_signal_without_point_rejected() {
-	e := errs_of(
-		'
+	e := errs_of('
 [io]
 [[io.gpio]]
 name      = "UserButton"
@@ -437,8 +426,7 @@ fn test_io_too_many_points_rejected() {
 // (two prefix-sharing names would collide on one mirror file)
 fn test_io_overlong_name_rejected() {
 	long := 'P' + 'x'.repeat(63)
-	e := errs_of(
-		'
+	e := errs_of('
 [io]
 [[io.gpio]]
 name      = "${long}"
@@ -456,8 +444,7 @@ to   = "app"
 }
 
 fn test_io_output_needs_init_and_one_writer() {
-	e := errs_of(
-		'
+	e := errs_of('
 [io]
 [[io.gpio]]
 name      = "Led"
@@ -477,8 +464,7 @@ to   = "io"
 
 // default is the INPUT pre-first-sample port value — an output has init instead
 fn test_io_output_rejects_default() {
-	e := errs_of(
-		'
+	e := errs_of('
 [io]
 [[io.gpio]]
 name      = "Led"
@@ -498,8 +484,7 @@ to   = "io"
 }
 
 fn test_io_rejects_bus_to_pin() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -521,8 +506,7 @@ to   = "io"
 }
 
 fn test_io_pin_exclusive_and_harmonic_periods() {
-	e := errs_of(
-		'
+	e := errs_of('
 [io]
 [[io.gpio]]
 name      = "A"
@@ -574,8 +558,7 @@ period_ms = 10
 }
 
 fn test_io_shape_must_be_single_bool() {
-	e := errs_of(
-		'
+	e := errs_of('
 [io]
 [[io.gpio]]
 name      = "Btn"
@@ -783,8 +766,7 @@ fn test_someip_good_config_has_no_errors() {
 }
 
 fn test_someip_one_eth_bus_per_image() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.eth0]
 kind      = "eth"
 interface = "a"
@@ -797,8 +779,7 @@ interface = "b"
 }
 
 fn test_someip_block_needs_an_eth_bus_and_traffic() {
-	e := errs_of(
-		'
+	e := errs_of('
 [someip]
 bus     = "eth0"
 service = 1
@@ -894,7 +875,7 @@ signals = []
 	assert e.any(it.contains('non-empty `signals` list'))
 }
 
-fn test_someip_payload_bound_is_the_shared_64() {
+fn test_someip_payload_may_pass_a_can_frame() {
 	e := errs_of(eth_head +
 		'
 [[signal]]
@@ -910,12 +891,11 @@ id      = 0x8001
 signals = ["Big"]
 ' +
 		app)
-	assert e.any(it.contains('shared PDU bound is 64'))
+	assert !e.any(it.contains('derived payload')), 'an event is not bounded by a CAN frame: ${e}'
 }
 
 fn test_someip_identity_ranges_and_peer() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.eth0]
 kind      = "eth"
 interface = "192.168.0.50"
@@ -953,7 +933,7 @@ signals = ["Full"]
 e2e     = { data_id = 1, crc_pos = 0, counter_pos = 1 }
 ' +
 		app)
-	assert e.any(it.contains('E2E trailer included'))
+	assert e.any(it.contains('is 66 bytes with its E2E trailer — Profile 1 protects at most 64')), e.str()
 	assert e.any(it.contains('counter_pos must equal the derived layout size (64)'))
 }
 
@@ -1131,8 +1111,7 @@ to   = "eth0"
 }
 
 fn test_someip_eth_keys_rejected_on_can_frames() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -1147,8 +1126,7 @@ signals = ["X"]
 }
 
 fn test_someip_peer_address_must_be_ipv4() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.eth0]
 kind      = "eth"
 interface = "192.168.0.50"
@@ -1163,8 +1141,7 @@ peer    = "not-an-address:30490"
 		eth_tx_frame + app)
 	assert e.any(it.contains('address:port'))
 
-	e2 := errs_of(
-		'
+	e2 := errs_of('
 [bus.eth0]
 kind      = "eth"
 interface = "192.168.0.50"
@@ -1197,14 +1174,14 @@ fn test_someip_frame_group() {
 	}
 	assert errs_of(eth_head + with_group('239.77.0.1:30490', '') + app) == []
 	for bad, why in {
-		'239.77.0.1':          'address:port'
-		'239.77.0.1:0':        'address:port'
-		'192.168.0.11:30490':  'is not a multicast address'
-		'240.0.0.1:30490':     'is not a multicast address'
-		'224.0.0.1:30490':     'reserved for routing protocols'
-		'224.0.0.251:30490':   'reserved for routing protocols'
-		'239.77.0.01:30490':   'leading zero'
-		'239.77.0.1:030490':   'leading zero'
+		'239.77.0.1':         'address:port'
+		'239.77.0.1:0':       'address:port'
+		'192.168.0.11:30490': 'is not a multicast address'
+		'240.0.0.1:30490':    'is not a multicast address'
+		'224.0.0.1:30490':    'reserved for routing protocols'
+		'224.0.0.251:30490':  'reserved for routing protocols'
+		'239.77.0.01:30490':  'leading zero'
+		'239.77.0.1:030490':  'leading zero'
 	} {
 		e := errs_of(eth_head + with_group(bad, '') + app)
 		assert e.any(it.contains('eth frame "BenchTelem" group "${bad}"') && it.contains(why)), '${bad}: ${e}'
@@ -1405,7 +1382,7 @@ id      = 0x8001
 signals = ["Padded"]
 ' +
 		app)
-	assert e.any(it.contains('in-memory struct is 72 bytes after alignment'))
+	assert !e.any(it.contains('in-memory struct')), e.str()
 }
 
 fn test_someip_eth_ownership_spsc() {
@@ -2000,8 +1977,6 @@ nbuf     = 4
 	assert e.any(it.contains('cross partitions on the SAME core'))
 }
 
-
-
 // The rule applied to a config: our names take the one spelling; a bus signal keeps its DBC name
 // but still shares the signal scope.
 fn test_validate_applies_the_naming_rule() {
@@ -2063,7 +2038,7 @@ rx_id = 0x101
 tx_id = 0x102
 security_key = "reference"
 ' + app)
-	assert keys.any(it.contains('[isotp] `security_key` is the ISO 14229 server\'s setting')), keys.str()
+	assert keys.any(it.contains("[isotp] `security_key` is the ISO 14229 server's setting")), keys.str()
 	assert keys.any(it.contains('[isotp] `name` is gone')), keys.str()
 	ok := errs_of('
 [uds]
@@ -2091,6 +2066,26 @@ fn test_signal_field_types_are_sized_scalars() {
 	for typ in ['bool', 'u8', 'i32', 'u64', 'f32', 'f64'] {
 		f := errs_of(sig('a = "${typ}"') + app)
 		assert !f.any(it.contains('field "a"')), f.str()
+	}
+}
+
+// @verifies REQ-NET-023
+// a signal of a SOME/IP event may hold arrays, and the event one Ethernet packet (1,400 bytes)
+fn test_someip_event_carries_arrays_up_to_one_packet() {
+	event := fn (fields string, e2e string) []string {
+		return errs_of(eth_head +
+			'\n[[signal]]\nname = "Samples"\nfields = { ${fields} }\nfrom = "app"\nto   = "eth0"\n\n[[frame]]\nname    = "Wave"\nbus     = "eth0"\nid      = 0x8001\nsignals = ["Samples"]\n${e2e}\n' +
+			app).filter(!it.contains('has no writing handler'))
+	}
+	assert event('seq = "u32", samples = "[50]f32"', '') == []
+	assert event('samples = "[350]f32"', '') == []
+	over := event('samples = "[350]f32", seq = "u8"', '')
+	assert over.any(it.contains('1401 bytes') && it.contains('1400')), over.str()
+	trailer := event('samples = "[16]f32"', 'e2e = { data_id = 1, counter_pos = 64, crc_pos = 65 }')
+	assert trailer.any(it.contains('Profile 1 protects at most 64')), trailer.str()
+	for bad in ['[0]u8', '[]f32', '[4]string', '[4][4]u8', '[x]u8', '[-1]u8'] {
+		e := event('samples = "${bad}"', '')
+		assert e.any(it.contains('samples')), '${bad}: ${e}'
 	}
 }
 

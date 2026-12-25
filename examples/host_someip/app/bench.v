@@ -51,4 +51,9 @@ pub fn (mut fb Bench) on_100ms(inp ports.BenchIn, mut out ports.BenchOut) {
 	out.echo_val = sig.EchoVal{
 		level: inp.lamp_cmd.level + safe
 	}
+	// the largest event there is, sent back as it came
+	out.wave_out = sig.WaveOut{
+		active:  inp.wave_in.active
+		samples: inp.wave_in.samples
+	}
 }

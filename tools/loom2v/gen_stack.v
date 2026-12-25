@@ -4,7 +4,7 @@ import tools.ecumodel
 
 // The stacks of the target's threads whose frames grow with the node (docs/multicore-perf.md "What a
 // signal costs in RAM"). A handler holds its port structs in its frame, the comm thread's
-// send function the structs of the signals its frame carries, the eth thread each event's state; the number of signals has no limit, so a
+// send function the structs of the signals its frame carries; the number of signals has no limit, so a
 // fixed stack would be overflowed by a large node with nothing said. Each is the size the committed
 // nodes run with until the signals need more than the room it has for them. The bytes per signal are what
 // arm-none-eabi-gcc -Os -fstack-usage gives the generated code, rounded up; a frame is bounded, not
@@ -104,16 +104,6 @@ fn comm_stack_bytes(m Model, base int) int {
 	return base + stack_over(most + most_rx, comm_stack_frame)
 }
 
-// eth_stack_bytes: the eth thread's own frame (the RPC response and one datagram each way), the
-// NetX and driver calls under it, and per event its com.TxState, two payloads and E2E state — or a
-// received one's — beside its signals' structs.
-fn eth_stack_bytes(m Model) int {
-	mut need := 2432 + 1536
-	for fr in m.eth_frames {
-		need += 256
-		for s in fr.signals {
-			need += 2 * signal_stack_bytes(m, s)
-		}
-	}
-	return stack_round(need)
-}
+// eth_stack_bytes: the eth thread's own frame (the RPC response) and the NetX and driver calls under it.
+// Its events add nothing: their datagrams, signals and state are in bss (gen_event.v).
+const eth_stack_bytes = 4096

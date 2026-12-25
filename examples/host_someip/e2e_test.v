@@ -41,6 +41,8 @@ const id_cyclic = u16(0x8001)
 const id_event = u16(0x8002)
 const id_mixed = u16(0x8003)
 const id_echo = u16(0x8004)
+const id_wave_out = u16(0x8005)
+const id_wave_in = u16(0x8012)
 const id_cmd = u16(0x8010)
 const id_cmd_safe = u16(0x8011)
 
@@ -231,7 +233,7 @@ fn test_tx_modes_on_the_wire() {
 				cyc_repeats++
 			}
 			// and the E2E counter steps loss-free on lo
-			assert (r.pay[7] & 0x0F) == ((cyc[i - 1].pay[7] & 0x0F) + 1) % 15, 'cyclic E2E counter skipped' // Profile 1: 0..14
+			assert r.pay[7] == (cyc[i - 1].pay[7] + 1) % 15, 'cyclic E2E counter skipped' // Profile 1: 0..14, the top bits 0
 		}
 	}
 	assert cyc_repeats >= 2, 'cyclic: only ${cyc_repeats} unchanged-layout resends — cadence is not time-driven'
@@ -291,8 +293,7 @@ fn test_tx_modes_on_the_wire() {
 				// step assert. Values sit at 1000+n: BOTH bytes are live, so
 				// a byte-swapped packer decodes wildly out of range
 				assert le16(r.pay, 0) > le16(prev.pay, 0), 'mixed setpoint went backwards'
-				assert le16(r.pay, 0) >= 1000 && le16(r.pay, 0) < 1100, 'mixed setpoint ${le16(r.pay,
-					0)} out of range — layout/endianness'
+				assert le16(r.pay, 0) >= 1000 && le16(r.pay, 0) < 1100, 'mixed setpoint ${le16(r.pay, 0)} out of range — layout/endianness'
 				// an off-cycle change must be published BEFORE the next
 				// heartbeat; the 20 ms floor rejects stall-compressed bursts
 				g := (r.at - prev.at).milliseconds()
@@ -531,4 +532,83 @@ fn safe_cmd_datagram(mut tx e2e.TxState, level u8) []u8 {
 	d[someip.header_len] = level
 	tx.protect(unsafe { &d[someip.header_len] }, 3, 0x22, 2, 1)
 	return d
+}
+
+// wave is a 1,400-byte event whose every byte differs from the one before it: [4]bool, then [349]f32
+// whose bit patterns count up (integers below 2^23 as floats would leave bytes at zero).
+fn wave(seed u32) []u8 {
+	mut d := []u8{len: someip.header_len + someip.max_event}
+	someip.encode(someip.notification(service, id_wave_in, iface_ver, someip.max_event), unsafe { &d[0] })
+	for i in 0 .. 4 {
+		d[someip.header_len + i] = u8((seed >> i) & 1)
+	}
+	for i in 0 .. 349 {
+		bits := u32(0x3F800000) + seed * 0x010101 + u32(i) * 0x000301 // finite, and live in all four bytes
+		at := someip.header_len + 4 + 4 * i
+		for k in 0 .. 4 {
+			d[at + k] = u8(bits >> (8 * k))
+		}
+	}
+	return d
+}
+
+// An event of one whole Ethernet packet, arrays of floats and of bools in it, received, handed to an FB
+// and sent back: byte for byte the same, and on a change only.
+// @verifies REQ-NET-023
+fn test_the_largest_event_goes_round_unchanged() {
+	dir := os.real_path(os.dir(@FILE))
+	build := os.exec(['make', '-C', dir, 'V=${@VEXE}'])
+	assert build.exit_code == 0, build.output
+	held := take_endpoints()!
+	defer {
+		C.close(held)
+	}
+	mut c := net.listen_udp('127.0.0.1:${peer_port}')!
+	c.set_read_timeout(100 * time.millisecond)
+	defer {
+		c.close() or {}
+	}
+	app_addr := net.resolve_addrs('127.0.0.1:${app_port}', .ip, .udp)![0]
+	mut p := os.new_process(os.join_path(dir, 'bin', 'app'))
+	p.run()
+	defer {
+		stop_app(mut p)
+	}
+	time.sleep(500 * time.millisecond)
+	mut buf := []u8{len: 2048}
+	mut telems := 0
+	for seed in [u32(5), 10] {
+		sent := wave(seed)
+		c.write_to(app_addr, sent)!
+		mut back := [][]u8{}
+		start := time.now()
+		for time.since(start) < 1500 * time.millisecond {
+			n, _ := c.read(mut buf) or { continue }
+			h, ok := someip.decode(unsafe { &buf[0] }, n)
+			if ok && h.method == id_wave_out {
+				back << buf[someip.header_len..n].clone()
+			}
+			if ok && h.method == id_cyclic {
+				// both are built in one buffer, and nothing of the large one stays in the small one
+				ctr := buf[someip.header_len + 7]
+				assert ctr < 15, 'the E2E counter byte carries another event: 0x${ctr:x}'
+				telems++
+			}
+		}
+		fresh := back.filter(it.len > 4 && it[4..].any(it != 0)) // before the first, zeros
+		assert fresh.len == 1, 'seed ${seed}: ${fresh.len} events back, expected one per change'
+		assert fresh[0] == sent[someip.header_len..], 'seed ${seed}: the event came back changed'
+	}
+	assert telems >= 4, 'BenchTelem every 300 ms: heard ${telems}'
+	// one byte more is no event of this layout: refused, not cut
+	mut long := wave(3)
+	long << u8(1)
+	someip.encode(someip.notification(service, id_wave_in, iface_ver, someip.max_event + 1), unsafe { &long[0] })
+	c.write_to(app_addr, long)!
+	start := time.now()
+	for time.since(start) < 500 * time.millisecond {
+		n, _ := c.read(mut buf) or { continue }
+		h, ok := someip.decode(unsafe { &buf[0] }, n)
+		assert !ok || h.method != id_wave_out, 'an event past its length was taken'
+	}
 }

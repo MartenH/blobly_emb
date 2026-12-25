@@ -232,7 +232,7 @@ fn ecu_schema() Schema {
 		]),
 		tbl('signal', '[[signal]]', 'A typed signal from one endpoint to another: a partition, a thread, a bus, or "io".', [
 			req('name', .str).doc('PascalCase; a signal a bus carries takes its DBC name'),
-			sub('fields', .str_map, '').required().doc("field name -> type, the signal's struct; a received signal may add `status = \"RxStatus\"`, and one from an E2E frame needs it and `lost = \"u16\"` or `\"u32\"` (the bridge fills both)"),
+			sub('fields', .str_map, '').required().doc("field name -> type, the signal's struct (a fixed-width scalar; in a signal of a SOME/IP event also an array of one, as `[50]f32`); a received signal may add `status = \"RxStatus\"`, and one from an E2E frame needs it and `lost = \"u16\"` or `\"u32\"` (the bridge fills both)"),
 			k('from', .str).doc('the producer: a partition, thread, bus or "io"; left out, the partition of the fb that writes it (REQ-INV-007)'),
 			k('to', .str).doc('the consumer: a partition, thread, bus or "io"; left out, the partition of an fb that reads it (REQ-INV-007)'),
 			k('queue', .int).range(1, 64).doc('makes it an event: up to this many wait, in order, for the one handler that runs `on` it or the service that reads it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md)'),

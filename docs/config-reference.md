@@ -350,7 +350,7 @@ A typed signal from one endpoint to another: a partition, a thread, a bus, or "i
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | PascalCase; a signal a bus carries takes its DBC name |
-| `fields` | table of strings | yes | — |  | field name -> type, the signal's struct; a received signal may add `status = "RxStatus"`, and one from an E2E frame needs it and `lost = "u16"` or `"u32"` (the bridge fills both) |
+| `fields` | table of strings | yes | — |  | field name -> type, the signal's struct (a fixed-width scalar; in a signal of a SOME/IP event also an array of one, as `[50]f32`); a received signal may add `status = "RxStatus"`, and one from an E2E frame needs it and `lost = "u16"` or `"u32"` (the bridge fills both) |
 | `from` | string |  | — |  | the producer: a partition, thread, bus or "io"; left out, the partition of the fb that writes it (REQ-INV-007) |
 | `to` | string |  | — |  | the consumer: a partition, thread, bus or "io"; left out, the partition of an fb that reads it (REQ-INV-007) |
 | `queue` | integer |  | — | 1..64 | makes it an event: up to this many wait, in order, for the one handler that runs `on` it or the service that reads it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md) |
@@ -921,7 +921,7 @@ A cross-node signal, declared exactly once: who produces it, on which bus and in
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | the signal name; FBs read and write it by this name |
-| `fields` | table of strings | yes | — |  | payload fields, name -> scalar type (bool, u8/i8, u16/i16, u32/i32, f32, f64; u64/i64 not on CAN); one value field on CAN |
+| `fields` | table of strings | yes | — |  | payload fields, name -> scalar type (bool, u8/i8, u16/i16, u32/i32, f32, f64; u64/i64 not on CAN), or in a SOME/IP event an array of one, as `[50]f32`; one value field on CAN |
 | `producer` | string | yes | — |  | the node that transmits it; must be on `bus` and have an FB that writes it |
 | `bus` | string | yes | — |  | the system bus it rides |
 | `frame` | string | yes | — |  | CAN: the DBC message carrying it (sent by the producer); someip: the [[frame]] event carrying it |

@@ -8,7 +8,7 @@
 
 ## What it is for
 
-A signal is at most 64 bytes and an FB may never wait. A log block, a measurement window or an image
+A signal is at most 64 bytes (1,400 in a SOME/IP event) and an FB may never wait. A log block, a measurement window or an image
 part is bigger, and the work on it takes as long as it takes. That work belongs in a **service**:
 application code that runs when data arrives, or after a timeout, on a thread of its own.
 

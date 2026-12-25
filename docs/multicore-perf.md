@@ -139,15 +139,35 @@ hold them, measured with `-fstack-usage`:
 |---|---|---|
 | an FB thread | about 16 bytes for each `u32` one handler reads, 4 for each it writes | 4 KB, more when a handler's ports need it |
 | the comm thread | 8 bytes for each signal it sends (the last time) | 4, 8 or 16 KB by its modules, plus that past 64 signals |
-| the eth thread | about 240 bytes for each event (its `com.TxState` and two 64-byte payloads) | by the events; 5.25 KB with `telem`'s five |
+| the eth thread | nothing: its events are packed and unpacked in shared buffers outside it | 4 KB |
 
-A node that receives over Ethernet also holds the datagram it is reading, `someip.max_datagram` =
-1472 bytes, once and outside the eth thread's stack.
+A node on Ethernet also holds, once and outside the eth thread's stack, the datagram it is reading
+(`someip.max_datagram` = 1472 bytes), the one it is sending (16 bytes and its largest event) and the
+signals of the event it is working on (the largest event's).
 
 An FB thread pays for its largest handler only, since handlers run one after another. So a thousand
 signals read by one handler cost it 16 KB of stack, and read by twenty handlers of fifty, under 1 KB.
 
-Two things keep it there:
+#### What a large event costs
+
+A SOME/IP event may carry 1,400 bytes ([someip.md](someip.md)), and its price is a multiple of its size,
+which `loom2v` prints for every event over 64 bytes. For a payload of *n* bytes in one signal:
+
+| where | bytes | *n* = 200 | *n* = 1,400 |
+|---|---|---|---|
+| its cell between the FB's thread and the eth thread | 3*n* + 8 | 608 | 4,208 |
+| the payload last sent, only where a change sends it (`event`, `mixed`) | *n* | 200 | 1,400 |
+| the stack of the FB's thread, for a handler that reads it | 3*n* | 600 | 4,200 |
+| the same, for a handler that writes it | 2*n* | 400 | 2,800 |
+
+`telem` with one 1,400-byte event received and one sent on change (a trial build, not a committed
+one) grew by 672 bytes of code and 19,256 of RAM. gcc reports 7,104 bytes for the frames of the
+handler and the FB function under it, and the generator reserves 10,752 for that thread. The eth
+thread's own frame stayed at 2,360 bytes. All of this is calculated or read from the build, nothing
+is timed on a board. A large event costs copies too: each publish and each read copies the whole
+struct, so it belongs on a handler that runs when there is something to send, not on the fastest one.
+
+Two things keep the rest small:
 
 - **The pools are the node's own.** `loom2v` counts the cells and writes `gen/ioc_cells.h`;
   `ioc_pool.c` and `iocb.c` allocate exactly that. The one-word cells are numbered first, so the

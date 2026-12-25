@@ -9,6 +9,8 @@ pub mut:
 	lamp_cmd sig.LampCmd
 	// signal "LampCmdSafe" — eth0 -> app
 	lamp_cmd_safe sig.LampCmdSafe
+	// signal "WaveIn" — eth0 -> app
+	wave_in sig.WaveIn
 }
 pub struct BenchOut {
 pub mut:
@@ -22,4 +24,6 @@ pub mut:
 	mixed_val sig.MixedVal
 	// signal "EchoVal" — app -> eth0
 	echo_val sig.EchoVal
+	// signal "WaveOut" — app -> eth0
+	wave_out sig.WaveOut
 }
