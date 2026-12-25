@@ -12,7 +12,7 @@
 static TX_THREAD g_high, g_low, g_check;
 static TX_TIMER g_every10;
 static ULONG g_stack[3][1024];
-static volatile unsigned g_fired, g_nested, g_in_isr, g_bad;
+static volatile unsigned g_fired, g_nested, g_waited, g_waits, g_in_isr, g_bad;
 static int g_failed;
 
 static void pause_ms(long ms) {
@@ -63,6 +63,22 @@ static void isr(int irq) {
 	g_in_isr = 0;
 }
 
+/* the same, waiting for an interrupt that comes only then */
+static void waiting_isr(int irq) {
+	(void)irq;
+	g_in_isr = 1;
+	ULONG from = tx_time_get();
+	(void)tx_interrupt_control(TX_INT_ENABLE);
+	struct timespec t0, t;
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	do clock_gettime(CLOCK_MONOTONIC, &t);
+	while (tx_time_get() - from < 3 && t.tv_sec - t0.tv_sec < 2);
+	(void)tx_interrupt_control(TX_INT_DISABLE);
+	g_waited += tx_time_get() - from >= 3;
+	g_waits++;
+	g_in_isr = 0;
+}
+
 static void run(ULONG in) {
 	(void)in;
 	pid_t self = getpid(), helper = fork();
@@ -89,6 +105,24 @@ static void run(ULONG in) {
 	tx_thread_resume(&g_low);
 	tx_thread_sleep(500);
 	check(g_nested > 10, "ISRs a tick came into", g_nested);
+
+	/* raised from outside: into a thread that runs, and into an idle core */
+	tx_linux_irq_attach(4, waiting_isr);
+	for (int idle = 0; idle < 2; idle++) {
+		if (idle) tx_thread_suspend(&g_low);
+		self = getpid();
+		if ((helper = fork()) == 0) {
+			signal(SIGALRM, SIG_IGN);
+			for (int i = 0; i < 5; i++) {
+				pause_ms(20);
+				tx_linux_irq_raise(0, 4);
+			}
+			_exit(0);
+		}
+		while (waitpid(helper, NULL, WNOHANG) == 0) tx_thread_sleep(1);
+		tx_thread_sleep(10);
+	}
+	check(g_waits >= 2 && g_waited == g_waits, "ISRs that waited for three ticks and got them", g_waited);
 	check(g_bad == 0, "times a thread ran inside one", g_bad);
 	puts(g_failed ? "FAILED" : "ok");
 	fflush(stdout);
@@ -104,6 +138,7 @@ void tx_application_define(void *unused) {
 }
 
 int main(void) {
+	if (tx_linux_cores_init() != 0) return 1; /* the lines are shared: a helper process raises one */
 	tx_kernel_enter();
 	return 1;
 }

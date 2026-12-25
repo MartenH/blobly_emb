@@ -19,7 +19,8 @@
  *   - a handler first records its interrupt, then acts on it if the mask is clear. So a thread
  *     switched out inside a handler takes no interrupt along with it.
  *   - the signals are blocked while a handler runs. They are unblocked before a switch, since the
- *     thread switched to may not be inside a handler, whose return would do it. */
+ *     thread switched to may not be inside a handler, whose return would do it, and when an ISR
+ *     clears the mask to let others in. */
 #ifndef _GNU_SOURCE
 #  define _GNU_SOURCE
 #endif
@@ -136,10 +137,10 @@ volatile UINT _tx_linux_pending;     /* ticks waiting, and two flags: */
 #define BELL 0x80000000u /* look at the interrupt lines */
 #define TICK 0x40000000u /* a tick has just come; the other ones waiting are late */
 #define LATE (TICK - 1u)
+volatile UINT _tx_linux_sigs_blocked; /* the signals are blocked now */
 volatile int _tx_linux_vector;       /* the ISR running, numbered as on a Cortex-M: 15 the tick, 16 + irq */
 
 static VOID *g_idle_sp;             /* where the scheduler's own context was switched out */
-static volatile int g_sigs_blocked; /* the signals are blocked now */
 static sigset_t g_sigs;
 static pid_t g_pid, g_tid;
 
@@ -162,8 +163,8 @@ static VOID fatal(const char *what) {
 }
 
 static VOID sigs_unblock(VOID) {
-	if (g_sigs_blocked) {
-		g_sigs_blocked = 0; /* before: a handler taken in the call sets and clears it itself */
+	if (_tx_linux_sigs_blocked) {
+		_tx_linux_sigs_blocked = 0; /* before: a handler taken in the call sets and clears it itself */
 		BARRIER();
 		sigprocmask(SIG_UNBLOCK, &g_sigs, NULL);
 	}
@@ -284,10 +285,12 @@ static VOID int_on(VOID) {
 	}
 }
 
-/* TX_RESTORE found the mask clear and something pending */
+/* TX_RESTORE found the mask clear, and something pending or the signals blocked: an ISR that lets others in
+ * runs inside a handler, or in the idle core's scheduler, and what comes from now on must reach it */
 VOID _tx_linux_int_take(VOID) {
 	_tx_linux_int_off = 1;
 	BARRIER();
+	sigs_unblock();
 	int_on();
 }
 
@@ -329,11 +332,10 @@ static void on_signal(int sig, siginfo_t *si, void *uc) {
 	if (_tx_linux_int_off) return;
 	int e = errno;
 	_tx_linux_int_off = 1;
-	g_sigs_blocked = 1;
+	_tx_linux_sigs_blocked = 1;
 	BARRIER();
-	take_pending();
-	g_sigs_blocked = 0; /* the return unblocks them, or a switch has */
 	int_on();
+	_tx_linux_sigs_blocked = 0; /* the return unblocks them, or something above has */
 	errno = e;
 }
 
@@ -398,9 +400,9 @@ VOID _tx_thread_schedule(VOID) {
 			switch_out(TX_NULL);
 			continue;
 		}
-		if (!g_sigs_blocked) {
+		if (!_tx_linux_sigs_blocked) {
 			sigprocmask(SIG_BLOCK, &g_sigs, NULL);
-			g_sigs_blocked = 1;
+			_tx_linux_sigs_blocked = 1;
 			continue; /* one may have come just before: look again, then wait */
 		}
 		siginfo_t si;

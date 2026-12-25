@@ -139,6 +139,7 @@ VOID _tx_linux_stack_free(struct TX_THREAD_STRUCT *thread_ptr);
  * handler runs on the CPU it interrupts. */
 extern volatile UINT _tx_linux_int_off;
 extern volatile UINT _tx_linux_pending;
+extern volatile UINT _tx_linux_sigs_blocked;
 VOID _tx_linux_int_take(VOID);
 
 static inline UINT _tx_linux_int_disable(VOID) {
@@ -152,7 +153,7 @@ static inline VOID _tx_linux_int_restore(UINT was) {
 	__asm__ volatile("" ::: "memory");
 	_tx_linux_int_off = was;
 	__asm__ volatile("" ::: "memory");
-	if (was == 0 && _tx_linux_pending) _tx_linux_int_take();
+	if (was == 0 && (_tx_linux_pending | _tx_linux_sigs_blocked)) _tx_linux_int_take();
 }
 
 #define TX_INTERRUPT_SAVE_AREA       UINT tx_saved_posture;
