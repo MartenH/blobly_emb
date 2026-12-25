@@ -1,9 +1,10 @@
 /* boards/s32k358frdm/comm_glue_flexcan.c — the S32K358's CAN glue (board.mk BOARD_CAN_GLUE):
- * FlexCAN0's enhanced Rx FIFO interrupt, which wakes the comm thread.
+ * the enhanced Rx FIFO interrupts of FlexCAN0..2, which wake the comm thread.
  *
  * loom2v lists it in gen/loom_build.mk (LOOM_GLUE_SRCS) beside boards/common/comm_glue.c, which
  * owns the wake semaphore and calls comm_can_rx_arm once per bus the node owns and
- * comm_can_rx_rearm before every wait. One bus: FlexCAN0, the controller on J15.
+ * comm_can_rx_rearm before every wait. A bus index is a controller's number, as it is the driver's
+ * name for it.
  *
  * THE INTERRUPT IS MASKED BY ITS OWN HANDLER. The driver stays polled (driver/can/can_flexcan.c:
  * the comm thread drains the FIFO through blob_can_recv), and the FIFO's data-available flag
@@ -12,11 +13,13 @@
  * and enables it again before it next blocks. A frame that arrived in between has the flag set,
  * so the interrupt is taken at once and the wait returns.
  *
- * WHICH LINE. hal_nxp names FlexCAN0's four interrupts as bus off (109) and message buffers 0-31,
- * 32-63 and 64-95 (110-112), and none as the enhanced Rx FIFO's. It is FlexCAN0_1 (IRQ 110), the
- * 0-31 line, as RTD serves it: measured on the bench with all four enabled, where every frame
- * received interrupted on that line and none on the others (docs/s32k358.md). Nothing else in
- * FlexCAN0 has an interrupt enabled (can_flexcan.c leaves IMASK and CTRL1's masks 0). */
+ * WHICH LINE. hal_nxp names each controller's four interrupts as bus off and message buffers 0-31,
+ * 32-63 and 64-95 (FlexCAN0: 109 and 110-112), and none as the enhanced Rx FIFO's. On FlexCAN0 it is
+ * the 0-31 line, FlexCAN0_1 (IRQ 110), as RTD serves it: measured on the bench with all four
+ * enabled, where every frame received interrupted on that line and none on the others
+ * (docs/s32k358.md). FlexCAN1_1 (114) and FlexCAN2_1 (117) are the same line of the other two, not
+ * measured yet: examples/s32k358_can asks the silicon (g_can_rx_irq1, g_can_rx_irq2). Nothing else
+ * in a controller has an interrupt enabled (can_flexcan.c leaves IMASK and CTRL1's masks 0). */
 #include "tx_api.h"
 #include "board_mcu.h"
 
@@ -28,36 +31,59 @@ extern void comm_wake(void); /* comm_glue.c: post the comm thread's wake semapho
 extern void _tx_execution_isr_enter(void);
 extern void _tx_execution_isr_exit(void);
 
-/* Rx interrupts taken, for a bench to read */
+/* Rx interrupts taken on every controller together, for a bench to read */
 volatile uint32_t g_comm_can_irqs;
-static volatile unsigned char g_comm_can_armed;
+/* the controllers this node owns, bit n for FlexCANn: written by the comm thread alone */
+static uint32_t g_comm_can_armed;
 
-void FlexCAN0_1_IRQHandler(void)
+/* Map a bus index (0..2) to its controller and the line its Rx FIFO interrupts on; 0 for an index
+ * the driver does not serve. */
+static FLEXCAN_Type *comm_inst(int idx, IRQn_Type *irq)
+{
+    switch (idx) {
+    case 0: *irq = FlexCAN0_1_IRQn; return IP_CAN_0;
+    case 1: *irq = FlexCAN1_1_IRQn; return IP_CAN_1;
+    case 2: *irq = FlexCAN2_1_IRQn; return IP_CAN_2;
+    default: return 0;
+    }
+}
+
+static inline void comm_rx_isr(FLEXCAN_Type *c)
 {
 #ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
     _tx_execution_isr_enter();
 #endif
     g_comm_can_irqs++;
-    IP_CAN_0->ERFIER = 0u;      /* the frame stays in the FIFO for the comm thread */
+    c->ERFIER = 0u;                 /* the frame stays in the FIFO for the comm thread */
     comm_wake();                    /* reschedule deferred to PendSV on exit */
 #ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
     _tx_execution_isr_exit();
 #endif
 }
 
-/* Route the line to CM7_0 (MSCM IRSPRC) and enable it at SysTick's priority (no nesting). The
- * FIFO's own enable is comm_can_rx_rearm's. Bus 0 only: the board wires no other. */
+void FlexCAN0_1_IRQHandler(void) { comm_rx_isr(IP_CAN_0); }
+void FlexCAN1_1_IRQHandler(void) { comm_rx_isr(IP_CAN_1); }
+void FlexCAN2_1_IRQHandler(void) { comm_rx_isr(IP_CAN_2); }
+
+/* Route the controller's line to CM7_0 (MSCM IRSPRC) and enable it at SysTick's priority (no
+ * nesting). The FIFO's own enable is comm_can_rx_rearm's. */
 void comm_can_rx_arm(int idx)
 {
-    if (idx != 0) return;
-    IP_MSCM->IRSPRC[FlexCAN0_1_IRQn] = MSCM_IRSPRC_M7_0_MASK;
-    NVIC_SetPriority(FlexCAN0_1_IRQn, 4u); /* 4<<4 = 0x40 == SysTick */
-    NVIC_EnableIRQ(FlexCAN0_1_IRQn);
-    g_comm_can_armed = 1u;
+    IRQn_Type irq;
+    if (!comm_inst(idx, &irq)) return;
+    IP_MSCM->IRSPRC[irq] = MSCM_IRSPRC_M7_0_MASK;
+    NVIC_SetPriority(irq, 4u); /* 4<<4 = 0x40 == SysTick */
+    NVIC_EnableIRQ(irq);
+    g_comm_can_armed |= 1u << idx;
 }
 
-/* The comm thread, about to block: the FIFO's data-available interrupt on again. */
+/* The comm thread, about to block: the data-available interrupt of every controller it owns on
+ * again. */
 void comm_can_rx_rearm(void)
 {
-    if (g_comm_can_armed) IP_CAN_0->ERFIER = FLEXCAN_ERFIER_ERFDAIE_MASK;
+    IRQn_Type irq;
+    for (int idx = 0; idx < 3; idx++) {
+        FLEXCAN_Type *c = comm_inst(idx, &irq);
+        if (((g_comm_can_armed >> idx) & 1u) != 0u) c->ERFIER = FLEXCAN_ERFIER_ERFDAIE_MASK;
+    }
 }

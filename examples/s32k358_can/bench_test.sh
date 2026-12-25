@@ -31,11 +31,14 @@
 # Also: the core runs in thread mode, neither halted nor locked up (DHCSR, ICSR), VTOR is the
 # image's table, HSE_CONFIG_GPR3 bit 5 (SBAF recovery) is 0, and MVFR0 is single precision (D6).
 # And FlexCAN0 as the board and the driver left it, which needs no bus: board_can_clock_pins_init
-# completed (g_can_fault 0), the image opened FlexCAN0 classic and was refused an instance the board
-# does not have (REQ-CAN-DRV-005), and the registers read back as board.c and can_flexcan.c write
+# completed (g_can_fault 0), the image opened FlexCAN0 classic and was refused an instance the driver
+# does not serve (REQ-CAN-DRV-005), and the registers read back as board.c and can_flexcan.c write
 # them — MC_CGM MUX_3 on AIPS_PLAT_CLK / 3, the pads and the TJA1043's STB_N and EN, MCR out of
 # freeze and disable, CBT's 500 kbit/s, FDCTRL classic, the enhanced Rx FIFO on. What needs the bus
 # is test/can_bench.sh's (blobly_net on J15).
+# And FlexCAN1 and FlexCAN2, which the board wires to nothing, in internal loopback: opened beside
+# FlexCAN0, classic and CAN-FD, each received its own frame and not the other's (g_can_loop), and
+# each one's Rx FIFO interrupts on the line comm_glue_flexcan.c serves (g_can_rx_irq1, g_can_rx_irq2).
 # Item 6 (FCCU NCF_S0) is printed, both the boot copy and the live value, for the bench to record
 # against its power-cycle baseline; items 9, 11 and 12, and what a failed LoadFile prints (item 2),
 # are by hand (README.md).
@@ -131,7 +134,7 @@ SNAP=(g_boot_des g_boot_fes g_boot_frec g_boot_swt0_cr g_boot_swt1_cr g_boot_swt
   g_boot_dcmrod4 g_boot_dcmrof19 g_boot_dcmrof20 g_boot_mvfr0 g_boot_rwsc_before)
 SYMS=(g_canary g_blink g_uptime_us g_cpu_mhz g_clock_fault g_clock_fault_reg g_core_khz g_timebase_src
   g_timebase_fault g_timebase_fault_reg g_can_fault g_can_fault_reg g_can_open g_can_fd g_can_bad_open
-  g_can_echoed g_can_stall_closes "${SNAP[@]}")
+  g_can_echoed g_can_stall_closes g_can_loop g_can_rx_irq1 g_can_rx_irq2 "${SNAP[@]}")
 declare -A ADDR SIZE
 while read -r a s _ n; do
   ADDR[$n]=$((16#$a)) SIZE[$n]=$((16#$s))
@@ -237,8 +240,8 @@ CANF=$(v A g_can_fault)
   || fail "g_can_fault $CANF (board.c CAN_FAULT_*), g_can_fault_reg $(hex "$(v A g_can_fault_reg)") — FlexCAN0's gate was left closed"
 [ "$(v A g_can_open)" = 1 ] && [ "$(v A g_can_fd)" = 0 ] && ok "the image opened FlexCAN0, classic (g_can_open 1, g_can_fd 0)" \
   || fail "g_can_open $(v A g_can_open), g_can_fd $(v A g_can_fd): blob_can_open('0', classic) did not succeed"
-[ "$(v A g_can_bad_open)" = 1 ] && ok "blob_can_open refused '1', an instance the board does not have (REQ-CAN-DRV-005)" \
-  || fail "blob_can_open('1') was not refused (g_can_bad_open $(v A g_can_bad_open))"
+[ "$(v A g_can_bad_open)" = 1 ] && ok "blob_can_open refused '3', an instance the driver does not serve (REQ-CAN-DRV-005)" \
+  || fail "blob_can_open('3') was not refused (g_can_bad_open $(v A g_can_bad_open))"
 note "frames echoed so far: $(v A g_can_echoed)"
 # MC_CGM MUX_3 (0x402D83C4 CSS, 0x402D83C8 DC_0): SELSTAT bits 28:24 = 22 (AIPS_PLAT_CLK), DE bit 31
 # and DIV bits 17:16 = 2 (/3) ([HAL] S32K358_MC_CGM.h)
@@ -297,6 +300,22 @@ fi
 # FLTCONF, bits 5:4: 0 error active, 1 error passive, 1x bus off ([HAL] S32K358_FLEXCAN.h)
 FLT=$(((ESR1 >> 4) & 3))
 note "ESR1 $(hex $ESR1): $(case $FLT in 0) echo error active ;; 1) echo error passive ;; *) echo bus off ;; esac), TEC $((ECR & 0xFF)) REC $(((ECR >> 8) & 0xFF)) (error passive is what an unanswered heartbeat leaves on a bus with no other node)"
+
+# FlexCAN1 and FlexCAN2 in internal loopback (main.v loop_check, once at boot): no bus needed
+echo "--- FlexCAN1 and FlexCAN2, in loopback"
+LOOP=$(v A g_can_loop)
+STEPS=("FlexCAN1 opened classic" "FlexCAN2 opened classic" "FlexCAN1 received its classic frame alone"
+  "FlexCAN2 received its classic frame alone" "FlexCAN1 opened CAN-FD" "FlexCAN2 opened CAN-FD"
+  "FlexCAN1 received its CAN-FD frame alone" "FlexCAN2 received its CAN-FD frame alone")
+for i in "${!STEPS[@]}"; do
+  (((LOOP >> i) & 1)) && ok "${STEPS[i]}" || fail "not so: ${STEPS[i]} (g_can_loop $(hex "$LOOP"), want 0xff)"
+done
+# the enhanced Rx FIFO's line, an IRQ number a byte (check.h check_rx_lines)
+for n in 1 2; do
+  want=$((n == 1 ? 114 : 117)) got=$(v A g_can_rx_irq$n)
+  [ "$got" = $want ] && ok "FlexCAN$n's Rx FIFO interrupts on line $want, FlexCAN${n}_1, alone" \
+    || fail "FlexCAN$n's Rx FIFO: lines $(hex "$got") (an IRQ number a byte, 0 none), want $want: comm_glue_flexcan.c serves that one"
+done
 
 # item 7: the snapshot, whole; 0xFFFFFFFF is "not read" (s32k358frdm.h)
 echo "  boot snapshot:"

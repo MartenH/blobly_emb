@@ -1,17 +1,20 @@
 #include "can_port.h"
 #include "S32K358.h" /* hal_nxp's register headers (board.mk's CMSIS path); no RTD */
 
-/* Bare-metal FlexCAN backend for the S32K358 (FlexCAN0) — register-level, polled.
+/* Bare-metal FlexCAN backend for the S32K358 (FlexCAN0..2) — register-level, polled.
  *
  * Classic CAN at 500 kbit/s, or CAN-FD with a 2 Mbit/s data phase when opened in FD mode. Receive
  * through the enhanced Rx FIFO with an accept-all filter, so one path reads classic and FD frames
  * of either id width; transmit through four message buffers sent strictly in the order handed in.
  * No interrupt: every call polls, as can_fdcan.c does.
  *
- * Contract: the board brings up the peripheral around the controller before blob_can_open():
- * FlexCAN0's MC_ME gate (PRTN1 COFB2 REQ65), its protocol-engine clock on MC_CGM MUX_3 at exactly
- * BLOB_FLEXCAN_PE_HZ, the CAN0 pads and the transceiver (boards/s32k358frdm/board.c,
- * board_can_clock_pins_init). This file configures and drives the controller only.
+ * Contract: the board brings up the peripheral around the controller before blob_can_open(): its
+ * MC_ME gate (PRTN1 COFB2 REQ65..67 for FlexCAN0..2), their protocol-engine clock on MC_CGM MUX_3
+ * at exactly BLOB_FLEXCAN_PE_HZ, the pads and the transceiver (boards/s32k358frdm/board.c,
+ * board_can_clock_pins_init). The board opens the gate of a controller it serves and closes the
+ * others', so an open gate is what tells this file the rest is in place. This file configures and
+ * drives the controller only, and writes nothing outside it: either core may open a controller
+ * whose gate CM7_0 opened, one core per controller.
  *
  * Sources. [HAL] hal_nxp@76ba66a6 s32/drivers/s32k3/BaseNXP/header/S32K358_FLEXCAN.h (BSD-3): every
  * register and field name. [RTD] NXP's FlexCAN_Ip 6.0.0 (FlexCAN_Ip_HwAccess.c/.h, DeviceReg.h; read
@@ -145,16 +148,44 @@ static uint8_t len_to_dlc(uint8_t len) {
 	return 15u;
 }
 
-/* FlexCAN0 only. The enhanced FIFO exists on CAN0..2 of this part ([RTD] DeviceReg.h:216-222), but
- * the board wires and clocks CAN0 alone, so a bus name other than "0" is refused at open. */
-#define INSTANCES 1u
+/* FlexCAN0..2, bus names "0".."2"; any other name is refused at open. The part has eight. These
+ * three share MUX_3 and have the enhanced Rx FIFO this backend receives through ([RTD]
+ * DeviceReg.h:216-222; [HAL] S32K358_COMMON.h gives these three alone an interrupt line for message
+ * buffers 64-95, FlexCAN1_3 and FlexCAN2_3, which the S32K344, with the FIFO on CAN0 only, lacks).
+ * FlexCAN1 and FlexCAN2 have not run on silicon yet; examples/s32k358_can asks it. */
+#define INSTANCES 3u
 static FLEXCAN_Type *inst(int h) {
-	return h == 0 ? IP_CAN_0 : (FLEXCAN_Type *)0;
+	switch (h) {
+	case 0: return IP_CAN_0;
+	case 1: return IP_CAN_1;
+	case 2: return IP_CAN_2;
+	default: return (FLEXCAN_Type *)0;
+	}
+}
+
+/* The instance's bit in MC_ME PRTN1_COFB2_STAT: BLOCK65..67, one bit apart. */
+_Static_assert(MC_ME_PRTN1_COFB2_STAT_BLOCK66_MASK == MC_ME_PRTN1_COFB2_STAT_BLOCK65_MASK << 1 &&
+                   MC_ME_PRTN1_COFB2_STAT_BLOCK67_MASK == MC_ME_PRTN1_COFB2_STAT_BLOCK65_MASK << 2,
+               "PRTN1_COFB2_STAT: FlexCAN0..2 are not three bits in a row");
+static uint32_t gate_bit(int h) {
+	return MC_ME_PRTN1_COFB2_STAT_BLOCK65_MASK << h;
+}
+
+/* A bench option, for controllers with no bus wired: bit n runs FlexCANn in internal loopback, the
+ * transmitter fed back to the receiver inside the chip (CTRL1.LPB), the pins out of it, and
+ * self-reception on (MCR.SRXDIS clear), so every frame sent is acknowledged and received by the
+ * controller itself. -DBLOB_FLEXCAN_LOOPBACK alone is 1: FlexCAN0. board.c reads the same mask:
+ * a controller in loopback needs its clock and gate but no pads. */
+#ifndef BLOB_FLEXCAN_LOOPBACK
+#define BLOB_FLEXCAN_LOOPBACK 0u
+#endif
+static int loopback(int h) {
+	return (((uint32_t)(BLOB_FLEXCAN_LOOPBACK) >> h) & 1u) != 0u;
 }
 
 /* Per instance, reset by open(). Named for this backend, so an SWD read by symbol finds them. */
 static uint8_t flexcan_fd[INSTANCES];         /* opened in FD mode: send() emits FD frames */
-static uint8_t flexcan_closed[INSTANCES] = {1u}; /* not open, or close()d: nothing touches the bus */
+static uint8_t flexcan_closed[INSTANCES] = {1u, 1u, 1u}; /* not open, or close()d: nothing touches the bus */
 static uint8_t flexcan_recovering[INSTANCES];  /* bus-off seen, recovery not yet complete */
 static uint8_t flexcan_tx_next[INSTANCES];     /* the buffer the next frame goes into (TX_MBS: full) */
 static uint32_t flexcan_rx_lost[INSTANCES];    /* FIFO overflow events (REQ-CAN-DRV-008) */
@@ -242,7 +273,7 @@ int blob_can_open(const char *name, int fd_mode) {
 	if (!c) return -1;
 	flexcan_closed[h] = 1u;
 	/* the board opened the gate (REQ-CAN-DRV-005): a register access with it closed faults */
-	if ((IP_MC_ME->PRTN1_COFB2_STAT & MC_ME_PRTN1_COFB2_STAT_BLOCK65_MASK) == 0u) return -1;
+	if ((IP_MC_ME->PRTN1_COFB2_STAT & gate_bit(h)) == 0u) return -1;
 
 	/* out of disable mode; LPMACK clears only with the protocol-engine clock running, so a board
 	 * that left MUX_3 off fails here ([RTD] FlexCAN_Enable) */
@@ -267,24 +298,16 @@ int blob_can_open(const char *name, int fd_mode) {
 	 * FD ([MCUX]): refused rather than run classic under an FD caller. */
 	uint32_t mcr = c->MCR & ~(FLEXCAN_MCR_MAXMB_MASK | FLEXCAN_MCR_RFEN_MASK | FLEXCAN_MCR_FDEN_MASK);
 	mcr |= FLEXCAN_MCR_MAXMB(TX_MBS - 1u) | FLEXCAN_MCR_SRXDIS_MASK | FLEXCAN_MCR_IRMQ_MASK | FLEXCAN_MCR_AEN_MASK;
-#ifdef BLOB_FLEXCAN_LOOPBACK
-	mcr &= ~FLEXCAN_MCR_SRXDIS_MASK;
-#endif
+	if (loopback(h)) mcr &= ~FLEXCAN_MCR_SRXDIS_MASK;
 	if (fd_mode) mcr |= FLEXCAN_MCR_FDEN_MASK;
 	c->MCR = mcr;
 	if (fd_mode && (c->MCR & FLEXCAN_MCR_FDEN_MASK) == 0u) return -1;
 	flexcan_fd[h] = fd_mode ? 1u : 0u;
 
 	/* CTRL1 (not reset by the soft reset, [RTD]): automatic bus-off recovery (BOFFREC clear), the
-	 * lowest pending buffer first (LBUF), no loopback or listen-only; the timing is CBT's.
-	 * BLOB_FLEXCAN_LOOPBACK, for a bench with no bus wired: the transmitter fed back to the
-	 * receiver inside the chip (LPB), the pins out of it, and self-reception on (MCR above), so
-	 * every frame sent is acknowledged and received by the controller itself. */
-#ifdef BLOB_FLEXCAN_LOOPBACK
-	c->CTRL1 = FLEXCAN_CTRL1_LBUF_MASK | FLEXCAN_CTRL1_LPB_MASK;
-#else
-	c->CTRL1 = FLEXCAN_CTRL1_LBUF_MASK;
-#endif
+	 * lowest pending buffer first (LBUF), no listen-only, loopback only as asked at build time
+	 * (above); the timing is CBT's. */
+	c->CTRL1 = FLEXCAN_CTRL1_LBUF_MASK | (loopback(h) ? FLEXCAN_CTRL1_LPB_MASK : 0u);
 	c->CBT = FLEXCAN_CBT_BTF_MASK | FLEXCAN_CBT_EPRESDIV(PRESDIV - 1u) | FLEXCAN_CBT_ERJW(BLOB_FLEXCAN_RJW - 1u) |
 	         FLEXCAN_CBT_EPROPSEG(BLOB_FLEXCAN_PROPSEG - 1u) | FLEXCAN_CBT_EPSEG1(BLOB_FLEXCAN_PSEG1 - 1u) |
 	         FLEXCAN_CBT_EPSEG2(BLOB_FLEXCAN_PSEG2 - 1u);
@@ -322,6 +345,8 @@ int blob_can_open(const char *name, int fd_mode) {
 	for (uint32_t i = 0u; i < 4u; i++) c->ERFFEL[i] = 0u;
 	c->ERFIER = 0u;
 	c->ERFCR |= FLEXCAN_ERFCR_ERFEN_MASK;
+	/* off, nothing would ever be received: refused, as an instance without FD is under an FD caller */
+	if ((c->ERFCR & FLEXCAN_ERFCR_ERFEN_MASK) == 0u) return -1;
 
 	flexcan_tx_next[h] = 0u;
 	flexcan_recovering[h] = 0u;
