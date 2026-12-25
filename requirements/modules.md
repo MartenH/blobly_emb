@@ -16,19 +16,19 @@ from each ID prefix (`REQ-<AREA>-NNN` / `SYS-REQ-<AREA>-NNN`).
 | **ioc** | lock-free cross-core signal transport | IOC | planned |
 | **evq** | event queues under queued signals, and the handlers they run | EVQ | ✅ |
 | **can** | CAN/CAN-FD driver port + backends (socket / fdcan / hal / canif) | CAN-DRV | ✅ |
-| **loom** | static scheduler — snapshot In, run handlers, publish Out | SCHED | planned |
-| **app** | Function Block model + the application contract | APP | planned |
-| **com** | signal ⇄ PDU, TX modes, RX deadline monitoring | COM | planned |
-| **route** | raw-PDU routing / gateway | ROUTE | planned |
+| **loom** | static scheduler — snapshot In, run handlers, publish Out | SCHED | none yet |
+| **app** | Function Block model + the application contract | APP | none yet |
+| **com** | signal ⇄ PDU, TX modes, RX deadline monitoring | COM | ✅ |
+| **route** | raw-PDU routing / gateway | ROUTE | none yet |
 | **isotp** | ISO-TP segmented transport on CAN (15765-2) | CAN-TP | ✅ |
-| **diag** | UDS diagnostic services (14229) | DIAG | planned |
-| **e2e** | end-to-end protection (safety: CRC + alive counter) | E2E | planned |
-| **secoc** | authenticated messaging (security: CMAC + freshness) | SEC | planned |
+| **diag** | UDS diagnostic services (14229) | DIAG | ✅ |
+| **e2e** | end-to-end protection (safety: CRC + alive counter) | E2E | ✅ |
+| **secoc** | authenticated messaging (security: CMAC + freshness) | SEC | ✅ |
 | **nm** | network management — coordinated wake/sleep | NM | ✅ |
 | **ecu** (Conductor) | ECU lifecycle states + deterministic init order + mode arbitration | ECU, INIT, MODE | ✅ |
-| **wdg** (Sentinel) | alive + deadline supervision, services the HW watchdog | WDG | ✅ |
-| **nvm** | non-volatile storage of calibration / state | MEM | future |
-| **topology** | multi-node system composition (nodes, ids, bus contract, cross-node checks) | TOPO | sketch |
+| **wdg** (Sentinel) | alive + deadline supervision, services the HW watchdog — host-tested, run by no image yet (REQ-WDG-005) | WDG | ✅ |
+| **nvm** | non-volatile storage of calibration / state | NVM | ✅ |
+| **topology** | multi-node system composition (nodes, ids, bus contract, cross-node checks) | TOPO | ✅ |
 
 Cross-cutting (not a module — properties of the whole):
 
@@ -60,6 +60,6 @@ on the `osal`/`ioc` platform line.
 
 ## Authored so far
 
-`system`, `ecu` (ECU/INIT/MODE), `nm`, `wdg`, `can-drv`, `can-tp`, `evq`, `inv`. The remaining
-existing modules (`com`, `ioc`, `diag`, `e2e`, `secoc`, `loom`, `app`,
-`osal`) get baselined from what's already built + tested; `nvm` is future.
+Every `requirements/<area>.toml` beside this file; [docs/traceability.md](../docs/traceability.md)
+says which are verified. `ioc`, `loom`, `app`, `osal` and `route` are built and tested but have no
+requirements of their own yet; their invariants are in `inv`, and a route's in `topology`.

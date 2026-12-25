@@ -348,13 +348,18 @@ fn trace_produce_drain(m Model) []string {
 	if !m.trace.on {
 		return []string{}
 	}
-	return [
-		// REQ-COM-007: silent in sleep — the response stays queued in the module
-		// and goes out after wake (the link does not tick while gated).
-		'\t\tfor ${nm_gate(m)}ch.tx_ready() && g_tm.produce(t1, mut trace_txf) {',
-		'\t\t\tch.send(trace_txf)',
-		'\t\t}',
-	]
+	mut g := []string{}
+	if m.nm.on {
+		g << '\t\tif !nm_up {'
+		g << '\t\t\tg_tm.withhold() // asleep: one current answer after wake, no queue of stale ones'
+		g << '\t\t}'
+	}
+	// REQ-COM-007: silent in sleep — the response stays queued in the module
+	// and goes out after wake (the link does not tick while gated).
+	g << '\t\tfor ${nm_gate(m)}ch.tx_ready() && g_tm.produce(t1, mut trace_txf) {'
+	g << '\t\t\tch.send(trace_txf)'
+	g << '\t\t}'
+	return g
 }
 
 // trace_max_threads: boards/common/trace_hooks.c's MAX_THREADS — the ids the recorder can bind
