@@ -101,6 +101,9 @@ uncovered = [
 asil_unverified = [
 	"REQ-ECU-031",
 	"REQ-INV-003",
+	"REQ-MPU-001",
+	"REQ-MPU-002",
+	"REQ-MPU-004",
 	"REQ-WDG-005",
 	"SYS-REQ-SAFE-002",
 	"SYS-REQ-SAFE-003",

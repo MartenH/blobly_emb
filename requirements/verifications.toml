@@ -121,7 +121,8 @@ verifies = ["REQ-IO-025"]
 
 # zone_a's real image on the simulated board (docs/simulated-board.md): `make sim` starts it, drives
 # its bus, then crashes it on purpose (sim_crash_test.py: a wild pointer in a handler, a wild jump, a
-# bad stack pointer, a V panic, a crash in an interrupt, a crash of the start after a crash) and reads
+# bad stack pointer, a V panic, a crash in an interrupt, a crash of the start after a crash, a write to
+# the program, a pointer nobody set, a jump into data, and three stacks that run over) and reads
 # each crash back over UDS after the restart. CI's cross job runs `make sim` on every pull request;
 # this check needs qemu-system-arm and the cross compiler, so it runs only when asked for:
 # `BLOB_SIMTEST=1 make trace`. An emulated processor, not a board: what QEMU does not model is in
@@ -133,7 +134,7 @@ method = "test"
 context = "h723/simulated"
 command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/system_full/nodes/zone_a sim || exit 1'"
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
-verifies = ["REQ-ECU-031", "SYS-REQ-SAFE-004"]
+verifies = ["REQ-ECU-031", "SYS-REQ-SAFE-004", "REQ-MPU-001", "REQ-MPU-002", "REQ-MPU-003", "REQ-MPU-004"]
 
 [[review]]
 id = "naming-review"

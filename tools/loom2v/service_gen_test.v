@@ -95,7 +95,7 @@ fn test_a_threadx_node_runs_a_service() {
 	idle := run.all_after('C.service_wait(0, if left > 100000 { u32(100) }')
 	assert idle.contains('sched.account(0, C.board_now_us())') && idle.contains('C.load_pub_slot(3, ')
 	assert !run.contains('_tx_thread_sleep')
-	assert glue.contains('g_pack_stack [4096]u8')
+	assert glue.contains(stack_global('pack', 4096))
 	// its semaphore exists before any thread that could wake it
 	assert (glue.index('C.service_init(1)') or { panic(glue) }) < (glue.index('= C._tx_thread_create(') or { glue.index('\tC._tx_thread_create(') or { panic(glue) } })
 	// a service may take longer than a tick: that is no overrun, on its thread alone

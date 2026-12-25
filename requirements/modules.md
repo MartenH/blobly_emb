@@ -28,6 +28,7 @@ from each ID prefix (`REQ-<AREA>-NNN` / `SYS-REQ-<AREA>-NNN`).
 | **ecu** (Conductor) | ECU lifecycle states + deterministic init order + mode arbitration | ECU, INIT, MODE | ✅ |
 | **wdg** (Sentinel) | alive + deadline supervision, services the HW watchdog — host-tested, run by no image yet (REQ-WDG-005) | WDG | ✅ |
 | **nvm** | non-volatile storage of calibration / state | NVM | ✅ |
+| **mpu** | the memory map each image runs under, and the guard under each stack (`boards/common/mpu.c`) | MPU | ✅ |
 | **topology** | multi-node system composition (nodes, ids, bus contract, cross-node checks) | TOPO | ✅ |
 
 Cross-cutting (not a module — properties of the whole):

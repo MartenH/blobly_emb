@@ -165,9 +165,10 @@ target) — each a **Loom** dispatching the FBs mapped to it. An **fb names a th
 names are globally unique, so the partition is *derived* — a thread belongs to one
 partition); a handler's trigger is a **period** (dispatched on its thread) or an **interrupt**
 (`irq`, ISR context). *(Today loom2v generates one thread per partition; multiple threads and
-`irq` handlers are the target, not yet generated. No MPU is configured on any target: the boundary
-is a generator rule on every target (an FB reaches only its ports, and partitions meet only through
-IOC channels), and its MPU enforcement is design — see `memory-protection.md`.)*
+`irq` handlers are the target, not yet generated. The boundary is a generator rule on
+every target (an FB reaches only its ports, and partitions meet only through IOC channels). The MPU is
+on in every board image, but one map holds for the whole core; separating partitions by it is being
+built — see [memory-protection.md](memory-protection.md).)*
 
 On the **host** the **bus bridge** runs as a **polled** per-bus loop on the IO core — it drains
 `recv`, DBC-decodes rx into IOC, encodes tx from IOC, and serves ISO-TP/UDS + routing; it does not run

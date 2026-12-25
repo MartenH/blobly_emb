@@ -327,7 +327,7 @@ fn comm_tx_xcore_frame(mut st Comm_state, mut ch can.Channel, now u64) {
 }
 __global (
 	g_app_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned
-	g_app_stack [4096]u8
+	g_app_stack [4352]u8
 	g_sched_app loom.Scheduler // bss, never an entry-frame local
 	g_st_app Partition_app_state // bss; its field defaults are set at thread entry
 	g_app_trace [256][8]u8 // scratch snapshot of the trace ring (owner streams it)
@@ -340,7 +340,7 @@ __global (
 	g_xcore_trace_ring [257]trace.Record // the satellite core's imported dump window (+1 = its offset record)
 	g_nm nm_can.NmModule
 	g_comm_tcb   [32]u64  // the bus-owning comm thread
-	g_comm_stack [8192]u8
+	g_comm_stack [8448]u8
 	g_comm_rx  can.Frame
 	g_life_self ecu.Participant // this core's own part in the lifecycle
 	g_life_ack [2][4]u32 // per satellite core: the acknowledgement reader {rd_seq, lanes}

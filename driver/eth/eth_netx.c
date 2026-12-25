@@ -19,8 +19,9 @@
 #include "tx_api.h"
 #include "nx_api.h"
 #include "netx_up.h"
+#include "mpu.h" /* MPU_GUARD_ROOM */
 
-static UCHAR svc_thread_stack[1024] __attribute__((aligned(8)));
+static UCHAR svc_thread_stack[1024 + MPU_GUARD_ROOM] __attribute__((aligned(8)));
 static TX_THREAD svc_thread;
 static NX_UDP_SOCKET udp_sock;
 static int eth_open_done;

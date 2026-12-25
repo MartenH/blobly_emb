@@ -231,6 +231,8 @@ class Node:
     def __enter__(self):
         self._dir = tempfile.TemporaryDirectory(prefix="sim_m7.")
         cmd = ["qemu-system-arm", "-M", "mps2-an500", "-display", "none", "-monitor", "none"]
+        # as many MPU regions as board.mk states: this machine has 8 where the boards' Cortex-M7s have 16
+        cmd += ["-global", "arm-cpu.pmsav7-dregion=16"]
         # the application slot as programmed at the factory: the image, the rest of the slot erased
         with open(os.path.join(self.build, f"{self.name}-factory.img"), "rb") as f:
             slot = f.read().ljust(APP_SIZE, b"\xff")

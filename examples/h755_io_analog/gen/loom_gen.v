@@ -99,15 +99,15 @@ fn comm_tx_pot_state(mut st Comm_state, mut ch can.Channel, now u64) {
 }
 __global (
 	g_app_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned
-	g_app_stack [4096]u8
+	g_app_stack [4352]u8
 	g_sched_app loom.Scheduler // bss, never an entry-frame local
 	g_st_app Partition_app_state // bss; its field defaults are set at thread entry
 	g_comm_st Comm_state // the comm thread's CAN state (bss)
 	g_comm_tcb   [32]u64  // the bus-owning comm thread
-	g_comm_stack [4096]u8
+	g_comm_stack [4352]u8
 	g_comm_rx  can.Frame
 	g_io_tcb   [32]u64  // the platform io thread (docs/io.md)
-	g_io_stack [2048]u8 // gpio serve loop only: no modules, shallow frames
+	g_io_stack [2304]u8 // gpio serve loop only: no modules, shallow frames
 	g_sched_io loom.Scheduler // io serve-time accounting for the CpuLoad seam
 	g_crash_names [3][4]u32 // struct crash_thread, one a thread
 )

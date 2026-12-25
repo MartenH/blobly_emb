@@ -16,6 +16,7 @@
 #     include $(REPO)/boards/$(BOARD)/board.mk
 BOARD_DIR    := $(REPO)/boards/s32k358frdm
 BOARD_COMMON := $(REPO)/boards/common
+include $(BOARD_COMMON)/mpu.mk
 BOARD_HAL_NXP := $(REPO)/third_party/hal_nxp/s32/drivers/s32k3/BaseNXP
 
 MCU        = -mcpu=cortex-m7 -mfpu=fpv5-sp-d16 -mfloat-abi=hard -mthumb
@@ -35,7 +36,9 @@ CMSIS      = -I$(BOARD_HAL_NXP)/header -I$(BOARD_HAL_NXP)/include \
 # IOC's exchange masks interrupts instead (boards/common/mcu_features.h), and
 # scripts/check_exclusives.sh refuses an image that holds one.
 MCU_EXCLUSIVES := 0
-BOARD_DEFS = -DS32K358 -DMCU_EXCLUSIVES=$(MCU_EXCLUSIVES) -DTRACE_CPU_MHZ=240 -DSYSTEM_CLOCK=240000000 -DBOARD_RESET_ENTRY=board_reset_entry \
+# the MPU regions the core has (boards/common/mpu.h)
+MCU_MPU_REGIONS := 16
+BOARD_DEFS = -DS32K358 -DMCU_EXCLUSIVES=$(MCU_EXCLUSIVES) $(call mpu_defs,$(MCU_MPU_REGIONS)) -DTRACE_CPU_MHZ=240 -DSYSTEM_CLOCK=240000000 -DBOARD_RESET_ENTRY=board_reset_entry \
              -DTRACE_CLOCK_ADDR=0x40274004u -DTRACE_CLOCK_MHZ=16u
 
 # FlexCAN0..2's timing off their 40 MHz protocol-engine clock (AIPS_PLAT_CLK / 3, board.c, which holds
@@ -50,7 +53,7 @@ CAN_DEFS   = -DBLOB_CAN_FLEXCAN -DBLOB_FLEXCAN_PE_HZ=40000000 \
 
 # a processor fault is recorded and the chip restarts (docs/lifecycle.md "A crash"): the restart is
 # this board's own, MC_ME's
-BOARD_CRASH    = $(BOARD_COMMON)/crash.c $(BOARD_DIR)/sys_reset.c
+BOARD_CRASH    = $(BOARD_COMMON)/mpu.c $(BOARD_COMMON)/crash.c $(BOARD_DIR)/sys_reset.c
 # reset.S (the pre-C entry), ivt.S (the boot header), the family-generic vector table and
 # Reset_Handler, the board
 BOARD_BSP_BARE = $(BOARD_DIR)/reset.S $(BOARD_DIR)/ivt.S $(BOARD_COMMON)/startup.c $(BOARD_CRASH) $(BOARD_DIR)/board.c
@@ -59,7 +62,7 @@ BOARD_LD_BARE  = $(BOARD_DIR)/bare.ld
 # (crt0.S, tx_initialize_low_level.S, the weak defaults) with this part's vector table and the
 # board's own diagnostic seam (diag_board.c here: no seed source, so 0x27 and 0x29 are refused).
 BOARD_BSP_THREADX = $(BOARD_DIR)/reset.S $(BOARD_DIR)/ivt.S $(BOARD_COMMON)/crt0.S $(BOARD_DIR)/vectors_s32k358.S \
-                    $(BOARD_DIR)/diag_board.c $(BOARD_COMMON)/tx_initialize_low_level.S \
+                    $(BOARD_DIR)/diag_board.c $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/tx_switch.c \
                     $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH) $(BOARD_DIR)/board.c
 BOARD_LD_THREADX  = $(BOARD_DIR)/threadx.ld
 # the CAN controller's Rx interrupt for a generated ThreadX image: loom2v lists it beside
@@ -81,7 +84,7 @@ BOARD_DEFS_SAT     = $(BOARD_DEFS) -DBOARD_SATELLITE
 # a ThreadX image on CM7_2: BOARD_BSP_THREADX less the IVT and the diagnostic seam, which are
 # CM7_0's image's
 BOARD_BSP_SAT_THREADX = $(BOARD_DIR)/reset.S $(BOARD_COMMON)/crt0.S $(BOARD_DIR)/vectors_s32k358.S \
-                        $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH) \
+                        $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/tx_switch.c $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH) \
                         $(BOARD_DIR)/board.c
 BOARD_LD_SAT_THREADX  = $(BOARD_DIR)/threadx_cm7_2.ld
 # the two halves of the shared window (boards/common, over xcore.h's map): the owner image links
@@ -91,13 +94,12 @@ BOARD_XCORE_SAT       = $(BOARD_COMMON)/xcore_sat.c
 
 # the flash an NvM node journals in: the C40 data flash, sectors 1..15 (bootmap.h names the
 # journal's two halves). flash_c40.c refuses every other address, but in the boot manager's image
-# (BOARD_BOOT_DEFS below) the application slot, which that image erases and programs
+# (BOARD_BOOT_IMAGE, boot/boot.mk) the application slot, which that image erases and programs
 BOARD_FLASH           = $(BOARD_DIR)/flash_c40.c
 
 # a [boot] node (boot/boot.mk, bootmap.h): the boot manager's image leaves the reset causes for the
 # application's (reset.S), whose image carries no IVT and takes them from there; and the board's
 # own diagnostic seam in the boot manager, as in the application
-BOARD_BOOT_DEFS        = -DBOARD_BOOT_IMAGE
 BOARD_BEHIND_BOOT_DEFS = -DBOARD_BEHIND_BOOT
 BOARD_DIAG             = $(BOARD_DIR)/diag_board.c
 

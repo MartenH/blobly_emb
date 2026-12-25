@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 421 | 292 | 40 | 89 | 0 |
+| 427 | 294 | 44 | 89 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -271,6 +271,12 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-023 | QM | test | verified | e2e_test.v (pass), io_test.v (pass) |
 | REQ-IO-024 | QM | analysis | uncovered | — |
 | REQ-IO-025 | QM | test | covered | domain-io-point-trace-hwtest (pending), io_points_trace_test.v (pass) |
+| REQ-MPU-001 | B | test | covered | zone-a-crash-sim (pending) |
+| REQ-MPU-002 | B | test | covered | zone-a-crash-sim (pending) |
+| REQ-MPU-003 | QM | test | covered | zone-a-crash-sim (pending) |
+| REQ-MPU-004 | B | test | covered | zone-a-crash-sim (pending) |
+| REQ-MPU-005 | QM | test | verified | mpu_map_test.v (pass), mpu_map_test.v (pass) |
+| REQ-MPU-006 | QM | test | verified | mpu_map_test.v (pass), mpu_test.v (pass) |
 | REQ-NET-001 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-002 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-003 | QM | test | verified | h735-eth-hardware (approved) |
@@ -697,6 +703,12 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-023 | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-IO-024 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-IO-025 | | | | | | | | | | | | | | | | | | · | | | ✓ | | | | | | | | | |
+| REQ-MPU-001 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-MPU-002 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-MPU-003 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-MPU-004 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-MPU-005 | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-MPU-006 | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-001 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-002 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-003 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | |

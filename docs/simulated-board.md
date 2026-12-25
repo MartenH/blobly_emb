@@ -55,9 +55,14 @@ frame, and `uds` for a diagnostic request.
 
 `sim_crash_test.py` starts the node with QEMU's debugger port open (`Node.debugger()`), stops the
 processor at a function of its choosing, changes registers and lets go: a pointer that leads nowhere,
-a program counter that does, a stack pointer that does. What follows is the image's own doing. It
+a program counter that does, a stack pointer that does, a write to the program, a jump into data, and a
+stack with no room left, in a handler, in the comm thread and in an interrupt. What follows is the image's own doing. It
 records the crash and resets ([lifecycle.md](lifecycle.md) "A crash"), QEMU restarts it, and the test
 reads the DTC and the crash's data identifier over UDS.
+
+The memory protection unit is the processor's own ([memory-protection.md](memory-protection.md#the-map)).
+QEMU gives this machine 8 regions unless told otherwise, and `sim_m7.py` asks for the 16 a Cortex-M7 on
+the boards has.
 
 Two things differ from a board:
 

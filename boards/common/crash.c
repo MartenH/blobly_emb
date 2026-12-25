@@ -61,6 +61,9 @@ extern void *_tx_thread_current_ptr __attribute__((weak));
 
 #define CFSR_MMARVALID (1u << 7)
 #define CFSR_BFARVALID (1u << 15)
+/* MSTKERR, STKERR: the processor could not push the frame, so what lies where it belongs is not one. A
+ * stack that ran into its guard (mpu.h) ends this way */
+#define CFSR_NO_FRAME ((1u << 4) | (1u << 12))
 
 /* past the threads any node has: a list a wild write bent into a ring ends here */
 #define CRASH_THREADS_MAX 64u
@@ -69,6 +72,16 @@ extern void *_tx_thread_current_ptr __attribute__((weak));
 struct crash_regs {
 	uint32_t pad, cfsr, hfsr, mmfar, bfar, sp, lr, pc, psr, exc_return;
 };
+
+/* the vector of an interrupt in progress, from the interrupt controller: the lowest, where several are */
+NO_FPU static uint32_t crash_active(void) {
+	const volatile uint32_t *iabr = (const volatile uint32_t *)0xE000E300u;
+	uint32_t shcsr = *(const volatile uint32_t *)0xE000ED24u;
+	for (uint32_t i = 0; i < 8; i++) {
+		if (iabr[i] != 0) return 16u + 32u * i + (uint32_t)__builtin_ctz(iabr[i]);
+	}
+	return shcsr & (1u << 11) ? 15u : shcsr & (1u << 10) ? 14u : 11u; /* SysTick, PendSV, else SVC */
+}
 
 NO_FPU static void crash_where(volatile uint32_t *r) {
 	r[CRASH_W_THREAD] = CRASH_NO_THREAD;
@@ -94,10 +107,12 @@ NO_FPU __attribute__((used, noreturn)) static void crash_record(const struct cra
 	__asm__ volatile("dsb" ::: "memory");
 	r[CRASH_W_COUNT] = before < CRASH_COUNT_MAX ? before + 1u : CRASH_COUNT_MAX;
 	r[CRASH_W_EXCEPTION] = ipsr & 0x1FFu;
-	r[CRASH_W_VECTOR] = f->psr & 0x1FFu;
-	r[CRASH_W_PC] = f->pc;
-	r[CRASH_W_LR] = f->lr;
-	r[CRASH_W_PSR] = f->psr;
+	int framed = (f->cfsr & CFSR_NO_FRAME) == 0;
+	int threaded = (f->exc_return & 8u) != 0; /* EXC_RETURN bit 3: back to a thread, or to boot */
+	r[CRASH_W_VECTOR] = framed ? f->psr & 0x1FFu : threaded ? 0u : crash_active();
+	r[CRASH_W_PC] = framed ? f->pc : 0u;
+	r[CRASH_W_LR] = framed ? f->lr : 0u;
+	r[CRASH_W_PSR] = framed ? f->psr : 0u;
 	r[CRASH_W_SP] = f->sp;
 	r[CRASH_W_ADDRESS] = f->cfsr & CFSR_MMARVALID ? f->mmfar : f->cfsr & CFSR_BFARVALID ? f->bfar : 0u;
 	r[CRASH_W_CFSR] = f->cfsr;

@@ -24,12 +24,12 @@ extern void _tx_execution_isr_exit(void);
 /* Rx-FIFO0 new-message ISR body: clear THIS instance's flag, wake the comm thread. No decode. */
 static inline void comm_rx_isr(FDCAN_GlobalTypeDef *c)
 {
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
     _tx_execution_isr_enter();      /* trace: ISR vector id from IPSR (FDCAN1 = 35) */
 #endif
     c->IR = FDCAN_IR_RF0N;          /* acknowledge the new-message interrupt (write-1-clear) */
     comm_wake();                    /* reschedule deferred to PendSV on exit */
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
     _tx_execution_isr_exit();
 #endif
 }

@@ -12,11 +12,11 @@ extern void _tx_execution_isr_enter(void);
 extern void _tx_execution_isr_exit(void);
 
 static void rx_isr(int bus) {
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
 	_tx_execution_isr_enter();
 #endif
 	if (blob_can_sim_isr(bus) > 0) comm_wake();
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
 	_tx_execution_isr_exit();
 #endif
 }

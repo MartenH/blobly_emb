@@ -10,6 +10,7 @@
  */
 #include "tx_api.h"
 #include "board_mcu.h" /* CMSIS: DWT */
+#include "mpu.h"
 
 /* shell_ps: the `ps` command — walk ThreadX's created-thread list and format one line per
  * thread: name, priority, state, stack used/size (high-water = first untouched byte from the
@@ -172,7 +173,7 @@ int shell_ps(unsigned char *out, int cap) {
         p = ps_str(p, end, ps_state((unsigned)t->tx_thread_state));
         while (p < col && p < end) *p++ = ' ';
         /* high-water: first non-zero byte from the stack's LOW end (stacks grow down) */
-        unsigned char *lo = (unsigned char *)t->tx_thread_stack_start;
+        unsigned char *lo = (unsigned char *)MPU_GUARD_AT(t->tx_thread_stack_start) + MPU_GUARD; /* above the guard */
         unsigned char *hi = (unsigned char *)t->tx_thread_stack_end;
         unsigned size = (unsigned)(hi - lo) + 1u;
         /* ThreadX memsets the whole stack to TX_STACK_FILL (0xEF) at create (default build,

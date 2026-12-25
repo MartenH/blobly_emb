@@ -101,13 +101,13 @@ extern void service_wake(int cell); /* boards/common/service.c */
 volatile uint32_t g_bulk_doorbell_irqs = 0u; /* SWD-observable: proves the cross-core IRQ fires */
 void HSEM1_IRQHandler(void)
 {
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
     _tx_execution_isr_enter();
 #endif
     HSEM->C1ICR = 1u << XCORE_BULK_DOORBELL_SEM;  /* clear THIS core's pending flag for the semaphore */
     g_bulk_doorbell_irqs++;
     service_wake(MODEL_DETAIL_CELL);
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
     _tx_execution_isr_exit();
 #endif
 }

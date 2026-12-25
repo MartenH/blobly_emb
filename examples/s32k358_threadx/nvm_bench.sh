@@ -80,6 +80,8 @@ REC0=$(printf '0x%08x' $((ID | 4 << 16)))
 # every session starts the same way: no flash breakpoints and no flash download (J-Link's own
 # flash loader stays out of it) and a reset. The first one holds the image in flash against the
 # ELF and ends there, so nothing is called in an image that is not the one just built.
+# to_call: before the first call after a reset. A function GDB calls returns to its stack, in RAM,
+# where the image's memory map lets nothing execute (boards/common/mpu.h): the MPU goes off.
 cat >"$TMP/head.gdb" <<'EOF'
 set confirm off
 set pagination off
@@ -89,6 +91,9 @@ monitor flash breakpoints = 0
 monitor flash download = 0
 monitor reset
 maintenance flush register-cache
+define to_call
+  set {unsigned}0xE000ED94 = 0
+end
 EOF
 cat "$TMP/head.gdb" - >"$TMP/check.gdb" <<'EOF'
 compare-sections .text
@@ -102,6 +107,7 @@ hbreak blob_entry
 continue
 delete
 set $primask = 1
+to_call
 printf "erase_a=%d\n", bflash_erase(nvm_map_a(), nvm_map_size())
 printf "erase_b=%d\n", bflash_erase(nvm_map_b(), nvm_map_size())
 printf "blank_a=%d\n", bflash_blank(nvm_map_a(), nvm_map_size())
@@ -117,6 +123,7 @@ else
 hbreak _tx_initialize_kernel_enter
 continue
 set $primask = 1
+to_call
 set {unsigned}0xE000EDFC = {unsigned}0xE000EDFC | 0x01000000
 set {unsigned}0xE0001FB0 = 0xC5ACCE55
 set {unsigned}0xE0001000 = {unsigned}0xE0001000 | 1
@@ -210,6 +217,7 @@ monitor reset
 maintenance flush register-cache
 continue
 set $primask = 1
+to_call
 printf "m_mounted=%d\n", g_nvm.mounted
 printf "m_restored_n=%d\n", g_nvmres_load_cmd_n
 printf "m_restored=%u\n", {unsigned}&g_nvmres_load_cmd
@@ -230,6 +238,7 @@ monitor reset
 maintenance flush register-cache
 continue
 set $primask = 1
+to_call
 printf "n_mounted=%d\n", g_nvm.mounted
 printf "n_clean=%d\n", g_nvm.clean
 printf "n_restored_n=%d\n", g_nvmres_load_cmd_n

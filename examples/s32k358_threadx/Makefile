@@ -37,11 +37,11 @@ ifeq ($(LOOPBACK),1)
 endif
 
 # BOARD_ENTRY: crt0 jumps into the generated V image's blob_entry.
-# TX_ENABLE_EXECUTION_CHANGE_NOTIFY: the kernel calls the trace recorder at every thread switch and
-# interrupt (boards/common/trace_hooks.c), which is what [trace] level = "all" and the core's load
+# TRACE_SWITCHES: every thread switch and interrupt calls the trace recorder
+# (boards/common/trace_hooks.c), which is what [trace] level = "all" and the core's load
 # figure read.
 CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
-          $(BOARD_DEFS) -DBOARD_ENTRY=blob_entry -DTX_ENABLE_EXECUTION_CHANGE_NOTIFY $(CAN_DEFS) $(IO_DEFS) \
+          $(BOARD_DEFS) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES $(CAN_DEFS) $(IO_DEFS) \
           -I. -Igen $(BOARD_INCS) -I$(REPO)/driver/can \
           -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
 LDFLAGS = $(MCU) -T $(BOARD_LD_THREADX) -nostartfiles -Wl,--gc-sections \

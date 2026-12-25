@@ -172,12 +172,12 @@ __tx_IntHandler:
 // VOID InterruptHandler (VOID)
 // {
     PUSH    {r0, lr}
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
     BL      _tx_execution_isr_enter             // Call the ISR enter function
 #endif
     /* Do interrupt handler work here */
     /* BL <your C Function>.... */
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
     BL      _tx_execution_isr_exit              // Call the ISR exit function
 #endif
     POP     {r0, lr}
@@ -194,11 +194,11 @@ SysTick_Handler:
 // VOID SysTick_Handler (VOID)
 // {
     PUSH    {r0, lr}
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
     BL      _tx_execution_isr_enter             // Call the ISR enter function
 #endif
     BL      _tx_timer_interrupt
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
     BL      _tx_execution_isr_exit              // Call the ISR exit function
 #endif
     POP     {r0, lr}

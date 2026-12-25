@@ -37,6 +37,12 @@ _start:
   mov r2, #0
   bl crt0_memory_set
 
+  /* Memory protection from here on (mpu.c). Not in a bootloader, which writes the application's
+     flash and starts it with the MPU off, as after a reset. */
+#ifndef BOARD_BOOT_IMAGE
+  bl mpu_start
+#endif
+
   /* No heap setup: __HEAPSIZE__ = 0 (no runtime heap; ThreadX uses static memory). */
 
   /* constructors in case of using C++ */

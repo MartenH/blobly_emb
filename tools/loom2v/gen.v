@@ -2815,7 +2815,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			for thr in app_threads {
 				own := if multi { thr } else { part }
 				glue << '\tg_${own}_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned'
-				glue << '\tg_${own}_stack [${thread_stack(m, part, thr)}]u8'
+				glue << stack_global(own, thread_stack(m, part, thr))
 				// The Scheduler lives for the thread's lifetime — as an entry-frame local it would
 				// permanently sit under every deeper frame (1.6 KB at the host default of 32 slots;
 				// gen/loom_build.mk right-sizes it, but the placement rule doesn't depend on that).
@@ -2854,7 +2854,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				} else {
 					4096
 				}
-				glue << '\tg_comm_stack [${comm_stack_bytes(m, comm_stack)}]u8'
+				glue << stack_global('comm', comm_stack_bytes(m, comm_stack))
 				// (The load cell is the volatile C scratch in comm_glue.c, via load_pub/load_*.)
 				// Rx accounting: the comm thread counts received frames + keeps the last value, so a
 				// host cansend is observable.
@@ -2871,7 +2871,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			}
 			if eth_thread_on(m) {
 				glue << '\tg_eth_tcb   [32]u64  // the SOME/IP eth comm thread (docs/someip.md)'
-				glue << '\tg_eth_stack [${eth_stack_bytes}]u8'
+				glue << stack_global('eth', eth_stack_bytes)
 				glue << eth_globals(m).map('\t${it}')
 				// drop/ok counters as exported globals: SWD-observable (the
 				// semihosting-never rule) — the host bridge prints, silicon counts
@@ -2880,7 +2880,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			}
 			if m.io_points.len > 0 {
 				glue << '\tg_io_tcb   [32]u64  // the platform io thread (docs/io.md)'
-				glue << '\tg_io_stack [2048]u8 // gpio serve loop only: no modules, shallow frames'
+				glue << stack_global('io', 2048) + ' // gpio serve loop only: no modules, shallow frames'
 				if comm_thread_on || m.telem.on {
 					// load accounting only — the io thread has no handlers; module-sized, so
 					// bss. Present whenever ANYONE ships CpuLoad (emb#150 r5: the inline

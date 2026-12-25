@@ -120,8 +120,8 @@ CPU overhead. The display thread differences the counters once a second into `di
 (the whole core) and `display_loads()` (per thread).
 - **Why not the Loom load cells:** they measure FB handler time only. On a gateway, whose work is
   in its comm, network and display threads, they read about 0%.
-- **Why not ThreadX's own hooks:** `TX_ENABLE_EXECUTION_CHANGE_NOTIFY` belongs to the trace
-  recorder (`trace_hooks.c`). `TX_LOW_POWER` needs the kernel rebuilt, and its `WFI` sleep stops
+- **Why not ThreadX's own hooks:** they run at every thread switch, which is the path to keep short:
+  they move the guard under the stack (`tx_switch.c`) and record a trace where a node has one. `TX_LOW_POWER` needs the kernel rebuilt, and its `WFI` sleep stops
   the DWT counter `board_now_us` runs on.
 - **TIM7** is the profiler's (the io PWM map uses TIM1/TIM2). `weak_irq.c` gives its vector an
   empty default in every image without a display.
