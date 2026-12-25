@@ -26,7 +26,7 @@ include $(REPO)/tools/tools.mk
 # TRACE_SWITCHES: this core records its own thread and interrupt trace
 # (boards/common/trace_hooks.c, the owner's recorder with its ring in this image's bss).
 CFLAGS  = $(MCU_SAT) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
-          $(BOARD_DEFS_SAT) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES \
+          $(BOARD_DEFS_SAT) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES $(CAN_DEFS) \
           -I. -Igen -I$(REPO)/examples/$(OWNER)/gen $(BOARD_INCS) -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
 LDFLAGS = $(MCU_SAT) -T $(BOARD_LD_SAT_THREADX) -Lgen -nostartfiles -Wl,--gc-sections \
           --specs=nano.specs --specs=nosys.specs -Wl,-Map=$(BUILD)/app.map
@@ -81,6 +81,7 @@ ELF_CMD = $(CC) $(CFLAGS) $(LDFLAGS) $(BUILD)/app.c $(BSP) $(TX_A)
 $(BUILD)/app.elf: $(BUILD)/app.c $(BSP) $(TX_A) $(BOARD_LD_SAT_THREADX) $(call c_unrecorded,$(BUILD)/app.elf) $$(call c_sign,$$@,$$(ELF_CMD))
 	$(call c_build,$(ELF_CMD))
 	$(SIZE) $@
+	$(REPO)/scripts/check_app_reach.sh $@
 -include $(BUILD)/app.elf.d
 
 $(BUILD):

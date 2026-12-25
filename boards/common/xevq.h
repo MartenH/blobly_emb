@@ -11,7 +11,8 @@
  *   word 0  boot  the producer's boot the other two belong to
  *   word 1  tail  the next item to take
  *   word 2  seen  the loss stamp of the last item taken
- *   word 3  spare
+ *   word 3  taking  the producer's boot while the consumer takes at once (xevq_taking), else 0; read by
+ *   xevq_room alone
  *
  * `boot` is what lets either core restart without the other. Producer restarted: it makes an empty
  * ring under a new boot, and an end naming another boot counts as tail 0 on both sides, so an old
@@ -60,6 +61,26 @@ static inline int xevq_push(uint32_t *ring, uint32_t *end, uint32_t cap, uint32_
 {
 	volatile uint32_t *q = ring;
 	return evq_put(ring, xevq_tail(end, XIOC_LD(&q[3])), cap, size, item);
+}
+
+/* xevq_taking — CONSUMER: whether it passes on at once what is queued from here on. For a producer that
+ * builds an item only when it will be used now (xevq_room). Named by the producer's boot, so one said
+ * to an earlier boot of it is no answer to this one. */
+static inline void xevq_taking(uint32_t *ring, uint32_t *end, int on)
+{
+	volatile uint32_t *q = ring;
+	volatile uint32_t *e = end;
+	XIOC_ST(&e[3], on ? XIOC_LD(&q[3]) : 0u);
+}
+
+/* xevq_room — PRODUCER: the consumer is taking, and an item pushed now is queued. For a sender that
+ * asks before it builds the item, as it asks a controller. */
+static inline int xevq_room(uint32_t *ring, uint32_t *end, uint32_t cap)
+{
+	volatile uint32_t *q = ring;
+	volatile uint32_t *e = end;
+	uint32_t boot = XIOC_LD(&q[3]);
+	return XIOC_LD(&e[3]) == boot && evq_fill(XIOC_LD(&q[0]), xevq_tail(end, boot), cap) < cap;
 }
 
 /* xevq_pending — CONSUMER: an item is waiting. */

@@ -52,7 +52,7 @@ fn handler_app_sweep_on_10ms(_ voidptr) {
 	}
 	p.outp = ports.SweepOut{}
 	mut outp := &p.outp
-	loom.app_call(app_app_sweep_on_10ms)
+	loom.app_call_trusted(app_app_sweep_on_10ms)
 	C.ioc_pub(3, u32(outp.fan_duty.duty), u32(0))
 	C.ioc_pub(1, if outp.led_hi.on { u32(1) } else { u32(0) }, u32(0))
 	C.ioc_pub(0, u32(outp.pot_level.level), u32(0))

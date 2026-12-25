@@ -79,7 +79,7 @@ fn handler_sat_pong_on_1ms(ctx voidptr) {
 	}
 	p.outp = ports.PongOut{}
 	mut outp := &p.outp
-	loom.app_call(app_sat_main_pong_on_1ms)
+	loom.app_call_trusted(app_sat_main_pong_on_1ms)
 	C.xcore_pub(0, u32(outp.up.seq), u32(outp.up.chk))
 	C.xcore_pub(1, u32(outp.verdict.seen), u32(outp.verdict.bad))
 }
@@ -96,7 +96,7 @@ fn handler_sat_worker_on_100ms(_ voidptr) {
 	p.inp = ports.WorkerIn{}
 	p.outp = ports.WorkerOut{}
 	mut outp := &p.outp
-	loom.app_call(app_sat_work_worker_on_100ms)
+	loom.app_call_trusted(app_sat_work_worker_on_100ms)
 	C.xcore_pub(2, u32(outp.work.rounds), u32(outp.work.acc))
 }
 

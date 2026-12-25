@@ -43,8 +43,9 @@ is claimed by either core's linker.
 
 ### The doorbell
 
-A satellite interrupts the owner when it has moved a buffer of a pool the two share, so what waits at
-the owner's end runs at once and not at its next look. The board supplies the interrupt and the
+A satellite interrupts the owner when it has moved a buffer of a pool the two share, or a frame of the
+bus it drives ([multi-image.md](multi-image.md) "A bus on the second core"), so what waits at the
+owner's end runs at once and not at its next look. The board supplies the interrupt and the
 generator the rest:
 
 - **The board** names one file, `BOARD_DOORBELL` in its `board.mk`, with three functions
@@ -53,12 +54,12 @@ generator the rest:
   releases HSEM semaphore 0, which is IRQ125 on the CM7 (`boards/h755zi/doorbell.c`); the S32K358 uses
   MSCM's core-to-core interrupt 0 (`boards/s32k358frdm/doorbell.c`). A board that names none gets
   `boards/common/doorbell_none.c`, which does nothing: the owner then finds a block at its next look.
-- **The generator** calls them where a node has such a pool: open before the satellite is released, arm
+- **The generator** calls them where a node has such a pool or such a frame: open before the satellite is released, arm
   once the kernel has the services' wake cells, and a ring after each `bulk_<pool>_publish` or
-  `_release` on the satellite, and after a `_take` that gave a buffer back for its length. A satellite's C that works on the pool itself rings itself
+  `_release` on the satellite, and after a `_take` that gave a buffer back for its length; for frames, one ring for all a pass moved. A satellite's C that works on the pool itself rings itself
   (`examples/system_full/nodes/domain_m4/m4_glue.c`).
 - **The handler** calls the generated `xcore_doorbell_rung`, which wakes every service that holds an end
-  of a shared pool, and the comm thread where the owner's end is platform code. The ring says nothing
+  of a shared pool, and the comm thread where the owner's end is platform code or a frame crosses. The ring says nothing
   about which pool moved: a service whose pool did not looks once and waits again.
 
 The ring carries no data and may be lost or merged with another; the pool is the only truth, and the
@@ -168,7 +169,10 @@ that stays for programming retracts this ACK too (`boot_park_satellite`).
   position is held against a new ring; a reader that boots goes on where it was, and what was sent
   meanwhile waits for it up to the depth. The other core is not woken: a handler runs at its thread's
   next tick. One thread sends and one handler reads, as in every queue. `tools/xioc/xcore_queue_test.v`
-  runs both boards' own C; no board has run it yet.
+  runs both boards' own C; no board has run it yet. A frame between a satellite's bus and the owner
+  crosses in the same rings, a comm thread at each end. The owner asks before it builds one
+  (`xcore_oq_room`), as it asks a controller: the satellite says each pass, in the end's fourth word,
+  whether its bus takes a frame now (`xcore_oq_taking`), so none is built for a bus that is off.
 - **Down writers.** A received signal is written by the comm thread, as every field with its
   `RxStatus` included, on receipt and, for a frame with a deadline, on timeout. An owner FB's output is written by that FB's thread. The owner allocates its IOC and
   byte-IOC cells only for owner readers.

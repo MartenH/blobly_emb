@@ -14,7 +14,7 @@ BOARD_COMMON := $(REPO)/boards/common
 include $(BOARD_COMMON)/mpu.mk
 
 MCU        = -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -mthumb
-CMSIS      =
+CMSIS      = -I$(REPO)/third_party/cmsis_core/CMSIS/Core/Include
 # LDREX/STREX as on the STM32H7 boards (boards/common/mcu_features.h). MCU_EXCLUSIVES=0 on the
 # command line runs the S32K358's exchange instead
 MCU_EXCLUSIVES := 1

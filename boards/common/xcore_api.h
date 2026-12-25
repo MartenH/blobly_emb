@@ -23,6 +23,7 @@ int xcore_busy_get(int core);                     /* a core's busy share in basi
  * are offsets in the window of the core that writes each --- */
 void xcore_oq_init(uint32_t ring);
 int xcore_oq_push(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, const void *item);
+int xcore_oq_room(uint32_t ring, uint32_t end, uint32_t cap); /* 1 = the satellite takes at once, and a push now is queued */
 void xcore_oq_drop(uint32_t ring, uint32_t n);
 int xcore_uq_pending(uint32_t ring, uint32_t end);
 int xcore_uq_pop(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, void *item, uint32_t *lost);
@@ -71,6 +72,7 @@ int xcore_uq_push(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, cons
 void xcore_uq_drop(uint32_t ring, uint32_t n);
 int xcore_oq_pending(uint32_t ring, uint32_t end);
 int xcore_oq_pop(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, void *item, uint32_t *lost);
+void xcore_oq_taking(uint32_t ring, uint32_t end, int on); /* whether what is queued from here on is passed on at once */
 void xcore_layout_publish(void); /* after every init, and again each tick */
 void xcore_pub(int i, uint32_t a, uint32_t b);
 void xcore_pub_n(uint32_t off, const uint32_t *src);

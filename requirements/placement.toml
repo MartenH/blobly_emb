@@ -109,7 +109,7 @@ derives = "REQ-INV-007"
 [[req]]
 id = "REQ-PLACE-012"
 title = "A bus owned by a satellite core"
-text = "A bus may be owned by a satellite core — its comm thread receiving and sending there — with its signals reaching FBs on any core of the node as a platform-owner bus's do."
+text = "A CAN bus may be driven by a generated satellite's core — a comm thread of its image receiving and sending there — with its signals reaching FBs on any core of the node as a platform-owner bus's do. The node stays one ECU: CommunicationControl and the network's sleep on the platform owner shall silence the satellite's bus with the owner's, and the platform owner shall itself judge the protection of every frame its FBs read and build every frame that carries one."
 status = "draft"
 method = "test"
 asil = "QM"

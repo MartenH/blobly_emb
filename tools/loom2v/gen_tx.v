@@ -178,7 +178,10 @@ fn tx_frame_fn(m Model, msg string, list []string, bname string, owner TxOwner) 
 	cyclic := mode == 'cyclic'
 	waits := mode == 'event'
 	first := m.sig_of[list[0]] or { SigInfo{} }
-	arg := if owner.ch == 'ch' { ', mut ch can.Channel' } else { '' }
+	// a frame built here for a bus another core drives goes into the queue to it (gen_satcomm.v)
+	crosses := m.view == '' && bname in m.part.bus_part
+	chan := if crosses { sat_tx_type(bname) } else { 'can.Channel' }
+	arg := if owner.ch == 'ch' { ', mut ch ${chan}' } else { '' }
 	mut g := ['']
 	g << '// ${owner.prefix}${msg}: sends the frame on "${bname}" when it is due (${mode}): ${list.join(', ')}'
 	g << '@[noinline]'
@@ -333,6 +336,9 @@ fn tx_target_sigs(m Model) map[string][]string {
 	for sname in m.sig_names {
 		si := m.sig_of[sname] or { continue }
 		if si.external && !si.rx && (m.eth == '' || si.bus != m.eth) {
+			if (m.sat_tx[si.dbc_msg] or { '' }) != m.view {
+				continue // the other core builds it (gen_satcomm.v)
+			}
 			if list := out[si.dbc_msg] {
 				first := m.sig_of[list[0]] or { SigInfo{} }
 				if first.bus != si.bus {
@@ -461,8 +467,12 @@ fn tx_target_produce(m Model) []string {
 	mut out := []string{}
 	for msg, list in tx_target_sigs(m) {
 		bus := tx_target_bus(m, list)
-		// on [telemetry].bus, [nm]'s post-tick state; on a route bus, its own instance's
-		nm := if bus != m.telem.bus {
+		// on [telemetry].bus, [nm]'s post-tick state; on a route bus, its own instance's; a bus
+		// the satellite drives sleeps with the node
+		crosses := m.view == '' && bus in m.part.bus_part
+		nm := if m.view != '' {
+			if sat_gate_on(m) { 'tx_on && ' } else { '' } // the gate word, sampled this pass
+		} else if bus != m.telem.bus && !crosses {
 			nm_route_gate(m, bus)
 		} else if m.nm.on {
 			'nm_up && '
@@ -470,7 +480,7 @@ fn tx_target_produce(m Model) []string {
 			''
 		}
 		gate := (nm + diag_tx_gate(m)).trim_string_right(' && ')
-		out << tx_frame_call(msg, owner, gate, gw_var(bus, m.telem.bus), 't1', '\t\t')
+		out << tx_frame_call(msg, owner, gate, if crosses { sat_tx_var(bus) } else { gw_var(bus, m.telem.bus) }, 't1', '\t\t')
 	}
 	return out
 }

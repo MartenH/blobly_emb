@@ -63,7 +63,7 @@ fn handler_sat_sat_load_on_10ms(_ voidptr) {
 	p.inp = ports.SatLoadIn{}
 	p.outp = ports.SatLoadOut{}
 	mut outp := &p.outp
-	loom.app_call(app_sat_main_sat_load_on_10ms)
+	loom.app_call_trusted(app_sat_main_sat_load_on_10ms)
 	C.xcore_pub(0, u32(outp.sat_count.n), u32(outp.sat_count.acc))
 }
 
@@ -79,7 +79,7 @@ fn handler_sat_sat_churn_on_2ms(_ voidptr) {
 	p.inp = ports.SatChurnIn{}
 	p.outp = ports.SatChurnOut{}
 	mut outp := &p.outp
-	loom.app_call(app_sat_main_sat_churn_on_2ms)
+	loom.app_call_trusted(app_sat_main_sat_churn_on_2ms)
 	C.xcore_pub(1, u32(outp.sat_stress.k), u32(outp.sat_stress.chk))
 }
 
@@ -104,7 +104,7 @@ fn handler_sat_sat_check_on_1ms(ctx voidptr) {
 	}
 	p.outp = ports.SatCheckOut{}
 	mut outp := &p.outp
-	loom.app_call(app_sat_main_sat_check_on_1ms)
+	loom.app_call_trusted(app_sat_main_sat_check_on_1ms)
 	C.xcore_pub(2, u32(outp.xcore_bad.bad), u32(outp.xcore_bad.seen))
 }
 
