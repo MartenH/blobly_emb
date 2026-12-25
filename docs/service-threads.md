@@ -2,8 +2,9 @@
 
 > **Status: built**, service threads and their buffer pools, on the host and ThreadX.
 > [`examples/service`](../examples/service/) runs a service on a queue;
-> [`examples/blocks`](../examples/blocks/) passes blocks from one service to another. The ThreadX
-> images link and allocate nothing, but none has run on a board yet.
+> [`examples/blocks`](../examples/blocks/) passes blocks from one service to another. In the
+> reference system, [`domain`](../examples/system_full/nodes/domain/)'s ModelDetail checks the blocks
+> its other core fills. The ThreadX images link and allocate nothing, but none has run on a board yet.
 
 ## What it is for
 
@@ -169,7 +170,8 @@ words become separate regions, which means splitting `bulk.h`'s index arrays by 
 - **Between two cores no wake is generated yet.** The waiting service looks at its pool at least every
   100 ms, so it sees a block from the other core within 100 ms, or within `wait_ms` if that is less. A
   board whose doorbell interrupt calls `service_wake(<cell>)` from its `target_ext.c` cuts that to the
-  interrupt's own delay. The wake carries no data, so either is correct.
+  interrupt's own delay, as `domain`'s does. The wake carries no data, so either is correct, but the
+  pool must hold what comes in the meantime.
 
 ## Its signals and its load
 
@@ -187,8 +189,8 @@ words become separate regions, which means splitting `bulk.h`'s index arrays by 
 - With `[trace]` at level `all`, a ThreadX service has its lane like any thread. The host's trace
   runners refuse a node with one.
 
-**Where one cannot be used yet:** a partition whose FBs own `[[fault]]`s or serve routines may have
-only one thread on ThreadX, so there is no room for a service beside them.
+**Beside FBs that own faults or serve routines:** such a partition may have only one thread of FBs on
+ThreadX. A service's thread does not count as one, so a service fits beside them.
 
 ## Where a pool can sit
 
@@ -213,7 +215,10 @@ for bulk already.
 
 ## What is left
 
-Three things need the bench before they count as proven: the cross-core wake, the FBs' timing beside a busy service, and stack use.
+Three things need the bench before they count as proven: the cross-core wake, the FBs' timing beside a
+service, and stack use. `domain`'s bench script checks all three, and that a pool in the shared window
+works again after a reset (`BLOB_H755_SERIAL=<serial> ./bench_test.sh --flash` in
+`examples/system_full/nodes/domain`). No board image has a pool between two services of one core yet.
 
 Not part of this: sockets for applications, and pools that reach another ECU. Both would become
 further kinds of end on the same service.

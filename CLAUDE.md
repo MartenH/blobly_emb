@@ -501,7 +501,8 @@ The two H755 scripts need no CAN adapter, but they need DIFFERENT SWD tooling, s
 
 - **domain** reads the trace ring straight out of RAM with `st-flash read` — the exec-hook recorder
   captures from reset, so there is no arm command to send and no bus involved. Same technique the
-  bench serial map uses for `g_cpu_mhz`.
+  bench serial map uses for `g_cpu_mhz`. Its service on the CM4's blocks is checked by
+  `model_detail_bench.py`, which the script runs and which needs `gdb-multiarch` for the ELF's fields.
 - **h755_io_analog** uses **OpenOCD** (`bench_test.sh:95`) to halt the target and read TIM1 / ADC1 /
   DMA1 registers and the IOC cells. A missing OpenOCD fails that half of `make hwtest` with nothing
   to do with the board.
