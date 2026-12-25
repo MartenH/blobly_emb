@@ -17,8 +17,3 @@ __attribute__((weak)) int diag_sa_seed(uint8_t *out, int n) {
 void diag_sys_reset(void) {
 	_exit(CHIP_RESET);
 }
-
-/* 0x10 02: there is no boot manager here to hand over to */
-int boot_handoff_ok(void) {
-	return 0;
-}

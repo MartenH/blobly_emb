@@ -182,7 +182,7 @@ fn test_a_satellites_threads_have_cells_of_their_own() {
 
 // a satellite's Makefile finds its own gen/ioc_cells.h before its owner's
 fn test_a_satellite_reads_its_own_pool_size() {
-	for d in ['s32k358_cm7_2_app', 'system_full/nodes/domain_m4'] {
+	for d in ['s32k358_cm7_2_app', 'linux_two_core_sat', 'system_full/nodes/domain_m4'] {
 		mk := os.read_file(os.join_path(@DIR, '../../examples', d, 'Makefile')) or { panic(err) }
 		own := mk.index('-Igen ') or { -1 }
 		owner := mk.index('/gen \$(BOARD_INCS)') or { -1 }

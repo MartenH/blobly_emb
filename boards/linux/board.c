@@ -43,8 +43,6 @@ static void memory(void) {
 #else
 	const uint32_t read_only = XCORE_XW_ADDR;
 	map(NVM_A_ADDR, 2u * NVM_SIZE, rw, MAP_SHARED, CHIP_FD_FLASH, 0, "the data flash");
-	/* the application slot's header: no boot manager, so no version there (boot_handoff.c) */
-	map(APP_BASE, PAGE, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0, "the application slot");
 #endif
 	if (mprotect((void *)(uintptr_t)read_only, PAGE, PROT_READ) != 0) stop("mprotect");
 	void *lines = mmap(NULL, TX_LINUX_LINES_SIZE, rw, MAP_SHARED, CHIP_FD_RAM, (off_t)XCORE_SIZE);
@@ -70,10 +68,6 @@ int main(int argc, char **argv) {
 	blob_entry();
 	return 0;
 }
-
-void board_clock_init(void) {}
-void board_clock_require(void) {}
-void board_can_clock_pins_init(void) {}
 
 static uint64_t now_ns(void) {
 	struct timespec t;

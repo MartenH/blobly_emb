@@ -1,6 +1,6 @@
 /* flash_linux.c — the PC's data flash: a file, so the journal outlives the chip's reset and the
  * program (board.c maps it, chip.c opens it). Erased is 0xFF, by the sector, and a word of 32 bytes
- * is programmed once, as on the boards. The application is not in flash here. */
+ * is programmed once, as on the boards. */
 #include <stdint.h>
 #include <string.h>
 #include "bootmap.h"

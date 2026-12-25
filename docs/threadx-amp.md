@@ -89,4 +89,4 @@ Both print `lamp first ON at kph=130` — the application behaves identically
 whether scheduled by the host sim or by per-core ThreadX kernels. ThreadX stays
 external (not vendored); `THREADX=` names another checkout.
 
-A whole two-core node, the images a board runs, runs on the PC too: `boards/linux`.
+A whole two-core node, the images a board runs, runs on the PC too: `examples/linux_two_core` on `boards/linux`.

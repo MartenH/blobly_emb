@@ -5,11 +5,11 @@ a node is a process on a CPU of its own, with its own ThreadX kernel, its preemp
 interrupts. The cores run at the same time and share only the memory that the chip's cores share.
 
 ```sh
-make -C boards/linux test    # a two-core node (examples/s32k358_threadx and its satellite), checked from its bus
-make -C boards/linux run     # the same node on vcan0 (scripts/setup_vcan.sh), or on BLOB_CAN0
-make demo-threadx            # the Loom demo, a kernel per core
-make threadx-cores           # two cores with several threads each, checked for lost ticks and torn records
-make threadx-bench           # what a switch and a period cost
+make -C examples/linux_two_core test   # a node with two cores, checked from its bus
+make -C examples/linux_two_core run    # the same node on vcan0 (make vcan), or on BLOB_CAN0
+make demo-threadx                      # the Loom demo, a kernel per core
+make threadx-cores                     # two cores with several threads each, checked for lost ticks and torn records
+make threadx-bench                     # what a switch and a period cost
 ```
 
 ThreadX comes from `make deps`. `boards/linux` also needs a 32-bit C library (Debian and Ubuntu:
@@ -59,13 +59,16 @@ with the timers it sets off. ThreadX's clock agrees with the machine's again, an
 
 ## The board
 
-`boards/linux` compiles the C that the S32K358's image is compiled from, byte for byte, as a 32-bit program, so
-its data has the sizes it has on a Cortex-M and the shared window the chip's address.
-`chip` (`chip.c`) is the chip: it makes the shared RAM and the data flash, starts the cores, and starts them
-again when a tester asks for a reset. The flash is a file, `boards/linux/build/flash.bin` under `make run`,
-so the journal is still there next time.
+A node on this board is generated and built as a node on any other two-core board is: an image for each core, from
+one `ecu.toml` with `[target] kind = "threadx"`. `examples/linux_two_core` is one. The images are 32-bit programs, so
+their data has the sizes it has on a Cortex-M, and `boards/linux/xcore.h` and `bootmap.h` say at which addresses
+the shared memory and the data flash are.
 
-| The board's own | A stand-in |
+`chip` (`chip.c`) is what a chip would be: it makes the shared RAM and the data flash, starts the cores, and starts them
+again when a tester asks for a reset. The flash is a file, `build/flash.bin` under `make run`, so the journal is still
+there next time.
+
+| As on any board | This board's |
 |---|---|
 | every generated file, both cores' FB threads, the communication thread | the CAN driver: SocketCAN, or a socket a test holds (`driver/can/can_linux.c`) |
 | the signal cells, queues and pools within a core and between them | the receive interrupt (`comm_glue_linux.c`) |
@@ -79,11 +82,8 @@ rest of the window holds cells of both directions on the same pages, so it is wr
 
 `BLOB_CAN0` names the bus: a CAN interface (`vcan0` when it is unset), or `unix:<path>` for a datagram
 socket on which each datagram is SocketCAN's `struct can_frame` or `canfd_frame`. The second is what
-`linux_test.py` uses, so the test needs no CAN driver in the kernel. `BLOB_CAN1` and `BLOB_CAN2` are the others.
-
-Another ThreadX node with only CAN buses and the S32K358's memory map runs with `make -C boards/linux NODE=<owner>
-SAT=<satellite>`. A node of another board needs `MAP_DIR` in `boards/linux/board.mk` to name that board, and `board.c` to map its
-regions; none has been tried.
+`examples/linux_two_core/test/bus_test.py` uses, so the test needs no CAN driver in the kernel. `BLOB_CAN1` and
+`BLOB_CAN2` are the others.
 
 ## Limits
 
@@ -98,7 +98,7 @@ regions; none has been tried.
   ThreadX reports it (the shell's `ps`) means nothing here.
 - **x86-64 and i386 only.** Another CPU needs its own `_tx_linux_switch` and first stack frame. Shadow stacks
   (CET) must be off, as they are by default.
-- **No boot manager**: `0x10 02` is refused. No Ethernet, display or IO points yet.
+- **No boot manager**, so `[boot]` does not build. No Ethernet, display or IO points yet.
 
 ## Checks
 
@@ -107,5 +107,5 @@ regions; none has been tried.
 32-bit `ULONG` and crashes in 64 bits on ThreadX's port too. A test that fails gets one more try, as in ThreadX's
 own runner, since several expect an exact tick.
 
-CI runs `threadx-cores` (with `tx_late.c`: a core Linux stops for 200 ms), `demo-threadx` and the board's test. The regression suite takes about four minutes and is
+CI runs `threadx-cores` (with `tx_late.c`: a core Linux stops for 200 ms), `demo-threadx` and the example's test. The regression suite takes about four minutes and is
 run by hand when the port changes.

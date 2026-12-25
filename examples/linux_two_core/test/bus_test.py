@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""linux_test.py <chip> <image>... - examples/s32k358_threadx on the PC's board, checked from its bus
-(boards/linux/Makefile, `make test`). What examples/s32k358_threadx/test/diag.lua asks of the board, asked
-here with neither a CAN driver nor blobly_net: the node's bus is a datagram socket this program holds
-(driver/can/can_linux.c). About half a minute."""
+"""bus_test.py <chip> <image>... - the node checked from its bus (`make test`): the application on both
+cores, the diagnostic server, the shell, a reset and the persisted count. The bus is a datagram socket this
+program holds (driver/can/can_linux.c), so it needs no CAN driver. About twenty seconds."""
 import os
 import signal
 import socket
@@ -12,7 +11,7 @@ import sys
 import tempfile
 import time
 
-CPU_LOAD, SAT_LOAD, XCORE = 0x7E0, 0x201, 0x202
+SPEED, WARNING, VERDICT, WORK, STARTS, CPU_LOAD = 0x200, 0x100, 0x101, 0x102, 0x103, 0x7E0
 FRAME = struct.Struct("=IB3x8s")  # struct can_frame
 
 failed = 0
@@ -86,60 +85,73 @@ class Bus:
         return (self.message(0x7F2, 0x7F1) or b"").decode(errors="replace")
 
 
-def two_words(f):
+def words(f):
     return struct.unpack("<II", f[2])
 
 
+def warns(bus, kph):
+    """the warning that comes back for a speed"""
+    for _ in range(3):
+        bus.send(SPEED, struct.pack("<II", kph, 0))
+        bus.frame(WARNING, 1)
+    f = bus.frame(WARNING, 1)
+    return f and words(f)[0]
+
+
+def starts(bus):
+    """the persisted count, once the node has counted this start"""
+    end = time.monotonic() + 5
+    while time.monotonic() < end:
+        f = bus.frame(STARTS, 1)
+        if f and words(f)[0]:
+            return words(f)[0]
+    return None
+
+
 def cores(bus, seconds, when):
-    """core 1's work and both directions of the shared window, as the frames that core 0 sends say"""
+    """core 1's two threads, and what it says of the values that cross between the cores"""
     first, last = {}, {}
     end = time.monotonic() + seconds
     while (left := end - time.monotonic()) > 0:
         f = bus.recv(left)
-        if f and f[1] in (SAT_LOAD, XCORE):
+        if f and f[1] in (VERDICT, WORK):
             first.setdefault(f[1], f)
             last[f[1]] = f
-    if not check(len(first) == 2, f"SatLoadFrame and XcoreFrame are on the bus {when}"):
+    if not check(len(first) == 2, f"core 1's frames are on the bus {when}"):
         return
     for ident, per_second, what in (
-        (SAT_LOAD, 100, "core 1 counts its 10 ms handler"),
-        (XCORE, 1000, "core 1 judges core 0's 1 ms signal"),
+        (WORK, 10, "core 1's long computation runs"),
+        (VERDICT, 1000, "above it, core 1's 1 ms handler takes a new value from core 0"),
     ):
-        a, b = two_words(first[ident]), two_words(last[ident])
-        word = 0 if ident == SAT_LOAD else 1
-        rate = (b[word] - a[word]) / (last[ident][0] - first[ident][0])
-        check(0.9 * per_second <= rate <= 1.1 * per_second, f"{what} {when}: {rate:.0f} a second")
-    check(two_words(last[XCORE])[0] == 0, f"nothing torn or older than the one before, in either direction {when}")
+        rate = (words(last[ident])[0] - words(first[ident])[0]) / (last[ident][0] - first[ident][0])
+        check(0.85 * per_second <= rate <= 1.15 * per_second, f"{what} {when}: {rate:.0f} a second")
+    check(words(last[VERDICT])[1] == 0, f"nothing torn or older than the one before, in either direction {when}")
 
 
 def run(bus, chip):
-    check(bus.frame(CPU_LOAD, 5) is not None, "a CpuLoad frame within 5 s of the start")
+    f = bus.frame(CPU_LOAD, 5)
+    check(f is not None, "a CpuLoad frame within 5 s of the start")
     check(chip.poll() is None, "both cores run")
-
-    last, gaps = bus.frame(CPU_LOAD, 3), []
-    for _ in range(3):
-        f = bus.frame(CPU_LOAD, 3)
-        if not f or not last:
-            break
-        gaps.append(f[0] - last[0])
-        last = f
-    check(len(gaps) == 3 and all(0.95 <= g <= 1.05 for g in gaps), "CpuLoad once a second: " + ", ".join(f"{g:.3f}" for g in gaps))
-    if last:
-        print(f"  core loads: {last[2][0]} % and {last[2][1]} %")
-
     cores(bus, 5, "while running")
+
+    check(warns(bus, 130) == 1, "130 km/h: the warning is on")
+    check(warns(bus, 100) == 0, "100 km/h: it is off")
 
     check((bus.uds(0x3E, 0x00) or b"")[:1] == b"\x7e", "tester present")
     check((bus.uds(0x10, 0x03) or b"")[:2] == b"\x50\x03", "the extended session")
-    check(bus.uds(0x22, 0xF1, 0x90) == b"\x62\xf1\x90BLOBLY-S32K358-FRDM", "DID F190, a multi-frame answer")
+    check(bus.uds(0x22, 0xF1, 0x90) == b"\x62\xf1\x90BLOBLY-LINUX-TWO-CORE", "DID F190, a multi-frame answer")
     check(bus.uds(0x22, 0x00, 0x01) == b"\x7f\x22\x31", "an unknown DID is refused, 0x31")
     for line, want in (("help", "ps"), ("ps", "comm"), ("uptime", "up ")):
-        check(want in bus.shell(line), f"the shell answers {line}")
+        said = bus.shell(line)
+        check(want in said, f"the shell answers {line}")
+        if line == "ps":
+            print("    " + said.strip().replace("\n", "\n    "))
 
+    check(starts(bus) == 1, "the persisted count says this is the first start")
     check(bus.uds(0x11, 0x01) == b"\x51\x01", "a reset is answered")
     bus.drain()
     check(bus.frame(CPU_LOAD, 5) is not None, "CpuLoad again after the reset")
-    check((bus.uds(0x3E, 0x00) or b"")[:1] == b"\x7e", "tester present after the reset")
+    check(starts(bus) == 2, "the count outlived the reset: the second start")
     cores(bus, 3, "after the reset")
     check(chip.poll() is None, "both cores run")
 

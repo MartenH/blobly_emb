@@ -372,13 +372,13 @@ jobs:
         run: make -j"$(nproc)" -C examples/system_full/nodes/zone_a sim
 
       # ThreadX with a core per process, on the port in osal/txport_linux (docs/threadx-linux-port.md):
-      # two cores with several threads each, the Loom demo, then the S32K358 example's two images.
-      - name: A two-core node runs on Linux (make -C boards/linux test)
+      # two cores with several threads each, the Loom demo, then the two-core example from its bus.
+      - name: A two-core node runs on Linux (make -C examples/linux_two_core test)
         timeout-minutes: 10
         run: |
           make -s threadx-cores
           make -s demo-threadx
-          make -s -C boards/linux test
+          make -s -C examples/linux_two_core test
 
       # A shape no committed image has: a multi-thread GATEWAY (sysnode + a second app thread),
       # the one that once could link neither glue file (#359). And domain with its CM4 image, with
