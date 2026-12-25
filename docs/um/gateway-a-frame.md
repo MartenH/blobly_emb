@@ -125,8 +125,9 @@ message. Route the signal, or keep both buses on one core.
 - A frame route never decodes, so it cannot check E2E on the way through — that is what
   `gw_srcverify` (a signal route) is for.
 - Routes are CAN machinery. A route touching an eth bus is rejected at generation.
-- Routes run in the **host/sim comm bridges** today. On a `kind = "threadx"` target the
-  comm thread has no route forwarder yet and generation rejects any route — the "target
-  multi-bus comm owner" roadmap item is exactly that gap.
+- On a `kind = "threadx"` target the comm thread forwards by copying the payload, so a route
+  runs there only when its source and destination frames have the **same layout**
+  and cycle time and neither is E2E or SecOC protected. Any other route runs in the host/sim comm
+  bridges, and generation refuses it on a target.
 
 Design rationale: [../communication.md](../communication.md) §2 (router & gateway).

@@ -7,8 +7,8 @@ code, and the application FBs never change. This is the seam, how to pick a back
 and what each one has to provide.
 
 Four boards exist today: three STM32H7 boards (`h723`, `h735dk`, `h755zi`) with all
-three layers, and the NXP FRDM-A-S32K358 (`s32k358frdm`), which has the board layer
-only — a bare-metal bring-up, no CAN backend and no OSAL backend yet
+three layers, and the NXP FRDM-A-S32K358 (`s32k358frdm`), which has them too: FlexCAN
+(`driver/can/can_flexcan.c`), ThreadX on both cores, the NvM journal and the boot manager
 ([s32k358.md](s32k358.md)).
 
 ## The CAN driver port
