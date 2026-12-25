@@ -353,6 +353,9 @@ fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, groups []RxGroup,
 	mut d := XDown{}
 	for sname in sig_names {
 		si := sig_of[sname] or { continue }
+		if si.queue > 0 {
+			continue // events have their own place (gen_xqueue.v)
+		}
 		sat := fbs.filter(sname in it.reads && (p.external[it.part] or { false }))
 		if sat.len == 0 {
 			continue
@@ -465,9 +468,9 @@ fn xdown_fb_input(m Model, name string) bool {
 	return name in m.xdown_off && !(m.xdown_persist[name] or { false })
 }
 
-// xdown_on: any owner -> satellite channel in the model.
+// xdown_on: anything in the owner-written window.
 fn xdown_on(m Model) bool {
-	return m.xdown_names.len > 0 || m.fault_xdn_off.len > 0
+	return m.xdown_names.len > 0 || m.fault_xdn_off.len > 0 || m.xqueues.len > 0
 }
 
 // xdown_gen_h: the down channels' part of gen/xcore_gen.h — offsets in the owner window, lane
@@ -550,6 +553,7 @@ fn xdown_boot_lines(m Model) []string {
 			g << "\tC.xcore_ow_init(u32(${off}), u32(${fault_ctl_lanes(m, fb)})) // ${fb}'s fault control"
 		}
 	}
+	g << xqueue_init_lines(m, '')
 	g << '\tC.xcore_owner_commit()'
 	return g
 }

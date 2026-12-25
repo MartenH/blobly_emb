@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include "xcore.h"
 #include "xioc.h"
+#include "xevq.h"
 #include "xcore_gen.h"
 
 #ifndef XCORE_XW_CELLS
@@ -60,6 +61,14 @@ static int gated_read(uintptr_t base, uint32_t cells, uint32_t off, uint32_t wor
 /* 1 = the lanes hold a value the owner published in its current boot; 0 = default, lanes zero */
 int xcore_down_read(uint32_t off, uint32_t words, uint32_t *st) {
 	return gated_read((uintptr_t)XCORE_OW_CH_ADDR, XCORE_OW_CELLS, off, words, st);
+}
+
+/* the owner's window stands, made by this build: not retracted, not another layout's */
+static int ow_gate_open(void) {
+	uint32_t ack = XIOC_LD((volatile uint32_t *)(uintptr_t)XCORE_OW_ACK_ADDR);
+	uint32_t nonce = XIOC_LD((volatile uint32_t *)(uintptr_t)XCORE_OW_NONCE_ADDR);
+	XIOC_DMB();
+	return ack != 0u && ack == xcore_ow_ack(nonce ^ XCORE_LAYOUT_ID);
 }
 
 static uint32_t g_sat_boot; /* the owner nonce this satellite was released under */
@@ -164,6 +173,31 @@ void xcore_xw_init(uint32_t off, uint32_t words) {
 
 void xcore_pub_n(uint32_t off, const uint32_t *src) {
 	xioc_win_write((uintptr_t)XCORE_XW_ADDR, XCORE_XW_CELLS, off, src);
+}
+
+/* --- event queues (xevq.h; gen/xcore_gen.h XCORE_UQ_* satellite -> owner, XCORE_OQ_* down):
+ * offsets of the ring in its sender's window and of the end in its reader's --- */
+/* an empty queue to the owner, after xcore_layout_retract and before xcore_layout_publish */
+void xcore_uq_init(uint32_t ring) {
+	xevq_init(XEVQ_AT(XCORE_XW_ADDR, ring), g_boot_seed);
+}
+
+int xcore_uq_push(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, const void *item) {
+	return xevq_push(XEVQ_AT(XCORE_XW_ADDR, ring), XEVQ_AT(XCORE_OW_CH_ADDR, end), cap, size, item);
+}
+
+/* n events that never reached the queue */
+void xcore_uq_drop(uint32_t ring, uint32_t n) {
+	evq_drop(XEVQ_AT(XCORE_XW_ADDR, ring), n);
+}
+
+/* a queue from the owner: nothing is waiting while the owner's window is not open for this build */
+int xcore_oq_pending(uint32_t ring, uint32_t end) {
+	return ow_gate_open() && xevq_pending(XEVQ_AT(XCORE_OW_CH_ADDR, ring), XEVQ_AT(XCORE_XW_ADDR, end));
+}
+
+int xcore_oq_pop(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, void *item, uint32_t *lost) {
+	return ow_gate_open() && xevq_pop(XEVQ_AT(XCORE_OW_CH_ADDR, ring), XEVQ_AT(XCORE_XW_ADDR, end), cap, size, item, lost);
 }
 
 /* xcore_layout_retract — the satellite's FIRST act at boot, before any channel init: on a

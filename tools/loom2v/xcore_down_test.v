@@ -212,8 +212,10 @@ fn refused(names []string, s map[string]SigInfo, fbs []FbRW, eth string) string 
 }
 
 fn test_a_hand_written_satellite_reader_is_refused() {
-	msg := refused(['PtState'], down_sigs(), [rw('Pt', 'ctl', 'fast', [], ['PtState']),
-		rw('H', 'hand', 'hw', ['PtState'], [])], '')
+	msg := refused(['PtState'], down_sigs(), [
+		rw('Pt', 'ctl', 'fast', [], ['PtState']),
+		rw('H', 'hand', 'hw', ['PtState'], []),
+	], '')
 	assert msg.contains('hand-written satellite')
 	assert msg.contains('"H"')
 }
@@ -319,7 +321,8 @@ fn test_bit_cast_helpers_are_emitted_only_when_used() {
 }
 
 fn down_model() Model {
-	fbs := [rw('Pt', 'ctl', 'fast', [], ['PtState']), rw('Dyn', 'sat', 'model', ['PtState', 'Cmd'], [])]
+	fbs := [rw('Pt', 'ctl', 'fast', [], ['PtState']),
+		rw('Dyn', 'sat', 'model', ['PtState', 'Cmd'], [])]
 	d := xdown_derive(all_sigs, down_sigs(), [], [], two_core_parts(), fbs, '') or { panic(err) }
 	return Model{
 		sig_of:      down_sigs()
@@ -389,7 +392,7 @@ fn test_owner_writers_pack_and_publish_every_field() {
 	assert g.contains('fn xdown_pub_pt_state(v sig.PtState) {')
 	assert g.contains('\tl[1] = v.inv')
 	assert g.contains('\tC.xcore_opub_n(u32(32), &l[0])')
-	assert g.contains('fn xdown_pub_cmd(v sig.Cmd) {'), 'a received signal is packed as an FB\'s is'
+	assert g.contains('fn xdown_pub_cmd(v sig.Cmd) {'), "a received signal is packed as an FB's is"
 	assert g.contains('\tl[0] = v.cmd')
 }
 
@@ -527,4 +530,46 @@ fn test_a_signal_of_64_bytes_always_fits_whatever_its_fields() {
 	}
 	mixed << many('u8', 9)
 	assert sig_lanes(SigInfo{ fields: mixed }) == xlane_max // 40 + 10 + 14 bytes
+}
+
+// xq_model: one queue each way, as build_model leaves them
+fn xq_model(depth int) Model {
+	mut m := down_model()
+	m.sig_of['Up'] = SigInfo{
+		name:   'Up'
+		from:   'sat'
+		to:     'ctl'
+		queue:  3
+		fields: [SigField{ name: 'v', typ: 'u32' }]
+	}
+	m.sig_of['Down'] = SigInfo{
+		name:   'Down'
+		from:   'ctl'
+		to:     'sat'
+		queue:  depth
+		fields: [SigField{ name: 'v', typ: 'u32' }]
+	}
+	m.sig_names << ['Up', 'Down']
+	xqueue_derive(mut m)
+	return m
+}
+
+fn test_the_pieces_lie_behind_the_channels_and_apart() {
+	base := down_model()
+	m := xq_model(8)
+	up := xqueue_of(m, 'Up') or { panic('no Up') }
+	down := xqueue_of(m, 'Down') or { panic('no Down') }
+	// owner window: the channels, Down's ring (4 + 8 * 2 words -> 128 bytes), Up's end
+	assert down.ring == base.xdown_total && down.ring % 32 == 0
+	assert up.end == down.ring + 128 && m.xdown_total == up.end + 16
+	// satellite window: the channels, Up's ring (4 + 3 * 2 words -> 64 bytes), Down's end
+	assert up.ring == base.xcore_xw_total && down.end == up.ring + 64
+	assert m.xcore_xw_total == down.end + 16
+}
+
+fn test_the_layout_id_covers_the_queues() {
+	id := xcore_layout_id(xq_model(8))
+	assert id != xcore_layout_id(down_model())
+	assert id != xcore_layout_id(xq_model(9))
+	assert id == xcore_layout_id(xq_model(8))
 }

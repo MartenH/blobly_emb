@@ -1,8 +1,8 @@
-# Frame-route firewall on two vcans: CAN1 = vcan0 (compute — inject DiagFrame +
-# PrivateFrame), CAN2 = vcan1 (edge — only DiagFrame should appear). The app IS
+# The gateway on two vcans: CAN1 = vcan0 (compute — inject VehSpeedFrame, DiagFrame and
+# PrivateFrame), CAN2 = vcan1 (edge — only VehSpeed_E and DiagFrame appear). The app IS
 # the gateway ECU.
 project:
-  name: blobly system_fw frame-route firewall (vcan0 + vcan1)
+  name: blobly system_fw gateway (vcan0 + vcan1)
   version: 1
 channels:
   - name: CAN1

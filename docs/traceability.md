@@ -225,13 +225,14 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MODE-001 | QM | test | verified | ecu_test.v (pass) |
 | REQ-MODE-002 | QM | test | verified | ecu_test.v (pass) |
 | REQ-MODE-003 | QM | test | verified | ecu_test.v (pass) |
-| REQ-EVQ-001 | QM | test | verified | e2e_test.v (pass), evq_test.v (pass) |
-| REQ-EVQ-002 | QM | test | verified | e2e_test.v (pass), evq_test.v (pass) |
-| REQ-EVQ-003 | QM | test | verified | evq_test.v (pass) |
+| REQ-EVQ-001 | QM | test | verified | e2e_test.v (pass), evq_test.v (pass), xcore_queue_test.v (pass) |
+| REQ-EVQ-002 | QM | test | verified | e2e_test.v (pass), evq_test.v (pass), xcore_queue_test.v (pass) |
+| REQ-EVQ-003 | QM | test | verified | evq_test.v (pass), xcore_queue_test.v (pass) |
 | REQ-EVQ-004 | QM | test | verified | e2e_test.v (pass), loom_test.v (pass), loom_test.v (pass), loom_test.v (pass), queue_gen_test.v (pass) |
 | REQ-EVQ-005 | QM | test | verified | loom_test.v (pass) |
 | REQ-EVQ-006 | QM | test | verified | e2e_test.v (pass), queue_gen_test.v (pass), queue_test.v (pass) |
 | REQ-EVQ-007 | QM | test | verified | queue_gen_test.v (pass), queue_test.v (pass) |
+| REQ-EVQ-008 | QM | test | verified | queue_test.v (pass), xcore_down_gen_test.v (pass), xcore_queue_test.v (pass) |
 | REQ-INV-001 | QM | analysis | verified | noalloc-driver-lint (pass) |
 | REQ-INV-002 | B | analysis | verified | h755-duo-signal (approved), h755-multi-image (approved), h755-xioc (approved), s32k358-xioc (approved) |
 | REQ-INV-003 | B | analysis | uncovered | — |
@@ -417,7 +418,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-TOPO-007 | QM | test | covered | model_test.v (pass), route_extid.lua (pending), route_firewall.lua (pending) |
 | REQ-TOPO-008 | QM | test | covered | route_dissolution.lua (pending), route_e2e.lua (pending), route_signal.lua (pending), route_srcverify.lua (pending) |
 | REQ-TOPO-009 | QM | test | covered | route_firewall.lua (pending) |
-| REQ-TOPO-010 | QM | analysis | covered | gen_cells_test.v (pass), route_firewall.lua (pending), routes_test.v (pass) |
+| REQ-TOPO-010 | QM | analysis | covered | gen_cells_test.v (pass), route_firewall.lua (pending), route_xcore.lua (pending), routes_test.v (pass) |
 | REQ-TOPO-011 | QM | test | verified | model_test.v (pass) |
 | REQ-TOPO-012 | QM | test | verified | model_test.v (pass) |
 | REQ-TOPO-013 | QM | test | verified | addressing_test.v (pass), diag_format_test.v (pass) |
@@ -649,6 +650,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-EVQ-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-EVQ-006 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-EVQ-007 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-EVQ-008 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-INV-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | ✓ | |
 | REQ-INV-002 | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | ✓ | | |
 | REQ-INV-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |

@@ -1239,18 +1239,18 @@ fn test_a_diagnostic_ids_collisions_are_judged_in_its_format() {
 }
 
 // ... and it meets a frame a signal route forwards on its bus — onto it or off it — only when that
-// frame has its format: gw_extid's raw route of ExtDiag can0 -> can1, the frame 11-bit (0x500)
+// frame has its format: the gateway's raw route of ExtDiag can0 -> can1, the frame 11-bit (0x500)
 // or 29-bit (0x500 extended), the [isotp] on either end listening on 0x500 in either format
 fn test_a_diagnostic_id_meets_a_routed_frame_only_in_its_format() {
 	tmp := os.join_path(os.temp_dir(), 'diag_target_routed_${os.getpid()}')
 	defer {
 		os.rmdir_all(tmp) or {}
 	}
-	ex := example_dir('gw_extid')
+	ex := example_dir('gateway')
 	dbc := os.read_file(os.join_path(ex, 'bus.dbc')) or { panic(err) }
 	assert dbc.contains('BO_ 2432500992 ExtDiag:'), 'the example DBC changed shape — update this test'
 	for frame_ext in [false, true] {
-		src := os.join_path(tmp, 'gw_extid_${frame_ext}')
+		src := os.join_path(tmp, 'gateway_${frame_ext}')
 		os.mkdir_all(src) or { panic(err) }
 		os.cp(os.join_path(ex, 'ecu.toml'), os.join_path(src, 'ecu.toml')) or { panic(err) }
 		// a DBC extended id carries bit 31

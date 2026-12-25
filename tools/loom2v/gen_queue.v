@@ -8,7 +8,8 @@ import tools.ecumodel
 // A queue is the ring in boards/common/evq.h, the same on the host and on every board, whether its
 // two ends share a thread or not. Its storage is the platform's, as a latest-value cell's is: one
 // arena behind comm/evq, in which this file gives each queue its place. The generated code of both
-// partitions holds that offset and no memory. The sender's Out port holds the
+// partitions holds that offset and no memory. A queue between two cores is in their shared windows
+// instead (gen_xqueue.v); each core's image has an arena for its own. The sender's Out port holds the
 // events it sent this run and the glue queues them when the handler returns, as it publishes every
 // other output; the reader's handler is registered on_event and its glue takes one event per run.
 
@@ -35,13 +36,14 @@ fn queue_words(si SigInfo) int {
 	return (ring + 15) / 16 * 16
 }
 
-// queue_offsets: where each queue starts in the arena, and how many words they take together
-fn queue_offsets(m Model) (map[string]int, int) {
+// queue_offsets: where each queue starts in the arena of `image` ('' the owner's or only one), and how
+// many words they take together
+fn queue_offsets(m Model, image string) (map[string]int, int) {
 	mut off := map[string]int{}
 	mut next := 0
 	for name in m.sig_names {
 		si := m.sig_of[name] or { continue }
-		if si.queue > 0 {
+		if si.queue > 0 && !queue_crosses(si, m.part) && queue_image(si, m.part) == image {
 			off[name] = next
 			next += queue_words(si)
 		}
@@ -51,7 +53,7 @@ fn queue_offsets(m Model) (map[string]int, int) {
 
 // validate_queue_arena: the node's queues fit the storage its platform has for them
 fn validate_queue_arena(m Model) {
-	_, words := queue_offsets(m)
+	_, words := queue_offsets(m, '')
 	room := if m.target.threadx {
 		return
 	} else if m.target.on {
@@ -65,16 +67,16 @@ fn validate_queue_arena(m Model) {
 }
 
 // queue_build_flag: the arena's size for gen/loom_build.mk's LOOM_VDEFS
-fn queue_build_flag(m Model) string {
-	_, words := queue_offsets(m)
+fn queue_build_flag(m Model, image string) string {
+	_, words := queue_offsets(m, image)
 	return if words > 0 { ' -d evq_words=${words}' } else { '' }
 }
 
 // queue_consts: every queue's place in the arena, what its two partitions name it by. A bench reads
 // a queue's loss count and peak there (words 1 and 2 from it) — how deep a queue has to be is a
 // number a run gives.
-fn queue_consts(m Model) []string {
-	off, _ := queue_offsets(m)
+fn queue_consts(m Model, image string) []string {
+	off, _ := queue_offsets(m, image)
 	mut out := []string{}
 	for name, at in off {
 		si := m.sig_of[name] or { continue }
@@ -82,12 +84,20 @@ fn queue_consts(m Model) []string {
 		out << '// events of "${name}": ${si.queue} waiting at most, at this word of the platform\'s arena (comm/evq)'
 		out << 'const ${queue_off_name(name)} = u32(${at})'
 	}
+	for q in m.xqueues {
+		si := m.sig_of[q.name] or { continue }
+		if image == '' || image in [ep_part(m.part, si.from), ep_part(m.part, si.to)] {
+			out << q.consts(si.queue)
+		}
+	}
 	return out
 }
 
-// queue_state_fields: what an FB's thread keeps for the events its handlers take
+// queue_state_fields: what an FB's thread keeps for the events its handlers take. Between cores that
+// is in the queue's end, where it outlives a restart of the reader.
 fn queue_state_fields(m Model, fb string) []string {
-	return (m.fb_reads_by[fb] or { []string{} }).filter(queued(m, it)).map('\tevq_seen_${snake(it)} u32 // the losses it has reported')
+	return (m.fb_reads_by[fb] or { []string{} }).filter(queued(m, it)
+		&& xqueue_of(m, it) == none).map('\tevq_seen_${snake(it)} u32 // the losses it has reported')
 }
 
 // queue_out_types: the port types sent events are held in, one per queued signal an FB sends —
@@ -141,7 +151,10 @@ fn queue_port_read(m Model, fb string, name string) []string {
 }
 
 // queue_push_line: one event into its queue, from a pointer to it
-fn queue_push_line(si SigInfo, ptr string) string {
+fn queue_push_line(m Model, si SigInfo, ptr string) string {
+	if q := xqueue_of(m, si.name) {
+		return '${q.fns()}_push(${q.ring_name()}, ${q.end_name()}, u32(${si.queue}), u32(sizeof(sig.${si.name})), ${ptr})'
+	}
 	return 'evq.push(${queue_off_name(si.name)}, ${si.queue}, u32(sizeof(sig.${si.name})), ${ptr})'
 }
 
@@ -149,6 +162,13 @@ fn queue_push_line(si SigInfo, ptr string) string {
 fn queue_take_lines(m Model, name string) []string {
 	si := m.sig_of[name] or { return []string{} }
 	f := snake(name)
+	if q := xqueue_of(m, name) {
+		return [
+			'\tif ${q.fns()}_pop(${q.ring_name()}, ${q.end_name()}, u32(${si.queue}), u32(sizeof(sig.${name})), &inp.${f}, &inp.${f}_lost) == 0 {',
+			'\t\treturn // no event: nothing to run on',
+			'\t}',
+		]
+	}
 	return [
 		'\tif !evq.pop(${queue_off_name(name)}, ${si.queue}, u32(sizeof(sig.${name})), &inp.${f}, &st.evq_seen_${f}, &inp.${f}_lost) {',
 		'\t\treturn // no event: nothing to run on',
@@ -160,12 +180,17 @@ fn queue_take_lines(m Model, name string) []string {
 fn queue_send_lines(m Model, name string) []string {
 	si := m.sig_of[name] or { return []string{} }
 	f := snake(name)
+	drop := if q := xqueue_of(m, name) {
+		'${q.fns()}_drop(${q.ring_name()}, outp.${f}.refused)'
+	} else {
+		'evq.drop(${queue_off_name(name)}, outp.${f}.refused)'
+	}
 	mut out := [
 		'\tfor i in 0 .. outp.${f}.len {',
-		'\t\t${queue_push_line(si, '&outp.${f}.items[i]')}',
+		'\t\t${queue_push_line(m, si, '&outp.${f}.items[i]')}',
 		'\t}',
 		'\tif outp.${f}.refused > 0 {',
-		'\t\tevq.drop(${queue_off_name(name)}, outp.${f}.refused)',
+		'\t\t${drop}',
 		'\t}',
 	]
 	wake := service_wake_line(m, name)
@@ -180,11 +205,16 @@ fn queue_pending_name(signal string) string {
 }
 
 // queue_pending_fn: the scheduler's question for the handler `signal` runs
-fn queue_pending_fn(signal string) []string {
+fn queue_pending_fn(m Model, signal string) []string {
+	ask := if q := xqueue_of(m, signal) {
+		'${q.fns()}_pending(${q.ring_name()}, ${q.end_name()}) != 0'
+	} else {
+		'evq.pending(${queue_off_name(signal)})'
+	}
 	return [
 		'',
 		'fn ${queue_pending_name(signal)}(_ voidptr) bool {',
-		'\treturn evq.pending(${queue_off_name(signal)})',
+		'\treturn ${ask}',
 		'}',
 	]
 }
@@ -202,8 +232,9 @@ fn validate_queue_frames(m Model) {
 }
 
 // queue_import: the generated module's import of the ring, when a queue is configured
-fn queue_import(m Model) []string {
-	if m.sig_names.any(queued(m, it)) {
+fn queue_import(m Model, image string) []string {
+	_, words := queue_offsets(m, image)
+	if words > 0 {
 		return ['import comm.evq // the event queues, over boards/common/evq.h']
 	}
 	return []string{}

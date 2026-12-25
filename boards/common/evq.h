@@ -58,12 +58,32 @@ static inline void evq_drop(uint32_t *mem, uint32_t n)
 	XIOC_ST(&q[1], XIOC_LD(&q[1]) + n);
 }
 
-/* evq_push — PRODUCER: queue one item; 0 when the queue is full, the item then counted lost. */
-static inline int evq_push(uint32_t *mem, uint32_t cap, uint32_t size, const void *item)
+/* an item into and out of its slot, a whole word at a time: a slot may be in memory two cores
+ * share (xevq.h), where every access is one aligned word. The last word's spare bytes are 0. */
+static inline void evq_copy_in(volatile uint32_t *slot, const void *item, uint32_t size)
+{
+	for (uint32_t at = 0; at < size; at += 4u) {
+		uint32_t w = 0u;
+		memcpy(&w, (const uint8_t *)item + at, (size - at < 4u) ? size - at : 4u);
+		XIOC_ST(&slot[at / 4u], w);
+	}
+}
+
+static inline void evq_copy_out(void *item, const volatile uint32_t *slot, uint32_t size)
+{
+	for (uint32_t at = 0; at < size; at += 4u) {
+		uint32_t w = XIOC_LD(&slot[at / 4u]);
+		memcpy((uint8_t *)item + at, &w, (size - at < 4u) ? size - at : 4u);
+	}
+}
+
+/* evq_put — PRODUCER: queue one item, the consumer having taken up to `tail`; 0 when the queue is
+ * full, the item then counted lost. */
+static inline int evq_put(uint32_t *mem, uint32_t tail, uint32_t cap, uint32_t size, const void *item)
 {
 	volatile uint32_t *q = mem;
 	uint32_t head = XIOC_LD(&q[0]);
-	uint32_t fill = evq_fill(head, XIOC_LD(&q[3]), cap);
+	uint32_t fill = evq_fill(head, tail, cap);
 	if (fill >= cap) {
 		evq_drop(mem, 1u);
 		return 0;
@@ -71,7 +91,7 @@ static inline int evq_push(uint32_t *mem, uint32_t cap, uint32_t size, const voi
 	XIOC_DMB(); /* the consumer was done with this slot before the tail we just read */
 	volatile uint32_t *s = evq_slot(q, head, cap, size);
 	XIOC_ST(&s[0], XIOC_LD(&q[1]));
-	memcpy((void *)(uintptr_t)&s[1], item, size); /* this side's until head moves */
+	evq_copy_in(&s[1], item, size); /* this side's until head moves */
 	XIOC_DMB(); /* the whole slot is visible before the head that names it */
 	XIOC_ST(&q[0], evq_next(head, cap));
 	if (fill + 1u > XIOC_LD(&q[2])) {
@@ -80,11 +100,35 @@ static inline int evq_push(uint32_t *mem, uint32_t cap, uint32_t size, const voi
 	return 1;
 }
 
+/* evq_push — PRODUCER: evq_put, where the tail is in the queue itself. */
+static inline int evq_push(uint32_t *mem, uint32_t cap, uint32_t size, const void *item)
+{
+	volatile uint32_t *q = mem;
+	return evq_put(mem, XIOC_LD(&q[3]), cap, size, item);
+}
+
 /* evq_pending — CONSUMER: an item is waiting. */
 static inline int evq_pending(uint32_t *mem)
 {
 	volatile uint32_t *q = mem;
 	return XIOC_LD(&q[0]) != XIOC_LD(&q[3]);
+}
+
+/* evq_look — CONSUMER: copy out the oldest item, which stays queued until the tail moves; *stamp is
+ * the producer's loss count when it was queued. 0 when nothing is waiting. */
+static inline int evq_look(uint32_t *mem, uint32_t tail, uint32_t cap, uint32_t size, void *item,
+			   uint32_t *stamp)
+{
+	volatile uint32_t *q = mem;
+	if (XIOC_LD(&q[0]) == tail) {
+		return 0;
+	}
+	XIOC_DMB(); /* the slot was written before the head we just read */
+	volatile uint32_t *s = evq_slot(q, tail, cap, size);
+	*stamp = XIOC_LD(&s[0]);
+	evq_copy_out(item, &s[1], size);
+	XIOC_DMB(); /* the copy is complete before the producer may reuse the slot */
+	return 1;
 }
 
 /* evq_pop — CONSUMER: take the oldest item. *lost is how many were dropped between the item taken
@@ -95,14 +139,10 @@ static inline int evq_pop(uint32_t *mem, uint32_t cap, uint32_t size, void *item
 {
 	volatile uint32_t *q = mem;
 	uint32_t tail = XIOC_LD(&q[3]);
-	if (XIOC_LD(&q[0]) == tail) {
+	uint32_t stamp;
+	if (!evq_look(mem, tail, cap, size, item, &stamp)) {
 		return 0;
 	}
-	XIOC_DMB(); /* the slot was written before the head we just read */
-	volatile uint32_t *s = evq_slot(q, tail, cap, size);
-	uint32_t stamp = XIOC_LD(&s[0]);
-	memcpy(item, (const void *)(uintptr_t)&s[1], size);
-	XIOC_DMB(); /* the copy is complete before the producer may reuse the slot */
 	XIOC_ST(&q[3], evq_next(tail, cap));
 	*lost = stamp - *seen;
 	*seen = stamp;

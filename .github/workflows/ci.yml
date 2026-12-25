@@ -194,7 +194,7 @@ jobs:
         run: |
           # examples/*/nodes/*/ too: a system example's node apps are standalone Makefile
           # dirs with no top-level Makefile above them, so plain examples/*/ never built
-          # the host gateways (system_fw/nodes/gw, system_gw/nodes/sysnode) — codex #209 r2.
+          # the host gateways (system_fw/nodes/gw) — codex #209 r2.
           for d in examples/*/ examples/*/nodes/*/; do
             [ -f "$d/Makefile" ] || continue
             if grep -rq arm-none-eabi "$d" --include='Makefile*'; then

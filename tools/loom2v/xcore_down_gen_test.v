@@ -3,7 +3,7 @@ module main
 import os
 import tools.sysmodel
 
-// @verifies REQ-INV-006, REQ-PLACE-001, REQ-PLACE-002, REQ-PLACE-005, REQ-PLACE-006, REQ-PLACE-007, REQ-PLACE-008, REQ-PLACE-009
+// @verifies REQ-INV-006, REQ-PLACE-001, REQ-PLACE-002, REQ-PLACE-005, REQ-PLACE-006, REQ-PLACE-007, REQ-PLACE-008, REQ-PLACE-009, REQ-EVQ-008
 // Owner -> satellite signals end to end: loom2v run on a scratch copy of examples/h755_threadx
 // (an owner with a generated CM4 image) with signals added in each shape — a received signal read
 // on both cores, an owner FB output in the wider lane types, a wide satellite signal an owner FB
@@ -401,7 +401,7 @@ fn test_a_persisted_signal_written_on_a_satellite_is_journalled_and_restored() {
 	assert !r.owner.contains('{ // persist "now": M4Mode') // "shutdown": the flush alone
 	assert r.owner.contains('{ // flush M4Mode')
 	// satellite: the cell seeded from the restore before the scheduler runs, then the FB's own
-	seed := r.sat.index('{ // M4Keep: the value the owner\'s journal restored') or { -1 }
+	seed := r.sat.index("{ // M4Keep: the value the owner's journal restored") or { -1 }
 	sched := r.sat.index('\tmut sched := &g_sched_') or { -1 }
 	assert seed >= 0 && seed < sched, r.sat
 	assert r.sat.contains('\t\t\tst.cell_m4_keep.n = xr[2]')
@@ -451,14 +451,14 @@ fn test_a_fault_owned_by_a_satellite_fb_reaches_the_owner_fault_memory() {
 	assert r.header.contains('#define XCORE_XW_M4_LOAD__FAULTS_WORDS 2u'), r.header
 	assert r.header.contains('#define XCORE_OW_M4_LOAD__FAULTS_WORDS 1u'), r.header
 	// owner: the control channel up before the satellite is released, no byte-IOC cell for it
-	init := r.owner.index('u32(1)) // M4Load\'s fault control') or { -1 }
+	init := r.owner.index("u32(1)) // M4Load's fault control") or { -1 }
 	c := r.owner.index('\tC.xcore_owner_commit()') or { -1 }
 	assert init >= 0 && init < c, r.owner
 	assert !r.owner.contains('// M4Load: reports')
 	// the comm thread reads the reports behind the gate, consumes them, publishes the control
 	take := r.owner.index(', 2, &g_frx_m4_load[0], &g_frx_m4_load[1]) != 0 {') or { -1 }
 	cons := r.owner.index('g_fmem.consume(0, g_frep_m4_load.r[0])') or { -1 }
-	give := r.owner.index('&g_fxl_m4_load[0]) // M4Load\'s control -> the satellite') or { -1 }
+	give := r.owner.index("&g_fxl_m4_load[0]) // M4Load's control -> the satellite") or { -1 }
 	assert take >= 0 && take < cons && cons < give, r.owner
 	assert r.owner.contains('C.xcore_layout_ok() != 0 && C.xcore_poll_n(')
 	assert r.owner.contains('\t\t\t\tfailed: g_frx_m4_load[1] & 0x1_0000 != 0')
@@ -473,7 +473,7 @@ fn test_a_fault_owned_by_a_satellite_fb_reaches_the_owner_fault_memory() {
 	rep := r.sat.index('&fxw_m4_load[0]) // debounced state + counters') or { -1 }
 	assert ctl >= 0 && ctl < step && step < rep && outs < rep, r.sat
 	assert r.sat.contains('\tfxw_m4_load[1] = u32(st.frep_m4_load.r[0].fails) | (u32(st.frep_m4_load.r[0].tests) << 16)')
-	assert r.sat.contains('u32(2)) // M4Load\'s fault reports') // its channel initialised at boot
+	assert r.sat.contains("u32(2)) // M4Load's fault reports") // its channel initialised at boot
 	// its debouncers configured on its own thread before the first dispatch, never on the owner
 	deb := r.sat.index('\tst.fdeb_m4_load[0] = fault.Debounce{') or { -1 }
 	sched := r.sat.index('\tmut sched := &g_sched_m4_app') or { -1 }
@@ -559,4 +559,136 @@ fn test_a_received_signal_may_be_named_like_a_local() {
 	assert r.code == 0, r.output
 	assert r.owner.contains('mut v_now := sig.Now{}'), r.owner
 	assert !r.owner.contains('mut now := sig.')
+}
+
+// Event queues with an end on a satellite (gen_xqueue.v), one in each shape: a received
+// frame's event and an owner FB's to the satellite, a satellite FB's to the owner, and one between
+// two threads of the satellite. The queue itself runs in tools/xioc/xcore_queue_test.v, and both
+// images are linked by scripts/glue_link_check.sh.
+
+const xq_tables = '
+[[signal]]
+name   = "KeyFar"
+fields = { key = "u16" }
+from   = "can0"
+to     = "m4"
+queue  = 8
+
+[[signal]]
+name   = "Order"
+fields = { id = "u32", at = "u64" }
+from   = "app"
+to     = "m4"
+queue  = 4
+
+[[signal]]
+name   = "Done"
+fields = { id = "u32" }
+from   = "m4"
+to     = "app"
+queue  = 6
+
+[[signal]]
+name   = "SatStep"
+fields = { n = "u32" }
+from   = "m4"
+to     = "m4"
+queue  = 5
+
+[[fb]]
+name   = "Orders"
+thread = "load_fast"
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+  writes    = ["Order"]
+
+[[fb]]
+name   = "Tally"
+thread = "ctrl_slow"
+  [[fb.handler]]
+  name  = "on_done_received"
+  on    = "Done"
+  reads = ["Done"]
+
+[[fb]]
+name   = "Worker"
+thread = "m4_app"
+  [[fb.handler]]
+  name   = "on_order_received"
+  on     = "Order"
+  reads  = ["Order"]
+  writes = ["Done", "SatStep"]
+  [[fb.handler]]
+  name  = "on_key_far_received"
+  on    = "KeyFar"
+  reads = ["KeyFar"]
+
+[[fb]]
+name   = "SatCount"
+thread = "m4_stress"
+  [[fb.handler]]
+  name  = "on_sat_step_received"
+  on    = "SatStep"
+  reads = ["SatStep"]
+'
+
+const xq_frame = 'BO_ 292 KeyFrame: 8 Tester
+ SG_ KeyFar : 8|12@1+ (1,0) [0|4095] "" SUT
+
+BO_ 512 WorkloadFrame'
+
+fn xq_dbc(d string) string {
+	return must_replace(d, 'BO_ 512 WorkloadFrame', xq_frame)
+}
+
+// in_order: `parts` all stand in `s`, each behind the one before it
+fn in_order(s string, parts []string) {
+	mut at := 0
+	for p in parts {
+		i := s.index_after(p, at) or { -1 }
+		assert i >= 0, 'not there, or not behind the one before it: ${p}'
+		at = i + p.len
+	}
+}
+
+fn test_queues_cross_both_ways_in_one_generated_node() {
+	r := gen_scratch_dbc('xqueue', fn (src string) string {
+		return src + xq_tables
+	}, xq_dbc)
+	assert r.code == 0, r.output
+	// the two windows: each ring in its sender's, each end in its reader's
+	for want in ['XCORE_OQ_KEY_FAR_RING', 'XCORE_OQ_KEY_FAR_END', 'XCORE_OQ_ORDER_RING',
+		'XCORE_UQ_DONE_RING', 'XCORE_UQ_DONE_END'] {
+		assert r.header.contains('#define ${want} '), r.header
+	}
+	assert !r.header.contains('SAT_STEP') // it does not cross
+	assert !r.header.contains('XCORE_OW_ORDER_OFF') && !r.header.contains('XCORE_XW_DONE_OFF')
+
+	// owner: its rings made while its window is closed, a received event pushed by the comm thread
+	in_order(r.owner, ['\tC.xcore_owner_begin()', '\tC.xcore_oq_init(xq_ring_key_far)',
+		'\tC.xcore_oq_init(xq_ring_order)', '\tC.xcore_owner_commit()'])
+	assert r.owner.contains('C.xcore_oq_push(xq_ring_key_far, xq_end_key_far, u32(8), u32(sizeof(sig.KeyFar)), &')
+	assert r.owner.contains('C.xcore_oq_push(xq_ring_order, xq_end_order, u32(4), u32(sizeof(sig.Order)), &outp.order.items[i])')
+	assert r.owner.contains('C.xcore_oq_drop(xq_ring_order, outp.order.refused)')
+	assert r.owner.contains('return C.xcore_uq_pending(xq_ring_done, xq_end_done) != 0')
+	assert r.owner.contains('if C.xcore_uq_pop(xq_ring_done, xq_end_done, u32(6), u32(sizeof(sig.Done)), &inp.done, &inp.done_lost) == 0 {')
+	assert !r.owner.contains('import comm.evq') && !r.owner.contains('evq_seen_') // no queue on the owner alone
+
+	// satellite: the same places, its own ring behind the layout acknowledgement, its own arena
+	in_order(r.sat, ['\tC.xcore_layout_retract()', '\tC.xcore_uq_init(xq_ring_done)',
+		'\tC.xcore_layout_publish() // AFTER'])
+	for q in ['key_far', 'order', 'done'] {
+		for end in ['ring', 'end'] {
+			line := r.owner.split_into_lines().filter(it.starts_with('const xq_${end}_${q} '))
+			assert line.len == 1 && r.sat.contains(line[0])
+		}
+	}
+	assert r.sat.contains('sched.on_event(evq_pending_order, 4, ')
+	assert r.sat.contains('return C.xcore_oq_pending(xq_ring_order, xq_end_order) != 0')
+	assert r.sat.contains('C.xcore_uq_push(xq_ring_done, xq_end_done, u32(6), u32(sizeof(sig.Done)), &outp.done.items[i])')
+	assert r.sat.contains('import comm.evq') && r.sat.contains('const evq_off_sat_step = u32(0)')
+	assert r.sat.contains('evq.push(evq_off_sat_step, 5, ')
+	assert r.sat.contains('evq_seen_sat_step u32') && !r.sat.contains('evq_seen_order')
+	assert r.build.contains(' -d evq_words=16') // 4 + 5 * 2 words, in sixteens
 }

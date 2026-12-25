@@ -7,7 +7,7 @@ module main
 // cell — bulk's job); a cross-core SIGNAL route is the sanctioned crossing — its f64 rides
 // the IOC channel cfg2v allocates (xr_ch is the cfg2v/loom2v naming contract), the source
 // bridge publishes on rx, the destination bridge composes and transmits on its own channel.
-// End-to-end proof: examples/gw_xcore on two vcans.
+// End-to-end proof: examples/gateway, test/route_xcore.lua.
 
 fn test_same_core_routes_pass() {
 	routes := [
