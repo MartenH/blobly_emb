@@ -52,13 +52,19 @@ fn owner_thread_names(m Model, part string, app_threads []string, comm_thread_on
 	return out
 }
 
-// sat_thread_names: a satellite image's threads, numbered from 1 on its own core.
-fn sat_thread_names(threads []string) []ThreadName {
-	return threads.map(ThreadName{
-		tcb:   '&g_${it}_tcb[0]'
-		sched: 'g_sched_${it}'
-		thr:   it
-	})
+// sat_thread_names: a satellite image's threads, numbered from 1 on its own core: its comm thread
+// first, where it drives a bus.
+fn sat_thread_names(m Model, part string) []ThreadName {
+	comm := sat_buses(m, part).len > 0
+	mut out := []ThreadName{}
+	for i, thr in sat_threads(m, part) {
+		out << ThreadName{
+			tcb:   '&g_${thr}_tcb[0]'
+			sched: if comm && i == 0 { '' } else { 'g_sched_${thr}' }
+			thr:   if comm && i == 0 { '' } else { thr }
+		}
+	}
+	return out
 }
 
 // thread_name_lines: the threads named to the trace recorder, which numbers them in the order they
@@ -268,12 +274,14 @@ fn crash_handler_fn(m Model, doc toml.Doc, owner []ThreadName) []string {
 			g << crash_handler_arm(0, i + 1, hids[n.thr] or { []int{} })
 		}
 	}
-	for part, threads in m.part.threads_of {
+	for part, _ in m.part.threads_of {
 		if !(m.part.external[part] or { false }) {
 			continue
 		}
-		for i, n in sat_thread_names(threads) {
-			g << crash_handler_arm(1, i + 1, hids[n.thr] or { []int{} })
+		for i, n in sat_thread_names(m, part) {
+			if n.sched != '' {
+				g << crash_handler_arm(1, i + 1, hids[n.thr] or { []int{} })
+			}
 		}
 	}
 	g << ['\t\telse {}', '\t}', '\treturn ecu.crash_no_handler', '}']

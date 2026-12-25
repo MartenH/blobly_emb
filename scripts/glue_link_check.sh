@@ -23,7 +23,8 @@
 # Both images must link, reach no heap and use the exclusives their MCU has.
 #
 # And the S32K358's two images with a pool CM7_2 fills and a service on CM7_0 empties: no committed
-# image there has one, and its doorbell (boards/s32k358frdm/doorbell.c) is linked nowhere else.
+# image there has one, and its doorbell (boards/s32k358frdm/doorbell.c) is linked nowhere else. Then the
+# same two with a CAN BUS on CM7_2 (docs/multi-image.md "A bus on the second core").
 #
 # Builds a scratch copy of the tracked tree, so the checkout is never touched. Needs the ARM
 # toolchain and `make deps` (third_party/), as the cross job has.
@@ -703,3 +704,225 @@ for elf in "$node/build/app.elf" "$sat/build/app.elf"; do
 	"$repo/scripts/check_exclusives.sh" "$elf"
 done
 echo "glue_link_check: an S32K358 whose cores share a pool links, and allocates nothing"
+
+# ... and with a CAN bus on CM7_2 (tools/loom2v/gen_satcomm.v, REQ-PLACE-012), beside that pool:
+# FlexCAN1, which the board wires to nothing, so both images are built with it in loopback. Its frames
+# are one CM7_2's FBs read alone, a queued one, two signals of one frame, one CM7_0 reads and two both do,
+# those three protected (E2E, SecOC); one CM7_2 builds and sends, and two CM7_0 builds, a protected one
+# of a value of CM7_2's and one with a value of its own.
+awk '$0 == "[bus.can0]" { print "[bus.can1]\ninterface = \"vcan1\"\nfd        = false\ncore      = 1\n" } { print }' \
+	"$node/ecu.toml" > "$node/ecu.toml.new"
+mv "$node/ecu.toml.new" "$node/ecu.toml"
+grep -q '^\[bus.can1\]' "$node/ecu.toml" || { echo "glue_link_check: s32k358_threadx's ecu.toml changed shape" >&2; exit 1; }
+cat >> "$node/ecu.toml" <<'EOF'
+
+[[signal]]
+name   = "BodyCmd"
+fields = { v = "u32" }
+from   = "can1"
+to     = "sat"
+
+[[signal]]
+name   = "BodyEvent"
+fields = { v = "u32" }
+from   = "can1"
+to     = "sat"
+queue  = 8
+
+[[signal]]
+name   = "Keyed"
+fields = { v = "u8", status = "RxStatus" }
+from   = "can1"
+to     = "app"
+
+[[signal]]
+name   = "PedalPos"
+fields = { v = "u16" }
+from   = "can1"
+to     = "sat"
+
+[[signal]]
+name   = "PedalRate"
+fields = { v = "f32", status = "RxStatus" }
+from   = "can1"
+to     = "sat"
+
+[[signal]]
+name   = "Torque"
+fields = { v = "u16", status = "RxStatus", lost = "u16" }
+from   = "can1"
+to     = "app"
+
+[[signal]]
+name   = "Brake"
+fields = { v = "u16", status = "RxStatus", lost = "u16" }
+from   = "can1"
+to     = "app"
+
+[[signal]]
+name   = "BodyStatus"
+fields = { v = "u32" }
+from   = "sat"
+to     = "can1"
+
+[[signal]]
+name   = "BodySafe"
+fields = { v = "u16" }
+from   = "sat"
+to     = "can1"
+
+[[signal]]
+name   = "DriveStatus"
+fields = { v = "u32" }
+from   = "app"
+to     = "can1"
+
+[[frame]]
+name = "Pedal"
+bus  = "can1"
+rx   = { timeout_ms = 100 }
+
+[[frame]]
+name = "Torque"
+bus  = "can1"
+e2e  = { data_id = 0x41, crc_pos = 2, counter_pos = 3, timeout_ms = 100 }
+
+[[frame]]
+name = "Brake"
+bus  = "can1"
+e2e  = { data_id = 0x42, crc_pos = 2, counter_pos = 3, timeout_ms = 100 }
+
+[[frame]]
+name  = "Keyed"
+bus   = "can1"
+secoc = { key = "10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f", data_id = 0x20, fresh_pos = 1, mac_pos = 2, mac_len = 4 }
+
+[[frame]]
+name = "BodyStatus"
+bus  = "can1"
+tx   = { mode = "cyclic", cycle_ms = 100 }
+
+[[frame]]
+name = "BodySafe"
+bus  = "can1"
+tx   = { mode = "cyclic", cycle_ms = 20 }
+e2e  = { data_id = 0x43, crc_pos = 2, counter_pos = 3 }
+
+[[frame]]
+name = "DriveStatus"
+bus  = "can1"
+tx   = { mode = "cyclic", cycle_ms = 50 }
+
+[[fb]]
+name   = "SatBody"
+thread = "sat_main"
+
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["BodyCmd", "PedalPos", "PedalRate", "Brake", "Keyed"]
+  writes    = ["BodyStatus", "BodySafe"]
+
+  [[fb.handler]]
+  name  = "on_event"
+  on    = "BodyEvent"
+  reads = ["BodyEvent"]
+
+[[fb]]
+name   = "Drive"
+thread = "app_main"
+
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["Torque", "Brake", "Keyed"]
+  writes    = ["DriveStatus"] # trailing comment terminates the nested block (vlang/v#27684)
+EOF
+awk -v add='BO_ 768 BodyCmd: 4 Tester
+ SG_ BodyCmd : 0|32@1+ (1,0) [0|4294967295] "" SUT
+
+BO_ 769 Pedal: 8 Tester
+ SG_ PedalPos : 7|12@0+ (1,0) [0|4095] "" SUT
+ SG_ PedalRate : 24|16@1- (0.5,0) [-16384|16383.5] "" SUT
+
+BO_ 770 Torque: 4 Tester
+ SG_ Torque : 0|16@1+ (1,0) [0|65535] "" SUT
+
+BO_ 771 Brake: 4 Tester
+ SG_ Brake : 0|16@1+ (1,0) [0|65535] "" SUT
+
+BO_ 772 BodyStatus: 4 SUT
+ SG_ BodyStatus : 0|32@1+ (1,0) [0|4294967295] "" Tester
+
+BO_ 773 BodySafe: 4 SUT
+ SG_ BodySafe : 0|16@1+ (1,0) [0|65535] "" Tester
+
+BO_ 774 DriveStatus: 4 SUT
+ SG_ DriveStatus : 0|32@1+ (1,0) [0|4294967295] "" Tester
+
+BO_ 775 BodyEvent: 4 Tester
+ SG_ BodyEvent : 0|32@1+ (1,0) [0|4294967295] "" SUT
+
+BO_ 776 Keyed: 6 Tester
+ SG_ Keyed : 0|8@1+ (1,0) [0|255] "" SUT
+' '/^BA_DEF_ BO_/ { print add } { print }' "$node/bus.dbc" > "$node/bus.dbc.new"
+mv "$node/bus.dbc.new" "$node/bus.dbc"
+cat > "$node/app/body.v" <<'EOF'
+module app
+
+import ports
+
+pub struct SatBody {
+pub mut:
+	n u32
+}
+
+pub fn (mut fb SatBody) on_10ms(inp ports.SatBodyIn, mut out ports.SatBodyOut) {
+	if inp.pedal_rate.status == .ok && inp.pedal_rate.v > 0 {
+		fb.n += inp.pedal_pos.v
+	}
+	if inp.keyed.status == .ok {
+		fb.n += inp.keyed.v
+	}
+	out.body_status.v = fb.n + inp.body_cmd.v
+	out.body_safe.v = if inp.brake.status == .ok { inp.brake.v } else { 0 }
+}
+
+pub fn (mut fb SatBody) on_event(inp ports.SatBodyBodyEventIn, mut _ ports.SatBodyBodyEventOut) {
+	fb.n += inp.body_event.v
+}
+
+pub struct Drive {
+pub mut:
+	n u32
+}
+
+pub fn (mut fb Drive) on_10ms(inp ports.DriveIn, mut out ports.DriveOut) {
+	if inp.torque.status == .ok && inp.brake.status == .ok {
+		fb.n += inp.torque.v - inp.brake.v
+	}
+	if inp.keyed.status == .ok {
+		fb.n += inp.keyed.v
+	}
+	out.drive_status.v = fb.n
+}
+EOF
+for d in "$node" "$sat"; do
+	sed -i '0,/^CFLAGS /s//CAN_DEFS += -DBLOB_FLEXCAN_LOOPBACK=2u\nCFLAGS /' "$d/Makefile"
+	grep -q '^CAN_DEFS += -DBLOB_FLEXCAN_LOOPBACK=2u' "$d/Makefile" || { echo "glue_link_check: $d/Makefile changed shape" >&2; exit 1; }
+done
+make -C "$node" all
+make -C "$sat" all
+# CM7_2 takes its controller's receive interrupt; in CM7_0's image that vector stays the weak stop
+[ "$(arm-none-eabi-nm "$sat/build/app.elf" | awk '$3 == "FlexCAN1_1_IRQHandler" { print $2 }')" = T ] || { echo "glue_link_check: CM7_2's image does not take FlexCAN1's receive interrupt" >&2; exit 1; }
+grep -q 'g_sat_tx_can1  SatTx_can1' "$node/gen/loom_gen.v" || { echo "glue_link_check: CM7_0 builds no frame for CM7_2's bus" >&2; exit 1; }
+for elf in "$node/build/app.elf" "$sat/build/app.elf"; do
+	"$repo/scripts/check_no_heap.sh" "$elf"
+	"$repo/scripts/check_exclusives.sh" "$elf"
+done
+# a board that gives its second core no controller refuses the bus, by name
+if make -C "$sat" BOARD_SAT_CAN= all > "$tmp/refused.log" 2>&1 || ! grep -q 'bus "can1" is on the core of partition "sat"' "$tmp/refused.log"; then
+	echo "glue_link_check: a second core with no CAN controller was given a bus" >&2
+	exit 1
+fi
+echo "glue_link_check: an S32K358 with a CAN bus on each core links, and allocates nothing"

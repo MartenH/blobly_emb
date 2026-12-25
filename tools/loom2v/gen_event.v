@@ -611,8 +611,8 @@ fn eth_receive_lines(m Model, side EthSide, rx_frames []EthFrame) []string {
 // target (the host bridge rides osal channels instead).
 fn eth_iocb_idx(m Model) map[string]int {
 	mut idx := map[string]int{}
-	if !(m.target.threadx && m.eth_frames.len > 0) {
-		return idx
+	if !(m.target.threadx && m.eth_frames.len > 0) || m.view != '' {
+		return idx // the owner's
 	}
 	mut names := []string{}
 	for fr in m.eth_frames {

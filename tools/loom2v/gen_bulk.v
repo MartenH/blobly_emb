@@ -422,7 +422,7 @@ fn bulk_rings(p BulkPoolCfg, part PartMap) bool {
 }
 
 fn doorbell_on(m Model) bool {
-	return m.target.threadx && m.bulk.any(bulk_rings(it, m.part))
+	return (m.target.threadx && m.bulk.any(bulk_rings(it, m.part))) || doorbell_raw(m)
 }
 
 // doorbell_decls: the owner's half
@@ -445,7 +445,7 @@ fn doorbell_arm_lines(m Model) []string {
 	return if doorbell_on(m) { ['\tC.xcore_doorbell_arm()'] } else { []string{} }
 }
 
-// doorbell_rung_fn: what the board's interrupt handler calls. The ring does not say which pool moved,
+// doorbell_rung_fn: what the board's interrupt handler calls. The ring does not say what moved,
 // so everything that holds an end here is woken: one whose pool did not looks once and waits again.
 fn doorbell_rung_fn(m Model) []string {
 	if !doorbell_on(m) {
@@ -453,7 +453,7 @@ fn doorbell_rung_fn(m Model) []string {
 	}
 	mut cells := []int{}
 	mut names := []string{}
-	mut comm := false
+	mut comm := doorbell_raw(m) // its frames wait for the comm thread (gen_satcomm.v)
 	for p in m.bulk.filter(bulk_rings(it, m.part)) {
 		id := if bulk_part_local(bulk_ep_part(p.producer, m.part), m.part) {
 			p.prod_svc
@@ -471,7 +471,7 @@ fn doorbell_rung_fn(m Model) []string {
 	if comm {
 		g << ['', "fn C.comm_wake() // the comm thread, which runs the platform's end"]
 	}
-	g << ['', '// xcore_doorbell_rung: the other core moved a buffer of a pool the two share (interrupt context)',
+	g << ['', '// xcore_doorbell_rung: the other core moved ' + if m.bulk.any(bulk_rings(it, m.part)) { 'a buffer of a pool the two share' } else { 'a frame here' } + ' (interrupt context)',
 		"@[export: 'xcore_doorbell_rung']", 'fn xcore_doorbell_rung() {']
 	for i, id in cells {
 		g << '\tC.service_wake(${id}) // ${names[i]}'

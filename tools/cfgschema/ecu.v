@@ -185,7 +185,7 @@ fn ecu_schema() Schema {
 		tbl('bus', '[bus.*]', "One of the node's buses: a CAN channel or the eth interface.", [
 			req('interface', .str).doc('the platform interface (e.g. "vcan0"), or on eth the node\'s static IPv4 address'),
 			k('fd', .boolean).d('false').doc('open the channel as CAN-FD'),
-			k('core', .int).d('0').doc('the core the bus bridge runs on'),
+			k('core', .int).d('0').doc('the core that drives the bus; on a ThreadX node it may be a generated satellite\'s, for a CAN bus (docs/multi-image.md "A bus on the second core")'),
 			k('kind', .str).d('"can"').one_of(['can', 'eth']).own_check().doc('"can", or "eth" (SOME/IP, docs/someip.md; at most one)'),
 			k('dbc', .str).doc('a per-bus DBC (a multi-bus GATEWAY speaks more than one contract)'),
 			k('netmask', .str).ipv4().doc('eth only (a CAN bus has none): the subnet mask the node is brought up on; contiguous, /1../30, equal to [doip]\'s where the node has one. Absent = 255.255.255.0'),

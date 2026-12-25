@@ -409,6 +409,8 @@ fn diag_unbuilt(m Model, sid u8) string {
 		0x28 {
 			if m.target.on && !m.target.threadx {
 				'nothing on a bare-metal target gates its frames on CommunicationControl'
+			} else if m.part.bus_part.len > 0 && m.eth != '' {
+				'CommunicationControl silences the buses of both cores together, and this node\'s Ethernet frames are not gated on it'
 			} else {
 				'' // the host bridge and the ThreadX comm thread gate their application frames
 			}
@@ -761,6 +763,8 @@ fn conn_init_lines(m Model, c IsotpConn, conn string) []string {
 		g << '\t${srv}.serves_comm_control = true // and gates its frames on 0x28'
 		if m.buses.len == 1 {
 			g << '\t${srv}.single_network = true // 0x28 "all networks" = this one'
+		} else if m.part.bus_part.len > 0 {
+			g << '\t${srv}.all_networks = true // 0x28 silences this node\'s buses together, the other core\'s too (gen_satcomm.v)'
 		}
 	}
 	for i, r in m.uds.services {

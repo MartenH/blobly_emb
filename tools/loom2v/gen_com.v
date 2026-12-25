@@ -408,7 +408,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 				panic('loom2v: [[did]] tx_saturations: bus "${bname}" encodes sent values, but its bridge serves no diagnostic connection — on the host each bus bridge counts its own, and the DID reads the one bridge that serves it (put the node\'s sent signals on its [isotp] bus, or drop the DID)')
 			}
 		}
-		glue << rx_state_fields(m, rx_msgs, bname, owner)
+		glue << rx_state_fields(m, frames_on(rx_msgs, bname), owner)
 		for c in conns {
 			tp := snake(c.name)
 			glue << '\tconn_${tp} diag.Connection // the node\'s diagnostic server on its ISO-TP connection'
@@ -539,7 +539,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 			for c in conns {
 				glue << '\tst.conn_${snake(c.name)}.housekeep(now)'
 			}
-			glue << rx_gate_lines(m, rx_msgs, bname, owner, '\t')
+			glue << rx_gate_lines(m, frames_on(rx_msgs, bname), owner, '\t')
 			glue << fault_pass_lines(m, owner)
 			glue << routine_bridge_lines(m, 'st.conn_${snake(conns[0].name)}')
 			if m.faults.len > 0 {
@@ -645,7 +645,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 				glue << '\t\t\t.request { break }'
 				if c.functional_id != 0 {
 					glue << '\t\t\t.served {'
-					glue << rx_gate_lines(m, rx_msgs, bname, owner, '\t\t\t\t')
+					glue << rx_gate_lines(m, frames_on(rx_msgs, bname), owner, '\t\t\t\t')
 					glue << '\t\t\t}'
 				}
 				glue << '\t\t\telse {}'
@@ -666,7 +666,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 		}
 		// the pass's end: the gate re-sampled after its requests, the deadlines restarted when
 		// reception is back, and polled. While 0x28 has rx off, silence is commanded, not a fault.
-		glue << rx_settle_lines(m, rx_msgs, rx_by_msg, bname, owner, '\t')
+		glue << rx_settle_lines(m, frames_on(rx_msgs, bname), rx_by_msg, owner, '\t')
 		if conns.len > 0 {
 			// evaluated AFTER the requests of this pass were served, so a 0x28 answered just
 			// above already gates this pass's application frames
@@ -875,7 +875,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 				})})'
 			}
 		}
-		glue << rx_state_init(m, rx_msgs, bname, 'osal.now_us()', '\t')
+		glue << rx_state_init(m, frames_on(rx_msgs, bname), 'osal.now_us()', '\t')
 		// SecOC key for a protected source-route frame (verified before decode). rx_routes,
 		// NOT sig_routes: verify state+key live at the SOURCE (rx) side. With sig_routes a
 		// crossing left the source key uninitialized AND made the destination assign a

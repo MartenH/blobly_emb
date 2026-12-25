@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 435 | 300 | 46 | 89 | 0 |
+| 435 | 301 | 46 | 88 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -348,7 +348,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-PLACE-009 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass) |
 | REQ-PLACE-010 | QM | test | uncovered | — |
 | REQ-PLACE-011 | QM | test | uncovered | — |
-| REQ-PLACE-012 | QM | test | uncovered | — |
+| REQ-PLACE-012 | QM | test | verified | satcomm_gen_test.v (pass) |
 | REQ-PLACE-013 | QM | test | uncovered | — |
 | REQ-PLACE-014 | QM | test | verified | xthread_test.v (pass) |
 | REQ-PLACE-015 | QM | test | verified | gen_frame_test.v (pass) |
@@ -788,7 +788,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-PLACE-009 | | | | | | | | | | | | | | | | | · | | | | | ✓ | | | | | | | | | |
 | REQ-PLACE-010 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-PLACE-011 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-PLACE-012 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-PLACE-012 | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-PLACE-013 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-PLACE-014 | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-PLACE-015 | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |

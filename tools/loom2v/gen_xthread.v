@@ -23,7 +23,8 @@ struct ThreadCell {
 // received signals', the faults' and the routines' on the owner; a satellite has no others.
 fn thread_cell_first(m Model, part string) int {
 	if m.part.external[part] or { false } {
-		return 0
+		// after what its comm thread hands on (gen_satcomm.v)
+		return if m.view == part { rx_iocb_idx(m).len } else { 0 }
 	}
 	routines := if routine_target_on(m) { m.routines.len } else { 0 }
 	return rx_iocb_idx(m).len + 2 * fault_local_fbs(m).len + 2 * routines
