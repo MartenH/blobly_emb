@@ -84,6 +84,11 @@ fn validate_queues(doc toml.Doc, ends map[string]SigEnds, bus_names map[string]b
 	mut errs := []string{}
 	handlers := queue_handlers(doc)
 	own_image := image_partitions_of(doc)
+	mut generated := map[string]bool{}
+	for p in toml_arr(doc, 'partition') {
+		pm := p.as_map()
+		generated[str_of(pm, 'name')] = str_of(pm, 'image') != ''
+	}
 	thread_part := thread_partitions(doc)
 	mut queued := map[string]bool{}
 	mut declared := map[string]bool{}
@@ -133,10 +138,17 @@ fn validate_queues(doc toml.Doc, ends map[string]SigEnds, bus_names map[string]b
 		if e.to in bus_names {
 			errs << '${at} goes to bus "${e.to}" — a sent frame carries the latest value; queued sending is not generated yet, so read it with a handler on this node'
 		}
+		mut sats := []string{} // the satellite partitions it has an end in
 		for p in [from_part, to_part] {
-			if own_image[p] or { false } {
-				errs << '${at} has an end in partition "${p}", another core\'s image — a queue stays on one core\'s image (cross-core signals carry the latest value, bulk transport whole payloads)'
+			if own_image[p] or { false } && p !in sats {
+				sats << p
+				if !(generated[p] or { false }) {
+					errs << '${at} has an end in partition "${p}", a hand-written satellite (external = true) — a queue between cores is generated for image = partitions only'
+				}
 			}
+		}
+		if sats.len > 1 {
+			errs << '${at} goes from satellite "${sats[0]}" to satellite "${sats[1]}" — a queue between cores has the owner\'s image at one end; pass the event on with a handler there'
 		}
 
 		writers := handlers.filter(name in it.writes)
@@ -167,6 +179,11 @@ fn validate_queues(doc toml.Doc, ends map[string]SigEnds, bus_names map[string]b
 			errs << '${at} runs no handler — its reader is a handler with on = "${name}" (REQ-EVQ-004), or a [[service]]'
 		} else if takers.len > 1 {
 			errs << '${at} runs ${takers.len} handlers (${takers.map(it.at).join(', ')}) — an event is taken by one; send each its own signal'
+		}
+		for t in takers.filter(it.service) {
+			if sats.len > 0 && from_part != to_part {
+				errs << '${at} is sent on another core than the service that takes it, ${t.at} — nothing wakes a service across cores yet; take it in an fb\'s handler (on = "${name}"), which looks each tick'
+			}
 		}
 		for r in readers {
 			if r.on != name && !r.service {

@@ -64,8 +64,8 @@ An acronym is a word of its own, so `ABSActive` is `abs_active` and `LED5State` 
 | send a value on CAN | `to = "can0"`; the signal name is the DBC signal; `[[frame]]` sets timing / E2E / SecOC | `out.x.field = v` (physical units) | ✅ | cyclic tx, plain u32 layouts, no E2E / SecOC yet |
 | receive a value from CAN | `from = "can0"` | `inp.x.field` | ✅ | plain u32 layouts only |
 | … and know if it is fresh | add `status = "RxStatus"`, and give its frame a deadline | `inp.x.status` | ✅ | not yet (R5) |
-| react to every event, not the latest value | `queue = 16` on the `[[signal]]`, and a handler with `on = "<Signal>"` | `inp.x`, one event per run; `inp.x_lost` | ✅ | ✅ |
-| send an event to another FB | the same signal, in my `writes` | `out.x.send(sig.X{ ... })` | ✅ | ✅ |
+| react to every event, not the latest value | `queue = 16` on the `[[signal]]`, and a handler with `on = "<Signal>"` | `inp.x`, one event per run; `inp.x_lost` | ✅ | ✅ — across cores too, either way |
+| send an event to another FB | the same signal, in my `writes` | `out.x.send(sig.X{ ... })` | ✅ | ✅ — across cores too, either way |
 | drive an output pin | `to = "io"` + an `[[io.gpio]]` / `[[io.pwm]]` point of the same name | `out.led_green.on = true` | sim | ✅ |
 | read an input pin / ADC | `from = "io"` + an `[[io.gpio]]` / `[[io.adc]]` point | `inp.pot_volt.count` | sim | ✅ |
 | keep a value across power cycles | `persist = "now"` / `"shutdown"` on the signal, plus `[nvm]` and `[nm]` | read it and write it like any signal | builds, not stored | ✅ |

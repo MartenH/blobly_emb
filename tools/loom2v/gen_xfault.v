@@ -50,7 +50,9 @@ fn fault_ctl_lanes(m Model, fb string) int {
 // the handshake carries (build_model's guard counts the signals' producers).
 fn fault_xcore_derive(mut m Model) {
 	mut producers := []string{}
-	for sname in m.xcore_names {
+	mut to_owner := m.xcore_names.clone()
+	to_owner << xqueue_ups(m.sig_names, m.sig_of, m.part)
+	for sname in to_owner {
 		p := ep_part(m.part, (m.sig_of[sname] or { SigInfo{} }).from)
 		if p !in producers {
 			producers << p
@@ -65,7 +67,7 @@ fn fault_xcore_derive(mut m Model) {
 	if producers.len > 1 {
 		producers.sort()
 		panic('loom2v: ${producers.len} satellite partitions publish to the owner (${producers.join(', ')}) ' +
-			'— remote signals or a fault\'s reports; the cross-core layout handshake carries ONE satellite today')
+			'— signals, events or a fault\'s reports; the cross-core layout handshake carries ONE satellite today')
 	}
 	for fb in fault_fbs(m) {
 		if !fault_on_sat(m, fb) {

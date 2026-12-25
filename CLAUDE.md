@@ -55,7 +55,7 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         FB inputs coded with 0x2E on a bound DID, one NvM journal record each, docs/diagnostics.md §3.4),
         evq (boards/common/evq.h's API for generated code: the ring under a queued `[[signal]]`,
         `queue = N`, its storage one platform-owned arena that generated code holds offsets into, whose events run a handler with `on = "<Signal>"` once each — rules in
-        tools/ecumodel/queue.v, emission in tools/loom2v/gen_queue.v, REQ-EVQ; docs/communication.md
+        tools/ecumodel/queue.v, emission in tools/loom2v/gen_queue.v, and gen_xqueue.v for one between two cores' images (boards/common/xevq.h: the ring in the sender's window, the reader's end in its own), REQ-EVQ; docs/communication.md
         "Queued signals"; examples/events. A queue also wakes a `[[service]]`: application code on a
         thread of its own, for work longer than a period — rules in tools/ecumodel/service.v, which
         lowers it to an fb-shaped unit (`app_units`), emission in tools/loom2v/gen_service.v, the wait
@@ -333,7 +333,7 @@ copy): a **multi-thread gateway** (sysnode plus a second app thread), and h755_t
 satellite, each with **signals between two of its threads** (`tools/loom2v/gen_xthread.v`: a byte-IOC
 cell a signal of up to 4 bytes, one a reader thread for a wider one; one writer thread; a satellite's
 image then writes its own `gen/ioc_cells.h`, so its Makefile puts `-Igen` before its owner's gen), then
-the owner again with **event queues**, one fed by CAN and one between threads, then with a service and with services that
+the owner again with **event queues**, one fed by CAN and one between threads, then both images with **queues between the cores**, then the owner with a service and with services that
 hold pool ends, one in the shared window. Every
 ThreadX image links ONE generic glue, `boards/common/comm_glue.c`, and its board's CAN Rx glue,
 which the board names (`BOARD_CAN_GLUE` in board.mk: `boards/common/comm_glue_fdcan.c` on the

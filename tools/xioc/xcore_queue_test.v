@@ -1,6 +1,7 @@
 module main
 
 import sync.stdatomic
+import time
 
 // @verifies REQ-EVQ-001 REQ-EVQ-002 REQ-EVQ-003 REQ-EVQ-008
 // The event queues between two cores (boards/common/xevq.h through xcore_owner.c and xcore_sat.c) on
@@ -299,13 +300,20 @@ fn test_a_sender_of_another_build_is_not_read() {
 const stress_boots = u32(400)
 const stress_events = u32(600)
 
-fn stress_sender(w Way, done &u64) {
+// how often the sender waits until the reader has met its boot: without it a loaded machine may run
+// the two one after the other, and nothing is tested
+const stress_meet = u32(8)
+
+fn stress_sender(w Way, done &u64, met &u64) {
 	for b in u32(1) .. stress_boots + 1 {
 		if b > 1 {
 			w.sender_boot()
 		}
 		for n in u32(0) .. stress_events {
 			w.push(event(b, n)) // one refused is in the count the next event carries
+		}
+		for b % stress_meet == 0 && stdatomic.load_u64(met) < b {
+			time.sleep(20 * time.microsecond)
 		}
 	}
 	stdatomic.store_u64(done, 1)
@@ -318,7 +326,8 @@ fn test_a_reader_beside_a_restarting_sender_never_takes_a_mixed_event() {
 	for w in ways {
 		w.boot(0x0F0F0F0F)
 		mut done := u64(0)
-		t := spawn stress_sender(w, &done)
+		mut met := u64(0)
+		t := spawn stress_sender(w, &done, &met)
 		mut boot := u32(1)
 		mut next := u32(0)
 		mut boots := u32(1)
@@ -337,12 +346,13 @@ fn test_a_reader_beside_a_restarting_sender_never_takes_a_mixed_event() {
 			if e.boot > boot {
 				boot = e.boot
 				boots++
+				stdatomic.store_u64(&met, boot)
 				next = 0
 			}
 			assert e.n == next + lost, '${w}: event ${e.n} of boot ${boot} after ${next} and ${lost} lost'
 			next = e.n + 1
 		}
 		t.wait()
-		assert boots > 10, '${w}: only ${boots} boots seen'
+		assert boots >= stress_boots / stress_meet, '${w}: only ${boots} boots seen'
 	}
 }

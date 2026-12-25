@@ -131,6 +131,18 @@ that stays for programming retracts this ACK too (`boot_park_satellite`).
   1..16 lanes and is copied whole under its sequence stamp, so a 64-bit field never tears. The
   reader state lives in the reading thread's own state struct, so any number of reader threads is
   safe (the owner reads a wide up signal the same way).
+- **Event queues (`xevq`).** A queued signal (`queue = N`, [communication.md](communication.md)) between
+  the cores is `boards/common/evq.h`'s ring in two pieces (`boards/common/xevq.h`), because each window
+  has one writing core: the **ring** in the sender's window, and the reader's **end**, 16 bytes with how
+  far it has taken, in the reader's. They lie behind the window's other channels; the offsets, the depth
+  and the event's fields are part of the layout id, and neither side reads a ring whose window's gate is
+  shut. A queue costs 16 bytes plus, for each event it can hold, the event and 4 bytes, rounded up to 64,
+  and the end: eight events of 4 bytes are 128 + 16 bytes. **Restarts:** a sender that boots makes an empty ring
+  under a new boot identity, and an end that names another boot counts as nothing taken, so no old
+  position is held against a new ring; a reader that boots goes on where it was, and what was sent
+  meanwhile waits for it up to the depth. The other core is not woken: a handler runs at its thread's
+  next tick. One thread sends and one handler reads, as in every queue. `tools/xioc/xcore_queue_test.v`
+  runs both boards' own C; no board has run it yet.
 - **Down writers.** A received signal is written by the comm thread, as every field with its
   `RxStatus` included, on receipt and, for a frame with a deadline, on timeout. An owner FB's output is written by that FB's thread. The owner allocates its IOC and
   byte-IOC cells only for owner readers.
