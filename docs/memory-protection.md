@@ -105,11 +105,12 @@ What application code on one thread may write is one global, `g_appmem_<thread>`
 
 - **the state of each FB on that thread**: the fields of its struct;
 - **the ports of the handler that is running**: its inputs and its outputs. Handlers of one thread run
-  one after another, so they share one place, as large as the largest of them.
+  one after another, so they share one place, as large as the largest of them;
+- **which ends of buffer pools a service holds**: their numbers ([pools](#a-services-pools)).
 
 Everything the platform keeps for the thread is somewhere else, and no FB is handed it: the scheduler,
-the thread's own copies of signals (`g_st_<thread>`), its queues and the debounce of its faults. A
-service's ends of its buffer pools are the one exception until step 5 below.
+the thread's own copies of signals (`g_st_<thread>`), its queues, the debounce of its faults and the
+pool ends themselves.
 
 One run of a handler is three steps, in a wrapper the generator writes:
 
@@ -143,8 +144,8 @@ stack, so a stack that was sized to large ones shrinks
 
 ## The call
 
-On a ThreadX board a handler runs **without privileges**, unless its partition says `trusted = true`
-(`boards/common/app_call.c`). While it runs, the processor allows it this and stops everything else:
+On a ThreadX board a handler, and a service's `on_wake`, runs **without privileges**, unless its partition
+says `trusted = true` (`boards/common/app_call.c`). While it runs, the processor allows it this and stops everything else:
 
 | Memory | Read | Write | Execute |
 |---|---|---|---|
@@ -153,23 +154,23 @@ On a ThreadX board a handler runs **without privileges**, unless its partition s
 | everything else: other threads' memory, the platform's, the journal, peripherals, the MPU itself | no | no | no |
 
 `loom.app_call` changes to a stack of the application's own, gives up the privileges and calls the
-handler. The way back is a system call, which counts only from the one instruction in `app_call.c` that
-makes it. A system call from anywhere else, like any access outside the table, is recorded as a crash and
+handler. The way back is a system call, which counts only from the two instructions in `app_call.c` that
+make it: this one, and the one of a service's [pool call](#a-services-pools). A system call from anywhere else, like any access outside the table, is recorded as a crash and
 the ECU restarts ([lifecycle.md](lifecycle.md#a-crash)). The crash record names the thread and holds the
 address of the instruction, so it leads to the FB.
 
 - **The application's stack** is at the low end of the thread's application memory, so one region covers
   both and a stack that runs over leaves the area instead of overwriting something. It is 1024 bytes and
-  room for the largest inputs a handler takes; a `[[partition.thread]]` states another with `stack`. The
+  room for the largest inputs a handler takes; a `[[partition.thread]]` states another with `stack`, and a
+  `[[service]]` has its own, 4096 bytes unless it states less or more. The
   shell's `ps` shows how much of it was ever used. The thread's own stack is the platform's.
 - **A thread switch in the middle of a handler** is an ordinary one. `boards/common/tx_switch.c` gives the
   next thread its own application memory, and its privileges back unless it was in a handler too.
 - **The FBs on one thread are not separated from each other.** They run one after another and share that
   thread's application memory. FBs that must not reach each other go on different threads.
-- **A service's `on_wake` still runs with privileges** until step 5, since its pool ends are the platform's.
 - **`trusted = true` is needed** without a kernel (`kind = "baremetal"`), where there is no thread to give a
   stack of its own, and on a core with 8 MPU regions, the H755's Cortex-M4, which has none to spare. The
-  build refuses the rest. Every node for a real board says it too, until step 4 has run on the bench;
+  build refuses the rest. Every node for a real board says it too, until this has run on the bench;
   zone_a does not, and runs on the simulated board in CI.
 
 An image is proven on the simulated board ([simulated-board.md](simulated-board.md#application-code-that-misbehaves)):
@@ -178,6 +179,19 @@ application code that writes, reads and calls where it may not is stopped before
 What it costs: about 45 instructions and one exception each time a handler runs, not timed on a board
 yet; on zone_a, with one thread of handlers, 352 bytes of flash and 1,200 of RAM, most of it the
 application's stack.
+
+### A service's pools
+
+A service passes blocks through buffer pools ([service-threads.md](service-threads.md#the-buffer-interface)),
+whose memory it may not touch. It holds the number of its end, and each of its calls is the one thing
+application code can ask of the platform: `app_sys` in `app_call.c`, a system call that goes on with the
+platform's privileges on the platform's stack and comes back as the handler was. The platform gives an
+answer only to the thread the end belongs to, and copies to and from the service's memory with the
+service's rights, by the processor's own instructions for that (`LDRT`, `STRT`). An address the service may
+not use is refused by the same map as if the service had used it itself.
+
+What it costs: about 100 instructions and one exception a call, beside what the call does, not timed on a
+board yet.
 
 ## Roadmap to enforcement
 
@@ -195,7 +209,9 @@ One step, one pull request, in this order:
    `trusted = true`) behind that gate: a handler reaches its own thread's area and constants, and the
    generated wrapper around it copies the signals in and out. No FB source changes
    ([the call](#the-call)).
-5. **Services** (`[[service]]`): unprivileged too, their pool calls through checked system calls.
+5. **Services** (`[[service]]`) run unprivileged too (built, not yet run on a board, where `domain`, the
+   one node with a service, still says `trusted = true`), their pool calls through a checked system call
+   ([a service's pools](#a-services-pools)).
 6. **Pools between cores**: each side checks the positions and lengths it reads from the other.
 7. **The H755's Cortex-M4**, with 8 regions where every Cortex-M7 here has 16: one fixed fence
    around the whole core, and a build that refuses it a bus of its own, DMA, flash and clocks. FBs on

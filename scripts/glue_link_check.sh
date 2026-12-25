@@ -595,7 +595,7 @@ gen="$node/gen/loom_gen.v"
 # service its wait, and each pool its end
 for want in 'pack_frame_pack_press_set(mut fr.data' 'pack_frame_pack_temp_set(mut fr.data' \
 	'in_frame_in_gear_raw(rx.data)' 'st.e2e_tx_pack_frame.' 'st.secoc_tx_pack_frame.' 'C.service_wait(1' \
-	'bulk.retract(bulk_model_ptr())' 'st.pools_model_detail.model.attach(bulk_model_ptr(), u32(32), u32(256), unsafe { nil }, 0)'; do
+	'bulk.retract(bulk_model_ptr())' 'st.end_model.attach(bulk_model_ptr(), u32(32), u32(256), unsafe { nil }, 0)'; do
 	grep -qF "$want" "$gen" || { echo "glue_link_check: the owner lacks $want" >&2; exit 1; }
 done
 [ "$(grep -c 'evq.push(' "$gen")" = 3 ] || { echo "glue_link_check: the three queues' senders were not generated" >&2; exit 1; }

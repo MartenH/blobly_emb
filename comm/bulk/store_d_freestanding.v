@@ -19,3 +19,40 @@ struct Line {
 pub fn at(off u32) &C.bulk_t {
 	return unsafe { &C.bulk_t(&u8(&g_bulk[0]) + off) }
 }
+
+// boards/common/app_call.c: the system call, and copies that reach only what the service may reach
+#include "app_sys.h"
+
+fn C.app_sys(what u32, off u32, p &u8, n u32) u32
+fn C.app_read(to &u8, from &u8, n u32)
+fn C.app_write(to &u8, from &u8, n u32)
+fn C.app_caller() voidptr
+fn C.app_refuse()
+
+@[inline]
+fn sys(what u32, off u32, p &u8, n u32) u32 {
+	return C.app_sys(what, off, p, n)
+}
+
+// copy_in, copy_out: `from` and `to` are what the holder of an end named
+@[inline]
+fn copy_in(to &u8, from &u8, n u32) {
+	C.app_read(to, from, n)
+}
+
+@[inline]
+fn copy_out(to &u8, from &u8, n u32) {
+	C.app_write(to, from, n)
+}
+
+// me is the running thread
+@[inline]
+fn me() voidptr {
+	return C.app_caller()
+}
+
+// refuse ends the image: the service has asked for what is not its own
+@[inline]
+fn refuse() {
+	C.app_refuse()
+}

@@ -141,15 +141,15 @@ command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
 verifies = ["REQ-ECU-031", "SYS-REQ-SAFE-004", "REQ-MPU-001", "REQ-MPU-002", "REQ-MPU-003", "REQ-MPU-004", "REQ-MPU-010", "REQ-MPU-013"]
 
-# Two threads whose handlers run without privileges, one interrupting the other inside a handler
-# (docs/simulated-board.md "Application code that misbehaves"). CI's cross job runs it too.
+# Two threads whose handlers run without privileges, one interrupting the other inside a handler, and two
+# services passing blocks through a pool (docs/simulated-board.md "Application code that misbehaves"). CI's cross job runs it too.
 [[check]]
 id = "app-threads-sim"
 method = "test"
 context = "h723/simulated"
 command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; scripts/app_threads_check.sh || exit 1'"
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
-verifies = ["REQ-MPU-010"]
+verifies = ["REQ-MPU-010", "REQ-MPU-013", "REQ-MPU-015", "REQ-MPU-016"]
 
 # the gate every ThreadX image's link ends in, against samples of what it has to refuse
 [[check]]

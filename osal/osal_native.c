@@ -118,6 +118,11 @@ unsigned *blob_evq_at(unsigned off) { return &g_blob_evq[off]; }
 
 void *blob_bulk_at(unsigned off) { return &g_blob_bulk[off]; }
 
+void *blob_this_thread(void) {
+	static _Thread_local char own;
+	return &own;
+}
+
 /* blob_start_core: AMP core bring-up. fork() a process per core, pin it, and run
  * the entry there. Real OS-level parallelism (one process per physical CPU),
  * sharing only the mmap'd cells, event queues, pools and scratch. */

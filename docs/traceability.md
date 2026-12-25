@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 435 | 301 | 46 | 88 | 0 |
+| 437 | 301 | 48 | 88 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -283,8 +283,10 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-010 | B | test | covered | app-threads-sim (pending), zone-a-crash-sim (pending) |
 | REQ-MPU-011 | QM | test | verified | mpu_map_test.v (pass) |
 | REQ-MPU-012 | QM | test | verified | app_memory_test.v (pass) |
-| REQ-MPU-013 | B | test | covered | zone-a-crash-sim (pending) |
+| REQ-MPU-013 | B | test | covered | app-threads-sim (pending), zone-a-crash-sim (pending) |
 | REQ-MPU-014 | QM | test | verified | app-reach (pass) |
+| REQ-MPU-015 | B | test | covered | app-threads-sim (pending), handles_test.v (pass) |
+| REQ-MPU-016 | B | test | covered | app-threads-sim (pending) |
 | REQ-NET-001 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-002 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-003 | QM | test | verified | h735-eth-hardware (approved) |
@@ -366,7 +368,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-SVC-004 | QM | test | verified | service_gen_test.v (pass) |
 | REQ-SVC-005 | QM | test | verified | service_test.v (pass) |
 | REQ-SVC-006 | QM | test | verified | blocks_e2e_test.v (pass), ends_test.v (pass) |
-| REQ-SVC-007 | QM | test | verified | blocks_e2e_test.v (pass), ends_test.v (pass), service_gen_test.v (pass) |
+| REQ-SVC-007 | QM | test | verified | blocks_e2e_test.v (pass), ends_test.v (pass), handles_test.v (pass), service_gen_test.v (pass) |
 | SYS-REQ-COMMS-001 | QM | test | covered | overspeed.lua (pending) |
 | SYS-REQ-COMMS-002 | QM | test | covered | overspeed.lua (pending) |
 | SYS-REQ-COMMS-003 | QM | test | verified | com_test.v (pass) |
@@ -725,6 +727,8 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-012 | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-MPU-013 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-MPU-014 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | |
+| REQ-MPU-015 | | · | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-MPU-016 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-001 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-002 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-003 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | |

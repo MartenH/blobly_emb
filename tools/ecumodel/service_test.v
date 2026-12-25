@@ -120,6 +120,7 @@ fn test_a_service_has_a_thread_of_its_own() {
 	svc_refused(svc_base, 'thread = "work"\n', '', 'is missing `thread`')
 	svc_refused(svc_base, 'thread = "work"', 'thread = "nowhere"', 'names unknown thread')
 	svc_refused(svc_base, 'thread = "work"', 'thread = "fast"', 'shares thread "fast" with fb "Pad"')
+	svc_refused(svc_base, '  name = "work"\n', '  name = "work"\n  stack = 2048\n', 'state it there alone')
 	svc_refused(svc_base, 'writes = ["State"]\n', 'writes = ["State"]\n\n[[service]]\nname = "Other"\nthread = "work"\nwait_ms = 5\n', 'shares thread "work" with service "Packer"')
 	svc_refused(svc_host, 'name = "fast"\n  priority = 11\n', 'name = "fast"\n  priority = 11\n  [[partition.thread]]\n  name = "more"\n  priority = 30\n[[service]]\nname = "Other"\nthread = "more"\nwait_ms = 5\n', 'on the host a partition is one thread')
 }

@@ -9,7 +9,7 @@
 # follows the calls from every such handler through the linked image and refuses an address of RAM outside
 # the thread's area, naming the global and the calls that lead to it.
 #
-# A thread whose handlers keep their privileges (`trusted = true`, a service) has no `g_apparea_<thread>`
+# A thread whose handlers keep their privileges (`trusted = true`) has no `g_apparea_<thread>`
 # and is not looked at. Known limit: calls and addresses are read from the code. One taken from a table
 # in flash, or worked out at run time, is left to the fault.
 #
@@ -88,8 +88,9 @@ END {
 				}
 			}
 			k = split(next_calls, c, " ")
-			# not into a panic, which writes the runtime state: it ends in the crash record either way
-			for (j = 1; j <= k; j++) if ((c[j] in have) && !(c[j] in way) && c[j] != "v_panic") {
+			# not into a panic, which writes the runtime state: it ends in the crash record either way. Nor
+			# behind the system call, where the platform goes on with its privileges
+			for (j = 1; j <= k; j++) if ((c[j] in have) && !(c[j] in way) && c[j] != "v_panic" && c[j] != "app_sys") {
 				way[c[j]] = way[g] " -> " c[j]
 				todo[++n] = c[j]
 			}

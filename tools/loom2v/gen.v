@@ -3948,7 +3948,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 			sname_t := if multi { 'Thread_${thr}_state' } else { 'Partition_${part}_state' }
 			// what the FBs themselves may write, apart from the platform's state for them (gen_app.v)
 			glue << app_memory_lines(app_owner(part, thr, multi, image_part), app_fbs(m, part, clist, thr),
-				app_stack_bytes(m, part, thr))
+				app_stack_bytes(m, part, thr), bulk_app_fields(m, app_fbs(m, part, clist, thr).map(fb_name(it))))
 			mut fields := []string{}
 			for c in clist {
 				cname := (c.as_map()['name'] or { toml.Any('') }).string()
@@ -4009,7 +4009,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 			field := snake(cname)
 			own := app_owner(part, fb_thr[cname], multi, image_part)
 			mut entry := []string{}
-			protected := app_protected(m, part, fb_thr[cname])
+			protected := app_protected(m, part)
 			if protected && own !in bound {
 				entry << app_bind_line(own, app_stack_bytes(m, part, fb_thr[cname]))
 				bound << own
@@ -4030,7 +4030,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				// --- glue handler (module gen) ---
 				gname := 'handler_${part}_${field}_${hname}'
 				ctx_struct := if multi { 'Thread_${fb_thr[cname]}_state' } else { 'Partition_${part}_state' }
-				pools := if service_pools(m, cname).len > 0 { ', mut g_st_${own}.pools_${field}' } else { '' }
+				pools := if service_pools(m, cname).len > 0 { ', mut g_appmem_${own}.pools_${field}' } else { '' }
 				glue << app_entry_lines(own, cname, hname, pools)
 				glue << ''
 				start := glue.len
@@ -4173,7 +4173,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				glue << '\tp.outp = ports.${pbase}Out{}'
 				glue << '\tmut outp := &p.outp'
 				glue << bulk_begin_lines(m, cname)
-				gate := if app_trusted(m, part, fb_thr[cname]) { 'app_call_trusted' } else { 'app_call' }
+				gate := if app_trusted(m, part) { 'app_call_trusted' } else { 'app_call' }
 				glue << '\tloom.${gate}(app_${own}_${app_handler(cname, hname)})'
 				for w in writes {
 					wn := w.string()
@@ -4274,7 +4274,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 					glue << queue_pending_fn(m, event)
 					'\tsched.on_event(${queue_pending_name(event)}, ${(m.sig_of[event] or { SigInfo{} }).queue}, ${gname}, st)'
 				}
-				entry << bulk_attach_lines(m, cname)
+				entry << bulk_attach_lines(m, cname, own)
 				entry << reg
 			}
 			if multi {
@@ -6387,7 +6387,8 @@ const comm_glue_syms = ['load_pub',
 const service_glue_syms = ['service_init', 'service_wake', 'service_wait', 'thread_exec_add',
 	'thread_exec_us']
 
-// app_glue_syms: application code without privileges, boards/common/app_call.c
+// app_glue_syms: application code without privileges, boards/common/app_call.c, which also has what a
+// pool's end calls (app_sys.h)
 const app_glue_syms = ['app_bind']
 
 // ioc_pool_syms: the cross-thread scalar signal cells, boards/common/ioc_pool.c, sized by
@@ -6452,7 +6453,7 @@ fn glue_build_lines(glue []string, doip bool) string {
 	if service_glue_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/service.c'
 	}
-	if app_glue_syms.any(declared[it]) {
+	if app_glue_syms.any(declared[it]) || glue.any(it.contains(' bulk.TxEnd') || it.contains(' bulk.RxEnd')) {
 		srcs << r'$(REPO)/boards/common/app_call.c'
 	}
 	if ioc_pool_syms.any(declared[it]) {

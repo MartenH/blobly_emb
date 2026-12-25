@@ -246,18 +246,20 @@ fn move_fb(dir string, c MoveCase) {
 	}
 }
 
-// loom_tasks: an image's scheduler-table size, from the loom_build.mk its generation wrote
-fn loom_tasks(mk string) string {
-	text := os.read_file(mk) or { return '1' }
-	return text.all_after('loom_max_tasks=').all_before('\n').trim_space()
+// loom_defs: an image's compile-time sizes (its scheduler's table, its queues, its pools' ends), from
+// the loom_build.mk its generation wrote
+fn loom_defs(mk string) []string {
+	text := os.read_file(mk) or { return ['-d', 'loom_max_tasks=1'] }
+	return text.all_after('LOOM_VDEFS :=').all_before('\n').fields()
 }
 
 // v_check type-checks one image as its Makefile transpiles it (target flags, its module path)
-fn v_check(entry string, tasks string, paths []string) os.Result {
-	return os.exec([@VEXE, '-freestanding', '-bare-builtin-dir', 'osal/vrt/bare', '-arch', 'arm32',
-		'-target-libc-headers', '-gc', 'none', '-no-bounds-checking', '-enable-globals', '-d',
-		'loom_max_tasks=${tasks}', '-path', '@vlib|@vmodules|${@VMODROOT}|${paths.join('|')}', '-check',
-		entry])
+fn v_check(entry string, defs []string, paths []string) os.Result {
+	mut args := [@VEXE, '-freestanding', '-bare-builtin-dir', 'osal/vrt/bare', '-arch', 'arm32',
+		'-target-libc-headers', '-gc', 'none', '-no-bounds-checking', '-enable-globals']
+	args << defs
+	args << ['-path', '@vlib|@vmodules|${@VMODROOT}|${paths.join('|')}', '-check', entry]
+	return os.exec(args)
 }
 
 // images_compile generates the moved node as its build does (dbc2cfg, loom2v) and type-checks the
@@ -309,7 +311,7 @@ fn images_compile_on(dir string, node string, dbc string, owner_main string) str
 	if l.exit_code != 0 {
 		return 'loom2v: ${l.output}'
 	}
-	o := v_check(owner_main, loom_tasks(os.join_path(nd, 'gen', 'loom_build.mk')), [nd])
+	o := v_check(owner_main, loom_defs(os.join_path(nd, 'gen', 'loom_build.mk')), [nd])
 	if o.exit_code != 0 {
 		return 'owner image: ${o.output}'
 	}
@@ -319,7 +321,7 @@ fn images_compile_on(dir string, node string, dbc string, owner_main string) str
 			continue
 		}
 		sd := os.join_path(dir, img)
-		sc := v_check(os.join_path(sd, 'main.v'), loom_tasks(os.join_path(sd, 'gen', 'loom_build.mk')),
+		sc := v_check(os.join_path(sd, 'main.v'), loom_defs(os.join_path(sd, 'gen', 'loom_build.mk')),
 			[sd, nd])
 		if sc.exit_code != 0 {
 			return 'satellite image ${img}: ${sc.output}'

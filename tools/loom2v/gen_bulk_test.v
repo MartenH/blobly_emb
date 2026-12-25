@@ -336,9 +336,36 @@ fn test_the_arenas_are_the_sizes_loom2v_counts_on() {
 		panic(err)
 	}
 	assert bare.contains('$' + "d('bulk_lines', ${bulk_bare_bytes / 32})")
+	ends := os.read_file(os.join_path(@VMODROOT, 'comm/bulk/handles.v')) or { panic(err) }
+	assert ends.contains('$' + "d('bulk_ends', ${bulk_host_ends})")
 }
 
-// the host's arena has a fixed size, so a node past it is refused rather than run outside it
+// each end a service holds has a number of its own, and a board's table is exactly that long
+fn test_the_services_ends_are_numbered() {
+	pools := [BulkPoolCfg{
+		name:     'a'
+		prod_svc: 0
+		cons_svc: 1
+	}, BulkPoolCfg{
+		name:     'b'
+		prod_svc: -1 // platform code's
+		cons_svc: 0
+	}, BulkPoolCfg{
+		name:     'c'
+		prod_svc: 1
+		cons_svc: -1
+	}]
+	assert bulk_end_idx(pools, 'a', true) == 0 && bulk_end_idx(pools, 'a', false) == 1
+	assert bulk_end_idx(pools, 'b', false) == 2 && bulk_end_idx(pools, 'c', true) == 3
+	assert bulk_end_count(pools) == 4
+	pm := xcore_partmap()
+	assert bulk_build_flag(pools, pm, '').contains(' -d bulk_ends=4')
+	assert !bulk_build_flag(pools, pm, 'cool').contains('bulk_ends'), 'a satellite has no service'
+	assert !bulk_build_flag(pools[..0], pm, '').contains('bulk_ends')
+}
+
+// the host's arena has a fixed size, and so has its table of the services' ends: a node past either is
+// refused rather than run outside it
 fn test_a_host_node_past_the_arena_is_refused() {
 	tmp := os.join_path(os.temp_dir(), 'bulk_gen_host_${os.getpid()}')
 	defer {
@@ -351,16 +378,31 @@ fn test_a_host_node_past_the_arena_is_refused() {
 	assert src.contains(size)
 	bin := sysmodel.tool_binary('loom2v') or { panic(err) }
 	out := ['sig.v', 'ports.v', 'gen.v', 'manifest.csv'].map(os.join_path(tmp, it))
+	generate := fn [tmp, ex, bin, out] (src string) os.Result {
+		ecu := os.join_path(tmp, 'ecu.toml')
+		os.write_file(ecu, src) or { panic(err) }
+		return os.exec([bin, ecu, os.join_path(ex, 'bus.dbc'), out[0], out[1], out[2], out[3]])
+	}
 	for nbuf, fits in {
 		15: true
 		16: false // sixteen of a megabyte, and their header
 	} {
-		ecu := os.join_path(tmp, 'ecu.toml')
-		os.write_file(ecu, src.replace_once(size, 'bufsz    = 1048576').replace_once('nbuf     = 4',
-			'nbuf     = ${nbuf}')) or { panic(err) }
-		r := os.exec([bin, ecu, os.join_path(ex, 'bus.dbc'), out[0], out[1], out[2], out[3]])
+		r := generate(src.replace_once(size, 'bufsz    = 1048576').replace_once('nbuf     = 4',
+			'nbuf     = ${nbuf}'))
 		assert (r.exit_code == 0) == fits, r.output
 		assert fits || r.output.contains('the [[bulk]] pools need '), r.output
+	}
+	for more, fits in {
+		15: true
+		16: false // two ends each, and the example's own two
+	} {
+		mut pools := ''
+		for i in 0 .. more {
+			pools += '[[bulk]]\nname = "more${i}"\nproducer = "log_pack"\nconsumer = "log_check"\nbufsz = 32\nnbuf = 1\n\n'
+		}
+		r := generate(src.replace_once('[[bulk]]\n', '${pools}[[bulk]]\n'))
+		assert (r.exit_code == 0) == fits, r.output
+		assert fits || r.output.contains('hold 34 ends of [[bulk]] pools together'), r.output
 	}
 }
 

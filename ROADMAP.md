@@ -162,9 +162,9 @@ rather than in sysnode (rung 5):
   role-restricted per image (producer: init/loan/publish; consumer: valid/take/
   release), so a wrong-role call is a compile error.
 - ✅ **Application ends of a pool** — a `[[service]]` holds one as `bulk.Tx` or `bulk.Rx`
-  ([docs/service-threads.md](docs/service-threads.md)); not run on a board yet.
-- 🧭 **Next bulk rungs** — a generated wake between cores for a service's pool, the pools in a
-  region table with directional permissions,
+  ([docs/service-threads.md](docs/service-threads.md)), each call a checked system call where the service
+  runs without privileges; not run on a board yet.
+- 🧭 **Next bulk rungs** — a generated wake between cores for a service's pool,
   cache hooks, off-chip mapping (ISO-TP / SOME/IP-TP). **The M4-independent-reset race
   is NOT recovered** — unlike a latest-value signal, a bulk pool transfers ownership,
   so there is no safe partial state to re-attach to (decided 2026-07-26). A satellite
