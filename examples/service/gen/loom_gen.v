@@ -92,7 +92,7 @@ fn handler_front_dispatcher_on_command_received(ctx voidptr) {
 }
 
 fn evq_pending_command(_ voidptr) bool {
-	return evq.pending(evq_off_command)
+	return evq.pending(evq_off_command, 16)
 }
 
 fn app_front_reporter_on_10ms() {
@@ -199,7 +199,7 @@ fn handler_work_worker_on_step_received(ctx voidptr) {
 }
 
 fn evq_pending_step(_ voidptr) bool {
-	return evq.pending(evq_off_step)
+	return evq.pending(evq_off_step, 32)
 }
 
 fn app_work_worker_on_10ms() {
@@ -304,7 +304,7 @@ pub fn partition_jobs(core i32, _ voidptr) {
 		loom_t1 := osal.now_us()
 		sched.account(loom_t1 - loom_t0, loom_t1) // per-core load
 		wait0 := osal.now_us()
-		for !evq.pending(evq_off_job) {
+		for !evq.pending(evq_off_job, 8) {
 			waited := osal.now_us() - wait0
 			if waited >= 500000 {
 				break
@@ -384,7 +384,7 @@ pub fn partition_pack(core i32, _ voidptr) {
 		loom_t1 := osal.now_us()
 		sched.account(loom_t1 - loom_t0, loom_t1) // per-core load
 		wait0 := osal.now_us()
-		for !evq.pending(evq_off_order) && !st.end_log.pending() {
+		for !evq.pending(evq_off_order, 8) && !st.end_log.pending() {
 			waited := osal.now_us() - wait0
 			if waited >= 5000000 {
 				break

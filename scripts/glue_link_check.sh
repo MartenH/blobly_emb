@@ -326,7 +326,7 @@ queue  = 8
 
 [[signal]]
 name   = "Order"
-fields = { id = "u32", at = "u64" }
+fields = { id = "u32", at = "u64", last = "bool" }
 from   = "powertrain"
 to     = "dynamics"
 queue  = 4
@@ -506,7 +506,7 @@ pub mut:
 
 pub fn (mut fb Orders) on_100ms(_ ports.OrdersIn, mut out ports.OrdersOut) {
 	fb.n++
-	out.order.send(sig.Order{ id: fb.n })
+	out.order.send(sig.Order{ id: fb.n, last: fb.done == fb.n })
 }
 
 pub fn (mut fb Orders) on_done_received(inp ports.OrdersDoneIn, mut _ ports.OrdersDoneOut) {

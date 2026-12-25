@@ -129,6 +129,24 @@ retracted or mismatched ACK reads as the port default, and a changed owner nonce
 reader to the default, so a new owner boot never shows the previous boot's value. A boot manager
 that stays for programming retracts this ACK too (`boot_park_satellite`).
 
+**A match says which build, not that the core is well.** A core that has gone wrong can write anything
+into the memory the two share, whichever window it is in, and the other core's MPU does not see it. So
+a number read from there is never an address, a count or a size until it has been checked:
+
+| read from the window | what the reading side does with it |
+|---|---|
+| a channel's width | compares it with its own, from its build; the writer never reads it |
+| a queue's head and tail | uses them only where a push and a take could have left them. Otherwise what was waiting is given up, each side puts right the one it writes, and the next event says that something was lost |
+| a pool's buffer number and length | passes over one that is not the pool's, and counts it ([service-threads.md](service-threads.md#where-a-pool-can-sit)) |
+| a CAN frame that crosses whole | asks for the id, the format and the exact length (the owner), or sends none that is longer than its data (the satellite) |
+| `bool`, a receive status | anything but 0 is true; a status that is none reads as never received |
+
+And no thread takes more from a queue in one pass than the queue holds, so the other core cannot keep it
+there. A wrong word that names a build or a boot (the handshakes above, and the boot in a queue) is not
+put right: what it guards stays shut until the core that writes it starts again. Wrong content that
+looks right is not found: where a value matters, it needs a check of its own, as end-to-end protection
+is for a frame (REQ-EVQ-009, REQ-MPU-017, REQ-BULK-004).
+
 ## The primitives
 
 - **Signals (`xioc`).** Plain-store, sequence-stamped slots (`boards/common/xioc.h`): the writer

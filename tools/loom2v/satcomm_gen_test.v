@@ -3,7 +3,7 @@ module main
 import os
 import tools.sysmodel
 
-// @verifies REQ-PLACE-012
+// @verifies REQ-PLACE-012 REQ-MPU-017
 // A CAN bus the second core drives: loom2v run on testdata/two_core with `can1` on the satellite's core
 // and a frame of every kind on it. scripts/glue_link_check.sh cross-builds and links such a node.
 
@@ -149,6 +149,7 @@ fn test_each_core_decodes_the_frames_its_function_blocks_read() {
 	assert sat.contains('v_gear.v = u16(gear_gear_raw(rx.data))')
 	assert sat.contains('C.xcore_doorbell_ring()')
 	// the owner takes what crossed through the arms of its receive path, id, length and format asked
+	assert r.owner.contains('for _ in 0 .. 32 { // a queue full at most: the other core cannot hold this thread\n\t\t\tif C.xcore_uq_pop(xq_ring_raw_can1_up')
 	take := between(r.owner, 'C.xcore_uq_pop(xq_ring_raw_can1_up', '// pass: tick')
 	assert take.contains('g_raw_can1_up_lost += raw_can1_up_lost')
 	assert take.contains('if rx.id == drive_cmd_id && rx.len == drive_cmd_dlc && rx.ext == false {')
@@ -169,7 +170,12 @@ fn test_a_frame_is_built_where_what_it_needs_is() {
 	assert r.owner.contains('comm_tx_drive_status(mut st, mut sat_tx_can1, ')
 	assert r.owner.contains('\tg_sat_tx_can1  SatTx_can1') // bss, or V3 moves it to the heap
 	assert !r.sat.contains('comm_tx_drive_status')
-	assert r.sat.contains('for ch.tx_ready() && C.xcore_oq_pop(xq_ring_raw_can1_down')
+	assert r.sat.contains('for _ in 0 .. 16 { // a queue full at most: the other core cannot hold this thread\n\t\t\tif !ch.tx_ready() || C.xcore_oq_pop(xq_ring_raw_can1_down')
+	// ... and no more bytes than the item holds, whatever length it says
+	send := between(r.sat, 'if !ch.tx_ready() || C.xcore_oq_pop(', 'ch.send(g_comm_tx)')
+	assert send.contains('if raw_can1_down.len > 4 {\n\t\t\t\tg_raw_can1_down_unsent++\n\t\t\t\tcontinue\n')
+	// what an earlier run of this core left is thrown away, a queue full at most
+	assert r.sat.contains('\tfor _ in 0 .. 16 {\n\t\tif C.xcore_oq_pop(xq_ring_raw_can1_down')
 	// it builds one only when the satellite can send it now: said last in each pass, and not at start
 	taking := 'C.xcore_oq_taking(xq_ring_raw_can1_down, xq_end_raw_can1_down, '
 	entry := between(r.sat, 'fn comm_thread_entry(_ u32) {', '\n}\n')

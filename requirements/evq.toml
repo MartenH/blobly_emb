@@ -73,3 +73,12 @@ status = "draft"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-COMMS-001"
+
+[[req]]
+id = "REQ-EVQ-009"
+title = "Nothing outside the queue"
+text = "Neither side of an event queue shall read or write memory outside the queue because of what the other side, or a fault, wrote into it. A head and a tail that no push and take could have left shall name no event. Each side shall put right the one it writes when it next uses the queue, so that events get through again, and the next event taken shall report a loss."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-MC-001"

@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 437 | 301 | 48 | 88 | 0 |
+| 439 | 303 | 48 | 88 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -239,6 +239,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-EVQ-006 | QM | test | verified | events_e2e_test.v (pass), queue_gen_test.v (pass), queue_test.v (pass) |
 | REQ-EVQ-007 | QM | test | verified | queue_gen_test.v (pass), queue_test.v (pass) |
 | REQ-EVQ-008 | QM | test | verified | queue_test.v (pass), xcore_down_gen_test.v (pass), xcore_queue_test.v (pass) |
+| REQ-EVQ-009 | QM | test | verified | evq_test.v (pass), xcore_queue_test.v (pass) |
 | REQ-INV-001 | QM | analysis | verified | noalloc-driver-lint (pass) |
 | REQ-INV-002 | B | analysis | verified | h755-duo-signal (approved), h755-multi-image (approved), h755-xioc (approved), s32k358-xioc (approved) |
 | REQ-INV-003 | B | analysis | uncovered | — |
@@ -287,6 +288,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-014 | QM | test | verified | app-reach (pass) |
 | REQ-MPU-015 | B | test | covered | app-threads-sim (pending), handles_test.v (pass) |
 | REQ-MPU-016 | B | test | covered | app-threads-sim (pending) |
+| REQ-MPU-017 | B | test | verified | satcomm_gen_test.v (pass), xcore_queue_test.v (pass), xioc_test.v (pass) |
 | REQ-NET-001 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-002 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-003 | QM | test | verified | h735-eth-hardware (approved) |
@@ -681,6 +683,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-EVQ-006 | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-EVQ-007 | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-EVQ-008 | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
+| REQ-EVQ-009 | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-INV-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | ✓ | |
 | REQ-INV-002 | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | ✓ | | |
 | REQ-INV-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
@@ -729,6 +732,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-014 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | |
 | REQ-MPU-015 | | · | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-MPU-016 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-MPU-017 | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
 | REQ-NET-001 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-002 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-003 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | |

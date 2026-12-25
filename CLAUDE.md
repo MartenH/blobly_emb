@@ -387,6 +387,10 @@ it moved a buffer of a shared pool, `$(BOARD_DOORBELL)`, one file per board, els
 `boards/common/doorbell_none.c` (docs/xcore.md "The doorbell") — each picked by the symbols the
 generated code declares — so a satellite Makefile lists `$(LOOM_GLUE_SRCS)` too and remakes
 `gen/loom_build.mk` from the owner's gen (docs/multi-image.md "Owner → satellite signals").
+Nothing read from that window is an address, a count or a size until it is checked against this
+build's own (REQ-MPU-017, REQ-EVQ-009, docs/xcore.md "Three handshakes"): a writer is passed its
+channel's width, `evq_fill` is the one rule for a queue's head and tail (each side puts right the one it
+writes, `evq_head` / `evq_astray`), and a loop over a queue ends after its depth.
 A CAN bus whose `core` is a generated satellite's is driven THERE (REQ-PLACE-012, `tools/loom2v/gen_satcomm.v`,
 docs/multi-image.md "A bus on the second core"), on a board whose board.mk says `BOARD_SAT_CAN = 1`
 (the S32K358's): the satellite image gets a comm thread from the owner's own rx / tx templates, built

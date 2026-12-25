@@ -677,7 +677,7 @@ fn nvm_boot_lines(m Model, ioc_idx map[string]int) []string {
 			// seeds the writer's cell before its first dispatch (REQ-PLACE-006)
 			cells := []string{len: si.fields.len, init: '(${nvm_unpack_expr(si, index, 'g_nvmres_${n}')})'}
 			g << '\t\t\tl := ${cells_to_lanes(si.fields, cells)}'
-			g << '\t\t\tC.xcore_opub_n(u32(${m.xdown_off[sname] or { 0 }}), &l[0]) // ${sname} -> the satellite'
+			g << '\t\t\tC.xcore_opub_n(u32(${m.xdown_off[sname] or { 0 }}), ${sig_lanes(si)}, &l[0]) // ${sname} -> the satellite'
 		} else {
 			g << '\t\t\tC.ioc_pub(${cell}, ${nvm_unpack_expr(si, 0, 'g_nvmres_${n}')}, ${nvm_unpack_expr(si,
 				1, 'g_nvmres_${n}')})'

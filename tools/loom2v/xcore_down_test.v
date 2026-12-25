@@ -391,7 +391,7 @@ fn test_owner_writers_pack_and_publish_every_field() {
 	g := xdown_pub_fns(m).join('\n')
 	assert g.contains('fn xdown_pub_pt_state(v sig.PtState) {')
 	assert g.contains('\tl[1] = v.inv')
-	assert g.contains('\tC.xcore_opub_n(u32(32), &l[0])')
+	assert g.contains('\tC.xcore_opub_n(u32(32), 2, &l[0])')
 	assert g.contains('fn xdown_pub_cmd(v sig.Cmd) {'), "a received signal is packed as an FB's is"
 	assert g.contains('\tl[0] = v.cmd')
 }

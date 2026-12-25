@@ -38,7 +38,7 @@ fn C.xcore_clk_release(id u32)
 fn C.xcore_test_take()
 fn C.xcore_test_clk_cells() &u32
 fn C.xioc_n_init(c voidptr, words u32, seed u32)
-fn C.xioc_n_write(c voidptr, src &u32)
+fn C.xioc_n_write(c voidptr, words u32, src &u32)
 
 const limit = u64(1_000_000)
 
@@ -267,7 +267,7 @@ fn test_each_core_writes_only_its_own_cell() {
 	}
 	// a valid acknowledgement where a core 8 would be is never read: core 7 is the last
 	C.xioc_n_init(unsafe { voidptr(&acks[7 * 24]) }, 3, 41)
-	C.xioc_n_write(unsafe { voidptr(&acks[7 * 24]) }, &l[0])
+	C.xioc_n_write(unsafe { voidptr(&acks[7 * 24]) }, 3, &l[0])
 	mut st8 := [4]u32{}
 	assert C.xcore_life_ack_read(8, &st8[0]) == 0
 }

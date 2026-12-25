@@ -408,7 +408,7 @@ fn sat_gate_publish(m Model) []string {
 		g << '\t\t\tsat_gate |= ${b[1]} // ${b[2]}'
 		g << '\t\t}'
 	}
-	g << '\t\tC.xcore_opub_n(u32(${m.xdown_off[sat_gate_name] or { 0 }}), &sat_gate)'
+	g << '\t\tC.xcore_opub_n(u32(${m.xdown_off[sat_gate_name] or { 0 }}), 1, &sat_gate)'
 	return g
 }
 
@@ -564,13 +564,21 @@ fn sat_raw_push(m Model, bus string) []string {
 
 // sat_raw_send: the frames the owner built, onto the wire while the controller has room. One in the queue
 // is one handed to the controller: it goes out though the gate has shut since. What keeps old ones from
-// piling up is sat_raw_taking.
+// piling up is sat_raw_taking. The item is not trusted, as in sat_rx_drain: a length past the data is no
+// frame of this build, and is counted with the lost.
 fn sat_raw_send(m Model, bus string, ch string) []string {
 	q := sat_raw(m, bus, false) or { return []string{} }
 	mut lost := 'g_${q.name}_unsent++'
 	mut g := []string{}
-	pop := '${q.fns()}_pop(${q.ring_name()}, ${q.end_name()}, u32(${q.depth}), u32(sizeof(${raw_type(bus)})), &${q.name}, &raw_lost) != 0'
-	g << '\t\tfor ${ch}.tx_ready() && ${pop} {'
+	pop := '${q.fns()}_pop(${q.ring_name()}, ${q.end_name()}, u32(${q.depth}), u32(sizeof(${raw_type(bus)})), &${q.name}, &raw_lost)'
+	g << '\t\tfor _ in 0 .. ${q.depth} { // a queue full at most: the other core cannot hold this thread'
+	g << '\t\t\tif !${ch}.tx_ready() || ${pop} == 0 {'
+	g << '\t\t\t\tbreak'
+	g << '\t\t\t}'
+	g << '\t\t\tif ${q.name}.len > ${q.size - raw_head_bytes} {'
+	g << '\t\t\t\t${lost}'
+	g << '\t\t\t\tcontinue'
+	g << '\t\t\t}'
 	g << '\t\t\tg_comm_tx.id = ${q.name}.id'
 	g << '\t\t\tg_comm_tx.len = ${q.name}.len'
 	g << '\t\t\tg_comm_tx.ext = ${q.name}.ext != 0'
@@ -619,7 +627,10 @@ fn sat_comm_entry(m Model, c Model, doc toml.Doc) []string {
 		g << '\tmut raw_lost := u32(0)'
 		for q in m.xqueues.filter(it.raw && !it.up) {
 			g << '\t${q.fns()}_taking(${q.ring_name()}, ${q.end_name()}, 0)'
-			g << '\tfor ${q.fns()}_pop(${q.ring_name()}, ${q.end_name()}, u32(${q.depth}), u32(sizeof(${raw_type(q.bus)})), &${q.name}, &raw_lost) != 0 {'
+			g << '\tfor _ in 0 .. ${q.depth} {'
+			g << '\t\tif ${q.fns()}_pop(${q.ring_name()}, ${q.end_name()}, u32(${q.depth}), u32(sizeof(${raw_type(q.bus)})), &${q.name}, &raw_lost) == 0 {'
+			g << '\t\t\tbreak'
+			g << '\t\t}'
 			g << '\t\tg_${q.name}_unsent++ // left from before this core alone restarted: too old to send'
 			g << '\t}'
 		}

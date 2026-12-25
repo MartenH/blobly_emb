@@ -545,7 +545,7 @@ fn xdown_owner_decls(m Model) []string {
 	]
 	if xdown_on(m) {
 		g << 'fn C.xcore_ow_init(u32, u32) // one down channel (window offset, lanes), seeded per boot'
-		g << 'fn C.xcore_opub_n(u32, &u32) // down channel writer (window offset, &lanes[0])'
+		g << 'fn C.xcore_opub_n(u32, u32, &u32) // down channel writer (window offset, lanes, &lanes[0])'
 	}
 	return g
 }
@@ -589,7 +589,7 @@ fn xdown_pub_fns(m Model) []string {
 		g << 'fn xdown_pub_${n}(v ${m.v_type(sname)}) {'
 		g << '\tmut l := [${m.xdown_lanes[sname] or { 0 }}]u32{}'
 		g << lane_pack_lines(si, 'v', 'l', '\t')
-		g << '\tC.xcore_opub_n(u32(${m.xdown_off[sname] or { 0 }}), &l[0])'
+		g << '\tC.xcore_opub_n(u32(${m.xdown_off[sname] or { 0 }}), ${m.xdown_lanes[sname] or { 0 }}, &l[0])'
 		g << '}'
 	}
 	return g
@@ -714,7 +714,7 @@ fn up_pub_lines(m Model, si SigInfo, wn string) []string {
 	if xoff := m.xcore_xw_off[wn] {
 		mut g := ['\tmut xw_${n} := [${sig_lanes(si)}]u32{}']
 		g << lane_pack_lines(si, 'outp.${n}', 'xw_${n}', '\t')
-		g << '\tC.xcore_pub_n(u32(${xoff}), &xw_${n}[0])'
+		g << '\tC.xcore_pub_n(u32(${xoff}), ${sig_lanes(si)}, &xw_${n}[0])'
 		return g
 	}
 	b_expr := if si.fields.len > 1 {

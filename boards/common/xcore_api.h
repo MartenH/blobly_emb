@@ -12,7 +12,7 @@
 void xcore_owner_begin(void);
 void xcore_ow_init(uint32_t off, uint32_t words);
 void xcore_owner_commit(void);
-void xcore_opub_n(uint32_t off, const uint32_t *src);
+void xcore_opub_n(uint32_t off, uint32_t words, const uint32_t *src); /* words = the channel's, as this build has it */
 uint32_t xcore_owner_nonce(void);                /* this boot's identity (the lifecycle's boot) */
 void xcore_life_pub(const uint32_t *lanes);       /* publish the command (XCORE_LIFE_CMD_WORDS lanes) */
 int xcore_life_ack_read(int core, uint32_t *st); /* st = {rd_seq, lanes[3]}: 1 = a newer ack */
@@ -25,7 +25,7 @@ void xcore_oq_init(uint32_t ring);
 int xcore_oq_push(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, const void *item);
 int xcore_oq_room(uint32_t ring, uint32_t end, uint32_t cap); /* 1 = the satellite takes at once, and a push now is queued */
 void xcore_oq_drop(uint32_t ring, uint32_t n);
-int xcore_uq_pending(uint32_t ring, uint32_t end);
+int xcore_uq_pending(uint32_t ring, uint32_t end, uint32_t cap);
 int xcore_uq_pop(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, void *item, uint32_t *lost);
 
 /* --- owner, what the satellites write --- */
@@ -70,12 +70,12 @@ void xcore_xw_init(uint32_t off, uint32_t words); /* a window channel this image
 void xcore_uq_init(uint32_t ring); /* an event queue this image sends into, and its ends of them */
 int xcore_uq_push(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, const void *item);
 void xcore_uq_drop(uint32_t ring, uint32_t n);
-int xcore_oq_pending(uint32_t ring, uint32_t end);
+int xcore_oq_pending(uint32_t ring, uint32_t end, uint32_t cap);
 int xcore_oq_pop(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, void *item, uint32_t *lost);
 void xcore_oq_taking(uint32_t ring, uint32_t end, int on); /* whether what is queued from here on is passed on at once */
 void xcore_layout_publish(void); /* after every init, and again each tick */
 void xcore_pub(int i, uint32_t a, uint32_t b);
-void xcore_pub_n(uint32_t off, const uint32_t *src);
+void xcore_pub_n(uint32_t off, uint32_t words, const uint32_t *src);
 void xcore_load_pub(int core, uint16_t pm); /* this core's per-mille scheduler load */
 void xcore_trace_service(void);  /* once per tick: the owner's trace request, if any */
 

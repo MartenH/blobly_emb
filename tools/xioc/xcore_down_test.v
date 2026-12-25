@@ -22,7 +22,7 @@ $if xcore_s32k358 ? {
 fn C.xcore_owner_begin()
 fn C.xcore_ow_init(off u32, words u32)
 fn C.xcore_owner_commit()
-fn C.xcore_opub_n(off u32, src &u32)
+fn C.xcore_opub_n(off u32, words u32, src &u32)
 fn C.xcore_down_read(off u32, words u32, st &u32) int
 fn C.xcore_test_sram() &u32
 fn C.xcore_ow_ack(v u32) u32
@@ -106,14 +106,14 @@ fn test_publish_and_read_at_each_width() {
 	assert s1[0] == nonce && s1[2] == 0
 	mut src := [16]u32{}
 	src[0] = 7
-	C.xcore_opub_n(off1, &src[0])
+	C.xcore_opub_n(off1, 1, &src[0])
 	src[0] = 0xFFFFFFFF
 	src[1] = 0x80000000
-	C.xcore_opub_n(off2, &src[0])
+	C.xcore_opub_n(off2, 2, &src[0])
 	for i in 0 .. 16 {
 		src[i] = 1000 + u32(i)
 	}
-	C.xcore_opub_n(off16, &src[0])
+	C.xcore_opub_n(off16, 16, &src[0])
 	assert C.xcore_down_read(off1, 1, &s1[0]) == 1
 	assert s1[2] == 7
 	assert C.xcore_down_read(off2, 2, &s2[0]) == 1
@@ -133,7 +133,7 @@ fn test_owner_reinit_resets_the_reader_to_default() {
 	mut st := [18]u32{}
 	mut src := [16]u32{}
 	src[0] = 41
-	C.xcore_opub_n(off1, &src[0])
+	C.xcore_opub_n(off1, 1, &src[0])
 	assert C.xcore_down_read(off1, 1, &st[0]) == 1
 	assert st[2] == 41
 	first := sram_get(1)
@@ -143,7 +143,7 @@ fn test_owner_reinit_resets_the_reader_to_default() {
 	assert C.xcore_down_read(off1, 1, &st[0]) == 0
 	assert st[0] == sram_get(1) && st[1] == 0 && st[2] == 0
 	src[0] = 42
-	C.xcore_opub_n(off1, &src[0])
+	C.xcore_opub_n(off1, 1, &src[0])
 	assert C.xcore_down_read(off1, 1, &st[0]) == 1
 	assert st[2] == 42
 	// a re-init the reader polls through: closed between begin and commit, default after
@@ -156,7 +156,7 @@ fn test_owner_reinit_resets_the_reader_to_default() {
 	assert C.xcore_down_read(off1, 1, &st[0]) == 0
 	assert st[2] == 0
 	src[0] = 43
-	C.xcore_opub_n(off1, &src[0])
+	C.xcore_opub_n(off1, 1, &src[0])
 	assert C.xcore_down_read(off1, 1, &st[0]) == 1
 	assert st[2] == 43
 }
@@ -171,7 +171,7 @@ fn test_a_different_build_is_never_fresh() {
 	mut st := [18]u32{}
 	for n in 1 .. 4 {
 		src[0] = u32(n)
-		C.xcore_opub_n(off1, &src[0])
+		C.xcore_opub_n(off1, 1, &src[0])
 		assert C.xcore_down_read(off1, 1, &st[0]) == 0
 		assert st[0] == 0 && st[1] == 0 && st[2] == 0
 	}
@@ -181,8 +181,8 @@ fn test_a_width_mismatch_is_never_fresh() {
 	fill_sram(0)
 	owner_boot()
 	mut src := [16]u32{init: 9}
-	C.xcore_opub_n(off1, &src[0])
-	C.xcore_opub_n(off2, &src[0])
+	C.xcore_opub_n(off1, 1, &src[0])
+	C.xcore_opub_n(off2, 2, &src[0])
 	mut st := [18]u32{}
 	assert C.xcore_down_read(off1, 2, &st[0]) == 0
 	assert st[1] == 0 && lanes_zero(st, 2)
@@ -208,7 +208,7 @@ fn test_a_word_cell_is_a_word_and_a_published_byte() {
 	mut src := [16]u32{}
 	for v in [u32(0), 1, 0xFFFFFFFF, 0] {
 		src[0] = v
-		C.xcore_opub_n(off1, &src[0])
+		C.xcore_opub_n(off1, 1, &src[0])
 		assert sram_get(word) == v
 		assert sram_get(word + 1) == rest | 1
 		assert C.xcore_down_read(off1, 1, &st[0]) == 1
@@ -238,7 +238,7 @@ fn test_retract_closes_the_gate() {
 	owner_boot()
 	mut src := [16]u32{}
 	src[0] = 5
-	C.xcore_opub_n(off1, &src[0])
+	C.xcore_opub_n(off1, 1, &src[0])
 	mut st := [18]u32{}
 	assert C.xcore_down_read(off1, 1, &st[0]) == 1
 	// what boot_park_satellite does
@@ -246,7 +246,7 @@ fn test_retract_closes_the_gate() {
 	assert C.xcore_down_read(off1, 1, &st[0]) == 0
 	assert st[0] == 0 && st[1] == 0 && st[2] == 0
 	src[0] = 6
-	C.xcore_opub_n(off1, &src[0])
+	C.xcore_opub_n(off1, 1, &src[0])
 	assert C.xcore_down_read(off1, 1, &st[0]) == 0
 }
 
