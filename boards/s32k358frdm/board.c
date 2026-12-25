@@ -353,7 +353,7 @@ static uint32_t clock_to_pll_240(void) {
 }
 
 /* board_clock_init: the snapshot, the clock tree to 240 MHz (or FIRC on a fault, see above), the
- * I-cache on. D-cache and MPU stay off until the safety plan decides them (plan D11).
+ * I-cache on. D-cache stays off until the safety plan decides it (plan D11); mpu_start() is the MPU's.
  *
  * g_cpu_mhz follows where MUX_0 reports it is, not whether every step reported success: a switch
  * whose SWTRG did not read "succeeded" may still have landed on PLL PHI0 (RTD reports that case
@@ -537,7 +537,7 @@ void board_clock_require(void) {
 #else
 /* board_timebase_init, CM7_2's (s32k358frdm.h): what CM7_2 sets up for itself, and nothing a second core shares.
  * g_cpu_mhz from where MUX_0 reports CORE_CLK is (one clock for every core); the I-cache on, each
- * core's own (plan D11: D-cache and MPU off); then the time base CM7_0 started is taken as found,
+ * core's own (plan D11: D-cache off); then the time base CM7_0 started is taken as found,
  * and this core measured against it. */
 void board_timebase_init(void) {
 	uint32_t src = (IP_MC_CGM->MUX_0_CSS & MC_CGM_MUX_0_CSS_SELSTAT_MASK) >> MC_CGM_MUX_0_CSS_SELSTAT_SHIFT;

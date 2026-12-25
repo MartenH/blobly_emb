@@ -66,11 +66,11 @@ fn C.crash_bind(voidptr, voidptr, u32, voidptr) // names a thread in a crash rec
 
 __global (
 	g_sat_main_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned
-	g_sat_main_stack [4096]u8
+	g_sat_main_stack [4352]u8
 	g_sched_sat_main loom.Scheduler // bss, never an entry-frame local
 	g_st_sat_main Thread_sat_main_state // bss; its field defaults are set at thread entry
 	g_sat_work_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned
-	g_sat_work_stack [4096]u8
+	g_sat_work_stack [4352]u8
 	g_sched_sat_work loom.Scheduler // bss, never an entry-frame local
 	g_st_sat_work Thread_sat_work_state // bss; its field defaults are set at thread entry
 	g_life_part ecu.Participant // this core's part in the lifecycle (set by boot())

@@ -36,13 +36,14 @@
 #include "doip_idle.h"
 #include "arp_glean.h"
 #include "doip_mb.h"
+#include "mpu.h" /* MPU_GUARD_ROOM */
 
 #define DOIP_PORT  13400
 #define IDENT_PER_PASS 4 /* identification requests answered per 200 ms service pass */
 #define TCP_WINDOW 2048
 
-static UCHAR doip_thread_stack[4096] __attribute__((aligned(8))); /* runs the V loop */
-static UCHAR svc_thread_stack[2048] __attribute__((aligned(8)));
+static UCHAR doip_thread_stack[4096 + MPU_GUARD_ROOM] __attribute__((aligned(8))); /* runs the V loop */
+static UCHAR svc_thread_stack[2048 + MPU_GUARD_ROOM] __attribute__((aligned(8)));
 
 static TX_THREAD doip_thread;
 static TX_THREAD svc_thread;

@@ -54,7 +54,7 @@ extern void _tx_execution_isr_exit(void);
 /* An entry that finds no source raised is not a ring: the write that clears the request can reach
  * the NVIC after the handler has returned, which enters it once more. */
 void INT0_IRQHandler(void) {
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
 	_tx_execution_isr_enter();
 #endif
 	uint32_t src = *doorbell_isr();
@@ -63,7 +63,7 @@ void INT0_IRQHandler(void) {
 		g_doorbell_taken++;
 		xcore_doorbell_rung();
 	}
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
 	_tx_execution_isr_exit();
 #endif
 }

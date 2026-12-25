@@ -20,10 +20,10 @@ include $(REPO)/boards/$(BOARD)/board.mk
 # repo tools are built once into bin/ and run from there, never `v run` (tools/tools.mk, #333)
 include $(REPO)/tools/tools.mk
 
-# TX_ENABLE_EXECUTION_CHANGE_NOTIFY: the core's load is measured in the kernel's switch hooks
+# TRACE_SWITCHES: the core's load is measured in the kernel's switch hooks
 # (boards/common/trace_hooks.c).
 CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
-          $(BOARD_DEFS) -DBOARD_ENTRY=blob_entry -DTX_ENABLE_EXECUTION_CHANGE_NOTIFY $(CAN_DEFS) \
+          $(BOARD_DEFS) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES $(CAN_DEFS) \
           -I. -Igen $(BOARD_INCS) -I$(REPO)/driver/can -I$(TX)/common/inc
 LDFLAGS = $(MCU) $(BOARD_LDFLAGS)
 

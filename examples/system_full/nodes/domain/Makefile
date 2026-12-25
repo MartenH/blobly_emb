@@ -15,7 +15,7 @@ include $(REPO)/boards/$(BOARD)/board.mk
 include $(REPO)/tools/tools.mk
 
 CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
-          $(BOARD_DEFS) -DBOARD_ENTRY=blob_entry -DTX_ENABLE_EXECUTION_CHANGE_NOTIFY $(CAN_DEFS) -DBLOB_IO_STM32 \
+          $(BOARD_DEFS) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES $(CAN_DEFS) -DBLOB_IO_STM32 \
           -I. -Igen $(BOARD_INCS) -I$(REPO)/driver/can -I$(REPO)/driver/io \
           -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
 LDFLAGS = $(MCU) -T $(BOARD_LD_THREADX) -nostartfiles -Wl,--gc-sections \

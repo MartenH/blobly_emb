@@ -22,7 +22,8 @@ enum {
 	                      = in an interrupt or outside the kernel, CRASH_UNNAMED = a thread with no id */
 	CRASH_W_HANDLER,   /* the FB handler that ran: its place among its thread's handlers, from 0;
 	                      CRASH_NO_HANDLER = none */
-	CRASH_W_PC,        /* the instruction */
+	CRASH_W_PC,        /* the instruction; 0, as LR and PSR, where the stack had no room for the
+	                      processor to say (CFSR's MSTKERR or STKERR) */
 	CRASH_W_LR,
 	CRASH_W_PSR,
 	CRASH_W_SP,        /* the stack pointer, at the frame the processor pushed */

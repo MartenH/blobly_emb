@@ -320,7 +320,12 @@ interrupt, no flush. The next start reports the record and drops it.
 
 An array index past the end is not a crash by itself. The board images are built with
 `-no-bounds-checking`, so it reads or writes whatever lies there, and the processor stops it only
-where nothing does.
+where nothing does, or where the memory map forbids it.
+
+What the processor stops is more than an address with nothing behind it: every image but a bootloader
+runs under a memory map ([memory-protection.md](memory-protection.md#the-map)). A write to code or
+constants, a jump into data, a pointer nobody set and a stack that runs over are crashes too, and CFSR
+says which: `DACCVIOL`, `IACCVIOL`, and `MSTKERR` for the stack.
 
 This holds in every image: the application, a satellite core, the boot manager, and an image without
 a kernel, whose record names no thread and no handler.
@@ -329,7 +334,8 @@ a kernel, whose record names no thread and no handler.
 
 - the thread that was running, by its number in `gen/trace-manifest.csv`, and the handler its
   scheduler was in, or the interrupt it happened in;
-- the instruction, the return address and the stack pointer;
+- the instruction, the return address and the stack pointer; the first two are 0 where the stack had no
+  room left for the processor to save them, as after a stack ran over;
 - the address the instruction tried to reach, where the processor knows it, and the processor's
   reason (CFSR, HFSR);
 - how many crashes came in a row without a start in between that reported one.

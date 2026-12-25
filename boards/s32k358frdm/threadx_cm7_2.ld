@@ -130,11 +130,11 @@ SECTIONS
 
   /* 8-byte aligned so the initial MSP (= __stack_end__, loaded by _start) meets the
      AAPCS 8-byte stack alignment the hard-float ABI requires. */
-  .stack ALIGN(8) (NOLOAD) :
+  .stack ALIGN(128) (NOLOAD) :
   {
-    __stack_start__ = ALIGN(8);
+    __stack_start__ = .; /* 128 bytes nothing may write: the guard, MPU_GUARD (mpu.h) */
     *(.stack)
-    . = ALIGN(. + __STACKSIZE__, 8);
+    . = ALIGN(. + 128 + __STACKSIZE__, 8);
     __stack_end__ = ALIGN(8);
   } > RAM
 

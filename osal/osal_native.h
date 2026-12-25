@@ -2,7 +2,7 @@
 #define BLOBLY_OSAL_NATIVE_H
 
 /* Host/sim OSAL primitives. The target build replaces these with ThreadX
- * equivalents, one kernel per core (AMP, no MPU configured); the V side
+ * equivalents, one kernel per core (AMP); the V side
  * (osal/osal.v) stays identical. */
 
 #include <stddef.h>

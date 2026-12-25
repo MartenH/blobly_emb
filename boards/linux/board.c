@@ -3,7 +3,9 @@
  *
  * MEMORY PROTECTION. Each core's own RAM is its process's, which no other core can reach. Of the window the
  * cores share, the two pages with one writer each (xcore.h) are mapped read-only in the core that only reads
- * them: a write there is a crash of the core that made it (crash_signal.c). */
+ * them: a write there is a crash of the core that made it (crash_signal.c).
+ * What the boards' MPU map does (boards/common/mpu.h) Linux does for any program: no write to code, no
+ * execution from data, nothing at address 0. */
 #include <errno.h>
 #include <fcntl.h>
 #include <sched.h>
@@ -15,6 +17,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "bootmap.h"
+#include "mpu.h"
 #include "tx_api.h"
 #include "tx_linux.h"
 #include "xcore.h"
@@ -69,6 +72,11 @@ int main(int argc, char **argv) {
 	tx_linux_core_set(core);
 	blob_entry();
 	return 0;
+}
+
+/* the guard does not move: the port put one under each thread's stack (tx_linux.c) */
+void mpu_thread(const void *stack_low) {
+	(void)stack_low;
 }
 
 static uint64_t now_ns(void) {

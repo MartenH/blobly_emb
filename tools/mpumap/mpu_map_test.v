@@ -1,0 +1,287 @@
+module main
+
+import os
+
+// The memory map every image runs under (boards/<board>/mpu_map.h, docs/memory-protection.md "The
+// map"), read as the MPU reads it and held against the board's linker scripts: what they call flash
+// is executed and never written, what they call RAM is written and never executed.
+
+const repo = @VMODROOT
+
+struct Region {
+	base u64
+	size u64
+	rasr u32
+}
+
+struct Rights {
+	read  bool
+	write bool
+	exec  bool
+}
+
+struct Case {
+	board string
+	defs  []string // what picks the core's part of the map
+	lds   []string
+}
+
+const cases = [
+	Case{'h723', [], ['bare.ld', 'threadx.ld']},
+	Case{'h735dk', [], ['bare.ld', 'threadx.ld']},
+	Case{'h755zi', ['CORE_CM7'], ['bare.ld', 'threadx.ld']},
+	Case{'h755zi', ['CORE_CM4'], ['cm4_bare.ld', 'cm4_threadx.ld']},
+	// CM7_2's image, whose map is CM7_0's without the block of code that runs from RAM: that row is
+	// a linker address, which only the image has (its size and place: an ASSERT in the scripts)
+	Case{'s32k358frdm', ['BOARD_SATELLITE'], ['bare.ld', 'threadx.ld', 'threadx_cm7_2.ld']},
+	Case{'sim_m7', ['BOARD_BEHIND_BOOT'], ['threadx.ld']},
+	Case{'sim_m7', [], ['bare.ld']},
+]
+
+// regions_of: the board's table as its compiler sees it
+fn regions_of(c Case, count int) []Region {
+	dir := os.join_path(os.vtmp_dir(), 'mpumap_${os.getpid()}')
+	os.mkdir_all(dir) or { panic(err) }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := os.join_path(dir, 'map.c')
+	exe := os.join_path(dir, 'map')
+	os.write_file(src, '#include <stdio.h>
+#include "mpu.h"
+#include "bootmap.h"
+#include "mpu_map.h"
+int main(void) {
+	for (unsigned i = 0; i < sizeof g_mpu_map / sizeof g_mpu_map[0]; i++)
+		printf("%u %u\\n", (unsigned)g_mpu_map[i].base, (unsigned)g_mpu_map[i].rasr);
+	return 0;
+}
+') or {
+		panic(err)
+	}
+	defs := c.defs.map('-D${it}').join(' ')
+	built := os.execute('cc -DMCU_MPU_REGIONS=${count} ${defs} -I${repo}/boards/common -I${repo}/boards/${c.board} ${src} -o ${exe}')
+	assert built.exit_code == 0, built.output
+	ran := os.execute(exe)
+	assert ran.exit_code == 0
+	return ran.output.trim_space().split_into_lines().map(region(it.all_before(' ').u64(), it.all_after(' ').u32()))
+}
+
+fn region(base u64, rasr u32) Region {
+	return Region{
+		base: base
+		size: u64(1) << (((rasr >> 1) & 31) + 1)
+		rasr: rasr
+	}
+}
+
+// rights: what code may do at an address: the last region that covers it decides
+fn rights(map_ []Region, addr u64) ?Rights {
+	mut got := ?Rights(none)
+	for r in map_ {
+		if addr < r.base || addr >= r.base + r.size {
+			continue
+		}
+		ap := (r.rasr >> 24) & 7
+		assert ap in [u32(0), 1, 5, 6], 'an access right the test does not know: ${ap}'
+		got = Rights{
+			read:  ap != 0
+			write: ap == 1
+			exec:  ap != 0 && r.rasr & (1 << 28) == 0
+		}
+	}
+	return got
+}
+
+// memories: the linker script's MEMORY lines, name to (origin, length); a length of 0 where the script
+// computes it
+fn memories(ld string) map[string][]u64 {
+	src := os.read_file(ld) or { panic(err) }
+	mut out := map[string][]u64{}
+	for line in src.all_after('MEMORY').all_before('}').split_into_lines() {
+		if !line.contains('ORIGIN') {
+			continue
+		}
+		name := line.trim_space().all_before(' ')
+		origin := line.all_after('ORIGIN').all_after('=').all_before(',').all_after_last(':').trim_space()
+		length := if line.contains('LENGTH') {
+			line.all_after('LENGTH').all_after('=').trim_space().all_before(' ')
+		} else {
+			''
+		}
+		out[name] = [number(origin), number(length)]
+	}
+	return out
+}
+
+fn number(s string) u64 {
+	return if s.ends_with('K') { s.trim_right('K').u64() * 1024 } else { s.u64() }
+}
+
+// states: a board.mk variable's number
+fn states(board string, name string) int {
+	mk := os.read_file(os.join_path(repo, 'boards', board, 'board.mk')) or { panic(err) }
+	line := mk.split_into_lines().filter(it.all_before(':=').trim_space() == name)
+	assert line.len == 1, '${board}/board.mk states ${name} ${line.len} times'
+	return line[0].all_after(':=').trim_space().int()
+}
+
+fn count_of(c Case) int {
+	return states(c.board, if 'CORE_CM4' in c.defs { 'MCU_MPU_REGIONS_SAT' } else { 'MCU_MPU_REGIONS' })
+}
+
+fn test_every_board_is_here() {
+	for b in os.ls(os.join_path(repo, 'boards')) or { panic(err) } {
+		if b == 'linux' {
+			continue // a process: Linux's page tables, no MPU and no linker script (boards/linux/board.c)
+		}
+		if os.is_file(os.join_path(repo, 'boards', b, 'board.mk')) {
+			assert cases.any(it.board == b), '${b} has no case here'
+			lds := os.ls(os.join_path(repo, 'boards', b)) or { panic(err) }
+			for ld in lds.filter(it.ends_with('.ld')) {
+				assert cases.any(it.board == b && ld in it.lds), '${b}/${ld} is held against no map'
+			}
+		}
+	}
+}
+
+fn test_a_region_is_one_the_mpu_takes_and_the_table_leaves_room_for_the_guards() {
+	for c in cases {
+		count := count_of(c)
+		assert count in [8, 16], c.str()
+		got := regions_of(c, count)
+		assert got.len >= 4 && got.len <= count - 2, '${c}: ${got.len} regions of ${count}, two of them the guards'
+		for r in got {
+			assert r.rasr & 1 == 1 && r.size >= 32, '${c}: ${r}'
+			assert r.base % r.size == 0, '${c}: region at 0x${r.base:x} is not aligned to its size'
+			assert (r.rasr >> 8) & 0xFF == 0, '${c}: a region with parts of it switched off'
+		}
+	}
+}
+
+// @verifies REQ-MPU-005
+fn test_the_map_follows_the_linker_scripts() {
+	for c in cases {
+		got := regions_of(c, count_of(c))
+		for ld in c.lds {
+			mem := memories(os.join_path(repo, 'boards', c.board, ld))
+			assert 'FLASH' in mem && 'RAM' in mem, '${c.board}/${ld}: ${mem}'
+			for name, m in mem {
+				last := m[0] + if m[1] > 0 { m[1] - 1 } else { 0 }
+				// a program behind the boot manager starts above it: its own code is at APP_BASE
+				first := if name == 'FLASH' && c.defs == ['BOARD_BEHIND_BOOT'] { u64(0x20000) } else { m[0] }
+				want := if name == 'FLASH' {
+					Rights{true, false, true}
+				} else {
+					Rights{true, true, false}
+				}
+				for addr in [first, if last > first { last } else { first }] {
+					r := rights(got, addr) or {
+						assert false, '${c.board}/${ld}: no region covers ${name} at 0x${addr:x}'
+						continue
+					}
+					assert r == want, '${c.board}/${ld}: ${name} at 0x${addr:x}: ${r}'
+				}
+			}
+		}
+	}
+}
+
+fn test_address_0_is_closed_and_unlisted_flash_is_read_only() {
+	for c in cases {
+		got := regions_of(c, count_of(c))
+		if c.board == 'sim_m7' && c.defs.len == 0 {
+			continue // the one image that lies at address 0
+		}
+		for addr in [u64(0), 4, 0xFFFC] {
+			assert rights(got, addr)? == Rights{}, '${c}: 0x${addr:x}'
+		}
+		assert rights(got, 0x1FF00000)? == Rights{true, false, false}, c.str()
+	}
+}
+
+// the journal is written: by stores where the flash is programmed so, and there alone
+fn test_the_journal_is_written_as_the_board_writes_it() {
+	for c in cases {
+		if 'CORE_CM4' in c.defs {
+			continue // has no journal
+		}
+		got := regions_of(c, count_of(c))
+		bm := os.read_file(os.join_path(repo, 'boards', c.board, 'bootmap.h')) or { panic(err) }
+		at := fn [bm] (name string) u64 {
+			return bm.all_after('#define ${name} ').all_before('u').u64()
+		}
+		stores := c.board != 's32k358frdm' // flash_c40.c hands the data to the flash controller
+		for sector in ['NVM_A_ADDR', 'NVM_B_ADDR'] {
+			for addr in [at(sector), at(sector) + at('NVM_SIZE') - 4] {
+				assert rights(got, addr)? == Rights{true, stores, false}, '${c}: 0x${addr:x}'
+			}
+		}
+	}
+}
+
+// Every image an application is starts the MPU, and moves the guard with its threads: the start code
+// every list links, with mpu.c, and tx_switch.c where there is a kernel. A bootloader alone does not.
+// @verifies REQ-MPU-005
+fn test_every_image_links_it_and_starts_it() {
+	for f in ['crt0.S', 'startup.c'] {
+		src := os.read_file(os.join_path(repo, 'boards/common', f)) or { panic(err) }
+		call := src.all_after('#ifndef BOARD_BOOT_IMAGE').all_before('#endif')
+		assert call.contains('mpu_start'), '${f} does not start the MPU'
+		assert src.count('#ifndef BOARD_BOOT_IMAGE') == 1
+	}
+	mut lists := 0
+	for c in cases {
+		mk := os.read_file(os.join_path(repo, 'boards', c.board, 'board.mk')) or { panic(err) }
+		src := mk.replace('\\\n', ' ')
+		crash := src.split_into_lines().filter(it.starts_with('BOARD_CRASH ') || it.starts_with('BOARD_CRASH='))
+		assert crash.len == 1 && crash[0].contains('/mpu.c '), '${c.board}: BOARD_CRASH leaves out mpu.c'
+		for line in src.split_into_lines().filter(it.starts_with('BOARD_BSP_')) {
+			if line.contains('/crt0.S') {
+				assert line.contains('$(BOARD_CRASH)') && line.contains('/tx_switch.c'), '${c.board}: ${line}'
+				lists++
+			}
+		}
+		for line in src.split_into_lines().filter(it.starts_with('BOARD_DEFS')) {
+			assert line.contains('$(call mpu_defs,$(MCU_MPU_REGIONS') || line.contains('= $(BOARD_DEFS) '), '${c.board}: ${line}'
+		}
+	}
+	assert lists >= 6
+}
+
+fn argument(call string, n int) string {
+	return call.all_before(');').replace('\n', ' ').split(',')[n].trim_space()
+}
+
+// A thread written in C has the guard's room beside the stack it needs, as a generated one has
+// (tools/loom2v/gen_stack.v): the array it hands the kernel says so where it is declared.
+// @verifies REQ-MPU-006
+fn test_every_c_thread_has_the_guards_room() {
+	mut found := 0
+	for dir in ['boards', 'driver', 'examples'] {
+		for f in os.walk_ext(os.join_path(repo, dir), '.c') {
+			if f.contains('/build/') || f.ends_with('/boot_net.c') { // a bootloader's, which has no guards
+				continue
+			}
+			src := os.read_file(f) or { panic(err) }
+			mut stacks := []string{}
+			for part in src.split('tx_thread_create(')[1..] { // control block, name, entry, argument, stack
+				stacks << argument(part, 4)
+			}
+			for part in src.split('nx_ip_create(')[1..] { // instance, name, address, mask, pool, driver, stack
+				stacks << argument(part, 6)
+			}
+			for stack in stacks {
+				decl := src.split_into_lines().filter(it.contains(' ${stack}['))
+				assert decl.len == 1, '${f}: the stack ${stack} is declared ${decl.len} times'
+				size := decl[0].all_after('${stack}[').all_before(']')
+				macro_ := src.all_after('#define ${size} ').all_before('\n')
+				assert size.contains('MPU_GUARD_ROOM') || macro_.contains('MPU_GUARD_ROOM'), '${f}: ${decl[0]}'
+				found++
+			}
+		}
+	}
+	assert found >= 5, 'found only ${found} threads in C'
+	mk := os.read_file(os.join_path(repo, 'boards/common/mpu.mk')) or { panic(err) }
+	assert mk.contains('-DTX_TIMER_THREAD_STACK_SIZE=${1024 + 256}'), "the kernel's own thread"
+}

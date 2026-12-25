@@ -13,6 +13,7 @@
 #     include $(REPO)/boards/$(BOARD)/board.mk
 BOARD_DIR    := $(REPO)/boards/h723
 BOARD_COMMON := $(REPO)/boards/common
+include $(BOARD_COMMON)/mpu.mk
 
 MCU        = -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -mthumb
 CMSIS      = -I$(REPO)/third_party/cmsis_device_h7/Include \
@@ -20,7 +21,9 @@ CMSIS      = -I$(REPO)/third_party/cmsis_device_h7/Include \
 # LDREX/STREX make a read-modify-write atomic between this part's threads and handlers, per core
 # (boards/common/mcu_features.h): the IOC's exchange uses them and masks no interrupt
 MCU_EXCLUSIVES := 1
-BOARD_DEFS = -DSTM32H723xx -DMCU_EXCLUSIVES=$(MCU_EXCLUSIVES) -DTRACE_CPU_MHZ=400 -DSYSTEM_CLOCK=400000000
+# the MPU regions the core has (boards/common/mpu.h)
+MCU_MPU_REGIONS := 16
+BOARD_DEFS = -DSTM32H723xx -DMCU_EXCLUSIVES=$(MCU_EXCLUSIVES) $(call mpu_defs,$(MCU_MPU_REGIONS)) -DTRACE_CPU_MHZ=400 -DSYSTEM_CLOCK=400000000
 # FDCAN timing off the 80 MHz PLL2_Q kernel clock (see board.c): nominal 500 kbit = 16 tq
 # (NBRP 10, 1+12+3, 81.25%), data 2 Mbit = 20 tq (DBRP 2, 1+15+4, 80%).
 # 16 tq/bit (1 + 12 + 3), sample point 81.25% — identical to the Nucleo-H755ZI-Q.
@@ -31,10 +34,10 @@ CAN_DEFS   = -DBLOB_CAN_FDCAN -DBLOB_FDCAN_KCLK_HZ=80000000 -DBLOB_FDCAN_TQ=16 \
 IO_DEFS    = -DBLOB_IO_STM32
 
 # a processor fault is recorded and the chip restarts (docs/lifecycle.md "A crash")
-BOARD_CRASH       = $(BOARD_COMMON)/crash.c $(BOARD_COMMON)/sys_reset.c
+BOARD_CRASH       = $(BOARD_COMMON)/mpu.c $(BOARD_COMMON)/crash.c $(BOARD_COMMON)/sys_reset.c
 # startup/vectors/systick glue + the board.h API are family-generic: boards/common
 BOARD_BSP_THREADX = $(BOARD_COMMON)/crt0.S $(BOARD_COMMON)/vectors_h72x.S $(BOARD_COMMON)/diag_board.c \
-                    $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH) \
+                    $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/tx_switch.c $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH) \
                     $(BOARD_DIR)/board.c
 BOARD_BSP_BARE    = $(BOARD_COMMON)/startup.c $(BOARD_CRASH) $(BOARD_DIR)/board.c
 BOARD_LD_THREADX  = $(BOARD_DIR)/threadx.ld

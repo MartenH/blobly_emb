@@ -23,10 +23,10 @@ include $(REPO)/boards/$(BOARD)/board.mk
 # repo tools and the V-transpile dependency rule (tools/tools.mk)
 include $(REPO)/tools/tools.mk
 
-# TX_ENABLE_EXECUTION_CHANGE_NOTIFY: this core records its own thread and interrupt trace
+# TRACE_SWITCHES: this core records its own thread and interrupt trace
 # (boards/common/trace_hooks.c, the owner's recorder with its ring in this image's bss).
 CFLAGS  = $(MCU_SAT) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
-          $(BOARD_DEFS_SAT) -DBOARD_ENTRY=blob_entry -DTX_ENABLE_EXECUTION_CHANGE_NOTIFY \
+          $(BOARD_DEFS_SAT) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES \
           -I. -Igen -I$(REPO)/examples/$(OWNER)/gen $(BOARD_INCS) -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
 LDFLAGS = $(MCU_SAT) -T $(BOARD_LD_SAT_THREADX) -nostartfiles -Wl,--gc-sections \
           --specs=nano.specs --specs=nosys.specs -Wl,-Map=$(BUILD)/app.map

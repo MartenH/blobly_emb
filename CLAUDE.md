@@ -103,7 +103,13 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         what they share (startup.c, the ThreadX glue, board.h, and crash.c: every processor fault, V
         panic and interrupt nobody handles, in every image, is recorded at the board's `CRASH_ADDR` and
         resets the chip through `diag_sys_reset`, sys_reset.c; a debugger stops first. A board names both
-        files in `BOARD_CRASH`; the Linux board, whose faults are signals, a third, crash_signal.c)
+        files in `BOARD_CRASH`; the Linux board, whose faults are signals, a third, crash_signal.c; and mpu.c: the MPU on in every image but a bootloader's and the Linux board's, whose page tables do it, with the board's
+        `mpu_map.h` (held against its linker scripts by tools/mpumap) and `MCU_MPU_REGIONS`: no write to
+        code, no execution from RAM, nothing at address 0, and a 128-byte guard under the main stack and
+        the running thread's, which tx_switch.c moves at every switch — so a thread's stack is declared
+        256 bytes larger than it needs, `stack_global` in tools/loom2v and `MPU_GUARD_ROOM` in C. All code
+        is privileged still: docs/memory-protection.md. `-DTRACE_SWITCHES` is what makes an image record
+        its thread switches)
 ecu/    the ECU lifecycle: modes (`decide`, the one rule), init order, and across cores the ECU
         manager's `Coordinator`, each core's `Participant` and the link between them (link.v:
         lanes, MemLink) — on the H755 its cells are in SRAM4 (docs/xcore.md "The lifecycle");

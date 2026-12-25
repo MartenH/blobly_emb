@@ -45,13 +45,13 @@ extern void _tx_execution_isr_enter(void); /* boards/common/trace_hooks.c */
 extern void _tx_execution_isr_exit(void);
 
 void HSEM1_IRQHandler(void) {
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
 	_tx_execution_isr_enter();
 #endif
 	HSEM->C1ICR = 1u << XCORE_DOORBELL_SEM; /* before the look: a ring from here on interrupts again */
 	g_doorbell_taken++;
 	xcore_doorbell_rung();
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
 	_tx_execution_isr_exit();
 #endif
 }

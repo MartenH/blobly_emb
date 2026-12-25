@@ -68,7 +68,7 @@ identity only: manifest rows + handler ids, no generated code.)
   the satellite, linked automatically through `gen/loom_build.mk`'s `LOOM_GLUE_SRCS` when the
   generated code declares them.
 - **`Makefile`** — the right kernel port + flags for the core's architecture
-  (`MCU_SAT`, ThreadX `ports/cortex_m4/gnu`, `TX_ENABLE_EXECUTION_CHANGE_NOTIFY`),
+  (`MCU_SAT`, ThreadX `ports/cortex_m4/gnu`, `TRACE_SWITCHES` where the node traces),
   `-I` the owner's `gen/` (for `xcore_gen.h`), `$(LOOM_GLUE_SRCS)` in its sources,
   `boards/common/trace_hooks.c`, and a gen dependency on the owner:
 

@@ -43,7 +43,8 @@ make -C "$node" all
 glue="$node/gen/loom_gen.v"
 grep -q 'import comm.udsauth' "$glue" || { echo "auth_target_check: the glue does not import udsauth" >&2; exit 1; }
 grep -q 'g_diag.server.auth = g_auth_keys.ops()' "$glue" || { echo "auth_target_check: the keys are not wired" >&2; exit 1; }
-grep -q 'g_comm_stack \[16384\]u8' "$glue" || { echo "auth_target_check: the comm stack is not 16 KB" >&2; exit 1; }
+# 16 KB, and the 256 bytes its guard takes (stack_guard_room, tools/loom2v/gen_stack.v)
+grep -q 'g_comm_stack \[16640\]u8' "$glue" || { echo "auth_target_check: the comm stack is not 16 KB and its guard" >&2; exit 1; }
 elf=$(ls "$node"/build/*.elf | head -1)
 "$repo/scripts/check_no_heap.sh" "$elf"
 # the proof is verified a slice per pass: the seam's step callback (udsauth, over bcrypto.VerifyJob)

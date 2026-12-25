@@ -147,8 +147,8 @@ call, added when there is a user for it.
 blocks of 1 KB whole and in order between two host threads. That proves the interface, not the silicon.
 
 **What does not enforce it.** The docs ask for the pool to be in the generated region table with
-directional permissions. No such table exists yet, and no target configures its MPU
-([memory-protection.md](memory-protection.md)). Until then the boundary is the interface and the
+directional permissions. No such table exists yet: the MPU guards code,
+constants and stacks, one map for the whole core ([memory-protection.md](memory-protection.md)). Until then the boundary is the interface and the
 generator, exactly as for signals. When the table comes, a pool is not one RW/RO region: the consumer
 writes its own cursors and the free ring. Payload (producer RW, consumer RO) and each side's control
 words become separate regions, which means splitting `bulk.h`'s index arrays by owner.
