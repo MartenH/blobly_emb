@@ -121,7 +121,8 @@ in [um/fb-programming-model.md](um/fb-programming-model.md); a running example i
 handler does see is unbroken up to the gap. The number dropped is stamped on the next event that
 gets in, and the handler reads it as `<signal>_lost` with that event. A loss is therefore known at
 its place in the sequence, and only once a later event arrives. The queue also keeps its deepest
-fill, for choosing the depth: `g_evq_<signal>` in the image is `head, lost, peak, tail`, then the slots.
+fill, for choosing the depth: on a target, `g_evq` in the image is every queue's storage, and the queue at
+word `evq_off_<signal>` (a constant in `gen/loom_gen.v`) is `head, lost, peak, tail`, then the slots.
 
 **When it runs.** On the next pass of the FB's thread: a pass is 1 ms on the host and
 `[target] tick_ms` on ThreadX, and nothing wakes the thread earlier. (The host's bus bridge
@@ -136,7 +137,9 @@ period would hand the handler no event, or several, which is a second way of rea
 together, one run has one event, and every handler still takes `(inp, mut out)`.
 
 **How it is built.** One ring per signal (`boards/common/evq.h`), in static memory sized by the
-declaration. One thread writes each field, with plain 32-bit loads and stores and barriers, so
+declaration. The memory is the platform's, as a latest-value cell's is: one arena behind `comm/evq`
+(on the host part of the shared IOC region in `osal/osal_native.c`), and each partition's generated
+code holds only the queue's place in it. One thread writes each field, with plain 32-bit loads and stores and barriers, so
 neither side waits for the other and the same code runs on every board and on the host. An FB's
 events are held in its `Out` port until the handler returns, then queued together, like every other
 output.

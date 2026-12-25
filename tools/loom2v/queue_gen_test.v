@@ -56,6 +56,7 @@ struct QgOut {
 	glue     string
 	ports    string
 	manifest string
+	build    string
 }
 
 fn qg_generate(name string, extra string) QgOut {
@@ -81,19 +82,23 @@ fn qg_generate(name string, extra string) QgOut {
 		glue:     os.read_file(out[2]) or { '' }
 		ports:    os.read_file(out[1]) or { '' }
 		manifest: os.read_file(out[3]) or { '' }
+		build:    os.read_file(os.join_path(tmp, 'loom_build.mk')) or { '' }
 	}
 }
 
 fn test_a_threadx_node_queues_events() {
 	g := qg_generate('ok', '')
 	assert g.code == 0, g.output
-	// one array per queue: 4 words, then a stamp and the item per slot
-	assert g.glue.contains('__global g_evq_key_event [${4 + 8 * 2}]u32')
-	assert g.glue.contains('__global g_evq_key_step [${4 + 16 * 5}]u32')
+	// each queue has a place in the platform's arena: 4 words, then a stamp and the item per slot,
+	// the next one on a cache line of its own. The generated module holds no queue memory.
+	assert g.glue.contains('const evq_off_key_event = u32(0)')
+	assert g.glue.contains('const evq_off_key_step = u32(32)') // 4 + 8 * 2 = 20 words
+	assert !g.glue.split_into_lines().any(it.contains('__global') && it.contains('evq'))
+	assert g.build.contains('-d evq_words=${32 + 96}\n'), g.build // 4 + 16 * 5 = 84 words
 	// the comm thread is the producer of the received one, and no byte-IOC cell is spent on it
-	assert g.glue.contains('evq.push(&g_evq_key_event[0], 8, u32(sizeof(sig.KeyEvent)), &key_event)')
+	assert g.glue.contains('evq.push(evq_off_key_event, 8, u32(sizeof(sig.KeyEvent)), &key_event)')
 	assert !g.glue.contains('u16(sizeof(sig.KeyEvent))')
-	assert g.glue.contains('evq.push(&g_evq_key_step[0], 16, u32(sizeof(sig.KeyStep)), &outp.key_step.items[i])')
+	assert g.glue.contains('evq.push(evq_off_key_step, 16, u32(sizeof(sig.KeyStep)), &outp.key_step.items[i])')
 	// the readers run on events; the periodic handlers beside them are untouched
 	assert g.glue.contains('sched.on_event(evq_pending_key_event, 8, handler_app_key_pad_on_key_event_received, st)'), g.glue
 	assert g.glue.contains('sched.on_event(evq_pending_key_step, 16, handler_app_key_count_on_key_step_received, st)')
@@ -104,7 +109,7 @@ fn test_a_threadx_node_queues_events() {
 	assert g.ports.contains('pub fn (mut q KeyStepEvents) send(e sig.KeyStep) bool {')
 	// two handlers on one thread send it: one port type, and each queues what its run sent
 	assert g.ports.count('pub struct KeyStepEvents {') == 1
-	assert g.glue.count('evq.push(&g_evq_key_step[0]') == 2
+	assert g.glue.count('evq.push(evq_off_key_step') == 2
 	// no period in the manifest: 0 says it runs on events
 	assert g.manifest.contains(',KeyPad,on_key_event_received,0,ctrl_slow')
 }
@@ -119,4 +124,86 @@ rx   = { timeout_ms = 200 }
 ')
 	assert g.code != 0
 	assert g.output.contains('queued signal "KeyEvent" is received in frame "event_frame", which has a deadline'), g.output
+}
+
+// the arena's two fixed sizes are the ones the generator holds a node to
+fn test_the_arena_is_the_size_the_generator_counts_on() {
+	root := os.join_path(@DIR, '..', '..')
+	host := os.read_file(os.join_path(root, 'osal', 'osal_native.c')) or { panic(err) }
+	assert host.contains('#define EVQ_ARENA_WORDS ${evq_host_words}\n')
+	bare := os.read_file(os.join_path(root, 'comm', 'evq', 'store_d_freestanding.v')) or { panic(err) }
+	assert bare.contains('$' + "d('evq_words', ${evq_bare_words})")
+}
+
+// a bare-metal image's arena has a fixed size, so a node past it is refused, not linked short
+fn test_a_bare_metal_node_past_the_arena_is_refused() {
+	tmp := os.join_path(os.temp_dir(), 'queue_gen_bare_${os.getpid()}')
+	defer {
+		os.rmdir_all(tmp) or {}
+	}
+	os.mkdir_all(tmp) or { panic(err) }
+	ex := os.join_path(@DIR, '..', '..', 'examples', 'h735_app')
+	src := os.read_file(os.join_path(ex, 'ecu.toml')) or { panic(err) }
+	ecu := os.join_path(tmp, 'ecu.toml')
+	out := ['sig.v', 'ports.v', 'gen.v', 'manifest.csv'].map(os.join_path(tmp, it))
+	for n in [7, 8] { // 144 words each: 4 + 64 * 2, on a 16-word line
+		mut tables := ''
+		for i in 0 .. n {
+			tables += '
+[[signal]]
+name   = "Ev${i}"
+fields = { v = "u32" }
+from   = "app"
+to     = "app"
+queue  = 64
+
+[[fb]]
+name   = "Snd${i}"
+thread = "app_main"
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+  writes    = ["Ev${i}"]
+
+[[fb]]
+name   = "Rcv${i}"
+thread = "app_main"
+  [[fb.handler]]
+  name  = "on_ev${i}_received"
+  on    = "Ev${i}"
+  reads = ["Ev${i}"]
+'
+		}
+		os.write_file(ecu, src + tables) or { panic(err) }
+		r := os.exec([qg_bin, ecu, os.join_path(ex, 'bus.dbc'), out[0], out[1], out[2], out[3]])
+		if n == 7 {
+			assert r.exit_code == 0, r.output
+		} else {
+			assert r.exit_code != 0
+			assert r.output.contains('need 4608 bytes together, and this target holds 4096'), r.output
+		}
+	}
+}
+
+// no two queues overlap, and each starts a cache line
+fn test_queue_offsets() {
+	mut m := Model{}
+	for i, depth in [1, 0, 64, 3] {
+		name := 'S${i}'
+		m.sig_names << name
+		m.sig_of[name] = SigInfo{
+			name:  name
+			queue: depth
+		}
+	}
+	off, words := queue_offsets(m)
+	assert off.keys() == ['S0', 'S2', 'S3']
+	mut end := 0
+	for name, at in off {
+		assert at == end && at % 16 == 0
+		end = at + queue_words(m.sig_of[name] or { SigInfo{} })
+	}
+	assert end == words
+	assert queue_build_flag(m) == ' -d evq_words=${words}'
+	assert queue_build_flag(Model{}) == ''
 }

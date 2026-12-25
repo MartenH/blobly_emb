@@ -11,13 +11,11 @@ import driver.can
 import comm.com
 import comm.evq // the event queues, over boards/common/evq.h
 
-// events of "Command": 16 waiting at most (boards/common/evq.h: head, lost, peak, tail, slots)
-@[export: 'g_evq_command']
-__global g_evq_command [36]u32
+// events of "Command": 16 waiting at most, at this word of the platform's arena (comm/evq)
+const evq_off_command = u32(0)
 
-// events of "Step": 32 waiting at most (boards/common/evq.h: head, lost, peak, tail, slots)
-@[export: 'g_evq_step']
-__global g_evq_step [68]u32
+// events of "Step": 32 waiting at most, at this word of the platform's arena (comm/evq)
+const evq_off_step = u32(48)
 
 struct Partition_front_state {
 mut:
@@ -28,21 +26,21 @@ mut:
 fn handler_front_dispatcher_on_command_received(ctx voidptr) {
 	mut st := unsafe { &Partition_front_state(ctx) }
 	mut inp := ports.DispatcherCommandIn{}
-	if !evq.pop(&g_evq_command[0], 16, u32(sizeof(sig.Command)), &inp.command, &st.evq_seen_command, &inp.command_lost) {
+	if !evq.pop(evq_off_command, 16, u32(sizeof(sig.Command)), &inp.command, &st.evq_seen_command, &inp.command_lost) {
 		return // no event: nothing to run on
 	}
 	mut outp := ports.DispatcherCommandOut{}
 	st.dispatcher.on_command_received(inp, mut outp)
 	for i in 0 .. outp.step.len {
-		evq.push(&g_evq_step[0], 32, u32(sizeof(sig.Step)), &outp.step.items[i])
+		evq.push(evq_off_step, 32, u32(sizeof(sig.Step)), &outp.step.items[i])
 	}
 	if outp.step.refused > 0 {
-		evq.drop(&g_evq_step[0], outp.step.refused)
+		evq.drop(evq_off_step, outp.step.refused)
 	}
 }
 
 fn evq_pending_command(_ voidptr) bool {
-	return evq.pending(&g_evq_command[0])
+	return evq.pending(evq_off_command)
 }
 
 __global (
@@ -73,7 +71,7 @@ mut:
 fn handler_work_worker_on_step_received(ctx voidptr) {
 	mut st := unsafe { &Partition_work_state(ctx) }
 	mut inp := ports.WorkerStepIn{}
-	if !evq.pop(&g_evq_step[0], 32, u32(sizeof(sig.Step)), &inp.step, &st.evq_seen_step, &inp.step_lost) {
+	if !evq.pop(evq_off_step, 32, u32(sizeof(sig.Step)), &inp.step, &st.evq_seen_step, &inp.step_lost) {
 		return // no event: nothing to run on
 	}
 	mut outp := ports.WorkerStepOut{}
@@ -81,7 +79,7 @@ fn handler_work_worker_on_step_received(ctx voidptr) {
 }
 
 fn evq_pending_step(_ voidptr) bool {
-	return evq.pending(&g_evq_step[0])
+	return evq.pending(evq_off_step)
 }
 
 fn handler_work_worker_on_10ms(ctx voidptr) {
@@ -129,7 +127,7 @@ fn io_can0_10ms(ctx voidptr) {
 		if rx.id == command_frame_id && rx.len == command_frame_dlc && rx.ext == false {
 			mut command := sig.Command{}
 			command.steps = u16(command_frame_command_phys(rx.data))
-			evq.push(&g_evq_command[0], 16, u32(sizeof(sig.Command)), &command)
+			evq.push(evq_off_command, 16, u32(sizeof(sig.Command)), &command)
 		}
 	}
 	mut tx_progress := can.Frame{

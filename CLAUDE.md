@@ -49,7 +49,7 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — emitted 
         and its persistence in the NvM journal — entry.v, persist.v), param (variant coding: read-only
         FB inputs coded with 0x2E on a bound DID, one NvM journal record each, docs/diagnostics.md §3.4),
         evq (boards/common/evq.h's API for generated code: the ring under a queued `[[signal]]`,
-        `queue = N`, whose events run a handler with `on = "<Signal>"` once each — rules in
+        `queue = N`, its storage one platform-owned arena that generated code holds offsets into, whose events run a handler with `on = "<Signal>"` once each — rules in
         tools/ecumodel/queue.v, emission in tools/loom2v/gen_queue.v, REQ-EVQ; docs/communication.md
         "Queued signals"; examples/events),
         bulk (bulk.h's pool API for generated code — its own module because V3 stops declaring a
