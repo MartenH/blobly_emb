@@ -68,8 +68,8 @@ rather than in sysnode (rung 5):
    zone_a's button and headlamp, with domain deciding across the gateway; the two-core stack is domain and domain_m4.
    `h755_threadx`'s configuration is loom2v testdata (`two_core`), and `scripts/glue_link_check.sh`
    links its extra shapes from domain.
-4. 🧭 `h755_io_analog` last: its ADC input and register checks move into domain, and it goes once
-   they have passed on the board.
+4. ⏳ `h755_io_analog` last: domain has its analog input, its 20 kHz PWM and its register checks
+   (`nodes/domain/io_regs_bench.sh`), and it goes once they have passed on the board.
 
 ---
 

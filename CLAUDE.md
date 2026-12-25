@@ -506,15 +506,16 @@ Know five things before running it on the bench:
   server, so a run cut short leaves the board in its boot manager with no application (run it
   again, or `make flash`).
 
-The two H755 scripts need no CAN adapter, but they need DIFFERENT SWD tooling, so install both:
+The two H755 scripts need no CAN adapter, but they need more than one SWD tool, so install both:
 
 - **domain** reads the trace ring straight out of RAM with `st-flash read` — the exec-hook recorder
   captures from reset, so there is no arm command to send and no bus involved. Same technique the
   bench serial map uses for `g_cpu_mhz`. Its service on the CM4's blocks is checked by
   `model_detail_bench.py`, which the script runs and which needs `gdb-multiarch` for the ELF's fields.
-- **h755_io_analog** uses **OpenOCD** (`bench_test.sh:95`) to halt the target and read TIM1 / ADC1 /
-  DMA1 registers and the IOC cells. A missing OpenOCD fails that half of `make hwtest` with nothing
-  to do with the board.
+  Its analog input and its 20 kHz PWM are checked last by `io_regs_bench.sh`, with **OpenOCD**.
+- **h755_io_analog** uses **OpenOCD** too, to halt the target and read TIM1 / ADC1 / DMA1 registers
+  and the IOC cells. A missing OpenOCD fails both with nothing to do with the board. It is the
+  example `io_regs_bench.sh` replaces: it goes once that has passed on the board (ROADMAP.md).
 
 The S32K358 needs a third tool: a SEGGER **J-Link** (`JLinkExe`, `JLinkGDBServerCLExe`; V10.10a on
 the bench), never st-flash, and only through `scripts/jlink.sh`. `docs/s32k358.md` has the detail

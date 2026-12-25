@@ -273,7 +273,8 @@ on a zone ECU. sysnode's screen has a Start and a Stop button that make the same
 the master itself: Start an unlock, then a start press; Stop a start press, then a lock, one per
 step (`ecu/power`'s `Button`, [display.md](display.md)). Hardware stand-ins come later: zone_a's
 door input (Q10) and domain's B1 button on PC13 for start. B1 is PC13 on the H755 board
-(`boards/h755zi/board.mk:26`), and domain uses no pin but PB14 (`nodes/domain/ecu.toml:30-38`).
+(`boards/h755zi/board.mk:26`), and domain's own points are on PA3, PB14 and PE9
+(`nodes/domain/ecu.toml`, `[io]`).
 
 ## How the power modes and NM fit together
 

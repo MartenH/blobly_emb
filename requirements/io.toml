@@ -119,7 +119,8 @@ derives = "SYS-REQ-IO-001"
 
 # Capability-specific children: GPIO evidence (P1) must not roll SYS-REQ-IO-001
 # up as verified on its own. Analog input (P2) and PWM output (P3) are built, and
-# examples/h755_io_analog/bench_test.sh checks them on silicon (REQ-IO-018/021),
+# examples/h755_io_analog/bench_test.sh checks them on silicon (REQ-IO-018/021; the same
+# checks on system_full's domain, io_regs_bench.sh, have not run on a board yet),
 # but nothing verifies these two yet, so they stay unverified (gaps.toml).
 [[req]]
 id = "REQ-IO-010"

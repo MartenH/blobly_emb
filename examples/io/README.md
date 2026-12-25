@@ -30,4 +30,5 @@ Started with no input files, the node reports a startup fault and its FBs see ea
 until the first write.
 
 `e2e_test.v` does the same in CI. On a board the platform's io thread serves the same signals from the
-pins: `examples/h755_io_analog` checks the analog input and the PWM output there.
+pins: `examples/h755_io_analog` checks the analog input and the PWM output there, and system_full's
+domain has both.
