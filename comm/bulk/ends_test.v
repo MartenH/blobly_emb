@@ -2,7 +2,7 @@ module bulk
 
 // The two ends of a pool (ends.v): what each refuses, when a service is run again, and blocks between
 // two threads.
-// @verifies REQ-SVC-006 REQ-SVC-007
+// @verifies REQ-SVC-006 REQ-SVC-007 REQ-BULK-004
 
 __global (
 	g_mem   [2080]u8 // BULK_BYTES(3, 256) = 96 + 64 + 768, and room to align it
@@ -31,15 +31,15 @@ fn test_an_end_refuses_what_its_buffer_does_not_hold() {
 	assert !tx.loan() && !tx.publish(0) && !tx.pending() && tx.refused() == 0
 	assert !rx.take() && !rx.release() && !rx.pending() && rx.len() == 0
 	// a consumer bound before its producer has set the pool up waits for it
-	rx.attach(p, note, 0)
+	rx.attach(p, 3, 256, note, 0)
 	rx.begin()
 	assert !rx.take() && !rx.pending()
 	init(p, 3, 256)
-	tx.attach(p, 256, note, 1)
+	tx.attach(p, 3, 256, note, 1)
 	g_woken = [2]int{}
 
 	assert !tx.write(0, &w[0], 1), 'nothing loaned'
-	assert tx.loan() && tx.loan() && free(p) == 2, 'a second loan is the same buffer'
+	assert tx.loan() && tx.loan() && free(p, 3) == 2, 'a second loan is the same buffer'
 	assert tx.size() == 256
 	assert !tx.write(1, &w[0], 256)
 	assert !tx.write(0xFFFF_FFFF, &w[0], 2), 'the sum wraps'
@@ -68,8 +68,8 @@ fn test_when_a_service_is_run_again() {
 	init(p, 2, 256)
 	mut tx := Tx{}
 	mut rx := Rx{}
-	tx.attach(p, 256, unsafe { nil }, 0)
-	rx.attach(p, unsafe { nil }, 0)
+	tx.attach(p, 2, 256, unsafe { nil }, 0)
+	rx.attach(p, 2, 256, unsafe { nil }, 0)
 
 	tx.begin()
 	rx.begin()
@@ -106,7 +106,7 @@ const words = 64
 
 fn produce(p &C.bulk_t, n u32) {
 	mut tx := Tx{}
-	tx.attach(p, 256, unsafe { nil }, 0)
+	tx.attach(p, 3, 256, unsafe { nil }, 0)
 	mut a := [words]u32{}
 	for s := u32(1); s <= n; {
 		if !tx.loan() {
@@ -125,7 +125,7 @@ fn test_blocks_between_two_threads() {
 	init(p, 3, 256)
 	t := spawn produce(p, 50_000)
 	mut rx := Rx{}
-	rx.attach(p, unsafe { nil }, 0)
+	rx.attach(p, 3, 256, unsafe { nil }, 0)
 	mut a := [words]u32{}
 	for want := u32(1); want <= 50_000; {
 		if !rx.take() {
@@ -146,12 +146,59 @@ fn test_a_retracted_pool_is_not_taken_from() {
 	init(p, 2, 256)
 	mut tx := Tx{}
 	mut rx := Rx{}
-	tx.attach(p, 256, unsafe { nil }, 0)
+	tx.attach(p, 2, 256, unsafe { nil }, 0)
 	assert tx.loan() && tx.publish(1)
 	retract(p)
-	rx.attach(p, unsafe { nil }, 0)
+	rx.attach(p, 2, 256, unsafe { nil }, 0)
 	rx.begin()
 	assert !rx.take() && !rx.pending()
 	init(p, 2, 256)
 	assert !rx.take(), 'the old block is gone'
+}
+
+// the other core has gone wrong and written over the pool: neither end leaves it
+fn test_an_end_stays_inside_a_pool_that_was_written_over() {
+	p := pool_at(&g_mem[0])
+	init(p, 2, 256)
+	mut tx := Tx{}
+	mut rx := Rx{}
+	tx.attach(p, 2, 256, unsafe { nil }, 0)
+	rx.attach(p, 2, 256, note, 0)
+	mut w := unsafe { &u32(voidptr(p)) }
+	first := unsafe { uint(voidptr(p)) + 128 } // the header and the three index arrays
+	end := first + 512
+
+	assert tx.loan() && tx.publish(1) && tx.loan() && tx.publish(2)
+	rx.begin()
+	unsafe {
+		w[24 + 2] = 0x00FF_FFFF // the oldest published buffer's number
+	}
+	assert rx.take() && rx.len() == 2, 'the next one'
+	at := uint(voidptr(rx.buf))
+	assert at >= first && at + 256 <= end
+	assert rx.rejected() == 1 && tx.rejected() == 1
+	assert rx.release()
+	unsafe {
+		w[24] = 2 // the first free buffer's number, one past the last
+	}
+	assert !tx.loan() && tx.rejected() == 2 && !tx.pending(), 'nothing to run again for'
+
+	// a longer payload than a buffer holds
+	init(p, 2, 256)
+	assert tx.loan() && tx.publish(256)
+	unsafe {
+		w[24 + 4] = 257
+		w[24 + 5] = 257
+	}
+	rx.begin()
+	g_woken = [2]int{}
+	assert !rx.take() && rx.len() == 0 && !rx.pending() && rx.rejected() == 1
+	assert g_woken[0] == 1, 'the producer may wait for the buffer that went back'
+	assert tx.loan() && tx.publish(0) && tx.loan(), 'its buffer went back to the pool'
+
+	// another size of pool than this image was built for
+	unsafe {
+		w[2] = 512
+	}
+	assert !rx.take() && !rx.pending() && rx.rejected() == 0
 }

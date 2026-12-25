@@ -339,7 +339,10 @@ with a pool to the first, and a pool between the cores that platform code drains
 ThreadX image links ONE generic glue, `boards/common/comm_glue.c`, and its board's CAN Rx glue,
 which the board names (`BOARD_CAN_GLUE` in board.mk: `boards/common/comm_glue_fdcan.c` on the
 STM32H7 boards, `boards/s32k358frdm/comm_glue_flexcan.c`), both through `gen/loom_build.mk`'s
-`LOOM_GLUE_SRCS` — never named in a Makefile. The cells of signals that cross threads are beside it:
+`LOOM_GLUE_SRCS` — never named in a Makefile. Either serves three controllers, FDCAN1..3 or
+FlexCAN0..2, a bus's index being the driver's name for it; on the S32K358 a controller's MC_ME gate says
+whether the board serves it (board.c opens it, `blob_can_open()` refuses a closed one: docs/s32k358.md
+"The CAN controllers"). The cells of signals that cross threads are beside it:
 `boards/common/ioc_pool.c` (scalars) and `iocb.c` (structs), one implementation over `ioc.h`, sized to
 the node by the generated `gen/ioc_cells.h` (so an owner image needs `-Igen`): no fixed pool, and
 nothing rounded to a cache line, since one core's threads share its cache (docs/multicore-perf.md

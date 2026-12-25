@@ -127,8 +127,8 @@ halfway through something keeps that in its state, not in its place in the code.
 
 | end | calls |
 |---|---|
-| producer, `bulk.Tx` | `loan`, `size`, `write(off, src, n)`, `publish(len)`, `refused` |
-| consumer, `bulk.Rx` | `take`, `len`, `read(off, dst, n)`, `release` |
+| producer, `bulk.Tx` | `loan`, `size`, `write(off, src, n)`, `publish(len)`, `refused`, `rejected` |
+| consumer, `bulk.Rx` | `take`, `len`, `read(off, dst, n)`, `release`, `rejected` |
 
 **Which side may write** is settled by the type: the consumer's end has no call that writes the
 payload, and the producer's has none that takes or releases. Three rules make misuse harmless:
@@ -210,6 +210,14 @@ generator; so is a bare-metal one past 8 KB.
 
 The shared window keeps its bytes across a reset, so the owner marks its pools unusable before it
 releases the other core; a pool is used once its producer has set it up in this boot.
+
+**A pool is checked as it is read.** The other core can write anything into the shared window, so what
+comes out of it is checked before it is used: a buffer number that is not one of the pool's, or a
+length above a buffer's size, is passed over and counted (`rejected`, at either end), and each side
+works with the pool's size from its own build, never the one in the window. A core that has gone wrong
+can give the other wrong content, but cannot make it read or write outside the pool
+(`boards/common/bulk.h`, REQ-BULK-004). A wrong number that is still one of the pool's is not found:
+content that matters needs a check of its own.
 
 If one core of a running pair resets, its pools are not recovered; the system shuts down, as decided
 for bulk already.

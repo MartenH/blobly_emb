@@ -59,15 +59,15 @@ static int s_model_inited = 0;
 
 /* One block of 64 words: its number, then number + i. 0 when every buffer is in use. */
 static int model_block(bulk_t *p, uint32_t seq) {
-	int idx = bulk_loan(p);
+	int idx = bulk_loan(p, 32u);
 	if (idx < 0) {
 		return 0;
 	}
-	uint32_t *w = (uint32_t *)bulk_buf(p, (uint32_t)idx);
+	uint32_t *w = (uint32_t *)bulk_buf(p, 32u, 256u, (uint32_t)idx);
 	for (uint32_t i = 0; i < 64u; i++) {
 		w[i] = seq + i;
 	}
-	bulk_publish(p, (uint32_t)idx, 256u);
+	bulk_publish(p, 32u, (uint32_t)idx, 256u);
 
 	/* Order the publication before the doorbell: bulk_publish()'s DMB sits BEFORE its ready-head
 	 * store, and the HSEM release below is a Device write with no implicit ordering against that

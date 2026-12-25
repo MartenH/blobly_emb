@@ -568,8 +568,8 @@ void xcore_bulk_consume(void) {
     bulk_t *p = (bulk_t *)(XCORE_BULK_ADDR + ((BULK_BYTES(32u, 256u) + 31u) & ~31u));
     uint32_t len;
     int idx;
-    if (!bulk_valid(p)) return;
-    while ((idx = bulk_take(p, &len)) >= 0) bulk_release(p, (uint32_t)idx);
+    if (!bulk_valid(p, 2u, 64u)) return;
+    while ((idx = bulk_take(p, 2u, 64u, &len)) >= 0) bulk_release(p, 2u, (uint32_t)idx);
 }
 EOF
 # ModelDetail takes the log's blocks beside the CM4's
@@ -591,7 +591,7 @@ gen="$node/gen/loom_gen.v"
 # service its wait, and each pool its end
 for want in 'pack_frame_pack_press_set(mut fr.data' 'pack_frame_pack_temp_set(mut fr.data' \
 	'in_frame_in_gear_raw(rx.data)' 'st.e2e_tx_pack_frame.' 'st.secoc_tx_pack_frame.' 'C.service_wait(1' \
-	'bulk.retract(bulk_model_ptr())' 'st.pools_model_detail.model.attach(bulk_model_ptr(), unsafe { nil }, 0)'; do
+	'bulk.retract(bulk_model_ptr())' 'st.pools_model_detail.model.attach(bulk_model_ptr(), u32(32), u32(256), unsafe { nil }, 0)'; do
 	grep -qF "$want" "$gen" || { echo "glue_link_check: the owner lacks $want" >&2; exit 1; }
 done
 [ "$(grep -c 'evq.push(' "$gen")" = 3 ] || { echo "glue_link_check: the three queues' senders were not generated" >&2; exit 1; }

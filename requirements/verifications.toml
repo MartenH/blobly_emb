@@ -1107,9 +1107,9 @@ approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full d
 date = "2026-11-17"
 
 # The FlexCAN backend's contract (S32K358 port, PR 2): driver/can/can_flexcan.c, behind
-# -DBLOB_CAN_FLEXCAN in can_backend.c, presents can_port.h's eight functions on FlexCAN0 as
-# can_fdcan.c does on M_CAN — open (classic or CAN-FD, refusing an instance the board does not
-# have), send, tx_ready, tx_idle (the wire: no transmit message buffer still pending), recv (the
+# -DBLOB_CAN_FLEXCAN in can_backend.c, presents can_port.h's eight functions on FlexCAN0..2 as
+# can_fdcan.c does on M_CAN — open (classic or CAN-FD, refusing an instance it does not serve or
+# whose gate the board left closed), send, tx_ready, tx_idle (the wire: no transmit message buffer still pending), recv (the
 # enhanced Rx FIFO, polled, 11- and 29-bit, RTR dropped), rx_overruns (ERFSR.ERFOVF events),
 # busoff_recoveries and close. It owns the controller, so it implements bus-off recovery itself
 # (REQ-CAN-DRV-009: FlexCAN's automatic recovery, counted when a poll finds ESR1.FLTCONF out of
@@ -1126,7 +1126,8 @@ date = ""
 
 # On-target REGRESSION TEST for the FlexCAN backend on the FRDM-A-S32K358 (port PR 2), in two parts:
 # examples/s32k358_can/bench_test.sh flashes the CAN check image and reads it over SWD — among the
-# board checks, blob_can_open refusing an instance the board does not have (REQ-CAN-DRV-005) — and
+# board checks, blob_can_open refusing an instance the driver does not serve (REQ-CAN-DRV-005), and
+# FlexCAN1 and FlexCAN2 each receiving its own frame alone in internal loopback — and
 # test/can_bench.sh then asks it from J15 through blobly_net (can_check.lua): a burst while the image
 # reads nothing counted in rx_overruns (REQ-CAN-DRV-008), and 11- and 29-bit frames echoed with their
 # width, classic and on the CAN-FD leg. That last is REQ-CAN-DRV-010's silicon regression, kept off
