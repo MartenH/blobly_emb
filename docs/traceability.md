@@ -90,7 +90,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-COM-005 | QM | test | verified | com_test.v (pass), rxmon_test.v (pass) |
 | REQ-COM-006 | QM | test | verified | com_test.v (pass), gen_tx_test.v (pass) |
 | REQ-COM-007 | QM | test | uncovered | — |
-| REQ-COM-008 | QM | test | covered | rx_faults_zone_a.lua (pending), rx_target_test.v (pass), rxmon_test.v (pass), rxstatus.lua (pending) |
+| REQ-COM-008 | QM | test | covered | rx_faults_zone_a.lua (pending), rx_target_test.v (pass), rxmon_test.v (pass), rxstatus.lua (pending), test_from_the_start.py (pending) |
 | REQ-COM-009 | QM | test | verified | pass_model_test.v (pass), rxmon_test.v (pass) |
 | REQ-COM-010 | QM | test | verified | encode_test.v (pass), gen_test.v (pass), raw_range_test.v (pass), rx_target_test.v (pass), tx_saturation_test.v (pass) |
 | REQ-COM-011 | QM | test | verified | gen_tx_test.v (pass), init_value_test.v (pass), pdu_init_test.v (pass) |
@@ -374,7 +374,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-SVC-005 | QM | test | verified | service_test.v (pass) |
 | REQ-SVC-006 | QM | test | verified | blocks_e2e_test.v (pass), ends_test.v (pass) |
 | REQ-SVC-007 | QM | test | verified | blocks_e2e_test.v (pass), ends_test.v (pass), handles_test.v (pass), service_gen_test.v (pass) |
-| SYS-REQ-COMMS-001 | QM | test | covered | overspeed.lua (pending) |
+| SYS-REQ-COMMS-001 | QM | test | covered | overspeed.lua (pending), test_from_the_start.py (pending) |
 | SYS-REQ-COMMS-002 | QM | test | covered | overspeed.lua (pending) |
 | SYS-REQ-COMMS-003 | QM | test | verified | com_test.v (pass) |
 | SYS-REQ-SAFE-001 | B | test | verified | e2e_test.v (pass) |

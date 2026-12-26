@@ -11,14 +11,15 @@ make run          # build + run on vcan0
 …or from the repo root: `make example NAME=overspeed` (delegates to the above),
 `make list` to list them.
 
-## Integration testing (blobly_net + Lua)
+## Integration testing (blobly_net)
 
 An example can be driven and asserted on the bus by
-[blobly_net](https://github.com/MartenH/blobly_net)'s **headless Lua runner** —
-it knows the same DBC, so it encodes/sends stimulus signals and checks responses:
+[blobly_net](https://github.com/MartenH/blobly_net), by its **Python package** with pytest or its
+**headless Lua runner** — it knows the same DBC, so it encodes/sends stimulus signals and checks responses:
 
 ```sh
 make vcan                                   # bring up vcan0..vcan7
+make deps-blobly-py                         # the Python package and pytest, for test/test_*.py
 cd examples/overspeed
 make test BLOBLY_NET=/path/to/blobly_net     # build + run the app + drive/assert
 ```
@@ -27,9 +28,24 @@ make test BLOBLY_NET=/path/to/blobly_net     # build + run the app + drive/asser
 `vcan2`. Its `main.v` opens a channel per bus and calls `gen.run(c0, c1, c2)`.)
 
 `make test` runs the built app on `vcan0` (the app *is* the ECU — the blobly_net
-project has no simulation) and runs every `test/*.lua` against it; it exits
+project has no simulation) and every suite in `test/` against it; it exits
 non-zero if any assertion fails. Each example provides `test/vcan.yml` (the
-blobly_net project pointing at `vcan0` + `bus.dbc`) and `test/<name>.lua`. A script that
+blobly_net project pointing at `vcan0` + `bus.dbc`) and its suites.
+
+**New suites are in Python** ([../docs/testing.md](../docs/testing.md)): `test/test_<what>.py`, with
+[`overspeed/test`](overspeed/test/)'s `pytest.ini` and `conftest.py`, whose `node` fixture starts the app for each
+test. blobly_net's [scripting_python.md](https://github.com/MartenH/blobly_net/blob/main/docs/scripting_python.md)
+is the reference. To run them alone, from the example's folder:
+`../../third_party/blobly-py/bin/python -m pytest test`. E.g.:
+
+```python
+def test_the_lamp(node, can1):
+    can1.expect(can1.messages.LampFrame)             # the node is up
+    can1.messages.Powertrain.send(EngineSpeed=5000)  # DBC-encode + send
+    can1.expect_signal("LampFrame", "WarnLamp", 1, timeout_ms=200)
+```
+
+**The Lua suites**, `test/<name>.lua`, share one app. A script that
 needs blobly_net to SIMULATE a peer declares its own project in its leading comment
 (`-- @project netsim.blobnet`) and runs against that one, in a run of its own — never put a
 simulated peer into `vcan.yml`, which the other scripts assume is silent (overspeed's
@@ -37,7 +53,7 @@ simulated peer into `vcan.yml`, which the other scripts assume is silent (oversp
 
 ```lua
 bus.send_message("CAN1", "Powertrain", { VehicleSpeed = 150 })  -- DBC-encode + send
--- ... then assert the lamp frame (0x101) goes ON
+-- ... then assert the lamp frame (0x110) goes ON
 ```
 
 Note: blobly_net is classic-CAN, so these examples use classic CAN

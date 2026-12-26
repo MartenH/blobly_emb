@@ -236,6 +236,14 @@ jobs:
             exit 1
           fi
 
+      # A host example as a node on a bus, by its Python suite: blobly_net's Python package, pinned in
+      # examples/requirements.txt. The runner's kernel has the vcan module.
+      - name: Python bus suites on vcan (examples/overspeed)
+        timeout-minutes: 10
+        run: |
+          make deps-blobly-py vcan
+          cd examples/overspeed && ../../third_party/blobly-py/bin/python -B -m pytest test
+
       # The host twin of the cross job's no-heap gate: what loom2v generates runs for the
       # program's life under -gc none, and V3 moves a local whose address reaches a call it cannot
       # see through to the heap, so the compiler is asked (-warn-about-allocs) for every host

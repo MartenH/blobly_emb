@@ -1,21 +1,37 @@
 #!/usr/bin/env bash
 # Integration test for a blobly example: run its built app on a (v)CAN bus and
-# drive/assert it with blobly_net's headless Lua runner (which knows the DBC).
+# drive/assert it with blobly_net (which knows the DBC): the Lua suites with its headless
+# runner, the Python ones with its Python package and pytest.
 #
 #   BLOBLY_NET=/path/to/blobly_net  scripts/integration-test.sh examples/overspeed
 #
 # The example must provide test/vcan.yml (blobly_net project pointing at $IFACE,
-# no simulation — the app IS the ECU) and one or more test/*.lua scripts. A script that
-# declares its own project (`-- @project <file>` in its leading comment — e.g. one where
-# blobly_net simulates a peer ECU) runs against that project, in an invocation of its own.
+# no simulation — the app IS the ECU) and one or more test/*.lua or test/test_*.py.
+# A Lua script that declares its own project (`-- @project <file>` in its leading comment — e.g. one
+# where blobly_net simulates a peer ECU) runs against that project, in an invocation of its own.
+# A Python suite starts the app itself (its conftest.py), so it runs before the one that the Lua suites
+# share. Its Python is the one `make deps-blobly-py` makes, or what PYTHON names.
 set -euo pipefail
 
 EX="${1:?usage: integration-test.sh <example-dir>}"
 EX="$(cd "$EX" && pwd)"
 IFACE="${IFACE:-vcan0}"
-: "${BLOBLY_NET:?set BLOBLY_NET=/path/to/blobly_net (https://github.com/MartenH/blobly_net)}"
+PYTHON="${PYTHON:-$(cd "$(dirname "$0")/.." && pwd)/third_party/blobly-py/bin/python}"
+status=0
 
 [ -x "$EX/bin/app" ] || { echo "build the example first (make all in $EX)"; exit 1; }
+ip link show "$IFACE" >/dev/null 2>&1 || { echo "bring up $IFACE: sudo make vcan"; exit 1; }
+
+if compgen -G "$EX/test/test_*.py" >/dev/null; then
+    if "$PYTHON" -c 'import blobly, pytest'; then
+        (cd "$EX" && "$PYTHON" -B -m pytest test) || status=1
+    else
+        echo "the Python suites did not run: make deps-blobly-py, or set PYTHON"; status=1
+    fi
+fi
+compgen -G "$EX/test/*.lua" >/dev/null || exit $status
+
+: "${BLOBLY_NET:?set BLOBLY_NET=/path/to/blobly_net (https://github.com/MartenH/blobly_net)}"
 . "$(dirname "$0")/blobly_net_check.sh"
 require_blobly_net "$BLOBLY_NET" || exit 1
 # The suites stamp and check E2E with blobly_net's AUTOSAR Profile 1 helpers (e2e.p01_protect,
@@ -29,7 +45,6 @@ if grep -lq ':authenticate(' "$EX"/test/*.lua 2>/dev/null; then
     grep -q 'function self:authenticate' "$BLOBLY_NET/blobly/script/prelude.v" 2>/dev/null || {
         echo "BLOBLY_NET=$BLOBLY_NET has no diag:authenticate (0x29): update blobly_net"; exit 1; }
 fi
-ip link show "$IFACE" >/dev/null 2>&1 || { echo "bring up $IFACE: sudo make vcan"; exit 1; }
 
 # Run the example ECU in the background; always clean it up.
 "$EX/bin/app" "$IFACE" >/dev/null 2>&1 &
@@ -59,7 +74,6 @@ plain=() declared=()
 for t in test/*.lua; do
     if declares_project "$t"; then declared+=("$t"); else plain+=("$t"); fi
 done
-status=0
 if [ ${#plain[@]} -gt 0 ]; then "$runner" --project test/vcan.yml "${plain[@]}" || status=1; fi
 for t in "${declared[@]}"; do "$runner" "$t" || status=1; done
 exit $status
