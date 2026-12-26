@@ -84,7 +84,8 @@ VOID _tx_linux_start_interrupts(VOID);
 #define TX_PORT_SPECIFIC_PRE_SCHEDULER_INITIALIZATION _tx_linux_start_interrupts();
 
 #define TX_THREAD_EXTENSION_0 VOID *tx_thread_linux_sp;    /* where it was switched out */ \
-                              VOID *tx_thread_linux_stack; /* its mapping, guard page first */
+                              VOID *tx_thread_linux_stack; /* its mapping, guard page first */ \
+                              VOID *tx_thread_linux_frames; /* AddressSanitizer's */
 #define TX_THREAD_EXTENSION_1
 #define TX_THREAD_EXTENSION_2
 #define TX_THREAD_EXTENSION_3

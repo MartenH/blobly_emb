@@ -99,7 +99,8 @@ driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boa
         AUTOSAR CanIf (CDD); see docs/porting.md
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP); txport_linux/ is our ThreadX
         port for Linux: a core is a process, its threads share one Linux thread, an interrupt is a
-        signal (docs/threadx-linux-port.md; after a change run scripts/threadx_linux_test.sh and with -m32)
+        signal (its README.md; after a change run scripts/threadx_linux_test.sh, with -m32 and with TXDEFS=-DTX_LINUX_SWAPCONTEXT;
+        ASAN=1 on tools/threadx_amp and examples/linux_two_core builds with AddressSanitizer)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
         and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
         directory, its generated C first compared with the board's, then crashed on purpose
