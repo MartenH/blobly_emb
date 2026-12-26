@@ -116,6 +116,12 @@ transceivers at the board edge, so bus `"0".."2"` are three real CAN-FD connecto
 with no extra transceiver — wire one straight to a PCAN/Kvaser and the blobly_net
 tests run unchanged.
 
+`tools/canregs` runs a register-level driver on the PC (`v test tools/canregs`): `can_fdcan.c` and `can_flexcan.c` as
+they are, their registers in plain memory, and a small model of each controller in `model_*.h`. One set of checks holds both
+to the port's contract, in states a bench hardly reaches: nobody on the bus to acknowledge, more frames than there is room
+for, bus-off and the way back. A new driver of this shape needs a model of its own and no new checks. Bit timing, clocks
+and pins are the board's to show.
+
 **You plug in above CanIf (AUTOSAR).** On a vendor BSW you do **not** own the Can
 driver/MCAL — CanIf does. blobly integrates as a **CDD / CanIf user**:
 `send` → `CanIf_Transmit(TxPduId, …)`; on rx, CanIf calls `Blobly_RxIndication`,
