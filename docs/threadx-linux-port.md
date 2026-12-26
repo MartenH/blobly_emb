@@ -6,7 +6,7 @@ interrupts. The cores run at the same time and share only the memory that the ch
 
 ```sh
 make -C examples/linux_two_core test   # a node with two cores, checked from its bus
-make -C examples/linux_two_core run    # the same node on vcan0 (make vcan), or on BLOB_CAN0
+make -C examples/linux_two_core run    # the same node on vcan0 and vcan1 (make vcan), or on BLOB_CAN0 and BLOB_CAN1
 make -C examples/linux_eth test        # a node with CAN and Ethernet, SOME/IP and DoIP
 make tap && make -C examples/linux_eth run   # the same node on tap0, where any program on the PC reaches it
 make -C examples/system_full/nodes/domain linux   # a board's node, checked by its bench tests (make deps-blobly-net first)
@@ -88,7 +88,8 @@ nothing separates the application threads' memory, and handlers run with the pla
 `BLOB_CAN0` names the bus: a CAN interface (`vcan0` when it is unset), or `unix:<path>` for a datagram
 socket on which each datagram is SocketCAN's `struct can_frame` or `canfd_frame`. The second is what
 `examples/linux_two_core/test/bus_test.py` uses, so the test needs no CAN driver in the kernel. `BLOB_CAN1` and
-`BLOB_CAN2` are the others.
+`BLOB_CAN2` are the others. A bus is held by the core that drives it, core 1's process too
+([multi-image.md](multi-image.md) "A bus on the second core").
 
 ## Ethernet
 

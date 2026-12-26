@@ -2,8 +2,8 @@
 # on this PC (boards/linux, docs/threadx-linux-port.md). Core 1's image is ../linux_two_core_sat.
 #
 #   make            both images
-#   make run        the node on vcan0 (make -C ../.. vcan), or on what BLOB_CAN0 names
-#   make test       the node with a test on its bus (no CAN driver needed)
+#   make run        the node on vcan0 and vcan1 (make -C ../.. vcan), or on what BLOB_CAN0 and BLOB_CAN1 name
+#   make test       the node with a test on its buses (no CAN driver needed)
 #
 # Needs a 32-bit C library (Debian and Ubuntu: gcc-multilib) and ThreadX (make -C ../.. deps). CI
 # builds it in the job that has those, which takes every Makefile that names arm-none-eabi.
