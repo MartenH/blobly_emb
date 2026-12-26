@@ -96,6 +96,7 @@ def test_a_reset_needs_the_unlock_and_the_node_comes_back(node, can, diag):
         diag.tester_present()
     assert diag.read_did(0xF190) == VIN.encode()
     assert diag.read_did(0x0121) == bytes(28)  # no crash before this start
+    assert diag.read_did(0x0122) == bytes(8)  # and no frame lost on can0, nor the bus
 
 
 def test_the_cable_out_and_in(can):

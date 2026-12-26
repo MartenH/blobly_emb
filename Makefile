@@ -176,12 +176,16 @@ threadx-bench:
 # ---- Requirement traceability ----------------------------------------------
 # Generate docs/traceability.md from requirements/*.toml + verification links
 # (`@verifies` tags in tests; requirements/verifications.toml for analysis/review).
+# TEST_LOG=<file>, the output of `v test` runs of this same tree, saves running the tests that
+# passed there again: CI's test steps keep one (VTEST_HIDE_OK=0, or the runner names no file that
+# passes under CI).
+TRACE_RESULTS = $(if $(TEST_LOG),--results $(TEST_LOG))
 trace: $(TOOL_trace)
-	$(TOOL_trace)
+	$(TOOL_trace) $(TRACE_RESULTS)
 
 # CI gate: nonzero exit if any requirement's linked verification FAILED.
 trace-check: $(TOOL_trace)
-	$(TOOL_trace) --check
+	$(TOOL_trace) --check $(TRACE_RESULTS)
 
 # ---- Unit coverage ----------------------------------------------------------
 # Statement coverage of the image code (tools/cover's scope) from the host unit tests, per file

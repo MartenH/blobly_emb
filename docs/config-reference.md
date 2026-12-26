@@ -549,7 +549,7 @@ A local screen: one more ThreadX thread (boards/<board>/display.c, docs/display.
 
 ### `[[did]]`
 
-A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE of: `ascii` / `bytes` (a constant), `signal` (live), `param` (a coded [[param]]), `param_status`, `tx_saturations`, `crash`. A live signal's DID may also carry a `control` (0x2F).
+A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE of: `ascii` / `bytes` (a constant), `signal` (live), `param` (a coded [[param]]), `param_status`, `tx_saturations`, `can_errors`, `crash`. A live signal's DID may also carry a `control` (0x2F).
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
@@ -561,6 +561,7 @@ A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE
 | `param` | string |  | — |  | the [[param]] this DID codes (0x2E, a record of exactly its width) and reads back (0x22) |
 | `param_status` | boolean |  | `false` |  | one byte per [[param]]: 0 default / 1 coded / 2 reverted |
 | `tx_saturations` | boolean |  | `false` |  | the count of sent values saturated to their DBC range since start (u32 BE) |
+| `can_errors` | string |  | — |  | a CAN bus ([bus.*] name): what its driver counted since start, 8 bytes — the receive overruns, each one lost frame or more, then the recoveries from bus-off (two u32 BE); read-only, one row a bus. Not the controller's own TEC and REC |
 | `crash` | boolean |  | `false` |  | where the run before crashed, 28 bytes, zero when it did not (docs/lifecycle.md "A crash"; ThreadX target); read-only |
 | `read` | table → [`[[did]] read/write`](#ecu-did-access) |  | — |  | the 0x22 gate; absent = every session, no security |
 | `write` | table → [`[[did]] read/write`](#ecu-did-access) |  | — |  | the 0x2E gate (makes the DID writable; a record of exactly its size); absent = every session, no security |

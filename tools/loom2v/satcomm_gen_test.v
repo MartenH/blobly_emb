@@ -316,6 +316,10 @@ fn test_what_a_satellites_bus_does_not_serve_is_refused() {
 	refused('nm', '[nm] is on bus "can1"', fn (src string) string {
 		return must_replace(second_bus(src), '[nm]\n', '[nm]\nbus = "can1"\n')
 	})
+	// the driver of that bus counts in the second core's image, which the diagnostic server does not read
+	refused('counts', '0x122 can_errors = "can1": the second core drives that bus', fn (src string) string {
+		return second_bus(src) + '\n[[did]]\nid         = 0x0122\ncan_errors = "can1"\n'
+	})
 	refused('commname', 'its own thread "comm" needs another name', fn (src string) string {
 		return second_bus(src).replace('"m4_stress"', '"comm"')
 	})

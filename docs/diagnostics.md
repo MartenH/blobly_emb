@@ -31,7 +31,7 @@ security level its row names (unlocked by 0x27, or by 0x29 on an authenticating 
 | 0x11 | **ECUReset**<br>01 hardReset, 03 softReset: answered, then performed, never performed unanswered | 02 keyOffOnReset, 04 / 05 rapid power shutdown |
 | 0x14 | **ClearDiagnosticInformation**<br>all DTCs (0xFFFFFF) or one DTC. On a target, stored before the answer (0x22 when the journal is full until its next erase point, 0x72 when the flash failed) | DTC groups other than "all"; the memorySelection byte |
 | 0x19 | **ReadDTCInformation**<br>01, 02, 03, 04, 06, 0A | every other sub-function (05, 07–09, 0B–19, 42, 55, …) |
-| 0x22 | **ReadDataByIdentifier**<br>several DIDs per request; up to 16 DIDs of up to 32 bytes: constants, live signals, parameters and their status, `tx_saturations`; 0xF186 (the active session) and, with `[boot]`, 0xF195 (the running image's version), served by the server itself. A live DID of a controlled signal reads the value published (the FB's held to its range as the encoder sends it; the initial value before the FB's first publish) | ISO identification DIDs not declared as constants |
+| 0x22 | **ReadDataByIdentifier**<br>several DIDs per request; up to 16 DIDs of up to 32 bytes: constants, live signals, parameters and their status, `tx_saturations`, `can_errors`, `crash`; 0xF186 (the active session) and, with `[boot]`, 0xF195 (the running image's version), served by the server itself. A live DID of a controlled signal reads the value published (the FB's held to its range as the encoder sends it; the initial value before the FB's first publish) | ISO identification DIDs not declared as constants |
 | 0x27 | **SecurityAccess**<br>levels 1–8, a 4-byte seed, attempt limit and lockout delay, the failed-key count kept across a reset — on a node with `access = "seed_key"` (the default) | a power-up delay; a securityAccessDataRecord is accepted and ignored; on a node with `access = "authentication"` (answered 0x11) |
 | 0x29 | **Authentication**<br>on a node with `access = "authentication"`: 00 deAuthenticate, 05 requestChallengeForAuthentication, 06 verifyProofOfOwnershipUnidirectional — ISO's challenge-response with Ed25519, unlocking the same levels 0x27 would (§3.1). The bootloader has its own profile ([bootloader.md](bootloader.md)) | 01 verifyCertificateUnidirectional, 02 verifyCertificateBidirectional, 03 proofOfOwnership, 04 transmitCertificate (the certificate exchange, APCE); 07 verifyProofOfOwnershipBidirectional (bidirectional ACR); 08 authenticationConfiguration — all answered 0x12; on a `seed_key` node, 0x29 itself (answered 0x11) |
 | 0x28 | **CommunicationControl**<br>00–03 on normal messages, this network (or all networks on a node with one; on a node with a bus on each core, all networks and nothing less) | network-management message types; 04 / 05 (enhanced address information) |
@@ -335,9 +335,18 @@ the connection has sent it. An answer that cannot be sent cancels the reset, one
 
 - **A DID is one of**: a constant (`ascii`, `bytes`), a live signal (big-endian at its width), a
   parameter (§3.4), the parameter status byte, `tx_saturations` (the count of sent values held
-  to their DBC range), or `crash` (where the run before this start crashed, 28 bytes laid out in
+  to their DBC range), `can_errors` (what the CAN driver counted on one bus, below), or `crash` (where the run before this start crashed, 28 bytes laid out in
   [`ecu/crash.v`](../ecu/crash.v), all zero after any other start; a ThreadX target only). Up to 16 DIDs of up to 32 bytes. A live signal's DID may carry a `control`
   (0x2F, below); it is still never writable.
+- **`can_errors = "can0"`** answers 8 bytes: how often received frames were lost on that bus because
+  the controller's receive buffer was full (each time one frame or more), then how often the driver
+  brought the controller back from bus-off, each a big-endian u32 counted since start and brought up
+  to date once a pass ([`comm/uds/can_errors.v`](../comm/uds/can_errors.v), REQ-DIAG-130). They only
+  go up. They are not the controller's own transmit and receive error counters (TEC and REC), which
+  go up and down with the bus and which the driver port does not give. One row a bus; a gateway has
+  one for each bus it routes on. On the PC the bus must be the one `[isotp]` is on, and SocketCAN
+  leaves bus-off to the kernel, so the second count stays 0. A bus the second core drives is refused:
+  its counts stay in that core's image.
 - **0x22 reads several DIDs per request**; an answer too long for the buffer is 0x14
   responseTooLong.
 - **Per-DID gates**: `read` and `write`, each a session list and a security level. A DID is writable
@@ -979,17 +988,10 @@ param_status = true                         # one byte per parameter: 0 default,
 - a routine run by an FB on a satellite core, a hand-written satellite or in a partition with
   several threads of FBs (REQ-PLACE-013); a routine record over 32 bytes; a start record over 19 bytes on a
   `[doip]` node (the push slot);
-- **routines in blobly_net's simulated ECUs**: its system-model reader (`blobly/sysview`) skips
-  `[[routine]]`, so a node it simulates from its ecu.toml answers every 0x31 with 0x11, with no
-  note at Start, where the board serves it. Its described-ecu-demo copy of zone_a and
-  `tests/diag_described.lua` (`31 01 FF 00` answered 0x11, "the answer the real zone_a gives") and
-  `sysview/ecudesc.v`'s "the format has no RoutineControl" describe zone_a as it was before its
-  routines; a blobly_net change listing routines and serving a simulated 0x31 makes them true again;
-- **input/output control in blobly_net's simulated ECUs**: its system-model reader skips a
-  `[[did]]`'s `control` too, so a node it simulates from its ecu.toml — domain's 0xF1A0 and 0xF1A2 —
-  answers every 0x2F with 0x11, with no note at Start, where the board serves it (its simulated
-  server serves 0x2F only for IO DIDs a blobly_net project declares, by its own rules rather than the
-  control's parameters, range and gate). A blobly_net change reading `control` makes it serve them.
+- a routine's application in blobly_net's simulated ECUs: a node it simulates from its ecu.toml serves
+  the declared routines (0x31) and controls (0x2F) by the rules above (MartenH/blobly_net#804), but
+  runs no FB, so a synchronous routine is done when its start is answered, with no 0x78, an
+  asynchronous one runs until it is stopped, and the records are zeros.
 
 ## 6. Guarantees and how they are proved
 

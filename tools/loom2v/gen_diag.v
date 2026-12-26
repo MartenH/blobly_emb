@@ -799,7 +799,7 @@ fn conn_init_lines(m Model, c IsotpConn, conn string) []string {
 			g << '\t\twrite_security: u8(${did.write_security})'
 		}
 		g << '\t}'
-		if !did.crash { // gen_crash.v fills that one
+		if !did.crash && did.can_errors == '' { // gen_crash.v and gen_canerr.v fill those
 			for bi, b in did.bytes {
 				g << '\t${srv}.dids[${idx}].data[${bi}] = u8(0x${b.hex()})'
 			}

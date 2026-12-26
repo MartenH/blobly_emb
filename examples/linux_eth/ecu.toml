@@ -163,6 +163,12 @@ ascii = "BLOBLYLINUXETH001"
 id    = 0x0121
 crash = true
 
+# what the CAN driver counted on this bus since start (docs/diagnostics.md, "DIDs"): the receive
+# overruns and the recoveries from bus-off, 4 bytes each
+[[did]]
+id         = 0x0122
+can_errors = "can0"
+
 # 0x27's failed keys are kept across a reset. The journal is in a file, which does not wear: the
 # endurance only satisfies the wear check.
 [nvm]
