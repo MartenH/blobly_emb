@@ -262,7 +262,7 @@ _vectors:
   .word __tx_BadHandler       // IRQ213
   .word __tx_BadHandler       // IRQ214
   .word __tx_BadHandler       // IRQ215
-  .word __tx_BadHandler       // IRQ216
+  .word XRDC_IRQHandler       // IRQ216
   .word __tx_BadHandler       // IRQ217
   .word __tx_BadHandler       // IRQ218
   .word __tx_BadHandler       // IRQ219

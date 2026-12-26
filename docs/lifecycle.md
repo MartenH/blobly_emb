@@ -314,7 +314,9 @@ how (the CM7 watching the CM4, or hardware reset coupling) is still open.
 ## A crash
 
 A **crash** is software the processor stopped: a processor fault (HardFault, MemManage, BusFault,
-UsageFault, NMI), a V panic, or an interrupt no handler was linked for. The core that crashed writes a
+UsageFault, NMI), a V panic, or an interrupt no handler was linked for. On a chip that itself holds its bus
+masters to what is theirs, an access it refused is one too, a DMA controller's included
+([memory-protection.md](memory-protection.md#a-refused-access)). The core that crashed writes a
 record and resets the chip, both cores of it. Nothing else runs on that core in between: no thread, no
 interrupt, no flush. The next start reports the record and drops it.
 
@@ -337,7 +339,8 @@ a kernel, whose record names no thread and no handler.
 - the instruction, the return address and the stack pointer; the first two are 0 where the stack had no
   room left for the processor to save them, as after a stack ran over;
 - the address the instruction tried to reach, where the processor knows it, and the processor's
-  reason (CFSR, HFSR);
+  reason (CFSR, HFSR); or, where the chip refused an access, that it did, the address, whose access it was and
+  whether it was a write;
 - how many crashes came in a row without a start in between that reported one.
 
 It lies at `CRASH_ADDR` (the board's `bootmap.h`), in RAM no reset, boot manager or startup code
@@ -363,7 +366,8 @@ left it set stops at its next crash and stays there: cycle the power after flash
 **The reset** is `diag_sys_reset()` (`boards/common/sys_reset.c`, the S32K358's its own): the one
 ECUReset uses, without its drain and flush. The S32K358's CM7_2 cannot reset the chip: it writes its record
 and asks CM7_0, which does it in the interrupt that raises (`boards/s32k358frdm/xcore_release.c`); a CM7_0 that
-takes no interrupts any more leaves CM7_2 waiting. What `now` values had not reached the journal is lost, as
+takes no interrupts any more leaves CM7_2 waiting. Where the chip refused CM7_2 something, CM7_0 adds that to
+the record first: the log of it is closed to CM7_2. What `now` values had not reached the journal is lost, as
 on a power cut. On a `[boot]` node the boot manager starts the application again; it leaves the record
 alone, and a crash of its own is recorded the same way.
 

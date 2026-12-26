@@ -370,7 +370,7 @@ rd CANF g_can_fault CANFREG g_can_fault_reg BDES g_boot_des BFES g_boot_fes BFRE
 note "reset that started this boot: DES $(hex "$BDES"), FES $(hex "$BFES"), FREC $BFREC"
 rd C2F g_core2_fault C2REG g_core2_fault_reg KHZ2 sat:g_core_khz TF2 sat:g_timebase_fault
 [ "$C2F" = 0 ] && ok "CM7_0 started CM7_2: g_core2_fault 0" \
-  || fail "g_core2_fault $C2F (board.c CORE2_FAULT_*), g_core2_fault_reg $(hex "$C2REG")"
+  || fail "g_core2_fault $C2F (s32k358frdm.h CORE2_FAULT_*), g_core2_fault_reg $(hex "$C2REG")"
 [ "$TF2" = 0 ] && [ "$KHZ2" -ge 237600 ] && [ "$KHZ2" -le 242400 ] \
   && ok "CM7_2 took the time base as it runs and measures its core at $KHZ2 kHz against it" \
   || fail "CM7_2: g_timebase_fault $TF2, g_core_khz $KHZ2 (want 0 and 240000 within 1%)"

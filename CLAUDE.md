@@ -126,7 +126,9 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         resets the chip through `diag_sys_reset`, sys_reset.c; a debugger stops first. A board names both
         files in `BOARD_CRASH`; the Linux board, whose faults are signals, a third, crash_signal.c; and mpu.c: the MPU on in every image but a bootloader's and the Linux board's, whose page tables do it, with the board's
         `mpu_map.h` (held against its linker scripts by tools/mpumap, and with it the S32K358's `xrdc_map.h`: what the chip
-        itself is to allow each core and DMA, programmed by no image yet) and `MCU_MPU_REGIONS`: no write to
+        itself allows each core and DMA, which xrdc.c there turns on before CM7_2 starts, unless the node says
+        `[target] core_protection = false`, as the one example does until the rig has run it; tools/xrdc runs
+        its CM7_0 half on the PC) and `MCU_MPU_REGIONS`: no write to
         code, no execution from RAM, nothing at address 0, and a 128-byte guard under the main stack and
         the running thread's, which tx_switch.c moves at every switch — so a thread's stack is declared
         256 bytes larger than it needs, `stack_global` in tools/loom2v and `MPU_GUARD_ROOM` in C — and the
@@ -437,8 +439,9 @@ on a VIEW of the node (`sat_view`, `m.view`; the owner's is `''`), and its codec
 for the other core crosses whole in an `xevq` ring, a comm thread at each end, so every E2E, SecOC,
 DID and counter is the owner's; 0x28 and NM reach it in one word (`sat_bus_gate`), and such a node
 serves 0x28 for all networks only (`Server.all_networks`). Diagnostics, NM, telemetry, trace, shell
-and routes stay on the owner's buses, refused by name elsewhere. No committed example has one until
-XRDC is on; `glue_link_check.sh` builds the S32K358's two images with one.
+and routes stay on the owner's buses, refused by name elsewhere. Such a bus is refused with
+`[target] core_protection = false`, and no committed example has one until the rig has run that protection;
+`glue_link_check.sh` builds the S32K358's two images with one.
 The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`;
 the boot identity rides the clocks-ready release, `xcore_clk_release(id)` in `xcore_map.h`):
 an owner of a generated satellite runs `ecu.Coordinator` on its comm thread (else its first FB

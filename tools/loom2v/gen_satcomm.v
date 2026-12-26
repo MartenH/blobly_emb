@@ -685,16 +685,38 @@ fn doorbell_raw(m Model) bool {
 	return m.target.threadx && m.xqueues.any(it.raw && it.up)
 }
 
-// sat_cans_lines: the controllers the second core drives, bit n for controller n, in both images' build:
-// the owner clocks them, sets their pins and routes their interrupts, and its driver leaves them alone.
-fn sat_cans_lines(m Model) []string {
+// second_core_lines: what both images' builds say of the second core — the controllers it drives, bit n for
+// controller n: the owner clocks them, sets their pins and routes their interrupts, and its driver leaves
+// them alone; and whether the chip holds the cores apart, where the node says.
+fn second_core_lines(m Model) []string {
 	mut mask := 0
 	for bus, part in m.part.bus_part {
 		if part != '' {
 			mask |= 1 << fdcan_index_of(bus).int()
 		}
 	}
-	return if mask == 0 { []string{} } else { ['LOOM_SAT_CANS := ${mask}'] }
+	mut out := if mask == 0 { []string{} } else { ['LOOM_SAT_CANS := ${mask}'] }
+	if on := m.target.core_protection {
+		out << [
+			'ifneq ($(BOARD_CORE_PROTECTION),1)',
+			'$(error [target] core_protection is stated, but nothing on this board holds its cores apart (BOARD_CORE_PROTECTION in its board.mk): leave the key out)',
+			'endif',
+			'LOOM_CORE_PROTECTION := ${int(on)}',
+		]
+	}
+	return out
+}
+
+// validate_core_protection: [target] core_protection is about a second core, and one that drives a bus
+// reaches memory and controllers of the first unless the chip refuses it.
+fn validate_core_protection(m Model) {
+	on := m.target.core_protection or { return }
+	if !m.part.external.values().any(it) {
+		panic('loom2v: [target] core_protection is about a second core, and no [[partition]] has its own `image` or is `external` (docs/multi-image.md)')
+	}
+	if !on && m.part.bus_part.len > 0 {
+		panic('loom2v: bus "${m.part.bus_part.keys()[0]}" is on the second core, and [target] core_protection = false leaves the first core\'s memory and controllers open to it (docs/memory-protection.md "Outside the cores")')
+	}
 }
 
 // sat_bus_build_lines: whether a second core may drive a bus is its board's to say (board.mk), which

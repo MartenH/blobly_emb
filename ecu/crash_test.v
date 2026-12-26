@@ -34,6 +34,20 @@ fn test_the_did_is_the_record() {
 	assert did_of(&c) == '01020702' + '01040300' + '08021234' + '08025679' + '90000004' + '00008200' + '40000000'
 }
 
+// The chip refused a DMA controller's write: whose it was and where to, and no program
+// @verifies REQ-MPU-023
+fn test_a_refused_access_is_told_as_one() {
+	mut c := Crash{
+		handler: crash_no_handler
+	}
+	c.w[crash_w_count] = 1
+	c.w[crash_w_exception] = crash_refused
+	c.w[crash_w_address] = 0x20400100
+	c.w[crash_w_hfsr] = 0x802
+	c.left(0)
+	assert did_of(&c) == '00010001' + 'ffff0d00' + '00000000' + '00000000' + '20400100' + '00000000' + '00000802'
+}
+
 // Two cores crashed: the last one named is the one told, and both are in the mask.
 // @verifies REQ-DIAG-128
 fn test_both_cores_are_named() {

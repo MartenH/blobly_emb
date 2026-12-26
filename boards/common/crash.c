@@ -39,7 +39,7 @@
 #define CRASH_REC(core) ((volatile uint32_t *)CRASH_ADDR + (core) * CRASH_WORDS)
 
 /* gen_crash.v reserves an entry as four words */
-_Static_assert(sizeof(struct crash_thread) == 16, "struct crash_thread is four words");
+_Static_assert(sizeof(struct crash_thread) == 4 * sizeof(void *), "struct crash_thread is four words");
 
 static const struct crash_thread *g_crash_threads;
 
@@ -69,7 +69,6 @@ void crash_clear(uint32_t core) {
 extern void *_tx_thread_current_ptr __attribute__((weak));
 
 #define CFSR_MMARVALID (1u << 7)
-#define CFSR_BFARVALID (1u << 15)
 /* MSTKERR, STKERR: the processor could not push the frame, so what lies where it belongs is not one. A
  * stack that ran into its guard (mpu.h) ends this way */
 #define CFSR_NO_FRAME ((1u << 4) | (1u << 12))
@@ -113,12 +112,50 @@ NO_FPU static void crash_where(volatile uint32_t *r) {
 	}
 }
 
-NO_FPU __attribute__((used)) void crash_record(const struct crash_regs *f) {
-	volatile uint32_t *r = CRASH_REC(CRASH_CORE);
-	uint32_t before = crash_valid(r) ? r[CRASH_W_COUNT] : 0u;
+/* A record is not one while it is written: its magic goes first and comes last */
+NO_FPU static void record_open(volatile uint32_t *r) {
 	r[CRASH_W_MAGIC] = 0;
 	CRASH_DSB();
+}
+
+NO_FPU static void record_close(volatile uint32_t *r) {
+	r[CRASH_W_CHECK] = crash_check(r);
+	CRASH_DSB();
+	r[CRASH_W_MAGIC] = CRASH_MAGIC;
+	CRASH_DSB();
+}
+
+/* one more crash in a row, over the record of the one before it */
+NO_FPU static void record_next(volatile uint32_t *r) {
+	uint32_t before = crash_valid(r) ? r[CRASH_W_COUNT] : 0u;
+	record_open(r);
 	r[CRASH_W_COUNT] = before < CRASH_COUNT_MAX ? before + 1u : CRASH_COUNT_MAX;
+}
+
+void crash_refused(uint32_t core, uint32_t address, uint32_t access) {
+	if (core >= CRASH_CORES) return;
+	volatile uint32_t *r = CRASH_REC(core);
+	record_next(r);
+	for (uint32_t i = CRASH_W_EXCEPTION; i < CRASH_W_CHECK; i++) r[i] = 0;
+	r[CRASH_W_EXCEPTION] = CRASH_REFUSED;
+	r[CRASH_W_HANDLER] = CRASH_NO_HANDLER;
+	r[CRASH_W_ADDRESS] = address;
+	r[CRASH_W_HFSR] = access;
+	record_close(r);
+}
+
+void crash_name_refused(uint32_t core, uint32_t address, uint32_t access) {
+	if (core >= CRASH_CORES) return;
+	volatile uint32_t *r = CRASH_REC(core);
+	if (!crash_valid(r)) return;
+	record_open(r);
+	crash_as_refused(r, address, access);
+	record_close(r);
+}
+
+NO_FPU __attribute__((used)) void crash_record(const struct crash_regs *f) {
+	volatile uint32_t *r = CRASH_REC(CRASH_CORE);
+	record_next(r);
 	r[CRASH_W_EXCEPTION] = crash_exception();
 	int framed = (f->cfsr & CFSR_NO_FRAME) == 0;
 	int threaded = (f->exc_return & 8u) != 0; /* EXC_RETURN bit 3: back to a thread, or to boot */
@@ -127,16 +164,14 @@ NO_FPU __attribute__((used)) void crash_record(const struct crash_regs *f) {
 	r[CRASH_W_LR] = framed ? f->lr : 0u;
 	r[CRASH_W_PSR] = framed ? f->psr : 0u;
 	r[CRASH_W_SP] = f->sp;
-	r[CRASH_W_ADDRESS] = f->cfsr & CFSR_MMARVALID ? f->mmfar : f->cfsr & CFSR_BFARVALID ? f->bfar : 0u;
+	r[CRASH_W_ADDRESS] = f->cfsr & CFSR_MMARVALID ? f->mmfar : f->cfsr & CRASH_BFAR_VALID ? f->bfar : 0u;
 	r[CRASH_W_CFSR] = f->cfsr;
 	r[CRASH_W_HFSR] = f->hfsr;
 	r[CRASH_W_EXC_RETURN] = f->exc_return;
 	r[CRASH_W_ZERO] = 0;
 	crash_where(r);
-	r[CRASH_W_CHECK] = crash_check(r);
-	CRASH_DSB();
-	r[CRASH_W_MAGIC] = CRASH_MAGIC;
-	CRASH_DSB();
+	if (crash_log != 0) crash_log(r);
+	record_close(r);
 	diag_sys_reset();
 	for (;;) {
 	}

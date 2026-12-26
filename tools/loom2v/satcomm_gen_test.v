@@ -3,7 +3,7 @@ module main
 import os
 import tools.sysmodel
 
-// @verifies REQ-PLACE-012 REQ-MPU-017
+// @verifies REQ-PLACE-012 REQ-MPU-017 REQ-MPU-022
 // A CAN bus the second core drives: loom2v run on testdata/two_core with `can1` on the satellite's core
 // and a frame of every kind on it. scripts/glue_link_check.sh cross-builds and links such a node.
 
@@ -251,6 +251,43 @@ fn test_the_board_says_whether_its_second_core_has_a_controller() {
 	assert !bare.build.contains('BOARD_SAT_CAN') && !bare.build.contains('can_backend.c')
 	assert bare.own_mk.contains('LOOM_VDEFS') && !bare.own_mk.contains('LOOM_SAT_CANS') && !bare.build.contains('LOOM_SAT_CANS')
 	assert !bare.sat.contains('comm_thread_entry') && !bare.owner.contains('raw_can')
+}
+
+fn test_whether_the_chip_holds_the_cores_apart_is_in_both_images() {
+	on := on_second_bus('protected', fn (src string) string {
+		return must_replace(second_bus(src), '[target]\n', '[target]\ncore_protection = true\n')
+	})
+	assert on.code == 0, on.output
+	off := on_second_bus('unprotected', fn (src string) string {
+		return must_replace(src, '[target]\n', '[target]\ncore_protection = false\n')
+	})
+	assert off.code == 0, off.output
+	for mk in [on.build, on.own_mk, off.build, off.own_mk] {
+		// a board with nothing to hold them apart refuses either word
+		assert mk.contains('ifneq ($(BOARD_CORE_PROTECTION),1)\n$(error [target] core_protection is stated'), mk
+	}
+	for mk in [on.build, on.own_mk] {
+		assert mk.contains('LOOM_CORE_PROTECTION := 1\n'), mk
+	}
+	for mk in [off.build, off.own_mk] {
+		assert mk.contains('LOOM_CORE_PROTECTION := 0\n'), mk
+	}
+	// a node that says nothing leaves it to the board
+	silent := on_second_bus('silent', second_bus)
+	assert !silent.build.contains('CORE_PROTECTION') && !silent.own_mk.contains('CORE_PROTECTION')
+
+	refused('openbus', 'bus "can1" is on the second core, and [target] core_protection = false', fn (src string) string {
+		return must_replace(second_bus(src), '[target]\n', '[target]\ncore_protection = false\n')
+	})
+	// a second core with a hand-written image has the board's protection too, so its node may leave it off
+	by_hand := on_second_bus('byhand', fn (src string) string {
+		return must_replace(must_replace(src, 'image = "../two_core_m4"', 'external = true'), '[target]\n', '[target]\ncore_protection = false\n')
+	})
+	assert by_hand.code == 0, by_hand.output
+	assert by_hand.own_mk.contains('LOOM_CORE_PROTECTION := 0\n'), by_hand.own_mk
+	refused('onecore', 'no [[partition]] has its own `image` or is `external`', fn (src string) string {
+		return must_replace(must_replace(src, 'image = "../two_core_m4"', ''), '[target]\n', '[target]\ncore_protection = true\n')
+	})
 }
 
 fn test_a_queued_signal_comes_from_either_cores_bus() {

@@ -24,7 +24,9 @@
 #
 # And the S32K358's two images with a pool CM7_2 fills and a service on CM7_0 empties: no committed
 # image there has one, and its doorbell (boards/s32k358frdm/doorbell.c) is linked nowhere else. Then the
-# same two with a CAN BUS on CM7_2 (docs/multi-image.md "A bus on the second core").
+# same two with a CAN BUS on CM7_2 (docs/multi-image.md "A bus on the second core"), and with what the
+# committed pair leaves off until the bench has run it, the chip's own protection between the cores
+# (boards/s32k358frdm/xrdc.c), without which that bus is refused.
 #
 # Builds a scratch copy of the tracked tree, so the checkout is never touched. Needs the ARM
 # toolchain and `make deps` (third_party/), as the cross job has.
@@ -899,8 +901,19 @@ for d in "$node" "$sat"; do
 	sed -i '0,/^CFLAGS /s//CAN_DEFS += -DBLOB_FLEXCAN_LOOPBACK=2u\nCFLAGS /' "$d/Makefile"
 	grep -q '^CAN_DEFS += -DBLOB_FLEXCAN_LOOPBACK=2u' "$d/Makefile" || { echo "glue_link_check: $d/Makefile changed shape" >&2; exit 1; }
 done
+# the committed node leaves the cores unprotected from each other, and then this bus is refused
+if make -C "$node" gen > "$tmp/refused.log" 2>&1 || ! grep -q 'bus "can1" is on the second core, and \[target\] core_protection = false' "$tmp/refused.log"; then
+	echo "glue_link_check: a bus went to the second core with the cores unprotected from each other" >&2
+	exit 1
+fi
+sed -i 's/^core_protection = false$/core_protection = true/' "$node/ecu.toml"
 make -C "$node" all
 make -C "$sat" all
+# CM7_0 turns the protection on and takes the interrupt of a refused access; CM7_2 proves one refusal
+for want in "$node XRDC_IRQHandler" "$node xrdc_start" "$sat xrdc_prove"; do
+	read -r dir sym <<< "$want"
+	[ "$(arm-none-eabi-nm "$dir/build/app.elf" | awk -v s="$sym" '$3 == s { print $2 }')" = T ] || { echo "glue_link_check: $dir does not link $sym" >&2; exit 1; }
+done
 # CM7_2 takes its controller's receive interrupt
 [ "$(arm-none-eabi-nm "$sat/build/app.elf" | awk '$3 == "FlexCAN1_1_IRQHandler" { print $2 }')" = T ] || { echo "glue_link_check: CM7_2's image does not take FlexCAN1's receive interrupt" >&2; exit 1; }
 # ... and CM7_0's image leaves that controller out (BLOB_FLEXCAN_MINE): the vector stays the weak stop
@@ -915,4 +928,9 @@ if make -C "$sat" BOARD_SAT_CAN= all > "$tmp/refused.log" 2>&1 || ! grep -q 'bus
 	echo "glue_link_check: a second core with no CAN controller was given a bus" >&2
 	exit 1
 fi
-echo "glue_link_check: an S32K358 with a CAN bus on each core links, and allocates nothing"
+# ... and one with nothing to hold its cores apart refuses the word
+if make -C "$sat" BOARD_CORE_PROTECTION= all > "$tmp/refused.log" 2>&1 || ! grep -q 'core_protection is stated, but nothing on this board' "$tmp/refused.log"; then
+	echo "glue_link_check: a board that cannot hold its cores apart was told to" >&2
+	exit 1
+fi
+echo "glue_link_check: an S32K358 with a CAN bus on each core, held apart by the chip, links and allocates nothing"

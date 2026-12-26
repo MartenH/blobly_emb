@@ -4,12 +4,12 @@ import os
 
 // Who may reach what on the S32K358 (boards/s32k358frdm/xrdc_map.h, docs/memory-protection.md "Outside the
 // cores"), read as its domain controller reads it and held against the linker scripts, the map each core
-// allows itself (mpu_map.h) and the register headers.
+// allows itself (mpu_map.h) and the register headers. "The manual" is NXP's S32K3xx Reference Manual, Rev. 11.
 
 const cm7_0 = 0
 const cm7_2 = 1
 const others = 2 // DMA, the test port, Ethernet, the SD card
-const hse = 3    // the security core
+const hse = 3 // the security core
 
 struct Memory {
 	mrc    u32
@@ -21,7 +21,8 @@ struct Memory {
 struct Table {
 	masters  []u32
 	memories []Memory
-	slots    map[int]u32 // the slots that get a word, and it
+	slots    map[int]u32 // the slots this chip is known to have, and the word each gets
+	rest     map[int]u32 // the others', which get one as well
 }
 
 // the CAN controllers CM7_2 drives (BOARD_SAT_CANS): none, FlexCAN1, FlexCAN0 and 2
@@ -36,15 +37,19 @@ int main(void) {
 		const struct xrdc_memory *m = &g_xrdc_memories[i];
 		printf("memory %u %u %u %u\\n", (unsigned)m->mrc, (unsigned)m->first, (unsigned)m->last, (unsigned)m->rights);
 	}
-	for (unsigned i = 0; i < sizeof g_xrdc_slots / sizeof g_xrdc_slots[0]; i++)
-		for (unsigned s = g_xrdc_slots[i][0]; s <= g_xrdc_slots[i][1]; s++) printf("slot %u %u\\n", s, (unsigned)xrdc_slot_rights(s));
+	for (unsigned s = 0; s < XRDC_SLOTS; s++) {
+		uint32_t needs = 0;
+		enum xrdc_slot_kind kind = xrdc_slot_kind(s, &needs);
+		printf("%s %u %u\\n", kind == XRDC_SLOT_UNKNOWN ? "rest" : "slot", s, (unsigned)xrdc_slot_rights(s));
+		if (kind == XRDC_SLOT_CHIPS) printf("chips %u %u\\n", s, (unsigned)needs);
+	}
 	for (unsigned i = 0; i < sizeof g_xrdc_shared / sizeof g_xrdc_shared[0]; i++) printf("shared %u\\n", (unsigned)g_xrdc_shared[i].slot);
 	return 0;
 }
 ',
 		['-DBOARD_SAT_CANS=${cans}', '-I${nxp}/header', '-I${nxp}/include', '-I${repo}/boards/common',
-		'-I${repo}/boards/s32k358frdm'])
-	mut masters, mut memories, mut slots := []u32{}, []Memory{}, map[int]u32{}
+			'-I${repo}/boards/s32k358frdm'])
+	mut masters, mut memories, mut slots, mut rest := []u32{}, []Memory{}, map[int]u32{}, map[int]u32{}
 	for line in lines {
 		f := line.fields()
 		match f[0] {
@@ -55,47 +60,57 @@ int main(void) {
 				memories << Memory{f[1].u32(), f[2].u64(), f[3].u64(), f[4].u32()}
 			}
 			'slot' {
-				assert f[1].int() !in slots, 'slot ${f[1]} is listed twice'
 				slots[f[1].int()] = f[2].u32()
+			}
+			'rest' {
+				rest[f[1].int()] = f[2].u32()
+			}
+			'chips' {
+				needs := f[2].u32()
+				assert slots[f[1].int()] & needs == needs, 'slot ${f[1]}: its own word gives a core less than it needs'
 			}
 			else {
 				assert f[1].int() in slots, 'slot ${f[1]} has a right and gets no word'
 			}
 		}
 	}
-	return Table{masters, memories, slots}
+	return Table{masters, memories, slots, rest}
 }
 
 fn code(rights u32, domain int) u32 {
 	return rights >> (3 * domain) & 7
 }
 
-// allowed: what an access code lets a core do, AN14715's table for a master that counts as secure: with
-// privileges and without. Only the three codes the table uses.
-fn allowed(rights u32, domain int, privileged bool) Rights {
+// allowed: what an access code lets a domain do, the manual's table 91 for the four codes the table uses, which
+// tell apart whether an access is secure and not whether it has privileges. CM7_0's and the security core's are
+// secure (the manual's table 73); the other masters' words say that theirs are not.
+fn allowed(rights u32, domain int) Rights {
+	secure := domain in [cm7_0, hse]
 	c := code(rights, domain)
-	assert c in [u32(0), 1, 7], 'access code ${c}'
-	return Rights{
-		read:  c == 7 || (c == 1 && privileged)
-		write: c == 7
-		exec:  c == 7 || (c == 1 && privileged)
-	}
+	assert c in [u32(1), 3, 5, 7] || (c == 0 && secure), 'access code ${c}'
+	write := c == 7 || (secure && c in [u32(3), 5])
+	read := write || c == 5 || (secure && c == 1)
+	return Rights{read, write, read}
 }
 
-// at: the rights of an address, those of every row that covers it together; a row covers what lies behind
-// its own controller
-fn (t Table) at(addr u64) u32 {
-	mrc := controller(addr) or { return t.slots[int((addr - 0x40000000) / 0x4000)] }
-	mut got := u32(0)
+// at: what a domain may do at an address: each row that covers it is asked by itself, and what one of them
+// allows is allowed (the manual, 19.7.2); a row covers what lies behind its own controller
+fn (t Table) at(addr u64, domain int) Rights {
+	mrc := controller(addr) or {
+		slot := int((addr - 0x40000000) / 0x4000)
+		return allowed(t.slots[slot] or { t.rest[slot] }, domain)
+	}
+	mut got := Rights{}
 	for m in t.memories {
 		if m.mrc == mrc && m.first <= addr && addr <= m.last {
-			got |= m.rights
+			r := allowed(m.rights, domain)
+			got = Rights{got.read || r.read, got.write || r.write, got.exec || r.exec}
 		}
 	}
 	return got
 }
 
-// controller: the one an address lies behind (AN14715; the data flash: NXP support), none for a register
+// controller: the one an address lies behind (the manual, 19.1.5; the data flash: NXP support), none for a register
 fn controller(addr u64) ?u32 {
 	return match true {
 		addr >= 0x00400000 && addr < 0x20000000 { u32(0) }
@@ -116,8 +131,11 @@ fn test_every_master_is_in_its_domain() {
 	domains := [cm7_0, others, others, hse, cm7_0, others, cm7_2, others]
 	for i, word in t.masters {
 		assert word & 0x20000000 == at_reset[i] & 0x20000000, 'master ${i}: 0x${word:x} has the other form'
-		assert word >> 30 == 3, 'master ${i}: 0x${word:x} is not valid and locked'
-		assert word & 0x1FFFFFFF == u32(domains[i]), 'master ${i}: 0x${word:x}'
+		// valid, and locked but for CM7_0's own, which goes into another domain to read its refusals (xrdc.c)
+		assert word >> 30 == if i == 0 { u32(2) } else { 3 }, 'master ${i}: 0x${word:x}'
+		// a master that is no core: never secure (bits 7..6 = 1), with privileges as it says itself (5..4 = 2)
+		attributes := if word & 0x20000000 != 0 { u32(0x60) } else { 0 }
+		assert word & 0x1FFFFFFF == attributes | u32(domains[i]), 'master ${i}: 0x${word:x}'
 	}
 	assert t.masters[3] == at_reset[3]
 }
@@ -128,7 +146,10 @@ fn test_a_row_is_one_the_controller_takes() {
 		assert m.first % 32 == 0 && m.last % 32 == 31 && m.first < m.last, m.str()
 		assert m.rights >> 12 == 0, m.str()
 		if m.first == 0 && m.last == 0xFFFFFFFF {
-			assert m.rights == 7 << (3 * hse), 'a row over everything is the security core alone: ${m}'
+			assert allowed(m.rights, hse) == Rights{true, true, true}
+			for domain in [cm7_0, cm7_2, others] {
+				assert allowed(m.rights, domain) == Rights{}, 'a row over everything is the security core alone: ${m}'
+			}
 			continue
 		}
 		assert controller(m.first)? == m.mrc && controller(m.last)? == m.mrc, m.str()
@@ -137,11 +158,10 @@ fn test_a_row_is_one_the_controller_takes() {
 			assert whole || o.first > m.last || o.last < m.first, 'the rights of two rows add up where they overlap: ${m} ${o}'
 		}
 	}
-	// how many each controller has is not known but for the external flash's four (AN14715); the smallest
-	// size NXP builds is taken
-	for mrc in 0 .. 4 {
+	// how many each controller has (the manual, 19.1.5), the first one's without the security core's three
+	for mrc, most in [13, 16, 4, 16] {
 		rows := t.memories.filter(it.mrc == mrc).len
-		assert rows >= 1 && rows <= if mrc == 2 { 4 } else { 8 }, 'controller ${mrc} has ${rows} rows'
+		assert rows >= 1 && rows <= most, 'controller ${mrc} has ${rows} rows'
 	}
 }
 
@@ -151,9 +171,19 @@ fn test_dma_reaches_nothing_and_the_security_core_everything() {
 		t := table(cans)
 		mut all := t.memories.map(it.rights)
 		all << t.slots.values()
+		all << t.rest.values()
+		assert t.slots.len + t.rest.len == 384 && t.slots.len > 100
 		for r in all {
-			assert code(r, others) == 0, '0x${r:x}'
-			assert code(r, hse) == 7, '0x${r:x}'
+			assert allowed(r, others) == Rights{}, '0x${r:x}'
+			assert allowed(r, hse) == Rights{true, true, true}, '0x${r:x}'
+			// CM7_0, secure as it is, reaches what is its own from the other domains as well
+			if allowed(r, cm7_0).write {
+				assert code(r, cm7_2) in [u32(3), 5, 7] && code(r, others) == 3, '0x${r:x}'
+			}
+		}
+		// a slot the memory map does not list is CM7_0's: one whose word does not count is open to all
+		for slot, r in t.rest {
+			assert allowed(r, cm7_0).write && allowed(r, cm7_2) == Rights{}, 'slot ${slot}'
 		}
 	}
 }
@@ -170,8 +200,9 @@ fn test_a_core_writes_its_own_memory_and_the_other_reads_at_most() {
 		for name, m in memories(os.join_path(board, ld)) {
 			first := if m[0] == 0 { u64(0x00400000) } else { m[0] } // __flash_base__, unless a [boot] node's
 			for addr in [first, first + if m[1] > 0 { m[1] - 1 } else { 0x7FFFF }] {
-				assert allowed(t.at(addr), owner, false) == Rights{true, true, true}, '${ld}: ${name} at 0x${addr:x}'
-				assert !allowed(t.at(addr), 1 - owner, true).write, '${ld}: ${name} at 0x${addr:x}'
+				own := t.at(addr, owner)
+				assert own.read && own.write == (owner == cm7_0 || addr >= 0x20000000), '${ld}: ${name} at 0x${addr:x}'
+				assert !t.at(addr, 1 - owner).write, '${ld}: ${name} at 0x${addr:x}'
 			}
 		}
 	}
@@ -180,8 +211,8 @@ fn test_a_core_writes_its_own_memory_and_the_other_reads_at_most() {
 		u64(0x00400000): [open, closed] // the boot manager
 		0x00420000:      [open, closed] // the application slot
 		0x0047FFFF:      [open, closed]
-		0x00480000:      [read, open]   // CM7_2's program
-		0x004FFFFF:      [read, open]
+		0x00480000:      [read, read] // CM7_2's program
+		0x004FFFFF:      [read, read]
 		0x00500000:      [closed, closed]
 		0x10002000:      [open, closed] // the journal
 		0x1001FFFF:      [open, closed]
@@ -189,23 +220,23 @@ fn test_a_core_writes_its_own_memory_and_the_other_reads_at_most() {
 		0x1B000000:      [read, closed] // programmed once
 		0x20400000:      [open, closed] // CM7_0's RAM
 		0x2043FFFF:      [open, closed]
-		0x20440000:      [read, open]   // CM7_2's
+		0x20440000:      [read, open] // CM7_2's
 		0x2047FFFF:      [read, open]
-		0x20480000:      [open, read]   // the shared memory, the owner's half
+		0x20480000:      [open, read] // the shared memory, the owner's half
 		0x20487FFF:      [open, read]
-		0x20488000:      [read, open]   // the satellite's
+		0x20488000:      [read, open] // the satellite's
 		0x2048FFFF:      [read, open]
 		0x20490000:      [open, closed]
 		0x204BFF40:      [open, closed] // CM7_0's crash record
 		0x204BFF7F:      [open, closed]
-		0x204BFF80:      [open, open]   // CM7_2's, which CM7_0 reads and clears
+		0x204BFF80:      [open, open] // CM7_2's, which CM7_0 reads and clears
 		0x204BFFBF:      [open, open]
 		0x204BFFC0:      [open, closed] // the boot cells
 		0x204BFFFF:      [open, closed]
 		0x68000000:      [closed, closed] // an external flash
 	} {
-		assert allowed(t.at(addr), cm7_0, true) == want[0], '0x${addr:x}'
-		assert allowed(t.at(addr), cm7_2, true) == want[1], '0x${addr:x}'
+		assert t.at(addr, cm7_0) == want[0], '0x${addr:x}'
+		assert t.at(addr, cm7_2) == want[1], '0x${addr:x}'
 	}
 }
 
@@ -241,9 +272,8 @@ fn test_the_chip_opens_what_a_cores_mpu_does() {
 				if own == Rights{} || (addr >= 0x20000000 && addr < 0x20020000) {
 					continue // closed, or the core's fast RAM, which the core reaches with nothing in between
 				}
-				chip := allowed(t.at(addr), domain, true)
+				chip := t.at(addr, domain)
 				assert (chip.read || !own.read) && (chip.write || !own.write) && (chip.exec || !own.exec), '${defs}: 0x${addr:x}: the MPU opens what the chip closes'
-				assert !app_rights(mpu, addr).read || allowed(t.at(addr), domain, false).read, '${defs}: 0x${addr:x}: closed to a handler'
 				opened++
 			}
 			assert opened > 20, defs
@@ -259,11 +289,9 @@ fn test_the_chip_opens_little_more_to_cm7_2() {
 		c := Case{'s32k358frdm', ['BOARD_SATELLITE', 'BOARD_SAT_CANS=${cans}'], []}
 		mpu := map_of(c, count_of(c))
 		for addr in t.edges(mpu) {
-			own, chip := rights(mpu, addr)?, allowed(t.at(addr), cm7_2, true)
-			program := addr >= 0x00480000 && addr <= 0x004FFFFF // read-only by the MPU alone
-			record := addr >= 0x204BFF80 && addr <= 0x204BFFBF  // written with the MPU off (crash.c)
-			assert record || chip.read == own.read, '0x${addr:x}'
-			assert program || record || chip.write == own.write, '0x${addr:x}'
+			own, chip := rights(mpu, addr)?, t.at(addr, cm7_2)
+			record := addr >= 0x204BFF80 && addr <= 0x204BFFBF // written with the MPU off (crash.c)
+			assert record || (chip.read == own.read && chip.write == own.write), '0x${addr:x}'
 		}
 	}
 }
@@ -278,6 +306,11 @@ fn test_every_block_of_registers_has_a_slot_and_its_core() {
 		blocks['TCD at 0x${at:x}'] = blocks['TCD'] + at
 	}
 	blocks.delete('QUADSPI_ARDB') // the external flash's buffer, a memory
+	blocks.delete('SWT_2') // a watchdog that the manual's memory map does not give this chip
+	// what that map has and no header: the debug port's pages, the pins' by groups, the flash's second set
+	for slot in [144, 145, 146, 147, 165, 166, 167, 168, 169, 188] {
+		blocks['slot ${slot} of the manual'] = 0x40000000 + u64(slot) * 0x4000
+	}
 	for cans in splits {
 		t := table(cans)
 		mut want := map[int]bool{}
@@ -286,13 +319,13 @@ fn test_every_block_of_registers_has_a_slot_and_its_core() {
 			slot := int((at - 0x40000000) / 0x4000)
 			want[slot] = true
 			assert slot in t.slots, '${name} is in slot ${slot}, which no row lists'
-			r := allowed(t.slots[slot], cm7_2, true)
+			r := allowed(t.slots[slot], cm7_2)
 			if r.write {
 				writes << name
 			} else if r.read {
 				reads << name
 			}
-			if !allowed(t.slots[slot], cm7_0, false).write {
+			if !allowed(t.slots[slot], cm7_0).write {
 				taken << name
 			}
 		}

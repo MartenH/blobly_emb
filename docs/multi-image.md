@@ -285,9 +285,9 @@ each image has the driver for its own only: the owner's cannot open one of the s
 CAN controllers to CM7_2's whole image
 ([memory-protection.md](memory-protection.md#the-second-core-of-the-s32k358)). That map is CM7_2's own, which
 its code could switch off, and nothing holds DMA to it. The chip's own controller
-([XRDC](memory-protection.md#outside-the-cores)) is to do both, and no image programs it yet.
-Until it is on, no board example puts a bus on CM7_2. (The H755's CM4 has a
-[fence](memory-protection.md#the-helper-core) with no bus inside.)
+([XRDC](memory-protection.md#outside-the-cores)) does both. A bus on CM7_2 needs it: `[target]
+core_protection = false` beside one is refused. No board has run it yet, so no board example puts a bus on
+CM7_2. (The H755's CM4 has a [fence](memory-protection.md#the-helper-core) with no bus inside.)
 
 Generated and cross-built, both S32K358 images with FlexCAN1 on CM7_2 in loopback
 (`tools/loom2v/satcomm_gen_test.v`, `scripts/glue_link_check.sh`). Not run on a board.
