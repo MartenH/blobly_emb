@@ -1,10 +1,11 @@
-/* net/nx_driver_stm32h7.c — NetX Duo network driver for the STM32H735 ETH MAC.
+/* net/nx_driver_eth.c — NetX Duo network driver for a board's Ethernet.
  *
- * The thin glue between NetX Duo and boards/h735dk/eth.c: it implements the
+ * The thin glue between NetX Duo and boards/<board>/eth.c: it implements the
  * NX_IP_DRIVER command dispatch (the same contract as the vendored RAM driver,
  * third_party/netxduo/common/src/nx_ram_network_driver.c) and translates it into
- * eth_init/eth_send/eth_recv calls. Register-level details live entirely in eth.c;
- * this file knows nothing about the H735's registers.
+ * eth_init/eth_send/eth_recv calls. The controller's details live entirely in eth.c
+ * — the STM32H7's MAC and DMA, or on boards/linux a TAP interface; this file knows
+ * nothing about either.
  *
  * TX: the driver builds the Ethernet header + linearised payload in its own
  * buffer and hands it to eth_send (see nx_driver_ethernet_send for why not the
@@ -157,7 +158,7 @@ static void nx_driver_ethernet_send(NX_IP_DRIVER *req, UINT ether_type) {
 }
 
 /* ================================================================= entry ==== */
-VOID nx_driver_stm32h7(NX_IP_DRIVER *driver_req_ptr) {
+VOID nx_driver_eth(NX_IP_DRIVER *driver_req_ptr) {
 	NX_IP *ip_ptr = driver_req_ptr->nx_ip_driver_ptr;
 	NX_INTERFACE *interface_ptr = driver_req_ptr->nx_ip_driver_interface;
 

@@ -80,14 +80,14 @@ tx_linux_timer(SAMPLE_IRQ, 250); /* every 250 µs; 0 stops it */
 
 ## A device
 
-A socket, pipe or terminal is a device with a receive interrupt:
+A socket, a pipe, a terminal or a TAP network interface is a device with a receive interrupt:
 
 ```c
 tx_linux_irq_attach(CAN_IRQ, can_isr);
 tx_linux_irq_fd(CAN_IRQ, sock); /* becomes non-blocking */
 ```
 
-The ISR reads until there is nothing left, because one interrupt may stand for several messages. Descriptors that Linux
+The ISR, or a thread it wakes, reads until there is nothing left, because one interrupt may stand for several messages. Descriptors that Linux
 sends no `SIGIO` for, a `timerfd` for instance, are refused with -1. For anything else that blocks, use a helper pthread that
 waits and calls `tx_linux_irq_raise`.
 

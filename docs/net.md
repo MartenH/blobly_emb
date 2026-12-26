@@ -54,7 +54,7 @@ PHY on **RMII** to an RJ45. NetX Duo needs one thing from us: a **network driver
    (`NX_LINK_ENABLE`), and gate the MAC speed to the negotiated rate.
 
 This is a `boards/h735dk/eth.c` (register-level, like `board.c`/`flash.c`) plus a
-thin `nx_driver_stm32h7.c`. It is the one genuinely new hardware bring-up; the
+thin `nx_driver_eth.c`. It is the one genuinely new hardware bring-up; the
 stack above it is vendored.
 
 ## How it fits blobly
@@ -148,8 +148,9 @@ API. The structural reference for our driver is NetX's own RAM driver
 
 **P1 = link + ping** (REQ-NET-003/004): a packet pool + IP instance + ICMP, over
 the STM32H7 ETH MAC/DMA + LAN8742A RMII driver. The stack above is vendored; the
-driver (`boards/h735dk/eth.c` register-level + `net/nx_driver_stm32h7.c` NetX glue)
-is the one new hardware bring-up.
+driver (`boards/h735dk/eth.c` register-level + `net/nx_driver_eth.c` NetX glue)
+is the one new hardware bring-up. The glue knows a board only through the functions of its `eth.h`, so the same
+file runs on the PC, over a TAP interface ([threadx-linux-port.md](threadx-linux-port.md#ethernet)).
 
 ### RMII pinout (confirmed)
 
@@ -182,7 +183,7 @@ the same driver now comes up from config on every networked node (`driver/eth/ne
 - **`boards/h735dk/eth.c` + `eth.h`** — register-level ETH MAC/DMA (RM0468): RCC +
   RMII pin mux (the AF11 table above), `SYSCFG_PMCR` RMII select, LAN8742 soft-reset
   + auto-neg over MDIO, 4+4 descriptor rings, `eth_send`/`eth_recv`, `ETH_IRQHandler`.
-- **`net/nx_driver_stm32h7.c`** — the NetX `NX_IP_DRIVER` command dispatch (mirrors
+- **`net/nx_driver_eth.c`** — the NetX `NX_IP_DRIVER` command dispatch (mirrors
   the vendored RAM driver): TX linearises the packet chain → `eth_send`; the RX ISR
   signals `_nx_ip_driver_deferred_processing`, and `DEFERRED_PROCESSING` drains
   `eth_recv` into `NX_PACKET`s routed by EtherType. Copy-based, so only eth.c's

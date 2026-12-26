@@ -1,7 +1,7 @@
 # boards/linux — a board that is this PC: each core a process on a CPU of its own, with ThreadX on the
 # port in osal/txport_linux, so it has preemptive threads and interrupts and the cores run at the same time
 # (docs/threadx-linux-port.md). The images are 32-bit programs, so their data has the sizes it has on a
-# Cortex-M. examples/linux_two_core is a node on it.
+# Cortex-M. examples/linux_two_core and linux_eth are nodes on it.
 BOARD_DIR    := $(REPO)/boards/linux
 BOARD_COMMON := $(REPO)/boards/common
 TX_LINUX     := $(REPO)/osal/txport_linux

@@ -70,7 +70,7 @@ int blob_eth_open(const char *bind_ip, unsigned short port) {
 /* blob_eth_join: what is sent to group[4]:port arrives on the node's socket too (REQ-NET-022). The
  * socket takes every datagram sent to its port, so a group on another port is refused — loom2v has
  * refused it already. NetX answers IGMP queries for the group from here on; the MAC passes every
- * multicast frame from the first join (nx_driver_stm32h7.c), and NetX drops the other groups'.
+ * multicast frame from the first join (nx_driver_eth.c), and NetX drops the other groups'.
  * Returns 0, or -1 (NetX's table is full: NX_MAX_MULTICAST_GROUPS, 7). */
 int blob_eth_join(int fd, const unsigned char *group, unsigned short port) {
 	(void)fd;
