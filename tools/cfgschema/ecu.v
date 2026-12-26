@@ -209,7 +209,7 @@ fn ecu_schema() Schema {
 		tbl('thread', '[[partition.thread]]', 'A thread; an fb names it to run there.', [
 			k('name', .str).required_by_model().doc('identifier, unique across the node (required)'),
 			k('priority', .int).d('10').doc('scheduling priority, lower = higher (ThreadX: 0..31)'),
-			k('stack', .int).range(512, 65536).doc('the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs'),
+			k('stack', .int).range(512, 65536).doc('the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs. A service states its own'),
 		]),
 		tbl('fb', '[[fb]]', 'A Function Block: the application unit, scheduled on one thread.', [
 			k('name', .str).required_by_model().doc('PascalCase, unique (required)'),
@@ -228,7 +228,7 @@ fn ecu_schema() Schema {
 			k('name', .str).required_by_model().doc('PascalCase, unique among the fbs and services (required)'),
 			k('thread', .str).required_by_model().doc('the [[partition.thread]] it runs on, which hosts nothing else (required); on the host simulation in a partition of its own'),
 			k('wait_ms', .int).required_by_model().range(1, 60000).doc('the longest it waits before it runs again without data (ms; required)'),
-			k('stack', .int).d('4096').range(1024, 65536).doc('its stack on a ThreadX target, bytes, a multiple of 8'),
+			k('stack', .int).d('4096').range(1024, 65536).doc('the stack its `on_wake` runs on, on a ThreadX target, bytes, a multiple of 8; its ports add to it where they are large'),
 			k('reads', .str_arr).d('[]').doc('the signals (and params) it reads; a queued one wakes it, any other is its latest value'),
 			k('writes', .str_arr).d('[]').doc('the signals it writes, published when `on_wake` returns'),
 		]),

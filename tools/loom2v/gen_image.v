@@ -89,10 +89,10 @@ fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu str
 			g << '// this image owns NO clocks, NO pins, NO bus — the owner core brings those up.'
 		}
 		g << "fn C.board_now_us() u64 // DWT-based µs (this core's own counter, glue C)"
-		g << 'fn C.xcore_wait_clocks() // park until the owner signals clocks-ready (xcore.h)'
+		g << 'fn C.xcore_wait_clocks() // park until the owner signals clocks-ready (xcore_map.h)'
 		g << 'fn C.board_timebase_init()'
 		g << 'fn C.xcore_ioc_init() // the shared xioc pool (satellite is the writer side)'
-		g << "fn C.xcore_load_pub(int, u16) // publish this core's per-mille load for the owner's CpuLoad (xcore.h)"
+		g << "fn C.xcore_load_pub(int, u16) // publish this core's per-mille load for the owner's CpuLoad (xcore_map.h)"
 		g << 'fn C.core_load_tick() // total core load window (trace_hooks.c)'
 		g << "fn C.core_busy_bp() int // the last window's total busy share in basis points, -1 = not measurable"
 		g << "fn C.xcore_busy_pub(int, int) // this core's total load for the owner (xcore_sat.c)"
@@ -122,7 +122,7 @@ fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu str
 		g << 'fn C.xcore_pub(int, u32, u32) // xioc writer — slots from gen/xcore_gen.h'
 		if wide_writes.len > 0 || sat_faults.len > 0 {
 			g << 'fn C.xcore_xw_init(u32, u32) // init of one window channel (writer side, boot)'
-			g << 'fn C.xcore_pub_n(u32, &u32) // its writer — offsets from gen/xcore_gen.h'
+			g << 'fn C.xcore_pub_n(u32, u32, &u32) // its writer — offsets and widths from gen/xcore_gen.h'
 		}
 		g << xqueue_decls(m, part)
 		g << xdown_reader_decls(m, part) // owner -> satellite reader (gen_xdown.v)

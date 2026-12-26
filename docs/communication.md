@@ -146,13 +146,15 @@ together, one run has one event, and every handler still takes `(inp, mut out)`.
 **How it is built.** One ring per signal (`boards/common/evq.h`), in static memory sized by the
 declaration. The memory is the platform's, as a latest-value cell's is: one arena behind `comm/evq`
 (on the host part of the shared IOC region in `osal/osal_native.c`), and each partition's generated
-code holds only the queue's place in it. One thread writes each field, with plain 32-bit loads and stores and barriers, so
-neither side waits for the other and the same code runs on every board and on the host. Where the
-sender and the reader sit on two cores' images, the ring is in the sender's shared window and what the
-reader has taken is noted in its own ([xcore.md](xcore.md) "Event queues"); the declaration, the ports
-and the handlers are the same, and moving an FB between the cores changes none of them. An FB's
-events are held in its `Out` port until the handler returns, then queued together, like every other
-output.
+code holds only the queue's place in it. One thread writes each field, with plain 32-bit loads and
+stores and barriers, so neither side waits for the other and the same code runs on every board and
+on the host. A head and a tail that no push and take could have left (a bad write into the ring)
+name no slot: what was waiting is given up, each side puts right the one it writes, and the next
+event says that something was lost. Where the sender and the reader sit on two cores' images, the
+ring is in the sender's shared window and what the reader has taken is noted in its own
+([xcore.md](xcore.md) "Event queues"); the declaration, the ports and the handlers are the same, and
+moving an FB between the cores changes none of them. An FB's events are held in its `Out` port until
+the handler returns, then queued together, like every other output.
 
 **What generation refuses**, each with the reason:
 

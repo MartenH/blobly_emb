@@ -53,9 +53,10 @@ pub fn is_service(um map[string]toml.Any) bool {
 }
 
 struct ThreadPlace {
-	part string
-	core int
-	prio int
+	part    string
+	core    int
+	prio    int
+	stacked bool // it states a `stack`
 }
 
 fn thread_places(doc toml.Doc) map[string]ThreadPlace {
@@ -65,9 +66,10 @@ fn thread_places(doc toml.Doc) map[string]ThreadPlace {
 		for t in arr_of(pm, 'thread') {
 			tm := t.as_map()
 			out[str_of(tm, 'name')] = ThreadPlace{
-				part: str_of(pm, 'name')
-				core: int((pm['core'] or { toml.Any(0) }).int())
-				prio: int((tm['priority'] or { toml.Any(10) }).int())
+				part:    str_of(pm, 'name')
+				core:    int((pm['core'] or { toml.Any(0) }).int())
+				prio:    int((tm['priority'] or { toml.Any(10) }).int())
+				stacked: 'stack' in tm
 			}
 		}
 	}
@@ -145,6 +147,9 @@ fn validate_services(doc toml.Doc, mut scope SnakeScope) []string {
 			continue
 		}
 		taken[thr] = name
+		if place.stacked {
+			errs << '${at} has a stack of its own to state, and so does thread "${thr}" — `stack` of the [[service]] is the one its on_wake runs on, so state it there alone'
+		}
 		if own_image[place.part] or { false } {
 			errs << '${at} runs in partition "${place.part}", another core\'s image — services are generated for the owner\'s image only'
 			continue

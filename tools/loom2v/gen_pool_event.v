@@ -1,8 +1,8 @@
 module main
 
 // gen_pool_event.v — SOME/IP events that carry the blocks of a [[bulk]] pool (docs/someip.md "Blocks
-// from a pool"). The Ethernet thread holds the pool's end by the type a service holds one by
-// (comm/bulk's Tx or Rx), so a block crosses to or from it with the same checks. What is emitted here
+// from a pool"). The Ethernet thread holds the pool's end itself, by the type behind a service's
+// (comm/bulk's TxEnd or RxEnd), so a block crosses to or from it with the same checks. What is emitted here
 // is the same on the PC and on a board but for the socket call (EthSide).
 
 // eth_pool_burst: the most blocks of one pool a pass sends: a full pool goes out over a few passes, and
@@ -14,7 +14,7 @@ fn eth_pool_end(fr EthFrame) string {
 }
 
 fn eth_pool_global(fr EthFrame) string {
-	typ, what := if fr.tx { 'Rx', 'it sends' } else { 'Tx', 'it receives' }
+	typ, what := if fr.tx { 'RxEnd', 'it sends' } else { 'TxEnd', 'it receives' }
 	return '${eth_pool_end(fr)} bulk.${typ} // the blocks ${what} as ${fr.name}'
 }
 

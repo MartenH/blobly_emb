@@ -161,7 +161,7 @@ fn fault_sat_give_lines(m Model, fb string, ind string) []string {
 	for k in 0 .. fault_count(m, fb) {
 		g << '${ind}g_fxl_${f}[${k}] = u32(g_fctl_${f}.gen[${k}]) | if g_fctl_${f}.held[${k}] { u32(0x1_0000) } else { u32(0) }'
 	}
-	g << "${ind}C.xcore_opub_n(u32(${m.fault_xdn_off[fb] or { 0 }}), &g_fxl_${f}[0]) // ${fb}'s control -> the satellite"
+	g << "${ind}C.xcore_opub_n(u32(${m.fault_xdn_off[fb] or { 0 }}), ${fault_ctl_lanes(m, fb)}, &g_fxl_${f}[0]) // ${fb}'s control -> the satellite"
 	return g
 }
 
@@ -191,6 +191,6 @@ fn fault_sat_report_lines(m Model, fb string) []string {
 		g << '\t${w}[${2 * k}] = u32(${r}.gen) | if ${r}.failed { u32(0x1_0000) } else { u32(0) }'
 		g << '\t${w}[${2 * k + 1}] = u32(${r}.fails) | (u32(${r}.tests) << 16)'
 	}
-	g << "\tC.xcore_pub_n(u32(${m.fault_xup_off[fb] or { 0 }}), &${w}[0]) // debounced state + counters, to the owner's comm thread"
+	g << "\tC.xcore_pub_n(u32(${m.fault_xup_off[fb] or { 0 }}), ${fault_rep_lanes(m, fb)}, &${w}[0]) // debounced state + counters, to the owner's comm thread"
 	return g
 }

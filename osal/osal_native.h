@@ -39,6 +39,8 @@ unsigned *blob_evq_at(unsigned off);
 /* The buffer pools of their arena: the bytes from `off` on. The pool in them is boards/common/bulk.h's,
  * reached through comm/bulk. */
 void *blob_bulk_at(unsigned off);
+/* the thread that asks: an address of its own */
+void *blob_this_thread(void);
 
 #ifdef BLOBLY_THREADX
 /* The ThreadX backend (osal_threadx.c): start a core's entry, and sleep through the scheduler. */

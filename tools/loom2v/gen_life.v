@@ -31,7 +31,7 @@ fn life_across(m Model) bool {
 
 // life_cores: the participating cores, the manager's first; on a one-core image just 0. Across
 // cores a participant's index is its core number, so they must be 0 (the owner) then 1.. without a
-// gap — the board's acknowledgement cells are per satellite core (xcore.h XCORE_LIFE_ACK_ADDR). A
+// gap — the board's acknowledgement cells are per satellite core (xcore_map.h XCORE_LIFE_ACK_ADDR). A
 // hand-written satellite (external = true, no image) runs no participant and is not one.
 fn life_cores(m Model) []int {
 	if !life_across(m) {
@@ -52,8 +52,16 @@ fn life_cores(m Model) []int {
 	}
 	mut cores := [0]
 	mut sats := []int{}
+	mut on := map[int]string{}
 	for pname, _ in m.part.image {
-		sats << m.part.core_of[pname] or { 0 }
+		core := m.part.core_of[pname] or { 0 }
+		if core in on {
+			panic('loom2v: partitions "${on[core]}" and "${pname}" are both on core ${core}: a second ' +
+				'core runs one partition, with all its FBs, and one that needs protection from another ' +
+				'belongs on the main core (docs/memory-protection.md "The helper core")')
+		}
+		on[core] = pname
+		sats << core
 	}
 	sats.sort()
 	for i, c in sats {
@@ -74,10 +82,10 @@ const life_max_cores = 8
 
 // life_map: the fixed lifecycle cells and the owner window's channel base, as offsets — `ow+`
 // from the owner-written window, `+` from the start of the shared window — which every two-core
-// board's xcore.h keeps (pinned equal by life_gen_test.v, board by board). Part of the layout id
+// board has (boards/common/xcore_map.h; pinned equal by life_gen_test.v, board by board). Part of the layout id
 // (life_layout_desc), so an image built against another map — a satellite from before the cells
 // moved the owner window's channels, say — reads as a different build and is never trusted.
-const life_map = 'cmd4@ow+0x20,ack3@+0xC40/0x60,ch@ow+0xA0'
+const life_map = 'cmd4@ow+0x20,ack3@+0x8C40/0x60,ch@ow+0xA0'
 
 // life_layout_desc: the lifecycle's part of the cross-core layout id (gen_xcore.v)
 fn life_layout_desc() string {

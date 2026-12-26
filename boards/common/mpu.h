@@ -2,7 +2,9 @@
  * executed, what may be written, and the guard under each stack. mpu.c programs it at the start.
  *
  * A board's mpu_map.h is a table of regions, lowest first: where two overlap, the later one decides.
- * What no region covers keeps the processor's default map, so a peripheral needs no row. */
+ * What no region covers keeps the processor's default map, so a peripheral needs no row. A map that says
+ * MPU_FENCE closes it instead, to the platform too: what the table lists is all that core can reach. No map
+ * holds for the processor's own registers (SysTick, the interrupt controller, the MPU itself). */
 #ifndef BLOBLY_MPU_H
 #define BLOBLY_MPU_H
 
@@ -23,12 +25,16 @@ struct mpu_region {
 /* 2^n bytes, n = 5 (32 bytes) .. 32 (4 GB) */
 #define MPU_SIZE(n) ((((uint32_t)(n) - 1u) << 1) | 1u)
 #define MPU_256B MPU_SIZE(8)
+#define MPU_32KB MPU_SIZE(15)
 #define MPU_64KB MPU_SIZE(16)
 #define MPU_256KB MPU_SIZE(18)
 #define MPU_512KB MPU_SIZE(19)
 #define MPU_1MB MPU_SIZE(20)
 #define MPU_2MB MPU_SIZE(21)
 #define MPU_512MB MPU_SIZE(29)
+
+/* a region is eight equal parts, and leaves out those whose bit is set (bit 0 the lowest). From 256 bytes on */
+#define MPU_WITHOUT(parts) ((uint32_t)(parts) << 8)
 
 /* what an access may do. Application code runs without privileges (app_call.c) and gets the second half
  * of each line; the platform has privileges and gets the first */
@@ -42,6 +48,7 @@ struct mpu_region {
  * never how it is done */
 #define MPU_WT (1u << 17)               /* normal, write-through: 0x00000000, 0x80000000 */
 #define MPU_WB ((1u << 19) | (3u << 16)) /* normal, write-back: 0x20000000, 0x60000000 */
+#define MPU_DEV (1u << 16)              /* device: the peripherals, 0x40000000 */
 
 /* The guard under a stack: the first 128 aligned bytes of it may be read (the shell's high-water mark)
  * and not written. A frame larger than that can still step over it. */

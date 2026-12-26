@@ -77,6 +77,7 @@ $(BUILD)/$(NAME).elf: $(BUILD)/app.c $(BSP) $(TX_A) $(BOARD_LD_SAT_THREADX) $(ca
 	$(call c_build,$(ELF_CMD))
 	$(SIZE) $@
 	$(REPO)/scripts/check_app_reach.sh $@
+	$(REPO)/scripts/check_fence.sh $@ $(BOARD_SAT_CLOSED)
 -include $(BUILD)/$(NAME).elf.d
 
 $(BUILD)/$(NAME).bin: $(BUILD)/$(NAME).elf

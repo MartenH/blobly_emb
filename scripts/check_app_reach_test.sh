@@ -56,6 +56,7 @@ OUT
 		' 8020308:	.word	0x20001004' '' \
 		'08020400 <math__plus>:' ' 8020400:	adds	r0, r0, r1' ' 8020402:	bx	lr' '' \
 		'08020480 <v_panic>:' ' 8020480:	.word	0x20001000' '' \
+		'080204c0 <app_sys>:' ' 80204c0:	.word	0x20001000' '' \
 		'08020500 <gen__front_thread_entry>:' ' 8020500:	bl	8020100 <gen__app_front_fb_on_10ms>' \
 		' 8020504:	.word	0x20000d10'
 }
@@ -76,6 +77,7 @@ check pass 'a constant in flash' ' 8020200:	.word	0x08031000'
 check pass 'a number that is no address of RAM' ' 8020200:	.word	0x40000000'
 check pass 'a function of another module that touches nothing' ' 8020200:	bl	8020400 <math__plus>'
 check pass 'a panic, a crash whatever it touches' ' 8020200:	bl	8020480 <v_panic>'
+check pass 'the system call of a service, behind which is the platform' ' 8020200:	bl	80204c0 <app_sys>'
 check refuse "a constant of the application's module in RAM" ' 8020200:	.word	0x20001000'
 case "$said" in
 *'app__name: gen__app_front_fb_on_10ms -> app__Fb__on_10ms'*) ;;

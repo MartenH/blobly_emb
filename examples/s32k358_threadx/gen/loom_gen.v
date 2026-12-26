@@ -165,7 +165,7 @@ fn C.xcore_layout_ok() int // layout-id handshake: 0 = satellite absent or a DIF
 fn C.xcore_owner_begin() // owner->satellite window: retract the ack, new boot nonce
 fn C.xcore_owner_commit() // publish the ack: the satellite may read the down channels
 fn C.xcore_ow_init(u32, u32) // one down channel (window offset, lanes), seeded per boot
-fn C.xcore_opub_n(u32, &u32) // down channel writer (window offset, &lanes[0])
+fn C.xcore_opub_n(u32, u32, &u32) // down channel writer (window offset, lanes, &lanes[0])
 fn C.xcore_owner_nonce() u32 // this boot's identity: the lifecycle's boot (xcore_owner.c)
 fn C.xcore_life_pub(&u32) // the lifecycle command to every satellite (ecu.Command.lanes)
 fn C.xcore_life_ack_read(int, &u32) int // a satellite's acknowledgement: {rd_seq, lanes[3]}, 1 = newer
@@ -177,7 +177,7 @@ fn xdown_pub_own_beat(v sig.OwnBeat) {
 	l[1] = v.chk
 	l[2] = v.up_reads
 	l[3] = v.up_bad
-	C.xcore_opub_n(u32(0), &l[0])
+	C.xcore_opub_n(u32(0), 4, &l[0])
 }
 
 // life_core_up: every FB thread of this core has done its init (gen_life.v)
@@ -218,12 +218,12 @@ fn C.bflash_erase(addr u32, size u32) int
 fn C.bflash_program(addr u32, data &u8, len u32) int
 fn C.bflash_read(addr u32, out &u8, len u32) int
 fn C.bflash_blank(addr u32, len u32) int
-fn C.xcore_trace_req(u32) // post arm(1)/snapshot(2) to the satellite (xcore.h dtrace cell)
+fn C.xcore_trace_req(u32) // post arm(1)/snapshot(2) to the satellite (xcore_map.h dtrace cell)
 fn C.xcore_trace_ready() int
 fn C.xcore_trace_count() u32
 fn C.xcore_trace_buf() &u8
 fn C.xcore_trace_offset(&i32, &u32) int // satellite clock - ours, + its error bound
-fn C.xcore_load_get(int) u16 // a satellite core's per-mille load (xcore.h; weak 0)
+fn C.xcore_load_get(int) u16 // a satellite core's per-mille load (xcore_map.h; weak 0)
 
 fn shell_ps_cmd(_ &u8, _ int, _ u64, mut rsp shell.Rsp) {
 	n := C.shell_ps(&rsp.buf[0], 520)

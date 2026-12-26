@@ -159,7 +159,7 @@ fn xqueue_decls(m Model, part string) []string {
 	}
 	if takes.len > 0 {
 		f := takes[0].fns()
-		g << 'fn ${f}_pending(u32, u32) int // (ring, end): an event of the other core waits'
+		g << 'fn ${f}_pending(u32, u32, u32) int // (ring, end, depth): an event of the other core waits'
 		g << 'fn ${f}_pop(u32, u32, u32, u32, voidptr, &u32) int // (ring, end, depth, item size, &item, &lost before it); 0 = none'
 		if part != '' && takes.any(it.raw) {
 			g << 'fn ${f}_taking(u32, u32, int) // (ring, end, on): whether what is sent from here on is passed on at once'

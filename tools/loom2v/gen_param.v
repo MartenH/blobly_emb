@@ -423,7 +423,7 @@ fn param_fns(m Model, ioc_idx map[string]int) []string {
 			g << '\t\t\tC.ioc_pub(${cell}, a, ${second})'
 		}
 		g << '\t\t\tl := ${cells_to_lanes(p.sig().fields, ['a', 'b'])}'
-		g << '\t\t\tC.xcore_opub_n(u32(${off}), &l[0])'
+		g << '\t\t\tC.xcore_opub_n(u32(${off}), ${sig_lanes(p.sig())}, &l[0])'
 		g << '\t\t}'
 	}
 	g << '\t\telse {}'

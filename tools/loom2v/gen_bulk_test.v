@@ -51,7 +51,7 @@ fn test_intra_core_pool_is_in_the_platforms_arena() {
 	// an offset into the platform's arena, NOT the shared window, and no memory of its own: both ends
 	// write a pool, and neither partition's code may hold it
 	assert !a.contains('__global'), a
-	assert a.contains('return bulk.at(0)'), a
+	assert a.contains('return bulk.at(0, u32(2), u32(64))'), a
 	assert !a.contains('xcore_bulk_addr')
 	assert !a.contains('#include "xcore.h"')
 	// no C include at all in the generated module: one would stop V3 declaring the image's other
@@ -77,9 +77,10 @@ fn test_cross_core_pool_lives_in_shared_window() {
 	assert bulk_build_flag(pools, pm, '') == ''
 	// generated code stays board-agnostic: it externs the platform seam, never includes a board header
 	assert !a.contains('#include "xcore.h"')
-	assert a.contains('fn C.xcore_bulk_base() uint')
-	// first (and only) cross-core pool sits at offset 0 from the base
-	assert a.contains('voidptr(C.xcore_bulk_base() + uint(0))')
+	assert a.contains('fn C.xcore_bulk_own(u32) voidptr') && a.contains('fn C.xcore_bulk_sat(u32) voidptr')
+	// first (and only) cross-core pool: the part of its producer, the owner, at the start of what the
+	// owner writes, and its consumer's at the start of what the satellite writes
+	assert a.contains('return bulk.parts(C.xcore_bulk_own(0), C.xcore_bulk_sat(0))'), a
 	// the public wrappers still exist and route through the shared ptr
 	assert a.contains('pub fn bulk_lidar_init()')
 	assert a.contains('bulk.init(bulk_lidar_ptr()')
@@ -87,7 +88,7 @@ fn test_cross_core_pool_lives_in_shared_window() {
 
 fn test_cross_core_pools_pack_32b_aligned_in_order() {
 	pm := xcore_partmap()
-	// two cross-core pools: the second's offset = ceil(bulk_bytes(first)/32)*32
+	// two cross-core pools, one each way: behind the first's part in either half comes the second's
 	pools := [
 		BulkPoolCfg{
 			name:     'first'
@@ -104,12 +105,20 @@ fn test_cross_core_pools_pack_32b_aligned_in_order() {
 			nbuf:     1
 		},
 	]
-	off0 := 0
-	off1 := (bulk_bytes(1, 50) + 31) & ~31
-	assert off1 % 32 == 0
+	tx := (bulk_tx_bytes(1, 50) + 31) & ~31
+	rx := bulk_rx_bytes(1)
+	assert tx % 32 == 0 && rx % 32 == 0 && tx > rx
 	a := emit_bulk_glue(pools, pm, '').join('\n')
-	assert a.contains('voidptr(C.xcore_bulk_base() + uint(${off0}))')
-	assert a.contains('voidptr(C.xcore_bulk_base() + uint(${off1}))')
+	assert a.contains('return bulk.parts(C.xcore_bulk_own(0), C.xcore_bulk_sat(0))'), a
+	assert a.contains('return bulk.parts(C.xcore_bulk_sat(${rx}), C.xcore_bulk_own(${tx}))'), a
+	// before the satellite is released, the owner takes back the pool it fills and takes nothing of what
+	// the satellite left in the other: neither is a write to the satellite's half
+	m := Model{
+		part: pm
+		bulk: pools
+	}
+	assert bulk_boot_lines(m).map(it.all_before(' //')) == ['\tbulk.retract(bulk_first_ptr())',
+		'\tbulk.forget(bulk_second_ptr())']
 }
 
 fn test_satellite_emits_only_its_shared_pools_at_the_owner_offset() {
@@ -140,10 +149,10 @@ fn test_satellite_emits_only_its_shared_pools_at_the_owner_offset() {
 	assert sat.contains('pub fn bulk_shared_valid()')
 	assert !sat.contains('pub fn bulk_shared_init()')
 	assert !sat.contains('pub fn bulk_shared_loan()')
-	assert sat.contains('fn C.xcore_bulk_base() uint')
+	assert sat.contains('fn C.xcore_bulk_own(u32) voidptr')
 	assert !sat.contains('#include "xcore.h"')
 	// ...at the SAME offset the owner computed (0 — 'local' is intra-core, not in the window)...
-	assert sat.contains('voidptr(C.xcore_bulk_base() + uint(0))')
+	assert sat.contains('return bulk.parts(C.xcore_bulk_own(0), C.xcore_bulk_sat(0))'), sat
 	// ...and NEVER the owner's intra-core global.
 	assert !sat.contains('g_bulk_local_arena')
 	assert !sat.contains('bulk_local_init')
@@ -243,9 +252,9 @@ fn test_satellite_local_intra_pool_stays_in_the_satellite() {
 	assert owner.len == 0
 	// the SATELLITE emits it, in its own image's arena (intra-core, no shared window)
 	sat := emit_bulk_glue(pools, pm, 'cool').join('\n')
-	assert sat.contains('return bulk.at(0)'), sat
+	assert sat.contains('return bulk.at(0, u32(1), u32(32))'), sat
 	assert sat.contains('pub fn bulk_satcam_init()')
-	assert !sat.contains('xcore_bulk_base')
+	assert !sat.contains('xcore_bulk_')
 }
 
 fn test_owner_and_satellite_agree_on_a_nonzero_shared_offset() {
@@ -280,13 +289,12 @@ fn test_owner_and_satellite_agree_on_a_nonzero_shared_offset() {
 			nbuf:     1
 		},
 	]
-	off1 := (bulk_bytes(2, 64) + 31) & ~31
-	assert off1 > 0
+	place := 'return bulk.parts(C.xcore_bulk_own(${bulk_tx_bytes(2, 64)}), C.xcore_bulk_sat(${bulk_rx_bytes(2)}))'
 	owner := emit_bulk_glue(pools, pm, '').join('\n')
 	sat := emit_bulk_glue(pools, pm, 'cool').join('\n')
 	// owner and satellite derive 'second' at the SAME non-zero offset
-	assert owner.contains('voidptr(C.xcore_bulk_base() + uint(${off1}))')
-	assert sat.contains('voidptr(C.xcore_bulk_base() + uint(${off1}))')
+	assert owner.contains(place), owner
+	assert sat.contains(place), sat
 	// the satellite emits ONLY 'second' (it is not an endpoint of 'first')
 	assert sat.contains('bulk_second_ptr')
 	assert !sat.contains('bulk_first')
@@ -336,9 +344,36 @@ fn test_the_arenas_are_the_sizes_loom2v_counts_on() {
 		panic(err)
 	}
 	assert bare.contains('$' + "d('bulk_lines', ${bulk_bare_bytes / 32})")
+	ends := os.read_file(os.join_path(@VMODROOT, 'comm/bulk/handles.v')) or { panic(err) }
+	assert ends.contains('$' + "d('bulk_ends', ${bulk_host_ends})")
 }
 
-// the host's arena has a fixed size, so a node past it is refused rather than run outside it
+// each end a service holds has a number of its own, and a board's table is exactly that long
+fn test_the_services_ends_are_numbered() {
+	pools := [BulkPoolCfg{
+		name:     'a'
+		prod_svc: 0
+		cons_svc: 1
+	}, BulkPoolCfg{
+		name:     'b'
+		prod_svc: -1 // platform code's
+		cons_svc: 0
+	}, BulkPoolCfg{
+		name:     'c'
+		prod_svc: 1
+		cons_svc: -1
+	}]
+	assert bulk_end_idx(pools, 'a', true) == 0 && bulk_end_idx(pools, 'a', false) == 1
+	assert bulk_end_idx(pools, 'b', false) == 2 && bulk_end_idx(pools, 'c', true) == 3
+	assert bulk_end_count(pools) == 4
+	pm := xcore_partmap()
+	assert bulk_build_flag(pools, pm, '').contains(' -d bulk_ends=4')
+	assert !bulk_build_flag(pools, pm, 'cool').contains('bulk_ends'), 'a satellite has no service'
+	assert !bulk_build_flag(pools[..0], pm, '').contains('bulk_ends')
+}
+
+// the host's arena has a fixed size, and so has its table of the services' ends: a node past either is
+// refused rather than run outside it
 fn test_a_host_node_past_the_arena_is_refused() {
 	tmp := os.join_path(os.temp_dir(), 'bulk_gen_host_${os.getpid()}')
 	defer {
@@ -351,16 +386,31 @@ fn test_a_host_node_past_the_arena_is_refused() {
 	assert src.contains(size)
 	bin := sysmodel.tool_binary('loom2v') or { panic(err) }
 	out := ['sig.v', 'ports.v', 'gen.v', 'manifest.csv'].map(os.join_path(tmp, it))
+	generate := fn [tmp, ex, bin, out] (src string) os.Result {
+		ecu := os.join_path(tmp, 'ecu.toml')
+		os.write_file(ecu, src) or { panic(err) }
+		return os.exec([bin, ecu, os.join_path(ex, 'bus.dbc'), out[0], out[1], out[2], out[3]])
+	}
 	for nbuf, fits in {
 		15: true
 		16: false // sixteen of a megabyte, and their header
 	} {
-		ecu := os.join_path(tmp, 'ecu.toml')
-		os.write_file(ecu, src.replace_once(size, 'bufsz    = 1048576').replace_once('nbuf     = 4',
-			'nbuf     = ${nbuf}')) or { panic(err) }
-		r := os.exec([bin, ecu, os.join_path(ex, 'bus.dbc'), out[0], out[1], out[2], out[3]])
+		r := generate(src.replace_once(size, 'bufsz    = 1048576').replace_once('nbuf     = 4',
+			'nbuf     = ${nbuf}'))
 		assert (r.exit_code == 0) == fits, r.output
 		assert fits || r.output.contains('the [[bulk]] pools need '), r.output
+	}
+	for more, fits in {
+		15: true
+		16: false // two ends each, and the example's own two
+	} {
+		mut pools := ''
+		for i in 0 .. more {
+			pools += '[[bulk]]\nname = "more${i}"\nproducer = "log_pack"\nconsumer = "log_check"\nbufsz = 32\nnbuf = 1\n\n'
+		}
+		r := generate(src.replace_once('[[bulk]]\n', '${pools}[[bulk]]\n'))
+		assert (r.exit_code == 0) == fits, r.output
+		assert fits || r.output.contains('hold 34 ends of [[bulk]] pools together'), r.output
 	}
 }
 

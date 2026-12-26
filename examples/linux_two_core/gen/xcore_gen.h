@@ -8,19 +8,19 @@
 #define XCORE_SLOT_WORK 2
 #define XCORE_GEN_SLOTS 3
 #if defined(XCORE_IOC_N) && (XCORE_GEN_SLOTS > XCORE_IOC_N)
-#error "cross-core pair signals overflow the board pool — grow XCORE_IOC_N (xcore.h) or make one wide"
+#error "cross-core pair signals overflow the board pool — grow XCORE_IOC_N (xcore_map.h) or make one wide"
 #endif
 /* the layout id: an FNV-1a hash of the WHOLE slot/offset/schema map. The
- * satellite acks it against the owner boot nonce (xcore.h REQ/ACK cells) after
+ * satellite acks it against the owner boot nonce (xcore_map.h REQ/ACK cells) after
  * init; the owner polls nothing until the ack matches — two images from
  * different generator runs never exchange slots. */
-#define XCORE_LAYOUT_ID 0x213c67d8u
+#define XCORE_LAYOUT_ID 0x5d57c052u
 /* owner -> satellite channels (xioc.h): byte offsets inside the owner-written window
- * (xcore.h XCORE_OW_CH_ADDR); words = u32 lanes. The owner inits + writes, the satellite reads. */
+ * (xcore_map.h XCORE_OW_CH_ADDR); words = u32 lanes. The owner inits + writes, the satellite reads. */
 #define XCORE_OW_DOWN_OFF 0u
 #define XCORE_OW_DOWN_WORDS 3u
 #define XCORE_OW_TOTAL 96u
 #if defined(XCORE_OW_MAX) && (XCORE_OW_TOTAL > XCORE_OW_MAX)
-#error "owner->satellite channels overflow the owner window — grow XCORE_OW_MAX (xcore.h) or shed signals"
+#error "owner->satellite channels overflow the owner window — grow XCORE_OW_MAX (xcore_map.h) or shed signals"
 #endif
 #endif

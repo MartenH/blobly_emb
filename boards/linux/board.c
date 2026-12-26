@@ -1,9 +1,9 @@
 /* board.c — a core of the PC's board (docs/threadx-linux-port.md): the process chip.c started, which
  * puts the chip's memory at its addresses and enters the image.
  *
- * MEMORY PROTECTION. Each core's own RAM is its process's, which no other core can reach. Of the window the
- * cores share, the two pages with one writer each (xcore.h) are mapped read-only in the core that only reads
- * them: a write there is a crash of the core that made it (crash_signal.c).
+ * MEMORY PROTECTION. Each core's own RAM is its process's, which no other core can reach. The window the
+ * cores share is two halves with one writing core each (xcore_map.h), and the other core has it read-only:
+ * a write there is a crash of the core that made it (crash_signal.c).
  * What the boards' MPU map does (boards/common/mpu.h) Linux does for any program: no write to code, no
  * execution from data, nothing at address 0. */
 #include <errno.h>
@@ -21,8 +21,6 @@
 #include "tx_api.h"
 #include "tx_linux.h"
 #include "xcore.h"
-
-#define PAGE 4096u
 
 extern void blob_entry(void);
 
@@ -43,12 +41,12 @@ static void memory(void) {
 	map(XCORE_BASE, XCORE_SIZE, rw, MAP_SHARED, CHIP_FD_RAM, 0, "the shared RAM");
 	map(CRASH_ADDR, CRASH_SIZE, rw, MAP_SHARED, CHIP_FD_RAM, XCORE_SIZE + TX_LINUX_LINES_SIZE, "the crash records");
 #ifdef BOARD_SATELLITE
-	const uint32_t read_only = XCORE_OW_BASE;
+	const uint32_t others = XCORE_BASE;
 #else
-	const uint32_t read_only = XCORE_XW_ADDR;
+	const uint32_t others = XCORE_SAT_BASE;
 	map(NVM_A_ADDR, 2u * NVM_SIZE, rw, MAP_SHARED, CHIP_FD_FLASH, 0, "the data flash");
 #endif
-	if (mprotect((void *)(uintptr_t)read_only, PAGE, PROT_READ) != 0) stop("mprotect");
+	if (mprotect((void *)(uintptr_t)others, XCORE_HALF, PROT_READ) != 0) stop("mprotect");
 	void *lines = mmap(NULL, TX_LINUX_LINES_SIZE, rw, MAP_SHARED, CHIP_FD_RAM, (off_t)XCORE_SIZE);
 	if (lines == MAP_FAILED) stop("the interrupt lines");
 	tx_linux_cores_at(lines);

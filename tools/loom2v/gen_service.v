@@ -105,8 +105,8 @@ const service_nap_ms = 100
 fn service_wait_lines(m Model, s ServiceCfg, slot int) []string {
 	id := service_idx(m, s.name)
 	now := if m.target.on { 'C.board_now_us()' } else { 'osal.now_us()' }
-	mut news := s.queues.map('!evq.pending(${queue_off_name(it)})')
-	news << service_pools(m, s.name).map('!st.pools_${snake(s.name)}.${snake(it.name)}.pending()')
+	mut news := s.queues.map('!evq.pending(${queue_off_name(it)}, ${m.sig_of[it].queue})')
+	news << service_pools(m, s.name).map('!st.${pool_end(it)}.pending()')
 	cond := news.join(' && ')
 	mut g := ['\t\twait0 := ${now}', if cond == '' { '\t\tfor {' } else { '\t\tfor ${cond} {' },
 		'\t\t\twaited := ${now} - wait0', '\t\t\tif waited >= ${u64(s.wait_ms) * 1000} {', '\t\t\t\tbreak',
@@ -208,10 +208,11 @@ fn service_excl_fns(m Model, app_threads []string) []string {
 	return g
 }
 
-// thread_stack: an application thread's stack, bytes: what an FB thread's handlers need
-// (gen_stack.v), or what the service asked for and the room its ports take past the usual
+// thread_stack: an application thread's stack, bytes: what the platform's side of its handlers needs
+// (gen_stack.v). Where a service's on_wake runs on it too, that is what the service asked for and the room
+// its ports take past the usual; without privileges it runs on a stack of its own (app_stack_bytes).
 fn thread_stack(m Model, part string, thr string) int {
 	need := fb_stack_bytes(m, part, thr)
 	s := service_on(m, thr) or { return need }
-	return s.stack + need - fb_stack_bytes_least
+	return if app_protected(m, part) { need } else { s.stack + need - fb_stack_bytes_least }
 }

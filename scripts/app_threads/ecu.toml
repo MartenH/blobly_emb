@@ -1,5 +1,6 @@
-# zone_a with two application threads, for scripts/app_threads_check.sh: Front works on one, and Back, on a
-# thread of a higher priority, interrupts it there. The ids and signals are system_full's zone_a's.
+# zone_a with four application threads, for scripts/app_threads_check.sh: Front works on one, and Back, on a
+# thread of a higher priority, interrupts it there. Two services below them pass blocks through a pool
+# without a pause. The ids and signals are system_full's zone_a's.
 
 [[partition]]
 name    = "front"
@@ -15,9 +16,40 @@ trusted = false
   priority = 8
   stack    = 768
 
+  [[partition.thread]]
+  name     = "pack_thread"
+  priority = 12
+
+  [[partition.thread]]
+  name     = "check_thread"
+  priority = 13
+
 [[signal]]
 name   = "NmDemand"
 fields = { need = "u32" }
+
+[[signal]]
+name   = "CheckState"
+fields = { good = "u32", bad = "u32" }
+
+[[bulk]]
+name     = "log"
+producer = "pack_thread"
+consumer = "check_thread"
+bufsz    = 512
+nbuf     = 3
+
+[[service]]
+name    = "Packer"
+thread  = "pack_thread"
+wait_ms = 20
+stack   = 1536
+
+[[service]]
+name    = "Checker"
+thread  = "check_thread"
+wait_ms = 20
+writes  = ["CheckState"]
 
 [[fb]]
 name   = "Front"
@@ -26,7 +58,7 @@ thread = "front_thread"
   [[fb.handler]]
   name      = "on_50ms"
   period_ms = 50
-  reads     = ["VehicleSpeed"]
+  reads     = ["VehicleSpeed", "CheckState"]
   writes    = ["SteeringAngle", "NmDemand"] # trailing comment terminates nested block (vlang/v#27684)
 
 [[fb]]

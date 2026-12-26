@@ -13,7 +13,7 @@ make -C examples/system_full/nodes/zone_a sim     # build, compare, run, check: 
 generated C of the two, byte for byte**, the application's and the boot manager's. Then
 `sim_test.py` starts the boot manager and the application in QEMU and plays the rest of the edge bus,
 and `sim_crash_test.py` crashes the application on purpose ([below](#crashing-it-on-purpose)). CI runs
-both in the cross job, and a node with two threads of handlers besides
+both in the cross job, and a node with four threads of application code besides
 ([below](#application-code-that-misbehaves)).
 
 ## What runs, and what stands in
@@ -91,10 +91,33 @@ itself is the one that ships.
   interrupted and switched out in the middle, also with its stack full, and when it ends with every
   register spoiled.
 
-`scripts/app_threads_check.sh` runs what no node in the repo has: two threads with handlers of their own.
-It builds zone_a for this board with the two FBs of `scripts/app_threads/`, and `check.py` lets one
-interrupt the other inside a handler. Both keep their registers, and neither reaches the other's memory
-even then.
+`scripts/app_threads_check.sh` runs what no node in the repo has: four threads with application code of
+their own. It builds zone_a for this board with the two FBs and the two services of `scripts/app_threads/`,
+and `check.py` lets one FB interrupt the other inside a handler. Both keep their registers, and neither
+reaches the other's memory even then. The services pass blocks through a pool all the while, each whole and
+in order. Then they misuse it: one has the platform copy the platform's memory into its buffer, or a block
+over an FB's memory, one asks for the other's end, for a call its side does not have, or for an end there
+is none of, and an FB that is no service asks for one. Each is recorded and the node restarts, with nothing
+copied.
+
+## The helper core's fence
+
+The H755's Cortex-M4 has [one fixed memory map around its whole image](memory-protection.md#the-helper-core).
+QEMU has no H755, but it has a board with a Cortex-M4 and 8 MPU regions, `mps2-an386`.
+`scripts/fence_check.sh` builds system_full's `domain_m4` for it: a scratch copy of the tree in which
+the H755's addresses and its clock are changed to that machine's, and nothing else. The memory it shares
+with the Cortex-M7 is plain RAM there, and `scripts/fence/check.py` plays the owner: it opens the window
+and releases the core.
+
+- **Inside**, the image runs: it takes the release, answers the layout request, publishes its signals and
+  its blocks and goes on.
+- **It may** read the owner's half of the shared memory, write its own half, and ring the owner.
+- **It is stopped** when it writes the owner's half, its own program, a peripheral or the clocks it could
+  reach before the fence, and when it reads the parameter journal, the other core's program or RAM, or
+  address 0. Each is recorded with the address, and the core restarts.
+
+What this cannot say is that the H755's own registers lie where the map has them: that is checked against
+the reference manual (`tools/mpumap`), and on the board.
 
 ## Another node
 

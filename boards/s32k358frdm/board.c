@@ -86,8 +86,8 @@ enum {
  * (reset.S, which cannot include bootmap.h): in flash, so it reads before any RAM is initialised */
 const uint32_t board_boot_cause = BOOT_CAUSE_ADDR;
 #include "xcore.h"
-_Static_assert(BOOT_CAUSE_ADDR >= XCORE_OW_BASE + 0x1000u && BOOTCELL_INFO_ADDR + 8u <= XCORE_BASE + XCORE_SIZE,
-               "bootmap.h's cells lie in SRAM_2 past what xcore.h lays out");
+_Static_assert(BOOT_CAUSE_ADDR >= XCORE_BASE + 2u * XCORE_HALF && BOOTCELL_INFO_ADDR + 8u <= XCORE_BASE + XCORE_SIZE,
+               "bootmap.h's cells lie in SRAM_2 past what xcore_map.h lays out");
 #endif
 __attribute__((section(".noinit"))) volatile uint32_t g_boot_des;
 __attribute__((section(".noinit"))) volatile uint32_t g_boot_fes;

@@ -1,4 +1,4 @@
-/* xcore_owner.c — the owner's half of a two-core board's shared window (the board's xcore.h; the
+/* xcore_owner.c — the owner's half of a two-core board's shared window (xcore_map.h; the
  * H755's CM7, the S32K358's CM7_0), one implementation for every board (xcore_api.h).
  *
  * First the window the owner writes: generated owner boot calls xcore_owner_begin, xcore_ow_init
@@ -35,7 +35,7 @@ static xioc_n_t *life_cmd(void) {
 void xcore_owner_begin(void) {
 	volatile uint32_t *ack = (volatile uint32_t *)(uintptr_t)XCORE_OW_ACK_ADDR;
 	volatile uint32_t *nonce = (volatile uint32_t *)(uintptr_t)XCORE_OW_NONCE_ADDR;
-	xcore_clk_forget(); /* an earlier release's identity no longer stands */
+	xcore_clk_retract(); /* no release of an earlier boot stands */
 	XIOC_ST(ack, 0u);
 	XIOC_DMB();
 	g_ow_nonce = (XIOC_LD(nonce) + 2u) | 1u;
@@ -44,9 +44,10 @@ void xcore_owner_begin(void) {
 	/* the lifecycle command channel is every satellite owner's: a command retained from an earlier
 	 * boot must not read in this one */
 	xioc_n_init(life_cmd(), XCORE_LIFE_CMD_WORDS, g_ow_seed);
-	/* no satellite has reported its load in this boot yet: retained slots must not read as one */
+	/* no satellite has reported its load in this boot yet: what its slot kept is where its count
+	 * starts, not a report */
 	for (uint32_t c = 0; c < 8u; c++) {
-		XIOC_ST((volatile uint32_t *)(uintptr_t)XCORE_BUSY_ADDR + c, 0xFFFFu);
+		g_busy_seen[c] = XIOC_LD((volatile uint32_t *)(uintptr_t)XCORE_BUSY_ADDR + c) >> 16;
 		g_busy_live[c] = 0u;
 	}
 }
@@ -80,8 +81,8 @@ void xcore_owner_commit(void) {
 	XIOC_DMB();
 }
 
-void xcore_opub_n(uint32_t off, const uint32_t *src) {
-	xioc_win_write((uintptr_t)XCORE_OW_CH_ADDR, XCORE_OW_CELLS, off, src);
+void xcore_opub_n(uint32_t off, uint32_t words, const uint32_t *src) {
+	xioc_win_write((uintptr_t)XCORE_OW_CH_ADDR, XCORE_OW_CELLS, off, words, src);
 }
 
 /* --- event queues (xevq.h; gen/xcore_gen.h XCORE_OQ_* owner -> satellite, XCORE_UQ_* up): offsets
@@ -106,8 +107,8 @@ void xcore_oq_drop(uint32_t ring, uint32_t n) {
 }
 
 /* a queue from the satellite: nothing is waiting while its image has not acknowledged this build */
-int xcore_uq_pending(uint32_t ring, uint32_t end) {
-	return xcore_layout_ok() && xevq_pending(XEVQ_AT(XCORE_XW_ADDR, ring), XEVQ_AT(XCORE_OW_CH_ADDR, end));
+int xcore_uq_pending(uint32_t ring, uint32_t end, uint32_t cap) {
+	return xcore_layout_ok() && xevq_pending(XEVQ_AT(XCORE_XW_ADDR, ring), XEVQ_AT(XCORE_OW_CH_ADDR, end), cap);
 }
 
 int xcore_uq_pop(uint32_t ring, uint32_t end, uint32_t cap, uint32_t size, void *item, uint32_t *lost) {
@@ -121,7 +122,7 @@ uint32_t xcore_owner_nonce(void) {
 
 /* the ECU manager's command to every satellite core (ecu.Command.lanes) */
 void xcore_life_pub(const uint32_t *lanes) {
-	xioc_n_write(life_cmd(), lanes);
+	xioc_n_write(life_cmd(), XCORE_LIFE_CMD_WORDS, lanes);
 }
 
 /* satellite core `core`'s acknowledgement: st = {rd_seq, lanes[XCORE_LIFE_ACK_WORDS]}, the
@@ -135,7 +136,7 @@ int xcore_life_ack_read(int core, uint32_t *st) {
 }
 
 /* --- the satellite -> owner half: the layout handshake, the pair and wide readers, the load
- * slots and the two-core trace handoff. Fixed cells of xcore.h, read and written by the owner's
+ * slots and the two-core trace handoff. Fixed cells of xcore_map.h, read and written by the owner's
  * comm thread. --- */
 
 #define XCORE_POOL ((xioc_t *)XCORE_IOC_ADDR)
@@ -145,25 +146,25 @@ static uint32_t g_layout_req; /* this owner boot's layout request nonce (the REQ
 /* xcore_layout_request — the owner's last step before it releases the satellite (the board's or
  * the image's xcore_clocks_ready calls it). The owner NEVER touches the wide window: channel init
  * is exclusively the WRITER's (satellite) job, and the layout handshake is the owner's barrier.
- * The handshake is two SPSC cells (xcore.h): the owner bumps its RETAINED req nonce here — one
+ * The handshake is two SPSC cells (xcore_map.h): the owner bumps its RETAINED req nonce here — one
  * writer, this core — which instantly stales every previous acknowledgement; a live same-build
- * satellite re-acks within about one service tick, a stale or stopped one never does.
- * The load slots go to 0 with it: the window keeps its contents across a reset, so an absent,
- * never-started or hung satellite would otherwise leave its last load in the CpuLoad frame. A
- * live satellite overwrites its slot each tick. */
+ * satellite re-acks within about one service tick, a stale or stopped one never does. */
 void xcore_layout_request(void) {
 	g_layout_req = (*(volatile uint32_t *)XCORE_LAYOUT_REQ_ADDR + 1u) | 1u;
 	*(volatile uint32_t *)XCORE_LAYOUT_REQ_ADDR = g_layout_req;
-	for (int c = 0; c < 8; c++) {
-		((volatile uint16_t *)XCORE_LOAD_ADDR)[c] = 0u;
-	}
 	XCORE_DSB();
 }
 
 /* a satellite core's per-mille scheduler load from its slot, for the CpuLoad frame's per-core
- * byte (the weak 0 of weak_irq.c is a single-core image's) */
+ * byte (the weak 0 of weak_irq.c is a single-core image's). The window keeps its contents across a
+ * reset, so the slot counts once the satellite has taken this boot's release, which it does with its
+ * slots at 0: one that is absent or never starts reads 0 and not its last boot's load. */
 uint16_t xcore_load_get(int core) {
-	return (core >= 0 && core < 8) ? ((volatile uint16_t *)XCORE_LOAD_ADDR)[core] : 0u;
+	if (core < 0 || core >= 8 || xcore_clk_released_id() == 0u) {
+		return 0u;
+	}
+	XIOC_DMB();
+	return ((volatile uint16_t *)XCORE_LOAD_ADDR)[core];
 }
 
 /* xcore_layout_ok — the cross-image layout handshake: the satellite publishes the generated
@@ -208,8 +209,8 @@ int xcore_poll_n(uint32_t off, uint32_t words, uint32_t *rd_seq, uint32_t *dst) 
 	return xioc_win_read((uintptr_t)XCORE_XW_ADDR, XCORE_XW_CELLS, off, words, rd_seq, dst);
 }
 
-/* dtrace: the owner's half of the two-core trace handoff (xcore.h). Single writer per field: the
- * owner has req_seq/op, the satellite ack_seq/count and the snapshot buffer.
+/* dtrace: the owner's half of the two-core trace handoff (xcore_map.h): the request {req_seq, op} is
+ * the owner's, the answer {ack_seq, count, svc_us} and the snapshot buffer the satellite's.
  *
  * The exchange doubles as the cross-core clock measurement (REQ-TRACE-011). Where each core
  * timestamps its records from its own free-running origin, a dump of both is uncomparable until
@@ -220,23 +221,24 @@ int xcore_poll_n(uint32_t off, uint32_t words, uint32_t *rd_seq, uint32_t *dst) 
  * satellite that reset cannot be drawn against a stale offset. */
 unsigned long trace_now_us(void);
 
+#define TRC_REQ ((volatile uint32_t *)XCORE_TRC_REQ_ADDR)
+#define TRC_ANS ((volatile const uint32_t *)XCORE_TRC_ANS_ADDR)
+
 static uint32_t g_trc_t1;  /* our clock when we released the request */
 static uint32_t g_trc_t3;  /* our clock when we first observed the ack */
 static int g_trc_have_t3;  /* a round trip completed since the last request */
 
 void xcore_trace_req(uint32_t op) {
-	volatile uint32_t *c = (volatile uint32_t *)XCORE_TRC_ADDR;
-	c[1] = op;
+	TRC_REQ[1] = op;
 	g_trc_have_t3 = 0; /* this request's round trip has not closed yet */
 	/* Sample as late as possible before releasing: time spent here is time the bound must cover. */
 	g_trc_t1 = (uint32_t)trace_now_us();
 	XIOC_DMB();
-	c[0] = c[0] + 1u; /* req_seq++ releases the request */
+	TRC_REQ[0] = TRC_REQ[0] + 1u; /* req_seq++ releases the request */
 }
 
 int xcore_trace_ready(void) {
-	volatile uint32_t *c = (volatile uint32_t *)XCORE_TRC_ADDR;
-	if (c[2] != c[0])
+	if (TRC_ANS[0] != TRC_REQ[0])
 		return 0; /* ack has not caught up */
 	/* Stamp t3 on the polling pass that FIRST sees the ack — a later pass would charge our own
 	 * poll interval to the satellite and inflate the bound. */
@@ -256,12 +258,11 @@ int xcore_trace_ready(void) {
  * correct across the ~71-minute wrap as long as the true offset fits in an int32 (~35 min) —
  * far beyond any plausible core-release delay. */
 int xcore_trace_offset(int32_t *off_us, uint32_t *bound_us) {
-	volatile uint32_t *c = (volatile uint32_t *)XCORE_TRC_ADDR;
 	if (!g_trc_have_t3)
 		return 0;
 	uint32_t rtt = g_trc_t3 - g_trc_t1;
 	uint32_t mid = g_trc_t1 + rtt / 2u; /* our clock at the satellite's best-estimate stamp */
-	uint32_t raw = c[XCORE_TRC_SVC_IDX] - mid; /* modular u32 difference */
+	uint32_t raw = TRC_ANS[2] - mid; /* modular u32 difference */
 	/* The u32 us clocks wrap every ~71.6 min, so a satellite restart can alias ANY modular
 	 * difference back into range — a wide guard band still admits e.g. a 60-min restart aliasing
 	 * to +11.6 min. Accept only offsets inside the PLAUSIBLE release-skew window (bench measured
@@ -278,11 +279,23 @@ int xcore_trace_offset(int32_t *off_us, uint32_t *bound_us) {
 }
 
 uint32_t xcore_trace_count(void) {
-	volatile uint32_t *c = (volatile uint32_t *)XCORE_TRC_ADDR;
-	uint32_t n = c[3];
+	uint32_t n = TRC_ANS[1];
 	return n > XCORE_TRC_MAX_REC ? XCORE_TRC_MAX_REC : n;
 }
 
 unsigned char *xcore_trace_buf(void) {
 	return (unsigned char *)XCORE_TRC_BUF_ADDR;
 }
+
+/* where the shared [[bulk]] pools lie: an offset the generator gave a pool's part, in the half of the
+ * core that writes it. Both images have the two; a host test that compiles both has them once. */
+#ifndef XCORE_BULK_PLACES
+#define XCORE_BULK_PLACES
+void *xcore_bulk_own(uint32_t off) {
+	return (void *)(uintptr_t)(XCORE_BULK_OWN_ADDR + off);
+}
+
+void *xcore_bulk_sat(uint32_t off) {
+	return (void *)(uintptr_t)(XCORE_BULK_SAT_ADDR + off);
+}
+#endif
