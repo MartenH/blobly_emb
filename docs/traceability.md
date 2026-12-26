@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 444 | 307 | 51 | 86 | 0 |
+| 446 | 309 | 51 | 86 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -79,6 +79,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-CAN-TP-027 | QM | test | verified | diag_test.v (pass), diag_test.v (pass), diagroute_test.v (pass), isotp-canfd-silicon (approved), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), step_test.v (pass) |
 | REQ-CAN-TP-028 | QM | test | verified | diag_test.v (pass), diag_test.v (pass), diagroute_test.v (pass), diagroute_test.v (pass), isotp-canfd-silicon (approved), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), step_test.v (pass), step_test.v (pass) |
 | REQ-CAN-TP-029 | QM | test | verified | diag_test.v (pass), diagroute_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass) |
+| REQ-CAN-TP-030 | QM | test | verified | diag_test.v (pass), diag_test.v (pass), diagroute_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), routine_test.v (pass), step_test.v (pass), step_test.v (pass) |
 | REQ-CAN-TP-040 | QM | test | verified | addressing_test.v (pass), diag_target_test.v (pass), diag_test.v (pass), diag_test.v (pass), isotp-29bit-silicon (approved), step_test.v (pass) |
 | REQ-CAN-TP-041 | QM | test | verified | addressing_test.v (pass), addressing_test.v (pass), diag_target_test.v (pass), fb_move_test.v (pass), isotp-29bit-silicon (approved) |
 | REQ-CAN-TP-042 | QM | test | verified | diag_target_test.v (pass), diag_test.v (pass), diagroute_test.v (pass), isotp-29bit-silicon (approved), main_test.v (pass), step_test.v (pass) |
@@ -113,7 +114,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-DIAG-027 | QM | test | verified | uds_test.v (pass) |
 | REQ-DIAG-063 | QM | test | verified | param_target_test.v (pass), uds_test.v (pass) |
 | REQ-DIAG-007 | QM | test | verified | diag_test.v (pass), uds_test.v (pass) |
-| REQ-DIAG-028 | QM | test | verified | diag_test.v (pass), step_test.v (pass) |
+| REQ-DIAG-028 | QM | test | verified | diag_test.v (pass), diag_test.v (pass), step_test.v (pass) |
 | REQ-DIAG-029 | QM | test | covered | diag.lua (pending), rx_target_test.v (pass) |
 | REQ-DIAG-030 | QM | test | verified | uds_test.v (pass) |
 | REQ-DIAG-002 | QM | test | covered | diag.lua (pending), diag_test.v (pass), uds-on-target-live-did (approved), uds-on-target-zone-a (approved) |
@@ -293,6 +294,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-018 | B | test | covered | helper-core-sim (pending), mpu_map_test.v (pass) |
 | REQ-MPU-019 | B | test | verified | fence-reach (pass), helper_core_test.v (pass), mpu_map_test.v (pass) |
 | REQ-MPU-020 | B | test | verified | fence-reach (pass), mpu_map_test.v (pass), mpu_map_test.v (pass) |
+| REQ-MPU-021 | B | test | verified | xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass) |
 | REQ-NET-001 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-002 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-003 | QM | test | verified | h735-eth-hardware (approved) |
@@ -528,6 +530,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-CAN-TP-027 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-CAN-TP-028 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-CAN-TP-029 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-030 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-CAN-TP-040 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-CAN-TP-041 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-CAN-TP-042 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
@@ -742,6 +745,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-018 | | | | | | | | | | | | | | · | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-019 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | | | | | | |
 | REQ-MPU-020 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | | | | | | |
+| REQ-MPU-021 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NET-001 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-002 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-003 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |

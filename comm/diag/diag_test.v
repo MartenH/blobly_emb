@@ -1248,6 +1248,93 @@ fn test_n_ar_releases_a_connection_whose_flow_control_cannot_leave() {
 	assert c.on_frame(start + 1_005_000, sf(fid, [u8(0x3E), 0x00])) == .served
 }
 
+// @verifies REQ-CAN-TP-030
+// an answer the controller never takes (produce is never called: a tester that is gone, on a bus
+// where nobody else acknowledges) holds the connection only until N_As gives it up — whether it is a
+// single frame or the start of a longer one: then the owner may let its network sleep, and the next
+// request is served. In a non-default session S3 runs from there, and ends the session
+fn test_an_answer_that_cannot_leave_does_not_hold_the_connection() {
+	for req in [[u8(0x3E), 0x00], [u8(0x22), 0xF1, 0x90]] {
+		mut c := new_conn()
+		c.server.s3_us = 5000
+		mut t := new_tester()
+		mut now := u64(0)
+		assert c.on_frame(now, sf(rx, req)) == .request
+		c.serve()
+		c.housekeep(now)
+		assert c.active()
+		c.housekeep(999_999)
+		assert c.active(), 'given up early'
+		c.housekeep(1_000_000)
+		assert !c.active() && c.link.tx_aborts == 1, 'an answer nobody can get keeps the network up'
+		// in the extended session: S3 is held until then, and runs after it
+		now = 2_000_000
+		exchange(mut c, mut t, mut &now, [u8(0x10), 0x03])
+		start := now
+		assert c.on_frame(start, sf(rx, req)) == .request
+		c.serve()
+		c.housekeep(start)
+		c.housekeep(start + 999_999)
+		c.housekeep(start + 1_000_000)
+		assert c.link.idle() && c.server.session == uds.session_extended && c.active()
+		c.housekeep(start + 999_999 + 5001)
+		assert c.server.session == uds.session_default && !c.active()
+	}
+}
+
+// @verifies REQ-CAN-TP-030 REQ-DIAG-028
+// an ECUReset or a programming handoff whose answer the controller never takes is not performed
+// once ISO-TP gives the answer up: the link is idle then as after an answer that left, and the
+// session stands. A reset the other transport asked for was not the lost answer's, and no longer
+// waits for it
+fn test_a_reset_whose_answer_cannot_leave_is_not_performed() {
+	for req in [[u8(0x11), 0x01], [u8(0x10), 0x02]] {
+		for owner in [true, false] {
+			if !owner && req[0] == 0x10 {
+				continue // a handoff has an owner that resets
+			}
+			mut c := handoff_conn()
+			c.owner_resets = owner
+			mut t := new_tester()
+			mut now := u64(0)
+			exchange(mut c, mut t, mut &now, [u8(0x10), 0x03])
+			start := now
+			assert c.on_frame(start, sf(rx, req)) == .request
+			c.serve()
+			for us in [u64(0), 500_000, 999_999, 1_000_000, 1_010_000] {
+				c.housekeep(start + us)
+				assert c.reset_due() == 0, '${req} performed ${us} us after its unsent answer'
+			}
+			assert c.link.idle() && c.server.reset_req == 0
+			assert c.server.session == uds.session_extended, '${req} applied without its answer'
+			// asked again with the bus back, it happens
+			now = start + 1_010_000
+			assert c.on_frame(now, sf(rx, req)) == .request
+			c.serve()
+			mut f := can.Frame{}
+			assert c.produce(now, mut f)
+			if owner {
+				assert c.reset_due() != 0
+			} else {
+				c.housekeep(now)
+				assert c.server.session == uds.session_default
+			}
+		}
+	}
+	// a DoIP reset, answered and acknowledged while a bus answer waits for a FIFO nobody drains
+	mut c := new_conn()
+	c.server.serves_reset = true
+	c.owner_resets = true
+	assert c.on_frame(0, sf(rx, [u8(0x3E), 0x00])) == .request
+	c.serve()
+	assert remote(mut c, [u8(0x11), 0x01], false) == [u8(0x51), 0x01]
+	c.remote_sent()
+	c.housekeep(0)
+	assert c.reset_due() == 0
+	c.housekeep(1_000_000)
+	assert c.reset_due() == 0x01
+}
+
 // ---- 29-bit identifiers (REQ-CAN-TP-040..043): the format is part of the id ----
 
 // a node on normal fixed addressing: its own address 0x10, the tester 0xF1, functional 0x33

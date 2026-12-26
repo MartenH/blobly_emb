@@ -71,15 +71,17 @@ mut:
 }
 
 // Wire is the channel an owner pumps into (Connection.pump, as the generated owners call it): what
-// it takes is recorded; while `refuse` it takes nothing (a refused frame)
+// it takes is recorded; while `refuse` it takes nothing (a refused frame), and while `full` it is
+// never ready for one (a transmit FIFO nobody drains)
 struct Wire {
 mut:
 	tx     []can.Frame
 	refuse bool
+	full   bool
 }
 
 fn (mut w Wire) tx_ready() bool {
-	return true
+	return !w.full
 }
 
 fn (mut w Wire) send(f can.Frame) bool {
@@ -471,4 +473,47 @@ fn test_a_reset_waits_for_an_unacknowledged_push() {
 		}
 		assert c.reset_due() == 0x01
 	}
+}
+
+// @verifies REQ-CAN-TP-030
+// an owed answer on a bus that takes nothing: each 0x78 ISO-TP gives up is lost and goes again (not
+// 4 s later), so one is on its way as soon as the bus is back; and once the FB is done and the bus
+// still takes nothing, its answer is given up like any other: the connection is not held
+fn test_an_owed_answer_on_a_bus_that_takes_nothing() {
+	mut c := rconn()
+	mut t := rtester()
+	mut fb := FbSim{}
+	mut now := r_t0
+	mut full := Wire{
+		full: true
+	}
+	tsend(mut t, [u8(0x31), 0x01, 0x02, 0x01, 0x05])
+	c.housekeep(now)
+	mut p := isotp.Pdu{}
+	assert t.poll(now, mut p)
+	mut f := &can.Frame{
+		id:  r_rx
+		len: 8
+	}
+	for i in 0 .. 8 {
+		f.data[i] = p.data[i]
+	}
+	assert c.on_frame(now, f) == .request
+	c.serve()
+	fb.run(mut c, 0, .running, [])
+	for _ in 0 .. 1500 { // 1.5 s: the request's own 0x78 given up, the next one waiting
+		now += 1000
+		c.housekeep(now)
+		c.pump(now, mut full)
+	}
+	assert c.link.tx_aborts == 1 && c.link.busy() && c.server.pending()
+	b := passes(mut c, mut &now, mut t, 2)
+	assert b.answers == [owed_78], 'the 0x78 goes as soon as the bus takes it'
+	fb.run(mut c, 0, .done, record(20))
+	for _ in 0 .. 1100 {
+		now += 1000
+		c.housekeep(now)
+		c.pump(now, mut full)
+	}
+	assert full.tx.len == 0 && !c.server.pending() && !c.active(), 'held by an answer nobody can get'
 }

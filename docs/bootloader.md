@@ -101,7 +101,8 @@ the handoff instead of refusing it:
 2. **Answered first**: the positive `50 02` with the P2/P2* record — the bootloader's own
    (`uds.session_answer` is one statement for both servers, pinned by a test) — and
    `reset_req = uds.reset_into_boot` recorded. The application's session does not change: if the
-   answer is lost (a refused frame, a dropped DoIP connection) the handoff is cancelled with the
+   answer is lost (a refused frame, one that found no room to leave for 1 s, a dropped DoIP
+   connection) the handoff is cancelled with the
    server exactly as it was.
 3. **Performed as an answered reset** by the comm thread (`diag_target_reset`): the same path 0x11
    takes — the bounded controller drain (REQ-BOOT-012), on a `[doip]` node the
@@ -290,7 +291,7 @@ predicate for both transports (`Prog.work_due`: the routine's OWN preceding resp
 EVERY response the routine gives — each 0x78 and its final answer (`71 ..` or `7F 31 72`) — is in
 flight (`Prog.work_out`) until its transport CONFIRMS it: on the bus a drain that completes
 (`wire_drain` returns whether the controller emptied; one that runs out, as in a bus-off, is a
-loss like a refused frame), over DoIP the push's own acknowledgement. While it is, the routine
+loss like a refused frame, and so is one ISO-TP gives up before it left, N_As), over DoIP the push's own acknowledgement. While it is, the routine
 holds S3 and the stay-window, so a late acknowledgement of the final answer cannot leave the
 tester answered in a session that has since expired. A lost response is said again before
 anything else: a lost 0x78 before any unit runs — after `work_resend_max` lost tries the routine

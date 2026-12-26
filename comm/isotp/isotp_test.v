@@ -1279,3 +1279,80 @@ fn test_receptions_given_up_are_counted() {
 	s.on_frame(2000, pdu([u8(0x23), 0, 0, 0, 0, 0, 0, 0]))
 	assert s.idle() && !s.poll(2000, mut p)
 }
+
+// ---- N_As ---------------------------------------------------------------------------------------
+
+// @verifies REQ-CAN-TP-030
+// a message whose first frame the controller never takes is abandoned N_As after the first tick that
+// found it waiting — a single frame, a first frame, and either at a CAN-FD frame length: the link is
+// idle, has nothing to send, counts it, and takes the next message, which has the whole N_As again
+fn test_a_message_that_cannot_leave_is_abandoned_after_n_as() {
+	mut p := Pdu{}
+	for dl, lens in {
+		8:  [1, 7, 8, 500]
+		64: [7, 62, 63, 500]
+	} {
+		for n in lens {
+			mut l := bound(Link{
+				tx_dl: u8(dl)
+			}, default_message)
+			l.init_defaults()
+			msg := bytes_from(n, 1)
+			assert l.send(&msg[0], n)
+			l.tick(5_000_000) // the first tick that finds it waiting
+			l.tick(5_999_999)
+			assert l.busy() && l.tx_aborts == 0, '${n} bytes at ${dl}'
+			l.tick(6_000_000)
+			assert l.idle() && l.tx_aborts == 1, '${n} bytes at ${dl}'
+			assert !l.poll(6_000_000, mut p)
+			// the next message starts afresh, whatever the clock says
+			assert l.send(&msg[0], n)
+			l.tick(6_000_001)
+			l.tick(7_000_000)
+			assert l.busy() && l.tx_aborts == 1
+			l.tick(7_000_001)
+			assert l.idle() && l.tx_aborts == 2
+		}
+	}
+}
+
+// @verifies REQ-CAN-TP-030
+// N_As ends when the frame leaves: a single frame that left late is not given up afterwards, and
+// after a first frame that left late the flow control has its whole N_Bs. An owner that ticks only
+// while its channel takes frames loses nothing, however long that took; a zeroed link has no N_As
+// until init_defaults gives it 1 s
+fn test_n_as_ends_when_the_frame_leaves() {
+	mut p := Pdu{}
+	short := bytes_from(3, 1)
+	long := bytes_from(20, 1)
+	mut s := bound(Link{}, default_message)
+	s.init_defaults()
+	assert s.send(&short[0], short.len)
+	s.tick(0)
+	assert s.poll(999_999, mut p) && p.data[0] == 0x03
+	s.tick(2_000_000)
+	assert s.idle() && s.tx_aborts == 0
+	mut f := bound(Link{}, default_message)
+	f.init_defaults()
+	assert f.send(&long[0], long.len)
+	f.tick(0)
+	assert f.poll(900_000, mut p) && p.data[0] == 0x10
+	f.tick(1_899_999)
+	assert f.busy() && f.tx_aborts == 0
+	f.tick(1_900_000)
+	assert f.idle() && f.tx_aborts == 1 // N_Bs, from the first frame
+	// ticked only once the channel takes frames again
+	mut g := bound(Link{}, default_message)
+	g.init_defaults()
+	assert g.send(&short[0], short.len)
+	g.tick(60_000_000)
+	assert g.poll(60_000_000, mut p) && p.data[0] == 0x03
+	// disabled
+	mut z := bound(Link{}, default_message)
+	assert z.send(&short[0], short.len)
+	z.tick(1)
+	z.tick(60_000_000)
+	assert z.busy() && z.tx_aborts == 0
+	z.init_defaults()
+	assert z.n_as_us == 1_000_000
+}

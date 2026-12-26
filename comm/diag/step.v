@@ -80,6 +80,16 @@ pub fn pump[H](mut l isotp.Link, tx_id u32, ext bool, now u64, mut ch H) bool {
 	return true
 }
 
+// tick_link expires the link's timers. False when the link gave up the answer in flight with it: its
+// first frame could not leave within N_As (a transmit FIFO nobody drains), or its flow control never
+// came. The link is then idle as after an answer that left, so the owner must treat the answer as
+// lost, as after a pump that returned false.
+pub fn tick_link(mut l isotp.Link, now u64) bool {
+	aborts := l.tx_aborts
+	l.tick(now)
+	return l.tx_aborts == aborts
+}
+
 // in_flight: an exchange is under way on the link — a request arriving or an answer leaving. S3
 // does not run meanwhile (ISO 14229-2 starts it once the exchange is over).
 pub fn in_flight(l &isotp.Link) bool {
@@ -101,7 +111,8 @@ pub fn wire_drain[H](mut ch H, clock fn () u64) bool {
 // and, for routine work it answered responsePending for (a flash erase, a unit at a time):
 // work_awaiting (a response of the routine is on its way through the link), work_left / work_lost
 // (it left the link AND the wire — a flash erase stalls a single-bank chip whole; the drain is
-// bounded by `clock` — or a refused or aborted transfer, or a drain that ran out, lost it), work_pending / work (the next
+// bounded by `clock` — or a refused or aborted transfer, one the link gave up on, or a drain that ran
+// out, lost it), work_pending / work (the next
 // step, once its own preceding response has left: a unit and what follows it, or the lost 0x78
 // again — never the work unannounced).
 // Returns true when the reset the server answered is due: its answer has left the link — the owner
@@ -112,7 +123,14 @@ pub fn wire_drain[H](mut ch H, clock fn () u64) bool {
 // rx_id and tx_id are 29-bit identifiers when `ext` (the node's [isotp] ext, or normal fixed
 // addressing), else 11-bit: a frame is taken only on rx_id in that format, every frame goes out in it.
 pub fn serve_step[T, H](mut s T, mut l isotp.Link, rx_id u32, tx_id u32, ext bool, now u64, mut ch H, req &u8, resp &u8, clock fn () u64) bool {
-	l.tick(now)
+	if !tick_link(mut l, now) {
+		// the answer in flight never left, or never got its flow control: never reset unanswered, and
+		// a routine's response goes again
+		s.cancel_reset()
+		if s.work_awaiting() {
+			s.work_lost()
+		}
+	}
 	mut f := can.Frame{}
 	for ch.recv(mut f) {
 		if f.id != rx_id || f.ext != ext {

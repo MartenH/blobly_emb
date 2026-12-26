@@ -456,11 +456,48 @@ fn test_a_late_answer_does_not_complete_a_request_still_leaving() {
 	assert ch.tx.len > 1
 }
 
+// @verifies REQ-CAN-TP-030
+// a request whose first frame cannot leave (the target's bus takes nothing) is given up by ISO-TP
+// after N_As, and the exchange ends then, counted as failed — not at the stall bound; the next one
+// is routed and answered
+fn test_a_request_that_cannot_leave_ends_at_n_as() {
+	mut block := [u8(0x36), 0x01]
+	block << []u8{len: 40}
+	for req in [[u8(0x3E), 0x00], block] {
+		mut r := new_router()
+		mut ch := Chan{
+			stalled: true
+		}
+		assert r.accept(0, &req[0], req.len, 1, 1, 1, 0) == .accepted
+		r.step(1000) // the first pass that finds it waiting
+		r.pump(1000, mut ch)
+		r.step(1_000_999)
+		assert r.busy() && r.failed == 0
+		r.step(1_001_000)
+		assert !r.busy() && r.failed == 1 && r.timeouts == 0
+		assert r.live_ticket() == 0 && r.active_bus() == -1
+		ch.stalled = false
+		mut n := new_node()
+		mut now := u64(1_001_000)
+		next := [u8(0x22), 0xF1, 0x90]
+		assert r.accept(0, &next[0], next.len, 1, 2, 1, now) == .accepted
+		run(mut r, mut n, mut ch, mut &now, 2)
+		assert n.requests == [next]
+		answer(mut n, [u8(0x62), 0xF1, 0x90, 0x41])
+		run(mut r, mut n, mut ch, mut &now, 2)
+		assert take(mut r) == [u8(0x62), 0xF1, 0x90, 0x41] && r.failed == 1
+	}
+}
+
+// with ISO-TP's N_As off (n_as_us 0) the stall bound still ends it: the backstop of a link that does
+// not give up itself
 fn test_a_request_that_cannot_leave_ends_after_the_stall_bound() {
 	mut r := new_router()
+	r.link.n_as_us = 0
 	req := [u8(0x3E), 0x00]
 	assert r.accept(0, &req[0], req.len, 1, 1, 1, 0) == .accepted
 	// nothing pumped: the bus took no frame
+	r.step(1)
 	r.step(stall_us - 1)
 	assert r.busy()
 	r.step(stall_us)
@@ -721,8 +758,10 @@ fn test_a_full_queue_holds_the_bus_only_briefly() {
 	assert r.room(1000 + gate_hold_us + 1)
 }
 
+// N_As off (n_as_us 0), so the stall bound is what ends the exchange
 fn test_flow_control_alone_does_not_count_as_progress() {
 	mut r := new_router()
+	r.link.n_as_us = 0
 	mut ch := Chan{
 		stalled: true // the request's single frame cannot leave
 	}

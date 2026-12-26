@@ -170,15 +170,18 @@ def sleep(bus):
 
 
 def sleep_alone(bus):
-    """the node released while nobody takes its frames, as on a CAN bus where it is alone: it goes to sleep"""
+    """the node released while nobody takes its frames, as on a CAN bus where it is alone, and while it owes
+    a tester that has gone an answer that cannot leave: it goes to sleep"""
     time.sleep(3)  # nothing read: the node's transmit queue fills
+    bus.send(0x7C0, [0x02, 0x3E, 0x00, 0, 0, 0, 0, 0])
     bus.send(0x7F0, b"nm rel")
-    time.sleep(1.5)  # timeout_ms and wait_sleep_ms are 300 and 150
+    time.sleep(2.5)  # the answer is given up after 1 s (N_As); timeout_ms and wait_sleep_ms are 300 and 150
     bus.drain()
     f = bus.recv(1)
-    check(f is None, "released with its transmit queue full, the node is asleep: nothing more is sent" + (f" but {f[1]:#x}" if f else ""))
+    check(f is None, "released with its transmit queue full and an answer waiting, the node is asleep: nothing more is sent" + (f" but {f[1]:#x}" if f else ""))
     bus.send(0x501, [0x01, 0, 0, 0, 0, 0, 0, 0])  # another node's NM frame
     check(bus.frame(CPU_LOAD, 5) is not None, "another node wakes it: CpuLoad again")
+    check((bus.uds(0x3E, 0x00) or b"")[:1] == b"\x7e", "and the next tester is answered")
 
 
 def run(bus, chip):
