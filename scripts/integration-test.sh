@@ -2,7 +2,9 @@
 # Integration test for a blobly example: run its built app on a (v)CAN bus and
 # drive/assert it with blobly_net's headless Lua runner (which knows the DBC).
 #
-#   BLOBLY_NET=/path/to/blobly_net  scripts/integration-test.sh examples/overspeed
+#   scripts/integration-test.sh examples/overspeed
+#
+# BLOBLY_NET names the blobly_net checkout; without it, the pinned one `make deps-blobly-net` fetches.
 #
 # The example must provide test/vcan.yml (blobly_net project pointing at $IFACE,
 # no simulation — the app IS the ECU) and one or more test/*.lua scripts. A script that
@@ -13,7 +15,7 @@ set -euo pipefail
 EX="${1:?usage: integration-test.sh <example-dir>}"
 EX="$(cd "$EX" && pwd)"
 IFACE="${IFACE:-vcan0}"
-: "${BLOBLY_NET:?set BLOBLY_NET=/path/to/blobly_net (https://github.com/MartenH/blobly_net)}"
+BLOBLY_NET="${BLOBLY_NET:-$(cd "$(dirname "$0")/.." && pwd)/third_party/blobly_net}"
 
 [ -x "$EX/bin/app" ] || { echo "build the example first (make all in $EX)"; exit 1; }
 . "$(dirname "$0")/blobly_net_check.sh"

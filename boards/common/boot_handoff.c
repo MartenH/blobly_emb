@@ -12,8 +12,23 @@
  *                          only the application knows its state model, and it overrides this in
  *                          its own glue (target_ext.c).
  *   boot_image_version   — the running image's sw_version, from the header at APP_BASE the boot
- *                          manager verified before it jumped; 0 when no header is there. */
+ *                          manager verified before it jumped; 0 when no header is there.
+ *
+ * A board with no boot manager says BOOT_NONE (the Linux one): there every handoff is refused so. */
 #include <stdint.h>
+#ifdef BOOT_NONE
+void boot_handoff_request(int net) {
+	(void)net;
+}
+
+__attribute__((weak)) int boot_handoff_ok(void) {
+	return 0;
+}
+
+uint32_t boot_image_version(void) {
+	return 0;
+}
+#else
 #if !__has_include("bootmap.h")
 #error "[boot]: this board has no bootmap.h — no bootloader layout to hand over to (docs/bootloader.md)"
 #endif
@@ -34,3 +49,4 @@ uint32_t boot_image_version(void) {
 	if (h[0] != BOOT_HDR_MAGIC) return 0;
 	return h[4]; /* offset 16: sw_version */
 }
+#endif

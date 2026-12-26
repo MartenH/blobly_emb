@@ -166,6 +166,8 @@ and the board, as make variables:
 | `BOARD_CRASH` | the memory protection, the crash record and this chip's reset, in both lists above: `boards/common/mpu.c`, `boards/common/crash.c` with `boards/common/sys_reset.c` (SYSRESETREQ) or the board's own; `CRASH_ADDR` in `bootmap.h` is where the record lies, RAM that a reset, the boot manager and the startup code leave alone ([lifecycle.md](lifecycle.md#a-crash)) |
 | `BOARD_INCS` | include paths, and `boards/common/board.h` forced into every translation unit |
 | `CAN_DEFS`, `IO_DEFS` | which backends the board's drivers compile (the H7 boards) |
+| `BOARD_APP_CALL` | the board's own way into application code and from a service to its pools, where it is not `boards/common/app_call.c`, which is Arm's |
+| `BOARD_BOOT` | `none` on a board with no boot manager: a `[boot]` node is its application alone, which refuses the hand-over |
 
 Beside it the board's own sources: `board.c` (clocks, the cycle counter, LEDs), the
 linker scripts, `mpu_map.h` (what may be written and executed where:

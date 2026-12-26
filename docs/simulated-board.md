@@ -34,7 +34,8 @@ What it does not show:
 - **The chip.** Its CAN controller, caches, DMA, write buffers, flash controller and pins. A board
   driver is still proven on the board.
 - **A second core.** A node with a satellite (`domain`) does not build for it, and neither does one
-  with Ethernet or a display.
+  with Ethernet or a display. `domain` runs on the [Linux board](threadx-linux-port.md#a-boards-node-and-its-bench-tests)
+  instead.
 
 ## The wire
 

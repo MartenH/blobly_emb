@@ -3,7 +3,7 @@ REPO := .
 # every repo tool a target runs is built once into bin/ (tools/tools.mk), never `v run` (#333)
 include tools/tools.mk
 
-.PHONY: example run-example list check deps deps-cmsis deps-s32k3 deps-lvgl deps-vsomeip trace trace-check coverage coverage-check lint vcan clean demo demo-threadx threadx-cores threadx-bench bench v-pin unit
+.PHONY: example run-example list check deps deps-cmsis deps-s32k3 deps-lvgl deps-vsomeip deps-blobly-net trace trace-check coverage coverage-check lint vcan clean demo demo-threadx threadx-cores threadx-bench bench v-pin unit bus-test
 
 # ---- Examples ---------------------------------------------------------------
 # Each example is a self-contained app under examples/<NAME>/ with its own
@@ -118,6 +118,18 @@ deps-vsomeip:
 	cmake --build $(VSOMEIP_DIR)/build --parallel $$(nproc)
 	cmake --install $(VSOMEIP_DIR)/build
 	@echo "vsomeip ($(VSOMEIP_PIN)) ready under $(VSOMEIP_DIR)/install (examples/host_someip interop)"
+
+# blobly_net: the tester (https://github.com/MartenH/blobly_net), whose runner drives the bus tests: `make
+# test` in an example, `make bus-test`, and `make linux` in system_full's domain. Those use this checkout
+# unless BLOBLY_NET names another. OPTIONAL — not part of `deps`. Pinned, so that a change there does not fail
+# an unrelated PR here; move the pin with .v-version, which both repos share.
+BLOBLY_NET_PIN ?= 2181f98bac480d7f7a2f89a45250551dce8e5e6f
+deps-blobly-net:
+	@mkdir -p third_party/blobly_net
+	@cd third_party/blobly_net && { [ -d .git ] || git init -q; }
+	@cd third_party/blobly_net && [ "$$(git rev-parse -q --verify HEAD 2>/dev/null)" = "$(BLOBLY_NET_PIN)" ] || \
+	  { git fetch -q --depth 1 https://github.com/MartenH/blobly_net $(BLOBLY_NET_PIN) && git checkout -q FETCH_HEAD; }
+	@echo "blobly_net ($(BLOBLY_NET_PIN)) ready under third_party/blobly_net (bus tests)"
 
 deps: deps-cmsis
 	@[ -d third_party/threadx/.git ]     || git clone https://github.com/eclipse-threadx/threadx third_party/threadx
@@ -234,6 +246,12 @@ bench-scale:
 UNIT_DIRS := comm driver tools ecu loom nvm wdg bcrypto boot
 unit:
 	VJOBS=$${VJOBS:-$$(nproc)} v -cc $(HOST_CC) -nocache -enable-globals test $(UNIT_DIRS)
+
+# The host examples on their buses: `make test` in each that has a test/vcan.yml, blobly_net as the tester.
+# Needs the interfaces (make vcan) and blobly_net (make deps-blobly-net, or BLOBLY_NET=<checkout>).
+BUS_TESTS = $(patsubst %/test/vcan.yml,%,$(wildcard examples/*/test/vcan.yml examples/*/nodes/*/test/vcan.yml))
+bus-test:
+	@rc=0; for d in $(BUS_TESTS); do echo "== $$d =="; $(MAKE) -C $$d test || rc=1; done; exit $$rc
 
 # On-target regression tests — the "special tests run on target" group. Each
 # bench_test.sh flashes its image to the attached board and asserts the

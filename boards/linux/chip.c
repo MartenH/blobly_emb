@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
 		for (unsigned i = 0; i < 2u * NVM_SIZE; i += sizeof(erased))
 			if (write(flash, erased, sizeof(erased)) != (ssize_t)sizeof(erased)) return die("chip: flash");
 	} else if (st.st_size != (off_t)(2u * NVM_SIZE)) {
-		fprintf(stderr, "chip: %s is not this board's data flash (%u bytes)\n", file, 2u * NVM_SIZE);
+		fprintf(stderr, "chip: %s is not this board's data flash (%u bytes): delete it for an erased one\n", file, 2u * NVM_SIZE);
 		return 2;
 	}
 	if (dup2(ram, CHIP_FD_RAM) < 0 || dup2(flash, CHIP_FD_FLASH) < 0) return die("chip: dup2");

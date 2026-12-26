@@ -6,8 +6,8 @@
 #define FLASH_SECTOR 0x00002000u /* the erase unit: 8 KB */
 
 #define NVM_A_ADDR 0x50000000u
-#define NVM_B_ADDR 0x50008000u
-#define NVM_SIZE 0x00008000u /* 32 KB each */
+#define NVM_B_ADDR 0x50020000u
+#define NVM_SIZE 0x00020000u /* 128 KB each, as an STM32H7's sectors */
 
 /* The crash records (boards/common/crash.h), 64 bytes per core: a page of the RAM the cores share, past
  * the window, that a reset leaves alone (chip.c). */
