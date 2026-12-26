@@ -655,7 +655,7 @@ fn comm_thread_entry(_ u32) {
 		// pass: tick
 		t1 := C.board_now_us()
 		g_nm.hold(t1, g_diag.active()) // a diagnostic exchange or session keeps the bus up
-		for ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {
+		for g_nm.produce(t1, ch.tx_ready(), mut nm_txf) {
 			ch.send(nm_txf)
 		}
 		// pass: settle

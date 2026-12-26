@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """bus_test.py <chip> <image>... - the node checked from its bus (`make test`): the application on both
-cores, the diagnostic server, the shell, a reset, a crash and the persisted count. The bus is a datagram socket this
-program holds (driver/can/can_linux.c), so it needs no CAN driver. About twenty seconds."""
+cores, the diagnostic server, the shell, a reset, a crash, the persisted count and going to sleep alone.
+The bus is a datagram socket this program holds (driver/can/can_linux.c), so it needs no CAN driver.
+About thirty seconds."""
 import os
 import signal
 import socket
@@ -140,6 +141,18 @@ def cores(bus, seconds, when):
     check(words(last[VERDICT])[1] == 0, f"both directions between the cores keep coming, nothing torn or older than the one before {when}")
 
 
+def sleep_alone(bus):
+    """the node released while nobody takes its frames, as on a CAN bus where it is alone: it goes to sleep"""
+    time.sleep(3)  # nothing read: the node's transmit queue fills
+    bus.send(0x7F0, b"nm rel")
+    time.sleep(1.5)  # timeout_ms and wait_sleep_ms are 300 and 150
+    bus.drain()
+    f = bus.recv(1)
+    check(f is None, "released with its transmit queue full, the node is asleep: nothing more is sent" + (f" but {f[1]:#x}" if f else ""))
+    bus.send(0x501, [0x01, 0, 0, 0, 0, 0, 0, 0])  # another node's NM frame
+    check(bus.frame(CPU_LOAD, 5) is not None, "another node wakes it: CpuLoad again")
+
+
 def run(bus, chip):
     f = bus.frame(CPU_LOAD, 5)
     check(f is not None, "a CpuLoad frame within 5 s of the start")
@@ -174,6 +187,8 @@ def run(bus, chip):
     check(did[:2] == b"\x01\x02" and did[3] == 1 and did[6] == 3, f"the crash is read back as core 1's: {did.hex()}")
     check(starts(bus) == 3, "the third start")
     cores(bus, 3, "after the crash")
+
+    sleep_alone(bus)
     check(chip.poll() is None, "both cores run")
 
 

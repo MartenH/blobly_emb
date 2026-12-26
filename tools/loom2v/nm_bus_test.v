@@ -68,8 +68,8 @@ fn test_the_instance_reads_and_sends_on_its_bus() {
 	assert nm_bus_rx_arm(m, 'can2') == []
 	assert nm_bus_rx_arm(m, 'can0') == [] // [nm]'s own arm is in the telemetry bus's drain
 	tx := nm_produce_drain(m, -1, map[string]int{}).join('\n')
-	assert tx.contains('for ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {')
-	assert tx.contains('for ch_can1.tx_ready() && g_nm_can1.produce(t1, mut nm_txf) {')
+	assert tx.contains('for g_nm.produce(t1, ch.tx_ready(), mut nm_txf) {')
+	assert tx.contains('for g_nm_can1.produce(t1, ch_can1.tx_ready(), mut nm_txf) {')
 	assert !tx.contains('g_nm_can1.hold') // no routed exchange on can1
 	assert !tx.contains('demand')
 	assert nm_module_globals(m).join('\n').contains('g_nm_can1 nm_can.NmModule')

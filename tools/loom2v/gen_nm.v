@@ -371,7 +371,8 @@ fn nm_produce_drain(m Model, demand_cell int, cells map[string]int) []string {
 			g << '\t\tg_nm.keep(t1, nd_b & 1 != 0)'
 		}
 	}
-	g << '\t\tfor ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {'
+	// every pass, room or not: NM's timers are in produce (REQ-NM-014)
+	g << '\t\tfor g_nm.produce(t1, ch.tx_ready(), mut nm_txf) {'
 	g << '\t\t\tch.send(nm_txf)'
 	g << '\t\t}'
 	g << nm_requesters_pub('g_nm', m.nm.requesters, cells, '[nm]')
@@ -390,7 +391,7 @@ fn nm_produce_drain(m Model, demand_cell int, cells map[string]int) []string {
 			// a routed exchange on this bus holds its network up, as a diagnostic one holds [nm]'s
 			g << '\t\t${v}.hold(t1, g_droute.active_bus() == ${route_bus_index(b.bus)}) // routed exchange in flight'
 		}
-		g << '\t\tfor ${ch}.tx_ready() && ${v}.produce(t1, mut nm_txf) { // [[nm_bus]] ${b.bus}'
+		g << '\t\tfor ${v}.produce(t1, ${ch}.tx_ready(), mut nm_txf) { // [[nm_bus]] ${b.bus}'
 		g << '\t\t\t${ch}.send(nm_txf)'
 		g << '\t\t}'
 		g << nm_requesters_pub(v, b.requesters, cells, '[[nm_bus]] ${b.bus}')

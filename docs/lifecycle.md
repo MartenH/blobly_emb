@@ -198,7 +198,7 @@ Today NM ([nm.md](nm.md)) drives sleep on its own; the ECU manager stays in Run 
   diagnostic exchange or session open), NM leaves `normal_operation` for `ready_sleep` and stops
   sending NM frames. Peers' frames keep it there. After the NM timeout with no NM traffic it enters
   `prepare_bus_sleep`, and after `wait_sleep` it enters `bus_sleep`. `awake()` stays true until
-  `bus_sleep`.
+  `bus_sleep`. A full transmit queue (the node alone on its bus) delays none of this.
 - **The flushes.** On entry to `prepare_bus_sleep`, and again on entry to `bus_sleep`, the comm
   thread flushes every persisted value, the fault memory and the 0x27 state, lays the clean marker
   if all of it is durable, and erases a sector a compaction left behind ([nvm.md](nvm.md)). A

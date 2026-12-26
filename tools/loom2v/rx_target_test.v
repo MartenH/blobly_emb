@@ -168,7 +168,7 @@ rx   = { timeout_ms = 200 }
 		'nm_up := g_nm.awake()', // after NM's tick ...
 	])
 	in_order_rt(glue, [
-		'for ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {',
+		'for g_nm.produce(t1, ch.tx_ready(), mut nm_txf) {',
 		'if st.rxg.settle() {', // ... the silence's end and the deadline judged on this pass's NM state
 		'st.rxm_cmd_frame.restart(now)',
 		'if st.rxg.live() && st.rxm_cmd_frame.expire(now) {',
@@ -441,7 +441,7 @@ fn test_the_comm_pass_runs_in_one_order() {
 		'st.fsrc_command = .never_received', // ... clears what a level step could replay
 		'g_fmem.cycle_start()', // ... and starts the cycle, before the next frame
 		'// pass: tick',
-		'g_nm.produce(t1, mut nm_txf)',
+		'g_nm.produce(t1, ch.tx_ready(), mut nm_txf)',
 		'// pass: cycle',
 		'g_fmem.end_cycle_after(t1',
 		'// pass: settle',
