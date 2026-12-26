@@ -96,13 +96,16 @@ def words(f):
     return struct.unpack("<II", f[2])
 
 
-def warns(bus, kph):
-    """the warning that comes back for a speed"""
-    for _ in range(3):
+def warns(bus, kph, on):
+    """whether the warning comes to be `on` for a speed. Frames come in turn, so those that waited unread, sent
+    before the speed was, are passed over: up to net.unix.max_dgram_qlen of them, 512 where systemd runs"""
+    end = time.monotonic() + 1
+    while time.monotonic() < end:
         bus.send(SPEED, struct.pack("<II", kph, 0))
-        bus.frame(WARNING, 1)
-    f = bus.frame(WARNING, 1)
-    return f and words(f)[0]
+        f = bus.frame(WARNING, 1)
+        if f and words(f)[0] == on:
+            return True
+    return False
 
 
 def crash(bus):
@@ -246,7 +249,7 @@ def silenced(bus, bus1):
 
 def sleep(bus, bus1):
     """released, the node leaves both its buses alone until another node wakes it (REQ-COM-007)"""
-    check(warns(bus, 100) == 0, "100 km/h: the warning is off")
+    check(warns(bus, 100, on=0), "100 km/h: the warning is off")
     bus.shell("nm rel")
     end = time.monotonic() + 3
     while (last := bus.recv(0.5)) and last[0] < end:
@@ -298,8 +301,8 @@ def run(bus, bus1, chip):
     orders(bus, chip, "while running")
     second_bus(bus1, "while running")
 
-    check(warns(bus, 130) == 1, "130 km/h: the warning is on")
-    check(warns(bus, 100) == 0, "100 km/h: it is off")
+    check(warns(bus, 130, on=1), "130 km/h: the warning is on")
+    check(warns(bus, 100, on=0), "100 km/h: it is off")
 
     check((bus.uds(0x3E, 0x00) or b"")[:1] == b"\x7e", "tester present")
     check((bus.uds(0x10, 0x03) or b"")[:2] == b"\x50\x03", "the extended session")
