@@ -191,3 +191,21 @@ status = "draft"
 method = "test"
 asil = "B"
 derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-022"
+title = "The S32K358's domain table is in force before its second core runs"
+text = "On an S32K358 node with an image for each of its two cores, unless its configuration turns the protection off, the platform shall write the domain table, lock it until the next reset, all but the first core's own domain, switch the controller on and compare what the controller holds with the table, for every bus master, memory and register block that the chip has, before it starts the second core. It shall not start that core where a word differs, or where a word that the chip's own start-up code has locked keeps from a core what it uses. Before its image runs, the second core shall attempt one read that the table refuses it, and shall go no further if the read is not refused. The build shall refuse a CAN bus on the second core of a node whose configuration turns the protection off."
+status = "draft"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-023"
+title = "An access the chip refuses is a crash"
+text = "When the S32K358's domain controller refuses an access of any bus master, the platform shall write a crash record that says so, with the address, the domain that the access came from and whether it was a write, and restart the ECU; where a core took a bus fault for the access, the record shall also hold what a crash record says of the software."
+status = "draft"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-004"

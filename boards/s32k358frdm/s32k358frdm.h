@@ -54,11 +54,39 @@ extern volatile uint32_t g_can_fault_reg;
  * board_timebase_init(), since CM7_2 takes both as it finds them. board_core2_open: opens what CM7_2 uses
  * and cannot open itself. board_core2_start: CM7_0 starts CM7_2 at the vector table at `vtor`, in CM7_2's
  * own image, unless it runs already. xcore_release.c calls both, and between them sets up what CM7_2 must
- * find in place. 1 when done; else 0: g_core2_fault names the step that did not complete (board.c's
- * CORE2_FAULT_*) and g_core2_fault_reg holds the register it stopped on. */
+ * find in place. 1 when done; else 0: g_core2_fault names the step that did not complete and
+ * g_core2_fault_reg holds the register it stopped on, or, from CORE2_FAULT_TABLE on, that register's
+ * address. */
 int board_core2_running(void);
 int board_core2_open(void);
 int board_core2_start(uint32_t vtor);
+extern volatile uint32_t g_core2_fault;
+extern volatile uint32_t g_core2_fault_reg;
+enum {
+	CORE2_FAULT_RUNNING = 1, /* CM7_2 was running already: left alone (reg: CORE4 STAT) */
+	CORE2_FAULT_MU2 = 2,     /* a gate of MU_2 did not open (reg: PRTN0_COFB1_STAT) */
+	CORE2_FAULT_UPDATE = 3,  /* PUPD.CCUPD never cleared (reg: CORE4 PUPD) */
+	CORE2_FAULT_START = 4,   /* STAT.CCS never set (reg: CORE4 STAT) */
+	/* the protection between the cores (xrdc.c), without which CM7_2 is not started: */
+	CORE2_FAULT_CLOCK = 5,   /* its controller is not clocked (reg: PRTN1_COFB0_STAT) */
+	CORE2_FAULT_TABLE = 6,   /* a word of its table, or its switch, does not hold what was written there */
+	CORE2_FAULT_ROUTE = 7,   /* nor does the route of an interrupt */
+	/* with CM7_2 started: */
+	CORE2_FAULT_UNPROVEN = 8, /* it has not said yet that a read it may not do was refused */
+	CORE2_FAULT_LOG = 9,      /* the controller's log does not name that read, or cannot be cleared: the
+	                             protection stands, but a refused access no longer restarts the ECU */
+};
+/* 0, for the caller to return */
+int board_core2_fault(uint32_t code, uint32_t reg);
+/* 1 = the chip holds CM7_2 and DMA to their table (xrdc.c). board.mk: on, unless the node's
+ * [target] core_protection says otherwise */
+#ifndef BOARD_PROTECT_CORES
+#define BOARD_PROTECT_CORES 0
+#endif
+/* What an image before this one locked, until the next reset, is not what this one needs: a restart of the
+ * chip that leaves nothing as it was, RAM included (sys_reset.c). It returns where such a restart is what
+ * started this image, which did not help then. CM7_0's. */
+void board_unlock(void);
 /* BOARD_SAT_CANS (board.mk): the CAN controllers CM7_2 drives, bit n for FlexCANn, 0 where it drives none.
  * CM7_0 clocks them, sets their pins and routes their interrupts, and each image's driver and glue serve
  * its own core's alone. */
@@ -75,8 +103,6 @@ int board_core2_start(uint32_t vtor);
 #endif
 /* where CM7_2's image puts its vector table: the start of its flash (threadx_cm7_2.ld asserts it) */
 #define BOARD_SAT_VTOR 0x00480000u
-extern volatile uint32_t g_core2_fault;
-extern volatile uint32_t g_core2_fault_reg;
 
 /* In CM7_2's image (BOARD_SATELLITE, board.mk BOARD_DEFS_SAT) board_timebase_init() is this core's
  * whole board init, since the clocks and the time base are CM7_0's: its I-cache on, CM7_0's time

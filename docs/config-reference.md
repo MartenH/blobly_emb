@@ -243,6 +243,7 @@ What the node is built for; absent = the host (POSIX) build.
 |---|---|---|---|---|---|
 | `kind` | string |  | — | `"baremetal"`, `"threadx"` | "baremetal" (superloop) or "threadx" (RTOS); absent = host |
 | `tick_ms` | integer |  | `1` |  | the scheduler tick (ms) |
+| `core_protection` | boolean |  | — |  | whether the chip holds the two cores of the node, and DMA, apart (docs/memory-protection.md "Outside the cores"); a node whose second core has an image of its own, on a board that can. Absent = yes, where the board can |
 
 <a id="ecu-someip"></a>
 

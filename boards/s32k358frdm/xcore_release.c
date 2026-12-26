@@ -3,29 +3,62 @@
 #include "crash.h"
 #include "mu2.h"
 #include "xcore.h"
+#include "xrdc.h"
+
+/* The interrupt goes to that core. MSCM routes the interrupts of the whole chip, so CM7_2 does not reach
+ * it. Where the chip holds the cores apart, the route is locked too, until the next reset: 0 = the register
+ * did not take it (g_core2_fault), or another image locked it, which a restart in full undoes. */
+static int route(IRQn_Type irq, uint16_t core) {
+	volatile uint16_t *reg = &IP_MSCM->IRSPRC[irq];
+#if BOARD_PROTECT_CORES
+	core |= MSCM_IRSPRC_LOCK_MASK;
+#endif
+	if (*reg == core) return 1;
+	if ((*reg & MSCM_IRSPRC_LOCK_MASK) != 0u) board_unlock();
+	else *reg = core;
+	return *reg == core || board_core2_fault(CORE2_FAULT_ROUTE, (uint32_t)reg);
+}
 
 /* The interrupts CM7_2 takes: the Rx FIFO's line of each controller it drives (comm_glue_flexcan.c says
- * which line that is). MSCM routes the interrupts of the whole chip, so CM7_2 does not reach it. */
-static void route_to_core2(void) {
+ * which line that is). */
+static int route_to_core2(void) {
 	static const uint8_t can_line[3] = {FlexCAN0_1_IRQn, FlexCAN1_1_IRQn, FlexCAN2_1_IRQn};
 	for (uint32_t n = 0; n < 3u; n++) {
-		if (((BOARD_SAT_CANS >> n) & 1) != 0) IP_MSCM->IRSPRC[can_line[n]] = MSCM_IRSPRC_M7_2_MASK;
+		if (((BOARD_SAT_CANS >> n) & 1) != 0 && !route((IRQn_Type)can_line[n], MSCM_IRSPRC_M7_2_MASK)) return 0;
 	}
+	return 1;
 }
 
 /* CM7_2's flags, at SysTick's priority as the CAN interrupts: the trace's hooks see one level, never a
  * nest. What an earlier start left is cleared: a restart asked for before this start must not ask for
  * another one. A CM7_2 that runs already (a debugger restarted CM7_0 alone) may be waiting for that very
  * restart, and gets it. */
-static void take_core2_flags(void) {
-	if (!board_core2_running()) IP_MU_2__MUA->GSR = MU_GSR_GIP0_MASK | MU_GSR_GIP1_MASK;
-	IP_MU_2__MUA->GIER = MU_GIER_GIE1_MASK;
-	IP_MSCM->IRSPRC[MU_A_2_IRQn] = MSCM_IRSPRC_M7_0_MASK;
+static int take_core2_flags(void) {
+	if (!board_core2_running()) IP_MU_2__MUA->GSR = MU_GSR_GIP0_MASK | MU_GSR_GIP1_MASK | MU_GSR_GIP2_MASK;
+	IP_MU_2__MUA->GIER = MU_GIER_GIE1_MASK | (BOARD_PROTECT_CORES ? MU_GIER_GIE2_MASK : 0u);
+	if (!route(MU_A_2_IRQn, MSCM_IRSPRC_M7_0_MASK)) return 0;
 	NVIC_SetPriority(MU_A_2_IRQn, 4u);
 	NVIC_ClearPendingIRQ(MU_A_2_IRQn);
 	NVIC_EnableIRQ(MU_A_2_IRQn);
+	return 1;
 }
-_Static_assert(MU2_RESTART == 1u, "GIP1 and GIE1 are the restart's");
+_Static_assert(MU2_RESTART == 1u && MU2_GUARDED == 2u, "GIP1 and GIE1 are the restart's, GIP2 and GIE2 the proof's");
+
+/* The chip's own protection in force (xrdc.c), and its interrupt this core's, before CM7_2 runs. Until CM7_2
+ * has said that it is held, g_core2_fault says that it has not. A node that runs without it does not run
+ * under what an image before this one may have left in force either: this image does not know that table. */
+static int hold_core2(void) {
+#if BOARD_PROTECT_CORES
+	if (!route(XRDC_IRQn, MSCM_IRSPRC_M7_0_MASK) || !xrdc_start()) return 0;
+	(void)board_core2_fault(CORE2_FAULT_UNPROVEN, 0u);
+#else
+	if ((IP_MC_ME->PRTN1_COFB0_STAT & MC_ME_PRTN1_COFB0_STAT_BLOCK30_MASK) != 0u && (IP_XRDC->CR & XRDC_CR_GVLD_MASK) != 0u) {
+		board_unlock();
+		return board_core2_fault(CORE2_FAULT_TABLE, (uint32_t)&IP_XRDC->CR);
+	}
+#endif
+	return 1;
+}
 
 /* The generated owner boot calls it once, after board_clock_init() and board_timebase_init() and after
  * it has initialised its window. CM7_2 does not run until MC_ME starts it, so the release is written
@@ -34,8 +67,8 @@ void xcore_clocks_ready(void) {
 	xcore_layout_request();
 	xcore_clk_release(xcore_owner_nonce());
 	if (!board_core2_open()) return; /* g_core2_fault says why */
-	route_to_core2();
-	take_core2_flags();
+	if (!route_to_core2() || !take_core2_flags()) return;
+	if (!board_core2_running() && !hold_core2()) return;
 	board_core2_start(BOARD_SAT_VTOR);
 }
 
@@ -48,11 +81,25 @@ extern void board_doorbell_isr(void) __attribute__((weak)); /* doorbell.c, where
  * handler has returned, which enters it once more. */
 void MU_A_2_IRQHandler(void) {
 	uint32_t raised = IP_MU_2__MUA->GSR;
-	if ((raised & MU_GSR_GIP1_MASK) != 0u) diag_sys_reset();
+	if ((raised & MU_GSR_GIP1_MASK) != 0u) {
+#if BOARD_PROTECT_CORES
+		xrdc_name_crash();
+#endif
+		diag_sys_reset();
+	}
 #ifdef TRACE_SWITCHES
 	_tx_execution_isr_enter();
 #endif
-	if ((raised & IP_MU_2__MUA->GIER & MU_GSR_GIP0_MASK) != 0u && board_doorbell_isr != 0) board_doorbell_isr();
+	raised &= IP_MU_2__MUA->GIER;
+#if BOARD_PROTECT_CORES
+	if ((raised & MU_GSR_GIP2_MASK) != 0u) {
+		/* taken once: it clears the controller's log, which CM7_2 shall not have done when it likes */
+		IP_MU_2__MUA->GIER &= ~MU_GIER_GIE2_MASK;
+		IP_MU_2__MUA->GSR = MU_GSR_GIP2_MASK;
+		xrdc_proven();
+	}
+#endif
+	if ((raised & MU_GSR_GIP0_MASK) != 0u && board_doorbell_isr != 0) board_doorbell_isr();
 #ifdef TRACE_SWITCHES
 	_tx_execution_isr_exit();
 #endif

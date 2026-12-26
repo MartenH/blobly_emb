@@ -14,6 +14,10 @@
  * The clocks are read, not written: board_timebase_init() checks what CM7_0 set up, and the CAN driver
  * asks whether its controller is clocked. */
 #define MPU_FENCE
+#if BOARD_PROTECT_CORES
+#include "xrdc.h"
+#define MPU_LAST xrdc_prove
+#endif
 /* FlexCAN0..2 (0x40304000, 0x40308000, 0x4030C000) are two eighths each of the 64 KB from 0x40300000. This
  * core gets those it drives (BOARD_SAT_CANS, s32k358frdm.h) */
 #define CAN_EIGHTHS(n) (((BOARD_SAT_CANS >> (n)) & 1) ? 3u << (2u * (n) + 2u) : 0u)

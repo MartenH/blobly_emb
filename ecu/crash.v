@@ -19,6 +19,7 @@ pub const crash_w_cfsr = 11
 pub const crash_w_hfsr = 12
 
 pub const crash_no_handler = u32(0xFFFF)
+pub const crash_refused = u32(13) // crash_w_exception: the chip refused an access
 
 // crash_did_len: the bytes of a [[did]] crash = true:
 //
@@ -28,13 +29,19 @@ pub const crash_no_handler = u32(0xFFFF)
 //	    0xFF = a thread the manifest gives no id
 //	 3  crashes in a row that no start had reported, this one included
 //	 4  the handler, its id in the manifest (2 bytes): 0xFFFF = none was running
-//	 6  the exception that ended it: 3 = HardFault, 2 = NMI, 16 and up = an interrupt nobody handles
+//	 6  what ended it: 3 = HardFault, 2 = NMI, 16 and up = an interrupt nobody handles, 13 = the chip
+//	    refused an access of one of its bus masters (docs/memory-protection.md "Outside the cores")
 //	 7  the interrupt it happened in: its vector number, 0 = none
 //	 8  the instruction's address
 //	12  the link register: where the function it was in returns to
 //	16  the address it tried to reach, 0 = the processor does not know it
 //	20  CFSR, the processor's reason
-//	24  HFSR
+//	24  HFSR; where the chip refused an access, which: bits 3..0 whose (0 or 1 that core's, 2 a DMA
+//	    controller's or another master's, 3 the security core's), bit 11 set for a write, the rest the
+//	    chip's own
+//
+// Where the chip refused an access, 8, 12 and 20 are zero if no core took a fault for it: a DMA
+// controller has no program to name.
 //
 // each number big-endian, and every byte zero when this start did not follow a crash.
 pub const crash_did_len = 28

@@ -181,6 +181,7 @@ fn ecu_schema() Schema {
 		tbl('target', '[target]', 'What the node is built for; absent = the host (POSIX) build.', [
 			k('kind', .str).one_of(['baremetal', 'threadx']).doc('"baremetal" (superloop) or "threadx" (RTOS); absent = host'),
 			k('tick_ms', .int).d('1').doc('the scheduler tick (ms)'),
+			k('core_protection', .boolean).doc('whether the chip holds the two cores of the node, and DMA, apart (docs/memory-protection.md "Outside the cores"); a node whose second core has an image of its own, on a board that can. Absent = yes, where the board can'),
 		]),
 		tbl('bus', '[bus.*]', "One of the node's buses: a CAN channel or the eth interface.", [
 			req('interface', .str).doc('the platform interface (e.g. "vcan0"), or on eth the node\'s static IPv4 address'),

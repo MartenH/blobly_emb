@@ -35,6 +35,12 @@ CMSIS      = -I$(BOARD_HAL_NXP)/header -I$(BOARD_HAL_NXP)/include \
 # BOARD_SAT_CANS: the CAN controllers CM7_2 drives, as the generator writes them to gen/loom_build.mk of
 # both images; none where CM7_2 has no bus (s32k358frdm.h).
 #
+# BOARD_PROTECT_CORES: the chip itself holds the cores and DMA apart (xrdc.c, docs/memory-protection.md
+# "Outside the cores"), unless the node's [target] core_protection = false, which the generator writes to
+# gen/loom_build.mk of both images. A second image written by hand includes no such file: with the key
+# there, its Makefile says LOOM_CORE_PROTECTION := 0 before it includes this one, or CM7_2 waits for a refusal
+# that does not come. BOARD_CORE_PROTECTION says that this board can.
+#
 # MCU_EXCLUSIVES: NXP's manual says the S32K3 does not support LDREX/STREX (RM Rev 12 §17.1.1), so the
 # IOC's exchange masks interrupts instead (boards/common/mcu_features.h), and
 # scripts/check_exclusives.sh refuses an image that holds one.
@@ -42,7 +48,9 @@ MCU_EXCLUSIVES := 0
 # the MPU regions the core has (boards/common/mpu.h)
 MCU_MPU_REGIONS := 16
 BOARD_DEFS = -DS32K358 -DMCU_EXCLUSIVES=$(MCU_EXCLUSIVES) $(call mpu_defs,$(MCU_MPU_REGIONS)) -DTRACE_CPU_MHZ=240 -DSYSTEM_CLOCK=240000000 -DBOARD_RESET_ENTRY=board_reset_entry \
-             -DTRACE_CLOCK_ADDR=0x40274004u -DTRACE_CLOCK_MHZ=16u -DBOARD_SAT_CANS=$(or $(LOOM_SAT_CANS),0)
+             -DTRACE_CLOCK_ADDR=0x40274004u -DTRACE_CLOCK_MHZ=16u -DBOARD_SAT_CANS=$(or $(LOOM_SAT_CANS),0) \
+             -DBOARD_PROTECT_CORES=$(or $(LOOM_CORE_PROTECTION),1)
+BOARD_CORE_PROTECTION = 1
 
 # FlexCAN0..2's timing off their 40 MHz protocol-engine clock (AIPS_PLAT_CLK / 3, board.c, which holds
 # this number to the clock it sets): nominal 500 kbit = 16 tq (prescaler 5, 1+6+6+3, 81.25%), data
@@ -91,9 +99,10 @@ BOARD_BSP_SAT_THREADX = $(BOARD_DIR)/reset.S $(BOARD_COMMON)/crt0.S $(BOARD_DIR)
                         $(BOARD_DIR)/board.c
 BOARD_LD_SAT_THREADX  = $(BOARD_DIR)/threadx_cm7_2.ld
 # the two halves of the shared window (boards/common, over xcore_map.h): the owner image links
-# BOARD_XCORE_OWNER, with this board's release of CM7_2, the satellite image BOARD_XCORE_SAT
-BOARD_XCORE_OWNER     = $(BOARD_COMMON)/xcore_owner.c $(BOARD_DIR)/xcore_release.c
-BOARD_XCORE_SAT       = $(BOARD_COMMON)/xcore_sat.c
+# BOARD_XCORE_OWNER, with this board's release of CM7_2, the satellite image BOARD_XCORE_SAT; and each its
+# core's part in the protection between them
+BOARD_XCORE_OWNER     = $(BOARD_COMMON)/xcore_owner.c $(BOARD_DIR)/xcore_release.c $(BOARD_DIR)/xrdc.c
+BOARD_XCORE_SAT       = $(BOARD_COMMON)/xcore_sat.c $(BOARD_DIR)/xrdc.c
 # CM7_2 is a full core with interrupts of its own: its image may drive a CAN bus
 # (docs/multi-image.md "A bus on the second core"). CM7_0 clocks the controller and sets its pins.
 BOARD_SAT_CAN         = 1

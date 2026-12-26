@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 446 | 309 | 51 | 86 | 0 |
+| 448 | 311 | 51 | 86 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -295,6 +295,8 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-019 | B | test | verified | fence-reach (pass), helper_core_test.v (pass), mpu_map_test.v (pass) |
 | REQ-MPU-020 | B | test | verified | fence-reach (pass), mpu_map_test.v (pass), mpu_map_test.v (pass) |
 | REQ-MPU-021 | B | test | verified | xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass) |
+| REQ-MPU-022 | B | test | verified | satcomm_gen_test.v (pass), xrdc_test.v (pass) |
+| REQ-MPU-023 | B | test | verified | crash_test.v (pass), xrdc_test.v (pass) |
 | REQ-NET-001 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-002 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-003 | QM | test | verified | h735-eth-hardware (approved) |
@@ -746,6 +748,8 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-019 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | | | | | | |
 | REQ-MPU-020 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | | | | | | |
 | REQ-MPU-021 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-022 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-023 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NET-001 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-002 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-003 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |

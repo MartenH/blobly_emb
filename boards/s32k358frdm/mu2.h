@@ -17,6 +17,7 @@
 
 #define MU2_DOORBELL 0u /* a buffer of a shared pool moved (doorbell.c) */
 #define MU2_RESTART 1u  /* CM7_2 asks for the restart of the chip, which only CM7_0 can do (sys_reset.c) */
+#define MU2_GUARDED 2u  /* CM7_2 was refused the read that it may not do (xrdc.c) */
 
 #ifdef BOARD_SATELLITE
 /* what this core wrote before it is in memory before the flag is seen */
