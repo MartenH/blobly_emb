@@ -420,6 +420,14 @@ fn parse_signals(doc toml.Doc, dbc string, buses map[string]bool, eth string) (m
 			si.dbc_msg = dbc_message_of(db, sname) or {
 				panic('signal "${sname}" has a bus endpoint but is not in ${os.file_name(dbc)}')
 			}
+			if si.rx {
+				// the frame's decoder fills one field of a signal, and any other would stay 0 in silence
+				val := si.val_field
+				rest := si.fields.filter(it.name != val && it.name != 'lost' && it.typ != 'RxStatus').map(it.name)
+				if rest.len > 0 {
+					panic('ecu.toml: signal "${sname}" is received from ${si.bus}, which fills its value field `${val}` alone — `${rest.join('`, `')}` would read 0 forever; a received value is a [[signal]] of its own, with the name of its DBC signal')
+				}
+			}
 			si.dbc_id = dbc_id_of(db, si.dbc_msg) or { 0 }
 			si.dbc_dlc = dbc_dlc_of(db, si.dbc_msg) or { 8 }
 			si.dbc_ext = dbc_ext_of(db, si.dbc_msg) or { false }

@@ -13,6 +13,12 @@ interface = "vcan0" # the board opens bus "0", which is what BLOB_CAN0 names, vc
 fd        = false
 core      = 0
 
+# driven by core 1, whose image opens it (docs/multi-image.md "A bus on the second core")
+[bus.can1]
+interface = "vcan1"
+fd        = false
+core      = 1
+
 [[partition]]
 name    = "app"
 core    = 0
@@ -184,6 +190,120 @@ tx   = { mode = "cyclic", cycle_ms = 100 }
 name = "WorkFrame"
 bus  = "can0"
 tx   = { mode = "cyclic", cycle_ms = 100 }
+
+# events, each of which counts: an order from the bus is queued to core 1, whose answer is queued back
+# to core 0. missed: how many orders the full queue has dropped so far, in all, so that the count survives an
+# answer that is dropped too; chk binds the two words.
+[[signal]]
+name   = "Order"
+fields = { n = "u32" }
+from   = "can0"
+to     = "sat"
+queue  = 8
+
+[[signal]]
+name   = "Done"
+fields = { n = "u32", missed = "u32", chk = "u32" }
+from   = "sat"
+to     = "app"
+queue  = 16
+
+# taken: the orders whose answers have reached core 0; lost: those the queues said they dropped. Both stop at
+# an answer that is torn, comes twice or out of turn, or follows a loss nobody reported.
+[[signal]]
+name   = "Orders"
+fields = { taken = "u32", lost = "u32" }
+from   = "app"
+to     = "can0"
+
+[[frame]]
+name = "OrdersFrame"
+bus  = "can0"
+tx   = { mode = "event", min_delay_ms = 1 }
+
+[[fb]]
+name   = "Clerk"
+thread = "sat_main"
+  [[fb.handler]]
+  name   = "on_order_received"
+  on     = "Order"
+  reads  = ["Order"]
+  writes = ["Done"]
+
+[[fb]]
+name   = "Tally"
+thread = "app_main"
+  [[fb.handler]]
+  name   = "on_done_received"
+  on     = "Done"
+  reads  = ["Done"]
+  writes = ["Orders"]
+
+# core 1's bus, answered on both cores. Near stays on core 1. Far crosses to core 0 and its answer back,
+# each frame whole: core 0 checks the one's CRC, counter and deadline and gives the other its own.
+[[signal]]
+name   = "Near"
+fields = { n = "u32" }
+from   = "can1"
+to     = "sat"
+
+[[signal]]
+name   = "NearBack"
+fields = { n = "u32" }
+from   = "sat"
+to     = "can1"
+
+[[signal]]
+name   = "Far"
+fields = { n = "u16", status = "RxStatus", lost = "u16" }
+from   = "can1"
+to     = "app"
+
+[[signal]]
+name   = "FarBack"
+fields = { n = "u16" }
+from   = "app"
+to     = "can1"
+
+[[signal]]
+name   = "FarStatus"
+fields = { code = "u8" }
+from   = "app"
+to     = "can1"
+
+[[frame]]
+name = "NearBackFrame"
+bus  = "can1"
+tx   = { mode = "cyclic", cycle_ms = 20 }
+
+[[frame]]
+name = "FarFrame"
+bus  = "can1"
+e2e  = { data_id = 0x51, crc_pos = 2, counter_pos = 3, timeout_ms = 200 }
+
+[[frame]]
+name = "FarBackFrame"
+bus  = "can1"
+tx   = { mode = "cyclic", cycle_ms = 20 }
+e2e  = { data_id = 0x52, crc_pos = 3, counter_pos = 4 }
+
+[[fb]]
+name   = "NearSide"
+thread = "sat_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["Near"]
+  writes    = ["NearBack"]
+
+[[fb]]
+name   = "FarSide"
+thread = "app_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["Far"]
+  writes    = ["FarBack", "FarStatus"]
 
 [[fb]]
 name   = "Pong"
