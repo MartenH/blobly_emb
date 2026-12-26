@@ -116,8 +116,8 @@ interrupt is armed. Then the two cores: the layout handshake, the lifecycle comm
 under this boot's owner nonce, `SatCount` at its rate, and both checks' tallies advancing with no
 bad read (`WINDOW_S` seconds, 20 by default). Then it has the image reset the chip `RESETS` times
 (3) through its own `diag_sys_reset` (set as the PC through a GDB server, so it needs
-`gdb-multiarch` and `JLinkGDBServerCLExe`), and after each reads the boot's snapshot and that the
-cores joined again with nothing torn; last, the same after `jlink.sh reset`. It also waits for the
+`gdb-multiarch` and `JLinkGDBServerCLExe`) and once by the flag with which CM7_2 asks for a reset, and
+after each reads the boot's snapshot and that the cores joined again with nothing torn; last, the same after `jlink.sh reset`. It also waits for the
 journal's first write of the run and, after each of those resets, checks that the value restored
 is the one the journal held.
 
@@ -177,6 +177,7 @@ blobly_net's `cmd/trace_dump` (op_ident and a dump).
   LED on if the PLL did not come up, rather than run its kernel five times slow on FIRC.
 - **CM7_2** runs from its own half megabyte of flash (0x00480000) and SRAM_1, started by this image
   once the clock is up and the shared window's release is written; it takes CM7_0's clock and time
-  base and touches neither the clock tree nor MC_ME. A functional reset stops it, so every boot
-  starts it again. Debug it with `make -C ../s32k358_cm7_2_app gdbserver` (its own access port,
+  base and reaches neither the clock tree nor MC_ME, nor anything else of CM7_0's
+  ([docs/memory-protection.md](../../docs/memory-protection.md#the-second-core-of-the-s32k358)). A functional
+  reset stops it, so every boot starts it again. Debug it with `make -C ../s32k358_cm7_2_app gdbserver` (its own access port,
   localhost:2341) beside this image's.

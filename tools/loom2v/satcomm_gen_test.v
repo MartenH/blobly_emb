@@ -59,6 +59,7 @@ struct Gen {
 	sat    string // the satellite image's
 	codec  string // the satellite image's gen/dbc_gen.v
 	build  string // its gen/loom_build.mk
+	own_mk string // the owner's
 	cells  string // its gen/ioc_cells.h
 	header string // gen/xcore_gen.h
 	map    string // the trace manifest
@@ -95,6 +96,7 @@ fn on_second_bus(name string, edit fn (string) string) Gen {
 		sat:    os.read_file(os.join_path(sat, 'loom_gen.v')) or { '' }
 		codec:  os.read_file(os.join_path(sat, 'dbc_gen.v')) or { '' }
 		build:  os.read_file(os.join_path(sat, 'loom_build.mk')) or { '' }
+		own_mk: os.read_file(os.join_path(tmp, 'loom_build.mk')) or { '' }
 		cells:  os.read_file(os.join_path(sat, 'ioc_cells.h')) or { '' }
 		header: os.read_file(os.join_path(tmp, 'xcore_gen.h')) or { '' }
 		map:    os.read_file(os.join_path(tmp, 'manifest.csv')) or { '' }
@@ -237,12 +239,17 @@ fn test_the_board_says_whether_its_second_core_has_a_controller() {
 	for src in ['comm_glue.c', '$(BOARD_CAN_GLUE)', 'driver/can/can_backend.c'] {
 		assert r.build.contains(src), '${src} is not linked'
 	}
+	// which one it drives, for both images: the owner clocks it, routes its interrupt and leaves it alone
+	for mk in [r.build, r.own_mk] {
+		assert mk.split_into_lines().filter(it.starts_with('LOOM_SAT_CANS')) == ['LOOM_SAT_CANS := 2'], mk
+	}
 	// a satellite with no bus asks for none of it, and neither core's code has any of the above
 	bare := on_second_bus('without', fn (src string) string {
 		return src
 	})
 	assert bare.code == 0, bare.output
 	assert !bare.build.contains('BOARD_SAT_CAN') && !bare.build.contains('can_backend.c')
+	assert bare.own_mk.contains('LOOM_VDEFS') && !bare.own_mk.contains('LOOM_SAT_CANS') && !bare.build.contains('LOOM_SAT_CANS')
 	assert !bare.sat.contains('comm_thread_entry') && !bare.owner.contains('raw_can')
 }
 

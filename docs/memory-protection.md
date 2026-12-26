@@ -64,7 +64,8 @@ peripheral region: application code physically cannot touch the bus.
 `boards/common/mpu.c` programs the MPU from the board's `mpu_map.h` at the start of every image, with
 a kernel or without, on both cores of a two-core board. One map holds for the whole core. This is what
 the platform's code may do; application code gets less ([the call](#the-call)), and so does all code on
-the one core with 8 regions ([the helper core](#the-helper-core)):
+a second core: the H755's Cortex-M4 ([the helper core](#the-helper-core)) and the S32K358's CM7_2
+([its section](#the-second-core-of-the-s32k358)):
 
 | Memory | Read | Write | Execute |
 |---|---|---|---|
@@ -199,8 +200,8 @@ board yet.
 
 An MPU belongs to one core. On a board with two, each has its own, and neither stops the other core from
 writing the memory they share. That memory is in two halves, one for each core to write
-([xcore.md](xcore.md#the-shared-window)); only the helper core's map holds it to its own half. Two more
-things stand there: application code on either core has no way
+([xcore.md](xcore.md#the-shared-window)), and the second core's map holds it to its own half; the main
+core's map does not hold the main core to the other. Two more things stand there: application code on either core has no way
 to that memory, since signals, events and pool calls all go through the platform, and the platform on each
 side checks every position, width and length it reads from it before using it
 ([xcore.md](xcore.md#three-handshakes) has the list). A core that has gone wrong can then give the
@@ -248,8 +249,46 @@ first (`xcore_sat_art_on`).
 Cortex-M4, sees it work, then makes it reach outside eight times
 ([simulated-board.md](simulated-board.md#the-helper-cores-fence)).
 
-The S32K358's second core is not a helper: it is a Cortex-M7 with 16 regions, it may have buses of its own,
-and its handlers can run without privileges.
+## The second core of the S32K358
+
+The S32K358 has two full Cortex-M7s, and an image on each. CM7_0, which a third core checks in lockstep, is
+the main core. CM7_2 is the second, and it is **not a helper**: it has 16 regions, it may drive CAN controllers
+of its own ([multi-image.md](multi-image.md#a-bus-on-the-second-core)), and its FBs are separated from each
+other as on any core, with handlers that can run without privileges ([the call](#the-call)). But the chip
+around it is CM7_0's, so its whole image, the platform's code too, runs inside a fence
+(`boards/s32k358frdm/mpu_map.h`):
+
+| Memory | Read | Write | Execute |
+|---|---|---|---|
+| its own program, 512 KB of flash | yes | no | yes |
+| its own RAM, 256 KB (SRAM_1) | yes | yes | no |
+| the shared memory, the half this core writes | yes | yes | no |
+| the shared memory, CM7_0's half | yes | no | no |
+| its CAN controllers, those of `[bus.canN] core = 1` | yes | yes | no |
+| message unit 2, the side it interrupts CM7_0 with | yes | yes | no |
+| the time base (STM_0) and which clocks run (MC_CGM, MC_ME, CONFIGURATION_GPR) | yes | no | no |
+| everything else: CM7_0's program and RAM, the journal, the other CAN controllers, every other peripheral | no | no | no |
+
+Each image is compiled for the controllers it drives (`BOARD_SAT_CANS`, which `loom2v` writes for both images
+from the node's buses), so CM7_0's has no code for one of CM7_2's either.
+
+What CM7_2 needs of the rest of the chip, CM7_0 does for it before it starts it: the clocks and pins of its CAN
+controllers, their interrupts, which one block routes for all cores (MSCM), and the clock of the message unit.
+Two things CM7_2 asks for while it runs, each a flag of that unit (`boards/s32k358frdm/mu2.h`): a look at a
+pool they share ([xcore.md](xcore.md#the-doorbell)) and the restart of the chip, since the registers that
+restart it also start and stop cores. CM7_2 writes its crash record, asks, and waits
+([lifecycle.md](lifecycle.md#a-crash)).
+
+What is closed is refused at the link where C names it, as on the helper core: `scripts/check_fence.sh` reads the
+fence out of the image and names what lies there from `boards/s32k358frdm/closed.txt`.
+
+**This is CM7_2's own MPU**, which CM7_2's code could switch off, and no MPU stops a DMA controller. The chip's
+domain controller (XRDC) stands outside the cores and holds each of them, and DMA, to a list. No image
+programs it yet; the fence comes first because a Cortex-M7 reads ahead from memory its map
+allows, which XRDC would report as an attempt.
+
+Run on the PC by the map's tests only (`tools/mpumap`) and by the links; nothing emulates this chip. What
+the bench has to show is in [s32k358.md](s32k358.md#cm7_2-inside-its-fence).
 
 ## Roadmap to enforcement
 
@@ -276,3 +315,5 @@ One step, one pull request, in this order:
 7. **The H755's Cortex-M4** (built, not yet run on a board), with 8 regions where every Cortex-M7 here
    has 16: one fixed fence around the whole core, and a build that refuses it a bus of its own, DMA, flash and
    clocks. FBs on it are not separated from each other ([the helper core](#the-helper-core)).
+8. **The S32K358's CM7_2** (built, not yet run on a board): a fence around its whole image, inside which its
+   handlers are separated as on any core ([its section](#the-second-core-of-the-s32k358)). The chip's own domain controller (XRDC) is next.

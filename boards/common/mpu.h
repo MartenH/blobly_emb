@@ -25,6 +25,7 @@ struct mpu_region {
 /* 2^n bytes, n = 5 (32 bytes) .. 32 (4 GB) */
 #define MPU_SIZE(n) ((((uint32_t)(n) - 1u) << 1) | 1u)
 #define MPU_256B MPU_SIZE(8)
+#define MPU_16KB MPU_SIZE(14)
 #define MPU_32KB MPU_SIZE(15)
 #define MPU_64KB MPU_SIZE(16)
 #define MPU_256KB MPU_SIZE(18)
