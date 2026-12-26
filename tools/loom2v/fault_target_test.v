@@ -136,7 +136,7 @@ fn test_the_comm_thread_owns_the_fault_memory_and_nm_moves_its_cycle() {
 		'C.iocb_pub(1, &g_fctl_load_slow)',
 		'for ch.recv(mut rx) {',
 		'g_diag.serve()',
-		'g_nm.produce(t1, mut nm_txf)',
+		'g_nm.produce(t1, ch.tx_ready(), mut nm_txf)',
 		'if g_nm.awake() != g_fcycle_on {',
 		'g_fmem.cycle_start()',
 		// the falling edge consumes what the FBs reported since the pass top before ending it
