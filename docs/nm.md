@@ -285,5 +285,5 @@ last-is-best semantics mean wake resumes with CURRENT values — no stale-frame
 flush. Frames already in the CAN controller's transmit FIFO are not withdrawn: on a bus where
 nobody acknowledged them the controller keeps retrying them in `bus_sleep`, and they go out when
 another node appears. Bench: release → total bus silence within one wait-sleep interval;
-peers frame → everything resumes.
+peers frame → everything resumes. `examples/linux_two_core`'s test checks the same on a PC, in CI.
 

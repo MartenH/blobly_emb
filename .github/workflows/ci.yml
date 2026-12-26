@@ -237,11 +237,11 @@ jobs:
           fi
 
       # The host examples as nodes on a bus, blobly_net (pinned, a public repo) driving each by its Lua
-      # suites. The runner's kernel has the vcan module.
+      # suites, and by its Python ones through blobly_net's package. The runner's kernel has the vcan module.
       - name: The host examples on vcan (make bus-test)
         timeout-minutes: 10
         run: |
-          make deps-blobly-net vcan
+          make deps-blobly-net deps-blobly-py vcan
           make bus-test
 
       # The host twin of the cross job's no-heap gate: what loom2v generates runs for the

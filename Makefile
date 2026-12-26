@@ -3,7 +3,7 @@ REPO := .
 # every repo tool a target runs is built once into bin/ (tools/tools.mk), never `v run` (#333)
 include tools/tools.mk
 
-.PHONY: example run-example list check deps deps-cmsis deps-s32k3 deps-lvgl deps-vsomeip deps-blobly-net trace trace-check coverage coverage-check lint vcan clean demo demo-threadx threadx-cores threadx-bench bench v-pin unit bus-test
+.PHONY: example run-example list check deps deps-cmsis deps-s32k3 deps-lvgl deps-vsomeip deps-blobly-net deps-blobly-py trace trace-check coverage coverage-check lint vcan clean demo demo-threadx threadx-cores threadx-bench bench v-pin unit bus-test
 
 # ---- Examples ---------------------------------------------------------------
 # Each example is a self-contained app under examples/<NAME>/ with its own
@@ -130,6 +130,13 @@ deps-blobly-net:
 	@cd third_party/blobly_net && [ "$$(git rev-parse -q --verify HEAD 2>/dev/null)" = "$(BLOBLY_NET_PIN)" ] || \
 	  { git fetch -q --depth 1 https://github.com/MartenH/blobly_net $(BLOBLY_NET_PIN) && git checkout -q FETCH_HEAD; }
 	@echo "blobly_net ($(BLOBLY_NET_PIN)) ready under third_party/blobly_net (bus tests)"
+
+# Blobly Net's Python package (https://github.com/MartenH/blobly_net) and pytest, which run the examples' Python
+# bus suites, in a virtual environment of their own that `make test` finds. OPTIONAL — not part of `deps`.
+deps-blobly-py:
+	python3 -m venv third_party/blobly-py
+	third_party/blobly-py/bin/pip install -q -r examples/requirements.txt
+	@echo "blobly and pytest ready in third_party/blobly-py (make test in an example)"
 
 deps: deps-cmsis
 	@[ -d third_party/threadx/.git ]     || git clone https://github.com/eclipse-threadx/threadx third_party/threadx

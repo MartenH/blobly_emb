@@ -270,7 +270,9 @@ measured cost.
 
 Examples use classic CAN (`[bus] fd = false`) so blobly_net (classic) can drive
 them; the driver picks classic vs CAN-FD from that flag. Integration tests live in
-each example's `test/` (blobly_net project + Lua), run by `make test`. CI runs them all
+each example's `test/` (a blobly_net project, and Lua or Python suites), run by `make test`. **New ones are in
+Python** (docs/testing.md rule 2): `test/test_*.py` under pytest with blobly_net's package, `make deps-blobly-py`,
+starting the node themselves; overspeed's is the example. CI runs them all
 (`make bus-test`) on vcan, which its runner's kernel has as a module.
 
 **Unit coverage is a ratchet** (`tools/cover`): `make coverage` runs the host tests of the image
