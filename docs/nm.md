@@ -33,9 +33,16 @@ How the vehicle power modes request a network through this machine, and what hap
 master is lost, is in [vehicle-power.md](vehicle-power.md), "How the power modes and NM fit together".
 
 `tick(now)` advances the machine and returns `true` when an NM frame should be
-sent; `request`/`release`/`on_rx` are the inputs. `hold` is a second, independent request for a platform
+sent; `request`/`release`/`on_rx` are the inputs. A caller whose transmit queue can be full calls
+`advance(now, room)` instead, on every pass and not only when there is room: a due frame waits for
+room, the timers do not. So a node alone on its bus, whose frames nobody acknowledges and whose queue
+therefore stays full, sleeps `timeout` and `wait_sleep` after its release like any other, and a frame
+still waiting at the release is not sent. `hold` is a second, independent request for a platform
 service: the diagnostic server holds the network while an exchange is in flight or a non-default
 session is open, so the application's `release` (or `nm rel`) cannot put it to sleep under a tester.
+An answer that cannot leave holds it too, with no bound today: a tester that disappears after a
+request, on a bus where nobody else acknowledges, keeps the node awake
+([#561](https://github.com/MartenH/blobly_emb/issues/561)).
 
 | state / transition | realises |
 |---|---|
@@ -46,6 +53,7 @@ session is open, so the application's `release` (or `nm rel`) cannot put it to s
 | `prepare_bus_sleep` after `timeout` with no demand | REQ-NM-006 |
 | hold `repeat_message` for `repeat_ms` after wake | REQ-NM-007 |
 | transmit every `msg_cycle_ms` while awake | REQ-NM-008 |
+| the timers run while the transmit queue is full (`advance`) | REQ-NM-014 |
 
 ## The NM frame
 
@@ -233,7 +241,7 @@ v run cmd/nm_demo            # two nodes on vcan0: real NM frames, hand-off, sle
 ```
 
 The unit tests cover the state machine + timers (`comm/nm/nm_test.v`,
-`REQ-NM-001..004, 006..008`), and the frame codec + on-wire binding
+`REQ-NM-001..004, 006..008, 014`), and the frame codec + on-wire binding
 (`comm/nm/frame_test.v`, `comm/nm_can/nm_can_test.v`, `REQ-NM-005, 009..013`);
 `make trace` links them via `@verifies` tags. The demo drives the **real**
 binding over `vcan0` — bring the interface up first with `sudo make vcan` (works
@@ -243,7 +251,7 @@ whether vcan is a module or built into the kernel, e.g. WSL2).
 
 | layer | artifact |
 |---|---|
-| requirements | `requirements/nm.toml` (`REQ-NM-001..013` → `SYS-REQ-NM-001` / `LIFE-002`) |
+| requirements | `requirements/nm.toml` (`REQ-NM-001..014` → `SYS-REQ-NM-001` / `LIFE-002`) |
 | design | this document (state machine + frame) |
 | config | `ecu.toml` `[nm.<bus>]` (timer values, ids, byte offsets) |
 | verification | `comm/nm/nm_test.v` (state machine) + `comm/nm/frame_test.v` (frame codec) + `comm/nm_can/nm_can_test.v` (on-wire binding) — all `@verifies`-linked |
@@ -274,6 +282,8 @@ the wake path is `request()` or a peers-range rx). Two consequences worth
 knowing: a shell/trace response caught by sleep stays queued in its module and
 goes out after wake (the ISO-TP link does not tick while gated), and
 last-is-best semantics mean wake resumes with CURRENT values — no stale-frame
-flush. Bench: release → total bus silence within one wait-sleep interval;
+flush. Frames already in the CAN controller's transmit FIFO are not withdrawn: on a bus where
+nobody acknowledged them the controller keeps retrying them in `bus_sleep`, and they go out when
+another node appears. Bench: release → total bus silence within one wait-sleep interval;
 peers frame → everything resumes. `examples/linux_two_core`'s test checks the same on a PC, in CI.
 

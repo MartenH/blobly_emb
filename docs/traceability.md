@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 442 | 305 | 51 | 86 | 0 |
+| 443 | 306 | 51 | 86 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -329,6 +329,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NM-011 | QM | test | verified | frame_test.v (pass), nm_can_test.v (pass) |
 | REQ-NM-012 | QM | test | verified | frame_test.v (pass), nm_can_test.v (pass), nm_can_test.v (pass) |
 | REQ-NM-013 | QM | test | verified | frame_test.v (pass), nm_can_test.v (pass), nm_can_test.v (pass) |
+| REQ-NM-014 | QM | test | verified | module_test.v (pass), nm_test.v (pass) |
 | REQ-NVM-001 | QM | test | covered | linux-two-core (pending) |
 | REQ-NVM-002 | QM | test | verified | journal_test.v (pass) |
 | REQ-NVM-003 | QM | test | verified | journal_test.v (pass), s32k358-journal (approved) |
@@ -776,6 +777,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NM-011 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NM-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NM-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NVM-001 | | | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | |
 | REQ-NVM-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NVM-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | ✓ | | | |
