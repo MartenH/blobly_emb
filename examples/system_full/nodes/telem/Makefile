@@ -2,7 +2,7 @@
 # FULL loom2v pipeline (docs/someip.md target rung): ecu.toml -> generated FB thread
 # + SOME/IP eth comm thread over the NetX seam (driver/eth/eth_netx.c) + the H723
 # board driver (boards/h723/eth.c). Its benches: bench_test.sh here (the RPC) and
-# ../../test/telem_e2e.lua (the E2E-protected receive path).
+# ../../test/telem_e2e.lua (the E2E-protected receive path). Without the board: `make linux`.
 #
 #   make -C ../../../.. deps      # once: ThreadX + NetX Duo + CMSIS
 #   make flash SERIAL=0029003E3233510639363634
@@ -21,7 +21,7 @@ GENSRC  = $(wildcard $(REPO)/tools/ecucheck/*.v) $(wildcard $(REPO)/tools/sysgen
           $(wildcard $(REPO)/tools/candb/*.v)
 EX       = examples/system_full/nodes/$(NAME)
 TX       = $(REPO)/third_party/threadx
-TX_PORT  = $(TX)/ports/cortex_m7/gnu
+PORT     = $(TX)/ports/cortex_m7/gnu
 NX       = $(REPO)/third_party/netxduo
 NX_PORT  = $(NX)/ports/cortex_m7/gnu
 
@@ -31,22 +31,26 @@ include $(REPO)/boards/$(BOARD)/board.mk
 include $(REPO)/tools/tools.mk
 
 INCS = $(CMSIS) $(BOARD_INCS) -Igen -I$(REPO)/boards/common \
-       -I$(TX_PORT)/inc -I$(TX)/common/inc \
+       -I$(PORT)/inc -I$(TX)/common/inc \
        -I$(NX_PORT)/inc -I$(NX)/common/inc
 # Tick rate: 1 kHz SysTick; nx_port.h hard-defines NX_IP_PERIODIC_RATE=100, so
 # both must be forced or every NetX timeout runs 10x fast (bench-paid on P1).
 CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
           -DTX_TIMER_TICKS_PER_SECOND=1000 -DNX_IP_PERIODIC_RATE=1000 \
           -DBOARD_ENTRY=blob_entry $(BOARD_DEFS) $(INCS)
+ifeq ($(BOARD),linux)
+LDFLAGS = $(MCU) $(BOARD_LDFLAGS)
+else
 LDFLAGS = $(MCU) -T $(BOARD_LD_THREADX) -Lgen -nostartfiles -Wl,--gc-sections \
           --specs=nano.specs --specs=nosys.specs -Wl,-Map=$(BUILD)/app.map
+endif
 
 BUILD  = build
 TX_A   = $(BUILD)/tx.a
 TX_CMD = $(CC) $(CFLAGS)
-TX_ASM = $(wildcard $(TX_PORT)/src/*.S)
+TX_ASM = $(wildcard $(PORT)/src/*.S)
 TX_C   = $(filter-out %/tx_misra.c,$(wildcard $(TX)/common/src/*.c))
-TX_OBJ = $(patsubst $(TX_PORT)/src/%.S,$(BUILD)/tx/%.o,$(TX_ASM)) \
+TX_OBJ = $(patsubst $(PORT)/src/%.S,$(BUILD)/tx/%.o,$(TX_ASM)) \
          $(patsubst $(TX)/common/src/%.c,$(BUILD)/tx/%.o,$(TX_C))
 NX_A   = $(BUILD)/nx.a
 NX_CMD = $(CC) $(CFLAGS)
@@ -103,7 +107,7 @@ $(BUILD)/app.c: main.v gen/.stamp $(call v_unrecorded,$(BUILD)/app.c) $(call v_s
 -include $(BUILD)/app.c.d
 
 # 2) ThreadX + NetX kernel/stack objects.
-$(BUILD)/tx/%.o: $(TX_PORT)/src/%.S $$(call c_unrecorded,$$@) $$(call c_sign,$(BUILD)/tx,$$(TX_CMD))
+$(BUILD)/tx/%.o: $(PORT)/src/%.S $$(call c_unrecorded,$$@) $$(call c_sign,$(BUILD)/tx,$$(TX_CMD))
 	@mkdir -p $(BUILD)/tx
 	$(call c_object,$(TX_CMD))
 $(BUILD)/tx/%.o: $(TX)/common/src/%.c $$(call c_unrecorded,$$@) $$(call c_sign,$(BUILD)/tx,$$(TX_CMD))
@@ -126,7 +130,9 @@ ELF_CMD = $(CC) $(CFLAGS) $(LDFLAGS) $(BUILD)/app.c $(BSP) $(LINKLIBS)
 $(BUILD)/$(NAME).elf: $(BUILD)/app.c $(BSP) $(TX_A) $(NX_A) $(BOARD_LD_THREADX) $(call c_unrecorded,$(BUILD)/$(NAME).elf) $$(call c_sign,$$@,$$(ELF_CMD))
 	$(call c_build,$(ELF_CMD))
 	$(SIZE) $@
+ifneq ($(BOARD),linux)
 	$(REPO)/scripts/check_app_reach.sh $@
+endif
 -include $(BUILD)/$(NAME).elf.d
 
 $(BUILD)/$(NAME).bin: $(BUILD)/$(NAME).elf
@@ -139,7 +145,25 @@ flash: $(BUILD)/$(NAME).bin
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(NAME).bin 0x08000000
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
 
+# this node on the PC, on a TAP interface in a network namespace (examples/linux_eth/Makefile says who may make one),
+# with the bench's Lua suite and the tests in test/ run against it (docs/threadx-linux-port.md "A board's node, and its
+# bench tests"). The generated threads must be the board's own, so their C is compared first.
+# The testers are Blobly Net's runner and its Python package: make deps-blobly-net deps-blobly-py in the root,
+# or BLOBLY_NET=<checkout> and PYTHON=<python>.
+LINUX       = build/linux
+NETNS      ?= unshare --map-root-user --net
+BLOBLY_NET ?= $(REPO)/third_party/blobly_net
+PYTHON     ?= $(REPO)/third_party/blobly-py/bin/python
+linux:
+	$(MAKE) $(BUILD)/app.c
+	$(MAKE) BOARD=linux BUILD=$(LINUX) $(LINUX)/$(NAME).elf
+	$(MAKE) -C $(REPO)/boards/linux
+	cmp $(BUILD)/app.c $(LINUX)/app.c
+	. $(REPO)/scripts/blobly_net_check.sh && require_blobly_net $(BLOBLY_NET)
+	$(V) -enable-globals -o $(LINUX)/lua $(BLOBLY_NET)/cmd/script/run.v
+	$(NETNS) $(PYTHON) -B -m pytest test --chip=$(REPO)/boards/linux/build/chip --image=$(LINUX)/$(NAME).elf --lua=$(LINUX)/lua
+
 clean:
 	rm -rf $(BUILD) gen ports sig bin
 
-.PHONY: all gen flash clean
+.PHONY: all gen flash linux clean

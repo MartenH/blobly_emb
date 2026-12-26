@@ -134,7 +134,9 @@ It does not show what the controller does on a chip: descriptor rings, DMA and i
 
 ## A board's node, and its bench tests
 
-`make linux` in `examples/system_full/nodes/domain` builds both images of an STM32H755's node for this board and runs
+`make linux` in the directory of two of `system_full`'s nodes builds the node for this board and tests it.
+
+In `examples/system_full/nodes/domain` it builds both images of an STM32H755's node and runs
 the bench's Lua suites against them, unchanged: the signals between the cores, diagnostics, control of its outputs, and
 the chain through 30 load FBs. The C generated for each core is first compared with the C its H755 image is made from.
 
@@ -152,13 +154,24 @@ Three things differ from the board. A `[boot]` node is built without a boot mana
 of memory (`driver/io/io_sim.c`) that no pin drives. And the node's own C must have no Arm in it where this board
 builds it, as `domain`'s has not (`target_ext.c`, `domain_m4/m4_glue.c`).
 
+**`telem`**, an STM32H723's node on Ethernet, runs the same way in a network namespace, as `examples/linux_eth`'s test does:
+
+```sh
+make deps-blobly-net deps-blobly-py                         # both testers: Lua, Python
+make -C examples/system_full/nodes/telem linux
+```
+
+The PC has the addresses of `telem`'s two partners, the tester and `sysnode`. The bench's Lua suite checks E2E on what `telem`
+receives. The tests in Python (`nodes/telem/test`) check the calls that `bench_test.sh` makes, that the cyclic event goes on
+meanwhile, and that `sysnode`'s power mode arrives through its multicast group.
+
 ## AddressSanitizer
 
 `make -C examples/linux_two_core run ASAN=1` (or `test`, or `linux_eth`) builds the images with AddressSanitizer. V is told not to check
 array bounds in an image, and here such an error stops the node with a report that names the Function Block's function and its line in the
 `.v` file, and the calls that led there. `chip` then ends with status 1.
 
-`make linux ASAN=1` does the same for `domain`.
+`make linux ASAN=1` does the same for `domain` and `telem`.
 
 It checks the threads' stacks and each core's globals. It does not check the shared window or the data flash, which are at fixed addresses
 outside the program. A wild pointer is still a crash that is recorded and restarts the node, as without it.
@@ -187,5 +200,5 @@ own runner, since several expect an exact tick.
 let others in and timers beside doorbells (`tx_late.c`), and two busy cores (`tx_cores.c`). `asan` first has a program with
 known errors, each of which must be reported, and correct ones, which must not (`tx_asan.c`).
 
-CI runs `cores` both ways, `asan`, `demo-threadx`, both examples' tests with and without AddressSanitizer, and `domain`'s bench tests. The regression suite takes about four minutes and is
+CI runs `cores` both ways, `asan`, `demo-threadx`, both examples' tests with and without AddressSanitizer, and the bench tests of `domain` and `telem`. The regression suite takes about four minutes and is
 run by hand when the port changes; it passes with `TXDEFS=-DTX_LINUX_SWAPCONTEXT` too.

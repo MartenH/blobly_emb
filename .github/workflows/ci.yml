@@ -403,15 +403,16 @@ jobs:
           eth_test ASAN=1
           eth_test
 
-      # The same for a board's node: both cores of system_full's domain, their C first compared with the
-      # H755's, run the bench's own Lua suites (docs/threadx-linux-port.md "A board's node"). On vcan, and one
-      # suite on the bus that a machine without vcan gets.
-      - name: domain's bench tests on Linux (make -C examples/system_full/nodes/domain linux)
+      # The same for two boards' nodes, their C first compared with the board's (docs/threadx-linux-port.md
+      # "A board's node"). Both cores of system_full's domain run the bench's own Lua suites: on vcan, and one
+      # suite on the bus that a machine without vcan gets. telem runs its own and more, on Ethernet.
+      - name: domain's and telem's bench tests on Linux (make -C examples/system_full/nodes/domain linux, .../telem linux)
         timeout-minutes: 10
         run: |
           make deps-blobly-net vcan
           make -s -C examples/system_full/nodes/domain linux CAN=vcan0
           make -s -C examples/system_full/nodes/domain linux TESTS=../../test/load_fbs.lua
+          make -s -j"$(nproc)" -C examples/system_full/nodes/telem linux NETNS="sudo unshare --net"
 
       # Two threads whose handlers run without privileges, on the simulated board: one interrupts the
       # other inside a handler, which no committed image does. Built in a scratch copy.
