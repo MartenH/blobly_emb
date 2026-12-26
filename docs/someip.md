@@ -686,7 +686,8 @@ a 107-byte response in one datagram; events streaming throughout.
 **REQ-NET-016 VERIFIED on target** on the H735 (`h735-someip-hwtest`, recorded via
 `BLOB_HWTEST=1 make trace`). That check moved with the example's retirement to
 `telem-someip-hwtest` and is pending a telem bench run (the H723 needs its Ethernet cabled), so the
-ledger reads covered until it runs. REQ-NET-018 stays groundwork-verified at the
+ledger reads covered until it runs. On the PC the same calls are checked on every pull request (`telem-linux`:
+telem on boards/linux). REQ-NET-018 stays groundwork-verified at the
 dispatch seam (untagged) until a build really exposes a mutating method.
 
 Note on `allow_mutate = true` (the open half of REQ-NET-018): the current

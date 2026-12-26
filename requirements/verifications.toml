@@ -148,7 +148,7 @@ verifies = ["REQ-ECU-031", "SYS-REQ-SAFE-004", "REQ-MPU-001", "REQ-MPU-002", "RE
 [[check]]
 id = "linux-two-core"
 method = "test"
-context = "linux/dual-core"
+context = "linux/ThreadX"
 command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/linux_two_core test || exit 1'"
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
 verifies = ["REQ-COM-007", "REQ-NVM-001"]
@@ -161,10 +161,22 @@ verifies = ["REQ-COM-007", "REQ-NVM-001"]
 [[check]]
 id = "domain-linux"
 method = "test"
-context = "linux/dual-core"
+context = "linux/ThreadX"
 command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/system_full/nodes/domain linux || exit 1'"
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
 verifies = ["REQ-PLACE-006", "REQ-PLACE-007", "REQ-PLACE-008", "REQ-PLACE-009"]
+
+# telem on the Linux board (docs/threadx-linux-port.md "A board's node, and its bench tests"): the calls that
+# telem-someip-hwtest makes on the bench, over NetX Duo, among the tests in nodes/telem/test. CI's cross job
+# runs it on every pull request; here it runs when asked for, `make deps-blobly-net deps-blobly-py` first. It
+# exercises REQ-E2E-002 and REQ-NET-022 too, off `verifies` as with zone-a-crash-sim.
+[[check]]
+id = "telem-linux"
+method = "test"
+context = "linux/ThreadX"
+command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/system_full/nodes/telem linux || exit 1'"
+skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
+verifies = ["REQ-NET-016"]
 
 # Two threads whose handlers run without privileges, one interrupting the other inside a handler, and two
 # services passing blocks through a pool (docs/simulated-board.md "Application code that misbehaves"). CI's cross job runs it too.

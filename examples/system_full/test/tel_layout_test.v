@@ -49,8 +49,8 @@ fn cells(doc toml.Doc, frame string) []Cell {
 const safe_status = [Cell{'level', 0, 1}, Cell{'missed', 1, 2}, Cell{'verdict', 3, 1}]
 // what telem_e2e.lua sends: level at 0, the E2E counter at 1 and CRC at 2 (system.toml's e2e)
 const cmd_safe = [Cell{'level', 0, 1}]
-// what power_modes.lua reads of PowerStatus: compute @0 and edge @5 (u32 LE), demand @4, keep @9,
-// mode @10, reasons @11, wake @12 (u16 LE)
+// what power_modes.lua reads of PowerStatus, and nodes/telem/test/test_telem.py sends: compute @0 and
+// edge @5 (u32 LE), demand @4, keep @9, mode @10, reasons @11, wake @12 (u16 LE)
 const power_status = [Cell{'compute', 0, 4}, Cell{'demand', 4, 1}, Cell{'edge', 5, 4},
 	Cell{'keep', 9, 1}, Cell{'mode', 10, 1}, Cell{'reasons', 11, 1}, Cell{'wake', 12, 2}]
 

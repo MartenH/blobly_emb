@@ -308,7 +308,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NET-013 | QM | test | verified | e2e_test.v (pass) |
 | REQ-NET-014 | QM | test | verified | someip_test.v (pass) |
 | REQ-NET-015 | QM | test | verified | e2e_test.v (pass), eth_rx_test.v (pass) |
-| REQ-NET-016 | QM | test | covered | telem-someip-hwtest (pending) |
+| REQ-NET-016 | QM | test | covered | telem-linux (pending), telem-someip-hwtest (pending) |
 | REQ-NET-017 | QM | test | verified | e2e_test.v (pass), eth_frame_peer_test.v (pass) |
 | REQ-NET-018 | QM | test | uncovered | — |
 | REQ-NET-022 | QM | test | verified | eth_frame_peer_test.v (pass), eth_rx_test.v (pass), eth_rx_test.v (pass), eth_test.v (pass), someip_test.v (pass) |
@@ -462,7 +462,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 ## Matrix — requirement × execution context
 
-| req | h723/ThreadX | h723/simulated | h723/target | h735 + h755 + h723/ThreadX | h735/ETH | h735/ETH-DoIP | h735/ETH-DoIP + h723/edge CAN-FD | h735/ETH-TCP | h735/ETH-UDP | h735/FDCAN | h735/ThreadX | h735/bare-metal | h735/h723 FDCAN | h755-cm4/simulated | h755/FDCAN | h755/IO-GPIO | h755/ThreadX | h755/dual-core | h755/target | h755/threadx | host | host/SocketCAN | host/unit | linux/dual-core | review | s32k358/FlexCAN | s32k358/bare-metal | s32k358/boot | s32k358/bootflash | s32k358/data-flash | s32k358/dual-core | static | threadx/qemu-m7 + h755 bench |
+| req | h723/ThreadX | h723/simulated | h723/target | h735 + h755 + h723/ThreadX | h735/ETH | h735/ETH-DoIP | h735/ETH-DoIP + h723/edge CAN-FD | h735/ETH-TCP | h735/ETH-UDP | h735/FDCAN | h735/ThreadX | h735/bare-metal | h735/h723 FDCAN | h755-cm4/simulated | h755/FDCAN | h755/IO-GPIO | h755/ThreadX | h755/dual-core | h755/target | h755/threadx | host | host/SocketCAN | host/unit | linux/ThreadX | review | s32k358/FlexCAN | s32k358/bare-metal | s32k358/boot | s32k358/bootflash | s32k358/data-flash | s32k358/dual-core | static | threadx/qemu-m7 + h755 bench |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | REQ-BOOT-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | |
 | REQ-BOOT-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | |
@@ -757,7 +757,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NET-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NET-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NET-015 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-NET-016 | | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NET-016 | | | · | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | |
 | REQ-NET-017 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NET-018 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-022 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
