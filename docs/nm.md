@@ -275,5 +275,5 @@ knowing: a shell/trace response caught by sleep stays queued in its module and
 goes out after wake (the ISO-TP link does not tick while gated), and
 last-is-best semantics mean wake resumes with CURRENT values — no stale-frame
 flush. Bench: release → total bus silence within one wait-sleep interval;
-peers frame → everything resumes.
+peers frame → everything resumes. `examples/linux_two_core`'s test checks the same on a PC, in CI.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """bus_test.py <chip> <image>... - the node checked from its bus (`make test`): the application on both
 cores, the diagnostic server, the shell, a reset, a crash and the persisted count. The bus is a datagram socket this
-program holds (driver/can/can_linux.c), so it needs no CAN driver. About twenty seconds."""
+program holds (driver/can/can_linux.c), so it needs no CAN driver. About twenty-five seconds."""
 import os
 import signal
 import socket
@@ -12,6 +12,7 @@ import tempfile
 import time
 
 SPEED, WARNING, VERDICT, WORK, STARTS, CPU_LOAD = 0x200, 0x100, 0x101, 0x102, 0x103, 0x7E0
+PEER_NM = 0x510  # another node's network management ([nm] peers)
 FRAME = struct.Struct("=IB3x8s")  # struct can_frame
 
 failed = 0
@@ -140,6 +141,33 @@ def cores(bus, seconds, when):
     check(words(last[VERDICT])[1] == 0, f"both directions between the cores keep coming, nothing torn or older than the one before {when}")
 
 
+def sleep(bus):
+    """released, the node leaves the bus alone until another node wakes it (REQ-COM-007)"""
+    check(warns(bus, 100) == 0, "100 km/h: the warning is off")
+    bus.shell("nm rel")
+    end = time.monotonic() + 3
+    while (last := bus.recv(0.5)) and last[0] < end:
+        pass
+    check(not last, "its bus released, the node falls silent")
+    bus.send(SPEED, struct.pack("<II", 130, 0))
+    bus.send(0x7F0, b"uptime")
+    check(not bus.recv(2.5), "asleep it sends nothing, whatever it is told or asked")
+
+    bus.send(PEER_NM, [0x10, 0, 0, 0, 0, 0, 0, 0])
+    frames, end = [], time.monotonic() + 0.25  # before it sleeps again
+    while (left := end - time.monotonic()) > 0:
+        if f := bus.recv(left):
+            frames.append(f)
+            if f[1] == 0x7F1:
+                bus.send(0x7F2, [0x30, 0, 0])
+    for ident, what in ((WARNING, "WarningFrame"), (STARTS, "StartsFrame"), (VERDICT, "VerdictFrame"), (WORK, "WorkFrame")):
+        n = sum(f[1] == ident for f in frames)
+        check(1 <= n <= 3, f"another node wakes it: {what} every 100 ms again and none saved up, {n} in 250 ms")
+    check([words(f)[0] for f in frames if f[1] == WARNING][:1] == [1], "the first one has the value of now: the warning is on")
+    check(any(f[1] == 0x7F1 for f in frames), "the shell's answer comes too")
+    bus.shell("nm req")
+
+
 def run(bus, chip):
     f = bus.frame(CPU_LOAD, 5)
     check(f is not None, "a CpuLoad frame within 5 s of the start")
@@ -174,6 +202,7 @@ def run(bus, chip):
     check(did[:2] == b"\x01\x02" and did[3] == 1 and did[6] == 3, f"the crash is read back as core 1's: {did.hex()}")
     check(starts(bus) == 3, "the third start")
     cores(bus, 3, "after the crash")
+    sleep(bus)  # last: going to sleep flushes the count, which had to survive the crash without that
     check(chip.poll() is None, "both cores run")
 
 
