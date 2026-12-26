@@ -5,8 +5,8 @@ import comm.nm
 import driver.can
 
 // NmModule — CAN network management as a ComModule (docs/com-modules.md): the bus owner's
-// loop routes every frame in the cluster's NM id range to `on_peers` and drains `produce`
-// for this node's own NM frame. The push-model sibling of Link (which PULLS from a Transport
+// loop routes every frame in the cluster's NM id range to `on_peers` and calls `produce` every
+// pass for this node's own NM frame. The push-model sibling of Link (which PULLS from a Transport
 // and is the host/superloop binding — a module must never drain the bus itself).
 //
 // The state machine (comm/nm) is transport-agnostic; this file only packs/unpacks the 8-byte
@@ -62,10 +62,12 @@ pub fn (mut m NmModule) on_peers(now u64, f can.Frame) {
 	m.sm.on_frame(now, nm.parse_frame(b))
 }
 
-// produce fills at most one tx frame per call: this node's NM message, when the state
-// machine says one is due (the send itself counts as our bus presence).
-pub fn (mut m NmModule) produce(now u64, mut f can.Frame) bool {
-	if !m.sm.tick(now) {
+// produce runs the state machine and fills at most one tx frame per call: this node's NM message,
+// when one is due and `room` says the channel takes a frame now (its tx_ready()). Unlike the other
+// modules' produce it is called every pass, never behind tx_ready(): the timers that put the node to
+// sleep are in it, and they run while the transmit queue is full (REQ-NM-014).
+pub fn (mut m NmModule) produce(now u64, room bool, mut f can.Frame) bool {
+	if !m.sm.advance(now, room) {
 		return false
 	}
 	bytes := m.sm.build_frame(m.node_id, m.pn_local).to_bytes()
