@@ -618,18 +618,11 @@ void board_led_set(int led, int rgb) {
  * CM7_2 again, so every boot of CM7_0 starts it. Found running already, it is not started a second time
  * and that is reported (CORE2_FAULT_RUNNING); CM7_0's boot has by then restarted the time base under it. */
 
-/* Which step of board_core2_open() or board_core2_start() did not complete. */
-enum {
-	CORE2_FAULT_RUNNING = 1, /* CM7_2 was running already: left alone (reg: CORE4 STAT) */
-	CORE2_FAULT_MU2 = 2,     /* a gate of MU_2 did not open (reg: PRTN0_COFB1_STAT) */
-	CORE2_FAULT_UPDATE = 3,  /* PUPD.CCUPD never cleared (reg: CORE4 PUPD) */
-	CORE2_FAULT_START = 4,   /* STAT.CCS never set (reg: CORE4 STAT) */
-};
-
 volatile uint32_t g_core2_fault;
 volatile uint32_t g_core2_fault_reg;
 
-static int core2_fault(uint32_t code, uint32_t reg) {
+/* board_core2_fault (s32k358frdm.h). */
+int board_core2_fault(uint32_t code, uint32_t reg) {
 	g_core2_fault_reg = reg;
 	g_core2_fault = code;
 	return 0;
@@ -640,7 +633,7 @@ int board_core2_open(void) {
 	MC_ME_Type *const me = IP_MC_ME;
 	if (!prtn_gate(&me->PRTN0_PCONF, &me->PRTN0_PUPD, &me->PRTN0_COFB1_CLKEN, &me->PRTN0_COFB1_STAT,
 	               MC_ME_PRTN0_COFB1_CLKEN_REQ46_MASK | MC_ME_PRTN0_COFB1_CLKEN_REQ47_MASK, 1)) {
-		return core2_fault(CORE2_FAULT_MU2, me->PRTN0_COFB1_STAT);
+		return board_core2_fault(CORE2_FAULT_MU2, me->PRTN0_COFB1_STAT);
 	}
 	return 1;
 }
@@ -651,15 +644,15 @@ int board_core2_running(void) { return (IP_MC_ME->PRTN0_CORE4_STAT & MC_ME_PRTN0
 /* board_core2_start (s32k358frdm.h). */
 int board_core2_start(uint32_t vtor) {
 	MC_ME_Type *const me = IP_MC_ME;
-	if (board_core2_running()) return core2_fault(CORE2_FAULT_RUNNING, me->PRTN0_CORE4_STAT);
+	if (board_core2_running()) return board_core2_fault(CORE2_FAULT_RUNNING, me->PRTN0_CORE4_STAT);
 	me->PRTN0_CORE4_ADDR = vtor;
 	me->PRTN0_CORE4_PCONF = MC_ME_PRTN0_CORE4_PCONF_CCE_MASK;
 	me->PRTN0_CORE4_PUPD = MC_ME_PRTN0_CORE4_PUPD_CCUPD_MASK;
 	me->CTL_KEY = MC_ME_KEY;
 	me->CTL_KEY = MC_ME_INV_KEY;
-	if (!wait_bits(&me->PRTN0_CORE4_PUPD, MC_ME_PRTN0_CORE4_PUPD_CCUPD_MASK, 0u)) return core2_fault(CORE2_FAULT_UPDATE, me->PRTN0_CORE4_PUPD);
+	if (!wait_bits(&me->PRTN0_CORE4_PUPD, MC_ME_PRTN0_CORE4_PUPD_CCUPD_MASK, 0u)) return board_core2_fault(CORE2_FAULT_UPDATE, me->PRTN0_CORE4_PUPD);
 	if (!wait_bits(&me->PRTN0_CORE4_STAT, MC_ME_PRTN0_CORE4_STAT_CCS_MASK, MC_ME_PRTN0_CORE4_STAT_CCS_MASK)) {
-		return core2_fault(CORE2_FAULT_START, me->PRTN0_CORE4_STAT);
+		return board_core2_fault(CORE2_FAULT_START, me->PRTN0_CORE4_STAT);
 	}
 	return 1;
 }

@@ -19,18 +19,26 @@ void diag_sys_reset(void) {
 	}
 }
 #else
-/* diag_sys_reset: a functional reset asked of MC_ME, as RTD's Power driver asks it: the mode
- * (MODE_CONF.FUNC_RST), the update bit, then the key and its inverse ([HALC] Clock_Ip_Specific.c's
- * key pair, which board.c's partition updates use too). Not the core's SYSRESETREQ, which this
- * part does not act on: an image that wrote AIRCR on the bench ran on in the loop below
- * (docs/s32k358.md). Never returns. */
-void diag_sys_reset(void) {
+/* A reset asked of MC_ME, as RTD's Power driver asks it: the mode, the update bit, then the key and its
+ * inverse ([HALC] Clock_Ip_Specific.c's key pair, which board.c's partition updates use too). Not the
+ * core's SYSRESETREQ, which this part does not act on: an image that wrote AIRCR on the bench ran on in the
+ * loop below (docs/s32k358.md). */
+static void restart(uint32_t mode) {
 	__asm__ volatile("cpsid i" ::: "memory");
-	IP_MC_ME->MODE_CONF = MC_ME_MODE_CONF_FUNC_RST_MASK;
+	IP_MC_ME->MODE_CONF = mode;
 	IP_MC_ME->MODE_UPD = MC_ME_MODE_UPD_MODE_UPD_MASK;
 	IP_MC_ME->CTL_KEY = MC_ME_CTL_KEY_KEY(0x5AF0u);
 	IP_MC_ME->CTL_KEY = MC_ME_CTL_KEY_KEY(0xA50Fu);
 	for (;;) {
 	}
+}
+
+/* diag_sys_reset: a functional reset, which leaves the RAM alone, the crash records in it too. Never
+ * returns. */
+void diag_sys_reset(void) { restart(MC_ME_MODE_CONF_FUNC_RST_MASK); }
+
+/* board_unlock (s32k358frdm.h): a destructive one. Not tried on the chip yet. */
+void board_unlock(void) {
+	if (g_boot_des == 0u) restart(MC_ME_MODE_CONF_DEST_RST_MASK);
 }
 #endif

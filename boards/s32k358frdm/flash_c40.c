@@ -106,12 +106,18 @@ static inline uint32_t c40_irq_off(void) {
 }
 
 /* c40_rd64: one ECC segment at addr (8-byte aligned) into lo and hi; 0 when the read ended in a
- * bus error, the segment's ECC being past correcting. FAULTMASK is held for the two loads only. */
+ * bus error, the segment's ECC being past correcting. FAULTMASK is held for the two loads only, and
+ * where the MPU is on (the boot manager runs without) it stays on under it: with it off the core may
+ * read ahead from what the chip closes to it, which restarts the ECU (xrdc.c). */
 int c40_rd64(uint32_t addr, uint32_t *lo, uint32_t *hi) {
 	const volatile uint32_t *p = (const volatile uint32_t *)addr;
 	uint32_t ccr = SCB->CCR;
+	uint32_t mpu = MPU->CTRL;
 	uint32_t fm = __get_FAULTMASK();
 	SCB->CCR = ccr | SCB_CCR_BFHFNMIGN_Msk;
+	if ((mpu & MPU_CTRL_ENABLE_Msk) != 0u) MPU->CTRL = mpu | MPU_CTRL_HFNMIENA_Msk;
+	__DSB();
+	__ISB();
 	__set_FAULTMASK(1u);
 	SCB->CFSR = SCB_CFSR_BUSFAULTSR_Msk; /* write-one-to-clear: this read's verdict only */
 	__DSB();
@@ -123,6 +129,8 @@ int c40_rd64(uint32_t addr, uint32_t *lo, uint32_t *hi) {
 	SCB->CFSR = bus;
 	__set_FAULTMASK(fm);
 	SCB->CCR = ccr;
+	MPU->CTRL = mpu;
+	__DSB();
 	__ISB();
 	if (bus != 0u) {
 		C40->MCRS = FLASH_MCRS_EER_MASK | FLASH_MCRS_SBC_MASK; /* write-one-to-clear: the array's flags of it */

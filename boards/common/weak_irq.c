@@ -37,9 +37,11 @@ __attribute__((weak)) void UARTRX2_IRQHandler(void) { }
 /* What the second core of a two-core board raises on the first: the H755's IRQ125, whose strong handler
  * the board's doorbell.c has where the cores share a pool, and the S32K358's IRQ204, whose strong handler
  * (xcore_release.c) is in every image that starts the other core. In every other image, a satellite's
- * included, the line is never enabled. */
+ * included, the line is never enabled. Beside it the S32K358's IRQ216, an access the chip refused (its
+ * xrdc.c). */
 __attribute__((weak)) void HSEM1_IRQHandler(void) { }
 __attribute__((weak)) void MU_A_2_IRQHandler(void) { }
+__attribute__((weak)) void XRDC_IRQHandler(void) { }
 
 /* IRQ55 = TIM7 on the H72x/H73x table: the [display] CPU profiler's sampler (boards/h735dk/cpuprof.c).
  * Never enabled in an image without it, so the default is never entered. */

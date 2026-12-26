@@ -221,6 +221,8 @@ so a register a change uses is checked against the manual.
    the other, `BOARD_DOORBELL` ([xcore.md](xcore.md) "The doorbell"). `BOARD_SAT_CAN = 1` says its
    second core may drive a CAN controller: the owner routes its interrupt to that core
    (`LOOM_SAT_CANS` says which controllers), and the board's CAN Rx glue compiles for it ([multi-image.md](multi-image.md) "A bus on the second core").
+   `BOARD_CORE_PROTECTION = 1` says that the chip can hold its cores and DMA apart, which a node's `[target]
+   core_protection` turns off ([memory-protection.md](memory-protection.md) "Outside the cores").
 2. `driver/can/can_<backend>.c` — implement the eight `blob_can_*` functions.
 3. `osal/osal_<backend>.c` — cores, `now_us`, the shared IOC region.
 4. `main.v` — the platform init (HAL/CubeMX or `Can_Init`/`CanIf_Init`) + `gen.run`.

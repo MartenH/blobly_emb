@@ -61,6 +61,9 @@ void mpu_start(void) {
 	MPU_CTRL = (1u << 2) | 1u; /* where no region is, the default map */
 #endif
 	__asm__ volatile("dsb\n\tisb" ::: "memory");
+#ifdef MPU_LAST
+	MPU_LAST(); /* what the core does before anything else once the map is on */
+#endif
 }
 
 void mpu_thread(const void *stack_low) {
