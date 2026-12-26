@@ -59,11 +59,11 @@
 # whose line proves the command file ran to its end on the chip it was meant for.
 #
 # WHY FLASH IS TWO SESSIONS. The boot ROM (SBAF) reads the image vector table (IVT) at 0x00400000
-# at every reset, and a bad one, or more than 8 resets in a row, sends it into recovery (plan §6,
-# forum-level until the RM's boot chapter, R1). So flash refuses an image whose first 256 bytes at
-# 0x00400000 are not a boot header (the 0x5AA55AA5 marker, boards/s32k358frdm/ivt.S), and reads the
-# IVT back after LoadFile, in the load session, comparing it with the image's before any reset: a
-# command file cannot branch, so the reset (r, g) is a second session, run only on a match.
+# at every reset, and a bad one sends it into recovery (docs/s32k358.md, "Recovery mode"). So flash
+# refuses an image whose first 256 bytes at 0x00400000 are not a boot header (the 0x5AA55AA5 marker,
+# boards/s32k358frdm/ivt.S), and reads the IVT back after LoadFile, in the load session, comparing it
+# with the image's before any reset: a command file cannot branch, so the reset (r, g) is a second
+# session, run only on a match.
 # LoadFile resets and halts the core before it downloads ("'loadfile': Performing implicit reset &
 # halt of MCU."), and by default J-Link restarts the core when the session closes [SKB-CS]: seen on
 # the bench (2026-12-08), the new image then ran from the PREVIOUS image's reset entry and took a
