@@ -3,9 +3,9 @@ module can
 // The SocketCAN backend's frame encoding, through a socket pair standing in for the CAN socket
 // (no CAN interface): a 29-bit identifier is carried whole and reported as such, on a classic
 // frame and on a 64-byte CAN-FD frame, and an 11-bit frame of the same id number stays 11-bit.
-// What the kernel's CAN layer does with the frame is not exercised; the FDCAN backends are
-// verified on silicon (requirements/can-drv.toml).
-// @verifies REQ-CAN-DRV-010
+// What the kernel's CAN layer does with the frame is not exercised; the boards' register-level backends
+// are tested in tools/canregs, against a model of their controllers.
+// @verifies REQ-CAN-DRV-007, REQ-CAN-DRV-010
 
 #include <sys/socket.h>
 
@@ -14,7 +14,7 @@ fn C.socketpair(int, int, int, &i32) int
 // pair: two connected ends that keep each frame's boundary, as a CAN socket does
 fn pair(fd bool) (Channel, Channel) {
 	mut fds := [2]i32{}
-	assert C.socketpair(C.AF_UNIX, C.SOCK_SEQPACKET, 0, &fds[0]) == 0
+	assert C.socketpair(C.AF_UNIX, C.SOCK_SEQPACKET | C.SOCK_NONBLOCK, 0, &fds[0]) == 0
 	return Channel{
 		sock: int(fds[0])
 		fd:   fd
@@ -110,4 +110,32 @@ fn test_the_channel_counts_what_it_received() {
 	assert n2 == 2 && id2 == 0x8000_0000 | 0x18DA_F110
 	n3, _ := tx.rx_seen()
 	assert n3 == 0
+}
+
+// nobody reads the other end: what fits is taken, the next is refused at once, and nothing that was
+// taken is lost or changed
+fn test_a_full_queue_refuses_a_frame() {
+	mut tx, mut rx := pair(false)
+	defer {
+		tx.close()
+		rx.close()
+	}
+	mut n := u32(0)
+	for n < 100_000 && tx.tx_ready() {
+		assert tx.send(frame(n & 0x7FF, false, 8))
+		n++
+	}
+	assert n > 0 && n < 100_000
+	for n < 100_000 && tx.send(frame(n & 0x7FF, false, 8)) {
+		n++
+	}
+	assert n < 100_000
+	assert !tx.tx_ready()
+	mut f := Frame{}
+	for i in u32(0) .. n {
+		assert rx.recv(mut f)
+		assert f == frame(i & 0x7FF, false, 8)
+	}
+	assert !rx.recv(mut f)
+	assert tx.tx_ready() && tx.send(frame(1, false, 8))
 }
