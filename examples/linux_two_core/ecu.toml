@@ -192,7 +192,8 @@ bus  = "can0"
 tx   = { mode = "cyclic", cycle_ms = 100 }
 
 # events, each of which counts: an order from the bus is queued to core 1, whose answer is queued back
-# to core 0. gap: how many orders the full queue had dropped before this one; chk binds the two words.
+# to core 0. missed: how many orders the full queue has dropped so far, in all, so that the count survives an
+# answer that is dropped too; chk binds the two words.
 [[signal]]
 name   = "Order"
 fields = { n = "u32" }
@@ -202,7 +203,7 @@ queue  = 8
 
 [[signal]]
 name   = "Done"
-fields = { n = "u32", gap = "u32", chk = "u32" }
+fields = { n = "u32", missed = "u32", chk = "u32" }
 from   = "sat"
 to     = "app"
 queue  = 16

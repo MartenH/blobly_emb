@@ -64,7 +64,7 @@ pub mut:
 pub struct Done {
 pub mut:
 	n u32
-	gap u32
+	missed u32
 	chk u32
 }
 

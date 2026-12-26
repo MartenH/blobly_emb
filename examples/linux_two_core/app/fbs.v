@@ -119,31 +119,37 @@ pub fn (mut w Worker) on_100ms(inp ports.WorkerIn, mut out ports.WorkerOut) {
 }
 
 // Clerk, on core 1, answers each order from the bus.
-pub struct Clerk {}
+pub struct Clerk {
+pub mut:
+	missed u32
+}
 
 pub fn (mut c Clerk) on_order_received(inp ports.ClerkOrderIn, mut out ports.ClerkOrderOut) {
-	out.done.send(sig.Done{ n: inp.order.n, gap: inp.order_lost, chk: mix(inp.order.n, inp.order_lost) })
+	c.missed += inp.order_lost
+	out.done.send(sig.Done{ n: inp.order.n, missed: c.missed, chk: mix(inp.order.n, c.missed) })
 }
 
 // Tally, on core 0, holds the answers against the orders, which count up from 1 in each run.
 pub struct Tally {
 pub mut:
-	last  u32
-	taken u32
-	lost  u32
-	wrong bool
+	last   u32
+	taken  u32
+	lost   u32
+	missed u32 // the last answer's
+	wrong  bool
 }
 
 pub fn (mut t Tally) on_done_received(inp ports.TallyDoneIn, mut out ports.TallyDoneOut) {
 	d := inp.done
-	lost := d.gap + inp.done_lost
-	if d.n != t.last + lost + 1 || d.chk != mix(d.n, d.gap) {
+	lost := d.missed - t.missed + inp.done_lost
+	if d.n != t.last + lost + 1 || d.chk != mix(d.n, d.missed) {
 		t.wrong = true
 	}
 	if !t.wrong {
 		t.last = d.n
 		t.taken++
 		t.lost += lost
+		t.missed = d.missed
 	}
 	out.orders.taken = t.taken
 	out.orders.lost = t.lost
