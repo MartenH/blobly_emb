@@ -113,6 +113,10 @@ the clock release and then starts CM7_2. The three handshakes below run on it un
 bench reads them, and each core's check of what the other publishes, over SWD
 ([s32k358.md](s32k358.md)).
 
+`boards/linux/xcore.h` is the same map once more, at `0x40000000`, where the board maps one piece of shared
+memory into each core's process ([threadx-linux-port.md](threadx-linux-port.md)). Its user is
+`examples/linux_two_core`.
+
 ## Three handshakes
 
 All three exist because **SRAM4 is retained across resets** — a naive shared cell can carry a previous

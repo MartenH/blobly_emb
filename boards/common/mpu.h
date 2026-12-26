@@ -11,8 +11,9 @@
 #include <stdint.h>
 
 /* The part's MPU regions, stated by its board.mk like MCU_EXCLUSIVES (mcu_features.h). There is no
- * default, and mpu.c holds the statement against the processor at every start. */
-#if !defined(MCU_MPU_REGIONS) || (MCU_MPU_REGIONS != 8 && MCU_MPU_REGIONS != 16)
+ * default, and mpu.c holds the statement against the processor at every start. The Linux board has none:
+ * its page tables do this (boards/linux/board.c). */
+#if !defined(BLOB_LINUX) && (!defined(MCU_MPU_REGIONS) || (MCU_MPU_REGIONS != 8 && MCU_MPU_REGIONS != 16))
 #error "MCU_MPU_REGIONS is 8 or 16: set it in the board's board.mk (boards/common/mpu.h)"
 #endif
 

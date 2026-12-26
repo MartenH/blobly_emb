@@ -7,6 +7,7 @@ import os
 // runs them against every other two-core board's, so a board's map is held to the same tests.
 const other_boards = {
 	's32k358frdm': 'xcore_s32k358'
+	'linux':       'xcore_linux'
 }
 
 fn test_every_two_core_board_has_its_run() {

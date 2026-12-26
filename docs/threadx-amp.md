@@ -1,5 +1,9 @@
 # ThreadX AMP on Linux (real multicore)
 
+> Each core now runs on the repo's own ThreadX port, with preemptive threads and interrupts:
+> [threadx-linux-port.md](threadx-linux-port.md). This page is the method it stands on, a process per
+> core, first proven on ThreadX's own port, which `tools/threadx_amp/tx_amp.c` and `tx_demo.c` still use.
+
 The stock ThreadX `ports/linux/gnu` port is a **single-core** functional
 emulation: a process-global `_tx_linux_mutex` serializes all threads, so only one
 runs at a time. That's fine for API validation but useless for the multicore
@@ -78,13 +82,11 @@ The OSAL now has a **build-selectable ThreadX backend** — and the actual V app
 
 ```sh
 make demo                                  # POSIX backend (fork per core)
-make demo-threadx THREADX=/path/to/threadx # ThreadX backend (-d threadx, links tx.a)
+make demo-threadx                          # ThreadX backend (-d threadx; make deps fetches ThreadX)
 ```
 
 Both print `lamp first ON at kph=130` — the application behaves identically
 whether scheduled by the host sim or by per-core ThreadX kernels. ThreadX stays
-external (not vendored); point `THREADX` at a checkout with `tx.a` built (see
-`tools/threadx_amp/README.md`).
+external (not vendored); `THREADX=` names another checkout.
 
-The remaining step toward a target build is swapping the SocketCAN driver port
-for an MCU MCAL and building for real silicon; the OS seam is now in place.
+A whole two-core node, the images a board runs, runs on the PC too: `examples/linux_two_core` on `boards/linux`.

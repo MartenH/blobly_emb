@@ -11,7 +11,10 @@
  * wrong. So it runs with FAULTMASK set and CCR.BFHFNMIGN on, where a data access that faults is
  * ignored instead of locking the core up; it starts the main stack afresh, since it never returns;
  * and it is compiled without the FPU, whose lazily saved registers would be written through the
- * crashed thread's stack at the first FPU instruction. */
+ * crashed thread's stack at the first FPU instruction.
+ *
+ * On the Linux board a fault is a signal, and boards/linux/crash_signal.c is the entry; the record is
+ * written here all the same. */
 #include "bootmap.h"
 #include "crash.h"
 
@@ -23,6 +26,14 @@
 #define CRASH_CORE 1u
 #else
 #define CRASH_CORE 0u
+#endif
+
+#ifdef BLOB_LINUX
+#define CRASH_DSB() __atomic_thread_fence(__ATOMIC_SEQ_CST)
+#define NO_FPU
+#else
+#define CRASH_DSB() __asm__ volatile("dsb" ::: "memory")
+#define NO_FPU __attribute__((target("general-regs-only")))
 #endif
 
 #define CRASH_REC(core) ((volatile uint32_t *)CRASH_ADDR + (core) * CRASH_WORDS)
@@ -51,10 +62,8 @@ uint32_t crash_read(uint32_t core, uint32_t *w) {
 void crash_clear(uint32_t core) {
 	if (core >= CRASH_CORES) return;
 	CRASH_REC(core)[CRASH_W_MAGIC] = 0;
-	__asm__ volatile("dsb" ::: "memory");
+	CRASH_DSB();
 }
-
-#define NO_FPU __attribute__((target("general-regs-only")))
 
 /* the thread ThreadX is running: absent (address 0) in an image without it */
 extern void *_tx_thread_current_ptr __attribute__((weak));
@@ -68,10 +77,16 @@ extern void *_tx_thread_current_ptr __attribute__((weak));
 /* past the threads any node has: a list a wild write bent into a ring ends here */
 #define CRASH_THREADS_MAX 64u
 
-/* what crash_entry read before it gave up the stack, in the order it pushed it */
-struct crash_regs {
-	uint32_t pad, cfsr, hfsr, mmfar, bfar, sp, lr, pc, psr, exc_return;
-};
+/* the exception being handled */
+NO_FPU static uint32_t crash_exception(void) {
+#ifdef BLOB_LINUX
+	return 3u; /* every signal is what a HardFault is on a board */
+#else
+	uint32_t ipsr;
+	__asm__ volatile("mrs %0, ipsr" : "=r"(ipsr));
+	return ipsr & 0x1FFu;
+#endif
+}
 
 /* the vector of an interrupt in progress, from the interrupt controller: the lowest, where several are */
 NO_FPU static uint32_t crash_active(void) {
@@ -98,15 +113,13 @@ NO_FPU static void crash_where(volatile uint32_t *r) {
 	}
 }
 
-NO_FPU __attribute__((used, noreturn)) static void crash_record(const struct crash_regs *f) {
+NO_FPU __attribute__((used)) void crash_record(const struct crash_regs *f) {
 	volatile uint32_t *r = CRASH_REC(CRASH_CORE);
 	uint32_t before = crash_valid(r) ? r[CRASH_W_COUNT] : 0u;
-	uint32_t ipsr;
-	__asm__ volatile("mrs %0, ipsr" : "=r"(ipsr));
 	r[CRASH_W_MAGIC] = 0;
-	__asm__ volatile("dsb" ::: "memory");
+	CRASH_DSB();
 	r[CRASH_W_COUNT] = before < CRASH_COUNT_MAX ? before + 1u : CRASH_COUNT_MAX;
-	r[CRASH_W_EXCEPTION] = ipsr & 0x1FFu;
+	r[CRASH_W_EXCEPTION] = crash_exception();
 	int framed = (f->cfsr & CFSR_NO_FRAME) == 0;
 	int threaded = (f->exc_return & 8u) != 0; /* EXC_RETURN bit 3: back to a thread, or to boot */
 	r[CRASH_W_VECTOR] = framed ? f->psr & 0x1FFu : threaded ? 0u : crash_active();
@@ -121,14 +134,15 @@ NO_FPU __attribute__((used, noreturn)) static void crash_record(const struct cra
 	r[CRASH_W_ZERO] = 0;
 	crash_where(r);
 	r[CRASH_W_CHECK] = crash_check(r);
-	__asm__ volatile("dsb" ::: "memory");
+	CRASH_DSB();
 	r[CRASH_W_MAGIC] = CRASH_MAGIC;
-	__asm__ volatile("dsb" ::: "memory");
+	CRASH_DSB();
 	diag_sys_reset();
 	for (;;) {
 	}
 }
 
+#ifndef BLOB_LINUX
 __attribute__((naked, used)) void crash_entry(void) {
 	__asm__ volatile("cpsid i\n"
 	                 "movw r2, #0xED00\n" /* the System Control Block */
@@ -163,3 +177,4 @@ __attribute__((naked, used)) void crash_entry(void) {
 	                 "mov  r0, sp\n"
 	                 "bl   crash_record\n");
 }
+#endif

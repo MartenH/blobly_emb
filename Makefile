@@ -3,7 +3,7 @@ REPO := .
 # every repo tool a target runs is built once into bin/ (tools/tools.mk), never `v run` (#333)
 include tools/tools.mk
 
-.PHONY: example run-example list check deps deps-cmsis deps-s32k3 deps-lvgl deps-vsomeip trace trace-check coverage coverage-check lint vcan clean demo demo-threadx bench v-pin unit
+.PHONY: example run-example list check deps deps-cmsis deps-s32k3 deps-lvgl deps-vsomeip trace trace-check coverage coverage-check lint vcan clean demo demo-threadx threadx-cores threadx-bench bench v-pin unit
 
 # ---- Examples ---------------------------------------------------------------
 # Each example is a self-contained app under examples/<NAME>/ with its own
@@ -137,15 +137,22 @@ demo:
 	$(V) -cc $(HOST_CC) -gc none -o blobly_demo cmd/threadx_demo
 	./blobly_demo
 
-THREADX ?=
-TX_PORT = $(THREADX)/ports/linux/gnu
+# ThreadX on Linux, a kernel per core, on the port in osal/txport_linux (docs/threadx-linux-port.md):
+# the demo above, a check of two cores with several preemptive threads each, and its benchmark.
+# boards/linux runs a whole two-core node that way.
+THREADX ?= $(CURDIR)/third_party/threadx
+TX_LINUX_DIR = tools/threadx_amp
 demo-threadx:
-	@test -n "$(THREADX)" || { echo "set THREADX=/path/to/threadx (ports/linux/gnu/example_build/tx.a built)"; exit 1; }
+	$(MAKE) -C $(TX_LINUX_DIR) THREADX=$(abspath $(THREADX)) lib
 	$(V) -cc $(HOST_CC) -d threadx -gc none \
-	  -cflags "-DBLOBLY_THREADX -D_GNU_SOURCE -DTX_LINUX_MULTI_CORE -DTX_ENABLE_EVENT_TRACE -DTX_LINUX_DEBUG_ENABLE -I$(THREADX)/common/inc -I$(TX_PORT)/inc" \
-	  -ldflags "$(TX_PORT)/example_build/tx.a -lrt" \
+	  -cflags "-DBLOBLY_THREADX -DTX_TIMER_TICKS_PER_SECOND=1000 -I$(abspath $(THREADX))/common/inc -I$(CURDIR)/osal/txport_linux" \
+	  -ldflags "$(CURDIR)/$(TX_LINUX_DIR)/bin/new/libthreadx.a -lrt" \
 	  -o blobly_demo_threadx cmd/threadx_demo
 	./blobly_demo_threadx
+threadx-cores:
+	$(MAKE) -C $(TX_LINUX_DIR) THREADX=$(abspath $(THREADX)) cores
+threadx-bench:
+	$(MAKE) -C $(TX_LINUX_DIR) THREADX=$(abspath $(THREADX)) bench
 
 # ---- Requirement traceability ----------------------------------------------
 # Generate docs/traceability.md from requirements/*.toml + verification links

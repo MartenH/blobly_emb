@@ -13,6 +13,8 @@
 #define __CM7_REV 0x0102U
 #endif
 #include "core_cm7.h"
+#elif defined(BLOB_LINUX)
+#include "linux_mcu.h" /* boards/linux: no such registers */
 #elif defined(MPS2_AN500)
 #include "mps2_an500.h"
 #include "core_cm7.h"

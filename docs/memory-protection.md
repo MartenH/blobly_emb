@@ -170,7 +170,8 @@ address of the instruction, so it leads to the FB.
 - **The FBs on one thread are not separated from each other.** They run one after another and share that
   thread's application memory. FBs that must not reach each other go on different threads.
 - **`trusted = true` is needed** without a kernel (`kind = "baremetal"`), where there is no thread to give a
-  stack of its own, and on [the helper core](#the-helper-core), which has no region to spare. The
+  stack of its own, and on [the helper core](#the-helper-core), which has no region to spare,
+  and on the Linux board, whose processor this is not written for. The
   build refuses the rest. Every node for a real board says it too, until this has run on the bench;
   zone_a does not, and runs on the simulated board in CI.
 

@@ -1,0 +1,40 @@
+/* tx_linux.h — what the Linux port adds to ThreadX's API: the cores' processes and the interrupts one
+ * raises on another (docs/threadx-linux-port.md). */
+#ifndef TX_LINUX_H
+#define TX_LINUX_H
+
+#define TX_LINUX_CORES 8
+#define TX_LINUX_IRQS  32
+
+/* Once, before the first fork: the interrupt lines between the cores, in shared memory. A single
+ * core needs neither call. */
+int tx_linux_cores_init(void);
+
+/* The same for cores that share no parent to fork from: each gives a mapping of one shared, zeroed
+ * TX_LINUX_LINES_SIZE bytes. */
+#define TX_LINUX_LINES_SIZE 4096
+void tx_linux_cores_at(void *shared);
+
+/* In a core's process, before tx_kernel_enter: which core it is. */
+void tx_linux_core_set(int core);
+
+/* What runs on this core when interrupt `irq` (0..31) is raised on it: an ISR, with the ThreadX
+ * calls an ISR may make. Attach it from tx_application_define or a thread. An interrupt with
+ * nothing attached is dropped. */
+void tx_linux_irq_attach(int irq, void (*isr)(int irq));
+
+/* Raise interrupt `irq` on `core`, from a thread or ISR of any core or from an ordinary pthread (a
+ * helper that waits in a blocking call, say). Raises that come before the ISR has run are one. One raised
+ * before the core's kernel started is taken when it starts. */
+void tx_linux_irq_raise(int core, int irq);
+
+/* Let a file descriptor raise `irq` on this core when it has something to read, from a running
+ * thread, after tx_linux_irq_attach: a socket is then a device with an interrupt. It becomes non-blocking. The ISR
+ * may also run when nothing came. 0, or -1 where the descriptor cannot (it must take O_ASYNC:
+ * sockets, pipes and terminals do). */
+int tx_linux_irq_fd(int irq, int fd);
+
+/* The ISR running, as a Cortex-M numbers it: 15 the tick, 16 + irq; 0 in a thread. */
+extern volatile int _tx_linux_vector;
+
+#endif

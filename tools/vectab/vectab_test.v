@@ -218,6 +218,9 @@ fn table_uses() []Use {
 		if !os.is_file(mk) {
 			continue
 		}
+		if b == 'linux' {
+			continue // a process: its interrupts are signals and no table holds them
+		}
 		vars := mk_vars(mk)
 		for list, defs in {
 			'BOARD_BSP_THREADX':     'BOARD_DEFS'
@@ -447,6 +450,8 @@ fn test_the_journal_lies_outside_the_boot_and_app_regions() {
 		's32k358frdm': JournalFlash{0x10002000, 0x10020000, 0x2000}
 		// memory QEMU calls code, in the journal driver's sectors (boards/sim_m7/flash_sim.c)
 		'sim_m7':      JournalFlash{0, 0x00400000, 0x20000}
+		// a file (boards/linux/board.c)
+		'linux':       JournalFlash{0x50000000, 0x50010000, 0x2000}
 	}
 	mut checked := 0
 	for board in os.ls(os.join_path(repo, 'boards')) or { panic(err) } {

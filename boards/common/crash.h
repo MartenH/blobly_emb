@@ -69,6 +69,11 @@ void crash_clear(uint32_t core);
 /* crash_entry is the handler of every processor fault and of every interrupt nobody handles. It
  * is jumped to, not called, and never returns. */
 void crash_entry(void);
+/* crash_record writes this core's record from what the entry found, and resets the chip. */
+struct crash_regs {
+	uint32_t pad, cfsr, hfsr, mmfar, bfar, sp, lr, pc, psr, exc_return; /* the order crash_entry pushes them in */
+};
+void crash_record(const struct crash_regs *f) __attribute__((noreturn));
 /* diag_sys_reset (sys_reset.c): restarts the chip, every core of it. Never returns. */
 void diag_sys_reset(void);
 

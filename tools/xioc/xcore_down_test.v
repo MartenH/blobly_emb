@@ -11,6 +11,8 @@ module main
 #flag -I @VMODROOT/tools/xioc/testdata
 $if xcore_s32k358 ? {
 	#flag -I @VMODROOT/boards/s32k358frdm
+} $else $if xcore_linux ? {
+	#flag -I @VMODROOT/boards/linux
 } $else {
 	#flag -I @VMODROOT/boards/h755zi
 }

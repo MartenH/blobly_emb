@@ -77,6 +77,13 @@ no RTOS. They transpile V `-freestanding` and enter `blob_entry()` from a minima
 | [`s32k358_threadx`](s32k358_threadx/) | FRDM-A-S32K358 | the generated **ThreadX** node on both cores, this image the owner on CM7_0: the comm thread on FlexCAN0 woken by its Rx interrupt, a diagnostic server (0x10, 0x22, 0x3E, 0x11), the shell and the thread/interrupt trace, stamped by STM_0; it starts CM7_2, whose FBs' signals it sends on CAN, and each core checks what the other publishes; a persisted signal journaled in the C40 data flash; checked over SWD, with FlexCAN's loopback for a bench with no bus |
 | [`s32k358_cm7_2_app`](s32k358_cm7_2_app/) | FRDM-A-S32K358 | s32k358_threadx's **satellite** image, on CM7_2: the partition `sat` of that example's `ecu.toml`, generated into this directory (only `main.v` and the Makefile are its own); built and flashed with the owner |
 
+### A node with two cores, on the PC
+
+| Example | What it shows |
+|---------|---------------|
+| [`linux_two_core`](linux_two_core/) | a **ThreadX** node with two cores on Linux, each core a process with a kernel of its own ([../docs/threadx-linux-port.md](../docs/threadx-linux-port.md)): a 1 ms handler preempting a long computation, signals both ways between the cores, a persisted count, the diagnostic server and the shell. `make run` on vcan0, `make test` with no CAN driver at all |
+| [`linux_two_core_sat`](linux_two_core_sat/) | its **satellite** image, core 1's: the partition `sat` of that example's `ecu.toml`, built with the owner |
+
 ## Layout — four clean buckets
 
 ```

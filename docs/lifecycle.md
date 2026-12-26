@@ -352,6 +352,9 @@ up. It does not use the FPU, whose lazily saved registers would be written throu
 On the STM32H7 a write can fault some instructions after the one that did it; CFSR then says
 `IMPRECISERR`, and the recorded instruction is near the culprit, not on it.
 
+On the Linux board a fault is a signal, and `boards/linux/crash_signal.c` hands the same code what it
+needs, the reason in the bits CFSR and HFSR have for it ([threadx-linux-port.md](threadx-linux-port.md)).
+
 **With a debugger attached** the core stops at a breakpoint in `crash_entry` first, one frame below
 the code that crashed; `continue` records and resets. What says so is a bit the debugger sets (DHCSR
 `C_DEBUGEN`). It outlives a system reset and the image cannot clear it, so a board whose flashing tool
@@ -387,7 +390,8 @@ crash = true
   so a start that is itself cut short, or meets a full journal, leaves it to the next one. On a node with the data identifier alone it is dropped at init. A node
   with neither leaves it for a debugger, and its count goes on.
 
-`examples/system_full`'s zone_a, domain and sysnode have both. On the domain the CM7 reports a crash
+`examples/system_full`'s zone_a, domain and sysnode have both, `examples/linux_two_core` the data
+identifier. On the domain the CM7 reports a crash
 of its CM4 too, as core 1.
 
 **An ECU that crashes at every start** restarts for ever, about as fast as it boots. The count in the

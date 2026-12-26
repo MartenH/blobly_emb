@@ -567,11 +567,9 @@ fn test_the_recorder_records_exactly_what_it_is_given() {
 	lines := strip_comments(src)
 
 	want_fb := [
-		'unsigned pm;',
-		'__asm volatile("mrs %0, primask" : "=r"(pm));',
-		'__asm volatile("cpsid i" ::: "memory");',
+		'unsigned pm = irq_mask();',
 		'push_rec(KIND_FB, id, 0u, (unsigned long)start_us, dur_us > 0xFFFFu ? 0xFFFFu : dur_us);',
-		'__asm volatile("msr primask, %0" :: "r"(pm) : "memory");',
+		'irq_restore(pm);',
 	]
 	got_fb := body_of(lines, 'void trace_fb(')
 	assert got_fb == want_fb, 'trace_fb\'s body changed.\n got: ${got_fb}\nwant: ${want_fb}\nIt must forward the point id, the start and the SATURATED measured duration to push_rec, on every call, with no early exit and nothing between. If this change is intended, update want_fb in the same commit — the point of pinning it is that what the ring records cannot drift silently (REQ-IO-025).'
@@ -587,8 +585,7 @@ fn test_the_recorder_records_exactly_what_it_is_given() {
 	want_write := [
 		'if (!g_capturing)',
 		'return;',
-		'unsigned prim;',
-		'__asm__ volatile("mrs %0, primask; cpsid i" : "=r"(prim) : : "memory");',
+		'unsigned prim = irq_mask();',
 		'unsigned eid = ((kind & 0x3u) << 14) | (id & 0x3FFFu);',
 		'unsigned char *r = g_ring[g_head & (RING_CAP - 1u)];',
 		'r[0] = (unsigned char)(eid & 0xFF);',
@@ -600,7 +597,7 @@ fn test_the_recorder_records_exactly_what_it_is_given() {
 		'r[6] = (unsigned char)(dur_us & 0xFF);',
 		'r[7] = (unsigned char)((dur_us >> 8) & 0xFF);',
 		'g_head++;',
-		'__asm__ volatile("msr primask, %0" : : "r"(prim) : "memory");',
+		'irq_restore(prim);',
 	]
 	got_write := body_of(lines, 'static void push_rec(')
 	assert got_write == want_write, 'push_rec\'s body changed.\n got: ${got_write}\nwant: ${want_write}\nThe 8-byte record is the wire format a dump decodes: the eid carries kind and the forwarded point id, bytes 6-7 the duration little-endian, and the only early exit is the frozen-for-dump `if (!g_capturing)` guard. If this change is intended, update want_write in the same commit.'

@@ -163,6 +163,9 @@ fn count_of(c Case) int {
 
 fn test_every_board_is_here() {
 	for b in os.ls(os.join_path(repo, 'boards')) or { panic(err) } {
+		if b == 'linux' {
+			continue // a process: Linux's page tables, no MPU and no linker script (boards/linux/board.c)
+		}
 		if os.is_file(os.join_path(repo, 'boards', b, 'board.mk')) {
 			assert cases.any(it.board == b), '${b} has no case here'
 			lds := os.ls(os.join_path(repo, 'boards', b)) or { panic(err) }

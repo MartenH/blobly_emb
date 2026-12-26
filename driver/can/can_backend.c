@@ -23,6 +23,8 @@
 #  include "can_canif.c"   /* AUTOSAR: plug in above CanIf as a CDD / CanIf user */
 #elif defined(BLOB_CAN_SIM)
 #  include "can_sim.c"     /* the simulated board (boards/sim_m7): frames over a QEMU UART */
+#elif defined(BLOB_CAN_LINUX)
+#  include "can_linux.c"   /* the PC's board (boards/linux): SocketCAN, or a socket a test holds */
 #else
 #  include "can_socket.c"  /* host / sim: Linux SocketCAN (vcan) */
 #endif

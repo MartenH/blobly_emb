@@ -113,7 +113,8 @@ fn test_each_of_its_images_is_checked() {
 		}
 		board := src.all_after('\nBOARD := ').all_before('\n')
 		bmk := os.read_file(os.join_path(root, 'boards', board, 'board.mk')) or { panic(err) }
-		table := os.read_file(os.join_path(root, 'boards', board, 'mpu_map.h')) or { panic(err) }
+		// a board without the file has no MPU to fence a core with (the Linux board: its page tables do it)
+		table := os.read_file(os.join_path(root, 'boards', board, 'mpu_map.h')) or { '' }
 		fenced := table.contains('#define MPU_FENCE')
 		assert fenced == bmk.contains('\nBOARD_SAT_CLOSED '), '${board}: the list of what the fence closes'
 		assert fenced == src.contains('\n\t$(REPO)/scripts/check_fence.sh $@ $(BOARD_SAT_CLOSED)\n'), mk

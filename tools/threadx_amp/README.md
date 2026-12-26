@@ -1,4 +1,10 @@
-# ThreadX AMP proof-of-concept
+# ThreadX AMP on Linux
+
+`make cores` checks the repo's ThreadX port (`osal/txport_linux`, docs/threadx-linux-port.md) on two cores with
+several threads each (`tx_cores.c`), and one core that Linux holds up (`tx_late.c`); `make bench` measures it (`tx_bench.c`) and `make bench-stock` measures
+ThreadX's own port the same way.
+
+## The first proof of concept, on ThreadX's own port
 
 Proves **real multicore ThreadX on the Linux host**: one ThreadX kernel instance
 per core, each in a forked process pinned to its CPU, all sharing blobly's
