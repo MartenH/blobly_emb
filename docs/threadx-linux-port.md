@@ -77,9 +77,9 @@ there next time.
 | ISO-TP, UDS, the shell, the trace, the NvM journal, network management | flash (`flash_linux.c`), the random numbers of a seed (`diag_board.c`) |
 | the crash record and what the next start reports of it ([lifecycle.md](lifecycle.md) "A crash") | what a processor fault is: a signal (`crash_signal.c`) |
 
-**Memory protection.** Of the shared window, the two pages with a single writer are mapped read-only in the core
-that only reads them (`board.c`); a write there is a crash of that core, which prints where it was, and the node restarts. The
-rest of the window holds cells of both directions on the same pages, so it is writable from both. Within a core,
+**Memory protection.** The shared window is two halves, one for each core to write
+([xcore.md](xcore.md#the-shared-window)), and `board.c` maps the other core's half read-only in both. A write there is a crash
+of the core that made it, which prints where it was, and the node restarts. Within a core,
 nothing separates the application threads' memory, and handlers run with the platform's rights: how a board takes them away
 (`boards/common/app_call.c`) is Arm's, so every partition here says `trusted = true`.
 

@@ -102,10 +102,10 @@ fn handler_sat_worker_on_100ms(_ voidptr) {
 
 // this image owns NO clocks, NO pins, NO bus — the owner core brings those up.
 fn C.board_now_us() u64 // DWT-based µs (this core's own counter, glue C)
-fn C.xcore_wait_clocks() // park until the owner signals clocks-ready (xcore.h)
+fn C.xcore_wait_clocks() // park until the owner signals clocks-ready (xcore_map.h)
 fn C.board_timebase_init()
 fn C.xcore_ioc_init() // the shared xioc pool (satellite is the writer side)
-fn C.xcore_load_pub(int, u16) // publish this core's per-mille load for the owner's CpuLoad (xcore.h)
+fn C.xcore_load_pub(int, u16) // publish this core's per-mille load for the owner's CpuLoad (xcore_map.h)
 fn C.core_load_tick() // total core load window (trace_hooks.c)
 fn C.core_busy_bp() int // the last window's total busy share in basis points, -1 = not measurable
 fn C.xcore_busy_pub(int, int) // this core's total load for the owner (xcore_sat.c)

@@ -299,7 +299,7 @@ A thread; an fb names it to run there.
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | identifier, unique across the node (required) |
 | `priority` | integer |  | `10` |  | scheduling priority, lower = higher (ThreadX: 0..31) |
-| `stack` | integer |  | — | 512..65536 | the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs |
+| `stack` | integer |  | — | 512..65536 | the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs. A service states its own |
 
 <a id="ecu-fb"></a>
 
@@ -339,7 +339,7 @@ A service: application code that waits for data, on a thread of its own below ev
 | `name` | string | yes | — |  | PascalCase, unique among the fbs and services (required) |
 | `thread` | string | yes | — |  | the [[partition.thread]] it runs on, which hosts nothing else (required); on the host simulation in a partition of its own |
 | `wait_ms` | integer | yes | — | 1..60000 | the longest it waits before it runs again without data (ms; required) |
-| `stack` | integer |  | `4096` | 1024..65536 | its stack on a ThreadX target, bytes, a multiple of 8 |
+| `stack` | integer |  | `4096` | 1024..65536 | the stack its `on_wake` runs on, on a ThreadX target, bytes, a multiple of 8; its ports add to it where they are large |
 | `reads` | array of strings |  | `[]` |  | the signals (and params) it reads; a queued one wakes it, any other is its latest value |
 | `writes` | array of strings |  | `[]` |  | the signals it writes, published when `on_wake` returns |
 

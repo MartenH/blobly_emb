@@ -37,10 +37,11 @@ loom/   the Loom: scheduler (the de-AUTOSAR'd "RTE"), and app_call, the one way 
         (tools/loom2v/gen_app.v), placed by the generated gen/app_mem.ld that every board linker script
         includes — an image with no FB links with `-L$(REPO)/boards/common/no_app` in place of `-Lgen`
         (docs/memory-protection.md "Application memory"). On a ThreadX board app_call runs the handler
-        without privileges, on a stack in that memory (`stack` of a `[[partition.thread]]`):
-        boards/common/app_call.c, whose one system call is the way back; `app_call_trusted` is a plain call,
-        for a partition with `trusted = true` (gen_app.v `app_trusted`: bare metal and the H755's CM4 must
-        say it, every real board's node does until the bench has run it, zone_a does not) and for a service
+        without privileges, on a stack in that memory (`stack` of a `[[partition.thread]]`, or of a `[[service]]`):
+        boards/common/app_call.c, whose system call is the way back, and a service's way to its pool ends
+        (`app_sys`); `app_call_trusted` is a plain call, for a partition with `trusted = true` (gen_app.v
+        `app_trusted`: bare metal and the H755's CM4 must say it, every real board's node does until the
+        bench has run it, zone_a does not)
 comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         `_set` of the DBC codec, emitted by tools/candb encode_lines, saturated to the DBC range and
         counted, a `tx_saturations` DID reads it (#306); the host bridge and the ThreadX comm thread
@@ -72,9 +73,12 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         in boards/common/service.c and osal_native.c, REQ-SVC; docs/service-threads.md;
         examples/service),
         bulk (bulk.h's pool API for generated code — its own module because V3 stops declaring a
-        module's `fn C.` functions once a file in it includes a C header — and ends.v, `Tx` / `Rx`: the
-        end of a `[[bulk]]` pool a service holds as `io.<pool>`, on_wake's third argument; typed by its
-        side, no address leaves it, one copy at each end. A `[[bulk]]` end that names a service's thread
+        module's `fn C.` functions once a file in it includes a C header — and handles.v, `Tx` / `Rx`: what
+        a service holds of a `[[bulk]]` pool as `io.<pool>`, on_wake's third argument, typed by its side: the
+        number of an end, each call one call to the platform (`bulk_serve`, on a board through app_call.c's
+        system call), which answers the thread that opened the end and copies with the service's rights;
+        ends.v, `TxEnd` / `RxEnd`, are the ends themselves, in the thread's `g_st_`, which the Ethernet thread
+        calls directly; no address leaves one, one copy at each end. A `[[bulk]]` end that names a service's thread
         is that service's (`bulk_service_ends`), one that names a partition is platform code's; emission
         in tools/loom2v/gen_bulk.v, a moved buffer wakes the service at the other end in the same image;
         its storage one platform-owned arena in store_*.v, generated code holds a pool's offset (`bulk_offsets`),
@@ -99,7 +103,7 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
         directory, its generated C first compared with the board's, then crashed on purpose
         (sim_crash_test.py, with misdeeds.c in a handler's place for what application code may not do;
-        `scripts/app_threads_check.sh` runs two threads of handlers there) (docs/simulated-board.md; needs qemu-system-arm; CI's cross job runs it). A
+        `scripts/app_threads_check.sh` runs two threads of handlers and two services there) (docs/simulated-board.md; needs qemu-system-arm; CI's cross job runs it). A
         sixth, linux, is the PC itself with real
         cores: each a pinned process on osal/txport_linux, started by chip.c; its node is
         examples/linux_two_core with linux_two_core_sat, checked by `make test` there (32-bit: needs
@@ -356,8 +360,14 @@ script existed, and nothing in CI ran it until now. It reads `_vinit` as V3 writ
 without one: written for V1's form, it had passed every image unread since the move to V3, and its test
 now runs the V at hand.
 And every ThreadX image's link ends in **`scripts/check_app_reach.sh`**: it follows the calls from each
-handler that runs without privileges and refuses an address of RAM outside its thread's memory, a `const`
+handler or service that runs without privileges and refuses an address of RAM outside its thread's memory, a `const`
 that V keeps in RAM (a string, an enum's value, anything computed) in `app/` or a module it calls among them.
+An image of the H755's CM4, the helper core with one fixed MPU fence around it (docs/memory-protection.md
+"The helper core"), also ends in **`scripts/check_fence.sh`**: it reads the fence out of the image and refuses
+code that uses an address outside it, by the names in `boards/h755zi/closed.txt`; `loom2v` and the board files refuse
+the configuration such a core cannot have (`tools/loom2v/helper_core_test.v`). `scripts/fence_check.sh` runs
+that image inside its fence on QEMU's `mps2-an386`, from a copy of the tree (`scripts/scratch_tree.sh`) whose
+addresses are that machine's (docs/simulated-board.md).
 And each build log goes through **`scripts/check_implicit_wide.sh`**: a C function the V code
 declares returning u64/i64/f32/f64 that gcc saw with no prototype is truncated to `int`, which is
 how `board_now_us()` made every target's `now` go negative 35.8 minutes after boot (the fix is the
@@ -386,12 +396,19 @@ nothing rounded to a cache line, since one core's threads share its cache (docs/
 satellite release) is its `target_ext.c` and redefines nothing of it
 (`threadx_makefiles_test.v`, #359).
 The two halves of a two-core board's shared window are on the same list — `$(BOARD_XCORE_OWNER)` /
-`$(BOARD_XCORE_SAT)` (`boards/common/xcore_owner.c`, `xcore_sat.c`: one implementation over each
-board's `xcore.h`, declared in `boards/common/xcore_api.h`), and the doorbell a satellite rings when
+`$(BOARD_XCORE_SAT)` (`boards/common/xcore_owner.c`, `xcore_sat.c`: one implementation over one
+layout, `boards/common/xcore_map.h`, which each board's `xcore.h` includes once it has said where the window is;
+declared in `boards/common/xcore_api.h`). The layout is two halves, one per writing core, and a buffer pool two parts, each in
+the half of the core that writes it (REQ-MPU-018, REQ-BULK-005): a new cell goes into its writer's half, and both images are
+flashed together when it changes. Beside them is the doorbell a satellite rings when
 it moved a buffer of a shared pool, `$(BOARD_DOORBELL)`, one file per board, else
 `boards/common/doorbell_none.c` (docs/xcore.md "The doorbell") — each picked by the symbols the
 generated code declares — so a satellite Makefile lists `$(LOOM_GLUE_SRCS)` too and remakes
 `gen/loom_build.mk` from the owner's gen (docs/multi-image.md "Owner → satellite signals").
+Nothing read from that window is an address, a count or a size until it is checked against this
+build's own (REQ-MPU-017, REQ-EVQ-009, docs/xcore.md "Three handshakes"): a writer is passed its
+channel's width, `evq_fill` is the one rule for a queue's head and tail (each side puts right the one it
+writes, `evq_head` / `evq_astray`), and a loop over a queue ends after its depth.
 A CAN bus whose `core` is a generated satellite's is driven THERE (REQ-PLACE-012, `tools/loom2v/gen_satcomm.v`,
 docs/multi-image.md "A bus on the second core"), on a board whose board.mk says `BOARD_SAT_CAN = 1`
 (the S32K358's): the satellite image gets a comm thread from the owner's own rx / tx templates, built
@@ -403,7 +420,7 @@ serves 0x28 for all networks only (`Server.all_networks`). Diagnostics, NM, tele
 and routes stay on the owner's buses, refused by name elsewhere. No committed example has one until
 XRDC is on; `glue_link_check.sh` builds the S32K358's two images with one.
 The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`;
-the boot identity rides the clocks-ready release, `xcore_clk_release(id)` in `xcore.h`):
+the boot identity rides the clocks-ready release, `xcore_clk_release(id)` in `xcore_map.h`):
 an owner of a generated satellite runs `ecu.Coordinator` on its comm thread (else its first FB
 thread) and every generated satellite serves it from its first thread, each core acknowledging startup
 once all its FB threads have done their init (`tools/loom2v/gen_life.v`, `[lifecycle] transition_ms`);

@@ -1,4 +1,4 @@
-/* xcore_sat.c — a satellite's half of a two-core board's shared window (the board's xcore.h; the
+/* xcore_sat.c — a satellite's half of a two-core board's shared window (xcore_map.h; the
  * H755's CM4, the S32K358's CM7_2), one implementation for every board (xcore_api.h).
  *
  * First the window the owner writes, which this core reads. The reader state is the caller's:
@@ -116,7 +116,7 @@ void xcore_life_ack_init(int core) {
 void xcore_life_ack_pub(int core, const uint32_t *lanes) {
 	if (core < 1 || core >= (int)XCORE_LIFE_CORES)
 		return;
-	xioc_n_write(life_ack(core), lanes);
+	xioc_n_write(life_ack(core), XCORE_LIFE_ACK_WORDS, lanes);
 }
 
 /* this core's total busy share (basis points, 0.01 %; -1 = not measurable) into its XCORE_BUSY_ADDR slot with
@@ -127,7 +127,7 @@ void xcore_busy_pub(int core, int bp) {
 		return;
 	n++;
 	if ((n & 0xFFFFu) == 0u)
-		n++; /* 0 is the owner's 'never published' */
+		n++; /* 0 is never a count */
 	uint32_t v = (bp < 0 ? 0xFFFFu : (uint32_t)bp & 0xFFFFu) | (n << 16);
 	XIOC_ST((volatile uint32_t *)(uintptr_t)XCORE_BUSY_ADDR + core, v);
 }
@@ -135,14 +135,19 @@ void xcore_busy_pub(int core, int bp) {
 /* --- the satellite -> owner half: the boot handshake, the pair pool and the wide channels this
  * core writes, the layout acknowledgement, its load slot and the two-core trace handoff. --- */
 
-/* Park until the owner signals clocks-ready (xcore.h), and consume the release: one left in the
- * window across a reset can never start this core. On the H755 the kernel's SysTick is configured
+/* Park until the owner signals clocks-ready (xcore_map.h), and note its release as taken: one left in the
+ * window across a reset can never start this core again. On the H755 the kernel's SysTick is configured
  * against the final HCLK, so starting before the owner's PLL switch would make the tick wrong. */
 void xcore_wait_clocks(void) {
+	/* this core's load slots, before the owner takes them for this boot's (xcore_load_get) */
+	for (int c = 0; c < 8; c++) {
+		((volatile uint16_t *)XCORE_LOAD_ADDR)[c] = 0u;
+	}
+	XCORE_DSB();
 	xcore_clk_take();
 }
 
-/* The pair pool lives at a fixed address of the window (xcore.h), in neither image's bss. The
+/* The pair pool lives at a fixed address of the window (xcore_map.h), in neither image's bss. The
  * channel is xioc (xioc.h), plain-store seq-stamped slots: the satellite writes, the owner reads.
  * The generated wrappers publish through xcore_pub with slots from gen/xcore_gen.h. */
 #define XCORE_POOL ((xioc_t *)XCORE_IOC_ADDR)
@@ -171,8 +176,8 @@ void xcore_xw_init(uint32_t off, uint32_t words) {
 	xioc_win_init((uintptr_t)XCORE_XW_ADDR, XCORE_XW_CELLS, off, words, g_boot_seed);
 }
 
-void xcore_pub_n(uint32_t off, const uint32_t *src) {
-	xioc_win_write((uintptr_t)XCORE_XW_ADDR, XCORE_XW_CELLS, off, src);
+void xcore_pub_n(uint32_t off, uint32_t words, const uint32_t *src) {
+	xioc_win_write((uintptr_t)XCORE_XW_ADDR, XCORE_XW_CELLS, off, words, src);
 }
 
 /* --- event queues (xevq.h; gen/xcore_gen.h XCORE_UQ_* satellite -> owner, XCORE_OQ_* down):
@@ -192,8 +197,8 @@ void xcore_uq_drop(uint32_t ring, uint32_t n) {
 }
 
 /* a queue from the owner: nothing is waiting while the owner's window is not open for this build */
-int xcore_oq_pending(uint32_t ring, uint32_t end) {
-	return ow_gate_open() && xevq_pending(XEVQ_AT(XCORE_OW_CH_ADDR, ring), XEVQ_AT(XCORE_XW_ADDR, end));
+int xcore_oq_pending(uint32_t ring, uint32_t end, uint32_t cap) {
+	return ow_gate_open() && xevq_pending(XEVQ_AT(XCORE_OW_CH_ADDR, ring), XEVQ_AT(XCORE_XW_ADDR, end), cap);
 }
 
 /* whether this core passes on at once what the owner queues from here on (xcore_oq_room's answer) */
@@ -247,9 +252,9 @@ void xcore_load_pub(int core, uint16_t pm) {
 	}
 }
 
-/* dtrace: the satellite's half of the two-core trace handoff (xcore.h). The recorder itself is
+/* dtrace: the satellite's half of the two-core trace handoff (xcore_map.h). The recorder itself is
  * trace_hooks.c (exec-change + FB hooks into this core's OWN ring). The bus owner never touches
- * that ring: it posts a request in the window's cell and this core's app loop services it here —
+ * that ring: it posts a request in its half of the window and this core's app loop services it here —
  * arm clears the ring, snapshot freezes it and copies up to XCORE_TRC_MAX_REC wire-form records
  * into the shared buffer, acked with the count. */
 void trace_arm(void);
@@ -258,24 +263,38 @@ unsigned trace_snapshot(unsigned char out[][8], unsigned max);
 unsigned long trace_now_us(void);
 
 void xcore_trace_service(void) {
-	volatile uint32_t *c = (volatile uint32_t *)XCORE_TRC_ADDR;
-	uint32_t req = c[0];
-	if (req == c[2]) {
-		return; /* nothing new (c[2] = ack_seq) */
+	volatile const uint32_t *asked = (volatile const uint32_t *)XCORE_TRC_REQ_ADDR; /* {req_seq, op} */
+	volatile uint32_t *answer = (volatile uint32_t *)XCORE_TRC_ANS_ADDR; /* {ack_seq, count, svc_us} */
+	uint32_t req = asked[0];
+	if (req == answer[0]) {
+		return; /* nothing new */
 	}
-	uint32_t op = c[1];
+	uint32_t op = asked[1];
 	if (op == XCORE_TRC_OP_ARM) {
 		trace_arm();
-		c[3] = 0u;
+		answer[1] = 0u;
 	} else if (op == XCORE_TRC_OP_SNAP) {
 		trace_freeze();
-		c[3] = trace_snapshot((unsigned char (*)[8])XCORE_TRC_BUF_ADDR, XCORE_TRC_MAX_REC);
+		answer[1] = trace_snapshot((unsigned char (*)[8])XCORE_TRC_BUF_ADDR, XCORE_TRC_MAX_REC);
 	}
 	/* Stamp this core's trace clock as late as possible before the ack: it is the owner's midpoint
 	 * sample, and every µs between this store and the ack it observes widens the error bound it
 	 * computes (REQ-TRACE-011). The same clock the records above are stamped from, so the offset
 	 * it yields is the one those records need. */
-	c[XCORE_TRC_SVC_IDX] = (uint32_t)trace_now_us();
+	answer[2] = (uint32_t)trace_now_us();
 	XIOC_DMB();
-	c[2] = req; /* ack — releases svc_us and the snapshot together */
+	answer[0] = req; /* ack — releases svc_us and the snapshot together */
 }
+
+/* where the shared [[bulk]] pools lie: an offset the generator gave a pool's part, in the half of the
+ * core that writes it. Both images have the two; a host test that compiles both has them once. */
+#ifndef XCORE_BULK_PLACES
+#define XCORE_BULK_PLACES
+void *xcore_bulk_own(uint32_t off) {
+	return (void *)(uintptr_t)(XCORE_BULK_OWN_ADDR + off);
+}
+
+void *xcore_bulk_sat(uint32_t off) {
+	return (void *)(uintptr_t)(XCORE_BULK_SAT_ADDR + off);
+}
+#endif

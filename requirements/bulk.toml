@@ -38,3 +38,12 @@ status = "draft"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-MC-001"
+
+[[req]]
+id = "REQ-BULK-005"
+title = "Each side of a pool writes its own part"
+text = "A bulk pool shall be in two parts, one written by the producing side alone and one by the consuming side alone, and between two cores each part shall be in the memory its core writes. Neither side shall need to write the other's part to start, to run or to give up the pool."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-MC-001"

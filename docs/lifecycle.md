@@ -145,7 +145,7 @@ On the CM7:
    is flashed over SWD.
 2. `board_clock_init` (400 MHz, HCLK 200 MHz), then `boot()`:
    - `xcore_owner_begin` closes the owner-written window's gate, takes a new odd **owner nonce** from
-     the retained one, forgets the earlier release's identity and resets the lifecycle command
+     the retained one, retracts a release left from an earlier boot and resets the lifecycle command
      channel; once the down channels are initialised, `xcore_owner_commit` opens the gate for this
      boot;
    - the NvM journal and the parameters are restored as on one core; a restored value a CM4 FB
@@ -160,7 +160,7 @@ On the CM7:
 
 On the CM4:
 
-1. It takes `CLKR` and consumes it (the release is a handshake, not a flag).
+1. It takes the `CLKR` release and notes its identity, so it never takes the same one twice.
 2. It binds the boot it takes part in: `xcore_sat_boot()` returns the release's identity only while
    the owner window's gate is open for exactly that boot, else 0. A CM4 built against another
    layout fails the gate (the layout id covers the lifecycle cells too) and binds 0, which no command
@@ -184,8 +184,8 @@ nonce.
 
 **A known gap.** A reset that lands between the CM7's release and the CM4's take leaves `CLKR` in
 SRAM4. A `[boot]` node's boot manager retracts it as its first act, which leaves only the moments
-before that open; on a two-core node without `[boot]` (no example is one today) nothing retracts it,
-so the CM4 can start before the clocks are set. A CM4 that takes the leftover release binds the
+before that open; on a two-core node without `[boot]` (no example is one today) `xcore_owner_begin`
+does, after the clocks are set, so the CM4 can start before they are. A CM4 that takes the leftover release binds the
 earlier boot's identity, and Startup fails naming core 1.
 
 ## Sleep and wake today

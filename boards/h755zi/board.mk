@@ -67,7 +67,10 @@ BOARD_LD_SAT_BARE     = $(BOARD_DIR)/cm4_bare.ld
 BOARD_BSP_SAT_THREADX = $(BOARD_COMMON)/crt0.S $(BOARD_COMMON)/vectors_h75x.S \
                         $(BOARD_COMMON)/weak_irq.c $(BOARD_COMMON)/tx_initialize_low_level.S $(BOARD_COMMON)/tx_switch.c $(BOARD_CRASH)
 BOARD_LD_SAT_THREADX  = $(BOARD_DIR)/cm4_threadx.ld
-# the two halves of the shared window (boards/common, over xcore.h's map): the owner image
+# what this core's memory map closes, by name (mpu_map.h): the ELF rule of each of its images runs
+# scripts/check_fence.sh with it
+BOARD_SAT_CLOSED      = $(BOARD_DIR)/closed.txt
+# the two halves of the shared window (boards/common, over xcore_map.h): the owner image
 # links BOARD_XCORE_OWNER, the satellite image BOARD_XCORE_SAT
 BOARD_XCORE_OWNER     = $(BOARD_COMMON)/xcore_owner.c
 BOARD_XCORE_SAT       = $(BOARD_COMMON)/xcore_sat.c

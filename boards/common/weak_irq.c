@@ -44,7 +44,7 @@ __attribute__((weak)) void INT0_IRQHandler(void) { }
  * Never enabled in an image without it, so the default is never entered. */
 __attribute__((weak)) void TIM7_IRQHandler(void) { }
 
-/* Cross-core CpuLoad (xcore.h XCORE_LOAD_ADDR): a satellite image publishes its per-mille load and the
+/* Cross-core CpuLoad (xcore_map.h XCORE_LOAD_ADDR): a satellite image publishes its per-mille load and the
  * owner reads it, so the CpuLoad frame reports every core. Weak no-op/zero defaults so an image
  * that does neither — a single-core node, or the retiring standalone dual-core examples — links
  * without them; a two-core node's shared halves (xcore_sat.c, xcore_owner.c) override them strongly. Same weak-in-a-shared-object
@@ -53,7 +53,7 @@ __attribute__((weak)) void TIM7_IRQHandler(void) { }
 __attribute__((weak)) void xcore_load_pub(int core, uint16_t pm) { (void)core; (void)pm; }
 __attribute__((weak)) uint16_t xcore_load_get(int core) { (void)core; return 0u; }
 
-/* Total core load (trace_hooks.c, xcore.h XCORE_BUSY_ADDR): an image without the execution-change
+/* Total core load (trace_hooks.c, xcore_map.h XCORE_BUSY_ADDR): an image without the execution-change
  * hooks, or without a satellite, reports -1 — "not measurable here", never a misleading 0. */
 __attribute__((weak)) void core_load_tick(void) { }
 __attribute__((weak)) int core_busy_bp(void) { return -1; }

@@ -1626,7 +1626,7 @@ mut:
 	word_cells  map[string]int // a CAN signal -> its cell in the ThreadX target's scalar pool, once numbered (gen_tx.v rx_word, tx_word)
 	xcore_names []string
 	// remote signals in the window (si.wide): byte offset of each signal's channel from the board's
-	// XCORE_XW_ADDR (xcore.h), word cells first and then the rings (xwin_layout);
+	// XCORE_XW_ADDR (xcore_map.h), word cells first and then the rings (xwin_layout);
 	// xcore_xw_total is the window budget consumed (checked against XCORE_XW_MAX in xcore_gen.h).
 	xcore_xw_off   map[string]int
 	xcore_xw_total int
@@ -2745,7 +2745,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << emit_bulk_service_decls(m.bulk, m.part, '') // owner-side cross-core bulk service
 			if comm_thread_on && m.part.image.len > 0 {
 				// cross-core CpuLoad: the comm thread reads each satellite core's published load
-				glue << "fn C.xcore_load_get(int) u16 // a satellite core's per-mille load (xcore.h; weak 0)"
+				glue << "fn C.xcore_load_get(int) u16 // a satellite core's per-mille load (xcore_map.h; weak 0)"
 			}
 			glue << shell_cmd_fns(m, comm_thread_on)
 			glue << diag_target_fns(m, ioc_idx)
@@ -3948,7 +3948,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 			sname_t := if multi { 'Thread_${thr}_state' } else { 'Partition_${part}_state' }
 			// what the FBs themselves may write, apart from the platform's state for them (gen_app.v)
 			glue << app_memory_lines(app_owner(part, thr, multi, image_part), app_fbs(m, part, clist, thr),
-				app_stack_bytes(m, part, thr))
+				app_stack_bytes(m, part, thr), bulk_app_fields(m, app_fbs(m, part, clist, thr).map(fb_name(it))))
 			mut fields := []string{}
 			for c in clist {
 				cname := (c.as_map()['name'] or { toml.Any('') }).string()
@@ -4009,7 +4009,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 			field := snake(cname)
 			own := app_owner(part, fb_thr[cname], multi, image_part)
 			mut entry := []string{}
-			protected := app_protected(m, part, fb_thr[cname])
+			protected := app_protected(m, part)
 			if protected && own !in bound {
 				entry << app_bind_line(own, app_stack_bytes(m, part, fb_thr[cname]))
 				bound << own
@@ -4030,7 +4030,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				// --- glue handler (module gen) ---
 				gname := 'handler_${part}_${field}_${hname}'
 				ctx_struct := if multi { 'Thread_${fb_thr[cname]}_state' } else { 'Partition_${part}_state' }
-				pools := if service_pools(m, cname).len > 0 { ', mut g_st_${own}.pools_${field}' } else { '' }
+				pools := if service_pools(m, cname).len > 0 { ', mut g_appmem_${own}.pools_${field}' } else { '' }
 				glue << app_entry_lines(own, cname, hname, pools)
 				glue << ''
 				start := glue.len
@@ -4173,7 +4173,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				glue << '\tp.outp = ports.${pbase}Out{}'
 				glue << '\tmut outp := &p.outp'
 				glue << bulk_begin_lines(m, cname)
-				gate := if app_trusted(m, part, fb_thr[cname]) { 'app_call_trusted' } else { 'app_call' }
+				gate := if app_trusted(m, part) { 'app_call_trusted' } else { 'app_call' }
 				glue << '\tloom.${gate}(app_${own}_${app_handler(cname, hname)})'
 				for w in writes {
 					wn := w.string()
@@ -4274,7 +4274,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 					glue << queue_pending_fn(m, event)
 					'\tsched.on_event(${queue_pending_name(event)}, ${(m.sig_of[event] or { SigInfo{} }).queue}, ${gname}, st)'
 				}
-				entry << bulk_attach_lines(m, cname)
+				entry << bulk_attach_lines(m, cname, own)
 				entry << reg
 			}
 			if multi {
@@ -6387,7 +6387,8 @@ const comm_glue_syms = ['load_pub',
 const service_glue_syms = ['service_init', 'service_wake', 'service_wait', 'thread_exec_add',
 	'thread_exec_us']
 
-// app_glue_syms: application code without privileges, boards/common/app_call.c
+// app_glue_syms: application code without privileges, boards/common/app_call.c, which also has what a
+// pool's end calls (app_sys.h)
 const app_glue_syms = ['app_bind']
 
 // ioc_pool_syms: the cross-thread scalar signal cells, boards/common/ioc_pool.c, sized by
@@ -6420,14 +6421,14 @@ const xcore_sat_syms = ['xcore_down_read', 'xcore_busy_pub', 'xcore_sat_boot', '
 const doorbell_syms = ['xcore_doorbell_open', 'xcore_doorbell_arm', 'xcore_doorbell_ring']
 const flash_driver_syms = ['bflash_erase', 'bflash_program', 'bflash_read', 'bflash_blank']
 
-// xcore_pair_slots: the satellite pair pool, XCORE_IOC_N in every two-core board's xcore.h (pinned
+// xcore_pair_slots: the satellite pair pool, XCORE_IOC_N in boards/common/xcore_map.h (pinned
 // equal by xcore_down_test.v) — a {u32, u32} satellite signal past it rides a ring in the window
 // (REQ-PLACE-004)
 const xcore_pair_slots = 4
 
-// xcore_bulk_max: the cross-core bulk window, XCORE_BULK_MAX in every two-core board's xcore.h
+// xcore_bulk_max: what each core writes of the cross-core pools, XCORE_BULK_MAX in boards/common/xcore_map.h
 // (pinned equal by xcore_down_test.v)
-const xcore_bulk_max = 0xD000
+const xcore_bulk_max = 0x6000
 
 // glue_build_lines: what a ThreadX image links for its generic glue, for gen/loom_build.mk — each
 // shared glue file whose symbols the generated code declares, read off the emitted declarations
@@ -6452,7 +6453,7 @@ fn glue_build_lines(glue []string, doip bool) string {
 	if service_glue_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/service.c'
 	}
-	if app_glue_syms.any(declared[it]) {
+	if app_glue_syms.any(declared[it]) || glue.any(it.contains(' bulk.TxEnd') || it.contains(' bulk.RxEnd')) {
 		srcs << r'$(REPO)/boards/common/app_call.c'
 	}
 	if ioc_pool_syms.any(declared[it]) {

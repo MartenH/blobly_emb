@@ -160,11 +160,6 @@ typedef struct __attribute__((aligned(32))) {
 #define XIOC_N_BYTES(words) \
 	(((uint32_t)sizeof(xioc_n_t) + 4u * XIOC_SLOTS * (1u + (words)) + 31u) & ~31u)
 
-static inline volatile uint32_t *xioc_n_slot(xioc_n_t *c, uint32_t n)
-{
-	return &c->cell[(n % XIOC_SLOTS) * (1u + c->words)];
-}
-
 /* Init order matters against a LIVE reader (a re-init while the owner polls — the
  * partial-reflash case): latest is retracted first, the whole NEW extent is zeroed,
  * and the geometry is published LAST — so a reader that observes the new `words` is
@@ -188,16 +183,18 @@ static inline void xioc_n_init(xioc_n_t *c, uint32_t words, uint32_t seq_seed)
 	XIOC_ST(&c->words, words);
 }
 
-static inline void xioc_n_write(xioc_n_t *c, const uint32_t *src)
+/* `words` is the writer's own width, from its build: the one in the channel is for the reader to
+ * compare, and a core that has gone wrong can write there, so no address and no count comes from it. */
+static inline void xioc_n_write(xioc_n_t *c, uint32_t words, const uint32_t *src)
 {
 	uint32_t n = ++c->wseq;
 	if (n == 0u) { /* 2^32 publishes: skip 0, it means "empty/being written" */
 		n = ++c->wseq;
 	}
-	volatile uint32_t *s = xioc_n_slot(c, n);
+	volatile uint32_t *s = &c->cell[(n % XIOC_SLOTS) * (1u + words)];
 	XIOC_ST(&s[0], 0u); /* invalidate: a reader copying now fails its recheck */
 	XIOC_DMB();
-	for (uint32_t i = 0; i < c->words; i++) {
+	for (uint32_t i = 0; i < words; i++) {
 		XIOC_ST(&s[1u + i], src[i]);
 	}
 	XIOC_DMB();
@@ -218,10 +215,10 @@ static inline int xioc_n_read(xioc_n_t *c, uint32_t *rd_seq, uint32_t *dst, uint
 	if (n == 0u || n == *rd_seq) {
 		return 0; /* nothing published yet, or nothing new */
 	}
-	/* ONE geometry snapshot: xioc_n_slot() re-reads c->words, so a concurrent re-init
-	 * (the partial-reflash case this validation exists for) could compute the slot with
-	 * the OLD width while the check below sees the new one — validate w first and derive
-	 * the slot from the SAME value (codex #211 r4). */
+	/* ONE geometry snapshot: a second read of c->words could see a concurrent re-init (the
+	 * partial-reflash case this validation exists for) and compute the slot with another width
+	 * than the one checked — validate w first and derive the slot from the SAME value
+	 * (codex #211 r4). */
 	uint32_t w = XIOC_LD(&c->words);
 	uint32_t tmp[XIOC_MAX_WORDS];
 	if (w != dst_words || w > XIOC_MAX_WORDS) {
@@ -313,12 +310,12 @@ static inline void xioc_win_init(uintptr_t base, uint32_t cells, uint32_t off, u
 	}
 }
 
-static inline void xioc_win_write(uintptr_t base, uint32_t cells, uint32_t off, const uint32_t *src)
+static inline void xioc_win_write(uintptr_t base, uint32_t cells, uint32_t off, uint32_t words, const uint32_t *src)
 {
 	if (xioc_win_is_word(cells, off)) {
 		xioc_word_write(xioc_win_word(base, off), xioc_win_published(base, cells, off), src[0]);
 	} else {
-		xioc_n_write((xioc_n_t *)(base + off), src);
+		xioc_n_write((xioc_n_t *)(base + off), words, src);
 	}
 }
 

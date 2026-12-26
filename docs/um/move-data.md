@@ -28,7 +28,7 @@ cell."* Sending bulk as a signal is the mistake this page exists to prevent.
 | **core → core**, same chip | one aligned word for up to 4 bytes, a ring above that (`boards/common/xioc.h`), **both directions**, derived from where the FBs sit: satellite → owner (to a bus — the owner drain transmits it — or to an owner FB that reads it) and owner → satellite (an owner FB's output, or a frame the owner's comm thread receives, to a satellite FB that reads it — channels in the owner-written window). Layout-handshake-gated both ways; satellite → satellite has no path | **1..16 u32 lanes** (one PDU): `bool`/`u8`/`u16`/`u32`/`i8`/`i16`/`i32`/`f32` one lane each, `u64`/`i64`/`f64` two; to a bus only what the comm thread encodes (`bool`…`i32`), DLC ≥ 4×lanes, >2 lanes needs FD — see below | ✅ derived |
 | **core → core**, same chip, **every event** | the same queue in two pieces (`boards/common/xevq.h`), the ring in the sender's shared window, **both directions**; also CAN frame → a satellite's FB. The reader looks each tick, nothing wakes it | **64 B** an event, 1..64 waiting, within the window (about 4 KB a direction, shared with the signals) | ✅ derived |
 | service → service, **a block** | a `[[bulk]]` pool (`boards/common/bulk.h`): each end is a `[[service]]`'s `bulk.Tx` or `bulk.Rx` ([../service-threads.md](../service-threads.md)) | `bufsz` × `nbuf`, stated in `ecu.toml` | ✅ derived |
-| **core → core**, a block | the same pool in the shared window: a service on the owner's core, platform code on the satellite's | the board's window (H755: 52 KB for all pools) | ✅ pool derived; the satellite's end is platform code |
+| **core → core**, a block | the same pool in the shared window: a service on the owner's core, platform code on the satellite's | the board's window (24 KB for what each core writes of all pools) | ✅ pool derived; the satellite's end is platform code |
 | ECU → ECU, one frame | CAN frame (`driver/can`) | 8 B classic / **64 B** FD | ✅ derived |
 | ECU → ECU, a PDU | COM (`comm/com`) | **64 B** (`com.max_pdu`) | ✅ derived |
 | ECU → ECU, bulk | ISO-TP (`comm/isotp`) — host/sim, and a `threadx` target's comm thread (constant and own-output DIDs there so far) | the node's **`[isotp] max_message`**: 8–4095 B, **520 B** by default | ✅ config |
@@ -119,7 +119,7 @@ calls. Do not place rings or shared-window channels by hand: platform ownership 
 crossing from having one declared owner.
 
 Beside it stands the older **cross-core trace handoff** in
-[`boards/h755zi/xcore.h`](../../boards/h755zi/xcore.h), **platform instrumentation** whose two
+[`boards/common/xcore_map.h`](../../boards/common/xcore_map.h), **platform instrumentation** whose two
 sides live in the platform's C (`boards/common/xcore_owner.c` / `xcore_sat.c`), never in an FB.
 Copying its shape into FB-facing code would create exactly the cross-partition shared
 mutable state the isolation rule forbids, and a new platform need takes a `[[bulk]]` pool. It is
@@ -128,9 +128,9 @@ documented as what it is, the one sanctioned instance and not a template:
 - a **window in shared memory** both cores can reach — D3 SRAM4 (`0x38000000`, 64 KB),
   uncached on both by policy, so plain volatile accesses are coherent and no cache
   maintenance is needed;
-- a small **control cell** — `{req_seq, op, ack_seq, count, …}` — with **one writer per
-  field**, so no atomics and no locks;
-- an **owner-buffer** after it (the trace path carries 256 records × 8 B = 2 KB);
+- two small **control cells**, the owner's `{req_seq, op}` and the satellite's `{ack_seq, count, …}`,
+  each in the half of the core that writes it: **one writer per cell**, so no atomics and no locks;
+- a **buffer** after the satellite's (the trace path carries 256 records × 8 B = 2 KB);
 - a **request/ack handshake**: the owner posts `req_seq++`, the satellite services it in
   its own loop and replies `ack_seq = req`. Neither side ever blocks on the other.
 

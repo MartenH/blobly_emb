@@ -90,7 +90,7 @@ fn test_a_threadx_node_runs_a_service() {
 	run := sg_body(glue, 'run_pack')
 	assert run.contains('sched.every(0, handler_app_packer_on_wake, st)')
 	// the queue decides, not the wake: one left over from an event already taken runs nothing
-	assert run.contains('for !evq.pending(evq_off_command) {\n\t\t\twaited := C.board_now_us() - wait0\n\t\t\tif waited >= 50000 {')
+	assert run.contains('for !evq.pending(evq_off_command, 8) {\n\t\t\twaited := C.board_now_us() - wait0\n\t\t\tif waited >= 50000 {')
 	// asleep, it still publishes its load, so that falls
 	idle := run.all_after('C.service_wait(0, if left > 100000 { u32(100) }')
 	assert idle.contains('sched.account(0, C.board_now_us())') && idle.contains('C.load_pub_slot(3, ')
@@ -248,14 +248,19 @@ fn test_two_services_pass_blocks() {
 	assert ports.contains('pub struct PackerPools {\npub mut:') && ports.contains('\tlog bulk.Tx')
 	assert ports.contains('pub struct SenderPools {\npub mut:') && ports.contains('\tlog bulk.Rx')
 	assert ports.count('Pools {') == 2
-	assert glue.contains('g_appmem_pack.packer.on_wake(p.inp, mut p.outp, mut g_st_pack.pools_packer)'), glue
+	assert glue.contains('g_appmem_pack.packer.on_wake(p.inp, mut p.outp, mut g_appmem_pack.pools_packer)'), glue
 	// each thread takes its end at its entry; the producer's sets the pool up first
 	tx, rx := sg_body(glue, 'run_pack'), sg_body(glue, 'run_load_mid')
-	assert tx.contains('bulk.init(bulk_log_ptr(), u32(2), u32(512))\n\tst.pools_packer.log.attach(bulk_log_ptr(), u32(2), u32(512), bulk_wake, 1)')
-	assert rx.contains('st.pools_sender.log.attach(bulk_log_ptr(), u32(2), u32(512), bulk_wake, 0)') && !rx.contains('bulk.init')
+	assert tx.contains('bulk.init(bulk_log_ptr(), u32(2), u32(512))\n\tst.end_log.attach(bulk_log_ptr(), u32(2), u32(512), bulk_wake, 1)')
+	assert rx.contains('st.end_log.attach(bulk_log_ptr(), u32(2), u32(512), bulk_wake, 0)') && !rx.contains('bulk.init')
+	// the end is the platform's: the service has its number, given once its memory is this thread's
+	assert glue.all_after('struct Thread_pack_state {').all_before('\n}').contains('\tend_log bulk.TxEnd')
+	assert glue.all_after('struct App_pack {').all_before('\n}').contains('\tpools_packer ports.PackerPools')
+	assert tx.all_after('C.app_bind(').contains('\tg_appmem_pack.pools_packer.log = g_st_pack.end_log.open(0)'), tx
+	assert rx.all_after('C.app_bind(').contains('\tg_appmem_load_mid.pools_sender.log = g_st_load_mid.end_log.open(1)'), rx
 	// a buffer that moved is a reason to run, beside the queue, and wakes the other side
-	assert tx.contains('for !evq.pending(evq_off_command) && !st.pools_packer.log.pending() {'), tx
-	assert rx.contains('for !st.pools_sender.log.pending() {'), rx
+	assert tx.contains('for !evq.pending(evq_off_command, 8) && !st.end_log.pending() {'), tx
+	assert rx.contains('for !st.end_log.pending() {'), rx
 	assert glue.contains('fn bulk_wake(id int) {\n\tC.service_wake(id)\n}')
 	// no function moves a buffer past the service that holds the end
 	for f in ['init', 'loan', 'publish', 'take', 'release', 'buf'] {
@@ -273,7 +278,7 @@ fn test_platform_code_passes_blocks_to_a_service() {
 	publish := glue.all_after('pub fn bulk_log_publish(').all_before('\n}\n')
 	assert publish.contains('C.service_wake(1)\n\treturn true')
 	assert glue.contains('pub fn bulk_log_loan(') && !glue.contains('pub fn bulk_log_take(')
-	assert sg_body(glue, 'run_load_mid').contains('.log.attach(bulk_log_ptr(), u32(2), u32(512), unsafe { nil }, 0)')
+	assert sg_body(glue, 'run_load_mid').contains('st.end_log.attach(bulk_log_ptr(), u32(2), u32(512), unsafe { nil }, 0)')
 	assert !glue.contains('fn bulk_wake(')
 }
 

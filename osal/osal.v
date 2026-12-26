@@ -33,6 +33,7 @@ fn C.blob_tx_start_core(int, fn (i32, voidptr), voidptr) int // ThreadX backend
 fn C.blob_tx_sleep_us(u64)
 fn C.blob_evq_at(u32) &u32
 fn C.blob_bulk_at(u32) voidptr
+fn C.blob_this_thread() voidptr
 
 const clock_monotonic = 1 // Linux CLOCK_MONOTONIC
 
@@ -151,4 +152,9 @@ pub fn evq_at(off u32) &u32 {
 // caller, and the pool in it is boards/common/bulk.h.
 pub fn bulk_at(off u32) voidptr {
 	return C.blob_bulk_at(off)
+}
+
+// this_thread is a value no other thread of the process has while this one runs. Never nil.
+pub fn this_thread() voidptr {
+	return C.blob_this_thread()
 }

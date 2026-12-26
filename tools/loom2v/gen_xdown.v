@@ -2,7 +2,7 @@
 //
 // A signal produced on the OWNER image (by an owner FB, or decoded from a bus by the comm thread)
 // that an FB in a satellite image READS gets a down channel in the board's owner-written window
-// (xcore.h XCORE_OW_*): a word cell when it has one lane, an xioc_n ring when wider; written by the one owner context that produces the
+// (xcore_map.h XCORE_OW_*): a word cell when it has one lane, an xioc_n ring when wider; written by the one owner context that produces the
 // signal and read by the satellite FB wrapper. Readers are derived from the FBs' `reads`, never
 // from a signal's single `to`, so an owner FB and a satellite FB may read one signal (the writer
 // feeds both). Nothing is configured: the channel exists because of where the FBs are placed
@@ -494,7 +494,7 @@ fn xdown_gen_h(m Model) []string {
 	}
 	mut g := [
 		'/* owner -> satellite channels (xioc.h): byte offsets inside the owner-written window',
-		' * (xcore.h XCORE_OW_CH_ADDR); words = u32 lanes. The owner inits + writes, the satellite reads. */',
+		' * (xcore_map.h XCORE_OW_CH_ADDR); words = u32 lanes. The owner inits + writes, the satellite reads. */',
 	]
 	for sname in m.xdown_names {
 		u := snake(sname).to_upper()
@@ -507,7 +507,7 @@ fn xdown_gen_h(m Model) []string {
 	}
 	g << '#define XCORE_OW_TOTAL ${m.xdown_total}u'
 	g << '#if defined(XCORE_OW_MAX) && (XCORE_OW_TOTAL > XCORE_OW_MAX)'
-	g << '#error "owner->satellite channels overflow the owner window — grow XCORE_OW_MAX (xcore.h) or shed signals"'
+	g << '#error "owner->satellite channels overflow the owner window — grow XCORE_OW_MAX (xcore_map.h) or shed signals"'
 	g << '#endif'
 	return g
 }
@@ -545,7 +545,7 @@ fn xdown_owner_decls(m Model) []string {
 	]
 	if xdown_on(m) {
 		g << 'fn C.xcore_ow_init(u32, u32) // one down channel (window offset, lanes), seeded per boot'
-		g << 'fn C.xcore_opub_n(u32, &u32) // down channel writer (window offset, &lanes[0])'
+		g << 'fn C.xcore_opub_n(u32, u32, &u32) // down channel writer (window offset, lanes, &lanes[0])'
 	}
 	return g
 }
@@ -589,7 +589,7 @@ fn xdown_pub_fns(m Model) []string {
 		g << 'fn xdown_pub_${n}(v ${m.v_type(sname)}) {'
 		g << '\tmut l := [${m.xdown_lanes[sname] or { 0 }}]u32{}'
 		g << lane_pack_lines(si, 'v', 'l', '\t')
-		g << '\tC.xcore_opub_n(u32(${m.xdown_off[sname] or { 0 }}), &l[0])'
+		g << '\tC.xcore_opub_n(u32(${m.xdown_off[sname] or { 0 }}), ${m.xdown_lanes[sname] or { 0 }}, &l[0])'
 		g << '}'
 	}
 	return g
@@ -714,7 +714,7 @@ fn up_pub_lines(m Model, si SigInfo, wn string) []string {
 	if xoff := m.xcore_xw_off[wn] {
 		mut g := ['\tmut xw_${n} := [${sig_lanes(si)}]u32{}']
 		g << lane_pack_lines(si, 'outp.${n}', 'xw_${n}', '\t')
-		g << '\tC.xcore_pub_n(u32(${xoff}), &xw_${n}[0])'
+		g << '\tC.xcore_pub_n(u32(${xoff}), ${sig_lanes(si)}, &xw_${n}[0])'
 		return g
 	}
 	b_expr := if si.fields.len > 1 {

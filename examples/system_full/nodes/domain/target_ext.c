@@ -33,16 +33,16 @@ static char *ps_u32(char *p, char *end, unsigned v) {
  * comm thread only sleeps here (~0.2 s: an operator's probe) and the FBs keep the core. */
 int shell_bulkperf(unsigned char *out, int cap) {
     char *p = (char *)out, *end = (char *)out + cap;
-    bulk_t *bp = (bulk_t *)XCORE_BULK_ADDR;
-    if (!bulk_valid(bp, 32u, 256u))
+    bulk_t bp = bulk_parts(xcore_bulk_sat(0u), xcore_bulk_own(0u)); /* the node's only shared pool */
+    if (!bulk_met(bp)) /* the service has met it: a look, since the consumer's part is the service's */
         return (int)(ps_str(p, end, "bulkperf: pool not up (CM4 producer idle)\n") - (char *)out);
 
     volatile uint32_t *burst = (volatile uint32_t *)XCORE_BULK_BURST_ADDR;
-    uint32_t from = XIOC_LD(&bp->f_head); /* the buffers given back so far */
+    uint32_t from = bulk_released(bp); /* the buffers given back so far */
     uint64_t t0 = board_now_us();
     *burst = 1u;
     tx_thread_sleep(200u);
-    uint32_t blocks = XIOC_LD(&bp->f_head) - from;
+    uint32_t blocks = bulk_released(bp) - from;
     uint64_t us = board_now_us() - t0;
     *burst = 0u;
 
@@ -79,7 +79,3 @@ void xcore_clocks_ready(void) {
 
 /* --- [nvm]: the journal's sectors are the board's (boards/h755zi/bootmap.h NVM_*), linked
  * by the generator with the board's flash driver (boards/common/nvm_map.c, BOARD_FLASH). */
-
-/* where the shared window's [[bulk]] pools start; this core's end of `model` is a service's
- * (app/model_detail.v) */
-size_t xcore_bulk_base(void) { return (size_t)XCORE_BULK_ADDR; }
