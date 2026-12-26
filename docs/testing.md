@@ -17,10 +17,11 @@ generated files are up to date.
 ## Three rules
 
 1. **Do not repeat a test in a slower place** unless it can fail there for another reason.
-2. **Lua for what a tester sees on the bus, Python for what controls the node.** Blobly Net runs the Lua and brings the DBC,
-   ISO-TP, UDS and E2E. A script names a channel, and the project file says whether that is `vcan` or a CAN adapter, so
-   write it once and run it on the PC and on the bench. Python starts QEMU or a node, makes it crash and reads its
-   memory. It also tests the bus where Blobly Net cannot reach it: in QEMU, whose CAN is a UART, and on a PC without CAN.
+2. **Write a node's bus tests once, through Blobly Net.** A test names a channel, and the project file says whether that is
+   `vcan` or a CAN adapter, so the PC and the bench can run the same test. Blobly Net does the same from Lua and from Python
+   (`pip install blobly`, with pytest). New tests are in Python, which can also start a node, make it crash and read its
+   memory. The Lua suites stay as they are. `make test` and `make trace` know only Lua yet: the first Python suite adds that.
+   In QEMU and in `linux_two_core` the test's bus is a socket Blobly Net does not speak, so those tests make their own frames.
 3. **When the bench finds a bug, add a check in the cheapest place that can catch it.** Four bench bugs of one kind gave
    us `scripts/lint_vinit.sh`, which stops the next one at build time.
 
