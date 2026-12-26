@@ -1,7 +1,7 @@
 /* boards/h735dk/eth.h — STM32H735G-DK Ethernet (ETH MAC/DMA + LAN8742A RMII PHY).
  *
  * The register-level half of the on-target TCP/IP driver (docs/net.md). NetX Duo's
- * nx_driver_stm32h7.c calls this; nothing here knows about NetX. Pinout is the
+ * nx_driver_eth.c calls this; nothing here knows about NetX. Pinout is the
  * CONFIRMED MB1520 map (stm32h7xx-hal reference + user); all ETH signals are AF11.
  *
  * Register sequences follow RM0468 (H72x/H73x) and the ST HAL; BENCH-VERIFIED on
@@ -57,7 +57,7 @@ void eth_set_mac(const uint8_t mac[6]);
 
 /* The ETH DMA RX interrupt plumbing. ETH_IRQHandler is the NVIC entry (vectors_h72x.S
  * IRQ61): it clears the DMA flag and calls the callback the driver installs with
- * eth_set_rx_callback (nx_driver_stm32h7.c points it at NetX deferred processing). */
+ * eth_set_rx_callback (nx_driver_eth.c points it at NetX deferred processing). */
 void ETH_IRQHandler(void);
 void eth_set_rx_callback(void (*cb)(void));
 

@@ -1,5 +1,5 @@
 /* driver/eth/arp_glean.h — the Ethernet source of a received IPv4 frame, read back from the bytes
- * the STM32 NetX driver leaves in front of the IP header (net/nx_driver_stm32h7.c steps the prepend
+ * the STM32 NetX driver leaves in front of the IP header (net/nx_driver_eth.c steps the prepend
  * pointer past the 14-byte header and keeps it in the buffer). A pure function, so the rule is
  * host-tested (arp_glean_test.v) and doip_netx.c only feeds it a packet.
  *

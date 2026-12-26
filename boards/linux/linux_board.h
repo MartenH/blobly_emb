@@ -9,6 +9,15 @@
 uint32_t board_clock_ns(void);
 #define TRACE_CLOCK_READ() board_clock_ns()
 
+/* NetX's random numbers (driver/eth/netx_up.c): Linux's, where a chip has a TRNG and an ID (diag_board.c) */
+unsigned int board_random(void);
+#define NET_RANDOM() board_random()
+
+/* a core's interrupt lines (tx_linux.h); bus n is on IRQ_CAN + n */
+#define IRQ_DOORBELL 0
+#define IRQ_CAN      1
+#define IRQ_ETH      4
+
 /* a processor fault is recorded and resets the chip (crash_signal.c): from board.c, once the memory is there */
 void crash_signals(int core);
 

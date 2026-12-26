@@ -66,7 +66,7 @@ BOOT_RT_DEFS = -DTX_TIMER_TICKS_PER_SECOND=1000 -DNX_IP_PERIODIC_RATE=1000 -DBLO
                $(LOOM_NET_ADDR_DEFS) \
                -I$(REPO)/third_party/threadx/ports/cortex_m7/gnu/inc -I$(REPO)/third_party/threadx/common/inc \
                -I$(REPO)/third_party/netxduo/ports/cortex_m7/gnu/inc -I$(REPO)/third_party/netxduo/common/inc
-BOOT_RT_SRCS = $(BOARD_BSP_THREADX) $(REPO)/boards/$(BOARD)/eth.c $(REPO)/net/nx_driver_stm32h7.c \
+BOOT_RT_SRCS = $(BOARD_BSP_THREADX) $(REPO)/boards/$(BOARD)/eth.c $(REPO)/net/nx_driver_eth.c \
                $(REPO)/driver/eth/netx_up.c $(REPO)/driver/eth/doip_netx.c $(REPO)/boards/common/boot_net.c
 BOOT_LD      = $(BOARD_LD_THREADX)
 BOOT_LIBS    = $(TX_A) $(NX_A)
