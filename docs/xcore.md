@@ -23,8 +23,8 @@ says where the memory is and includes it. Both images compile it, and neither co
 
 The window is **two halves of 32 KB, one per writing core**. The owner writes the first and the satellite
 reads it; the satellite writes the second. So no word has two writers, and one region of a memory map is
-enough to close the other core's half for writing, as the H755's CM4 has it
-([memory-protection.md](memory-protection.md#the-helper-core)).
+enough to close the other core's half for writing, as the H755's CM4 and the S32K358's CM7_2 have it
+([memory-protection.md](memory-protection.md#between-two-cores)).
 
 What the owner writes:
 
@@ -74,8 +74,8 @@ generator the rest:
 - **The board** names one file, `BOARD_DOORBELL` in its `board.mk`, with three functions
   (`boards/common/xcore_api.h`): `xcore_doorbell_open` (it can be rung), `xcore_doorbell_arm` (a ring
   interrupts the owner) and `xcore_doorbell_ring`. Each part uses the interrupt it has: the H755
-  releases HSEM semaphore 0, which is IRQ125 on the CM7 (`boards/h755zi/doorbell.c`); the S32K358 uses
-  MSCM's core-to-core interrupt 0 (`boards/s32k358frdm/doorbell.c`). A board that names none gets
+  releases HSEM semaphore 0, which is IRQ125 on the CM7 (`boards/h755zi/doorbell.c`); the S32K358 raises
+  a flag of message unit 2, which is IRQ204 on CM7_0 (`boards/s32k358frdm/doorbell.c`). A board that names none gets
   `boards/common/doorbell_none.c`, which does nothing: the owner then finds a block at its next look.
 - **The generator** calls them where a node has such a pool or such a frame: open before the satellite is released, arm
   once the kernel has the services' wake cells, and a ring after each `bulk_<pool>_publish` or
@@ -98,9 +98,13 @@ window: **SRAM_2** (`0x20480000`, 256 KB), which neither core's linker claims. T
 
 - The satellite is not parked on the clock release as the H755's CM4 is: it does not run at all
   until the owner starts it (`board_core2_start`, MC_ME), and the owner writes the release first.
-- The doorbell is MSCM's core-to-core interrupt 0 (NVIC interrupt 0 on the core rung), not an HSEM
-  semaphore. The interrupt itself was measured in both directions by the port's bare-metal bring-up
-  ([s32k358.md](s32k358.md)); the generated use of it is linked in CI and has not run on the board.
+- The doorbell is a flag of message unit 2 (`boards/s32k358frdm/mu2.h`), not an HSEM semaphore. The unit has
+  two sides, each a block of registers of its own: CM7_2 raises the flag on side B, CM7_0 takes and clears it
+  on side A, and neither reaches the other's ([memory-protection.md](memory-protection.md#the-second-core-of-the-s32k358)).
+  A second flag asks CM7_0 to restart the chip ([lifecycle.md](lifecycle.md#a-crash)), so CM7_0 has the
+  interrupt in every image that starts CM7_2. Linked in CI; the unit has not run on the board yet. The
+  bring-up used MSCM's core-to-core interrupts ([s32k358.md](s32k358.md#pr-3-bench-results)), whose block
+  also routes every interrupt of the chip, which is why CM7_2 no longer has it.
 - The D-cache is off on both cores, as on the H755, so the cells need no cache maintenance.
 - The part has no load/store-exclusive instructions. xioc is plain stores, so the channels are
   unchanged; `scripts/check_exclusives.sh` holds both images to it.

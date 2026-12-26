@@ -682,8 +682,11 @@ grep -q '^BSP *= pool_ext.c' "$sat/Makefile" || { echo "glue_link_check: $sat/Ma
 make -C "$node" all
 make -C "$sat" all
 grep -q 'C.service_wake(0) // Drain' "$node/gen/loom_gen.v" || { echo "glue_link_check: the S32K358's doorbell does not wake the pool's service" >&2; exit 1; }
-# the handler in the image is the doorbell's, not the weak stop of weak_irq.c
-[ "$(arm-none-eabi-nm "$node/build/app.elf" | awk '$3 == "INT0_IRQHandler" { print $2 }')" = T ] || { echo "glue_link_check: the S32K358's doorbell interrupt is not in the image" >&2; exit 1; }
+# what CM7_2 raises on CM7_0 arrives at the message unit's handler, not the weak stop of weak_irq.c, and that
+# calls the doorbell's, which it names weakly
+for f in MU_A_2_IRQHandler board_doorbell_isr; do
+	[ "$(arm-none-eabi-nm "$node/build/app.elf" | awk -v f="$f" '$3 == f { print $2 }')" = T ] || { echo "glue_link_check: the S32K358's doorbell ($f) is not in the image" >&2; exit 1; }
+done
 for elf in "$node/build/app.elf" "$sat/build/app.elf"; do
 	"$repo/scripts/check_no_heap.sh" "$elf"
 	"$repo/scripts/check_exclusives.sh" "$elf"
@@ -898,8 +901,10 @@ for d in "$node" "$sat"; do
 done
 make -C "$node" all
 make -C "$sat" all
-# CM7_2 takes its controller's receive interrupt; in CM7_0's image that vector stays the weak stop
+# CM7_2 takes its controller's receive interrupt
 [ "$(arm-none-eabi-nm "$sat/build/app.elf" | awk '$3 == "FlexCAN1_1_IRQHandler" { print $2 }')" = T ] || { echo "glue_link_check: CM7_2's image does not take FlexCAN1's receive interrupt" >&2; exit 1; }
+# ... and CM7_0's image leaves that controller out (BLOB_FLEXCAN_MINE): the vector stays the weak stop
+[ "$(arm-none-eabi-nm "$node/build/app.elf" | awk '$3 == "FlexCAN1_1_IRQHandler" { print $2 }')" = W ] || { echo "glue_link_check: CM7_0's image takes FlexCAN1's interrupt too" >&2; exit 1; }
 grep -q 'g_sat_tx_can1  SatTx_can1' "$node/gen/loom_gen.v" || { echo "glue_link_check: CM7_0 builds no frame for CM7_2's bus" >&2; exit 1; }
 for elf in "$node/build/app.elf" "$sat/build/app.elf"; do
 	"$repo/scripts/check_no_heap.sh" "$elf"

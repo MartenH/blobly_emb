@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 443 | 306 | 51 | 86 | 0 |
+| 444 | 302 | 50 | 86 | 6 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -277,21 +277,22 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-002 | B | test | covered | zone-a-crash-sim (pending) |
 | REQ-MPU-003 | QM | test | covered | zone-a-crash-sim (pending) |
 | REQ-MPU-004 | B | test | covered | zone-a-crash-sim (pending) |
-| REQ-MPU-005 | QM | test | verified | mpu_map_test.v (pass), mpu_map_test.v (pass) |
-| REQ-MPU-006 | QM | test | verified | mpu_map_test.v (pass), mpu_test.v (pass) |
+| REQ-MPU-005 | QM | test | failed | mpu_map_test.v (fail), mpu_map_test.v (fail) |
+| REQ-MPU-006 | QM | test | failed | mpu_map_test.v (fail), mpu_test.v (pass) |
 | REQ-MPU-007 | QM | test | verified | app_memory_test.v (pass), app_memory_test.v (pass), app_memory_test.v (pass) |
 | REQ-MPU-008 | QM | test | verified | app_call_test.v (pass), app_memory_test.v (pass) |
 | REQ-MPU-009 | QM | test | verified | app_memory_test.v (pass) |
 | REQ-MPU-010 | B | test | covered | app-threads-sim (pending), zone-a-crash-sim (pending) |
-| REQ-MPU-011 | QM | test | verified | mpu_map_test.v (pass) |
+| REQ-MPU-011 | QM | test | failed | mpu_map_test.v (fail) |
 | REQ-MPU-012 | QM | test | verified | app_memory_test.v (pass) |
 | REQ-MPU-013 | B | test | covered | app-threads-sim (pending), zone-a-crash-sim (pending) |
 | REQ-MPU-014 | QM | test | verified | app-reach (pass) |
 | REQ-MPU-015 | B | test | covered | app-threads-sim (pending), handles_test.v (pass) |
 | REQ-MPU-016 | B | test | covered | app-threads-sim (pending) |
 | REQ-MPU-017 | B | test | verified | satcomm_gen_test.v (pass), xcore_queue_test.v (pass), xioc_test.v (pass) |
-| REQ-MPU-018 | B | test | covered | helper-core-sim (pending), mpu_map_test.v (pass) |
-| REQ-MPU-019 | B | test | verified | fence-reach (pass), helper_core_test.v (pass), mpu_map_test.v (pass) |
+| REQ-MPU-018 | B | test | failed | helper-core-sim (pending), mpu_map_test.v (fail) |
+| REQ-MPU-019 | B | test | failed | fence-reach (pass), helper_core_test.v (pass), mpu_map_test.v (fail) |
+| REQ-MPU-020 | B | test | failed | fence-reach (pass), mpu_map_test.v (fail), mpu_map_test.v (fail) |
 | REQ-NET-001 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-002 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-003 | QM | test | verified | h735-eth-hardware (approved) |
@@ -725,21 +726,22 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-002 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-MPU-003 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-MPU-004 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-MPU-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-MPU-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-005 | | | | | | | | | | | | | | | | | | | | | | | ✗ | | | | | | | | | | |
+| REQ-MPU-006 | | | | | | | | | | | | | | | | | | | | | | | ✗ | | | | | | | | | | |
 | REQ-MPU-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-010 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-MPU-011 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-011 | | | | | | | | | | | | | | | | | | | | | | | ✗ | | | | | | | | | | |
 | REQ-MPU-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-013 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-MPU-014 | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | |
 | REQ-MPU-015 | | · | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-016 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-MPU-017 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-MPU-018 | | | | | | | | | | | | | | · | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-MPU-019 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | | | | | | |
+| REQ-MPU-018 | | | | | | | | | | | | | | · | | | | | | | | | ✗ | | | | | | | | | | |
+| REQ-MPU-019 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✗ | | | | | | | | | | |
+| REQ-MPU-020 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✗ | | | | | | | | | | |
 | REQ-NET-001 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-002 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-003 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |

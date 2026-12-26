@@ -160,7 +160,7 @@ and the board, as make variables:
 | `BOARD_DEFS` | the part's define (`-DSTM32H735xx`, `-DS32K358`), the clock it runs at |
 | `MCU_EXCLUSIVES` | 1 where `LDREX`/`STREX` make a read-modify-write atomic between the threads and handlers of one core, 0 where the part does not support them. `BOARD_DEFS` (and `BOARD_DEFS_SAT`) carry it, and shared C picks its exchange by it (`boards/common/mcu_features.h`); a target that states neither does not compile |
 | `MCU_MPU_REGIONS` | how many regions the core's memory protection unit has, 8 or 16 (a core with 16 can run its handlers [without privileges](memory-protection.md#the-call)), handed to `$(call mpu_defs,...)` (`boards/common/mpu.mk`) in `BOARD_DEFS`; a second core with its own count states `MCU_MPU_REGIONS_SAT` |
-| `BOARD_SAT_CLOSED` | where the second core has a [fence](memory-protection.md#the-helper-core) around it: the file that names what the fence closes (`closed.txt`), for the check of its image's link |
+| `BOARD_SAT_CLOSED` | where the second core has a fence around it ([the H755's](memory-protection.md#the-helper-core), [the S32K358's](memory-protection.md#the-second-core-of-the-s32k358)): the file that names what the fence closes (`closed.txt`), for the check of its image's link |
 | `BOARD_BSP_BARE`, `BOARD_LD_BARE` | the sources and linker script of a bare-metal image |
 | `BOARD_BSP_THREADX`, `BOARD_LD_THREADX` | the same for a ThreadX image (the H7 boards) |
 | `BOARD_CRASH` | the memory protection, the crash record and this chip's reset, in both lists above: `boards/common/mpu.c`, `boards/common/crash.c` with `boards/common/sys_reset.c` (SYSRESETREQ) or the board's own; `CRASH_ADDR` in `bootmap.h` is where the record lies, RAM that a reset, the boot manager and the startup code leave alone ([lifecycle.md](lifecycle.md#a-crash)) |
@@ -219,8 +219,8 @@ so a register a change uses is checked against the manual.
    A two-core part also states where its shared window is (`xcore.h`, which includes the one map,
    `boards/common/xcore_map.h`) and, where it can interrupt one core from
    the other, `BOARD_DOORBELL` ([xcore.md](xcore.md) "The doorbell"). `BOARD_SAT_CAN = 1` says its
-   second core may drive a CAN controller: its interrupts reach that core, and the board's CAN Rx
-   glue compiles for it ([multi-image.md](multi-image.md) "A bus on the second core").
+   second core may drive a CAN controller: the owner routes its interrupt to that core
+   (`LOOM_SAT_CANS` says which controllers), and the board's CAN Rx glue compiles for it ([multi-image.md](multi-image.md) "A bus on the second core").
 2. `driver/can/can_<backend>.c` — implement the eight `blob_can_*` functions.
 3. `osal/osal_<backend>.c` — cores, `now_us`, the shared IOC region.
 4. `main.v` — the platform init (HAL/CubeMX or `Can_Init`/`CanIf_Init`) + `gen.run`.

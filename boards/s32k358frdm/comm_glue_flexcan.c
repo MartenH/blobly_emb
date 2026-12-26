@@ -37,13 +37,19 @@ volatile uint32_t g_comm_can_irqs;
 static uint32_t g_comm_can_armed;
 
 /* Map a bus index (0..2) to its controller and the line its Rx FIFO interrupts on; 0 for an index
- * the driver does not serve. */
+ * the driver does not serve, or serves on the other core (BLOB_FLEXCAN_MINE, s32k358frdm.h). */
 static FLEXCAN_Type *comm_inst(int idx, IRQn_Type *irq)
 {
     switch (idx) {
+#if BLOB_FLEXCAN_MINE & 1
     case 0: *irq = FlexCAN0_1_IRQn; return IP_CAN_0;
+#endif
+#if BLOB_FLEXCAN_MINE & 2
     case 1: *irq = FlexCAN1_1_IRQn; return IP_CAN_1;
+#endif
+#if BLOB_FLEXCAN_MINE & 4
     case 2: *irq = FlexCAN2_1_IRQn; return IP_CAN_2;
+#endif
     default: return 0;
     }
 }
@@ -61,24 +67,26 @@ static inline void comm_rx_isr(FLEXCAN_Type *c)
 #endif
 }
 
+#if BLOB_FLEXCAN_MINE & 1
 void FlexCAN0_1_IRQHandler(void) { comm_rx_isr(IP_CAN_0); }
+#endif
+#if BLOB_FLEXCAN_MINE & 2
 void FlexCAN1_1_IRQHandler(void) { comm_rx_isr(IP_CAN_1); }
+#endif
+#if BLOB_FLEXCAN_MINE & 4
 void FlexCAN2_1_IRQHandler(void) { comm_rx_isr(IP_CAN_2); }
-
-/* the core this image runs on, as MSCM IRSPRC names it */
-#ifdef BOARD_SATELLITE
-#define COMM_CAN_CORE MSCM_IRSPRC_M7_2_MASK
-#else
-#define COMM_CAN_CORE MSCM_IRSPRC_M7_0_MASK
 #endif
 
 /* Route the controller's line to this core, whose image drives it, and to no other (MSCM IRSPRC),
- * and enable it at SysTick's priority (no nesting). The FIFO's own enable is comm_can_rx_rearm's. */
+ * and enable it at SysTick's priority (no nesting). The FIFO's own enable is comm_can_rx_rearm's.
+ * CM7_2 does not reach MSCM: CM7_0 routed its lines before it started it (xcore_release.c). */
 void comm_can_rx_arm(int idx)
 {
     IRQn_Type irq;
     if (!comm_inst(idx, &irq)) return;
-    IP_MSCM->IRSPRC[irq] = COMM_CAN_CORE;
+#ifndef BOARD_SATELLITE
+    IP_MSCM->IRSPRC[irq] = MSCM_IRSPRC_M7_0_MASK;
+#endif
     NVIC_SetPriority(irq, 4u); /* 4<<4 = 0x40 == SysTick */
     NVIC_EnableIRQ(irq);
     g_comm_can_armed |= 1u << idx;
@@ -91,6 +99,6 @@ void comm_can_rx_rearm(void)
     IRQn_Type irq;
     for (int idx = 0; idx < 3; idx++) {
         FLEXCAN_Type *c = comm_inst(idx, &irq);
-        if (((g_comm_can_armed >> idx) & 1u) != 0u) c->ERFIER = FLEXCAN_ERFIER_ERFDAIE_MASK;
+        if (c && ((g_comm_can_armed >> idx) & 1u) != 0u) c->ERFIER = FLEXCAN_ERFIER_ERFDAIE_MASK;
     }
 }

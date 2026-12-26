@@ -192,7 +192,7 @@ id = "fence-reach"
 method = "test"
 context = "host"
 command = "scripts/check_fence_test.sh"
-verifies = ["REQ-MPU-019"]
+verifies = ["REQ-MPU-019", "REQ-MPU-020"]
 
 # the gate every ThreadX image's link ends in, against samples of what it has to refuse
 [[check]]

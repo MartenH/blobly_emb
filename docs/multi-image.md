@@ -277,13 +277,16 @@ every bus on core 0 so far: sysgen writes it.
 
 **The board** says whether its second core has a CAN controller, `BOARD_SAT_CAN = 1` in its
 `board.mk` ([porting.md](porting.md)); without it the satellite's build stops, naming the bus. The
-owner core still clocks every controller and sets its pins before it releases the satellite.
+owner core still clocks every controller, sets its pins and routes its interrupt before it releases the
+satellite. Which controllers are the satellite's is in both images' `gen/loom_build.mk` (`LOOM_SAT_CANS`), and
+each image has the driver for its own only: the owner's cannot open one of the satellite's by mistake.
 
-**What does not protect the cores from each other yet.** On the S32K358 nothing stops a fault in
-CM7_2's platform code from writing CM7_0's memory or its CAN controllers: that is XRDC's to do, and no
-image programs it. (The H755's CM4 has a [fence](memory-protection.md#the-helper-core) around its whole
-image instead, and so no bus of its own.) Checking what crosses keeps a wrong frame out; it does not keep a wrong pointer
-out. Until XRDC is on, no board example puts a bus on CM7_2.
+**What protects the cores from each other.** On the S32K358, CM7_2's memory map closes CM7_0's memory and
+CAN controllers to CM7_2's whole image
+([memory-protection.md](memory-protection.md#the-second-core-of-the-s32k358)). That map is CM7_2's own, which
+its code could switch off, and nothing holds DMA to it; the chip's domain controller (XRDC) is to, and no image programs it yet.
+Until it is on, no board example puts a bus on CM7_2. (The H755's CM4 has a
+[fence](memory-protection.md#the-helper-core) with no bus inside.)
 
 Generated and cross-built, both S32K358 images with FlexCAN1 on CM7_2 in loopback
 (`tools/loom2v/satcomm_gen_test.v`, `scripts/glue_link_check.sh`). Not run on a board.

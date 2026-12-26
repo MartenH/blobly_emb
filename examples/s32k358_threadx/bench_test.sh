@@ -50,7 +50,10 @@
 #      again by the boot (FREC 0 live), so repeated resets do not escalate; CM7_0 has started CM7_2
 #      again, which ticks, has acknowledged the new boot's layout request, and no value was torn.
 #      Run through a GDB server, which sets the PC to diag_sys_reset and lets the core go (needs
-#      gdb-multiarch and JLinkGDBServerCLExe; without them the item is not run, and said so)
+#      gdb-multiarch and JLinkGDBServerCLExe; without them the item is not run, and said so). Then
+#      once as CM7_2 asks for it (a crash there): the flag it raises in message unit 2, whose
+#      interrupt on CM7_0 ends in the same reset (boards/s32k358frdm/mu2.h, xcore_release.c). The
+#      debugger writes the flag, so CM7_2's own reach to it is not what this shows
 #   8. after jlink.sh reset both images start again
 #  10. the boot manager and the application (boards/s32k358frdm/bootmap.h): the application was
 #      started by the boot manager (the info cell: a normal start), sits behind its image header,
@@ -542,14 +545,16 @@ gdb_ready() {
 # self_reset [<gdb arguments>]: the core is sent into diag_sys_reset through a GDB server, which is
 # then ended; the arguments are GDB's, run first with the core halted (J-Link's flash breakpoints
 # and flash download off, so a `call` there writes no flash). RESET_US is the host time as GDB
-# let the core go.
+# let the core go. RESET_BY is the GDB command that brings the reset about.
+OWN_RESET='set $pc = diag_sys_reset'
+RESET_BY=$OWN_RESET
 self_reset() {
   "$JLINK" --device "$DEV" --range "$RANGE" gdbserver >"$TMP/gdb.log" 2>&1 &
   GDB_PID=$!
   local r=0
   if gdb_ready "$TMP/gdb.log"; then
     timeout 30 gdb-multiarch -q -batch "$ELF" -ex 'target remote :2331' -ex 'monitor flash breakpoints = 0' \
-      -ex 'monitor flash download = 0' "$@" -ex 'set $pc = diag_sys_reset' \
+      -ex 'monitor flash download = 0' "$@" -ex "$RESET_BY" \
       -ex 'monitor go' -ex 'detach' >"$TMP/gdb.out" 2>&1 || r=1
     RESET_US=$(mono_us)
   else
@@ -565,7 +570,9 @@ if [ "$RESETS" = 0 ]; then
   note "RESETS=0: item 7 not run"
 elif command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe >/dev/null 2>&1; then
   good=0
-  for ((i = 1; i <= RESETS; i++)); do
+  for ((i = 1; i <= RESETS + 1; i++)); do
+    # the last one is CM7_2's flag: GCR of MU_2's side B, bit 1 ([HAL] S32K358_MU.h, 0x400BC000 + 0x114)
+    [ "$i" -le "$RESETS" ] || RESET_BY='set {unsigned int}0x400BC114 = 2'
     journal_last
     rd BEFORE _tx_timer_system_clock
     self_reset || { fail "reset $i: the GDB session did not run:"; tail -5 "$TMP/gdb.log" "$TMP/gdb.out" 2>/dev/null | sed 's/^/    /'; break; }
@@ -580,10 +587,11 @@ elif command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe 
       cores_joined
       judged_clean
       restored_last
-      fail "reset $i: tick $BEFORE then $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want a restart, DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE (want bad 0, judged advancing); $RESTORED"
+      fail "reset $i ($RESET_BY): tick $BEFORE then $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want a restart, DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE (want bad 0, judged advancing); $RESTORED"
     fi
   done
-  [ $good = "$RESETS" ] && ok "$RESETS resets in a row: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), both images running again and joined, each core judging the other's values again with none torn, LoadCmd restored from the journal each time"
+  RESET_BY=$OWN_RESET
+  [ $good = $((RESETS + 1)) ] && ok "$good resets in a row, the last asked for by CM7_2's flag: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), both images running again and joined, each core judging the other's values again with none torn, LoadCmd restored from the journal each time"
 else
   note "gdb-multiarch or JLinkGDBServerCLExe not found: item 7 is not run (README.md says how by hand)"
 fi

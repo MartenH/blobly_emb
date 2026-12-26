@@ -4,7 +4,21 @@
 #include <stdint.h>
 #include "board_mcu.h"
 #include "crash.h"
+#include "mu2.h"
 
+#ifdef BOARD_SATELLITE
+/* diag_sys_reset, in CM7_2's image: asked of CM7_0, since the registers that restart the chip also start
+ * and stop cores and clocks, and CM7_2 does not reach them (mpu_map.h). CM7_0 restarts the chip in the
+ * interrupt this raises (xcore_release.c), so what this core wrote before, a crash's record, is in
+ * memory by then. A CM7_0 that takes no interrupts any more does not answer, and this core waits here.
+ * Never returns. */
+void diag_sys_reset(void) {
+	__asm__ volatile("cpsid i" ::: "memory");
+	mu2_raise(MU2_RESTART);
+	for (;;) {
+	}
+}
+#else
 /* diag_sys_reset: a functional reset asked of MC_ME, as RTD's Power driver asks it: the mode
  * (MODE_CONF.FUNC_RST), the update bit, then the key and its inverse ([HALC] Clock_Ip_Specific.c's
  * key pair, which board.c's partition updates use too). Not the core's SYSRESETREQ, which this
@@ -19,3 +33,4 @@ void diag_sys_reset(void) {
 	for (;;) {
 	}
 }
+#endif

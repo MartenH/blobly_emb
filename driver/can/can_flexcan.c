@@ -154,11 +154,22 @@ static uint8_t len_to_dlc(uint8_t len) {
  * buffers 64-95, FlexCAN1_3 and FlexCAN2_3, which the S32K344, with the FIFO on CAN0 only, lacks).
  * FlexCAN1 and FlexCAN2 have not run on silicon yet; examples/s32k358_can asks it. */
 #define INSTANCES 3u
+/* The ones this image's core may use, bit n for FlexCANn. On a chip whose cores each drive some, the board
+ * says which are this core's: the others' registers may be closed to it. */
+#ifndef BLOB_FLEXCAN_MINE
+#define BLOB_FLEXCAN_MINE 7
+#endif
 static FLEXCAN_Type *inst(int h) {
 	switch (h) {
+#if BLOB_FLEXCAN_MINE & 1
 	case 0: return IP_CAN_0;
+#endif
+#if BLOB_FLEXCAN_MINE & 2
 	case 1: return IP_CAN_1;
+#endif
+#if BLOB_FLEXCAN_MINE & 4
 	case 2: return IP_CAN_2;
+#endif
 	default: return (FLEXCAN_Type *)0;
 	}
 }

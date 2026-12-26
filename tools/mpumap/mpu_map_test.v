@@ -36,9 +36,12 @@ const cases = [
 	Case{'h735dk', [], ['bare.ld', 'threadx.ld']},
 	Case{'h755zi', ['CORE_CM7'], ['bare.ld', 'threadx.ld']},
 	Case{'h755zi', ['CORE_CM4'], ['cm4_bare.ld', 'cm4_threadx.ld']},
-	// CM7_2's image, whose map is CM7_0's without the block of code that runs from RAM: that row is
-	// a linker address, which only the image has (its size and place: an ASSERT in the scripts)
-	Case{'s32k358frdm', ['BOARD_SATELLITE'], ['bare.ld', 'threadx.ld', 'threadx_cm7_2.ld']},
+	// the block of code that runs from RAM is a linker address, which only the image has (its size and
+	// place: an ASSERT in the scripts)
+	Case{'s32k358frdm', ['RAMFUNC_BASE=0x20410000u'], ['bare.ld', 'threadx.ld']},
+	// CM7_2's image, with no CAN bus and with FlexCAN1's
+	Case{'s32k358frdm', ['BOARD_SATELLITE'], ['threadx_cm7_2.ld']},
+	Case{'s32k358frdm', ['BOARD_SATELLITE', 'BOARD_SAT_CANS=2'], ['threadx_cm7_2.ld']},
 	Case{'sim_m7', ['BOARD_BEHIND_BOOT'], ['threadx.ld']},
 	Case{'sim_m7', [], ['bare.ld']},
 ]
@@ -157,6 +160,12 @@ fn states(board string, name string) int {
 	return line[0].all_after(':=').trim_space().int()
 }
 
+// second_core: the image of a core that runs beside the main one, which keeps the journal, the flash and
+// the clocks
+fn second_core(c Case) bool {
+	return 'CORE_CM4' in c.defs || 'BOARD_SATELLITE' in c.defs
+}
+
 fn count_of(c Case) int {
 	return states(c.board, if 'CORE_CM4' in c.defs { 'MCU_MPU_REGIONS_SAT' } else { 'MCU_MPU_REGIONS' })
 }
@@ -262,21 +271,28 @@ fn test_address_0_is_closed_and_unlisted_flash_is_read_only() {
 	}
 }
 
-// The core with too few regions to separate its threads is fenced in as a whole: beside its own code and RAM
-// it reaches the shared memory, of which it writes its own half, and the semaphore block. Everything else is
-// closed to the platform's code as well, and one region is left.
+// A second core is fenced in as a whole: beside its own code and RAM it reaches the shared memory, of which
+// it writes its own half, and the few blocks of registers its image needs. Everything else is closed to the
+// platform's code as well.
+fn test_a_second_core_is_fenced() {
+	for c in cases {
+		assert map_of(c, count_of(c)).fence == second_core(c), c.str()
+	}
+}
+
+// The core with too few regions to separate its threads: the semaphore block is all it has of the registers,
+// and one region is left.
 // @verifies REQ-MPU-018
-fn test_a_core_with_8_regions_is_fenced() {
+fn test_a_core_with_8_regions_reaches_its_own() {
+	open, read := Rights{true, true, false}, Rights{true, false, false}
 	for c in cases {
 		count := count_of(c)
-		got := map_of(c, count)
-		assert got.fence == (count == 8), '${c}: ${count} regions'
-		if !got.fence {
+		if count == 16 {
 			continue
 		}
 		assert c.board == 'h755zi' && c.defs == ['CORE_CM4'], '${c}: say below what this core reaches'
+		got := map_of(c, count)
 		assert got.regions.len == count - 3, 'one region is left for one block of registers'
-		open, read := Rights{true, true, false}, Rights{true, false, false}
 		for addr, want in {
 			u64(0x08000000): Rights{} // the Cortex-M7's program
 			0x080FFFFC:      Rights{}
@@ -309,38 +325,130 @@ fn test_a_core_with_8_regions_is_fenced() {
 	}
 }
 
+// The S32K358's second core: its memories here, its registers in the test below.
+// @verifies REQ-MPU-020
+fn test_the_second_core_of_the_s32k358_reaches_its_own() {
+	open, read := Rights{true, true, false}, Rights{true, false, false}
+	for c in cases.filter(it.board == 's32k358frdm' && second_core(it)) {
+		got := map_of(c, count_of(c))
+		for addr, want in {
+			u64(0x00400000): Rights{} // the boot manager
+			0x00420000:      Rights{} // CM7_0's program
+			0x0047FFFC:      Rights{}
+			0x00480000:      Rights{true, false, true}
+			0x004FFFFC:      Rights{true, false, true}
+			0x00500000:      Rights{}
+			0x10000000:      Rights{} // the data flash
+			0x10002000:      Rights{} // the journal
+			0x1B000000:      Rights{} // the flash that is programmed once
+			0x20000000:      Rights{} // its fast RAM, which no image uses
+			0x20400000:      Rights{} // CM7_0's RAM
+			0x2043FFFC:      Rights{}
+			0x20440000:      open
+			0x2047FFFC:      open
+			0x20480000:      read // the shared memory, the owner's half
+			0x20487FFC:      read
+			0x20488000:      open // and this core's
+			0x2048FFFC:      open
+			0x20490000:      Rights{}
+			0x204BFF80:      Rights{} // its crash record: written with the map off (crash.c)
+			0x68000000:      Rights{} // an external flash
+		} {
+			assert rights(got, addr)? == want, '${c}: 0x${addr:x}'
+		}
+	}
+}
+
+// register_blocks: every block of registers of the S32K358, by name, as the register headers have them
+// (make deps-cmsis), but for those inside a core
+fn register_blocks() map[string]u64 {
+	dir := os.join_path(repo, 'third_party/hal_nxp/s32/drivers/s32k3/BaseNXP/header')
+	mut out := map[string]u64{}
+	for f in os.ls(dir) or { panic('${err}: make deps-cmsis fetches the register headers') } {
+		for line in os.read_lines(os.join_path(dir, f)) or { panic(err) } {
+			if !line.starts_with('#define IP_') || !line.all_before(' (').trim_space().ends_with('_BASE') {
+				continue
+			}
+			at := line.all_after('(').all_before('u)').u64()
+			if at < 0xE0000000 {
+				out[line.all_after('#define IP_').all_before('_BASE ')] = at
+			}
+		}
+	}
+	assert out.len > 100, '${dir}: ${out.len} blocks of registers'
+	return out
+}
+
+// @verifies REQ-MPU-020
+fn test_the_second_core_of_the_s32k358_has_five_blocks_of_registers_and_its_can_controllers() {
+	blocks := register_blocks()
+	for c in cases.filter(it.board == 's32k358frdm' && second_core(it)) {
+		got := map_of(c, count_of(c))
+		mut reads, mut writes := []string{}, []string{}
+		for name, at in blocks {
+			r := rights(got, at)?
+			assert !r.exec, name
+			if r.write {
+				writes << name
+			} else if r.read {
+				reads << name
+			}
+		}
+		reads.sort()
+		writes.sort()
+		assert reads == ['CONFIGURATION_GPR', 'MC_CGM', 'MC_ME', 'STM_0'], c.str()
+		assert writes == if 'BOARD_SAT_CANS=2' in c.defs { ['CAN_1', 'MU_2__MUB'] } else { ['MU_2__MUB'] }, c.str()
+	}
+}
+
+struct Closed {
+	from u64
+	to   u64
+	name string
+}
+
+// closed_list: a board's list of what its fence closes
+fn closed_list(board string) []Closed {
+	list := os.read_lines(os.join_path(repo, 'boards', board, 'closed.txt')) or { panic(err) }
+	mut out := []Closed{}
+	for line in list.filter(!it.starts_with('#')) {
+		assert line.fields().len > 2, line
+		out << Closed{'0x${line.fields()[0]}'.u64(), '0x${line.fields()[1]}'.u64(), line.all_after(' ').all_after(' ')}
+		assert out.last().from < out.last().to, line
+	}
+	return out
+}
+
 // The list the build names a closed address by (scripts/check_fence.sh) says what the map does: what is on
 // it is closed, and no peripheral that is closed is missing.
 // @verifies REQ-MPU-019
-fn test_what_the_fence_closes_has_a_name() {
-	c := cases.filter('CORE_CM4' in it.defs)[0]
-	got := map_of(c, count_of(c))
-	list := os.read_lines(os.join_path(repo, 'boards', c.board, 'closed.txt')) or { panic(err) }
-	mut named := []u64{}
-	for line in list.filter(!it.starts_with('#')) {
-		from, to := '0x${line.fields()[0]}'.u64(), '0x${line.fields()[1]}'.u64()
-		assert from < to && line.fields().len > 2, line
-		for addr in [from, to & ~u64(3)] {
-			assert rights(got, addr)? == Rights{}, '0x${addr:x} is open: ${line}'
+fn test_what_a_fence_closes_has_a_name() {
+	for c in cases.filter(second_core(it) && it.defs.len == 1) {
+		got := map_of(c, count_of(c))
+		list := closed_list(c.board)
+		for l in list {
+			for addr in [l.from, l.to & ~u64(3)] {
+				assert rights(got, addr)? == Rights{}, '${c.board}: 0x${addr:x} is open: ${l.name}'
+			}
 		}
-		for k := from & ~u64(0x3FF); k <= to; k += 0x400 {
-			named << k
+		for block in if c.board == 's32k358frdm' { register_blocks().values() } else { rm0399_blocks } {
+			if rights(got, block)? == Rights{} {
+				assert list.any(it.from <= block && block <= it.to), '${c.board}: 0x${block:x} is closed and has no name'
+			}
 		}
-	}
-	// the start of every block of registers of the chip (RM0399, table 8)
-	for block in [u64(0x40000000), 0x40004400, 0x4000A000, 0x4000AC00, 0x40010000, 0x40013000, 0x40020000,
-		0x40020400, 0x40022000, 0x40024400, 0x40028000, 0x40040000, 0x40080000, 0x48020000, 0x48021800,
-		0x50000000, 0x52000000, 0x52001000, 0x52002000, 0x52005000, 0x52007000, 0x58000000, 0x58004800,
-		0x58020000, 0x58024400, 0x58024800, 0x58025400, 0x58026000, 0x58027000] {
-		assert rights(got, block)? == Rights{}
-		assert block in named, '0x${block:x} is closed and has no name'
 	}
 }
+
+// the start of every block of registers of the STM32H755 that its helper core does not have (RM0399, table 8)
+const rm0399_blocks = [u64(0x40000000), 0x40004400, 0x4000A000, 0x4000AC00, 0x40010000, 0x40013000, 0x40020000,
+		0x40020400, 0x40022000, 0x40024400, 0x40028000, 0x40040000, 0x40080000, 0x48020000, 0x48021800,
+		0x50000000, 0x52000000, 0x52001000, 0x52002000, 0x52005000, 0x52007000, 0x58000000, 0x58004800,
+		0x58020000, 0x58024400, 0x58024800, 0x58025400, 0x58026000, 0x58027000]
 
 // the journal is written: by stores where the flash is programmed so, and there alone
 fn test_the_journal_is_written_as_the_board_writes_it() {
 	for c in cases {
-		if 'CORE_CM4' in c.defs {
+		if second_core(c) {
 			continue // has no journal
 		}
 		got := map_of(c, count_of(c))

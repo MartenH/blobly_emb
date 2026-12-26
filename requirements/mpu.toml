@@ -173,3 +173,12 @@ status = "draft"
 method = "test"
 asil = "B"
 derives = "SYS-REQ-SAFE-004"
+
+[[req]]
+id = "REQ-MPU-020"
+title = "The S32K358's second core reaches only what is its own"
+text = "On the S32K358, the platform shall close to all code of the second core, privileged code included, every address outside that core's program and RAM, the memory it shares with the main core, the CAN controllers it drives, its side of the message unit by which it interrupts the main core, and, for reading only, the time base and the clocks' registers. Of the shared memory it shall be able to write only the half that is its own. The build shall refuse an image of that core whose C code uses a fixed address outside these."
+status = "draft"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-004"
