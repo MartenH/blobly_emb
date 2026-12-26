@@ -24,8 +24,10 @@ volatile uint32_t g_doorbell_taken; /* the rings taken (a ring while one is pend
  * started (board_core2_open), and nothing rings earlier. */
 void xcore_doorbell_open(void) {}
 
-/* The line itself is on already (xcore_release.c). */
+/* The line itself is on already (xcore_release.c). Where MU_2's clock did not open (g_core2_fault), CM7_2
+ * was not started, nothing will ring, and a register of the unit would fault. */
 void xcore_doorbell_arm(void) {
+	if ((IP_MC_ME->PRTN0_COFB1_STAT & MC_ME_PRTN0_COFB1_STAT_BLOCK46_MASK) == 0u) return;
 	IP_MU_2__MUA->GSR = MU_GSR_GIP0_MASK;
 	IP_MU_2__MUA->GIER |= MU_GIER_GIE0_MASK;
 }

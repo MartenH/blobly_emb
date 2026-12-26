@@ -53,9 +53,10 @@ extern volatile uint32_t g_can_fault_reg;
 /* The second core (board.c, THE SECOND CORE), once per boot, after board_clock_init() and
  * board_timebase_init(), since CM7_2 takes both as it finds them. board_core2_open: opens what CM7_2 uses
  * and cannot open itself. board_core2_start: CM7_0 starts CM7_2 at the vector table at `vtor`, in CM7_2's
- * own image. xcore_release.c calls both, and between them sets up what CM7_2 must find in place. 1 when
- * done; else 0, and CM7_2 is not running: g_core2_fault names the step that did not complete (board.c's
+ * own image, unless it runs already. xcore_release.c calls both, and between them sets up what CM7_2 must
+ * find in place. 1 when done; else 0: g_core2_fault names the step that did not complete (board.c's
  * CORE2_FAULT_*) and g_core2_fault_reg holds the register it stopped on. */
+int board_core2_running(void);
 int board_core2_open(void);
 int board_core2_start(uint32_t vtor);
 /* BOARD_SAT_CANS (board.mk): the CAN controllers CM7_2 drives, bit n for FlexCANn, 0 where it drives none.

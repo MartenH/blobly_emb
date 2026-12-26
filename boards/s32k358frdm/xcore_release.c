@@ -15,9 +15,10 @@ static void route_to_core2(void) {
 
 /* CM7_2's flags, at SysTick's priority as the CAN interrupts: the trace's hooks see one level, never a
  * nest. What an earlier start left is cleared: a restart asked for before this start must not ask for
- * another one. */
+ * another one. A CM7_2 that runs already (a debugger restarted CM7_0 alone) may be waiting for that very
+ * restart, and gets it. */
 static void take_core2_flags(void) {
-	IP_MU_2__MUA->GSR = MU_GSR_GIP0_MASK | MU_GSR_GIP1_MASK;
+	if (!board_core2_running()) IP_MU_2__MUA->GSR = MU_GSR_GIP0_MASK | MU_GSR_GIP1_MASK;
 	IP_MU_2__MUA->GIER = MU_GIER_GIE1_MASK;
 	IP_MSCM->IRSPRC[MU_A_2_IRQn] = MSCM_IRSPRC_M7_0_MASK;
 	NVIC_SetPriority(MU_A_2_IRQn, 4u);
