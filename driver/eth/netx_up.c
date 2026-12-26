@@ -31,36 +31,53 @@ static int up; /* 0 = not yet, 1 = up, -1 = failed */
 
 volatile ULONG net_link_up;
 
-extern VOID nx_driver_stm32h7(NX_IP_DRIVER *driver_req_ptr);
+extern VOID nx_driver_eth(NX_IP_DRIVER *driver_req_ptr);
 
 /* ---- rand: NetX's NX_RAND ------------------------------------------------------------------
  * newlib-nano's rand drags reent/malloc/_sbrk into a no-alloc image. xorshift; once seeded from
  * the TRNG, every draw also folds in a fresh TRNG word when one is ready — a bare xorshift gives
- * its state away in one output, so a TCP sequence number seen would predict the next. A read only
- * takes a word the RNG already holds: no wait, no recovery (diag_sa_seed owns that). */
+ * its state away in one output, so a TCP sequence number seen would predict the next. */
+#ifdef NET_RANDOM /* the board has one source for all three (boards/linux/linux_board.h) */
+static unsigned int trng_word(void) {
+	return NET_RANDOM();
+}
+static unsigned int chip_word(void) {
+	return NET_RANDOM();
+}
+static unsigned int start_word(void) {
+	return 0u;
+}
+#else
 #define RNG_SR_R (*(volatile unsigned int *)0x48021804u)
 #define RNG_DR_R (*(volatile unsigned int *)0x48021808u)
+/* a word the RNG already holds (0 = none): no wait, no recovery (diag_sa_seed owns that) */
+static unsigned int trng_word(void) {
+	unsigned int sr = RNG_SR_R;
+	return (sr & 1u) && !(sr & 6u) ? RNG_DR_R : 0u; /* DRDY, no seed or clock error */
+}
+/* the chip id */
+static unsigned int chip_word(void) {
+	const volatile unsigned int *uid = (const volatile unsigned int *)0x1FF1E800u;
+	return uid[0] ^ uid[1] ^ uid[2];
+}
+/* SysTick's current count */
+static unsigned int start_word(void) {
+	return *(volatile unsigned int *)0xE000E018u;
+}
+#endif
 static unsigned int rand_state;
 static volatile int seeded;
 static int trng_on;
 
 int rand(void) {
 	if (rand_state == 0u) {
-		/* unseeded (a SOME/IP-only node, which opens no TCP): the chip id */
-		const volatile unsigned int *uid = (const volatile unsigned int *)0x1FF1E800u;
-		rand_state = uid[0] ^ uid[1] ^ uid[2];
-		if (rand_state == 0u) {
-			rand_state = 0x2624B0B1u;
-		}
+		rand_state = chip_word(); /* unseeded: a SOME/IP-only node, which opens no TCP */
 	}
 	if (trng_on) {
-		unsigned int sr = RNG_SR_R;
-		if ((sr & 1u) && !(sr & 6u)) { /* DRDY, no seed or clock error */
-			rand_state ^= RNG_DR_R;
-			if (rand_state == 0u) {
-				rand_state = 0x2624B0B1u;
-			}
-		}
+		rand_state ^= trng_word();
+	}
+	if (rand_state == 0u) {
+		rand_state = 0x2624B0B1u;
 	}
 	rand_state ^= rand_state << 13;
 	rand_state ^= rand_state >> 17;
@@ -76,11 +93,7 @@ void srand(unsigned int seed) {
  * barely per boot, and not secret; no TRNG words are folded in either */
 void blob_net_seed(unsigned int seed) {
 	trng_on = seed != 0u;
-	if (seed == 0u) {
-		const volatile unsigned int *uid = (const volatile unsigned int *)0x1FF1E800u;
-		seed = uid[0] ^ uid[1] ^ uid[2] ^ *(volatile unsigned int *)0xE000E018u;
-	}
-	srand(seed);
+	srand(seed != 0u ? seed : chip_word() ^ start_word());
 	seeded = 1;
 }
 
@@ -104,7 +117,7 @@ int blob_net_up(const char *addr, unsigned int ip_prio) {
 	if (nx_packet_pool_create(&pool, "net-pool", POOL_PAYLOAD, pool_mem, sizeof(pool_mem)) != NX_SUCCESS) {
 		return -1;
 	}
-	if (nx_ip_create(&ip, "net-ip", a, BLOB_NET_NETMASK, &pool, nx_driver_stm32h7,
+	if (nx_ip_create(&ip, "net-ip", a, BLOB_NET_NETMASK, &pool, nx_driver_eth,
 	                 ip_thread_stack, sizeof(ip_thread_stack), ip_prio) != NX_SUCCESS) {
 		return -1;
 	}

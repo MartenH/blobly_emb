@@ -702,7 +702,7 @@ fn net_build_lines(m Model) string {
 	if !m.target.threadx || (!eth_thread_on(m) && !m.doip.on) {
 		return 'LOOM_NET_SRCS :=\nLOOM_NET_DEFS :=\n'
 	}
-	mut srcs := [r'$(REPO)/boards/$(BOARD)/eth.c', r'$(REPO)/net/nx_driver_stm32h7.c',
+	mut srcs := [r'$(REPO)/boards/$(BOARD)/eth.c', r'$(REPO)/net/nx_driver_eth.c',
 		r'$(REPO)/driver/eth/netx_up.c']
 	if eth_thread_on(m) {
 		// the SOME/IP seam, and the byte IOC its signals cross threads through

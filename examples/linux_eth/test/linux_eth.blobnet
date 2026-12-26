@@ -1,0 +1,13 @@
+# The PC as the node's peer on Ethernet. CAN is not here: the test's bus is a socket (conftest.py), so that it runs
+# on a PC without a CAN driver.
+project:
+  name: linux_eth
+  version: 13
+
+buses:
+  - name: doip
+    adapter: doip
+    address: 10.77.0.50:13400
+    tester_address: "0x0E00"
+    ecu_address: "0x07A0"
+    enabled: true

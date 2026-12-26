@@ -172,7 +172,8 @@ and the board, as make variables:
 Beside it the board's own sources: `board.c` (clocks, the cycle counter, LEDs), the
 linker scripts, `mpu_map.h` (what may be written and executed where:
 [memory-protection.md](memory-protection.md#the-map); `tools/mpumap` holds it against the linker
-scripts), and on a ThreadX board its Ethernet, flash and cross-core files. A linker script defines
+scripts), and on a ThreadX board its Ethernet (`eth.c` and `eth.h`, whose functions `net/nx_driver_eth.c`
+hands to NetX Duo), flash and cross-core files. A linker script defines
 `__stack_start__`, the low end of the main stack, which the guard under it needs, and has the line
 `INCLUDE app_mem.ld` between a `.bss_start` section that sets the startup's first zeroed address and
 `.bss` ([memory-protection.md](memory-protection.md#application-memory)). The generator writes that file
