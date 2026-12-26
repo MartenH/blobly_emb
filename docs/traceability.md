@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 443 | 306 | 49 | 88 | 0 |
+| 444 | 307 | 49 | 88 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -292,6 +292,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-017 | B | test | verified | satcomm_gen_test.v (pass), xcore_queue_test.v (pass), xioc_test.v (pass) |
 | REQ-MPU-018 | B | test | covered | helper-core-sim (pending), mpu_map_test.v (pass) |
 | REQ-MPU-019 | B | test | verified | fence-reach (pass), helper_core_test.v (pass), mpu_map_test.v (pass) |
+| REQ-MPU-020 | B | test | verified | fence-reach (pass), mpu_map_test.v (pass), mpu_map_test.v (pass) |
 | REQ-NET-001 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-002 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-003 | QM | test | verified | h735-eth-hardware (approved) |
@@ -740,6 +741,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-017 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-018 | | | | | | | | | | | | | | · | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-019 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | | | | | | |
+| REQ-MPU-020 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | | | | | | |
 | REQ-NET-001 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-002 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-003 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
