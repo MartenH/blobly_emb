@@ -307,6 +307,15 @@ method = "test"
 asil = "QM"
 derives = "SYS-REQ-SAFE-004"
 
+[[req]]
+id = "REQ-ECU-034"
+title = "The number of resets does not keep the ECU from starting"
+text = "After any reset the ECU shall start its boot manager, or its application where it has none, however many resets came before it in the same power cycle, as long as its starts bring up the clock. Where the chip counts resets and stops starting the application at a number of them, the platform shall switch that off or start the count again."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-004"
+
 # --- Deterministic init order -------------------------------------------------
 
 [[req]]

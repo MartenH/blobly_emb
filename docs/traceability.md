@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 448 | 312 | 51 | 85 | 0 |
+| 449 | 313 | 51 | 85 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -227,6 +227,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-031 | B | test | covered | zone-a-crash-sim (pending) |
 | REQ-ECU-032 | QM | test | verified | crash_test.v (pass), crash_test.v (pass) |
 | REQ-ECU-033 | QM | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), loom_test.v (pass) |
+| REQ-ECU-034 | QM | test | verified | reset_entry_test.v (pass) |
 | REQ-INIT-001 | QM | test | verified | ecu_test.v (pass) |
 | REQ-INIT-002 | QM | test | verified | ecu_test.v (pass) |
 | REQ-INIT-003 | QM | test | verified | ecu_test.v (pass) |
@@ -680,6 +681,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-031 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-032 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-ECU-033 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-034 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-INIT-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-INIT-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-INIT-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |

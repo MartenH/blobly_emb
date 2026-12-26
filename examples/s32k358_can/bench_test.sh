@@ -29,7 +29,8 @@
 #      armed again since
 #  10. after jlink.sh reset the snapshot names a reset kind, and the live DES/FES read 0 again
 # Also: the core runs in thread mode, neither halted nor locked up (DHCSR, ICSR), VTOR is the
-# image's table, HSE_CONFIG_GPR3 bit 5 (SBAF recovery) is 0, and MVFR0 is single precision (D6).
+# image's table, HSE_CONFIG_GPR3 bit 5 (SBAF recovery) is 0, DCMRWP1 bits 22 and 23 are set (reset.S:
+# no recovery however many resets come), and MVFR0 is single precision (D6).
 # And FlexCAN0 as the board and the driver left it, which needs no bus: board_can_clock_pins_init
 # completed (g_can_fault 0), the image opened FlexCAN0 classic and was refused an instance the driver
 # does not serve (REQ-CAN-DRV-005), and the registers read back as board.c and can_flexcan.c write
@@ -377,6 +378,10 @@ note "DEMCR $DEMCR ([ST0] read 0x01000000)"
 # 0x4039C028 bit 5: SBAF recovery ([ST0] read 0xC0, bit 5 clear; not in hal_nxp's CONFIGURATION_GPR layout)
 GPR3=$(reg 0x4039C028) || infra "the SWD read of HSE_CONFIG_GPR3 failed"
 ((GPR3 & 0x20)) && fail "HSE_CONFIG_GPR3 $GPR3: bit 5 set, SBAF is in recovery" || ok "HSE_CONFIG_GPR3 $GPR3: bit 5 clear, not in SBAF recovery"
+# DCM_GPR DCMRWP1 at 0x402AC400 ([HAL] S32K358_DCM_GPR.h:141, :105; docs/s32k358.md "Recovery mode")
+RWP1=$(reg 0x402AC400) || infra "the SWD read of DCMRWP1 failed"
+(((RWP1 & 0xC00000) == 0xC00000)) && ok "DCMRWP1 $RWP1: bits 22 and 23 set, so no number of resets ends in recovery (destructive count $(((RWP1 >> 11) & 15)))" \
+  || fail "DCMRWP1 $RWP1: bits 22 and 23 are not both set (reset.S sets them): more than eight resets end in SBAF's recovery"
 # item 6: FCCU NCF_S0 at 0x40384080 ([HAL] S32K358_FCCU.h:91, :131)
 NCF=$(reg 0x40384080) || infra "the SWD read of FCCU NCF_S0 failed"
 note "FCCU NCF_S0: $NCF live, $(hex "$(v A g_boot_ncf_s0)") at boot — record against the power-cycle baseline (item 6)"
