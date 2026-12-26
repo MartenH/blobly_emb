@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 448 | 311 | 51 | 86 | 0 |
+| 448 | 312 | 51 | 85 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -44,12 +44,12 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-CAN-DRV-002 | QM | test | covered | h735-fdcan-hardware (approved), h755-fdcan-hardware (approved), route.lua (pending) |
 | REQ-CAN-DRV-003 | QM | test | verified | h735-fdcan-hardware (approved), h755-fdcan-hardware (approved) |
 | REQ-CAN-DRV-004 | QM | test | verified | isotp-canfd-silicon (approved) |
-| REQ-CAN-DRV-005 | QM | test | covered | s32k358-can-hwtest (pending) |
+| REQ-CAN-DRV-005 | QM | test | covered | canregs_test.v (pass), s32k358-can-hwtest (pending) |
 | REQ-CAN-DRV-006 | QM | review | covered | s32k358-flexcan-contract (pending) |
-| REQ-CAN-DRV-007 | QM | test | uncovered | — |
-| REQ-CAN-DRV-008 | QM | test | covered | s32k358-can-hwtest (pending) |
-| REQ-CAN-DRV-009 | QM | test | covered | s32k358-can-busoff-hwtest (pending) |
-| REQ-CAN-DRV-010 | QM | test | verified | can_test.v (pass) |
+| REQ-CAN-DRV-007 | QM | test | verified | can_test.v (pass), canregs_test.v (pass) |
+| REQ-CAN-DRV-008 | QM | test | covered | canregs_test.v (pass), s32k358-can-hwtest (pending) |
+| REQ-CAN-DRV-009 | QM | test | covered | canregs_test.v (pass), s32k358-can-busoff-hwtest (pending) |
+| REQ-CAN-DRV-010 | QM | test | verified | can_test.v (pass), canregs_test.v (pass) |
 | REQ-CAN-TP-001 | QM | test | verified | isotp_test.v (pass), isotp_test.v (pass) |
 | REQ-CAN-TP-002 | QM | test | verified | isotp_test.v (pass) |
 | REQ-CAN-TP-003 | QM | test | verified | isotp_test.v (pass) |
@@ -497,11 +497,11 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-CAN-DRV-002 | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | · | | | | | | | | | | | |
 | REQ-CAN-DRV-003 | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | | | | | | | | | | | |
 | REQ-CAN-DRV-004 | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-CAN-DRV-005 | | | | | | | | | | | | | | | | | | | | | | | | | | | · | | | | | | |
+| REQ-CAN-DRV-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | · | | | | | | |
 | REQ-CAN-DRV-006 | | | | | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | |
-| REQ-CAN-DRV-007 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-CAN-DRV-008 | | | | | | | | | | | | | | | | | | | | | | | | | | | · | | | | | | |
-| REQ-CAN-DRV-009 | | | | | | | | | | | | | | | | | | | | | | | | | | | · | | | | | | |
+| REQ-CAN-DRV-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-DRV-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | · | | | | | | |
+| REQ-CAN-DRV-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | · | | | | | | |
 | REQ-CAN-DRV-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-CAN-TP-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-CAN-TP-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |

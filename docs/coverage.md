@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 65 | 7 | 4401 | 92.5% | 95.1% |
+| 65 | 7 | 4401 | 92.6% | 95.1% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -69,7 +69,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/uds/sa_store.v | 32 | 31 | 96.9% | 96.9% |
 | comm/uds/uds.v | 356 | 255 | 71.6% | 95.8% |
 | comm/udsauth/udsauth.v | 22 | 21 | 95.5% | 95.5% |
-| driver/can/can.v | 23 | 16 | 69.6% | 69.6% |
+| driver/can/can.v | 23 | 17 | 73.9% | 73.9% |
 | driver/doipnet/doipnet.v | 24 | 22 | 91.7% | 91.7% |
 | driver/doipnet/netx_d_freestanding.v | — | — | not built | not built |
 | driver/eth/eth.v | 8 | 8 | 100.0% | 100.0% |
