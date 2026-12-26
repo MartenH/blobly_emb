@@ -4,6 +4,6 @@
 #define IOC_CELLS_H
 #define IOC_ONE_N 4 /* cells 0.. of one word (4 bytes and a flag) */
 #define IOC_TWO_N 0 /* cells 4.. of two words (a triple buffer) */
-#define IOCB_N 0 /* byte cells, a struct each */
-#define IOCB_MEM_BYTES 0 /* and their storage */
+#define IOCB_N 1 /* byte cells, a struct each */
+#define IOCB_MEM_BYTES 28 /* and their storage */
 #endif

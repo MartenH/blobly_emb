@@ -51,7 +51,8 @@ A signal with `fields = { n = "u32", acc = "u32" }` is a two-field struct
 (`outp.m4_count.n`, `.acc`). Prefer a descriptive name over `v` (`speed_kph = "u16"`).
 On a signal received from a bus, `status = "RxStatus"` and `lost` are the bridge's — its
 receive status and E2E lost-frame count ([communication.md](../communication.md)) — and a
-`valid` field is refused there.
+`valid` field is refused there. Received from CAN it has one other field, its value: each DBC signal
+you read is a `[[signal]]`, and a second value field is refused.
 
 The **wire layout is the DBC's job**, matched by NAME: when an endpoint is a CAN bus, the
 signal name must be a DBC signal, and the DBC says where its bits live. (On an eth bus there

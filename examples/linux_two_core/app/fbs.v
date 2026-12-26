@@ -1,6 +1,7 @@
 module app
 
 import ports
+import sig
 
 // The node's function blocks, both cores' in one module: an FB moves between the cores by its thread
 // line in ecu.toml.
@@ -115,4 +116,35 @@ pub fn (mut w Worker) on_100ms(inp ports.WorkerIn, mut out ports.WorkerOut) {
 	w.rounds++
 	out.work.rounds = w.rounds
 	out.work.acc = a
+}
+
+// Clerk, on core 1, answers each order from the bus.
+pub struct Clerk {}
+
+pub fn (mut c Clerk) on_order_received(inp ports.ClerkOrderIn, mut out ports.ClerkOrderOut) {
+	out.done.send(sig.Done{ n: inp.order.n, gap: inp.order_lost, chk: mix(inp.order.n, inp.order_lost) })
+}
+
+// Tally, on core 0, holds the answers against the orders, which count up from 1 in each run.
+pub struct Tally {
+pub mut:
+	last  u32
+	taken u32
+	lost  u32
+	wrong bool
+}
+
+pub fn (mut t Tally) on_done_received(inp ports.TallyDoneIn, mut out ports.TallyDoneOut) {
+	d := inp.done
+	lost := d.gap + inp.done_lost
+	if d.n != t.last + lost + 1 || d.chk != mix(d.n, d.gap) {
+		t.wrong = true
+	}
+	if !t.wrong {
+		t.last = d.n
+		t.taken++
+		t.lost += lost
+	}
+	out.orders.taken = t.taken
+	out.orders.lost = t.lost
 }

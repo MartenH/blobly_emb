@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """bus_test.py <chip> <image>... - the node checked from its bus (`make test`): the application on both
-cores, the diagnostic server, the shell, a reset, a crash, the persisted count and going to sleep, alone on
-the bus and not. The bus is a datagram socket this program holds (driver/can/can_linux.c), so it needs no CAN
-driver. About twenty-five seconds."""
+cores, the events queued between them, the diagnostic server, the shell, a reset, a crash, the persisted count
+and going to sleep, alone on the bus and not. The bus is a datagram socket this program holds
+(driver/can/can_linux.c), so it needs no CAN driver. About thirty seconds."""
 import os
 import signal
 import socket
@@ -13,6 +13,8 @@ import tempfile
 import time
 
 SPEED, WARNING, VERDICT, WORK, STARTS, CPU_LOAD = 0x200, 0x100, 0x101, 0x102, 0x103, 0x7E0
+ORDER, ORDERS = 0x201, 0x104
+QUEUE = 8  # the orders that can wait for core 1
 PEER_NM = 0x510  # another node's network management ([nm] peers)
 FRAME = struct.Struct("=IB3x8s")  # struct can_frame
 
@@ -142,6 +144,44 @@ def cores(bus, seconds, when):
     check(words(last[VERDICT])[1] == 0, f"both directions between the cores keep coming, nothing torn or older than the one before {when}")
 
 
+def orders(bus, chip, when):
+    """every order reaches core 1 and its answer core 0, once and in turn, and what a full queue drops is counted"""
+
+    def order(n):
+        bus.send(ORDER, struct.pack("<II", n, 0))
+
+    def tally(want):
+        """what core 0 has counted, (taken, lost), once that is `want` or nothing more comes"""
+        said = (0, 0)
+        while said != want and (f := bus.frame(ORDERS, 1)):
+            said = words(f)
+        return said
+
+    # never more on the way than the queue holds, so none may be lost
+    sent, taken = 0, 0
+    while taken < 1000:
+        while sent < min(taken + QUEUE, 1000):
+            sent += 1
+            order(sent)
+        f = bus.frame(ORDERS, 1)
+        if not f or words(f)[0] <= taken or words(f)[1]:
+            break
+        taken = words(f)[0]
+    check(taken == 1000, f"1000 orders pass through both cores in turn, none lost {when}: {taken}")
+
+    core_1 = core_pids(chip)[1]
+    os.kill(core_1, signal.SIGSTOP)
+    for n in range(1001, 1021):
+        order(n)
+    bus.uds(0x3E, 0x00)  # answered: core 0 has had the orders before it
+    os.kill(core_1, signal.SIGCONT)
+    said = tally((1000 + QUEUE, 0))
+    check(said == (1000 + QUEUE, 0), f"of 20 sent while core 1 stands still, the {QUEUE} its queue holds arrive {when}: {said}")
+    order(1021)
+    said = tally((1009, 12))
+    check(said == (1009, 12), f"the next one says that 12 were lost {when}: {said}")
+
+
 def sleep(bus):
     """released, the node leaves the bus alone until another node wakes it (REQ-COM-007)"""
     check(warns(bus, 100) == 0, "100 km/h: the warning is off")
@@ -189,6 +229,7 @@ def run(bus, chip):
     check(f is not None, "a CpuLoad frame within 5 s of the start")
     check(chip.poll() is None, "both cores run")
     cores(bus, 5, "while running")
+    orders(bus, chip, "while running")
 
     check(warns(bus, 130) == 1, "130 km/h: the warning is on")
     check(warns(bus, 100) == 0, "100 km/h: it is off")
@@ -209,6 +250,7 @@ def run(bus, chip):
     check(bus.frame(CPU_LOAD, 5) is not None, "CpuLoad again after the reset")
     check(starts(bus) == 2, "the count outlived the reset: the second start")
     cores(bus, 3, "after the reset")
+    orders(bus, chip, "after the reset")
 
     check(crash(bus) == bytes(28), "no crash before this start")
     os.kill(core_pids(chip)[1], signal.SIGSEGV)
@@ -218,6 +260,7 @@ def run(bus, chip):
     check(did[:2] == b"\x01\x02" and did[3] == 1 and did[6] == 3, f"the crash is read back as core 1's: {did.hex()}")
     check(starts(bus) == 3, "the third start")
     cores(bus, 3, "after the crash")
+    orders(bus, chip, "after the crash")
     # last: going to sleep flushes the count, which had to survive the crash without that
     sleep(bus)
     sleep_alone(bus)

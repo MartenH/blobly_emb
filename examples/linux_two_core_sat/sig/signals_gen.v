@@ -45,3 +45,21 @@ pub mut:
 	rounds u32
 	acc u32
 }
+
+pub struct Order {
+pub mut:
+	n u32
+}
+
+pub struct Done {
+pub mut:
+	n u32
+	gap u32
+	chk u32
+}
+
+pub struct Orders {
+pub mut:
+	taken u32
+	lost u32
+}

@@ -29,6 +29,31 @@ pub fn speed_frame_speed_set(mut data [64]u8, phys f64) bool {
 	return saturated
 }
 
+// ===== OrderFrame  id=0x201  dlc=8 =====
+pub const order_frame_id = u32(0x201)
+pub const order_frame_dlc = u8(8)
+
+// Order: 0|32 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn order_frame_order_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8) | (u32(data[2]) << 16) | (u32(data[3]) << 24))
+}
+pub fn order_frame_order_phys(data [64]u8) f64 {
+	raw := order_frame_order_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn order_frame_order_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+	data[2] = u8(raw >> 16)
+	data[3] = u8(raw >> 24)
+}
+pub fn order_frame_order_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
+	order_frame_order_set_raw(mut data, raw)
+	return saturated
+}
+
 // ===== WarningFrame  id=0x100  dlc=8 =====
 pub const warning_frame_id = u32(0x100)
 pub const warning_frame_dlc = u8(8)
@@ -168,6 +193,52 @@ pub fn starts_frame_starts_set(mut data [64]u8, phys f64) bool {
 	raw_x := (phys - 0.0) / 1.0
 	raw, saturated := com.encode_raw(raw_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
 	starts_frame_starts_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== OrdersFrame  id=0x104  dlc=8 =====
+pub const orders_frame_id = u32(0x104)
+pub const orders_frame_dlc = u8(8)
+
+// Orders: 0|32 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn orders_frame_orders_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8) | (u32(data[2]) << 16) | (u32(data[3]) << 24))
+}
+pub fn orders_frame_orders_phys(data [64]u8) f64 {
+	raw := orders_frame_orders_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn orders_frame_orders_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+	data[2] = u8(raw >> 16)
+	data[3] = u8(raw >> 24)
+}
+pub fn orders_frame_orders_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
+	orders_frame_orders_set_raw(mut data, raw)
+	return saturated
+}
+
+// OrdersLost: 32|32 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn orders_frame_orders_lost_raw(data [64]u8) u64 {
+	return u64((u32(data[4])) | (u32(data[5]) << 8) | (u32(data[6]) << 16) | (u32(data[7]) << 24))
+}
+pub fn orders_frame_orders_lost_phys(data [64]u8) f64 {
+	raw := orders_frame_orders_lost_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn orders_frame_orders_lost_set_raw(mut data [64]u8, raw u64) {
+	data[4] = u8(raw)
+	data[5] = u8(raw >> 8)
+	data[6] = u8(raw >> 16)
+	data[7] = u8(raw >> 24)
+}
+pub fn orders_frame_orders_lost_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
+	orders_frame_orders_lost_set_raw(mut data, raw)
 	return saturated
 }
 

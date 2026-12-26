@@ -3,6 +3,25 @@ module ports
 
 import sig
 
+// DoneEvents: the "Done" events one run of a handler sends, oldest first
+pub struct DoneEvents {
+pub mut:
+	items   [16]sig.Done
+	len     u32 // how many of them are sent
+	refused u32 // sent past the 16 the queue holds: counted as lost
+}
+
+// send adds an event; false when this run has already sent as many as the queue holds
+pub fn (mut q DoneEvents) send(e sig.Done) bool {
+	if q.len >= 16 {
+		q.refused++
+		return false
+	}
+	q.items[q.len] = e
+	q.len++
+	return true
+}
+
 pub struct OverspeedIn {
 pub mut:
 	// signal "Speed" — can0 -> app
@@ -36,6 +55,30 @@ pub struct PingOut {
 pub mut:
 	// signal "Down" — app -> sat
 	down sig.Down
+}
+
+pub struct TallyDoneIn {
+pub mut:
+	// signal "Done" — events, a queue of 16, sat -> app
+	done sig.Done
+	done_lost u32 // events dropped just before this one (the queue was full)
+}
+pub struct TallyDoneOut {
+pub mut:
+	// signal "Orders" — app -> can0
+	orders sig.Orders
+}
+
+pub struct ClerkOrderIn {
+pub mut:
+	// signal "Order" — events, a queue of 8, can0 -> sat
+	order sig.Order
+	order_lost u32 // events dropped just before this one (the queue was full)
+}
+pub struct ClerkOrderOut {
+pub mut:
+	// signal "Done" — events, a queue of 16, sat -> app
+	done DoneEvents // send() each event
 }
 
 pub struct PongIn {

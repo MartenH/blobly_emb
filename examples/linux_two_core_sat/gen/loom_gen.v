@@ -3,10 +3,27 @@
 // regenerate from the OWNER example (its ecu.toml declares this whole node).
 module gen
 
+import sig
 import ports
 import app
 import loom
 import ecu
+
+// events of "Order", owner -> satellite: 8 waiting at most; the ring is at this byte of the
+// owner's shared window, how far they are taken at the second of the satellite's (xevq.h)
+const xq_ring_order = u32(96)
+const xq_end_order = u32(320)
+
+// events of "Done", satellite -> owner: 16 waiting at most; the ring is at this byte of the
+// satellite's shared window, how far they are taken at the second of the owner's (xevq.h)
+const xq_ring_done = u32(0)
+const xq_end_done = u32(224)
+
+struct Ports_clerk_on_order_received {
+mut:
+	inp  ports.ClerkOrderIn
+	outp ports.ClerkOrderOut
+}
 
 struct Ports_pong_on_1ms {
 mut:
@@ -16,12 +33,14 @@ mut:
 
 union Ports_sat_main {
 mut:
+	clerk_on_order_received Ports_clerk_on_order_received
 	pong_on_1ms Ports_pong_on_1ms
 }
 
 // App_sat_main: what the application code on this thread may write (docs/memory-protection.md)
 struct App_sat_main {
 mut:
+	clerk app.Clerk
 	pong app.Pong
 	ports Ports_sat_main // of the handler that is running
 }
@@ -58,6 +77,35 @@ __global (
 )
 
 struct Thread_sat_work_state {}
+
+fn app_sat_main_clerk_on_order_received() {
+	unsafe {
+		mut p := &g_appmem_sat_main.ports.clerk_on_order_received
+		g_appmem_sat_main.clerk.on_order_received(p.inp, mut p.outp)
+	}
+}
+
+fn handler_sat_clerk_on_order_received(_ voidptr) {
+	mut p := unsafe { &g_appmem_sat_main.ports.clerk_on_order_received }
+	p.inp = ports.ClerkOrderIn{}
+	mut inp := &p.inp
+	if C.xcore_oq_pop(xq_ring_order, xq_end_order, u32(8), u32(sizeof(sig.Order)), &inp.order, &inp.order_lost) == 0 {
+		return // no event: nothing to run on
+	}
+	p.outp = ports.ClerkOrderOut{}
+	mut outp := &p.outp
+	loom.app_call_trusted(app_sat_main_clerk_on_order_received)
+	for i in 0 .. outp.done.len {
+		C.xcore_uq_push(xq_ring_done, xq_end_done, u32(16), u32(sizeof(sig.Done)), &outp.done.items[i])
+	}
+	if outp.done.refused > 0 {
+		C.xcore_uq_drop(xq_ring_done, outp.done.refused)
+	}
+}
+
+fn evq_pending_order(_ voidptr) bool {
+	return C.xcore_oq_pending(xq_ring_order, xq_end_order, 8) != 0
+}
 
 fn app_sat_main_pong_on_1ms() {
 	unsafe {
@@ -112,6 +160,11 @@ fn C.xcore_busy_pub(int, int) // this core's total load for the owner (xcore_sat
 fn C.xcore_layout_retract() // boot FIRST act: close polling before touching channels
 fn C.xcore_layout_publish() // layout-id handshake: owner polls nothing until this
 fn C.xcore_pub(int, u32, u32) // xioc writer — slots from gen/xcore_gen.h
+fn C.xcore_uq_init(u32) // an empty queue to the other core (its ring), once per boot
+fn C.xcore_uq_push(u32, u32, u32, u32, voidptr) int // (ring, end, depth, item size, &item); 0 = full, counted lost
+fn C.xcore_uq_drop(u32, u32) // (ring, n) events the sender had no room to hand over
+fn C.xcore_oq_pending(u32, u32, u32) int // (ring, end, depth): an event of the other core waits
+fn C.xcore_oq_pop(u32, u32, u32, u32, voidptr, &u32) int // (ring, end, depth, item size, &item, &lost before it); 0 = none
 fn C.xcore_down_read(u32, u32, &u32) int // owner->satellite reader: (window offset, lanes, &state[0]); 1 = state holds a value of this owner boot
 fn C.xcore_sat_boot() u32 // the owner nonce this core was released under (xcore_sat.c)
 fn C.xcore_life_cmd_read(&u32) int // the lifecycle command: {owner nonce, rd_seq, lanes[4]}
@@ -161,6 +214,8 @@ fn run_sat_main() {
 	g_st_sat_main = Thread_sat_main_state{} // its field defaults, at entry: bss is all zero
 	mut st := &g_st_sat_main
 	mut sched := &g_sched_sat_main // module-sized: lives in bss, not this lifetime frame
+	g_appmem_sat_main.clerk = app.Clerk{} // its field defaults: bss is all zero
+	sched.on_event(evq_pending_order, 8, handler_sat_clerk_on_order_received, st)
 	g_appmem_sat_main.pong = app.Pong{} // its field defaults: bss is all zero
 	sched.every(1000, handler_sat_pong_on_1ms, st)
 	tick_us := u64(1000)
@@ -234,6 +289,7 @@ pub fn boot() {
 	C.xcore_life_ack_init(1)
 	C.board_timebase_init()
 	C.xcore_ioc_init()
+	C.xcore_uq_init(xq_ring_done) // Done, events
 	C.xcore_layout_publish() // AFTER every channel init: the owner may poll now
 	C._tx_initialize_kernel_enter() // never returns
 }

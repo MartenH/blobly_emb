@@ -214,7 +214,8 @@ is for a frame (REQ-EVQ-009, REQ-MPU-017, REQ-BULK-004).
   position is held against a new ring; a reader that boots goes on where it was, and what was sent
   meanwhile waits for it up to the depth. The other core is not woken: a handler runs at its thread's
   next tick. One thread sends and one handler reads, as in every queue. `tools/xioc/xcore_queue_test.v`
-  runs both boards' own C; no board has run it yet. A frame between a satellite's bus and the owner
+  runs both boards' own C, and `examples/linux_two_core`'s test two images that queue events both ways on the
+  PC; no board has run it yet. A frame between a satellite's bus and the owner
   crosses in the same rings, a comm thread at each end. The owner asks before it builds one
   (`xcore_oq_room`), as it asks a controller: the satellite says each pass, in the end's fourth word,
   whether its bus takes a frame now (`xcore_oq_taking`), so none is built for a bus that is off.
