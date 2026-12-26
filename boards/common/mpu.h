@@ -28,11 +28,13 @@ struct mpu_region {
 #define MPU_16KB MPU_SIZE(14)
 #define MPU_32KB MPU_SIZE(15)
 #define MPU_64KB MPU_SIZE(16)
+#define MPU_128KB MPU_SIZE(17)
 #define MPU_256KB MPU_SIZE(18)
 #define MPU_512KB MPU_SIZE(19)
 #define MPU_1MB MPU_SIZE(20)
 #define MPU_2MB MPU_SIZE(21)
 #define MPU_512MB MPU_SIZE(29)
+#define MPU_4GB MPU_SIZE(32)
 
 /* a region is eight equal parts, and leaves out those whose bit is set (bit 0 the lowest). From 256 bytes on */
 #define MPU_WITHOUT(parts) ((uint32_t)(parts) << 8)

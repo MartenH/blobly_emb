@@ -124,7 +124,8 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         panic and interrupt nobody handles, in every image, is recorded at the board's `CRASH_ADDR` and
         resets the chip through `diag_sys_reset`, sys_reset.c; a debugger stops first. A board names both
         files in `BOARD_CRASH`; the Linux board, whose faults are signals, a third, crash_signal.c; and mpu.c: the MPU on in every image but a bootloader's and the Linux board's, whose page tables do it, with the board's
-        `mpu_map.h` (held against its linker scripts by tools/mpumap) and `MCU_MPU_REGIONS`: no write to
+        `mpu_map.h` (held against its linker scripts by tools/mpumap, and with it the S32K358's `xrdc_map.h`: what the chip
+        itself is to allow each core and DMA, programmed by no image yet) and `MCU_MPU_REGIONS`: no write to
         code, no execution from RAM, nothing at address 0, and a 128-byte guard under the main stack and
         the running thread's, which tx_switch.c moves at every switch — so a thread's stack is declared
         256 bytes larger than it needs, `stack_global` in tools/loom2v and `MPU_GUARD_ROOM` in C — and the
