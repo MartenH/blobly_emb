@@ -289,7 +289,9 @@ architecture (see [architecture.md](architecture.md), "The management plane"):
 The `ComModule` on the comm thread is a module's **bus adapter**; NM's carries its
 state machine too: `on_peers` feeds it the cluster's frames and `produce` ticks it
 and sends this node's NM frame when one is due, all on the comm thread
-(`comm/nm_can/module.v`). Trace keeps the split — hooks record, the module serves
+(`comm/nm_can/module.v`). So NM's `produce` is the one not behind `tx_ready()`: it is called every
+pass and told whether there is room, since its timers have to run while the transmit queue is full
+([nm.md](nm.md)). Trace keeps the split — hooks record, the module serves
 the bus.
 
 ## Why this is the fix, not another move

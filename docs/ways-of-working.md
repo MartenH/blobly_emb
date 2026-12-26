@@ -110,7 +110,7 @@ Every change (a new DBC, an FB edit, a wiring tweak) runs the same gate:
 make all          # regenerate — fails loudly if a signal contract broke
 make lint         # no-alloc / partition-isolation invariants
 v test comm/      # framework unit tests
-make test         # blobly_net drives the real generated stack on vcan
+make bus-test     # blobly_net drives the real generated stack on vcan (make test, for one example)
 ```
 
 Because the generators are deterministic and the tests run headless, a green CI means

@@ -67,11 +67,18 @@ class Can:
 class Node:
     def __init__(self, chip, image, folder):
         self.can = Can(os.path.join(folder, "can0"))
-        self.process = subprocess.Popen(
-            [chip, "-f", os.path.join(folder, "flash.bin"), image],
-            env={**os.environ, "BLOB_CAN0": "unix:" + os.path.join(folder, "can0"), "BLOB_ETH0": "tap0"},
-        )
+        self.command = [chip, "-f", os.path.join(folder, "flash.bin"), image]
+        self.env = {**os.environ, "BLOB_CAN0": "unix:" + os.path.join(folder, "can0"), "BLOB_ETH0": "tap0"}
+
+    def on(self):
+        """power: what the flash holds is kept while it is off"""
+        self.process = subprocess.Popen(self.command, env=self.env)
         self.announced = self.announcements()
+
+    def off(self):
+        assert self.process.poll() is None, "the node ended on its own"
+        self.process.send_signal(signal.SIGTERM)
+        assert self.process.wait(5) == 0
 
     @staticmethod
     def announcements():
@@ -85,10 +92,9 @@ def node(request, tmp_path_factory):
     subprocess.run(["ip", "route", "add", "224.0.0.0/4", "dev", "tap0"], check=True)  # where the PC's groups are
     chip, image = request.config.getoption("--chip"), request.config.getoption("--image")
     n = Node(chip, image, str(tmp_path_factory.mktemp("node")))
+    n.on()
     yield n
-    assert n.process.poll() is None, "the node ended on its own"
-    n.process.send_signal(signal.SIGTERM)
-    assert n.process.wait(5) == 0
+    n.off()
 
 
 @pytest.fixture

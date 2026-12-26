@@ -1,13 +1,14 @@
 -- @project ../system_full.blobnet
 -- UDS on the target (docs/diagnostics.md §3.1): the domain node (H755 CM7) serves ISO 14229 over
 -- ISO-TP on the compute bus — requests on 0x7B0, answers on 0x7B8 — from its ThreadX comm thread,
--- while that thread keeps routing, telemetry and the tester's rest-bus traffic going. Bench only:
--- it needs the flashed board on the CANsub (system_full.blobnet), so it is not in CI.
+-- while that thread keeps routing, telemetry and the tester's rest-bus traffic going. On the
+-- bench it needs the flashed board on the CANsub (system_full.blobnet); CI runs it on the PC, by
+-- `make -C examples/system_full/nodes/domain linux`.
 --   BLOBLY_NET=/path/to/blobly_net; v -enable-globals \
 --     run $BLOBLY_NET/cmd/script/run.v examples/system_full/test/diag_domain.lua
 -- Recorded in requirements/verifications.toml (uds-on-target-domain, uds-on-target-live-did,
 -- uds-on-target-security, uds-on-target-reset), not
--- tagged here: a bench
+-- tagged here: a Lua
 -- script never runs in trace-check, so a tag would only ever read pending.
 -- The 0x27 failed-key count outlives a reset AND a power cycle (the NvM journal, docs/diagnostics.md
 -- §3.1, written before the answer reporting it): each wrong-key test ends with the right key

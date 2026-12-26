@@ -100,7 +100,7 @@ driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boa
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP); txport_linux/ is our ThreadX
         port for Linux: a core is a process, its threads share one Linux thread, an interrupt is a
         signal (its README.md; after a change run scripts/threadx_linux_test.sh, with -m32 and with TXDEFS=-DTX_LINUX_SWAPCONTEXT;
-        ASAN=1 on tools/threadx_amp, examples/linux_two_core and examples/linux_eth builds with AddressSanitizer)
+        ASAN=1 on tools/threadx_amp, examples/linux_two_core, examples/linux_eth and domain's `make linux` builds with AddressSanitizer)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
         and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
         directory, its generated C first compared with the board's, then crashed on purpose
@@ -110,7 +110,11 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         cores: each a pinned process on osal/txport_linux, started by chip.c; its nodes are
         examples/linux_two_core with linux_two_core_sat, and examples/linux_eth, whose NetX runs over a TAP
         interface behind the boards' own NetX driver (eth.c; `make tap`), each checked by `make test` there
-        (32-bit: needs gcc-multilib; docs/threadx-linux-port.md). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
+        (32-bit: needs gcc-multilib; docs/threadx-linux-port.md). `make linux` in system_full's domain builds both of that H755
+        node's images for it from the board's own generated C and runs domain's bench Lua suites on them, unchanged,
+        with blobly_net (bench.py: on a CAN interface, or bridged to blobly_net's UDP software bus where the kernel
+        has no CAN). A board with no boot manager says `BOARD_BOOT := none`, one with its own way into application
+        code `BOARD_APP_CALL` (docs/porting.md). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
         S32K358: ThreadX on both cores; CM7_0 starts CM7_2, whose images link the same board.c with
         -DBOARD_SATELLITE; the NvM journal in the C40 data flash behind flash_c40.c, which
         refuses every address but data-flash sectors 1..15 and, in the boot manager's image, the
@@ -182,8 +186,11 @@ make demo                                  # backend harness on POSIX (or demo-t
 make threadx-cores                         # two cores, several ThreadX threads each (threadx-bench measures)
 make -C examples/linux_two_core test       # a two-core node on the PC, a process per core
 make -C examples/linux_eth test            # a node with CAN and Ethernet (NetX, SOME/IP, DoIP) on the PC; needs pip's blobly
+make -C examples/system_full/nodes/domain linux [CAN=vcan0]   # the H755's domain there, run by its bench suites
 make bench                                  # IOC transport + Loom dispatch benchmarks
-(cd examples/overspeed && make test BLOBLY_NET=/path/to/blobly_net)  # on-bus integration test
+make deps-blobly-net                        # blobly_net at the pinned commit: the bus tests' tester
+(cd examples/overspeed && make test)        # on-bus integration test; BLOBLY_NET=<dir> for another blobly_net
+make bus-test                               # ... of every host example (needs `make vcan`)
 ```
 
 **The vector tables are checked against the silicon** (#360): `tools/vectab/vectab_test.v` reads
@@ -265,7 +272,8 @@ measured cost.
 
 Examples use classic CAN (`[bus] fd = false`) so blobly_net (classic) can drive
 them; the driver picks classic vs CAN-FD from that flag. Integration tests live in
-each example's `test/` (blobly_net project + Lua), run by `make test`.
+each example's `test/` (blobly_net project + Lua), run by `make test`. CI runs them all
+(`make bus-test`) on vcan, which its runner's kernel has as a module.
 
 **Unit coverage is a ratchet** (`tools/cover`): `make coverage` runs the host tests of the image
 code (`comm driver ecu loom nvm wdg bcrypto boot`; `tools/` is build-time and not measured)

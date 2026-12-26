@@ -9,6 +9,7 @@ make -C examples/linux_two_core test   # a node with two cores, checked from its
 make -C examples/linux_two_core run    # the same node on vcan0 (make vcan), or on BLOB_CAN0
 make -C examples/linux_eth test        # a node with CAN and Ethernet, SOME/IP and DoIP
 make tap && make -C examples/linux_eth run   # the same node on tap0, where any program on the PC reaches it
+make -C examples/system_full/nodes/domain linux   # a board's node, checked by its bench tests (make deps-blobly-net first)
 make demo-threadx                      # the Loom demo, a kernel per core
 make threadx-cores                     # two cores with several threads each, checked for lost ticks and torn records
 make -C tools/threadx_amp asan         # AddressSanitizer in ThreadX threads
@@ -76,7 +77,7 @@ private to its core. `board.c` maps the rest where the generated code expects it
 |---|---|---|
 | `0x40000000`, 64 KB | the RAM the cores share (`xcore.h`) | both cores read all of it, each writes its own half |
 | `0x40010000`, 4 KB | the crash records, which outlive a reset | both cores |
-| `0x50000000`, 64 KB | the data flash, a file | core 0 |
+| `0x50000000`, 256 KB | the data flash, a file | core 0 |
 
 **Memory protection.** The shared window is two halves, one for each core to write
 ([xcore.md](xcore.md#the-shared-window)), and `board.c` maps the other core's half read-only in both. A write there is a crash
@@ -131,11 +132,33 @@ network. As a user it needs a user namespace too. Where those are restricted, as
 
 It does not show what the controller does on a chip: descriptor rings, DMA and its memory, the PHY, or what a busy network costs.
 
+## A board's node, and its bench tests
+
+`make linux` in `examples/system_full/nodes/domain` builds both images of an STM32H755's node for this board and runs
+the bench's Lua suites against them, unchanged: the signals between the cores, diagnostics, control of its outputs, and
+the chain through 30 load FBs. The C generated for each core is first compared with the C its H755 image is made from.
+
+```sh
+make deps-blobly-net                                        # the tester, Blobly Net, at the pinned commit
+make -C examples/system_full/nodes/domain linux             # needs no CAN in the kernel
+make -C examples/system_full/nodes/domain linux CAN=vcan0   # on a CAN interface (make vcan), as CI runs it
+```
+
+`boards/linux/bench.py` gives each suite a node of its own with an erased flash, and runs Blobly Net's own runner on
+the project the suite names. A node that crashes or stops fails the suite, whatever its tests found. Without `CAN`, Blobly Net is
+on its software bus, UDP multicast on this machine, and `bench.py` passes frames between that and the node's socket.
+
+Three things differ from the board. A `[boot]` node is built without a boot manager, so `0x10 02` is refused. An IO point is a word
+of memory (`driver/io/io_sim.c`) that no pin drives. And the node's own C must have no Arm in it where this board
+builds it, as `domain`'s has not (`target_ext.c`, `domain_m4/m4_glue.c`).
+
 ## AddressSanitizer
 
 `make -C examples/linux_two_core run ASAN=1` (or `test`, or `linux_eth`) builds the images with AddressSanitizer. V is told not to check
 array bounds in an image, and here such an error stops the node with a report that names the Function Block's function and its line in the
 `.v` file, and the calls that led there. `chip` then ends with status 1.
+
+`make linux ASAN=1` does the same for `domain`.
 
 It checks the threads' stacks and each core's globals. It does not check the shared window or the data flash, which are at fixed addresses
 outside the program. A wild pointer is still a crash that is recorded and restarts the node, as without it.
@@ -149,8 +172,8 @@ The images are about three times as large and run slower. Build without `ASAN=1`
 - **x86 orders memory more strictly than Arm.** A barrier missing between two cores can pass here and fail on the chip.
 - **The port's own limits** are in its [README](../osal/txport_linux/README.md): blocking calls, the C library's locks and
   stack use as the shell's `ps` reports it, which means nothing here. The images on `boards/linux` are for x86.
-- **No boot manager**, so `[boot]` does not build. No display or IO points yet, and no doorbell for the
-  buffer pools the cores share (`BOARD_DOORBELL`): a service that waits for one looks every 100 ms.
+- **No boot manager or display** yet, and no doorbell for the buffer pools the cores share
+  (`BOARD_DOORBELL`): a service that waits for one looks every 100 ms.
 
 ## Checks
 
@@ -164,5 +187,5 @@ own runner, since several expect an exact tick.
 let others in and timers beside doorbells (`tx_late.c`), and two busy cores (`tx_cores.c`). `asan` first has a program with
 known errors, each of which must be reported, and correct ones, which must not (`tx_asan.c`).
 
-CI runs `cores` both ways, `asan`, `demo-threadx`, and both examples' tests with and without AddressSanitizer. The regression suite takes about four minutes and is
+CI runs `cores` both ways, `asan`, `demo-threadx`, both examples' tests with and without AddressSanitizer, and `domain`'s bench tests. The regression suite takes about four minutes and is
 run by hand when the port changes; it passes with `TXDEFS=-DTX_LINUX_SWAPCONTEXT` too.

@@ -6454,7 +6454,7 @@ fn glue_build_lines(glue []string, doip bool) string {
 		srcs << r'$(REPO)/boards/common/service.c'
 	}
 	if app_glue_syms.any(declared[it]) || glue.any(it.contains(' bulk.TxEnd') || it.contains(' bulk.RxEnd')) {
-		srcs << r'$(REPO)/boards/common/app_call.c'
+		srcs << r'$(or $(BOARD_APP_CALL),$(REPO)/boards/common/app_call.c)'
 	}
 	if ioc_pool_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/ioc_pool.c'

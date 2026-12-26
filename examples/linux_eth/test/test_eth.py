@@ -106,3 +106,18 @@ def test_the_cable_out_and_in(can):
     subprocess.run(["ip", "route", "add", "224.0.0.0/4", "dev", "tap0"], check=True)  # it went with the link
     assert "1 received" in ping("-c", "1", "-w", "5")
     assert speed_event() == (200, 120, 1)
+
+
+def test_a_wrong_key_is_remembered_without_power(node, diag):
+    diag.session(0x03)
+    with pytest.raises(blobly.NegativeResponse) as refused:
+        diag.security_access(0x01, lambda seed: seed)
+    assert refused.value.nrc == 0x35
+    node.off()
+    node.on()
+    with pytest.raises(blobly.ConnectionLost):
+        diag.tester_present()
+    diag.session(0x03)
+    with pytest.raises(blobly.NegativeResponse) as refused:
+        diag.security_access(0x01)
+    assert refused.value.nrc == 0x37  # a start with a wrong key counted begins with the lockout

@@ -123,7 +123,7 @@ peers = [0x500, 0x53F]
 # the journal is in a file, which does not wear: the endurance only satisfies the wear check
 [nvm]
 min_write_ms   = 1000
-sector_records = 1024
+sector_records = 4096
 endurance      = 1000000
 min_years      = 10
 

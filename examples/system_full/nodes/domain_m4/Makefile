@@ -24,8 +24,12 @@ include $(REPO)/tools/tools.mk
 CFLAGS  = $(MCU_SAT) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
           $(BOARD_DEFS_SAT) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES \
           -I. -Igen -I$(OWNER)/gen $(BOARD_INCS) -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
+ifeq ($(BOARD),linux) # `make linux` in ../domain
+LDFLAGS = $(MCU_SAT) $(BOARD_LDFLAGS)
+else
 LDFLAGS = $(MCU_SAT) -T $(BOARD_LD_SAT_THREADX) -Lgen -nostartfiles -Wl,--gc-sections \
           --specs=nano.specs --specs=nosys.specs -Wl,-Map=$(BUILD)/app.map
+endif
 
 BUILD = build
 TX_A  = $(BUILD)/tx.a
@@ -76,8 +80,10 @@ ELF_CMD = $(CC) $(CFLAGS) $(LDFLAGS) $(BUILD)/app.c $(BSP) $(TX_A)
 $(BUILD)/$(NAME).elf: $(BUILD)/app.c $(BSP) $(TX_A) $(BOARD_LD_SAT_THREADX) $(call c_unrecorded,$(BUILD)/$(NAME).elf) $$(call c_sign,$$@,$$(ELF_CMD))
 	$(call c_build,$(ELF_CMD))
 	$(SIZE) $@
+ifneq ($(BOARD),linux)
 	$(REPO)/scripts/check_app_reach.sh $@
 	$(REPO)/scripts/check_fence.sh $@ $(BOARD_SAT_CLOSED)
+endif
 -include $(BUILD)/$(NAME).elf.d
 
 $(BUILD)/$(NAME).bin: $(BUILD)/$(NAME).elf
