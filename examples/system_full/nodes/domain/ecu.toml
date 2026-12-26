@@ -208,8 +208,6 @@ ascii = "system_full"
 # VehSpeedFrame (0x120) carries where the comm thread encodes the frame, never inside PowertrainCtrl,
 # which keeps computing its own. In the extended session (the service's default), no 0x27 level; a
 # value outside compute.dbc's [0|250] is answered 0x31, so no override reads as implausible on zone_a.
-# (blobly_net's simulated domain, read from this file, does not serve these yet: it answers every
-# 0x2F with 0x11 — docs/diagnostics.md §5.)
 [[did]]
 id      = 0xF1A0
 signal  = "VehicleSpeed"

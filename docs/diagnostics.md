@@ -979,17 +979,10 @@ param_status = true                         # one byte per parameter: 0 default,
 - a routine run by an FB on a satellite core, a hand-written satellite or in a partition with
   several threads of FBs (REQ-PLACE-013); a routine record over 32 bytes; a start record over 19 bytes on a
   `[doip]` node (the push slot);
-- **routines in blobly_net's simulated ECUs**: its system-model reader (`blobly/sysview`) skips
-  `[[routine]]`, so a node it simulates from its ecu.toml answers every 0x31 with 0x11, with no
-  note at Start, where the board serves it. Its described-ecu-demo copy of zone_a and
-  `tests/diag_described.lua` (`31 01 FF 00` answered 0x11, "the answer the real zone_a gives") and
-  `sysview/ecudesc.v`'s "the format has no RoutineControl" describe zone_a as it was before its
-  routines; a blobly_net change listing routines and serving a simulated 0x31 makes them true again;
-- **input/output control in blobly_net's simulated ECUs**: its system-model reader skips a
-  `[[did]]`'s `control` too, so a node it simulates from its ecu.toml — domain's 0xF1A0 and 0xF1A2 —
-  answers every 0x2F with 0x11, with no note at Start, where the board serves it (its simulated
-  server serves 0x2F only for IO DIDs a blobly_net project declares, by its own rules rather than the
-  control's parameters, range and gate). A blobly_net change reading `control` makes it serve them.
+- a routine's application in blobly_net's simulated ECUs: a node it simulates from its ecu.toml serves
+  the declared routines (0x31) and controls (0x2F) by the rules above (MartenH/blobly_net#804), but
+  runs no FB, so a synchronous routine is done when its start is answered, with no 0x78, an
+  asynchronous one runs until it is stopped, and the records are zeros.
 
 ## 6. Guarantees and how they are proved
 
