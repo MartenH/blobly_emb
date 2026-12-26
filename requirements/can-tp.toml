@@ -16,9 +16,7 @@
 #     functional identifier of 0 cannot be configured (0 = none);
 #   * a fixed padding byte (0x00) on every frame sent; no configurable fill value;
 #   * no enforcement of the peer's STmin or block size on frames WE receive (ISO 15765-2 leaves
-#     that to the sender), and no N_Br / N_Cs performance targets;
-#   * no N_As timer for a single or first frame that never reaches the controller (N_Bs bounds a
-#     send from its first frame on).
+#     that to the sender), and no N_Br / N_Cs performance targets.
 #
 # Status: a requirement a passing test verifies is `agreed` (gated by `make trace-check`); one
 # that is known not to hold yet, or has no test, stays `draft`.
@@ -280,6 +278,15 @@ id = "REQ-CAN-TP-029"
 title = "Flow control that cannot be sent (N_Ar)"
 text = "When a flow control the transport owes (a clear-to-send, or an overflow) has not been handed to the CAN controller within N_Ar (1000 ms) of first becoming owed — a repeated first frame not restarting it — the transport shall abandon the reception it belongs to, owe no flow control for it, and count it with the receptions N_Cr abandons, so a transmit FIFO that never drains cannot hold the connection busy, its session timer held or its functional requests dropped. A DoIP gateway shall end a routed exchange whose answer's reception its transport abandoned."
 status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-DIAG-001"
+
+[[req]]
+id = "REQ-CAN-TP-030"
+title = "Message that cannot be sent (N_As)"
+text = "When a message's single or first frame has not been handed to the CAN controller within N_As (1000 ms) of the transport first finding it waiting, the transport shall abandon the message, count it with the transmissions it abandons, and be free for the next one, so a transmit FIFO that never drains cannot hold the connection busy or its node awake. An ECU reset or programming handoff that the abandoned answer announced shall not be performed, and a DoIP gateway shall end a routed exchange whose request its transport abandoned."
+status = "draft"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-DIAG-001"
