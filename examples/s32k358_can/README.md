@@ -125,7 +125,7 @@ flashes, then reads the running image over attach-only sessions (`jlink.sh mem`)
 | 10 | after `jlink.sh reset` the image restarted, the snapshot names a reset kind and the live DES/FES read 0 |
 
 Also: DHCSR (not halted, not locked up), ICSR (thread mode), VTOR (the image's table),
-HSE_CONFIG_GPR3 bit 5 (not in SBAF recovery) and MVFR0 (single precision). And FlexCAN0 as the
+HSE_CONFIG_GPR3 bit 5 (not in SBAF recovery), DCMRWP1 bits 22 and 23 (nor will resets end in it) and MVFR0 (single precision). And FlexCAN0 as the
 board and the driver left it, which needs no bus: `g_can_fault` 0, open classic, instance '3'
 refused, MUX_3 on AIPS_PLAT_CLK / 3, the pads and the TJA1043's STB_N and EN, MCR out of freeze and
 disable, CBT's 500 kbit/s, FDCTRL classic and the enhanced Rx FIFO on. And FlexCAN1 and FlexCAN2 in

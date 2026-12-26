@@ -400,7 +400,9 @@ crash = true
 identifier. On the domain the CM7 reports a crash
 of its CM4 too, as core 1.
 
-**An ECU that crashes at every start** restarts for ever, about as fast as it boots. The count in the
+**An ECU that crashes at every start** restarts for ever, about as fast as it boots (on the S32K358
+because the reset entry tells the chip's own start-up code not to stop at the ninth reset,
+[s32k358.md](s32k358.md#booting-the-ivt-and-sbaf-recovery)). The count in the
 record tells such a loop from one crash, and the first start that lives long enough reports it. When
 to stop trying (stay in the boot manager, or run without the application) is a policy for the
 watchdog, and not decided.
@@ -443,4 +445,6 @@ agreed and tested on the host (`ecu/ecu_test.v`, `ecu/handoff_test.v`). REQ-ECU-
 lifecycle across cores, are draft and stay draft until each step lands. Of them, 006, 007, 009-013,
 016, 017 and 022 are linked from the coordinator, link and generator tests (`@verifies`); the rest have
 no test yet ([traceability.md](traceability.md)). REQ-ECU-031..033 and REQ-DIAG-128 and 129 are the
-crash; they are tested on the host and on the simulated board.
+crash; they are tested on the host and on the simulated board. REQ-ECU-034 is about the resets a chip
+counts, which only the S32K358 does; its test reads that board's reset entry, and the chip's own part
+has not run.

@@ -365,7 +365,9 @@ static uint32_t clock_to_pll_240(void) {
  * destructive reset at the threshold FRET, and a write to FRET clears FREC (both measured,
  * docs/s32k358.md). FRET is written back as found. So resets escalate only when no boot between
  * them got this far, and g_boot_frec, read before this, is 1 after a counted reset and never more.
- * After a clock fault the count is left to run. */
+ * DRET, the destructive resets' threshold, is written back likewise: at the count it holds, the chip
+ * stays in reset until the next power-on ([RM] 33.7.8, NXP S32K3xx Reference Manual, Rev. 11).
+ * After a clock fault both counts are left to run. */
 void board_clock_init(void) {
 	boot_snapshot();
 	uint32_t pll_ours = clock_to_pll_240();
@@ -376,7 +378,10 @@ void board_clock_init(void) {
 		g_cpu_mhz = firc_mhz();
 	}
 	SCB_EnableICache();
-	if (g_clock_fault == 0u) IP_MC_RGM->FRET = IP_MC_RGM->FRET;
+	if (g_clock_fault == 0u) {
+		IP_MC_RGM->FRET = IP_MC_RGM->FRET;
+		IP_MC_RGM->DRET = IP_MC_RGM->DRET;
+	}
 }
 #endif /* !BOARD_SATELLITE */
 

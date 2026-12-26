@@ -47,7 +47,9 @@
 #   7. the image's own reset (diag_sys_reset, what a tester's 0x11 ends in) restarts the chip and
 #      both images return, RESETS times in a row: the boot snapshot names a software functional
 #      reset (MC_RGM FES SW_FUNC, DES 0), counted once (FREC 1 at boot), and the count is cleared
-#      again by the boot (FREC 0 live), so repeated resets do not escalate; CM7_0 has started CM7_2
+#      again by the boot (FREC 0 live), so repeated resets do not escalate; the chip's own start-up
+#      code, which stops at the ninth reset unless told not to, has been told (DCMRWP1 bits 22 and
+#      23, reset.S), so RESETS is nine or more unless you are in a hurry; CM7_0 has started CM7_2
 #      again, which ticks, has acknowledged the new boot's layout request, and no value was torn.
 #      Run through a GDB server, which sets the PC to diag_sys_reset and lets the core go (needs
 #      gdb-multiarch and JLinkGDBServerCLExe; without them the item is not run, and said so). Then
@@ -70,7 +72,7 @@
 # BLOB_S32K358_SERIAL, that J-Link not on USB, or the chip is not an S32K358). Needs scripts/
 # jlink.sh's tools (JLinkExe, flock, timeout, arm-none-eabi-readelf/nm), awk and make.
 #
-# Usage: BLOB_S32K358_SERIAL=<S/N> [LOOPBACK=1] [WINDOW_S=20] [RESETS=3] [V=<v>] ./bench_test.sh --flash
+# Usage: BLOB_S32K358_SERIAL=<S/N> [LOOPBACK=1] [WINDOW_S=20] [RESETS=9] [V=<v>] ./bench_test.sh --flash
 #   This overwrites what the board's code flash holds at 0x00400000 (docs/s32k358.md: restoring the
 #   factory image). With LOOPBACK=1 the image left on the board sends nothing to J15.
 #
@@ -89,7 +91,7 @@ MAN=gen/trace-manifest.csv
 XGEN=gen/xcore_gen.h
 LOOPBACK=${LOOPBACK:-0}
 WINDOW_S=${WINDOW_S:-20}
-RESETS=${RESETS:-3}
+RESETS=${RESETS:-9}
 
 [ "${1:-}" = "--flash" ] || { echo "SKIP: this test flashes the board — pass --flash"; exit 2; }
 SERIAL=${BLOB_S32K358_SERIAL:-}
@@ -97,7 +99,7 @@ SERIAL=${BLOB_S32K358_SERIAL:-}
 [[ $SERIAL =~ ^[0-9]+$ ]] || { echo "FAIL: BLOB_S32K358_SERIAL '$SERIAL' is not a J-Link S/N (decimal digits)"; exit 1; }
 [[ $LOOPBACK =~ ^[01]$ ]] || { echo "FAIL: LOOPBACK '$LOOPBACK' is not 0 or 1"; exit 1; }
 [[ $WINDOW_S =~ ^[1-9][0-9]{0,3}$ ]] || { echo "FAIL: WINDOW_S '$WINDOW_S' is not a whole number of seconds above 0"; exit 1; }
-[[ $RESETS =~ ^[0-9]$ ]] || { echo "FAIL: RESETS '$RESETS' is not 0..9"; exit 1; }
+[[ $RESETS =~ ^([0-9]|[1-9][0-9])$ ]] || { echo "FAIL: RESETS '$RESETS' is not 0..99"; exit 1; }
 for t in arm-none-eabi-nm awk make; do
   command -v "$t" >/dev/null 2>&1 || { echo "FAIL: $t not found — bench tooling missing (infrastructure)"; exit 1; }
 done
@@ -591,6 +593,11 @@ elif command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe 
     fi
   done
   RESET_BY=$OWN_RESET
+  # DCM_GPR DCMRWP1 ([HAL] S32K358_DCM_GPR.h:141, :105; docs/s32k358.md "Recovery mode")
+  RWP1=$(reg 0x402AC400) || infra "the SWD read of DCMRWP1 failed"
+  (((RWP1 & 0xC00000) == 0xC00000)) \
+    && ok "the chip's start-up code is told to start this image after any number of resets (DCMRWP1 $RWP1: bits 22 and 23; its counts: destructive $(((RWP1 >> 11) & 15)), recovery $(((RWP1 >> 16) & 31)))" \
+    || fail "DCMRWP1 $RWP1: bits 22 and 23 are not both set (reset.S sets them)"
   [ $good = $((RESETS + 1)) ] && ok "$good resets in a row, the last asked for by CM7_2's flag: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), both images running again and joined, each core judging the other's values again with none torn, LoadCmd restored from the journal each time"
 else
   note "gdb-multiarch or JLinkGDBServerCLExe not found: item 7 is not run (README.md says how by hand)"
