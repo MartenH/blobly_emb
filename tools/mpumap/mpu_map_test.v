@@ -1,35 +1,10 @@
-module main
+module mpumap
 
 import os
 
 // The memory map every image runs under (boards/<board>/mpu_map.h, docs/memory-protection.md "The
 // map"), read as the MPU reads it and held against the board's linker scripts: what they call flash
 // is executed and never written, what they call RAM is written and never executed.
-
-const repo = @VMODROOT
-
-struct Region {
-	base u64
-	size u64
-	rasr u32
-}
-
-struct Map {
-	regions []Region
-	fence   bool // what no region covers is closed, not left to the processor's default map
-}
-
-struct Rights {
-	read  bool
-	write bool
-	exec  bool
-}
-
-struct Case {
-	board string
-	defs  []string // what picks the core's part of the map
-	lds   []string
-}
 
 const cases = [
 	Case{'h723', [], ['bare.ld', 'threadx.ld']},
@@ -45,130 +20,6 @@ const cases = [
 	Case{'sim_m7', ['BOARD_BEHIND_BOOT'], ['threadx.ld']},
 	Case{'sim_m7', [], ['bare.ld']},
 ]
-
-// map_of: the board's table as its compiler sees it
-fn map_of(c Case, count int) Map {
-	dir := os.join_path(os.vtmp_dir(), 'mpumap_${os.getpid()}')
-	os.mkdir_all(dir) or { panic(err) }
-	defer {
-		os.rmdir_all(dir) or {}
-	}
-	src := os.join_path(dir, 'map.c')
-	exe := os.join_path(dir, 'map')
-	os.write_file(src, '#include <stdio.h>
-#include "mpu.h"
-#include "bootmap.h"
-#include "mpu_map.h"
-int main(void) {
-	for (unsigned i = 0; i < sizeof g_mpu_map / sizeof g_mpu_map[0]; i++)
-		printf("%u %u\\n", (unsigned)g_mpu_map[i].base, (unsigned)g_mpu_map[i].rasr);
-#ifdef MPU_FENCE
-	printf("fence\\n");
-#endif
-	return 0;
-}
-') or {
-		panic(err)
-	}
-	defs := c.defs.map('-D${it}').join(' ')
-	built := os.execute('cc -DMCU_MPU_REGIONS=${count} ${defs} -I${repo}/boards/common -I${repo}/boards/${c.board} ${src} -o ${exe}')
-	assert built.exit_code == 0, built.output
-	ran := os.execute(exe)
-	assert ran.exit_code == 0
-	lines := ran.output.trim_space().split_into_lines()
-	return Map{
-		regions: lines.filter(it != 'fence').map(region(it.all_before(' ').u64(), it.all_after(' ').u32()))
-		fence:   'fence' in lines
-	}
-}
-
-fn region(base u64, rasr u32) Region {
-	return Region{
-		base: base
-		size: u64(1) << (((rasr >> 1) & 31) + 1)
-		rasr: rasr
-	}
-}
-
-// rights: what the platform's code may do at an address: the last region that covers it decides. None where
-// that is the processor's default map
-fn rights(map_ Map, addr u64) ?Rights {
-	r := deciding(map_, addr) or { return if map_.fence { ?Rights(Rights{}) } else { none } }
-	ap := (r.rasr >> 24) & 7
-	return Rights{
-		read:  ap != 0
-		write: ap in [u32(1), 3]
-		exec:  ap != 0 && r.rasr & (1 << 28) == 0
-	}
-}
-
-// app_rights: what application code may do there, which has no privileges: where no region covers an
-// address, nothing
-fn app_rights(map_ Map, addr u64) Rights {
-	r := deciding(map_, addr) or { return Rights{} }
-	ap := (r.rasr >> 24) & 7
-	return Rights{
-		read:  ap in [u32(3), 6]
-		write: ap == 3
-		exec:  ap in [u32(3), 6] && r.rasr & (1 << 28) == 0
-	}
-}
-
-fn deciding(map_ Map, addr u64) ?Region {
-	mut got := ?Region(none)
-	for r in map_.regions {
-		// one of the region's eight parts, which it may leave out
-		if addr < r.base || addr >= r.base + r.size || (r.rasr >> (8 + (addr - r.base) / (r.size / 8))) & 1 == 1 {
-			continue
-		}
-		assert (r.rasr >> 24) & 7 in [u32(0), 1, 3, 5, 6], 'an access right the test does not know: ${r}'
-		got = r
-	}
-	return got
-}
-
-// memories: the linker script's MEMORY lines, name to (origin, length); a length of 0 where the script
-// computes it
-fn memories(ld string) map[string][]u64 {
-	src := os.read_file(ld) or { panic(err) }
-	mut out := map[string][]u64{}
-	for line in src.all_after('MEMORY').all_before('}').split_into_lines() {
-		if !line.contains('ORIGIN') {
-			continue
-		}
-		name := line.trim_space().all_before(' ')
-		origin := line.all_after('ORIGIN').all_after('=').all_before(',').all_after_last(':').trim_space()
-		length := if line.contains('LENGTH') {
-			line.all_after('LENGTH').all_after('=').trim_space().all_before(' ')
-		} else {
-			''
-		}
-		out[name] = [number(origin), number(length)]
-	}
-	return out
-}
-
-fn number(s string) u64 {
-	return if s.ends_with('K') { s.trim_right('K').u64() * 1024 } else { s.u64() }
-}
-
-// states: a board.mk variable's number
-fn states(board string, name string) int {
-	mk := os.read_file(os.join_path(repo, 'boards', board, 'board.mk')) or { panic(err) }
-	line := mk.split_into_lines().filter(it.all_before(':=').trim_space() == name)
-	assert line.len == 1, '${board}/board.mk states ${name} ${line.len} times'
-	return line[0].all_after(':=').trim_space().int()
-}
-
-// second_core: the image of a core that runs beside the main one, which keeps the journal, the flash and
-// the clocks
-fn second_core(c Case) bool {
-	return 'CORE_CM4' in c.defs || 'BOARD_SATELLITE' in c.defs
-}
-
-fn count_of(c Case) int {
-	return states(c.board, if 'CORE_CM4' in c.defs { 'MCU_MPU_REGIONS_SAT' } else { 'MCU_MPU_REGIONS' })
-}
 
 fn test_every_board_is_here() {
 	for b in os.ls(os.join_path(repo, 'boards')) or { panic(err) } {
@@ -266,8 +117,8 @@ fn test_address_0_is_closed_and_unlisted_flash_is_read_only() {
 		for addr in [u64(0), 4, 0xFFFC] {
 			assert rights(got, addr)? == Rights{}, '${c}: 0x${addr:x}'
 		}
-		// the chip's own constants, which a fenced core does not get either
-		assert rights(got, 0x1FF00000)? == Rights{!got.fence, false, false}, c.str()
+		// the chip's own constants: the S32K358's cores get the memory their images use and no other
+		assert rights(got, 0x1FF00000)? == Rights{c.board != 's32k358frdm' && !got.fence, false, false}, c.str()
 	}
 }
 
@@ -359,24 +210,50 @@ fn test_the_second_core_of_the_s32k358_reaches_its_own() {
 	}
 }
 
-// register_blocks: every block of registers of the S32K358, by name, as the register headers have them
-// (make deps-cmsis), but for those inside a core
-fn register_blocks() map[string]u64 {
-	dir := os.join_path(repo, 'third_party/hal_nxp/s32/drivers/s32k3/BaseNXP/header')
-	mut out := map[string]u64{}
-	for f in os.ls(dir) or { panic('${err}: make deps-cmsis fetches the register headers') } {
-		for line in os.read_lines(os.join_path(dir, f)) or { panic(err) } {
-			if !line.starts_with('#define IP_') || !line.all_before(' (').trim_space().ends_with('_BASE') {
-				continue
-			}
-			at := line.all_after('(').all_before('u)').u64()
-			if at < 0xE0000000 {
-				out[line.all_after('#define IP_').all_before('_BASE ')] = at
-			}
+// Its main core has no fence, since its images use most registers, and no memory open but its images' own and
+// what it reads of the other core's.
+fn test_the_main_core_of_the_s32k358_opens_the_memory_it_uses() {
+	open, read, code := Rights{true, true, false}, Rights{true, false, false}, Rights{true, false, true}
+	for c in cases.filter(it.board == 's32k358frdm' && !second_core(it)) {
+		got := map_of(c, count_of(c))
+		for addr, want in {
+			u64(0x003FFFFC): Rights{}
+			0x00400000:      code
+			0x0047FFFC:      code
+			0x00480000:      read // CM7_2's program
+			0x004FFFFC:      read
+			0x00500000:      Rights{}
+			0x0FFFFFFC:      Rights{}
+			0x10000000:      read // the data flash
+			0x1001FFFC:      read
+			0x10020000:      Rights{}
+			0x1B000000:      Rights{} // the flash that is programmed once
+			0x20000000:      open     // its fast RAM
+			0x2001FFFC:      open
+			0x20020000:      Rights{}
+			0x20400000:      open
+			0x20410000:      code // the block that runs from RAM
+			0x2043FFFC:      open
+			0x20440000:      read // CM7_2's RAM
+			0x2047FFFC:      read
+			0x20480000:      open // the shared memory, this core's half
+			0x20487FFC:      open
+			0x20488000:      read // and CM7_2's
+			0x2048FFFC:      read
+			0x20490000:      open
+			0x204BFF80:      open // CM7_2's crash record, which this core clears
+			0x204BFFFC:      open
+			0x204C0000:      Rights{}
+			0x3FFFFFFC:      Rights{}
+			0x60000000:      Rights{} // memory to the default map, so read ahead
+			0x68000000:      Rights{} // an external flash
+			0x9FFFFFFC:      Rights{}
+			0xDFFFFFFC:      Rights{}
+		} {
+			assert rights(got, addr)? == want, '${c}: 0x${addr:x}'
 		}
+		assert rights(got, 0x40000000) == none && rights(got, 0x5FFFFFFC) == none && rights(got, 0xE000ED94) == none
 	}
-	assert out.len > 100, '${dir}: ${out.len} blocks of registers'
-	return out
 }
 
 // @verifies REQ-MPU-020

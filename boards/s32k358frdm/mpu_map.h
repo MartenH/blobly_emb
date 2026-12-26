@@ -3,6 +3,9 @@
 #ifndef BLOBLY_S32K358FRDM_MPU_MAP_H
 #define BLOBLY_S32K358FRDM_MPU_MAP_H
 
+#include "s32k358frdm.h"
+#include "xcore.h"
+
 #ifdef BOARD_SATELLITE
 /* CM7_2, inside a fence: its own flash and RAM, the shared memory, and the registers its image uses. The
  * rest of the chip is CM7_0's, and what CM7_2 wants of it it asks for over the shared memory
@@ -10,8 +13,6 @@
  *
  * The clocks are read, not written: board_timebase_init() checks what CM7_0 set up, and the CAN driver
  * asks whether its controller is clocked. */
-#include "s32k358frdm.h"
-#include "xcore.h"
 #define MPU_FENCE
 /* FlexCAN0..2 (0x40304000, 0x40308000, 0x4030C000) are two eighths each of the 64 KB from 0x40300000. This
  * core gets those it drives (BOARD_SAT_CANS, s32k358frdm.h) */
@@ -31,7 +32,6 @@ static const struct mpu_region g_mpu_map[] = {
 	{0x40300000u, MPU_64KB | MPU_WITHOUT(CAN_CLOSED) | MPU_DATA | MPU_DEV}, /* its CAN controllers */
 #endif
 };
-_Static_assert(XCORE_HALF == 0x8000u && XCORE_SAT_BASE == XCORE_BASE + 0x8000u, "the shared memory is two halves of 32 KB");
 #else
 /* the linker scripts' block of code that runs from RAM (flash_c40.c, board.c), 256 bytes */
 extern char __ramfunc_start__[];
@@ -39,15 +39,24 @@ extern char __ramfunc_start__[];
 #define RAMFUNC_BASE ((uint32_t)__ramfunc_start__)
 #endif
 
+/* CM7_0. No memory is open here that the chip is to close to this core (xrdc_map.h): a Cortex-M7 reads ahead
+ * from memory its map opens, which the chip would take for an attempt. The registers, from 0x40000000 on,
+ * have no row, as on every board. */
 static const struct mpu_region g_mpu_map[] = {
-	/* what is not listed below: read only, the data flash too, whose journal is programmed through the
-	 * flash controller (flash_c40.c) */
-	{0x00000000u, MPU_512MB | MPU_CONST | MPU_WT},
-	{0x00000000u, MPU_64KB | MPU_CLOSED | MPU_WT},      /* address 0: a pointer never set (ITCM, unused) */
-	{0x00400000u, MPU_2MB | MPU_CODE | MPU_WT},         /* code-flash block 0, where every image lies */
-	{0x20000000u, MPU_512MB | MPU_DATA | MPU_WB},       /* every RAM: never executed */
+	/* what is not listed below: closed, address 0 too, where a pointer never set leads */
+	{0x00000000u, MPU_4GB | MPU_WITHOUT(0x84) | MPU_CLOSED | MPU_WT},
+	{BOOT_BASE, MPU_512KB | MPU_CODE | MPU_WT},       /* the code flash, where this core's images lie */
+	{BOARD_SAT_VTOR, MPU_512KB | MPU_CONST | MPU_WT}, /* and CM7_2's, looked into before it is started */
+	/* the data flash, whose journal is programmed through the flash controller (flash_c40.c) */
+	{0x10000000u, MPU_128KB | MPU_CONST | MPU_WT},
+	{0x20000000u, MPU_128KB | MPU_DATA | MPU_WB},     /* this core's own fast RAM, DTCM */
+	/* SRAM_0..2, 768 KB, never executed; what CM7_2 writes, its RAM and its half of the shared memory, is read */
+	{0x20400000u, MPU_1MB | MPU_WITHOUT(0xC0) | MPU_DATA | MPU_WB},
+	{0x20440000u, MPU_256KB | MPU_CONST | MPU_WB},
+	{XCORE_SAT_BASE, MPU_32KB | MPU_CONST | MPU_WB},
 	{RAMFUNC_BASE, MPU_256B | MPU_CODE | MPU_WB},
 };
 #endif
+_Static_assert(XCORE_HALF == 0x8000u && XCORE_SAT_BASE == XCORE_BASE + 0x8000u, "the shared memory is two halves of 32 KB");
 
 #endif

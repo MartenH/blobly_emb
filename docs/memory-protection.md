@@ -73,7 +73,7 @@ a second core: the H755's Cortex-M4 ([the helper core](#the-helper-core)) and th
 | the first 64 KB, where a pointer never set leads | no | no | no |
 | every RAM | yes | yes | no |
 | the NvM journal's two flash sectors (STM32H7) | yes | yes | no |
-| anything else below 0x20000000: the other flash, the chip's own constants | yes | no | no |
+| anything else below 0x20000000: the other flash, the chip's own constants (STM32H7) | yes | no | no |
 | peripherals | yes | yes | no |
 | the lowest 128 bytes of the running thread's stack, and of the main stack | yes | no | no |
 
@@ -87,6 +87,9 @@ An access the map does not allow is a processor fault: it is recorded and the EC
   S32K358 goes through its flash controller, so its data flash is not. Its 256 bytes of code that run
   from RAM while the flash is busy (`.ramfunc`) are the one piece of RAM that is executed and not
   written.
+- **The S32K358's CM7_0 has no memory open that no image of it uses**, and reads what CM7_2 writes: its flash,
+  its RAM and its half of the shared memory. The chip is to close the rest to it
+  ([outside the cores](#outside-the-cores)), and a Cortex-M7 reads ahead from memory its map opens.
 - **The guard under a stack** moves with every thread switch (`boards/common/tx_switch.c`, called by
   the kernel). It lies inside the stack's own memory, so each thread's stack is 256 bytes larger than
   what the thread needs: 128 for the guard and up to 128 to align it. A single function whose frame is
@@ -282,13 +285,45 @@ restart it also start and stop cores. CM7_2 writes its crash record, asks, and w
 What is closed is refused at the link where C names it, as on the helper core: `scripts/check_fence.sh` reads the
 fence out of the image and names what lies there from `boards/s32k358frdm/closed.txt`.
 
-**This is CM7_2's own MPU**, which CM7_2's code could switch off, and no MPU stops a DMA controller. The chip's
-domain controller (XRDC) stands outside the cores and holds each of them, and DMA, to a list. No image
-programs it yet; the fence comes first because a Cortex-M7 reads ahead from memory its map
-allows, which XRDC would report as an attempt.
+**This is CM7_2's own MPU**, which CM7_2's code could switch off, and no MPU stops a DMA controller. A
+controller [outside the cores](#outside-the-cores) (XRDC) is to hold each of them, and DMA, to a table. The
+fence comes first because a Cortex-M7 reads ahead from memory its map allows, which XRDC would report as an
+attempt.
 
 Run on the PC by the map's tests only (`tools/mpumap`) and by the links; nothing emulates this chip. What
 the bench has to show is in [s32k358.md](s32k358.md#cm7_2-inside-its-fence).
+
+## Outside the cores
+
+The S32K358 has a controller, XRDC, between every bus master and what it reaches: with it on, what a core may do
+no longer rests on that core's own MPU, and DMA is held too. **Its table is written and tested; no image programs
+it yet** (`boards/s32k358frdm/xrdc_map.h`).
+
+A master belongs to a domain: CM7_0, with the core that checks it in lockstep; CM7_2; the security core, which the
+chip itself puts in a domain of its own; and everything else, DMA first, in the fourth.
+
+| | CM7_0 | CM7_2 | DMA and the rest | security core |
+|---|---|---|---|---|
+| CM7_0's program and RAM, the journal, the boot cells | all | no | no | all |
+| CM7_2's program and RAM | read | all | no | all |
+| the shared memory, CM7_0's half | all | read | no | all |
+| the shared memory, CM7_2's half | read | all | no | all |
+| CM7_2's crash record | all | all | no | all |
+| CM7_2's CAN controllers (`[bus.canN] core = 1`), its side of message unit 2 | no | all | no | all |
+| the time base, which clocks run | all | read | no | all |
+| every other register | all | no | no | all |
+| the way into a core's fast RAM from outside, an external flash | no | no | no | all |
+
+- **No core's MPU opens what the chip closes**, and a test holds the maps together: such a stretch would fault an
+  image that did nothing wrong, or be logged when the core reads ahead by itself. CM7_2 has the same in both, but
+  for two things the chip leaves it: its own program for writing, because the chip has no right that is "read, for
+  everybody", which the handlers without privileges need; and its crash record, which it writes with its MPU off.
+- **DMA reaches nothing** until a driver needs it. A DMA controller is one master in one domain, whichever core set
+  the channel up, so a channel cannot have its core's rights. A driver that comes to use DMA opens the buffers it
+  names, for that domain, and only CM7_0 sets a channel up.
+- **Nothing is left out unseen**: `tools/mpumap` holds the table against the linker scripts and against every block
+  of registers in the NXP headers. What those headers do not name, the security core's own registers
+  if it has any there, would be closed to it as well: the bench has to show that its firmware runs with the table on.
 
 ## Roadmap to enforcement
 
@@ -316,4 +351,6 @@ One step, one pull request, in this order:
    has 16: one fixed fence around the whole core, and a build that refuses it a bus of its own, DMA, flash and
    clocks. FBs on it are not separated from each other ([the helper core](#the-helper-core)).
 8. **The S32K358's CM7_2** (built, not yet run on a board): a fence around its whole image, inside which its
-   handlers are separated as on any core ([its section](#the-second-core-of-the-s32k358)). The chip's own domain controller (XRDC) is next.
+   handlers are separated as on any core ([its section](#the-second-core-of-the-s32k358)).
+9. **The S32K358's XRDC** (the table built and tested, programmed by no image): what each core and
+   DMA may reach, held by the chip ([outside the cores](#outside-the-cores)). Turning it on is next.
