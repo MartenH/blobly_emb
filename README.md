@@ -291,6 +291,8 @@ integration tests run.
 
 ## How it's tested
 
+What is tested where, and why: [docs/testing.md](docs/testing.md).
+
 **In CI, on every pull request and push to `main`:**
 
 | what | how much |
@@ -386,6 +388,7 @@ trace; build and flash; compose a system.
 - [porting.md](docs/porting.md): a new board, RTOS or CAN backend
 - [autosar-comparison.md](docs/autosar-comparison.md): what is kept from AUTOSAR, planned and skipped
 - [ways-of-working.md](docs/ways-of-working.md): DBC drops, integrators and FB teams in parallel
+- [testing.md](docs/testing.md): what is tested on the PC, in QEMU and on a board, and why
 - [traceability.md](docs/traceability.md): the generated requirement report
 
 **Project**
