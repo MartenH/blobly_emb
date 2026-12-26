@@ -73,7 +73,7 @@ a second core: the H755's Cortex-M4 ([the helper core](#the-helper-core)) and th
 | the first 64 KB, where a pointer never set leads | no | no | no |
 | every RAM | yes | yes | no |
 | the NvM journal's two flash sectors (STM32H7) | yes | yes | no |
-| anything else below 0x20000000: the other flash, the chip's own constants | yes | no | no |
+| anything else below 0x20000000: the other flash, the chip's own constants (STM32H7) | yes | no | no |
 | peripherals | yes | yes | no |
 | the lowest 128 bytes of the running thread's stack, and of the main stack | yes | no | no |
 
@@ -87,6 +87,9 @@ An access the map does not allow is a processor fault: it is recorded and the EC
   S32K358 goes through its flash controller, so its data flash is not. Its 256 bytes of code that run
   from RAM while the flash is busy (`.ramfunc`) are the one piece of RAM that is executed and not
   written.
+- **The S32K358's CM7_0 has no memory open that no image of it uses**, and reads what CM7_2 writes: its flash,
+  its RAM and its half of the shared memory. The chip is to close the rest to it
+  ([outside the cores](#outside-the-cores)), and a Cortex-M7 reads ahead from memory its map opens.
 - **The guard under a stack** moves with every thread switch (`boards/common/tx_switch.c`, called by
   the kernel). It lies inside the stack's own memory, so each thread's stack is 256 bytes larger than
   what the thread needs: 128 for the guard and up to 128 to align it. A single function whose frame is
@@ -311,15 +314,16 @@ chip itself puts in a domain of its own; and everything else, DMA first, in the 
 | every other register | all | no | no | all |
 | the way into a core's fast RAM from outside, an external flash | no | no | no | all |
 
-- **CM7_2 has the same in both maps**, and a test holds them together: a stretch its MPU opens and the chip closes
-  would fault an image that did nothing wrong. The chip leaves it two things more: its own program for writing,
-  because the chip has no right that is "read, for everybody", which the handlers without privileges need; and its
-  crash record, which it writes with its MPU off.
+- **No core's MPU opens what the chip closes**, and a test holds the maps together: such a stretch would fault an
+  image that did nothing wrong, or be logged when the core reads ahead by itself. CM7_2 has the same in both, but
+  for two things the chip leaves it: its own program for writing, because the chip has no right that is "read, for
+  everybody", which the handlers without privileges need; and its crash record, which it writes with its MPU off.
 - **DMA reaches nothing** until a driver needs it. A DMA controller is one master in one domain, whichever core set
   the channel up, so a channel cannot have its core's rights. A driver that comes to use DMA opens the buffers it
   names, for that domain, and only CM7_0 sets a channel up.
 - **Nothing is left out unseen**: `tools/mpumap` holds the table against the linker scripts and against every block
-  of registers in the NXP headers.
+  of registers in the NXP headers. What those headers do not name, the security core's own registers
+  if it has any there, would be closed to it as well: the bench has to show that its firmware runs with the table on.
 
 ## Roadmap to enforcement
 

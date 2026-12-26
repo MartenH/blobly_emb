@@ -186,7 +186,7 @@ derives = "SYS-REQ-SAFE-004"
 [[req]]
 id = "REQ-MPU-021"
 title = "The S32K358's domain table gives each core its own"
-text = "The table that the platform holds for the S32K358's domain controller shall give each of its two cores its own program, its own RAM, its half of the shared memory and its CAN controllers, of which the other core shall be able to read the memories at most and write nothing; it shall leave the second core of the other registers what its memory map opens, and give the security core everything and every other bus master, DMA included, nothing."
+text = "The table that the platform holds for the S32K358's domain controller shall give each of its two cores its own program, its own RAM, its half of the shared memory and its CAN controllers, of which the other core shall be able to read the memories at most and write nothing; it shall leave the second core of the other registers what its memory map opens, and give the security core every memory and every register that it lists, and every other bus master, DMA included, nothing. No core's memory map shall open what the table closes to that core."
 status = "draft"
 method = "test"
 asil = "B"

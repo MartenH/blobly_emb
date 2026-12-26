@@ -82,8 +82,9 @@ static const struct xrdc_memory g_xrdc_memories[] = {
 	{3, 0u, 0xFFFFFFFFu, XRDC_RIGHTS(XRDC_NONE, XRDC_NONE)},
 };
 
-/* The registers: a slot is 16 KB from 0x40000000 on. The slots that hold any, first and last: each gets a
- * word, CM7_0's alone unless g_xrdc_shared says otherwise. */
+/* The registers: a slot is 16 KB from 0x40000000 on. The slots that hold any ([HAL], every block's address),
+ * first and last: each gets a word, CM7_0's alone unless g_xrdc_shared says otherwise. A slot with no word is
+ * closed, to the security core too. */
 #define XRDC_SLOT(address) (((address) - 0x40000000u) >> 14)
 static const uint16_t g_xrdc_slots[][2] = {
 	{3, 3},     {32, 36},   {38, 42},   {44, 47},   {128, 143}, {148, 149}, {151, 164}, {170, 171},

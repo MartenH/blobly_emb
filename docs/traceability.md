@@ -293,7 +293,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-018 | B | test | covered | helper-core-sim (pending), mpu_map_test.v (pass) |
 | REQ-MPU-019 | B | test | verified | fence-reach (pass), helper_core_test.v (pass), mpu_map_test.v (pass) |
 | REQ-MPU-020 | B | test | verified | fence-reach (pass), mpu_map_test.v (pass), mpu_map_test.v (pass) |
-| REQ-MPU-021 | B | test | verified | xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass) |
+| REQ-MPU-021 | B | test | verified | xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass) |
 | REQ-NET-001 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-002 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-003 | QM | test | verified | h735-eth-hardware (approved) |

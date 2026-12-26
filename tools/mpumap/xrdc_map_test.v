@@ -209,28 +209,57 @@ fn test_a_core_writes_its_own_memory_and_the_other_reads_at_most() {
 	}
 }
 
-// Both of CM7_2's maps say the same: what its MPU opens the chip opens too, or its image would fault on
-// what it is to do; and what the chip opens beyond the MPU is named here.
+// edges: the first and the last address of every stretch either of a core's maps tells apart
+fn (t Table) edges(mpu Map) []u64 {
+	mut out := t.slots.keys().map(0x40000000 + u64(it) * 0x4000)
+	for m in t.memories.filter(it.first != 0) {
+		out << [m.first, m.last]
+	}
+	for r in mpu.regions.filter(it.size < 1 << 30) {
+		for part in 0 .. 8 {
+			out << [r.base + u64(part) * (r.size / 8), r.base + u64(part + 1) * (r.size / 8) - 1]
+		}
+	}
+	return out
+}
+
+// What a core's MPU opens the chip opens too, or its image would fault on what it is to do, or on what the
+// core read ahead by itself.
 // @verifies REQ-MPU-021
-fn test_the_chip_and_the_mpu_agree_about_cm7_2() {
+fn test_the_chip_opens_what_a_cores_mpu_does() {
+	for cans in splits {
+		t := table(cans)
+		for domain, defs in {
+			cm7_0: 'RAMFUNC_BASE=0x20410000u'
+			cm7_2: 'BOARD_SATELLITE'
+		} {
+			c := Case{'s32k358frdm', [defs, 'BOARD_SAT_CANS=${cans}'], []}
+			mpu := map_of(c, count_of(c))
+			mut opened := 0
+			for addr in t.edges(mpu) {
+				own := rights(mpu, addr) or { continue } // a register, of which CM7_0's map says nothing
+				if own == Rights{} || (addr >= 0x20000000 && addr < 0x20020000) {
+					continue // closed, or the core's fast RAM, which the core reaches with nothing in between
+				}
+				chip := allowed(t.at(addr), domain, true)
+				assert (chip.read || !own.read) && (chip.write || !own.write) && (chip.exec || !own.exec), '${defs}: 0x${addr:x}: the MPU opens what the chip closes'
+				assert !app_rights(mpu, addr).read || allowed(t.at(addr), domain, false).read, '${defs}: 0x${addr:x}: closed to a handler'
+				opened++
+			}
+			assert opened > 20, defs
+		}
+	}
+}
+
+// What the chip opens to CM7_2 beyond its MPU is named here.
+// @verifies REQ-MPU-021
+fn test_the_chip_opens_little_more_to_cm7_2() {
 	for cans in splits {
 		t := table(cans)
 		c := Case{'s32k358frdm', ['BOARD_SATELLITE', 'BOARD_SAT_CANS=${cans}'], []}
 		mpu := map_of(c, count_of(c))
-		mut edges := t.slots.keys().map(0x40000000 + u64(it) * 0x4000)
-		for m in t.memories.filter(it.first != 0) {
-			edges << [m.first, m.last]
-		}
-		for r in mpu.regions {
-			for part in 0 .. 8 {
-				edges << [r.base + u64(part) * (r.size / 8), r.base + u64(part + 1) * (r.size / 8) - 1]
-			}
-		}
-		for addr in edges {
+		for addr in t.edges(mpu) {
 			own, chip := rights(mpu, addr)?, allowed(t.at(addr), cm7_2, true)
-			assert (chip.read || !own.read) && (chip.write || !own.write) && (chip.exec || !own.exec), '0x${addr:x}: the MPU opens what the chip closes'
-			app := app_rights(mpu, addr)
-			assert !app.read || allowed(t.at(addr), cm7_2, false).read, '0x${addr:x}: closed to a handler'
 			program := addr >= 0x00480000 && addr <= 0x004FFFFF // read-only by the MPU alone
 			record := addr >= 0x204BFF80 && addr <= 0x204BFFBF  // written with the MPU off (crash.c)
 			assert record || chip.read == own.read, '0x${addr:x}'

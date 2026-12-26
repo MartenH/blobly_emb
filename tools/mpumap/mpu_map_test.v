@@ -117,8 +117,8 @@ fn test_address_0_is_closed_and_unlisted_flash_is_read_only() {
 		for addr in [u64(0), 4, 0xFFFC] {
 			assert rights(got, addr)? == Rights{}, '${c}: 0x${addr:x}'
 		}
-		// the chip's own constants, which a fenced core does not get either
-		assert rights(got, 0x1FF00000)? == Rights{!got.fence, false, false}, c.str()
+		// the chip's own constants: the S32K358's cores get the memory their images use and no other
+		assert rights(got, 0x1FF00000)? == Rights{c.board != 's32k358frdm' && !got.fence, false, false}, c.str()
 	}
 }
 
@@ -207,6 +207,52 @@ fn test_the_second_core_of_the_s32k358_reaches_its_own() {
 		} {
 			assert rights(got, addr)? == want, '${c}: 0x${addr:x}'
 		}
+	}
+}
+
+// Its main core has no fence, since its images use most registers, and no memory open but its images' own and
+// what it reads of the other core's.
+fn test_the_main_core_of_the_s32k358_opens_the_memory_it_uses() {
+	open, read, code := Rights{true, true, false}, Rights{true, false, false}, Rights{true, false, true}
+	for c in cases.filter(it.board == 's32k358frdm' && !second_core(it)) {
+		got := map_of(c, count_of(c))
+		for addr, want in {
+			u64(0x003FFFFC): Rights{}
+			0x00400000:      code
+			0x0047FFFC:      code
+			0x00480000:      read // CM7_2's program
+			0x004FFFFC:      read
+			0x00500000:      Rights{}
+			0x0FFFFFFC:      Rights{}
+			0x10000000:      read // the data flash
+			0x1001FFFC:      read
+			0x10020000:      Rights{}
+			0x1B000000:      Rights{} // the flash that is programmed once
+			0x20000000:      open     // its fast RAM
+			0x2001FFFC:      open
+			0x20020000:      Rights{}
+			0x20400000:      open
+			0x20410000:      code // the block that runs from RAM
+			0x2043FFFC:      open
+			0x20440000:      read // CM7_2's RAM
+			0x2047FFFC:      read
+			0x20480000:      open // the shared memory, this core's half
+			0x20487FFC:      open
+			0x20488000:      read // and CM7_2's
+			0x2048FFFC:      read
+			0x20490000:      open
+			0x204BFF80:      open // CM7_2's crash record, which this core clears
+			0x204BFFFC:      open
+			0x204C0000:      Rights{}
+			0x3FFFFFFC:      Rights{}
+			0x60000000:      Rights{} // memory to the default map, so read ahead
+			0x68000000:      Rights{} // an external flash
+			0x9FFFFFFC:      Rights{}
+			0xDFFFFFFC:      Rights{}
+		} {
+			assert rights(got, addr)? == want, '${c}: 0x${addr:x}'
+		}
+		assert rights(got, 0x40000000) == none && rights(got, 0x5FFFFFFC) == none && rights(got, 0xE000ED94) == none
 	}
 }
 
