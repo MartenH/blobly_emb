@@ -114,7 +114,7 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         (32-bit: needs gcc-multilib; docs/threadx-linux-port.md). `make linux` in system_full's domain builds both of that H755
         node's images for it from the board's own generated C and runs domain's bench Lua suites on them, unchanged,
         with blobly_net (bench.py: on a CAN interface, or bridged to blobly_net's UDP software bus where the kernel
-        has no CAN); in telem it does the same on Ethernet, in a network namespace: the bench's Lua suite and pytest
+        has no CAN), then pytest ones that look into both cores' memory (nodes/domain/test, needs gdb); in telem it does the same on Ethernet, in a network namespace: the bench's Lua suite and pytest
         ones, nodes/telem/test). A board with no boot manager says `BOARD_BOOT := none`, one with its own way into application
         code `BOARD_APP_CALL` (docs/porting.md). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
         S32K358: ThreadX on both cores; CM7_0 starts CM7_2, whose images link the same board.c with
@@ -191,7 +191,7 @@ make demo                                  # backend harness on POSIX (or demo-t
 make threadx-cores                         # two cores, several ThreadX threads each (threadx-bench measures)
 make -C examples/linux_two_core test       # a two-core node on the PC, a process per core
 make -C examples/linux_eth test            # a node with CAN and Ethernet (NetX, SOME/IP, DoIP) on the PC; needs `make deps-blobly-py`
-make -C examples/system_full/nodes/domain linux [CAN=vcan0]   # the H755's domain there, run by its bench suites
+make -C examples/system_full/nodes/domain linux [CAN=vcan0]   # the H755's domain there, by its bench suites, then nodes/domain/test: the blocks between its cores
 make -C examples/system_full/nodes/telem linux   # and the H723's telem, on Ethernet, by its Lua suite and nodes/telem/test
 make bench                                  # IOC transport + Loom dispatch benchmarks
 make deps-blobly-net                        # blobly_net at the pinned commit: the bus tests' tester

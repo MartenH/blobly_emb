@@ -112,12 +112,14 @@ flash: $(BUILD)/$(NAME).bin
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
 endif
 
-# this node on the PC, both cores, and the bench's own tests run against it by blobly_net
-# (docs/threadx-linux-port.md "A board's node, and its bench tests"). The generated threads must be the board's
-# own, so their C is compared first.
+# this node on the PC, both cores: the bench's own tests run against it by blobly_net, then those in test/, which look into
+# its memory (docs/threadx-linux-port.md "A board's node, and its bench tests"). The generated threads must be the
+# board's own, so their C is compared first.
 #   make linux              needs no CAN: blobly_net's software bus
 #   make linux CAN=vcan0    on a CAN interface (make vcan)
-# blobly_net is the pinned one (make deps-blobly-net in the root), or BLOBLY_NET=<checkout>.
+# The testers are blobly_net's runner and its Python package: make deps-blobly-net deps-blobly-py in the root, or
+# BLOBLY_NET=<checkout> and PYTHON=<python>. The tests in test/ need gdb, to find a variable in an image.
+PYTHON ?= $(REPO)/third_party/blobly-py/bin/python
 LINUX = build/linux
 SAT   = ../domain_m4
 TESTS = $(addprefix $(SYSDIR)/test/,load_fbs.lua xcore_domain.lua ioctl_domain.lua diag_domain.lua)
@@ -132,6 +134,8 @@ linux:
 	$(REPO)/boards/linux/bench.py --bus compute --attach edge=inproc:edge \
 	  $(if $(CAN),--can $(CAN)) $(if $(BLOBLY_NET),--blobly-net $(BLOBLY_NET)) \
 	  --image $(LINUX)/$(NAME).elf --image $(SAT)/$(LINUX)/domain_m4.elf $(TESTS)
+	$(PYTHON) -B -m pytest test --chip=$(REPO)/boards/linux/build/chip $(if $(CAN),--can=$(CAN)) \
+	  --image=$(LINUX)/$(NAME).elf --image=$(SAT)/$(LINUX)/domain_m4.elf
 
 clean:
 	rm -rf $(BUILD) gen ports sig bin

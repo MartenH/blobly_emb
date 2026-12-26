@@ -123,6 +123,12 @@ class Node:
             if " crashed: " in line:  # crash_signal.c
                 self.crashed.append(line.strip())
 
+    def cores(self):
+        """The cores' processes, core 0's first: chip starts them in that order, and the kernel lists them in it.
+        A reset makes new ones."""
+        with open(f"/proc/{self._chip.pid}/task/{self._chip.pid}/children") as f:
+            return [int(pid) for pid in f.read().split()]
+
     def trouble(self):
         """What went wrong with the node, whatever the tests found."""
         if self._chip.poll() is not None:

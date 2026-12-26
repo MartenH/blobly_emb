@@ -4,7 +4,7 @@
 > [`examples/service`](../examples/service/) runs a service on a queue, and passes blocks from one
 > service to another through a pool. In the reference system,
 > [`domain`](../examples/system_full/nodes/domain/)'s ModelDetail checks the blocks its other core
-> fills. The ThreadX images link and allocate nothing, but none has run on a board yet.
+> fills, on the PC in CI too ([threadx-linux-port.md](threadx-linux-port.md)). No service has run on a board yet.
 
 ## What it is for
 
