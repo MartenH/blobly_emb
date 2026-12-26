@@ -317,7 +317,9 @@ image is its own PR.
 It runs more than the four you would run by hand: host unit tests (the image code's through
 `make coverage-check`, then `v -cc cc -nocache -enable-globals test tools`), `make lint`,
 `make check`, `make trace-check` (not `make trace`; it also holds `requirements/gaps.toml` — the
-uncovered and above-QM-unverified requirements — to exactly what it computes), `syscheck`, `v -cc cc -nocache -enable-globals test
+uncovered and above-QM-unverified requirements — to exactly what it computes; it runs after the
+steps that run tagged tests and reads their results from the output they keep in `$TEST_LOG`,
+running only a file that did not pass there, #409), `syscheck`, `v -cc cc -nocache -enable-globals test
 examples`, per-example host builds with generation, and a repo-wide **"Generated outputs are
 fresh"** gate. The last one is the usual surprise: a stale committed `gen/` output passes every
 local command and fails CI. Re-run generation before opening the PR.
