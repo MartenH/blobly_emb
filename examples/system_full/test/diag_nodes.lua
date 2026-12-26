@@ -16,8 +16,8 @@
 --     -c "init; reset halt; mww 0xE000EDFC 0x01000000; resume; shutdown"
 
 local nodes = {
-  { name = "sysnode", bus = "compute", req = 0x7A0, rsp = 0x7A8, ident = "BLOBLYSYSNODEH735" },
-  { name = "zone_a", bus = "edge", req = 0x7C0, rsp = 0x7C8, ident = "BLOBLY-ZONE_A-H723" },
+  { name = "sysnode", bus = "compute", req = 0x7A0, rsp = 0x7A8, ident = "BLOBLYSYSNODEH735", can = { "compute", "edge" } },
+  { name = "zone_a", bus = "edge", req = 0x7C0, rsp = 0x7C8, ident = "BLOBLY-ZONE_A-H723", can = { "edge" } },
 }
 
 local function diag(n) return uds.open(n.bus, { tx = n.req, rx = n.rsp }) end
@@ -35,6 +35,18 @@ for _, n in ipairs(nodes) do
     d:session(0x01)
     check.equal(d:read_did(0xF190), n.ident)
     check.equal(d:read_did(0xF189), "system_full")
+  end)
+
+  -- what the CAN driver counted on each bus since start: the receive overruns and the recoveries from
+  -- bus-off, u32 big-endian. A bench whose bus was disturbed since then has some, so they are shown,
+  -- and only their shape is checked
+  test(n.name .. ": the CAN driver's counts are read", function()
+    for i, name in ipairs(n.can) do
+      local rec = diag(n):read_did(0x0121 + i)
+      check.equal(#rec, 8)
+      log(string.format("%s %s: %d receive overruns, %d recoveries from bus-off", n.name, name,
+        string.unpack(">I4I4", rec)))
+    end
   end)
 
   -- a functional request (0x7DF, the compute nodes' and zone_a's) is answered on the physical id

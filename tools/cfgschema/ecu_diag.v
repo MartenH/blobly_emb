@@ -52,7 +52,7 @@ fn ecu_diag_tables() []Table {
 			k('max_message', .int).d('${isotp.default_message}').range(isotp.min_message, isotp.message_limit).doc('its [isotp] max_message: the gateway refuses a longer routed request at once (diagnostic NACK 0x04) rather than forward one the node would refuse on its bus (REQ-CAN-TP-023); sysgen writes it when the node\'s is not the default'),
 			k('tx_dl', .int).d('8').one_of_ints(tx_dls()).doc('its [isotp] tx_dl: the frame length the gateway sends to it with (${tx_dl_list()}; above 8 only on a CAN-FD bus); sysgen writes it when the node\'s is not 8, and syscheck refuses an authored route whose tx_dl is not its node\'s (REQ-CAN-TP-026)'),
 		]),
-		tbl('did', '[[did]]', 'A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE of: `ascii` / `bytes` (a constant), `signal` (live), `param` (a coded [[param]]), `param_status`, `tx_saturations`, `crash`. A live signal\'s DID may also carry a `control` (0x2F).', [
+		tbl('did', '[[did]]', 'A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE of: `ascii` / `bytes` (a constant), `signal` (live), `param` (a coded [[param]]), `param_status`, `tx_saturations`, `can_errors`, `crash`. A live signal\'s DID may also carry a `control` (0x2F).', [
 			req('id', .int).range(0, 0xFFFF).hex().doc('the 16-bit data identifier (0 is skipped)'),
 			k('ascii', .str).doc('a constant value as an ASCII string (at most ${uds.max_did_data} bytes)'),
 			k('bytes', .str).doc('a constant value as space-separated hex bytes (at most ${uds.max_did_data})'),
@@ -61,6 +61,7 @@ fn ecu_diag_tables() []Table {
 			k('param', .str).doc('the [[param]] this DID codes (0x2E, a record of exactly its width) and reads back (0x22)'),
 			k('param_status', .boolean).d('false').doc('one byte per [[param]]: 0 default / 1 coded / 2 reverted'),
 			k('tx_saturations', .boolean).d('false').doc('the count of sent values saturated to their DBC range since start (u32 BE)'),
+			k('can_errors', .str).doc('a CAN bus ([bus.*] name): what its driver counted since start, ${uds.can_errors_len} bytes — the receive overruns, each one lost frame or more, then the recoveries from bus-off (two u32 BE); read-only, one row a bus. Not the controller\'s own TEC and REC'),
 			k('crash', .boolean).d('false').doc('where the run before crashed, ${ecurt.crash_did_len} bytes, zero when it did not (docs/lifecycle.md "A crash"; ThreadX target); read-only'),
 			sub('read', .tbl, 'did_access').doc('the 0x22 gate; absent = every session, no security'),
 			sub('write', .tbl, 'did_access').doc('the 0x2E gate (makes the DID writable; a record of exactly its size); absent = every session, no security'),

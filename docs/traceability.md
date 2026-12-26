@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 449 | 313 | 51 | 85 | 0 |
+| 450 | 314 | 51 | 85 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -190,6 +190,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-DIAG-127 | QM | test | verified | auth_test.v (pass), auth_test.v (pass), auth_test.v (pass), ed25519_test.v (pass), ed25519_test.v (pass), udsauth_test.v (pass) |
 | REQ-DIAG-128 | QM | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass) |
 | REQ-DIAG-129 | QM | test | verified | crash_test.v (pass), persist_test.v (pass), persist_test.v (pass), start_test.v (pass), start_test.v (pass), start_test.v (pass), start_test.v (pass), start_test.v (pass) |
+| REQ-DIAG-130 | QM | test | verified | can_errors_test.v (pass), can_errors_test.v (pass) |
 | REQ-E2E-001 | B | test | verified | e2e_test.v (pass), p05_test.v (pass) |
 | REQ-E2E-002 | B | test | verified | e2e_dbc_test.v (pass), e2e_test.v (pass), eth_e2e_test.v (pass), rx_target_test.v (pass), rxmon_test.v (pass) |
 | REQ-E2E-003 | B | test | verified | e2e_test.v (pass), p05_test.v (pass) |
@@ -644,6 +645,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-DIAG-127 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-DIAG-128 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-DIAG-129 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-130 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-E2E-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-E2E-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-E2E-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |

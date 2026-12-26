@@ -229,6 +229,12 @@ signal = "PotLevel"
 id    = 0x0121
 crash = true
 
+# what the CAN driver counted on this bus since start (docs/diagnostics.md, "DIDs"): the receive
+# overruns and the recoveries from bus-off, 4 bytes each
+[[did]]
+id         = 0x0122
+can_errors = "can0"
+
 # a RAM cell: write it, read it back
 [[did]]
 id       = 0x0100
