@@ -96,7 +96,8 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         max_message; longer is NACK 0x04), REQ-CAN-TP-023, sent at its node's frame length ([[doip.route]]
         tx_dl, REQ-CAN-TP-026); docs/net.md)
 driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boards') / ST FDCAN HAL /
-        AUTOSAR CanIf (CDD); see docs/porting.md
+        AUTOSAR CanIf (CDD); see docs/porting.md. tools/canregs runs the two register-level ones, can_fdcan.c and
+        can_flexcan.c, on the host against a model of their controllers: full queues, lost frames, bus-off
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP); txport_linux/ is our ThreadX
         port for Linux: a core is a process, its threads share one Linux thread, an interrupt is a
         signal (its README.md; after a change run scripts/threadx_linux_test.sh, with -m32 and with TXDEFS=-DTX_LINUX_SWAPCONTEXT;
