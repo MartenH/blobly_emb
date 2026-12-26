@@ -342,7 +342,7 @@ from which the 29-bit ids `0x18DA<sa><ta>` (requests) and `0x18DA<ta><sa>` (answ
 What is implemented — normal addressing on 11- or 29-bit ids and normal fixed addressing (not
 extended or mixed addressing), 8-byte frames by default and CAN-FD frames up to 64 bytes per
 `[isotp] tx_dl` (any length received; every frame a CAN-FD frame on an FD bus), single, first,
-consecutive and flow-control frames, N_Bs / N_Cr / N_Ar / WFTmax — and how it
+consecutive and flow-control frames, N_As / N_Bs / N_Cr / N_Ar / WFTmax — and how it
 behaves where the standard leaves the choice, is [can-tp.md](can-tp.md); the requirements are
 [requirements/can-tp.toml](../requirements/can-tp.toml).
 
