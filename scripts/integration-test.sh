@@ -22,6 +22,8 @@ status=0
 [ -x "$EX/bin/app" ] || { echo "build the example first (make all in $EX)"; exit 1; }
 ip link show "$IFACE" >/dev/null 2>&1 || { echo "bring up $IFACE: sudo make vcan"; exit 1; }
 
+compgen -G "$EX/test/*.lua" >/dev/null || compgen -G "$EX/test/test_*.py" >/dev/null || {
+    echo "no test/*.lua and no test/test_*.py in $EX"; exit 1; }
 if compgen -G "$EX/test/test_*.py" >/dev/null; then
     if "$PYTHON" -c 'import blobly, pytest'; then
         (cd "$EX" && "$PYTHON" -B -m pytest test) || status=1

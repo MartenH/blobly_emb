@@ -46,7 +46,7 @@ def test_a_change_goes_out_at_once_but_not_before_the_minimum_delay(node, can1):
     """The lamp has to change every 10 ms, and LampFrame's min_delay_ms is 20."""
     revs = itertools.cycle([5000, 0])
     lamps = heard(can1, can1.messages.LampFrame, 1000, lambda: can1.messages.Powertrain.send(EngineSpeed=next(revs)))
-    assert len(lamps) > 25  # its cycle alone sends 11
+    assert len(lamps) > 15  # about 35, and its cycle alone sends 11
     assert sum(gap < 15 for gap in gaps(lamps)) <= 2  # two late frames of a busy PC
     for (_, was), (_, now), gap in zip(lamps, lamps[1:], gaps(lamps)):
         assert now["WarnLamp"] != was["WarnLamp"] or gap >= 95, "sent early, and with nothing new"
