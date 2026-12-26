@@ -119,8 +119,9 @@ For each requirement, gather its linked verifications and their **latest result*
 - **uncovered** — no verification linked yet. A gap (test debt) when the
   requirement is `agreed`; expected while it is still `draft` (planned).
 
-`make trace` runs (or ingests the results of) the verifications and emits
-`docs/traceability.md`:
+`make trace` runs the verifications and emits `docs/traceability.md`; given `TEST_LOG=<file>`, the
+output of `v test` runs of the same tree, it does not run a test file that passed there again
+(CI's `make trace-check` reads its test steps' output). The file has:
 
 - a **flat list** — REQ → method → contexts → status, and
 - a **matrix** — REQ × execution-context → `✓` pass / `✗` fail / `·` not run.
