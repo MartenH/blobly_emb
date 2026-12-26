@@ -685,6 +685,18 @@ fn doorbell_raw(m Model) bool {
 	return m.target.threadx && m.xqueues.any(it.raw && it.up)
 }
 
+// sat_cans_lines: the controllers the second core drives, bit n for controller n, in both images' build:
+// the owner clocks them, sets their pins and routes their interrupts, and its driver leaves them alone.
+fn sat_cans_lines(m Model) []string {
+	mut mask := 0
+	for bus, part in m.part.bus_part {
+		if part != '' {
+			mask |= 1 << fdcan_index_of(bus).int()
+		}
+	}
+	return if mask == 0 { []string{} } else { ['LOOM_SAT_CANS := ${mask}'] }
+}
+
 // sat_bus_build_lines: whether a second core may drive a bus is its board's to say (board.mk), which
 // the generator does not read.
 fn sat_bus_build_lines(m Model, part string) []string {

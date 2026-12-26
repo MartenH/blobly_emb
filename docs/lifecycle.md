@@ -361,7 +361,9 @@ the code that crashed; `continue` records and resets. What says so is a bit the 
 left it set stops at its next crash and stays there: cycle the power after flashing.
 
 **The reset** is `diag_sys_reset()` (`boards/common/sys_reset.c`, the S32K358's its own): the one
-ECUReset uses, without its drain and flush. What `now` values had not reached the journal is lost, as
+ECUReset uses, without its drain and flush. The S32K358's CM7_2 cannot reset the chip: it writes its record
+and asks CM7_0, which does it in the interrupt that raises (`boards/s32k358frdm/xcore_release.c`); a CM7_0 that
+takes no interrupts any more leaves CM7_2 waiting. What `now` values had not reached the journal is lost, as
 on a power cut. On a `[boot]` node the boot manager starts the application again; it leaves the record
 alone, and a crash of its own is recorded the same way.
 

@@ -136,37 +136,37 @@ static int wait_bits(volatile const uint32_t *reg, uint32_t mask, uint32_t want)
 	return 0;
 }
 
-/* Opens (on) or closes the partition-1 clock gates in `mask` of one COFB set, skipped when they
- * already read so: CLKEN set or cleared, PCONF.PCE, PUPD.PCUD, the key, then a wait on STAT
- * ([HALC] Clock_Ip_Gate.c:136-213, RTD's sequence both ways, and Clock_Ip_Specific.c:198-285 for
- * the PLL and FXOSC gates; [HAL] S32K358_MC_ME.h:107-117). Never partition 2: PR 1 leaves it as
- * the boot left it. */
-static int prtn1_gate(volatile uint32_t *clken, volatile const uint32_t *stat, uint32_t mask, int on) {
+#ifndef BOARD_SATELLITE /* MC_ME is CM7_0's: it opens what CM7_2 uses before it starts it (board_core2_open) */
+/* Opens (on) or closes the clock gates in `mask` of one COFB set, skipped when they already read so:
+ * CLKEN set or cleared, the partition's PCONF.PCE and PUPD.PCUD (the same bits in each), the key, then
+ * a wait on STAT ([HALC] Clock_Ip_Gate.c:136-213, RTD's sequence both ways, and Clock_Ip_Specific.c:198-285
+ * for the PLL and FXOSC gates; [HAL] S32K358_MC_ME.h:79-117). Never partition 2: PR 1 leaves it as the
+ * boot left it. */
+static int prtn_gate(volatile uint32_t *pconf, volatile uint32_t *pupd, volatile uint32_t *clken, volatile const uint32_t *stat, uint32_t mask, int on) {
 	uint32_t want = on ? mask : 0u;
 	if ((*stat & mask) == want) return 1;
-#ifdef BOARD_SATELLITE
-	/* MC_ME is CM7_0's: it opens what CM7_2 uses before it starts it (board_core2_start) */
-	(void)clken;
-	return 0;
-#else
 	if (on) {
 		*clken |= mask;
 	} else {
 		*clken &= ~mask;
 	}
-	IP_MC_ME->PRTN1_PCONF |= MC_ME_PRTN1_PCONF_PCE_MASK;
-	IP_MC_ME->PRTN1_PUPD |= MC_ME_PRTN1_PUPD_PCUD_MASK;
+	*pconf |= MC_ME_PRTN1_PCONF_PCE_MASK;
+	*pupd |= MC_ME_PRTN1_PUPD_PCUD_MASK;
 	IP_MC_ME->CTL_KEY = MC_ME_KEY;
 	IP_MC_ME->CTL_KEY = MC_ME_INV_KEY;
 	return wait_bits(stat, mask, want);
-#endif
+}
+_Static_assert(MC_ME_PRTN0_PCONF_PCE_MASK == MC_ME_PRTN1_PCONF_PCE_MASK && MC_ME_PRTN0_PUPD_PCUD_MASK == MC_ME_PRTN1_PUPD_PCUD_MASK,
+               "partitions 0 and 1 are updated by the same bits");
+
+static int prtn1_gate(volatile uint32_t *clken, volatile const uint32_t *stat, uint32_t mask, int on) {
+	return prtn_gate(&IP_MC_ME->PRTN1_PCONF, &IP_MC_ME->PRTN1_PUPD, clken, stat, mask, on);
 }
 
 static int prtn1_gate_on(volatile uint32_t *clken, volatile const uint32_t *stat, uint32_t mask) {
 	return prtn1_gate(clken, stat, mask, 1);
 }
 
-#ifndef BOARD_SATELLITE
 /* The boot snapshot's C half, read before board_clock_init() changes anything. A block whose gate
  * is closed is not read (a gated access faults): FCCU's gate has no CLKEN bit at all
  * ([HAL] S32K358_MC_ME.h: COFB3 CLKEN defines REQ96/102/104 only), and SWT_1 and SWT_2 sit in
@@ -576,6 +576,7 @@ uint64_t board_now_us(void) {
 	return r;
 }
 
+#ifndef BOARD_SATELLITE /* the pads are CM7_0's: CM7_2's memory map closes SIUL2 (mpu_map.h) */
 /* The LED pads as SIUL2 indices, port * 32 + pin (PTF = 5, PTG = 6): D16 = PTG29/30/31, D22 =
  * PTF21/22/23, red, green, blue ([UM] §12.1 Table 17; [ACH] multicore blinky .mex:59-88). */
 static const uint8_t led_pad[2][3] = {
@@ -611,16 +612,16 @@ void board_led_set(int led, int rgb) {
  * each reads its own number in CPXNUM (bench, docs/s32k358.md). Processor 1 is CM7_1, the lockstep
  * checker, which runs no code of its own.
  *
- * Before the start, CM7_0 opens what CM7_2 uses and may not open itself (SIUL2's gate, for its
- * LED): CM7_2 never writes MC_ME (prtn1_gate). A functional reset stops CM7_2 again, so every boot
- * of CM7_0 starts it. Found running already, it is not started a second time and that is reported
- * (CORE2_FAULT_RUNNING); CM7_0's boot has by then restarted the time base under it. */
+ * Before the start, CM7_0 opens what CM7_2 uses and may not open itself: the message unit it interrupts
+ * CM7_0 through (mu2.h), both sides' gates, partition 0's COFB1 REQ46 and REQ47 ([HAL] S32K358_MC_ME.h),
+ * and its CAN controllers (board_can_clock_pins_init). CM7_2 never writes MC_ME. A functional reset stops
+ * CM7_2 again, so every boot of CM7_0 starts it. Found running already, it is not started a second time
+ * and that is reported (CORE2_FAULT_RUNNING); CM7_0's boot has by then restarted the time base under it. */
 
-#ifndef BOARD_SATELLITE
-/* Which step of board_core2_start() did not complete. */
+/* Which step of board_core2_open() or board_core2_start() did not complete. */
 enum {
 	CORE2_FAULT_RUNNING = 1, /* CM7_2 was running already: left alone (reg: CORE4 STAT) */
-	CORE2_FAULT_SIUL2 = 2,   /* SIUL2's gate did not open (reg: PRTN1_COFB1_STAT) */
+	CORE2_FAULT_MU2 = 2,     /* a gate of MU_2 did not open (reg: PRTN0_COFB1_STAT) */
 	CORE2_FAULT_UPDATE = 3,  /* PUPD.CCUPD never cleared (reg: CORE4 PUPD) */
 	CORE2_FAULT_START = 4,   /* STAT.CCS never set (reg: CORE4 STAT) */
 };
@@ -628,38 +629,38 @@ enum {
 volatile uint32_t g_core2_fault;
 volatile uint32_t g_core2_fault_reg;
 
-static void core2_fault(uint32_t code, uint32_t reg) {
+static int core2_fault(uint32_t code, uint32_t reg) {
 	g_core2_fault_reg = reg;
 	g_core2_fault = code;
+	return 0;
+}
+
+/* board_core2_open (s32k358frdm.h). */
+int board_core2_open(void) {
+	MC_ME_Type *const me = IP_MC_ME;
+	if ((me->PRTN0_CORE4_STAT & MC_ME_PRTN0_CORE4_STAT_CCS_MASK) != 0u) return core2_fault(CORE2_FAULT_RUNNING, me->PRTN0_CORE4_STAT);
+	if (!prtn_gate(&me->PRTN0_PCONF, &me->PRTN0_PUPD, &me->PRTN0_COFB1_CLKEN, &me->PRTN0_COFB1_STAT,
+	               MC_ME_PRTN0_COFB1_CLKEN_REQ46_MASK | MC_ME_PRTN0_COFB1_CLKEN_REQ47_MASK, 1)) {
+		return core2_fault(CORE2_FAULT_MU2, me->PRTN0_COFB1_STAT);
+	}
+	return 1;
 }
 
 /* board_core2_start (s32k358frdm.h). */
-void board_core2_start(uint32_t vtor) {
+int board_core2_start(uint32_t vtor) {
 	MC_ME_Type *const me = IP_MC_ME;
-	if ((me->PRTN0_CORE4_STAT & MC_ME_PRTN0_CORE4_STAT_CCS_MASK) != 0u) {
-		core2_fault(CORE2_FAULT_RUNNING, me->PRTN0_CORE4_STAT);
-		return;
-	}
-	if (!prtn1_gate_on(&me->PRTN1_COFB1_CLKEN, &me->PRTN1_COFB1_STAT, MC_ME_PRTN1_COFB1_CLKEN_REQ42_MASK)) {
-		core2_fault(CORE2_FAULT_SIUL2, me->PRTN1_COFB1_STAT);
-		return;
-	}
 	me->PRTN0_CORE4_ADDR = vtor;
 	me->PRTN0_CORE4_PCONF = MC_ME_PRTN0_CORE4_PCONF_CCE_MASK;
 	me->PRTN0_CORE4_PUPD = MC_ME_PRTN0_CORE4_PUPD_CCUPD_MASK;
 	me->CTL_KEY = MC_ME_KEY;
 	me->CTL_KEY = MC_ME_INV_KEY;
-	if (!wait_bits(&me->PRTN0_CORE4_PUPD, MC_ME_PRTN0_CORE4_PUPD_CCUPD_MASK, 0u)) {
-		core2_fault(CORE2_FAULT_UPDATE, me->PRTN0_CORE4_PUPD);
-		return;
-	}
+	if (!wait_bits(&me->PRTN0_CORE4_PUPD, MC_ME_PRTN0_CORE4_PUPD_CCUPD_MASK, 0u)) return core2_fault(CORE2_FAULT_UPDATE, me->PRTN0_CORE4_PUPD);
 	if (!wait_bits(&me->PRTN0_CORE4_STAT, MC_ME_PRTN0_CORE4_STAT_CCS_MASK, MC_ME_PRTN0_CORE4_STAT_CCS_MASK)) {
-		core2_fault(CORE2_FAULT_START, me->PRTN0_CORE4_STAT);
+		return core2_fault(CORE2_FAULT_START, me->PRTN0_CORE4_STAT);
 	}
+	return 1;
 }
-#endif /* !BOARD_SATELLITE */
 
-#ifndef BOARD_SATELLITE
 /* THE CAN BUS. FlexCAN0 on J15 through the TJA1043 transceiver, the board's only CAN interface ([UM]
  * §11, Tables 12-13). The driver (driver/can/can_flexcan.c) also serves FlexCAN1 and FlexCAN2, which
  * this board wires to nothing. board_can_clock_pins_init (boards/common/board.h) sets up what sits

@@ -53,7 +53,7 @@ Disassembly of section .text:
  8101718:	bx	lr
 
 OUT
-	printf '08102000 <glue_poll>:\n%s\n' "$1"
+	printf '08102000 <%s>:\n%s\n' "${FN:-glue_poll}" "$1"
 }
 run() { NM="$tmp/nm" OBJDUMP="$tmp/objdump" "$here/check_fence.sh" m4.elf "$tmp/closed.txt" 2>&1; }
 check() { # check <want: refuse|pass> <label> <the function's code> [what it must say]
@@ -88,6 +88,12 @@ check pass 'its own program' "$(at 0x08107000 ' 8102002:\tldr\tr2, [r3, #0]')"
 check pass 'a number no name is given to' "$(at 0x40ff0000 ' 8102002:\tmsr\tBASEPRI, r3')"
 check pass 'a register that holds something else by then' \
 	"$(at 0x58026400 ' 8102002:\tldr\tr3, [r3, #0]\n 8102004:\tstr.w\tr2, [r3, #256]')"
+# 0x40020000 is DMA1 and the f32 2.03125: V code hands on values alone, and a floating point register takes
+# nothing else
+check refuse 'a number C code stores' "$(at 0x40020000 ' 8102002:\tstr\tr3, [r0, #4]')" 'a DMA controller'
+FN=app__Speed_step check pass 'a number V code stores' "$(at 0x40020000 ' 8102002:\tstr\tr3, [r0, #4]')"
+FN=app__Speed_step check refuse 'an address V code writes by' "$(at 0x40020000 ' 8102002:\tstr\tr0, [r3, #4]')" 'a DMA controller'
+check pass 'a number a floating point register takes' "$(at 0x40020000 ' 8102002:\tvmov\ts15, r3')"
 
 # an image in which it finds nothing to look at was not looked at
 code '' > "$tmp/code.out"

@@ -10,7 +10,7 @@
 
 /* Set one of the two RGB LEDs: led 0 is D16 (PTG29 red, PTG30 green, PTG31 blue), led 1 is D22
  * (PTF21, PTF22, PTF23) ([UM] §12.1 Table 17). rgb bit 0 lights red, bit 1 green, bit 2 blue; the
- * LEDs are active high. Any other led number does nothing. */
+ * LEDs are active high. Any other led number does nothing. CM7_0's image only. */
 void board_led_set(int led, int rgb);
 
 /* Where MUX_0 reports the core is, in MHz: 48 (FIRC) until board_clock_init() has found MUX_0 on
@@ -50,12 +50,28 @@ void board_clock_require(void);
 extern volatile uint32_t g_can_fault;
 extern volatile uint32_t g_can_fault_reg;
 
-/* The second core (board.c, THE SECOND CORE). board_core2_start: CM7_0 starts CM7_2 at the vector
- * table at `vtor`, in CM7_2's own image; call once per boot, after board_clock_init() and
- * board_timebase_init(), since CM7_2 takes both as it finds them. g_core2_fault names the step that
- * did not complete (board.c's CORE2_FAULT_*), 0 when CM7_2 runs; g_core2_fault_reg holds the
- * register it stopped on. */
-void board_core2_start(uint32_t vtor);
+/* The second core (board.c, THE SECOND CORE), once per boot, after board_clock_init() and
+ * board_timebase_init(), since CM7_2 takes both as it finds them. board_core2_open: opens what CM7_2 uses
+ * and cannot open itself. board_core2_start: CM7_0 starts CM7_2 at the vector table at `vtor`, in CM7_2's
+ * own image. xcore_release.c calls both, and between them sets up what CM7_2 must find in place. 1 when
+ * done; else 0, and CM7_2 is not running: g_core2_fault names the step that did not complete (board.c's
+ * CORE2_FAULT_*) and g_core2_fault_reg holds the register it stopped on. */
+int board_core2_open(void);
+int board_core2_start(uint32_t vtor);
+/* BOARD_SAT_CANS (board.mk): the CAN controllers CM7_2 drives, bit n for FlexCANn, 0 where it drives none.
+ * CM7_0 clocks them, sets their pins and routes their interrupts, and each image's driver and glue serve
+ * its own core's alone. */
+#ifndef BOARD_SAT_CANS
+#define BOARD_SAT_CANS 0
+#endif
+#if (BOARD_SAT_CANS & ~7) != 0
+#error "BOARD_SAT_CANS: CM7_2 drives FlexCAN0..2 at most, the controllers the driver serves"
+#endif
+#ifdef BOARD_SATELLITE
+#define BLOB_FLEXCAN_MINE BOARD_SAT_CANS
+#else
+#define BLOB_FLEXCAN_MINE (7 & ~BOARD_SAT_CANS)
+#endif
 /* where CM7_2's image puts its vector table: the start of its flash (threadx_cm7_2.ld asserts it) */
 #define BOARD_SAT_VTOR 0x00480000u
 extern volatile uint32_t g_core2_fault;

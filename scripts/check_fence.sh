@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# check_fence.sh <image.elf> <closed.txt> — a helper core's code stays inside its fence
-# (docs/memory-protection.md "The helper core").
+# check_fence.sh <image.elf> <closed.txt> — a second core's code stays inside its fence
+# (docs/memory-protection.md "The helper core" and "The second core of the S32K358").
 #
-# A core with too few MPU regions to separate its threads has one fixed memory map around all it runs, and
-# whatever that map leaves out is a memory fault that resets the ECU, at the first run that gets there. The
+# A second core whose memory map is a fence (MPU_FENCE) reaches what that map lists and nothing else:
+# whatever it leaves out is a memory fault that resets the ECU, at the first run that gets there. The
 # configuration can put none of it there; C code written by hand can. So this reads the fence out of the
 # linked image, and refuses code that loads or stores outside it at an address of the board's list, which
 # names what lies there: a CAN controller, DMA, the flash, clocks. What runs before the map is on
 # (mpu_start and what it calls) is left out.
+#
+# An address counts where it is read or written, and in C also where it is handed on. In V code
+# (module__function) a number that is only handed on is a value: the f32 2.5 has the bits of a register's
+# address, and V code has no registers.
 #
 # Known limit: addresses are read from the code of one function at a time. One taken from a table or worked
 # out at run time is left to the fault.
@@ -58,7 +62,7 @@ function use(a,    i) {
 }
 # a register gets another value: a literal nothing was read or written by may still be an address
 function forget(r) {
-	if ((r in val) && literal[r]) use(val[r])
+	if ((r in val) && literal[r] && fn !~ /[a-z0-9]__[A-Za-z]/) use(val[r])
 	delete val[r]; delete literal[r]
 }
 function set(r, v, lit) { forget(r); val[r] = v; literal[r] = lit }
@@ -127,6 +131,8 @@ match(text, /\[[a-z0-9]+/) {
 }
 # a call takes r0..r3 and gives them back changed
 op ~ /^blx?$/ { for (i = 0; i < 4; i++) forget("r" i); forget("ip"); forget("lr"); next }
+# a floating point register takes a value
+op ~ /^vmov/ { k = split(text, w, /[ \t,]+/); for (i = 5; i <= k; i++) literal[w[i]] = 0; next }
 op !~ /^(b|cb|cmp|cmn|tst|teq|push|pop|it|nop|dsb|dmb|isb|cps|svc|udf|bkpt|msr|v|stm)/ { forget(reg) }
 
 END {
@@ -140,9 +146,9 @@ END {
 	}
 	for (f in uses) if (!(f in early)) found = found uses[f]
 	if (found != "") {
-		print "check_fence: " elf ": this runs on the helper core, whose memory map closes what it uses" > "/dev/stderr"
+		print "check_fence: " elf ": this runs on the second core, whose memory map closes what it uses" > "/dev/stderr"
 		print "(what, where, in which function). The main core has it: ask there, over the shared memory" > "/dev/stderr"
-		print "(docs/memory-protection.md \"The helper core\")." found > "/dev/stderr"
+		print "(docs/memory-protection.md, \"The helper core\" and \"The second core of the S32K358\")." found > "/dev/stderr"
 		exit 1
 	}
 }' "$closed" "$tmp/map" "$tmp/code" "$tmp/code"

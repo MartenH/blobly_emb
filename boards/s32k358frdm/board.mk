@@ -32,6 +32,9 @@ CMSIS      = -I$(BOARD_HAL_NXP)/header -I$(BOARD_HAL_NXP)/include \
 # (0x40274004, [HAL] S32K358_STM.h:77, :92) at board.c's STM_MHZ, not the DWT cycle counter: J-Link
 # clears DEMCR when a session ends, which stops the DWT until the next reset (docs/s32k358.md).
 #
+# BOARD_SAT_CANS: the CAN controllers CM7_2 drives, as the generator writes them to gen/loom_build.mk of
+# both images; none where CM7_2 has no bus (s32k358frdm.h).
+#
 # MCU_EXCLUSIVES: NXP's manual says the S32K3 does not support LDREX/STREX (RM Rev 12 §17.1.1), so the
 # IOC's exchange masks interrupts instead (boards/common/mcu_features.h), and
 # scripts/check_exclusives.sh refuses an image that holds one.
@@ -39,7 +42,7 @@ MCU_EXCLUSIVES := 0
 # the MPU regions the core has (boards/common/mpu.h)
 MCU_MPU_REGIONS := 16
 BOARD_DEFS = -DS32K358 -DMCU_EXCLUSIVES=$(MCU_EXCLUSIVES) $(call mpu_defs,$(MCU_MPU_REGIONS)) -DTRACE_CPU_MHZ=240 -DSYSTEM_CLOCK=240000000 -DBOARD_RESET_ENTRY=board_reset_entry \
-             -DTRACE_CLOCK_ADDR=0x40274004u -DTRACE_CLOCK_MHZ=16u
+             -DTRACE_CLOCK_ADDR=0x40274004u -DTRACE_CLOCK_MHZ=16u -DBOARD_SAT_CANS=$(or $(LOOM_SAT_CANS),0)
 
 # FlexCAN0..2's timing off their 40 MHz protocol-engine clock (AIPS_PLAT_CLK / 3, board.c, which holds
 # this number to the clock it sets): nominal 500 kbit = 16 tq (prescaler 5, 1+6+6+3, 81.25%), data
@@ -94,7 +97,10 @@ BOARD_XCORE_SAT       = $(BOARD_COMMON)/xcore_sat.c
 # CM7_2 is a full core with interrupts of its own: its image may drive a CAN bus
 # (docs/multi-image.md "A bus on the second core"). CM7_0 clocks the controller and sets its pins.
 BOARD_SAT_CAN         = 1
-# the interrupt one core raises on the other (xcore_api.h). A two-core board without one leaves it
+# What CM7_2's memory map closes, by name: scripts/check_fence.sh reads it at each link of its image
+# (docs/memory-protection.md "The second core of the S32K358")
+BOARD_SAT_CLOSED      = $(BOARD_DIR)/closed.txt
+# the interrupt CM7_2 raises on CM7_0 (xcore_api.h, mu2.h). A two-core board without one leaves it
 # out, and the images get doorbell_none.c.
 BOARD_DOORBELL        = $(BOARD_DIR)/doorbell.c
 

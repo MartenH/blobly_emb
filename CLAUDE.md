@@ -372,11 +372,14 @@ now runs the V at hand.
 And every ThreadX image's link ends in **`scripts/check_app_reach.sh`**: it follows the calls from each
 handler or service that runs without privileges and refuses an address of RAM outside its thread's memory, a `const`
 that V keeps in RAM (a string, an enum's value, anything computed) in `app/` or a module it calls among them.
-An image of the H755's CM4, the helper core with one fixed MPU fence around it (docs/memory-protection.md
-"The helper core"), also ends in **`scripts/check_fence.sh`**: it reads the fence out of the image and refuses
-code that uses an address outside it, by the names in `boards/h755zi/closed.txt`; `loom2v` and the board files refuse
-the configuration such a core cannot have (`tools/loom2v/helper_core_test.v`). `scripts/fence_check.sh` runs
-that image inside its fence on QEMU's `mps2-an386`, from a copy of the tree (`scripts/scratch_tree.sh`) whose
+An image of a two-core board's second core has one MPU fence around it: the H755's CM4, the helper core
+(docs/memory-protection.md "The helper core"), and the S32K358's CM7_2 ("The second core of the S32K358"), which
+reaches no register of the chip but its CAN controllers (`BOARD_SAT_CANS`, from loom2v's `LOOM_SAT_CANS` in both
+images' `gen/loom_build.mk`), its side of message unit 2 (`mu2.h`: the doorbell, and the restart it asks of CM7_0)
+and, read only, the time base and the clocks. Its link also ends in **`scripts/check_fence.sh`**: it reads the fence out of the image and refuses
+code that uses an address outside it, by the names in the board's `closed.txt` (`BOARD_SAT_CLOSED`); `loom2v` and the H755's board files refuse
+the configuration the helper core cannot have (`tools/loom2v/helper_core_test.v`). `scripts/fence_check.sh` runs
+the CM4's image inside its fence on QEMU's `mps2-an386`, from a copy of the tree (`scripts/scratch_tree.sh`) whose
 addresses are that machine's (docs/simulated-board.md).
 And each build log goes through **`scripts/check_implicit_wide.sh`**: a C function the V code
 declares returning u64/i64/f32/f64 that gcc saw with no prototype is truncated to `int`, which is
