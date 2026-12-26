@@ -69,6 +69,19 @@ pub mut:
 	orders sig.Orders
 }
 
+pub struct FarSideIn {
+pub mut:
+	// signal "Far" — can1 -> app
+	far sig.Far
+}
+pub struct FarSideOut {
+pub mut:
+	// signal "FarBack" — app -> can1
+	far_back sig.FarBack
+	// signal "FarStatus" — app -> can1
+	far_status sig.FarStatus
+}
+
 pub struct ClerkOrderIn {
 pub mut:
 	// signal "Order" — events, a queue of 8, can0 -> sat
@@ -79,6 +92,17 @@ pub struct ClerkOrderOut {
 pub mut:
 	// signal "Done" — events, a queue of 16, sat -> app
 	done DoneEvents // send() each event
+}
+
+pub struct NearSideIn {
+pub mut:
+	// signal "Near" — can1 -> sat
+	near sig.Near
+}
+pub struct NearSideOut {
+pub mut:
+	// signal "NearBack" — sat -> can1
+	near_back sig.NearBack
 }
 
 pub struct PongIn {

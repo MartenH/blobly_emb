@@ -435,8 +435,8 @@ on a VIEW of the node (`sat_view`, `m.view`; the owner's is `''`), and its codec
 for the other core crosses whole in an `xevq` ring, a comm thread at each end, so every E2E, SecOC,
 DID and counter is the owner's; 0x28 and NM reach it in one word (`sat_bus_gate`), and such a node
 serves 0x28 for all networks only (`Server.all_networks`). Diagnostics, NM, telemetry, trace, shell
-and routes stay on the owner's buses, refused by name elsewhere. No committed example has one until
-XRDC is on; `glue_link_check.sh` builds the S32K358's two images with one.
+and routes stay on the owner's buses, refused by name elsewhere. `linux_two_core` has one, which its test
+drives; no board's example does until XRDC is on (`glue_link_check.sh` builds the S32K358's two images with one).
 The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`;
 the boot identity rides the clocks-ready release, `xcore_clk_release(id)` in `xcore_map.h`):
 an owner of a generated satellite runs `ecu.Coordinator` on its comm thread (else its first FB

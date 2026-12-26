@@ -13,6 +13,12 @@ interface = "vcan0" # the board opens bus "0", which is what BLOB_CAN0 names, vc
 fd        = false
 core      = 0
 
+# driven by core 1, whose image opens it (docs/multi-image.md "A bus on the second core")
+[bus.can1]
+interface = "vcan1"
+fd        = false
+core      = 1
+
 [[partition]]
 name    = "app"
 core    = 0
@@ -231,6 +237,72 @@ thread = "app_main"
   on     = "Done"
   reads  = ["Done"]
   writes = ["Orders"]
+
+# core 1's bus, answered on both cores. Near stays on core 1. Far crosses to core 0 and its answer back,
+# each frame whole: core 0 checks the one's CRC, counter and deadline and gives the other its own.
+[[signal]]
+name   = "Near"
+fields = { n = "u32" }
+from   = "can1"
+to     = "sat"
+
+[[signal]]
+name   = "NearBack"
+fields = { n = "u32" }
+from   = "sat"
+to     = "can1"
+
+[[signal]]
+name   = "Far"
+fields = { n = "u16", status = "RxStatus", lost = "u16" }
+from   = "can1"
+to     = "app"
+
+[[signal]]
+name   = "FarBack"
+fields = { n = "u16" }
+from   = "app"
+to     = "can1"
+
+[[signal]]
+name   = "FarStatus"
+fields = { code = "u8" }
+from   = "app"
+to     = "can1"
+
+[[frame]]
+name = "NearBackFrame"
+bus  = "can1"
+tx   = { mode = "cyclic", cycle_ms = 20 }
+
+[[frame]]
+name = "FarFrame"
+bus  = "can1"
+e2e  = { data_id = 0x51, crc_pos = 2, counter_pos = 3, timeout_ms = 200 }
+
+[[frame]]
+name = "FarBackFrame"
+bus  = "can1"
+tx   = { mode = "cyclic", cycle_ms = 20 }
+e2e  = { data_id = 0x52, crc_pos = 3, counter_pos = 4 }
+
+[[fb]]
+name   = "NearSide"
+thread = "sat_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["Near"]
+  writes    = ["NearBack"]
+
+[[fb]]
+name   = "FarSide"
+thread = "app_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["Far"]
+  writes    = ["FarBack", "FarStatus"]
 
 [[fb]]
 name   = "Pong"

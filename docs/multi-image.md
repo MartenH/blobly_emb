@@ -289,5 +289,7 @@ its code could switch off, and nothing holds DMA to it. The chip's own controlle
 Until it is on, no board example puts a bus on CM7_2. (The H755's CM4 has a
 [fence](memory-protection.md#the-helper-core) with no bus inside.)
 
-Generated and cross-built, both S32K358 images with FlexCAN1 on CM7_2 in loopback
-(`tools/loom2v/satcomm_gen_test.v`, `scripts/glue_link_check.sh`). Not run on a board.
+`examples/linux_two_core` runs one on the PC: its test answers a frame on core 1 and one on core 0, breaks a CRC
+that core 0 has to find, and silences both buses with 0x28 and with the network's sleep. For a board it is
+generated and cross-built, both S32K358 images with FlexCAN1 on CM7_2 in loopback
+(`tools/loom2v/satcomm_gen_test.v`, `scripts/glue_link_check.sh`), and has not run on one.

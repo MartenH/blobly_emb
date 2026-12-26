@@ -8,21 +8,39 @@ import ports
 import app
 import loom
 import ecu
+import driver.can
+import comm.com
 
 // events of "Order", owner -> satellite: 8 waiting at most; the ring is at this byte of the
 // owner's shared window, how far they are taken at the second of the satellite's (xevq.h)
-const xq_ring_order = u32(96)
-const xq_end_order = u32(320)
+const xq_ring_order = u32(128)
+const xq_end_order = u32(1024)
 
 // events of "Done", satellite -> owner: 16 waiting at most; the ring is at this byte of the
 // satellite's shared window, how far they are taken at the second of the owner's (xevq.h)
 const xq_ring_done = u32(0)
-const xq_end_done = u32(224)
+const xq_end_done = u32(640)
+
+// events of "raw_can1_up", satellite -> owner: 32 waiting at most; the ring is at this byte of the
+// satellite's shared window, how far they are taken at the second of the owner's (xevq.h)
+const xq_ring_raw_can1_up = u32(320)
+const xq_end_raw_can1_up = u32(656)
+
+// events of "raw_can1_down", owner -> satellite: 16 waiting at most; the ring is at this byte of the
+// owner's shared window, how far they are taken at the second of the satellite's (xevq.h)
+const xq_ring_raw_can1_down = u32(256)
+const xq_end_raw_can1_down = u32(1040)
 
 struct Ports_clerk_on_order_received {
 mut:
 	inp  ports.ClerkOrderIn
 	outp ports.ClerkOrderOut
+}
+
+struct Ports_near_side_on_10ms {
+mut:
+	inp  ports.NearSideIn
+	outp ports.NearSideOut
 }
 
 struct Ports_pong_on_1ms {
@@ -34,6 +52,7 @@ mut:
 union Ports_sat_main {
 mut:
 	clerk_on_order_received Ports_clerk_on_order_received
+	near_side_on_10ms Ports_near_side_on_10ms
 	pong_on_1ms Ports_pong_on_1ms
 }
 
@@ -41,6 +60,7 @@ mut:
 struct App_sat_main {
 mut:
 	clerk app.Clerk
+	near_side app.NearSide
 	pong app.Pong
 	ports Ports_sat_main // of the handler that is running
 }
@@ -107,6 +127,24 @@ fn evq_pending_order(_ voidptr) bool {
 	return C.xcore_oq_pending(xq_ring_order, xq_end_order, 8) != 0
 }
 
+fn app_sat_main_near_side_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_sat_main.ports.near_side_on_10ms
+		g_appmem_sat_main.near_side.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_sat_near_side_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_sat_main.ports.near_side_on_10ms }
+	p.inp = ports.NearSideIn{}
+	mut inp := &p.inp
+	C.iocb_get(0, &inp.near)
+	p.outp = ports.NearSideOut{}
+	mut outp := &p.outp
+	loom.app_call_trusted(app_sat_main_near_side_on_10ms)
+	C.iocb_pub(1, &outp.near_back)
+}
+
 fn app_sat_main_pong_on_1ms() {
 	unsafe {
 		mut p := &g_appmem_sat_main.ports.pong_on_1ms
@@ -120,7 +158,7 @@ fn handler_sat_pong_on_1ms(ctx voidptr) {
 	p.inp = ports.PongIn{}
 	mut inp := &p.inp
 	// Down from the owner image: the port default (a parameter's declared one) until the owner publishes in this boot
-	if C.xcore_down_read(u32(0), u32(3), &st.xr_down[0]) != 0 {
+	if C.xcore_down_read(u32(32), u32(3), &st.xr_down[0]) != 0 {
 		inp.down.seq = st.xr_down[2]
 		inp.down.up_bad = st.xr_down[3]
 		inp.down.chk = st.xr_down[4]
@@ -148,7 +186,7 @@ fn handler_sat_worker_on_100ms(_ voidptr) {
 	C.xcore_pub(2, u32(outp.work.rounds), u32(outp.work.acc))
 }
 
-// this image owns NO clocks, NO pins, NO bus — the owner core brings those up.
+// this image drives can1; the clocks and the pins are the owner core's to bring up.
 fn C.board_now_us() u64 // DWT-based µs (this core's own counter, glue C)
 fn C.xcore_wait_clocks() // park until the owner signals clocks-ready (xcore_map.h)
 fn C.board_timebase_init()
@@ -165,7 +203,15 @@ fn C.xcore_uq_push(u32, u32, u32, u32, voidptr) int // (ring, end, depth, item s
 fn C.xcore_uq_drop(u32, u32) // (ring, n) events the sender had no room to hand over
 fn C.xcore_oq_pending(u32, u32, u32) int // (ring, end, depth): an event of the other core waits
 fn C.xcore_oq_pop(u32, u32, u32, u32, voidptr, &u32) int // (ring, end, depth, item size, &item, &lost before it); 0 = none
+fn C.xcore_oq_taking(u32, u32, int) // (ring, end, on): whether what is sent from here on is passed on at once
 fn C.xcore_down_read(u32, u32, &u32) int // owner->satellite reader: (window offset, lanes, &state[0]); 1 = state holds a value of this owner boot
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+fn C.comm_rx_irq_enable_idx(int) // a frame received on this controller wakes the comm thread
+fn C.comm_rx_wait(u32) u32 // block up to N ticks; returns 0 if woken by rx
+fn C.xcore_doorbell_ring() // interrupt the owner, whose comm thread takes the frames (the board's doorbell)
 fn C.xcore_sat_boot() u32 // the owner nonce this core was released under (xcore_sat.c)
 fn C.xcore_life_cmd_read(&u32) int // the lifecycle command: {owner nonce, rd_seq, lanes[4]}
 fn C.xcore_life_ack_init(int) // this core's acknowledgement cell, once per boot
@@ -174,6 +220,53 @@ fn C._tx_thread_sleep(u32) u32
 fn C._tx_initialize_kernel_enter()
 fn C._tx_thread_create(voidptr, &char, fn (u32), u32, voidptr, u32, u32, u32, u32, u32) u32
 fn C.crash_bind(voidptr, voidptr, u32, voidptr) // names a thread in a crash record (boards/common/crash.h)
+
+// Raw_can1: a frame of bus "can1" between the cores, whole
+struct Raw_can1 {
+mut:
+	id    u32
+	len   u8
+	ext   u8
+	spare u16
+	data  [8]u8
+}
+
+// the comm thread's CAN state (gen_rx.v, gen_tx.v templates): what it receives, the reception
+// gate, the signal-status faults' debouncers, and each sent frame's schedule and protection
+struct Comm_state {
+mut:
+	rxg com.RxGate // reception: UDS 0x28 on, the network awake
+	tx_near_back_frame_st com.TxCyclic
+	tx_sat com.TxSaturations // sent values com.encode_raw saturated (docs/communication.md)
+}
+
+// comm_tx_near_back_frame: sends the frame on "can1" when it is due (cyclic): NearBack
+@[noinline]
+fn comm_tx_near_back_frame(mut st Comm_state, mut ch can.Channel, now u64) {
+	if !st.tx_near_back_frame_st.due(now, 20000) || !ch.tx_ready() {
+		return
+	}
+	mut fr := can.Frame{
+		id:  near_back_frame_id
+		len: near_back_frame_dlc
+	}
+	// initial payload of near_back_frame: every signal at its initial value (REQ-COM-011)
+	fr.data[0] = u8(0x00)
+	fr.data[1] = u8(0x00)
+	fr.data[2] = u8(0x00)
+	fr.data[3] = u8(0x00)
+	mut sat := u32(0) // values com.encode_raw saturated
+	mut v_near_back := sig.NearBack{}
+	if C.iocb_get_ever(1, &v_near_back) != 0 {
+		if near_back_frame_near_back_set(mut fr.data, f64(v_near_back.n)) {
+			sat++
+		}
+	}
+	if ch.send(fr) {
+		st.tx_near_back_frame_st.mark_sent(now)
+		st.tx_sat.add(sat)
+	}
+}
 
 __global (
 	g_sat_main_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned
@@ -184,16 +277,28 @@ __global (
 	g_sat_work_stack [4352]u8
 	g_sched_sat_work loom.Scheduler // bss, never an entry-frame local
 	g_st_sat_work Thread_sat_work_state // bss; its field defaults are set at thread entry
+	g_comm_tcb   [32]u64  // the thread that owns the buses
+	g_comm_stack [4352]u8
+	g_comm_rx  can.Frame
+	g_comm_tx  can.Frame
+	g_comm_st Comm_state // the comm thread's CAN state (bss)
 	g_life_part ecu.Participant // this core's part in the lifecycle (set by boot())
 	g_life_cmd [6]u32 // the command reader {owner nonce, rd_seq, lanes}
+	g_life_up_comm bool // thread comm has done its init (life_up_line)
 	g_life_up_sat_main bool // thread sat_main has done its init (life_up_line)
 	g_life_up_sat_work bool // thread sat_work has done its init (life_up_line)
-	g_crash_names [2][4]u32 // struct crash_thread, one a thread
+	g_crash_names [3][4]u32 // struct crash_thread, one a thread
 )
+@[export: 'g_rx_count']
+__global g_rx_count u32
+@[export: 'g_rx_last']
+__global g_rx_last u32
+@[export: 'g_raw_can1_down_unsent']
+__global g_raw_can1_down_unsent u32
 
 // life_core_up: every FB thread of this core has done its init (gen_life.v)
 fn life_core_up() bool {
-	return g_life_up_sat_main && g_life_up_sat_work
+	return g_life_up_comm && g_life_up_sat_main && g_life_up_sat_work
 }
 
 // life_serve: take the ECU manager's command once and acknowledge it, once every FB thread of
@@ -216,6 +321,8 @@ fn run_sat_main() {
 	mut sched := &g_sched_sat_main // module-sized: lives in bss, not this lifetime frame
 	g_appmem_sat_main.clerk = app.Clerk{} // its field defaults: bss is all zero
 	sched.on_event(evq_pending_order, 8, handler_sat_clerk_on_order_received, st)
+	g_appmem_sat_main.near_side = app.NearSide{} // its field defaults: bss is all zero
+	sched.every(10000, handler_sat_near_side_on_10ms, st)
 	g_appmem_sat_main.pong = app.Pong{} // its field defaults: bss is all zero
 	sched.every(1000, handler_sat_pong_on_1ms, st)
 	tick_us := u64(1000)
@@ -259,6 +366,91 @@ fn run_sat_work() {
 	}
 }
 
+// the comm thread: this core's buses, can1 (docs/multi-image.md)
+fn comm_thread_entry(_ u32) {
+	mut ch := can.Channel{} // bus can1
+	if !ch.open('1', false) { // the owner core clocked it and set its pins
+		for { C._tx_thread_sleep(1000) } // dead channel — park: this core's startup is never acknowledged
+	}
+	C.comm_rx_irq_enable_idx(1)
+	mut st := &g_comm_st
+	mut rx := &g_comm_rx // bss: see the __global block
+	mut raw_can1_up := Raw_can1{}
+	mut raw_can1_down := Raw_can1{}
+	mut raw_lost := u32(0)
+	C.xcore_oq_taking(xq_ring_raw_can1_down, xq_end_raw_can1_down, 0)
+	for _ in 0 .. 16 {
+		if C.xcore_oq_pop(xq_ring_raw_can1_down, xq_end_raw_can1_down, u32(16), u32(sizeof(Raw_can1)), &raw_can1_down, &raw_lost) == 0 {
+			break
+		}
+		g_raw_can1_down_unsent++ // left from before this core alone restarted: too old to send
+	}
+	g_life_up_comm = true // this thread's init is done: the core's startup waits for it (gen_life.v)
+	for {
+		C.comm_rx_wait(1) // a received frame wakes it at once, a frame from the owner within a tick
+		// what silences the node's buses, from the owner; nothing is sent before its first word
+		mut gate := [3]u32{}
+		gated := if C.xcore_down_read(u32(0), u32(1), &gate[0]) != 0 { gate[2] } else { u32(0) }
+		rx_on := gated & 1 != 0
+		tx_on := gated & 6 == 6
+		st.rxg.sample(rx_on, true)
+		mut ring := false
+		for ch.recv(mut rx) { // bus can1
+			if (rx.id == far_frame_id && rx.len == far_frame_dlc && rx.ext == false) { // the owner uses it
+				raw_can1_up.id = rx.id
+				raw_can1_up.len = rx.len
+				raw_can1_up.ext = if rx.ext { u8(1) } else { u8(0) }
+				for i in 0 .. 8 {
+					raw_can1_up.data[i] = rx.data[i]
+				}
+				C.xcore_uq_push(xq_ring_raw_can1_up, xq_end_raw_can1_up, u32(32), u32(sizeof(Raw_can1)), &raw_can1_up) // a full queue counts it lost
+				ring = true
+			}
+			if rx.id == near_frame_id && rx.len == near_frame_dlc && rx.ext == false {
+				g_rx_count++
+				g_rx_last = u32(rx.data[0]) | (u32(rx.data[1]) << 8) | (u32(rx.data[2]) << 16) | (u32(rx.data[3]) << 24)
+				if st.rxg.on {
+					mut v_near := sig.Near{}
+					v_near.n = u32(near_frame_near_raw(rx.data))
+					C.iocb_pub(0, &v_near) // to the FBs, status and all
+				}
+			}
+			if rx.id == far_frame_id && rx.len == far_frame_dlc && rx.ext == false { // read by nobody here
+				g_rx_count++
+				g_rx_last = u32(rx.data[0]) | (u32(rx.data[1]) << 8) | (u32(rx.data[2]) << 16) | (u32(rx.data[3]) << 24)
+			}
+		}
+		if ring {
+			C.xcore_doorbell_ring()
+		}
+		st.rxg.sample(rx_on, true)
+		st.rxg.settle()
+		for _ in 0 .. 16 { // a queue full at most: the other core cannot hold this thread
+			if !ch.tx_ready() || C.xcore_oq_pop(xq_ring_raw_can1_down, xq_end_raw_can1_down, u32(16), u32(sizeof(Raw_can1)), &raw_can1_down, &raw_lost) == 0 {
+				break
+			}
+			if raw_can1_down.len > 8 {
+				g_raw_can1_down_unsent++
+				continue
+			}
+			g_comm_tx.id = raw_can1_down.id
+			g_comm_tx.len = raw_can1_down.len
+			g_comm_tx.ext = raw_can1_down.ext != 0
+			for i in 0 .. 8 {
+				g_comm_tx.data[i] = raw_can1_down.data[i]
+			}
+			if !ch.send(g_comm_tx) { // refused after tx_ready (a bus race): a frame lost, as on the wire
+				g_raw_can1_down_unsent++
+			}
+		}
+		t1 := C.board_now_us()
+		if tx_on {
+			comm_tx_near_back_frame(mut st, mut ch, t1)
+		}
+		C.xcore_oq_taking(xq_ring_raw_can1_down, xq_end_raw_can1_down, if tx_on && ch.tx_ready() { 1 } else { 0 })
+	}
+}
+
 fn sat_main_thread_entry(_ u32) {
 	run_sat_main()
 }
@@ -269,12 +461,15 @@ fn sat_work_thread_entry(_ u32) {
 
 @[export: 'tx_application_define']
 fn tx_application_define(_ voidptr) {
+	C._tx_thread_create(&g_comm_tcb[0], c'comm', comm_thread_entry, u32(0),
+		&g_comm_stack[0], u32(g_comm_stack.len), u32(9), u32(9), u32(0), u32(1))
 	C._tx_thread_create(&g_sat_main_tcb[0], c'sat_main', sat_main_thread_entry, u32(0),
 		&g_sat_main_stack[0], u32(g_sat_main_stack.len), u32(10), u32(10), u32(0), u32(1))
 	C._tx_thread_create(&g_sat_work_tcb[0], c'sat_work', sat_work_thread_entry, u32(0),
 		&g_sat_work_stack[0], u32(g_sat_work_stack.len), u32(20), u32(20), u32(0), u32(1))
-	C.crash_bind(&g_crash_names[0][0], &g_sat_main_tcb[0], u32(1), g_sched_sat_main.running_ref())
-	C.crash_bind(&g_crash_names[1][0], &g_sat_work_tcb[0], u32(2), g_sched_sat_work.running_ref())
+	C.crash_bind(&g_crash_names[0][0], &g_comm_tcb[0], u32(1), unsafe { nil })
+	C.crash_bind(&g_crash_names[1][0], &g_sat_main_tcb[0], u32(2), g_sched_sat_main.running_ref())
+	C.crash_bind(&g_crash_names[2][0], &g_sat_work_tcb[0], u32(3), g_sched_sat_work.running_ref())
 }
 
 // boot: the whole image entry — the example's main.v is just `gen.boot()`.
@@ -290,6 +485,9 @@ pub fn boot() {
 	C.board_timebase_init()
 	C.xcore_ioc_init()
 	C.xcore_uq_init(xq_ring_done) // Done, events
+	C.xcore_uq_init(xq_ring_raw_can1_up) // raw_can1_up, events
+	C.iocb_cfg(0, u16(sizeof(sig.Near))) // Near
+	C.iocb_cfg(1, u16(sizeof(sig.NearBack))) // NearBack
 	C.xcore_layout_publish() // AFTER every channel init: the owner may poll now
 	C._tx_initialize_kernel_enter() // never returns
 }

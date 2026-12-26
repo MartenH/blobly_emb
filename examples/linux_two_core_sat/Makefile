@@ -16,8 +16,8 @@ include $(REPO)/boards/$(BOARD)/board.mk
 include $(REPO)/tools/tools.mk
 
 CFLAGS  = $(MCU_SAT) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
-          $(BOARD_DEFS_SAT) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES \
-          -I. -Igen -I$(REPO)/examples/$(OWNER)/gen $(BOARD_INCS) -I$(TX)/common/inc
+          $(BOARD_DEFS_SAT) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES $(CAN_DEFS) \
+          -I. -Igen -I$(REPO)/examples/$(OWNER)/gen $(BOARD_INCS) -I$(REPO)/driver/can -I$(TX)/common/inc
 LDFLAGS = $(MCU_SAT) $(BOARD_LDFLAGS)
 
 BUILD = build

@@ -148,3 +148,18 @@ pub fn (mut t Tally) on_done_received(inp ports.TallyDoneIn, mut out ports.Tally
 	out.orders.taken = t.taken
 	out.orders.lost = t.lost
 }
+
+// NearSide, on core 1, answers core 1's bus.
+pub struct NearSide {}
+
+pub fn (mut f NearSide) on_10ms(inp ports.NearSideIn, mut out ports.NearSideOut) {
+	out.near_back.n = inp.near.n + 1
+}
+
+// FarSide, on core 0, answers the same bus.
+pub struct FarSide {}
+
+pub fn (mut f FarSide) on_10ms(inp ports.FarSideIn, mut out ports.FarSideOut) {
+	out.far_back.n = inp.far.n + 1
+	out.far_status.code = u8(inp.far.status)
+}

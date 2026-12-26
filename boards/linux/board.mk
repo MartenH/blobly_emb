@@ -45,3 +45,5 @@ BOARD_DEFS_SAT        = $(BOARD_DEFS) -DBOARD_SATELLITE
 BOARD_BSP_SAT_THREADX = $(TX_LINUX)/tx_linux.c $(BOARD_COMMON)/tx_switch.c $(BOARD_DIR)/board.c $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH)
 BOARD_XCORE_OWNER     = $(BOARD_COMMON)/xcore_owner.c $(BOARD_DIR)/xcore_release.c
 BOARD_XCORE_SAT       = $(BOARD_COMMON)/xcore_sat.c
+# a bus is a socket, which any core's process can hold (docs/multi-image.md "A bus on the second core")
+BOARD_SAT_CAN         = 1

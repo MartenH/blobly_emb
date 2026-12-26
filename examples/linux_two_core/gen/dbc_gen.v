@@ -242,6 +242,132 @@ pub fn orders_frame_orders_lost_set(mut data [64]u8, phys f64) bool {
 	return saturated
 }
 
+// ===== NearFrame  id=0x300  dlc=4 =====
+pub const near_frame_id = u32(0x300)
+pub const near_frame_dlc = u8(4)
+
+// Near: 0|32 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn near_frame_near_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8) | (u32(data[2]) << 16) | (u32(data[3]) << 24))
+}
+pub fn near_frame_near_phys(data [64]u8) f64 {
+	raw := near_frame_near_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn near_frame_near_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+	data[2] = u8(raw >> 16)
+	data[3] = u8(raw >> 24)
+}
+pub fn near_frame_near_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
+	near_frame_near_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== NearBackFrame  id=0x301  dlc=4 =====
+pub const near_back_frame_id = u32(0x301)
+pub const near_back_frame_dlc = u8(4)
+
+// NearBack: 0|32 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn near_back_frame_near_back_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8) | (u32(data[2]) << 16) | (u32(data[3]) << 24))
+}
+pub fn near_back_frame_near_back_phys(data [64]u8) f64 {
+	raw := near_back_frame_near_back_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn near_back_frame_near_back_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+	data[2] = u8(raw >> 16)
+	data[3] = u8(raw >> 24)
+}
+pub fn near_back_frame_near_back_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
+	near_back_frame_near_back_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== FarFrame  id=0x302  dlc=4 =====
+pub const far_frame_id = u32(0x302)
+pub const far_frame_dlc = u8(4)
+
+// Far: 0|16 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn far_frame_far_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
+}
+pub fn far_frame_far_phys(data [64]u8) f64 {
+	raw := far_frame_far_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn far_frame_far_phys32(data [64]u8) f32 {
+	raw := u32(far_frame_far_raw(data))
+	return f32(raw)
+}
+pub fn far_frame_far_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+}
+pub fn far_frame_far_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	far_frame_far_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== FarBackFrame  id=0x303  dlc=5 =====
+pub const far_back_frame_id = u32(0x303)
+pub const far_back_frame_dlc = u8(5)
+
+// FarBack: 0|16 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn far_back_frame_far_back_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
+}
+pub fn far_back_frame_far_back_phys(data [64]u8) f64 {
+	raw := far_back_frame_far_back_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn far_back_frame_far_back_phys32(data [64]u8) f32 {
+	raw := u32(far_back_frame_far_back_raw(data))
+	return f32(raw)
+}
+pub fn far_back_frame_far_back_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+}
+pub fn far_back_frame_far_back_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	far_back_frame_far_back_set_raw(mut data, raw)
+	return saturated
+}
+
+// FarStatus: 16|8 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn far_back_frame_far_status_raw(data [64]u8) u64 {
+	return u64((u32(data[2])))
+}
+pub fn far_back_frame_far_status_phys(data [64]u8) f64 {
+	raw := far_back_frame_far_status_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn far_back_frame_far_status_phys32(data [64]u8) f32 {
+	raw := u32(far_back_frame_far_status_raw(data))
+	return f32(raw)
+}
+pub fn far_back_frame_far_status_set_raw(mut data [64]u8, raw u64) {
+	data[2] = u8(raw)
+}
+pub fn far_back_frame_far_status_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 255.0, u64(0), u64(255), u64(0), u64(0xff))
+	far_back_frame_far_status_set_raw(mut data, raw)
+	return saturated
+}
+
 // ===== CpuLoad  id=0x7e0  dlc=8 =====
 pub const cpu_load_id = u32(0x7e0)
 pub const cpu_load_dlc = u8(8)

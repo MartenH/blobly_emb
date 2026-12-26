@@ -98,7 +98,7 @@ no RTOS. They transpile V `-freestanding` and enter `blob_entry()` from a minima
 
 | Example | What it shows |
 |---------|---------------|
-| [`linux_two_core`](linux_two_core/) | a **ThreadX** node with two cores on Linux, each core a process with a kernel of its own ([../docs/threadx-linux-port.md](../docs/threadx-linux-port.md)): a 1 ms handler preempting a long computation, signals and queued events both ways between the cores, a persisted count, the diagnostic server and the shell. `make run` on vcan0, `make test` with no CAN driver at all |
+| [`linux_two_core`](linux_two_core/) | a **ThreadX** node with two cores on Linux, each core a process with a kernel of its own ([../docs/threadx-linux-port.md](../docs/threadx-linux-port.md)): a 1 ms handler preempting a long computation, signals and queued events both ways between the cores, a CAN bus on each, a persisted count, the diagnostic server and the shell. `make run` on vcan0 and vcan1, `make test` with no CAN driver at all |
 | [`linux_two_core_sat`](linux_two_core_sat/) | its **satellite** image, core 1's: the partition `sat` of that example's `ecu.toml`, built with the owner |
 | [`linux_eth`](linux_eth/) | a **ThreadX** node with CAN and **Ethernet** on Linux: the boards' NetX Duo over a TAP interface, SOME/IP events both ways, to groups and of 1,400 bytes, and the diagnostic server on CAN and DoIP. `make tap` then `make run`: any program on the PC reaches it. `make test` needs neither, and tests it with Blobly Net from Python (`make deps-blobly-py`) |
 
