@@ -405,6 +405,17 @@ fn test_a_checked_signal_too_big_for_a_cell_is_refused() {
 	assert out.contains('is 72 bytes after alignment — a signal carries at most 64'), out
 }
 
+// A frame's decoder fills one field of a received signal (and the bridge its status and lost count): a
+// second value field was accepted, and read 0 forever.
+fn test_a_second_value_field_of_a_received_signal_is_refused() {
+	two := 'fields = { code = "u32", chk = "u32", status = "RxStatus", lost = "u16" }'
+	code, out, _ := rt_generate('two_values', fn [two] (src string) string {
+		return src.replace('fields = { code = "u32" }', two)
+	}, '', true)
+	assert code != 0
+	assert out.contains('signal "Command" is received from can0, which fills its value field `code` alone — `chk` would read 0 forever'), out
+}
+
 // The comm pass runs in ONE order (comm_pass_order), with the gate re-sampled wherever it can change
 // and the snapshots after the last consume. Pinned on a node with everything that moves state
 // mid-pass: a diagnostic connection (0x28 on CAN), NM (a wake inside the drain), an NM-driven

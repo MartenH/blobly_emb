@@ -2,8 +2,8 @@
  * The cross-thread signal cells of this image: boards/common/ioc_pool.c and iocb.c. */
 #ifndef IOC_CELLS_H
 #define IOC_CELLS_H
-#define IOC_ONE_N 4 /* cells 0.. of one word (4 bytes and a flag) */
-#define IOC_TWO_N 0 /* cells 4.. of two words (a triple buffer) */
-#define IOCB_N 0 /* byte cells, a struct each */
-#define IOCB_MEM_BYTES 0 /* and their storage */
+#define IOC_ONE_N 6 /* cells 0.. of one word (4 bytes and a flag) */
+#define IOC_TWO_N 0 /* cells 6.. of two words (a triple buffer) */
+#define IOCB_N 2 /* byte cells, a struct each */
+#define IOCB_MEM_BYTES 56 /* and their storage */
 #endif

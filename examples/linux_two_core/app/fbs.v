@@ -1,6 +1,7 @@
 module app
 
 import ports
+import sig
 
 // The node's function blocks, both cores' in one module: an FB moves between the cores by its thread
 // line in ecu.toml.
@@ -115,4 +116,56 @@ pub fn (mut w Worker) on_100ms(inp ports.WorkerIn, mut out ports.WorkerOut) {
 	w.rounds++
 	out.work.rounds = w.rounds
 	out.work.acc = a
+}
+
+// Clerk, on core 1, answers each order from the bus.
+pub struct Clerk {
+pub mut:
+	missed u32
+}
+
+pub fn (mut c Clerk) on_order_received(inp ports.ClerkOrderIn, mut out ports.ClerkOrderOut) {
+	c.missed += inp.order_lost
+	out.done.send(sig.Done{ n: inp.order.n, missed: c.missed, chk: mix(inp.order.n, c.missed) })
+}
+
+// Tally, on core 0, holds the answers against the orders, which count up from 1 in each run.
+pub struct Tally {
+pub mut:
+	last   u32
+	taken  u32
+	lost   u32
+	missed u32 // the last answer's
+	wrong  bool
+}
+
+pub fn (mut t Tally) on_done_received(inp ports.TallyDoneIn, mut out ports.TallyDoneOut) {
+	d := inp.done
+	lost := d.missed - t.missed + inp.done_lost
+	if d.n != t.last + lost + 1 || d.chk != mix(d.n, d.missed) {
+		t.wrong = true
+	}
+	if !t.wrong {
+		t.last = d.n
+		t.taken++
+		t.lost += lost
+		t.missed = d.missed
+	}
+	out.orders.taken = t.taken
+	out.orders.lost = t.lost
+}
+
+// NearSide, on core 1, answers core 1's bus.
+pub struct NearSide {}
+
+pub fn (mut f NearSide) on_10ms(inp ports.NearSideIn, mut out ports.NearSideOut) {
+	out.near_back.n = inp.near.n + 1
+}
+
+// FarSide, on core 0, answers the same bus.
+pub struct FarSide {}
+
+pub fn (mut f FarSide) on_10ms(inp ports.FarSideIn, mut out ports.FarSideOut) {
+	out.far_back.n = inp.far.n + 1
+	out.far_status.code = u8(inp.far.status)
 }

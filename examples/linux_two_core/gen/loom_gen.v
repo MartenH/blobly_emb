@@ -14,8 +14,29 @@ import boot as bootfl
 import ecu
 import driver.can
 import comm.com
+import comm.e2e
 import comm.diag
 import comm.uds
+
+// events of "Order", owner -> satellite: 8 waiting at most; the ring is at this byte of the
+// owner's shared window, how far they are taken at the second of the satellite's (xevq.h)
+const xq_ring_order = u32(128)
+const xq_end_order = u32(1024)
+
+// events of "Done", satellite -> owner: 16 waiting at most; the ring is at this byte of the
+// satellite's shared window, how far they are taken at the second of the owner's (xevq.h)
+const xq_ring_done = u32(0)
+const xq_end_done = u32(640)
+
+// events of "raw_can1_up", satellite -> owner: 32 waiting at most; the ring is at this byte of the
+// satellite's shared window, how far they are taken at the second of the owner's (xevq.h)
+const xq_ring_raw_can1_up = u32(320)
+const xq_end_raw_can1_up = u32(656)
+
+// events of "raw_can1_down", owner -> satellite: 16 waiting at most; the ring is at this byte of the
+// owner's shared window, how far they are taken at the second of the satellite's (xevq.h)
+const xq_ring_raw_can1_down = u32(256)
+const xq_end_raw_can1_down = u32(1040)
 
 struct Ports_overspeed_on_10ms {
 mut:
@@ -35,11 +56,25 @@ mut:
 	outp ports.PingOut
 }
 
+struct Ports_tally_on_done_received {
+mut:
+	inp  ports.TallyDoneIn
+	outp ports.TallyDoneOut
+}
+
+struct Ports_far_side_on_10ms {
+mut:
+	inp  ports.FarSideIn
+	outp ports.FarSideOut
+}
+
 union Ports_app {
 mut:
 	overspeed_on_10ms Ports_overspeed_on_10ms
 	start_counter_on_100ms Ports_start_counter_on_100ms
 	ping_on_1ms Ports_ping_on_1ms
+	tally_on_done_received Ports_tally_on_done_received
+	far_side_on_10ms Ports_far_side_on_10ms
 }
 
 // App_app: what the application code on this thread may write (docs/memory-protection.md)
@@ -48,6 +83,8 @@ mut:
 	overspeed app.Overspeed
 	start_counter app.StartCounter
 	ping app.Ping
+	tally app.Tally
+	far_side app.FarSide
 	ports Ports_app // of the handler that is running
 }
 
@@ -98,7 +135,7 @@ fn handler_app_start_counter_on_100ms(ctx voidptr) {
 	mut outp := &p.outp
 	loom.app_call_trusted(app_app_start_counter_on_100ms)
 	st.cell_start_count = outp.start_count // local
-	C.ioc_pub(3, u32(outp.start_count.n), u32(0)) // persist staging
+	C.ioc_pub(5, u32(outp.start_count.n), u32(0)) // persist staging
 	C.ioc_pub(2, u32(outp.starts.n), u32(0))
 }
 
@@ -126,6 +163,49 @@ fn handler_app_ping_on_1ms(_ voidptr) {
 	xdown_pub_down(outp.down)
 }
 
+fn app_app_tally_on_done_received() {
+	unsafe {
+		mut p := &g_appmem_app.ports.tally_on_done_received
+		g_appmem_app.tally.on_done_received(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_tally_on_done_received(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.tally_on_done_received }
+	p.inp = ports.TallyDoneIn{}
+	mut inp := &p.inp
+	if C.xcore_uq_pop(xq_ring_done, xq_end_done, u32(16), u32(sizeof(sig.Done)), &inp.done, &inp.done_lost) == 0 {
+		return // no event: nothing to run on
+	}
+	p.outp = ports.TallyDoneOut{}
+	mut outp := &p.outp
+	loom.app_call_trusted(app_app_tally_on_done_received)
+	C.iocb_pub(1, &outp.orders)
+}
+
+fn evq_pending_done(_ voidptr) bool {
+	return C.xcore_uq_pending(xq_ring_done, xq_end_done, 16) != 0
+}
+
+fn app_app_far_side_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.far_side_on_10ms
+		g_appmem_app.far_side.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_far_side_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.far_side_on_10ms }
+	p.inp = ports.FarSideIn{}
+	mut inp := &p.inp
+	C.iocb_get(0, &inp.far)
+	p.outp = ports.FarSideOut{}
+	mut outp := &p.outp
+	loom.app_call_trusted(app_app_far_side_on_10ms)
+	C.ioc_pub(3, u32(outp.far_back.n), u32(0))
+	C.ioc_pub(4, u32(outp.far_status.code), u32(0))
+}
+
 fn C.board_now_us() u64 // bare-metal monotonic µs (DWT cycle counter)
 fn C._tx_thread_sleep(u32) u32
 fn C._tx_initialize_kernel_enter()
@@ -138,13 +218,30 @@ fn C.shell_ps(&u8, int) int
 fn C.shell_bmc(&u8, int) int
 fn C.xcore_poll(int, &u32, &u32) int // xioc reader (xcore_owner.c): 1 = fresh value
 fn C.xcore_layout_ok() int // layout-id handshake: 0 = satellite absent or a DIFFERENT build
+fn C.xcore_poll_n(u32, u32, &u32, &u32) int // reader of one channel in the window: (its offset, OUR lane count, &rd seq, &lanes[0]) — a mismatched writer reads as never-fresh
 fn C.xcore_owner_begin() // owner->satellite window: retract the ack, new boot nonce
 fn C.xcore_owner_commit() // publish the ack: the satellite may read the down channels
 fn C.xcore_ow_init(u32, u32) // one down channel (window offset, lanes), seeded per boot
 fn C.xcore_opub_n(u32, u32, &u32) // down channel writer (window offset, lanes, &lanes[0])
+fn C.xcore_oq_init(u32) // an empty queue to the other core (its ring), once per boot
+fn C.xcore_oq_push(u32, u32, u32, u32, voidptr) int // (ring, end, depth, item size, &item); 0 = full, counted lost
+fn C.xcore_oq_drop(u32, u32) // (ring, n) events the sender had no room to hand over
+fn C.xcore_oq_room(u32, u32, u32) int // (ring, end, depth): an item sent now is passed on at once
+fn C.xcore_uq_pending(u32, u32, u32) int // (ring, end, depth): an event of the other core waits
+fn C.xcore_uq_pop(u32, u32, u32, u32, voidptr, &u32) int // (ring, end, depth, item size, &item, &lost before it); 0 = none
 fn C.xcore_owner_nonce() u32 // this boot's identity: the lifecycle's boot (xcore_owner.c)
 fn C.xcore_life_pub(&u32) // the lifecycle command to every satellite (ecu.Command.lanes)
 fn C.xcore_life_ack_read(int, &u32) int // a satellite's acknowledgement: {rd_seq, lanes[3]}, 1 = newer
+
+// Raw_can1: a frame of bus "can1" between the cores, whole
+struct Raw_can1 {
+mut:
+	id    u32
+	len   u8
+	ext   u8
+	spare u16
+	data  [8]u8
+}
 
 // Down -> the satellite (owner->satellite channel, xcore_gen.h XCORE_OW_DOWN_OFF)
 fn xdown_pub_down(v sig.Down) {
@@ -152,7 +249,7 @@ fn xdown_pub_down(v sig.Down) {
 	l[0] = v.seq
 	l[1] = v.up_bad
 	l[2] = v.chk
-	C.xcore_opub_n(u32(0), 3, &l[0])
+	C.xcore_opub_n(u32(32), 3, &l[0])
 }
 
 // life_core_up: every FB thread of this core has done its init (gen_life.v)
@@ -185,6 +282,8 @@ fn life_step(now u64) {
 	}
 }
 fn C.xcore_clocks_ready() // release the satellite: this core's clocks stand (xcore_api.h)
+fn C.xcore_doorbell_open() // the board's doorbell between the cores: it can be rung
+fn C.xcore_doorbell_arm() // a ring interrupts this core
 // [nvm]: the journal storage map + flash driver (boards layer / example glue)
 fn C.nvm_map_a() u32
 fn C.nvm_map_b() u32
@@ -248,24 +347,28 @@ fn shell_stat_cmd(_ &u8, _ int, _ u64, mut rsp shell.Rsp) {
 	stat_vals(mut rsp, g_sched_app.stat(1))
 	rsp.write_padded('Ping.on_1ms', 20)
 	stat_vals(mut rsp, g_sched_app.stat(2))
+	rsp.write_padded('Tally.on_done_received', 20)
+	stat_vals(mut rsp, g_sched_app.stat(3))
+	rsp.write_padded('FarSide.on_10ms', 20)
+	stat_vals(mut rsp, g_sched_app.stat(4))
 }
 
 // crash_handler_id: the id gen/trace-manifest.csv gives handler `place` of a thread
 fn crash_handler_id(core u32, thr u32, place u32) u32 {
 	match core << 8 | thr {
 		0x2 {
-			if place < 3 {
+			if place < 5 {
 				return place
 			}
 		}
-		0x101 {
-			if place < 1 {
-				return place + 3
+		0x102 {
+			if place < 3 {
+				return place + 5
 			}
 		}
-		0x102 {
+		0x103 {
 			if place < 1 {
-				return place + 4
+				return place + 8
 			}
 		}
 		else {}
@@ -284,12 +387,17 @@ fn C.ioc_pool_init()
 fn C.ioc_pub(int, u32, u32)
 fn C.ioc_get(int, &u32, &u32)
 fn C.ioc_get_ever(int, &u32, &u32) int
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
 
 
 // the comm thread's CAN state (gen_rx.v, gen_tx.v templates): what it receives, the reception
 // gate, the signal-status faults' debouncers, and each sent frame's schedule and protection
 struct Comm_state {
 mut:
+	rxm_far_frame com.RxMonitor // its deadlines, E2E receive state and silences (comm/com)
 	rxg com.RxGate // reception: UDS 0x28 on, the network awake
 	tx_warning_frame_st com.TxCyclic
 	tx_starts_frame_st com.TxCyclic
@@ -299,7 +407,30 @@ mut:
 	tx_work_frame_st com.TxCyclic
 	xs_work_have bool // a value has come from the satellite
 	xs_work_lanes [2]u32
+	tx_orders_frame_st com.TxState
+	tx_far_back_frame_st com.TxCyclic
+	e2e_tx_far_back_frame e2e.TxState
 	tx_sat com.TxSaturations // sent values com.encode_raw saturated (docs/communication.md)
+}
+
+// SatTx_can1: bus "can1" as this core sends on it: a frame built here crosses whole to "sat"
+struct SatTx_can1 {
+mut:
+	out Raw_can1
+}
+
+fn (t &SatTx_can1) tx_ready() bool {
+	return C.xcore_oq_room(xq_ring_raw_can1_down, xq_end_raw_can1_down, u32(16)) != 0
+}
+
+fn (mut t SatTx_can1) send(fr can.Frame) bool {
+	t.out.id = fr.id
+	t.out.len = fr.len
+	t.out.ext = if fr.ext { u8(1) } else { u8(0) }
+	for i in 0 .. 8 {
+		t.out.data[i] = fr.data[i]
+	}
+	return C.xcore_oq_push(xq_ring_raw_can1_down, xq_end_raw_can1_down, u32(16), u32(sizeof(Raw_can1)), &t.out) != 0
 }
 
 // comm_tx_warning_frame: sends the frame on "can0" when it is due (cyclic): Warning
@@ -451,6 +582,91 @@ fn comm_tx_work_frame(mut st Comm_state, mut ch can.Channel, now u64) {
 		st.tx_sat.add(sat)
 	}
 }
+
+// comm_tx_orders_frame: sends the frame on "can0" when it is due (event): Orders
+@[noinline]
+fn comm_tx_orders_frame(mut st Comm_state, mut ch can.Channel, now u64) {
+	if !ch.tx_ready() {
+		return
+	}
+	mut fr := can.Frame{
+		id:  orders_frame_id
+		len: orders_frame_dlc
+	}
+	// initial payload of orders_frame: every signal at its initial value (REQ-COM-011)
+	fr.data[0] = u8(0x00)
+	fr.data[1] = u8(0x00)
+	fr.data[2] = u8(0x00)
+	fr.data[3] = u8(0x00)
+	fr.data[4] = u8(0x00)
+	fr.data[5] = u8(0x00)
+	fr.data[6] = u8(0x00)
+	fr.data[7] = u8(0x00)
+	mut sat := u32(0) // values com.encode_raw saturated
+	mut any := false // a signal has a value
+	mut v_orders := sig.Orders{}
+	if C.iocb_get_ever(1, &v_orders) != 0 {
+		if orders_frame_orders_set(mut fr.data, f64(v_orders.taken)) {
+			sat++
+		}
+		if orders_frame_orders_lost_set(mut fr.data, f64(v_orders.lost)) {
+			sat++
+		}
+		any = true
+	}
+	if !any || !st.tx_orders_frame_st.should_send(now, fr.data, orders_frame_dlc) {
+		return
+	}
+	if ch.send(fr) {
+		st.tx_orders_frame_st.mark_sent(now, fr.data, orders_frame_dlc)
+		st.tx_sat.add(sat)
+	}
+}
+
+// comm_tx_far_back_frame: sends the frame on "can1" when it is due (cyclic): FarBack, FarStatus
+@[noinline]
+fn comm_tx_far_back_frame(mut st Comm_state, mut ch SatTx_can1, now u64) {
+	if !st.tx_far_back_frame_st.due(now, 20000) || !ch.tx_ready() {
+		return
+	}
+	mut fr := can.Frame{
+		id:  far_back_frame_id
+		len: far_back_frame_dlc
+	}
+	// initial payload of far_back_frame: every signal at its initial value (REQ-COM-011)
+	fr.data[0] = u8(0x00)
+	fr.data[1] = u8(0x00)
+	fr.data[2] = u8(0x00)
+	fr.data[3] = u8(0x00)
+	fr.data[4] = u8(0x00)
+	mut sat := u32(0) // values com.encode_raw saturated
+	mut v_far_back := sig.FarBack{}
+	mut v_far_back_a := u32(0)
+	mut v_far_back_b := u32(0)
+	if C.ioc_get_ever(3, &v_far_back_a, &v_far_back_b) != 0 {
+		v_far_back.n = u16(v_far_back_a)
+		if far_back_frame_far_back_set(mut fr.data, f64(v_far_back.n)) {
+			sat++
+		}
+	}
+	mut v_far_status := sig.FarStatus{}
+	mut v_far_status_a := u32(0)
+	mut v_far_status_b := u32(0)
+	if C.ioc_get_ever(4, &v_far_status_a, &v_far_status_b) != 0 {
+		v_far_status.code = u8(v_far_status_a)
+		if far_back_frame_far_status_set(mut fr.data, f64(v_far_status.code)) {
+			sat++
+		}
+	}
+	e2e_save := st.e2e_tx_far_back_frame
+	st.e2e_tx_far_back_frame.protect(&fr.data[0], int(far_back_frame_dlc), u16(0x52), 3, 4)
+	if ch.send(fr) {
+		st.tx_far_back_frame_st.mark_sent(now)
+		st.tx_sat.add(sat)
+	} else {
+		st.e2e_tx_far_back_frame = e2e_save
+	}
+}
 __global (
 	g_app_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned
 	g_app_stack [4352]u8
@@ -465,6 +681,7 @@ __global (
 	g_comm_tcb   [32]u64  // the bus-owning comm thread
 	g_comm_stack [8448]u8
 	g_comm_rx  can.Frame
+	g_sat_tx_can1  SatTx_can1
 	g_life_self ecu.Participant // this core's own part in the lifecycle
 	g_life_ack [2][4]u32 // per satellite core: the acknowledgement reader {rd_seq, lanes}
 	g_life_up_app bool // thread app has done its init (life_up_line)
@@ -475,6 +692,8 @@ __global (
 __global g_rx_count u32
 @[export: 'g_rx_last']
 __global g_rx_last u32
+@[export: 'g_raw_can1_up_lost']
+__global g_raw_can1_up_lost u32
 @[export: 'g_nvm']
 __global g_nvm nvm.Journal // the persistence journal (mounted pre-kernel)
 @[export: 'g_nvmres_start_count']
@@ -505,6 +724,10 @@ pub fn run() {
 	sched.every(100000, handler_app_start_counter_on_100ms, st)
 	g_appmem_app.ping = app.Ping{} // its field defaults: bss is all zero
 	sched.every(1000, handler_app_ping_on_1ms, st)
+	g_appmem_app.tally = app.Tally{} // its field defaults: bss is all zero
+	sched.on_event(evq_pending_done, 16, handler_app_tally_on_done_received, st)
+	g_appmem_app.far_side = app.FarSide{} // its field defaults: bss is all zero
+	sched.every(10000, handler_app_far_side_on_10ms, st)
 	tick_us := u64(1000)
 	g_life_up_app = true // this thread's init is done: the core's startup waits for it (gen_life.v)
 	for {
@@ -541,7 +764,7 @@ fn comm_thread_entry(_ u32) {
 	g_diag.server.no_programming = true // programming is the bootloader's
 	g_diag.server.serves_reset = true // the owner performs reset_req once answered
 	g_diag.server.serves_comm_control = true // and gates its frames on 0x28
-	g_diag.server.single_network = true // 0x28 "all networks" = this one
+	g_diag.server.all_networks = true // 0x28 silences this node's buses together, the other core's too (gen_satcomm.v)
 	g_diag.server.dids[0] = uds.Did{
 		id: u16(0xf190)
 	}
@@ -588,6 +811,13 @@ fn comm_thread_entry(_ u32) {
 	C.crash_clear(0)
 	C.crash_clear(1)
 	mut st := &g_comm_st
+	st.rxm_far_frame.e2e.timeout_us = 200000
+	st.rxm_far_frame.start(C.board_now_us())
+	st.tx_orders_frame_st = com.TxState{
+		mode: com.TxMode.event
+		cycle_us: 100000
+		min_delay_us: 1000
+	}
 	g_sh.register('nm', 'NM state; nm req|rel', shell_nm_cmd)
 	g_sh.register('stat', 'per-handler us: last, max, mean, count', shell_stat_cmd)
 	g_nm.init(u8(0x16), u32(0x516), u64(0), nm.Timings{
@@ -603,10 +833,11 @@ fn comm_thread_entry(_ u32) {
 	// with the RESTORED values — the first pass sees no phantom change.
 	g_nvm_start_count_a = u32(0)
 	g_nvm_start_count_b = u32(0)
-	C.ioc_get(3, &g_nvm_start_count_a, &g_nvm_start_count_b)
+	C.ioc_get(5, &g_nvm_start_count_a, &g_nvm_start_count_b)
 	g_nvm_start_count_t = u64(0) // first change persists after ONE floor from boot: chosen pacing
 	mut nvm_prev_nm := g_nm.state()
 	mut rx := &g_comm_rx // bss: see the __global block
+	mut sat_tx_can1 := &g_sat_tx_can1 // bss: see the __global block
 	g_life.start(C.board_now_us()) // startup is timed from here: the kernel cleared the clock boot() saw
 	life_step(C.board_now_us())
 	for {
@@ -617,8 +848,12 @@ fn comm_thread_entry(_ u32) {
 		// pass: housekeep
 		g_diag.housekeep(C.board_now_us())
 		// pass: open
-		st.rxg.sample(g_diag.server.rx_enabled(), true)
+		now := C.board_now_us() // the receive rule's clock for this pass
+		if st.rxg.sample(g_diag.server.rx_enabled(), g_nm.awake()) { // silent: latch it, frame or not
+			st.rxm_far_frame.silenced()
+		}
 		// pass: drain
+		mut nm_seen := g_nm.awake() // NM as the drain last acted on it
 		// CONSUMER: drain the Rx FIFO (non-blocking); account each external rx frame
 		for ch.recv(mut rx) {
 			if rx.id == speed_frame_id && rx.len == speed_frame_dlc && rx.ext == false {
@@ -628,6 +863,15 @@ fn comm_thread_entry(_ u32) {
 					mut v_speed := sig.Speed{}
 					v_speed.kph = u32(speed_frame_speed_raw(rx.data))
 					C.ioc_pub(0, u32(v_speed.kph), u32(0)) // to the FBs
+				}
+			}
+			if rx.id == order_frame_id && rx.len == order_frame_dlc && rx.ext == false {
+				g_rx_count++
+				g_rx_last = u32(rx.data[0]) | (u32(rx.data[1]) << 8) | (u32(rx.data[2]) << 16) | (u32(rx.data[3]) << 24)
+				if st.rxg.on {
+					mut v_order := sig.Order{}
+					v_order.n = u32(order_frame_order_raw(rx.data))
+					C.xcore_oq_push(xq_ring_order, xq_end_order, u32(8), u32(sizeof(sig.Order)), &v_order)
 				}
 			}
 			if rx.id == u32(0x7f0) && !rx.ext { // shell.in -> one command line
@@ -640,16 +884,56 @@ fn comm_thread_entry(_ u32) {
 				match g_diag.on_frame(C.board_now_us(), rx) {
 					.request {
 						g_diag.serve()
-						st.rxg.sample(g_diag.server.rx_enabled(), true)
+						if st.rxg.sample(g_diag.server.rx_enabled(), g_nm.awake()) { // silent: latch it, frame or not
+							st.rxm_far_frame.silenced()
+						}
 					}
 					.served {
-						st.rxg.sample(g_diag.server.rx_enabled(), true)
+						if st.rxg.sample(g_diag.server.rx_enabled(), g_nm.awake()) { // silent: latch it, frame or not
+							st.rxm_far_frame.silenced()
+						}
 					}
 					else {}
 				}
 			}
 			if rx.id >= u32(0x500) && rx.id <= u32(0x53f) && !rx.ext { // nm.peers -> cluster NM
 				g_nm.on_peers(C.board_now_us(), *rx)
+			}
+			if g_nm.awake() != nm_seen { // an NM frame moved NM: what follows sees it
+				nm_seen = g_nm.awake()
+				if st.rxg.sample(g_diag.server.rx_enabled(), g_nm.awake()) { // silent: latch it, frame or not
+					st.rxm_far_frame.silenced()
+				}
+			}
+		}
+		// bus "can1", which partition "sat" drives: its frames for this core
+		mut raw_can1_up := Raw_can1{}
+		mut raw_can1_up_lost := u32(0)
+		for _ in 0 .. 32 { // a queue full at most: the other core cannot hold this thread
+			if C.xcore_uq_pop(xq_ring_raw_can1_up, xq_end_raw_can1_up, u32(32), u32(sizeof(Raw_can1)), &raw_can1_up, &raw_can1_up_lost) == 0 {
+				break
+			}
+			g_raw_can1_up_lost += raw_can1_up_lost
+			rx.id = raw_can1_up.id
+			rx.len = raw_can1_up.len
+			rx.ext = raw_can1_up.ext != 0
+			for i in 0 .. 8 {
+				rx.data[i] = raw_can1_up.data[i]
+			}
+			if rx.id == far_frame_id && rx.len == far_frame_dlc && rx.ext == false {
+				g_rx_count++
+				g_rx_last = u32(rx.data[0]) | (u32(rx.data[1]) << 8) | (u32(rx.data[2]) << 16) | (u32(rx.data[3]) << 24)
+				chk_far_frame := st.rxm_far_frame.e2e.check(&rx.data[0], int(far_frame_dlc), u16(0x51), 2, 3)
+				p_far_frame := st.rxm_far_frame.checked(now, chk_far_frame, st.rxg.on, st.rxg.receiving(), st.rxg.suspended())
+				if p_far_frame != .none {
+					mut v_far := sig.Far{}
+					if p_far_frame == .ok {
+						v_far.n = u16(far_frame_far_raw(rx.data))
+					}
+					v_far.status = rx_status_of(p_far_frame)
+					v_far.lost = u16(st.rxm_far_frame.lost())
+					C.iocb_pub(0, &v_far) // to the FBs, status and all
+				}
 			}
 		}
 		// pass: tick
@@ -659,9 +943,31 @@ fn comm_thread_entry(_ u32) {
 			ch.send(nm_txf)
 		}
 		// pass: settle
-		st.rxg.sample(g_diag.server.rx_enabled(), true)
-		st.rxg.settle()
+		if st.rxg.sample(g_diag.server.rx_enabled(), g_nm.awake()) { // silent: latch it, frame or not
+			st.rxm_far_frame.silenced()
+		}
+		if st.rxg.settle() { // reception is back: every deadline runs from now
+			st.rxm_far_frame.restart(now)
+		}
+		if st.rxg.live() && st.rxm_far_frame.expire(now) {
+			mut v_far := sig.Far{}
+			v_far.status = .timeout
+			v_far.lost = u16(st.rxm_far_frame.lost())
+			C.iocb_pub(0, &v_far) // to the FBs, status and all
+		}
 		nm_up := g_nm.awake() // NM-gated COM tx (REQ-COM-007, post-tick)
+		// what silences this node's buses, for the one the other core drives
+		mut sat_gate := u32(0)
+		if g_diag.server.rx_enabled() {
+			sat_gate |= 1 // 0x28: reception
+		}
+		if g_diag.server.tx_enabled() {
+			sat_gate |= 2 // 0x28: transmission
+		}
+		if nm_up {
+			sat_gate |= 4 // the network is awake
+		}
+		C.xcore_opub_n(u32(0), 1, &sat_gate)
 		if nm_up {
 			g_diag.pump(t1, mut ch)
 		}
@@ -701,13 +1007,19 @@ fn comm_thread_entry(_ u32) {
 		if nm_up && g_diag.server.tx_enabled() {
 			comm_tx_work_frame(mut st, mut ch, t1)
 		}
+		if nm_up && g_diag.server.tx_enabled() {
+			comm_tx_orders_frame(mut st, mut ch, t1)
+		}
+		if nm_up && g_diag.server.tx_enabled() {
+			comm_tx_far_back_frame(mut st, mut sat_tx_can1, t1)
+		}
 		for nm_up && ch.tx_ready() && g_sh.produce(t1, mut shell_txf) {
 			ch.send(shell_txf)
 		}
 		{ // persist "now": StartCount
 			mut a := u32(0)
 			mut b := u32(0)
-			C.ioc_get(3, &a, &b)
+			C.ioc_get(5, &a, &b)
 			if (a != g_nvm_start_count_a || b != g_nvm_start_count_b) && t1 - g_nvm_start_count_t >= u64(1000000) {
 				g_nvm_pack[0] = u8(a)
 				g_nvm_pack[1] = u8(a >> 8)
@@ -743,6 +1055,7 @@ fn comm_thread_entry(_ u32) {
 
 @[export: 'tx_application_define']
 fn tx_application_define(_ voidptr) {
+	C.xcore_doorbell_arm()
 	C._tx_thread_create(&g_app_tcb[0], c'app', app_thread_entry, u32(0),
 		&g_app_stack[0], u32(g_app_stack.len), u32(10), u32(10), u32(0), u32(1))
 	C._tx_thread_create(&g_comm_tcb[0], c'comm', comm_thread_entry, u32(0),
@@ -782,7 +1095,7 @@ fn nvm_flush(t1 u64, erase bool) u32 {
 		{ // flush StartCount
 			mut fa := u32(0)
 			mut fb := u32(0)
-			C.ioc_get(3, &fa, &fb)
+			C.ioc_get(5, &fa, &fb)
 			if fa != g_nvm_start_count_a || fb != g_nvm_start_count_b {
 				g_nvm_pack[0] = u8(fa)
 				g_nvm_pack[1] = u8(fa >> 8)
@@ -816,7 +1129,10 @@ fn nvm_flush(t1 u64, erase bool) u32 {
 }
 pub fn boot() {
 	C.xcore_owner_begin() // owner->satellite window: retract, then init, then publish
-	C.xcore_ow_init(u32(0), u32(3)) // Down
+	C.xcore_ow_init(u32(32), u32(3)) // Down
+	C.xcore_ow_init(u32(0), u32(1)) // sat_bus_gate
+	C.xcore_oq_init(xq_ring_order) // Order, events
+	C.xcore_oq_init(xq_ring_raw_can1_down) // raw_can1_down, events
 	C.xcore_owner_commit()
 	C.ioc_pool_init() // the cross-thread signal IOC cells, before any thread runs
 	// [nvm]: mount + restore BEFORE the kernel — the single-threaded window.
@@ -846,15 +1162,36 @@ pub fn boot() {
 		// pinned id) truncates to packed+1 != packed and is refused
 		if g_nvm.get(39979, &g_nvmres_start_count[0], 5) == 4 {
 			g_nvmres_start_count_n = 4
-			C.ioc_pub(3, u32(g_nvmres_start_count[0]) | (u32(g_nvmres_start_count[1]) << 8) | (u32(g_nvmres_start_count[2]) << 16) | (u32(g_nvmres_start_count[3]) << 24), u32(0))
+			C.ioc_pub(5, u32(g_nvmres_start_count[0]) | (u32(g_nvmres_start_count[1]) << 8) | (u32(g_nvmres_start_count[2]) << 16) | (u32(g_nvmres_start_count[3]) << 24), u32(0))
 		}
 	}
+	C.iocb_cfg(0, u16(sizeof(sig.Far))) // Far
+	C.iocb_cfg(1, u16(sizeof(sig.Orders))) // Orders
 	g_life = ecu.new_coordinator(2, u64(1000000), C.xcore_owner_nonce(), 0)
 	g_life_self = ecu.Participant{
 		core: 0
 		boot: g_life.cmd.ident.boot
 	}
 	life_publish() // startup, before the release
+	C.xcore_doorbell_open()
 	C.xcore_clocks_ready()
 	C._tx_initialize_kernel_enter()
+}
+
+fn C.comm_wake() // the comm thread, which runs the platform's end
+
+// xcore_doorbell_rung: the other core moved a frame here (interrupt context)
+@[export: 'xcore_doorbell_rung']
+fn xcore_doorbell_rung() {
+	C.comm_wake()
+}
+
+// rx_status_of: what com.RxMonitor answered, as the signal status it publishes
+fn rx_status_of(p com.RxPublish) sig.RxStatus {
+	return match p {
+		.none { .never_received }
+		.ok { .ok }
+		.timeout { .timeout }
+		.integrity { .integrity }
+	}
 }

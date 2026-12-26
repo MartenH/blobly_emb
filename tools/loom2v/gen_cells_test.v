@@ -40,7 +40,7 @@ fn asis(src string) string {
 fn test_a_wide_signal_with_two_reading_threads_has_two_cells() {
 	g := host_glue('overspeed', fn (src string) string {
 		return src.replace('fields = { kph = "u16", status = "RxStatus" }',
-			'fields = { kph = "u16", status = "RxStatus", raw = "u32" }')
+			'fields = { kph = "u32", status = "RxStatus" }')
 	})
 	cells := ['vehicle_speed_to_partition_sense_ch', 'vehicle_speed_to_bus_can0_ch']
 	for c in cells {
