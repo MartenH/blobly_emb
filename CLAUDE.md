@@ -17,7 +17,8 @@ rationale (`no-alloc.md`, `memory-protection.md`, `multicore-perf.md`,
 plan (#286–#288) — `autosar-comparison.md` — which RTE/COM
 patterns we keep, plan, or skip — `ways-of-working.md` — how many teams + a
 weekly DBC stay in sync via the signal-name contract — `porting.md` — the
-board layer and the CAN/OSAL backend seam for a new target — and `s32k358.md` — the
+board layer and the CAN/OSAL backend seam for a new target — `testing.md` — what is tested
+where, and why — and `s32k358.md` — the
 FRDM-A-S32K358, its J-Link and its bench results).
 
 ## Layout
