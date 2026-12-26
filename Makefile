@@ -3,7 +3,7 @@ REPO := .
 # every repo tool a target runs is built once into bin/ (tools/tools.mk), never `v run` (#333)
 include tools/tools.mk
 
-.PHONY: example run-example list check deps deps-cmsis deps-s32k3 deps-lvgl deps-vsomeip trace trace-check coverage coverage-check lint vcan clean demo demo-threadx threadx-cores threadx-bench bench v-pin unit
+.PHONY: example run-example list check deps deps-cmsis deps-s32k3 deps-lvgl deps-vsomeip trace trace-check coverage coverage-check lint vcan tap clean demo demo-threadx threadx-cores threadx-bench bench v-pin unit
 
 # ---- Examples ---------------------------------------------------------------
 # Each example is a self-contained app under examples/<NAME>/ with its own
@@ -256,6 +256,10 @@ hwtest:
 
 vcan:
 	./scripts/setup_vcan.sh
+
+# the other end of the Ethernet cable of a node on boards/linux
+tap:
+	./scripts/setup_tap.sh
 
 clean:
 	rm -rf bin blobly_demo blobly_demo_threadx examples/*/bin

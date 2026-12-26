@@ -1,0 +1,176 @@
+# linux_eth: a node with CAN and Ethernet on a Linux PC, one core (boards/linux, docs/threadx-linux-port.md
+# "Ethernet"). Its TCP/IP is the boards': NetX, with SOME/IP and DoIP on it. The PC is the other end of the
+# cable, 10.77.0.1 (scripts/setup_tap.sh).
+#
+# NOTE: no inline comments inside [[...]] tables — a comment in a nested table trips
+# V's TOML parser (drops the next key). See vlang/v#27684.
+
+[import]
+dbc = "bus.dbc"
+
+[bus.can0]
+interface = "vcan0" # the board opens bus "0", which is what BLOB_CAN0 names, vcan0 by default
+fd        = false
+core      = 0
+
+[bus.eth0]
+kind      = "eth"
+interface = "10.77.0.50"
+core      = 0
+
+[someip]
+bus     = "eth0"
+service = 0x0100
+version = 1
+port    = 30490
+peer    = "10.77.0.1:30491"
+
+# the node's diagnostic server, the one on CAN below, over Ethernet too
+[doip]
+address         = "10.77.0.50"
+logical_address = 0x07A0
+allow_bench_key = true
+
+[[partition]]
+name    = "app"
+core    = 0
+trusted = true
+
+  [[partition.thread]]
+  name     = "app_main"
+  priority = 10
+
+# from CAN, and out to a multicast group beside the answer on CAN
+[[signal]]
+name   = "Speed"
+fields = { kph = "u32" }
+from   = "can0"
+to     = "app"
+
+[[signal]]
+name   = "Warning"
+fields = { on = "u32" }
+from   = "app"
+to     = "can0"
+
+[[frame]]
+name = "WarningFrame"
+bus  = "can0"
+tx   = { mode = "cyclic", cycle_ms = 100 }
+
+[[signal]]
+name   = "SpeedInfo"
+fields = { kph = "u32", limit = "u32", over = "bool" }
+from   = "app"
+to     = "eth0"
+
+[[frame]]
+name    = "SpeedEvent"
+bus     = "eth0"
+id      = 0x8001
+signals = ["SpeedInfo"]
+group   = "239.77.1.1:30490"
+tx      = { mode = "cyclic", cycle_ms = 100 }
+
+# the limit the warning is judged by, from a multicast group
+[[signal]]
+name   = "Limit"
+fields = { kph = "u32" }
+from   = "eth0"
+to     = "app"
+
+[[frame]]
+name    = "LimitEvent"
+bus     = "eth0"
+id      = 0x8010
+signals = ["Limit"]
+group   = "239.77.1.2:30490"
+
+# as large as an event may be, 1,400 bytes: what comes goes back, each number one higher
+[[signal]]
+name   = "WaveIn"
+fields = { samples = "[350]u32" }
+from   = "eth0"
+to     = "app"
+
+[[frame]]
+name    = "WaveInEvent"
+bus     = "eth0"
+id      = 0x8011
+signals = ["WaveIn"]
+
+[[signal]]
+name   = "WaveOut"
+fields = { samples = "[350]u32" }
+from   = "app"
+to     = "eth0"
+
+[[frame]]
+name    = "WaveOutEvent"
+bus     = "eth0"
+id      = 0x8002
+signals = ["WaveOut"]
+tx      = { mode = "event", min_delay_ms = 10 }
+
+[[fb]]
+name   = "Overspeed"
+thread = "app_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["Speed", "Limit"]
+  writes    = ["Warning", "SpeedInfo"]
+
+[[fb]]
+name   = "Echo"
+thread = "app_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["WaveIn"]
+  writes    = ["WaveOut"]
+
+[telemetry]
+enabled   = true
+bus       = "can0"
+id        = 0x7E0
+period_ms = 1000
+
+[isotp]
+bus           = "can0"
+rx_id         = 0x7A0
+tx_id         = 0x7A8
+functional_id = 0x7DF
+
+# Over a network, what changes the node's state needs an unlock (docs/net.md): 0x11 is behind 0x27.
+[uds]
+security_key = "reference"
+
+[uds.services]
+"0x10" = {}
+"0x11" = { sessions = ["extended"], security = 1 }
+"0x22" = {}
+"0x27" = {}
+"0x3E" = {}
+
+# the VIN, which DoIP announces
+[[did]]
+id    = 0xF190
+ascii = "BLOBLYLINUXETH001"
+
+# where the run before this one crashed, 28 bytes, all zero when it did not (docs/lifecycle.md)
+[[did]]
+id    = 0x0121
+crash = true
+
+# 0x27's failed keys are kept across a reset. The journal is in a file, which does not wear: the
+# endurance only satisfies the wear check.
+[nvm]
+min_write_ms   = 1000
+sector_records = 1024
+endurance      = 1000000
+min_years      = 10
+
+[target]
+kind    = "threadx"
+tick_ms = 1

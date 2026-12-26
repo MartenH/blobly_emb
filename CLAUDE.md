@@ -99,16 +99,17 @@ driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boa
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP); txport_linux/ is our ThreadX
         port for Linux: a core is a process, its threads share one Linux thread, an interrupt is a
         signal (its README.md; after a change run scripts/threadx_linux_test.sh, with -m32 and with TXDEFS=-DTX_LINUX_SWAPCONTEXT;
-        ASAN=1 on tools/threadx_amp and examples/linux_two_core builds with AddressSanitizer)
+        ASAN=1 on tools/threadx_amp, examples/linux_two_core and examples/linux_eth builds with AddressSanitizer)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
         and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
         directory, its generated C first compared with the board's, then crashed on purpose
         (sim_crash_test.py, with misdeeds.c in a handler's place for what application code may not do;
         `scripts/app_threads_check.sh` runs two threads of handlers and two services there) (docs/simulated-board.md; needs qemu-system-arm; CI's cross job runs it). A
         sixth, linux, is the PC itself with real
-        cores: each a pinned process on osal/txport_linux, started by chip.c; its node is
-        examples/linux_two_core with linux_two_core_sat, checked by `make test` there (32-bit: needs
-        gcc-multilib; docs/threadx-linux-port.md). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
+        cores: each a pinned process on osal/txport_linux, started by chip.c; its nodes are
+        examples/linux_two_core with linux_two_core_sat, and examples/linux_eth, whose NetX runs over a TAP
+        interface behind the boards' own NetX driver (eth.c; `make tap`), each checked by `make test` there
+        (32-bit: needs gcc-multilib; docs/threadx-linux-port.md). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
         S32K358: ThreadX on both cores; CM7_0 starts CM7_2, whose images link the same board.c with
         -DBOARD_SATELLITE; the NvM journal in the C40 data flash behind flash_c40.c, which
         refuses every address but data-flash sectors 1..15 and, in the boot manager's image, the
@@ -179,6 +180,7 @@ make lint                                  # no-alloc + isolation checks (MUST p
 make demo                                  # backend harness on POSIX (or demo-threadx)
 make threadx-cores                         # two cores, several ThreadX threads each (threadx-bench measures)
 make -C examples/linux_two_core test       # a two-core node on the PC, a process per core
+make -C examples/linux_eth test            # a node with CAN and Ethernet (NetX, SOME/IP, DoIP) on the PC; needs pip's blobly
 make bench                                  # IOC transport + Loom dispatch benchmarks
 (cd examples/overspeed && make test BLOBLY_NET=/path/to/blobly_net)  # on-bus integration test
 ```
@@ -345,8 +347,8 @@ and NetX Duo included** — in their own CI job (still named `cross • bare-met
 since branch protection requires that name): apt's `gcc-arm-none-eabi` plus `make deps` (its
 sources, hal_nxp's S32K358 headers among them, in about ten seconds of cloning), then 15 images in
 a few minutes (11 STM32H7, 4 S32K358) — 11 applications and the bootloaders of the four `[boot]`
-nodes (the loop visits 12 directories: `system_full/` builds its nodes) — and the two 32-bit PC images of
-`linux_two_core`, whose Makefiles name arm-none-eabi so that this job, which has ThreadX, takes them. Every
+nodes (the loop visits 12 directories: `system_full/` builds its nodes) — and the three 32-bit PC images of
+`linux_two_core` and `linux_eth`, whose Makefiles name arm-none-eabi so that this job, which has ThreadX, takes them. Every
 image also goes through `scripts/check_exclusives.sh --board <its BOARD>`: a board's `board.mk` states
 `MCU_EXCLUSIVES` (`boards/common/mcu_features.h`), 1 on the STM32H7s, whose `ioc_swap` and
 `blob_cas_u32` use LDREX/STREX, 0 on the S32K358, which masks interrupts instead and whose images may

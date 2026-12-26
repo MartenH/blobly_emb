@@ -4,8 +4,6 @@
 #include "tx_api.h"
 #include "tx_linux.h"
 
-#define IRQ_CAN 1 /* bus n on interrupt 1 + n; 0 is the other core's doorbell */
-
 extern void comm_wake(void);           /* boards/common/comm_glue.c */
 extern int blob_can_linux_fd(int bus); /* driver/can/can_linux.c */
 

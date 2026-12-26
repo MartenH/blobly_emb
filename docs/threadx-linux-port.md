@@ -7,6 +7,8 @@ interrupts. The cores run at the same time and share only the memory that the ch
 ```sh
 make -C examples/linux_two_core test   # a node with two cores, checked from its bus
 make -C examples/linux_two_core run    # the same node on vcan0 (make vcan), or on BLOB_CAN0
+make -C examples/linux_eth test        # a node with CAN and Ethernet, SOME/IP and DoIP
+make tap && make -C examples/linux_eth run   # the same node on tap0, where any program on the PC reaches it
 make demo-threadx                      # the Loom demo, a kernel per core
 make threadx-cores                     # two cores with several threads each, checked for lost ticks and torn records
 make -C tools/threadx_amp asan         # AddressSanitizer in ThreadX threads
@@ -48,7 +50,8 @@ interrupts, timers and devices, several cores, the hooks at a thread switch, and
 ## The board
 
 A node on this board is generated and built as a node on any other two-core board is: an image for each core, from
-one `ecu.toml` with `[target] kind = "threadx"`. `examples/linux_two_core` is one. The images are 32-bit programs, so
+one `ecu.toml` with `[target] kind = "threadx"`. `examples/linux_two_core` is one, and `examples/linux_eth` a node
+with one core and Ethernet. The images are 32-bit programs, so
 their data has the sizes it has on a Cortex-M, and `boards/linux/xcore.h` and `bootmap.h` say at which addresses
 the shared memory and the data flash are.
 
@@ -62,6 +65,7 @@ there next time.
 | the signal cells, queues and pools within a core and between them | the receive interrupt (`comm_glue_linux.c`) |
 | ThreadX and its thread priorities | ThreadX's port |
 | the start of the second core, the lifecycle between them | clocks and the chip's start-up (`board.c`) |
+| TCP/IP: NetX Duo, its driver, SOME/IP and DoIP on it | the Ethernet controller: a TAP interface (`eth.c`) |
 | ISO-TP, UDS, the shell, the trace, the NvM journal, network management | flash (`flash_linux.c`), the random numbers of a seed (`diag_board.c`) |
 | the crash record and what the next start reports of it ([lifecycle.md](lifecycle.md) "A crash") | what a processor fault is: a signal (`crash_signal.c`) |
 
@@ -85,9 +89,51 @@ socket on which each datagram is SocketCAN's `struct can_frame` or `canfd_frame`
 `examples/linux_two_core/test/bus_test.py` uses, so the test needs no CAN driver in the kernel. `BLOB_CAN1` and
 `BLOB_CAN2` are the others.
 
+## Ethernet
+
+A node with an eth bus or `[doip]` runs the boards' TCP/IP: NetX Duo, the driver that connects it to a board
+(`net/nx_driver_eth.c`), and the SOME/IP and DoIP seams on it (`driver/eth`). Only the controller below them is the PC's own.
+`boards/linux/eth.c` has the functions of an STM32H7 board's, and the wire is a **TAP interface**: a network
+interface of Linux whose other end is a file. What the PC sends to it the node reads as Ethernet frames, and the reverse.
+
+```text
+ any program on the PC            the node's process
+   |                                SOME/IP, DoIP            driver/eth
+ Linux's TCP/IP, 10.77.0.1          NetX Duo, 10.77.0.50
+   |                                nx_driver_eth.c          net
+ tap0  ---- Ethernet frames ----  eth.c                      boards/linux
+```
+
+`make tap` makes `tap0`, owned by you, with the address 10.77.0.1/24 (`scripts/setup_tap.sh [interface]
+[address/prefix]` for others). It needs `sudo` once, and the node then needs no privileges. `BLOB_ETH0` names
+another interface. The PC is then a machine on the node's network: `ping 10.77.0.50`, a DoIP tester, a SOME/IP
+peer at 10.77.0.1 and Wireshark on `tap0` work as with a board on a cable.
+
+- **Sending and receiving do not block.** A frame that comes raises an interrupt, as the CAN socket does, whose ISR
+  wakes NetX's thread, as the ISR of the STM32H7's controller does. A frame the PC does not take is dropped.
+- **The link** is up while `tap0` is. `sudo ip link set tap0 down` pulls the cable. The node looks at it as often as at a
+  PHY, once a second, and starts without it, or before `tap0` exists.
+- **The MAC address** is made from the PC's name and the interface's, so it is the same at every start.
+- **Several nodes on one segment** each have an interface, all ports of one bridge, which has the PC's address:
+
+  ```sh
+  sudo ip link add br0 type bridge
+  sudo ip addr add 10.77.0.1/24 dev br0
+  sudo ip link set br0 up
+  for t in tap0 tap1; do scripts/setup_tap.sh $t ""; sudo ip link set $t master br0; done
+  ```
+
+**The test** of `examples/linux_eth` is in Python. Blobly Net's package is its tester on Ethernet, for SOME/IP and DoIP
+(`pip install -r examples/linux_eth/test/requirements.txt`; `make test PYTHON=<venv>/bin/python` for one in a virtual
+environment). Its CAN bus is the datagram socket above. It runs in a network namespace, so it changes nothing in the PC's
+network. As a user it needs a user namespace too. Where those are restricted, as on a default Ubuntu, use
+`make test NETNS="sudo unshare --net"`.
+
+It does not show what the controller does on a chip: descriptor rings, DMA and its memory, the PHY, or what a busy network costs.
+
 ## AddressSanitizer
 
-`make -C examples/linux_two_core run ASAN=1` (or `test`) builds both images with AddressSanitizer. V is told not to check
+`make -C examples/linux_two_core run ASAN=1` (or `test`, or `linux_eth`) builds the images with AddressSanitizer. V is told not to check
 array bounds in an image, and here such an error stops the node with a report that names the Function Block's function and its line in the
 `.v` file, and the calls that led there. `chip` then ends with status 1.
 
@@ -103,7 +149,7 @@ The images are about three times as large and run slower. Build without `ASAN=1`
 - **x86 orders memory more strictly than Arm.** A barrier missing between two cores can pass here and fail on the chip.
 - **The port's own limits** are in its [README](../osal/txport_linux/README.md): blocking calls, the C library's locks and
   stack use as the shell's `ps` reports it, which means nothing here. The images on `boards/linux` are for x86.
-- **No boot manager**, so `[boot]` does not build. No Ethernet, display or IO points yet, and no doorbell for the
+- **No boot manager**, so `[boot]` does not build. No display or IO points yet, and no doorbell for the
   buffer pools the cores share (`BOARD_DOORBELL`): a service that waits for one looks every 100 ms.
 
 ## Checks
@@ -118,5 +164,5 @@ own runner, since several expect an exact tick.
 let others in and timers beside doorbells (`tx_late.c`), and two busy cores (`tx_cores.c`). `asan` first has a program with
 known errors, each of which must be reported, and correct ones, which must not (`tx_asan.c`).
 
-CI runs `cores` both ways, `asan`, `demo-threadx`, and the example's test with and without AddressSanitizer. The regression suite takes about four minutes and is
+CI runs `cores` both ways, `asan`, `demo-threadx`, and both examples' tests with and without AddressSanitizer. The regression suite takes about four minutes and is
 run by hand when the port changes; it passes with `TXDEFS=-DTX_LINUX_SWAPCONTEXT` too.
