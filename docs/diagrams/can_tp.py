@@ -47,6 +47,7 @@ d.text(40, 440, 740, 100,
        'N_Cr stops once a block is complete and starts again when the next CTS is handed over.\n'
        'FC WAIT restarts N_Bs, at most 16 in a row (WFTmax); FC OVFLW or an undefined flow status ends the transfer at once.\n'
        'While consecutive frames are leaving, N_Bs also bounds a transmit FIFO that stays full; each CF refreshes it.\n'
+       'N_As (1000 ms) bounds the same for the first frame, before anything has left.\n'
        'A first frame announcing more than max_message (520 by default) is answered with FC OVFLW.',
        fs=11, color='#333333', valign='top')
 d.write(f'{out}/can-tp-sequence.drawio.svg')
@@ -76,7 +77,8 @@ s.line([(387, 195), (387, 98), (300, 98)], '#b85450')
 s.line([(300, 360), (470, 360), (470, 82), (300, 82)], '#82b366')
 s.text(310, 364, 150, 14, 'last CF handed over', color='#2d6a2d', bold=True)
 s.text(36, 400, 456, 90,
-       'Abandoned: N_Bs expired, a 17th WAIT in a row, FC OVFLW or flow status 3–15.\n'
+       'Abandoned: N_As expired (the SF or FF could not leave), N_Bs expired, a 17th\n'
+       'WAIT in a row, FC OVFLW or flow status 3–15.\n'
        'A frame the CAN driver refuses: the owner calls abort_tx(), back to idle,\n'
        'not counted. A send() while not idle is refused: nothing is queued.\n'
        'The frame a transition names goes out on the owner\'s next poll().',

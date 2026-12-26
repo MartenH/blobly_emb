@@ -237,6 +237,73 @@ fn test_a_refused_frame_aborts_the_answer_and_its_reset() {
 	assert ch2.tx.len == 1 && ch2.tx[0].data[1] == 0x51
 }
 
+// @verifies REQ-CAN-TP-030
+// a reset whose answer the controller never takes is given up with it (N_As), never performed; until
+// then it holds S3, and afterwards S3 runs. The bootloader decides the same: its session ends, so its
+// stay-window can hand the ECU back to the application (REQ-BOOT-014)
+fn test_a_reset_whose_answer_cannot_leave_is_not_performed_by_the_step() {
+	mut s := FakeServer{}
+	mut l := new_link()
+	mut ch := FakeChan{
+		stalled: true
+	}
+	mut b := Bufs{}
+	mut t := new_link()
+	ch.rx << tester_frames(mut t, 0, [u8(0x11), 0x01])
+	for now := u64(0); now <= 6_100_000; now += 100_000 {
+		assert !step(mut s, mut l, now, mut ch, mut b), 'reset ${now} us after its unsent answer'
+		assert l.idle() == (now >= 1_100_000), 'at ${now}' // N_As from the pass after the request's
+		assert s.session == if now > 6_000_000 { u8(1) } else { u8(3) }, 'at ${now}'
+	}
+	assert s.handled == 1 && !s.reset && ch.tx.len == 0
+	// the bootloader itself, asked for a reset in its programming session
+	mut p := two_unit_prog()
+	mut l2 := new_link()
+	mut ch2 := FakeChan{
+		stalled: true
+	}
+	mut t2 := new_link()
+	ch2.rx << tester_frames(mut t2, 0, [u8(0x11), 0x01])
+	mut now := u64(0)
+	for ; now <= 20_000_000 && !p.idle_return_due(now, 0); now += 100_000 {
+		assert !serve_step(mut p, mut l2, srx, stx, false, now, mut ch2, &b.req[0], &b.resp[0], zero_clock)
+	}
+	assert !p.reset_pending && p.srv.session == 1
+	assert now <= 12_000_000, 'parked in the bootloader by an answer nobody can get'
+}
+
+// @verifies REQ-CAN-TP-030
+// a routine's 0x78 the controller never takes is lost when the link gives it up: said again, the
+// routine (here the image check) not run meanwhile, and it runs once the bus takes frames again
+fn test_a_pending_answer_that_cannot_leave_is_said_again_first() {
+	mut p := two_unit_prog()
+	mut ch := &FakeChan{
+		stalled: true
+	}
+	g_step_ch = ch
+	g_step_pending_at_erase = []int{}
+	mut l := new_link()
+	mut b := Bufs{}
+	mut t := new_link()
+	ch.rx << tester_frames(mut t, 0, [u8(0x31), 0x01, 0xFF, 0x01])
+	mut now := u64(0)
+	for ; now < 2_500_000; now += 100_000 {
+		serve_step(mut p, mut l, srx, stx, false, now, mut ch, &b.req[0], &b.resp[0], zero_clock)
+	}
+	assert l.tx_aborts == 2 && l.busy() && p.work != 0 && p.work_tries == 2
+	assert !p.work_ready, 'the check may run with its 0x78 unsent'
+	ch.stalled = false
+	for _ in 0 .. 3 {
+		now += 100_000
+		serve_step(mut p, mut l, srx, stx, false, now, mut ch, &b.req[0], &b.resp[0], zero_clock)
+	}
+	mut said := []u8{}
+	for f in ch.tx {
+		said << f.data[1]
+	}
+	assert said == [u8(0x7F), 0x71] && p.work == 0, 'the 0x78, then the answer: ${said}'
+}
+
 // S3 is held while a multi-frame request is still arriving: a slow tester mid-request keeps its
 // session however long the reception takes, within the link's own timeouts
 fn test_s3_is_held_while_a_request_is_arriving() {

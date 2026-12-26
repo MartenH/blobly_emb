@@ -170,8 +170,15 @@ pub mut:
 	// the link the N_Bs timeout exists to protect. 0 disables the WAIT bound.
 	// No field default — same _vinit rule as n_bs_us.
 	wft_max u8
-	// transmissions the link gave up on (no flow control within N_Bs, too many WAITs, an overflow
-	// or an undefined flow status)
+	// N_As: max time the frame a message starts with (its single or first frame) may wait to be
+	// handed to the controller — a transmit FIFO that never drains (bus-off, nobody acknowledging) —
+	// before the transmission is abandoned (ISO 15765-2 N_As, REQ-CAN-TP-030). send() has no clock,
+	// so it is measured from the first tick() that finds the frame waiting: an owner that ticks only
+	// while its channel takes frames never loses a message to it. A consecutive frame that cannot
+	// leave is N_Bs's (tick). 0 disables. No field default — init_defaults() sets it.
+	n_as_us u64
+	// transmissions the link gave up on (a single or first frame that could not leave within N_As, no
+	// flow control within N_Bs, too many WAITs, an overflow or an undefined flow status)
 	// — counted, so an owner tells a send that failed from one that completed, both of which leave
 	// the link not busy. Zero from the zeroed struct (no default: the _vinit rule).
 	tx_aborts u32
@@ -222,6 +229,7 @@ pub mut:
 	peer_stmin u64 // STmin the receiver asked (us)
 	block_left  u8
 	next_us     u64 // earliest time to send the next CF
+	as_deadline u64 // abandon the tx if its SF or FF has not gone by this (N_As); 0 = not armed yet
 	fc_deadline u64 // abort the tx if still in wait_fc past this (N_Bs); set on entry
 	rx_deadline u64 // abort the rx if no CF arrived by this (N_Cr); set on FF, refreshed per CF
 	ar_deadline u64 // abandon the rx if the flow control owed has not gone by this (N_Ar); 0 = none owed
@@ -282,6 +290,7 @@ pub fn (mut l Link) send(src &u8, len int) bool {
 	l.tx_pos = 0
 	l.tx_sn = 1
 	l.wft_count = 0
+	l.as_deadline = 0 // N_As runs from the first tick that finds the frame still here
 	l.tx_fl = l.dl() // the frame length for the whole message, whatever tx_dl becomes meanwhile
 	l.tx = if len <= sf_max(l.tx_fl) { TxPhase.send_sf } else { TxPhase.send_ff }
 	return true
@@ -595,22 +604,33 @@ pub fn (mut l Link) on_frame(now u64, p Pdu) {
 }
 
 // init_defaults sets the protocol timeouts every embedded consumer must run with
-// (N_Bs, N_Cr and N_Ar 1 s, WFTmax 16 — the standard's timeout values). Field defaults can't do
+// (N_As, N_Bs, N_Cr and N_Ar 1 s, WFTmax 16 — the standard's timeout values). Field defaults can't do
 // this job: on a freestanding target a __global's initializers live in the never-called _vinit, so
 // every module init path calls this explicitly (the build lint enforces the class).
 pub fn (mut l Link) init_defaults() {
+	l.n_as_us = 1_000_000
 	l.n_bs_us = 1_000_000
 	l.wft_max = 16
 	l.n_cr_us = 1_000_000
 	l.n_ar_us = 1_000_000
 }
 
-// tick advances the link's time-based state independently of poll(): the N_Bs flow-control
-// timeout, and N_Cr and N_Ar on a reception. A caller that gates poll() on Tx-FIFO space
+// tick advances the link's time-based state independently of poll(): N_As and N_Bs on a
+// transmission, and N_Cr and N_Ar on a reception. A caller that gates poll() on Tx-FIFO space
 // (`for tx_ready() && poll(...)`) must call tick() every cycle so a full FIFO can't wedge the link
 // forever — otherwise a dump on a down/quiet bus (FF sent, no FC, FIFO stays full) never reaches
-// its abort deadline, and a flow control that cannot leave never reaches N_Ar.
+// its abort deadline, and a message or a flow control that cannot leave never reaches N_As or N_Ar.
 pub fn (mut l Link) tick(now u64) {
+	// N_As: a single or first frame the controller never took (a transmit FIFO that stays full) —
+	// the message is abandoned, so the link goes idle and an owner does not wait for an answer that
+	// cannot leave: a node alone on its bus sleeps, S3 runs (REQ-CAN-TP-030)
+	if l.n_as_us != 0 && (l.tx == .send_sf || l.tx == .send_ff) {
+		if l.as_deadline == 0 {
+			l.as_deadline = now + l.n_as_us
+		} else if now >= l.as_deadline {
+			l.give_up_tx()
+		}
+	}
 	// Abort a tx that made no progress within its deadline — in wait_fc (no flow control) OR in
 	// send_cf (CTS received, but backpressure kept the FIFO full so no CF went out). fc_deadline
 	// is set on entering either state and refreshed on each CF sent.

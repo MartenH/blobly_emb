@@ -239,9 +239,10 @@ into the module's frame loop, four obligations:
   the generated bridge filters) goes to `l.on_frame(now, pdu)`; without it nothing ever
   reassembles. Never feed the `tx_id` too: the link is id-agnostic, so with tx echo on
   it would parse the module's own responses as new inbound transfers.
-- **tick** — `l.tick(now)` every comm cycle; BOTH deadlines advance here — the N_Bs
-  timeout (the FC wait on a send) and the **N_Cr** receive deadline (the max gap between
-  consecutive frames of an in-flight receive). A peer that dies after its FirstFrame is
+- **tick** — `l.tick(now)` every comm cycle; EVERY deadline advances here — the **N_As**
+  bound on a message whose first frame finds no room to leave, the N_Bs timeout (the FC wait
+  on a send) and the **N_Cr** receive deadline (the max gap between consecutive frames of an
+  in-flight receive). A message N_As or N_Bs gives up is counted in `l.tx_aborts`. A peer that dies after its FirstFrame is
   abandoned once N_Cr elapses instead of wedging the link `.receiving` forever. N_Cr is
   armed when the CTS is actually emitted (not at FF reception), so a backpressured
   consumer that hasn't sent flow control yet is never wrongly timed out.
@@ -259,9 +260,9 @@ into the module's frame loop, four obligations:
   receive buffer) — `take` copies whatever arrived through the raw pointer without a capacity
   check, so a smaller buffer is an out-of-bounds write waiting for a large message.
 
-And one mandatory line: call **`l.init_defaults()`** before first use. The N_Bs and
+And one mandatory line: call **`l.init_defaults()`** before first use. The N_As, N_Bs and
 **N_Cr** timeouts and the WAIT-frame cap live there; a zero-valued link waits forever on
-a lost flow control or a stalled receive. (On target there is no `_vinit`, so nothing runs it for you — the generated
+a full transmit queue, a lost flow control or a stalled receive. (On target there is no `_vinit`, so nothing runs it for you — the generated
 bridge and both production modules call it explicitly.)
 
 **The cap is the capacity you bind** — on a node's diagnostic connection its `[isotp]

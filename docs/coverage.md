@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 65 | 7 | 4393 | 92.5% | 95.0% |
+| 65 | 7 | 4401 | 92.5% | 95.1% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -18,7 +18,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | boot/boot.v | 38 | 37 | 97.4% | 97.4% |
 | boot/bufs/bufs.v | 6 | 6 | 100.0% | 100.0% |
 | boot/link.v | 3 | 0 | 0.0% | 100.0% |
-| boot/prog.v | 279 | 249 | 89.2% | 90.7% |
+| boot/prog.v | 279 | 249 | 89.2% | 91.0% |
 | boot/target/main.v | — | — | not built | not built |
 | boot/target/serve_d_boot_doip.v | — | — | not built | not built |
 | boot/target/serve_notd_boot_doip.v | — | — | not built | not built |
@@ -32,7 +32,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/com/endpoint.v | — | — | not built | not built |
 | comm/com/rxmon.v | 36 | 36 | 100.0% | 100.0% |
 | comm/diag/diag.v | 117 | 112 | 95.7% | 95.7% |
-| comm/diag/step.v | 36 | 35 | 97.2% | 97.2% |
+| comm/diag/step.v | 40 | 39 | 97.5% | 97.5% |
 | comm/diagroute/diagroute.v | 171 | 162 | 94.7% | 94.7% |
 | comm/doip/doip.v | 201 | 194 | 96.5% | 96.5% |
 | comm/doip/policy.v | 4 | 4 | 100.0% | 100.0% |
@@ -45,7 +45,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/fault/persist.v | 212 | 204 | 96.2% | 96.2% |
 | comm/fault/start.v | 8 | 8 | 100.0% | 100.0% |
 | comm/isotp/addressing.v | 2 | 2 | 100.0% | 100.0% |
-| comm/isotp/isotp.v | 174 | 173 | 99.4% | 100.0% |
+| comm/isotp/isotp.v | 178 | 177 | 99.4% | 100.0% |
 | comm/nm/frame.v | 39 | 37 | 94.9% | 97.4% |
 | comm/nm/nm.v | 48 | 46 | 95.8% | 95.8% |
 | comm/nm_can/module.v | 25 | 25 | 100.0% | 100.0% |

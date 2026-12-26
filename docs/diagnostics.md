@@ -316,8 +316,8 @@ slice at a time (`VerifyJob`) where the bootloader's `Verifier.finish` runs them
 Both are **two-phase**: the server answers first, and the owner resets only once the answer has
 left. On CAN that means the controller has sent it, waited for at most 20 ms (`diag.drain_us`),
 because ISO-TP going idle only means the last frame reached the transmit FIFO. Over DoIP it means
-the connection has sent it. An answer that cannot be sent cancels the reset: **never reset
-unanswered**.
+the connection has sent it. An answer that cannot be sent cancels the reset, one ISO-TP gives up
+(N_As, [can-tp.md](can-tp.md) §3.1) included: **never reset unanswered**.
 
 - **0x11** on the host returns the diagnostic state to power-on; on a target it resets the MCU.
 - **0x10 02** on a `[boot]` node answers 0x50 02 with the bootloader session's P2/P2\*, then writes

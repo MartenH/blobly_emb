@@ -57,12 +57,12 @@ pub const max_routes = 8
 pub const answer_wait_us = uds.p2_star_server_us + 1_000_000
 
 // how long frames of an exchange may stop moving, either way, while something is in flight: the
-// request's single or first frame waiting for room in the bus's transmit FIFO — a state ISO-TP's
-// own timers do not bound (N_Bs runs only once a frame has left). Our flow control for an answer
-// waiting for room is ISO-TP's N_Ar first (1 s), and an answer reception ISO-TP abandons (N_Ar,
-// N_Cr) ends the exchange at once (step). A bus that takes nothing (no node acknowledges,
-// bus-off) must not hold every route busy; a transfer that keeps moving, however slowly (a target
-// asking STmin 127 ms), is never cut off by it.
+// backstop behind ISO-TP's own timers, which end each such wait first, in 1 s — the request's single
+// or first frame waiting for room in the bus's transmit FIFO is N_As's and its flow control N_Bs's
+// (settle), our flow control for an answer waiting for room N_Ar's and its next consecutive frame
+// N_Cr's (step). A bus that takes nothing (no node acknowledges, bus-off) must not hold every route
+// busy; a transfer that keeps moving, however slowly (a target asking STmin 127 ms), is never cut
+// off by it.
 pub const stall_us = u64(5_000_000)
 
 // how long a bus a route is on may wait, undrained, for the doip thread to take an answer once
@@ -202,7 +202,7 @@ pub mut:
 	forwarded u32 // requests sent on to a target
 	answered  u32 // answers handed back
 	timeouts  u32 // exchanges a target left unanswered within answer_wait_us, or that stalled
-	failed    u32 // requests ISO-TP gave up sending (no flow control within N_Bs, an overflow)
+	failed    u32 // requests ISO-TP gave up sending (no room within N_As, no flow control within N_Bs, an overflow)
 	stale     u32 // answers to another request than the one in flight (a late one), dropped
 	lost      u32 // answers that completed with the queue full (the doip thread fell behind)
 	too_long  u32 // answers longer than max_message, refused on the bus and answered 0x14 (refuse_too_long)

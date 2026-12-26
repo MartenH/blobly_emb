@@ -40,9 +40,9 @@ therefore stays full, sleeps `timeout` and `wait_sleep` after its release like a
 still waiting at the release is not sent. `hold` is a second, independent request for a platform
 service: the diagnostic server holds the network while an exchange is in flight or a non-default
 session is open, so the application's `release` (or `nm rel`) cannot put it to sleep under a tester.
-An answer that cannot leave holds it too, with no bound today: a tester that disappears after a
-request, on a bus where nobody else acknowledges, keeps the node awake
-([#561](https://github.com/MartenH/blobly_emb/issues/561)).
+An answer that cannot leave holds it for at most 1 s: with a tester that disappears after a request,
+on a bus where nobody else acknowledges, ISO-TP gives the answer up (N_As, [can-tp.md](can-tp.md) §3.1)
+and the node sleeps as above.
 
 | state / transition | realises |
 |---|---|

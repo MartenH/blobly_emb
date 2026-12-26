@@ -105,7 +105,7 @@ pub fn (mut c Connection) init(rx_id u32, tx_id u32, functional_id u32, bs u8, s
 	c.functional_id = functional_id
 	c.link.bs = bs
 	c.link.stmin = stmin
-	// no field defaults on Link: the N_Bs / N_Cr / WFTmax bounds are set here or a lost FC wedges it
+	// no field defaults on Link: its timers and WFTmax are set here, or a lost FC wedges it
 	c.link.init_defaults()
 	c.req = req
 	c.resp = resp
@@ -115,12 +115,15 @@ pub fn (mut c Connection) init(rx_id u32, tx_id u32, functional_id u32, bs u8, s
 }
 
 // housekeep is the top of a pass, before the owner samples its gates: ISO-TP timeouts expire (a
-// stale transfer does not make the link look busy), a reset whose answer has left is applied, and
+// stale transfer does not make the link look busy), an answer the link gave up on is lost (a reset it
+// announced does not happen: REQ-DIAG-028), a reset whose answer has left is applied, and
 // S3 is held while the link is busy (ISO 14229-2 starts it once the exchange is over) and only then
 // checked — so an expired session is back in default before any frame is judged. (The server holds
 // it itself while an answer is owed.)
 pub fn (mut c Connection) housekeep(now u64) {
-	c.link.tick(now)
+	if !tick_link(mut c.link, now) {
+		c.answer_lost() // before the reset is applied: the link is idle, but its answer never left
+	}
 	c.apply_answered_reset()
 	if in_flight(&c.link) || c.remote.inflight || c.push_out {
 		c.server.hold_s3(now) // an exchange still in flight on either transport
@@ -438,7 +441,8 @@ pub fn (mut c Connection) abort_tx() {
 	c.answer_lost()
 }
 
-// answer_lost: the bus answer in flight was abandoned — a reset it announced is cancelled, unless
+// answer_lost: the bus answer in flight was abandoned — a frame refused, or the link gave it up (its
+// first frame could not leave, no flow control came) — a reset it announced is cancelled, unless
 // the other transport asked for it (that answer was not this one)
 fn (mut c Connection) answer_lost() {
 	if !c.remote.reset {

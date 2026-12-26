@@ -499,11 +499,12 @@ CAN-FD frames of up to 64 bytes; `[[doip.route]] tx_dl`, which sysgen lowers), t
 any frame length, its flow control granting BS 8 (the bus's receive FIFO depth) — and each answer
 it reassembles goes back through the channel's answer slot; the doip thread frames it from the
 routed node's address. While the request is leaving only flow control is taken from the node; a
-send ISO-TP gives up on (no flow control within N_Bs, more WAITs than WFTmax 16, an overflow) ends
+send ISO-TP gives up on (the request's single or first frame waiting 1 s for a transmit FIFO that
+takes nothing, N_As; no flow control within N_Bs, more WAITs than WFTmax 16, an overflow) ends
 the exchange; so does an answer reception ISO-TP gives up — N_Cr, or our flow control for it
 waiting 1 s (ISO-TP's N_Ar) for a transmit FIFO that takes nothing — counted in `timeouts`; and
-frames that stop moving either way for 5 s while something is in flight — the request's single or
-first frame waiting for that FIFO — end it too, while a transfer that keeps moving however slowly
+frames that stop moving either way for 5 s while something is in flight end it too, the backstop
+behind those timers, while a transfer that keeps moving however slowly
 (STmin 127 ms; a node asking WAIT again and again, which N_Bs and WFTmax bound) is never cut off.
 Moving is what the link took (`isotp` `progress`), never a frame it ignored or rejected. Once the request has
 left, the node's answer must BEGIN within 6 s (P2*max + 1 s; a multi-frame answer under way is
