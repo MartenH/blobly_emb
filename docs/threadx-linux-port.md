@@ -125,8 +125,7 @@ peer at 10.77.0.1 and Wireshark on `tap0` work as with a board on a cable.
   ```
 
 **The test** of `examples/linux_eth` is in Python. Blobly Net's package is its tester on Ethernet, for SOME/IP and DoIP
-(`pip install -r examples/linux_eth/test/requirements.txt`; `make test PYTHON=<venv>/bin/python` for one in a virtual
-environment). Its CAN bus is the datagram socket above. It runs in a network namespace, so it changes nothing in the PC's
+(`make deps-blobly-py` fetches it; `make test PYTHON=<python>` for another Python that has it). Its CAN bus is the datagram socket above. It runs in a network namespace, so it changes nothing in the PC's
 network. As a user it needs a user namespace too. Where those are restricted, as on a default Ubuntu, use
 `make test NETNS="sudo unshare --net"`.
 

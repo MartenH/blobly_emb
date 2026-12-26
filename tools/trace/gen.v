@@ -148,7 +148,8 @@ fn main() {
 
 	// 2a) inline @verifies tags in tests
 	mut tfiles := os.walk_ext('examples', '.lua')
-	// examples too: they carry V e2e tests (e.g. io) beside their lua ones
+	tfiles << os.walk_ext('examples', '.py').filter(os.file_name(it).starts_with('test_'))
+	// examples too: they carry V e2e tests (e.g. io) beside their lua and python ones
 	for dir in ['comm', 'loom', 'osal', 'driver', 'ecu', 'wdg', 'boot', 'nvm', 'bcrypto', 'tools',
 		'examples'] {
 		for f in os.walk_ext(dir, '.v') {
@@ -168,7 +169,7 @@ fn main() {
 				continue
 			}
 			for raw in ln.replace(',', ' ').replace('\t', ' ').split(' ') {
-				id := raw.trim('.;)(*/ \t')
+				id := raw.trim('.;)(*/"\' \t') // the quotes: a python docstring's
 				if id.starts_with('REQ-') || id.starts_with('SYS-REQ-') {
 					ids << id
 				}
@@ -178,14 +179,14 @@ fn main() {
 			file_ids[f] = ids
 		}
 	}
-	v_results := v_test_results(tfiles.filter(it in file_ids && !it.ends_with('.lua')))
+	v_results := v_test_results(tfiles.filter(it in file_ids && it.ends_with('.v')))
 	for f in tfiles {
 		ids := file_ids[f] or { continue }
-		is_lua := f.ends_with('.lua')
-		// V unit tests run here for a live result; lua integration tests need the
+		is_v := f.ends_with('.v')
+		// V unit tests run here for a live result; lua and python integration tests need the
 		// vcan + blobly_net harness, so they stay linked (pending) until run.
-		ctx := if is_lua { 'host/SocketCAN' } else { 'host/unit' }
-		result := if is_lua { 'pending' } else { v_results[f] or { 'fail' } }
+		ctx := if is_v { 'host/unit' } else { 'host/SocketCAN' }
+		result := if is_v { v_results[f] or { 'fail' } } else { 'pending' }
 		ctxset[ctx] = true
 		for id in ids {
 			vmap[id] << Verif{
@@ -250,7 +251,7 @@ fn main() {
 
 	// 3) direct coverage status per requirement
 	// A requirement is verified only when EVERY linked verification has passed; a
-	// single pending (unrun lua / unapproved review) one keeps it covered, and any
+	// single pending (unrun lua or python / unapproved review) one keeps it covered, and any
 	// failure makes it failed. (Per-context coverage still shows in the matrix.)
 	direct := fn (vs []Verif) string {
 		if vs.len == 0 {

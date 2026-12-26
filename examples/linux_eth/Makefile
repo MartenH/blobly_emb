@@ -109,10 +109,10 @@ run: all
 	$(CHIP) -f $(BUILD)/flash.bin $(BUILD)/app.elf
 
 # a network namespace, where the test makes a TAP interface of its own. A user needs a user namespace for that; where
-# the PC restricts those: make test NETNS="sudo unshare --net". The tester is Blobly Net's Python package
-# (pip install -r test/requirements.txt), of the Python that PYTHON names
+# the PC restricts those: make test NETNS="sudo unshare --net". The tester is Blobly Net's Python package, which
+# `make -C ../.. deps-blobly-py` fetches; PYTHON names another Python that has it (../requirements.txt)
 NETNS  ?= unshare --map-root-user --net
-PYTHON ?= python3
+PYTHON ?= $(REPO)/third_party/blobly-py/bin/python
 test: all
 	$(MAKE) -C $(REPO)/boards/linux
 	$(NETNS) $(PYTHON) -B -m pytest test --chip=$(CHIP) --image=$(BUILD)/app.elf

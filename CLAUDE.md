@@ -186,7 +186,7 @@ make lint                                  # no-alloc + isolation checks (MUST p
 make demo                                  # backend harness on POSIX (or demo-threadx)
 make threadx-cores                         # two cores, several ThreadX threads each (threadx-bench measures)
 make -C examples/linux_two_core test       # a two-core node on the PC, a process per core
-make -C examples/linux_eth test            # a node with CAN and Ethernet (NetX, SOME/IP, DoIP) on the PC; needs pip's blobly
+make -C examples/linux_eth test            # a node with CAN and Ethernet (NetX, SOME/IP, DoIP) on the PC; needs `make deps-blobly-py`
 make -C examples/system_full/nodes/domain linux [CAN=vcan0]   # the H755's domain there, run by its bench suites
 make bench                                  # IOC transport + Loom dispatch benchmarks
 make deps-blobly-net                        # blobly_net at the pinned commit: the bus tests' tester
@@ -273,8 +273,10 @@ measured cost.
 
 Examples use classic CAN (`[bus] fd = false`) so blobly_net (classic) can drive
 them; the driver picks classic vs CAN-FD from that flag. Integration tests live in
-each example's `test/` (blobly_net project + Lua), run by `make test`. CI runs them all
-(`make bus-test`) on vcan, which its runner's kernel has as a module.
+each example's `test/` (a blobly_net project, and Lua or Python suites), run by `make test`. **New ones are in
+Python** (docs/testing.md rule 2): `test/test_*.py` under pytest with blobly_net's package, `make deps-blobly-py`,
+starting the node themselves; overspeed's is the example, and linux_eth's for a node on Ethernet. CI runs the suites
+on vcan by `make bus-test` (its runner's kernel has vcan as a module), linux_eth's in the cross job.
 
 **Unit coverage is a ratchet** (`tools/cover`): `make coverage` runs the host tests of the image
 code (`comm driver ecu loom nvm wdg bcrypto boot`; `tools/` is build-time and not measured)

@@ -84,11 +84,13 @@ turns to `timeout` and the FB treats it as no speed. Stop the app and `candump` 
 
 ```sh
 make -C ../.. deps-blobly-net    # Blobly Net, at the commit this repo's tests are run with
-make test                        # runs the app on vcan0 and every test/*.lua against it
+make -C ../.. deps-blobly-py     # its Python package and pytest, for test/test_*.py
+make test                        # runs the app on vcan0 and every suite in test/ against it
 ```
 
 That runs overspeed's nine Lua suites: the lamp logic, the receive deadline, UDS, routines, IO
-control, fault memory, E2E, SecOC, and a simulated brake ECU sending corrupt and frozen frames.
+control, fault memory, E2E, SecOC, and a simulated brake ECU sending corrupt and frozen frames. Its Python suite checks
+what the node sends from its first frame on.
 The tester encodes signals from the same `bus.dbc`; [scripts/integration-test.sh](scripts/integration-test.sh)
 is the harness.
 
@@ -281,8 +283,8 @@ commits by `make deps`.
 open bus tester for CAN, CAN-FD, LIN, DoIP and SOME/IP, written in V. It is how this repo's
 integration tests run.
 
-- Its headless Lua runner drives the examples that have `test/*.lua` suites on `vcan`
-  (`make test`) and the boards on the bench, encoding signals from the same DBC.
+- Its headless Lua runner and its Python package drive the examples that have suites in `test/` on `vcan`
+  (`make test`), and the Lua runner the boards on the bench, encoding signals from the same DBC.
 - It stands in for the ECUs a system declares but does not build: a simulated server answers
   diagnostics as `system.toml` and the node's `ecu.toml` describe it.
 - It flashes through the bootloader and draws the multi-core trace.
@@ -299,7 +301,7 @@ What is tested where, and why: [docs/testing.md](docs/testing.md).
 |---|---|
 | Host unit tests | every module's V tests (`make unit`) |
 | Example builds | every host example generated and built, and the examples' own V tests run |
-| Bus tests | Blobly Net runs the examples' Lua suites on `vcan` (`make bus-test`), and the bench suites of `system_full`'s two-core `domain` against [both its images on Linux](docs/threadx-linux-port.md#a-boards-node-and-its-bench-tests) |
+| Bus tests | Blobly Net runs the examples' Lua and Python suites on `vcan` (`make bus-test`), and the bench suites of `system_full`'s two-core `domain` against [both its images on Linux](docs/threadx-linux-port.md#a-boards-node-and-its-bench-tests) |
 | Freshness | committed generated code, the config reference and the traceability report must match a fresh run |
 | Config gates | `ecucheck` on every example `ecu.toml` (a system's nodes through `syscheck`), `syscheck` on every example `system.toml` |
 | No heap | a source lint, compiler allocation warnings on generated host code, and an allocator check on every linked ELF |

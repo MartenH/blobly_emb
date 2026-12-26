@@ -141,6 +141,18 @@ command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
 verifies = ["REQ-ECU-031", "SYS-REQ-SAFE-004", "REQ-MPU-001", "REQ-MPU-002", "REQ-MPU-003", "REQ-MPU-004", "REQ-MPU-010", "REQ-MPU-013"]
 
+# A two-core node on the Linux board, checked from its bus (examples/linux_two_core/test/bus_test.py). REQ-COM-007:
+# asleep it sends nothing, and woken it sends the values of now. REQ-NVM-001: StartCounter takes the persisted
+# count at its first activation only, and the count on the bus goes up by one a start. CI's cross job runs it on
+# every pull request; here it runs when asked for. A PC's cores, not silicon.
+[[check]]
+id = "linux-two-core"
+method = "test"
+context = "linux/dual-core"
+command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/linux_two_core test || exit 1'"
+skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
+verifies = ["REQ-COM-007", "REQ-NVM-001"]
+
 # domain, both cores, on the Linux board (docs/threadx-linux-port.md "A board's node, and its bench tests"):
 # its bench suites, xcore_domain.lua among them, which is what these four rest on. CI's cross job runs it on
 # every pull request; here it runs when asked for, `make deps-blobly-net` first. Not silicon: a PC's cores,
@@ -1253,7 +1265,7 @@ date = "2026-12-18"
 # 600 s window) and, after each of three functional resets and a debugger's, the value staged
 # before the kernel started was the one the journal held. That is REQ-NVM-001 as far as SWD sees
 # it, the staging cell and not the FB's first activation, so the requirement stays off `verifies`
-# and in the gap list until a test links it. nvm_bench.sh, which calls
+# (the check linux-two-core links it). nvm_bench.sh, which calls
 # the image's driver and journal through GDB: a record cut after its first segment and an
 # unreadable segment made at the journal's frontier, and after a reset the journal mounts past
 # both with the last whole value (REQ-NVM-003, the cut made on purpose: no reset was placed inside

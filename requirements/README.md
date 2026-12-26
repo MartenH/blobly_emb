@@ -67,7 +67,7 @@ evidence is green*. Three methods cover everything we need:
 
 | method | what it is | "passed" means | typical reqs |
 |---|---|---|---|
-| **test** | dynamic execution — blobly_net `.lua` on a (v)CAN bus, or a V unit test | the test exits green | functional behavior (COM, CAN-DRV, NM, DIAG, E2E, SEC) |
+| **test** | dynamic execution — a blobly_net suite (`.lua` or `test_*.py`) on a (v)CAN bus, or a V unit test | the test exits green | functional behavior (COM, CAN-DRV, NM, DIAG, E2E, SEC) |
 | **analysis** | an automated static check | the checker is green | invariants a runtime test can't show — `REQ-INV-*` no-alloc / SPSC / isolation (→ `make lint`), footprint, stack/WCET |
 | **review** | a recorded human sign-off | approved + logged (who/when) | properties no tool checks — architectural rules, naming, process |
 
@@ -133,7 +133,7 @@ REQ-INV-001     analysis      ✓ (make lint)    n/a        (verified)
 ```
 
 `make trace-check` is the CI gate: **fail** if any **`agreed`** requirement is not
-`verified` — `failed`, `covered` (linked but its lua/review evidence has not
+`verified` — `failed`, `covered` (linked but its lua/python/review evidence has not
 run+passed), and `uncovered` all count as gaps, because only a *passed*
 verification fulfils a requirement. Requirements still being worked sit at `draft`
 and are **not gated at all** (their failing/pending evidence won't block CI) until

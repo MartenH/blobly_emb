@@ -10,4 +10,4 @@ channels:
     bitrate: 500000
     mode: monitor
     databases:
-      - bus.dbc
+      - ../bus.dbc

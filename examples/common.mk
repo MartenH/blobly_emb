@@ -40,8 +40,9 @@ RUN_IFACE ?= vcan0
 run: all
 	./bin/app $(RUN_IFACE)
 
-# Integration test: run on vcan0 and drive/assert with blobly_net's headless Lua runner
-# (needs vcan0 up, and blobly_net: `make deps-blobly-net` in the root, or BLOBLY_NET=<checkout>).
+# Integration test: run on vcan0 and drive/assert with blobly_net (needs vcan0 up): the Lua suites by its headless
+# runner (`make deps-blobly-net` in the root, or BLOBLY_NET=<checkout>), the Python ones by its Python package
+# (`make deps-blobly-py`).
 test: build
 	BLOBLY_NET=$(BLOBLY_NET) bash $(REPO)/scripts/integration-test.sh .
 
