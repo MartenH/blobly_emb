@@ -28,7 +28,7 @@ include $(REPO)/tools/tools.mk
 CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
           $(BOARD_DEFS) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES $(CAN_DEFS) \
           -I. -Igen $(BOARD_INCS) -I$(REPO)/driver/can -I$(TX)/common/inc \
-          -I$(NX)/ports/linux/gnu/inc -I$(NX)/common/inc
+          -I$(NX_PORT)/inc -I$(NX)/common/inc
 LDFLAGS = $(MCU) $(BOARD_LDFLAGS)
 
 BUILD    = build

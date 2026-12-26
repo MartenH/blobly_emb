@@ -5,9 +5,10 @@
 BOARD_DIR    := $(REPO)/boards/linux
 BOARD_COMMON := $(REPO)/boards/common
 TX_LINUX     := $(REPO)/osal/txport_linux
-# for a Makefile whose usual board is another one (examples/system_full/nodes/domain, `make linux`)
+# for a Makefile whose usual board is another one (`make linux` in examples/system_full's nodes/domain and nodes/telem)
 CROSS        :=
 PORT         := $(TX_LINUX)
+NX_PORT      := $(REPO)/third_party/netxduo/ports/linux/gnu
 
 BOARD_LDFLAGS = -no-pie -Wl,--gc-sections -lrt
 

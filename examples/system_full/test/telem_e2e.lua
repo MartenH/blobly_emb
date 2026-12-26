@@ -1,3 +1,4 @@
+-- @project telem_e2e.blobnet
 -- Bench suite for telem's E2E-protected SOME/IP receive path (REQ-E2E-002 on eth, emb #299), driven
 -- by blobly_net over the LAN — telem (the NUCLEO-H723) at TELEM_ADDR, this host at the bench
 -- tester's endpoint TESTER_ADDR:TESTER_PORT, telem's peer (it accepts and answers only that

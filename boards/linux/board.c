@@ -77,6 +77,14 @@ void mpu_thread(const void *stack_low) {
 	(void)stack_low;
 }
 
+#ifndef TRACE_SWITCHES /* the port tells of each interrupt too, and trace_hooks.c, which records them, is not in this image */
+void _tx_execution_isr_enter(void) {
+}
+
+void _tx_execution_isr_exit(void) {
+}
+#endif
+
 static uint64_t now_ns(void) {
 	struct timespec t;
 	clock_gettime(CLOCK_MONOTONIC, &t);

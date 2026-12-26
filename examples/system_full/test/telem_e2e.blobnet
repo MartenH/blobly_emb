@@ -1,0 +1,4 @@
+# telem_e2e.lua's project. No channel: the suite sends and hears SOME/IP by itself.
+project:
+  name: system_full — telem's E2E
+  version: 13
