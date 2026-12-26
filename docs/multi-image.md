@@ -284,7 +284,8 @@ each image has the driver for its own only: the owner's cannot open one of the s
 **What protects the cores from each other.** On the S32K358, CM7_2's memory map closes CM7_0's memory and
 CAN controllers to CM7_2's whole image
 ([memory-protection.md](memory-protection.md#the-second-core-of-the-s32k358)). That map is CM7_2's own, which
-its code could switch off, and nothing holds DMA to it; the chip's domain controller (XRDC) is to, and no image programs it yet.
+its code could switch off, and nothing holds DMA to it. The chip's own controller
+([XRDC](memory-protection.md#outside-the-cores)) is to do both, and no image programs it yet.
 Until it is on, no board example puts a bus on CM7_2. (The H755's CM4 has a
 [fence](memory-protection.md#the-helper-core) with no bus inside.)
 
