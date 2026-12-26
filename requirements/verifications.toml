@@ -141,6 +141,19 @@ command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
 verifies = ["REQ-ECU-031", "SYS-REQ-SAFE-004", "REQ-MPU-001", "REQ-MPU-002", "REQ-MPU-003", "REQ-MPU-004", "REQ-MPU-010", "REQ-MPU-013"]
 
+# domain, both cores, on the Linux board (docs/threadx-linux-port.md "A board's node, and its bench tests"):
+# its bench suites, xcore_domain.lua among them, which is what these four rest on. CI's cross job runs it on
+# every pull request; here it runs when asked for, `make deps-blobly-net` first. Not silicon: a PC's cores,
+# and its order of memory accesses. It exercises REQ-PLACE-001 and 002 and the diagnostics' too, off
+# `verifies` as with zone-a-crash-sim.
+[[check]]
+id = "domain-linux"
+method = "test"
+context = "linux/dual-core"
+command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/system_full/nodes/domain linux || exit 1'"
+skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
+verifies = ["REQ-PLACE-006", "REQ-PLACE-007", "REQ-PLACE-008", "REQ-PLACE-009"]
+
 # Two threads whose handlers run without privileges, one interrupting the other inside a handler, and two
 # services passing blocks through a pool (docs/simulated-board.md "Application code that misbehaves"). CI's cross job runs it too.
 [[check]]

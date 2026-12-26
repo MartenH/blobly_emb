@@ -83,6 +83,13 @@ static uint64_t now_ns(void) {
 	return (uint64_t)(t.tv_sec - g_t0.tv_sec) * 1000000000u + (uint64_t)t.tv_nsec - (uint64_t)g_t0.tv_nsec;
 }
 
+/* the PC's clocks run, and its buses have no pins: for a program that starts any board (examples/system_full/main.v) */
+void board_clock_init(void) {
+}
+
+void board_can_clock_pins_init(void) {
+}
+
 void board_timebase_init(void) {
 	clock_gettime(CLOCK_MONOTONIC, &g_t0);
 }

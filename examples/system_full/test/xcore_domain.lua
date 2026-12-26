@@ -20,7 +20,8 @@
 --   DynLedCap is a PARAMETER (DID 0x0130, 0x2E in extended + level 1): the CM7's journal keeps it
 --     and its publish point hands it down, at the restore and on every 0x2E; the CM4 caps DynLed
 --     at it. The suite leaves it uncoded-equivalent (1000).
--- Bench only (the flashed board on the CANsub), so not in CI.
+-- On the bench (the flashed board on the CANsub), and in CI on the PC: `make -C
+-- examples/system_full/nodes/domain linux`.
 --
 -- Not the watch project (../system_full.blobnet): its tester simulation transmits tester frames
 -- with a cycle (HostLedFrame among them), which would fight the values this script sends.

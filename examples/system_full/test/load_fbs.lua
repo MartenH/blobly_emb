@@ -6,8 +6,8 @@
 -- the CM4. 0xFFFFFFFF on A, C or D means lanes that did not belong together, and on C and D also the
 -- CM4's two paths disagreeing (SatLoadF), carried on unchanged. Each FB is a 10 ms handler, so a new
 -- x reaches the last of them within a few dispatches of each hop.
--- Bench only (the flashed board on the CANsub), so not in CI; both banks flashed from one build, as
--- xcore_domain.lua says.
+-- On the bench (the flashed board on the CANsub; both banks flashed from one build, as xcore_domain.lua
+-- says), and in CI on the PC: `make -C examples/system_full/nodes/domain linux`.
 
 local CH = "compute"
 

@@ -71,7 +71,7 @@ void xcore_clocks_ready(void) {
      * paced producer). SRAM4 is retained, so clear it before releasing the CM4 (codex #235 r3). */
     *(volatile uint32_t *)XCORE_BULK_BURST_ADDR = 0u;
     xcore_clk_release(xcore_owner_nonce()); /* the release carries this boot's identity */
-    __asm__ volatile("dsb");
+    XCORE_DSB();
 }
 
 #include "xioc.h"

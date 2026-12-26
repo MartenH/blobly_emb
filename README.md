@@ -83,8 +83,8 @@ turns to `timeout` and the FB treats it as no speed. Stop the app and `candump` 
 **Drive it with the tester.** From the example's folder:
 
 ```sh
-git clone https://github.com/MartenH/blobly_net ~/blobly_net
-make test BLOBLY_NET=$HOME/blobly_net    # runs the app on vcan0 and every test/*.lua against it
+make -C ../.. deps-blobly-net    # Blobly Net, at the commit this repo's tests are run with
+make test                        # runs the app on vcan0 and every test/*.lua against it
 ```
 
 That runs overspeed's nine Lua suites: the lamp logic, the receive deadline, UDS, routines, IO
@@ -297,6 +297,7 @@ integration tests run.
 |---|---|
 | Host unit tests | every module's V tests (`make unit`) |
 | Example builds | every host example generated and built, and the examples' own V tests run |
+| Bus tests | Blobly Net runs the examples' Lua suites on `vcan` (`make bus-test`), and the bench suites of `system_full`'s two-core `domain` against [both its images on Linux](docs/threadx-linux-port.md#a-boards-node-and-its-bench-tests) |
 | Freshness | committed generated code, the config reference and the traceability report must match a fresh run |
 | Config gates | `ecucheck` on every example `ecu.toml` (a system's nodes through `syscheck`), `syscheck` on every example `system.toml` |
 | No heap | a source lint, compiler allocation warnings on generated host code, and an allocator check on every linked ELF |
@@ -313,9 +314,8 @@ ISO 26262 in spirit; nothing here is safety-certified.
 who signed it. `make hwtest` runs the scripted on-target checks, which flash an image and check it
 on the board.
 
-**What CI does not cover:** the Lua suites run by hand: the examples' suites on `vcan` against
-Blobly Net, and `system_full`'s on the flashed boards.
-The ST HAL and AUTOSAR CanIf CAN backends and the ThreadX-on-Linux demo are not built in CI.
+**What CI does not cover:** anything on a board, and with it the Lua suites of `system_full`'s other nodes.
+The ST HAL and AUTOSAR CanIf CAN backends are not built in CI.
 
 ## Limits
 

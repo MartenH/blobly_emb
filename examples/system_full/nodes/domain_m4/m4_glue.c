@@ -1,6 +1,7 @@
 /* domain_m4's board/platform glue for the Cortex-M4 — the second core owns NO clocks,
  * NO pins, NO peripherals (the CM7 brings those up); it gets a timebase, the shared-SRAM
- * IOC pool, and the boot handshake. */
+ * IOC pool, and the boot handshake. Of this file the Linux board (`make linux` in ../domain) takes the
+ * bulk producer: it has a timebase, and no vector table. */
 #include <stdint.h>
 #include <stddef.h>
 #include "xcore.h"
@@ -9,6 +10,7 @@
 #include "xcore_gen.h" /* the GENERATED slot contract (../domain/gen — one generator run
                       * owns the cross-core map; this satellite image consumes it) */
 
+#ifdef CORE_CM4
 /* --- timebase (same contract as board_now_us on the CM7) ------------------------------ */
 static volatile uint32_t g_cpu_mhz = 200; /* only ever started after clocks-ready */
 
@@ -45,6 +47,7 @@ void ETH_IRQHandler(void) {
 	for (;;) {
 	}
 }
+#endif
 
 /* --- cross-core bulk PRODUCER (docs/bulk-transport.md, nodes/domain/ecu.toml [[bulk]] "model") ------
  * The pool lives in the shared window, and this file is its producer: once per service pass it fills

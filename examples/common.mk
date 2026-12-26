@@ -41,7 +41,7 @@ run: all
 	./bin/app $(RUN_IFACE)
 
 # Integration test: run on vcan0 and drive/assert with blobly_net's headless Lua runner
-# (needs BLOBLY_NET=/path/to/blobly_net + vcan0 up).
+# (needs vcan0 up, and blobly_net: `make deps-blobly-net` in the root, or BLOBLY_NET=<checkout>).
 test: build
 	BLOBLY_NET=$(BLOBLY_NET) bash $(REPO)/scripts/integration-test.sh .
 
