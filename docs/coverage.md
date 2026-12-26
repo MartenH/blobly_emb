@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 65 | 7 | 4401 | 92.5% | 95.1% |
+| 66 | 7 | 4404 | 92.6% | 95.1% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -62,6 +62,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/trace/multicore.v | 32 | 29 | 90.6% | 90.6% |
 | comm/trace/trace.v | 128 | 121 | 94.5% | 94.5% |
 | comm/uds/auth.v | 81 | 80 | 98.8% | 98.8% |
+| comm/uds/can_errors.v | 3 | 3 | 100.0% | 100.0% |
 | comm/uds/io_control.v | 52 | 50 | 96.2% | 96.2% |
 | comm/uds/pending.v | 45 | 44 | 97.8% | 97.8% |
 | comm/uds/remote.v | 7 | 0 | 0.0% | 100.0% |

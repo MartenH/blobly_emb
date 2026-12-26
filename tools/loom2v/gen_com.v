@@ -799,6 +799,9 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 		if encodes {
 			glue << tx_sat_did_lines(m, conns.map('st.conn_${snake(it.name)}.server'), 'st.tx_sat.count', '\t')
 		}
+		for c in conns {
+			glue << can_errors_did_lines(m, 'st.conn_${snake(c.name)}.server', '\t')
+		}
 		glue << '}'
 		glue << ''
 		} // end: no tick handler for a module-host bus

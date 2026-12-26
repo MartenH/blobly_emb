@@ -333,6 +333,12 @@ tx_saturations = true
 id    = 0x0121
 crash = true
 
+# what the CAN driver counted on this bus since start (docs/diagnostics.md, "DIDs"): the receive
+# overruns and the recoveries from bus-off, 4 bytes each
+[[did]]
+id         = 0x0122
+can_errors = "can0"
+
 # writable only in extended AND with security level 1 unlocked (0x27, the board's key seam)
 [[did]]
 id    = 0x0102

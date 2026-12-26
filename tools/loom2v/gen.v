@@ -111,6 +111,7 @@ struct DidCfg {
 	param_status   bool   // the parameters' status: one byte per [[param]] (comm/param status_*)
 	tx_saturations bool   // the count of sent values com.encode_raw saturated: a u32, big-endian
 	crash          bool   // what the crash record of the run before holds (ecu/crash.v)
+	can_errors     string // the CAN bus whose driver counts it reports (comm/uds/can_errors.v); '' = none
 	// `control` (0x2F, gen_ioctl.v): the parameters served (bit p for parameter p, bit 0 —
 	// returnControlToECU — always; 0 = no control), its sessions (uds.in_*, extended by default)
 	// and its 0x27 level (0 = none)
@@ -1223,6 +1224,10 @@ fn parse_dids(doc toml.Doc) []DidCfg {
 		if crash {
 			bytes = []u8{len: ecurt.crash_did_len} // the record's shape; the comm thread fills it at its start
 		}
+		can_errors := parse_can_errors_did(m, id)
+		if can_errors != '' {
+			bytes = []u8{len: uds.can_errors_len} // the record's shape; the bus's thread fills it every pass
+		}
 		rd_s, rd_sec := parse_did_access(m, 'read', id)
 		wr_s, wr_sec := parse_did_access(m, 'write', id)
 		mut ctl_p, mut ctl_s, mut ctl_sec := u8(0), u8(0), u8(0)
@@ -1253,6 +1258,7 @@ fn parse_dids(doc toml.Doc) []DidCfg {
 			param_status:   pstatus
 			tx_saturations: tx_sat
 			crash:          crash
+			can_errors:     can_errors
 			read_sessions:  rd_s
 			write_sessions: wr_s
 			read_security:  rd_sec
@@ -2007,6 +2013,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	validate_io_controls(m)
 	validate_faults(m, doc)
 	validate_crash(m)
+	validate_can_errors(m)
 	m.routine_fbs = validate_routines(m, doc)
 	validate_max_message(m) // after the DIDs and faults it measures are known good
 	validate_e2e_timeouts(m)
@@ -3516,6 +3523,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				if target_encodes(m) {
 					glue << tx_sat_did_lines(m, if m.isotp_conns.len > 0 { ['g_diag.server'] } else { []string{} }, 'st.tx_sat.count', '\t\t')
 				}
+				glue << can_errors_did_lines(m, 'g_diag.server', '\t\t')
 				glue << emit_bulk_service_arm(m.bulk, m.part, '', '\t\t') // owner cross-core bulk service (poll)
 				glue << nvm_service(m, ioc_idx)
 				glue << '\t}'

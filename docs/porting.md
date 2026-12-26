@@ -48,6 +48,9 @@ silently. Each backend reports it from its own overflow source: FDCAN counts `IR
 `recv` and from the counter read), the ST HAL `FDCAN_FLAG_RX_FIFO0_MESSAGE_LOST`, the CanIf CDD its
 SPSC-ring push failures, and host SocketCAN the `SO_RXQ_OVFL` per-socket drop count.
 
+A tester reads both counts with 0x22, from a `[[did]]` with `can_errors = "<bus>"`
+([diagnostics.md](diagnostics.md), "DIDs").
+
 `blob_can_tx_ready` is the non-blocking back-pressure query: return 1 only when `send`
 can accept a frame right now (e.g. the Tx FIFO has a free slot). A burst sender (the
 ISO-TP dump / UDS response) gates on it — `for tx_ready() && link.poll(...) { send() }` —
