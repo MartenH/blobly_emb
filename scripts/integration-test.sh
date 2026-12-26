@@ -3,7 +3,9 @@
 # drive/assert it with blobly_net (which knows the DBC): the Lua suites with its headless
 # runner, the Python ones with its Python package and pytest.
 #
-#   BLOBLY_NET=/path/to/blobly_net  scripts/integration-test.sh examples/overspeed
+#   scripts/integration-test.sh examples/overspeed
+#
+# BLOBLY_NET names the blobly_net checkout; without it, the pinned one `make deps-blobly-net` fetches.
 #
 # The example must provide test/vcan.yml (blobly_net project pointing at $IFACE,
 # no simulation — the app IS the ECU) and one or more test/*.lua or test/test_*.py.
@@ -18,6 +20,7 @@ EX="$(cd "$EX" && pwd)"
 IFACE="${IFACE:-vcan0}"
 PYTHON="${PYTHON:-$(cd "$(dirname "$0")/.." && pwd)/third_party/blobly-py/bin/python}"
 status=0
+BLOBLY_NET="${BLOBLY_NET:-$(cd "$(dirname "$0")/.." && pwd)/third_party/blobly_net}"
 
 [ -x "$EX/bin/app" ] || { echo "build the example first (make all in $EX)"; exit 1; }
 ip link show "$IFACE" >/dev/null 2>&1 || { echo "bring up $IFACE: sudo make vcan"; exit 1; }
@@ -33,7 +36,6 @@ if compgen -G "$EX/test/test_*.py" >/dev/null; then
 fi
 compgen -G "$EX/test/*.lua" >/dev/null || exit $status
 
-: "${BLOBLY_NET:?set BLOBLY_NET=/path/to/blobly_net (https://github.com/MartenH/blobly_net)}"
 . "$(dirname "$0")/blobly_net_check.sh"
 require_blobly_net "$BLOBLY_NET" || exit 1
 # The suites stamp and check E2E with blobly_net's AUTOSAR Profile 1 helpers (e2e.p01_protect,

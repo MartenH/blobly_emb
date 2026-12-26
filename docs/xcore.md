@@ -114,8 +114,8 @@ bench reads them, and each core's check of what the other publishes, over SWD
 ([s32k358.md](s32k358.md)).
 
 `boards/linux/xcore.h` is the same map once more, at `0x40000000`, where the board maps one piece of shared
-memory into each core's process ([threadx-linux-port.md](threadx-linux-port.md)). Its user is
-`examples/linux_two_core`.
+memory into each core's process ([threadx-linux-port.md](threadx-linux-port.md)). Its users are
+`examples/linux_two_core` and, for its bench tests, the H755's `domain`.
 
 ## Three handshakes
 

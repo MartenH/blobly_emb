@@ -7,6 +7,7 @@
  *   the tick      a POSIX timer, TX_TIMER_TICKS_PER_SECOND
  *   a doorbell    tx_linux_irq_raise, from another core's process
  *   a device      a file descriptor with something to read (tx_linux_irq_fd)
+ *   a timer       a POSIX timer of its own (tx_linux_timer)
  *
  * A signal handler runs on the stack of the thread it interrupts, and the kernel has put that thread's
  * registers there. So preemption is an ordinary switch made from inside the handler: the thread is left
@@ -40,8 +41,12 @@
 #include <time.h>
 #include <unistd.h>
 
-#if !defined(__x86_64__) && !defined(__i386__)
-#error "osal/txport_linux: x86-64 and i386 only; another CPU needs its own _tx_linux_switch and first frame"
+/* -DTX_LINUX_SWAPCONTEXT takes the switch of every other CPU on x86 too */
+#if !defined(__x86_64__) && !defined(__i386__) && !defined(TX_LINUX_SWAPCONTEXT)
+#define TX_LINUX_SWAPCONTEXT
+#endif
+#ifdef TX_LINUX_SWAPCONTEXT
+#include <ucontext.h>
 #endif
 
 /* gdb passes these on without stopping, and an unhandled SIGURG is ignored */
@@ -68,13 +73,41 @@ extern VOID TX_LINUX_TICK_HOOK(VOID);
 
 VOID _tx_timer_interrupt(VOID);
 
+#if defined(__has_feature)
+#  if __has_feature(address_sanitizer)
+#    define TX_LINUX_ASAN
+#  endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) && !defined(TX_LINUX_ASAN)
+#  define TX_LINUX_ASAN
+#endif
+
 /* ---- the switch ---- */
 
 /* Save the callee-saved registers and the floating-point control words on this stack, its pointer in *save, and
  * go on where `sp` was saved. The caller-saved ones the compiler has spilled at the call. */
 VOID _tx_linux_switch(VOID **save, VOID *sp);
 
-#ifdef __x86_64__
+#ifdef TX_LINUX_SWAPCONTEXT
+/* What the C library saves is in a ucontext_t at the top of the thread's mapping, and "its stack pointer" is
+ * where that is, always. It holds the signal mask too, which costs a system call. All switches are made with the
+ * signals unblocked (switch_out), so the mask that comes back is the right one, inside a handler as well. */
+#define CONTEXT_SIZE ((sizeof(ucontext_t) + 63u) & ~(size_t)63u)
+
+VOID _tx_linux_switch(VOID **save, VOID *sp) {
+#ifdef TX_LINUX_ASAN
+	/* the sanitizer's own swapcontext warns that it knows no stack switches; it is told of ours */
+	volatile int back = 0;
+	if (getcontext(*save) != 0) abort();
+	if (back) return;
+	back = 1;
+	setcontext(sp);
+#else
+	if (swapcontext(*save, sp) == 0) return;
+#endif
+	abort();
+}
+#elif defined(__x86_64__)
 __asm__(".text\n.p2align 4\n.globl _tx_linux_switch\n.type _tx_linux_switch,@function\n"
         "_tx_linux_switch:\n"
         ".cfi_startproc\n"
@@ -130,6 +163,81 @@ __asm__(".text\n.p2align 4\n.globl _tx_linux_switch\n.type _tx_linux_switch,@fun
 #define SAVED_REGS 4
 #endif
 
+/* ---- AddressSanitizer ----
+ *
+ * It keeps a shadow of every stack and must know which one the program runs on, so each switch is
+ * announced before and after. Both are made with the mask set: a signal in between records its
+ * interrupt and returns. */
+/* where the scheduler's own context was switched out */
+#ifdef TX_LINUX_SWAPCONTEXT
+static ucontext_t g_idle_context;
+static VOID *g_idle_sp = &g_idle_context;
+#else
+static VOID *g_idle_sp;
+#endif
+
+#ifdef TX_LINUX_ASAN
+#include <sanitizer/asan_interface.h>
+#include <sanitizer/common_interface_defs.h>
+static const VOID *g_idle_stack; /* the scheduler's: the process's own, which the first switch leaves */
+static size_t g_idle_stack_size;
+
+static VOID *g_idle_frames;
+
+/* What it holds of a context's locals (detect_stack_use_after_return) is kept here while that is switched out. */
+static VOID **frames_of(TX_THREAD *t) {
+	return t ? &t->tx_thread_linux_frames : &g_idle_frames;
+}
+
+/* the switch to `t`, or to the scheduler (NULL), begins; `keep` NULL: what is held for the one that leaves goes */
+static VOID announce(VOID **keep, TX_THREAD *t) {
+	if (t) __sanitizer_start_switch_fiber(keep, (CHAR *)t->tx_thread_linux_stack + GUARD, TX_LINUX_STACK_SIZE);
+	else __sanitizer_start_switch_fiber(keep, g_idle_stack, g_idle_stack_size);
+}
+
+/* and is done: `self` runs */
+static VOID switched(TX_THREAD *self) {
+	const VOID *from;
+	size_t size;
+	VOID *frames = *frames_of(self);
+	*frames_of(self) = NULL;
+	__sanitizer_finish_switch_fiber(frames, &from, &size);
+	if (!g_idle_stack) {
+		g_idle_stack = from;
+		g_idle_stack_size = size;
+	}
+}
+
+static VOID switch_to(VOID **save, TX_THREAD *self, TX_THREAD *next) {
+	/* a thread at its end is not switched back in */
+	int ends = self && (self->tx_thread_state == TX_COMPLETED || self->tx_thread_state == TX_TERMINATED);
+	announce(ends ? NULL : frames_of(self), next);
+	_tx_linux_switch(save, next ? next->tx_thread_linux_sp : g_idle_sp);
+	switched(self);
+}
+
+/* `t` was switched out and will not go on: a switch to it and back, without leaving this stack, lets go of its locals */
+static VOID frames_drop(TX_THREAD *t) {
+	if (!t->tx_thread_linux_frames) return;
+	TX_INTERRUPT_SAVE_AREA
+	TX_DISABLE
+	TX_THREAD *self = _tx_thread_current_ptr;
+	announce(frames_of(self), t);
+	switched(t);
+	announce(NULL, self);
+	switched(self);
+	TX_RESTORE
+}
+
+/* no trace of the frames a stack held when its thread was terminated */
+#define STACK_CLEAN(m) __asan_unpoison_memory_region((CHAR *)(m) + GUARD, TX_LINUX_STACK_SIZE)
+#else
+#define switched(self) ((void)0)
+#define frames_drop(t) ((void)0)
+#define switch_to(save, self, next) _tx_linux_switch(save, (next) ? (next)->tx_thread_linux_sp : g_idle_sp)
+#define STACK_CLEAN(m) ((void)0)
+#endif
+
 /* ---- state ---- */
 
 volatile UINT _tx_linux_int_off = 1; /* the core's interrupt mask */
@@ -140,7 +248,6 @@ volatile UINT _tx_linux_pending;     /* ticks waiting, and two flags: */
 volatile UINT _tx_linux_sigs_blocked; /* the signals are blocked now */
 volatile int _tx_linux_vector;       /* the ISR running, numbered as on a Cortex-M: 15 the tick, 16 + irq */
 
-static VOID *g_idle_sp;             /* where the scheduler's own context was switched out */
 static sigset_t g_sigs;
 static pid_t g_pid, g_tid;
 
@@ -155,7 +262,9 @@ static int g_n_lines = 1;
 static int g_core;
 static void (*volatile g_isr[TX_LINUX_IRQS])(int irq);
 static unsigned g_fd_irqs;   /* the lines a file descriptor raises */
-static unsigned g_fd_raised; /* of those, raised: this process's own, so not in the shared line */
+static unsigned g_own_raised; /* raised by those and by the timers: this process's own, so not in the shared line */
+static timer_t g_timer[TX_LINUX_IRQS];
+static unsigned g_timers; /* the lines that have one */
 
 static VOID fatal(const char *what) {
 	perror(what);
@@ -184,9 +293,9 @@ static VOID switch_out(TX_THREAD *self) {
 		next->tx_thread_run_count++;
 		_tx_timer_time_slice = next->tx_thread_time_slice;
 		NOTIFY(thread_enter);
-		if (next != self) _tx_linux_switch(save, next->tx_thread_linux_sp);
+		if (next != self) switch_to(save, self, next);
 	} else {
-		_tx_linux_switch(save, g_idle_sp);
+		switch_to(save, self, (TX_THREAD *)NULL);
 	}
 	errno = e;
 }
@@ -220,7 +329,7 @@ static VOID isr_exit(int outer) {
 
 static VOID line_isrs(VOID) {
 	unsigned raised = __atomic_exchange_n(&g_lines[g_core].raised, 0u, __ATOMIC_SEQ_CST);
-	raised |= __atomic_exchange_n(&g_fd_raised, 0u, __ATOMIC_RELAXED);
+	raised |= __atomic_exchange_n(&g_own_raised, 0u, __ATOMIC_RELAXED);
 	while (raised) {
 		int irq = __builtin_ctz(raised);
 		raised &= raised - 1u;
@@ -310,10 +419,12 @@ UINT _tx_thread_interrupt_control(UINT new_posture) {
 
 static VOID note(const siginfo_t *si) {
 	if (si->si_signo == SIG_BELL) {
+		if (si->si_code == SI_TIMER) __atomic_fetch_or(&g_own_raised, 1u << si->si_value.sival_int, __ATOMIC_RELAXED);
+		/* a timer's too: Linux keeps no doorbell's signal beside one that waits */
 		__atomic_fetch_or(&_tx_linux_pending, BELL, __ATOMIC_RELAXED);
 	} else if (si->si_signo == SIG_FD) {
 		/* one signal may stand for several descriptors: each line's ISR runs and looks */
-		__atomic_fetch_or(&g_fd_raised, g_fd_irqs, __ATOMIC_RELAXED);
+		__atomic_fetch_or(&g_own_raised, g_fd_irqs, __ATOMIC_RELAXED);
 		__atomic_fetch_or(&_tx_linux_pending, BELL, __ATOMIC_RELAXED);
 	} else if (si->si_code == SI_TIMER) {
 		/* the expiries this signal stands for: ThreadX's clock keeps up with the machine's */
@@ -348,11 +459,31 @@ VOID _tx_initialize_low_level(VOID) {
 	_tx_initialize_unused_memory = g_memory;
 }
 
+/* a timer that sends `signo`, with `value`, to the core's own Linux thread */
+static int timer_make(timer_t *timer, int signo, int value) {
+	struct sigevent ev;
+	memset(&ev, 0, sizeof(ev));
+	ev.sigev_notify = SIGEV_THREAD_ID;
+	ev.sigev_signo = signo;
+	ev.sigev_value.sival_int = value;
+#ifndef sigev_notify_thread_id
+#define sigev_notify_thread_id _sigev_un._tid
+#endif
+	ev.sigev_notify_thread_id = g_tid;
+	return timer_create(CLOCK_MONOTONIC, &ev, timer);
+}
+
+static int timer_every(timer_t timer, unsigned long long ns) {
+	struct itimerspec every;
+	every.it_interval.tv_sec = (time_t)(ns / 1000000000u);
+	every.it_interval.tv_nsec = (long)(ns % 1000000000u);
+	every.it_value = every.it_interval;
+	return timer_settime(timer, 0, &every, NULL);
+}
+
 VOID _tx_linux_start_interrupts(VOID) {
 	struct sigaction sa;
-	struct sigevent ev;
-	struct itimerspec every;
-	timer_t timer;
+	timer_t tick;
 
 	g_pid = getpid();
 	g_tid = (pid_t)syscall(SYS_gettid);
@@ -377,18 +508,8 @@ VOID _tx_linux_start_interrupts(VOID) {
 		__atomic_fetch_or(&_tx_linux_pending, BELL, __ATOMIC_RELAXED);
 	}
 
-	memset(&ev, 0, sizeof(ev));
-	ev.sigev_notify = SIGEV_THREAD_ID;
-	ev.sigev_signo = SIG_TICK;
-#ifndef sigev_notify_thread_id
-#define sigev_notify_thread_id _sigev_un._tid
-#endif
-	ev.sigev_notify_thread_id = g_tid;
-	if (timer_create(CLOCK_MONOTONIC, &ev, &timer) != 0) fatal("tx_linux: timer_create");
-	every.it_interval.tv_sec = 1 / TX_TIMER_TICKS_PER_SECOND;
-	every.it_interval.tv_nsec = (long)(1000000000ul / TX_TIMER_TICKS_PER_SECOND) % 1000000000l;
-	every.it_value = every.it_interval;
-	if (timer_settime(timer, 0, &every, NULL) != 0) fatal("tx_linux: timer_settime");
+	if (timer_make(&tick, SIG_TICK, 0) != 0) fatal("tx_linux: timer_create");
+	if (timer_every(tick, 1000000000u / TX_TIMER_TICKS_PER_SECOND) != 0) fatal("tx_linux: timer_settime");
 }
 
 /* The scheduler's context, on the process's own stack: it runs when no thread is ready. */
@@ -413,17 +534,34 @@ VOID _tx_thread_schedule(VOID) {
 /* ---- a thread's stack ---- */
 
 static VOID first_run(VOID) {
+	switched(_tx_thread_current_ptr);
 	int_on();
 	_tx_thread_shell_entry();
 }
 
 VOID _tx_thread_stack_build(TX_THREAD *t, VOID (*function_ptr)(VOID)) {
 	(VOID)function_ptr; /* always _tx_thread_shell_entry */
+	frames_drop(t); /* of its last run, when it is reset */
 	if (!t->tx_thread_linux_stack) {
 		CHAR *m = mmap(NULL, GUARD + TX_LINUX_STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
 		if (m == MAP_FAILED || mprotect(m, GUARD, PROT_NONE) != 0) fatal("tx_linux: a thread's stack");
 		t->tx_thread_linux_stack = m;
 	}
+	STACK_CLEAN(t->tx_thread_linux_stack);
+#ifdef TX_LINUX_SWAPCONTEXT
+	CHAR *low = (CHAR *)t->tx_thread_linux_stack + GUARD;
+	ucontext_t *c = (ucontext_t *)(low + TX_LINUX_STACK_SIZE - CONTEXT_SIZE);
+	if (getcontext(c) != 0) fatal("tx_linux: getcontext");
+	/* this may be an ISR, which has them blocked */
+	sigdelset(&c->uc_sigmask, SIG_TICK);
+	sigdelset(&c->uc_sigmask, SIG_BELL);
+	sigdelset(&c->uc_sigmask, SIG_FD);
+	c->uc_link = NULL;
+	c->uc_stack.ss_sp = low;
+	c->uc_stack.ss_size = TX_LINUX_STACK_SIZE - CONTEXT_SIZE;
+	makecontext(c, first_run, 0);
+	t->tx_thread_linux_sp = c;
+#else
 	/* as if first_run's caller had called _tx_linux_switch: control words, registers, the
 	 * return into first_run, and a null return address where a backtrace ends */
 	uintptr_t *sp = (uintptr_t *)((CHAR *)t->tx_thread_linux_stack + GUARD + TX_LINUX_STACK_SIZE - 64);
@@ -434,6 +572,7 @@ VOID _tx_thread_stack_build(TX_THREAD *t, VOID (*function_ptr)(VOID)) {
 	fp[0] = 0x1F80u; /* MXCSR and the x87 control word at process start */
 	fp[1] = 0x037Fu;
 	t->tx_thread_linux_sp = fp;
+#endif
 
 	/* the kernel's stack checks look at the caller's stack, where nothing runs */
 	t->tx_thread_stack_ptr = (VOID *)((CHAR *)t->tx_thread_stack_end - 8);
@@ -441,7 +580,11 @@ VOID _tx_thread_stack_build(TX_THREAD *t, VOID (*function_ptr)(VOID)) {
 }
 
 VOID _tx_linux_stack_free(TX_THREAD *t) {
-	if (t->tx_thread_linux_stack) munmap(t->tx_thread_linux_stack, GUARD + TX_LINUX_STACK_SIZE);
+	frames_drop(t);
+	if (t->tx_thread_linux_stack) {
+		STACK_CLEAN(t->tx_thread_linux_stack);
+		munmap(t->tx_thread_linux_stack, GUARD + TX_LINUX_STACK_SIZE);
+	}
 	t->tx_thread_linux_stack = NULL;
 }
 
@@ -504,9 +647,32 @@ void tx_linux_irq_raise(int core, int irq) {
 int tx_linux_irq_fd(int irq, int fd) {
 	struct f_owner_ex to = {F_OWNER_TID, g_tid};
 	if (irq < 0 || irq >= TX_LINUX_IRQS) return -1;
+	int flags = fcntl(fd, F_GETFL);
+	if (fcntl(fd, F_SETOWN_EX, &to) != 0 || fcntl(fd, F_SETFL, flags | O_ASYNC | O_NONBLOCK) != 0) return -1;
+	if (!(fcntl(fd, F_GETFL) & O_ASYNC)) { /* Linux ignores it where it has no such signal to send */
+		fcntl(fd, F_SETFL, flags);
+		return -1;
+	}
 	g_fd_irqs |= 1u << irq;
-	if (fcntl(fd, F_SETOWN_EX, &to) != 0 || fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_ASYNC | O_NONBLOCK) != 0) return -1;
 	/* what arrived before this raised nothing */
 	syscall(SYS_tgkill, g_pid, g_tid, SIG_FD);
 	return 0;
+}
+
+int tx_linux_timer(int irq, unsigned period_us) {
+	int ok = 0;
+	if (irq < 0 || irq >= TX_LINUX_IRQS || !g_tid || (period_us && period_us < TX_LINUX_TIMER_MIN_US)) return -1;
+	TX_INTERRUPT_SAVE_AREA
+	TX_DISABLE /* two threads may set one */
+	if (g_timers & 1u << irq) {
+		ok = timer_every(g_timer[irq], period_us * 1000ull);
+	} else if (period_us) {
+		ok = timer_make(&g_timer[irq], SIG_BELL, irq);
+		if (ok == 0) {
+			g_timers |= 1u << irq;
+			ok = timer_every(g_timer[irq], period_us * 1000ull);
+		}
+	}
+	TX_RESTORE
+	return ok;
 }

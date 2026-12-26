@@ -19,9 +19,10 @@ An example can be driven and asserted on the bus by
 
 ```sh
 make vcan                                   # bring up vcan0..vcan7
+make deps-blobly-net                        # blobly_net, for the Lua suites (or BLOBLY_NET=<checkout>)
 make deps-blobly-py                         # the Python package and pytest, for test/test_*.py
 cd examples/overspeed
-make test BLOBLY_NET=/path/to/blobly_net     # build + run the app + drive/assert
+make test                                    # build + run the app + drive/assert
 ```
 
 (A multi-bus example uses one vcan per bus: `gateway` uses `vcan0`, `vcan1` and

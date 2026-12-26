@@ -31,8 +31,15 @@ void tx_linux_irq_raise(int core, int irq);
 /* Let a file descriptor raise `irq` on this core when it has something to read, from a running
  * thread, after tx_linux_irq_attach: a socket is then a device with an interrupt. It becomes non-blocking. The ISR
  * may also run when nothing came. 0, or -1 where the descriptor cannot (it must take O_ASYNC:
- * sockets, pipes and terminals do). */
+ * sockets, pipes and terminals do, a timerfd or an eventfd does not). */
 int tx_linux_irq_fd(int irq, int fd);
+
+/* A timer that raises `irq` on this core every `period_us` microseconds, for what a tick is too coarse for; 0
+ * stops it. From a running thread, after tx_linux_irq_attach. One to an irq: a second call sets the period anew. Expiries that come
+ * before the ISR has run are one, as with any interrupt. 0, or -1, also for a period under the minimum: signals that
+ * come faster than they are handled leave the threads no time. */
+#define TX_LINUX_TIMER_MIN_US 20
+int tx_linux_timer(int irq, unsigned period_us);
 
 /* The ISR running, as a Cortex-M numbers it: 15 the tick, 16 + irq; 0 in a thread. */
 extern volatile int _tx_linux_vector;

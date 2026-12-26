@@ -20,6 +20,9 @@
 #   BOARD_BEHIND_BOOT_DEFS  defines of the application behind it
 #   BOARD_DIAG              its own diagnostic seam (the 0x29 challenge source), where it is not
 #                           boards/common/diag_board.c
+#   BOARD_BOOT := none      the board has no boot manager (the Linux one): nothing here applies, and the
+#                           application is the whole image
+ifneq ($(BOARD_BOOT),none)
 BOOT_GOAL := $(.DEFAULT_GOAL)
 # the node runs behind its bootloader: its Makefile's `flash` is boot-flash
 BOOT_ON   := 1
@@ -142,3 +145,4 @@ endif
 
 .PHONY: boot image boot-flash
 .DEFAULT_GOAL := $(BOOT_GOAL)
+endif # BOARD_BOOT

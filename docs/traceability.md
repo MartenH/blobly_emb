@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 443 | 306 | 51 | 86 | 0 |
+| 443 | 306 | 49 | 88 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -89,8 +89,8 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-COM-004 | QM | test | uncovered | — |
 | REQ-COM-005 | QM | test | verified | com_test.v (pass), rxmon_test.v (pass) |
 | REQ-COM-006 | QM | test | verified | com_test.v (pass), gen_tx_test.v (pass) |
-| REQ-COM-007 | QM | test | covered | linux-two-core (pending) |
-| REQ-COM-008 | QM | test | covered | rx_faults_zone_a.lua (pending), rx_target_test.v (pass), rxmon_test.v (pass), rxstatus.lua (pending), test_from_the_start.py (pending) |
+| REQ-COM-007 | QM | test | uncovered | — |
+| REQ-COM-008 | QM | test | covered | rx_faults_zone_a.lua (pending), rx_target_test.v (pass), rxmon_test.v (pass), rxstatus.lua (pending) |
 | REQ-COM-009 | QM | test | verified | pass_model_test.v (pass), rxmon_test.v (pass) |
 | REQ-COM-010 | QM | test | verified | encode_test.v (pass), gen_test.v (pass), raw_range_test.v (pass), rx_target_test.v (pass), tx_saturation_test.v (pass) |
 | REQ-COM-011 | QM | test | verified | gen_tx_test.v (pass), init_value_test.v (pass), pdu_init_test.v (pass) |
@@ -330,7 +330,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NM-012 | QM | test | verified | frame_test.v (pass), nm_can_test.v (pass), nm_can_test.v (pass) |
 | REQ-NM-013 | QM | test | verified | frame_test.v (pass), nm_can_test.v (pass), nm_can_test.v (pass) |
 | REQ-NM-014 | QM | test | verified | module_test.v (pass), nm_test.v (pass) |
-| REQ-NVM-001 | QM | test | covered | linux-two-core (pending) |
+| REQ-NVM-001 | QM | test | uncovered | — |
 | REQ-NVM-002 | QM | test | verified | journal_test.v (pass) |
 | REQ-NVM-003 | QM | test | verified | journal_test.v (pass), s32k358-journal (approved) |
 | REQ-NVM-004 | QM | review | uncovered | — |
@@ -350,10 +350,10 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-PLACE-003 | QM | test | verified | xcore_down_gen_test.v (pass) |
 | REQ-PLACE-004 | QM | test | verified | xcore_down_gen_test.v (pass) |
 | REQ-PLACE-005 | QM | test | verified | gen_tx_test.v (pass), xcore_down_gen_test.v (pass), xcore_wide_test.v (pass) |
-| REQ-PLACE-006 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass) |
-| REQ-PLACE-007 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
-| REQ-PLACE-008 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass) |
-| REQ-PLACE-009 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass) |
+| REQ-PLACE-006 | QM | test | covered | domain-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass) |
+| REQ-PLACE-007 | QM | test | covered | domain-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
+| REQ-PLACE-008 | QM | test | covered | domain-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass) |
+| REQ-PLACE-009 | QM | test | covered | domain-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass) |
 | REQ-PLACE-010 | QM | test | uncovered | — |
 | REQ-PLACE-011 | QM | test | uncovered | — |
 | REQ-PLACE-012 | QM | test | verified | satcomm_gen_test.v (pass) |
@@ -375,7 +375,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-SVC-005 | QM | test | verified | service_test.v (pass) |
 | REQ-SVC-006 | QM | test | verified | blocks_e2e_test.v (pass), ends_test.v (pass) |
 | REQ-SVC-007 | QM | test | verified | blocks_e2e_test.v (pass), ends_test.v (pass), handles_test.v (pass), service_gen_test.v (pass) |
-| SYS-REQ-COMMS-001 | QM | test | covered | overspeed.lua (pending), test_from_the_start.py (pending) |
+| SYS-REQ-COMMS-001 | QM | test | covered | overspeed.lua (pending) |
 | SYS-REQ-COMMS-002 | QM | test | covered | overspeed.lua (pending) |
 | SYS-REQ-COMMS-003 | QM | test | verified | com_test.v (pass) |
 | SYS-REQ-SAFE-001 | B | test | verified | e2e_test.v (pass) |
@@ -537,7 +537,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-COM-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-COM-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-COM-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-COM-007 | | | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | |
+| REQ-COM-007 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-COM-008 | | | | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | | | | | | |
 | REQ-COM-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-COM-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
@@ -778,7 +778,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NM-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NM-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NM-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-NVM-001 | | | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | |
+| REQ-NVM-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NVM-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NVM-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | ✓ | | | |
 | REQ-NVM-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
@@ -798,10 +798,10 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-PLACE-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-PLACE-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-PLACE-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-PLACE-006 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | | | | | | | | | | |
-| REQ-PLACE-007 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | | | | | | | | | | |
-| REQ-PLACE-008 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | | | | | | | | | | |
-| REQ-PLACE-009 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | | | | | | | | | | |
+| REQ-PLACE-006 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | · | | | | | | | | | |
+| REQ-PLACE-007 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | · | | | | | | | | | |
+| REQ-PLACE-008 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | · | | | | | | | | | |
+| REQ-PLACE-009 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | · | | | | | | | | | |
 | REQ-PLACE-010 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-PLACE-011 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-PLACE-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |

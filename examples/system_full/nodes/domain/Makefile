@@ -15,11 +15,15 @@ include $(REPO)/boards/$(BOARD)/board.mk
 include $(REPO)/tools/tools.mk
 
 CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
-          $(BOARD_DEFS) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES $(CAN_DEFS) -DBLOB_IO_STM32 \
+          $(BOARD_DEFS) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES $(CAN_DEFS) $(IO_DEFS) \
           -I. -Igen $(BOARD_INCS) -I$(REPO)/driver/can -I$(REPO)/driver/io \
           -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
+ifeq ($(BOARD),linux)
+LDFLAGS = $(MCU) $(BOARD_LDFLAGS)
+else
 LDFLAGS = $(MCU) -T $(BOARD_LD_THREADX) -Lgen -nostartfiles -Wl,--gc-sections \
           --specs=nano.specs --specs=nosys.specs -Wl,-Map=$(BUILD)/app.map
+endif
 
 BUILD    = build
 TX_A     = $(BUILD)/tx.a
@@ -87,7 +91,9 @@ ELF_CMD = $(CC) $(CFLAGS) $(LDFLAGS) $(BUILD)/app.o $(BSP) $(REPO)/driver/can/ca
 $(BUILD)/$(NAME).elf: $(BUILD)/app.o $(BSP) $(REPO)/driver/can/can_backend.c $(REPO)/driver/io/io_backend.c $(TX_A) $(BOARD_LD_THREADX) $(call c_unrecorded,$(BUILD)/$(NAME).elf) $$(call c_sign,$$@,$$(ELF_CMD))
 	$(call c_build,$(ELF_CMD))
 	$(SIZE) $@
+ifneq ($(BOARD),linux)
 	$(REPO)/scripts/check_app_reach.sh $@
+endif
 -include $(BUILD)/$(NAME).elf.d
 
 $(BUILD)/$(NAME).bin: $(BUILD)/$(NAME).elf
@@ -106,8 +112,29 @@ flash: $(BUILD)/$(NAME).bin
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
 endif
 
+# this node on the PC, both cores, and the bench's own tests run against it by blobly_net
+# (docs/threadx-linux-port.md "A board's node, and its bench tests"). The generated threads must be the board's
+# own, so their C is compared first.
+#   make linux              needs no CAN: blobly_net's software bus
+#   make linux CAN=vcan0    on a CAN interface (make vcan)
+# blobly_net is the pinned one (make deps-blobly-net in the root), or BLOBLY_NET=<checkout>.
+LINUX = build/linux
+SAT   = ../domain_m4
+TESTS = $(addprefix $(SYSDIR)/test/,load_fbs.lua xcore_domain.lua ioctl_domain.lua diag_domain.lua)
+linux:
+	$(MAKE) $(BUILD)/app.c
+	$(MAKE) -C $(SAT) $(BUILD)/app.c
+	$(MAKE) BOARD=linux BUILD=$(LINUX) $(LINUX)/$(NAME).elf
+	$(MAKE) -C $(SAT) BOARD=linux BUILD=$(LINUX) $(LINUX)/domain_m4.elf
+	$(MAKE) -C $(REPO)/boards/linux
+	cmp $(BUILD)/app.c $(LINUX)/app.c
+	cmp $(SAT)/$(BUILD)/app.c $(SAT)/$(LINUX)/app.c
+	$(REPO)/boards/linux/bench.py --bus compute --attach edge=inproc:edge \
+	  $(if $(CAN),--can $(CAN)) $(if $(BLOBLY_NET),--blobly-net $(BLOBLY_NET)) \
+	  --image $(LINUX)/$(NAME).elf --image $(SAT)/$(LINUX)/domain_m4.elf $(TESTS)
+
 clean:
 	rm -rf $(BUILD) gen ports sig bin
 
-.PHONY: all gen flash clean
+.PHONY: all gen flash linux clean
 .DELETE_ON_ERROR:

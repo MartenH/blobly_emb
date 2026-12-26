@@ -49,7 +49,9 @@ static TX_THREAD g_ping, g_signal, g_spin[2], g_queue_t, g_blocked;
 static UCHAR g_stk[6][2048]; /* a board's sizes */
 static TX_SEMAPHORE g_bell;
 static TX_QUEUE g_q;
-static ULONG g_q_mem[16];
+/* room for all: a tick that always finds a higher thread running charges no slice, on any port, so a spinning
+ * thread may keep the reader waiting for long */
+static ULONG g_q_mem[RUN_MS];
 static uint32_t g_lat[RUN_MS];
 static int g_pipe[2];
 

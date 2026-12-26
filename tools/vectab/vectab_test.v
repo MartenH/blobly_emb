@@ -451,7 +451,7 @@ fn test_the_journal_lies_outside_the_boot_and_app_regions() {
 		// memory QEMU calls code, in the journal driver's sectors (boards/sim_m7/flash_sim.c)
 		'sim_m7':      JournalFlash{0, 0x00400000, 0x20000}
 		// a file (boards/linux/board.c)
-		'linux':       JournalFlash{0x50000000, 0x50010000, 0x2000}
+		'linux':       JournalFlash{0x50000000, 0x50040000, 0x2000}
 	}
 	mut checked := 0
 	for board in os.ls(os.join_path(repo, 'boards')) or { panic(err) } {

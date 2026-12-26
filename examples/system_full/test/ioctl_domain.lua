@@ -7,12 +7,12 @@
 -- DynamicsModel keep computing theirs and never see it. Both controls: extended session, no 0x27
 -- level, every parameter, each set, frozen, reset and returned. DynKeptOut is moved by the
 -- protected DynCmd (0xFE000000 | v latches DynKept, test/xcore_domain.lua), which the watch
--- project's simulation never sends. Bench only: it needs the flashed board on the CANsub (system_full.blobnet),
--- so it is not in CI.
+-- project's simulation never sends. On the bench it needs the flashed board on the CANsub
+-- (system_full.blobnet); CI runs it on the PC, by `make -C examples/system_full/nodes/domain linux`.
 --   BLOBLY_NET=/path/to/blobly_net; v -enable-globals \
 --     run $BLOBLY_NET/cmd/script/run.v examples/system_full/test/ioctl_domain.lua
 -- Not tagged: comm/uds, comm/diag and tools/loom2v io_control_test.v verify REQ-DIAG-100..107 in CI,
--- and a bench script never runs in trace-check, so a tag would only ever read pending; this is their
+-- and a Lua script never runs in trace-check, so a tag would only ever read pending; this is their
 -- on-bus evidence (a [[review]] in requirements/verifications.toml once run).
 -- VehicleSpeed's DBC range is [0|250] (compute.dbc), so every value here stays at or below 250: a
 -- larger one is refused 0x31, and nothing here can read as implausible on zone_a. Each test returns

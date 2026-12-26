@@ -236,13 +236,13 @@ jobs:
             exit 1
           fi
 
-      # A host example as a node on a bus, by its Python suite: blobly_net's Python package, pinned in
-      # examples/requirements.txt. The runner's kernel has the vcan module.
-      - name: Python bus suites on vcan (examples/overspeed)
+      # The host examples as nodes on a bus, blobly_net (pinned, a public repo) driving each by its Lua
+      # suites, and by its Python ones through blobly_net's package. The runner's kernel has the vcan module.
+      - name: The host examples on vcan (make bus-test)
         timeout-minutes: 10
         run: |
-          make deps-blobly-py vcan
-          cd examples/overspeed && ../../third_party/blobly-py/bin/python -B -m pytest test
+          make deps-blobly-net deps-blobly-py vcan
+          make bus-test
 
       # The host twin of the cross job's no-heap gate: what loom2v generates runs for the
       # program's life under -gc none, and V3 moves a local whose address reaches a call it cannot
@@ -386,13 +386,27 @@ jobs:
         run: make -j"$(nproc)" -C examples/system_full/nodes/zone_a sim
 
       # ThreadX with a core per process, on the port in osal/txport_linux (docs/threadx-linux-port.md):
-      # two cores with several threads each, the Loom demo, then the two-core example from its bus.
+      # two cores with several threads each, the Loom demo, then the two-core example from its bus. All of it
+      # under AddressSanitizer as well, and the port with the switch of the CPUs that are not x86.
       - name: A two-core node runs on Linux (make -C examples/linux_two_core test)
         timeout-minutes: 10
         run: |
           make -s threadx-cores
+          make -s -C tools/threadx_amp cores SWAPCONTEXT=1
+          make -s -C tools/threadx_amp asan
           make -s demo-threadx
-          make -s -C examples/linux_two_core test
+          make -s -C examples/linux_two_core test ASAN=1
+          make -s -C examples/linux_two_core test # last: the steps below look at the ordinary images
+
+      # The same for a board's node: both cores of system_full's domain, their C first compared with the
+      # H755's, run the bench's own Lua suites (docs/threadx-linux-port.md "A board's node"). On vcan, and one
+      # suite on the bus that a machine without vcan gets.
+      - name: domain's bench tests on Linux (make -C examples/system_full/nodes/domain linux)
+        timeout-minutes: 10
+        run: |
+          make deps-blobly-net vcan
+          make -s -C examples/system_full/nodes/domain linux CAN=vcan0
+          make -s -C examples/system_full/nodes/domain linux TESTS=../../test/load_fbs.lua
 
       # Two threads whose handlers run without privileges, on the simulated board: one interrupts the
       # other inside a handler, which no committed image does. Built in a scratch copy.
