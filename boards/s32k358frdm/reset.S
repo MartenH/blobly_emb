@@ -17,6 +17,11 @@
  *  3. On CM7_0 (MSCM CPXNUM 0): SWT_0's CR captured, then soft-unlocked and disabled as RTD's
  *     startup does. Before the ECC init, as in RTD: a watchdog left enabled by a boot word or DCF
  *     state must not expire while 768 KB of SRAM are written.
+ *     Then the chip's own start-up code (SBAF) is told to start this image however many resets come:
+ *     after more than eight functional or eight destructive ones it starts no application, unless
+ *     DCMRWP1 says otherwise ([RM] 32.12, 32.15.2; issue 570). Only a power-on clears the two bits.
+ *     They are set at every start, by an application behind a boot manager too, whose boot manager
+ *     may be older than this; and here, before anything in this image can ask for a reset.
  *  4. ITCM and DTCM enabled (ITCMCR/DTCMCR EN set, RETEN cleared, as RTD).
  *  5. MC_RGM DES, FES and FREC captured.
  *  6. The ECC init, 64-bit stores: after a destructive reset (DES != 0), or when neither register
@@ -42,8 +47,8 @@
  *     that RAM may be written; then the DES and FES bits read are cleared, so the next functional
  *     reset does not read as destructive (write-1-to-clear assumed, R3). Reset escalation is not
  *     touched here: FREC is recorded as found, and FRET and DRET (the thresholds; [ST0] reads 0xF
- *     and 0xF as the factory program left them) keep their values. board_clock_init() clears FREC
- *     once the clock is up (board.c says how and why), so the count recorded here is 0, or 1
+ *     and 0xF as the factory program left them) keep their values. board_clock_init() clears both
+ *     counts once the clock is up (board.c says how and why), so the FREC recorded here is 0, or 1
  *     after a reset MC_RGM counted (a software functional reset does; J-Link's does not).
  *  8. MSP and VTOR set from the image's own vector table, then a branch to Reset_Handler.
  * Every wait is bounded and carries on when it expires. A gate that never reports running makes
@@ -68,6 +73,7 @@
  * (threadx_cm7_2.ld) needs no fill of its own: CM7_0's destructive-reset fill covered all of SRAM, and
  * a functional reset keeps it.
  *
+ * [RM] NXP S32K3xx Reference Manual, Rev. 11.
  * [HAL] hal_nxp@76ba66a6 s32/drivers/s32k3/BaseNXP/header (BSD-3-Clause): the addresses below,
  * since assembly cannot include its C headers. [HALC] the same pin's Mcu/src/Clock_Ip*.c.
  * [RTD] NXP RTD 3.0.0 startup_cm7.s (proprietary, read for facts). [ZS] Zephyr
@@ -104,6 +110,8 @@
 	.equ MC_RGM_DES,              0x0        /* [HAL] S32K358_MC_RGM.h:73 */
 	.equ MC_RGM_FES,              0x8        /* [HAL] S32K358_MC_RGM.h:75 */
 	.equ MC_RGM_FREC,             0x14       /* [HAL] S32K358_MC_RGM.h:78 */
+	.equ DCMRWP1,                 0x402AC400 /* [HAL] S32K358_DCM_GPR.h:141 (base), :105; reset by a power-on alone */
+	.equ DCMRWP1_NO_RECOVERY,     0x00C00000 /* bit 22 after functional resets, 23 after destructive ([RM] 38.2.30) */
 	.equ XRDC_CR,                 0x40278000 /* [HAL] S32K358_XRDC.h IP_XRDC_BASE; GVLD bit 0 */
 	.equ XRDC_CR_GVLD,            0x1
 	.equ COFB0_XRDC,              0x40000000 /* BLOCK30 of PRTN1_COFB0_STAT ([HAL] S32K358_MC_ME.h) */
@@ -169,8 +177,8 @@ board_reset_entry:
 	bne 1b
 2:
 
-	/* 3. SWT_0, on CM7_0 only: CR into r7, then unlock and disable. r7 stays 0xFFFFFFFF on
-	 *    another core, whose watchdog is its own image's. */
+	/* 3. On CM7_0 only. SWT_0: CR into r7, then unlock and disable. r7 stays 0xFFFFFFFF on
+	 *    another core, whose watchdog is its own image's. SBAF: no recovery mode after resets. */
 	mvn r7, #0
 	ldr r0, =MSCM_CPXNUM
 	ldr r1, [r0]
@@ -183,6 +191,10 @@ board_reset_entry:
 	ldr r1, =SWT_UNLOCK2
 	str r1, [r0, #SWT_SR]
 	ldr r1, =SWT_CR_OFF
+	str r1, [r0]
+	ldr r0, =DCMRWP1
+	ldr r1, [r0]
+	orr r1, r1, #DCMRWP1_NO_RECOVERY
 	str r1, [r0]
 3:
 #endif
