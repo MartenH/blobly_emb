@@ -533,7 +533,11 @@ fn comm_thread_entry(_ u32) {
 		id: u16(0x121)
 	}
 	g_diag.server.dids[1].len = 28
-	g_diag.server.ndid = 2
+	g_diag.server.dids[2] = uds.Did{
+		id: u16(0x122)
+	}
+	g_diag.server.dids[2].len = 8
+	g_diag.server.ndid = 3
 	g_diag.owner_resets = true // the comm thread restarts the MCU (diag_target_reset)
 	mut diag_reset_tries := 0 // passes a failed NvM flush has held a due reset
 	C.diag_sa_init() // 0 = no RNG: every seed request is then refused
@@ -642,6 +646,7 @@ fn comm_thread_entry(_ u32) {
 		if g_diag.server.tx_enabled() {
 			comm_tx_warning_frame(mut st, mut ch, t1)
 		}
+		g_diag.server.set_can_errors(2, ch.rx_overruns(), ch.busoff_recoveries()) // can0
 	}
 }
 

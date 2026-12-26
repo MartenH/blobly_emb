@@ -896,3 +896,12 @@ status = "agreed"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-DIAG-001"
+
+[[req]]
+id = "REQ-DIAG-130"
+title = "A data identifier tells what the CAN driver lost"
+text = "A [[did]] with can_errors = \"<bus>\" shall answer 8 bytes: the number of receive overruns the CAN driver counted on that bus since start (REQ-CAN-DRV-008) and the number of recoveries from bus-off (REQ-CAN-DRV-009), each a 32-bit big-endian number, brought up to date once a pass by the thread that owns the bus's channel. A tester shall not write it. Generation shall refuse a row for a bus whose channel that thread does not own, for a bus that is not CAN, and a second row for one bus."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-DIAG-001"

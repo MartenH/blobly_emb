@@ -85,6 +85,15 @@ test("domain: a live DID answers the analog input", function()
   check.between(n, 0, 4095, "a 12-bit count")
 end)
 
+-- what the CAN driver counted on the compute bus since start: the receive overruns and the recoveries
+-- from bus-off, u32 big-endian. A bus disturbed since then has some, so they are shown and only their
+-- shape is checked
+test("domain: the CAN driver's counts are read", function()
+  local rec = diag():read_did(0x0122)
+  check.equal(#rec, 8)
+  log(string.format("%d receive overruns, %d recoveries from bus-off", string.unpack(">I4I4", rec)))
+end)
+
 test("domain: a RAM DID written reads back", function()
   local d = diag()
   d:write_did(0x0100, "\x12\x34\x56\x78")
