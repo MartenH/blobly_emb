@@ -1,7 +1,7 @@
 # ThreadX AMP on Linux
 
 `make cores` checks the repo's ThreadX port (`osal/txport_linux`, docs/threadx-linux-port.md) on two cores with
-several threads each (`tx_cores.c`), one core that Linux holds up (`tx_late.c`) and the hooks at a switch (`tx_hooks.c`);
+several threads each (`tx_cores.c`), one core that Linux holds up (`tx_late.c`), interrupt priorities (`tx_prio.c`) and the hooks at a switch (`tx_hooks.c`);
 `make asan` runs them under AddressSanitizer, after a program with known errors (`tx_asan.c`); `make bench` measures it (`tx_bench.c`) and `make bench-stock` measures
 ThreadX's own port the same way.
 

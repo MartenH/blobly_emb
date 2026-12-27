@@ -4,7 +4,7 @@
  *
  *   - with interrupts masked, enter and exit in turns, both naming the thread that comes or goes
  *   - between them the thread named runs, and no other
- *   - an ISR's pair around the ISR, on the thread it interrupts */
+ *   - an ISR's pair around the ISR, on the thread it interrupts; a more urgent one's inside it */
 #define _GNU_SOURCE
 #include "tx_api.h"
 #include "tx_thread.h"
@@ -24,7 +24,8 @@ static TX_THREAD g_check, g_spin[2], g_waits, g_short;
 static UCHAR g_stk[5][2048];
 static TX_SEMAPHORE g_bell;
 static TX_THREAD *volatile g_in; /* the thread the hooks say runs */
-static volatile unsigned g_enters, g_exits, g_isrs, g_bells, g_isr_depth;
+static volatile unsigned g_enters, g_exits, g_isrs, g_bells, g_isr_depth, g_inner;
+static volatile int g_isr[8]; /* those that run, the innermost last */
 static volatile unsigned g_unmasked, g_unpaired, g_unnamed, g_wrong, g_preempted, g_idle, g_ends;
 
 VOID _tx_execution_initialize(VOID) {}
@@ -45,16 +46,15 @@ VOID _tx_execution_thread_exit(VOID) {
 }
 VOID _tx_execution_isr_enter(VOID) {
 	g_unmasked += !_tx_linux_int_off;
-	g_unpaired += g_isr_depth != 0;
 	g_unnamed += g_in != _tx_thread_current_ptr;
 	g_idle += g_in == TX_NULL;
-	g_isr_depth++;
+	g_inner += g_isr_depth != 0;
+	g_isr[g_isr_depth++ & 7u] = _tx_linux_vector;
 	g_isrs++;
 }
 VOID _tx_execution_isr_exit(VOID) {
 	g_unmasked += !_tx_linux_int_off;
-	g_unpaired += g_isr_depth != 1;
-	g_isr_depth--;
+	g_unpaired += g_isr_depth == 0 || g_isr[--g_isr_depth & 7u] != _tx_linux_vector;
 }
 
 /* called by a thread: is it the one the hooks named? */
@@ -63,10 +63,14 @@ static void look(TX_THREAD *me) {
 }
 
 static void bell_isr(int irq) {
-	(void)irq;
 	g_bells++;
-	g_wrong += g_isr_depth != 1;
+	g_wrong += g_isr_depth == 0 || g_isr[(g_isr_depth - 1) & 7u] != 16 + irq;
 	tx_semaphore_put(&g_bell);
+}
+/* less urgent, so that the bell comes into it */
+static void outer_isr(int irq) {
+	tx_linux_irq_raise(0, 3);
+	g_wrong += g_isr_depth != 1 || g_isr[0] != 16 + irq;
 }
 
 static void spin_entry(ULONG i) {
@@ -89,7 +93,7 @@ static void check_entry(ULONG in) {
 	(void)in;
 	for (int i = 0; i < TICKS; i++) {
 		look(&g_check);
-		tx_linux_irq_raise(0, 3);
+		tx_linux_irq_raise(0, i & 1 ? 3 : 4);
 		if (i % 10 == 9) { /* a thread that ends, and runs again */
 			tx_thread_reset(&g_short);
 			tx_thread_resume(&g_short);
@@ -108,6 +112,7 @@ static void check_entry(ULONG in) {
 	CHECK(!g_wrong, "times a thread or an ISR ran that the hooks had not named: %u", g_wrong);
 	CHECK(g_preempted > TICKS / 4, "threads that left while ready, which a preemption is: %u", g_preempted);
 	CHECK(g_isrs > TICKS && g_bells >= TICKS - 1 && g_idle > 0, "ISRs: %u, of them doorbells %u, on an idle core %u", g_isrs, g_bells, g_idle);
+	CHECK(g_inner >= TICKS / 2 - 1, "of them inside another: %u", g_inner);
 	CHECK(g_ends == TICKS / 10, "threads that ended: %u", g_ends);
 	puts(bad ? "FAILED" : "ok");
 	fflush(stdout);
@@ -118,6 +123,8 @@ void tx_application_define(void *mem) {
 	(void)mem;
 	tx_semaphore_create(&g_bell, "bell", 0);
 	tx_linux_irq_attach(3, bell_isr);
+	tx_linux_irq_attach(4, outer_isr);
+	tx_linux_irq_priority(4, 12);
 	tx_thread_create(&g_check, "check", check_entry, 0, g_stk[0], sizeof(g_stk[0]), 5, 5, TX_NO_TIME_SLICE, TX_AUTO_START);
 	tx_thread_create(&g_waits, "waits", waits_entry, 0, g_stk[1], sizeof(g_stk[0]), 3, 3, TX_NO_TIME_SLICE, TX_AUTO_START);
 	tx_thread_create(&g_short, "short", short_entry, 0, g_stk[2], sizeof(g_stk[0]), 7, 7, TX_NO_TIME_SLICE, TX_DONT_START);

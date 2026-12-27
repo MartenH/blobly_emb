@@ -1,6 +1,6 @@
 /* tx_late.c — one core on the Linux port (docs/threadx-linux-port.md) that Linux holds up: the process is
- * stopped for 200 ms, twice, and afterwards no ThreadX timer may have lost time. Then an ISR that lets others in,
- * and is not to be switched away from before it is done, and tx_linux_timer beside another core's doorbells. `make threadx-cores` runs it; exit 0 means it held. */
+ * stopped for 200 ms, twice, and afterwards no ThreadX timer may have lost time. Then an ISR that the tick may
+ * interrupt, and which is not to be switched away from before it is done, and tx_linux_timer beside another core's doorbells. `make threadx-cores` runs it; exit 0 means it held. */
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -42,43 +42,49 @@ static void high(ULONG in) {
 	}
 }
 
+/* longer than a tick */
+static void spin(void) {
+	struct timespec t0, t;
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	do clock_gettime(CLOCK_MONOTONIC, &t);
+	while ((t.tv_sec - t0.tv_sec) * 1000000000l + t.tv_nsec - t0.tv_nsec < 1500000l);
+}
+
 static volatile int g_busy;
 static void low(ULONG in) {
 	(void)in;
 	for (;;) {
 		if (g_busy) continue; /* it only spins */
-		/* masked for longer than a tick, so that the tick waits beside the interrupt */
+		/* masked, so that the tick waits beside the interrupt */
 		UINT was = tx_interrupt_control(TX_INT_DISABLE);
-		struct timespec t0, t;
-		clock_gettime(CLOCK_MONOTONIC, &t0);
-		do clock_gettime(CLOCK_MONOTONIC, &t);
-		while ((t.tv_sec - t0.tv_sec) * 1000000000l + t.tv_nsec - t0.tv_nsec < 1500000l);
+		spin();
 		tx_linux_irq_raise(0, 3);
 		(void)tx_interrupt_control(was);
 	}
 }
 
+/* masks the tick for a while, and then takes it */
 static void isr(int irq) {
 	(void)irq;
 	g_in_isr = 1;
+	UINT was = tx_interrupt_control(TX_INT_DISABLE);
 	ULONG from = tx_time_get();
-	(void)tx_interrupt_control(TX_INT_ENABLE);
-	(void)tx_interrupt_control(TX_INT_DISABLE);
-	g_nested += tx_time_get() != from;
+	spin();
+	int held = tx_time_get() == from;
+	(void)tx_interrupt_control(was);
+	g_nested += held && tx_time_get() != from;
 	g_in_isr = 0;
 }
 
-/* the same, waiting for an interrupt that comes only then */
+/* waits for ticks that come only then */
 static void waiting_isr(int irq) {
 	(void)irq;
 	g_in_isr = 1;
 	ULONG from = tx_time_get();
-	(void)tx_interrupt_control(TX_INT_ENABLE);
 	struct timespec t0, t;
 	clock_gettime(CLOCK_MONOTONIC, &t0);
 	do clock_gettime(CLOCK_MONOTONIC, &t);
 	while (tx_time_get() - from < 3 && t.tv_sec - t0.tv_sec < 2);
-	(void)tx_interrupt_control(TX_INT_DISABLE);
 	g_waited += tx_time_get() - from >= 3;
 	g_waits++;
 	g_in_isr = 0;
@@ -156,12 +162,14 @@ static void run(ULONG in) {
 	while (waitpid(helper, NULL, WNOHANG) == 0) tx_thread_sleep(1);
 
 	tx_linux_irq_attach(3, isr);
+	tx_linux_irq_priority(3, 12); /* the tick is more urgent */
 	tx_thread_resume(&g_low);
 	tx_thread_sleep(500);
 	check(g_nested > 10, "ISRs a tick came into", g_nested);
 
 	/* raised from outside: into a thread that runs, and into an idle core */
 	tx_linux_irq_attach(4, waiting_isr);
+	tx_linux_irq_priority(4, 12);
 	for (int idle = 0; idle < 2; idle++) {
 		if (idle) tx_thread_suspend(&g_low);
 		self = getpid();
