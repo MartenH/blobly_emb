@@ -120,10 +120,11 @@ endif
 # own, so their C is compared first.
 #   make linux              needs no CAN: blobly_net's software bus
 #   make linux CAN=vcan0    on a CAN interface (make vcan)
-# blobly_net is the pinned one (make deps-blobly-net in the root), or BLOBLY_NET=<checkout>.
+# blobly_net is the pinned one (make deps-blobly-net in the root), or BLOBLY_NET=<checkout>, and its Python package
+# the one of make deps-blobly-py, or PYTHON=<python>.
 LINUX = build/linux
 SAT   = ../domain_m4
-TESTS = $(addprefix $(SYSDIR)/test/,load_fbs.lua xcore_domain.lua ioctl_domain.lua diag_domain.lua shell_domain.lua)
+TESTS = $(addprefix $(SYSDIR)/test/,load_fbs.lua xcore_domain.lua ioctl_domain.lua diag_domain.lua) test/test_shell.py
 linux:
 	$(MAKE) $(BUILD)/app.c
 	$(MAKE) -C $(SAT) $(BUILD)/app.c
@@ -133,7 +134,7 @@ linux:
 	cmp $(BUILD)/app.c $(LINUX)/app.c
 	cmp $(SAT)/$(BUILD)/app.c $(SAT)/$(LINUX)/app.c
 	$(REPO)/boards/linux/bench.py --bus compute --attach edge=inproc:edge \
-	  $(if $(CAN),--can $(CAN)) $(if $(BLOBLY_NET),--blobly-net $(BLOBLY_NET)) \
+	  $(if $(CAN),--can $(CAN)) $(if $(BLOBLY_NET),--blobly-net $(BLOBLY_NET)) $(if $(PYTHON),--python $(PYTHON)) \
 	  --image $(LINUX)/$(NAME).elf --image $(SAT)/$(LINUX)/domain_m4.elf $(TESTS)
 
 clean:

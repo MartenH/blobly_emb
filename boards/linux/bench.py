@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Runs a node's bench tests, Lua scripts for blobly_net, on the Linux board instead of the bench.
+"""Runs a node's bench tests, scripts for blobly_net, on the Linux board instead of the bench.
 
-    bench.py --bus compute --image <core 0's> --image <core 1's> <test.lua>...
+    bench.py --bus compute --image <core 0's> --image <core 1's> <test.lua or test_*.py>...
 
-blobly_net's own runner runs each script unchanged, on the project the script names, with a node of its own that
-starts with an erased flash. The project's bus --bus is the node's: with --can vcan0 both are on that interface
-(make vcan). Without it no CAN is needed: blobly_net is on its software bus, UDP multicast on this machine, and
-this program passes frames between that and the socket that is the node's bus (driver/can/can_linux.c). Another
-bus of the project gets what --attach says; inproc:<name> is one with nobody else on it.
+Each script runs unchanged, with a node of its own that starts with an erased flash: a Lua one by blobly_net's own
+runner, on the project the script names, a Python one by pytest, on the project its pytest.ini names. The project's
+bus --bus is the node's: with --can vcan0 both are on that interface (make vcan). Without it no CAN is needed:
+blobly_net is on its software bus, UDP multicast on this machine, and this program passes frames between that and
+the socket that is the node's bus (driver/can/can_linux.c). Another bus of the project gets what --attach says;
+inproc:<name> is one with nobody else on it.
 """
 import argparse
 import os
@@ -151,7 +152,11 @@ def run(script, args, runner):
     print(f"== {os.path.basename(script)}", flush=True)
     with Node(args) as node:
         rows = [f"{args.bus}={node.interface}", *args.attach]
-        ok = subprocess.run([runner, *(w for r in rows for w in ("--interface", r)), script]).returncode == 0
+        if script.endswith(".py"):
+            tester = [args.python, "-B", "-m", "pytest", *("--blobly-interface=" + r for r in rows)]
+        else:
+            tester = [runner, *(w for r in rows for w in ("--interface", r))]
+        ok = subprocess.run([*tester, script]).returncode == 0
         trouble = list(node.trouble())
     for why in trouble:
         print(f"  FAIL: {why}")
@@ -162,6 +167,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--blobly-net", metavar="DIR", default=os.path.join(HERE, "../../third_party/blobly_net"),
                    help="a checkout of blobly_net, instead of the one of make deps-blobly-net")
+    p.add_argument("--python", default=os.path.join(HERE, "../../third_party/blobly-py/bin/python"),
+                   help="a Python with blobly and pytest, instead of the one of make deps-blobly-py")
     p.add_argument("--bus", required=True, metavar="NAME", help="the project's bus that is the node's")
     p.add_argument("--image", action="append", required=True, help="a core's image, core 0's first")
     p.add_argument("--chip", default=os.path.join(HERE, "build/chip"))
@@ -169,6 +176,8 @@ def main():
     p.add_argument("--attach", action="append", default=[], metavar="NAME=INTERFACE", help="another bus of the project")
     p.add_argument("script", nargs="+")
     args = p.parse_args()
+    if any(s.endswith(".py") for s in args.script) and not os.access(args.python, os.X_OK):
+        p.error(f"there is no {args.python}: make deps-blobly-py, or --python")
     with tempfile.TemporaryDirectory(prefix="linux_bench.") as tmp:
         runner = os.path.join(tmp, "run")
         build_runner(args.blobly_net, runner)

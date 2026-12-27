@@ -417,7 +417,7 @@ jobs:
           eth_test
 
       # The same for two boards' nodes, their C first compared with the board's (docs/threadx-linux-port.md
-      # "A board's node"). Both cores of system_full's domain run the bench's own Lua suites: on vcan, and one
+      # "A board's node"). Both cores of system_full's domain run the bench's own suites: on vcan, and one
       # suite on the bus that a machine without vcan gets. telem runs its own and more, on Ethernet.
       - name: domain's and telem's bench tests on Linux (make -C examples/system_full/nodes/domain linux, .../telem linux)
         timeout-minutes: 10

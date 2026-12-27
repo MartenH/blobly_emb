@@ -178,7 +178,7 @@ with it: telem, sysnode and h755_io_analog.
   there the parent process that started the cores plays the hardware watchdog
   ([threadx-linux-port.md](threadx-linux-port.md)). Then a handler of the second core never ends, and that core's
   process is stopped from outside; the test reads both records back over UDS.
-- `make linux` in domain's directory runs `test/shell_domain.lua` with the rest: `bulkperf` keeps the second core's
+- `make linux` in domain's directory runs its `test/test_shell.py` with the rest: `bulkperf` keeps the second core's
   thread busy for 0.2 s, in passes of at most 50 ms, and the node stays up.
 - `scripts/glue_link_check.sh` links it into the H735's, the H755's and the S32K358's images, both cores' of the
   last two.
