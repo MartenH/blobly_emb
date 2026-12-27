@@ -164,3 +164,7 @@ void display_thread_create(unsigned int priority) {
 	tx_thread_create(&g_display, "display", display_entry, 0, g_display_stack, sizeof g_display_stack, priority,
 	                 priority, TX_NO_TIME_SLICE, TX_AUTO_START);
 }
+
+void *board_display_tcb(void) {
+	return &g_display;
+}

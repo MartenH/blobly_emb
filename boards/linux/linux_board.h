@@ -26,6 +26,15 @@ void crash_signals(int core);
 #define CHIP_FD_RAM   100
 #define CHIP_FD_FLASH 101
 
+/* The hardware watchdog, which chip.c is: behind the crash records, in their page. Core 0 starts and feeds it
+ * (watchdog.c). */
+#define CHIP_WATCHDOG_OFF 0x100u /* in the page at CRASH_ADDR */
+struct chip_watchdog {
+	volatile uint32_t fed;   /* moves at every feed */
+	volatile uint32_t ms;    /* standing still for longer than this resets the chip; 0 = not started */
+	volatile uint32_t reset; /* 1 = the last reset was its */
+};
+
 /* an image's exit status that asks for a reset of the chip */
 #define CHIP_RESET 77
 

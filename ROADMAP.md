@@ -358,7 +358,7 @@ brought in line with it. Decisions made and questions still open:
      with CAN wake first, then the H755 (the CM4 in a state-keeping mode, the CM7 last);
      bench-measured.
   5. Reset and supervision: ECUReset and power-down through the orderly path, a silent core
-     resetting the ECU (settling the mechanism below), transitions as `wdg.Sentinel` windows.
+     resetting the ECU (settling the mechanism below), a failed transition too.
 - ✅ **Clock bring-up fault** (`#229`) — `board_clock_fault()` HANGS deterministically (SWD reads
   the PC + RCC/PWR). An ECU on the wrong clock has already violated its real-time timing, and the
   FDCAN kernel clock rides the same HSE, so "limp to stay diagnosable" doesn't hold.
@@ -378,8 +378,11 @@ brought in line with it. Decisions made and questions still open:
   not yet on a real one.
 - 🔨 **Memory protection** (decided 2026-12-25) — seven steps, one PR each, the record above the
   first ([docs/memory-protection.md](docs/memory-protection.md)).
-- 🧭 **An ECU that crashes at every start** restarts for ever: when to stop trying belongs to the
-  watchdog's design.
+- 🔨 **A watchdog for hung ECUs** (decided 2026-12-27) — three steps, one PR each
+  ([docs/watchdog.md](docs/watchdog.md)). The first is built: one core's threads judged in the kernel tick,
+  a hang recorded like a crash, the hardware watchdog behind it; off on every board node but zone_a until
+  the bench has run it. Then the second core, which also settles how a CM4 that hangs is caught, and then an
+  ECU that crashes or hangs at every start: after three failed starts the boot manager stays.
 - ✅ **The ECU fault model** (decided 2026-12-01) — a fault resets the ECU. A bring-up fault
   before the watchdog runs (the clock fault above) still hangs for SWD; the lifecycle
   requirements supervise only once the watchdog has started (REQ-ECU-014).

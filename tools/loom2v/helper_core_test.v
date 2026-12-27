@@ -62,7 +62,7 @@ fn test_the_configuration_gives_it_none_of_the_main_cores_work() {
 		at := 'name     = "m4_stress"\npriority = 12\n'
 		assert src.count(at) == 1
 		return src.replace(at, '${at}\n[[partition.thread]]\nname     = "m4_far"\npriority = 13\n') +
-			'\n[[service]]\nname    = "Far"\nthread  = "m4_far"\nwait_ms = 100\nstack   = 1024\n'
+			'\n[[service]]\nname    = "Far"\nthread  = "m4_far"\nwait_ms = 100\ndeadline_ms = 1000\nstack   = 1024\n'
 	})
 	assert service.contains("services are generated for the owner's image only"), service
 

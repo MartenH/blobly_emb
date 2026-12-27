@@ -117,7 +117,9 @@ The rules and the limits are in [../communication.md](../communication.md) ("Que
 
 **If the work takes longer than a period**, do not do it in a handler. Declare a `[[service]]`, which
 runs on a thread of its own below every FB, send it the start as a queued signal and read what it has
-done as an ordinary one: [../service-threads.md](../service-threads.md).
+done as an ordinary one: [../service-threads.md](../service-threads.md). A handler that never comes back
+resets the ECU: its thread may be silent for two periods of its fastest handler, and at least 100 ms
+([../watchdog.md](../watchdog.md)).
 
 ### Receive a value — and know whether to trust it
 

@@ -57,7 +57,7 @@ their data has the sizes it has on a Cortex-M, and `boards/linux/xcore.h` and `b
 the shared memory and the data flash are.
 
 `chip` (`chip.c`) is what a chip would be: it makes the shared RAM and the data flash, starts the cores, and starts them
-again when a tester asks for a reset or a core crashes. The flash is a file, `build/flash.bin` under `make run`, so the journal is still
+again when a tester asks for a reset, when a core crashes, and when core 0 stops feeding the watchdog, which `chip` plays too. The flash is a file, `build/flash.bin` under `make run`, so the journal is still
 there next time.
 
 | As on any board | This board's |
@@ -69,6 +69,7 @@ there next time.
 | TCP/IP: NetX Duo, its driver, SOME/IP and DoIP on it | the Ethernet controller: a TAP interface (`eth.c`) |
 | ISO-TP, UDS, the shell, the trace, the NvM journal, network management | flash (`flash_linux.c`), the random numbers of a seed (`diag_board.c`) |
 | the crash record and what the next start reports of it ([lifecycle.md](lifecycle.md) "A crash") | what a processor fault is: a signal (`crash_signal.c`) |
+| the [watchdog](watchdog.md)'s judge, for core 0's threads | the hardware watchdog behind it: `chip`, which no core can stop. Ticks that Linux held back are not judged, and a process that a debugger holds is not counted (`watchdog.c`) |
 
 **Memory.** An image's own `.text`, `.rodata`, `.data` and `.bss` are loaded by Linux as any program's, with no linker script, and are
 private to its core. `board.c` maps the rest where the generated code expects it:

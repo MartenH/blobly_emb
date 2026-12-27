@@ -37,6 +37,8 @@ BOARD_DIAG        = $(BOARD_DIR)/diag_board.c
 BOARD_BSP_THREADX = $(TX_LINUX)/tx_linux.c $(BOARD_COMMON)/tx_switch.c $(BOARD_DIR)/board.c $(BOARD_DIAG) $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH)
 BOARD_FLASH       = $(BOARD_DIR)/flash_linux.c
 BOARD_CAN_GLUE    = $(BOARD_DIR)/comm_glue_linux.c
+# the hardware watchdog (boards/common/watch.h), in the images of a node whose [watchdog] is on
+BOARD_WATCHDOG    = $(BOARD_DIR)/watchdog.c
 BOARD_APP_CALL    = $(BOARD_DIR)/app_call_linux.c
 BOARD_INCS        = -I$(BOARD_DIR) -I$(BOARD_COMMON) -I$(TX_LINUX) -include $(BOARD_COMMON)/board.h -include $(BOARD_DIR)/linux_board.h
 

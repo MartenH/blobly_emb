@@ -115,6 +115,7 @@ fn service_wait_lines(m Model, s ServiceCfg, slot int) []string {
 		g << '\t\t\tC.service_wait(${id}, if left > ${service_nap_ms * 1000} { u32(${service_nap_ms}) } else { u32((left + 999) / 1000) })'
 		g << '\t\t\tsched.account(0, C.board_now_us()) // idle: its load falls while it waits'
 		g << load_pub_slot_lines(slot).map('\t${it}')
+		g << watch_pass_lines(m, '&g_${s.thread}_tcb[0]', '\t\t\t')
 	} else {
 		g << '\t\t\tosal.service_wait(${id}, left)'
 	}

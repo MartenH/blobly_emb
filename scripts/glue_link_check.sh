@@ -28,6 +28,9 @@
 # committed pair leaves off until it holds CM7_2 (#578), the chip's own protection between the cores
 # (boards/s32k358frdm/xrdc.c), without which that bus is refused.
 #
+# Every owner's image here has the watchdog on (docs/watchdog.md), which these nodes leave off until the
+# rig has run it: its judge and each board's hardware watchdog link.
+#
 # Builds a scratch copy of the tracked tree, so the checkout is never touched. Needs the ARM
 # toolchain and `make deps` (third_party/), as the cross job has.
 #
@@ -39,7 +42,20 @@ trap 'rm -rf "$tmp"' EXIT
 
 "$repo/scripts/scratch_tree.sh" "$tmp"
 
+# The watchdog (docs/watchdog.md), which a board's committed node may leave off until the rig has run it
+watchdog_on() { # watchdog_on <ecu.toml>
+	awk '{ hit = hit && !/^\[/ || /^\[watchdog\]$/ } hit && /^enabled *= *false$/ { print "enabled = true"; next } { print }' "$1" > "$1.new"
+	mv "$1.new" "$1"
+	if awk '/^\[/ { hit = /^\[watchdog\]$/ } hit && /^enabled *= *false$/ { found = 1 } END { exit !found }' "$1"; then echo "glue_link_check: $1 keeps the watchdog off" >&2; exit 1; fi
+}
+watched() { # watched <elf>: its threads are judged, and the board's hardware watchdog is fed
+	for sym in watch_start watch_pass board_watchdog_start board_watchdog_feed; do
+		[ "$(arm-none-eabi-nm "$1" | awk -v s="$sym" '$3 == s { print $2 }')" = T ] || { echo "glue_link_check: $1 does not link $sym" >&2; exit 1; }
+	done
+}
+
 node="$tmp/examples/system_full/nodes/sysnode"
+watchdog_on "$node/ecu.toml"
 # a second app thread in the gateway partition ...
 awk '{ print } /^  name = "gw_main"$/ { print ""; print "  [[partition.thread]]"; print "  name = \"gw_aux\"" }' \
 	"$node/ecu.toml" > "$node/ecu.toml.new"
@@ -104,6 +120,7 @@ grep -q 'comm_rx_irq_enable_idx' "$gen" || { echo "glue_link_check: the variant 
 [ "$(grep -c 'evq.push(' "$gen")" = 1 ] || { echo "glue_link_check: the gateway's queue has no sender" >&2; exit 1; }
 if grep -q 'C.service_wait(' "$gen"; then echo "glue_link_check: the gateway has a service, so no image has a queue without one" >&2; exit 1; fi
 "$repo/scripts/check_no_heap.sh" "$node/build/sysnode.elf"
+watched "$node/build/sysnode.elf"
 echo "glue_link_check: a multi-thread gateway links, with a queue between its threads"
 
 # --- two cores ---
@@ -132,6 +149,7 @@ threads='$1 == "name" { hit = $0 ~ ("\"" after "\"") }
 	}'
 awk -v after=fast -v add="mid:12 pack:18" "$threads" "$ecu" | awk -v after=model -v add="aux:12" "$threads" > "$ecu.new"
 mv "$ecu.new" "$ecu"
+watchdog_on "$ecu"
 for t in mid pack aux; do
 	[ "$(grep -c "^  name     = \"$t\"$" "$ecu")" = 1 ] || { echo "glue_link_check: domain's ecu.toml changed shape (no thread $t)" >&2; exit 1; }
 done
@@ -290,12 +308,13 @@ thread = "fast"
   writes    = ["PackStart"] # trailing comment terminates the nested block (vlang/v#27684)
 
 [[service]]
-name    = "Packer"
-thread  = "pack"
-wait_ms = 50
-stack   = 2048
-reads   = ["PackStart", "XWord", "XWide"]
-writes  = ["PackState"]
+name        = "Packer"
+thread      = "pack"
+wait_ms     = 50
+deadline_ms = 1000
+stack       = 2048
+reads       = ["PackStart", "XWord", "XWide"]
+writes      = ["PackState"]
 
 [[bulk]]
 name     = "log"
@@ -580,6 +599,7 @@ touch "$node/gen/.stamp" # so the build takes these, and does not generate the n
 make -j"$(nproc)" -C "$node" all
 make -j"$(nproc)" -C "$sat" all
 gen="$node/gen/loom_gen.v"
+watched "$node/build/domain.elf"
 # XWord, DriveMode, PackState a cell each; XWide one per reader thread; the two floats, whole
 [ "$(cells "$node")" = $((own_cells + 7)) ] && [ "$(cells "$sat")" = $((sat_cells + 1)) ] || {
 	echo "glue_link_check: the images have $(cells "$node") and $(cells "$sat") byte cells, not $own_cells + 7 and $sat_cells + 1" >&2
@@ -623,6 +643,7 @@ echo "glue_link_check: a pool between the cores that platform code drains links 
 # the S32K358: a service on CM7_0 holds the end of a pool CM7_2 fills, over that board's own doorbell
 node="$tmp/examples/s32k358_threadx"
 sat="$tmp/examples/s32k358_cm7_2_app"
+watchdog_on "$node/ecu.toml"
 awk '{ print }
 	/^ *name *= "app_main"/ { hit = 1 }
 	hit && /^ *priority/ { print "\n  [[partition.thread]]\n  name     = \"drain\"\n  priority = 14"; hit = 0 }' \
@@ -632,9 +653,10 @@ grep -q 'name     = "drain"' "$node/ecu.toml" || { echo "glue_link_check: s32k35
 cat >> "$node/ecu.toml" <<'EOF'
 
 [[service]]
-name    = "Drain"
-thread  = "drain"
-wait_ms = 100
+name        = "Drain"
+thread      = "drain"
+wait_ms     = 100
+deadline_ms = 1000
 
 [[bulk]]
 name     = "xfer"
@@ -909,6 +931,7 @@ fi
 sed -i 's/^core_protection = false$/core_protection = true/' "$node/ecu.toml"
 make -C "$node" all
 make -C "$sat" all
+watched "$node/build/app.elf"
 # CM7_0 turns the protection on and takes the interrupt of a refused access; CM7_2 proves one refusal
 for want in "$node XRDC_IRQHandler" "$node xrdc_start" "$sat xrdc_prove"; do
 	read -r dir sym <<< "$want"

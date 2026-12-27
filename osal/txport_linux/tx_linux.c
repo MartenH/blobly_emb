@@ -247,6 +247,7 @@ volatile UINT _tx_linux_pending;     /* ticks waiting, and two flags: */
 #define LATE (TICK - 1u)
 volatile UINT _tx_linux_sigs_blocked; /* the signals are blocked now */
 volatile int _tx_linux_vector;       /* the ISR running, numbered as on a Cortex-M: 15 the tick, 16 + irq */
+static const VOID *g_context;        /* the ucontext_t of what the signal handler running here interrupted, else NULL */
 
 static sigset_t g_sigs;
 static pid_t g_pid, g_tid;
@@ -286,6 +287,7 @@ static VOID sigs_unblock(VOID) {
 static VOID switch_out(TX_THREAD *self) {
 	VOID **save = self ? &self->tx_thread_linux_sp : &g_idle_sp;
 	int e = errno; /* the process's, so a thread's own only if it is kept here */
+	const VOID *context = g_context; /* so is this */
 	sigs_unblock();
 	TX_THREAD *next = _tx_thread_execute_ptr;
 	if (next) {
@@ -297,6 +299,7 @@ static VOID switch_out(TX_THREAD *self) {
 	} else {
 		switch_to(save, self, (TX_THREAD *)NULL);
 	}
+	g_context = context;
 	errno = e;
 }
 
@@ -366,13 +369,14 @@ static VOID take_pending(VOID) {
 		if (__atomic_fetch_and(&_tx_linux_pending, ~BELL, __ATOMIC_RELAXED) & BELL) {
 			line_isrs();
 		} else {
-			__atomic_fetch_and(&_tx_linux_pending, ~TICK, __ATOMIC_RELAXED);
+			UINT came = __atomic_fetch_and(&_tx_linux_pending, ~TICK, __ATOMIC_RELAXED) & TICK;
 			__atomic_fetch_sub(&_tx_linux_pending, 1u, __ATOMIC_RELAXED);
 			int outer = isr_enter(15);
 #ifdef TX_LINUX_TICK_HOOK
 			TX_LINUX_TICK_HOOK();
 #endif
 			_tx_timer_interrupt();
+			if (came && tx_linux_tick_notify) tx_linux_tick_notify(outer, g_context);
 			isr_exit(outer);
 		}
 		if (_tx_thread_system_state != 0) continue; /* inside an ISR: the outermost one switches */
@@ -398,9 +402,12 @@ static VOID int_on(VOID) {
  * runs inside a handler, or in the idle core's scheduler, and what comes from now on must reach it */
 VOID _tx_linux_int_take(VOID) {
 	_tx_linux_int_off = 1;
+	const VOID *outer = g_context;
+	g_context = NULL;
 	BARRIER();
 	sigs_unblock();
 	int_on();
+	g_context = outer;
 }
 
 VOID _tx_thread_system_return(VOID) {
@@ -434,7 +441,6 @@ static VOID note(const siginfo_t *si) {
 }
 
 static void on_signal(int sig, siginfo_t *si, void *uc) {
-	(void)uc;
 	if ((pid_t)syscall(SYS_gettid) != g_tid) { /* sent to the process and taken by a helper thread */
 		syscall(SYS_tgkill, g_pid, g_tid, sig);
 		return;
@@ -442,10 +448,13 @@ static void on_signal(int sig, siginfo_t *si, void *uc) {
 	note(si);
 	if (_tx_linux_int_off) return;
 	int e = errno;
+	const VOID *outer = g_context;
 	_tx_linux_int_off = 1;
 	_tx_linux_sigs_blocked = 1;
+	g_context = uc;
 	BARRIER();
 	int_on();
+	g_context = outer;
 	_tx_linux_sigs_blocked = 0; /* the return unblocks them, or something above has */
 	errno = e;
 }
@@ -535,6 +544,7 @@ VOID _tx_thread_schedule(VOID) {
 
 static VOID first_run(VOID) {
 	switched(_tx_thread_current_ptr);
+	g_context = NULL;
 	int_on();
 	_tx_thread_shell_entry();
 }

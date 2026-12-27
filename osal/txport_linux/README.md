@@ -60,6 +60,10 @@ It behaves like an interrupt on a Cortex-M except here:
 Two raises of a line before its ISR has run are one, as with a pending bit in the NVIC. Ticks are counted instead: when Linux
 holds a core up, the ones it missed are taken one after another, so ThreadX's clock stays right and no timer loses time.
 
+A program that has to know how long its threads have really been running defines `tx_linux_tick_notify`. The port calls it
+in the tick's ISR, only at a tick that has just come and not at one it catches up on, and says what the tick interrupted.
+blobly_emb's watchdog judges its threads there.
+
 The port owns the three signals. A handler of your own for another signal must block them while it runs (`sa_mask`), so
 that no switch is made inside it, and may do nothing with ThreadX but call `tx_linux_irq_raise`.
 

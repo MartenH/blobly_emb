@@ -16,7 +16,8 @@ enum {
 	CRASH_W_MAGIC,     /* CRASH_MAGIC, written last: a reset while the record is written leaves none */
 	CRASH_W_COUNT,     /* how many crashes in a row, this one included, since a record was last taken */
 	CRASH_W_EXCEPTION, /* the exception that ended it: 3 = HardFault, 2 = NMI, >= 16 an interrupt no
-	                      handler was linked for; CRASH_REFUSED = the chip refused an access */
+	                      handler was linked for; CRASH_REFUSED = the chip refused an access; CRASH_HUNG
+	                      and CRASH_WATCHDOG = the watchdog's */
 	CRASH_W_VECTOR,    /* the interrupt it happened in (its vector number); 0 = not in an interrupt */
 	CRASH_W_THREAD,    /* the thread it happened in, its id in gen/trace-manifest.csv; CRASH_NO_THREAD
 	                      = in an interrupt or outside the kernel, CRASH_UNNAMED = a thread with no id */
@@ -29,7 +30,8 @@ enum {
 	CRASH_W_SP,        /* the stack pointer, at the frame the processor pushed */
 	CRASH_W_ADDRESS,   /* the address it tried to reach, where CFSR says it is known; else 0 */
 	CRASH_W_CFSR,      /* why: the processor's Configurable Fault Status Register */
-	CRASH_W_HFSR,      /* the processor's HardFault Status Register; with CRASH_REFUSED, the refused access */
+	CRASH_W_HFSR,      /* the processor's HardFault Status Register; with CRASH_REFUSED, the refused access;
+	                      with CRASH_HUNG, the late threads */
 	CRASH_W_EXC_RETURN,
 	CRASH_W_ZERO,
 	CRASH_W_CHECK
@@ -47,6 +49,14 @@ enum {
  * 11 set for a write; the rest is the controller's own. Such a record has the program's place where a
  * core took a bus fault for the access, else zeros. */
 #define CRASH_REFUSED 13u
+/* No fault at all: the watchdog ended the run (watch.h, docs/watchdog.md). The exception numbers are ones the
+ * processor leaves out. HUNG: a thread made no pass for longer than it may. The word HFSR holds in other
+ * records has a bit for each thread that was late, id n at bit n - 1; THREAD, HANDLER and PC are what ran when
+ * that was found, which is the late thread where it loops, and nothing (no thread, PC 0) where it waits.
+ * WATCHDOG: the hardware watchdog was not fed, so not even the tick ran. Such a record says what ran on a chip
+ * that interrupts before it resets, else it is written at the next start and says nothing more. */
+#define CRASH_HUNG 8u
+#define CRASH_WATCHDOG 9u
 #define CRASH_ACCESS_WHO 0xFu
 #define CRASH_ACCESS_WRITE (1u << 11)
 
@@ -97,9 +107,16 @@ void crash_clear(uint32_t core);
  * resets the chip. */
 void crash_refused(uint32_t core, uint32_t address, uint32_t access);
 void crash_name_refused(uint32_t core, uint32_t address, uint32_t access);
+/* crash_watchdog writes this core's record of a run the hardware watchdog ended without a word. At a start. */
+void crash_watchdog(void);
+/* crash_thread_id: the id crash_bind gave the thread of `tcb`; 0 = none. */
+uint32_t crash_thread_id(const void *tcb);
 /* The board's, where its chip keeps such a log: crash_record asks it to complete the record with
  * crash_as_refused. Like all that crash_record calls, compiled without the FPU. */
 void crash_log(volatile uint32_t *record) __attribute__((weak));
+/* The watchdog's (watch.c), in an image that has it: the record is made its own where the judge or the
+ * hardware's warning is what led here. Compiled without the FPU too. */
+void watch_record(volatile uint32_t *record) __attribute__((weak));
 /* crash_entry is the handler of every processor fault and of every interrupt nobody handles. It
  * is jumped to, not called, and never returns. */
 void crash_entry(void);

@@ -375,7 +375,7 @@ on     = "timeout"
 // its own thread before the first dispatch, and none of it on the service's
 fn test_an_fb_owns_faults_beside_a_service() {
 	code, out, glue, _ := ft_generate('service', with_service, ft_conn + ft_fault +
-		'\n[[service]]\nname    = "Packer"\nthread  = "pack"\nwait_ms = 50\nstack   = 2048\n')
+		'\n[[service]]\nname    = "Packer"\nthread  = "pack"\nwait_ms = 50\ndeadline_ms = 1000\nstack   = 2048\n')
 	assert code == 0, out
 	fb_state := glue.all_after('struct Thread_load_fast_state {').all_before('\n}\n')
 	assert fb_state.contains('fdeb_load_slow [1]fault.Debounce'), fb_state

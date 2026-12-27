@@ -2,10 +2,14 @@
  * handler because tx_user.h asks for it: the guard under the running thread's stack, its application memory
  * and its privileges move with the switch (mpu.h), and an image that traces its threads (-DTRACE_SWITCHES,
  * its Makefile) records it (trace_hooks.c). */
+#include <stddef.h>
 #include "mpu.h"
 #include "tx_api.h"
 
 extern TX_THREAD *_tx_thread_current_ptr;
+
+/* watch.c, which knows no ThreadX, counts a thread's runs there (watch_shown) */
+_Static_assert(offsetof(TX_THREAD, tx_thread_run_count) == 4u && sizeof(ULONG) == 4u, "a TX_THREAD's second word");
 
 #ifdef TRACE_SWITCHES
 void trace_thread_enter(void);

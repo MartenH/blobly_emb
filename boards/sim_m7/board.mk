@@ -40,4 +40,6 @@ BOARD_FLASH       = $(BOARD_DIR)/flash_sim.c
 # code starts at address 0 here, and only an image that is not itself there can close it (mpu_map.h)
 BOARD_BEHIND_BOOT_DEFS = -DBOARD_BEHIND_BOOT
 BOARD_CAN_GLUE    = $(BOARD_DIR)/comm_glue_sim.c
+# the hardware watchdog (boards/common/watch.h), in the images of a node whose [watchdog] is on
+BOARD_WATCHDOG    = $(BOARD_DIR)/watchdog.c
 BOARD_INCS        = -I$(BOARD_DIR) -I$(BOARD_COMMON) -include $(BOARD_COMMON)/board.h

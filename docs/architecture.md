@@ -28,7 +28,8 @@ graph TB
     IOSRV["samples due inputs / applies due outputs<br/>each io point at its period_ms<br/>the only pin-touching thread"]
   end
 
-  MGMT["management plane (section below)<br/>today in the comm thread: NM · NvM journal<br/>designed: mode thread · NvM background task · watchdog pet"]
+  MGMT["management plane (section below)<br/>today in the comm thread: NM · NvM journal<br/>designed: mode thread · NvM background task"]
+  WDG["watchdog, in the kernel tick<br/>every thread's passes judged · feeds the hardware watchdog"]
 
   DRV["driver/can<br/>SocketCAN (host) · ST FDCAN (target)"]
   IODRV["driver/io<br/>file mirror (host) · GPIO/ADC/PWM registers (target)"]
@@ -74,10 +75,11 @@ POSIX fork-per-core on host, ThreadX AMP on target).
 - **the management plane** — no thread of its own today: NM's state machine and
   the NvM journal run on the comm thread, the ECU manager (on an image that owns
   a generated satellite) on the owner's comm thread, else its first FB thread,
-  and no watchdog runs. A mode thread (NM / ECU state / watchdog supervision),
-  an NvM background task and a watchdog pet are the recommended design, not yet
+  and the watchdog in the kernel tick. A mode thread (NM / ECU state) and
+  an NvM background task are the recommended design, not yet
   generated — its own section below.
-- **ISRs** — the CAN Rx interrupt (wakes the comm thread) and the tick.
+- **ISRs** — the CAN Rx interrupt (wakes the comm thread) and the tick, which
+  also judges every thread's passes ([watchdog.md](watchdog.md)).
   Interrupt-triggered FB handlers (`irq`) are a reserved seam, not yet
   generated.
 
@@ -288,8 +290,8 @@ plane asks "what should the ECU be *doing* now, and is it still healthy?".
 **Built today**, the management plane has no thread of its own: NM's state machine runs in its
 `NmModule` on the comm thread (`comm/nm_can/module.v`), the comm thread appends the NvM journal
 ([nvm.md](nvm.md)), and the ECU manager, on an image that owns a generated satellite, steps on the
-owner's comm thread, or on its first FB thread where there is none (`tools/loom2v/gen_life.v`); no
-watchdog runs ([lifecycle.md](lifecycle.md)). The mode tick, the background task and the watchdog
+owner's comm thread, or on its first FB thread where there is none (`tools/loom2v/gen_life.v`). The
+watchdog runs in the kernel tick ([watchdog.md](watchdog.md)). The mode tick and the background task
 in the table, and the mode thread and the sleep sequence below, are the recommended design, not yet
 generated.
 
@@ -299,7 +301,7 @@ generated.
 | **Router** | PDU destination (the rx demux) | in the comm thread, per received PDU | COM, other buses' comm threads, diag, NM |
 | **NM** (`comm/nm` + `nm_can`) | per-network sleep/wake coordination | frames in the comm thread; **state machine on the mode tick** | NM frames (comm), keep-awake requests, ECU state |
 | **ECU state** (mode manager) | ECU lifecycle: start → run → prep-sleep → sleep → shutdown | the mode tick + events | NM (sleep ind.), NvM (write-all), comm (quiesce), Watchdog |
-| **Watchdog** (supervisor + HW) | liveness: checkpoint supervision → HW pet | supervision on the mode tick; **HW pet at highest priority** | every thread's checkpoints; the HW watchdog |
+| **Watchdog** (judge + hardware) | liveness: every thread's passes, and the core's tick | the **kernel tick**, above every thread | every thread's pass counter; the hardware watchdog |
 | **NvM** (persistent store) | blocks of persistent data + the async job queue | a **low-priority background task** | the memory driver (flash/EEPROM), ECU state |
 
 ### Where each runs — the recommended thread model
@@ -313,27 +315,28 @@ graph TB
     FBT["app FB thread(s)<br/>compute · IOC signals · never touch CAN"]
     COMMT["comm thread<br/>owns the bus: COM · router · NM frames · diag<br/>Rx-ISR driven + cyclic tx"]
   end
-  MODET["mode thread (per ECU)<br/>NM state machines · ECU state · Watchdog supervision<br/>~10 ms mode tick + events"]
+  MODET["mode thread (per ECU)<br/>NM state machines · ECU state<br/>~10 ms mode tick + events"]
   BGT["background task (low prio)<br/>NvM job queue → memory driver"]
-  WDG["Watchdog HW pet<br/>highest-priority tick, GATED by supervision"]
+  WDG["watchdog, in the kernel tick<br/>feeds the hardware only while no thread is late"]
 
   FBT -- "IOC (latest-value)" --> COMMT
   COMMT -- "NM frame ind / keep-awake" --> MODET
   MODET -- "quiesce / wake" --> COMMT
   MODET -- "write-all / read job" --> BGT
-  MODET -- "supervision verdict" --> WDG
-  MODET -- "checkpoints" --> WDG
+  FBT -- "passes" --> WDG
+  COMMT -- "passes" --> WDG
+  MODET -- "passes" --> WDG
 ```
 
 - **app FB thread(s)** — data plane, per partition/core (as today).
 - **comm thread** — per core, owns that core's buses. Runs the *data-plane* comm work **and
   the NM frame tx/rx** (NM frames are just special PDUs). Rx-ISR driven + cyclic tx.
-- **mode thread** — one per ECU. The *state machines*: NM (per network), ECU state, and
-  Watchdog supervision, on a ~10 ms mode tick plus events.
+- **mode thread** — one per ECU. The *state machines*: NM (per network) and ECU state, on a
+  ~10 ms mode tick plus events.
 - **background task** — low priority, drains the NvM job queue to the memory driver so flash
   latency never perturbs the data plane.
-- **Watchdog HW pet** — highest-priority tick (or the timer ISR), **gated by** the supervisor's
-  verdict: it only pets while every supervised thread is hitting its checkpoints.
+- **watchdog** — no thread: the kernel tick judges every thread's passes and feeds the hardware
+  watchdog only while none is late. So it runs whatever the threads do (built, [watchdog.md](watchdog.md)).
 
 **Why a dedicated mode thread** (over folding it into the comm thread): each plane keeps a
 single owner — the comm thread owns the *bus*, the mode thread owns the *ECU state* — matching
@@ -363,9 +366,8 @@ The services are loosely coupled, but the **shutdown/sleep** path shows how they
 2. **ECU state** takes it, transitions *run → prep-sleep*, and orchestrates: ask **NvM** to
    **write-all**, tell the **comm threads** to quiesce (stop cyclic tx), **arm the wakeup
    sources** (CAN wake, pin), then *prep-sleep → sleep* and halt the core.
-3. **Watchdog** supervises the whole sequence — if any thread misses its checkpoints (a stuck
-   NvM write, a comm thread that won't quiesce), the supervisor stops petting and the HW
-   watchdog resets the ECU rather than hanging half-asleep.
+3. **Watchdog** watches the whole sequence — a thread that stops in it (a stuck NvM write, a comm
+   thread that won't quiesce) resets the ECU rather than leaving it half-asleep.
 
 Wake is the reverse: a wakeup source fires → ECU state *sleep → run* → comm threads resume →
 NM *repeat-message → normal*.

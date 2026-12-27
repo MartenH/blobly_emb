@@ -63,6 +63,7 @@ The sections of an ecu.toml. Only what the node declares is generated; every sec
 | `io` | table → [`[io]`](#ecu-io) |  | — |  | physical IO points (docs/io.md) |
 | `bulk` | array of tables → [`[[bulk]]`](#ecu-bulk) |  | — |  | bulk transport pools (docs/bulk-transport.md) |
 | `lifecycle` | table → [`[lifecycle]`](#ecu-lifecycle) |  | — |  | the ECU lifecycle: how long a transition may take (docs/lifecycle.md) |
+| `watchdog` | table → [`[watchdog]`](#ecu-watchdog) |  | — |  | a thread that hangs resets the ECU (ThreadX target; docs/watchdog.md) |
 
 <a id="ecu-import"></a>
 
@@ -135,7 +136,7 @@ The command shell: a command line in, its response out, over CAN or as a SOME/IP
 | `in` | CAN id or DBC message name |  | `0x7F0` |  | the frame a command line arrives on (1..8 bytes) |
 | `out` | CAN id or DBC message name |  | `0x7F1` |  | the frame the response leaves on (one ISO-TP block) |
 | `fc` | CAN id or DBC message name |  | `0x7F2` |  | the ISO-TP flow control for the response |
-| `commands` | array of strings |  | `[]` |  | example-provided target commands (shell_<name> in target_ext.c), each 1..8 of [a-z0-9_] |
+| `commands` | array of strings |  | `[]` |  | example-provided target commands (shell_<name> in target_ext.c), at most 12, each 1..8 of [a-z0-9_] |
 | `method` | CAN id or DBC message name |  | — | 0x1..0x7FFF | eth: the SOME/IP method id the command line rides (required there) |
 | `allow_mutate` | boolean |  | `false` |  | the REQ-NET-018 access gate: false exposes only read-class commands over eth |
 
@@ -301,6 +302,7 @@ A thread; an fb names it to run there.
 | `name` | string | yes | — |  | identifier, unique across the node (required) |
 | `priority` | integer |  | `10` |  | scheduling priority, lower = higher (ThreadX: 0..31) |
 | `stack` | integer |  | — | 512..65536 | the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs. A service states its own |
+| `deadline_ms` | integer |  | — | 1..60000 | how long it may go without finishing a pass before the watchdog resets the ECU (ms), at least two periods of its fastest handler and two of tick_ms; absent = two of the longer, at least 100 (docs/watchdog.md). A service states its own |
 
 <a id="ecu-fb"></a>
 
@@ -341,6 +343,7 @@ A service: application code that waits for data, on a thread of its own below ev
 | `thread` | string | yes | — |  | the [[partition.thread]] it runs on, which hosts nothing else (required); on the host simulation in a partition of its own |
 | `wait_ms` | integer | yes | — | 1..60000 | the longest it waits before it runs again without data (ms; required) |
 | `stack` | integer |  | `4096` | 1024..65536 | the stack its `on_wake` runs on, on a ThreadX target, bytes, a multiple of 8; its ports add to it where they are large |
+| `deadline_ms` | integer |  | — | 0..60000 | how long one piece of its work may take before the watchdog calls it hung and resets the ECU (ms), at least 200; 0 = not judged. Required where [watchdog] is on. Waiting for data is not work: it shows it is alive every 100 ms then |
 | `reads` | array of strings |  | `[]` |  | the signals (and params) it reads; a queued one wakes it, any other is its latest value |
 | `writes` | array of strings |  | `[]` |  | the signals it writes, published when `on_wake` returns |
 
@@ -795,7 +798,19 @@ The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a Threa
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
-| `transition_ms` | integer |  | `1000` | 10..60000 | the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start |
+| `transition_ms` | integer |  | `1000` | 10..60000 | the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start. With [watchdog] on, also the time each thread has to finish its first pass, or its own limit where that is longer, before the start has failed |
+
+<a id="ecu-watchdog"></a>
+
+### `[watchdog]`
+
+The watchdog (docs/watchdog.md): a thread that stops making its passes is recorded and the ECU is reset; the hardware watchdog covers a core that takes no tick. An application thread may be silent for two periods of its fastest handler, at least 100 ms, unless it states `deadline_ms`.
+
+| key | type | required | default | allowed | description |
+|---|---|---|---|---|---|
+| `enabled` | boolean |  | `true` |  | on for a ThreadX image; any other has no kernel tick to judge by, and no watchdog |
+| `timeout_ms` | integer |  | `5000` | 4000..30000 | the hardware watchdog's time (ms): longer than an erase can keep a single-bank flash's core from its tick |
+| `comm_ms` | integer |  | `1000` | 100..10000 | how long the comm thread and the SOME/IP thread may be silent (ms) |
 
 ## system.toml
 

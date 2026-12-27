@@ -224,8 +224,9 @@ fn board_mk_var(mk string, name string) string {
 	return ''
 }
 
-// can_glue_files: the CAN glue file of every board that builds a ThreadX image, by real path
-fn can_glue_files() []string {
+// threadx_board_files: the file that `name` in board.mk gives every board that builds a ThreadX image,
+// by real path
+fn threadx_board_files(name string) []string {
 	mut out := []string{}
 	boards := os.join_path(@VMODROOT, 'boards')
 	for b in os.ls(boards) or { panic(err) } {
@@ -233,11 +234,11 @@ fn can_glue_files() []string {
 		if !os.exists(mk) || board_mk_var(mk, 'BOARD_BSP_THREADX') == '' {
 			continue
 		}
-		v := board_mk_var(mk, 'BOARD_CAN_GLUE')
-		assert v != '', '${mk}: a board with a ThreadX BSP and no BOARD_CAN_GLUE'
+		v := board_mk_var(mk, name)
+		assert v != '', '${mk}: a board with a ThreadX BSP and no ${name}'
 		f := os.real_path(v.replace(r'$(BOARD_COMMON)', os.join_path(boards, 'common')).replace(r'$(BOARD_DIR)',
 			os.join_path(boards, b)))
-		assert os.is_file(f), '${mk}: BOARD_CAN_GLUE names ${v}, which is no file'
+		assert os.is_file(f), '${mk}: ${name} names ${v}, which is no file'
 		if f !in out {
 			out << f
 		}
@@ -247,7 +248,7 @@ fn can_glue_files() []string {
 
 // The generic glue calls the board's CAN glue through two functions, and each board's defines both
 fn test_every_board_can_glue_defines_the_seam() {
-	files := can_glue_files()
+	files := threadx_board_files('BOARD_CAN_GLUE')
 	assert files.len >= 2, 'found only ${files}: the STM32 boards share one, the S32K358 has its own'
 	for f in files {
 		defs := c_definitions(os.read_file(f) or { panic(err) })
@@ -257,6 +258,24 @@ fn test_every_board_can_glue_defines_the_seam() {
 	}
 	generic := c_definitions(comm_glue_src())
 	assert 'comm_can_rx_arm' !in generic && 'FDCAN1_IT0_IRQHandler' !in generic, 'comm_glue.c names a CAN controller'
+}
+
+// The watchdog's judge defines what a generated image calls, and every board's hardware watchdog the
+// four functions watch.h asks of it.
+fn test_every_board_has_its_hardware_watchdog() {
+	judge := c_definitions(glue_src('watch.c'))
+	for sym in watch_glue_syms {
+		assert sym in judge, 'boards/common/watch.c does not define ${sym}'
+	}
+	files := threadx_board_files('BOARD_WATCHDOG')
+	assert files.len >= 4, 'found only ${files}: IWDG1, SWT_0, the simulated board and the PC'
+	for f in files {
+		defs := c_definitions(os.read_file(f) or { panic(err) })
+		for sym in ['board_watchdog_start', 'board_watchdog_feed', 'board_watchdog_reset',
+			'board_watchdog_fired'] {
+			assert sym in defs, '${f} does not define ${sym}'
+		}
+	}
 }
 
 // Nothing a ThreadX image links defines what the glue defines: the image links the glue beside
@@ -290,7 +309,7 @@ fn test_every_doorbell_defines_the_seam() {
 
 fn test_no_c_file_redefines_the_glue() {
 	mut glue := c_definitions(comm_glue_src())
-	can_glue := can_glue_files()
+	can_glue := threadx_board_files('BOARD_CAN_GLUE')
 	for f in can_glue {
 		glue << c_definitions(os.read_file(f) or { panic(err) })
 	}

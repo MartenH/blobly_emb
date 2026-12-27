@@ -27,6 +27,8 @@ fn test_the_two_layouts_are_one() {
 	assert ecu.crash_w_hfsr == int(C.CRASH_W_HFSR)
 	assert ecu.crash_no_handler == u32(C.CRASH_NO_HANDLER)
 	assert ecu.crash_refused == u32(C.CRASH_REFUSED)
+	assert ecu.crash_hung == u32(C.CRASH_HUNG)
+	assert ecu.crash_watchdog == u32(C.CRASH_WATCHDOG)
 	assert int(C.CRASH_W_CHECK) == int(C.CRASH_WORDS) - 1
 }
 

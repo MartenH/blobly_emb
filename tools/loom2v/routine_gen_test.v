@@ -217,7 +217,7 @@ fn test_a_routine_is_generated_only_where_it_can_run() {
 		assert s.count(fast) == 1
 		return rt_one_thread(s).replace(fast, fast +
 			'  [[partition.thread]]\n  name     = "pack"\n  priority = 20\n\n')
-	}, rt_ok() + '\n[[service]]\nname    = "Packer"\nthread  = "pack"\nwait_ms = 50\nstack   = 2048\n')
+	}, rt_ok() + '\n[[service]]\nname    = "Packer"\nthread  = "pack"\nwait_ms = 50\ndeadline_ms = 1000\nstack   = 2048\n')
 	assert gsv.code == 0, gsv.out
 	// five routines: more than the server holds
 	mut five := rt_conn + rt_runner()

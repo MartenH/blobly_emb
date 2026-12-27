@@ -70,7 +70,7 @@ s.box(260, 450, 200, 70, 'ThreadX kernel enter: cycle\ncounter and SysTick start
 for y0, y1 in [(210, 225), (279, 294), (380, 395), (435, 450)]:
     s.line([(360, y0), (360, y1)])
 s.line([(460, 500), (590, 500), (590, 540)])
-s.box(490, 540, 200, 40, 'open the bus, arm Rx;\na dead bus parks it here', fs=11)
+s.box(490, 540, 200, 40, 'open the bus, arm Rx; a dead\nbus ends in a restart', fs=11)
 s.box(490, 595, 200, 54, 'diagnostics and the 0x27\nstate restored; fault memory\nrestored (ends an open cycle)', 'blue', fs=11)
 s.box(490, 664, 200, 40, 'NM init; request the network\n([nm] request, default true)', fs=11)
 for y0, y1 in [(580, 595), (649, 664)]:
@@ -82,7 +82,7 @@ s.box(720, 638, 200, 66, 'once comm blocks: seed the\nrestored cells, fault init
 s.box(720, 715, 200, 30, 'dispatch, sleep one tick', 'green', fs=11)
 s.line([(820, 704), (820, 715)])
 s.text(720, 80, 220, 145,
-       'No watchdog runs yet, and an\nexception hangs rather than resets\n(lifecycle step 5).\n\n'
+       'boot() starts the watchdog last.\nA hang from there on, like an\nexception anywhere, is recorded\nand resets the ECU.\n\n'
        'On an NM node the ECU manager\nruns with n = 1: boot() creates\nit, the comm thread steps it each\npass, and it commands Run once\nevery FB thread is up.',
        fs=11, color='#333333', valign='top')
 s.text(490, 80, 220, 140,
