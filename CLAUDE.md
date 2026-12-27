@@ -41,8 +41,7 @@ loom/   the Loom: scheduler (the de-AUTOSAR'd "RTE"), and app_call, the one way 
         without privileges, on a stack in that memory (`stack` of a `[[partition.thread]]`, or of a `[[service]]`):
         boards/common/app_call.c, whose system call is the way back, and a service's way to its pool ends
         (`app_sys`); `app_call_trusted` is a plain call, for a partition with `trusted = true` (gen_app.v
-        `app_trusted`: bare metal and the H755's CM4 must say it, every real board's node does until the
-        bench has run it, zone_a does not)
+        `app_trusted`: bare metal and the H755's CM4 must say it; no other node does)
 comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         `_set` of the DBC codec, emitted by tools/candb encode_lines, saturated to the DBC range and
         counted, a `tx_saturations` DID reads it (#306); the host bridge and the ThreadX comm thread
@@ -130,7 +129,8 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         files in `BOARD_CRASH`; the Linux board, whose faults are signals, a third, crash_signal.c; and mpu.c: the MPU on in every image but a bootloader's and the Linux board's, whose page tables do it, with the board's
         `mpu_map.h` (held against its linker scripts by tools/mpumap, and with it the S32K358's `xrdc_map.h`: what the chip
         itself allows each core and DMA, which xrdc.c there turns on before CM7_2 starts, unless the node says
-        `[target] core_protection = false`, as the one example does until the rig has run it; tools/xrdc runs
+        `[target] core_protection = false`, as the one example does: on the board it does not hold CM7_2 yet, whose
+        accesses are secure ones (docs/s32k358.md); tools/xrdc runs
         its CM7_0 half on the PC) and `MCU_MPU_REGIONS`: no write to
         code, no execution from RAM, nothing at address 0, and a 128-byte guard under the main stack and
         the running thread's, which tx_switch.c moves at every switch — so a thread's stack is declared
@@ -446,7 +446,7 @@ DID and counter is the owner's; 0x28 and NM reach it in one word (`sat_bus_gate`
 serves 0x28 for all networks only (`Server.all_networks`). Diagnostics, NM, telemetry, trace, shell
 and routes stay on the owner's buses, refused by name elsewhere. Such a bus is refused with
 `[target] core_protection = false`. `linux_two_core` has one, which its test drives; no board's example does
-until the rig has run that protection (`glue_link_check.sh` builds the S32K358's two images with one).
+until that protection holds CM7_2 (`glue_link_check.sh` builds the S32K358's two images with one).
 The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`;
 the boot identity rides the clocks-ready release, `xcore_clk_release(id)` in `xcore_map.h`):
 an owner of a generated satellite runs `ecu.Coordinator` on its comm thread (else its first FB
@@ -468,7 +468,8 @@ max_message` through the `boot.bufs` layout, which the image carves it by too) a
 at the app slot, `make image SW_VERSION=<n>`, and `make flash` = boot + factory image
 (`threadx_makefiles_test.v` pins that). The system_full CAN nodes all run that way, so
 **`make flash` on domain / sysnode / zone_a writes the boot at 0x08000000 and the app at
-0x08020000** — not one image at 0x08000000 any more. A `[boot]` node with **`[doip]`** gets a
+0x08020000** — not one image at 0x08000000 any more — and ends with `scripts/stlink_release.sh`, since
+st-flash leaves debug bits that halt the node at its next crash or reset (docs/lifecycle.md). A `[boot]` node with **`[doip]`** gets a
 bootloader that is its DoIP entity too (`BOOT_DOIP := 1` in `gen/loom_build.mk`): the decision and
 the jump stay kernel-free, the stay path enters ThreadX and runs the application's own network seam
 (`driver/eth/netx_up.c`, `doip_netx.c`, the loop in **`driver/doipnet`**, shared with the

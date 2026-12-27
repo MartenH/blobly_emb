@@ -53,9 +53,11 @@
 #      again, which ticks, has acknowledged the new boot's layout request, and no value was torn.
 #      Run through a GDB server, which sets the PC to diag_sys_reset and lets the core go (needs
 #      gdb-multiarch and JLinkGDBServerCLExe; without them the item is not run, and said so). Then
-#      once as CM7_2 asks for it (a crash there): the flag it raises in message unit 2, whose
-#      interrupt on CM7_0 ends in the same reset (boards/s32k358frdm/mu2.h, xcore_release.c). The
-#      debugger writes the flag, so CM7_2's own reach to it is not what this shows
+#      once as CM7_2 asks for it (a crash there): CM7_2 is sent into its own diag_sys_reset, whose
+#      word over message unit 2 interrupts CM7_0, which ends in the same reset
+#      (boards/s32k358frdm/mu2.h, xcore_release.c). Through CM7_2's GDB server: a connect to CM7_0
+#      fills the RAM CM7_0 runs in (jlink.sh, "WHAT A CONNECT DOES"), so it could not take the
+#      interrupt after one
 #   8. after jlink.sh reset both images start again
 #  10. the boot manager and the application (boards/s32k358frdm/bootmap.h): the application was
 #      started by the boot manager (the info cell: a normal start), sits behind its image header,
@@ -544,19 +546,20 @@ gdb_ready() {
   done
   return 1
 }
-# self_reset [<gdb arguments>]: the core is sent into diag_sys_reset through a GDB server, which is
-# then ended; the arguments are GDB's, run first with the core halted (J-Link's flash breakpoints
-# and flash download off, so a `call` there writes no flash). RESET_US is the host time as GDB
-# let the core go. RESET_BY is the GDB command that brings the reset about.
-OWN_RESET='set $pc = diag_sys_reset'
-RESET_BY=$OWN_RESET
+# self_reset [<gdb arguments>]: a core is sent into its image's diag_sys_reset through a GDB server,
+# which is then ended; the arguments are GDB's, run first with the core halted (J-Link's flash
+# breakpoints and flash download off, so a `call` there writes no flash). RESET_US is the host time as
+# GDB let the core go. RESET_CORE says which core, m7_0 or m7_2 (each server's port: jlink.sh).
+RESET_CORE=m7_0
 self_reset() {
-  "$JLINK" --device "$DEV" --range "$RANGE" gdbserver >"$TMP/gdb.log" 2>&1 &
+  local elf=$ELF port=2331
+  [ "$RESET_CORE" = m7_0 ] || { elf=$SAT_ELF; port=2341; }
+  "$JLINK" --device "$DEV" --range "$RANGE" gdbserver --core "$RESET_CORE" >"$TMP/gdb.log" 2>&1 &
   GDB_PID=$!
   local r=0
   if gdb_ready "$TMP/gdb.log"; then
-    timeout 30 gdb-multiarch -q -batch "$ELF" -ex 'target remote :2331' -ex 'monitor flash breakpoints = 0' \
-      -ex 'monitor flash download = 0' "$@" -ex "$RESET_BY" \
+    timeout 30 gdb-multiarch -q -batch "$elf" -ex "target remote :$port" -ex 'monitor flash breakpoints = 0' \
+      -ex 'monitor flash download = 0' "$@" -ex 'set $pc = diag_sys_reset' \
       -ex 'monitor go' -ex 'detach' >"$TMP/gdb.out" 2>&1 || r=1
     RESET_US=$(mono_us)
   else
@@ -573,8 +576,7 @@ if [ "$RESETS" = 0 ]; then
 elif command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe >/dev/null 2>&1; then
   good=0
   for ((i = 1; i <= RESETS + 1; i++)); do
-    # the last one is CM7_2's flag: GCR of MU_2's side B, bit 1 ([HAL] S32K358_MU.h, 0x400BC000 + 0x114)
-    [ "$i" -le "$RESETS" ] || RESET_BY='set {unsigned int}0x400BC114 = 2'
+    [ "$i" -le "$RESETS" ] || RESET_CORE=m7_2
     journal_last
     rd BEFORE _tx_timer_system_clock
     self_reset || { fail "reset $i: the GDB session did not run:"; tail -5 "$TMP/gdb.log" "$TMP/gdb.out" 2>/dev/null | sed 's/^/    /'; break; }
@@ -589,16 +591,16 @@ elif command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe 
       cores_joined
       judged_clean
       restored_last
-      fail "reset $i ($RESET_BY): tick $BEFORE then $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want a restart, DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE (want bad 0, judged advancing); $RESTORED"
+      fail "reset $i (by $RESET_CORE): tick $BEFORE then $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want a restart, DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE (want bad 0, judged advancing); $RESTORED"
     fi
   done
-  RESET_BY=$OWN_RESET
+  RESET_CORE=m7_0
   # DCM_GPR DCMRWP1 ([HAL] S32K358_DCM_GPR.h:141, :105; docs/s32k358.md "Recovery mode")
   RWP1=$(reg 0x402AC400) || infra "the SWD read of DCMRWP1 failed"
   (((RWP1 & 0xC00000) == 0xC00000)) \
     && ok "the chip's start-up code is told to start this image after any number of resets (DCMRWP1 $RWP1: bits 22 and 23; its counts: destructive $(((RWP1 >> 11) & 15)), recovery $(((RWP1 >> 16) & 31)))" \
     || fail "DCMRWP1 $RWP1: bits 22 and 23 are not both set (reset.S sets them)"
-  [ $good = $((RESETS + 1)) ] && ok "$good resets in a row, the last asked for by CM7_2's flag: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), both images running again and joined, each core judging the other's values again with none torn, LoadCmd restored from the journal each time"
+  [ $good = $((RESETS + 1)) ] && ok "$good resets in a row, the last asked for by CM7_2 over message unit 2: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), both images running again and joined, each core judging the other's values again with none torn, LoadCmd restored from the journal each time"
 else
   note "gdb-multiarch or JLinkGDBServerCLExe not found: item 7 is not run (README.md says how by hand)"
 fi

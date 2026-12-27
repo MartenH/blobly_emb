@@ -225,7 +225,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-028 | QM | test | uncovered | — |
 | REQ-ECU-029 | QM | test | uncovered | — |
 | REQ-ECU-030 | QM | test | uncovered | — |
-| REQ-ECU-031 | B | test | covered | zone-a-crash-sim (pending) |
+| REQ-ECU-031 | B | test | covered | h755-crash (approved), zone-a-crash-sim (pending) |
 | REQ-ECU-032 | QM | test | verified | crash_test.v (pass), crash_test.v (pass) |
 | REQ-ECU-033 | QM | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), loom_test.v (pass) |
 | REQ-ECU-034 | QM | test | verified | reset_entry_test.v (pass) |
@@ -276,10 +276,10 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-023 | QM | test | verified | e2e_test.v (pass), io_test.v (pass) |
 | REQ-IO-024 | QM | analysis | uncovered | — |
 | REQ-IO-025 | QM | test | covered | domain-io-point-trace-hwtest (pending), io_points_trace_test.v (pass) |
-| REQ-MPU-001 | B | test | covered | zone-a-crash-sim (pending) |
-| REQ-MPU-002 | B | test | covered | zone-a-crash-sim (pending) |
-| REQ-MPU-003 | QM | test | covered | zone-a-crash-sim (pending) |
-| REQ-MPU-004 | B | test | covered | zone-a-crash-sim (pending) |
+| REQ-MPU-001 | B | test | covered | h755-crash (approved), zone-a-crash-sim (pending) |
+| REQ-MPU-002 | B | test | covered | h755-crash (approved), zone-a-crash-sim (pending) |
+| REQ-MPU-003 | QM | test | covered | h755-crash (approved), s32k358-crash (approved), zone-a-crash-sim (pending) |
+| REQ-MPU-004 | B | test | covered | h755-crash (approved), s32k358-crash (approved), zone-a-crash-sim (pending) |
 | REQ-MPU-005 | QM | test | verified | mpu_map_test.v (pass), mpu_map_test.v (pass) |
 | REQ-MPU-006 | QM | test | verified | mpu_map_test.v (pass), mpu_test.v (pass) |
 | REQ-MPU-007 | QM | test | verified | app_memory_test.v (pass), app_memory_test.v (pass), app_memory_test.v (pass) |
@@ -293,7 +293,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-015 | B | test | covered | app-threads-sim (pending), handles_test.v (pass) |
 | REQ-MPU-016 | B | test | covered | app-threads-sim (pending) |
 | REQ-MPU-017 | B | test | verified | satcomm_gen_test.v (pass), xcore_queue_test.v (pass), xioc_test.v (pass) |
-| REQ-MPU-018 | B | test | covered | helper-core-sim (pending), mpu_map_test.v (pass) |
+| REQ-MPU-018 | B | test | covered | h755-crash (approved), helper-core-sim (pending), mpu_map_test.v (pass) |
 | REQ-MPU-019 | B | test | verified | fence-reach (pass), helper_core_test.v (pass), mpu_map_test.v (pass) |
 | REQ-MPU-020 | B | test | verified | fence-reach (pass), mpu_map_test.v (pass), mpu_map_test.v (pass) |
 | REQ-MPU-021 | B | test | verified | xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass) |
@@ -680,7 +680,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-028 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-029 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-030 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-031 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-031 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
 | REQ-ECU-032 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-ECU-033 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-ECU-034 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
@@ -731,10 +731,10 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-023 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-024 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-IO-025 | | | | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | | | | | | |
-| REQ-MPU-001 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-MPU-002 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-MPU-003 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-MPU-004 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-MPU-001 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
+| REQ-MPU-002 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
+| REQ-MPU-003 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | ✓ | | |
+| REQ-MPU-004 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | ✓ | | |
 | REQ-MPU-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
@@ -748,7 +748,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-015 | | · | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-016 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-MPU-017 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-MPU-018 | | | | | | | | | | | | | | · | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-018 | | | | | | | | | | | | | | · | | | | ✓ | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-019 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | | | | | | |
 | REQ-MPU-020 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | | | | | | |
 | REQ-MPU-021 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |

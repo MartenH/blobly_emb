@@ -44,7 +44,6 @@ init      = false
 [[partition]]
 name    = "app"
 core    = 0
-trusted = true
 
   [[partition.thread]]
   name     = "app_main"

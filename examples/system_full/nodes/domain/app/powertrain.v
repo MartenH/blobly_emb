@@ -12,8 +12,8 @@ pub mut:
 
 pub fn (mut fb PowertrainCtrl) on_50ms(inp ports.PowertrainCtrlIn, mut out ports.PowertrainCtrlOut) {
 	fb.ticks++
-	// a bounded control burn so the CM7 (Core0) shows a non-zero load too (~0.8 ms at 400 MHz,
-	// sub-tick; the comm thread's own work is separate and not counted in this FB-thread load).
+	// a bounded control burn so the CM7 (Core0) shows a non-zero load too (1.6 ms at 400 MHz,
+	// measured; the comm thread's own work is separate and not counted in this FB-thread load).
 	mut a := fb.acc
 	for _ in 0 .. 320_000 {
 		a = a * 1664525 + 1013904223

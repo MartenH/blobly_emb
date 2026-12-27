@@ -83,7 +83,8 @@ private to its core. `board.c` maps the rest where the generated code expects it
 ([xcore.md](xcore.md#the-shared-window)), and `board.c` maps the other core's half read-only in both. A write there is a crash
 of the core that made it, which prints where it was, and the node restarts. Within a core,
 nothing separates the application threads' memory, and handlers run with the platform's rights: how a board takes them away
-(`boards/common/app_call.c`) is Arm's, so every partition here says `trusted = true`.
+(`boards/common/app_call.c`) is Arm's, so every partition here says `trusted = true`, or the image does
+not link. A board's own node built for the PC (below) needs no such line.
 
 `BLOB_CAN0` names the bus: a CAN interface (`vcan0` when it is unset), or `unix:<path>` for a datagram
 socket on which each datagram is SocketCAN's `struct can_frame` or `canfd_frame`. The second is what
@@ -150,7 +151,8 @@ make -C examples/system_full/nodes/domain linux CAN=vcan0   # on a CAN interface
 the project the suite names. A node that crashes or stops fails the suite, whatever its tests found. Without `CAN`, Blobly Net is
 on its software bus, UDP multicast on this machine, and `bench.py` passes frames between that and the node's socket.
 
-Three things differ from the board. A `[boot]` node is built without a boot manager, so `0x10 02` is refused. An IO point is a word
+Four things differ from the board. The handlers run with the platform's rights, though on the board they do not: what
+the memory protection stops there is not stopped here. A `[boot]` node is built without a boot manager, so `0x10 02` is refused. An IO point is a word
 of memory (`driver/io/io_sim.c`) that no pin drives. And the node's own C must have no Arm in it where this board
 builds it, as `domain`'s has not (`target_ext.c`, `domain_m4/m4_glue.c`).
 

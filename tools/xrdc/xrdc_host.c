@@ -26,6 +26,9 @@ int g_host_debugged, g_host_stops, g_host_irq;
 uint32_t g_host_primask;
 volatile uint32_t g_boot_des;
 
+/* what CM7_2 asked over message unit 2 and is not taken yet: read-only to CM7_0 */
+#define host_mu2a_asked (*(uint32_t *)(uintptr_t)&g_host_mu2a.RSR)
+
 static uint32_t held[WORDS];                   /* the registers as the chip has them */
 static uint32_t dead_word = WORDS, dead_bits; /* bits of one word that no write reaches */
 static int log_sticks;                         /* a log that nothing clears */
@@ -64,7 +67,7 @@ static void core2_crashes(uint32_t cfsr) {
 	r[CRASH_W_COUNT] = 1u, r[CRASH_W_EXCEPTION] = 3u, r[CRASH_W_PC] = 0x00481234u, r[CRASH_W_CFSR] = cfsr;
 	r[CRASH_W_CHECK] = crash_check(r);
 	r[CRASH_W_MAGIC] = CRASH_MAGIC;
-	g_host_mu2a.GSR |= MU_GSR_GIP1_MASK;
+	host_mu2a_asked |= MU_RSR_RF1_MASK;
 }
 
 uint64_t board_now_us(void) {
@@ -134,7 +137,7 @@ static int may(uint32_t master, uint32_t address) {
 	int most = NOTHING;
 	for (uint32_t n = 0; n < XRDC_MRCN_MRGDN_COUNT; n++) {
 		const uint32_t *row = &held[ROW(mrc, n)];
-		if ((row[3] & XRDC_PDAC_W1_VLD_MASK) == 0u || address < row[0] || address > (row[1] | 0x1Fu)) continue;
+		if ((row[3] & XRDC_PDAC_W1_VLD_MASK) == 0u || address < (row[0] & ~0x1Fu) || address > (row[1] | 0x1Fu)) continue;
 		int lets = code_lets(row[2] >> 3u * domain & 7u, secure);
 		if (lets > most) most = lets;
 	}
@@ -214,6 +217,11 @@ static void chips_rows(uint32_t rights) {
 	}
 }
 
+/* and the rows of the flash that it fills, bit 0 of the start as the chip reads it back */
+static void chips_flash(uint32_t n, uint32_t first, uint32_t last, uint32_t rights) {
+	set(ROW(0, n), first), set(ROW(0, n) + 1u, last), set(ROW(0, n) + 2u, rights), set(ROW(0, n) + 3u, ROW_IN_FORCE);
+}
+
 /* a chip fresh out of a reset of everything, as the bench read it and as [RM] has it where the bench did not look */
 static void power_on(void) {
 	memset(g_host_xrdc, 0, sizeof g_host_xrdc);
@@ -226,10 +234,11 @@ static void power_on(void) {
 	set(AT(MRCFG), 0x10041010u); /* 16 rows behind a memory controller, 4 behind the external flash's */
 	for (uint32_t n = 0; n < 64u; n++) set(ROW(n / 16u, n % 16u), 1u), set(ROW(n / 16u, n % 16u) + 1u, 0x1Fu);
 	for (uint32_t w = ROW(2, 4); w < ROW(3, 0); w++) set(w, ~0u); /* not there: whoever asks is told nonsense */
-	for (uint32_t n = 13; n < 16u; n++) set(ROW(0, n) + 2u, 7u << 9), set(ROW(0, n) + 3u, ROW_IN_FORCE);
+	chips_flash(14u, 0x1B000001u, 0x1B0006FFu, FOR_ALL); /* row 13 is as the rest */
+	chips_flash(15u, 0x00BF4001u, 0x00BFFFFFu, FOR_ALL);
 	chips_rows(FOR_ALL);
 	*(uint32_t *)(uintptr_t)&g_host_mc_me.PRTN1_COFB0_STAT = MC_ME_PRTN1_COFB0_STAT_BLOCK30_MASK;
-	g_host_mu2a.GSR = 0u;
+	host_mu2a_asked = 0u;
 	dead_word = WORDS, dead_bits = 0u, log_sticks = stuck = 0;
 	memset(entries, 0, sizeof entries);
 	cm7_0_is = 0u;
@@ -255,6 +264,9 @@ static void test_a_start(void) {
 	CHECK(may(CM7_2, 0x400BC000u) == ANYTHING && may(CM7_0, 0x400BC000u) == NOTHING);
 	CHECK(may(CM7_2, BOARD_SAT_VTOR) == READS && may(CM7_2, BOARD_SAT_VTOR - 4u) == NOTHING);
 	CHECK(may(DMA, XRDC_SRAM_0) == NOTHING && may(DMA, 0x40304000u) == NOTHING && may(HSE, XRDC_SRAM_0) == ANYTHING);
+	/* what the chip itself keeps open, and no more of the flash than that */
+	CHECK(may(CM7_2, 0x1B0006FCu) == ANYTHING && may(CM7_2, 0x1B000700u) == NOTHING);
+	CHECK(may(CM7_2, 0x00BF4000u) == ANYTHING && may(CM7_2, 0x00BF3FFCu) == NOTHING);
 	/* a slot whose row does not count would be open to all: the chip has some that the memory map does not list */
 	for (uint32_t slot = 0; slot < XRDC_SLOTS; slot++) {
 		int chips_own = slot == 155u || slot == 187u || slot == 188u || slot == 231u;
@@ -299,12 +311,18 @@ static void test_a_table_that_does_not_hold(void) {
 	power_on(); /* a row that nobody here wrote, and that stays */
 	set(ROW(1, 9) + 3u, XRDC_PDAC_W1_VLD_MASK | XRDC_PDAC_W1_LK2(1u));
 	CHECK(xrdc_start() == 0 && fault == CORE2_FAULT_TABLE && fault_reg == ADDRESS(ROW(1, 9) + 3u));
-	power_on(); /* one of the security core's, open to CM7_2 or to DMA as well */
-	set(ROW(0, 14) + 2u, 7u << 9 | 5u << 3);
+	power_on(); /* one of the security core's, open to CM7_2 or to DMA as well, further than the chip is known to */
+	chips_flash(14u, 0x1B000001u, 0x1B00071Fu, 7u << 9 | 5u << 3);
 	CHECK(xrdc_start() == 0 && fault == CORE2_FAULT_TABLE && fault_reg == ADDRESS(ROW(0, 14) + 2u));
 	power_on();
-	set(ROW(0, 13) + 2u, 7u << 9 | 4u << 6);
+	chips_flash(15u, 0x00BF3FE1u, 0x00BFFFFFu, FOR_ALL);
+	CHECK(xrdc_start() == 0 && fault == CORE2_FAULT_TABLE && fault_reg == ADDRESS(ROW(0, 15) + 2u));
+	power_on();
+	chips_flash(13u, BOOT_BASE | 1u, BOOT_BASE + 0x1Fu, 7u << 9 | 4u << 6);
 	CHECK(xrdc_start() == 0 && fault == CORE2_FAULT_TABLE && fault_reg == ADDRESS(ROW(0, 13) + 2u));
+	power_on(); /* and one that opens nothing to them may say what it likes */
+	chips_flash(13u, BOOT_BASE | 1u, 0x00BFFFFFu, 7u << 9);
+	CHECK(xrdc_start() == 1 && fault == 0u);
 	power_on(); /* the switch itself */
 	dead_word = AT(CR), dead_bits = XRDC_CR_LK1_MASK;
 	CHECK(xrdc_start() == 0 && fault == CORE2_FAULT_TABLE && fault_reg == ADDRESS(AT(CR)));

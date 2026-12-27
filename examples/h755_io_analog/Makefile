@@ -113,8 +113,9 @@ $(BUILD):
 	mkdir -p $(BUILD)
 
 flash: $(BUILD)/$(NAME).bin
-	st-flash write $(BUILD)/$(NAME).bin 0x08000000
-	st-flash reset
+	st-flash $(STFLASH_CONNECT) $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(NAME).bin 0x08000000
+	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
+	$(REPO)/scripts/stlink_release.sh $(SERIAL)
 
 clean:
 	rm -rf $(BUILD) gen ports sig bin
