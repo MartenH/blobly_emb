@@ -31,8 +31,10 @@ $(BUILD)/app.bin: $(BUILD)/app.elf
 $(BUILD):
 	mkdir -p $(BUILD)
 
+# The reset stops the hardware watchdog of the image before this one, which the new one does not feed.
 flash: $(BUILD)/app.bin
 	st-flash write $(BUILD)/app.bin 0x08000000
+	st-flash reset
 
 .PHONY: all flash
 .DELETE_ON_ERROR:

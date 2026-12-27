@@ -131,15 +131,18 @@ static int phy_bringup(void) {
 	if (phy_write(0u, 0x8000u) != 0) { /* soft reset */
 		return -1;
 	}
+	/* It clears itself. IEEE 802.3 gives it 0.5 s, and no thread below this one runs meanwhile: a wait past
+	 * their first pass would have the watchdog restart the ECU (docs/watchdog.md) for want of a PHY */
+	uint64_t until = board_now_us() + 500000u;
 	uint16_t bcr;
-	for (uint32_t t = 0;; t++) { /* reset self-clears */
+	for (;;) {
 		if (phy_read(0u, &bcr) != 0) {
 			return -1;
 		}
 		if ((bcr & 0x8000u) == 0u) {
 			break;
 		}
-		if (t > 200000u) {
+		if (board_now_us() > until) {
 			return -1;
 		}
 	}

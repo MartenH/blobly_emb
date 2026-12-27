@@ -36,6 +36,13 @@ def test_a_call_is_answered(telem):
     assert len(someip.call(telem, SomeipMessage(SERVICE, SHELL, b"help")).payload) > 64  # more than a CAN-FD frame
 
 
+def test_the_watchdog_judges_both_threads(telem):
+    """`watch`: each thread's longest silence and its limit (docs/watchdog.md)"""
+    table = someip.call(telem, SomeipMessage(SERVICE, SHELL, b"watch")).payload.decode()
+    print(table)
+    assert {name: int(limit) for name, _, limit in map(str.split, table.splitlines()[1:])} == {"app": 200, "eth": 1000}
+
+
 def test_a_call_of_an_unknown_method_is_an_error(telem):
     answer = someip.call(telem, SomeipMessage(SERVICE, 0x0002, b"x"))
     assert (answer.type, answer.return_code, answer.method) == ("error", 3, 0x0002)

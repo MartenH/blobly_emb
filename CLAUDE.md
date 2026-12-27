@@ -134,7 +134,7 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         crash is and resets the chip; a generated second core's image judges its own threads the same way, and
         watchdog_sat.c stands in for the hardware there: a word in its half of the shared window (`xcore_alive`,
         xcore_map.h), which the owner's tick watches (`watch_core`; a hand-written image says `watched`); tools/watch runs the judge on the PC, and
-        sysnode, telem and h755_io_analog say `enabled = false` until the bench has run them with it — a thread added to generated
+        h755_io_analog says `enabled = false`, not having run with it — a thread added to generated
         code needs its `watch_pass` line, and a driver that stops the core for long its `watch_hold_ms`; and mpu.c: the MPU on in every image but a bootloader's and the Linux board's, whose page tables do it, with the board's
         `mpu_map.h` (held against its linker scripts by tools/mpumap, and with it the S32K358's `xrdc_map.h`: what the chip
         itself allows each core and DMA, which xrdc.c there turns on before CM7_2 starts, unless the node says

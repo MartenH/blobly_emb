@@ -78,8 +78,8 @@ load figures count ([telemetry.md](telemetry.md)); the watchdog is for a thread 
 
 **How close a thread has come** is the longest it was silent since its first pass:
 
-- `watch` in the shell prints it for every thread of the main core, with the limit, and in a last line for the
-  second core as a whole;
+- `watch` in the shell, on CAN or on Ethernet, prints it for every thread of the main core, with the limit, and in a
+  last line for the second core as a whole;
 - `g_watch` holds it over SWD, in each core's own image: four words a thread in the order of `gen/trace-manifest.csv`, the longest
   silence in the low half of the last word and the limit in the high half (`struct watch_thread` in
   [`boards/common/watch.h`](../boards/common/watch.h)).
@@ -163,8 +163,8 @@ it is watched.
 A node's image on the second core has it where the node has it: there is one switch for both, and both images are
 flashed together when it changes.
 
-`enabled = false` builds the node without any of it. Three board nodes here say so, until the bench has run them
-with it: telem, sysnode and h755_io_analog.
+`enabled = false` builds the node without any of it. One board example here says so, h755_io_analog, which has not
+run with it.
 
 ## How it is tested
 
@@ -180,6 +180,9 @@ with it: telem, sysnode and h755_io_analog.
   process is stopped from outside; the test reads both records back over UDS.
 - `make linux` in domain's directory runs its `test/test_shell.py` with the rest: `bulkperf` keeps the second core's
   thread busy for 0.2 s, in passes of at most 50 ms, and the node stays up.
+- `make linux` in telem's directory starts the node with its Ethernet cable out for 2.5 s, past the second a first pass
+  may take: the thread that waits for the link is no hang. Then it asks for `watch` over SOME/IP. There and in
+  domain's run, a restart by the watchdog fails the tests.
 - `scripts/glue_link_check.sh` links it into the H735's, the H755's and the S32K358's images, both cores' of the
   last two.
 

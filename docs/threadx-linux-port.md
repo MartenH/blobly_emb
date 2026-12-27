@@ -167,8 +167,9 @@ make -C examples/system_full/nodes/telem linux
 ```
 
 The PC has the addresses of `telem`'s two partners, the tester and `sysnode`. The bench's Lua suite checks E2E on what `telem`
-receives. The tests in Python (`nodes/telem/test`) check the calls that `bench_test.sh` makes, that the cyclic event goes on
-meanwhile, and that `sysnode`'s power mode arrives through its multicast group.
+receives. The tests in Python (`nodes/telem/test`) start the node with its cable out, and check the calls that `bench_test.sh` makes,
+that the cyclic event goes on meanwhile, that `sysnode`'s power mode arrives through its multicast group, and that the
+[watchdog](watchdog.md) has both threads and restarts neither.
 
 ## AddressSanitizer
 

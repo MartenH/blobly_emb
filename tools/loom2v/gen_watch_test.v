@@ -159,6 +159,22 @@ fn test_an_ethernet_node() {
 	assert eth.all_after('\tfor {\n').count('C.watch_pass(u32(${id}))') == 1, eth
 }
 
+// An Ethernet node has no other shell to ask: `watch` is served there too, but not what reads another thread's figures.
+fn test_an_ethernet_nodes_shell_has_watch() {
+	dbc := os.join_path(gw_testdata, 'threadx_node', 'bus.dbc')
+	shell_on := '\n[shell]\nbus = "eth0"\nmethod = 0x0001\n'
+	g := gw_generate(os.join_path(gw_testdata, 'eth_node.toml'), dbc, map[string]string{}, shell_on)
+	assert g.code == 0, g.output
+	assert gw_body(g.glue, 'eth_thread_entry').count("g_sh.register('watch',") == 1, g.glue
+	assert gw_body(g.glue, 'shell_watch_cmd').contains('C.shell_watch('), g.glue
+	assert g.glue.count("g_sh.register('") == 1, g.glue
+
+	off := gw_generate(os.join_path(gw_testdata, 'eth_node.toml'), dbc, map[string]string{},
+		shell_on + '\n[watchdog]\nenabled = false\n')
+	assert off.code == 0, off.output
+	assert !off.glue.contains('watch'), off.glue
+}
+
 // The network's own threads make no passes of ours: they are shown and never judged.
 fn test_the_networks_own_threads_are_shown() {
 	examples := os.join_path(os.dir(os.dir(@DIR)), 'examples')
