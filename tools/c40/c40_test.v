@@ -16,7 +16,8 @@ fn test_the_c40_driver_against_the_array_model() {
 			os.rm(exe) or {}
 		}
 		mut cmd := ['cc', '-Wall', '-Wextra', '-Werror', '-O1', '-DC40_HOST', '-I${hal}/header',
-			'-I${hal}/include', '-I' + os.join_path(root, 'boards', 's32k358frdm')]
+			'-I${hal}/include', '-I' + os.join_path(root, 'boards', 's32k358frdm'),
+			'-I' + os.join_path(root, 'boards', 'common')]
 		cmd << variant
 		cmd << ['-o', exe, os.join_path(root, 'boards', 's32k358frdm', 'flash_c40.c'),
 			os.join_path(root, 'tools', 'c40', 'c40_host.c')]

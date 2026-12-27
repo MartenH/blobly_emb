@@ -161,6 +161,7 @@ pub fn validate(doc toml.Doc) []string {
 	}
 
 	errs << validate_services(doc, mut fb_scope)
+	errs << validate_watchdog(doc)
 
 	// [io] — physical IO points (docs/io.md). The reserved-name rule is load-bearing:
 	// an endpoint that matches no bus silently becomes a phantom partition in the

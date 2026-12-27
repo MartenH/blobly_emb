@@ -19,8 +19,6 @@
 [[partition]]
 name = "powertrain"
 core = 0
-# its handlers keep every privilege until the rig has run them without (docs/memory-protection.md)
-trusted = true
 
   [[partition.thread]]
   name = "fast"
@@ -292,10 +290,11 @@ bufsz    = 256
 nbuf     = 32
 
 [[service]]
-name    = "ModelDetail"
-thread  = "detail"
-wait_ms = 1000
-stack   = 2048
+name        = "ModelDetail"
+thread      = "detail"
+wait_ms     = 1000
+deadline_ms = 3000
+stack       = 2048
 
 # --- the CM4 co-processor (satellite image, docs/multi-image.md): an ORDINARY partition whose
 # image the generator emits into examples/system_full/nodes/domain_m4 (image = <dir>). It runs the

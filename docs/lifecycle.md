@@ -14,11 +14,12 @@ The steps are listed in [ROADMAP.md](../ROADMAP.md) under *Fault handling & shut
 | 2 | the link between cores (SRAM4 cells on the H755) and the generated startup | built, bench-verified on the domain node |
 | 3 | prepare-sleep driven by the ECU manager, replacing the flush on NM's sleep edges | in progress (design decided 2026-12-02): the manager runs on every image that can sleep and the write's rules exist; prepare-sleep itself is not built |
 | 4 | low power through the board seam: H735/H723 Stop mode with CAN wake, then the H755 | planned |
-| 5 | reset and supervision: a crash recorded and answered with a reset ([A crash](#a-crash)); ECUReset and power-down through the ordered path, a silent core resetting the ECU, watchdog windows | the crash is built, not yet run on a board; the rest is planned |
+| 5 | reset and supervision: a crash recorded and answered with a reset ([A crash](#a-crash)); a hang too ([watchdog.md](watchdog.md)); a silent second core resetting the ECU; ECUReset and power-down through the ordered path, a transition that fails | the crash, the hang and the silent core are built, and have run on both cores of the H755 and of the S32K358; the rest is planned |
 
 Today, in short: an ECU starts, runs, and follows its network management (NM) to bus sleep. NM, not
-the ECU manager, decides when values are flushed. A processor fault is recorded and resets the ECU.
-Nothing enters a low-power mode, no watchdog runs, and the ECU manager only sequences startup.
+the ECU manager, decides when values are flushed. A processor fault is recorded and resets the ECU, and so
+does a thread that hangs, on either core of a node whose watchdog is on. Nothing enters a low-power mode, and the ECU
+manager only sequences startup.
 
 ## The ECU modes
 
@@ -102,11 +103,14 @@ A ThreadX node, such as `examples/system_full` sysnode on the H735:
      the journal mounted clean (else its default);
    - parameters restored and published;
    - on an NM node, the ECU manager: `new_coordinator(1, transition_ms * 1000, 1, 0)` and the
-     core's own participant.
+     core's own participant;
+   - last, the watchdog started ([watchdog.md](watchdog.md)): from here every thread has
+     `transition_ms` for its first pass, or its own limit where that is longer.
 5. **Kernel enter.** ThreadX's low-level init starts the cycle counter `board_now_us()` reads and the
    1 kHz SysTick, creates the threads and starts the scheduler, which turns interrupts on.
 6. **The comm thread** runs first, by priority. It opens its bus and arms the receive interrupt; a
-   bus that will not open parks the thread for good, before anything below. Then, where the node
+   bus that will not open parks the thread, before anything below: it makes no first pass, so the
+   watchdog restarts the ECU, and on a node without one it stays parked. Then, where the node
    has them, it restores the diagnostic server's security state (the 0x27 failed-key counts, or the
    0x29 failed-proof counts on an authenticating node, and a running lockout) and the fault memory
    (which ends an operation cycle a reset or power cut left open), and initialises NM and requests
@@ -124,7 +128,7 @@ A ThreadX node, such as `examples/system_full` sysnode on the H735:
 
 The eth thread runs once the comm thread blocks, since it has no time slice. An exception
 (HardFault, NMI) anywhere in this sequence is a crash: recorded, then a reset
-([A crash](#a-crash)). No hardware watchdog runs in it (step 5).
+([A crash](#a-crash)). A thread that hangs in it is one too, from `boot()`'s last step on.
 
 **A bare-metal node** (`examples/h735_app`) has no boot manager, no `boot()` and no kernel:
 `blob_entry` sets the clocks and the timebase, opens CAN and calls `gen.run()`, a superloop.
@@ -301,15 +305,13 @@ it ([nvm.md](nvm.md)):
 
 **Faults.** The decided fault model is that a fault resets the ECU, except a clock that will not
 start: that hangs in `board_clock_fault()` by decision, for SWD, since it comes before any watchdog
-would run. A processor fault does that today ([A crash](#a-crash)). Two others do not yet:
+runs. A processor fault does that today ([A crash](#a-crash)), and so does a thread that stops making its
+passes, and a core that stops altogether, the second one too ([watchdog.md](watchdog.md)). A lifecycle
+transition that fails does not yet: it is only latched in `g_life.failed`. The threads are watched through it
+all the same.
 
-- no hardware watchdog runs: `wdg.Supervisor` ([`wdg/sentinel.v`](../wdg/sentinel.v)) is tested on
-  the host only, so a thread that hangs without faulting hangs for good;
-- a failed lifecycle transition is only latched in `g_life.failed`.
-
-Step 5 plans the rest: ECUReset and power-down through the ordered path, a silent core resetting the
-ECU, and transitions supervised as watchdog windows. A CM4 reset is decided to take both cores down;
-how (the CM7 watching the CM4, or hardware reset coupling) is still open.
+Step 5 plans the rest: ECUReset and power-down through the ordered path, and a failed transition. A second
+core has no reset of its own: whatever ends it resets the chip, both cores.
 
 ## A crash
 
@@ -331,6 +333,8 @@ says which: `DACCVIOL`, `IACCVIOL`, and `MSTKERR` for the stack.
 
 This holds in every image: the application, a satellite core, the boot manager, and an image without
 a kernel, whose record names no thread and no handler.
+
+A thread that hangs is recorded and reset the same way, by the watchdog ([watchdog.md](watchdog.md#the-record)).
 
 **The record** (`boards/common/crash.h`, 16 words a core) says:
 
@@ -361,7 +365,12 @@ needs, the reason in the bits CFSR and HFSR have for it ([threadx-linux-port.md]
 **With a debugger attached** the core stops at a breakpoint in `crash_entry` first, one frame below
 the code that crashed; `continue` records and resets. What says so is a bit the debugger sets (DHCSR
 `C_DEBUGEN`). It outlives a system reset and the image cannot clear it, so a board whose flashing tool
-left it set stops at its next crash and stays there: cycle the power after flashing.
+left it set stops at its next crash and stays there. st-flash (1.8.0) and OpenOCD (0.12) both leave it set on
+the core they talked to, a mere read included; J-Link does not (bench, 2026-12-27). `st-flash
+--connect-under-reset` leaves the reset vector catch armed too (DEMCR `VC_CORERESET`), and then every reset
+by software, an ECUReset included, halts the core at its first instruction. On an STM32H7 board
+`scripts/stlink_release.sh <serial>` clears both, as a power cycle does. `make flash` of a system_full node
+ends with it; run it by hand after any other use of the probe.
 
 **The reset** is `diag_sys_reset()` (`boards/common/sys_reset.c`, the S32K358's its own): the one
 ECUReset uses, without its drain and flush. The S32K358's CM7_2 cannot reset the chip: it writes its record
@@ -400,12 +409,12 @@ crash = true
 identifier. On the domain the CM7 reports a crash
 of its CM4 too, as core 1.
 
-**An ECU that crashes at every start** restarts for ever, about as fast as it boots (on the S32K358
-because the reset entry tells the chip's own start-up code not to stop at the ninth reset,
-[s32k358.md](s32k358.md#booting-the-ivt-and-sbaf-recovery)). The count in the
-record tells such a loop from one crash, and the first start that lives long enough reports it. When
-to stop trying (stay in the boot manager, or run without the application) is a policy for the
-watchdog, and not decided.
+**An ECU that crashes at every start**, or hangs, does so three times in a row. Then its boot manager stays, answers a
+tester, and tries the application again once a minute
+([bootloader.md](bootloader.md#an-application-that-cannot-start-req-boot-021)). A node without one (telem) restarts for
+ever, about as fast as it boots. The count in the record tells such a loop from one crash, and the first
+start that lives long enough reports it. The S32K358's own start-up code would stop at the ninth reset, so the
+reset entry tells it not to ([s32k358.md](s32k358.md#booting-the-ivt-and-sbaf-recovery)).
 
 **How it is tested.** `make sim` in zone_a's directory crashes the real image on purpose on the
 simulated board, in a handler, in the comm thread, in an interrupt and before the threads run, and
@@ -417,7 +426,8 @@ has run it yet.
 | key | default | what |
 |---|---|---|
 | `[[fault]] on = "crash"`, `[[did]] crash = true` | none | what a start reports of a crash before it ([A crash](#a-crash)) |
-| `[lifecycle] transition_ms` | 1000 | how long every core has to acknowledge a transition (10..60000) |
+| `[lifecycle] transition_ms` | 1000 | how long every core has to acknowledge a transition (10..60000), and every watched thread to finish its first pass, unless its own limit is longer |
+| `[watchdog]`, `deadline_ms` of a `[[partition.thread]]` or a `[[service]]` | on | how long a thread may be silent before the ECU resets ([watchdog.md](watchdog.md)) |
 | `[nm] request` | true | request the network at boot, so the node wakes its bus ([nm.md](nm.md)) |
 | `[nvm] min_write_ms` | 1000 | the floor between two puts of one `now` value, and so what a power cut can lose |
 | `[fault_memory] cycle` | follows NM (needs `[nm]`) | `"power"` starts one operation cycle per power-up instead; a bool signal (`"Signal.field"`) is accepted on the host bridge only, refused on a target |
@@ -434,6 +444,7 @@ has run it yet.
 | the flushes and restores | [`tools/loom2v/gen_nvm.v`](../tools/loom2v/gen_nvm.v), [`nvm/journal.v`](../nvm/journal.v) |
 | ECUReset and the handoff | [`tools/loom2v/gen_diag.v`](../tools/loom2v/gen_diag.v), [`comm/diag/diag.v`](../comm/diag/diag.v) |
 | the crash record and the reset | [`boards/common/crash.h`](../boards/common/crash.h), [`crash.c`](../boards/common/crash.c), [`sys_reset.c`](../boards/common/sys_reset.c) |
+| the watchdog | [watchdog.md](watchdog.md#where-it-lives) |
 | what the next start reports of it | [`tools/loom2v/gen_crash.v`](../tools/loom2v/gen_crash.v), [`ecu/crash.v`](../ecu/crash.v), [`comm/fault/start.v`](../comm/fault/start.v) |
 | NM | [`comm/nm/nm.v`](../comm/nm/nm.v) |
 | the boot manager | [`boot/target/main.v`](../boot/target/main.v), [`boot/boot.v`](../boot/boot.v) |
@@ -442,9 +453,10 @@ has run it yet.
 
 REQ-ECU-001..005 (the modes, Run after init, the sleep gate, wake to Run, ordered shutdown) are
 agreed and tested on the host (`ecu/ecu_test.v`, `ecu/handoff_test.v`). REQ-ECU-006..030, the
-lifecycle across cores, are draft and stay draft until each step lands. Of them, 006, 007, 009-013,
+lifecycle across cores, are draft and stay draft until each step lands, but for 029, a silent core, which the
+[watchdog](watchdog.md) answers and both two-core boards have shown. Of the others, 006, 007, 009-013,
 016, 017 and 022 are linked from the coordinator, link and generator tests (`@verifies`); the rest have
 no test yet ([traceability.md](traceability.md)). REQ-ECU-031..033 and REQ-DIAG-128 and 129 are the
 crash; they are tested on the host and on the simulated board. REQ-ECU-034 is about the resets a chip
 counts, which only the S32K358 does; its test reads that board's reset entry, and the chip's own part
-has not run.
+has not run. The watchdog's own are REQ-WDG-001..010.

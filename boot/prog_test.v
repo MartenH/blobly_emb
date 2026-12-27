@@ -230,7 +230,7 @@ fn test_full_session_marks_valid() {
 	// check routine verifies and writes the mark
 	assert ask(mut p, [u8(0x31), 0x01, 0xFF, 0x01]) == [u8(0x71), 0x01, 0xFF, 0x01, 0x00]
 	assert check_image(&f.mem[0])
-	assert decide(false, check_image(&f.mem[0])) == .run_app
+	assert decide(false, check_image(&f.mem[0]), 0) == .run_app
 	assert p.programmed, 'the reset tells the application it was programmed (bootcell.h)'
 	// reset completes the session
 	assert ask(mut p, [u8(0x11), 0x01]) == [u8(0x51), 0x01]
@@ -264,7 +264,7 @@ fn test_corrupt_transfer_fails_check() {
 	transfer(mut p, img)
 	assert ask(mut p, [u8(0x31), 0x01, 0xFF, 0x01]) == [u8(0x71), 0x01, 0xFF, 0x01, 0x01]
 	assert !check_image(&f.mem[0])
-	assert decide(false, check_image(&f.mem[0])) == .stay_boot
+	assert decide(false, check_image(&f.mem[0]), 0) == .stay_boot
 }
 
 // An image transferred whole, of which the flash then cannot read one word: the check fails and
@@ -393,6 +393,27 @@ fn test_idle_return_window() {
 	// in a programming session the window never fires
 	assert ask(mut p, [u8(0x10), 0x02])[0] == 0x50
 	assert !p.idle_return_due(t1 + 100 * idle_return_us, t0)
+}
+
+// @verifies REQ-BOOT-021
+// An application that cannot start is tried again after a minute, however much a tester asks in the
+// default session, and not while one has a session open.
+fn test_the_next_try_of_an_application_that_cannot_start() {
+	mut f := &TestFlash{}
+	mut p := new_prog(mut f)
+	t0 := u64(500_000)
+	p.heard(t0 + retry_us)
+	assert !p.retry_due(t0 + retry_us, t0)
+	assert p.retry_due(t0 + retry_us + 1, t0)
+	assert ask(mut p, [u8(0x10), 0x03])[0] == 0x50
+	assert !p.retry_due(t0 + 100 * retry_us, t0)
+	p.tick(t0 + retry_us + s3_server_us + 1) // and it left without closing it
+	now := t0 + retry_us + s3_server_us + 1
+	assert p.retry_due(now, t0)
+	p.remote.inflight = true
+	assert !p.retry_due(now, t0), 'an answer is on its way'
+	p.remote.inflight = false
+	assert p.retry_due(now, t0)
 }
 
 // @verifies REQ-BOOT-003
@@ -578,7 +599,7 @@ fn test_prewritten_mark_is_dropped() {
 	transfer(mut p, img)
 	// the mark word was NOT written from the wire -> image is not valid at reset
 	assert !check_image(&f.mem[0])
-	assert decide(false, check_image(&f.mem[0])) == .stay_boot
+	assert decide(false, check_image(&f.mem[0]), 0) == .stay_boot
 	// and the legitimate path still works: check_and_mark verifies + writes it
 	assert ask(mut p, [u8(0x31), 0x01, 0xFF, 0x01]) == [u8(0x71), 0x01, 0xFF, 0x01, 0x00]
 	assert check_image(&f.mem[0])
@@ -719,7 +740,7 @@ fn test_an_update_cut_anywhere_leaves_an_application_or_the_boot_manager() {
 			for i in 0 .. old_img.len {
 				f.mem[i] = old_img[i]
 			}
-			assert decide(false, check_image_slot(&f.mem[0], t_size)) == .run_app
+			assert decide(false, check_image_slot(&f.mem[0], t_size), 0) == .run_app
 			mut p := new_prog(mut f)
 			unlock(mut p)
 			for r in reqs {
@@ -732,7 +753,7 @@ fn test_an_update_cut_anywhere_leaves_an_application_or_the_boot_manager() {
 			// the next reset
 			f.dead = false
 			f.cut_at = 0
-			if decide(false, check_image_slot(&f.mem[0], t_size)) == .run_app {
+			if decide(false, check_image_slot(&f.mem[0], t_size), 0) == .run_app {
 				is_old := f.mem[..old_img.len] == old_img
 				is_new := f.mem[..32] == new_img[..32]
 					&& f.mem[int(hdr_size)..new_img.len] == new_img[int(hdr_size)..]
@@ -749,7 +770,7 @@ fn test_an_update_cut_anywhere_leaves_an_application_or_the_boot_manager() {
 				last = ask(mut q, r)
 			}
 			assert last == check_passed, 'tear ${tear}, cut in operation ${cut}: the update cannot be repeated'
-			assert decide(false, check_image_slot(&f.mem[0], t_size)) == .run_app
+			assert decide(false, check_image_slot(&f.mem[0], t_size), 0) == .run_app
 		}
 	}
 	assert ran_old > 0 && ran_new == 4 && stayed > 50, 'old ${ran_old}, new ${ran_new}, stayed ${stayed}'

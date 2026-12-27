@@ -12,6 +12,6 @@ pub mut:
 pub fn (mut fb Alone) on_1ms(inp ports.AloneIn, mut out ports.AloneOut) {
 	if inp.speed_b.status != fb.last {
 		fb.last = inp.speed_b.status
-		println('alone ${fb.last}')
+		print('alone ${fb.last}\n') // one write: println's two let another thread's line in between
 	}
 }

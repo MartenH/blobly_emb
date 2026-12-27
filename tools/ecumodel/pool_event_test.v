@@ -32,6 +32,7 @@ peer    = "192.168.0.10:30490"
 name    = "Relay"
 thread  = "relay"
 wait_ms = 100
+deadline_ms = 1000
 '
 
 const pe_out = '

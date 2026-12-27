@@ -43,6 +43,7 @@
 #define BOOTCELL_REQ_MAGIC 0x544F4F42u /* 'BOOT' */
 #define BOOTCELL_INFO_ADDR 0x38000FF0u /* boot -> app: reason, bl version */
 #define BOOTCELL_INFO_MAGIC 0x46495442u /* 'BTIF' */
+#define BOOTCELL_START_ADDR 0x38000FD0u /* the failed starts in a row (bootcell.h) */
 
 /* The keep cell (boards/common/keep.c): the words a [[signal]] retain keeps across a reset, below
  * the handshake cells in the same SRAM4 — a power-on fills them with garbage too, which each slot's

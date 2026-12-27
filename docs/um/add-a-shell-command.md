@@ -2,7 +2,7 @@
 
 The CAN shell ([../com-modules.md](../com-modules.md)) runs on the bus-owning comm
 thread: one raw frame in = one command line, one ISO-TP text block out. Built-ins
-(`help`, `ps`, `bmc`, `uptime`, `stat`, ...) come with the platform — `ps` and `bmc` are
+(`help`, `ps`, `watch`, `bmc`, `uptime`, `stat`, ...) come with the platform — `ps`, `watch` and `bmc` are
 `boards/common/shell_glue.c`, which `gen/loom_build.mk` lists whenever `[shell]` is on;
 example-specific commands are one config entry + one C function.
 
@@ -37,7 +37,8 @@ int shell_bulkperf(unsigned char *out, int cap) {
 }
 ```
 
-Rules: bounded work (it runs on the comm thread between bus ticks), no allocation, no
+Rules: bounded work (it runs on the comm thread between bus ticks, which the
+[watchdog](../watchdog.md) lets be silent for 1 s), no allocation, no
 blocking. `make gen` emits the adapter + `g_sh.register(...)`; the command shows up in
 `help` automatically.
 

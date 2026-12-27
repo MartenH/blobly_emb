@@ -14,7 +14,8 @@ import time
 
 SYNC = 0xB5
 FD, EXT = 1, 2  # driver/can/can_port.h, CAN_FRAME_FD and CAN_FRAME_EXT
-STAGE, APP_SIZE = 0x60000000, 0xA0000  # boards/sim_m7/bootmap.h
+STAGE, APP_SIZE, START_CELL = 0x60000000, 0xA0000, 0x203FFFC0  # boards/sim_m7/bootmap.h
+COUNTER, COUNTER_HZ = 0x40028018, 25_000_000  # the clock of board_now_us (board.c)
 
 
 class Frame:
@@ -102,6 +103,14 @@ class Bus:
     def mark(self):
         with self._cond:
             return len(self.frames)
+
+    def caught_up(self):
+        """A mark with every frame in that a node the debugger holds has sent: a busy PC reads them later."""
+        at = -1
+        while at != self.mark():
+            at = self.mark()
+            time.sleep(0.1)
+        return at
 
     def wait(self, want, timeout=10.0, since=None):
         """The first frame from `since` (a mark; now when not given) that `want` accepts, or None."""
@@ -319,6 +328,8 @@ class Misdeeds:
             kept, before = look()
             d.run_to(self.node.symbol(then) & ~1)
             now, after = look()
+            for bus in self.node.buses:  # so a frame that comes from here on was sent after `then`
+                bus.caught_up()
         return now == kept, after - before
 
 
@@ -332,7 +343,7 @@ class Node:
     """`with Node(build_dir, buses=1) as n:`: the node's boot manager and application, running."""
 
     def __init__(self, build, buses=1):
-        self.build, self.nbuses = build, buses
+        self.build, self.nbuses, self.buses = build, buses, []
         self.name = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(build))))
 
     def __enter__(self):
@@ -375,6 +386,23 @@ class Node:
     def debugger(self):
         return Debugger(self._gdb)
 
+    def failed_starts(self):
+        """How many starts in a row have failed; None once the application has run well (bootcell.h)."""
+        with self.debugger() as d:
+            magic, word = struct.unpack("<II", d.read(START_CELL, 8))
+        return word & 0xFF if magic else None
+
+    def ran_well(self):
+        """Has this start count as one that ran well, as the application says itself after 10 s. For a test
+        that crashes the node more often than the boot manager lets a start fail."""
+        with self.debugger() as d:
+            d.write(START_CELL, bytes(4))
+
+    def pass_time(self, s):
+        """Moves the image's clock `s` seconds on. Not the kernel's tick, nor the hardware watchdog."""
+        with self.debugger() as d:
+            d.write(COUNTER, struct.pack("<I", (d.word(COUNTER) + int(s * COUNTER_HZ)) & 0xFFFFFFFF))
+
     def symbol(self, name):
         """The address of a function or variable of the application image."""
         if not hasattr(self, "_symbols"):
@@ -384,6 +412,6 @@ class Node:
     def __exit__(self, *_):
         self._qemu.kill()
         self._qemu.wait()
-        for b in getattr(self, "buses", []):
+        for b in self.buses:
             b._sock.close()
         self._dir.cleanup()

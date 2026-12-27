@@ -66,12 +66,7 @@ fn emit_partition_io(m Model, producers []Producer) []string {
 	if m.io_points.len == 0 || m.target.on {
 		return []string{} // the ThreadX target emits its own io thread in emit_run_target
 	}
-	mut fastest := m.io_points[0].period_ms
-	for pt in m.io_points {
-		if pt.period_ms < fastest {
-			fastest = pt.period_ms
-		}
-	}
+	fastest := io_fastest_ms(m)
 	mut glue := []string{}
 	glue << ''
 	glue << 'fn partition_io() {'
@@ -178,6 +173,17 @@ fn adc_cast(typ string) string {
 	return if typ == 'u16' { 'u16' } else { 'u32' }
 }
 
+// io_fastest_ms: the shortest period of the node's points, which paces the io thread
+fn io_fastest_ms(m Model) int {
+	mut fastest := m.io_points[0].period_ms
+	for pt in m.io_points {
+		if pt.period_ms < fastest {
+			fastest = pt.period_ms
+		}
+	}
+	return fastest
+}
+
 fn emit_io_target_entry(m Model, doc toml.Doc, ioc_idx map[string]int, with_load bool, load_slot int) []string {
 	mut g := []string{}
 	if m.io_points.len == 0 {
@@ -192,12 +198,7 @@ fn emit_io_target_entry(m Model, doc toml.Doc, ioc_idx map[string]int, with_load
 	// trace_fb calls sit inside that bracket, so a later edit to one alone would emit records
 	// with no t0 to bracket them.
 	excl := m.trace.on && m.trace.level == 'all'
-	mut fastest := m.io_points[0].period_ms
-	for pt in m.io_points {
-		if pt.period_ms < fastest {
-			fastest = pt.period_ms
-		}
-	}
+	fastest := io_fastest_ms(m)
 	g << 'fn io_thread_entry(_ u32) {'
 	g << '\tmut tick := u64(0)'
 	if with_load {
@@ -210,6 +211,8 @@ fn emit_io_target_entry(m Model, doc toml.Doc, ioc_idx map[string]int, with_load
 	g << '\t// period (REQ-IO-009); inputs are covered by the boot sample published in'
 	g << '\t// tx_application_define before any thread ran.'
 	g << '\tmut next_us := C.board_now_us()'
+	// what tx_application_define did for it, every output set and every input read, was the first pass
+	g << watch_pass_lines(m, io_tcb, '\t')
 	g << '\tfor {'
 	g << '\t\tnext_us += ${fastest * 1000}'
 	g << '\t\tmut now := C.board_now_us()'
@@ -316,6 +319,7 @@ fn emit_io_target_entry(m Model, doc toml.Doc, ioc_idx map[string]int, with_load
 		g << '\t\t\tu32(sched.load_permille_1s()), u32(sched.load_permille_10s()), sched.overruns())'
 	}
 	g << '\t\ttick++'
+	g << watch_pass_lines(m, io_tcb, '\t\t')
 	g << '\t}'
 	g << '}'
 	g << ''

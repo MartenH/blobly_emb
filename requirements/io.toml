@@ -119,8 +119,8 @@ derives = "SYS-REQ-IO-001"
 
 # Capability-specific children: GPIO evidence (P1) must not roll SYS-REQ-IO-001
 # up as verified on its own. Analog input (P2) and PWM output (P3) are built, and
-# examples/h755_io_analog/bench_test.sh checks them on silicon (REQ-IO-018/021; the same
-# checks on system_full's domain, io_regs_bench.sh, have not run on a board yet),
+# examples/h755_io_analog/bench_test.sh checks them on silicon (REQ-IO-018/021), as
+# io_regs_bench.sh does on system_full's domain,
 # but nothing verifies these two yet, so they stay unverified (gaps.toml).
 [[req]]
 id = "REQ-IO-010"
@@ -164,7 +164,7 @@ derives = "SYS-REQ-IO-001"
 [[req]]
 id = "REQ-IO-014"
 title = "IO thread supervision"
-text = "The io thread shall be enrolled as a supervised entity of the ECU watchdog; a stalled io thread shall trigger the configured supervision reaction rather than leaving outputs at stale values indefinitely."
+text = "The io thread shall be enrolled as a supervised entity of the ECU watchdog; a stalled io thread shall reset the ECU rather than leaving outputs at stale values indefinitely."
 status = "draft"
 method = "test"
 asil = "QM"

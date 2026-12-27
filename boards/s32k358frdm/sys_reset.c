@@ -14,7 +14,7 @@
  * Never returns. */
 void diag_sys_reset(void) {
 	__asm__ volatile("cpsid i" ::: "memory");
-	mu2_raise(MU2_RESTART);
+	mu2_ask(MU2_RESTART);
 	for (;;) {
 	}
 }

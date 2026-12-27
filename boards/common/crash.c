@@ -1,8 +1,9 @@
 /* crash.c — a processor fault is recorded and the ECU restarts (docs/lifecycle.md "A crash").
  *
  * Every fault handler, and every interrupt without one, branches to crash_entry: the ThreadX images'
- * from tx_initialize_low_level.S, the bare images' from startup.c. It writes this core's record
- * (crash.h) and resets the chip; the next start reports it ([[fault]] on = "crash") and drops it.
+ * from tx_initialize_low_level.S, the bare images' from startup.c. The watchdog's judge goes there too, from
+ * the tick (watch.c). It writes this core's record (crash.h) and resets the chip; the next start reports it
+ * ([[fault]] on = "crash") and drops it.
  *
  * With a debugger connected (DHCSR.C_DEBUGEN) the core stops at the breakpoint below instead, with
  * the stack as the fault left it; `continue` records and resets.
@@ -27,6 +28,7 @@
 #else
 #define CRASH_CORE 0u
 #endif
+#define CRASH_SECOND 1u /* the second core, whose record this one writes when that core is silent */
 
 #ifdef BLOB_LINUX
 #define CRASH_DSB() __atomic_thread_fence(__ATOMIC_SEQ_CST)
@@ -59,10 +61,19 @@ uint32_t crash_read(uint32_t core, uint32_t *w) {
 	return 1;
 }
 
+/* the check word of the record an earlier run left of the second core, 0 = none */
+static uint32_t g_second_old;
+
+void crash_second_starts(void) {
+	const volatile uint32_t *r = CRASH_REC(CRASH_SECOND);
+	g_second_old = crash_valid(r) ? r[CRASH_W_CHECK] : 0u;
+}
+
 void crash_clear(uint32_t core) {
 	if (core >= CRASH_CORES) return;
 	CRASH_REC(core)[CRASH_W_MAGIC] = 0;
 	CRASH_DSB();
+	if (core == CRASH_SECOND) g_second_old = 0;
 }
 
 /* the thread ThreadX is running: absent (address 0) in an image without it */
@@ -97,19 +108,29 @@ NO_FPU static uint32_t crash_active(void) {
 	return shcsr & (1u << 11) ? 15u : shcsr & (1u << 10) ? 14u : 11u; /* SysTick, PendSV, else SVC */
 }
 
+NO_FPU static const struct crash_thread *crash_thread(const void *tcb) {
+	const struct crash_thread *t = g_crash_threads;
+	for (uint32_t i = 0; t != 0 && i < CRASH_THREADS_MAX; i++, t = t->next) {
+		if (t->tcb == tcb) return t;
+	}
+	return 0;
+}
+
+uint32_t crash_thread_id(const void *tcb) {
+	const struct crash_thread *t = crash_thread(tcb);
+	return t != 0 ? t->id : 0u;
+}
+
 NO_FPU static void crash_where(volatile uint32_t *r) {
 	r[CRASH_W_THREAD] = CRASH_NO_THREAD;
 	r[CRASH_W_HANDLER] = CRASH_NO_HANDLER;
 	if (r[CRASH_W_VECTOR] != 0 || &_tx_thread_current_ptr == 0 || _tx_thread_current_ptr == 0) return;
 	r[CRASH_W_THREAD] = CRASH_UNNAMED;
-	const struct crash_thread *t = g_crash_threads;
-	for (uint32_t i = 0; t != 0 && i < CRASH_THREADS_MAX; i++, t = t->next) {
-		if (t->tcb != _tx_thread_current_ptr) continue;
-		uint32_t running = t->running != 0 ? *t->running : 0u;
-		r[CRASH_W_THREAD] = t->id;
-		if (running != 0) r[CRASH_W_HANDLER] = running - 1u;
-		return;
-	}
+	const struct crash_thread *t = crash_thread(_tx_thread_current_ptr);
+	if (t == 0) return;
+	uint32_t running = t->running != 0 ? *t->running : 0u;
+	r[CRASH_W_THREAD] = t->id;
+	if (running != 0) r[CRASH_W_HANDLER] = running - 1u;
 }
 
 /* A record is not one while it is written: its magic goes first and comes last */
@@ -130,18 +151,40 @@ NO_FPU static void record_next(volatile uint32_t *r) {
 	uint32_t before = crash_valid(r) ? r[CRASH_W_COUNT] : 0u;
 	record_open(r);
 	r[CRASH_W_COUNT] = before < CRASH_COUNT_MAX ? before + 1u : CRASH_COUNT_MAX;
+	r[CRASH_W_NEW] = 1u;
+}
+
+/* a record with nothing of the program in it */
+NO_FPU static void record_bare(uint32_t core, uint32_t exception, uint32_t address, uint32_t hfsr) {
+	volatile uint32_t *r = CRASH_REC(core);
+	record_next(r);
+	for (uint32_t i = CRASH_W_EXCEPTION; i < CRASH_W_NEW; i++) r[i] = 0;
+	r[CRASH_W_EXCEPTION] = exception;
+	r[CRASH_W_HANDLER] = CRASH_NO_HANDLER;
+	r[CRASH_W_ADDRESS] = address;
+	r[CRASH_W_HFSR] = hfsr;
+	record_close(r);
 }
 
 void crash_refused(uint32_t core, uint32_t address, uint32_t access) {
-	if (core >= CRASH_CORES) return;
-	volatile uint32_t *r = CRASH_REC(core);
-	record_next(r);
-	for (uint32_t i = CRASH_W_EXCEPTION; i < CRASH_W_CHECK; i++) r[i] = 0;
-	r[CRASH_W_EXCEPTION] = CRASH_REFUSED;
-	r[CRASH_W_HANDLER] = CRASH_NO_HANDLER;
-	r[CRASH_W_ADDRESS] = address;
-	r[CRASH_W_HFSR] = access;
-	record_close(r);
+	if (core < CRASH_CORES) record_bare(core, CRASH_REFUSED, address, access);
+}
+
+void crash_watchdog(void) {
+	record_bare(CRASH_CORE, CRASH_WATCHDOG, 0u, 0u);
+}
+
+int crash_ended_the_run(void) {
+	int ended = 0;
+	for (uint32_t core = 0; core < CRASH_CORES; core++) {
+		volatile uint32_t *r = CRASH_REC(core);
+		if (!crash_valid(r) || r[CRASH_W_NEW] == 0u) continue;
+		record_open(r);
+		r[CRASH_W_NEW] = 0;
+		record_close(r);
+		ended = 1;
+	}
+	return ended;
 }
 
 void crash_name_refused(uint32_t core, uint32_t address, uint32_t access) {
@@ -153,7 +196,7 @@ void crash_name_refused(uint32_t core, uint32_t address, uint32_t access) {
 	record_close(r);
 }
 
-NO_FPU __attribute__((used)) void crash_record(const struct crash_regs *f) {
+NO_FPU static void record_own(const struct crash_regs *f) {
 	volatile uint32_t *r = CRASH_REC(CRASH_CORE);
 	record_next(r);
 	r[CRASH_W_EXCEPTION] = crash_exception();
@@ -168,10 +211,26 @@ NO_FPU __attribute__((used)) void crash_record(const struct crash_regs *f) {
 	r[CRASH_W_CFSR] = f->cfsr;
 	r[CRASH_W_HFSR] = f->hfsr;
 	r[CRASH_W_EXC_RETURN] = f->exc_return;
-	r[CRASH_W_ZERO] = 0;
 	crash_where(r);
 	if (crash_log != 0) crash_log(r);
+	if (watch_record != 0) watch_record(r);
 	record_close(r);
+}
+
+/* The second core fell silent. Where it recorded its own end in this run, and only its reset did not come, that
+ * record says more and stays */
+NO_FPU static void record_silent(void) {
+	const volatile uint32_t *r = CRASH_REC(CRASH_SECOND);
+	if (crash_valid(r) && r[CRASH_W_CHECK] != g_second_old) return;
+	record_bare(CRASH_SECOND, CRASH_SILENT, 0u, 0u);
+}
+
+NO_FPU __attribute__((used)) void crash_record(const struct crash_regs *f) {
+	if (watch_core_silent != 0 && watch_core_silent()) {
+		record_silent();
+	} else {
+		record_own(f);
+	}
 	diag_sys_reset();
 	for (;;) {
 	}

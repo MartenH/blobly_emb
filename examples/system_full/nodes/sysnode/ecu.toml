@@ -20,6 +20,10 @@ sector_records = 4096
 kind    = "threadx"
 tick_ms = 1
 
+# off until the rig has run the watchdog on this board (docs/watchdog.md)
+[watchdog]
+enabled = false
+
 # The ThreadX target needs telemetry to name the comm thread's primary bus (can0 = FDCAN1);
 # CpuLoad/LoadDetail ride it. Ids sit clear of the routed frames (0x120..0x144), the diag
 # pair (0x7A0/0x7A8), and the other nodes' telemetry ids (0x7E2..0x7E5).
@@ -170,8 +174,6 @@ freeze   = [0x0121]
 [[partition]]
 name = "gateway"
 core = 0
-# its handlers keep every privilege until the rig has run them without (docs/memory-protection.md)
-trusted = true
 
   [[partition.thread]]
   name = "gw_main"

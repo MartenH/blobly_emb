@@ -2,6 +2,7 @@
 PC's own TCP/IP is the peer, over a TAP interface, and Blobly Net the tester. In order: a test leaves the node as the
 next one finds it. About half a minute."""
 import re
+import socket
 import struct
 import subprocess
 import time
@@ -75,6 +76,18 @@ def test_events_of_1400_bytes(node):
 def test_doip_identification(node, doip):
     who = doip.discover()
     assert (who.vin, who.logical_address) == (VIN, 0x07A0)
+
+
+def test_a_tester_that_goes_during_the_handshake(node):
+    """it leaves the node its network: the next one connects"""
+    for _ in range(3):
+        with socket.socket() as gone:
+            gone.setblocking(False)
+            gone.connect_ex((NODE, 13400))  # closed before the answer, which the PC then resets
+        time.sleep(0.2)
+    with socket.create_connection((NODE, 13400), 3):
+        pass
+    assert "1 received" in ping("-c", "1", "-w", "2")
 
 
 def test_one_diagnostic_server_on_both_buses(can, diag):

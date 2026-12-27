@@ -216,6 +216,9 @@ fn C.xcore_sat_boot() u32 // the owner nonce this core was released under (xcore
 fn C.xcore_life_cmd_read(&u32) int // the lifecycle command: {owner nonce, rd_seq, lanes[4]}
 fn C.xcore_life_ack_init(int) // this core's acknowledgement cell, once per boot
 fn C.xcore_life_ack_pub(int, &u32) // this core's acknowledgement (ecu.Ack.lanes)
+fn C.watch_start(voidptr, u32, u32, u32) // the threads' storage, how many, a first pass within (ms), the hardware's timeout (ms)
+fn C.watch_limit(u32, u32) // thread, the longest it may be silent (ms)
+fn C.watch_pass(u32) // the calling thread made a pass
 fn C._tx_thread_sleep(u32) u32
 fn C._tx_initialize_kernel_enter()
 fn C._tx_thread_create(voidptr, &char, fn (u32), u32, voidptr, u32, u32, u32, u32, u32) u32
@@ -295,6 +298,8 @@ __global g_rx_count u32
 __global g_rx_last u32
 @[export: 'g_raw_can1_down_unsent']
 __global g_raw_can1_down_unsent u32
+@[export: 'g_watch']
+__global g_watch [3][4]u32
 
 // life_core_up: every FB thread of this core has done its init (gen_life.v)
 fn life_core_up() bool {
@@ -342,6 +347,7 @@ fn run_sat_main() {
 		C.xcore_layout_publish() // REPUBLISH per tick: the owner retracts the id at ITS
 		// boot (SRAM survives an owner-only reset — a retained id + retained channels
 		// would replay one stale frame); a live satellite restores it within a tick
+		C.watch_pass(u32(2)) // for the watchdog: a pass is made
 		C._tx_thread_sleep(u32(1))
 	}
 }
@@ -362,6 +368,7 @@ fn run_sat_work() {
 		if t1 - t0 > tick_us { // pass exceeded its tick budget -> overrun
 			sched.mark_overrun()
 		}
+		C.watch_pass(u32(3)) // for the watchdog: a pass is made
 		C._tx_thread_sleep(u32(1))
 	}
 }
@@ -448,6 +455,7 @@ fn comm_thread_entry(_ u32) {
 			comm_tx_near_back_frame(mut st, mut ch, t1)
 		}
 		C.xcore_oq_taking(xq_ring_raw_can1_down, xq_end_raw_can1_down, if tx_on && ch.tx_ready() { 1 } else { 0 })
+		C.watch_pass(u32(1)) // for the watchdog: a pass is made
 	}
 }
 
@@ -470,6 +478,9 @@ fn tx_application_define(_ voidptr) {
 	C.crash_bind(&g_crash_names[0][0], &g_comm_tcb[0], u32(1), unsafe { nil })
 	C.crash_bind(&g_crash_names[1][0], &g_sat_main_tcb[0], u32(2), g_sched_sat_main.running_ref())
 	C.crash_bind(&g_crash_names[2][0], &g_sat_work_tcb[0], u32(3), g_sched_sat_work.running_ref())
+	C.watch_limit(u32(1), u32(1000)) // comm
+	C.watch_limit(u32(2), u32(100)) // sat_main
+	C.watch_limit(u32(3), u32(200)) // sat_work
 }
 
 // boot: the whole image entry — the example's main.v is just `gen.boot()`.
@@ -489,5 +500,6 @@ pub fn boot() {
 	C.iocb_cfg(0, u16(sizeof(sig.Near))) // Near
 	C.iocb_cfg(1, u16(sizeof(sig.NearBack))) // NearBack
 	C.xcore_layout_publish() // AFTER every channel init: the owner may poll now
+	C.watch_start(&g_watch[0][0], u32(3), u32(1000), u32(0))
 	C._tx_initialize_kernel_enter() // never returns
 }

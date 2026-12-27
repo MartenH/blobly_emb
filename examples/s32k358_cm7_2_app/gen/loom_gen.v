@@ -36,6 +36,7 @@ mut:
 // App_sat_main: what the application code on this thread may write (docs/memory-protection.md)
 struct App_sat_main {
 mut:
+	stack [128]u64 // its handlers run on it, and nothing else is below it in the area
 	sat_load app.SatLoad
 	sat_churn app.SatChurn
 	sat_check app.SatCheck
@@ -63,7 +64,7 @@ fn handler_sat_sat_load_on_10ms(_ voidptr) {
 	p.inp = ports.SatLoadIn{}
 	p.outp = ports.SatLoadOut{}
 	mut outp := &p.outp
-	loom.app_call_trusted(app_sat_main_sat_load_on_10ms)
+	loom.app_call(app_sat_main_sat_load_on_10ms)
 	C.xcore_pub(0, u32(outp.sat_count.n), u32(outp.sat_count.acc))
 }
 
@@ -79,7 +80,7 @@ fn handler_sat_sat_churn_on_2ms(_ voidptr) {
 	p.inp = ports.SatChurnIn{}
 	p.outp = ports.SatChurnOut{}
 	mut outp := &p.outp
-	loom.app_call_trusted(app_sat_main_sat_churn_on_2ms)
+	loom.app_call(app_sat_main_sat_churn_on_2ms)
 	C.xcore_pub(1, u32(outp.sat_stress.k), u32(outp.sat_stress.chk))
 }
 
@@ -104,7 +105,7 @@ fn handler_sat_sat_check_on_1ms(ctx voidptr) {
 	}
 	p.outp = ports.SatCheckOut{}
 	mut outp := &p.outp
-	loom.app_call_trusted(app_sat_main_sat_check_on_1ms)
+	loom.app_call(app_sat_main_sat_check_on_1ms)
 	C.xcore_pub(2, u32(outp.xcore_bad.bad), u32(outp.xcore_bad.seen))
 }
 
@@ -121,10 +122,18 @@ fn C.xcore_layout_retract() // boot FIRST act: close polling before touching cha
 fn C.xcore_layout_publish() // layout-id handshake: owner polls nothing until this
 fn C.xcore_pub(int, u32, u32) // xioc writer — slots from gen/xcore_gen.h
 fn C.xcore_down_read(u32, u32, &u32) int // owner->satellite reader: (window offset, lanes, &state[0]); 1 = state holds a value of this owner boot
+fn C.app_bind(voidptr, voidptr, u32, u32) // this thread's application memory: record, address, bytes, stack bytes
+__global (
+	g_apparea_sat_main [4]u32
+)
 fn C.xcore_sat_boot() u32 // the owner nonce this core was released under (xcore_sat.c)
 fn C.xcore_life_cmd_read(&u32) int // the lifecycle command: {owner nonce, rd_seq, lanes[4]}
 fn C.xcore_life_ack_init(int) // this core's acknowledgement cell, once per boot
 fn C.xcore_life_ack_pub(int, &u32) // this core's acknowledgement (ecu.Ack.lanes)
+fn C.watch_start(voidptr, u32, u32, u32) // the threads' storage, how many, a first pass within (ms), the hardware's timeout (ms)
+fn C.watch_limit(u32, u32) // thread, the longest it may be silent (ms)
+fn C.watch_pass(u32) // the calling thread made a pass
+fn C.watch_hold(u32) // nobody is counted for so long (ms)
 fn C._tx_thread_sleep(u32) u32
 fn C._tx_initialize_kernel_enter()
 fn C._tx_thread_create(voidptr, &char, fn (u32), u32, voidptr, u32, u32, u32, u32, u32) u32
@@ -158,6 +167,8 @@ __global (
 	g_life_up_sat_main bool // thread sat_main has done its init (life_up_line)
 	g_crash_names [1][4]u32 // struct crash_thread, one a thread
 )
+@[export: 'g_watch']
+__global g_watch [1][4]u32
 
 // life_core_up: every FB thread of this core has done its init (gen_life.v)
 fn life_core_up() bool {
@@ -182,6 +193,7 @@ fn run_sat_main() {
 	g_st_sat_main = Partition_sat_state{} // its field defaults, at entry: bss is all zero
 	mut st := &g_st_sat_main
 	mut sched := &g_sched_sat_main // module-sized: lives in bss, not this lifetime frame
+	C.app_bind(&g_apparea_sat_main, &g_appmem_sat_main, u32(sizeof(App_sat_main)), 1024) // what its FBs may write
 	g_appmem_sat_main.sat_load = app.SatLoad{} // its field defaults: bss is all zero
 	sched.every(10000, handler_sat_sat_load_on_10ms, st)
 	g_appmem_sat_main.sat_churn = app.SatChurn{} // its field defaults: bss is all zero
@@ -206,6 +218,7 @@ fn run_sat_main() {
 		C.xcore_layout_publish() // REPUBLISH per tick: the owner retracts the id at ITS
 		// boot (SRAM survives an owner-only reset — a retained id + retained channels
 		// would replay one stale frame); a live satellite restores it within a tick
+		C.watch_pass(u32(1)) // for the watchdog: a pass is made
 		C._tx_thread_sleep(u32(1))
 	}
 }
@@ -220,6 +233,7 @@ fn tx_application_define(_ voidptr) {
 		&g_sat_main_stack[0], u32(g_sat_main_stack.len), u32(11), u32(11), u32(0), u32(1))
 	C.trace_bind_thread(&g_sat_main_tcb[0])
 	C.crash_bind(&g_crash_names[0][0], &g_sat_main_tcb[0], u32(1), g_sched_sat_main.running_ref())
+	C.watch_limit(u32(1), u32(100)) // sat_main
 }
 
 // boot: the whole image entry — the example's main.v is just `gen.boot()`.
@@ -236,5 +250,6 @@ pub fn boot() {
 	C.xcore_ioc_init()
 	C.xcore_layout_publish() // AFTER every channel init: the owner may poll now
 	C.trace_arm()
+	C.watch_start(&g_watch[0][0], u32(1), u32(1000), u32(0))
 	C._tx_initialize_kernel_enter() // never returns
 }

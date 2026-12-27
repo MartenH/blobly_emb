@@ -669,6 +669,7 @@ fn sat_comm_entry(m Model, c Model, doc toml.Doc) []string {
 	for b in buses {
 		g << sat_raw_taking(m, b, gw_var(b, c.telem.bus))
 	}
+	g << watch_pass_lines(c, comm_tcb, '\t\t')
 	g << '\t}'
 	g << '}'
 	return g

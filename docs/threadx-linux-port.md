@@ -57,7 +57,7 @@ their data has the sizes it has on a Cortex-M, and `boards/linux/xcore.h` and `b
 the shared memory and the data flash are.
 
 `chip` (`chip.c`) is what a chip would be: it makes the shared RAM and the data flash, starts the cores, and starts them
-again when a tester asks for a reset or a core crashes. The flash is a file, `build/flash.bin` under `make run`, so the journal is still
+again when a tester asks for a reset, when a core crashes or hangs, and when core 0 stops feeding the watchdog, which `chip` plays too. The flash is a file, `build/flash.bin` under `make run`, so the journal is still
 there next time.
 
 | As on any board | This board's |
@@ -69,6 +69,7 @@ there next time.
 | TCP/IP: NetX Duo, its driver, SOME/IP and DoIP on it | the Ethernet controller: a TAP interface (`eth.c`) |
 | ISO-TP, UDS, the shell, the trace, the NvM journal, network management | flash (`flash_linux.c`), the random numbers of a seed (`diag_board.c`) |
 | the crash record and what the next start reports of it ([lifecycle.md](lifecycle.md) "A crash") | what a processor fault is: a signal (`crash_signal.c`) |
+| the [watchdog](watchdog.md)'s judge, one in each core, and core 0's watch over core 1 | the hardware watchdog behind it (`watchdog.c`): `chip`, which no core can stop, and which does not count while a debugger or Ctrl-Z holds core 0. Ticks that Linux held back are not judged (`tick.c`). Core 1 held alone is a silent core: core 0 restarts the node |
 
 **Memory.** An image's own `.text`, `.rodata`, `.data` and `.bss` are loaded by Linux as any program's, with no linker script, and are
 private to its core. `board.c` maps the rest where the generated code expects it:
@@ -83,7 +84,8 @@ private to its core. `board.c` maps the rest where the generated code expects it
 ([xcore.md](xcore.md#the-shared-window)), and `board.c` maps the other core's half read-only in both. A write there is a crash
 of the core that made it, which prints where it was, and the node restarts. Within a core,
 nothing separates the application threads' memory, and handlers run with the platform's rights: how a board takes them away
-(`boards/common/app_call.c`) is Arm's, so every partition here says `trusted = true`.
+(`boards/common/app_call.c`) is Arm's, so every partition here says `trusted = true`, or the image does
+not link. A board's own node built for the PC (below) needs no such line.
 
 `BLOB_CAN0` names the bus: a CAN interface (`vcan0` when it is unset), or `unix:<path>` for a datagram
 socket on which each datagram is SocketCAN's `struct can_frame` or `canfd_frame`. The second is what
@@ -137,23 +139,25 @@ It does not show what the controller does on a chip: descriptor rings, DMA and i
 `make linux` in the directory of two of `system_full`'s nodes builds the node for this board and tests it.
 
 In `examples/system_full/nodes/domain` it builds both images of an STM32H755's node and runs
-the bench's Lua suites against them, unchanged: the signals between the cores, diagnostics, control of its outputs, and
-the chain through 30 load FBs. The C generated for each core is first compared with the C its H755 image is made from.
-The tests in Python (`nodes/domain/test`) then look into the memory of both cores: every block that core 1 fills in the
-pool they share reaches the service on core 0 once and whole, or is counted as dropped, also when it comes as fast as the
-cores can, when one of them stands still and when one crashes. They need `gdb`, to find a variable in an image.
+the bench's suites against them, unchanged: the signals between the cores, diagnostics, control of its outputs,
+the chain through 30 load FBs, and the shell. The C generated for each core is first compared with the C its H755 image
+is made from. `nodes/domain/test/test_blocks.py` then looks into the memory of both cores: every block that core 1 fills
+in the pool they share reaches the service on core 0 once and whole, or is counted as dropped, also when it comes as fast
+as the cores can, when one of them stands still and when one crashes. It needs `gdb`, to find a variable in an image.
 
 ```sh
-make deps-blobly-net deps-blobly-py                         # the testers, Blobly Net at the pinned commit: Lua, Python
+make deps-blobly-net deps-blobly-py                         # the tester, Blobly Net, and its Python package, both pinned
 make -C examples/system_full/nodes/domain linux             # needs no CAN in the kernel
 make -C examples/system_full/nodes/domain linux CAN=vcan0   # on a CAN interface (make vcan), as CI runs it
 ```
 
 `boards/linux/bench.py` gives each suite a node of its own with an erased flash, and runs Blobly Net's own runner on
-the project the suite names. A node that crashes or stops fails the suite, whatever its tests found. Without `CAN`, Blobly Net is
+the project a Lua suite names, or pytest on the one a Python suite's `pytest.ini` names. A node that crashes or stops
+fails the suite, whatever its tests found. Without `CAN`, Blobly Net is
 on its software bus, UDP multicast on this machine, and `bench.py` passes frames between that and the node's socket.
 
-Three things differ from the board. A `[boot]` node is built without a boot manager, so `0x10 02` is refused. An IO point is a word
+Four things differ from the board. The handlers run with the platform's rights, though on the board they do not: what
+the memory protection stops there is not stopped here. A `[boot]` node is built without a boot manager, so `0x10 02` is refused. An IO point is a word
 of memory (`driver/io/io_sim.c`) that no pin drives. And the node's own C must have no Arm in it where this board
 builds it, as `domain`'s has not (`target_ext.c`, `domain_m4/m4_glue.c`).
 

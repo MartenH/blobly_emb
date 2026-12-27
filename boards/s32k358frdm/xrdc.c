@@ -15,9 +15,10 @@
  *
  * The boot manager leaves the controller alone, and so does a node with one core.
  *
- * Sources: those of xrdc_map.h. NOT KNOWN from them, for the bench (docs/s32k358.md "The protection between
- * the cores"): whether the table outlives the restart after a crash, and what the chip's own start-up code has
- * locked. tools/xrdc runs this file against a model of the controller. */
+ * Sources: those of xrdc_map.h, and the bench for what the chip's own start-up code has locked (its
+ * g_xrdc_chips_rows). It does not hold CM7_2 yet (#578, docs/s32k358.md "The protection between the cores"),
+ * and whether the table outlives the restart after a crash is not known. tools/xrdc runs this file against a
+ * model of the controller. */
 #if BOARD_PROTECT_CORES
 #include "xrdc.h"
 #include "xrdc_map.h"
@@ -74,7 +75,7 @@ void xrdc_prove(void) {
 		for (;;) {
 		}
 	}
-	mu2_raise(MU2_GUARDED);
+	mu2_ask(MU2_GUARDED);
 }
 #else
 
@@ -125,11 +126,15 @@ static int slot_row(int write, uint32_t slot) {
 
 /* a memory's row that xrdc_map.h does not name. Rows that overlap add up, so one that is not ours would open
  * what ours close: it does not count, or, where it is the security core's to fill, it opens nothing to CM7_2
- * and to DMA */
+ * and to DMA but what the chip is known to open */
 static int spare_row(int write, uint32_t mrc, uint32_t n) {
 	volatile uint32_t *row = &XRDC->MRGDN[mrc][n].XRDC_MRGD_W0;
 	if (mrc == 0u && n >= XRDC_HSE_ROWS) {
 		if (write || (row[3] & XRDC_XRDC_MRGD_W3_VLD_MASK) == 0u) return 1;
+		uint32_t first = row[0] & XRDC_XRDC_MRGD_W0_SRTADDR_MASK, last = row[1] | ~XRDC_XRDC_MRGD_W1_ENDADDR_MASK;
+		for (uint32_t i = 0; i < sizeof g_xrdc_chips_rows / sizeof g_xrdc_chips_rows[0]; i++) {
+			if (g_xrdc_chips_rows[i].first <= first && last <= g_xrdc_chips_rows[i].last && first <= last) return 1;
+		}
 		return word(0, &row[2], 0u, XRDC_PDAC_W0_D1ACP(XRDC_OPEN) | XRDC_PDAC_W0_D2ACP(XRDC_OPEN));
 	}
 	int open = write && (row[3] & XRDC_XRDC_MRGD_W3_LK2_MASK) == 0u;
@@ -296,10 +301,10 @@ void XRDC_IRQHandler(void) {
 	if (DEBUGGED()) STOP();
 	if (domain == CORE_1) {
 		uint64_t until = board_now_us() + RECORD_US;
-		while ((MU2A->GSR & MU_GSR_GIP1_MASK) == 0u && board_now_us() < until) {
+		while ((MU2A->RSR & MU_RSR_RF1_MASK) == 0u && board_now_us() < until) {
 		}
 	}
-	if (domain == CORE_1 && (MU2A->GSR & MU_GSR_GIP1_MASK) != 0u) {
+	if (domain == CORE_1 && (MU2A->RSR & MU_RSR_RF1_MASK) != 0u) {
 		xrdc_name_crash();
 	} else {
 		struct refusal r = entry(domain, (uint32_t)__builtin_ctz(logged(domain)));

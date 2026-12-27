@@ -33,6 +33,7 @@ to     = "app"
 name    = "Packer"
 thread  = "pack"
 wait_ms = 50
+deadline_ms = 1000
 stack   = 4096
 reads   = ["Command"]
 writes  = ["PackState"]
@@ -175,7 +176,7 @@ fn test_a_node_without_a_comm_thread_runs_a_service() {
 	main_thread := '  name     = "app_main"\n  priority = 10\n'
 	assert src.contains(main_thread)
 	src = src.replace_once(main_thread, main_thread + '\n  [[partition.thread]]\n  name     = "tidy"\n  priority = 20\n')
-	src += '\n[[service]]\nname    = "Tidy"\nthread  = "tidy"\nwait_ms = 1000\n'
+	src += '\n[[service]]\nname    = "Tidy"\nthread  = "tidy"\nwait_ms = 1000\ndeadline_ms = 1000\n'
 	tmp := os.join_path(os.temp_dir(), 'service_gen_nocomm_${os.getpid()}')
 	defer {
 		os.rmdir_all(tmp) or {}
@@ -199,7 +200,7 @@ fn test_a_restored_signal_reaches_a_service_before_it_runs() {
 		'thread    = "load_mid"':                          'thread    = "load_fast"'
 		'name   = "PackState"\nfields = { done = "u32" }': 'name   = "PackState"\nfields = { done = "u32" }\nretain = true'
 		'["PackState", "LoadCmd"]':                        '["LoadCmd"]'
-	}, '\n[[service]]\nname    = "Tally"\nthread  = "load_mid"\nwait_ms = 50\nreads   = ["PackState"]\n')
+	}, '\n[[service]]\nname    = "Tally"\nthread  = "load_mid"\nwait_ms = 50\ndeadline_ms = 1000\nreads   = ["PackState"]\n')
 	assert code == 0, out
 	boot := sg_body(glue, 'boot')
 	pubd := boot.index('C.iocb_pub(0, &st.cell_pack_state)') or { -1 }
@@ -226,6 +227,7 @@ const sg_pool = '
 name    = "Sender"
 thread  = "load_mid"
 wait_ms = 50
+deadline_ms = 1000
 
 [[bulk]]
 name     = "log"

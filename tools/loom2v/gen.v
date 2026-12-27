@@ -1635,6 +1635,7 @@ mut:
 	trace        TraceCfg
 	shell        ShellCfg
 	nm           NmCfg
+	watch        WatchCfg // [watchdog]: the threads and their limits (gen_watch.v)
 	display      DisplayCfg
 	// Cross-core signal slots (derived, never configured): every REMOTE signal — one whose
 	// `from` partition lives in another image — gets an xioc slot, allocated in declaration
@@ -2741,6 +2742,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << trace_c_decls(m)
 			glue << crash_decls()
 			glue << crash_read_decls(m)
+			glue << watch_c_decls(m)
 			glue << shell_c_decls(m)
 			glue << xcore_c_decls(m)
 			glue << xdown_owner_decls(m)
@@ -2951,6 +2953,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << crash_report_globals(m)
 			glue << ')'
 			glue << swd
+			glue << watch_globals(m)
 			glue << nvm_globals(m)
 			glue << life_owner_swd(m)
 			glue << trace_ring_global(m)
@@ -3002,6 +3005,10 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					if ti == first_fb && !comm_thread_on {
 						glue << life_comm_start(m) // no comm thread: the first FB thread steps the manager
 					}
+				}
+				if svc != none {
+					// from here on its deadline counts: its first piece of work may be a long one
+					glue << watch_pass_lines(m, '&g_${thr}_tcb[0]', '\t')
 				}
 				glue << '\tfor {'
 				if life_on(m) && ti == first_fb && !comm_thread_on {
@@ -3073,6 +3080,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					glue << '\t\tC.thread_exec_add(${ti}, u32(${mine})) // what a service below subtracts from its own'
 				}
 				glue << load_pub_slot_lines(ti)
+				glue << watch_pass_lines(m, '&g_${thr}_tcb[0]', '\t\t')
 				if s := svc {
 					glue << service_wait_lines(m, s, ti)
 				} else {
@@ -3251,6 +3259,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			// Yield to the RTOS between passes: sleep the configured tick (in 1 ms ThreadX
 			// ticks), so lower-priority threads run and the Loom's load = run-time / wall-clock
 			// stays honest (no busy-wait). ThreadX runs a 1 kHz SysTick for the threadx target.
+			glue << watch_pass_lines(m, '&g_${part}_tcb[0]', '\t\t')
 			glue << '\t\tC._tx_thread_sleep(u32(${tx_sleep_ticks}))'
 		} else {
 			glue << '\t\tfor C.board_now_us() < next_tick {} // idle to the tick (real idle)'
@@ -3534,6 +3543,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << can_errors_did_lines(m, 'g_diag.server', '\t\t')
 				glue << emit_bulk_service_arm(m.bulk, m.part, '', '\t\t') // owner cross-core bulk service (poll)
 				glue << nvm_service(m, ioc_idx)
+				glue << watch_pass_lines(m, comm_tcb, '\t\t')
+				glue << boot_running_lines(m, '\t\t')
 				glue << '\t}'
 				glue << '}'
 				glue << ''
@@ -3565,6 +3576,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				// the ThreadX timer thread — always last, exactly as the manifest's
 				// tx_system_timer row says.
 				glue << thread_name_lines(m, owner_thread_names(m, part, app_threads, true))
+				glue << watch_define_lines(m)
 				glue << '}'
 			} else {
 				// No comm thread: the io thread (when present) runs just above the FB
@@ -3628,6 +3640,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				// explicit binds the io thread, running at min FB - 1, is first-sighted
 				// as id 1 and every lane label swaps (codex on emb#150).
 				glue << thread_name_lines(m, owner_thread_names(m, part, app_threads, false))
+				glue << watch_define_lines(m)
 				glue << '}'
 			}
 			glue << ''
@@ -3680,6 +3693,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << doorbell_open_lines(m)
 				glue << '\tC.xcore_clocks_ready()'
 			}
+			glue << watch_boot_lines(m)
 			glue << '\tC._tx_initialize_kernel_enter()'
 			glue << '}'
 		}
@@ -4873,6 +4887,7 @@ fn main() {
 	// the same. Its signals go through the DBC codec by the frame functions and receive arms the host
 	// bridge is made of (gen_tx.v, gen_rx.v).
 	comm_thread_on := m.target.threadx && has_bridge
+	m.watch = watch_cfg(m, doc, comm_thread_on)
 	// The ThreadX half of this PR's rule. trace_module_init and trace_produce_drain are emitted
 	// INSIDE the `if comm_thread_on` branch, so a ThreadX ECU with [trace] on but no bridge (only
 	// partition-local signals, no ISO-TP, no routes) generates no trace machinery at all: nothing
@@ -6418,10 +6433,15 @@ const ioc_pool_syms = ['ioc_pool_init', 'ioc_pub', 'ioc_get', 'ioc_get_ever']
 
 // shell_glue_syms: the shell's built-in target commands, boards/common/shell_glue.c (a node's own
 // [shell] commands are its target_ext.c's)
-const shell_glue_syms = ['shell_ps', 'shell_bmc']
+const shell_glue_syms = ['shell_ps', 'shell_bmc', 'shell_watch']
 
-// boot_glue_syms: the programming handoff's board side, boards/common/boot_handoff.c ([boot])
-const boot_glue_syms = ['boot_handoff_request', 'boot_handoff_ok', 'boot_image_version']
+// watch_glue_syms: the watchdog's judge, boards/common/watch.c, and with it the board's hardware
+// watchdog (board.mk BOARD_WATCHDOG); in a satellite's image what stands in its place,
+// boards/common/watchdog_sat.c
+const watch_glue_syms = ['watch_start', 'watch_limit', 'watch_pass', 'watch_shown', 'watch_park']
+
+// boot_glue_syms: the application's side of the boot manager, boards/common/boot_handoff.c ([boot])
+const boot_glue_syms = ['boot_handoff_request', 'boot_handoff_ok', 'boot_image_version', 'boot_running']
 
 // nvm_glue_syms: where the NvM journal lives, boards/common/nvm_map.c (the board's bootmap.h
 // names the two sectors); the flash driver behind it is the board's own (board.mk BOARD_FLASH,
@@ -6434,7 +6454,8 @@ const nvm_glue_syms = ['nvm_map_a', 'nvm_map_b', 'nvm_map_size']
 // xcore_clocks_ready and a satellite xcore_wait_clocks, so each image of a pair links its half.
 const xcore_owner_syms = ['xcore_owner_begin', 'xcore_ow_init', 'xcore_owner_commit', 'xcore_opub_n',
 	'xcore_owner_nonce', 'xcore_life_pub', 'xcore_life_ack_read', 'xcore_clocks_ready', 'xcore_layout_ok',
-	'xcore_poll', 'xcore_poll_n', 'xcore_trace_req', 'xcore_load_get', 'xcore_oq_push', 'xcore_uq_pop']
+	'xcore_poll', 'xcore_poll_n', 'xcore_trace_req', 'xcore_load_get', 'xcore_oq_push', 'xcore_uq_pop',
+	'xcore_alive_word']
 const xcore_sat_syms = ['xcore_down_read', 'xcore_busy_pub', 'xcore_sat_boot', 'xcore_life_cmd_read',
 	'xcore_life_ack_init', 'xcore_life_ack_pub', 'xcore_wait_clocks', 'xcore_ioc_init', 'xcore_layout_retract',
 	'xcore_trace_service', 'xcore_load_pub', 'xcore_uq_push', 'xcore_oq_pop']
@@ -6479,6 +6500,14 @@ fn glue_build_lines(glue []string, doip bool) string {
 	}
 	if ioc_pool_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/ioc_pool.c'
+	}
+	if watch_glue_syms.any(declared[it]) {
+		srcs << r'$(REPO)/boards/common/watch.c'
+		srcs << if xcore_sat_syms.any(declared[it]) {
+			r'$(REPO)/boards/common/watchdog_sat.c'
+		} else {
+			r'$(BOARD_WATCHDOG)'
+		}
 	}
 	if shell_glue_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/shell_glue.c'

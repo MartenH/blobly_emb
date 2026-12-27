@@ -1,5 +1,7 @@
 module cfgschema
 
+import comm.shell
+
 // ecu: ecu.toml — one ECU. ecucheck walks it (check), the generators read it, and the leaf
 // checks take their bounds from it. The diagnostic tables are in ecu_diag.v.
 pub const ecu = ecu_schema()
@@ -40,10 +42,16 @@ fn ecu_schema() Schema {
 				sub('io', .tbl, 'io').doc('physical IO points (docs/io.md)'),
 				sub('bulk', .arr, 'bulk').doc('bulk transport pools (docs/bulk-transport.md)'),
 				sub('lifecycle', .tbl, 'lifecycle').doc('the ECU lifecycle: how long a transition may take (docs/lifecycle.md)'),
+				sub('watchdog', .tbl, 'watchdog').doc('a thread that hangs resets the ECU (ThreadX target; docs/watchdog.md)'),
 			]
 		},
 		tbl('lifecycle', '[lifecycle]', 'The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a ThreadX node that owns a generated satellite core or runs NM — whose ECU manager commands each transition to every core that takes part (a hand-written satellite does not).', [
-			k('transition_ms', .int).d('1000').range(10, 60000).doc('the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager\'s comm thread start'),
+			k('transition_ms', .int).d('1000').range(10, 60000).doc('the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager\'s comm thread start. With [watchdog] on, also the time each thread has to finish its first pass, or its own limit where that is longer, before the start has failed'),
+		]),
+		tbl('watchdog', '[watchdog]', 'The watchdog (docs/watchdog.md): a thread that stops making its passes, on either core, is recorded and the ECU is reset; the main core watches the second one, and the hardware watchdog the main one. An application thread may be silent for two periods of its fastest handler, at least 100 ms, unless it states `deadline_ms`.', [
+			k('enabled', .boolean).d('true').doc('on for a ThreadX image; any other has no kernel tick to judge by, and no watchdog'),
+			k('timeout_ms', .int).d('5000').range(4000, 30000).doc("the hardware watchdog's time (ms): longer than an erase can keep a single-bank flash's core from its tick"),
+			k('comm_ms', .int).d('1000').range(100, 10000).doc('how long the comm thread and the SOME/IP thread may be silent (ms)'),
 		]),
 		tbl('import', '[import]', '', [
 			k('dbc', .str).doc('the DBC comm matrix, relative to the node (read for provenance; generation takes the DBC on its command line)'),
@@ -88,7 +96,7 @@ fn ecu_schema() Schema {
 			k('in', .id).d('0x7F0').doc('the frame a command line arrives on (1..8 bytes)'),
 			k('out', .id).d('0x7F1').doc('the frame the response leaves on (one ISO-TP block)'),
 			k('fc', .id).d('0x7F2').doc('the ISO-TP flow control for the response'),
-			k('commands', .str_arr).d('[]').doc('example-provided target commands (shell_<name> in target_ext.c), each 1..8 of [a-z0-9_]'),
+			k('commands', .str_arr).d('[]').doc('example-provided target commands (shell_<name> in target_ext.c), at most ${shell.max_node_commands}, each 1..8 of [a-z0-9_]'),
 			k('method', .id).range(0x0001, 0x7FFF).hex().own_check().doc('eth: the SOME/IP method id the command line rides (required there)'),
 			k('allow_mutate', .boolean).d('false').doc('the REQ-NET-018 access gate: false exposes only read-class commands over eth'),
 		]),
@@ -205,12 +213,14 @@ fn ecu_schema() Schema {
 			k('trusted', .boolean).d('false').doc("its handlers run as the platform does, reaching everything; otherwise, on a ThreadX target, they run without privileges and reach their thread's own memory, constants and code alone (docs/memory-protection.md)"),
 			k('external', .boolean).d('false').doc("declared but hand-written: a satellite core's image built elsewhere"),
 			k('image', .str).doc("emit this partition's image into this directory (docs/multi-image.md; ThreadX)"),
+			k('watched', .boolean).doc('for an `external` image alone, and required there where [watchdog] is on: whether it shows the main core at every tick that it is alive, which resets the ECU when it stops (docs/watchdog.md)'),
 			sub('thread', .arr, 'thread').required_by_model().doc('its threads, 1..4 (required)'),
 		]),
 		tbl('thread', '[[partition.thread]]', 'A thread; an fb names it to run there.', [
 			k('name', .str).required_by_model().doc('identifier, unique across the node (required)'),
 			k('priority', .int).d('10').doc('scheduling priority, lower = higher (ThreadX: 0..31)'),
 			k('stack', .int).range(512, 65536).doc('the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs. A service states its own'),
+			k('deadline_ms', .int).range(1, 60000).doc('how long it may go without finishing a pass before the watchdog resets the ECU (ms), at least two periods of its fastest handler and two of tick_ms; absent = two of the longer, at least 100 (docs/watchdog.md). A service states its own'),
 		]),
 		tbl('fb', '[[fb]]', 'A Function Block: the application unit, scheduled on one thread.', [
 			k('name', .str).required_by_model().doc('PascalCase, unique (required)'),
@@ -230,6 +240,7 @@ fn ecu_schema() Schema {
 			k('thread', .str).required_by_model().doc('the [[partition.thread]] it runs on, which hosts nothing else (required); on the host simulation in a partition of its own'),
 			k('wait_ms', .int).required_by_model().range(1, 60000).doc('the longest it waits before it runs again without data (ms; required)'),
 			k('stack', .int).d('4096').range(1024, 65536).doc('the stack its `on_wake` runs on, on a ThreadX target, bytes, a multiple of 8; its ports add to it where they are large'),
+			k('deadline_ms', .int).range(0, 60000).doc('how long one piece of its work may take before the watchdog calls it hung and resets the ECU (ms), at least 200; 0 = not judged. Required where [watchdog] is on. Waiting for data is not work: it shows it is alive every 100 ms then'),
 			k('reads', .str_arr).d('[]').doc('the signals (and params) it reads; a queued one wakes it, any other is its latest value'),
 			k('writes', .str_arr).d('[]').doc('the signals it writes, published when `on_wake` returns'),
 		]),

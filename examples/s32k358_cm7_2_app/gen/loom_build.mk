@@ -4,4 +4,4 @@ $(error [target] core_protection is stated, but nothing on this board holds its 
 endif
 LOOM_CORE_PROTECTION := 0
 LOOM_VDEFS := -d loom_max_tasks=3
-LOOM_GLUE_SRCS = $(BOARD_XCORE_SAT)
+LOOM_GLUE_SRCS = $(or $(BOARD_APP_CALL),$(REPO)/boards/common/app_call.c) $(REPO)/boards/common/watch.c $(REPO)/boards/common/watchdog_sat.c $(BOARD_XCORE_SAT)

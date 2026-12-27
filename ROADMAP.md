@@ -157,13 +157,13 @@ rather than in sysnode (rung 5):
   ~0.2%). Also extended the shared vector table to the full IRQ range (was truncated
   at IRQ61 — an unexpected high IRQ jumped into `reset_handler`). Since then generated for any
   two-core board from its `BOARD_DOORBELL` (docs/xcore.md "The doorbell"), waking the service or the
-  comm thread at the owner's end; that version is not run on a board yet.
+  comm thread at the owner's end (run on the H755 and the S32K358, 2026-12-27).
 - ✅ **Bulk capability split** (`#231`) — the generated cross-core wrappers are
   role-restricted per image (producer: init/loan/publish; consumer: valid/take/
   release), so a wrong-role call is a compile error.
 - ✅ **Application ends of a pool** — a `[[service]]` holds one as `bulk.Tx` or `bulk.Rx`
   ([docs/service-threads.md](docs/service-threads.md)), each call a checked system call where the service
-  runs without privileges; not run on a board yet.
+  runs without privileges (run on the H755, 2026-12-27).
 - 🧭 **Next bulk rungs** — a generated wake between cores for a service's pool,
   cache hooks, off-chip mapping (ISO-TP / SOME/IP-TP). **The M4-independent-reset race
   is NOT recovered** — unlike a latest-value signal, a bulk pool transfers ownership,
@@ -253,7 +253,8 @@ the FB never calls a service API.
   bit, requests dropped and S3 held meanwhile, a timeout answered 0x22, on CAN and over DoIP (pushed);
   the DoIP gateway forwards each 0x78 (REQ-DIAG-086). zone_a runs a sync and an async routine (bench
   suite `test/routine_zone_a.lua`, run pending), overspeed a sync one (`test/routine.lua`, vcan).
-  blobly_net's simulated zone_a serves them too, with no FB behind them (docs/diagnostics.md §5).
+  blobly_net's simulated zone_a serves them too, with no FB behind them (docs/diagnostics.md §5);
+  it and the simulated domain gave the boards' answer to each of 83 requests, refusals included (2026-12-27).
   Left: a routine's FB on a satellite core or in a multi-thread partition (REQ-PLACE-013), and start
   records over 19 bytes on a `[doip]` node (the push slot, 24)
 - 🧭 **U2b input/output control in the application** — *built:* InputOutputControlByIdentifier (0x2F)
@@ -356,18 +357,17 @@ brought in line with it. Decisions made and questions still open:
   4. Low power through the board seam (core low power, arm wake sources): H735/H723 Stop mode
      with CAN wake first, then the H755 (the CM4 in a state-keeping mode, the CM7 last);
      bench-measured.
-  5. Reset and supervision: ECUReset and power-down through the orderly path, a silent core
-     resetting the ECU (settling the mechanism below), transitions as `wdg.Sentinel` windows.
+  5. Reset and supervision: ECUReset and power-down through the orderly path, a failed transition
+     too. (A silent core resets the ECU: the watchdog, below.)
 - ✅ **Clock bring-up fault** (`#229`) — `board_clock_fault()` HANGS deterministically (SWD reads
   the PC + RCC/PWR). An ECU on the wrong clock has already violated its real-time timing, and the
   FDCAN kernel clock rides the same HSE, so "limp to stay diagnosable" doesn't hold.
-- 🧭 **M4 (satellite) independent reset** (decided 2026-07-26: *no recovery*) — a bulk pool is an
+- ✅ **No reset of the M4 (satellite) alone** (decided 2026-07-26: *no recovery*) — a bulk pool is an
   ownership transport with no safe partial state to re-attach to (unlike a self-healing latest-
-  value signal), so a satellite restart should take the whole system down: a **system reset of
-  both cores**, cold-start. OPEN — the *mechanism*: (a) CM7-supervised (watch the CM4 boot-epoch/
-  heartbeat in SRAM4, issue `NVIC_SystemReset`), or (b) hardware reset-domain coupling (RCC /
-  option bytes route a CM4 reset to a system reset — needs an RM check). A watchdog catches a
-  HANGING M4, not a resetting one.
+  value signal), so whatever ends the satellite takes the whole system down: a **system reset of
+  both cores**, cold-start. The mechanism (2026-12-27): it resets the chip itself when it crashes or one of its
+  threads hangs, and the CM7 watches a word it moves in SRAM4 for the rest
+  ([docs/watchdog.md](docs/watchdog.md#two-cores)). No option bytes.
 - 🧭 **HSE-CSS** — arm the Clock Security System so a *runtime* crystal loss lands in the reset
   path instead of a silent HSI downgrade. Touches the shared NMI
   vector; not bench-verifiable without physically killing the crystal.
@@ -377,8 +377,13 @@ brought in line with it. Decisions made and questions still open:
   not yet on a real one.
 - 🔨 **Memory protection** (decided 2026-12-25) — seven steps, one PR each, the record above the
   first ([docs/memory-protection.md](docs/memory-protection.md)).
-- 🧭 **An ECU that crashes at every start** restarts for ever: when to stop trying belongs to the
-  watchdog's design.
+- ✅ **A watchdog for hung ECUs** (decided 2026-12-27) — built in three steps
+  ([docs/watchdog.md](docs/watchdog.md)): one core's threads judged in the kernel tick,
+  a hang recorded like a crash, the hardware watchdog behind it; the second core, which judges its own
+  threads and is itself watched by the main one; and an ECU that crashes or hangs at every start, whose boot
+  manager stays after three failed starts and tries again once a minute
+  ([docs/bootloader.md](docs/bootloader.md#an-application-that-cannot-start-req-boot-021)). Run on the H723,
+  the H755 and the S32K358; off on sysnode, telem and h755_io_analog until the bench has run it there.
 - ✅ **The ECU fault model** (decided 2026-12-01) — a fault resets the ECU. A bring-up fault
   before the watchdog runs (the clock fault above) still hangs for SWD; the lifecycle
   requirements supervise only once the watchdog has started (REQ-ECU-014).

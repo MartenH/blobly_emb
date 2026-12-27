@@ -214,8 +214,17 @@ fn C.core_load_tick() // total core load window (trace_hooks.c; weak no-op witho
 fn C.crash_bind(voidptr, voidptr, u32, voidptr) // names a thread in a crash record (boards/common/crash.h)
 fn C.crash_read(u32, &u32) u32
 fn C.crash_clear(u32)
+fn C.watch_start(voidptr, u32, u32, u32) // the threads' storage, how many, a first pass within (ms), the hardware's timeout (ms)
+fn C.watch_limit(u32, u32) // thread, the longest it may be silent (ms)
+fn C.watch_pass(u32) // the calling thread made a pass
+fn C.watch_core(voidptr, u32) // the second core: the word it moves, the longest it may stand (ms)
+fn C.xcore_alive_word() voidptr // that word (xcore_map.h)
+fn C.watch_hold(u32) // nobody is counted for so long (ms)
 fn C.shell_ps(&u8, int) int
 fn C.shell_bmc(&u8, int) int
+fn C.shell_watch(&u8, int) int
+fn C.shell_hang(&u8, int) int
+fn C.shell_hang_off(&u8, int) int
 fn C.xcore_poll(int, &u32, &u32) int // xioc reader (xcore_owner.c): 1 = fresh value
 fn C.xcore_layout_ok() int // layout-id handshake: 0 = satellite absent or a DIFFERENT build
 fn C.xcore_poll_n(u32, u32, &u32, &u32) int // reader of one channel in the window: (its offset, OUR lane count, &rd seq, &lanes[0]) — a mismatched writer reads as never-fresh
@@ -303,6 +312,27 @@ fn shell_ps_cmd(_ &u8, _ int, _ u64, mut rsp shell.Rsp) {
 
 fn shell_bmc_cmd(_ &u8, _ int, _ u64, mut rsp shell.Rsp) {
 	n := C.shell_bmc(&rsp.buf[0], 520)
+	if n > 0 {
+		rsp.len = n
+	}
+}
+
+fn shell_watch_cmd(_ &u8, _ int, _ u64, mut rsp shell.Rsp) {
+	n := C.shell_watch(&rsp.buf[0], 520)
+	if n > 0 {
+		rsp.len = n
+	}
+}
+
+fn shell_hang_cmd(_ &u8, _ int, _ u64, mut rsp shell.Rsp) {
+	n := C.shell_hang(&rsp.buf[0], 520)
+	if n > 0 {
+		rsp.len = n
+	}
+}
+
+fn shell_hang_off_cmd(_ &u8, _ int, _ u64, mut rsp shell.Rsp) {
+	n := C.shell_hang_off(&rsp.buf[0], 520)
 	if n > 0 {
 		rsp.len = n
 	}
@@ -694,6 +724,8 @@ __global g_rx_count u32
 __global g_rx_last u32
 @[export: 'g_raw_can1_up_lost']
 __global g_raw_can1_up_lost u32
+@[export: 'g_watch']
+__global g_watch [2][4]u32
 @[export: 'g_nvm']
 __global g_nvm nvm.Journal // the persistence journal (mounted pre-kernel)
 @[export: 'g_nvmres_start_count']
@@ -740,6 +772,7 @@ pub fn run() {
 		}
 		C.load_pub(u32(sched.load_permille()), u32(sched.load_permille_100ms()),
 			u32(sched.load_permille_1s()), u32(sched.load_permille_10s()), sched.overruns())
+		C.watch_pass(u32(2)) // for the watchdog: a pass is made
 		C._tx_thread_sleep(u32(1))
 	}
 }
@@ -759,6 +792,9 @@ fn comm_thread_entry(_ u32) {
 	g_sh.init(u32(0x7f1)) // in place: no module-sized stack copies
 	g_sh.register('ps', 'threads: prio, state, stack high-water', shell_ps_cmd)
 	g_sh.register('bmc', 'DWT core benchmark (CPI, LSU, folds)', shell_bmc_cmd)
+	g_sh.register('watch', 'threads: longest silence and limit, ms', shell_watch_cmd)
+	g_sh.register('hang', 'target command (target_ext.c)', shell_hang_cmd)
+	g_sh.register('hang_off', 'target command (target_ext.c)', shell_hang_off_cmd)
 	mut shell_txf := can.Frame{}
 	g_diag.init(u32(0x7c0), u32(0x7c8), u32(0x7df), 0, 0, &g_diag_req[0], &g_diag_resp[0], 520)
 	g_diag.server.no_programming = true // programming is the bootloader's
@@ -972,6 +1008,7 @@ fn comm_thread_entry(_ u32) {
 			g_diag.pump(t1, mut ch)
 		}
 		if g_diag.reset_due() != 0 {
+			C.watch_hold(u32(1000)) // the waits before the reset are no hang
 			diag.wire_drain(mut ch, diag_now_us) // REQ-BOOT-012: the answer on the wire, bounded
 			if nvm_flush(t1, true) != 0 && diag_reset_tries < 20 {
 				diag_reset_tries++
@@ -1050,6 +1087,7 @@ fn comm_thread_entry(_ u32) {
 			}
 			nvm_prev_nm = nm_now
 		}
+		C.watch_pass(u32(1)) // for the watchdog: a pass is made
 	}
 }
 
@@ -1062,6 +1100,8 @@ fn tx_application_define(_ voidptr) {
 		&g_comm_stack[0], u32(g_comm_stack.len), u32(1), u32(1), u32(0), u32(1))
 	C.crash_bind(&g_crash_names[0][0], &g_comm_tcb[0], u32(1), unsafe { nil })
 	C.crash_bind(&g_crash_names[1][0], &g_app_tcb[0], u32(2), g_sched_app.running_ref())
+	C.watch_limit(u32(1), u32(1000)) // comm
+	C.watch_limit(u32(2), u32(100)) // app_main
 }
 
 // boot: hand control to the ThreadX kernel (never returns; calls
@@ -1175,6 +1215,8 @@ pub fn boot() {
 	life_publish() // startup, before the release
 	C.xcore_doorbell_open()
 	C.xcore_clocks_ready()
+	C.watch_start(&g_watch[0][0], u32(2), u32(1000), u32(5000))
+	C.watch_core(C.xcore_alive_word(), u32(100))
 	C._tx_initialize_kernel_enter()
 }
 

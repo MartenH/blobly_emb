@@ -254,7 +254,7 @@ bench-scale:
 # tcc: the host OSAL's atomics (osal/osal_cells.c) do not link under tcc, whose runtime forms are
 # not atomic against each other anyway, so V redid those builds with cc behind a warning.
 # -nocache: V3's module cache, with -cc named, emits a builtin module cc cannot compile.
-UNIT_DIRS := comm driver tools ecu loom nvm wdg bcrypto boot
+UNIT_DIRS := comm driver tools ecu loom nvm bcrypto boot
 unit:
 	VJOBS=$${VJOBS:-$$(nproc)} v -cc $(HOST_CC) -nocache -enable-globals test $(UNIT_DIRS)
 

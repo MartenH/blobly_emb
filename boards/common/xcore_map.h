@@ -11,7 +11,6 @@
  * end lies in the first half whichever core it is (crash.c): it is written with the memory map off.
  *
  * The owner's half:
- *   +0x0000 heartbeat: reserved, no current image writes it
  *   +0x0008 the clock release: its magic, and +0x000C the identity it carries
  *   +0x0010 layout REQ
  *   +0x0200 the trace handoff's request {req_seq, op}
@@ -22,6 +21,7 @@
  *   +0x2000 the producer's part of the pools the owner fills, the consumer's of those it empties
  * The satellite's half:
  *   +0x8000 the identity of the release it took
+ *   +0x8004 its sign of life: one more at every tick it finds its threads well (the watchdog)
  *   +0x8014 layout ACK, +0x8018 its retained boot epoch
  *   +0x8020 cross-core IOC pool: xioc_t[XCORE_IOC_N] (xioc.h; slots are generated, XCORE_SLOT_*)
  *   +0x8200 the trace handoff's answer {ack_seq, count, svc_us}, its records from +0x8220
@@ -40,7 +40,6 @@
 #endif
 
 #define XCORE_CLK_MAGIC 0x434C4B52u /* "CLKR" */
-#define XCORE_HB_ADDR   (XCORE_BASE + 0x0000u)
 /* the release cells, overridable so the host test can place them in an ordinary array */
 #ifndef XCORE_CLK_ADDR
 #define XCORE_CLK_ADDR       (XCORE_BASE + 0x0008u)
@@ -107,6 +106,18 @@ static inline void xcore_clk_take(void) {
 static inline uint32_t xcore_clk_released_id(void) {
 	uint32_t id = *(volatile uint32_t *)XCORE_CLK_ID_ADDR;
 	return id == *(volatile uint32_t *)XCORE_CLK_TAKEN_ADDR ? id : 0u;
+}
+
+/* The second core's sign of life (docs/watchdog.md): one more at every tick of its kernel that finds its
+ * threads well, and nothing else is said by it. The owner's tick only compares it with what it was. */
+#ifndef XCORE_ALIVE_ADDR /* overridable for the host test */
+#define XCORE_ALIVE_ADDR (XCORE_SAT_BASE + 0x0004u)
+#endif
+
+/* satellite, at every tick */
+static inline void xcore_alive(void) {
+	volatile uint32_t *word = (volatile uint32_t *)XCORE_ALIVE_ADDR;
+	*word = *word + 1u;
 }
 
 /* The layout handshake is TWO SPSC cells, one writer each, per the transport's own hard invariant (a

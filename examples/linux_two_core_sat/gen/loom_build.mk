@@ -4,4 +4,4 @@ $(error bus "can1" is on the core of partition "sat", but this board gives its s
 endif
 LOOM_SAT_CANS := 2
 LOOM_VDEFS := -d loom_max_tasks=3
-LOOM_GLUE_SRCS = $(REPO)/boards/common/comm_glue.c $(BOARD_CAN_GLUE) $(BOARD_XCORE_SAT) $(or $(BOARD_DOORBELL),$(REPO)/boards/common/doorbell_none.c) $(REPO)/boards/common/iocb.c $(REPO)/driver/can/can_backend.c
+LOOM_GLUE_SRCS = $(REPO)/boards/common/comm_glue.c $(BOARD_CAN_GLUE) $(REPO)/boards/common/watch.c $(REPO)/boards/common/watchdog_sat.c $(BOARD_XCORE_SAT) $(or $(BOARD_DOORBELL),$(REPO)/boards/common/doorbell_none.c) $(REPO)/boards/common/iocb.c $(REPO)/driver/can/can_backend.c

@@ -1093,7 +1093,7 @@ fn one_thread_variant(tmp string) string {
 		return ''
 	}
 	for block in ['  [[partition.thread]]\n  name     = "detail"\n', '[[bulk]]\nname     = "model"\n',
-		'[[service]]\nname    = "ModelDetail"\n'] {
+		'[[service]]\nname        = "ModelDetail"\n'] {
 		assert src.count(block) == 1, 'the lowered domain config has no single `${block}` to cut out'
 		src = src.all_before(block) + src.all_after(block).all_after('\n\n')
 	}

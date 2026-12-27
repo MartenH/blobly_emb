@@ -53,6 +53,7 @@ mut:
 // App_app: what the application code on this thread may write (docs/memory-protection.md)
 struct App_app {
 mut:
+	stack [128]u64 // its handlers run on it, and nothing else is below it in the area
 	governor app.Governor
 	load app.Load
 	heartbeat app.Heartbeat
@@ -85,7 +86,7 @@ fn handler_app_governor_on_100ms(ctx voidptr) {
 	inp.load_cmd = st.cell_load_cmd // local
 	p.outp = ports.GovernorOut{}
 	mut outp := &p.outp
-	loom.app_call_trusted(app_app_governor_on_100ms)
+	loom.app_call(app_app_governor_on_100ms)
 	st.cell_load_cmd = outp.load_cmd // local
 	C.ioc_pub(0, u32(outp.load_cmd.iters), u32(0)) // persist staging
 }
@@ -105,7 +106,7 @@ fn handler_app_load_on_1ms(ctx voidptr) {
 	inp.load_cmd = st.cell_load_cmd // local
 	p.outp = ports.LoadOut{}
 	mut outp := &p.outp
-	loom.app_call_trusted(app_app_load_on_1ms)
+	loom.app_call(app_app_load_on_1ms)
 	st.cell_workload = outp.workload // local
 }
 
@@ -120,7 +121,7 @@ fn handler_app_heartbeat_on_100ms(_ voidptr) {
 	mut p := unsafe { &g_appmem_app.ports.heartbeat_on_100ms }
 	p.inp = ports.HeartbeatIn{}
 	p.outp = ports.HeartbeatOut{}
-	loom.app_call_trusted(app_app_heartbeat_on_100ms)
+	loom.app_call(app_app_heartbeat_on_100ms)
 }
 
 fn app_app_xcore_check_on_1ms() {
@@ -143,7 +144,7 @@ fn handler_app_xcore_check_on_1ms(_ voidptr) {
 	}
 	p.outp = ports.XcoreCheckOut{}
 	mut outp := &p.outp
-	loom.app_call_trusted(app_app_xcore_check_on_1ms)
+	loom.app_call(app_app_xcore_check_on_1ms)
 	xdown_pub_own_beat(outp.own_beat)
 }
 
@@ -158,8 +159,15 @@ fn C.trace_freeze()
 fn C.trace_bind_thread(voidptr)
 fn C.trace_fb(u32, u64, u32)
 fn C.crash_bind(voidptr, voidptr, u32, voidptr) // names a thread in a crash record (boards/common/crash.h)
+fn C.watch_start(voidptr, u32, u32, u32) // the threads' storage, how many, a first pass within (ms), the hardware's timeout (ms)
+fn C.watch_limit(u32, u32) // thread, the longest it may be silent (ms)
+fn C.watch_pass(u32) // the calling thread made a pass
+fn C.watch_core(voidptr, u32) // the second core: the word it moves, the longest it may stand (ms)
+fn C.xcore_alive_word() voidptr // that word (xcore_map.h)
+fn C.watch_hold(u32) // nobody is counted for so long (ms)
 fn C.shell_ps(&u8, int) int
 fn C.shell_bmc(&u8, int) int
+fn C.shell_watch(&u8, int) int
 fn C.xcore_poll(int, &u32, &u32) int // xioc reader (xcore_owner.c): 1 = fresh value
 fn C.xcore_layout_ok() int // layout-id handshake: 0 = satellite absent or a DIFFERENT build
 fn C.xcore_owner_begin() // owner->satellite window: retract the ack, new boot nonce
@@ -239,6 +247,13 @@ fn shell_bmc_cmd(_ &u8, _ int, _ u64, mut rsp shell.Rsp) {
 	}
 }
 
+fn shell_watch_cmd(_ &u8, _ int, _ u64, mut rsp shell.Rsp) {
+	n := C.shell_watch(&rsp.buf[0], 520)
+	if n > 0 {
+		rsp.len = n
+	}
+}
+
 fn C.diag_sys_reset()
 
 fn diag_now_us() u64 { // the clock comm/diag wire_drain bounds by
@@ -247,6 +262,7 @@ fn diag_now_us() u64 { // the clock comm/diag wire_drain bounds by
 fn C.boot_handoff_request(int)
 fn C.boot_handoff_ok() int
 fn C.boot_image_version() u32
+fn C.boot_running(u64, u32) // the time, and how long the application must run for its start not to have failed (ms)
 
 fn boot_handoff_ok_v() bool {
 	return C.boot_handoff_ok() != 0
@@ -308,6 +324,10 @@ fn C.ioc_pool_init()
 fn C.ioc_pub(int, u32, u32)
 fn C.ioc_get(int, &u32, &u32)
 fn C.ioc_get_ever(int, &u32, &u32) int
+fn C.app_bind(voidptr, voidptr, u32, u32) // this thread's application memory: record, address, bytes, stack bytes
+__global (
+	g_apparea_app [4]u32
+)
 
 
 // the comm thread's CAN state (gen_rx.v, gen_tx.v templates): what it receives, the reception
@@ -429,6 +449,8 @@ __global (
 __global g_rx_count u32
 @[export: 'g_rx_last']
 __global g_rx_last u32
+@[export: 'g_watch']
+__global g_watch [2][4]u32
 @[export: 'g_nvm']
 __global g_nvm nvm.Journal // the persistence journal (mounted pre-kernel)
 @[export: 'g_nvmres_load_cmd']
@@ -455,6 +477,7 @@ pub fn run() {
 		st.cell_load_cmd.iters = u32(u32(g_nvmres_load_cmd[0]) | (u32(g_nvmres_load_cmd[1]) << 8) | (u32(g_nvmres_load_cmd[2]) << 16) | (u32(g_nvmres_load_cmd[3]) << 24))
 	}
 	mut sched := &g_sched_app // module-sized: lives in bss, not this lifetime frame
+	C.app_bind(&g_apparea_app, &g_appmem_app, u32(sizeof(App_app)), 1024) // what its FBs may write
 	g_appmem_app.governor = app.Governor{} // its field defaults: bss is all zero
 	sched.every(100000, handler_app_governor_on_100ms, st)
 	g_appmem_app.load = app.Load{} // its field defaults: bss is all zero
@@ -475,6 +498,7 @@ pub fn run() {
 		}
 		C.load_pub(u32(sched.load_permille()), u32(sched.load_permille_100ms()),
 			u32(sched.load_permille_1s()), u32(sched.load_permille_10s()), sched.overruns())
+		C.watch_pass(u32(2)) // for the watchdog: a pass is made
 		C._tx_thread_sleep(u32(1))
 	}
 }
@@ -500,6 +524,7 @@ fn comm_thread_entry(_ u32) {
 	g_sh.init(u32(0x7f1)) // in place: no module-sized stack copies
 	g_sh.register('ps', 'threads: prio, state, stack high-water', shell_ps_cmd)
 	g_sh.register('bmc', 'DWT core benchmark (CPI, LSU, folds)', shell_bmc_cmd)
+	g_sh.register('watch', 'threads: longest silence and limit, ms', shell_watch_cmd)
 	mut shell_txf := can.Frame{}
 	g_diag.init(u32(0x7c0), u32(0x7c8), u32(0x7df), 0, 0, &g_diag_req[0], &g_diag_resp[0], 520)
 	g_diag.server.no_programming = true // programming is the bootloader's
@@ -659,6 +684,7 @@ fn comm_thread_entry(_ u32) {
 			g_diag.pump(t1, mut ch)
 		}
 		if g_diag.reset_due() != 0 {
+			C.watch_hold(u32(1000)) // the waits before the reset are no hang
 			diag.wire_drain(mut ch, diag_now_us) // REQ-BOOT-012: the answer on the wire, bounded
 			if nvm_flush(t1, true) != 0 && diag_reset_tries < 20 {
 				diag_reset_tries++
@@ -769,6 +795,8 @@ fn comm_thread_entry(_ u32) {
 			}
 			nvm_prev_nm = nm_now
 		}
+		C.watch_pass(u32(1)) // for the watchdog: a pass is made
+		C.boot_running(C.board_now_us(), u32(10000)) // for the boot manager: this start has not failed so far
 	}
 }
 
@@ -782,6 +810,8 @@ fn tx_application_define(_ voidptr) {
 	C.trace_bind_thread(&g_app_tcb[0])
 	C.crash_bind(&g_crash_names[0][0], &g_comm_tcb[0], u32(1), unsafe { nil })
 	C.crash_bind(&g_crash_names[1][0], &g_app_tcb[0], u32(2), g_sched_app.running_ref())
+	C.watch_limit(u32(1), u32(1000)) // comm
+	C.watch_limit(u32(2), u32(100)) // app_main
 }
 
 // boot: hand control to the ThreadX kernel (never returns; calls
@@ -889,5 +919,7 @@ pub fn boot() {
 	}
 	life_publish() // startup, before the release
 	C.xcore_clocks_ready()
+	C.watch_start(&g_watch[0][0], u32(2), u32(1000), u32(5000))
+	C.watch_core(C.xcore_alive_word(), u32(100))
 	C._tx_initialize_kernel_enter()
 }

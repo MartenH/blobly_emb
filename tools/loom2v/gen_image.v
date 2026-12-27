@@ -26,7 +26,11 @@ fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu str
 	// The one-satellite-producer guard lives in build_model (it must count hand-written
 	// external satellites too, which never reach this emitter — codex #211 r10).
 	for part, rel in node.part.image {
-		m := sat_view(node, part) // the node as this image has it: a bus of its own changes that
+		// the node as this image has it: a bus of its own changes that, and its core judges its own threads
+		m := Model{
+			...sat_view(node, part)
+			watch: sat_watch_cfg(node, doc, part)
+		}
 		img := os.norm_path(os.join_path(os.dir(ecu), rel))
 		if !m.target.threadx {
 			panic('loom2v: partition "${part}" has image = "${rel}", but satellite images are ' +
@@ -134,6 +138,7 @@ fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu str
 			g << sat_comm_decls(cm)
 		}
 		g << life_sat_decls() // the lifecycle's participant (gen_life.v)
+		g << watch_c_decls(m)
 		g << xlane_helpers(xcore_sigs(m))
 		g << 'fn C._tx_thread_sleep(u32) u32'
 		g << 'fn C._tx_initialize_kernel_enter()'
@@ -176,6 +181,7 @@ fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu str
 		if comm {
 			g << sat_comm_swd(cm)
 		}
+		g << watch_globals(m)
 		g << life_sat_fns(sat_threads(m, part))
 		for ti, thr in threads {
 			g << ''
@@ -246,6 +252,7 @@ fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu str
 				g << '\t\t// boot (SRAM survives an owner-only reset — a retained id + retained channels'
 				g << '\t\t// would replay one stale frame); a live satellite restores it within a tick'
 			}
+			g << watch_pass_lines(m, '&g_${thr}_tcb[0]', '\t\t')
 			g << '\t\tC._tx_thread_sleep(u32(1))'
 			g << '\t}'
 			g << '}'
@@ -269,6 +276,7 @@ fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu str
 			g << '\t\t&g_${thr}_stack[0], u32(g_${thr}_stack.len), u32(${pr}), u32(${pr}), u32(0), u32(1))'
 		}
 		g << thread_name_lines(m, sat_thread_names(m, part)) // deterministic thread ids, creation order
+		g << watch_define_lines(m)
 		g << '}'
 		g << ''
 		g << "// boot: the whole image entry — the example's main.v is just `gen.boot()`."
@@ -299,6 +307,7 @@ fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu str
 		if m.trace.on {
 			g << '\tC.trace_arm()'
 		}
+		g << watch_boot_lines(m)
 		g << '\tC._tx_initialize_kernel_enter() // never returns'
 		g << '}'
 

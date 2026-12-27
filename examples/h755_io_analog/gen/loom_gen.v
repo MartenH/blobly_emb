@@ -24,6 +24,7 @@ mut:
 // App_app: what the application code on this thread may write (docs/memory-protection.md)
 struct App_app {
 mut:
+	stack [128]u64 // its handlers run on it, and nothing else is below it in the area
 	sweep app.Sweep
 	ports Ports_app // of the handler that is running
 }
@@ -52,7 +53,7 @@ fn handler_app_sweep_on_10ms(_ voidptr) {
 	}
 	p.outp = ports.SweepOut{}
 	mut outp := &p.outp
-	loom.app_call_trusted(app_app_sweep_on_10ms)
+	loom.app_call(app_app_sweep_on_10ms)
 	C.ioc_pub(3, u32(outp.fan_duty.duty), u32(0))
 	C.ioc_pub(1, if outp.led_hi.on { u32(1) } else { u32(0) }, u32(0))
 	C.ioc_pub(0, u32(outp.pot_level.level), u32(0))
@@ -84,6 +85,10 @@ fn C.ioc_pool_init()
 fn C.ioc_pub(int, u32, u32)
 fn C.ioc_get(int, &u32, &u32)
 fn C.ioc_get_ever(int, &u32, &u32) int
+fn C.app_bind(voidptr, voidptr, u32, u32) // this thread's application memory: record, address, bytes, stack bytes
+__global (
+	g_apparea_app [4]u32
+)
 fn C._tx_thread_resume(voidptr) u32
 
 
@@ -150,6 +155,7 @@ pub fn run() {
 	g_st_app = Partition_app_state{} // its field defaults, at entry: bss is all zero
 	mut st := &g_st_app
 	mut sched := &g_sched_app // module-sized: lives in bss, not this lifetime frame
+	C.app_bind(&g_apparea_app, &g_appmem_app, u32(sizeof(App_app)), 1024) // what its FBs may write
 	g_appmem_app.sweep = app.Sweep{} // its field defaults: bss is all zero
 	sched.every(10000, handler_app_sweep_on_10ms, st)
 	tick_us := u64(1000)

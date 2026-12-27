@@ -116,13 +116,14 @@ interrupt is armed. Then the two cores: the layout handshake, the lifecycle comm
 under this boot's owner nonce, `SatCount` at its rate, and both checks' tallies advancing with no
 bad read (`WINDOW_S` seconds, 20 by default). Then it has the image reset the chip `RESETS` times
 (9) through its own `diag_sys_reset` (set as the PC through a GDB server, so it needs
-`gdb-multiarch` and `JLinkGDBServerCLExe`) and once by the flag with which CM7_2 asks for a reset.
-That is ten resets in a row, more than the eight after which the chip's own start-up code stops
-starting an application that has not told it otherwise. After each it reads the boot's snapshot and
-that the cores joined again with nothing torn, and after all of them the two bits with which
-`reset.S` tells it; last, the same after `jlink.sh reset`. It also waits for the journal's first
+`gdb-multiarch` and `JLinkGDBServerCLExe`): nine resets in a row, more than the eight after which
+the chip's own start-up code stops starting an application that has not told it otherwise. After
+each it reads the boot's snapshot and that the cores joined again with nothing torn, and after
+all of them the two bits with which `reset.S` tells it. Then it hangs CM7_2: its
+[watchdog](../../docs/watchdog.md) is made to find a thread late, records it and has CM7_0
+restart the chip. Last, the same after `jlink.sh reset`. It also waits for the journal's first
 write of the run and, after each of those resets, checks that the value restored is the one the
-journal held.
+journal held, and at the end that neither core recorded a crash nobody made.
 
 The node is behind its boot manager (`[boot]` in ecu.toml; `docs/s32k358.md`, "PR 8"), and the
 bench begins and ends with it. It first flashes an application with one byte changed and checks

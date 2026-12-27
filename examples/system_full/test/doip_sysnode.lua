@@ -106,11 +106,17 @@ test("wrong keys lock 0x27 out; ECUReset over DoIP, under its own unlock, answer
   check.nrc(0x37, function() d:raw("\x27\x01") end) -- locked out over DoIP too
   -- the answer arrives before the reset: the reset waits for the tester's TCP acknowledgement
   check.equal(tohex(d:raw("\x11\x01")), "51 01")
-  -- CAN is up within a second of the restart, the Ethernet link only after auto-negotiation: the
-  -- kept lockout (3 s from boot) is seen on CAN
-  sleep_ms(1000)
-  c = can()
-  c:session(0x03)
+  -- CAN is up once the bootloader has checked the image (about 2 s with the display's 580 KB), the
+  -- Ethernet link only after auto-negotiation: the kept lockout (3 s from the application's start) is
+  -- seen on CAN, so it is asked as soon as CAN answers
+  local t0, up = now_ms(), false
+  while not up and now_ms() - t0 < 6000 do
+    up = pcall(function()
+      c = can()
+      c:session(0x03)
+    end)
+  end
+  check.truthy(up, "no answer on CAN within 6 s of the reset")
   check.nrc(0x37, function() c:raw("\x27\x01") end)
   sleep_ms(3200)
   c:security_access(0x01)

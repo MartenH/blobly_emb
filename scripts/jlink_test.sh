@@ -372,6 +372,27 @@ run 0 'mem of a zero-padded count' mem 0x20404000 010 \
 	&& ok 'a zero-padded count is decimal: ten words' grep -qx 'mem32 0x20404000 A' "$STUB_DIR/1.jlink"
 run 0 'mem of 08 words' mem 0x20404000 08 && ok 'mem 08 reads eight words' [ "$(wc -l <"$tmp/out")" = 8 ]
 
+# --- write -----------------------------------------------------------------------------------------
+if run 0 'write a word of SRAM' write 0x20440a10 0x20440B24; then
+	ok 'write checks the chip in a session of its own first' [ "$(calls)" = 2 ] && ok 'write: that session' same "$STUB_DIR/1.jlink" "$identity_file"
+	ok 'write attaches' [ "$(args_of 2)" = "$attach_args" ]
+	ok 'write halts nothing, writes the one word, and MIDR1 says the session ran to its end' \
+		same "$STUB_DIR/2.jlink" "$(printf 'exec SetRestartOnClose = 0\nexec ForceAttachTarget=1\nconnect\nw4 0x20440A10 0x20440B24\nmem32 0x40290004 1\nexit')"
+	ok 'write prints nothing to stdout' same "$tmp/out" ''
+fi
+run 0 'write to the first word of SRAM_0' write 0x20400000 0x0
+run 0 'write to the last word of SRAM_2' write 0x204BFFFC 0xFFFFFFFF
+for a in 0x203FFFFC 0x204C0000 0x00400000 0x1B000000 0x20000000 0x4028C008 0xE000EDFC; do
+	run 2 "write outside SRAM_0..2 is refused ($a)" write "$a" 0x0 && ok "write to $a: the probe is not touched" no_probe
+done
+run 2 'write to an unaligned address is refused' write 0x20440A12 0x0
+run 2 'write of a word that is not hex is refused' write 0x20440A10 100
+run 2 'write of more than a word is refused' write 0x20440A10 0x100000000
+run 2 'write of two words is refused' write 0x20440A10 0x0 0x0
+STUB_MIDR1=2D640001 run 1 'no write on another chip' write 0x20440A10 0x0 && ok 'wrong chip: only the identity session ran' [ "$(calls)" = 1 ]
+STUB_ATTACH=0 run 1 'a write whose session did not attach is a failure' write 0x20440A10 0x0
+STUB_STOP_AT=w4 run 1 'a session that stops before the write is a failure' write 0x20440A10 0x0
+
 # --- connect ---------------------------------------------------------------------------------------
 connect2_args=${connect_args/S32K358_M7_0/S32K358_M7_2}
 if run 0 'connect to CM7_2' --device S32K358_M7_2 connect; then

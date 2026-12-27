@@ -201,7 +201,11 @@ fn display_c_decls(m Model) []string {
 	if !m.display.on {
 		return []string{}
 	}
-	return ['fn C.display_thread_create(u32)']
+	mut g := ['fn C.display_thread_create(u32)']
+	if m.watch.on {
+		g << 'fn ${display_tcb.all_before('()')}() voidptr // its thread, for the watchdog to count'
+	}
+	return g
 }
 
 // display_target_create: in tx_application_define, after every other thread is created.

@@ -196,15 +196,15 @@ fn xcore_headers() map[string]string {
 }
 
 // the generator's copy of the fixed cells, which the layout id carries, is every board's: the
-// lifecycle acknowledgements at their offset from the start of the window (the heartbeat's cell)
+// lifecycle acknowledgements at their offset from the start of the window
 fn test_the_layout_map_is_the_boards() {
 	for b, h in xcore_headers() {
-		ack_off := xcore_define(h, 'XCORE_LIFE_ACK_ADDR') - xcore_define(h, 'XCORE_HB_ADDR')
+		ack_off := xcore_define(h, 'XCORE_LIFE_ACK_ADDR') - xcore_define(h, 'XCORE_BASE')
 		want := 'cmd${xcore_define(h, 'XCORE_LIFE_CMD_WORDS')}@ow+0x${xcore_define(h, 'XCORE_OW_LIFE_OFF').hex()}' +
 			',ack${xcore_define(h, 'XCORE_LIFE_ACK_WORDS')}@+0x${ack_off.hex().to_upper()}/0x${xcore_define(h,
 			'XCORE_LIFE_ACK_STRIDE').hex()}' + ',ch@ow+0x${xcore_define(h, 'XCORE_OW_CH_OFF').hex().to_upper()}'
 		assert life_map == want, b
-		assert xcore_define(h, 'XCORE_OW_BASE') - xcore_define(h, 'XCORE_HB_ADDR') == 0x1000, '${b}: the owner-written window'
+		assert xcore_define(h, 'XCORE_OW_BASE') - xcore_define(h, 'XCORE_BASE') == 0x1000, '${b}: the owner-written window'
 		assert xcore_define(h, 'XCORE_LIFE_CMD_WORDS') == u32(ecu.command_lanes), b
 		assert xcore_define(h, 'XCORE_LIFE_ACK_WORDS') == u32(ecu.ack_lanes), b
 	}

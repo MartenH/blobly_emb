@@ -221,6 +221,7 @@ fn eth_send_wave_out_event(now u64) {
 }
 
 fn eth_thread_entry(_ u32) {
+	C.watch_park(u32(3)) // for the watchdog: not counted until its first pass
 	if C.blob_eth_open(c'10.77.0.50', someip_port) != 0 {
 		for {
 			C._tx_thread_sleep(1000) // dead endpoint — park, never fake a service
@@ -293,6 +294,7 @@ fn eth_thread_entry(_ u32) {
 		}
 		eth_send_speed_event(now)
 		eth_send_wave_out_event(now)
+		C.watch_pass(u32(3)) // for the watchdog: a pass is made
 	}
 }
 
@@ -304,6 +306,12 @@ fn C.core_load_tick() // total core load window (trace_hooks.c; weak no-op witho
 fn C.crash_bind(voidptr, voidptr, u32, voidptr) // names a thread in a crash record (boards/common/crash.h)
 fn C.crash_read(u32, &u32) u32
 fn C.crash_clear(u32)
+fn C.watch_start(voidptr, u32, u32, u32) // the threads' storage, how many, a first pass within (ms), the hardware's timeout (ms)
+fn C.watch_limit(u32, u32) // thread, the longest it may be silent (ms)
+fn C.watch_pass(u32) // the calling thread made a pass
+fn C.watch_shown(u32, voidptr) // thread, its TX_THREAD: counted by its runs, never judged
+fn C.watch_hold(u32) // nobody is counted for so long (ms)
+fn C.watch_park(u32) // the calling thread is not counted until its next pass
 // [nvm]: the journal storage map + flash driver (boards layer / example glue)
 fn C.nvm_map_a() u32
 fn C.nvm_map_b() u32
@@ -460,6 +468,8 @@ __global g_rx_last u32
 __global g_eth_rx_ok u32
 @[export: 'g_eth_rx_drops']
 __global g_eth_rx_drops u32
+@[export: 'g_watch']
+__global g_watch [6][4]u32
 @[export: 'g_nvm']
 __global g_nvm nvm.Journal // the persistence journal (mounted pre-kernel)
 
@@ -482,6 +492,7 @@ pub fn run() {
 		}
 		C.load_pub(u32(sched.load_permille()), u32(sched.load_permille_100ms()),
 			u32(sched.load_permille_1s()), u32(sched.load_permille_10s()), sched.overruns())
+		C.watch_pass(u32(2)) // for the watchdog: a pass is made
 		C._tx_thread_sleep(u32(1))
 	}
 }
@@ -620,6 +631,7 @@ fn comm_thread_entry(_ u32) {
 		g_diag.server.persist_security(false) // the 0x27 state this pass changed, before its answer is pumped
 		g_diag.pump(t1, mut ch)
 		if g_diag.reset_due() != 0 {
+			C.watch_hold(u32(1000)) // the waits before the reset are no hang
 			diag.wire_drain(mut ch, diag_now_us) // REQ-BOOT-012: the answer on the wire, bounded
 			doipnet.drain_tx(diag_now_us)
 			if nvm_flush(t1, true) != 0 && diag_reset_tries < 20 {
@@ -647,6 +659,7 @@ fn comm_thread_entry(_ u32) {
 			comm_tx_warning_frame(mut st, mut ch, t1)
 		}
 		g_diag.server.set_can_errors(2, ch.rx_overruns(), ch.busoff_recoveries()) // can0
+		C.watch_pass(u32(1)) // for the watchdog: a pass is made
 	}
 }
 
@@ -688,6 +701,12 @@ fn tx_application_define(_ voidptr) {
 	C.crash_bind(&g_crash_names[3][0], C.doip_net_tcb(0), u32(4), unsafe { nil })
 	C.crash_bind(&g_crash_names[4][0], C.doip_net_tcb(1), u32(5), unsafe { nil })
 	C.crash_bind(&g_crash_names[5][0], C.doip_net_tcb(2), u32(6), unsafe { nil })
+	C.watch_limit(u32(1), u32(1000)) // comm
+	C.watch_limit(u32(2), u32(100)) // app_main
+	C.watch_limit(u32(3), u32(1000)) // eth
+	C.watch_shown(u32(4), C.doip_net_tcb(0)) // NetX IP thread
+	C.watch_shown(u32(5), C.doip_net_tcb(1)) // doip
+	C.watch_shown(u32(6), C.doip_net_tcb(2)) // doip-svc
 }
 
 // boot: hand control to the ThreadX kernel (never returns; calls
@@ -780,5 +799,6 @@ pub fn boot() {
 	C.iocb_cfg(1, u16(sizeof(sig.SpeedInfo)))
 	C.iocb_cfg(2, u16(sizeof(sig.WaveIn)))
 	C.iocb_cfg(3, u16(sizeof(sig.WaveOut)))
+	C.watch_start(&g_watch[0][0], u32(6), u32(1000), u32(5000))
 	C._tx_initialize_kernel_enter()
 }

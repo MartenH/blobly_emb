@@ -63,7 +63,7 @@ fn test_unmarked_image_does_not_boot() {
 	img := build_image(1000, false, false, false)
 	assert !check_header(unsafe { &img[0] })
 	assert !check_image(&img[0])
-	assert decide(false, check_image(&img[0])) == .stay_boot
+	assert decide(false, check_image(&img[0]), 0) == .stay_boot
 }
 
 fn test_corrupt_image_detected() {
@@ -86,9 +86,17 @@ fn test_erased_flash_is_invalid() {
 }
 
 // The boot decision truth table (REQ-BOOT-001).
+// @verifies REQ-BOOT-021
+fn test_an_application_that_cannot_start_is_held_back() {
+	assert decide(false, true, 1) == .run_app
+	assert decide(false, true, 2) == .run_app
+	assert decide(false, true, 3) == .stay_boot
+	assert decide(false, true, 255) == .stay_boot, 'and so after every try that fails too'
+}
+
 fn test_decide() {
-	assert decide(false, true) == .run_app
-	assert decide(true, true) == .stay_boot // pending request wins over a valid app
-	assert decide(false, false) == .stay_boot
-	assert decide(true, false) == .stay_boot
+	assert decide(false, true, 0) == .run_app
+	assert decide(true, true, 0) == .stay_boot // pending request wins over a valid app
+	assert decide(false, false, 0) == .stay_boot
+	assert decide(true, false, 0) == .stay_boot
 }

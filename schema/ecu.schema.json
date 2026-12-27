@@ -33,7 +33,8 @@
     "route": {"type": "array", "items": {"$ref": "#/definitions/route"}, "description": "gateway routes: raw frames or decoded signals between buses"},
     "io": {"allOf": [{"$ref": "#/definitions/io"}], "description": "physical IO points (docs/io.md)"},
     "bulk": {"type": "array", "items": {"$ref": "#/definitions/bulk"}, "description": "bulk transport pools (docs/bulk-transport.md)"},
-    "lifecycle": {"allOf": [{"$ref": "#/definitions/lifecycle"}], "description": "the ECU lifecycle: how long a transition may take (docs/lifecycle.md)"}
+    "lifecycle": {"allOf": [{"$ref": "#/definitions/lifecycle"}], "description": "the ECU lifecycle: how long a transition may take (docs/lifecycle.md)"},
+    "watchdog": {"allOf": [{"$ref": "#/definitions/watchdog"}], "description": "a thread that hangs resets the ECU (ThreadX target; docs/watchdog.md)"}
   },
   "additionalProperties": false,
   "definitions": {
@@ -102,7 +103,7 @@
         "in": {"type": ["integer", "string"], "default": 2032, "description": "the frame a command line arrives on (1..8 bytes) Default: 0x7F0."},
         "out": {"type": ["integer", "string"], "default": 2033, "description": "the frame the response leaves on (one ISO-TP block) Default: 0x7F1."},
         "fc": {"type": ["integer", "string"], "default": 2034, "description": "the ISO-TP flow control for the response Default: 0x7F2."},
-        "commands": {"type": "array", "items": {"type": "string"}, "description": "example-provided target commands (shell_<name> in target_ext.c), each 1..8 of [a-z0-9_] Default: []."},
+        "commands": {"type": "array", "items": {"type": "string"}, "description": "example-provided target commands (shell_<name> in target_ext.c), at most 12, each 1..8 of [a-z0-9_] Default: []."},
         "method": {"type": ["integer", "string"], "minimum": 1, "maximum": 32767, "description": "eth: the SOME/IP method id the command line rides (required there)"},
         "allow_mutate": {"type": "boolean", "default": false, "description": "the REQ-NET-018 access gate: false exposes only read-class commands over eth Default: false."}
       },
@@ -247,6 +248,7 @@
         "trusted": {"type": "boolean", "default": false, "description": "its handlers run as the platform does, reaching everything; otherwise, on a ThreadX target, they run without privileges and reach their thread's own memory, constants and code alone (docs/memory-protection.md) Default: false."},
         "external": {"type": "boolean", "default": false, "description": "declared but hand-written: a satellite core's image built elsewhere Default: false."},
         "image": {"type": "string", "description": "emit this partition's image into this directory (docs/multi-image.md; ThreadX)"},
+        "watched": {"type": "boolean", "description": "for an `external` image alone, and required there where [watchdog] is on: whether it shows the main core at every tick that it is alive, which resets the ECU when it stops (docs/watchdog.md)"},
         "thread": {"type": "array", "items": {"$ref": "#/definitions/thread"}, "description": "its threads, 1..4 (required)"}
       },
       "required": ["name", "core", "thread"],
@@ -259,7 +261,8 @@
       "properties": {
         "name": {"type": "string", "description": "identifier, unique across the node (required)"},
         "priority": {"type": "integer", "default": 10, "description": "scheduling priority, lower = higher (ThreadX: 0..31) Default: 10."},
-        "stack": {"type": "integer", "minimum": 512, "maximum": 65536, "description": "the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs. A service states its own"}
+        "stack": {"type": "integer", "minimum": 512, "maximum": 65536, "description": "the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs. A service states its own"},
+        "deadline_ms": {"type": "integer", "minimum": 1, "maximum": 60000, "description": "how long it may go without finishing a pass before the watchdog resets the ECU (ms), at least two periods of its fastest handler and two of tick_ms; absent = two of the longer, at least 100 (docs/watchdog.md). A service states its own"}
       },
       "required": ["name"],
       "additionalProperties": false
@@ -300,6 +303,7 @@
         "thread": {"type": "string", "description": "the [[partition.thread]] it runs on, which hosts nothing else (required); on the host simulation in a partition of its own"},
         "wait_ms": {"type": "integer", "minimum": 1, "maximum": 60000, "description": "the longest it waits before it runs again without data (ms; required)"},
         "stack": {"type": "integer", "minimum": 1024, "maximum": 65536, "default": 4096, "description": "the stack its `on_wake` runs on, on a ThreadX target, bytes, a multiple of 8; its ports add to it where they are large Default: 4096."},
+        "deadline_ms": {"type": "integer", "minimum": 0, "maximum": 60000, "description": "how long one piece of its work may take before the watchdog calls it hung and resets the ECU (ms), at least 200; 0 = not judged. Required where [watchdog] is on. Waiting for data is not work: it shows it is alive every 100 ms then"},
         "reads": {"type": "array", "items": {"type": "string"}, "description": "the signals (and params) it reads; a queued one wakes it, any other is its latest value Default: []."},
         "writes": {"type": "array", "items": {"type": "string"}, "description": "the signals it writes, published when `on_wake` returns Default: []."}
       },
@@ -746,7 +750,18 @@
       "description": "The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a ThreadX node that owns a generated satellite core or runs NM — whose ECU manager commands each transition to every core that takes part (a hand-written satellite does not).",
       "type": "object",
       "properties": {
-        "transition_ms": {"type": "integer", "minimum": 10, "maximum": 60000, "default": 1000, "description": "the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start Default: 1000."}
+        "transition_ms": {"type": "integer", "minimum": 10, "maximum": 60000, "default": 1000, "description": "the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start. With [watchdog] on, also the time each thread has to finish its first pass, or its own limit where that is longer, before the start has failed Default: 1000."}
+      },
+      "additionalProperties": false
+    },
+    "watchdog": {
+      "title": "[watchdog]",
+      "description": "The watchdog (docs/watchdog.md): a thread that stops making its passes, on either core, is recorded and the ECU is reset; the main core watches the second one, and the hardware watchdog the main one. An application thread may be silent for two periods of its fastest handler, at least 100 ms, unless it states `deadline_ms`.",
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean", "default": true, "description": "on for a ThreadX image; any other has no kernel tick to judge by, and no watchdog Default: true."},
+        "timeout_ms": {"type": "integer", "minimum": 4000, "maximum": 30000, "default": 5000, "description": "the hardware watchdog's time (ms): longer than an erase can keep a single-bank flash's core from its tick Default: 5000."},
+        "comm_ms": {"type": "integer", "minimum": 100, "maximum": 10000, "default": 1000, "description": "how long the comm thread and the SOME/IP thread may be silent (ms) Default: 1000."}
       },
       "additionalProperties": false
     }

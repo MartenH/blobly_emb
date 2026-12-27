@@ -41,8 +41,7 @@ loom/   the Loom: scheduler (the de-AUTOSAR'd "RTE"), and app_call, the one way 
         without privileges, on a stack in that memory (`stack` of a `[[partition.thread]]`, or of a `[[service]]`):
         boards/common/app_call.c, whose system call is the way back, and a service's way to its pool ends
         (`app_sys`); `app_call_trusted` is a plain call, for a partition with `trusted = true` (gen_app.v
-        `app_trusted`: bare metal and the H755's CM4 must say it, every real board's node does until the
-        bench has run it, zone_a does not)
+        `app_trusted`: bare metal and the H755's CM4 must say it; no other node does)
 comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         `_set` of the DBC codec, emitted by tools/candb encode_lines, saturated to the DBC range and
         counted, a `tx_saturations` DID reads it (#306); the host bridge and the ThreadX comm thread
@@ -106,7 +105,7 @@ osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP); txport
         ASAN=1 on tools/threadx_amp, examples/linux_two_core, examples/linux_eth and `make linux` of domain and telem builds with AddressSanitizer)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
         and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
-        directory, its generated C first compared with the board's, then crashed on purpose
+        directory, its generated C first compared with the board's, then crashed, hung and kept from starting on purpose
         (sim_crash_test.py, with misdeeds.c in a handler's place for what application code may not do;
         `scripts/app_threads_check.sh` runs two threads of handlers and two services there) (docs/simulated-board.md; needs qemu-system-arm; CI's cross job runs it). A
         sixth, linux, is the PC itself with real
@@ -114,9 +113,10 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         examples/linux_two_core with linux_two_core_sat, and examples/linux_eth, whose NetX runs over a TAP
         interface behind the boards' own NetX driver (eth.c; `make tap`), each checked by `make test` there
         (32-bit: needs gcc-multilib; docs/threadx-linux-port.md). `make linux` in system_full's domain builds both of that H755
-        node's images for it from the board's own generated C and runs domain's bench Lua suites on them, unchanged,
+        node's images for it from the board's own generated C and runs domain's bench suites on them, unchanged,
         with blobly_net (bench.py: on a CAN interface, or bridged to blobly_net's UDP software bus where the kernel
-        has no CAN), then pytest ones that look into both cores' memory (nodes/domain/test, needs gdb); in telem it does the same on Ethernet, in a network namespace: the bench's Lua suite and pytest
+        has no CAN), then nodes/domain/test/test_blocks.py, which looks into both cores' memory (needs gdb); in
+        telem it does the same on Ethernet, in a network namespace: the bench's Lua suite and pytest
         ones, nodes/telem/test). A board with no boot manager says `BOARD_BOOT := none`, one with its own way into application
         code `BOARD_APP_CALL` (docs/porting.md). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
         S32K358: ThreadX on both cores; CM7_0 starts CM7_2, whose images link the same board.c with
@@ -127,10 +127,20 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         what they share (startup.c, the ThreadX glue, board.h, and crash.c: every processor fault, V
         panic and interrupt nobody handles, in every image, is recorded at the board's `CRASH_ADDR` and
         resets the chip through `diag_sys_reset`, sys_reset.c; a debugger stops first. A board names both
-        files in `BOARD_CRASH`; the Linux board, whose faults are signals, a third, crash_signal.c; and mpu.c: the MPU on in every image but a bootloader's and the Linux board's, whose page tables do it, with the board's
+        files in `BOARD_CRASH`; the Linux board, whose faults are signals, a third, crash_signal.c; watch.c, the
+        watchdog (`[watchdog]`, on by default in every image with a kernel; docs/watchdog.md, REQ-WDG): each thread
+        counts its passes in its own word of `g_watch` (tools/loom2v/gen_watch.v; limits in tools/ecumodel/watch.v,
+        `deadline_ms` of a `[[partition.thread]]` or `[[service]]`), the kernel tick judges them all and feeds the hardware
+        watchdog, the board's `BOARD_WATCHDOG` file, only while none is late, and a late thread is recorded as a
+        crash is and resets the chip; a generated second core's image judges its own threads the same way, and
+        watchdog_sat.c stands in for the hardware there: a word in its half of the shared window (`xcore_alive`,
+        xcore_map.h), which the owner's tick watches (`watch_core`; a hand-written image says `watched`); tools/watch runs the judge on the PC, and
+        sysnode, telem and h755_io_analog say `enabled = false` until the bench has run them with it — a thread added to generated
+        code needs its `watch_pass` line, and a driver that stops the core for long its `watch_hold_ms`; and mpu.c: the MPU on in every image but a bootloader's and the Linux board's, whose page tables do it, with the board's
         `mpu_map.h` (held against its linker scripts by tools/mpumap, and with it the S32K358's `xrdc_map.h`: what the chip
         itself allows each core and DMA, which xrdc.c there turns on before CM7_2 starts, unless the node says
-        `[target] core_protection = false`, as the one example does until the rig has run it; tools/xrdc runs
+        `[target] core_protection = false`, as the one example does: on the board it does not hold CM7_2 yet, whose
+        accesses are secure ones (docs/s32k358.md); tools/xrdc runs
         its CM7_0 half on the PC) and `MCU_MPU_REGIONS`: no write to
         code, no execution from RAM, nothing at address 0, and a 128-byte guard under the main stack and
         the running thread's, which tx_switch.c moves at every switch — so a thread's stack is declared
@@ -193,7 +203,7 @@ make demo                                  # backend harness on POSIX (or demo-t
 make threadx-cores                         # two cores, several ThreadX threads each (threadx-bench measures)
 make -C examples/linux_two_core test       # a two-core node on the PC, a process per core
 make -C examples/linux_eth test            # a node with CAN and Ethernet (NetX, SOME/IP, DoIP) on the PC; needs `make deps-blobly-py`
-make -C examples/system_full/nodes/domain linux [CAN=vcan0]   # the H755's domain there, by its bench suites, then nodes/domain/test: the blocks between its cores
+make -C examples/system_full/nodes/domain linux [CAN=vcan0]   # the H755's domain there, by its bench suites, and the blocks between its cores; needs `make deps-blobly-net deps-blobly-py` and gdb
 make -C examples/system_full/nodes/telem linux   # and the H723's telem, on Ethernet, by its Lua suite and nodes/telem/test
 make bench                                  # IOC transport + Loom dispatch benchmarks
 make deps-blobly-net                        # blobly_net at the pinned commit: the bus tests' tester
@@ -286,7 +296,7 @@ starting the node themselves; overspeed's is the example, and linux_eth's for a 
 on vcan by `make bus-test` (its runner's kernel has vcan as a module), linux_eth's in the cross job.
 
 **Unit coverage is a ratchet** (`tools/cover`): `make coverage` runs the host tests of the image
-code (`comm driver ecu loom nvm wdg bcrypto boot`; `tools/` is build-time and not measured)
+code (`comm driver ecu loom nvm bcrypto boot`; `tools/` is build-time and not measured)
 under V's `-coverage` and writes `docs/coverage.md` — statement coverage per file, **own** (only
 the tests in the file's own directory, its V module) and **any** (every test). Commit it with the
 change: CI's `make coverage-check` fails on a file whose own coverage dropped below the recorded
@@ -446,7 +456,7 @@ DID and counter is the owner's; 0x28 and NM reach it in one word (`sat_bus_gate`
 serves 0x28 for all networks only (`Server.all_networks`). Diagnostics, NM, telemetry, trace, shell
 and routes stay on the owner's buses, refused by name elsewhere. Such a bus is refused with
 `[target] core_protection = false`. `linux_two_core` has one, which its test drives; no board's example does
-until the rig has run that protection (`glue_link_check.sh` builds the S32K358's two images with one).
+until that protection holds CM7_2 (`glue_link_check.sh` builds the S32K358's two images with one).
 The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`;
 the boot identity rides the clocks-ready release, `xcore_clk_release(id)` in `xcore_map.h`):
 an owner of a generated satellite runs `ecu.Coordinator` on its comm thread (else its first FB
@@ -468,7 +478,12 @@ max_message` through the `boot.bufs` layout, which the image carves it by too) a
 at the app slot, `make image SW_VERSION=<n>`, and `make flash` = boot + factory image
 (`threadx_makefiles_test.v` pins that). The system_full CAN nodes all run that way, so
 **`make flash` on domain / sysnode / zone_a writes the boot at 0x08000000 and the app at
-0x08020000** — not one image at 0x08000000 any more. A `[boot]` node with **`[doip]`** gets a
+0x08020000** — not one image at 0x08000000 any more — and ends with `scripts/stlink_release.sh`, since
+st-flash leaves debug bits that halt the node at its next crash or reset (docs/lifecycle.md). After three failed starts
+in a row the boot manager stays and tries the application once a minute (REQ-BOOT-021, docs/bootloader.md "An application
+that cannot start"): the start cell in `bootcell.h` (`BOOTCELL_START_ADDR`, one per `bootmap.h`), a crash record's
+`CRASH_W_NEW`, and `boot_running` in the comm thread's pass, which clears the cell after 10 s — so a bench script that
+crashes a node more than twice within 10 s of its starts gets the boot manager, F181 = 2. A `[boot]` node with **`[doip]`** gets a
 bootloader that is its DoIP entity too (`BOOT_DOIP := 1` in `gen/loom_build.mk`): the decision and
 the jump stay kernel-free, the stay path enters ThreadX and runs the application's own network seam
 (`driver/eth/netx_up.c`, `doip_netx.c`, the loop in **`driver/doipnet`**, shared with the
@@ -616,11 +631,11 @@ and the sources:
   the probe and the update fails.
 - **A default connect writes RAM**: SEGGER's S32K3 script fills ECC RAM with 0xDEADBEEF (32 KB of
   ITCM, 32 KB of DTCM, 16 KB at 0x20400000) and halts the core. An image keeps nothing there, and
-  jlink.sh's `probe`, `read` and `mem` attach instead (`ForceAttachTarget=1`: no halt, no fill;
+  jlink.sh's `probe`, `read`, `mem` and `write` attach instead (`ForceAttachTarget=1`: no halt, no fill;
   `SetRestartOnClose = 0`: a halted core stays halted when the session closes).
 - **What it refuses** (exit 2, before the probe is touched): anything but an ARM ELF, a segment
   outside board.mk's `JLINK_FLASH_RANGE` (code-flash block 0), an image without its IVT, flash or
-  reset through a core other than CM7_0. UTEST is one-time programmable and J-Link has programmed
+  reset through a core other than CM7_0, a `write` anywhere but the SRAM. UTEST is one-time programmable and J-Link has programmed
   it since V8.28; the SBAF/HSE firmware lies above block 0. There is no erase command. It trusts no
   exit status alone: a session passes only on its log.
 - **The DWT counts only while a J-Link is attached.** J-Link writes DEMCR 0 when a session ends,
@@ -628,13 +643,16 @@ and the sources:
   (seen on the bench). So the board's `board_now_us()` runs on STM_0, on the 16 MHz crystal, not
   on CYCCNT, and neither does its trace (`TRACE_CLOCK_ADDR` in board.mk: trace_hooks.c stamps from
   STM_0's count); the shell's `bmc` turns the counter on itself for its measurement.
+- **A core held by a debugger is a silent one to the other.** With the watchdog on, a GDB session on CM7_2's
+  port has CM7_0 restart the chip after 100 ms (docs/watchdog.md "What is not counted"). `jlink.sh write`
+  changes one word of a running image with neither core halted, which is how `bench_test.sh` hangs CM7_2.
 - **One session at a time.** Every jlink.sh call holds a per-probe lock, but two sessions'
   scripts still interleave their calls: never drive the J-Link from two sessions at once, as
   with st-flash.
 
 Plain **`v test .` at the repo root looks broken** — it walks into `.claude/worktrees/` and runs
 duplicate copies of every example e2e test concurrently. Test the real tree instead
-(`make deps-cmsis && v -cc cc -nocache -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples`), which is
+(`make deps-cmsis && v -cc cc -nocache -enable-globals test comm driver tools ecu loom nvm bcrypto boot examples`), which is
 what CI does. deps-cmsis brings hal_nxp's S32K358 headers too, which `tools/vectab` reads.
 
 ### Commit identity (enforced)

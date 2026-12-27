@@ -9,7 +9,7 @@ every pull request and is easier to debug. Each place below is there for faults 
 | **PC, a whole node** | A generated node as a Linux program without ThreadX: FBs, COM, E2E, diagnostics, gateways, SOME/IP | The wiring is generated, so only a whole node shows that it is right | `v -cc cc -nocache -enable-globals test examples`; the Lua and Python suites on `vcan`: `make bus-test`, or `make test` in an example | Every PR |
 | **PC, ThreadX on real cores** | Both images of a two-core node: preemption, signals, events and blocks of data between the cores, a bus on each, start, reset, bus sleep, restart after a crash. One is `system_full`'s `domain`, by its bench suites and with a look into its memory. Nodes on Ethernet: NetX Duo, SOME/IP, DoIP, the cable out and in, and `system_full`'s `telem` ([threadx-linux-port.md](threadx-linux-port.md)) | The cores really run at the same time, so a race can show. The TCP/IP stack is the boards' own. AddressSanitizer finds the memory errors a test passes over | `make -C examples/linux_two_core test` and `make -C examples/linux_eth test`, both with `ASAN=1` too, `make linux` in `examples/system_full/nodes/domain` and `telem`, `make threadx-cores` | Every PR |
 | **QEMU** | The Arm code of one core: memory protection, handlers without privileges, crashes, the hand-over to the boot manager ([simulated-board.md](simulated-board.md)) | It has a Cortex-M's MPU and privilege levels, which a Linux process lacks | `make -C examples/system_full/nodes/zone_a sim`, `scripts/app_threads_check.sh`, `scripts/fence_check.sh` | Every PR |
-| **Board** | Clocks and timing, CAN controllers, flash, ADC and PWM, the Ethernet hardware, the order in which one core sees the other's writes | Only the chip has them | `make hwtest`. It does not run the examples' other scripts for the bus and the flash (`*_bench.sh`) or the Lua suites in `examples/system_full/test`: start those yourself (`domain`'s and `telem`'s run on the PC too) | By hand, when a driver or a board's files change. Waiting for now |
+| **Board** | Clocks and timing, CAN controllers, flash, ADC and PWM, the Ethernet hardware, the order in which one core sees the other's writes | Only the chip has them | `make hwtest`. It does not run the examples' other scripts for the bus and the flash (`*_bench.sh`) or the suites in `examples/system_full/test` and its nodes' `test`: start those yourself (`domain`'s and `telem`'s run on the PC too) | By hand, when a driver or a board's files change. Waiting for now |
 
 CI also checks what running a test cannot prove: every board image builds, none can reach an allocator, and the
 generated files are up to date.
@@ -32,5 +32,5 @@ A test names the requirement it checks with `@verifies`, and a bench run is reco
 
 ## What is missing, in order
 
-1. **Memory protection has not run on a board** ([memory-protection.md](memory-protection.md)). It comes first when board
-   tests start again.
+1. **The S32K358's protection between its cores does not hold the second one yet**
+   ([s32k358.md](s32k358.md#the-protection-between-the-cores)).

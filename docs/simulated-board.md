@@ -12,7 +12,8 @@ make -C examples/system_full/nodes/zone_a sim     # build, compare, run, check: 
 `make sim` builds zone_a twice, for its own board (h723) and for the simulated one, and **compares the
 generated C of the two, byte for byte**, the application's and the boot manager's. Then
 `sim_test.py` starts the boot manager and the application in QEMU and plays the rest of the edge bus,
-and `sim_crash_test.py` crashes the application on purpose ([below](#crashing-it-on-purpose)). CI runs
+and `sim_crash_test.py` crashes the application on purpose ([below](#crashing-it-on-purpose)) and hangs it
+([below](#hanging-it-on-purpose)), until the boot manager holds it back ([below](#an-application-that-cannot-start)). CI runs
 both in the cross job, and a node with four threads of application code besides
 ([below](#application-code-that-misbehaves)).
 
@@ -26,6 +27,7 @@ both in the cross job, and a node with four threads of application code besides
 | ThreadX, its Cortex-M7 port, the tick | flash: memory that is programmed once after an erase and outlives a reset (`flash_sim.c`) |
 | E2E, ISO-TP, UDS, fault memory, the NvM journal, network management | the random numbers a seed is made of, which are the same every run (`diag_board.c`) |
 | the boot manager, the hand-over to it and back | clocks and the start-up of a chip |
+| the watchdog's judge in the tick (`boards/common/watch.c`) | the hardware watchdog behind it: the machine's own (`watchdog.c`) |
 
 What it does not show:
 
@@ -73,6 +75,36 @@ Two things differ from a board:
 - QEMU does not model `CCR.BFHFNMIGN`. Where a board ignores the crash code's own read of a stack that
   is not there, QEMU gives up (`Lockup: can't escalate 3 to HardFault`). A crash with the stack
   pointer outside every memory is therefore on the list of board tests, not in this one.
+
+## Hanging it on purpose
+
+The same way `sim_crash_test.py` hangs the node: it sends a thread into a loop, or into a wait of 50 days, and
+lets go. The [watchdog](watchdog.md) finds it, records it and resets, and the test reads who was late and what
+ran over UDS after the restart, and how many ticks it took.
+
+| what hangs | found by | after |
+|---|---|---|
+| a handler never ends | the tick: its thread is late, and it is what ran | 100 ms |
+| its thread waits for something that never comes | the tick: its thread is late, and nothing ran | 100 ms |
+| the comm thread waits for something that never comes | the tick | 1 s |
+| the comm thread never ends, above every other | the tick: the threads below it are late, and it is what ran | 100 ms |
+| a handler never ends in its first call | the tick: its thread's first pass is late | 1 s |
+| the comm thread turns the interrupts off and never ends | the hardware watchdog | its warning |
+| the CAN interrupt never ends | the hardware watchdog | its warning |
+
+The machine's watchdog warns with an interrupt that nothing masks, so the last two records say what ran. An
+STM32H7's does not warn: there the record says no more than that it was the watchdog.
+
+## An application that cannot start
+
+`sim_crash_test.py` ends as many starts in a row as it takes for the boot manager to stay
+([bootloader.md](bootloader.md#an-application-that-cannot-start-req-boot-021)): by a crash, by a hang, and by a crash
+before the threads run. It asks the boot manager over UDS what it holds back, keeps a session open over the minute, lets
+the next start fail too, and then one succeed. Nobody waits for that minute: `Node.pass_time()` moves the counter behind
+`board_now_us()` on.
+
+The test's other crashes and hangs come faster than a real ECU's, so it says after each restart that the application ran
+well (`Node.ran_well()`), as the application says itself after 10 s.
 
 ## Application code that misbehaves
 

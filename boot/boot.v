@@ -127,16 +127,21 @@ pub fn check_image_slot(img &u8, slot u32) bool {
 	return check_image(img)
 }
 
-// The boot decision (REQ-BOOT-001/002): stay in the bootloader when programming
-// is requested or no valid application exists; otherwise run the app. Pure —
-// the caller reads the request cell and the flash, then acts on the verdict.
+// max_failed_starts: an application whose starts have failed this often in a row is held back for a
+// while (REQ-BOOT-021).
+pub const max_failed_starts = u32(3)
+
+// The boot decision (REQ-BOOT-001/002/021): stay in the bootloader when programming
+// is requested, no valid application exists or it cannot start; otherwise run the app. Pure —
+// the caller reads the cells and the flash, then acts on the verdict. `failed_starts` is how many
+// starts in a row have failed, the last one among them: 0 when that one did not.
 pub enum Action {
 	run_app
 	stay_boot
 }
 
-pub fn decide(prog_requested bool, app_valid bool) Action {
-	if prog_requested || !app_valid {
+pub fn decide(prog_requested bool, app_valid bool, failed_starts u32) Action {
+	if prog_requested || !app_valid || failed_starts >= max_failed_starts {
 		return .stay_boot
 	}
 	return .run_app

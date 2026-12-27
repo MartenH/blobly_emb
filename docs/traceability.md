@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 450 | 314 | 51 | 85 | 0 |
+| 456 | 324 | 51 | 81 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -35,6 +35,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BOOT-018 | QM | analysis | uncovered | — |
 | REQ-BOOT-019 | QM | test | verified | doip_mb_test.v (pass), prog_test.v (pass) |
 | REQ-BOOT-020 | QM | test | verified | bufs_test.v (pass), diag_target_test.v (pass), isotp-max-message-silicon (approved), prog_test.v (pass), step_test.v (pass) |
+| REQ-BOOT-021 | QM | test | verified | boot_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), crash_test.v (pass), diag_target_test.v (pass), h723-held-back (approved), prog_test.v (pass) |
 | REQ-BULK-001 | QM | test | verified | bulk_test.v (pass) |
 | REQ-BULK-002 | QM | test | verified | bulk_test.v (pass) |
 | REQ-BULK-003 | QM | test | verified | bulk-ring-silicon (approved), bulk_test.v (pass) |
@@ -188,7 +189,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-DIAG-125 | QM | test | verified | auth_test.v (pass), auth_test.v (pass) |
 | REQ-DIAG-126 | QM | test | verified | auth_bench_key_test.v (pass), diag_target_test.v (pass), diag_target_test.v (pass), diag_target_test.v (pass), doip_target_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), udsauth_test.v (pass) |
 | REQ-DIAG-127 | QM | test | verified | auth_test.v (pass), auth_test.v (pass), auth_test.v (pass), ed25519_test.v (pass), ed25519_test.v (pass), udsauth_test.v (pass) |
-| REQ-DIAG-128 | QM | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass) |
+| REQ-DIAG-128 | QM | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass) |
 | REQ-DIAG-129 | QM | test | verified | crash_test.v (pass), persist_test.v (pass), persist_test.v (pass), start_test.v (pass), start_test.v (pass), start_test.v (pass), start_test.v (pass), start_test.v (pass) |
 | REQ-DIAG-130 | QM | test | verified | can_errors_test.v (pass), can_errors_test.v (pass) |
 | REQ-E2E-001 | B | test | verified | e2e_test.v (pass), p05_test.v (pass) |
@@ -223,9 +224,9 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-026 | QM | test | uncovered | — |
 | REQ-ECU-027 | QM | test | uncovered | — |
 | REQ-ECU-028 | QM | test | uncovered | — |
-| REQ-ECU-029 | QM | test | uncovered | — |
+| REQ-ECU-029 | QM | test | verified | h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass) |
 | REQ-ECU-030 | QM | test | uncovered | — |
-| REQ-ECU-031 | B | test | covered | zone-a-crash-sim (pending) |
+| REQ-ECU-031 | B | test | covered | h755-crash (approved), zone-a-crash-sim (pending) |
 | REQ-ECU-032 | QM | test | verified | crash_test.v (pass), crash_test.v (pass) |
 | REQ-ECU-033 | QM | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), loom_test.v (pass) |
 | REQ-ECU-034 | QM | test | verified | reset_entry_test.v (pass) |
@@ -266,7 +267,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-011 | QM | test | uncovered | — |
 | REQ-IO-012 | QM | test | verified | e2e_test.v (pass), h755-io-hardware (approved) |
 | REQ-IO-013 | QM | test | verified | e2e_test.v (pass), h755-io-hardware (approved) |
-| REQ-IO-014 | QM | test | uncovered | — |
+| REQ-IO-014 | QM | test | verified | gen_watch_test.v (pass) |
 | REQ-IO-017 | QM | test | uncovered | — |
 | REQ-IO-018 | QM | test | covered | domain-io-point-trace-hwtest (pending), h755-io-analog-hwtest (pending) |
 | REQ-IO-019 | QM | test | verified | e2e_test.v (pass), io_test.v (pass) |
@@ -276,10 +277,10 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-023 | QM | test | verified | e2e_test.v (pass), io_test.v (pass) |
 | REQ-IO-024 | QM | analysis | uncovered | — |
 | REQ-IO-025 | QM | test | covered | domain-io-point-trace-hwtest (pending), io_points_trace_test.v (pass) |
-| REQ-MPU-001 | B | test | covered | zone-a-crash-sim (pending) |
-| REQ-MPU-002 | B | test | covered | zone-a-crash-sim (pending) |
-| REQ-MPU-003 | QM | test | covered | zone-a-crash-sim (pending) |
-| REQ-MPU-004 | B | test | covered | zone-a-crash-sim (pending) |
+| REQ-MPU-001 | B | test | covered | h755-crash (approved), zone-a-crash-sim (pending) |
+| REQ-MPU-002 | B | test | covered | h755-crash (approved), zone-a-crash-sim (pending) |
+| REQ-MPU-003 | QM | test | covered | h755-crash (approved), s32k358-crash (approved), zone-a-crash-sim (pending) |
+| REQ-MPU-004 | B | test | covered | h755-crash (approved), s32k358-crash (approved), zone-a-crash-sim (pending) |
 | REQ-MPU-005 | QM | test | verified | mpu_map_test.v (pass), mpu_map_test.v (pass) |
 | REQ-MPU-006 | QM | test | verified | mpu_map_test.v (pass), mpu_test.v (pass) |
 | REQ-MPU-007 | QM | test | verified | app_memory_test.v (pass), app_memory_test.v (pass), app_memory_test.v (pass) |
@@ -293,7 +294,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-015 | B | test | covered | app-threads-sim (pending), handles_test.v (pass) |
 | REQ-MPU-016 | B | test | covered | app-threads-sim (pending) |
 | REQ-MPU-017 | B | test | verified | satcomm_gen_test.v (pass), xcore_queue_test.v (pass), xioc_test.v (pass) |
-| REQ-MPU-018 | B | test | covered | helper-core-sim (pending), mpu_map_test.v (pass) |
+| REQ-MPU-018 | B | test | covered | h755-crash (approved), helper-core-sim (pending), mpu_map_test.v (pass) |
 | REQ-MPU-019 | B | test | verified | fence-reach (pass), helper_core_test.v (pass), mpu_map_test.v (pass) |
 | REQ-MPU-020 | B | test | verified | fence-reach (pass), mpu_map_test.v (pass), mpu_map_test.v (pass) |
 | REQ-MPU-021 | B | test | verified | xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass) |
@@ -386,7 +387,7 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-COMMS-002 | QM | test | covered | overspeed.lua (pending) |
 | SYS-REQ-COMMS-003 | QM | test | verified | com_test.v (pass) |
 | SYS-REQ-SAFE-001 | B | test | verified | e2e_test.v (pass) |
-| SYS-REQ-SAFE-002 | B | test | uncovered | — |
+| SYS-REQ-SAFE-002 | B | test | verified | ↳ derived (all children verified) |
 | SYS-REQ-SAFE-003 | B | analysis | uncovered | — |
 | SYS-REQ-SAFE-004 | B | test | covered | zone-a-crash-sim (pending) |
 | SYS-REQ-SEC-001 | QM | test | verified | secoc_test.v (pass) |
@@ -460,11 +461,16 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-TOPO-012 | QM | test | verified | model_test.v (pass) |
 | REQ-TOPO-013 | QM | test | verified | addressing_test.v (pass), diag_format_test.v (pass) |
 | REQ-TOPO-014 | QM | test | verified | diag_format_test.v (pass), fb_move_test.v (pass), gen_test.v (pass) |
-| REQ-WDG-001 | B | test | verified | wdg_test.v (pass) |
-| REQ-WDG-002 | B | test | verified | wdg_test.v (pass) |
-| REQ-WDG-003 | B | test | verified | wdg_test.v (pass) |
-| REQ-WDG-004 | B | test | verified | wdg_test.v (pass) |
-| REQ-WDG-005 | B | test | uncovered | — |
+| REQ-WDG-001 | B | test | verified | h723-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-002 | B | test | verified | h723-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-003 | B | test | verified | h723-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass) |
+| REQ-WDG-004 | B | test | verified | h723-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass) |
+| REQ-WDG-005 | B | test | verified | gen_watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-006 | B | test | verified | gen_watch_test.v (pass), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-007 | QM | test | verified | h723-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-008 | QM | test | verified | gen_watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-009 | QM | test | verified | crash_test.v (pass), h755-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-010 | B | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), gen_watch_test.v (pass), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass), watch_test.v (pass), watch_test.v (pass), watch_test.v (pass) |
 
 ## Matrix — requirement × execution context
 
@@ -490,6 +496,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BOOT-018 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-BOOT-019 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BOOT-020 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BOOT-021 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BULK-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BULK-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BULK-003 | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | | | |
@@ -678,9 +685,9 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-026 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-027 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-028 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-029 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-029 | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
 | REQ-ECU-030 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-031 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-031 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
 | REQ-ECU-032 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-ECU-033 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-ECU-034 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
@@ -721,7 +728,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-011 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-IO-012 | | | | | | | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-013 | | | | | | | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | | | | | | |
-| REQ-IO-014 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-017 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-IO-018 | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | | | | |
 | REQ-IO-019 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
@@ -731,10 +738,10 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-023 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-024 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-IO-025 | | | | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | | | | | | |
-| REQ-MPU-001 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-MPU-002 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-MPU-003 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-MPU-004 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-MPU-001 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
+| REQ-MPU-002 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
+| REQ-MPU-003 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | ✓ | | |
+| REQ-MPU-004 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | ✓ | | |
 | REQ-MPU-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
@@ -748,7 +755,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-MPU-015 | | · | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-016 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-MPU-017 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-MPU-018 | | | | | | | | | | | | | | · | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-018 | | | | | | | | | | | | | | · | | | | ✓ | | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-019 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | | | | | | |
 | REQ-MPU-020 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | | | | | | |
 | REQ-MPU-021 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
@@ -841,7 +848,7 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-COMMS-002 | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | |
 | SYS-REQ-COMMS-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | SYS-REQ-SAFE-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| SYS-REQ-SAFE-002 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-SAFE-002 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-SAFE-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-SAFE-004 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-SEC-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
@@ -915,8 +922,13 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-TOPO-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-TOPO-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-TOPO-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-WDG-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-WDG-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-WDG-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-WDG-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-WDG-005 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-WDG-001 | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-002 | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-003 | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-004 | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-007 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-009 | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-010 | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |

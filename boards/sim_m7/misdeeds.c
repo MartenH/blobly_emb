@@ -107,6 +107,17 @@ MISDEED __attribute__((naked)) void work(volatile uint32_t *at, uint32_t loops) 
 
 MISDEED void stray_call(void) { __asm__ volatile("svc #0"); }
 
+/* never ends */
+MISDEED void spin(void) {
+	for (;;) __asm__ volatile("");
+}
+
+/* never ends, and lets no interrupt in: for a thread with privileges, which `cpsid` asks for */
+MISDEED void spin_masked(void) {
+	__asm__ volatile("cpsid i");
+	spin();
+}
+
 /* spoils every register the platform might count on, then ends as a handler does */
 MISDEED __attribute__((naked)) void spoil(void) {
 	__asm__ volatile("mov  r12, lr\n"

@@ -26,7 +26,7 @@ from each ID prefix (`REQ-<AREA>-NNN` / `SYS-REQ-<AREA>-NNN`).
 | **secoc** | authenticated messaging (security: CMAC + freshness) | SEC | ✅ |
 | **nm** | network management — coordinated wake/sleep | NM | ✅ |
 | **ecu** (Conductor) | ECU lifecycle states + deterministic init order + mode arbitration | ECU, INIT, MODE | ✅ |
-| **wdg** (Sentinel) | alive + deadline supervision, services the HW watchdog — host-tested, run by no image yet (REQ-WDG-005) | WDG | ✅ |
+| **watchdog** | every thread's passes judged in the kernel tick, which feeds the hardware watchdog (`boards/common/watch.c`) | WDG | ✅ |
 | **nvm** | non-volatile storage of calibration / state | NVM | ✅ |
 | **mpu** | the memory map each image runs under, and the guard under each stack (`boards/common/mpu.c`) | MPU | ✅ |
 | **topology** | multi-node system composition (nodes, ids, bus contract, cross-node checks) | TOPO | ✅ |
@@ -45,7 +45,7 @@ Cross-cutting (not a module — properties of the whole):
                   │  ports
         loom (scheduler)  ── ecu (Conductor: lifecycle/init/modes)
                   │                 │              │
-   ioc ◄──────────┘                 │            wdg (Sentinel)
+   ioc ◄──────────┘                 │           watchdog
                                     │
    com ─ route ─ isotp ─ diag ─ e2e ─ secoc ─ nm  (communication)
                   │
@@ -55,7 +55,7 @@ Cross-cutting (not a module — properties of the whole):
 ```
 
 The **Conductor** sits beside the Loom and drives bring-up + modes; the
-**Sentinel** supervises everyone; **NM** feeds the Conductor each network's
+**watchdog** supervises every thread; **NM** feeds the Conductor each network's
 sleep-readiness. Everything below `com` is the comms stack over the `can` driver,
 on the `osal`/`ioc` platform line.
 

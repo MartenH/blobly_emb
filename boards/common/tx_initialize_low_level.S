@@ -198,12 +198,21 @@ SysTick_Handler:
     BL      _tx_execution_isr_enter             // Call the ISR enter function
 #endif
     BL      _tx_timer_interrupt
+    LDR     r0, =watch_tick                     // the watchdog's judge (watch.c), 0 in an image without one
+    CBZ     r0, 1f
+    BLX     r0
+    CBNZ    r0, 2f                              // a thread is late
+1:
 #ifdef TRACE_SWITCHES
     BL      _tx_execution_isr_exit              // Call the ISR exit function
 #endif
     POP     {r0, lr}
     BX      lr
+2:                                              // recorded as a crash of what the tick interrupted
+    POP     {r0, lr}
+    B       crash_entry
 // }
+    .weak   watch_tick
 
 /* NMI, DBG handlers */
     .global  __tx_NMIHandler

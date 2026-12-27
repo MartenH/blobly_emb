@@ -106,8 +106,8 @@ verifies = ["REQ-IO-018", "REQ-IO-021"]
 #
 # Its step 8 (nodes/domain/io_regs_bench.sh) is REQ-IO-018 and REQ-IO-021 on the domain's own points,
 # as h755-io-analog-hwtest above has them: Pot's ADC1 scan and DMA and the cell the io thread
-# publishes, FanDuty's 20 kHz carrier on TIM1_CH1 and its duty reaching CCR1. Not run on a board yet;
-# once it has passed there, examples/h755_io_analog and the check above go.
+# publishes, FanDuty's 20 kHz carrier on TIM1_CH1 and its duty reaching CCR1. Passed 2026-12-27, so
+# examples/h755_io_analog and the check above can go.
 # The one-core manager (lifecycle step 3b) by hand on the H735 (sysnode, flashed behind its
 # bootloader), 2026-12-03: g_life read over SWD at its exported symbol, n=1, limit 1000000, mode Run,
 # the Run command (boot 1, wake 0, seq 2) acknowledged by core 0 (acked=1), failed=0, unwritten=0 —
@@ -128,10 +128,11 @@ verifies = ["REQ-IO-018", "REQ-IO-021", "REQ-IO-025"]
 # its bus, then crashes it on purpose (sim_crash_test.py: a wild pointer in a handler, a wild jump, a
 # bad stack pointer, a V panic, a crash in an interrupt, a crash of the start after a crash, a write to
 # the program, a pointer nobody set, a jump into data, three stacks that run over, and application code
-# that writes, reads and calls where it may not) and reads each crash back over UDS after the restart.
+# that writes, reads and calls where it may not), hangs it in seven ways (docs/watchdog.md), and reads each
+# back over UDS after the restart.
 # CI's cross job runs `make sim` on every pull request; this check needs qemu-system-arm and the cross
 # compiler, so it runs only when asked for: `BLOB_SIMTEST=1 make trace`. An emulated processor, not a
-# board: what QEMU does not model is in docs/simulated-board.md. It exercises REQ-ECU-032, 033, REQ-DIAG-128 and 129 too, off `verifies`
+# board: what QEMU does not model is in docs/simulated-board.md. It exercises REQ-ECU-032, 033, REQ-DIAG-128, 129 and REQ-WDG-001 to 009 too, off `verifies`
 # since unit tests verify them and a check that did not run would hold them at "covered".
 [[check]]
 id = "zone-a-crash-sim"
@@ -139,7 +140,7 @@ method = "test"
 context = "h723/simulated"
 command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/system_full/nodes/zone_a sim || exit 1'"
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
-verifies = ["REQ-ECU-031", "SYS-REQ-SAFE-004", "REQ-MPU-001", "REQ-MPU-002", "REQ-MPU-003", "REQ-MPU-004", "REQ-MPU-010", "REQ-MPU-013"]
+verifies = ["REQ-ECU-031", "SYS-REQ-SAFE-002", "SYS-REQ-SAFE-004", "REQ-MPU-001", "REQ-MPU-002", "REQ-MPU-003", "REQ-MPU-004", "REQ-MPU-010", "REQ-MPU-013"]
 
 # A two-core node on the Linux board, checked from its bus (examples/linux_two_core/test/bus_test.py). REQ-COM-007:
 # asleep it sends nothing, and woken it sends the values of now. REQ-NVM-001: StartCounter takes the persisted
@@ -1332,3 +1333,93 @@ context = "s32k358/bootflash"
 verifies = ["REQ-BOOT-005", "REQ-BOOT-008"]
 approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
 date = "2026-12-18"
+
+# Crashes made on purpose on the H755 (system_full's domain and domain_m4, handlers of the CM7 without privileges),
+# over SWD: a core halted, its registers changed, DHCSR.C_DEBUGEN cleared, and the record in SRAM4 read after the
+# restart. Each time the record named the core, the instruction and the address, and both cores had started again.
+# REQ-ECU-031: a wild jump, a V panic and an interrupt nobody handles on each core, a lost stack pointer on each, a write
+# that nothing answers (IMPRECISERR), and a wild jump of the boot manager in its serve loop, which domain's 0x0121 and DTC
+# then reported; with the debugger left enabled the core stopped at crash_entry's breakpoint and recorded once
+# resumed. That no other code of the core runs in between is the code's (interrupts off at entry), not measured.
+# REQ-MPU-001: writes to the CM7's code, to the other bank and, by the CM4, to its own. REQ-MPU-002: jumps into RAM on both
+# cores, into the journal and into a peripheral. REQ-MPU-003: a read, a write and a jump below 64 KB. REQ-MPU-004: a thread's
+# stack run into its guard on both cores; the main stack's is s32k358-crash's. REQ-MPU-018: the CM4 reading the CM7's RAM
+# and flash and the clock controller, and writing the CM7's half of the shared memory. Off `verifies`: REQ-MPU-010, of
+# which a handler's writes and reads of the kernel's memory, its write to a port and its jump into RAM were stopped, but no
+# thread switch was placed inside one; REQ-MPU-013, since no other system call lies in the image to jump to.
+[[review]]
+id = "h755-crash"
+method = "review"
+context = "h755/dual-core"
+verifies = ["REQ-ECU-031", "REQ-MPU-001", "REQ-MPU-002", "REQ-MPU-003", "REQ-MPU-004", "REQ-MPU-018"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — NUCLEO-H755ZI-Q over SWD (OpenOCD)"
+date = "2026-12-27"
+
+# The same on the S32K358 (examples/s32k358_threadx and s32k358_cm7_2_app), through GDB on each core's port: a jump of CM7_2
+# into RAM, a read by it of an address its fence closes, a null read of CM7_0, and on each core the main stack run into its
+# guard and a stack pointer where nothing is. Each was recorded for the right core and followed by a functional reset, CM7_2's by
+# way of CM7_0 (message unit 2, transmit register 1). bench_test.sh item 11 has CM7_2 ask for that reset each run.
+[[review]]
+id = "s32k358-crash"
+method = "review"
+context = "s32k358/dual-core"
+verifies = ["REQ-MPU-003", "REQ-MPU-004"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
+date = "2026-12-27"
+
+# The watchdog on zone_a's board, the image of main 7b2414ed (docs/watchdog.md "On the board"). SteerSensor's handler made to
+# loop over SWD, the debug bits cleared: a reset after 103 and 106 ms, reason 8, naming front_thread and that handler, by
+# record, DID 0x0121 and DTC. The same with PRIMASK set: a reset by the IWDG after 5.09 s, reason 9. Ten minutes alone, the
+# bench suites, sleep and wake without a reset, so it is fed while all are well. REQ-WDG-007: two sector erases of 0.9 s, in which
+# the kernel's tick came 4 times, and no thread was late. Off `verifies`: REQ-WDG-009, since the silences were read from g_watch
+# and not reported by the ECU (its shell's bus is not wired there), REQ-WDG-005, which is about every image, and 006, 008 and
+# 010, of which nothing was done.
+[[review]]
+id = "h723-watchdog"
+method = "review"
+context = "h723/ThreadX"
+verifies = ["REQ-WDG-001", "REQ-WDG-002", "REQ-WDG-003", "REQ-WDG-004", "REQ-WDG-007"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — NUCLEO-H723ZG over SWD and PCAN"
+date = "2026-12-27"
+
+# The watchdog on both cores of the H755 (system_full's domain and domain_m4), images of main b41fc373 with it on (docs/watchdog.md
+# "On the board"), over SWD: 621 s alone with a sleep and a wake, no reset and no record; the shell's `watch` gave each thread's longest
+# silence, as g_watch holds it (REQ-WDG-009). Images that hang 30 s after every start, each twice or more: a handler of each core
+# recorded as that core's, reason 8, and reset after 105 to 111 ms; the CM4 stopped with its interrupts off, recorded
+# in its place by the CM7, reason 10, after 103 and 107 ms (REQ-WDG-010, REQ-ECU-029); the CM7 stopped likewise,
+# reset by the IWDG after 5.02 s, which the next start reported, reason 9. With the images it is switched on in for good, the bench
+# suites and test_shell.py, whose bulkperf keeps the CM4 and the comm thread busy for 0.2 s, passed without a reset.
+[[review]]
+id = "h755-watchdog"
+method = "review"
+context = "h755/dual-core"
+verifies = ["REQ-WDG-001", "REQ-WDG-002", "REQ-WDG-003", "REQ-WDG-004", "REQ-WDG-009", "REQ-WDG-010", "REQ-ECU-029"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — NUCLEO-H755ZI-Q over SWD"
+date = "2026-12-27"
+
+# The same on the S32K358 (examples/s32k358_threadx and s32k358_cm7_2_app), the first run of its SWT_0: 687 s alone, and the same four
+# hangs with the same records, CM7_2's own reset asked of CM7_0 over message unit 2. The time from a hang to the reset
+# was not measured there but as start to start: 30.1 to 30.3 s for the three the tick finds, 35.1 s for the one SWT_0 ends,
+# of which 30 s are the image's own wait. bench_test.sh item 11 hangs CM7_2 each run. Off `verifies`: REQ-WDG-009, whose silences were read from
+# g_watch (the shell's bus was not wired). bench_test.sh and nvm_bench.sh pass with it on for good, a program of 124 ms among them.
+[[review]]
+id = "s32k358-watchdog"
+method = "review"
+context = "s32k358/dual-core"
+verifies = ["REQ-WDG-001", "REQ-WDG-002", "REQ-WDG-003", "REQ-WDG-004", "REQ-WDG-010", "REQ-ECU-029"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
+date = "2026-12-27"
+
+# zone_a's boot manager holding back an application that cannot start, the images of main c291ba04 (docs/watchdog.md "On the
+# board"). An image that hangs 3 s after every start: three starts, then the boot manager stays with F181 2, and tries again after
+# 59.91 and 59.92 s; a programming session held for 131 s puts that off, requests in the default session do not; an ECUReset, a flash and
+# a download over UDS each start the application at once. One that hangs after 15 s was restarted eight times and never held
+# back. The tester spoke through sysnode's DoIP gateway. Not shown: a count cleared by loss of power, and a failed start of
+# a second core.
+[[review]]
+id = "h723-held-back"
+method = "review"
+context = "h723/ThreadX"
+verifies = ["REQ-BOOT-021"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — NUCLEO-H723ZG over SWD and DoIP"
+date = "2026-12-27"

@@ -175,15 +175,16 @@ address of the instruction, so it leads to the FB.
   thread's application memory. FBs that must not reach each other go on different threads.
 - **`trusted = true` is needed** without a kernel (`kind = "baremetal"`), where there is no thread to give a
   stack of its own, and on [the helper core](#the-helper-core), which has no region to spare,
-  and on the Linux board, whose processor this is not written for. The
-  build refuses the rest. Every node for a real board says it too, until this has run on the bench;
-  zone_a does not, and runs on the simulated board in CI.
+  and on a node of the Linux board, whose processor this is not written for. The
+  build refuses the rest. (A board's node built for the PC, `make linux`, runs its handlers with the
+  platform's rights there: [threadx-linux-port.md](threadx-linux-port.md#a-boards-node-and-its-bench-tests).) No other node says it: they have all run on the bench without
+  (2026-12-27), and zone_a in CI on the simulated board too.
 
 An image is proven on the simulated board ([simulated-board.md](simulated-board.md#application-code-that-misbehaves)):
 application code that writes, reads and calls where it may not is stopped before it changes anything.
 
-What it costs: about 45 instructions and one exception each time a handler runs, not timed on a board
-yet; on zone_a, with one thread of handlers, 352 bytes of flash and 1,200 of RAM, most of it the
+What it costs: about 45 instructions and one exception each time a handler runs: 64 cycles in and 130 out,
+half a microsecond at 400 MHz (zone_a, between debugger stops, 2026-12-27); on zone_a, with one thread of handlers, 352 bytes of flash and 1,200 of RAM, most of it the
 application's stack.
 
 ### A service's pools
@@ -277,7 +278,7 @@ from the node's buses), so CM7_0's has no code for one of CM7_2's either.
 
 What CM7_2 needs of the rest of the chip, CM7_0 does for it before it starts it: the clocks and pins of its CAN
 controllers, their interrupts, which one block routes for all cores (MSCM), and the clock of the message unit.
-Two things CM7_2 asks for while it runs, each a flag of that unit (`boards/s32k358frdm/mu2.h`): a look at a
+Two things CM7_2 asks for while it runs, both over that unit (`boards/s32k358frdm/mu2.h`): a look at a
 pool they share ([xcore.md](xcore.md#the-doorbell)) and the restart of the chip, since the registers that
 restart it also start and stop cores. CM7_2 writes its crash record, asks, and waits
 ([lifecycle.md](lifecycle.md#a-crash)).
@@ -296,7 +297,9 @@ the bench has to show is in [s32k358.md](s32k358.md#cm7_2-inside-its-fence).
 
 The S32K358 has a controller, XRDC, between every bus master and what it reaches: with it on, what a core may do
 no longer rests on that core's own MPU, and DMA is held too (`boards/s32k358frdm/xrdc_map.h`, the table, and
-`xrdc.c`). **No board has run it yet**, so the one node here with both cores leaves it off:
+`xrdc.c`). **It does not hold CM7_2 yet**: on the board that core's accesses turn out to be secure ones, which the
+table's codes let through ([s32k358.md](s32k358.md#the-protection-between-the-cores)). The start finds that out and
+leaves CM7_2 standing, so the one node here with both cores leaves the protection off:
 
 ```toml
 [target]
@@ -374,30 +377,30 @@ address the core knows is put down to a refusal in that cache line or to none.
 
 One step, one pull request, in this order:
 
-1. **Record and reset** (built, not yet run on a board): every processor fault writes a crash record
+Steps 1 to 5, 7 and 8 have run on the boards (2026-12-27: `requirements/verifications.toml`, `h755-crash` and
+`s32k358-crash`).
+
+1. **Record and reset** (built): every processor fault writes a crash record
    and resets, and the next start reports it ([lifecycle.md](lifecycle.md#a-crash)). No MPU yet.
-2. **The MPU on, everything still privileged** (built, not yet run on a board): no write to code or
+2. **The MPU on, everything still privileged** (built): no write to code or
    constants, no execution from RAM, a guard under each stack, nothing at address 0
    ([the map](#the-map)).
-3. **The generator splits application memory from platform memory** (built, not yet run on a
-   board), one area per application thread, and calls each handler through one gate
+3. **The generator splits application memory from platform memory** (built), one area per application thread, and calls each handler through one gate
    ([application memory](#application-memory)).
-4. **Handlers run unprivileged** (built, not yet run on a board, where every node still says
-   `trusted = true`) behind that gate: a handler reaches its own thread's area and constants, and the
+4. **Handlers run unprivileged** (built) behind that gate: a handler reaches its own thread's area and constants, and the
    generated wrapper around it copies the signals in and out. No FB source changes
    ([the call](#the-call)).
-5. **Services** (`[[service]]`) run unprivileged too (built, not yet run on a board, where `domain`, the
-   one node with a service, still says `trusted = true`), their pool calls through a checked system call
+5. **Services** (`[[service]]`) run unprivileged too (built), their pool calls through a checked system call
    ([a service's pools](#a-services-pools)).
-6. **Memory two cores share** (built, not yet run on a board): each side checks the positions and
+6. **Memory two cores share** (built, and run on the H755 with both cores healthy; a core that has gone wrong
+   was tried on the PC alone): each side checks the positions and
    lengths it reads from the other, in queues, channels and buffer pools
    ([between two cores](#between-two-cores)).
-7. **The H755's Cortex-M4** (built, not yet run on a board), with 8 regions where every Cortex-M7 here
+7. **The H755's Cortex-M4** (built), with 8 regions where every Cortex-M7 here
    has 16: one fixed fence around the whole core, and a build that refuses it a bus of its own, DMA, flash and
    clocks. FBs on it are not separated from each other ([the helper core](#the-helper-core)).
-8. **The S32K358's CM7_2** (built, not yet run on a board): a fence around its whole image, inside which its
+8. **The S32K358's CM7_2** (built): a fence around its whole image, inside which its
    handlers are separated as on any core ([its section](#the-second-core-of-the-s32k358)).
-9. **The S32K358's XRDC** (built, not yet run on a board, where the one node with both cores says
+9. **The S32K358's XRDC** (built; on the board it does not hold CM7_2 yet, so the one node with both cores says
    `core_protection = false`): what each core and DMA may reach, held by the chip
-   ([outside the cores](#outside-the-cores)). The first board example with a bus on CM7_2 comes after the
-   rig has run it.
+   ([outside the cores](#outside-the-cores)). The first board example with a bus on CM7_2 comes once it does.

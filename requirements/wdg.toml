@@ -1,4 +1,6 @@
-# Supervision / watchdog (Sentinel): alive + deadline supervision -> HW watchdog.
+# The watchdog (docs/watchdog.md): a thread that stops making its passes, or a core that stops altogether,
+# resets the ECU. The supervisor of these texts is the judge in the kernel tick (boards/common/watch.c), a
+# supervised entity a thread, and its alive checkpoint the pass it counts.
 
 [[req]]
 id = "REQ-WDG-001"
@@ -36,14 +38,59 @@ method = "test"
 asil = "B"
 derives = "SYS-REQ-SAFE-002"
 
-# REQ-WDG-001..004 are the supervisor's own rules, tested on the host (wdg/wdg_test.v). No generated
-# image runs it yet, and no board services a hardware watchdog, so a hung partition resets nothing
-# today: this requirement carries that half of SYS-REQ-SAFE-002, open until the generator emits it.
+# REQ-WDG-001..004 are the supervisor's own rules, tested on the PC (tools/watch). What follows is that a
+# node's images run it, one supervisor a core, and what it does there. 006 and 008 are draft until a board has:
+# no image there has failed to finish its first pass, and no Ethernet node has run it.
 [[req]]
 id = "REQ-WDG-005"
 title = "Supervised image"
-text = "A generated ECU image shall start a hardware watchdog and service it only through the supervisor, with every periodic function block's thread and the communication thread among the supervised entities."
+text = "A generated ECU image with a kernel shall start a hardware watchdog and service it only through the supervisor, with every application thread, the I/O thread and the threads that own a bus among the supervised entities, unless its node's configuration turns the watchdog off. A thread's limit shall be the one its node states, else two periods of its fastest handler and at least 100 ms; the build shall refuse a limit shorter than two periods, and a service that states none."
+status = "agreed"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-002"
+
+[[req]]
+id = "REQ-WDG-006"
+title = "A start that does not finish"
+text = "A supervised thread that has not finished its first pass within the ECU's configured transition time, or within its own limit where that is longer, shall be a supervision failure."
 status = "draft"
+method = "test"
+asil = "B"
+derives = "SYS-REQ-SAFE-002"
+
+[[req]]
+id = "REQ-WDG-007"
+title = "A flash erase is not a hang"
+text = "While a flash driver waits for an erase it has announced, and for at most 3 seconds, the supervisor shall count no thread's silence and shall go on servicing the hardware watchdog, whose time shall be longer than an erase can keep the core from it."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-002"
+
+[[req]]
+id = "REQ-WDG-008"
+title = "A wait for the network is not a hang"
+text = "A thread that announces a wait for something outside the ECU, such as its Ethernet endpoint, shall not be counted until it has finished its next pass."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-002"
+
+[[req]]
+id = "REQ-WDG-009"
+title = "A hang is recorded"
+text = "A supervision failure shall be recorded as a crash is, with the threads that were late and the thread, the handler and the instruction that ran when it was found, and shall then reset the ECU without waiting for the hardware watchdog. A reset by the hardware watchdog shall be reported as one by the start after it. The ECU shall report how long each supervised thread was silent at the most."
+status = "agreed"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-SAFE-002"
+
+[[req]]
+id = "REQ-WDG-010"
+title = "The second core"
+text = "A generated image of a second core shall supervise its own threads as the main core's image does, and shall show the main core that it is alive only while every supervised thread of its is. The main core shall count a second core that has not shown it for 100 ms, or for the ECU's configured transition time before its first sign, as a supervision failure, record it as that core's and reset the ECU. The build shall refuse a second core's image written by hand whose node does not say whether it shows it."
+status = "agreed"
 method = "test"
 asil = "B"
 derives = "SYS-REQ-SAFE-002"

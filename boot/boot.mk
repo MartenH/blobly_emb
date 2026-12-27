@@ -90,7 +90,7 @@ BOOT_CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections 
 BOOT_LDFLAGS = $(MCU) -T $(BOOT_LD) -L$(REPO)/boards/common/no_app -nostartfiles -Wl,--gc-sections \
                -Wl,--defsym,__flash_len__=$(call boot_layout,boot-size) \
                --specs=nano.specs --specs=nosys.specs -Wl,-Map=$(BOOT_DIR)/boot.map
-BOOT_SRCS    = $(BOOT_RT_SRCS) $(REPO)/boards/common/boot_glue.c $(BOARD_FLASH) $(REPO)/driver/can/can_backend.c
+BOOT_SRCS    = $(BOOT_RT_SRCS) $(REPO)/boards/common/boot_glue.c $(BOARD_FLASH) $(BOARD_WATCHDOG) $(REPO)/driver/can/can_backend.c
 
 boot: $(BOOT_DIR)/boot.bin
 # the node's image set is its application AND its bootloader
@@ -138,9 +138,10 @@ boot-flash: boot image
 	$(REPO)/scripts/jlink.sh --device $(JLINK_DEVICE) --range $(JLINK_FLASH_RANGE) flash $(BOOT_DIR)/boot.elf $(BUILD)/$(BOOT_APP)-factory.img.elf $(BOOT_FLASH_EXTRA)
 else
 boot-flash: boot image
-	st-flash $(if $(SERIAL),--serial $(SERIAL),) write $(BOOT_DIR)/boot.bin $(call boot_layout,boot-base)
-	st-flash $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(BOOT_APP)-factory.img $(call boot_layout,app-base)
+	st-flash $(STFLASH_CONNECT) $(if $(SERIAL),--serial $(SERIAL),) write $(BOOT_DIR)/boot.bin $(call boot_layout,boot-base)
+	st-flash $(STFLASH_CONNECT) $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(BOOT_APP)-factory.img $(call boot_layout,app-base)
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
+	$(REPO)/scripts/stlink_release.sh $(SERIAL)
 endif
 
 .PHONY: boot image boot-flash

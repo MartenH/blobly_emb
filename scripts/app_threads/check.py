@@ -18,7 +18,9 @@ ON_PACKER, ON_CHECKER = "gen__app_pack_thread_packer_on_wake", "gen__app_check_t
 PACKERS, CHECKERS = 1 << 8, 2 << 8  # their ends of the pool, as a service asks for them (comm/bulk/handles.v)
 LOAN, WRITE, TAKE, READ = 0, 1, 5, 6
 BAD = 360  # what Front sends once a block was not the next one, whole
-TURNS = 3_000_000  # of a misdeed's loop: some tens of milliseconds, where Back runs every 5
+# of a misdeed's loop: some 30 ms, where Back's thread runs every one, and less than the watchdog's 100 ms on a
+# slower computer too
+TURNS = 1_000_000
 
 
 def check(cond, what):
@@ -34,6 +36,7 @@ def runs_on():
 
 def refused(who, address):
     check(runs_on(), "restarts by itself")
+    node.ran_well()
     got = can.uds(b"\x22\x01\x21", UDS_RX, UDS_TX)
     c = Crash(got[3:])
     check((c.thread, c.handler) == who and c.cfsr & DACCVIOL and c.address == address,
@@ -55,6 +58,7 @@ def blocks_pass():
 
 def refused_end(who):
     check(runs_on(), "restarts by itself")
+    node.ran_well()
     c = Crash(can.uds(b"\x22\x01\x21", UDS_RX, UDS_TX)[3:])
     check((c.thread, c.handler) == who and c.cfsr & UNDEFINSTR and c.pc & ~1 == node.symbol("app_refuse") & ~1,
           f"refused ({c})")

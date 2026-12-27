@@ -4,7 +4,7 @@ $(error [target] core_protection is stated, but nothing on this board holds its 
 endif
 LOOM_CORE_PROTECTION := 0
 LOOM_VDEFS := -d loom_max_tasks=4
-LOOM_GLUE_SRCS = $(REPO)/boards/common/comm_glue.c $(BOARD_CAN_GLUE) $(REPO)/boards/common/ioc_pool.c $(REPO)/boards/common/shell_glue.c $(REPO)/boards/common/boot_handoff.c $(REPO)/boards/common/nvm_map.c $(BOARD_FLASH) $(BOARD_XCORE_OWNER)
+LOOM_GLUE_SRCS = $(REPO)/boards/common/comm_glue.c $(BOARD_CAN_GLUE) $(or $(BOARD_APP_CALL),$(REPO)/boards/common/app_call.c) $(REPO)/boards/common/ioc_pool.c $(REPO)/boards/common/watch.c $(BOARD_WATCHDOG) $(REPO)/boards/common/shell_glue.c $(REPO)/boards/common/boot_handoff.c $(REPO)/boards/common/nvm_map.c $(BOARD_FLASH) $(BOARD_XCORE_OWNER)
 LOOM_NET_SRCS :=
 LOOM_NET_DEFS :=
 LOOM_FAULT_SRCS :=

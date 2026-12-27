@@ -67,7 +67,7 @@ jobs:
       # (scripts/v_toolchain.sh). Cached by the pins (.github/actions/setup-v).
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
-      #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
+      #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm bcrypto boot examples
       #   cross — the 15 cross images (11 STM32H7, 4 S32K358), 11 applications and 4 bootloaders (the loop in the cross job below visits 12 directories; system_full/ builds its nodes)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
@@ -298,7 +298,7 @@ jobs:
       # (scripts/v_toolchain.sh). Cached by the pins (.github/actions/setup-v).
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
-      #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
+      #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm bcrypto boot examples
       #   cross — the 15 cross images (11 STM32H7, 4 S32K358), 11 applications and 4 bootloaders (the loop in the cross job below visits 12 directories; system_full/ builds its nodes)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
@@ -417,9 +417,10 @@ jobs:
           eth_test
 
       # The same for two boards' nodes, their C first compared with the board's (docs/threadx-linux-port.md
-      # "A board's node"). Both cores of system_full's domain run the bench's own Lua suites: on vcan, and one
+      # "A board's node"). Both cores of system_full's domain run the bench's own suites: on vcan, and one
       # suite on the bus that a machine without vcan gets. Each time the blocks between the cores are checked in
-      # their memory after that (nodes/domain/test, which needs gdb). telem runs its own and more, on Ethernet.
+      # their memory after that (nodes/domain/test/test_blocks.py, which needs gdb). telem runs its own and more,
+      # on Ethernet.
       - name: domain's and telem's bench tests on Linux (make -C examples/system_full/nodes/domain linux, .../telem linux)
         timeout-minutes: 10
         run: |
