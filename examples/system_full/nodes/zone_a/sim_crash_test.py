@@ -76,6 +76,7 @@ def crash(*steps):
             d.run_to(node.symbol(at) & ~1)
             for r, v in regs.items():
                 d.set_reg(r, v)
+        d.run_to(node.symbol("crash_entry") & ~1)  # until then the comm thread may still run, and answer
         mark = can.caught_up()
     check(can.wait(lambda f: f.id == STEERING, since=mark), "restarts by itself")
     node.ran_well()
@@ -164,6 +165,18 @@ def misbehave():
     misdeed("spoil", then="app__SafetyMonitor__on_50ms")
 
 
+def all_watched():
+    """Waits until every thread has made a pass in this run: before its first one a thread has START_MS."""
+    end = time.monotonic() + 10
+    while True:
+        with node.debugger() as d:
+            threads = d.read(node.symbol("g_watch"), 16 * len((COMM, FRONT, IO)))  # struct watch_thread, watch.h
+        if all(threads[at:at + 2] != b"\0\0" for at in range(4, len(threads), 16)):  # passes
+            return
+        check(time.monotonic() < end, "every thread makes a pass")
+        time.sleep(0.02)
+
+
 def hang(where, *steps, late, thread, limit=None, handler=0xFFFF, pc=None, vector=0, starting=False):
     """Hangs the node: each step is a function, and the registers set there, the last of which are what
     hangs it. Then holds the record to what was `late` (one of them, or several), what ran and how long it
@@ -171,6 +184,7 @@ def hang(where, *steps, late, thread, limit=None, handler=0xFFFF, pc=None, vecto
     frames went out meanwhile, and in how many milliseconds of the comm thread's clock: a busy PC leaves some
     of the kernel's ticks out, and none of that clock."""
     print(where)
+    all_watched()
     with node.debugger() as d:
         d.write(misdeeds.addr, misdeeds.code)
         for at, regs in steps:
