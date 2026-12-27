@@ -3544,6 +3544,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << emit_bulk_service_arm(m.bulk, m.part, '', '\t\t') // owner cross-core bulk service (poll)
 				glue << nvm_service(m, ioc_idx)
 				glue << watch_pass_lines(m, comm_tcb, '\t\t')
+				glue << boot_running_lines(m, '\t\t')
 				glue << '\t}'
 				glue << '}'
 				glue << ''
@@ -6439,8 +6440,8 @@ const shell_glue_syms = ['shell_ps', 'shell_bmc', 'shell_watch']
 // boards/common/watchdog_sat.c
 const watch_glue_syms = ['watch_start', 'watch_limit', 'watch_pass', 'watch_shown', 'watch_park']
 
-// boot_glue_syms: the programming handoff's board side, boards/common/boot_handoff.c ([boot])
-const boot_glue_syms = ['boot_handoff_request', 'boot_handoff_ok', 'boot_image_version']
+// boot_glue_syms: the application's side of the boot manager, boards/common/boot_handoff.c ([boot])
+const boot_glue_syms = ['boot_handoff_request', 'boot_handoff_ok', 'boot_image_version', 'boot_running']
 
 // nvm_glue_syms: where the NvM journal lives, boards/common/nvm_map.c (the board's bootmap.h
 // names the two sectors); the flash driver behind it is the board's own (board.mk BOARD_FLASH,

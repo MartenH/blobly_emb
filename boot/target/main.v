@@ -23,6 +23,8 @@ fn C.boot_park_satellite()
 fn C.board_can_clock_pins_init() // the FDCAN kernel clock + pin AF: blob_can_open does NOT mux pins
 fn C.board_now_us() u64
 fn C.boot_take_request(handoff &u32) u32
+fn C.boot_failed_starts(image u32) u32
+fn C.boot_start_begins(image u32)
 fn C.boot_info_start()
 fn C.boot_info_reset(programmed int)
 fn C.boot_info_no_app()
@@ -85,8 +87,9 @@ fn region(off int) &u8 {
 __global (
 	g_prog boot.Prog
 	g_link isotp.Link
-	// the decision's facts the serve loop needs: entered by request, over a valid app, and — for a
-	// handoff — the transport holding the session it opens (boot.via_*; 0 = none)
+	// the decision's facts the serve loop needs: entered by request, over a valid app (held back, where
+	// there was no request: its starts failed), and — for a handoff — the transport holding the session
+	// it opens (boot.via_*; 0 = none)
 	g_requested bool
 	g_app_ok    bool
 	g_handoff   u32
@@ -103,7 +106,7 @@ fn entry() {
 	// release and its take leaves it set, and neither the app's clock init nor this boot's may
 	// run with the satellite free to start
 	C.boot_park_satellite()
-	// --- the boot decision, from near-reset state (REQ-BOOT-001/002/010) ---
+	// --- the boot decision, from near-reset state (REQ-BOOT-001/002/010/021) ---
 	g_requested = C.boot_take_request(&g_handoff) != 0
 	// slot-bounded: a bit-rotted/torn header can keep the valid mark while its length field
 	// points past the app region — check_image_slot rejects that before crc32 walks off flash
@@ -112,7 +115,10 @@ fn entry() {
 	C.boot_slot_guard(1)
 	checked := boot.check_image_slot(unsafe { &u8(app_base) }, app_size)
 	g_app_ok = C.boot_slot_guard(0) != 0 && checked
-	if boot.decide(g_requested, g_app_ok) == .run_app {
+	// which image it is, for the count of its failed starts: read only where the check found it whole
+	image := if g_app_ok { boot.parse_header(unsafe { &u8(app_base) }).image_crc } else { u32(0) }
+	if boot.decide(g_requested, g_app_ok, C.boot_failed_starts(image)) == .run_app {
+		C.boot_start_begins(image)
 		C.boot_info_start() // programmed, when the reset that led here followed a download; else normal
 		C.boot_jump_app() // never returns; nothing was initialized
 	}
@@ -155,12 +161,12 @@ fn entry() {
 	g_prog.app_base = app_base
 	g_prog.app_size = app_size
 	g_prog.erase_unit = C.boot_erase_unit() // a sector per step, a 0x78 between (Prog.step)
-	// identification (REQ-BOOT-009): F180 = bootloader version, F181 = app state, F195 = the
-	// valid installed image's sw_version at boot (0 when there is none) — the DID the application
-	// answers too
-	bl := [u8(0x00), 0x02]!
+	// identification (REQ-BOOT-009): F180 = bootloader version, F181 = app state (0 none that is
+	// valid, 1 valid, 2 valid and held back: its starts failed), F195 = the valid installed image's
+	// sw_version at boot (0 when there is none) — the DID the application answers too
+	bl := [u8(0x00), 0x03]!
 	g_prog.add_did(0xF180, &bl[0], 2)
-	state := [u8(if g_app_ok { 1 } else { 0 })]!
+	state := [u8(if !g_app_ok { 0 } else if g_requested { 1 } else { 2 })]!
 	g_prog.add_did(0xF181, &state[0], 1)
 	// the header is read only where the check found the image whole: a torn one may not be readable
 	ver := if g_app_ok { boot.parse_header(unsafe { &u8(app_base) }).sw_version } else { u32(0) } // a version that cannot run is no version
@@ -209,18 +215,21 @@ fn serve_loop() {
 			g_prog.tick(now)
 			due = g_prog.reset_due()
 		}
-		if due {
+		// back to the application, if there is one. REQ-BOOT-014: a tester's request brought us here, and
+		// it is silent. REQ-BOOT-021: the application's starts failed, and it is time for another, once no
+		// exchange is under way
+		back := g_app_ok && if g_requested {
+			g_prog.idle_return_due(now, boot_t0)
+		} else {
+			g_prog.retry_due(now, boot_t0) && !diag.in_flight(&g_link)
+		}
+		if due || back {
 			if can_ok {
 				diag.wire_drain(mut ch, now_us) // REQ-BOOT-012: the answer on the wire, bounded
 			}
 			net_drain() // ... and out of TCP's transmit queue, bounded
 			C.boot_info_reset(int(g_prog.programmed))
-			C.boot_sys_reset()
-		}
-		// REQ-BOOT-014: entered by request over a VALID app + tester silence -> back to the app
-		if g_requested && g_app_ok && g_prog.idle_return_due(now, boot_t0) {
-			C.boot_info_reset(int(g_prog.programmed))
-			C.boot_sys_reset() // no request pending -> the boot jumps to the app
+			C.boot_sys_reset() // no request pending -> the boot jumps to the app, if it is valid
 		}
 		// every pass yields: the serve loop is above the network threads, so skipping the rest while
 		// a CAN exchange is in flight (a lost Consecutive Frame, a Flow Control that never comes)

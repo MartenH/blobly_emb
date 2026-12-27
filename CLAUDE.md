@@ -105,7 +105,7 @@ osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP); txport
         ASAN=1 on tools/threadx_amp, examples/linux_two_core, examples/linux_eth and `make linux` of domain and telem builds with AddressSanitizer)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
         and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
-        directory, its generated C first compared with the board's, then crashed and hung on purpose
+        directory, its generated C first compared with the board's, then crashed, hung and kept from starting on purpose
         (sim_crash_test.py, with misdeeds.c in a handler's place for what application code may not do;
         `scripts/app_threads_check.sh` runs two threads of handlers and two services there) (docs/simulated-board.md; needs qemu-system-arm; CI's cross job runs it). A
         sixth, linux, is the PC itself with real
@@ -478,7 +478,11 @@ at the app slot, `make image SW_VERSION=<n>`, and `make flash` = boot + factory 
 (`threadx_makefiles_test.v` pins that). The system_full CAN nodes all run that way, so
 **`make flash` on domain / sysnode / zone_a writes the boot at 0x08000000 and the app at
 0x08020000** — not one image at 0x08000000 any more — and ends with `scripts/stlink_release.sh`, since
-st-flash leaves debug bits that halt the node at its next crash or reset (docs/lifecycle.md). A `[boot]` node with **`[doip]`** gets a
+st-flash leaves debug bits that halt the node at its next crash or reset (docs/lifecycle.md). After three failed starts
+in a row the boot manager stays and tries the application once a minute (REQ-BOOT-021, docs/bootloader.md "An application
+that cannot start"): the start cell in `bootcell.h` (`BOOTCELL_START_ADDR`, one per `bootmap.h`), a crash record's
+`CRASH_W_NEW`, and `boot_running` in the comm thread's pass, which clears the cell after 10 s — so a bench script that
+crashes a node more than twice within 10 s of its starts gets the boot manager, F181 = 2. A `[boot]` node with **`[doip]`** gets a
 bootloader that is its DoIP entity too (`BOOT_DOIP := 1` in `gen/loom_build.mk`): the decision and
 the jump stay kernel-free, the stay path enters ThreadX and runs the application's own network seam
 (`driver/eth/netx_up.c`, `doip_netx.c`, the loop in **`driver/doipnet`**, shared with the

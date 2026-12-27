@@ -34,6 +34,7 @@ def runs_on():
 
 def refused(who, address):
     check(runs_on(), "restarts by itself")
+    node.ran_well()
     got = can.uds(b"\x22\x01\x21", UDS_RX, UDS_TX)
     c = Crash(got[3:])
     check((c.thread, c.handler) == who and c.cfsr & DACCVIOL and c.address == address,
@@ -55,6 +56,7 @@ def blocks_pass():
 
 def refused_end(who):
     check(runs_on(), "restarts by itself")
+    node.ran_well()
     c = Crash(can.uds(b"\x22\x01\x21", UDS_RX, UDS_TX)[3:])
     check((c.thread, c.handler) == who and c.cfsr & UNDEFINSTR and c.pc & ~1 == node.symbol("app_refuse") & ~1,
           f"refused ({c})")

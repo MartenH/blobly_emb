@@ -33,7 +33,7 @@ enum {
 	CRASH_W_HFSR,      /* the processor's HardFault Status Register; with CRASH_REFUSED, the refused access;
 	                      with CRASH_HUNG, the late threads */
 	CRASH_W_EXC_RETURN,
-	CRASH_W_ZERO,
+	CRASH_W_NEW,       /* 1 until a boot manager has asked for it (crash_ended_the_run) */
 	CRASH_W_CHECK
 };
 
@@ -114,6 +114,9 @@ void crash_refused(uint32_t core, uint32_t address, uint32_t access);
 void crash_name_refused(uint32_t core, uint32_t address, uint32_t access);
 /* crash_watchdog writes this core's record of a run the hardware watchdog ended without a word. At a start. */
 void crash_watchdog(void);
+/* crash_ended_the_run: 1 = the run before this start ended in a record, of either core. Asked once a start, by the
+ * boot manager; the records stay for the application to report. */
+int crash_ended_the_run(void);
 /* crash_thread_id: the id crash_bind gave the thread of `tcb`; 0 = none. */
 uint32_t crash_thread_id(const void *tcb);
 /* The board's, where its chip keeps such a log: crash_record asks it to complete the record with

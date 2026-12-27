@@ -1365,3 +1365,18 @@ context = "s32k358/dual-core"
 verifies = ["REQ-MPU-003", "REQ-MPU-004"]
 approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
 date = "2026-12-27"
+
+# The watchdog on zone_a's board, the image of main 7b2414ed (docs/watchdog.md "On the board"). SteerSensor's handler made to
+# loop over SWD, the debug bits cleared: a reset after 103 and 106 ms, reason 8, naming front_thread and that handler, by
+# record, DID 0x0121 and DTC. The same with PRIMASK set: a reset by the IWDG after 5.09 s, reason 9. Ten minutes alone, the
+# bench suites, sleep and wake without a reset, so it is fed while all are well. REQ-WDG-007: two sector erases of 0.9 s, in which
+# the kernel's tick came 4 times, and no thread was late. Off `verifies`: REQ-WDG-009, since the silences were read from g_watch
+# and not reported by the ECU (its shell's bus is not wired there), REQ-WDG-005, which is about every image, and 006, 008 and
+# 010, of which nothing was done.
+[[review]]
+id = "h723-watchdog"
+method = "review"
+context = "h723/ThreadX"
+verifies = ["REQ-WDG-001", "REQ-WDG-002", "REQ-WDG-003", "REQ-WDG-004", "REQ-WDG-007"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — NUCLEO-H723ZG over SWD and PCAN"
+date = "2026-12-27"

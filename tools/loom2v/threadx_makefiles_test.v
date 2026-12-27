@@ -279,6 +279,14 @@ fn test_every_board_has_its_hardware_watchdog() {
 	}
 }
 
+// The boot manager asks the watchdog whether it ended the run (boot_glue.c, REQ-BOOT-021), so its image links the
+// board's too.
+fn test_the_boot_manager_links_the_hardware_watchdog() {
+	mk := os.read_file(os.join_path(@VMODROOT, 'boot', 'boot.mk')) or { panic(err) }
+	srcs := mk.split_into_lines().filter(it.starts_with('BOOT_SRCS '))
+	assert srcs.len == 1 && srcs[0].contains(' $(BOARD_WATCHDOG) '), srcs.str()
+}
+
 // Nothing a ThreadX image links defines what the glue defines: the image links the glue beside
 // its own target file, so a second definition is a link failure — or, where a copy drifted, two
 // behaviours. (A CM4 satellite links no glue and keeps its own stubs.)

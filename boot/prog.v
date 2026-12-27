@@ -429,6 +429,9 @@ pub const s3_server_us = u64(5_000_000)
 // session + this much silence -> give the ECU back to the application.
 pub const idle_return_us = u64(10_000_000)
 
+// How long an application that cannot start is held back before it is tried again (REQ-BOOT-021).
+pub const retry_us = u64(60_000_000)
+
 // The longest a session handed off over the network waits for the boot's own network (PHY
 // auto-negotiation, NetX, the vehicle announcements) before S3 times it from the handoff as usual
 // — a network that never comes up must not park the ECU in its bootloader (REQ-BOOT-014). The
@@ -582,6 +585,14 @@ pub fn (p &Prog) idle_return_due(now u64, boot_start_us u64) bool {
 	}
 	last := if p.heard { p.last_rx_us } else { boot_start_us }
 	return elapsed(now, last) > idle_return_us
+}
+
+// retry_due: the same question of a boot that holds the application back because its starts failed
+// (REQ-BOOT-021). What a tester asks in the default session puts the next try off no further — there
+// may be one that asks for ever —; a session of its own does, as long as it lasts, and so does an answer
+// still on its way over the network (the bus's exchange is the owner's to ask for: comm/diag in_flight).
+pub fn (p &Prog) retry_due(now u64, boot_start_us u64) bool {
+	return p.srv.session == 0x01 && !p.remote.inflight && elapsed(now, boot_start_us) > retry_us
 }
 
 fn (mut p Prog) in_programming_session() bool {

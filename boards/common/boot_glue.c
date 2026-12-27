@@ -8,10 +8,11 @@
 #include <stdint.h>
 #include "bootcell.h"
 #include "boot_gen.h"
+#include "crash.h"
+#include "watch.h"
 
 int diag_sa_init(void);
 int diag_sa_seed(uint8_t *out, int n);
-void diag_sys_reset(void);
 
 /* the pending request (0 = none) and, for a handoff, the transport that holds its session: 1 the bus,
  * 2 the network (boot.via_bus / via_net); 0 for a request no session was promised to */
@@ -25,6 +26,16 @@ uint32_t boot_take_request(uint32_t *handoff) {
 void boot_info_start(void) { bootcell_info_start(); }
 void boot_info_reset(int programmed) { bootcell_info_reset(programmed); }
 void boot_info_no_app(void) { bootcell_set_info(BOOT_REASON_NO_APP); }
+
+/* boot_failed_starts: how many starts in a row have failed, the last one among them; 0 where that one did not.
+ * Asked once, before the decision, with the checksum of the image in the slot. A hardware watchdog that gives
+ * no warning leaves no record of the run it ended: it is written here, for the application to find like any
+ * other. */
+uint32_t boot_failed_starts(uint32_t image) {
+	if (board_watchdog_reset()) crash_watchdog();
+	return bootcell_start_ended(crash_ended_the_run(), image);
+}
+void boot_start_begins(uint32_t image) { bootcell_start_begins(image); }
 
 uint32_t boot_app_base(void) { return APP_BASE; }
 uint32_t boot_app_size(void) { return APP_SIZE; }

@@ -377,11 +377,13 @@ brought in line with it. Decisions made and questions still open:
   not yet on a real one.
 - 🔨 **Memory protection** (decided 2026-12-25) — seven steps, one PR each, the record above the
   first ([docs/memory-protection.md](docs/memory-protection.md)).
-- 🔨 **A watchdog for hung ECUs** (decided 2026-12-27) — three steps, one PR each
-  ([docs/watchdog.md](docs/watchdog.md)). Two are built: one core's threads judged in the kernel tick,
-  a hang recorded like a crash, the hardware watchdog behind it; and the second core, which judges its own
-  threads and is itself watched by the main one. Off on every board node but zone_a until the bench has run
-  it. Then an ECU that crashes or hangs at every start: after three failed starts the boot manager stays.
+- ✅ **A watchdog for hung ECUs** (decided 2026-12-27) — built in three steps
+  ([docs/watchdog.md](docs/watchdog.md)): one core's threads judged in the kernel tick,
+  a hang recorded like a crash, the hardware watchdog behind it; the second core, which judges its own
+  threads and is itself watched by the main one; and an ECU that crashes or hangs at every start, whose boot
+  manager stays after three failed starts and tries again once a minute
+  ([docs/bootloader.md](docs/bootloader.md#an-application-that-cannot-start-req-boot-021)). Off on every board
+  node but zone_a, whose board has run the first step, until the bench has run it there.
 - ✅ **The ECU fault model** (decided 2026-12-01) — a fault resets the ECU. A bring-up fault
   before the watchdog runs (the clock fault above) still hangs for SWD; the lifecycle
   requirements supervise only once the watchdog has started (REQ-ECU-014).

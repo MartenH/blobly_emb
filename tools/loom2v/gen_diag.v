@@ -1093,6 +1093,7 @@ fn diag_target_c_decls(m Model) []string {
 		g << 'fn C.boot_handoff_request(int)'
 		g << 'fn C.boot_handoff_ok() int'
 		g << 'fn C.boot_image_version() u32'
+		g << 'fn C.boot_running(u64, u32) // the time, and how long the application must run for its start not to have failed (ms)'
 	}
 	if m.uds.ready != '' {
 		// the readiness the comm thread keeps for the handoff and the doip thread (comm_glue.c)
@@ -1205,6 +1206,21 @@ fn boot_target_init(m Model) []string {
 		'\tg_diag.server.dids[${n}].data[3] = u8(boot_ver)',
 		'\tg_diag.server.ndid = ${n + 1}',
 	]
+}
+
+// boot_well_ms: how long the application runs before its start counts as one that did not fail
+// (REQ-BOOT-021). Longer where the watchdog waits longer to find that a thread never started.
+const boot_well_ms = 10_000
+
+// boot_running_lines: the comm thread's pass, for the boot manager's count of failed starts
+fn boot_running_lines(m Model, ind string) []string {
+	if !m.boot.on {
+		return []string{}
+	}
+	// a second more than the watchdog waits for the first pass of the last thread, whose core may start later than this one
+	found := m.watch.first_ms + 1000
+	well := if found < boot_well_ms { boot_well_ms } else { found }
+	return ['${ind}C.boot_running(C.board_now_us(), u32(${well})) // for the boot manager: this start has not failed so far']
 }
 
 // boot_target_fns: the conditions seam as the server calls it — the board's conditions, and with

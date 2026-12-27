@@ -92,7 +92,7 @@ fn main() {
 
 	// --- the boot decision, exactly the target's sequence (REQ-BOOT-001/002) ---
 	app_valid := boot.check_image(unsafe { &ff.mem[0] })
-	verdict := boot.decide(false, app_valid) // request cell: a process arg in the sim
+	verdict := boot.decide(false, app_valid, 0) // request cell: a process arg in the sim
 	h := boot.parse_header(unsafe { &ff.mem[0] })
 	if verdict == .run_app {
 		println('boot_sim: app VALID (sw_version ${h.sw_version}, len ${h.image_len}) -> run_app')
@@ -184,7 +184,7 @@ fn main() {
 			}
 			valid_now := boot.check_image(unsafe { &ff.mem[0] })
 			h2 := boot.parse_header(unsafe { &ff.mem[0] })
-			next := boot.decide(false, valid_now)
+			next := boot.decide(false, valid_now, 0)
 			println('boot_sim: ECU reset -> flash persisted; next boot would ${if next == .run_app {
 				'run_app (sw_version ${h2.sw_version})'
 			} else {

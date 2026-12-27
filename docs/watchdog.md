@@ -10,9 +10,9 @@ keep their last values, and the communication thread goes on sending them with a
 
 | part | state |
 |---|---|
-| one core: its threads judged in the kernel tick, the record, the hardware watchdog | built; run on the simulated board and on the PC, on no real board yet |
+| one core: its threads judged in the kernel tick, the record, the hardware watchdog | built; run on zone_a's board (["On the board"](#on-the-board)), on the simulated one and on the PC |
 | the second core (the H755's CM4, the S32K358's CM7_2): its own judge, and the main core's watch over it | built; run on the PC with a process for each core, on no real board yet |
-| an ECU that cannot start: the boot manager stays after three failed starts | planned: it restarts for ever today |
+| an ECU that cannot start: the boot manager stays after three failed starts ([bootloader.md](bootloader.md#an-application-that-cannot-start-req-boot-021)) | built; run on the simulated board, on no real board yet |
 
 ## How it works
 
@@ -180,7 +180,25 @@ simulated board.
   last two.
 
 Only a board can show the hardware watchdogs themselves, their clocks, the time an erase takes a core, and a second
-core of a real chip that stops. None has yet.
+core of a real chip that stops. The STM32H7's watchdog and its erase have been seen, below; the S32K358's and a
+second core have not.
+
+### On the board
+
+zone_a's own (NUCLEO-H723ZG, an STM32H723), 2026-12-27, with the image as it is flashed for use, read over SWD and by a
+tester on the bus:
+
+| what was done | what came of it |
+|---|---|
+| left alone for ten minutes, then the bench suites through the gateway, 4,700 parameter writes, sleep and wake | no restart, no record |
+| each thread's longest silence in all of that | comm 10 ms of its 1000, `front_thread` 1 ms of 100, `io` 10 ms of 100 |
+| two sector erases, in the sleep of a node whose journal's sector was full | the core stood still for 0.9 s each, 4 of the kernel's ticks: no thread late, no restart |
+| the debugger held it for 20 s and let go | no restart |
+| a handler that never ends, twice | reset 103 and 106 ms after it began, up again 115 ms later; record, DID and DTC name the thread, the handler and the loop |
+| the same with the interrupts off, twice | reset by the hardware watchdog after 5.09 s, of the 5 s it is set to; the next start says so |
+
+`watch` itself, the shell's command, was not run there, since the shell's bus is not wired on that bench: the silences
+were read from `g_watch`.
 
 ## Where it lives
 

@@ -1,5 +1,6 @@
 module main
 
+import arrays
 import toml
 import tools.ecumodel
 
@@ -12,6 +13,7 @@ struct WatchCfg {
 	on       bool
 	hw_ms    int           // the hardware watchdog's timeout
 	start_ms int           // a judged thread's first pass
+	first_ms int           // by when every judged thread of the node, on either core, has made it or was found late
 	core_ms  int           // the owner image's: how long the second core may be silent; 0 = none is watched
 	threads  []WatchThread // thread id - 1 is its place: the ids of gen/trace-manifest.csv, the display's behind them
 }
@@ -38,6 +40,7 @@ fn watch_cfg(m Model, doc toml.Doc, comm_thread_on bool) WatchCfg {
 	}
 	part := m.part.core_of.keys().filter(!m.part.external[it])[0] or { return WatchCfg{} }
 	limits := ecumodel.watch_limits(doc)
+	start_ms := int(life_transition_us(doc) / 1000)
 	mut threads := []WatchThread{}
 	for t in owner_thread_names(m, part, m.part.threads_of[part] or { [''] }, comm_thread_on) {
 		if t.note != '' { // DoIP's and the network stack's
@@ -73,7 +76,8 @@ fn watch_cfg(m Model, doc toml.Doc, comm_thread_on bool) WatchCfg {
 	return WatchCfg{
 		on:       true
 		hw_ms:    w.timeout_ms
-		start_ms: int(life_transition_us(doc) / 1000)
+		start_ms: start_ms
+		first_ms: arrays.max(arrays.append(limits.values(), [start_ms, w.comm_ms])) or { start_ms }
 		core_ms:  if ecumodel.watched_core(doc) == '' { 0 } else { ecumodel.watch_core_ms }
 		threads:  threads
 	}

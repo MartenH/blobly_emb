@@ -20,6 +20,8 @@ fn C.crash_read(u32, &u32) u32
 fn C.crash_clear(u32)
 fn C.crash_refused(u32, u32, u32)
 fn C.crash_second_starts()
+fn C.crash_watchdog()
+fn C.crash_ended_the_run() int
 fn C.host_ends(u32, i32)
 
 // @verifies REQ-ECU-033
@@ -141,4 +143,39 @@ fn test_what_a_second_core_said_itself_stays() {
 	count, exception = left(1)
 	assert count == 1
 	assert exception == ecu.crash_refused
+}
+
+// @verifies REQ-BOOT-021
+// The boot manager asks at every start whether the run before it ended in a crash. Each end is told once, whichever
+// core recorded it, and the record it leaves for the application is whole.
+fn test_an_end_is_told_to_the_boot_manager_once() {
+	C.crash_clear(0)
+	C.crash_clear(1)
+	assert C.crash_ended_the_run() == 0
+	ends := [
+		fn () {
+			C.host_ends(0x0800_1234, 0) // this core crashed
+		},
+		fn () {
+			second_core_ends(0x2000_0000)
+		},
+		fn () {
+			C.crash_second_starts()
+			C.host_ends(0, 1) // this core found the second one silent
+		},
+		fn () {
+			C.crash_watchdog() // the hardware watchdog, of whose reset there was no word
+		},
+	]
+	for i, end in ends {
+		end()
+		end()
+		before0, kind0 := left(0)
+		before1, kind1 := left(1)
+		assert C.crash_ended_the_run() == 1, 'end ${i}'
+		assert C.crash_ended_the_run() == 0, 'end ${i}, a start later'
+		after0, k0 := left(0)
+		after1, k1 := left(1)
+		assert [after0, k0, after1, k1] == [before0, kind0, before1, kind1]
+	}
 }

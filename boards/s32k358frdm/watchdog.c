@@ -4,6 +4,7 @@
  * interrupt. Each is half of the time the node states. Written against [RM] chapter 66 and [HAL]
  * S32K358_SWT.h. reset.S has opened its clock gate and left it stopped. */
 #include "board_mcu.h"
+#include "bootmap.h"
 #include "watch.h"
 
 #define SIRC_KHZ   32u
@@ -35,8 +36,12 @@ WATCH_NO_FPU void board_watchdog_feed(void) {
 	IP_SWT_0->SR = FEED_2;
 }
 
-/* the causes reset.S took, in the boot manager's entry where there is one */
+/* The causes reset.S took, in the boot manager's entry where there is one. The boot manager, which asks first, takes
+ * this one out of what it hands on, or the application would record the run a second time. */
 int board_watchdog_reset(void) {
+#ifdef BOARD_BOOT_IMAGE
+	((volatile uint32_t *)BOOT_CAUSE_ADDR)[1] = g_boot_fes & ~MC_RGM_FES_SWT0_RST_MASK;
+#endif
 	return (g_boot_fes & MC_RGM_FES_SWT0_RST_MASK) != 0u;
 }
 

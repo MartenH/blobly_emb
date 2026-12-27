@@ -248,6 +248,7 @@ fn diag_now_us() u64 { // the clock comm/diag wire_drain bounds by
 fn C.boot_handoff_request(int)
 fn C.boot_handoff_ok() int
 fn C.boot_image_version() u32
+fn C.boot_running(u64, u32) // the time, and how long the application must run for its start not to have failed (ms)
 
 fn boot_handoff_ok_v() bool {
 	return C.boot_handoff_ok() != 0
@@ -775,6 +776,7 @@ fn comm_thread_entry(_ u32) {
 			}
 			nvm_prev_nm = nm_now
 		}
+		C.boot_running(C.board_now_us(), u32(10000)) // for the boot manager: this start has not failed so far
 	}
 }
 
