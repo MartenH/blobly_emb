@@ -44,6 +44,9 @@ BOARD_LD_THREADX  = $(BOARD_DIR)/threadx.ld
 BOARD_LD_BARE     = $(BOARD_DIR)/bare.ld
 # the embedded flash driver (the bootloader's FlashOps, the NvM journal) — boot/boot.mk links it
 BOARD_FLASH       = $(BOARD_COMMON)/flash_h72x.c
+# written under reset: st-flash ends a write by starting the new image itself, and without a reset that is
+# with the old image's MPU, hardware watchdog and interrupt state, which now and then is recorded as a crash
+STFLASH_CONNECT   = --connect-under-reset
 # the CAN controller's Rx interrupt for a generated ThreadX image: loom2v lists it beside
 # boards/common/comm_glue.c (gen/loom_build.mk LOOM_GLUE_SRCS)
 BOARD_CAN_GLUE    = $(BOARD_COMMON)/comm_glue_fdcan.c
