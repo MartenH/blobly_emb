@@ -186,7 +186,7 @@ the protocol arms race was stopped.
 
 **Verification honesty.** Host: generator-level tests + the committed example regen;
 the xioc_n mechanism itself is host-tear-tested (tools/xioc), the word cells run in the host tests
-and have not run on a board, and the down direction's
+and, since 2026-12-27, on the H755 (`xcore_domain.lua`), and the down direction's
 seams are host-tested over a fake SRAM4 (`tools/xioc/xcore_down_test.v`; the derivation in
 `tools/loom2v/xcore_down_test.v`). The down direction ran on the H755 on 2026-11-05
 (`examples/system_full` `test/xcore_domain.lua`, 7/7: the checked, lean fan-out and FB → FB
@@ -286,10 +286,12 @@ CAN controllers to CM7_2's whole image
 ([memory-protection.md](memory-protection.md#the-second-core-of-the-s32k358)). That map is CM7_2's own, which
 its code could switch off, and nothing holds DMA to it. The chip's own controller
 ([XRDC](memory-protection.md#outside-the-cores)) does both. A bus on CM7_2 needs it: `[target]
-core_protection = false` beside one is refused. No board has run it yet, so no board example puts a bus on
+core_protection = false` beside one is refused. On the board it does not hold CM7_2 yet
+([s32k358.md](s32k358.md#the-protection-between-the-cores)), so no board example puts a bus on
 CM7_2. (The H755's CM4 has a [fence](memory-protection.md#the-helper-core) with no bus inside.)
 
 `examples/linux_two_core` runs one on the PC: its test answers a frame on core 1 and one on core 0, breaks a CRC
 that core 0 has to find, and silences both buses with 0x28 and with the network's sleep. For a board it is
 generated and cross-built, both S32K358 images with FlexCAN1 on CM7_2 in loopback
-(`tools/loom2v/satcomm_gen_test.v`, `scripts/glue_link_check.sh`), and has not run on one.
+(`tools/loom2v/satcomm_gen_test.v`, `scripts/glue_link_check.sh`). On the board such an image, with the protection
+changed for the trial, took FlexCAN1's interrupts on CM7_2 (2026-12-27); nothing more of it has run there.

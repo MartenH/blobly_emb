@@ -7,7 +7,8 @@ image, over SWD alone, once after a boot and once after a reset.
   2. Every block is whole, and none is missing while nobody reads the board. A read stops the CM7 and
      not the CM4, which then drops what finds every buffer in use, so the service counts the blocks
      since the last missing one: 5 s after a read that is most of 5 s of them.
-  3. MainLoadA, an FB above it, keeps its 10 ms; the service's stack has room.
+  3. MainLoadA, an FB above it, keeps its 10 ms, but for PowertrainCtrl, which its thread runs first each
+     50 ms and which takes 1.6 ms; the service's stack has room.
 
 A read stops the CM7's cycle counter with it, so nothing here measures time on this PC across one: the
 image's own trace ring (boards/common/trace_hooks.c) and counters are the evidence.
@@ -29,6 +30,7 @@ FB = 2  # a record's kind
 FILL = 0xEF  # ThreadX fills a new thread's stack with it
 QUIET = 5  # seconds nobody reads the board
 SOON = 50_000  # us: well under the 100 ms look, and over what the FBs above can hold it off
+LATE = 2_000  # us: PowertrainCtrl's 1.6 ms on the same thread, and what interrupts add
 FIELDS = ("good", "bad", "missing", "in_row", "last")
 
 
@@ -119,8 +121,8 @@ for _ in range(12):
     woken, load = woken + a, load + b
 check(woken and max(woken) < SOON, f"it runs {min(woken, default=0)} to {max(woken, default=0)} us apart in "
       f"{len(woken)} intervals (want under {SOON})")
-check(load and max(abs(g - 10_000) for g in load) <= 1_500, f"MainLoadA runs {min(load, default=0)} to "
-      f"{max(load, default=0)} us apart in {len(load)} intervals (want 10000, within 1500)")
+check(load and max(abs(g - 10_000) for g in load) <= LATE, f"MainLoadA runs {min(load, default=0)} to "
+      f"{max(load, default=0)} us apart in {len(load)} intervals (want 10000, within {LATE})")
 
 addr, size = syms["gen__g_detail_stack"]
 ram = read(addr, size)

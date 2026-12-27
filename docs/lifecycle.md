@@ -14,7 +14,7 @@ The steps are listed in [ROADMAP.md](../ROADMAP.md) under *Fault handling & shut
 | 2 | the link between cores (SRAM4 cells on the H755) and the generated startup | built, bench-verified on the domain node |
 | 3 | prepare-sleep driven by the ECU manager, replacing the flush on NM's sleep edges | in progress (design decided 2026-12-02): the manager runs on every image that can sleep and the write's rules exist; prepare-sleep itself is not built |
 | 4 | low power through the board seam: H735/H723 Stop mode with CAN wake, then the H755 | planned |
-| 5 | reset and supervision: a crash recorded and answered with a reset ([A crash](#a-crash)); ECUReset and power-down through the ordered path, a silent core resetting the ECU, watchdog windows | the crash is built, not yet run on a board; the rest is planned |
+| 5 | reset and supervision: a crash recorded and answered with a reset ([A crash](#a-crash)); ECUReset and power-down through the ordered path, a silent core resetting the ECU, watchdog windows | the crash is built, and has run on both cores of the H755 and of the S32K358; the rest is planned |
 
 Today, in short: an ECU starts, runs, and follows its network management (NM) to bus sleep. NM, not
 the ECU manager, decides when values are flushed. A processor fault is recorded and resets the ECU.
@@ -361,7 +361,14 @@ needs, the reason in the bits CFSR and HFSR have for it ([threadx-linux-port.md]
 **With a debugger attached** the core stops at a breakpoint in `crash_entry` first, one frame below
 the code that crashed; `continue` records and resets. What says so is a bit the debugger sets (DHCSR
 `C_DEBUGEN`). It outlives a system reset and the image cannot clear it, so a board whose flashing tool
-left it set stops at its next crash and stays there: cycle the power after flashing.
+left it set stops at its next crash and stays there. st-flash (1.8.0) and OpenOCD (0.12) both leave it set on the
+core they talked to, a mere read included; J-Link does not (bench, 2026-12-27). So after `make flash` on an
+STM32H7 board, or after a bench script, cycle the power, or let OpenOCD clear the bit as its last word:
+
+```sh
+openocd -f interface/stlink.cfg -c "adapter serial $SERIAL" -f target/stm32h7x.cfg \
+        -c init -c 'mww 0xE000EDF0 0xA05F0000' -c shutdown
+```
 
 **The reset** is `diag_sys_reset()` (`boards/common/sys_reset.c`, the S32K358's its own): the one
 ECUReset uses, without its drain and flush. The S32K358's CM7_2 cannot reset the chip: it writes its record
