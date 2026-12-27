@@ -29,20 +29,30 @@ static int route_to_core2(void) {
 	return 1;
 }
 
-/* CM7_2's flags, at SysTick's priority as the CAN interrupts: the trace's hooks see one level, never a
- * nest. What an earlier start left is cleared: a restart asked for before this start must not ask for
- * another one. A CM7_2 that runs already (a debugger restarted CM7_0 alone) may be waiting for that very
- * restart, and gets it. */
-static int take_core2_flags(void) {
-	if (!board_core2_running()) IP_MU_2__MUA->GSR = MU_GSR_GIP0_MASK | MU_GSR_GIP1_MASK | MU_GSR_GIP2_MASK;
-	IP_MU_2__MUA->GIER = MU_GIER_GIE1_MASK | (BOARD_PROTECT_CORES ? MU_GIER_GIE2_MASK : 0u);
-	if (!route(MU_A_2_IRQn, MSCM_IRSPRC_M7_0_MASK)) return 0;
-	NVIC_SetPriority(MU_A_2_IRQn, 4u);
-	NVIC_ClearPendingIRQ(MU_A_2_IRQn);
-	NVIC_EnableIRQ(MU_A_2_IRQn);
+/* one of message unit 2's lines, this core's, at SysTick's priority as the CAN interrupts: the trace's hooks
+ * see one level, never a nest */
+static int take(IRQn_Type irq) {
+	if (!route(irq, MSCM_IRSPRC_M7_0_MASK)) return 0;
+	NVIC_SetPriority(irq, 4u);
+	NVIC_ClearPendingIRQ(irq);
+	NVIC_EnableIRQ(irq);
 	return 1;
 }
-_Static_assert(MU2_RESTART == 1u && MU2_GUARDED == 2u, "GIP1 and GIE1 are the restart's, GIP2 and GIE2 the proof's");
+
+/* What CM7_2 raises (mu2.h). What an earlier start left is cleared: a restart asked for before this start
+ * must not ask for another one. A CM7_2 that runs already (a debugger restarted CM7_0 alone) may be waiting
+ * for that very restart, and gets it. */
+static int take_core2_flags(void) {
+	if (!board_core2_running()) {
+		IP_MU_2__MUA->GSR = MU_GSR_GIP0_MASK;
+		(void)IP_MU_2__MUA->RR[MU2_RESTART];
+		(void)IP_MU_2__MUA->RR[MU2_GUARDED];
+	}
+	IP_MU_2__MUA->GIER = 0u; /* the doorbell's is doorbell.c's to set */
+	IP_MU_2__MUA->RCR = MU_RCR_RIE1_MASK | (BOARD_PROTECT_CORES ? MU_RCR_RIE2_MASK : 0u);
+	return take(MU_A_1_IRQn) && take(MU_A_2_IRQn);
+}
+_Static_assert(MU2_RESTART == 1u && MU2_GUARDED == 2u, "RF1 and RIE1 are the restart's, RF2 and RIE2 the proof's");
 
 /* The chip's own protection in force (xrdc.c), and its interrupt this core's, before CM7_2 runs. Until CM7_2
  * has said that it is held, g_core2_fault says that it has not. A node that runs without it does not run
@@ -76,12 +86,12 @@ extern void _tx_execution_isr_enter(void); /* boards/common/trace_hooks.c */
 extern void _tx_execution_isr_exit(void);
 extern void board_doorbell_isr(void) __attribute__((weak)); /* doorbell.c, where the cores share a pool */
 
-/* The restart first, and before anything else: CM7_2 has crashed or was asked to restart, and waits for it.
- * An entry that finds neither flag is not one: the write that clears a flag can reach the NVIC after the
+/* What CM7_2 asked. The restart first, and before anything else: CM7_2 has crashed or was asked to restart, and
+ * waits for it. An entry that finds nothing is not one: what empties a register can reach the NVIC after the
  * handler has returned, which enters it once more. */
-void MU_A_2_IRQHandler(void) {
-	uint32_t raised = IP_MU_2__MUA->GSR;
-	if ((raised & MU_GSR_GIP1_MASK) != 0u) {
+void MU_A_1_IRQHandler(void) {
+	uint32_t asked = IP_MU_2__MUA->RSR;
+	if ((asked & MU_RSR_RF1_MASK) != 0u) {
 #if BOARD_PROTECT_CORES
 		xrdc_name_crash();
 #endif
@@ -90,16 +100,25 @@ void MU_A_2_IRQHandler(void) {
 #ifdef TRACE_SWITCHES
 	_tx_execution_isr_enter();
 #endif
-	raised &= IP_MU_2__MUA->GIER;
 #if BOARD_PROTECT_CORES
-	if ((raised & MU_GSR_GIP2_MASK) != 0u) {
+	if ((asked & IP_MU_2__MUA->RCR & MU_RSR_RF2_MASK) != 0u) {
 		/* taken once: it clears the controller's log, which CM7_2 shall not have done when it likes */
-		IP_MU_2__MUA->GIER &= ~MU_GIER_GIE2_MASK;
-		IP_MU_2__MUA->GSR = MU_GSR_GIP2_MASK;
+		IP_MU_2__MUA->RCR = MU_RCR_RIE1_MASK;
+		(void)IP_MU_2__MUA->RR[MU2_GUARDED];
 		xrdc_proven();
 	}
 #endif
-	if ((raised & MU_GSR_GIP0_MASK) != 0u && board_doorbell_isr != 0) board_doorbell_isr();
+#ifdef TRACE_SWITCHES
+	_tx_execution_isr_exit();
+#endif
+}
+
+/* The doorbell. As above, an entry that finds no request is not one. */
+void MU_A_2_IRQHandler(void) {
+#ifdef TRACE_SWITCHES
+	_tx_execution_isr_enter();
+#endif
+	if ((IP_MU_2__MUA->GSR & MU_GSR_GIP0_MASK) != 0u && board_doorbell_isr != 0) board_doorbell_isr();
 #ifdef TRACE_SWITCHES
 	_tx_execution_isr_exit();
 #endif

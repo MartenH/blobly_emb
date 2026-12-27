@@ -116,7 +116,7 @@ interrupt is armed. Then the two cores: the layout handshake, the lifecycle comm
 under this boot's owner nonce, `SatCount` at its rate, and both checks' tallies advancing with no
 bad read (`WINDOW_S` seconds, 20 by default). Then it has the image reset the chip `RESETS` times
 (9) through its own `diag_sys_reset` (set as the PC through a GDB server, so it needs
-`gdb-multiarch` and `JLinkGDBServerCLExe`) and once by the flag with which CM7_2 asks for a reset.
+`gdb-multiarch` and `JLinkGDBServerCLExe`) and once through CM7_2's, which asks CM7_0 for it.
 That is ten resets in a row, more than the eight after which the chip's own start-up code stops
 starting an application that has not told it otherwise. After each it reads the boot's snapshot and
 that the cores joined again with nothing torn, and after all of them the two bits with which

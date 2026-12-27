@@ -138,9 +138,10 @@ boot-flash: boot image
 	$(REPO)/scripts/jlink.sh --device $(JLINK_DEVICE) --range $(JLINK_FLASH_RANGE) flash $(BOOT_DIR)/boot.elf $(BUILD)/$(BOOT_APP)-factory.img.elf $(BOOT_FLASH_EXTRA)
 else
 boot-flash: boot image
-	st-flash $(if $(SERIAL),--serial $(SERIAL),) write $(BOOT_DIR)/boot.bin $(call boot_layout,boot-base)
-	st-flash $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(BOOT_APP)-factory.img $(call boot_layout,app-base)
+	st-flash $(STFLASH_CONNECT) $(if $(SERIAL),--serial $(SERIAL),) write $(BOOT_DIR)/boot.bin $(call boot_layout,boot-base)
+	st-flash $(STFLASH_CONNECT) $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(BOOT_APP)-factory.img $(call boot_layout,app-base)
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
+	$(REPO)/scripts/stlink_release.sh $(SERIAL)
 endif
 
 .PHONY: boot image boot-flash

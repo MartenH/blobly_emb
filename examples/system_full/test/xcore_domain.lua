@@ -33,8 +33,6 @@
 -- never as wrong values:
 --   make -C examples/system_full/nodes/domain    flash SERIAL=<H755 sn>
 --   make -C examples/system_full/nodes/domain_m4 flash SERIAL=<H755 sn>
--- After flashing with `st-flash --connect-under-reset`, clear the core-reset vector catch before
--- the reset test (the note in diag_nodes.lua), or 0x11 parks the CM7 at its reset vector.
 --   BLOBLY_NET=/path/to/blobly_net; v -enable-globals \
 --     run $BLOBLY_NET/cmd/script/run.v examples/system_full/test/xcore_domain.lua
 -- Recorded in requirements/verifications.toml, not tagged here: a bench script never runs in

@@ -53,6 +53,7 @@ mut:
 // App_app: what the application code on this thread may write (docs/memory-protection.md)
 struct App_app {
 mut:
+	stack [128]u64 // its handlers run on it, and nothing else is below it in the area
 	governor app.Governor
 	load app.Load
 	heartbeat app.Heartbeat
@@ -85,7 +86,7 @@ fn handler_app_governor_on_100ms(ctx voidptr) {
 	inp.load_cmd = st.cell_load_cmd // local
 	p.outp = ports.GovernorOut{}
 	mut outp := &p.outp
-	loom.app_call_trusted(app_app_governor_on_100ms)
+	loom.app_call(app_app_governor_on_100ms)
 	st.cell_load_cmd = outp.load_cmd // local
 	C.ioc_pub(0, u32(outp.load_cmd.iters), u32(0)) // persist staging
 }
@@ -105,7 +106,7 @@ fn handler_app_load_on_1ms(ctx voidptr) {
 	inp.load_cmd = st.cell_load_cmd // local
 	p.outp = ports.LoadOut{}
 	mut outp := &p.outp
-	loom.app_call_trusted(app_app_load_on_1ms)
+	loom.app_call(app_app_load_on_1ms)
 	st.cell_workload = outp.workload // local
 }
 
@@ -120,7 +121,7 @@ fn handler_app_heartbeat_on_100ms(_ voidptr) {
 	mut p := unsafe { &g_appmem_app.ports.heartbeat_on_100ms }
 	p.inp = ports.HeartbeatIn{}
 	p.outp = ports.HeartbeatOut{}
-	loom.app_call_trusted(app_app_heartbeat_on_100ms)
+	loom.app_call(app_app_heartbeat_on_100ms)
 }
 
 fn app_app_xcore_check_on_1ms() {
@@ -143,7 +144,7 @@ fn handler_app_xcore_check_on_1ms(_ voidptr) {
 	}
 	p.outp = ports.XcoreCheckOut{}
 	mut outp := &p.outp
-	loom.app_call_trusted(app_app_xcore_check_on_1ms)
+	loom.app_call(app_app_xcore_check_on_1ms)
 	xdown_pub_own_beat(outp.own_beat)
 }
 
@@ -308,6 +309,10 @@ fn C.ioc_pool_init()
 fn C.ioc_pub(int, u32, u32)
 fn C.ioc_get(int, &u32, &u32)
 fn C.ioc_get_ever(int, &u32, &u32) int
+fn C.app_bind(voidptr, voidptr, u32, u32) // this thread's application memory: record, address, bytes, stack bytes
+__global (
+	g_apparea_app [4]u32
+)
 
 
 // the comm thread's CAN state (gen_rx.v, gen_tx.v templates): what it receives, the reception
@@ -455,6 +460,7 @@ pub fn run() {
 		st.cell_load_cmd.iters = u32(u32(g_nvmres_load_cmd[0]) | (u32(g_nvmres_load_cmd[1]) << 8) | (u32(g_nvmres_load_cmd[2]) << 16) | (u32(g_nvmres_load_cmd[3]) << 24))
 	}
 	mut sched := &g_sched_app // module-sized: lives in bss, not this lifetime frame
+	C.app_bind(&g_apparea_app, &g_appmem_app, u32(sizeof(App_app)), 1024) // what its FBs may write
 	g_appmem_app.governor = app.Governor{} // its field defaults: bss is all zero
 	sched.every(100000, handler_app_governor_on_100ms, st)
 	g_appmem_app.load = app.Load{} // its field defaults: bss is all zero

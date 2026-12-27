@@ -166,7 +166,7 @@ call, added when there is a user for it.
 `examples/service/blocks_e2e_test.v` passes 20,003 blocks of 1 KB whole and in order between two host
 threads. `scripts/app_threads_check.sh` runs two services without privileges on the simulated board and has
 each of them misuse its end ([simulated-board.md](simulated-board.md#application-code-that-misbehaves)).
-None of it has run on a board yet, where the one service so far, `domain`'s, still says `trusted = true`.
+On the board `domain`'s service runs without privileges too, on the blocks the H755's CM4 fills (2026-12-27).
 
 ## Waking
 

@@ -93,8 +93,9 @@ $(BUILD):
 	mkdir -p $(BUILD)
 
 flash: $(BUILD)/$(NAME).bin
-	st-flash $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(NAME).bin 0x08100000
+	st-flash $(STFLASH_CONNECT) $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(NAME).bin 0x08100000
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
+	$(REPO)/scripts/stlink_release.sh $(SERIAL)
 
 clean:
 	rm -rf $(BUILD)

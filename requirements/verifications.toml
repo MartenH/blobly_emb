@@ -106,8 +106,8 @@ verifies = ["REQ-IO-018", "REQ-IO-021"]
 #
 # Its step 8 (nodes/domain/io_regs_bench.sh) is REQ-IO-018 and REQ-IO-021 on the domain's own points,
 # as h755-io-analog-hwtest above has them: Pot's ADC1 scan and DMA and the cell the io thread
-# publishes, FanDuty's 20 kHz carrier on TIM1_CH1 and its duty reaching CCR1. Not run on a board yet;
-# once it has passed there, examples/h755_io_analog and the check above go.
+# publishes, FanDuty's 20 kHz carrier on TIM1_CH1 and its duty reaching CCR1. Passed 2026-12-27, so
+# examples/h755_io_analog and the check above can go.
 # The one-core manager (lifecycle step 3b) by hand on the H735 (sysnode, flashed behind its
 # bootloader), 2026-12-03: g_life read over SWD at its exported symbol, n=1, limit 1000000, mode Run,
 # the Run command (boot 1, wake 0, seq 2) acknowledged by core 0 (acked=1), failed=0, unwritten=0 —
@@ -1332,3 +1332,36 @@ context = "s32k358/bootflash"
 verifies = ["REQ-BOOT-005", "REQ-BOOT-008"]
 approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
 date = "2026-12-18"
+
+# Crashes made on purpose on the H755 (system_full's domain and domain_m4, handlers of the CM7 without privileges),
+# over SWD: a core halted, its registers changed, DHCSR.C_DEBUGEN cleared, and the record in SRAM4 read after the
+# restart. Each time the record named the core, the instruction and the address, and both cores had started again.
+# REQ-ECU-031: a wild jump, a V panic and an interrupt nobody handles on each core, a lost stack pointer on each, a write
+# that nothing answers (IMPRECISERR), and a wild jump of the boot manager in its serve loop, which domain's 0x0121 and DTC
+# then reported; with the debugger left enabled the core stopped at crash_entry's breakpoint and recorded once
+# resumed. That no other code of the core runs in between is the code's (interrupts off at entry), not measured.
+# REQ-MPU-001: writes to the CM7's code, to the other bank and, by the CM4, to its own. REQ-MPU-002: jumps into RAM on both
+# cores, into the journal and into a peripheral. REQ-MPU-003: a read, a write and a jump below 64 KB. REQ-MPU-004: a thread's
+# stack run into its guard on both cores; the main stack's is s32k358-crash's. REQ-MPU-018: the CM4 reading the CM7's RAM
+# and flash and the clock controller, and writing the CM7's half of the shared memory. Off `verifies`: REQ-MPU-010, of
+# which a handler's writes and reads of the kernel's memory, its write to a port and its jump into RAM were stopped, but no
+# thread switch was placed inside one; REQ-MPU-013, since no other system call lies in the image to jump to.
+[[review]]
+id = "h755-crash"
+method = "review"
+context = "h755/dual-core"
+verifies = ["REQ-ECU-031", "REQ-MPU-001", "REQ-MPU-002", "REQ-MPU-003", "REQ-MPU-004", "REQ-MPU-018"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — NUCLEO-H755ZI-Q over SWD (OpenOCD)"
+date = "2026-12-27"
+
+# The same on the S32K358 (examples/s32k358_threadx and s32k358_cm7_2_app), through GDB on each core's port: a jump of CM7_2
+# into RAM, a read by it of an address its fence closes, a null read of CM7_0, and on each core the main stack run into its
+# guard and a stack pointer where nothing is. Each was recorded for the right core and followed by a functional reset, CM7_2's by
+# way of CM7_0 (message unit 2, transmit register 1). bench_test.sh item 7 has CM7_2 ask for that reset each run.
+[[review]]
+id = "s32k358-crash"
+method = "review"
+context = "s32k358/dual-core"
+verifies = ["REQ-MPU-003", "REQ-MPU-004"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
+date = "2026-12-27"

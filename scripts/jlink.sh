@@ -111,7 +111,8 @@
 # LEAVING A GDB SESSION: resume the core first (`monitor go`), then `detach`. J-Link's S32K3
 # connect runs a RAM-initialisation routine on the core and ends on a breakpoint of its own in the
 # DTCM; a `detach` or `kill` from the halted core lets it run on from that breakpoint with debug
-# off, which is a HardFault (seen on both cores; jlink.sh reset recovers).
+# off, which is a HardFault (seen on both cores; jlink.sh reset recovers). An image with its memory
+# map on takes that HardFault at the connect already (docs/s32k358.md, "What a connect does").
 #
 # A SESSION ON S32K358_M7_2 NOW AND THEN RESETS THE CHIP as it closes, an attach included (bench:
 # 9 debugger resets in 1800 such sessions, none in 1200 through S32K358_M7_0; docs/s32k358.md).

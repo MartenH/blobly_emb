@@ -611,4 +611,8 @@ tripping `NX_ASSERT` in the checksum path — which parks the calling thread in 
 infinite sleep **while holding `nx_ip_protection`**, starving the IP thread and
 freezing all RX (reads exactly like a driver deadlock; diagnosed by per-thread
 state + mutex owner over SWD). Server sockets accept with `NX_WAIT_FOREVER`
-(the P1-P3a pattern); only the receive is bounded.
+(the P1-P3a pattern); only the receive is bounded. An accept that waits forever can still
+**fail**: a tester that resets the connection during the handshake, or never answers the
+SYN-ACK, leaves the socket the same way. One such connection stopped all of sysnode's Ethernet
+until its next reset (bench, 2026-12-27), so after a failed accept `doip_stream_recv` has the
+socket unaccepted and listening anew (`examples/linux_eth`'s test drops connections so).

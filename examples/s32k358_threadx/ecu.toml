@@ -18,8 +18,6 @@ core      = 0
 [[partition]]
 name    = "app"
 core    = 0
-# its handlers keep every privilege until the rig has run them without (docs/memory-protection.md)
-trusted = true
 
   [[partition.thread]]
   name     = "app_main"
@@ -145,8 +143,8 @@ min_years      = 10
 [target]
 kind    = "threadx"
 tick_ms = 1
-# the chip does not hold CM7_0, CM7_2 and DMA apart until the rig has run it (docs/s32k358.md "The
-# protection between the cores")
+# the chip does not hold CM7_2 with the table as it is: its accesses are secure ones (#578,
+# docs/s32k358.md "The protection between the cores")
 core_protection = false
 
 # off until the rig has run the watchdog on this board (docs/watchdog.md)
@@ -160,7 +158,6 @@ enabled = false
 name  = "sat"
 core  = 1
 image = "../s32k358_cm7_2_app"
-trusted = true # as CM7_0's
 
   [[partition.thread]]
   name     = "sat_main"

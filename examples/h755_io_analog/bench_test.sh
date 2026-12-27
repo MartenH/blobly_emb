@@ -53,8 +53,7 @@ fi
 if [ "$FLASH" = 1 ]; then
   echo "building + flashing h755_io_analog ..."
   make >/dev/null || { echo "FAIL: build error"; exit 1; }
-  st-flash --serial "$SERIAL" write build/h755_io_analog.bin 0x08000000 >/dev/null 2>&1 || { echo "FAIL: flash error"; exit 1; }
-  st-flash --serial "$SERIAL" reset >/dev/null 2>&1
+  make flash SERIAL="$SERIAL" >/dev/null 2>&1 || { echo "FAIL: flash error"; exit 1; }
   sleep 2
 fi
 [ -f "$ELF" ] || { echo "FAIL: $ELF missing (build first, or pass --flash)"; exit 1; }

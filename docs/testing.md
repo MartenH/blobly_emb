@@ -32,5 +32,5 @@ A test names the requirement it checks with `@verifies`, and a bench run is reco
 
 ## What is missing, in order
 
-1. **Memory protection has not run on a board** ([memory-protection.md](memory-protection.md)). It comes first when board
-   tests start again.
+1. **The S32K358's protection between its cores does not hold the second one yet**
+   ([s32k358.md](s32k358.md#the-protection-between-the-cores)).

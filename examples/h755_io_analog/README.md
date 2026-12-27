@@ -20,7 +20,7 @@ points as ordinary signals, benchable with **nothing but a scope and a jumper**
 ```sh
 make -C ../.. deps          # once: ThreadX + CMSIS
 make gen && make            # build/h755_io_analog.bin, linked at 0x08000000
-make flash                  # st-flash write + reset  (add --serial for a specific board)
+make flash                  # st-flash write + reset  (SERIAL=<sn> for a specific board)
 candump can0                # PotState 0x311 @ 100 ms, CpuLoad 0x7E0 @ 1 s
 ```
 

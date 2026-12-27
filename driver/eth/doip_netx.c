@@ -477,7 +477,8 @@ static int stream_recycle(void) {
  *
  * accept MUST wait forever: a timed-out NetX accept returns the socket to LISTEN without clearing
  * bound_next, and the next accept sends a SYN-ACK to a null address and trips an NX_ASSERT that
- * wedges the IP thread (bench-paid on examples/h735_doip). timeout_ticks bounds the receive. */
+ * wedges the IP thread (bench-paid on examples/h735_doip). One that fails for another reason leaves it
+ * so too, below. timeout_ticks bounds the receive. */
 int doip_stream_recv(unsigned char *buf, int max, unsigned int timeout_ticks) {
 	/* the listener opens when the loop is first ready to serve (after the boot announcements), so a
 	 * tester cannot queue a connection whose initial timer would only start later */
@@ -492,6 +493,10 @@ int doip_stream_recv(unsigned char *buf, int max, unsigned int timeout_ticks) {
 	}
 	if (!tcp_connected) {
 		if (nx_tcp_server_socket_accept(&tcp_sock, NX_WAIT_FOREVER) != NX_SUCCESS) {
+			/* the tester went before the connection stood: it reset it, or never answered the
+			 * SYN-ACK. The socket is as after a timed-out accept, so it listens anew first. */
+			nx_tcp_server_socket_unaccept(&tcp_sock);
+			nx_tcp_server_socket_relisten(blob_net_ip(), DOIP_PORT, &tcp_sock);
 			return 0;
 		}
 		tcp_connected = 1;

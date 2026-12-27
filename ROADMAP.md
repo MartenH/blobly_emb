@@ -157,13 +157,13 @@ rather than in sysnode (rung 5):
   ~0.2%). Also extended the shared vector table to the full IRQ range (was truncated
   at IRQ61 — an unexpected high IRQ jumped into `reset_handler`). Since then generated for any
   two-core board from its `BOARD_DOORBELL` (docs/xcore.md "The doorbell"), waking the service or the
-  comm thread at the owner's end; that version is not run on a board yet.
+  comm thread at the owner's end (run on the H755 and the S32K358, 2026-12-27).
 - ✅ **Bulk capability split** (`#231`) — the generated cross-core wrappers are
   role-restricted per image (producer: init/loan/publish; consumer: valid/take/
   release), so a wrong-role call is a compile error.
 - ✅ **Application ends of a pool** — a `[[service]]` holds one as `bulk.Tx` or `bulk.Rx`
   ([docs/service-threads.md](docs/service-threads.md)), each call a checked system call where the service
-  runs without privileges; not run on a board yet.
+  runs without privileges (run on the H755, 2026-12-27).
 - 🧭 **Next bulk rungs** — a generated wake between cores for a service's pool,
   cache hooks, off-chip mapping (ISO-TP / SOME/IP-TP). **The M4-independent-reset race
   is NOT recovered** — unlike a latest-value signal, a bulk pool transfers ownership,
@@ -253,7 +253,8 @@ the FB never calls a service API.
   bit, requests dropped and S3 held meanwhile, a timeout answered 0x22, on CAN and over DoIP (pushed);
   the DoIP gateway forwards each 0x78 (REQ-DIAG-086). zone_a runs a sync and an async routine (bench
   suite `test/routine_zone_a.lua`, run pending), overspeed a sync one (`test/routine.lua`, vcan).
-  blobly_net's simulated zone_a serves them too, with no FB behind them (docs/diagnostics.md §5).
+  blobly_net's simulated zone_a serves them too, with no FB behind them (docs/diagnostics.md §5);
+  it and the simulated domain gave the boards' answer to each of 83 requests, refusals included (2026-12-27).
   Left: a routine's FB on a satellite core or in a multi-thread partition (REQ-PLACE-013), and start
   records over 19 bytes on a `[doip]` node (the push slot, 24)
 - 🧭 **U2b input/output control in the application** — *built:* InputOutputControlByIdentifier (0x2F)
