@@ -8,8 +8,9 @@ core    = 0
 trusted = false
 
   [[partition.thread]]
-  name     = "front_thread"
-  priority = 10
+  name        = "front_thread"
+  priority    = 10
+  deadline_ms = 1000 # check.py has its handler loop for tens of milliseconds, on a busy PC for more than the 100 it would have
 
   [[partition.thread]]
   name     = "back_thread"
