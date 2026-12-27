@@ -65,6 +65,18 @@ fn test_a_hang() {
 	assert did_of(&c) == '00010101' + 'ffff0800' + '08021234' + '08025679' + '00000000' + '00000000' + '00000006'
 }
 
+// The second core stopped: the main core wrote its record, with nothing of a program in it.
+// @verifies REQ-DIAG-128 REQ-WDG-010
+fn test_a_silent_core() {
+	mut c := Crash{
+		handler: crash_no_handler
+	}
+	c.w[crash_w_count] = 1
+	c.w[crash_w_exception] = crash_silent
+	c.left(1)
+	assert did_of(&c) == '01020001' + 'ffff0a00' + '00'.repeat(20)
+}
+
 // Two cores crashed: the last one named is the one told, and both are in the mask.
 // @verifies REQ-DIAG-128
 fn test_both_cores_are_named() {

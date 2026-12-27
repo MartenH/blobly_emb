@@ -39,8 +39,7 @@ asil = "B"
 derives = "SYS-REQ-SAFE-002"
 
 # REQ-WDG-001..004 are the supervisor's own rules, tested on the PC (tools/watch). What follows is that a
-# node's image runs it, and what it does there; draft until a board has. A second core's threads are not
-# supervised yet.
+# node's images run it, one supervisor a core, and what it does there; draft until a board has.
 [[req]]
 id = "REQ-WDG-005"
 title = "Supervised image"
@@ -84,4 +83,13 @@ text = "A supervision failure shall be recorded as a crash is, with the threads 
 status = "draft"
 method = "test"
 asil = "QM"
+derives = "SYS-REQ-SAFE-002"
+
+[[req]]
+id = "REQ-WDG-010"
+title = "The second core"
+text = "A generated image of a second core shall supervise its own threads as the main core's image does, and shall show the main core that it is alive only while every supervised thread of its is. The main core shall count a second core that has not shown it for 100 ms, or for the ECU's configured transition time before its first sign, as a supervision failure, record it as that core's and reset the ECU. The build shall refuse a second core's image written by hand whose node does not say whether it shows it."
+status = "draft"
+method = "test"
+asil = "B"
 derives = "SYS-REQ-SAFE-002"

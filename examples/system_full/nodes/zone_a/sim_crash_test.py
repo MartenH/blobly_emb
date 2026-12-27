@@ -28,6 +28,7 @@ HARD_FAULT, HUNG, WATCHDOG, SVCALL = 3, 8, 9, 11  # boards/common/crash.h
 THREAD_MS, COMM_MS, START_MS = 100, 1000, 1000  # the watchdog's limits, gen/loom_gen.v watch_limit and watch_start
 FOR_EVER = 0xFFFFFFFF
 UART0, AIRCR, MPU_CTRL = 0x40004000, 0xE000ED0C, 0xE000ED94
+CLOCK, CLOCK_KHZ = 0x40028018, 25_000  # the counter board_now_us reads (mps2_an500.h SIM_COUNTER)
 GAP = 128  # below application memory, tools/loom2v/gen_app.v app_mem_gap
 # turns of a loop in misdeeds.c, each some 25 ms here, the tick being one: more than the comm thread's 10 ms,
 # and less than the watchdog's 100 ms on a slower computer too
@@ -75,7 +76,7 @@ def crash(*steps):
             d.run_to(node.symbol(at) & ~1)
             for r, v in regs.items():
                 d.set_reg(r, v)
-        mark = can.mark()
+        mark = can.caught_up()
     check(can.wait(lambda f: f.id == STEERING, since=mark), "restarts by itself")
 
 
@@ -161,10 +162,12 @@ def misbehave():
     misdeed("spoil", then="app__SafetyMonitor__on_50ms")
 
 
-def hang(where, *steps, late, thread, limit=None, handler=0xFFFF, pc=None, vector=0):
+def hang(where, *steps, late, thread, limit=None, handler=0xFFFF, pc=None, vector=0, starting=False):
     """Hangs the node: each step is a function, and the registers set there, the last of which are what
     hangs it. Then holds the record to what was `late` (one of them, or several), what ran and how long it
-    took to be found."""
+    took to be found: from the hang, or from the kernel's start with `starting`. Returns how many SteeringAngle
+    frames went out meanwhile, and in how many milliseconds of the comm thread's clock: a busy PC leaves some
+    of the kernel's ticks out, and none of that clock."""
     print(where)
     with node.debugger() as d:
         d.write(misdeeds.addr, misdeeds.code)
@@ -172,11 +175,13 @@ def hang(where, *steps, late, thread, limit=None, handler=0xFFFF, pc=None, vecto
             d.run_to(node.symbol(at) & ~1)
             for r, v in regs.items():
                 d.set_reg(r, v)
-        began, mark = d.word(node.symbol("_tx_timer_system_clock")), can.mark()
+        began, clock, mark = d.word(node.symbol("_tx_timer_system_clock")), d.word(CLOCK), can.caught_up()
         d.run_to(node.symbol("crash_entry") & ~1)
-        took = d.word(node.symbol("_tx_timer_system_clock")) - began
-        sent = sum(f.id == STEERING for f in can.frames[mark:])
-        mark = can.mark()
+        took = d.word(node.symbol("_tx_timer_system_clock")) - (0 if starting else began)
+        ms = (d.word(CLOCK) - clock & 0xFFFFFFFF) // CLOCK_KHZ
+        end = can.caught_up()
+        sent = sum(f.id == STEERING for f in can.frames[mark:end])
+        mark = end
     check(can.wait(lambda f: f.id == STEERING, since=mark), "restarts by itself")
     c = crash_did()
     if late:
@@ -187,7 +192,7 @@ def hang(where, *steps, late, thread, limit=None, handler=0xFFFF, pc=None, vecto
     check(c.pc == 0 if pc is None else pc <= c.pc < pc + 16, "at which instruction" if pc else "nothing: it waited")
     if limit:
         check(limit - 20 <= took <= limit + 20, f"found after {took} ms")
-    return sent
+    return sent, ms
 
 
 def hangs():
@@ -196,9 +201,9 @@ def hangs():
     sleep = node.symbol("_tx_thread_sleep") & ~1
     front, limiter = "load_pub", "app__SteerLimiter__on_50ms"  # load_pub: front_thread at the end of a pass
 
-    sent = hang("a handler never ends", (limiter, {15: spin}), late=[FRONT], thread=FRONT, handler=LIMITER, pc=spin,
-                limit=THREAD_MS)
-    check(sent <= 3, f"its last SteeringAngle goes out {sent} times more, and no longer than that")
+    sent, ms = hang("a handler never ends", (limiter, {15: spin}), late=[FRONT], thread=FRONT, handler=LIMITER, pc=spin,
+                    limit=THREAD_MS)
+    check(sent <= ms // 50 + 1, f"its last SteeringAngle goes out {sent} times more in {ms} ms, and no longer than that")
     check(dtc_status() & 0x09 == 0x09, "the crash DTC failed, and confirmed")
 
     hang("its thread waits for something that never comes", (front, {0: FOR_EVER, 15: sleep}), late=[FRONT], thread=0,
@@ -209,7 +214,7 @@ def hangs():
          thread=COMM, pc=spin, limit=THREAD_MS)
     hang("a handler never ends in its first call, after a crash", (limiter, {15: NOWHERE}),
          ("_tx_initialize_kernel_enter", {}), (limiter, {15: spin}), late=[FRONT], thread=FRONT, handler=LIMITER, pc=spin,
-         limit=START_MS)
+         limit=START_MS, starting=True)
     hang("the comm thread stops the interrupts, and never ends", ("diag__next_frame", {15: masked}), late=[],
          thread=COMM, pc=spin)
     hang("the CAN interrupt never ends", ("UARTRX0_IRQHandler", {15: spin}), late=[], thread=0,

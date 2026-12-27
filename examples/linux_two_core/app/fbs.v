@@ -118,6 +118,10 @@ pub fn (mut w Worker) on_100ms(inp ports.WorkerIn, mut out ports.WorkerOut) {
 	out.work.acc = a
 }
 
+// hang_order: an order that is never answered. The loop it runs into ends with the node's restart, by the
+// watchdog (docs/watchdog.md): test/bus_test.py sends it.
+const hang_order = u32(0xFFFF_FFFF)
+
 // Clerk, on core 1, answers each order from the bus.
 pub struct Clerk {
 pub mut:
@@ -126,6 +130,7 @@ pub mut:
 
 pub fn (mut c Clerk) on_order_received(inp ports.ClerkOrderIn, mut out ports.ClerkOrderOut) {
 	c.missed += inp.order_lost
+	for inp.order.n == hang_order {}
 	out.done.send(sig.Done{ n: inp.order.n, missed: c.missed, chk: mix(inp.order.n, c.missed) })
 }
 

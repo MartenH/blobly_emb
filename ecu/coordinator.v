@@ -196,7 +196,7 @@ pub fn (mut c Coordinator) ack(a Ack, now_us u64) bool {
 //   - while a command waits, only an abort replaces it (REQ-ECU-012), so a wake or a
 //     network request before the sleep command returns every core to Run (REQ-ECU-022);
 //   - a command past its time with a core missing fails, naming them (REQ-ECU-013). The
-//     failure is latched: the caller resets the ECU (REQ-ECU-014, REQ-ECU-029);
+//     failure is latched: the caller resets the ECU (REQ-ECU-014);
 //   - once every core has acknowledged, the command's mode is the ECU's (REQ-ECU-010),
 //     so Run follows only a startup every core acknowledged (REQ-ECU-017), and the
 //     next change `decide` asks for is commanded to every core (REQ-ECU-009).

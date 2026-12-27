@@ -17,8 +17,11 @@ fn C.watch_shown(u32, voidptr)
 fn C.watch_pass(u32)
 fn C.watch_park(u32)
 fn C.watch_hold(u32)
+fn C.watch_core(&u32, u32)
 fn C.watch_tick() u32
 fn C.watch_silence(voidptr, &u32) i32
+fn C.watch_core_silence(&u32) i32
+fn C.watch_core_silent() i32
 fn C.watch_record(&u32)
 
 fn C.host_reset(i32)
@@ -38,9 +41,11 @@ const network = u32(4) // shown, never judged
 // Node is an image's threads as the kernel would run them: which of them make a pass at each tick
 struct Node {
 mut:
-	slots [32]u64   // struct watch_thread is wider here than on a board: 24 bytes
-	tcb   [4][2]u32 // what the kernel keeps of each thread: its second word counts the runs
-	alive [4]bool = [true, true, true, true]!
+	slots  [32]u64   // struct watch_thread is wider here than on a board: 24 bytes
+	tcb    [4][2]u32 // what the kernel keeps of each thread: its second word counts the runs
+	alive  [4]bool = [true, true, true, true]!
+	second bool // the second core runs, and moves its word at every tick
+	word   u32 = 0xFFFF_FFF0
 }
 
 fn started() &Node {
@@ -67,6 +72,9 @@ fn (mut n Node) run(ms int) (u32, int) {
 		}
 		if n.alive[network - 1] {
 			n.tcb[network - 1][1]++
+		}
+		if n.second {
+			n.word++
 		}
 		late := C.watch_tick()
 		if late != 0 {
@@ -320,4 +328,94 @@ fn test_the_hardware_watchdog_is_reported_by_its_warning_or_at_the_next_start() 
 	C.host_reset(1)
 	C.watch_start(&n.slots[0], 4, start_ms, hw_ms)
 	assert C.host_reported() == 1
+}
+
+// with_second_core is a node whose other core has started
+fn with_second_core() &Node {
+	mut n := started()
+	C.watch_core(&n.word, 100)
+	n.second = true
+	return n
+}
+
+fn (n &Node) core_silence() (int, u32) {
+	mut limit := u32(0)
+	longest := C.watch_core_silence(&limit)
+	return int(longest), limit
+}
+
+// @verifies REQ-WDG-001 REQ-WDG-010 REQ-ECU-029
+fn test_a_second_core_that_stops_is_found_within_its_limit() {
+	mut n := with_second_core()
+	mut late, mut after := n.run(5000)
+	assert late == 0
+	mut longest, limit := n.core_silence()
+	assert longest == 0 && limit == 100
+	n.second = false
+	late, _ = n.run(100)
+	assert late == 0 && C.watch_core_silent() == 0
+	n.second = true
+	n.run(1)
+	longest, _ = n.core_silence()
+	assert longest == 100
+	n.second = false
+	fed := C.host_fed()
+	late, after = n.run(1000)
+	assert late == u32(C.WATCH_SECOND_CORE) && after == 101
+	assert C.watch_core_silent() != 0
+	assert C.host_fed() == fed + 100, 'and the hardware is fed no more'
+	n.second = true
+	late, _ = n.run(1)
+	assert late == u32(C.WATCH_SECOND_CORE), 'a sign of life after it takes nothing back'
+}
+
+// @verifies REQ-WDG-006 REQ-WDG-010
+// What its word holds from before the reset says nothing; from its start on it has the time a start may take.
+fn test_a_second_core_that_never_starts_is_silent() {
+	mut n := with_second_core()
+	n.second = false
+	mut late, mut after := n.run(10_000)
+	assert late == u32(C.WATCH_SECOND_CORE) && after == start_ms + 1
+
+	n = with_second_core()
+	n.second = false
+	n.run(start_ms)
+	n.second = true
+	late, _ = n.run(10)
+	assert late == 0
+	longest, limit := n.core_silence()
+	assert longest == 0 && limit == 100, 'its start is no silence'
+	n.second = false
+	late, after = n.run(1000)
+	assert late == u32(C.WATCH_SECOND_CORE) && after == 101
+}
+
+// @verifies REQ-WDG-007
+fn test_a_hold_covers_the_second_core() {
+	mut n := with_second_core()
+	n.run(10)
+	n.second = false
+	C.watch_hold(2000)
+	late, after := n.run(10_000)
+	assert late == u32(C.WATCH_SECOND_CORE) && after == 2000 + 101
+}
+
+// One record a reset: a thread of this core that is late too is the one it names.
+fn test_a_late_thread_comes_before_a_silent_core() {
+	mut n := with_second_core()
+	n.run(10)
+	n.second = false
+	n.alive[app - 1] = false
+	late, _ := n.run(1000)
+	assert late == bit(app)
+	assert C.watch_core_silent() == 0
+}
+
+fn test_a_node_with_one_core_watches_no_other() {
+	with_second_core()
+	mut n := started()
+	late, _ := n.run(5000)
+	assert late == 0
+	longest, _ := n.core_silence()
+	assert longest == -1
 }

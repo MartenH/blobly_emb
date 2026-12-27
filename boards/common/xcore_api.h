@@ -17,6 +17,7 @@ void xcore_opub_n(uint32_t off, uint32_t words, const uint32_t *src); /* words =
 uint32_t xcore_owner_nonce(void);                /* this boot's identity (the lifecycle's boot) */
 void xcore_life_pub(const uint32_t *lanes);       /* publish the command (XCORE_LIFE_CMD_WORDS lanes) */
 int xcore_life_ack_read(int core, uint32_t *st); /* st = {rd_seq, lanes[3]}: 1 = a newer ack */
+const volatile uint32_t *xcore_alive_word(void);  /* the second core's sign of life, for watch.h watch_core */
 void xcore_busy_watch(void);                      /* once per load window: which cores report */
 int xcore_busy_get(int core);                     /* a core's busy share in basis points, -1 = not reported */
 

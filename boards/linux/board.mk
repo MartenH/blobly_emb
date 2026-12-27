@@ -28,13 +28,15 @@ BOARD_DEFS = -DBLOB_LINUX -D_GNU_SOURCE -DMCU_EXCLUSIVES=$(MCU_EXCLUSIVES) -DTRA
              -Derror=blob_v_error -DBOOT_NONE
 CAN_DEFS   = -DBLOB_CAN_LINUX
 IO_DEFS    = -DBLOB_IO_SIM
+# a core is a process, which Linux may keep waiting: the main core gives the other one longer than on a chip
+BOARD_DEFS += -DWATCH_CORE_LEAST_MS=1000
 # no boot manager: boot/boot.mk builds none, and boards/common/boot_handoff.c refuses the hand-over to it
 BOARD_BOOT := none
 
 # a processor fault is recorded and the chip restarts (docs/lifecycle.md "A crash")
 BOARD_CRASH       = $(BOARD_COMMON)/crash.c $(BOARD_DIR)/crash_signal.c $(BOARD_DIR)/sys_reset.c
 BOARD_DIAG        = $(BOARD_DIR)/diag_board.c
-BOARD_BSP_THREADX = $(TX_LINUX)/tx_linux.c $(BOARD_COMMON)/tx_switch.c $(BOARD_DIR)/board.c $(BOARD_DIAG) $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH)
+BOARD_BSP_THREADX = $(TX_LINUX)/tx_linux.c $(BOARD_COMMON)/tx_switch.c $(BOARD_DIR)/tick.c $(BOARD_DIR)/board.c $(BOARD_DIAG) $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH)
 BOARD_FLASH       = $(BOARD_DIR)/flash_linux.c
 BOARD_CAN_GLUE    = $(BOARD_DIR)/comm_glue_linux.c
 # the hardware watchdog (boards/common/watch.h), in the images of a node whose [watchdog] is on
@@ -45,7 +47,7 @@ BOARD_INCS        = -I$(BOARD_DIR) -I$(BOARD_COMMON) -I$(TX_LINUX) -include $(BO
 # the other core: another process, with another image
 MCU_SAT               = $(MCU)
 BOARD_DEFS_SAT        = $(BOARD_DEFS) -DBOARD_SATELLITE
-BOARD_BSP_SAT_THREADX = $(TX_LINUX)/tx_linux.c $(BOARD_COMMON)/tx_switch.c $(BOARD_DIR)/board.c $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH)
+BOARD_BSP_SAT_THREADX = $(TX_LINUX)/tx_linux.c $(BOARD_COMMON)/tx_switch.c $(BOARD_DIR)/tick.c $(BOARD_DIR)/board.c $(BOARD_COMMON)/weak_irq.c $(BOARD_CRASH)
 BOARD_XCORE_OWNER     = $(BOARD_COMMON)/xcore_owner.c $(BOARD_DIR)/xcore_release.c
 BOARD_XCORE_SAT       = $(BOARD_COMMON)/xcore_sat.c
 # a bus is a socket, which any core's process can hold (docs/multi-image.md "A bus on the second core")

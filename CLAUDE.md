@@ -131,7 +131,9 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         counts its passes in its own word of `g_watch` (tools/loom2v/gen_watch.v; limits in tools/ecumodel/watch.v,
         `deadline_ms` of a `[[partition.thread]]` or `[[service]]`), the kernel tick judges them all and feeds the hardware
         watchdog, the board's `BOARD_WATCHDOG` file, only while none is late, and a late thread is recorded as a
-        crash is and resets the chip; tools/watch runs the judge on the PC, a second core's threads are not judged yet, and
+        crash is and resets the chip; a generated second core's image judges its own threads the same way, and
+        watchdog_sat.c stands in for the hardware there: a word in its half of the shared window (`xcore_alive`,
+        xcore_map.h), which the owner's tick watches (`watch_core`; a hand-written image says `watched`); tools/watch runs the judge on the PC, and
         every real board's node but zone_a says `enabled = false` until the bench has run it — a thread added to generated
         code needs its `watch_pass` line, and a driver that stops the core for long its `watch_hold_ms`; and mpu.c: the MPU on in every image but a bootloader's and the Linux board's, whose page tables do it, with the board's
         `mpu_map.h` (held against its linker scripts by tools/mpumap, and with it the S32K358's `xrdc_map.h`: what the chip

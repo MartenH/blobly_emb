@@ -289,6 +289,7 @@ A memory-protection partition, pinned to a core, with its threads.
 | `trusted` | boolean |  | `false` |  | its handlers run as the platform does, reaching everything; otherwise, on a ThreadX target, they run without privileges and reach their thread's own memory, constants and code alone (docs/memory-protection.md) |
 | `external` | boolean |  | `false` |  | declared but hand-written: a satellite core's image built elsewhere |
 | `image` | string |  | — |  | emit this partition's image into this directory (docs/multi-image.md; ThreadX) |
+| `watched` | boolean |  | — |  | for an `external` image alone, and required there where [watchdog] is on: whether it shows the main core at every tick that it is alive, which resets the ECU when it stops (docs/watchdog.md) |
 | `thread` | array of tables → [`[[partition.thread]]`](#ecu-thread) | yes | — |  | its threads, 1..4 (required) |
 
 <a id="ecu-thread"></a>
@@ -804,7 +805,7 @@ The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a Threa
 
 ### `[watchdog]`
 
-The watchdog (docs/watchdog.md): a thread that stops making its passes is recorded and the ECU is reset; the hardware watchdog covers a core that takes no tick. An application thread may be silent for two periods of its fastest handler, at least 100 ms, unless it states `deadline_ms`.
+The watchdog (docs/watchdog.md): a thread that stops making its passes, on either core, is recorded and the ECU is reset; the main core watches the second one, and the hardware watchdog the main one. An application thread may be silent for two periods of its fastest handler, at least 100 ms, unless it states `deadline_ms`.
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|

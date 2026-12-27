@@ -4,13 +4,23 @@ import ecu
 
 // The crash record's layout and its check word (boards/common/crash.h) on the host. The words are
 // written by C on the core that crashed and read by V at the next start (ecu/crash.v), so the two
-// lists of indices are held to each other here.
+// lists of indices are held to each other here. And which record a main core leaves of a second core that
+// fell silent, by the writer itself (crash.c, its Linux board's form).
 
+#flag -DBLOB_LINUX
 #flag -I @VMODROOT/boards/common
+#flag -I @VMODROOT/tools/crash
+#flag @VMODROOT/boards/common/crash.c
+#flag @VMODROOT/tools/crash/crash_host.c
 #include "crash.h"
 
 fn C.crash_check(r &u32) u32
 fn C.crash_valid(r &u32) int
+fn C.crash_read(u32, &u32) u32
+fn C.crash_clear(u32)
+fn C.crash_refused(u32, u32, u32)
+fn C.crash_second_starts()
+fn C.host_ends(u32, i32)
 
 // @verifies REQ-ECU-033
 fn test_the_two_layouts_are_one() {
@@ -29,6 +39,7 @@ fn test_the_two_layouts_are_one() {
 	assert ecu.crash_refused == u32(C.CRASH_REFUSED)
 	assert ecu.crash_hung == u32(C.CRASH_HUNG)
 	assert ecu.crash_watchdog == u32(C.CRASH_WATCHDOG)
+	assert ecu.crash_silent == u32(C.CRASH_SILENT)
 	assert int(C.CRASH_W_CHECK) == int(C.CRASH_WORDS) - 1
 }
 
@@ -69,4 +80,65 @@ fn test_the_check_word_is_known_before_the_magic_is_written() {
 	r[C.CRASH_W_MAGIC] = 0
 	assert C.crash_check(&r[0]) == want
 	assert C.crash_valid(&r[0]) == 0
+}
+
+// left is what core's record says at the next start: how many in a row, and the exception
+fn left(core u32) (u32, u32) {
+	mut w := [ecu.crash_words]u32{}
+	if C.crash_read(core, &w[0]) == 0 {
+		return 0, 0
+	}
+	return w[ecu.crash_w_count], w[ecu.crash_w_exception]
+}
+
+// second_core_ends is that core's own record of its end: of an access, for any other would do
+fn second_core_ends(address u32) {
+	C.crash_refused(1, address, 0)
+}
+
+// @verifies REQ-WDG-010
+// The main core writes the record of a second core that stopped, and none of its own.
+fn test_a_silent_second_core_is_recorded_as_its_own_end() {
+	C.crash_clear(0)
+	C.crash_clear(1)
+	for run in 1 .. 4 {
+		C.crash_second_starts()
+		C.host_ends(0, 1)
+		count, exception := left(1)
+		assert count == u32(run)
+		assert exception == ecu.crash_silent
+		mine, _ := left(0)
+		assert mine == 0
+	}
+}
+
+// @verifies REQ-WDG-010
+// A second core that recorded its end, and whose reset did not come, falls silent too: its record stays. One that
+// an earlier run left, never taken, does not stand for this run's end.
+fn test_what_a_second_core_said_itself_stays() {
+	C.crash_clear(0)
+	C.crash_clear(1)
+	C.crash_second_starts()
+	second_core_ends(0x2000_0000)
+	C.host_ends(0, 1)
+	mut count, mut exception := left(1)
+	assert count == 1
+	assert exception == ecu.crash_refused
+
+	C.crash_second_starts()
+	C.host_ends(0, 1)
+	count, exception = left(1)
+	assert count == 2
+	assert exception == ecu.crash_silent
+
+	// the same end again, in a run whose start had taken the first one's record
+	C.crash_clear(1)
+	second_core_ends(0x2000_0000)
+	C.crash_second_starts()
+	C.crash_clear(1)
+	second_core_ends(0x2000_0000)
+	C.host_ends(0, 1)
+	count, exception = left(1)
+	assert count == 1
+	assert exception == ecu.crash_refused
 }

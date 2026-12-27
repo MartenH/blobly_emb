@@ -28,6 +28,7 @@
 #else
 #define CRASH_CORE 0u
 #endif
+#define CRASH_SECOND 1u /* the second core, whose record this one writes when that core is silent */
 
 #ifdef BLOB_LINUX
 #define CRASH_DSB() __atomic_thread_fence(__ATOMIC_SEQ_CST)
@@ -60,10 +61,19 @@ uint32_t crash_read(uint32_t core, uint32_t *w) {
 	return 1;
 }
 
+/* the check word of the record an earlier run left of the second core, 0 = none */
+static uint32_t g_second_old;
+
+void crash_second_starts(void) {
+	const volatile uint32_t *r = CRASH_REC(CRASH_SECOND);
+	g_second_old = crash_valid(r) ? r[CRASH_W_CHECK] : 0u;
+}
+
 void crash_clear(uint32_t core) {
 	if (core >= CRASH_CORES) return;
 	CRASH_REC(core)[CRASH_W_MAGIC] = 0;
 	CRASH_DSB();
+	if (core == CRASH_SECOND) g_second_old = 0;
 }
 
 /* the thread ThreadX is running: absent (address 0) in an image without it */
@@ -144,7 +154,7 @@ NO_FPU static void record_next(volatile uint32_t *r) {
 }
 
 /* a record with nothing of the program in it */
-static void record_bare(uint32_t core, uint32_t exception, uint32_t address, uint32_t hfsr) {
+NO_FPU static void record_bare(uint32_t core, uint32_t exception, uint32_t address, uint32_t hfsr) {
 	volatile uint32_t *r = CRASH_REC(core);
 	record_next(r);
 	for (uint32_t i = CRASH_W_EXCEPTION; i < CRASH_W_CHECK; i++) r[i] = 0;
@@ -172,7 +182,7 @@ void crash_name_refused(uint32_t core, uint32_t address, uint32_t access) {
 	record_close(r);
 }
 
-NO_FPU __attribute__((used)) void crash_record(const struct crash_regs *f) {
+NO_FPU static void record_own(const struct crash_regs *f) {
 	volatile uint32_t *r = CRASH_REC(CRASH_CORE);
 	record_next(r);
 	r[CRASH_W_EXCEPTION] = crash_exception();
@@ -192,6 +202,22 @@ NO_FPU __attribute__((used)) void crash_record(const struct crash_regs *f) {
 	if (crash_log != 0) crash_log(r);
 	if (watch_record != 0) watch_record(r);
 	record_close(r);
+}
+
+/* The second core fell silent. Where it recorded its own end in this run, and only its reset did not come, that
+ * record says more and stays */
+NO_FPU static void record_silent(void) {
+	const volatile uint32_t *r = CRASH_REC(CRASH_SECOND);
+	if (crash_valid(r) && r[CRASH_W_CHECK] != g_second_old) return;
+	record_bare(CRASH_SECOND, CRASH_SILENT, 0u, 0u);
+}
+
+NO_FPU __attribute__((used)) void crash_record(const struct crash_regs *f) {
+	if (watch_core_silent != 0 && watch_core_silent()) {
+		record_silent();
+	} else {
+		record_own(f);
+	}
 	diag_sys_reset();
 	for (;;) {
 	}

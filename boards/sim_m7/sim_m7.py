@@ -103,6 +103,14 @@ class Bus:
         with self._cond:
             return len(self.frames)
 
+    def caught_up(self):
+        """A mark with every frame in that a node the debugger holds has sent: a busy PC reads them later."""
+        at = -1
+        while at != self.mark():
+            at = self.mark()
+            time.sleep(0.1)
+        return at
+
     def wait(self, want, timeout=10.0, since=None):
         """The first frame from `since` (a mark; now when not given) that `want` accepts, or None."""
         i = self.mark() if since is None else since
@@ -319,6 +327,8 @@ class Misdeeds:
             kept, before = look()
             d.run_to(self.node.symbol(then) & ~1)
             now, after = look()
+            for bus in self.node.buses:  # so a frame that comes from here on was sent after `then`
+                bus.caught_up()
         return now == kept, after - before
 
 
@@ -332,7 +342,7 @@ class Node:
     """`with Node(build_dir, buses=1) as n:`: the node's boot manager and application, running."""
 
     def __init__(self, build, buses=1):
-        self.build, self.nbuses = build, buses
+        self.build, self.nbuses, self.buses = build, buses, []
         self.name = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(build))))
 
     def __enter__(self):
@@ -384,6 +394,6 @@ class Node:
     def __exit__(self, *_):
         self._qemu.kill()
         self._qemu.wait()
-        for b in getattr(self, "buses", []):
+        for b in self.buses:
             b._sock.close()
         self._dir.cleanup()

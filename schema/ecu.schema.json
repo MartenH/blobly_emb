@@ -248,6 +248,7 @@
         "trusted": {"type": "boolean", "default": false, "description": "its handlers run as the platform does, reaching everything; otherwise, on a ThreadX target, they run without privileges and reach their thread's own memory, constants and code alone (docs/memory-protection.md) Default: false."},
         "external": {"type": "boolean", "default": false, "description": "declared but hand-written: a satellite core's image built elsewhere Default: false."},
         "image": {"type": "string", "description": "emit this partition's image into this directory (docs/multi-image.md; ThreadX)"},
+        "watched": {"type": "boolean", "description": "for an `external` image alone, and required there where [watchdog] is on: whether it shows the main core at every tick that it is alive, which resets the ECU when it stops (docs/watchdog.md)"},
         "thread": {"type": "array", "items": {"$ref": "#/definitions/thread"}, "description": "its threads, 1..4 (required)"}
       },
       "required": ["name", "core", "thread"],
@@ -755,7 +756,7 @@
     },
     "watchdog": {
       "title": "[watchdog]",
-      "description": "The watchdog (docs/watchdog.md): a thread that stops making its passes is recorded and the ECU is reset; the hardware watchdog covers a core that takes no tick. An application thread may be silent for two periods of its fastest handler, at least 100 ms, unless it states `deadline_ms`.",
+      "description": "The watchdog (docs/watchdog.md): a thread that stops making its passes, on either core, is recorded and the ECU is reset; the main core watches the second one, and the hardware watchdog the main one. An application thread may be silent for two periods of its fastest handler, at least 100 ms, unless it states `deadline_ms`.",
       "type": "object",
       "properties": {
         "enabled": {"type": "boolean", "default": true, "description": "on for a ThreadX image; any other has no kernel tick to judge by, and no watchdog Default: true."},

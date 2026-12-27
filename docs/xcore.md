@@ -30,7 +30,6 @@ What the owner writes:
 
 | offset | region | purpose |
 |-------:|--------|---------|
-| `+0x0000` | heartbeat: reserved, no current image writes it | |
 | `+0x0008` | clocks-ready (`CLKR`), and `+0x000C` its identity (the releasing boot's owner nonce) | release the parked satellite (handshake #1), and the boot it takes part in the lifecycle under |
 | `+0x0010` | layout **REQ** (owner boot nonce) | matched-images handshake #2 |
 | `+0x0200` | the two-core **trace**'s request | arm, or freeze and snapshot |
@@ -47,6 +46,7 @@ What the satellite writes:
 | offset | region | purpose |
 |-------:|--------|---------|
 | `+0x8000` | the identity of the clock release it took | a release is taken once |
+| `+0x8004` | its sign of life: one more at every tick that finds its threads well | the [watchdog](watchdog.md#two-cores) |
 | `+0x8014` | layout **ACK** (`req ^ LAYOUT_ID`) | handshake #2 |
 | `+0x8018` | its boot **epoch** (retained, ++ per boot) | restart-unique sequence seeds |
 | `+0x8020` | IOC pool `xioc_t[N]` | cross-core **signals** (`{u32, u32}`, the pair cell) |

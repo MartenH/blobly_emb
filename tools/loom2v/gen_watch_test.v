@@ -171,13 +171,62 @@ fn test_the_networks_own_threads_are_shown() {
 	}
 }
 
-// Another core's image has no judge yet: what is watched there comes with the second core.
-fn test_a_second_cores_image_has_none() {
+// @verifies REQ-WDG-010
+// A second core's image judges its own threads, its comm thread among them. What it feeds is a word the main
+// core watches, so it starts no hardware.
+fn test_a_second_core_judges_its_own_threads() {
 	examples := os.join_path(os.dir(os.dir(@DIR)), 'examples')
 	own := os.read_file(os.join_path(examples, 'linux_two_core', 'gen', 'loom_gen.v')) or { panic(err) }
 	sat := os.read_file(os.join_path(examples, 'linux_two_core_sat', 'gen', 'loom_gen.v')) or { panic(err) }
-	assert own.contains('C.watch_start(')
-	assert !sat.contains('watch_')
+	assert gw_body(own, 'boot').contains('\tC.watch_core(C.xcore_alive_word(), u32(${ecumodel.watch_core_ms}))\n\tC._tx_initialize_kernel_enter()')
+	assert !sat.contains('watch_core')
+	assert gw_body(sat, 'boot').contains('\tC.watch_start(&g_watch[0][0], u32(3), u32(1000), u32(0))\n\tC._tx_initialize_kernel_enter()')
+	define := gw_body(sat, 'tx_application_define')
+	for id, entry in {
+		1: ['comm', 'comm_thread_entry']
+		2: ['sat_main', 'run_sat_main']
+		3: ['sat_work', 'run_sat_work']
+	} {
+		assert define.contains(') // ${entry[0]}') && define.contains('C.watch_limit(u32(${id}), ')
+		loop := gw_body(sat, entry[1]).all_after('\tfor {\n')
+		assert loop.count('C.watch_pass(') == 1 && loop.contains('C.watch_pass(u32(${id}))'), entry[1]
+	}
+	assert define.contains('C.watch_limit(u32(1), u32(1000)) // comm')
+	assert define.contains('C.watch_limit(u32(3), u32(200)) // sat_work')
+	mk := os.read_file(os.join_path(examples, 'linux_two_core_sat', 'gen', 'loom_build.mk')) or { panic(err) }
+	assert mk.contains(r'$(REPO)/boards/common/watch.c $(REPO)/boards/common/watchdog_sat.c') && !mk.contains(r'$(BOARD_WATCHDOG)')
+}
+
+// A second core without a bus has no comm thread, and what its node turns off is off there too.
+fn test_a_second_core_without_a_bus() {
+	example := os.join_path(gw_testdata, 'two_core')
+	for extra, on in {
+		'':                                true
+		'\n[watchdog]\nenabled = false\n': false
+	} {
+		tmp := os.join_path(os.temp_dir(), 'gw_two_core_${os.getpid()}')
+		ex := os.join_path(tmp, 'two_core')
+		os.mkdir_all(os.join_path(ex, 'gen')) or { panic(err) }
+		defer {
+			os.rmdir_all(tmp) or {}
+		}
+		src := os.read_file(os.join_path(example, 'ecu.toml')) or { panic(err) }
+		os.write_file(os.join_path(ex, 'ecu.toml'), src + extra) or { panic(err) }
+		out := ['sig.v', 'ports.v', 'gen/loom_gen.v', 'manifest.csv'].map(os.join_path(ex, it))
+		r := os.exec([gw_bin, os.join_path(ex, 'ecu.toml'), os.join_path(example, 'bus.dbc'), out[0],
+			out[1], out[2], out[3]])
+		assert r.exit_code == 0, r.output
+		sat := os.read_file(os.join_path(tmp, 'two_core_m4', 'gen', 'loom_gen.v')) or { panic(err) }
+		own := os.read_file(out[2]) or { panic(err) }
+		assert own.contains('C.watch_core(') == on
+		assert sat.contains('watch_') == on
+		if on {
+			assert sat.contains('C.watch_limit(u32(1), u32(100)) // m4_app')
+			assert sat.contains('C.watch_limit(u32(2), u32(100)) // m4_stress')
+		}
+		mk := os.read_file(os.join_path(tmp, 'two_core_m4', 'gen', 'loom_build.mk')) or { panic(err) }
+		assert mk.contains('watchdog_sat.c') == on
+	}
 }
 
 fn test_a_node_without_a_kernel_has_none() {

@@ -27,6 +27,7 @@ int board_watchdog_reset(void) { return reset_by_it; }
 int board_watchdog_fired(void) { return warned; }
 
 void crash_watchdog(void) { reported++; }
+void crash_second_starts(void) {}
 
 uint32_t crash_thread_id(const void *tcb) {
 	for (uint32_t i = 0; i < 4u; i++) {

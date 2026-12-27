@@ -12,6 +12,7 @@ struct WatchCfg {
 	on       bool
 	hw_ms    int           // the hardware watchdog's timeout
 	start_ms int           // a judged thread's first pass
+	core_ms  int           // the owner image's: how long the second core may be silent; 0 = none is watched
 	threads  []WatchThread // thread id - 1 is its place: the ids of gen/trace-manifest.csv, the display's behind them
 }
 
@@ -29,7 +30,7 @@ const display_tcb = 'C.board_display_tcb()'
 // each try, of which there are 20 at the most (gen_diag.v diag_target_reset).
 const watch_reset_hold_ms = 1000
 
-// watch_cfg: the owner image's. A satellite's threads are not watched yet.
+// watch_cfg: the owner image's
 fn watch_cfg(m Model, doc toml.Doc, comm_thread_on bool) WatchCfg {
 	w := ecumodel.watchdog_of(doc)
 	if !w.on {
@@ -73,6 +74,33 @@ fn watch_cfg(m Model, doc toml.Doc, comm_thread_on bool) WatchCfg {
 		on:       true
 		hw_ms:    w.timeout_ms
 		start_ms: int(life_transition_us(doc) / 1000)
+		core_ms:  if ecumodel.watched_core(doc) == '' { 0 } else { ecumodel.watch_core_ms }
+		threads:  threads
+	}
+}
+
+// sat_watch_cfg: a satellite image's, whose core judges its own threads. The main core watches that core
+// as a whole (core_ms), and the hardware watchdog that one.
+fn sat_watch_cfg(m Model, doc toml.Doc, part string) WatchCfg {
+	if !m.watch.on {
+		return WatchCfg{}
+	}
+	limits := ecumodel.watch_limits(doc)
+	mut threads := []WatchThread{}
+	for t in sat_thread_names(m, part) {
+		threads << WatchThread{
+			name: if t.sched == '' { 'comm' } else { t.thr }
+			tcb:  t.tcb
+			ms:   if t.sched == '' {
+				ecumodel.watchdog_of(doc).comm_ms
+			} else {
+				limits[t.thr] or { ecumodel.watch_floor_ms }
+			}
+		}
+	}
+	return WatchCfg{
+		on:       true
+		start_ms: m.watch.start_ms
 		threads:  threads
 	}
 }
@@ -97,10 +125,14 @@ fn watch_c_decls(m Model) []string {
 		'fn C.watch_limit(u32, u32) // thread, the longest it may be silent (ms)',
 		'fn C.watch_pass(u32) // the calling thread made a pass',
 	]
+	if m.watch.core_ms > 0 {
+		g << 'fn C.watch_core(voidptr, u32) // the second core: the word it moves, the longest it may stand (ms)'
+		g << 'fn C.xcore_alive_word() voidptr // that word (xcore_map.h)'
+	}
 	if m.watch.threads.any(it.shown) {
 		g << 'fn C.watch_shown(u32, voidptr) // thread, its TX_THREAD: counted by its runs, never judged'
 	}
-	if m.isotp_conns.len > 0 {
+	if m.view == '' && m.isotp_conns.len > 0 {
 		g << 'fn C.watch_hold(u32) // nobody is counted for so long (ms)'
 	}
 	if watch_id(m, eth_tcb) > 0 {
@@ -136,9 +168,13 @@ fn watch_boot_lines(m Model) []string {
 	if !m.watch.on {
 		return []string{}
 	}
-	return [
+	mut g := [
 		'\tC.watch_start(&g_watch[0][0], u32(${m.watch.threads.len}), u32(${m.watch.start_ms}), u32(${m.watch.hw_ms}))',
 	]
+	if m.watch.core_ms > 0 {
+		g << '\tC.watch_core(C.xcore_alive_word(), u32(${m.watch.core_ms}))'
+	}
+	return g
 }
 
 // watch_pass_lines: the thread of `tcb` made a pass

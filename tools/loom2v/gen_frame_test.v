@@ -230,5 +230,6 @@ fn test_a_generated_node_hands_its_fbs_whole_frames() {
 		'watch timeout'], out.str()
 	alone := out.filter(it.starts_with('alone'))
 	assert alone.len >= 2 && alone[..2] == ['alone ok', 'alone integrity'], out.str()
-	assert out.last() == 'torn 0 oks true', out.str()
+	// not the last line always: the thread of `alone` may print its timeout before the program ends
+	assert out.filter(it.starts_with('torn')) == ['torn 0 oks true'], out.str()
 }
