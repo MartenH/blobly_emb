@@ -92,8 +92,11 @@ $(BUILD)/$(NAME).bin: $(BUILD)/$(NAME).elf
 $(BUILD):
 	mkdir -p $(BUILD)
 
+# The CM4 runs on while its flash is written, since st-flash holds the CM7 alone, and crashes in the new
+# image. That is no crash of either image: its record (CRASH_ADDR, the second core's) goes before the reset
 flash: $(BUILD)/$(NAME).bin
 	st-flash $(STFLASH_CONNECT) $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(NAME).bin 0x08100000
+	$(REPO)/scripts/stlink_release.sh "$(SERIAL)" 0x38000F40
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
 	$(REPO)/scripts/stlink_release.sh $(SERIAL)
 
