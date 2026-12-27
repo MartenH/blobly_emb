@@ -201,4 +201,5 @@ overflow of the target's size does not show either. A program with a `SIGSEGV` o
 - **Stack use as ThreadX reports it** means nothing, since the stacks are the port's own.
 - **Shadow stacks (CET) must be off** on x86, as they are by default.
 - **CPUs:** x86-64 and i386 are tested in full. Arm64 and RISC-V (64 bits) pass this repo's checks under QEMU's user
-  emulation; neither has run on a real one.
+  emulation; neither has run on a real one. Emulated RISC-V loses a signal between two cores in about one run of fifty, which
+  x86 never did.
