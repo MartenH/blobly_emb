@@ -49,9 +49,10 @@ $(OUT)/tx_hooks: tx_hooks.c $(KERNEL) $(PORT)/tx_linux.c $(PORT)/tx_linux.h $(PO
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -Wno-unused-parameter -DTX_ENABLE_EXECUTION_CHANGE_NOTIFY tx_hooks.c $(KERNEL) $(PORT)/tx_linux.c -lrt -o $@
 
-cores: $(OUT)/tx_hooks $(OUT)/tx_late $(OUT)/tx_cores
+cores: $(OUT)/tx_hooks $(OUT)/tx_late $(OUT)/tx_prio $(OUT)/tx_cores
 	$(RUN) ./$(OUT)/tx_hooks
 	$(RUN) ./$(OUT)/tx_late
+	$(RUN) ./$(OUT)/tx_prio
 	$(if $(ASAN),ASAN_OPTIONS=$$ASAN_OPTIONS:handle_segv=0) $(RUN) ./$(OUT)/tx_cores
 asan:
 	$(MAKE) ASAN=1 asan-run cores

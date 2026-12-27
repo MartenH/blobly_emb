@@ -46,7 +46,7 @@ a core's threads run on the process's one Linux thread. An interrupt is a signal
 handler. Masking interrupts is a flag, without a system call, which is where most of the speed comes from.
 
 **[The port's README](../osal/txport_linux/README.md)** explains each of these, and how to use them: the context switch, signals as
-interrupts, timers and devices, several cores, the hooks at a thread switch, and what the port cannot do.
+interrupts and their priorities, timers and devices, several cores, the hooks at a thread switch, and what the port cannot do.
 
 ## The board
 
@@ -203,7 +203,7 @@ own runner, since several expect an exact tick.
 
 `make -C tools/threadx_amp cores` and `asan` take `M=-m32`, `SWAPCONTEXT=1` for the switch of other CPUs, and `CROSS=` with
 `RUN=` to run on another CPU under QEMU. `cores` has the hooks at a switch (`tx_hooks.c`), a core that Linux stops for 200 ms, ISRs that
-let others in and timers beside doorbells (`tx_late.c`), and two busy cores (`tx_cores.c`). `asan` first has a program with
+the tick interrupts and timers beside doorbells (`tx_late.c`), interrupt priorities (`tx_prio.c`), and two busy cores (`tx_cores.c`). `asan` first has a program with
 known errors, each of which must be reported, and correct ones, which must not (`tx_asan.c`).
 
 CI runs `cores` both ways, `asan`, `demo-threadx`, both examples' tests with and without AddressSanitizer, and the bench tests of `domain` and `telem`. The regression suite takes about four minutes and is

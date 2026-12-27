@@ -20,8 +20,9 @@
  *   - a handler first records its interrupt, then acts on it if the mask is clear. So a thread
  *     switched out inside a handler takes no interrupt along with it.
  *   - the signals are blocked while a handler runs. They are unblocked before a switch, since the
- *     thread switched to may not be inside a handler, whose return would do it, and when an ISR
- *     clears the mask to let others in. */
+ *     thread switched to may not be inside a handler, whose return would do it, and while an ISR runs
+ *     that a more urgent one may interrupt.
+ *   - priorities are the port's own: a signal says that something came, and next_irq which ISR runs. */
 #ifndef _GNU_SOURCE
 #  define _GNU_SOURCE
 #endif
@@ -262,10 +263,19 @@ static line_t *g_lines = g_own_line;
 static int g_n_lines = 1;
 static int g_core;
 static void (*volatile g_isr[TX_LINUX_IRQS])(int irq);
+static unsigned g_attached;  /* the lines that have one */
+static volatile unsigned g_waiting; /* raised, and their ISR has not begun: touched with the mask set */
 static unsigned g_fd_irqs;   /* the lines a file descriptor raises */
 static unsigned g_own_raised; /* raised by those and by the timers: this process's own, so not in the shared line */
 static timer_t g_timer[TX_LINUX_IRQS];
 static unsigned g_timers; /* the lines that have one */
+
+/* interrupt priorities, 0 the most urgent; [0] is the tick's, then the lines' */
+#define PRIORITY(irq) g_priority[(irq) - TX_LINUX_IRQ_TICK]
+#define NO_ISR TX_LINUX_IRQ_PRIORITIES /* what a thread runs at: every interrupt is more urgent */
+static UCHAR g_priority[1 + TX_LINUX_IRQS] = {[0 ... TX_LINUX_IRQS] = TX_LINUX_IRQ_PRIORITY_DEFAULT};
+static UINT g_most_urgent = TX_LINUX_IRQ_PRIORITY_DEFAULT; /* of the tick and the attached lines */
+static volatile UINT g_running = NO_ISR;                   /* of the ISR running */
 
 static VOID fatal(const char *what) {
 	perror(what);
@@ -278,6 +288,11 @@ static VOID sigs_unblock(VOID) {
 		BARRIER();
 		sigprocmask(SIG_UNBLOCK, &g_sigs, NULL);
 	}
+}
+
+static VOID sigs_block(VOID) {
+	sigprocmask(SIG_BLOCK, &g_sigs, NULL);
+	_tx_linux_sigs_blocked = 1; /* after: a handler taken before it leaves this 0 */
 }
 
 /* ---- scheduling: all of it with the mask set ---- */
@@ -314,36 +329,6 @@ static VOID thread_out(TX_THREAD *self) {
 	switch_out(self);
 }
 
-static int isr_enter(int vector) {
-	int outer = _tx_linux_vector;
-	_tx_thread_system_state++;
-	_tx_linux_vector = vector;
-	NOTIFY(isr_enter);
-	return outer;
-}
-
-static VOID isr_exit(int outer) {
-	_tx_linux_int_off = 1; /* an ISR may have cleared it, to let others in */
-	BARRIER();
-	NOTIFY(isr_exit);
-	_tx_linux_vector = outer;
-	_tx_thread_system_state--;
-}
-
-static VOID line_isrs(VOID) {
-	unsigned raised = __atomic_exchange_n(&g_lines[g_core].raised, 0u, __ATOMIC_SEQ_CST);
-	raised |= __atomic_exchange_n(&g_own_raised, 0u, __ATOMIC_RELAXED);
-	while (raised) {
-		int irq = __builtin_ctz(raised);
-		raised &= raised - 1u;
-		void (*isr)(int) = g_isr[irq];
-		if (!isr) continue;
-		int outer = isr_enter(16 + irq);
-		isr(irq);
-		isr_exit(outer);
-	}
-}
-
 /* The timer thread has the timers of an earlier tick still to do. */
 static int timers_busy(VOID) {
 #ifdef TX_TIMER_PROCESS_IN_ISR
@@ -353,33 +338,80 @@ static int timers_busy(VOID) {
 #endif
 }
 
-/* Is there an interrupt to take now? When the machine was late, the ticks it owes are taken one
+/* Is there a tick to take now? When the machine was late, the ticks it owes are taken one
  * after another, each once the timer thread is done with the one before, as if they had come in time:
  * ThreadX's clock and every timer are then right again before any thread runs, and a thread that one
  * of them woke finds it later than it asked. A tick that has just come waits for nothing, since a thread
  * that keeps the timer thread from running still sees the clock advance. */
-static int takeable(VOID) {
+static int tick_waits(VOID) {
 	UINT p = _tx_linux_pending;
-	return (p & (BELL | TICK)) || (p && !timers_busy());
+	return PRIORITY(TX_LINUX_IRQ_TICK) < g_running && ((p & TICK) || ((p & LATE) && !timers_busy()));
+}
+
+/* The interrupt to take now, the most urgent one of those more urgent than what runs: a line, TX_LINUX_IRQ_TICK, or
+ * NO_IRQ. Among equals the lowest line goes first, and the tick last. */
+#define NO_IRQ (TX_LINUX_IRQ_TICK - 1)
+static int next_irq(VOID) {
+	if ((_tx_linux_pending & BELL) && (__atomic_fetch_and(&_tx_linux_pending, ~BELL, __ATOMIC_RELAXED) & BELL)) {
+		unsigned raised = __atomic_exchange_n(&g_lines[g_core].raised, 0u, __ATOMIC_SEQ_CST);
+		raised |= __atomic_exchange_n(&g_own_raised, 0u, __ATOMIC_RELAXED);
+		g_waiting |= raised & g_attached;
+	}
+	int first = NO_IRQ;
+	UINT priority = g_running;
+	for (unsigned w = g_waiting; w; w &= w - 1u) {
+		int irq = __builtin_ctz(w);
+		if (PRIORITY(irq) < priority) {
+			first = irq;
+			priority = PRIORITY(irq);
+		}
+	}
+	return tick_waits() && PRIORITY(TX_LINUX_IRQ_TICK) < priority ? TX_LINUX_IRQ_TICK : first;
+}
+
+static VOID tick_isr(int interrupted) {
+	UINT came = __atomic_fetch_and(&_tx_linux_pending, ~TICK, __ATOMIC_RELAXED) & TICK;
+	__atomic_fetch_sub(&_tx_linux_pending, 1u, __ATOMIC_RELAXED);
+#ifdef TX_LINUX_TICK_HOOK
+	TX_LINUX_TICK_HOOK();
+#endif
+	_tx_timer_interrupt();
+	if (came && tx_linux_tick_notify) tx_linux_tick_notify(interrupted, g_context);
+}
+
+/* Run an interrupt's ISR: with the mask clear and the signals unblocked where a more urgent one could come, and
+ * else with both as they are, which saves the two system calls. */
+static VOID isr_run(int irq) {
+	int interrupted = _tx_linux_vector;
+	UINT outer = g_running, blocked = _tx_linux_sigs_blocked;
+	void (*isr)(int) = NULL; /* the tick's */
+	_tx_thread_system_state++;
+	_tx_linux_vector = 16 + irq;
+	NOTIFY(isr_enter);
+	g_running = PRIORITY(irq);
+	if (irq != TX_LINUX_IRQ_TICK) {
+		g_waiting &= ~(1u << irq);
+		isr = g_isr[irq];
+	}
+	if (g_most_urgent < g_running) _tx_linux_int_restore(0);
+	if (isr) isr(irq);
+	else tick_isr(interrupted);
+	_tx_linux_int_off = 1;
+	BARRIER();
+	/* as it was, so that a signal handler ends with them blocked: else the next signal could come before it has
+	 * returned, and the one after that, each on top of the last on this stack */
+	if (blocked && !_tx_linux_sigs_blocked) sigs_block();
+	g_running = outer;
+	NOTIFY(isr_exit);
+	_tx_linux_vector = interrupted;
+	_tx_thread_system_state--;
 }
 
 static VOID take_pending(VOID) {
-	while (takeable()) {
-		/* one at a time: an ISR that enables interrupts takes others itself */
-		if (__atomic_fetch_and(&_tx_linux_pending, ~BELL, __ATOMIC_RELAXED) & BELL) {
-			line_isrs();
-		} else {
-			UINT came = __atomic_fetch_and(&_tx_linux_pending, ~TICK, __ATOMIC_RELAXED) & TICK;
-			__atomic_fetch_sub(&_tx_linux_pending, 1u, __ATOMIC_RELAXED);
-			int outer = isr_enter(15);
-#ifdef TX_LINUX_TICK_HOOK
-			TX_LINUX_TICK_HOOK();
-#endif
-			_tx_timer_interrupt();
-			if (came && tx_linux_tick_notify) tx_linux_tick_notify(outer, g_context);
-			isr_exit(outer);
-		}
-		if (_tx_thread_system_state != 0) continue; /* inside an ISR: the outermost one switches */
+	for (int irq = next_irq(); irq != NO_IRQ; irq = next_irq()) {
+		do isr_run(irq);
+		while ((irq = next_irq()) != NO_IRQ);
+		if (_tx_thread_system_state != 0) return; /* inside an ISR: the outermost one switches */
 		TX_THREAD *self = _tx_thread_current_ptr;
 		if (self && self != _tx_thread_execute_ptr && _tx_thread_preempt_disable == 0) thread_out(self);
 	}
@@ -392,14 +424,14 @@ static VOID int_on(VOID) {
 		BARRIER();
 		_tx_linux_int_off = 0;
 		BARRIER();
-		if (!takeable()) return;
+		if (!(_tx_linux_pending & BELL) && !tick_waits()) return;
 		_tx_linux_int_off = 1;
 		BARRIER();
 	}
 }
 
-/* TX_RESTORE found the mask clear, and something pending or the signals blocked: an ISR that lets others in
- * runs inside a handler, or in the idle core's scheduler, and what comes from now on must reach it */
+/* TX_RESTORE found the mask clear, and something pending or the signals blocked: an ISR runs inside a handler, or
+ * in the idle core's scheduler, and what comes from now on must reach it */
 VOID _tx_linux_int_take(VOID) {
 	_tx_linux_int_off = 1;
 	const VOID *outer = g_context;
@@ -531,8 +563,7 @@ VOID _tx_thread_schedule(VOID) {
 			continue;
 		}
 		if (!_tx_linux_sigs_blocked) {
-			sigprocmask(SIG_BLOCK, &g_sigs, NULL);
-			_tx_linux_sigs_blocked = 1;
+			sigs_block();
 			continue; /* one may have come just before: look again, then wait */
 		}
 		siginfo_t si;
@@ -601,6 +632,8 @@ VOID _tx_linux_stack_free(TX_THREAD *t) {
 /* ---- the tick ---- */
 
 VOID _tx_timer_interrupt(VOID) {
+	TX_INTERRUPT_SAVE_AREA
+	TX_DISABLE /* a more urgent ISR may set a timer, or read the clock */
 	_tx_timer_system_clock++;
 	if (_tx_timer_time_slice && --_tx_timer_time_slice == 0) _tx_timer_expired_time_slice = TX_TRUE;
 	if (*_tx_timer_current_ptr) {
@@ -608,6 +641,7 @@ VOID _tx_timer_interrupt(VOID) {
 	} else if (++_tx_timer_current_ptr == _tx_timer_list_end) {
 		_tx_timer_current_ptr = _tx_timer_list_start;
 	}
+	TX_RESTORE
 	if (_tx_timer_expired) _tx_timer_expiration_process();
 	if (_tx_timer_expired_time_slice) _tx_thread_time_slice();
 }
@@ -637,8 +671,36 @@ void tx_linux_core_set(int core) {
 	if (core >= 0 && core < g_n_lines) g_core = core;
 }
 
+/* the mask is set */
+static VOID most_urgent_find(VOID) {
+	UINT p = PRIORITY(TX_LINUX_IRQ_TICK);
+	for (unsigned a = g_attached; a; a &= a - 1u) {
+		int irq = __builtin_ctz(a);
+		if (PRIORITY(irq) < p) p = PRIORITY(irq);
+	}
+	g_most_urgent = p;
+}
+
 void tx_linux_irq_attach(int irq, void (*isr)(int irq)) {
-	if (irq >= 0 && irq < TX_LINUX_IRQS) g_isr[irq] = isr;
+	if (irq < 0 || irq >= TX_LINUX_IRQS) return;
+	unsigned bit = 1u << irq;
+	TX_INTERRUPT_SAVE_AREA
+	TX_DISABLE
+	g_isr[irq] = isr;
+	g_attached = isr ? g_attached | bit : g_attached & ~bit;
+	g_waiting &= g_attached;
+	most_urgent_find();
+	TX_RESTORE
+}
+
+int tx_linux_irq_priority(int irq, unsigned priority) {
+	if (irq < TX_LINUX_IRQ_TICK || irq >= TX_LINUX_IRQS || priority >= TX_LINUX_IRQ_PRIORITIES) return -1;
+	TX_INTERRUPT_SAVE_AREA
+	TX_DISABLE
+	PRIORITY(irq) = (UCHAR)priority;
+	most_urgent_find();
+	TX_RESTORE
+	return 0;
 }
 
 void tx_linux_irq_raise(int core, int irq) {

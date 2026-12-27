@@ -23,6 +23,15 @@ void tx_linux_core_set(int core);
  * nothing attached is dropped. */
 void tx_linux_irq_attach(int irq, void (*isr)(int irq));
 
+/* How urgent a line of this core is, or the tick (TX_LINUX_IRQ_TICK): 0 the most, 15 the least. A more urgent one
+ * interrupts the ISR of a less urgent one; an equal or less urgent one waits until that is done. All start at
+ * TX_LINUX_IRQ_PRIORITY_DEFAULT, where no ISR is interrupted. From tx_application_define or a thread, and it counts from
+ * the next ISR on. 0, or -1 for a line or a priority that does not exist. */
+#define TX_LINUX_IRQ_TICK             (-1)
+#define TX_LINUX_IRQ_PRIORITIES       16
+#define TX_LINUX_IRQ_PRIORITY_DEFAULT 8
+int tx_linux_irq_priority(int irq, unsigned priority);
+
 /* Raise interrupt `irq` on `core`, from a thread or ISR of any core or from an ordinary pthread (a
  * helper that waits in a blocking call, say). Raises that come before the ISR has run are one. One raised
  * before the core's kernel started is taken when it starts. */

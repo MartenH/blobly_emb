@@ -44,20 +44,18 @@ handler unfinished. When that thread is switched back in, its handler returns an
 Each core has its own tick and its own 32 lines (`TX_LINUX_IRQS`), on up to 8 cores (`TX_LINUX_CORES`).
 
 The signal handler records what came. If interrupts are masked it returns, and `TX_RESTORE` takes what was recorded.
-Otherwise it runs the ISR, and if that made a higher thread ready it switches to that thread at once. Masking is a flag in the
-process, so `TX_DISABLE` and `TX_RESTORE` make no system call.
+Otherwise it runs the ISR, then those of the other interrupts that wait, and if one of them made a higher thread ready it
+switches to that thread at once. Masking is a flag in the process, so `TX_DISABLE` and `TX_RESTORE` make no system call.
 
 An ISR is an ordinary function that may call what ThreadX allows in an ISR. The port has done the
 `_tx_thread_context_save` part before it.
 
-It behaves like an interrupt on a Cortex-M except here:
+Two things differ from the interrupts of a chip:
 
-- **No priorities.** Lines that wait together run lowest number first. An ISR is not interrupted, unless it enables interrupts
-  itself with `tx_interrupt_control`; any other line may then come in.
 - **Linux decides when.** A signal takes microseconds as a rule, and nothing bounds it.
 - **A line has no enable bit.** One with nothing attached drops what comes.
 
-Two raises of a line before its ISR has run are one, as with a pending bit in the NVIC. Ticks are counted instead: when Linux
+Two raises of a line before its ISR has begun are one, as with an interrupt controller's pending bit. Ticks are counted instead: when Linux
 holds a core up, the ones it missed are taken one after another, so ThreadX's clock stays right and no timer loses time.
 
 A program that has to know how long its threads have really been running defines `tx_linux_tick_notify`. The port calls it
@@ -66,6 +64,32 @@ blobly_emb's watchdog judges its threads there.
 
 The port owns the three signals. A handler of your own for another signal must block them while it runs (`sa_mask`), so
 that no switch is made inside it, and may do nothing with ThreadX but call `tx_linux_irq_raise`.
+
+### Priorities
+
+Every line has a priority, 0 to 15, and so has the tick. 0 is the most urgent. A more urgent interrupt interrupts the ISR of a less urgent
+one; an equal or less urgent one waits until that ISR is done. All start at 8, so no ISR is interrupted until a program asks
+for it:
+
+```c
+tx_linux_irq_priority(CAN_IRQ, 4);            /* may interrupt the tick and every line left at 8 */
+tx_linux_irq_priority(SAMPLE_IRQ, 12);        /* the tick and the others may interrupt this one's ISR */
+tx_linux_irq_priority(TX_LINUX_IRQ_TICK, 6);
+```
+
+- **Of those that wait**, the most urgent goes first. Among equals the lowest line does, and the tick last.
+- **An ISR that must not be interrupted** for a moment masks interrupts, as a thread does: `TX_DISABLE` or `tx_interrupt_control`.
+- **Threads** come after all ISRs. One that an inner ISR wakes runs when the outermost is done.
+- **The hooks** of an inner ISR (below) come between those of the outer one.
+
+Linux has no priority levels for signals, but a handler can block other signals while it runs (`sa_mask`), so a signal for each
+priority would give the same nesting. What comes while interrupts are masked would still have to be sorted here, since
+that mask is a flag Linux does not know. So the port does both in one place: a signal only says that something came, and the
+port picks the ISR. While one runs that a more urgent interrupt could interrupt, the signals are unblocked.
+
+That takes two system calls, about 0.3 µs beside the 2 µs of raising a line and running its ISR. An ISR that nothing in use
+can interrupt runs without them. A line raised in the middle of a less urgent ISR is in its own after 1.5 µs, as from a
+thread.
 
 ## A timer
 
@@ -150,7 +174,7 @@ Separating them would take a change of page protection in the hooks below, and d
 ## The hooks at a thread switch
 
 With `TX_ENABLE_EXECUTION_CHANGE_NOTIFY` the kernel calls the same hooks as on a Cortex-M:
-`_tx_execution_thread_enter` and `_exit`, and `_tx_execution_isr_enter` and `_exit`. Enter and exit take turns, and
+`_tx_execution_thread_enter` and `_exit`, and `_tx_execution_isr_enter` and `_exit`. A thread's enter and exit take turns, and
 `_tx_thread_current_ptr` is the thread that comes or goes in both. ThreadX's Cortex-M port differs in two places:
 
 - It calls the enter hook with interrupts enabled. Here they are masked in every hook, so a race between that hook and an
