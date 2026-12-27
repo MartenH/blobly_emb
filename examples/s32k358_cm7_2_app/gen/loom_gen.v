@@ -36,6 +36,7 @@ mut:
 // App_sat_main: what the application code on this thread may write (docs/memory-protection.md)
 struct App_sat_main {
 mut:
+	stack [128]u64 // its handlers run on it, and nothing else is below it in the area
 	sat_load app.SatLoad
 	sat_churn app.SatChurn
 	sat_check app.SatCheck
@@ -63,7 +64,7 @@ fn handler_sat_sat_load_on_10ms(_ voidptr) {
 	p.inp = ports.SatLoadIn{}
 	p.outp = ports.SatLoadOut{}
 	mut outp := &p.outp
-	loom.app_call_trusted(app_sat_main_sat_load_on_10ms)
+	loom.app_call(app_sat_main_sat_load_on_10ms)
 	C.xcore_pub(0, u32(outp.sat_count.n), u32(outp.sat_count.acc))
 }
 
@@ -79,7 +80,7 @@ fn handler_sat_sat_churn_on_2ms(_ voidptr) {
 	p.inp = ports.SatChurnIn{}
 	p.outp = ports.SatChurnOut{}
 	mut outp := &p.outp
-	loom.app_call_trusted(app_sat_main_sat_churn_on_2ms)
+	loom.app_call(app_sat_main_sat_churn_on_2ms)
 	C.xcore_pub(1, u32(outp.sat_stress.k), u32(outp.sat_stress.chk))
 }
 
@@ -104,7 +105,7 @@ fn handler_sat_sat_check_on_1ms(ctx voidptr) {
 	}
 	p.outp = ports.SatCheckOut{}
 	mut outp := &p.outp
-	loom.app_call_trusted(app_sat_main_sat_check_on_1ms)
+	loom.app_call(app_sat_main_sat_check_on_1ms)
 	C.xcore_pub(2, u32(outp.xcore_bad.bad), u32(outp.xcore_bad.seen))
 }
 
@@ -121,6 +122,10 @@ fn C.xcore_layout_retract() // boot FIRST act: close polling before touching cha
 fn C.xcore_layout_publish() // layout-id handshake: owner polls nothing until this
 fn C.xcore_pub(int, u32, u32) // xioc writer — slots from gen/xcore_gen.h
 fn C.xcore_down_read(u32, u32, &u32) int // owner->satellite reader: (window offset, lanes, &state[0]); 1 = state holds a value of this owner boot
+fn C.app_bind(voidptr, voidptr, u32, u32) // this thread's application memory: record, address, bytes, stack bytes
+__global (
+	g_apparea_sat_main [4]u32
+)
 fn C.xcore_sat_boot() u32 // the owner nonce this core was released under (xcore_sat.c)
 fn C.xcore_life_cmd_read(&u32) int // the lifecycle command: {owner nonce, rd_seq, lanes[4]}
 fn C.xcore_life_ack_init(int) // this core's acknowledgement cell, once per boot
@@ -182,6 +187,7 @@ fn run_sat_main() {
 	g_st_sat_main = Partition_sat_state{} // its field defaults, at entry: bss is all zero
 	mut st := &g_st_sat_main
 	mut sched := &g_sched_sat_main // module-sized: lives in bss, not this lifetime frame
+	C.app_bind(&g_apparea_sat_main, &g_appmem_sat_main, u32(sizeof(App_sat_main)), 1024) // what its FBs may write
 	g_appmem_sat_main.sat_load = app.SatLoad{} // its field defaults: bss is all zero
 	sched.every(10000, handler_sat_sat_load_on_10ms, st)
 	g_appmem_sat_main.sat_churn = app.SatChurn{} // its field defaults: bss is all zero

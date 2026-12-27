@@ -19,8 +19,6 @@
 [[partition]]
 name = "powertrain"
 core = 0
-# its handlers keep every privilege until the rig has run them without (docs/memory-protection.md)
-trusted = true
 
   [[partition.thread]]
   name = "fast"
