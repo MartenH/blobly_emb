@@ -1357,7 +1357,7 @@ date = "2026-12-27"
 # The same on the S32K358 (examples/s32k358_threadx and s32k358_cm7_2_app), through GDB on each core's port: a jump of CM7_2
 # into RAM, a read by it of an address its fence closes, a null read of CM7_0, and on each core the main stack run into its
 # guard and a stack pointer where nothing is. Each was recorded for the right core and followed by a functional reset, CM7_2's by
-# way of CM7_0 (message unit 2, transmit register 1). bench_test.sh item 7 has CM7_2 ask for that reset each run.
+# way of CM7_0 (message unit 2, transmit register 1). bench_test.sh item 11 has CM7_2 ask for that reset each run.
 [[review]]
 id = "s32k358-crash"
 method = "review"
@@ -1379,4 +1379,46 @@ method = "review"
 context = "h723/ThreadX"
 verifies = ["REQ-WDG-001", "REQ-WDG-002", "REQ-WDG-003", "REQ-WDG-004", "REQ-WDG-007"]
 approved_by = "Claude (coding agent) on Marten Hildell's bench — NUCLEO-H723ZG over SWD and PCAN"
+date = "2026-12-27"
+
+# The watchdog on both cores of the H755 (system_full's domain and domain_m4), images of main b41fc373 with it on (docs/watchdog.md
+# "On the board"), over SWD: 621 s alone with a sleep and a wake, no reset and no record; the shell's `watch` gave each thread's longest
+# silence, as g_watch holds it (REQ-WDG-009). Images that hang 30 s after every start, each twice or more: a handler of each core
+# recorded as that core's, reason 8, and reset after 105 to 111 ms; the CM4 stopped with its interrupts off, recorded
+# in its place by the CM7, reason 10, after 103 and 107 ms (REQ-WDG-010, REQ-ECU-029); the CM7 stopped likewise,
+# reset by the IWDG after 5.02 s, which the next start reported, reason 9. With the images it is switched on in for good, the bench
+# suites and test_shell.py, whose bulkperf keeps the CM4 and the comm thread busy for 0.2 s, passed without a reset.
+[[review]]
+id = "h755-watchdog"
+method = "review"
+context = "h755/dual-core"
+verifies = ["REQ-WDG-001", "REQ-WDG-002", "REQ-WDG-003", "REQ-WDG-004", "REQ-WDG-009", "REQ-WDG-010", "REQ-ECU-029"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — NUCLEO-H755ZI-Q over SWD"
+date = "2026-12-27"
+
+# The same on the S32K358 (examples/s32k358_threadx and s32k358_cm7_2_app), the first run of its SWT_0: 687 s alone, and the same four
+# hangs with the same records, CM7_2's own reset asked of CM7_0 over message unit 2. The time from a hang to the reset
+# was not measured there but as start to start: 30.1 to 30.3 s for the three the tick finds, 35.1 s for the one SWT_0 ends,
+# of which 30 s are the image's own wait. bench_test.sh item 11 hangs CM7_2 each run. Off `verifies`: REQ-WDG-009, whose silences were read from
+# g_watch (the shell's bus was not wired). bench_test.sh and nvm_bench.sh pass with it on for good, a program of 124 ms among them.
+[[review]]
+id = "s32k358-watchdog"
+method = "review"
+context = "s32k358/dual-core"
+verifies = ["REQ-WDG-001", "REQ-WDG-002", "REQ-WDG-003", "REQ-WDG-004", "REQ-WDG-010", "REQ-ECU-029"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
+date = "2026-12-27"
+
+# zone_a's boot manager holding back an application that cannot start, the images of main c291ba04 (docs/watchdog.md "On the
+# board"). An image that hangs 3 s after every start: three starts, then the boot manager stays with F181 2, and tries again after
+# 59.91 and 59.92 s; a programming session held for 131 s puts that off, requests in the default session do not; an ECUReset, a flash and
+# a download over UDS each start the application at once. One that hangs after 15 s was restarted eight times and never held
+# back. The tester spoke through sysnode's DoIP gateway. Not shown: a count cleared by loss of power, and a failed start of
+# a second core.
+[[review]]
+id = "h723-held-back"
+method = "review"
+context = "h723/ThreadX"
+verifies = ["REQ-BOOT-021"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — NUCLEO-H723ZG over SWD and DoIP"
 date = "2026-12-27"

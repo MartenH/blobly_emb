@@ -382,8 +382,8 @@ brought in line with it. Decisions made and questions still open:
   a hang recorded like a crash, the hardware watchdog behind it; the second core, which judges its own
   threads and is itself watched by the main one; and an ECU that crashes or hangs at every start, whose boot
   manager stays after three failed starts and tries again once a minute
-  ([docs/bootloader.md](docs/bootloader.md#an-application-that-cannot-start-req-boot-021)). Off on every board
-  node but zone_a, whose board has run the first step, until the bench has run it there.
+  ([docs/bootloader.md](docs/bootloader.md#an-application-that-cannot-start-req-boot-021)). Run on the H723,
+  the H755 and the S32K358; off on sysnode, telem and h755_io_analog until the bench has run it there.
 - ✅ **The ECU fault model** (decided 2026-12-01) — a fault resets the ECU. A bring-up fault
   before the watchdog runs (the clock fault above) still hangs for SWD; the lifecycle
   requirements supervise only once the watchdog has started (REQ-ECU-014).

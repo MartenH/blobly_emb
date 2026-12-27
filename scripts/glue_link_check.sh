@@ -28,9 +28,9 @@
 # committed pair leaves off until it holds CM7_2 (#578), the chip's own protection between the cores
 # (boards/s32k358frdm/xrdc.c), without which that bus is refused.
 #
-# Every owner's image here has the watchdog on (docs/watchdog.md), which these nodes leave off until the
-# rig has run it: its judge and each board's hardware watchdog link, and in the second core's image the
-# judge and what it feeds.
+# Every owner's image here has the watchdog on (docs/watchdog.md), which sysnode leaves off until the rig has
+# run it: its judge and each board's hardware watchdog link, and in the second core's image the judge and
+# what it feeds.
 #
 # Builds a scratch copy of the tracked tree, so the checkout is never touched. Needs the ARM
 # toolchain and `make deps` (third_party/), as the cross job has.

@@ -37,7 +37,8 @@ int shell_bulkperf(unsigned char *out, int cap) {
 }
 ```
 
-Rules: bounded work (it runs on the comm thread between bus ticks), no allocation, no
+Rules: bounded work (it runs on the comm thread between bus ticks, which the
+[watchdog](../watchdog.md) lets be silent for 1 s), no allocation, no
 blocking. `make gen` emits the adapter + `g_sh.register(...)`; the command shows up in
 `help` automatically.
 

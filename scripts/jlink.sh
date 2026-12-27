@@ -9,10 +9,12 @@
 #                                                      boot manager) do not
 #   jlink.sh [options] read <image.elf> <symbol> [bytes]   a symbol out of the RUNNING image
 #   jlink.sh [options] mem <addr> [words]              32-bit words out of the running target
+#   jlink.sh [options] write <addr> <word>             one 32-bit word into the RUNNING target's SRAM
 #   jlink.sh [options] reset                           r, g (and the reset vector catch cleared)
 #   jlink.sh [options] connect                         a full connect to --device's core, as a debugger
 #                                                      makes one: the core halted, its CPUID and PC
-#                                                      read, then g
+#                                                      read, then g. An image whose watchdog is on
+#                                                      resets within 5 s (docs/s32k358.md)
 #   jlink.sh [options] gdbserver [--core m7_0|m7_2]    a GDB server on localhost for one core
 #
 # Options:
@@ -83,7 +85,7 @@
 # WHAT A CONNECT DOES. SEGGER's S32K3 connect fills ECC RAM with 0xDEADBEEF (ITCM0's first 32 KB
 # from 0x0, DTCM0 from 0x20000010 to the end of its first 32 KB, and SRAM_0's first 16 KB from
 # 0x20400000; bench, step 0) and halts the core [SKB]. So probe,
-# read and mem ATTACH: `exec ForceAttachTarget=1` and then `connect`, with -AutoConnect off, the
+# read, mem and write ATTACH: `exec ForceAttachTarget=1` and then `connect`, with -AutoConnect off, the
 # shape the bench saw print "Attach mode active. Skipping halting core & work RAM init" [SKB]; such a
 # session neither halts the core nor writes its RAM, or it fails. Each also sets SetRestartOnClose
 # = 0: J-Link resumes a halted core when a session closes, an attach's included (bench: a core
@@ -91,6 +93,11 @@
 # two that set it; a running core ran on). flash and reset connect in full, and so does connect,
 # which exists to show what a debugger's connect does to a running image: on S32K358_M7_2 it is how
 # the bench learns which RAM that core's connect writes (docs/s32k358.md).
+#
+# WRITE is for a fault made on purpose: a word of a running image changed with neither core halted, which GDB
+# cannot do here (a core halted for longer than 100 ms is one the other core's watchdog finds silent,
+# docs/watchdog.md). The three SRAM blocks and nothing else: no register, no flash. The word is not read back: what it
+# starts may restart the chip before a read could answer.
 #
 # SEVERAL IMAGES. CM7_2's image has no IVT of its own (CM7_0's boots the chip and starts it), and
 # neither has an application behind a boot manager (boot/boot.mk), so each is loaded in the same
@@ -140,6 +147,8 @@ demcr_addr=0xE000EDFC               # DEMCR: VC_CORERESET bit 0, TRCENA bit 24 (
 demcr_run=0x01000000                # TRCENA alone, no vector catch: what step 0 read ([ST0])
 sram_lo=0x20000000                  # the ARMv7-M SRAM region (ARMv7-M ARM B3.1): no flash, no OTP,
 sram_hi=0x3FFFFFFF                  # where an image's .data has its run address
+ram_lo=0x20400000                   # SRAM_0..2, 3 x 256 KB (boards/s32k358frdm/bare.ld): the only addresses
+ram_hi=0x204BFFFF                   # `write` takes
 speed_khz=4000                      # what the bench connected at
 
 # --- What a session must print to count as a success: the ONE place these live ---------------------
@@ -367,6 +376,15 @@ mem)
 	{ [[ $nwords =~ ^[0-9]{1,8}$ ]] && nwords=$((10#$nwords)) && [ "$nwords" -ge 1 ] && [ "$nwords" -le $((0x100000)) ]; } \
 		|| refuse "word count '$nwords' is not 1..1048576"
 	[ $((maddr + 4 * nwords - 1)) -le $((0xFFFFFFFF)) ] || refuse "the read runs past 4 GB"
+	;;
+write)
+	[ ${#args[@]} = 2 ] || usage
+	[[ ${args[0]} =~ ^0x[0-9a-fA-F]{1,8}$ ]] || refuse "address '${args[0]}' is not 0x<hex>"
+	waddr=$((args[0]))
+	[ $((waddr % 4)) = 0 ] || refuse "address ${args[0]} is not word-aligned (write takes a 32-bit word)"
+	inside "$waddr" 4 $((ram_lo)) $((ram_hi)) || refuse "address ${args[0]} is outside $ram_lo-$ram_hi: write changes the chip's SRAM and nothing else"
+	[[ ${args[1]} =~ ^0x[0-9a-fA-F]{1,8}$ ]] || refuse "word '${args[1]}' is not 0x<hex>"
+	wword=$((args[1]))
 	;;
 reset)
 	[ ${#args[@]} = 0 ] || usage
@@ -604,6 +622,15 @@ $(printf 'mem32 0x%08X 1\nmem32 0x%08X %X\nexit' $((midr1_addr)) "$maddr" "$nwor
 		printf '0x%08x %s\n' "$a" "$w"
 		a=$((a + 4))
 	done
+	;;
+write)
+	require_s32k358
+	secondary_note "$device"
+	session attach "$device" write "$(attach_lines "$device")
+$(printf 'w4 0x%08X 0x%08X\nmem32 0x%08X 1\nexit' "$waddr" "$wword" $((midr1_addr)))
+" || exit 1
+	midr1_in_log write
+	echo "$me: $(printf '0x%08X written at 0x%08X' "$wword" "$waddr") through $device" >&2
 	;;
 reset)
 	require_s32k358

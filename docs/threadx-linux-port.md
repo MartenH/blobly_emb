@@ -9,7 +9,7 @@ make -C examples/linux_two_core test   # a node with two cores, checked from its
 make -C examples/linux_two_core run    # the same node on vcan0 and vcan1 (make vcan), or on BLOB_CAN0 and BLOB_CAN1
 make -C examples/linux_eth test        # a node with CAN and Ethernet, SOME/IP and DoIP
 make tap && make -C examples/linux_eth run   # the same node on tap0, where any program on the PC reaches it
-make -C examples/system_full/nodes/domain linux   # a board's node, checked by its bench tests (make deps-blobly-net first)
+make -C examples/system_full/nodes/domain linux   # a board's node, checked by its bench tests (make deps-blobly-net deps-blobly-py first)
 make demo-threadx                      # the Loom demo, a kernel per core
 make threadx-cores                     # two cores with several threads each, checked for lost ticks and torn records
 make -C tools/threadx_amp asan         # AddressSanitizer in ThreadX threads
@@ -139,17 +139,19 @@ It does not show what the controller does on a chip: descriptor rings, DMA and i
 `make linux` in the directory of two of `system_full`'s nodes builds the node for this board and tests it.
 
 In `examples/system_full/nodes/domain` it builds both images of an STM32H755's node and runs
-the bench's Lua suites against them, unchanged: the signals between the cores, diagnostics, control of its outputs, and
-the chain through 30 load FBs. The C generated for each core is first compared with the C its H755 image is made from.
+the bench's suites against them, unchanged: the signals between the cores, diagnostics, control of its outputs,
+the chain through 30 load FBs, and the shell. The C generated for each core is first compared with the C its H755 image
+is made from.
 
 ```sh
-make deps-blobly-net                                        # the tester, Blobly Net, at the pinned commit
+make deps-blobly-net deps-blobly-py                         # the tester, Blobly Net, and its Python package, both pinned
 make -C examples/system_full/nodes/domain linux             # needs no CAN in the kernel
 make -C examples/system_full/nodes/domain linux CAN=vcan0   # on a CAN interface (make vcan), as CI runs it
 ```
 
 `boards/linux/bench.py` gives each suite a node of its own with an erased flash, and runs Blobly Net's own runner on
-the project the suite names. A node that crashes or stops fails the suite, whatever its tests found. Without `CAN`, Blobly Net is
+the project a Lua suite names, or pytest on the one a Python suite's `pytest.ini` names. A node that crashes or stops
+fails the suite, whatever its tests found. Without `CAN`, Blobly Net is
 on its software bus, UDP multicast on this machine, and `bench.py` passes frames between that and the node's socket.
 
 Four things differ from the board. The handlers run with the platform's rights, though on the board they do not: what

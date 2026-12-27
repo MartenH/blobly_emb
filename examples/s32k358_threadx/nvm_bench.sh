@@ -253,11 +253,19 @@ printf "n_frontier=0x%x\n", (g_nvm.active == 0 ? nvm_map_a() : nvm_map_b()) + g_
 set $primask = 0
 delete
 
-# 5. read-while-write, from the application thread two seconds into the run
+# 5. read-while-write, from the application thread two seconds into the run, stopped at the call of its next
+# handler: the handler itself runs without privileges (boards/common/app_call.c), and the flash controller
+# answers only an access with them
 hbreak app__Governor__on_100ms
 ignore 2 20
 continue
 delete
+hbreak *app_gate
+continue
+delete
+# the program keeps this thread from its next pass for longer than its watchdog limit, 100 ms: hold
+# the count, as the driver itself does for an erase
+call watch_hold(1000)
 set $t0 = _tx_timer_system_clock
 set $c0 = {unsigned}0xE0001004
 printf "w_prog=%d\n", bflash_program(0x10012000, (unsigned char *)0x00400000, 0xC000)
