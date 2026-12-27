@@ -141,7 +141,9 @@ It does not show what the controller does on a chip: descriptor rings, DMA and i
 In `examples/system_full/nodes/domain` it builds both images of an STM32H755's node and runs
 the bench's suites against them, unchanged: the signals between the cores, diagnostics, control of its outputs,
 the chain through 30 load FBs, and the shell. The C generated for each core is first compared with the C its H755 image
-is made from.
+is made from. `nodes/domain/test/test_blocks.py` then looks into the memory of both cores: every block that core 1 fills
+in the pool they share reaches the service on core 0 once and whole, or is counted as dropped, also when it comes as fast
+as the cores can, when one of them stands still and when one crashes. It needs `gdb`, to find a variable in an image.
 
 ```sh
 make deps-blobly-net deps-blobly-py                         # the tester, Blobly Net, and its Python package, both pinned
@@ -162,7 +164,6 @@ builds it, as `domain`'s has not (`target_ext.c`, `domain_m4/m4_glue.c`).
 **`telem`**, an STM32H723's node on Ethernet, runs the same way in a network namespace, as `examples/linux_eth`'s test does:
 
 ```sh
-make deps-blobly-net deps-blobly-py                         # both testers: Lua, Python
 make -C examples/system_full/nodes/telem linux
 ```
 
@@ -191,8 +192,7 @@ The images are about three times as large and run slower. Build without `ASAN=1`
 - **x86 orders memory more strictly than Arm.** A barrier missing between two cores can pass here and fail on the chip.
 - **The port's own limits** are in its [README](../osal/txport_linux/README.md): blocking calls, the C library's locks and
   stack use as the shell's `ps` reports it, which means nothing here. The images on `boards/linux` are for x86.
-- **No boot manager or display** yet, and no doorbell for the buffer pools the cores share
-  (`BOARD_DOORBELL`): a service that waits for one looks every 100 ms.
+- **No boot manager or display** yet.
 
 ## Checks
 
