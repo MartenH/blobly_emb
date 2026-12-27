@@ -684,10 +684,10 @@ grep -q '^BSP *= pool_ext.c' "$sat/Makefile" || { echo "glue_link_check: $sat/Ma
 make -C "$node" all
 make -C "$sat" all
 grep -q 'C.service_wake(0) // Drain' "$node/gen/loom_gen.v" || { echo "glue_link_check: the S32K358's doorbell does not wake the pool's service" >&2; exit 1; }
-# what CM7_2 raises on CM7_0 arrives at the message unit's handler, not the weak stop of weak_irq.c, and that
-# calls the doorbell's, which it names weakly
-for f in MU_A_2_IRQHandler board_doorbell_isr; do
-	[ "$(arm-none-eabi-nm "$node/build/app.elf" | awk -v f="$f" '$3 == f { print $2 }')" = T ] || { echo "glue_link_check: the S32K358's doorbell ($f) is not in the image" >&2; exit 1; }
+# what CM7_2 raises on CM7_0 arrives at the message unit's handlers, not the weak stops of weak_irq.c, and the
+# doorbell's calls board_doorbell_isr, which it names weakly
+for f in MU_A_1_IRQHandler MU_A_2_IRQHandler board_doorbell_isr; do
+	[ "$(arm-none-eabi-nm "$node/build/app.elf" | awk -v f="$f" '$3 == f { print $2 }')" = T ] || { echo "glue_link_check: what CM7_2 raises on CM7_0 ($f) is not in the image" >&2; exit 1; }
 done
 for elf in "$node/build/app.elf" "$sat/build/app.elf"; do
 	"$repo/scripts/check_no_heap.sh" "$elf"

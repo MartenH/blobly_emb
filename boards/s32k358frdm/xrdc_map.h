@@ -14,7 +14,8 @@
  *   3  the security core (HSE), which the chip puts there itself and locks. It keeps the whole chip
  *
  * And an access is secure or not. CM7_0's and the security core's are, CM7_2's are not: the chip's wiring
- * says so ([RM] table 73). The other masters' are not, by their words here. So a right for secure accesses
+ * says so ([RM] table 73). On the bench CM7_2's are secure too, so this table does not hold that core yet
+ * (docs/s32k358.md "The protection between the cores"). The other masters' are not, by their words here. So a right for secure accesses
  * alone opens nothing to domains 1 and 2, but for CM7_0: it goes into another domain for as long as it takes
  * to read that domain's refusals (xrdc.c), and has to reach its own memory meanwhile.
  *
@@ -80,6 +81,16 @@ static const uint32_t g_xrdc_masters[8] = {
  * core's own. A controller takes 32 bytes as its smallest step. The last three rows of controller 0 are the
  * security core's to fill ([RM] 32.13.2): XRDC_HSE_ROWS is the first of them. */
 #define XRDC_HSE_ROWS 13u
+/* What the chip's start-up code fills them with, locked and open to every master (bench, 2026-12-27: rows 14
+ * and 15, access 0xFFF; 13 it leaves empty): the first part of the flash that is programmed once, and the end
+ * of the code flash, where its own program lies. Neither holds anything of the images', and nothing takes the
+ * right away, so to these two CM7_2 is held by its own MPU alone, and DMA by nothing. */
+static const struct {
+	uint32_t first, last;
+} g_xrdc_chips_rows[] = {
+	{0x1B000000u, 0x1B0006FFu},
+	{0x00BF4000u, 0x00BFFFFFu},
+};
 struct xrdc_memory {
 	uint32_t mrc, first, last, rights;
 };
