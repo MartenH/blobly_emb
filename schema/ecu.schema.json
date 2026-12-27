@@ -103,7 +103,7 @@
         "in": {"type": ["integer", "string"], "default": 2032, "description": "the frame a command line arrives on (1..8 bytes) Default: 0x7F0."},
         "out": {"type": ["integer", "string"], "default": 2033, "description": "the frame the response leaves on (one ISO-TP block) Default: 0x7F1."},
         "fc": {"type": ["integer", "string"], "default": 2034, "description": "the ISO-TP flow control for the response Default: 0x7F2."},
-        "commands": {"type": "array", "items": {"type": "string"}, "description": "example-provided target commands (shell_<name> in target_ext.c), each 1..8 of [a-z0-9_] Default: []."},
+        "commands": {"type": "array", "items": {"type": "string"}, "description": "example-provided target commands (shell_<name> in target_ext.c), at most 12, each 1..8 of [a-z0-9_] Default: []."},
         "method": {"type": ["integer", "string"], "minimum": 1, "maximum": 32767, "description": "eth: the SOME/IP method id the command line rides (required there)"},
         "allow_mutate": {"type": "boolean", "default": false, "description": "the REQ-NET-018 access gate: false exposes only read-class commands over eth Default: false."}
       },

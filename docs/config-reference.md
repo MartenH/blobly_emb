@@ -136,7 +136,7 @@ The command shell: a command line in, its response out, over CAN or as a SOME/IP
 | `in` | CAN id or DBC message name |  | `0x7F0` |  | the frame a command line arrives on (1..8 bytes) |
 | `out` | CAN id or DBC message name |  | `0x7F1` |  | the frame the response leaves on (one ISO-TP block) |
 | `fc` | CAN id or DBC message name |  | `0x7F2` |  | the ISO-TP flow control for the response |
-| `commands` | array of strings |  | `[]` |  | example-provided target commands (shell_<name> in target_ext.c), each 1..8 of [a-z0-9_] |
+| `commands` | array of strings |  | `[]` |  | example-provided target commands (shell_<name> in target_ext.c), at most 12, each 1..8 of [a-z0-9_] |
 | `method` | CAN id or DBC message name |  | — | 0x1..0x7FFF | eth: the SOME/IP method id the command line rides (required there) |
 | `allow_mutate` | boolean |  | `false` |  | the REQ-NET-018 access gate: false exposes only read-class commands over eth |
 

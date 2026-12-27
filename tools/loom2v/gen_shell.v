@@ -50,6 +50,9 @@ fn parse_shell(doc toml.Doc, dbc string) ShellCfg {
 			}
 			t.commands << name
 		}
+		if t.commands.len > shell.max_node_commands {
+			panic('loom2v: [shell] commands: ${t.commands.len} of them, and there is room for ${shell.max_node_commands}')
+		}
 		mut endpoint_names := []string{}
 		for e in shell.endpoints {
 			endpoint_names << e.name

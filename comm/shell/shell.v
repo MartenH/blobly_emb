@@ -128,6 +128,12 @@ struct Cmd {
 	mutate bool // state-changing: the eth RPC gate refuses it unless the build allows
 }
 
+// max_node_commands: how many commands of its own a node can add ([shell] commands).
+pub const max_node_commands = 12
+
+// max_commands: those, and the platform's: uptime, clear, ps, bmc, watch, nm and stat.
+pub const max_commands = max_node_commands + 7
+
 pub struct ShellModule {
 pub mut:
 	// The response writer lives IN the module (bss via the __global), never as a comm-thread
@@ -140,7 +146,7 @@ mut:
 	// the link's transmit buffer: the response being streamed, apart from rsp, which the eth RPC
 	// path writes too (bound before each send: the module is built in place, never copied)
 	tx [max_rsp]u8
-	cmds   [16]Cmd
+	cmds   [max_commands]Cmd
 	ncmd   int
 }
 

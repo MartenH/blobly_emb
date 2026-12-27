@@ -3,6 +3,7 @@ module main
 // @verifies REQ-WDG-005 REQ-WDG-006 REQ-WDG-008 REQ-IO-014
 import os
 import toml
+import comm.shell
 import tools.ecumodel
 import tools.sysmodel
 
@@ -182,4 +183,22 @@ fn test_a_second_cores_image_has_none() {
 fn test_a_node_without_a_kernel_has_none() {
 	doc := toml.parse_text('[target]\nkind = "baremetal"\n') or { panic(err) }
 	assert !watch_cfg(Model{}, doc, false).on
+}
+
+// The shell has room for every command the platform adds, `watch` among them, and for all a node may add;
+// one more is refused, where it would have been left out of the image without a word.
+fn test_the_shell_has_room_for_every_command() {
+	names := []string{len: shell.max_node_commands, init: '"own${index}"'}
+	g := gw_node({
+		'["boot"]': '[${names.join(', ')}]'
+	}, '')
+	assert g.code == 0, g.output
+	assert g.glue.contains("g_sh.register('watch',")
+	assert g.glue.count('g_sh.register(') + 2 == shell.max_commands, 'and uptime and clear, which the module adds'
+
+	more := gw_node({
+		'["boot"]': '[${names.join(', ')}, "own"]'
+	}, '')
+	assert more.code != 0
+	assert more.output.contains('[shell] commands: 13 of them, and there is room for 12'), more.output
 }

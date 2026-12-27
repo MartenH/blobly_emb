@@ -1,5 +1,7 @@
 module cfgschema
 
+import comm.shell
+
 // ecu: ecu.toml — one ECU. ecucheck walks it (check), the generators read it, and the leaf
 // checks take their bounds from it. The diagnostic tables are in ecu_diag.v.
 pub const ecu = ecu_schema()
@@ -94,7 +96,7 @@ fn ecu_schema() Schema {
 			k('in', .id).d('0x7F0').doc('the frame a command line arrives on (1..8 bytes)'),
 			k('out', .id).d('0x7F1').doc('the frame the response leaves on (one ISO-TP block)'),
 			k('fc', .id).d('0x7F2').doc('the ISO-TP flow control for the response'),
-			k('commands', .str_arr).d('[]').doc('example-provided target commands (shell_<name> in target_ext.c), each 1..8 of [a-z0-9_]'),
+			k('commands', .str_arr).d('[]').doc('example-provided target commands (shell_<name> in target_ext.c), at most ${shell.max_node_commands}, each 1..8 of [a-z0-9_]'),
 			k('method', .id).range(0x0001, 0x7FFF).hex().own_check().doc('eth: the SOME/IP method id the command line rides (required there)'),
 			k('allow_mutate', .boolean).d('false').doc('the REQ-NET-018 access gate: false exposes only read-class commands over eth'),
 		]),
