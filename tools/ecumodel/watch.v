@@ -15,6 +15,10 @@ pub const watch_floor_ms = 100
 // at most 100 ms apart while it waits (loom2v service_nap_ms), and one nap may start late.
 pub const watch_service_min_ms = 200
 
+// watch_core_ms: how long the second core's sign of life may stand still. That core moves it at every tick of
+// its kernel (boards/common/watchdog_sat.c), so what it says does not depend on what its threads do.
+pub const watch_core_ms = 100
+
 // Watchdog is a node's [watchdog].
 pub struct Watchdog {
 pub:
@@ -40,6 +44,18 @@ fn watch_int(w map[string]toml.Any, name string) int {
 fn has_kernel(doc toml.Doc) bool {
 	target := (doc.value_opt('target') or { toml.Any(map[string]toml.Any{}) }).as_map()
 	return str_of(target, 'kind') == 'threadx'
+}
+
+// watched_core: the partition on the second core whose sign of life the main core watches, '' = none. A
+// generated image has one; one written by hand says so itself (`watched`).
+pub fn watched_core(doc toml.Doc) string {
+	for p in toml_arr(doc, 'partition') {
+		pm := p.as_map()
+		if str_of(pm, 'image') != '' || (pm['watched'] or { toml.Any(false) }).bool() {
+			return str_of(pm, 'name')
+		}
+	}
+	return ''
 }
 
 // watch_limit_ms: what a thread may take that states no limit: two periods, `period_ms` its fastest
@@ -122,8 +138,7 @@ fn validate_watchdog(doc toml.Doc) []string {
 		errs << whole_ms(w, 'watchdog', name, '[watchdog]')
 	}
 
-	places := thread_places(doc)
-	own_image := image_partitions_of(doc)
+	errs << validate_watched(doc)
 	fastest := fastest_handlers(doc)
 	tick := tick_ms(doc)
 	mut serves := map[string]string{} // thread -> its service
@@ -158,8 +173,8 @@ fn validate_watchdog(doc toml.Doc) []string {
 			ms := tm['deadline_ms'] or { continue }.int()
 			if svc := serves[thr] {
 				errs << '${at} runs service "${svc}" — state deadline_ms on the [[service]], whose work it is the limit of'
-			} else if own_image[(places[thr] or { continue }).part] or { false } {
-				errs << '${at} is on a second core, whose threads are not watched yet — take its deadline_ms out'
+			} else if written_by_hand(p.as_map()) {
+				errs << '${at} is in an image written by hand (external = true), which nothing here gives a deadline_ms to'
 			} else if ms < 2 * turn_ms(fastest, thr, tick) {
 				of := if turn_ms(fastest, thr, tick) == fastest[thr] or { 0 } {
 					'two periods of its fastest handler (${fastest[thr]} ms)'
@@ -169,6 +184,43 @@ fn validate_watchdog(doc toml.Doc) []string {
 				errs << '${at} deadline_ms = ${ms} is shorter than ${of}'
 			}
 		}
+	}
+	return errs
+}
+
+// written_by_hand: this partition's image is on another core and none of the generator's
+fn written_by_hand(partition map[string]toml.Any) bool {
+	return str_of(partition, 'image') == '' && (partition['external'] or { toml.Any(false) }).bool()
+}
+
+// validate_watched: which second core the main core watches. Its sign of life is one word (xcore_map.h).
+fn validate_watched(doc toml.Doc) []string {
+	mut errs := []string{}
+	mut watched := map[int]string{} // a core -> its image; two on one core are refused by the generator
+	for p in toml_arr(doc, 'partition') {
+		pm := p.as_map()
+		name := str_of(pm, 'name')
+		core := (pm['core'] or { toml.Any(0) }).int()
+		by_hand := written_by_hand(pm)
+		v := pm['watched'] or {
+			if by_hand && watchdog_of(doc).on {
+				errs << 'partition "${name}" is an image written by hand (external = true) and needs `watched`: true = it calls xcore_alive (boards/common/xcore_map.h) at every tick, and the main core resets the ECU when it stops; false = nobody notices when it hangs'
+			}
+			if str_of(pm, 'image') != '' {
+				watched[core] = name
+			}
+			continue
+		}
+		if v !is bool {
+			errs << 'partition "${name}" watched must be true or false'
+		} else if !by_hand {
+			errs << 'partition "${name}" watched is for an image written by hand (external = true): every other partition is watched where [watchdog] is on'
+		} else if v.bool() {
+			watched[core] = name
+		}
+	}
+	if watchdog_of(doc).on && watched.len > 1 {
+		errs << '[watchdog] watches one second core, and partitions ${watched.values().map('"${it}"').join(', ')} are images on cores of their own'
 	}
 	return errs
 }

@@ -48,7 +48,7 @@ fn ecu_schema() Schema {
 		tbl('lifecycle', '[lifecycle]', 'The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a ThreadX node that owns a generated satellite core or runs NM — whose ECU manager commands each transition to every core that takes part (a hand-written satellite does not).', [
 			k('transition_ms', .int).d('1000').range(10, 60000).doc('the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager\'s comm thread start. With [watchdog] on, also the time each thread has to finish its first pass, or its own limit where that is longer, before the start has failed'),
 		]),
-		tbl('watchdog', '[watchdog]', 'The watchdog (docs/watchdog.md): a thread that stops making its passes is recorded and the ECU is reset; the hardware watchdog covers a core that takes no tick. An application thread may be silent for two periods of its fastest handler, at least 100 ms, unless it states `deadline_ms`.', [
+		tbl('watchdog', '[watchdog]', 'The watchdog (docs/watchdog.md): a thread that stops making its passes, on either core, is recorded and the ECU is reset; the main core watches the second one, and the hardware watchdog the main one. An application thread may be silent for two periods of its fastest handler, at least 100 ms, unless it states `deadline_ms`.', [
 			k('enabled', .boolean).d('true').doc('on for a ThreadX image; any other has no kernel tick to judge by, and no watchdog'),
 			k('timeout_ms', .int).d('5000').range(4000, 30000).doc("the hardware watchdog's time (ms): longer than an erase can keep a single-bank flash's core from its tick"),
 			k('comm_ms', .int).d('1000').range(100, 10000).doc('how long the comm thread and the SOME/IP thread may be silent (ms)'),
@@ -213,6 +213,7 @@ fn ecu_schema() Schema {
 			k('trusted', .boolean).d('false').doc("its handlers run as the platform does, reaching everything; otherwise, on a ThreadX target, they run without privileges and reach their thread's own memory, constants and code alone (docs/memory-protection.md)"),
 			k('external', .boolean).d('false').doc("declared but hand-written: a satellite core's image built elsewhere"),
 			k('image', .str).doc("emit this partition's image into this directory (docs/multi-image.md; ThreadX)"),
+			k('watched', .boolean).doc('for an `external` image alone, and required there where [watchdog] is on: whether it shows the main core at every tick that it is alive, which resets the ECU when it stops (docs/watchdog.md)'),
 			sub('thread', .arr, 'thread').required_by_model().doc('its threads, 1..4 (required)'),
 		]),
 		tbl('thread', '[[partition.thread]]', 'A thread; an fb names it to run there.', [

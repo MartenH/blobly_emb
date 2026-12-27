@@ -249,7 +249,7 @@ fn test_a_routine_is_generated_only_where_it_can_run() {
 	gs := rt_gen('refuse_sat', rt_sat_ex, sat, sat_extra)
 	assert gs.code != 0 && gs.out.contains('REQ-PLACE-013') && gs.out.contains('satellite core'), gs.out
 	gx := rt_gen('refuse_ext', rt_sat_ex, fn [sat] (s string) string {
-		return sat(s).replace('image = "../two_core_m4"', 'external = true')
+		return sat(s).replace('image = "../two_core_m4"', 'external = true\nwatched  = true')
 	}, sat_extra)
 	assert gx.code != 0 && gx.out.contains('hand-written satellite'), gx.out
 	// a host FB in a multi-thread partition too

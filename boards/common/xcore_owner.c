@@ -70,6 +70,10 @@ int xcore_busy_get(int core) {
 	return bp == 0xFFFFu ? -1 : (int)bp;
 }
 
+const volatile uint32_t *xcore_alive_word(void) {
+	return (const volatile uint32_t *)(uintptr_t)XCORE_ALIVE_ADDR;
+}
+
 void xcore_ow_init(uint32_t off, uint32_t words) {
 	xioc_win_init((uintptr_t)XCORE_OW_CH_ADDR, XCORE_OW_CELLS, off, words, g_ow_seed);
 }

@@ -6435,7 +6435,8 @@ const ioc_pool_syms = ['ioc_pool_init', 'ioc_pub', 'ioc_get', 'ioc_get_ever']
 const shell_glue_syms = ['shell_ps', 'shell_bmc', 'shell_watch']
 
 // watch_glue_syms: the watchdog's judge, boards/common/watch.c, and with it the board's hardware
-// watchdog (board.mk BOARD_WATCHDOG)
+// watchdog (board.mk BOARD_WATCHDOG); in a satellite's image what stands in its place,
+// boards/common/watchdog_sat.c
 const watch_glue_syms = ['watch_start', 'watch_limit', 'watch_pass', 'watch_shown', 'watch_park']
 
 // boot_glue_syms: the programming handoff's board side, boards/common/boot_handoff.c ([boot])
@@ -6452,7 +6453,8 @@ const nvm_glue_syms = ['nvm_map_a', 'nvm_map_b', 'nvm_map_size']
 // xcore_clocks_ready and a satellite xcore_wait_clocks, so each image of a pair links its half.
 const xcore_owner_syms = ['xcore_owner_begin', 'xcore_ow_init', 'xcore_owner_commit', 'xcore_opub_n',
 	'xcore_owner_nonce', 'xcore_life_pub', 'xcore_life_ack_read', 'xcore_clocks_ready', 'xcore_layout_ok',
-	'xcore_poll', 'xcore_poll_n', 'xcore_trace_req', 'xcore_load_get', 'xcore_oq_push', 'xcore_uq_pop']
+	'xcore_poll', 'xcore_poll_n', 'xcore_trace_req', 'xcore_load_get', 'xcore_oq_push', 'xcore_uq_pop',
+	'xcore_alive_word']
 const xcore_sat_syms = ['xcore_down_read', 'xcore_busy_pub', 'xcore_sat_boot', 'xcore_life_cmd_read',
 	'xcore_life_ack_init', 'xcore_life_ack_pub', 'xcore_wait_clocks', 'xcore_ioc_init', 'xcore_layout_retract',
 	'xcore_trace_service', 'xcore_load_pub', 'xcore_uq_push', 'xcore_oq_pop']
@@ -6500,7 +6502,11 @@ fn glue_build_lines(glue []string, doip bool) string {
 	}
 	if watch_glue_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/watch.c'
-		srcs << r'$(BOARD_WATCHDOG)'
+		srcs << if xcore_sat_syms.any(declared[it]) {
+			r'$(REPO)/boards/common/watchdog_sat.c'
+		} else {
+			r'$(BOARD_WATCHDOG)'
+		}
 	}
 	if shell_glue_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/shell_glue.c'

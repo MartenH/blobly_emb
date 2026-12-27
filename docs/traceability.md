@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 454 | 321 | 51 | 82 | 0 |
+| 455 | 323 | 51 | 81 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -188,7 +188,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-DIAG-125 | QM | test | verified | auth_test.v (pass), auth_test.v (pass) |
 | REQ-DIAG-126 | QM | test | verified | auth_bench_key_test.v (pass), diag_target_test.v (pass), diag_target_test.v (pass), diag_target_test.v (pass), doip_target_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), udsauth_test.v (pass) |
 | REQ-DIAG-127 | QM | test | verified | auth_test.v (pass), auth_test.v (pass), auth_test.v (pass), ed25519_test.v (pass), ed25519_test.v (pass), udsauth_test.v (pass) |
-| REQ-DIAG-128 | QM | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass) |
+| REQ-DIAG-128 | QM | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass) |
 | REQ-DIAG-129 | QM | test | verified | crash_test.v (pass), persist_test.v (pass), persist_test.v (pass), start_test.v (pass), start_test.v (pass), start_test.v (pass), start_test.v (pass), start_test.v (pass) |
 | REQ-DIAG-130 | QM | test | verified | can_errors_test.v (pass), can_errors_test.v (pass) |
 | REQ-E2E-001 | B | test | verified | e2e_test.v (pass), p05_test.v (pass) |
@@ -223,7 +223,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-026 | QM | test | uncovered | — |
 | REQ-ECU-027 | QM | test | uncovered | — |
 | REQ-ECU-028 | QM | test | uncovered | — |
-| REQ-ECU-029 | QM | test | uncovered | — |
+| REQ-ECU-029 | QM | test | verified | watch_test.v (pass) |
 | REQ-ECU-030 | QM | test | uncovered | — |
 | REQ-ECU-031 | B | test | covered | h755-crash (approved), zone-a-crash-sim (pending) |
 | REQ-ECU-032 | QM | test | verified | crash_test.v (pass), crash_test.v (pass) |
@@ -460,15 +460,16 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-TOPO-012 | QM | test | verified | model_test.v (pass) |
 | REQ-TOPO-013 | QM | test | verified | addressing_test.v (pass), diag_format_test.v (pass) |
 | REQ-TOPO-014 | QM | test | verified | diag_format_test.v (pass), fb_move_test.v (pass), gen_test.v (pass) |
-| REQ-WDG-001 | B | test | verified | watch_test.v (pass) |
+| REQ-WDG-001 | B | test | verified | watch_test.v (pass), watch_test.v (pass) |
 | REQ-WDG-002 | B | test | verified | watch_test.v (pass), watch_test.v (pass) |
 | REQ-WDG-003 | B | test | verified | watch_test.v (pass) |
 | REQ-WDG-004 | B | test | verified | watch_test.v (pass) |
 | REQ-WDG-005 | B | test | verified | gen_watch_test.v (pass), watch_test.v (pass) |
-| REQ-WDG-006 | B | test | verified | gen_watch_test.v (pass), watch_test.v (pass) |
-| REQ-WDG-007 | QM | test | verified | watch_test.v (pass) |
+| REQ-WDG-006 | B | test | verified | gen_watch_test.v (pass), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-007 | QM | test | verified | watch_test.v (pass), watch_test.v (pass) |
 | REQ-WDG-008 | QM | test | verified | gen_watch_test.v (pass), watch_test.v (pass) |
 | REQ-WDG-009 | QM | test | verified | crash_test.v (pass), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-010 | B | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), gen_watch_test.v (pass), watch_test.v (pass), watch_test.v (pass), watch_test.v (pass), watch_test.v (pass) |
 
 ## Matrix — requirement × execution context
 
@@ -682,7 +683,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-026 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-027 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-028 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-029 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-029 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-ECU-030 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-031 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
 | REQ-ECU-032 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
@@ -928,3 +929,4 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-WDG-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-WDG-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-WDG-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |

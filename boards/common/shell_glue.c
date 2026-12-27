@@ -201,30 +201,36 @@ int shell_ps(unsigned char *out, int cap) {
 }
 
 /* shell_watch: the `watch` command — each thread the watchdog counts, the longest it went without a pass
- * since its first, and how long it may (watch.h). */
+ * since its first, and how long it may (watch.h); and before them the second core as a whole, where the node
+ * has one that is watched. */
 #define WATCH_ROW 40 /* name 20 + longest 9 + limit "65535" or "not judged" + newline */
+
+static char *watch_row(char *p, char *end, const char *nm, int32_t longest, uint32_t limit) {
+    char *col = p + 20;
+    for (int c = 0; nm[c] && c < 19; c++) *p++ = nm[c];
+    while (p < col) *p++ = ' ';
+    col = p + 9;
+    p = ps_u32(p, end, (unsigned)longest);
+    while (p < col) *p++ = ' ';
+    p = limit ? ps_u32(p, end, limit) : ps_str(p, end, "not judged");
+    return ps_str(p, end, "\n");
+}
 
 int shell_watch(unsigned char *out, int cap) {
     char *p = (char *)out, *end = (char *)out + cap;
     p = ps_str(p, end, "name                longest  limit (ms)\n");
+    uint32_t limit = 0;
+    int32_t core = watch_core_silence ? watch_core_silence(&limit) : -1;
+    if (core >= 0 && end - p >= WATCH_ROW) p = watch_row(p, end, "(core 1)", core, limit);
     TX_THREAD *t = _tx_thread_created_ptr;
     for (ULONG i = 0; watch_silence && i < _tx_thread_created_count && t; i++, t = t->tx_thread_created_next) {
-        uint32_t limit = 0;
         int32_t longest = watch_silence(t, &limit);
         if (longest < 0) continue;
         if (end - p < WATCH_ROW + PS_MORE) {
             p = ps_str(p, end, "...\n");
             break;
         }
-        const char *nm = t->tx_thread_name ? t->tx_thread_name : "?";
-        char *col = p + 20;
-        for (int c = 0; nm[c] && c < 19; c++) *p++ = nm[c];
-        while (p < col) *p++ = ' ';
-        col = p + 9;
-        p = ps_u32(p, end, (unsigned)longest);
-        while (p < col) *p++ = ' ';
-        p = limit ? ps_u32(p, end, limit) : ps_str(p, end, "not judged");
-        p = ps_str(p, end, "\n");
+        p = watch_row(p, end, t->tx_thread_name ? t->tx_thread_name : "?", longest, limit);
     }
     return (int)(p - (char *)out);
 }

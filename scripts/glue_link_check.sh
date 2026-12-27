@@ -29,7 +29,8 @@
 # (boards/s32k358frdm/xrdc.c), without which that bus is refused.
 #
 # Every owner's image here has the watchdog on (docs/watchdog.md), which these nodes leave off until the
-# rig has run it: its judge and each board's hardware watchdog link.
+# rig has run it: its judge and each board's hardware watchdog link, and in the second core's image the
+# judge and what it feeds.
 #
 # Builds a scratch copy of the tracked tree, so the checkout is never touched. Needs the ARM
 # toolchain and `make deps` (third_party/), as the cross job has.
@@ -48,8 +49,8 @@ watchdog_on() { # watchdog_on <ecu.toml>
 	mv "$1.new" "$1"
 	if awk '/^\[/ { hit = /^\[watchdog\]$/ } hit && /^enabled *= *false$/ { found = 1 } END { exit !found }' "$1"; then echo "glue_link_check: $1 keeps the watchdog off" >&2; exit 1; fi
 }
-watched() { # watched <elf>: its threads are judged, and the board's hardware watchdog is fed
-	for sym in watch_start watch_pass board_watchdog_start board_watchdog_feed; do
+watched() { # watched <elf> [watch_core]: its threads are judged, what stands behind the judge is fed, and it watches the second core
+	for sym in watch_start watch_pass board_watchdog_start board_watchdog_feed "${@:2}"; do
 		[ "$(arm-none-eabi-nm "$1" | awk -v s="$sym" '$3 == s { print $2 }')" = T ] || { echo "glue_link_check: $1 does not link $sym" >&2; exit 1; }
 	done
 }
@@ -599,7 +600,8 @@ touch "$node/gen/.stamp" # so the build takes these, and does not generate the n
 make -j"$(nproc)" -C "$node" all
 make -j"$(nproc)" -C "$sat" all
 gen="$node/gen/loom_gen.v"
-watched "$node/build/domain.elf"
+watched "$node/build/domain.elf" watch_core
+watched "$sat/build/domain_m4.elf"
 # XWord, DriveMode, PackState a cell each; XWide one per reader thread; the two floats, whole
 [ "$(cells "$node")" = $((own_cells + 7)) ] && [ "$(cells "$sat")" = $((sat_cells + 1)) ] || {
 	echo "glue_link_check: the images have $(cells "$node") and $(cells "$sat") byte cells, not $own_cells + 7 and $sat_cells + 1" >&2
@@ -931,7 +933,8 @@ fi
 sed -i 's/^core_protection = false$/core_protection = true/' "$node/ecu.toml"
 make -C "$node" all
 make -C "$sat" all
-watched "$node/build/app.elf"
+watched "$node/build/app.elf" watch_core
+watched "$sat/build/app.elf"
 # CM7_0 turns the protection on and takes the interrupt of a refused access; CM7_2 proves one refusal
 for want in "$node XRDC_IRQHandler" "$node xrdc_start" "$sat xrdc_prove"; do
 	read -r dir sym <<< "$want"

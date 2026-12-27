@@ -14,6 +14,11 @@
 _Static_assert(SYSTICK_HZ <= 1000 && 1000 % SYSTICK_HZ == 0, "the tick is a whole number of ms");
 #define TICK_MS (1000u / SYSTICK_HZ)
 
+/* The least limit of the second core. A board whose cores another kernel runs, when it has the time, states one */
+#ifndef WATCH_CORE_LEAST_MS
+#define WATCH_CORE_LEAST_MS 0u
+#endif
+
 /* gen_watch.v reserves the storage; on a 64-bit host, whose pointer is wider, the tests do */
 _Static_assert(sizeof(struct watch_thread) == WATCH_WORDS * 4u || sizeof(void *) != 4u, "struct watch_thread is four words");
 
@@ -23,6 +28,16 @@ static uint32_t g_start_ms;
 static volatile uint32_t g_hold;
 static uint32_t g_late;
 
+/* the second core, where there is one to watch */
+static struct {
+	const volatile uint32_t *alive; /* NULL = none */
+	uint32_t seen;                  /* the word at the tick before: what it holds is of no other use */
+	uint32_t silent;                /* ms since it last moved */
+	uint32_t longest;               /* the longest it was silent since it first moved, ms */
+	uint32_t limit;                 /* ms */
+	uint32_t started;               /* it moved in this run */
+} g_core;
+
 void watch_start(void *slots, uint32_t n, uint32_t start_ms, uint32_t hw_ms) {
 	if (board_watchdog_reset()) crash_watchdog();
 	g_threads = slots;
@@ -30,7 +45,18 @@ void watch_start(void *slots, uint32_t n, uint32_t start_ms, uint32_t hw_ms) {
 	g_start_ms = start_ms;
 	g_hold = 0;
 	g_late = 0;
+	g_core.alive = NULL;
 	board_watchdog_start(hw_ms);
+}
+
+void watch_core(const volatile uint32_t *alive, uint32_t ms) {
+	g_core.seen = *alive; /* the memory keeps its contents through a reset */
+	g_core.silent = 0;
+	g_core.longest = 0;
+	g_core.limit = ms > WATCH_CORE_LEAST_MS ? ms : WATCH_CORE_LEAST_MS;
+	g_core.started = 0;
+	g_core.alive = alive;
+	crash_second_starts();
 }
 
 static struct watch_thread *thread(uint32_t id) {
@@ -68,6 +94,23 @@ void watch_hold(uint32_t ms) {
 	g_hold = ms < WATCH_HOLD_MAX ? ms : WATCH_HOLD_MAX;
 }
 
+/* one more tick in which the second core's word moved or did not: 1 = that core is silent */
+WATCH_NO_FPU static int core_late(void) {
+	if (g_core.alive == NULL) return 0;
+	uint32_t now = *g_core.alive;
+	if (now != g_core.seen) {
+		g_core.seen = now;
+		g_core.silent = 0;
+		g_core.started = 1;
+		return 0;
+	}
+	g_core.silent += TICK_MS;
+	if (g_core.started && g_core.silent > g_core.longest) g_core.longest = g_core.silent;
+	uint32_t limit = g_core.limit;
+	if (!g_core.started && limit < g_start_ms) limit = g_start_ms;
+	return g_core.silent > limit;
+}
+
 WATCH_NO_FPU uint32_t watch_tick(void) {
 	if (g_n == 0 || g_late != 0) return g_late; /* no pass that comes later takes a trip back */
 	uint32_t hold = g_hold;
@@ -93,6 +136,8 @@ WATCH_NO_FPU uint32_t watch_tick(void) {
 		if (now == 0u && limit != 0u && limit < g_start_ms) limit = g_start_ms;
 		if (limit != 0u && silent > limit) late |= 1u << i;
 	}
+	/* a thread of this core comes first: one record a reset, and this core's own says more */
+	if (core_late() && late == 0) late = WATCH_SECOND_CORE;
 	if (late == 0) board_watchdog_feed();
 	g_late = late;
 	return late;
@@ -105,6 +150,15 @@ int32_t watch_silence(const void *tcb, uint32_t *limit) {
 	}
 	*limit = t != NULL ? t->limit : 0u;
 	return t != NULL ? t->longest : -1;
+}
+
+int32_t watch_core_silence(uint32_t *limit) {
+	*limit = g_core.limit;
+	return g_core.alive != NULL ? (int32_t)g_core.longest : -1;
+}
+
+WATCH_NO_FPU int watch_core_silent(void) {
+	return g_late == WATCH_SECOND_CORE;
 }
 
 /* The scheduler waits for a thread to be ready inside PendSV on a Cortex-M: no thread was running */

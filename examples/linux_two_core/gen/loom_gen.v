@@ -217,6 +217,8 @@ fn C.crash_clear(u32)
 fn C.watch_start(voidptr, u32, u32, u32) // the threads' storage, how many, a first pass within (ms), the hardware's timeout (ms)
 fn C.watch_limit(u32, u32) // thread, the longest it may be silent (ms)
 fn C.watch_pass(u32) // the calling thread made a pass
+fn C.watch_core(voidptr, u32) // the second core: the word it moves, the longest it may stand (ms)
+fn C.xcore_alive_word() voidptr // that word (xcore_map.h)
 fn C.watch_hold(u32) // nobody is counted for so long (ms)
 fn C.shell_ps(&u8, int) int
 fn C.shell_bmc(&u8, int) int
@@ -1214,6 +1216,7 @@ pub fn boot() {
 	C.xcore_doorbell_open()
 	C.xcore_clocks_ready()
 	C.watch_start(&g_watch[0][0], u32(2), u32(1000), u32(5000))
+	C.watch_core(C.xcore_alive_word(), u32(100))
 	C._tx_initialize_kernel_enter()
 }
 

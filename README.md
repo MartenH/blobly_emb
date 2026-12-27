@@ -340,8 +340,8 @@ The ST HAL and AUTOSAR CanIf CAN backends are not built in CI.
   Service Discovery.
 - **The MPU guards code, constants and stacks**, not one application thread from another yet
   ([memory-protection.md](docs/memory-protection.md)).
-- **The watchdog** records a thread that hangs and resets the ECU ([watchdog.md](docs/watchdog.md)), but has run on no
-  board yet, only on the simulated one and on the PC, and a second core's threads are not watched.
+- **The watchdog** records a thread or a core that hangs and resets the ECU ([watchdog.md](docs/watchdog.md)), but has
+  run on no board yet, only on the simulated one and on the PC.
 - **The bootloader** has no dual-bank activation, anti-rollback or encryption yet.
 - **Pre-release**: version 0.0.1 with no releases; the config format and wire formats still move.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """bus_test.py <chip> <image>... - the node checked from its buses (`make test`): the application on both
-cores, the events queued between them, a bus on each, the diagnostic server, the shell, a reset, a crash, two
-hangs the watchdog ends, the persisted count and going to sleep, alone on the bus and not. A bus is a datagram socket this program holds
+cores, the events queued between them, a bus on each, the diagnostic server, the shell, a reset, a crash, a
+hang of a thread and of everything on each core, which the watchdog ends, the persisted count and going to sleep, alone on the bus and not. A bus is a datagram socket this program holds
 (driver/can/can_linux.c), so it needs no CAN driver. About forty seconds."""
 import os
 import signal
@@ -18,8 +18,10 @@ QUEUE = 8  # the orders that can wait for core 1
 NEAR, NEAR_BACK, FAR, FAR_BACK = 0x300, 0x301, 0x302, 0x303  # core 1's bus
 FAR_ID, FAR_BACK_ID = 0x51, 0x52  # their E2E data ids
 OK, TIMEOUT, INTEGRITY = 1, 2, 3  # RxStatus
-HUNG, WATCHDOG = 8, 9  # ecu/crash.v crash_hung, crash_watchdog
+HANG_ORDER = 0xFFFFFFFF  # app/fbs.v hang_order
+HUNG, WATCHDOG, SILENT = 8, 9, 10  # ecu/crash.v crash_hung, crash_watchdog, crash_silent
 COMM, APP = 1, 2  # threads, as gen/trace-manifest.csv numbers them
+SAT_MAIN = 2  # core 1's, after its comm thread
 PEER_NM = 0x510  # another node's network management ([nm] peers)
 FRAME = struct.Struct("=IB3x8s")  # struct can_frame
 
@@ -116,17 +118,21 @@ def crash(bus):
     return answer[3:] if answer[:3] == b"\x62\x01\x21" else None
 
 
-def hangs(bus, image):
+def hangs(bus, image, chip):
     """a thread that loops, seen by the tick, and one with the interrupts off, seen by the hardware alone. The
-    chip takes one as long as a loaded PC needs to notice, so only the least time is checked"""
+    chip takes one as long as a loaded PC needs to notice, so only the least time is checked. Then the same of
+    core 1: its thread is seen by its own tick, and all of it by core 0"""
     silence = bus.shell("watch")
-    check("comm " in silence and "app " in silence, "the shell says how long each thread has been silent")
+    check(
+        all(name in silence for name in ("(core 1) ", "comm ", "app ")),
+        "the shell says how long each thread, and core 1, has been silent",
+    )
     print("    " + silence.strip().replace("\n", "\n    "))
     loop, size = symbol(image, "shell_hang")
 
     bus.drain()
     bus.send(0x7F0, b"hang")
-    check(bus.frame(CPU_LOAD, 8) is not None, "the comm thread loops: the node restarts")
+    check(restarted(bus, 4), "the comm thread loops: the node restarts")
     did = crash(bus) or bytes(28)
     late = int.from_bytes(did[24:28], "big")
     check(
@@ -139,10 +145,26 @@ def hangs(bus, image):
     bus.drain()
     sent = time.monotonic()
     bus.send(0x7F0, b"hang_off")
-    check(bus.frame(CPU_LOAD, 15) is not None, "it loops with the interrupts off: the node restarts")
+    check(restarted(bus, 5, 15), "it loops with the interrupts off: the node restarts")
     check(time.monotonic() - sent > 5, "but not before the hardware watchdog's time")
     did = crash(bus) or bytes(28)
     check(did == b"\x00\x01\x00\x01\xff\xff" + bytes([WATCHDOG]) + bytes(21), f"read back as its reset: {did.hex()}")
+
+    bus.drain()
+    bus.send(ORDER, struct.pack("<II", HANG_ORDER, 0))
+    check(restarted(bus, 6), "a handler on core 1 never ends: the node restarts")
+    did = crash(bus) or bytes(28)
+    late = int.from_bytes(did[24:28], "big")
+    check(
+        did[:4] == bytes((1, 2, SAT_MAIN, 1)) and did[4:6] != b"\xff\xff" and did[6] == HUNG and late >> SAT_MAIN - 1 & 1,
+        f"read back as core 1's, with the thread and the handler: {did.hex()}",
+    )
+
+    bus.drain()
+    os.kill(core_pids(chip)[1], signal.SIGSTOP)
+    check(restarted(bus, 7), "core 1 stops altogether: the node restarts")
+    did = crash(bus) or bytes(28)
+    check(did == b"\x01\x02\x00\x01\xff\xff" + bytes([SILENT]) + bytes(21), f"read back as its silence: {did.hex()}")
 
 
 def symbol(image, name):
@@ -168,6 +190,16 @@ def starts(bus):
         if f and words(f)[0]:
             return words(f)[0]
     return None
+
+
+def restarted(bus, start, within=8):
+    """the node is up again, in its `start`th start: its frames go on for a while where only core 1 has stopped"""
+    end = time.monotonic() + within
+    while (left := end - time.monotonic()) > 0:
+        f = bus.frame(STARTS, left)
+        if f and words(f)[0] == start:
+            return bus.frame(CPU_LOAD, 5) is not None
+    return False
 
 
 def cores(bus, seconds, when):
@@ -372,8 +404,8 @@ def run(bus, bus1, chip):
     check(starts(bus) == 3, "the third start")
     cores(bus, 3, "after the crash")
     orders(bus, chip, "after the crash")
-    hangs(bus, sys.argv[2])
-    check(starts(bus) == 5, "the fifth start")
+    hangs(bus, sys.argv[2], chip)
+    check(starts(bus) == 7, "the seventh start")
     cores(bus, 3, "after the hangs")
     second_bus(bus1, "after the hangs")
     # last: going to sleep flushes the count, which had to survive the crash without that

@@ -186,3 +186,72 @@ fn test_it_needs_a_kernel() {
 		'"threadx"': '"baremetal"'
 	}, '[watchdog]\nenabled = true\n', '[watchdog] needs [target] kind = "threadx"')
 }
+
+const watch_second = '
+[[partition]]
+name = "far"
+core = 1
+image = "../far"
+  [[partition.thread]]
+  name = "far_main"
+  priority = 11
+
+[[fb]]
+name = "Far"
+thread = "far_main"
+  [[fb.handler]]
+  name = "on_80ms"
+  period_ms = 80
+'
+
+const watch_by_hand = '
+[[partition]]
+name = "far"
+core = 1
+external = true
+  [[partition.thread]]
+  name = "far_main"
+  priority = 11
+'
+
+// @verifies REQ-WDG-010
+fn test_a_second_cores_threads_have_limits_too() {
+	doc := watch_doc(map[string]string{}, watch_second)
+	assert validate(doc) == []
+	assert watched_core(doc) == 'far'
+	assert watch_limits(doc)['far_main'] == 160
+	stated := watch_doc(map[string]string{}, watch_second.replace('  name = "far_main"\n', '  name = "far_main"\n  deadline_ms = 700\n'))
+	assert validate(stated) == []
+	assert watch_limits(stated)['far_main'] == 700
+	assert watched_core(watch_doc(map[string]string{}, '')) == ''
+}
+
+// @verifies REQ-WDG-010
+// Nobody can tell from here whether an image written by hand shows that it is alive: the node says.
+fn test_an_image_written_by_hand_says_whether_it_is_watched() {
+	watch_refused(map[string]string{}, watch_by_hand, 'partition "far" is an image written by hand (external = true) and needs `watched`')
+	for stated, core in {
+		'true':  'far'
+		'false': ''
+	} {
+		doc := watch_doc(map[string]string{}, watch_by_hand.replace('external = true\n',
+			'external = true\nwatched = ${stated}\n'))
+		assert validate(doc) == []
+		assert watched_core(doc) == core
+	}
+	watch_refused(map[string]string{}, watch_by_hand.replace('external = true\n', 'external = true\nwatched = 1\n'),
+		'watched must be true or false')
+	watch_refused(map[string]string{}, watch_by_hand + '  deadline_ms = 300\n', 'thread "far_main" is in an image written by hand')
+	assert validate(watch_doc(map[string]string{}, watch_by_hand + '\n[watchdog]\nenabled = false\n')) == []
+	watch_refused(map[string]string{}, watch_second.replace('image =', 'watched = false\nimage ='),
+		'watched is for an image written by hand')
+	watch_refused({
+		'name = "app"\ncore = 0\n': 'name = "app"\ncore = 0\nwatched = true\n'
+	}, '', 'partition "app" watched is for an image written by hand')
+}
+
+fn test_one_second_core_is_watched() {
+	other := watch_by_hand.replace_each(['"far"', '"other"', 'core = 1', 'core = 2\nwatched = true',
+		'far_main', 'other_main'])
+	watch_refused(map[string]string{}, watch_second + other, '[watchdog] watches one second core, and partitions "far", "other" are images on cores of their own')
+}

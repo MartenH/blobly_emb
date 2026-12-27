@@ -22,6 +22,7 @@ pub const crash_no_handler = u32(0xFFFF)
 // crash_w_exception where no processor fault ended the run
 pub const crash_hung = u32(8) // the watchdog: a thread made no pass for longer than it may
 pub const crash_watchdog = u32(9) // the hardware watchdog: not even the kernel tick ran
+pub const crash_silent = u32(10) // the second core showed the main core no sign of life
 pub const crash_refused = u32(13) // the chip refused an access
 
 // crash_did_len: the bytes of a [[did]] crash = true:
@@ -34,7 +35,8 @@ pub const crash_refused = u32(13) // the chip refused an access
 //	 4  the handler, its id in the manifest (2 bytes): 0xFFFF = none was running
 //	 6  what ended it: 3 = HardFault, 2 = NMI, 16 and up = an interrupt nobody handles, 13 = the chip
 //	    refused an access of one of its bus masters (docs/memory-protection.md "Outside the cores"),
-//	    8 = a thread was late, 9 = the hardware watchdog was not fed (docs/watchdog.md)
+//	    8 = a thread was late, 9 = the hardware watchdog was not fed, 10 = the core stopped altogether,
+//	    as the other core found (docs/watchdog.md)
 //	 7  the interrupt it happened in: its vector number, 0 = none
 //	 8  the instruction's address
 //	12  the link register: where the function it was in returns to
@@ -48,7 +50,8 @@ pub const crash_refused = u32(13) // the chip refused an access
 // controller has no program to name.
 // Where a thread was late, 2, 4 and 8 are what ran when it was found: the late thread where it loops,
 // and nothing (2 and 8 zero) where it waits for what never comes. The hardware watchdog says what ran on
-// a chip that interrupts before it resets (the S32K358), else 2 and 8 are zero.
+// a chip that interrupts before it resets (the S32K358), else 2 and 8 are zero, as they are for a core
+// that stopped altogether.
 //
 // each number big-endian, and every byte zero when this start did not follow a crash.
 pub const crash_did_len = 28

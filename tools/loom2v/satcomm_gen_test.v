@@ -182,7 +182,7 @@ fn test_a_frame_is_built_where_what_it_needs_is() {
 	taking := 'C.xcore_oq_taking(xq_ring_raw_can1_down, xq_end_raw_can1_down, '
 	entry := between(r.sat, 'fn comm_thread_entry(_ u32) {', '\n}\n')
 	assert entry.all_before('\n\tfor {\n').contains('\t${taking}0)\n')
-	assert entry.trim_space().ends_with('${taking}if tx_on && ch.tx_ready() { 1 } else { 0 })\n\t}')
+	assert entry.trim_space().ends_with('${taking}if tx_on && ch.tx_ready() { 1 } else { 0 })\n\t\tC.watch_pass(u32(1)) // for the watchdog: a pass is made\n\t}')
 	assert between(r.owner, 'fn (t &SatTx_can1) tx_ready() bool {', '}').contains('C.xcore_oq_room(xq_ring_raw_can1_down')
 
 	// E2E has one counter a frame, the owner's: it reads the satellite's signal across the cores
@@ -281,7 +281,7 @@ fn test_whether_the_chip_holds_the_cores_apart_is_in_both_images() {
 	})
 	// a second core with a hand-written image has the board's protection too, so its node may leave it off
 	by_hand := on_second_bus('byhand', fn (src string) string {
-		return must_replace(must_replace(src, 'image = "../two_core_m4"', 'external = true'), '[target]\n', '[target]\ncore_protection = false\n')
+		return must_replace(must_replace(src, 'image = "../two_core_m4"', 'external = true\nwatched  = true'), '[target]\n', '[target]\ncore_protection = false\n')
 	})
 	assert by_hand.code == 0, by_hand.output
 	assert by_hand.own_mk.contains('LOOM_CORE_PROTECTION := 0\n'), by_hand.own_mk
@@ -330,7 +330,7 @@ fn test_a_core_that_cannot_drive_a_bus_is_refused() {
 		return must_replace(second_bus(src), 'fd        = false\ncore      = 1', 'fd        = false\ncore      = 2')
 	})
 	refused('handwritten', 'is a hand-written satellite', fn (src string) string {
-		return must_replace(second_bus(src), 'image = "../two_core_m4"', 'external = true')
+		return must_replace(second_bus(src), 'image = "../two_core_m4"', 'external = true\nwatched  = true')
 	})
 	refused('third', 'a frame crosses to the owner image, not from one satellite to another', fn (src string) string {
 		return second_bus(src) + third_core + 'reads     = ["Gear"]\n'
@@ -361,7 +361,11 @@ fn test_a_wide_signal_has_one_reading_thread_there_too() {
 	})
 }
 
+// (the watchdog watches one second core)
 const third_core = '
+[watchdog]
+enabled = false
+
 [[partition]]
 name  = "m5"
 core  = 2

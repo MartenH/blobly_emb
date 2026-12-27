@@ -1,6 +1,6 @@
 # The watchdog
 
-A thread that stops making its passes resets the ECU. So does a core that stops altogether. The next start
+A thread that stops making its passes resets the ECU, whichever core it is on. So does a core that stops altogether. The next start
 says which thread it was and where it stood, as it does after a crash
 ([lifecycle.md](lifecycle.md#a-crash)).
 
@@ -11,7 +11,7 @@ keep their last values, and the communication thread goes on sending them with a
 | part | state |
 |---|---|
 | one core: its threads judged in the kernel tick, the record, the hardware watchdog | built; run on the simulated board and on the PC, on no real board yet |
-| the second core (the H755's CM4, the S32K358's CM7_2): its own judge, and the first core's watch over it | planned: its threads are not watched today |
+| the second core (the H755's CM4, the S32K358's CM7_2): its own judge, and the main core's watch over it | built; run on the PC with a process for each core, on no real board yet |
 | an ECU that cannot start: the boot manager stays after three failed starts | planned: it restarts for ever today |
 
 ## How it works
@@ -32,8 +32,29 @@ interrupts off, an interrupt that never ends and a stopped clock tick all end th
 (`diag_sys_reset()`), as a crash does. Nothing is saved first: what was not in the journal yet is lost, as on
 a power cut. A pass that comes after the verdict does not take it back.
 
-The words are 16 bytes a thread, in the generated module (`g_watch`), and the judge's own state is 20 bytes. The
+The words are 16 bytes a thread, in the generated module (`g_watch`), and the judge's own state is 44 bytes. The
 tick does a few instructions a thread, a thousand times a second.
+
+### Two cores
+
+Each core judges its own threads, in the tick of its own kernel. A late one on the second core is recorded by that
+core and resets the chip, as on the main core.
+
+The second core has no hardware watchdog. In its place its tick moves a word in that core's half of the
+[shared memory](xcore.md#the-shared-window), one more every millisecond while none of its threads is late. The main
+core's tick watches the word. When it stands still for 100 ms the whole core has stopped: its interrupts are off, or
+an interrupt never ends. The main core then writes the record in the other one's name and resets the chip.
+Nothing else is taken from the word: whatever a broken core writes there, it can only show that it is alive.
+
+| what stops | who finds it | after |
+|---|---|---|
+| a thread, on either core | the tick of its own core | that thread's limit |
+| the second core | the main core's tick | 100 ms |
+| the main core | the hardware watchdog, which resets both | `timeout_ms` |
+
+An image written by hand for the second core (`external = true`) says in the configuration whether it moves the word
+(`watched`): it calls `xcore_alive()` ([`xcore_map.h`](../boards/common/xcore_map.h)) at every tick, or nobody notices
+when it hangs.
 
 ## How long a thread may be silent
 
@@ -45,6 +66,7 @@ tick does a few instructions a thread, a thousand times a second.
 | a [service](service-threads.md) | the `deadline_ms` it must state: how long one piece of its work may take |
 | any of them, for its first pass | `[lifecycle] transition_ms`, 1 s, or its own limit where that is longer: later than that, the start has failed |
 | DoIP, the network stack, the display | none: counted and shown, never judged |
+| the second core as a whole | 100 ms, on the [Linux board](threadx-linux-port.md) 1 s, since Linux may keep that core's process waiting; `[lifecycle] transition_ms` for its first sign of life |
 
 A thread whose handlers run on events only still turns its loop every tick, so it has the 100 ms.
 
@@ -56,8 +78,9 @@ load figures count ([telemetry.md](telemetry.md)); the watchdog is for a thread 
 
 **How close a thread has come** is the longest it was silent since its first pass:
 
-- `watch` in the shell prints it for every thread, with the limit;
-- `g_watch` holds it over SWD: four words a thread in the order of `gen/trace-manifest.csv`, the longest
+- `watch` in the shell prints it for every thread of the main core, with the limit, and in a last line for the
+  second core as a whole;
+- `g_watch` holds it over SWD, in each core's own image: four words a thread in the order of `gen/trace-manifest.csv`, the longest
   silence in the low half of the last word and the limit in the high half (`struct watch_thread` in
   [`boards/common/watch.h`](../boards/common/watch.h)).
 
@@ -68,13 +91,16 @@ Read it on a running node before setting a shorter limit.
 - **A flash erase.** The driver tells the tick before it starts one, and the tick then counts nobody until it is
   done, for at most 3 s, while it goes on feeding the hardware watchdog. On the H723 and the H735, whose flash
   is one bank, the core itself stands still for the erase, a second or two, and takes no tick. That is what
-  the hardware watchdog's 5 s are for, and why `timeout_ms` cannot be below 4 s.
+  the hardware watchdog's 5 s are for, and why `timeout_ms` cannot be below 4 s. The H755's journal is in the
+  bank its CM4 runs from, so there the erase stops the CM4, and the main core does not count that either.
 - **An Ethernet thread waiting for its endpoint.** It says so, and is counted from its first pass on. A CAN bus
   that does not open is another matter: the comm thread makes no first pass, so the start has failed and
   the ECU restarts.
 - **A core stopped by a debugger.** The hardware watchdog stands still while the core is halted, and the
   tick takes no time it did not see. A thread that is late with a debugger attached stops at a breakpoint in
-  `crash_entry` before the reset, as a crash does.
+  `crash_entry` before the reset, as a crash does. A debugger that halts **only the second core** is not seen: the
+  main core finds it silent and resets the chip, or stops at that breakpoint if a debugger is on it too. To
+  debug the second core, halt both, or build the node with `[watchdog] enabled = false`.
 - **The boot manager.** It runs without a watchdog: a reset stops the application's.
 
 An ECUReset is not a hang either: the comm thread waits at most 0.52 s for its answer to leave, and tries a
@@ -90,6 +116,7 @@ It is the crash record ([lifecycle.md](lifecycle.md#a-crash)), reported by the s
 |---|---|
 | 8, a hang | the threads that were late, a bit each in the word that holds HFSR in other records: bit 0 is thread 1. The thread, handler and instruction are what ran when the tick found it |
 | 9, the hardware watchdog | on the S32K358 and the simulated board, what ran when it warned; on an STM32H7, and where the warning was not taken, no more than that it was the watchdog |
+| 10, the second core silent | that core stopped altogether. The main core writes it, as the other core's record, and knows no more. A record that core wrote of its own end in the same run, whose reset never came, stays instead |
 
 What ran is the culprit where a thread loops, also when the threads that were late are the ones it kept from
 running. Where a thread waits for something that never comes, nothing ran: the record names it among the late
@@ -118,10 +145,20 @@ deadline_ms = 200     # for a thread whose limit is not to be two periods
 name        = "ModelDetail"
 thread      = "detail"
 deadline_ms = 3000    # one round of its work
+
+[[partition]]
+name     = "helper"
+core     = 1
+external = true       # its image is written by hand
+watched  = true       # it calls xcore_alive() at every tick
 ```
 
 The build refuses a thread's `deadline_ms` below two periods of its fastest handler or two ticks, a service's below 200 (its
-wait alone may take 100), and a service with none.
+wait alone may take 100), and a service with none. It refuses an image written by hand that does not say whether
+it is watched.
+
+A node's image on the second core has it where the node has it: there is one switch for both, and both images are
+flashed together when it changes.
 
 `enabled = false` builds the node without any of it. The board nodes here say so until the bench has run them
 (telem, sysnode, domain, h755_io_analog, s32k358_threadx); zone_a does not, since its image has hung on the
@@ -130,18 +167,20 @@ simulated board.
 ## How it is tested
 
 - [`tools/watch`](../tools/watch) runs the judge on the PC, a tick at a time: limits, first passes, the hold,
-  parked threads, wrapped counters, a verdict that stays.
+  parked threads, wrapped counters, a verdict that stays, and the second core's word.
 - `make sim` in zone_a's directory hangs the real image in seven ways and reads each back over UDS after the
   restart: a handler that never ends, a thread and the comm thread that wait for ever, a comm thread that
   loops above every other, a first call that never ends, a thread with the interrupts off, and an interrupt
   that never ends ([simulated-board.md](simulated-board.md#hanging-it-on-purpose)).
 - `make test` in `examples/linux_two_core` hangs its comm thread from the shell, once with the tick stopped too;
   there the parent process that started the cores plays the hardware watchdog
-  ([threadx-linux-port.md](threadx-linux-port.md)).
-- `scripts/glue_link_check.sh` links it into the H735's, the H755's and the S32K358's images.
+  ([threadx-linux-port.md](threadx-linux-port.md)). Then a handler of the second core never ends, and that core's
+  process is stopped from outside; the test reads both records back over UDS.
+- `scripts/glue_link_check.sh` links it into the H735's, the H755's and the S32K358's images, both cores' of the
+  last two.
 
-What only a board can show is on its bench list: the hardware watchdogs themselves, their clocks, and the time an
-erase takes the core.
+Only a board can show the hardware watchdogs themselves, their clocks, the time an erase takes a core, and a second
+core of a real chip that stops. None has yet.
 
 ## Where it lives
 
@@ -149,8 +188,9 @@ erase takes the core.
 |---|---|
 | the judge | [`boards/common/watch.c`](../boards/common/watch.c), called from the tick in `tx_initialize_low_level.S` |
 | the hardware watchdog, one file per kind (`BOARD_WATCHDOG` in board.mk) | [`boards/common/watchdog_iwdg.c`](../boards/common/watchdog_iwdg.c), `boards/{s32k358frdm,sim_m7,linux}/watchdog.c` |
+| the second core's sign of life | [`boards/common/watchdog_sat.c`](../boards/common/watchdog_sat.c), [`xcore_map.h`](../boards/common/xcore_map.h) |
 | the rules for the limits | [`tools/ecumodel/watch.v`](../tools/ecumodel/watch.v) |
 | the generated lines | [`tools/loom2v/gen_watch.v`](../tools/loom2v/gen_watch.v) |
 | the record | [`boards/common/crash.c`](../boards/common/crash.c), [`ecu/crash.v`](../ecu/crash.v) |
 
-The requirements are REQ-WDG-001 to 009 ([`requirements/wdg.toml`](../requirements/wdg.toml)).
+The requirements are REQ-WDG-001 to 010 ([`requirements/wdg.toml`](../requirements/wdg.toml)).

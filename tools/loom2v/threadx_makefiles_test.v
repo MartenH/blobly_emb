@@ -260,15 +260,16 @@ fn test_every_board_can_glue_defines_the_seam() {
 	assert 'comm_can_rx_arm' !in generic && 'FDCAN1_IT0_IRQHandler' !in generic, 'comm_glue.c names a CAN controller'
 }
 
-// The watchdog's judge defines what a generated image calls, and every board's hardware watchdog the
-// four functions watch.h asks of it.
+// The watchdog's judge defines what a generated image calls, and every board's hardware watchdog, and what a
+// second core has in its place, the four functions watch.h asks of it.
 fn test_every_board_has_its_hardware_watchdog() {
 	judge := c_definitions(glue_src('watch.c'))
 	for sym in watch_glue_syms {
 		assert sym in judge, 'boards/common/watch.c does not define ${sym}'
 	}
-	files := threadx_board_files('BOARD_WATCHDOG')
+	mut files := threadx_board_files('BOARD_WATCHDOG')
 	assert files.len >= 4, 'found only ${files}: IWDG1, SWT_0, the simulated board and the PC'
+	files << os.join_path(@VMODROOT, 'boards', 'common', 'watchdog_sat.c') // a second core's
 	for f in files {
 		defs := c_definitions(os.read_file(f) or { panic(err) })
 		for sym in ['board_watchdog_start', 'board_watchdog_feed', 'board_watchdog_reset',

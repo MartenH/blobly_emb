@@ -33,7 +33,8 @@ image = "../domain_m4"     # emit this partition's image files into <dir>/gen et
 ```
 
 - `image = <dir>`: generated satellite. One partition per image dir.
-- `external = true` (kept): declared-but-hand-written — identity only, as shipped.
+- `external = true` (kept): declared-but-hand-written — identity only, as shipped. With the watchdog on it also says
+  `watched`: whether that image shows the main core it is alive ([watchdog.md](watchdog.md#two-cores)).
 - Neither: the bus-owning image (exactly one such partition, as today).
 
 **A cross-core signal is an ordinary signal.** `[duo]` dissolves:

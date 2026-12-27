@@ -14,11 +14,11 @@ The steps are listed in [ROADMAP.md](../ROADMAP.md) under *Fault handling & shut
 | 2 | the link between cores (SRAM4 cells on the H755) and the generated startup | built, bench-verified on the domain node |
 | 3 | prepare-sleep driven by the ECU manager, replacing the flush on NM's sleep edges | in progress (design decided 2026-12-02): the manager runs on every image that can sleep and the write's rules exist; prepare-sleep itself is not built |
 | 4 | low power through the board seam: H735/H723 Stop mode with CAN wake, then the H755 | planned |
-| 5 | reset and supervision: a crash recorded and answered with a reset ([A crash](#a-crash)); a hang too ([watchdog.md](watchdog.md)); ECUReset and power-down through the ordered path, a silent core resetting the ECU, a transition that fails | the crash is built, and has run on both cores of the H755 and of the S32K358; one core's hang is built, not yet run on a board; the rest is planned |
+| 5 | reset and supervision: a crash recorded and answered with a reset ([A crash](#a-crash)); a hang too ([watchdog.md](watchdog.md)); a silent second core resetting the ECU; ECUReset and power-down through the ordered path, a transition that fails | the crash is built, and has run on both cores of the H755 and of the S32K358; the hang and the silent core are built, not yet run on a board; the rest is planned |
 
 Today, in short: an ECU starts, runs, and follows its network management (NM) to bus sleep. NM, not
 the ECU manager, decides when values are flushed. A processor fault is recorded and resets the ECU, and so
-does a thread that hangs, on a node whose watchdog is on. Nothing enters a low-power mode, and the ECU
+does a thread that hangs, on either core of a node whose watchdog is on. Nothing enters a low-power mode, and the ECU
 manager only sequences startup.
 
 ## The ECU modes
@@ -306,14 +306,12 @@ it ([nvm.md](nvm.md)):
 **Faults.** The decided fault model is that a fault resets the ECU, except a clock that will not
 start: that hangs in `board_clock_fault()` by decision, for SWD, since it comes before any watchdog
 runs. A processor fault does that today ([A crash](#a-crash)), and so does a thread that stops making its
-passes, and a core that stops altogether ([watchdog.md](watchdog.md)). Two others do not yet:
+passes, and a core that stops altogether, the second one too ([watchdog.md](watchdog.md)). A lifecycle
+transition that fails does not yet: it is only latched in `g_life.failed`. The threads are watched through it
+all the same.
 
-- a second core that hangs without faulting: its threads are not watched;
-- a lifecycle transition that fails is only latched in `g_life.failed`. The threads are watched through it
-  all the same.
-
-Step 5 plans the rest: ECUReset and power-down through the ordered path, a silent core resetting the
-ECU, and a failed transition too. A CM4 reset is decided to take both cores down.
+Step 5 plans the rest: ECUReset and power-down through the ordered path, and a failed transition. A second
+core has no reset of its own: whatever ends it resets the chip, both cores.
 
 ## A crash
 
@@ -460,4 +458,4 @@ lifecycle across cores, are draft and stay draft until each step lands. Of them,
 no test yet ([traceability.md](traceability.md)). REQ-ECU-031..033 and REQ-DIAG-128 and 129 are the
 crash; they are tested on the host and on the simulated board. REQ-ECU-034 is about the resets a chip
 counts, which only the S32K358 does; its test reads that board's reset entry, and the chip's own part
-has not run. The watchdog's are REQ-WDG-001..009.
+has not run. The watchdog's are REQ-WDG-001..010, and it answers REQ-ECU-029, a silent core.

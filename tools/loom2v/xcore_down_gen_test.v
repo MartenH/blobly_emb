@@ -422,7 +422,7 @@ fn test_a_satellite_persisted_signal_has_the_journal_as_its_one_owner_reader() {
 
 fn test_a_persisted_signal_on_a_hand_written_satellite_is_refused() {
 	r := gen_scratch('persist_external', fn (src string) string {
-		return must_replace(persist_on_satellite(src), 'image = "../two_core_m4"', 'external = true')
+		return must_replace(persist_on_satellite(src), 'image = "../two_core_m4"', 'external = true\nwatched  = true')
 	})
 	assert r.code != 0
 	assert r.output.contains('persistent signal "M4Keep" is local to partition "m4", a hand-written satellite'), r.output
@@ -517,7 +517,7 @@ fn test_a_live_did_reads_a_value_a_satellite_fb_writes() {
 
 fn test_a_live_did_on_a_hand_written_satellite_signal_is_refused() {
 	r := gen_scratch('did_external', fn (src string) string {
-		mut s := must_replace(src, 'image = "../two_core_m4"', 'external = true')
+		mut s := must_replace(src, 'image = "../two_core_m4"', 'external = true\nwatched  = true')
 		s += '\n[isotp]\nbus   = "can0"\nrx_id = 0x7B0\ntx_id = 0x7B8\n'
 		return s + '\n[[did]]\nid     = 0xF1A2\nsignal = "M4Count"\n'
 	})
@@ -528,7 +528,7 @@ fn test_a_live_did_on_a_hand_written_satellite_signal_is_refused() {
 
 fn test_a_fault_on_a_hand_written_satellite_is_refused() {
 	r := gen_scratch('fault_external', fn (src string) string {
-		return must_replace(fault_on_satellite(src), 'image = "../two_core_m4"', 'external = true')
+		return must_replace(fault_on_satellite(src), 'image = "../two_core_m4"', 'external = true\nwatched  = true')
 	})
 	assert r.code != 0
 	assert r.output.contains('M4Load lives in a hand-written satellite (external = true)'), r.output

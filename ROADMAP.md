@@ -357,18 +357,17 @@ brought in line with it. Decisions made and questions still open:
   4. Low power through the board seam (core low power, arm wake sources): H735/H723 Stop mode
      with CAN wake first, then the H755 (the CM4 in a state-keeping mode, the CM7 last);
      bench-measured.
-  5. Reset and supervision: ECUReset and power-down through the orderly path, a silent core
-     resetting the ECU (settling the mechanism below), a failed transition too.
+  5. Reset and supervision: ECUReset and power-down through the orderly path, a failed transition
+     too. (A silent core resets the ECU: the watchdog, below.)
 - ✅ **Clock bring-up fault** (`#229`) — `board_clock_fault()` HANGS deterministically (SWD reads
   the PC + RCC/PWR). An ECU on the wrong clock has already violated its real-time timing, and the
   FDCAN kernel clock rides the same HSE, so "limp to stay diagnosable" doesn't hold.
-- 🧭 **M4 (satellite) independent reset** (decided 2026-07-26: *no recovery*) — a bulk pool is an
+- ✅ **No reset of the M4 (satellite) alone** (decided 2026-07-26: *no recovery*) — a bulk pool is an
   ownership transport with no safe partial state to re-attach to (unlike a self-healing latest-
-  value signal), so a satellite restart should take the whole system down: a **system reset of
-  both cores**, cold-start. OPEN — the *mechanism*: (a) CM7-supervised (watch the CM4 boot-epoch/
-  heartbeat in SRAM4, issue `NVIC_SystemReset`), or (b) hardware reset-domain coupling (RCC /
-  option bytes route a CM4 reset to a system reset — needs an RM check). A watchdog catches a
-  HANGING M4, not a resetting one.
+  value signal), so whatever ends the satellite takes the whole system down: a **system reset of
+  both cores**, cold-start. The mechanism (2026-12-27): it resets the chip itself when it crashes or one of its
+  threads hangs, and the CM7 watches a word it moves in SRAM4 for the rest
+  ([docs/watchdog.md](docs/watchdog.md#two-cores)). No option bytes.
 - 🧭 **HSE-CSS** — arm the Clock Security System so a *runtime* crystal loss lands in the reset
   path instead of a silent HSI downgrade. Touches the shared NMI
   vector; not bench-verifiable without physically killing the crystal.
@@ -379,10 +378,10 @@ brought in line with it. Decisions made and questions still open:
 - 🔨 **Memory protection** (decided 2026-12-25) — seven steps, one PR each, the record above the
   first ([docs/memory-protection.md](docs/memory-protection.md)).
 - 🔨 **A watchdog for hung ECUs** (decided 2026-12-27) — three steps, one PR each
-  ([docs/watchdog.md](docs/watchdog.md)). The first is built: one core's threads judged in the kernel tick,
-  a hang recorded like a crash, the hardware watchdog behind it; off on every board node but zone_a until
-  the bench has run it. Then the second core, which also settles how a CM4 that hangs is caught, and then an
-  ECU that crashes or hangs at every start: after three failed starts the boot manager stays.
+  ([docs/watchdog.md](docs/watchdog.md)). Two are built: one core's threads judged in the kernel tick,
+  a hang recorded like a crash, the hardware watchdog behind it; and the second core, which judges its own
+  threads and is itself watched by the main one. Off on every board node but zone_a until the bench has run
+  it. Then an ECU that crashes or hangs at every start: after three failed starts the boot manager stays.
 - ✅ **The ECU fault model** (decided 2026-12-01) — a fault resets the ECU. A bring-up fault
   before the watchdog runs (the clock fault above) still hangs for SWD; the lifecycle
   requirements supervise only once the watchdog has started (REQ-ECU-014).
