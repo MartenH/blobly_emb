@@ -75,7 +75,8 @@ generator the rest:
   (`boards/common/xcore_api.h`): `xcore_doorbell_open` (it can be rung), `xcore_doorbell_arm` (a ring
   interrupts the owner) and `xcore_doorbell_ring`. Each part uses the interrupt it has: the H755
   releases HSEM semaphore 0, which is IRQ125 on the CM7 (`boards/h755zi/doorbell.c`); the S32K358 raises
-  message unit 2's general-purpose request, which is IRQ204 on CM7_0 (`boards/s32k358frdm/doorbell.c`). A board that names none gets
+  message unit 2's general-purpose request, which is IRQ204 on CM7_0 (`boards/s32k358frdm/doorbell.c`); on the PC's
+  board it is a line of core 0 (`boards/linux/doorbell.c`). A board that names none gets
   `boards/common/doorbell_none.c`, which does nothing: the owner then finds a block at its next look.
 - **The generator** calls them where a node has such a pool or such a frame: open before the satellite is released, arm
   once the kernel has the services' wake cells, and a ring after each `bulk_<pool>_publish` or
