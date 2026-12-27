@@ -30,6 +30,17 @@ void app_refuse(void) {
 	__builtin_trap();
 }
 
+#ifdef LINUX_FOR_A_BOARD
+/* Another board's node, built for this one (`make linux`): its handlers run without privileges there, and
+ * here, from the same generated code, with the platform's rights and on the thread's own stack. */
+void app_bind(struct app_area *a, void *mem, uint32_t len, uint32_t stack) {
+	(void)a, (void)mem, (void)len, (void)stack;
+}
+
+void app_gate(void (*f)(void)) {
+	f();
+}
+#else
 /* Only a partition without `trusted = true` calls it. The linker drops it from any other image, and refuses
  * this one by the name of what it calls. */
 extern void this_board_needs_trusted_true_in_every_partition(void);
@@ -37,3 +48,4 @@ void app_bind(struct app_area *a, void *mem, uint32_t len, uint32_t stack) {
 	(void)a, (void)mem, (void)len, (void)stack;
 	this_board_needs_trusted_true_in_every_partition();
 }
+#endif

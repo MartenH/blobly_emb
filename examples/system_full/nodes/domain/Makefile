@@ -19,6 +19,8 @@ CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
           -I. -Igen $(BOARD_INCS) -I$(REPO)/driver/can -I$(REPO)/driver/io \
           -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
 ifeq ($(BOARD),linux)
+# its handlers run with the platform's rights there (boards/linux/app_call_linux.c)
+CFLAGS += -DLINUX_FOR_A_BOARD
 LDFLAGS = $(MCU) $(BOARD_LDFLAGS)
 else
 LDFLAGS = $(MCU) -T $(BOARD_LD_THREADX) -Lgen -nostartfiles -Wl,--gc-sections \

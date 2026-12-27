@@ -175,8 +175,9 @@ address of the instruction, so it leads to the FB.
   thread's application memory. FBs that must not reach each other go on different threads.
 - **`trusted = true` is needed** without a kernel (`kind = "baremetal"`), where there is no thread to give a
   stack of its own, and on [the helper core](#the-helper-core), which has no region to spare,
-  and on the Linux board, whose processor this is not written for. The
-  build refuses the rest. No other node says it: they have all run on the bench without
+  and on a node of the Linux board, whose processor this is not written for. The
+  build refuses the rest. (A board's node built for the PC, `make linux`, runs its handlers with the
+  platform's rights there: [threadx-linux-port.md](threadx-linux-port.md#a-boards-node-and-its-bench-tests).) No other node says it: they have all run on the bench without
   (2026-12-27), and zone_a in CI on the simulated board too.
 
 An image is proven on the simulated board ([simulated-board.md](simulated-board.md#application-code-that-misbehaves)):

@@ -39,6 +39,8 @@ CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
           -DTX_TIMER_TICKS_PER_SECOND=1000 -DNX_IP_PERIODIC_RATE=1000 \
           -DBOARD_ENTRY=blob_entry $(BOARD_DEFS) $(INCS)
 ifeq ($(BOARD),linux)
+# its handlers run with the platform's rights there (boards/linux/app_call_linux.c)
+CFLAGS += -DLINUX_FOR_A_BOARD
 LDFLAGS = $(MCU) $(BOARD_LDFLAGS)
 else
 LDFLAGS = $(MCU) -T $(BOARD_LD_THREADX) -Lgen -nostartfiles -Wl,--gc-sections \
