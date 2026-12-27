@@ -70,7 +70,9 @@ if [ "$FLASH" = 1 ]; then
   echo "building + flashing domain (CM7 bank 1: its bootloader + the app slot) and its CM4 satellite (bank 2) ..."
   make >/dev/null 2>&1 || { echo "FAIL: build error (domain)"; exit 1; }
   make -C ../domain_m4 >/dev/null 2>&1 || { echo "FAIL: build error (domain_m4)"; exit 1; }
-  st-flash --serial "$SERIAL" write ../domain_m4/build/domain_m4.bin 0x08100000 >/dev/null 2>&1 || { echo "FAIL: flash error (bank 2)"; exit 1; }
+  # under reset: st-flash holds the CM7 alone, and a CM4 that runs on from the bank being written fails the
+  # erase ("Flash programming error: 0x00040000") or crashes, which the next start then reports
+  st-flash --connect-under-reset --serial "$SERIAL" write ../domain_m4/build/domain_m4.bin 0x08100000 >/dev/null 2>&1 || { echo "FAIL: flash error (bank 2)"; exit 1; }
   # domain runs behind its bootloader ([boot]): `make flash` is boot/boot.mk's boot-flash — the boot
   # at 0x08000000, the factory image at the app slot, then the reset. A FAILED reset fails make, and
   # is infrastructure, not something to sleep through: unchecked, the script would inspect whatever is
