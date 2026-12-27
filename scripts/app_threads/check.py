@@ -18,7 +18,9 @@ ON_PACKER, ON_CHECKER = "gen__app_pack_thread_packer_on_wake", "gen__app_check_t
 PACKERS, CHECKERS = 1 << 8, 2 << 8  # their ends of the pool, as a service asks for them (comm/bulk/handles.v)
 LOAN, WRITE, TAKE, READ = 0, 1, 5, 6
 BAD = 360  # what Front sends once a block was not the next one, whole
-TURNS = 3_000_000  # of a misdeed's loop: some tens of milliseconds, where Back runs every 5
+# of a misdeed's loop: some 30 ms, where Back's thread runs every one, and less than the watchdog's 100 ms on a
+# slower computer too
+TURNS = 1_000_000
 
 
 def check(cond, what):
