@@ -719,6 +719,28 @@ fn test_a_boot_node_hands_off_after_its_answer_has_left() {
 	assert !glue.contains('handoff_remote')
 }
 
+// @verifies REQ-BOOT-021
+// A [boot] node's comm thread says at every pass that the application runs, and how long that takes to be a start
+// that did not fail: longer than the watchdog waits for the last of its threads.
+fn test_a_boot_node_says_that_it_runs() {
+	for extra, well in {
+		'':                                                                   10_000
+		'\n[lifecycle]\ntransition_ms = 9000\n':                              10_000
+		'\n[lifecycle]\ntransition_ms = 9999\n':                              10_999
+		'\n[lifecycle]\ntransition_ms = 20000\n':                             21_000
+		'\n[lifecycle]\ntransition_ms = 20000\n[watchdog]\nenabled = false\n': 10_000
+	} {
+		code, out, glue := generate('boot_runs', boot_conn + extra)
+		assert code == 0, out
+		entry := glue.all_after('fn comm_thread_entry(').all_before('\n}\n')
+		assert entry.trim_space().ends_with('\t\tC.boot_running(C.board_now_us(), u32(${well})) // for the boot manager: this start has not failed so far\n\t}'), extra + entry
+		assert entry.count('C.boot_running(') == 1
+	}
+	code, out, glue := generate('boot_runs', diag_conn)
+	assert code == 0, out
+	assert !glue.contains('boot_running')
+}
+
 // a [boot] node with no [[did]] and no service table still names comm.uds (the handoff's reset
 // kind), and its generated glue type-checks
 fn test_a_did_less_boot_node_imports_uds() {

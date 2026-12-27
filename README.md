@@ -243,6 +243,7 @@ that writes it to its readers and, for a bus signal, to its DBC frame, bits and 
 - **Bootloader** per node, built from its config: a UDS programming session, images signed with
   Ed25519 (in-tree, no vendor crypto) and checked before the valid mark is written, so a torn
   update leaves the ECU in the bootloader, never bricked. The application hands off with 0x10 02.
+  An application that fails three starts in a row is held back, and tried again once a minute.
 
 ### Storage
 
@@ -340,8 +341,8 @@ The ST HAL and AUTOSAR CanIf CAN backends are not built in CI.
   Service Discovery.
 - **The MPU guards code, constants and stacks**, not one application thread from another yet
   ([memory-protection.md](docs/memory-protection.md)).
-- **The watchdog** records a thread or a core that hangs and resets the ECU ([watchdog.md](docs/watchdog.md)), but has
-  run on no board yet, only on the simulated one and on the PC.
+- **The watchdog** records a thread or a core that hangs and resets the ECU ([watchdog.md](docs/watchdog.md)), but of
+  the boards only the STM32H723 has run it, and no second core.
 - **The bootloader** has no dual-bank activation, anti-rollback or encryption yet.
 - **Pre-release**: version 0.0.1 with no releases; the config format and wire formats still move.
 

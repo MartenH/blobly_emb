@@ -8,6 +8,8 @@
 > 2026-10-04: **the DoIP binding** (REQ-BOOT-019, "The DoIP binding", below): a `[doip]` node's
 > bootloader is its DoIP entity too, so sysnode is field-updatable over DoIP as well as CAN. Bench
 > run pending (`boot_bench.sh sysnode-doip`).
+> 2026-12-27: **an application that cannot start** is held back after three failed starts in a row (REQ-BOOT-021, "An
+> application that cannot start", below). Run on the simulated board, bench run pending.
 > The chain runs on real silicon: header-verified jump, CAN reflash + torn-image
 > recovery, S3/return-to-app session timers, and full asymmetric authenticity —
 > Ed25519 image signatures verified on the CM7 (no heap) + a 0x29 session gate
@@ -46,7 +48,7 @@ stack; the boards layer owns flash geometry/erase/program (a `boards/<b>/flash.c
 way clocks/pins are owned today); ecu.toml grows a `[boot]` block bound by loom2v like
 every module (`docs/com-modules.md` rules).
 
-## Boot decision (REQ-BOOT-001/002/003/010)
+## Boot decision (REQ-BOOT-001/002/003/010/021)
 
 ```
 reset → boot manager:
@@ -54,7 +56,9 @@ reset → boot manager:
      └─ yes → stay in bootloader        cleared on read — the dtrace-cell pattern)
   2. app header valid && crc ok?
      └─ no  → stay in bootloader    (REQ-BOOT-002: never jump into half an image)
-  3. jump to app                    (bounded delay: no bus wait on the happy path)
+  3. three starts in a row failed, this last one among them?
+     └─ yes → stay for a minute     (REQ-BOOT-021: "An application that cannot start", below)
+  4. jump to app                    (bounded delay: no bus wait on the happy path)
 ```
 
 The app side of (1) is one UDS service the application already speaks: `EcuReset /
@@ -81,7 +85,8 @@ into the app is eliminated by construction, not managed by a deinit checklist.
 programmed on the first start after a download. That start comes one reset after the session, so
 the boot manager leaves word of the download in the cell before it resets and its next run turns
 it into the reason; any later reset reads normal again (`boards/common/bootcell.h`). No generated
-code reads the cell yet: an application can expose it over a DID or a shell command. Both cells live in one board-owned
+code reads the cell yet: an application can expose it over a DID or a shell command. A third cell counts the starts
+that failed ("An application that cannot start", below). All three live in one board-owned
 header (the `xcore.h` pattern) and are bound in `[boot]` so generator, app, and boot
 manager cannot disagree on the addresses.
 
@@ -136,6 +141,50 @@ S3 like any session, so a tester that never speaks loses it and the stay-window 
 gives the ECU back to the application (docs/diagnostics.md §6, "the session survives the
 handoff"). Serving on the ids and bus of the node's own `[isotp]` is the per-node bootloader's,
 built per node ("One boot manager, every node", below).
+
+### An application that cannot start (REQ-BOOT-021)
+
+An image can pass its check and still crash or hang at every start: a fault in its first calls, a stored
+parameter that it cannot take. Each end restarts the ECU at once ([lifecycle.md](lifecycle.md#a-crash)), so
+it would go on for ever, and never answer a tester for long enough to be given another image.
+
+**After three failed starts in a row the boot manager stays.** It answers a tester as in any stay, and the
+outputs are as a reset leaves them. After a minute it resets and starts the application again. Where that
+start fails too, it stays for another minute, and so on.
+
+| how the run ended | its start |
+|---|---|
+| a crash, a thread that hung, or the hardware watchdog, on either core, within 10 s | failed |
+| the same after 10 s | did not fail: the count begins anew, so an ECU that hangs now and then restarts at once every time |
+| a tester's reset, the reset pin, the boot manager's own reset | not counted, and the count stays as it is: the application is started at once |
+| loss of power | not counted, and the count is lost |
+
+The 10 s run from the comm thread's first pass, and are longer on a node whose watchdog may need longer to find that
+a thread never started (`[lifecycle] transition_ms`, a service's `deadline_ms`).
+
+**What a tester sees while it stays.** F181 reads 2, valid but held back (1 is valid, 0 is no valid image). Another image
+begins with no failed start, however it came, and so does a download of the same one. A session of the tester's puts
+the next start off for as long as it lasts. Requests in the default session do not, since there may be a tester that
+asks for ever; an exchange that is under way is finished first. An ECUReset starts the application at once.
+
+**How it knows.** The boot manager marks the start in a third cell before it jumps, with the checksum of the image it
+starts (`BOOTCELL_START_ADDR`, `boards/common/bootcell.h`). The application's comm thread clears the cell once it has run for 10 s (`boot_running`,
+`boards/common/boot_handoff.c`). At the next reset the boot manager asks whether a crash record was written since it last
+asked (`crash_ended_the_run`, `boards/common/crash.c`), or whether the hardware watchdog was the cause. If so, and the
+mark is still there, the start failed. The record stays for the application to report, and a debugger reads it meanwhile.
+
+**What it does not cover:**
+
+- A hang before the watchdog runs, or on a node without one. The watchdog starts last of what the application does
+  before its threads ([watchdog.md](watchdog.md)); before that only a crash is found.
+- A node with no boot manager: it restarts for ever.
+- A boot manager from before this (F180 below `00 03`): it counts nothing.
+- An application from before this: a new boot manager does not count the crashes it records. It does count the runs that
+  the hardware watchdog ended, and such an application never says that it ran well, so after three of them, days apart
+  even, it is held back for a minute. Bring both up to date together, as `make flash` does.
+
+`make sim` in zone_a's directory has the application crash and hang at every start, and passes the minute
+([simulated-board.md](simulated-board.md#an-application-that-cannot-start)). It has run on no real board.
 
 ### One boot manager, every node (as built)
 
@@ -271,7 +320,7 @@ Plain UDS, because it is already transport-neutral by construction:
 | step | UDS service | notes |
 |---|---|---|
 | enter | 0x10 programming session | boot manager answers; app forwards + resets (above) |
-| identify | 0x22 read DID | bootloader + app version/validity (REQ-BOOT-009) |
+| identify | 0x22 read DID | bootloader + app version/validity (REQ-BOOT-009): F180, F181 (0 no valid application, 1 valid, 2 valid and held back), F195 |
 | authenticate | 0x29 Authentication | challenge/response; the tester signs, the boot verifies with its public key (REQ-BOOT-016) |
 | erase | 0x31 routine: erase region | region = app area only (REQ-BOOT-008 enforced here); answered responsePending (0x78), then a sector per step (below) |
 | transfer | 0x34 / 0x36 × N / 0x37 | block-wise, per-block ack (ISO-TP flow control does the pacing on CAN; DoIP brings its own). The block follows the connection (below) |

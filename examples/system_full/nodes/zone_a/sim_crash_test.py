@@ -78,6 +78,7 @@ def crash(*steps):
                 d.set_reg(r, v)
         mark = can.caught_up()
     check(can.wait(lambda f: f.id == STEERING, since=mark), "restarts by itself")
+    node.ran_well()
 
 
 def misdeed(name, *args, watch=None, then="crash_entry"):
@@ -89,6 +90,7 @@ def misdeed(name, *args, watch=None, then="crash_entry"):
     if watch:
         check(kept, "the memory there is as it was")
     check(can.wait(lambda f: f.id == STEERING, since=mark), "restarts by itself" if then == "crash_entry" else "goes on")
+    node.ran_well()
     return runs
 
 
@@ -183,6 +185,7 @@ def hang(where, *steps, late, thread, limit=None, handler=0xFFFF, pc=None, vecto
         sent = sum(f.id == STEERING for f in can.frames[mark:end])
         mark = end
     check(can.wait(lambda f: f.id == STEERING, since=mark), "restarts by itself")
+    node.ran_well()
     c = crash_did()
     if late:
         check(c.exception == HUNG and c.hfsr and not c.hfsr & ~sum(1 << t - 1 for t in late), f"says who was late ({c})")
@@ -219,6 +222,61 @@ def hangs():
          thread=COMM, pc=spin)
     hang("the CAN interrupt never ends", ("UARTRX0_IRQHandler", {15: spin}), late=[], thread=0,
          pc=spin, vector=16)
+
+
+def cannot_start():
+    """docs/bootloader.md "An application that cannot start": the boot manager holds it back."""
+    limiter, kernel = "app__SteerLimiter__on_50ms", "_tx_initialize_kernel_enter"
+
+    def fail(*steps):
+        """Ends a run at each function in turn: the first one the run that goes on now, the others a start each."""
+        with node.debugger() as d:
+            d.write(misdeeds.addr, misdeeds.code)
+            for at, pc in steps:
+                d.run_to(node.symbol(at) & ~1)
+                d.set_reg(15, pc)
+                d.run_to(node.symbol("crash_entry") & ~1)
+            return can.caught_up()
+
+    def held_back(what):
+        check(uds(0x22, 0xF1, 0x81) == b"\x62\xf1\x81\x02", what)
+
+    print("an application that ran well crashes, two starts after it fail, and the third is good")
+    mark = fail((limiter, NOWHERE), (limiter, NOWHERE), (kernel, NOWHERE))
+    check(can.wait(lambda f: f.id == STEERING, since=mark), "it runs")
+    began = time.monotonic()
+    check(node.failed_starts() == 2, "two are counted")
+    while node.failed_starts() is not None and time.monotonic() < began + 20:
+        time.sleep(0.5)
+    check(8 < time.monotonic() - began < 15, "and forgotten once it has run for 10 s")
+
+    print("three fail: a crash, a hang, and a crash before the threads run")
+    mark = fail((limiter, NOWHERE), (limiter, NOWHERE), (limiter, misdeeds.at["spin"]), (kernel, NOWHERE))
+    held_back("the boot manager stays, and says that it holds back a valid application")
+    check(uds(0x22, 0xF1, 0x95)[:3] == b"\x62\xf1\x95", "it names the image")
+    node.pass_time(55)
+    held_back("after 55 s still")
+    check(uds(0x10, 0x03)[:2] == b"\x50\x03", "a tester opens a session")
+    for _ in range(5):
+        node.pass_time(4)
+        check(uds(0x3E, 0x00) == b"\x7e\x00", "and keeps it open")
+    held_back("a minute is over: the application is not tried meanwhile")
+    check(not any(f.id == STEERING for f in can.frames[mark:]), "and has sent nothing")
+
+    print("the tester closes it")
+    can.send(UDS_RX, bytes([2, 0x10, 0x01]))
+    mark = fail((kernel, NOWHERE))
+    held_back("the application is tried, fails, and is held back again")
+    check(node.failed_starts() == 4, "after four in a row")
+    node.pass_time(61)
+    check(can.wait(lambda f: f.id == STEERING, since=mark), "a minute later it is tried once more, and runs")
+    c = crash_did()
+    check(c.thread == 0 and c.count >= 2, f"it tells of the last crash, and that others came before it ({c})")
+    check(uds(0x11, 0x01) == b"\x51\x01", "a tester resets it")
+    mark = can.mark()
+    check(can.wait(lambda f: f.id == STEERING, since=mark), "it runs again")
+    check(node.failed_starts() == 4, "that was no failed start, and none is forgotten")
+    node.ran_well()
 
 
 def inside(pc, name):
@@ -307,6 +365,7 @@ with Node(os.path.join(HERE, "build/sim")) as node:
 
     misbehave()
     hangs()
+    cannot_start()
 
     print("then a reset a tester asks for")
     time.sleep(1.5)  # [nvm] min_write_ms

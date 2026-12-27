@@ -49,6 +49,7 @@
 #define BOOTCELL_REQ_MAGIC 0x544F4F42u /* 'BOOT' */
 #define BOOTCELL_INFO_ADDR 0x204BFFF0u /* boot -> app: reason */
 #define BOOTCELL_INFO_MAGIC 0x46495442u /* 'BTIF' */
+#define BOOTCELL_START_ADDR 0x204BFFD0u /* the failed starts in a row (bootcell.h) */
 /* boot -> app: what the boot manager's reset entry read and then cleared, four words: MC_RGM DES,
  * FES, FREC and SWT_0's CR (reset.S, which the application's entry takes them from) */
 #define BOOT_CAUSE_ADDR 0x204BFFC0u

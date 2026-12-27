@@ -151,13 +151,14 @@ NO_FPU static void record_next(volatile uint32_t *r) {
 	uint32_t before = crash_valid(r) ? r[CRASH_W_COUNT] : 0u;
 	record_open(r);
 	r[CRASH_W_COUNT] = before < CRASH_COUNT_MAX ? before + 1u : CRASH_COUNT_MAX;
+	r[CRASH_W_NEW] = 1u;
 }
 
 /* a record with nothing of the program in it */
 NO_FPU static void record_bare(uint32_t core, uint32_t exception, uint32_t address, uint32_t hfsr) {
 	volatile uint32_t *r = CRASH_REC(core);
 	record_next(r);
-	for (uint32_t i = CRASH_W_EXCEPTION; i < CRASH_W_CHECK; i++) r[i] = 0;
+	for (uint32_t i = CRASH_W_EXCEPTION; i < CRASH_W_NEW; i++) r[i] = 0;
 	r[CRASH_W_EXCEPTION] = exception;
 	r[CRASH_W_HANDLER] = CRASH_NO_HANDLER;
 	r[CRASH_W_ADDRESS] = address;
@@ -171,6 +172,19 @@ void crash_refused(uint32_t core, uint32_t address, uint32_t access) {
 
 void crash_watchdog(void) {
 	record_bare(CRASH_CORE, CRASH_WATCHDOG, 0u, 0u);
+}
+
+int crash_ended_the_run(void) {
+	int ended = 0;
+	for (uint32_t core = 0; core < CRASH_CORES; core++) {
+		volatile uint32_t *r = CRASH_REC(core);
+		if (!crash_valid(r) || r[CRASH_W_NEW] == 0u) continue;
+		record_open(r);
+		r[CRASH_W_NEW] = 0;
+		record_close(r);
+		ended = 1;
+	}
+	return ended;
 }
 
 void crash_name_refused(uint32_t core, uint32_t address, uint32_t access) {
@@ -197,7 +211,6 @@ NO_FPU static void record_own(const struct crash_regs *f) {
 	r[CRASH_W_CFSR] = f->cfsr;
 	r[CRASH_W_HFSR] = f->hfsr;
 	r[CRASH_W_EXC_RETURN] = f->exc_return;
-	r[CRASH_W_ZERO] = 0;
 	crash_where(r);
 	if (crash_log != 0) crash_log(r);
 	if (watch_record != 0) watch_record(r);

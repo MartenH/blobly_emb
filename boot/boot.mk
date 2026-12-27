@@ -90,7 +90,7 @@ BOOT_CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections 
 BOOT_LDFLAGS = $(MCU) -T $(BOOT_LD) -L$(REPO)/boards/common/no_app -nostartfiles -Wl,--gc-sections \
                -Wl,--defsym,__flash_len__=$(call boot_layout,boot-size) \
                --specs=nano.specs --specs=nosys.specs -Wl,-Map=$(BOOT_DIR)/boot.map
-BOOT_SRCS    = $(BOOT_RT_SRCS) $(REPO)/boards/common/boot_glue.c $(BOARD_FLASH) $(REPO)/driver/can/can_backend.c
+BOOT_SRCS    = $(BOOT_RT_SRCS) $(REPO)/boards/common/boot_glue.c $(BOARD_FLASH) $(BOARD_WATCHDOG) $(REPO)/driver/can/can_backend.c
 
 boot: $(BOOT_DIR)/boot.bin
 # the node's image set is its application AND its bootloader

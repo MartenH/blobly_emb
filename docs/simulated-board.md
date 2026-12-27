@@ -13,7 +13,7 @@ make -C examples/system_full/nodes/zone_a sim     # build, compare, run, check: 
 generated C of the two, byte for byte**, the application's and the boot manager's. Then
 `sim_test.py` starts the boot manager and the application in QEMU and plays the rest of the edge bus,
 and `sim_crash_test.py` crashes the application on purpose ([below](#crashing-it-on-purpose)) and hangs it
-([below](#hanging-it-on-purpose)). CI runs
+([below](#hanging-it-on-purpose)), until the boot manager holds it back ([below](#an-application-that-cannot-start)). CI runs
 both in the cross job, and a node with four threads of application code besides
 ([below](#application-code-that-misbehaves)).
 
@@ -94,6 +94,17 @@ ran over UDS after the restart, and how many ticks it took.
 
 The machine's watchdog warns with an interrupt that nothing masks, so the last two records say what ran. An
 STM32H7's does not warn: there the record says no more than that it was the watchdog.
+
+## An application that cannot start
+
+`sim_crash_test.py` ends as many starts in a row as it takes for the boot manager to stay
+([bootloader.md](bootloader.md#an-application-that-cannot-start-req-boot-021)): by a crash, by a hang, and by a crash
+before the threads run. It asks the boot manager over UDS what it holds back, keeps a session open over the minute, lets
+the next start fail too, and then one succeed. Nobody waits for that minute: `Node.pass_time()` moves the counter behind
+`board_now_us()` on.
+
+The test's other crashes and hangs come faster than a real ECU's, so it says after each restart that the application ran
+well (`Node.ran_well()`), as the application says itself after 10 s.
 
 ## Application code that misbehaves
 

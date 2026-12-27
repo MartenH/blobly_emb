@@ -34,6 +34,7 @@
 #define BOOTCELL_REQ_MAGIC 0x544F4F42u /* 'BOOT' */
 #define BOOTCELL_INFO_ADDR 0x203FFFF0u
 #define BOOTCELL_INFO_MAGIC 0x46495442u /* 'BTIF' */
+#define BOOTCELL_START_ADDR 0x203FFFC0u /* the failed starts in a row (bootcell.h) */
 
 #define BOOT_REASON_NORMAL 0u
 #define BOOT_REASON_PROGRAMMED 1u /* app was (re)flashed this cycle */

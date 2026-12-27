@@ -14,7 +14,8 @@ import time
 
 SYNC = 0xB5
 FD, EXT = 1, 2  # driver/can/can_port.h, CAN_FRAME_FD and CAN_FRAME_EXT
-STAGE, APP_SIZE = 0x60000000, 0xA0000  # boards/sim_m7/bootmap.h
+STAGE, APP_SIZE, START_CELL = 0x60000000, 0xA0000, 0x203FFFC0  # boards/sim_m7/bootmap.h
+COUNTER, COUNTER_HZ = 0x40028018, 25_000_000  # the clock of board_now_us (board.c)
 
 
 class Frame:
@@ -384,6 +385,23 @@ class Node:
 
     def debugger(self):
         return Debugger(self._gdb)
+
+    def failed_starts(self):
+        """How many starts in a row have failed; None once the application has run well (bootcell.h)."""
+        with self.debugger() as d:
+            magic, word = struct.unpack("<II", d.read(START_CELL, 8))
+        return word & 0xFF if magic else None
+
+    def ran_well(self):
+        """Has this start count as one that ran well, as the application says itself after 10 s. For a test
+        that crashes the node more often than the boot manager lets a start fail."""
+        with self.debugger() as d:
+            d.write(START_CELL, bytes(4))
+
+    def pass_time(self, s):
+        """Moves the image's clock `s` seconds on. Not the kernel's tick, nor the hardware watchdog."""
+        with self.debugger() as d:
+            d.write(COUNTER, struct.pack("<I", (d.word(COUNTER) + int(s * COUNTER_HZ)) & 0xFFFFFFFF))
 
     def symbol(self, name):
         """The address of a function or variable of the application image."""

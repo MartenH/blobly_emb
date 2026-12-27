@@ -409,12 +409,12 @@ crash = true
 identifier. On the domain the CM7 reports a crash
 of its CM4 too, as core 1.
 
-**An ECU that crashes at every start** restarts for ever, about as fast as it boots (on the S32K358
-because the reset entry tells the chip's own start-up code not to stop at the ninth reset,
-[s32k358.md](s32k358.md#booting-the-ivt-and-sbaf-recovery)). The count in the
-record tells such a loop from one crash, and the first start that lives long enough reports it. Planned:
-after three failed starts in a row the boot manager stays, answers a tester, and tries the application
-again once a minute ([watchdog.md](watchdog.md)).
+**An ECU that crashes at every start**, or hangs, does so three times in a row. Then its boot manager stays, answers a
+tester, and tries the application again once a minute
+([bootloader.md](bootloader.md#an-application-that-cannot-start-req-boot-021)). A node without one (telem) restarts for
+ever, about as fast as it boots. The count in the record tells such a loop from one crash, and the first
+start that lives long enough reports it. The S32K358's own start-up code would stop at the ninth reset, so the
+reset entry tells it not to ([s32k358.md](s32k358.md#booting-the-ivt-and-sbaf-recovery)).
 
 **How it is tested.** `make sim` in zone_a's directory crashes the real image on purpose on the
 simulated board, in a handler, in the comm thread, in an interrupt and before the threads run, and
