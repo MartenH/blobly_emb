@@ -25,9 +25,9 @@ pub fn (mut fb Watch) on_1ms(inp ports.WatchIn, mut out ports.WatchOut) {
 	if !fb.seen || a.status != fb.last {
 		fb.seen = true
 		fb.last = a.status
-		println('watch ${a.status}')
+		print('watch ${a.status}\n') // one write: println's two let another thread's line in between
 		if a.status == .timeout {
-			println('torn ${fb.torn} oks ${fb.oks > 100}')
+			print('torn ${fb.torn} oks ${fb.oks > 100}\n')
 			flush_stdout()
 			exit(0)
 		}
