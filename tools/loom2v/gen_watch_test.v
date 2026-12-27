@@ -123,6 +123,14 @@ fn test_a_service_waits_no_longer_than_the_watchdog_allows() {
 	assert gw_body(g.glue, 'run_pack').contains('if left > ${service_nap_ms * 1000} { u32(${service_nap_ms}) }')
 }
 
+// A reset a tester asked for waits for its answer, and at each try of a journal that refuses: held first.
+fn test_a_reset_a_tester_asked_for_is_no_hang() {
+	g := gw_node(map[string]string{}, '\n[isotp]\nbus   = "can0"\nrx_id = 0x7B0\ntx_id = 0x7B8\n')
+	assert g.code == 0, g.output
+	reset := gw_body(g.glue, 'comm_thread_entry').all_after('if g_diag.reset_due() != 0 {\n')
+	assert reset.trim_space().starts_with('C.watch_hold(u32(${watch_reset_hold_ms}))'), reset
+}
+
 fn test_a_node_that_leaves_it_off_is_what_it_was() {
 	g := gw_node(map[string]string{}, '\n[watchdog]\nenabled = false\n')
 	assert g.code == 0, g.output

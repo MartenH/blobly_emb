@@ -302,7 +302,7 @@ A thread; an fb names it to run there.
 | `name` | string | yes | — |  | identifier, unique across the node (required) |
 | `priority` | integer |  | `10` |  | scheduling priority, lower = higher (ThreadX: 0..31) |
 | `stack` | integer |  | — | 512..65536 | the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs. A service states its own |
-| `deadline_ms` | integer |  | — | 1..60000 | how long it may go without finishing a pass before the watchdog resets the ECU (ms), at least two periods of its fastest handler; absent = two periods, at least 100 (docs/watchdog.md). A service states its own |
+| `deadline_ms` | integer |  | — | 1..60000 | how long it may go without finishing a pass before the watchdog resets the ECU (ms), at least two periods of its fastest handler and two of tick_ms; absent = two of the longer, at least 100 (docs/watchdog.md). A service states its own |
 
 <a id="ecu-fb"></a>
 
@@ -798,7 +798,7 @@ The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a Threa
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
-| `transition_ms` | integer |  | `1000` | 10..60000 | the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start. With [watchdog] on, also the time each thread has to finish its first pass before the start has failed |
+| `transition_ms` | integer |  | `1000` | 10..60000 | the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start. With [watchdog] on, also the time each thread has to finish its first pass, or its own limit where that is longer, before the start has failed |
 
 <a id="ecu-watchdog"></a>
 

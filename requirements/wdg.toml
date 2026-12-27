@@ -53,7 +53,7 @@ derives = "SYS-REQ-SAFE-002"
 [[req]]
 id = "REQ-WDG-006"
 title = "A start that does not finish"
-text = "A supervised thread that has not finished its first pass within the ECU's configured transition time shall be a supervision failure."
+text = "A supervised thread that has not finished its first pass within the ECU's configured transition time, or within its own limit where that is longer, shall be a supervision failure."
 status = "draft"
 method = "test"
 asil = "B"

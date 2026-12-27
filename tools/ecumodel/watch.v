@@ -42,7 +42,8 @@ fn has_kernel(doc toml.Doc) bool {
 	return str_of(target, 'kind') == 'threadx'
 }
 
-// watch_limit_ms: what a thread may take that states no limit: two periods of its fastest work
+// watch_limit_ms: what a thread may take that states no limit: two periods, `period_ms` its fastest
+// work's, or its turn's where that is longer (turn_ms)
 pub fn watch_limit_ms(period_ms int) int {
 	return if 2 * period_ms > watch_floor_ms { 2 * period_ms } else { watch_floor_ms }
 }
@@ -53,6 +54,7 @@ pub fn watch_limit_ms(period_ms int) int {
 pub fn watch_limits(doc toml.Doc) map[string]int {
 	mut out := map[string]int{}
 	fastest := fastest_handlers(doc)
+	tick := tick_ms(doc)
 	for p in toml_arr(doc, 'partition') {
 		for t in arr_of(p.as_map(), 'thread') {
 			tm := t.as_map()
@@ -60,7 +62,7 @@ pub fn watch_limits(doc toml.Doc) map[string]int {
 			out[thr] = if v := tm['deadline_ms'] {
 				int(v.int())
 			} else {
-				watch_limit_ms(fastest[thr] or { 0 })
+				watch_limit_ms(turn_ms(fastest, thr, tick))
 			}
 		}
 	}
@@ -69,6 +71,20 @@ pub fn watch_limits(doc toml.Doc) map[string]int {
 		out[str_of(sm, 'thread')] = int((sm['deadline_ms'] or { toml.Any(0) }).int())
 	}
 	return out
+}
+
+// tick_ms: a thread of FBs turns its loop once, then sleeps as long as this
+fn tick_ms(doc toml.Doc) int {
+	target := (doc.value_opt('target') or { toml.Any(map[string]toml.Any{}) }).as_map()
+	ms := int((target['tick_ms'] or { toml.Any(1) }).int())
+	return if ms > 1 { ms } else { 1 }
+}
+
+// turn_ms: how far apart a thread's looks at its work are, at the least: its fastest handler's period,
+// or the scheduler's tick where that is slower or no handler has a period
+fn turn_ms(fastest map[string]int, thr string, tick int) int {
+	period := fastest[thr] or { 0 }
+	return if period > tick { period } else { tick }
 }
 
 // fastest_handlers: the shortest period of each thread's FBs, ms. A thread whose handlers all run on
@@ -109,6 +125,7 @@ fn validate_watchdog(doc toml.Doc) []string {
 	places := thread_places(doc)
 	own_image := image_partitions_of(doc)
 	fastest := fastest_handlers(doc)
+	tick := tick_ms(doc)
 	mut serves := map[string]string{} // thread -> its service
 	for s in toml_arr(doc, 'service') {
 		sm := s.as_map()
@@ -143,8 +160,13 @@ fn validate_watchdog(doc toml.Doc) []string {
 				errs << '${at} runs service "${svc}" — state deadline_ms on the [[service]], whose work it is the limit of'
 			} else if own_image[(places[thr] or { continue }).part] or { false } {
 				errs << '${at} is on a second core, whose threads are not watched yet — take its deadline_ms out'
-			} else if ms < 2 * (fastest[thr] or { 0 }) {
-				errs << '${at} deadline_ms = ${ms} is shorter than two periods of its fastest handler (${fastest[thr]} ms)'
+			} else if ms < 2 * turn_ms(fastest, thr, tick) {
+				of := if turn_ms(fastest, thr, tick) == fastest[thr] or { 0 } {
+					'two periods of its fastest handler (${fastest[thr]} ms)'
+				} else {
+					'two ticks ([target] tick_ms = ${tick})'
+				}
+				errs << '${at} deadline_ms = ${ms} is shorter than ${of}'
 			}
 		}
 	}

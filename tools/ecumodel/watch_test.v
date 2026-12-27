@@ -139,6 +139,34 @@ fn test_a_limit_is_no_shorter_than_two_periods() {
 	}, '', 'is shorter than two periods of its fastest handler (200 ms)')
 }
 
+// Between two turns of its loop a thread sleeps a scheduler tick, whatever its handlers' periods say.
+fn test_a_limit_covers_a_slow_tick() {
+	slow_tick := {
+		'kind = "threadx"\n': 'kind = "threadx"\ntick_ms = 250\n'
+	}
+	assert watch_limits(watch_doc(slow_tick, '')) == {
+		'fast':   500
+		'slow':   500 // its 200 ms handler runs once a tick
+		'events': 500
+		'work':   3000
+	}
+	for ms, refused in {
+		1: true
+		2: false
+	} {
+		doc := watch_doc({
+			'  name = "events"\n': '  name = "events"\n  deadline_ms = ${ms}\n'
+		}, '')
+		errs := validate(doc)
+		assert errs.any(it.contains('is shorter than two ticks ([target] tick_ms = 1)')) == refused, '${errs}'
+		assert refused || errs == []
+	}
+	watch_refused({
+		'kind = "threadx"\n': 'kind = "threadx"\ntick_ms = 250\n'
+		'  name = "slow"\n':  '  name = "slow"\n  deadline_ms = 499\n'
+	}, '', 'is shorter than two ticks ([target] tick_ms = 250)')
+}
+
 fn test_every_number_is_in_its_range() {
 	for bad in ['3999', '30001', '"5000"', '1.5'] {
 		watch_refused(map[string]string{}, '[watchdog]\ntimeout_ms = ${bad}\n', '[watchdog] timeout_ms must be an integer')

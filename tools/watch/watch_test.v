@@ -159,14 +159,17 @@ fn test_nothing_that_comes_after_a_trip_takes_it_back() {
 }
 
 // @verifies REQ-WDG-006
-// Until its first pass a thread has the time a start may take, whether its own limit is shorter or longer.
+// Until its first pass a thread has the time a start may take, or its own limit where that is longer.
 fn test_the_first_pass_has_the_time_of_a_start() {
-	for id in [app, service] {
+	for id, ms in {
+		app:     start_ms
+		service: 3000
+	} {
 		mut n := started()
 		n.alive[id - 1] = false
 		late, after := n.run(10_000)
 		assert late == bit(id)
-		assert after == start_ms + 1
+		assert after == ms + 1
 	}
 	mut n := started()
 	n.alive[app - 1] = false

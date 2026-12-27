@@ -35,11 +35,11 @@ struct watch_thread {
 };
 #define WATCH_WORDS 4u
 
-/* The longest an erase may ask the tick to hold for (watch_hold), ms */
+/* The longest the tick may be asked to hold for (watch_hold), ms */
 #define WATCH_HOLD_MAX 3000u
 
-/* watch_start: `n` threads in `slots`, zeroed, each to make its first pass within `start_ms`; reports a
- * reset the hardware watchdog made (CRASH_WATCHDOG), and starts it at `hw_ms`. Before the kernel runs. */
+/* watch_start: `n` threads in `slots`, zeroed, each to make its first pass within `start_ms`, or its limit
+ * where that is longer; reports a reset the hardware watchdog made (CRASH_WATCHDOG), and starts it at `hw_ms`. Before the kernel runs. */
 void watch_start(void *slots, uint32_t n, uint32_t start_ms, uint32_t hw_ms);
 /* watch_limit judges thread `id`: silent for longer than `ms`, it is late. Before the kernel runs. */
 void watch_limit(uint32_t id, uint32_t ms);
@@ -51,7 +51,8 @@ void watch_pass(uint32_t id);
 /* watch_park: the calling thread is about to wait for something outside the ECU, an Ethernet link. */
 void watch_park(uint32_t id);
 /* watch_hold: nobody is counted for the next `ms`, at most WATCH_HOLD_MAX; 0 ends it. For a flash erase,
- * whose driver waits it out on the thread that asked. The hardware watchdog is fed meanwhile. */
+ * whose driver waits it out on the thread that asked, and a reset a tester asked for, whose answer the
+ * comm thread waits for. The hardware watchdog is fed meanwhile. */
 void watch_hold(uint32_t ms) __attribute__((weak));
 /* watch_tick is the tick's: a bit per late thread, `id` at bit id - 1; 0 = all are well. */
 uint32_t watch_tick(void) __attribute__((weak));

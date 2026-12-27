@@ -44,7 +44,7 @@ fn ecu_schema() Schema {
 			]
 		},
 		tbl('lifecycle', '[lifecycle]', 'The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a ThreadX node that owns a generated satellite core or runs NM — whose ECU manager commands each transition to every core that takes part (a hand-written satellite does not).', [
-			k('transition_ms', .int).d('1000').range(10, 60000).doc('the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager\'s comm thread start. With [watchdog] on, also the time each thread has to finish its first pass before the start has failed'),
+			k('transition_ms', .int).d('1000').range(10, 60000).doc('the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager\'s comm thread start. With [watchdog] on, also the time each thread has to finish its first pass, or its own limit where that is longer, before the start has failed'),
 		]),
 		tbl('watchdog', '[watchdog]', 'The watchdog (docs/watchdog.md): a thread that stops making its passes is recorded and the ECU is reset; the hardware watchdog covers a core that takes no tick. An application thread may be silent for two periods of its fastest handler, at least 100 ms, unless it states `deadline_ms`.', [
 			k('enabled', .boolean).d('true').doc('on for a ThreadX image; any other has no kernel tick to judge by, and no watchdog'),
@@ -217,7 +217,7 @@ fn ecu_schema() Schema {
 			k('name', .str).required_by_model().doc('identifier, unique across the node (required)'),
 			k('priority', .int).d('10').doc('scheduling priority, lower = higher (ThreadX: 0..31)'),
 			k('stack', .int).range(512, 65536).doc('the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs. A service states its own'),
-			k('deadline_ms', .int).range(1, 60000).doc('how long it may go without finishing a pass before the watchdog resets the ECU (ms), at least two periods of its fastest handler; absent = two periods, at least 100 (docs/watchdog.md). A service states its own'),
+			k('deadline_ms', .int).range(1, 60000).doc('how long it may go without finishing a pass before the watchdog resets the ECU (ms), at least two periods of its fastest handler and two of tick_ms; absent = two of the longer, at least 100 (docs/watchdog.md). A service states its own'),
 		]),
 		tbl('fb', '[[fb]]', 'A Function Block: the application unit, scheduled on one thread.', [
 			k('name', .str).required_by_model().doc('PascalCase, unique (required)'),

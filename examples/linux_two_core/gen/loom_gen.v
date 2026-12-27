@@ -217,6 +217,7 @@ fn C.crash_clear(u32)
 fn C.watch_start(voidptr, u32, u32, u32) // the threads' storage, how many, a first pass within (ms), the hardware's timeout (ms)
 fn C.watch_limit(u32, u32) // thread, the longest it may be silent (ms)
 fn C.watch_pass(u32) // the calling thread made a pass
+fn C.watch_hold(u32) // nobody is counted for so long (ms)
 fn C.shell_ps(&u8, int) int
 fn C.shell_bmc(&u8, int) int
 fn C.shell_watch(&u8, int) int
@@ -1005,6 +1006,7 @@ fn comm_thread_entry(_ u32) {
 			g_diag.pump(t1, mut ch)
 		}
 		if g_diag.reset_due() != 0 {
+			C.watch_hold(u32(1000)) // the waits before the reset are no hang
 			diag.wire_drain(mut ch, diag_now_us) // REQ-BOOT-012: the answer on the wire, bounded
 			if nvm_flush(t1, true) != 0 && diag_reset_tries < 20 {
 				diag_reset_tries++

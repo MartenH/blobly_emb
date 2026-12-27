@@ -310,6 +310,7 @@ fn C.watch_start(voidptr, u32, u32, u32) // the threads' storage, how many, a fi
 fn C.watch_limit(u32, u32) // thread, the longest it may be silent (ms)
 fn C.watch_pass(u32) // the calling thread made a pass
 fn C.watch_shown(u32, voidptr) // thread, its TX_THREAD: counted by its runs, never judged
+fn C.watch_hold(u32) // nobody is counted for so long (ms)
 fn C.watch_park(u32) // the calling thread is not counted until its next pass
 // [nvm]: the journal storage map + flash driver (boards layer / example glue)
 fn C.nvm_map_a() u32
@@ -630,6 +631,7 @@ fn comm_thread_entry(_ u32) {
 		g_diag.server.persist_security(false) // the 0x27 state this pass changed, before its answer is pumped
 		g_diag.pump(t1, mut ch)
 		if g_diag.reset_due() != 0 {
+			C.watch_hold(u32(1000)) // the waits before the reset are no hang
 			diag.wire_drain(mut ch, diag_now_us) // REQ-BOOT-012: the answer on the wire, bounded
 			doipnet.drain_tx(diag_now_us)
 			if nvm_flush(t1, true) != 0 && diag_reset_tries < 20 {

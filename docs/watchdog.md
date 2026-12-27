@@ -39,11 +39,11 @@ tick does a few instructions a thread, a thousand times a second.
 
 | thread | limit |
 |---|---|
-| an application thread | two periods of its fastest handler, at least 100 ms, unless it states `deadline_ms` |
+| an application thread | two periods of its fastest handler, or two of the scheduler's ticks (`[target] tick_ms`) where that is longer, and at least 100 ms; or the `deadline_ms` it states |
 | the I/O thread | the same rule, over its points' `period_ms` |
 | the comm thread and the SOME/IP thread | `[watchdog] comm_ms`, 1 s |
 | a [service](service-threads.md) | the `deadline_ms` it must state: how long one piece of its work may take |
-| any of them, for its first pass | `[lifecycle] transition_ms`, 1 s: later than that, the start has failed |
+| any of them, for its first pass | `[lifecycle] transition_ms`, 1 s, or its own limit where that is longer: later than that, the start has failed |
 | DoIP, the network stack, the display | none: counted and shown, never judged |
 
 A thread whose handlers run on events only still turns its loop every tick, so it has the 100 ms.
@@ -77,7 +77,9 @@ Read it on a running node before setting a shorter limit.
   `crash_entry` before the reset, as a crash does.
 - **The boot manager.** It runs without a watchdog: a reset stops the application's.
 
-An ECUReset is not a hang: the comm thread sends its answer for at most 0.52 s before it resets the chip.
+An ECUReset is not a hang either: the comm thread waits at most 0.52 s for its answer to leave, and tries a
+journal that refuses a write again, before it resets the chip. The tick is told to hold for a second at each try,
+of which there are 20 at the most.
 
 ## The record
 
@@ -118,7 +120,7 @@ thread      = "detail"
 deadline_ms = 3000    # one round of its work
 ```
 
-The build refuses a thread's `deadline_ms` below two periods of its fastest handler, a service's below 200 (its
+The build refuses a thread's `deadline_ms` below two periods of its fastest handler or two ticks, a service's below 200 (its
 wait alone may take 100), and a service with none.
 
 `enabled = false` builds the node without any of it. The board nodes here say so until the bench has run them

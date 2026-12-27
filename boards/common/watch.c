@@ -89,7 +89,8 @@ WATCH_NO_FPU uint32_t watch_tick(void) {
 		if (silent > 0xFFFFu) silent = 0xFFFFu;
 		t->silent = (uint16_t)silent;
 		if (now != 0u && silent > t->longest) t->longest = (uint16_t)silent;
-		uint32_t limit = t->limit == 0u || now != 0u ? t->limit : g_start_ms;
+		uint32_t limit = t->limit;
+		if (now == 0u && limit != 0u && limit < g_start_ms) limit = g_start_ms;
 		if (limit != 0u && silent > limit) late |= 1u << i;
 	}
 	if (late == 0) board_watchdog_feed();

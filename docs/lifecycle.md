@@ -105,7 +105,7 @@ A ThreadX node, such as `examples/system_full` sysnode on the H735:
    - on an NM node, the ECU manager: `new_coordinator(1, transition_ms * 1000, 1, 0)` and the
      core's own participant;
    - last, the watchdog started ([watchdog.md](watchdog.md)): from here every thread has
-     `transition_ms` for its first pass.
+     `transition_ms` for its first pass, or its own limit where that is longer.
 5. **Kernel enter.** ThreadX's low-level init starts the cycle counter `board_now_us()` reads and the
    1 kHz SysTick, creates the threads and starts the scheduler, which turns interrupts on.
 6. **The comm thread** runs first, by priority. It opens its bus and arms the receive interrupt; a
@@ -423,7 +423,7 @@ has run it yet.
 | key | default | what |
 |---|---|---|
 | `[[fault]] on = "crash"`, `[[did]] crash = true` | none | what a start reports of a crash before it ([A crash](#a-crash)) |
-| `[lifecycle] transition_ms` | 1000 | how long every core has to acknowledge a transition (10..60000), and every watched thread to finish its first pass |
+| `[lifecycle] transition_ms` | 1000 | how long every core has to acknowledge a transition (10..60000), and every watched thread to finish its first pass, unless its own limit is longer |
 | `[watchdog]`, `deadline_ms` of a `[[partition.thread]]` or a `[[service]]` | on | how long a thread may be silent before the ECU resets ([watchdog.md](watchdog.md)) |
 | `[nm] request` | true | request the network at boot, so the node wakes its bus ([nm.md](nm.md)) |
 | `[nvm] min_write_ms` | 1000 | the floor between two puts of one `now` value, and so what a power cut can lose |

@@ -1042,8 +1042,9 @@ fn diag_target_reset(m Model) []string {
 	}
 	mut g := [
 		'\t\tif g_diag.reset_due() != 0 {',
-		'\t\t\tdiag.wire_drain(mut ch, diag_now_us) // REQ-BOOT-012: the answer on the wire, bounded',
 	]
+	g << watch_hold_lines(m, '\t\t\t')
+	g << '\t\t\tdiag.wire_drain(mut ch, diag_now_us) // REQ-BOOT-012: the answer on the wire, bounded'
 	g << doip_reset_wait(m)
 	if fault_persist_on(m) {
 		// the results the FBs reported since the pass top, and their snapshots, before the flush

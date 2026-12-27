@@ -261,7 +261,7 @@
         "name": {"type": "string", "description": "identifier, unique across the node (required)"},
         "priority": {"type": "integer", "default": 10, "description": "scheduling priority, lower = higher (ThreadX: 0..31) Default: 10."},
         "stack": {"type": "integer", "minimum": 512, "maximum": 65536, "description": "the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs. A service states its own"},
-        "deadline_ms": {"type": "integer", "minimum": 1, "maximum": 60000, "description": "how long it may go without finishing a pass before the watchdog resets the ECU (ms), at least two periods of its fastest handler; absent = two periods, at least 100 (docs/watchdog.md). A service states its own"}
+        "deadline_ms": {"type": "integer", "minimum": 1, "maximum": 60000, "description": "how long it may go without finishing a pass before the watchdog resets the ECU (ms), at least two periods of its fastest handler and two of tick_ms; absent = two of the longer, at least 100 (docs/watchdog.md). A service states its own"}
       },
       "required": ["name"],
       "additionalProperties": false
@@ -749,7 +749,7 @@
       "description": "The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a ThreadX node that owns a generated satellite core or runs NM — whose ECU manager commands each transition to every core that takes part (a hand-written satellite does not).",
       "type": "object",
       "properties": {
-        "transition_ms": {"type": "integer", "minimum": 10, "maximum": 60000, "default": 1000, "description": "the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start. With [watchdog] on, also the time each thread has to finish its first pass before the start has failed Default: 1000."}
+        "transition_ms": {"type": "integer", "minimum": 10, "maximum": 60000, "default": 1000, "description": "the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start. With [watchdog] on, also the time each thread has to finish its first pass, or its own limit where that is longer, before the start has failed Default: 1000."}
       },
       "additionalProperties": false
     },

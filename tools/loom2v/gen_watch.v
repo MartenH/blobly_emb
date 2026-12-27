@@ -24,6 +24,11 @@ struct WatchThread {
 
 const display_tcb = 'C.board_display_tcb()'
 
+// watch_reset_hold_ms: a reset a tester asked for waits for its answer to leave, on CAN and on DoIP
+// (diag.wire_drain, doipnet.drain_tx: 0.52 s), and tries the journal again: no hang. Asked for anew at
+// each try, of which there are 20 at the most (gen_diag.v diag_target_reset).
+const watch_reset_hold_ms = 1000
+
 // watch_cfg: the owner image's. A satellite's threads are not watched yet.
 fn watch_cfg(m Model, doc toml.Doc, comm_thread_on bool) WatchCfg {
 	w := ecumodel.watchdog_of(doc)
@@ -95,6 +100,9 @@ fn watch_c_decls(m Model) []string {
 	if m.watch.threads.any(it.shown) {
 		g << 'fn C.watch_shown(u32, voidptr) // thread, its TX_THREAD: counted by its runs, never judged'
 	}
+	if m.isotp_conns.len > 0 {
+		g << 'fn C.watch_hold(u32) // nobody is counted for so long (ms)'
+	}
 	if watch_id(m, eth_tcb) > 0 {
 		g << 'fn C.watch_park(u32) // the calling thread is not counted until its next pass'
 	}
@@ -141,6 +149,14 @@ fn watch_pass_lines(m Model, tcb string, ind string) []string {
 	} else {
 		['${ind}C.watch_pass(u32(${id})) // for the watchdog: a pass is made']
 	}
+}
+
+// watch_hold_lines: the comm thread is about to wait before a reset a tester asked for
+fn watch_hold_lines(m Model, ind string) []string {
+	if !m.watch.on {
+		return []string{}
+	}
+	return ['${ind}C.watch_hold(u32(${watch_reset_hold_ms})) // the waits before the reset are no hang']
 }
 
 // watch_park_lines: the thread of `tcb` waits for something outside the ECU
