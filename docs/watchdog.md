@@ -184,8 +184,7 @@ with it: telem, sysnode and h755_io_analog.
   last two.
 
 Only a board can show the hardware watchdogs themselves, their clocks, the time an erase takes a core, and a second
-core of a real chip that stops. All of that has been seen, below, but for an erase on the S32K358
-([s32k358.md](s32k358.md#the-watchdog)) and an Ethernet thread that waits for its link.
+core of a real chip that stops. All of that has been seen, below, but for an Ethernet thread that waits for its link.
 
 ### On the board
 
@@ -220,6 +219,9 @@ and no record, also as the H755 slept and woke. The longest silences:
 | | `app_main` | below 1 ms | 100 ms |
 | S32K358, CM7_2 | `sat_main` | below 1 ms | 100 ms |
 | | the core as a whole | below 1 ms | 100 ms |
+
+The shell's `bulkperf` (`test/test_shell.py` runs it three times) shows in the H755's: comm, which waits 0.2 s for it, then has
+201 ms of its 1000 and `detail` 49 ms of its 3000; every other thread as above, and no restart.
 
 Then images that hang on purpose 30 s after their start, each at least twice, as every restart led to the next. On
 the H755 the time is from the last thing the hung core did, looked at every 8 ms, to the reset. The S32K358 cannot be looked

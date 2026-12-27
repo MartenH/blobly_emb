@@ -1386,7 +1386,8 @@ date = "2026-12-27"
 # silence, as g_watch holds it (REQ-WDG-009). Images that hang 30 s after every start, each twice or more: a handler of each core
 # recorded as that core's, reason 8, and reset after 105 to 111 ms; the CM4 stopped with its interrupts off, recorded
 # in its place by the CM7, reason 10, after 103 and 107 ms (REQ-WDG-010, REQ-ECU-029); the CM7 stopped likewise,
-# reset by the IWDG after 5.02 s, which the next start reported, reason 9.
+# reset by the IWDG after 5.02 s, which the next start reported, reason 9. With the images it is switched on in for good, the bench
+# suites and test_shell.py, whose bulkperf keeps the CM4 and the comm thread busy for 0.2 s, passed without a reset.
 [[review]]
 id = "h755-watchdog"
 method = "review"
@@ -1399,7 +1400,7 @@ date = "2026-12-27"
 # hangs with the same records, CM7_2's own reset asked of CM7_0 over message unit 2. The time from a hang to the reset
 # was not measured there but as start to start: 30.1 to 30.3 s for the three the tick finds, 35.1 s for the one SWT_0 ends,
 # of which 30 s are the image's own wait. bench_test.sh item 11 hangs CM7_2 each run. Off `verifies`: REQ-WDG-009, whose silences were read from
-# g_watch (the shell's bus was not wired).
+# g_watch (the shell's bus was not wired). bench_test.sh and nvm_bench.sh pass with it on for good, a program of 124 ms among them.
 [[review]]
 id = "s32k358-watchdog"
 method = "review"
