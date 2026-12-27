@@ -391,7 +391,8 @@ Steps 1 to 5, 7 and 8 have run on the boards (2026-12-27: `requirements/verifica
    ([the call](#the-call)).
 5. **Services** (`[[service]]`) run unprivileged too (built), their pool calls through a checked system call
    ([a service's pools](#a-services-pools)).
-6. **Memory two cores share** (built, not yet run on a board): each side checks the positions and
+6. **Memory two cores share** (built, and run on the H755 with both cores healthy; a core that has gone wrong
+   was tried on the PC alone): each side checks the positions and
    lengths it reads from the other, in queues, channels and buffer pools
    ([between two cores](#between-two-cores)).
 7. **The H755's Cortex-M4** (built), with 8 regions where every Cortex-M7 here

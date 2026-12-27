@@ -25,7 +25,7 @@
 # And the S32K358's two images with a pool CM7_2 fills and a service on CM7_0 empties: no committed
 # image there has one, and its doorbell (boards/s32k358frdm/doorbell.c) is linked nowhere else. Then the
 # same two with a CAN BUS on CM7_2 (docs/multi-image.md "A bus on the second core"), and with what the
-# committed pair leaves off until the bench has run it, the chip's own protection between the cores
+# committed pair leaves off until it holds CM7_2 (#578), the chip's own protection between the cores
 # (boards/s32k358frdm/xrdc.c), without which that bus is refused.
 #
 # Builds a scratch copy of the tracked tree, so the checkout is never touched. Needs the ARM

@@ -108,8 +108,9 @@ ifeq ($(BOOT_ON),1)
 flash: boot-flash
 else
 flash: $(BUILD)/$(NAME).bin
-	st-flash $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(NAME).bin 0x08000000
+	st-flash $(STFLASH_CONNECT) $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(NAME).bin 0x08000000
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
+	$(REPO)/scripts/stlink_release.sh $(SERIAL)
 endif
 
 # this node on the PC, both cores, and the bench's own tests run against it by blobly_net

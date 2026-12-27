@@ -15,9 +15,10 @@
  *
  * The boot manager leaves the controller alone, and so does a node with one core.
  *
- * Sources: those of xrdc_map.h. NOT KNOWN from them, for the bench (docs/s32k358.md "The protection between
- * the cores"): whether the table outlives the restart after a crash, and what the chip's own start-up code has
- * locked. tools/xrdc runs this file against a model of the controller. */
+ * Sources: those of xrdc_map.h, and the bench for what the chip's own start-up code has locked (its
+ * g_xrdc_chips_rows). It does not hold CM7_2 yet (#578, docs/s32k358.md "The protection between the cores"),
+ * and whether the table outlives the restart after a crash is not known. tools/xrdc runs this file against a
+ * model of the controller. */
 #if BOARD_PROTECT_CORES
 #include "xrdc.h"
 #include "xrdc_map.h"
