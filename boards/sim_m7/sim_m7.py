@@ -103,6 +103,14 @@ class Bus:
         with self._cond:
             return len(self.frames)
 
+    def caught_up(self):
+        """A mark with every frame in that a node the debugger holds has sent: a busy PC reads them later."""
+        at = -1
+        while at != self.mark():
+            at = self.mark()
+            time.sleep(0.1)
+        return at
+
     def wait(self, want, timeout=10.0, since=None):
         """The first frame from `since` (a mark; now when not given) that `want` accepts, or None."""
         i = self.mark() if since is None else since
@@ -319,6 +327,7 @@ class Misdeeds:
             kept, before = look()
             d.run_to(self.node.symbol(then) & ~1)
             now, after = look()
+            self.node.can.caught_up()  # so a frame that comes from here on was sent after `then`
         return now == kept, after - before
 
 
