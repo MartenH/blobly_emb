@@ -25,10 +25,6 @@
 kind    = "threadx"
 tick_ms = 1
 
-# off until the rig has run the watchdog on this board (docs/watchdog.md)
-[watchdog]
-enabled = false
-
 # The RPC form (docs/someip.md P3): the shell's command line rides method 0x0001 —
 # request in, dispatch on the eth thread, one response datagram out. allow_mutate
 # stays closed (read-class methods only, REQ-NET-018). The bus NAME is the one sysgen

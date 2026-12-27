@@ -5,8 +5,8 @@
 test("sysnode shell answers", function()
   local tp = isotp.open("compute", { tx = 0x7F6, rx = 0x7F5 })
   -- a piece of each answer, matched as plain text (nm answers its state, normal_operation and the rest)
-  local want = { help = "nm req|rel", uptime = "up ", nm = "_", ps = "comm" }
-  for _, cmd in ipairs({ "help", "uptime", "nm", "ps" }) do
+  local want = { help = "nm req|rel", uptime = "up ", nm = "_", ps = "comm", watch = "gateway" }
+  for _, cmd in ipairs({ "help", "uptime", "nm", "ps", "watch" }) do
     bus.send("compute", 0x7F4, cmd)
     local r = tp:recv(1500)
     print("> " .. cmd .. "\n" .. (r or "(no answer)"))

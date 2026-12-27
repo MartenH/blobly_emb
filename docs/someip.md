@@ -696,6 +696,7 @@ configured peer endpoint, nothing stronger. An authenticated per-session
 grant (the boot chain's 0x29-style challenge, key-separated) is the
 requirement's completion rung; until it exists, ship mutating methods only
 on links where the peer endpoint is a trusted boundary. The gate default
-stays closed, and `stat` is deliberately not served over eth (a cross-thread
+stays closed. `watch`, how close each thread has come to the watchdog's limit
+([watchdog.md](watchdog.md)), is served; `stat` is deliberately not (a cross-thread
 stats snapshot is its own rung — the reader would tear the FB schedulers'
 u64 totals).

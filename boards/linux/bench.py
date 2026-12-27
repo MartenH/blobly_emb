@@ -96,6 +96,10 @@ class SoftwareBus:
         os.close(self._stop)
 
 
+# crash_signal.c, tick.c and chip.c: what restarts a node that no tester asked to
+FAILED = " crashed: ", "threads late", " is silent", "reset by the watchdog"
+
+
 class Node:
     """The node's cores under `chip`, and the interface blobly_net finds them on."""
 
@@ -118,10 +122,10 @@ class Node:
         return self
 
     def _listen(self):
-        """What the node says, passed on. A crash restarts it, so a test might not notice."""
+        """What the node says, passed on. A crash or a hang restarts it, so a test might not notice."""
         for line in self._chip.stderr:
             print("  node: " + line, end="", flush=True)
-            if " crashed: " in line:  # crash_signal.c
+            if any(it in line for it in FAILED):
                 self.crashed.append(line.strip())
 
     def cores(self):

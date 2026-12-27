@@ -84,8 +84,10 @@ $(BUILD):
 	mkdir -p $(BUILD)
 
 # onboard ST-LINK-V3E. (WSL: attach via usbipd, or flash the .bin from Windows.)
+# The reset stops the hardware watchdog of the image before this one, which the new one does not feed.
 flash: $(BUILD)/app.bin
 	st-flash write $(BUILD)/app.bin 0x08000000
+	st-flash reset
 
 debug:
 	$(MAKE) clean

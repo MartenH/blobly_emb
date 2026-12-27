@@ -28,9 +28,8 @@
 # committed pair leaves off until it holds CM7_2 (#578), the chip's own protection between the cores
 # (boards/s32k358frdm/xrdc.c), without which that bus is refused.
 #
-# Every owner's image here has the watchdog on (docs/watchdog.md), which sysnode leaves off until the rig has
-# run it: its judge and each board's hardware watchdog link, and in the second core's image the judge and
-# what it feeds.
+# Every image here has the watchdog (docs/watchdog.md): its judge and each board's hardware watchdog link, and
+# in the second core's image the judge and what it feeds.
 #
 # Builds a scratch copy of the tracked tree, so the checkout is never touched. Needs the ARM
 # toolchain and `make deps` (third_party/), as the cross job has.
@@ -43,12 +42,6 @@ trap 'rm -rf "$tmp"' EXIT
 
 "$repo/scripts/scratch_tree.sh" "$tmp"
 
-# The watchdog (docs/watchdog.md), which a board's committed node may leave off until the rig has run it
-watchdog_on() { # watchdog_on <ecu.toml>
-	awk '{ hit = hit && !/^\[/ || /^\[watchdog\]$/ } hit && /^enabled *= *false$/ { print "enabled = true"; next } { print }' "$1" > "$1.new"
-	mv "$1.new" "$1"
-	if awk '/^\[/ { hit = /^\[watchdog\]$/ } hit && /^enabled *= *false$/ { found = 1 } END { exit !found }' "$1"; then echo "glue_link_check: $1 keeps the watchdog off" >&2; exit 1; fi
-}
 watched() { # watched <elf> [watch_core]: its threads are judged, what stands behind the judge is fed, and it watches the second core
 	for sym in watch_start watch_pass board_watchdog_start board_watchdog_feed "${@:2}"; do
 		[ "$(arm-none-eabi-nm "$1" | awk -v s="$sym" '$3 == s { print $2 }')" = T ] || { echo "glue_link_check: $1 does not link $sym" >&2; exit 1; }
@@ -56,7 +49,6 @@ watched() { # watched <elf> [watch_core]: its threads are judged, what stands be
 }
 
 node="$tmp/examples/system_full/nodes/sysnode"
-watchdog_on "$node/ecu.toml"
 # a second app thread in the gateway partition ...
 awk '{ print } /^  name = "gw_main"$/ { print ""; print "  [[partition.thread]]"; print "  name = \"gw_aux\"" }' \
 	"$node/ecu.toml" > "$node/ecu.toml.new"
@@ -150,7 +142,6 @@ threads='$1 == "name" { hit = $0 ~ ("\"" after "\"") }
 	}'
 awk -v after=fast -v add="mid:12 pack:18" "$threads" "$ecu" | awk -v after=model -v add="aux:12" "$threads" > "$ecu.new"
 mv "$ecu.new" "$ecu"
-watchdog_on "$ecu"
 for t in mid pack aux; do
 	[ "$(grep -c "^  name     = \"$t\"$" "$ecu")" = 1 ] || { echo "glue_link_check: domain's ecu.toml changed shape (no thread $t)" >&2; exit 1; }
 done
@@ -645,7 +636,6 @@ echo "glue_link_check: a pool between the cores that platform code drains links 
 # the S32K358: a service on CM7_0 holds the end of a pool CM7_2 fills, over that board's own doorbell
 node="$tmp/examples/s32k358_threadx"
 sat="$tmp/examples/s32k358_cm7_2_app"
-watchdog_on "$node/ecu.toml"
 awk '{ print }
 	/^ *name *= "app_main"/ { hit = 1 }
 	hit && /^ *priority/ { print "\n  [[partition.thread]]\n  name     = \"drain\"\n  priority = 14"; hit = 0 }' \

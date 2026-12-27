@@ -104,6 +104,10 @@ fn shell_module_globals(m Model) []string {
 	return ['\tg_sh shell.ShellModule']
 }
 
+// shell_watch_register: `watch`, in a shell on either kind of bus: it takes each thread's words from the
+// watchdog and touches no FB's
+const shell_watch_register = "\tg_sh.register('watch', 'threads: longest silence and limit, ms', shell_watch_cmd)"
+
 fn shell_module_init(m Model) []string {
 	if !m.shell.on {
 		return []string{}
@@ -116,7 +120,7 @@ fn shell_module_init(m Model) []string {
 	]
 	mut g := base.clone()
 	if m.watch.on {
-		g.insert(g.len - 1, "\tg_sh.register('watch', 'threads: longest silence and limit, ms', shell_watch_cmd)")
+		g.insert(g.len - 1, shell_watch_register)
 	}
 	for name in m.shell.commands {
 		g.insert(g.len - 1, "\tg_sh.register('${name}', 'target command (target_ext.c)', shell_${name}_cmd)")
@@ -125,7 +129,7 @@ fn shell_module_init(m Model) []string {
 }
 
 // shell_cmd_fns: module-level command adapters (target-backed commands bridge to C here — the
-// platform module stays pure V and host-testable). ps, bmc and watch only with a comm thread: the CAN
+// platform module stays pure V and host-testable). ps and bmc only with a comm thread: the CAN
 // shell it inits registers them (shell_module_init), an eth-bound shell does not.
 fn shell_cmd_fns(m Model, comm_thread_on bool) []string {
 	if !m.shell.on {
@@ -148,7 +152,7 @@ fn shell_cmd_fns(m Model, comm_thread_on bool) []string {
 		'}',
 	] }
 	mut g := base.clone()
-	if comm_thread_on && m.watch.on {
+	if m.watch.on {
 		g << [
 			'',
 			'fn shell_watch_cmd(args &u8, args_len int, now u64, mut rsp shell.Rsp) {',
@@ -227,7 +231,7 @@ fn shell_on_eth(m Model) bool {
 	return m.shell.on && m.eth != '' && m.shell.bus == m.eth
 }
 
-// shell_eth_init: the eth thread's registry init. Built-ins + the configured
+// shell_eth_init: the eth thread's registry init. Built-ins, `watch` and the configured
 // C-backed commands only — the CAN-side ps/bmc registrations stay with the
 // comm-thread glue that provides their C halves; sharing that C is its own
 // cleanup rung.
@@ -236,6 +240,9 @@ fn shell_eth_init(m Model) []string {
 		return []string{}
 	}
 	mut g := ['\tg_sh.init(u32(0)) // in place; out_id unused on eth (responses are datagrams)']
+	if m.watch.on {
+		g << shell_watch_register
+	}
 	// stat is deliberately NOT registered here: shell_stat_cmd reads the FB
 	// threads' Scheduler.stats directly, and from the eth thread that read
 	// preempts the writer mid-update (u64 totals tear on a 32-bit core). The

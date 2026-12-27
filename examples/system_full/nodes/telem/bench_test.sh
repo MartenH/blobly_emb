@@ -15,6 +15,8 @@
 #     attributable, never a silent drop; a dead-session request IS silently
 #     dropped (the envelope gate, not the router); `help` returns a >64-byte
 #     response (the max_rpc wide-response path, one datagram).
+#   The watchdog (docs/watchdog.md): `watch` answers with the longest silence and the limit of both threads,
+#     printed here.
 #   Events keep streaming around the RPC traffic (BenchTelem 0x8001 observed).
 #
 # @verifies REQ-NET-016
@@ -112,6 +114,14 @@ $d = Req ([byte[]](0x00,0x01)) ([byte[]](0x0E,0x01,0x00,0x0D)) ($txt.GetBytes('h
 [void]$udp.Send($d, $d.Length, $board)
 $r = RecvType 0x80
 if (-not $r -or $r.Length -le 80) { Write-Output 'FAIL: wide help response missing/small'; exit }
+# leg 5: the watchdog judges both threads
+$d = Req ([byte[]](0x00,0x01)) ([byte[]](0x0E,0x01,0x00,0x0E)) ($txt.GetBytes('watch'))
+[void]$udp.Send($d, $d.Length, $board)
+$r = RecvType 0x80
+if (-not $r) { Write-Output 'FAIL: no response to watch'; exit }
+$watch = $txt.GetString($r[16..($r.Length-1)])
+Write-Output $watch.TrimEnd()
+if ($watch -notmatch '(?m)^app +\d+ +200\s*$' -or $watch -notmatch '(?m)^eth +\d+ +1000\s*$') { Write-Output 'FAIL: watch does not list both threads'; exit }
 # events still streaming around the rpc traffic
 $src = New-Object System.Net.IPEndPoint([System.Net.IPAddress]::Any, 0)
 $saw = $false
@@ -124,9 +134,11 @@ if (-not $saw) { Write-Output 'FAIL: events stopped during rpc'; exit }
 Write-Output 'PASS'
 $udp.Close()
 EOF
-OUT=$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$PS")" -BoardIp "$BOARD_IP" -PeerPort "$PEER_PORT" -BoardPort "$BOARD_PORT" 2>&1 | tr -d '\r' | tail -1)
+OUT=$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$PS")" -BoardIp "$BOARD_IP" -PeerPort "$PEER_PORT" -BoardPort "$BOARD_PORT" 2>&1 | tr -d '\r')
+sed '$d' <<< "$OUT"
+OUT=$(tail -1 <<< "$OUT")
 case "$OUT" in
-  PASS) echo "PASS ($BOARD_IP): rpc correlation + error + gate + wide response + live events"; exit 0 ;;
+  PASS) echo "PASS ($BOARD_IP): rpc correlation + error + gate + wide response + watchdog + live events"; exit 0 ;;
   SKIP*) echo "$OUT"; exit 2 ;;
   *) echo "${OUT:-FAIL: no probe output}"; exit 1 ;;
 esac
