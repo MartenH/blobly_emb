@@ -67,7 +67,7 @@ else
 fi
 
 # every st-flash read below sets the debug bit again: the board is left on the bench without it
-trap '../../../../scripts/stlink_release.sh "$SERIAL"' EXIT
+trap '../../../../scripts/stlink_release.sh "$SERIAL" || exit 1' EXIT
 
 if [ "$FLASH" = 1 ]; then
   echo "building + flashing domain (CM7 bank 1: its bootloader + the app slot) and its CM4 satellite (bank 2) ..."
