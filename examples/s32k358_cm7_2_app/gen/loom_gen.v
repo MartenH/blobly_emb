@@ -130,6 +130,10 @@ fn C.xcore_sat_boot() u32 // the owner nonce this core was released under (xcore
 fn C.xcore_life_cmd_read(&u32) int // the lifecycle command: {owner nonce, rd_seq, lanes[4]}
 fn C.xcore_life_ack_init(int) // this core's acknowledgement cell, once per boot
 fn C.xcore_life_ack_pub(int, &u32) // this core's acknowledgement (ecu.Ack.lanes)
+fn C.watch_start(voidptr, u32, u32, u32) // the threads' storage, how many, a first pass within (ms), the hardware's timeout (ms)
+fn C.watch_limit(u32, u32) // thread, the longest it may be silent (ms)
+fn C.watch_pass(u32) // the calling thread made a pass
+fn C.watch_hold(u32) // nobody is counted for so long (ms)
 fn C._tx_thread_sleep(u32) u32
 fn C._tx_initialize_kernel_enter()
 fn C._tx_thread_create(voidptr, &char, fn (u32), u32, voidptr, u32, u32, u32, u32, u32) u32
@@ -163,6 +167,8 @@ __global (
 	g_life_up_sat_main bool // thread sat_main has done its init (life_up_line)
 	g_crash_names [1][4]u32 // struct crash_thread, one a thread
 )
+@[export: 'g_watch']
+__global g_watch [1][4]u32
 
 // life_core_up: every FB thread of this core has done its init (gen_life.v)
 fn life_core_up() bool {
@@ -212,6 +218,7 @@ fn run_sat_main() {
 		C.xcore_layout_publish() // REPUBLISH per tick: the owner retracts the id at ITS
 		// boot (SRAM survives an owner-only reset — a retained id + retained channels
 		// would replay one stale frame); a live satellite restores it within a tick
+		C.watch_pass(u32(1)) // for the watchdog: a pass is made
 		C._tx_thread_sleep(u32(1))
 	}
 }
@@ -226,6 +233,7 @@ fn tx_application_define(_ voidptr) {
 		&g_sat_main_stack[0], u32(g_sat_main_stack.len), u32(11), u32(11), u32(0), u32(1))
 	C.trace_bind_thread(&g_sat_main_tcb[0])
 	C.crash_bind(&g_crash_names[0][0], &g_sat_main_tcb[0], u32(1), g_sched_sat_main.running_ref())
+	C.watch_limit(u32(1), u32(100)) // sat_main
 }
 
 // boot: the whole image entry — the example's main.v is just `gen.boot()`.
@@ -242,5 +250,6 @@ pub fn boot() {
 	C.xcore_ioc_init()
 	C.xcore_layout_publish() // AFTER every channel init: the owner may poll now
 	C.trace_arm()
+	C.watch_start(&g_watch[0][0], u32(1), u32(1000), u32(0))
 	C._tx_initialize_kernel_enter() // never returns
 }

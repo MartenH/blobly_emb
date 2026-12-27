@@ -38,9 +38,7 @@ asil = "B"
 id = "SYS-REQ-SAFE-002"
 title = "Reset on hung partition"
 text = "A non-responsive partition shall not prevent a watchdog-triggered reset of the ECU."
-# draft until a board has run it: the simulated board and the PC have (docs/watchdog.md), and a second
-# core's threads are not supervised yet.
-status = "draft"
+status = "agreed"
 method = "test"
 asil = "B"
 

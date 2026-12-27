@@ -184,7 +184,8 @@ mark is still there, the start failed. The record stays for the application to r
   even, it is held back for a minute. Bring both up to date together, as `make flash` does.
 
 `make sim` in zone_a's directory has the application crash and hang at every start, and passes the minute
-([simulated-board.md](simulated-board.md#an-application-that-cannot-start)). It has run on no real board.
+([simulated-board.md](simulated-board.md#an-application-that-cannot-start)). zone_a's own board has done it by the clock:
+[watchdog.md](watchdog.md#on-the-board).
 
 ### One boot manager, every node (as built)
 

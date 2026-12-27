@@ -35,7 +35,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BOOT-018 | QM | analysis | uncovered | — |
 | REQ-BOOT-019 | QM | test | verified | doip_mb_test.v (pass), prog_test.v (pass) |
 | REQ-BOOT-020 | QM | test | verified | bufs_test.v (pass), diag_target_test.v (pass), isotp-max-message-silicon (approved), prog_test.v (pass), step_test.v (pass) |
-| REQ-BOOT-021 | QM | test | verified | boot_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), crash_test.v (pass), diag_target_test.v (pass), prog_test.v (pass) |
+| REQ-BOOT-021 | QM | test | verified | boot_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), crash_test.v (pass), diag_target_test.v (pass), h723-held-back (approved), prog_test.v (pass) |
 | REQ-BULK-001 | QM | test | verified | bulk_test.v (pass) |
 | REQ-BULK-002 | QM | test | verified | bulk_test.v (pass) |
 | REQ-BULK-003 | QM | test | verified | bulk-ring-silicon (approved), bulk_test.v (pass) |
@@ -224,7 +224,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-026 | QM | test | uncovered | — |
 | REQ-ECU-027 | QM | test | uncovered | — |
 | REQ-ECU-028 | QM | test | uncovered | — |
-| REQ-ECU-029 | QM | test | verified | watch_test.v (pass) |
+| REQ-ECU-029 | QM | test | verified | h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass) |
 | REQ-ECU-030 | QM | test | uncovered | — |
 | REQ-ECU-031 | B | test | covered | h755-crash (approved), zone-a-crash-sim (pending) |
 | REQ-ECU-032 | QM | test | verified | crash_test.v (pass), crash_test.v (pass) |
@@ -461,16 +461,16 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-TOPO-012 | QM | test | verified | model_test.v (pass) |
 | REQ-TOPO-013 | QM | test | verified | addressing_test.v (pass), diag_format_test.v (pass) |
 | REQ-TOPO-014 | QM | test | verified | diag_format_test.v (pass), fb_move_test.v (pass), gen_test.v (pass) |
-| REQ-WDG-001 | B | test | verified | h723-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
-| REQ-WDG-002 | B | test | verified | h723-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
-| REQ-WDG-003 | B | test | verified | h723-watchdog (approved), watch_test.v (pass) |
-| REQ-WDG-004 | B | test | verified | h723-watchdog (approved), watch_test.v (pass) |
+| REQ-WDG-001 | B | test | verified | h723-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-002 | B | test | verified | h723-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-003 | B | test | verified | h723-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass) |
+| REQ-WDG-004 | B | test | verified | h723-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass) |
 | REQ-WDG-005 | B | test | verified | gen_watch_test.v (pass), watch_test.v (pass) |
 | REQ-WDG-006 | B | test | verified | gen_watch_test.v (pass), watch_test.v (pass), watch_test.v (pass) |
 | REQ-WDG-007 | QM | test | verified | h723-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
 | REQ-WDG-008 | QM | test | verified | gen_watch_test.v (pass), watch_test.v (pass) |
-| REQ-WDG-009 | QM | test | verified | crash_test.v (pass), watch_test.v (pass), watch_test.v (pass) |
-| REQ-WDG-010 | B | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), gen_watch_test.v (pass), watch_test.v (pass), watch_test.v (pass), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-009 | QM | test | verified | crash_test.v (pass), h755-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-010 | B | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), gen_watch_test.v (pass), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass), watch_test.v (pass), watch_test.v (pass), watch_test.v (pass) |
 
 ## Matrix — requirement × execution context
 
@@ -496,7 +496,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BOOT-018 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-BOOT-019 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BOOT-020 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-BOOT-021 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BOOT-021 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BULK-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BULK-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BULK-003 | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | | | |
@@ -685,7 +685,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-026 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-027 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-028 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-029 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-029 | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
 | REQ-ECU-030 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-ECU-031 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
 | REQ-ECU-032 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
@@ -922,13 +922,13 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-TOPO-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-TOPO-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-TOPO-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-WDG-001 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-WDG-002 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-WDG-003 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-WDG-004 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-001 | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-002 | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-003 | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-004 | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
 | REQ-WDG-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-WDG-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-WDG-007 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-WDG-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-WDG-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-WDG-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-009 | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-010 | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |

@@ -52,12 +52,14 @@
 #      23, reset.S), so RESETS is nine or more unless you are in a hurry; CM7_0 has started CM7_2
 #      again, which ticks, has acknowledged the new boot's layout request, and no value was torn.
 #      Run through a GDB server, which sets the PC to diag_sys_reset and lets the core go (needs
-#      gdb-multiarch and JLinkGDBServerCLExe; without them the item is not run, and said so). Then
-#      once as CM7_2 asks for it (a crash there): CM7_2 is sent into its own diag_sys_reset, whose
-#      word over message unit 2 interrupts CM7_0, which ends in the same reset
-#      (boards/s32k358frdm/mu2.h, xcore_release.c). Through CM7_2's GDB server: a connect to CM7_0
-#      fills the RAM CM7_0 runs in (jlink.sh, "WHAT A CONNECT DOES"), so it could not take the
-#      interrupt after one
+#      gdb-multiarch and JLinkGDBServerCLExe; without them the item is not run, and said so)
+#  11. a hang of CM7_2 (docs/watchdog.md), run after item 7: its watchdog is made to look for the
+#      passes of its thread sat_main in a word that stands still (jlink.sh write, one word, with
+#      neither core halted). It finds the thread late, records a hang and asks for the restart: its
+#      word over message unit 2 interrupts CM7_0, which ends in the same reset as item 7's
+#      (boards/s32k358frdm/mu2.h, xcore_release.c). Both images return as in item 7, CM7_2's record
+#      holds the hang and CM7_0's has not changed. Not through CM7_2's GDB server: a debugger stops
+#      that core, and CM7_0 then finds it silent and restarts the chip by itself, 100 ms later
 #   8. after jlink.sh reset both images start again
 #  10. the boot manager and the application (boards/s32k358frdm/bootmap.h): the application was
 #      started by the boot manager (the info cell: a normal start), sits behind its image header,
@@ -66,6 +68,7 @@
 #      through GDB, as item 7): the boot manager takes the request and stays, CM7_2 not started,
 #      and once its session and the tester-silence window have run out it returns to the
 #      application, which reads a software functional reset counted once
+#  12. no other crash since the flash: the two records hold what they held then, and item 11's hang
 #
 # What needs the bus (0x10, 0x22, 0x3E, 0x11 from a tester, the shell, the trace tool) is
 # test/bus_bench.sh's.
@@ -171,7 +174,8 @@ declare -A ADDR
 while read -r a s _ n; do ADDR[$n]=$((16#$a)); done < <(arm-none-eabi-nm -S "$ELF" | awk 'NF == 4')
 for n in "${SYMS[@]}"; do [ -n "${ADDR[$n]:-}" ] || infra "no symbol $n (with a size) in $ELF"; done
 # CM7_2's, under sat:<symbol>
-SAT_SYMS=(g_core_khz g_timebase_fault _tx_timer_system_clock _tx_thread_created_count g_head)
+SAT_SYMS=(g_core_khz g_timebase_fault _tx_timer_system_clock _tx_thread_created_count g_head
+  g_watch g_start_ms)
 while read -r a s _ n; do ADDR[sat:$n]=$((16#$a)); done < <(arm-none-eabi-nm -S "$SAT_ELF" | awk 'NF == 4')
 for n in "${SAT_SYMS[@]}"; do [ -n "${ADDR[sat:$n]:-}" ] || infra "no symbol $n (with a size) in $SAT_ELF"; done
 # reg <addr>: one word, one session
@@ -298,6 +302,17 @@ APP_BASE=$(xdef APP_BASE "$BMAP") C_REQ=$(xdef BOOTCELL_REQ_ADDR "$BMAP") C_INFO
 C_CAUSE=$(xdef BOOT_CAUSE_ADDR "$BMAP") INFO_MAGIC=$(xdef BOOTCELL_INFO_MAGIC "$BMAP")
 [ -n "$APP_BASE" ] && [ -n "$C_REQ" ] && [ -n "$C_INFO" ] && [ -n "$C_CAUSE" ] && [ -n "$INFO_MAGIC" ] \
   || infra "the layout and the cells were not read from $BMAP"
+# crash_record <core>: a core's crash record (boards/common/crash.h), its 16 words in W and its count in
+# CRASHES, 0 where there is none
+CRASH=$(xdef CRASH_ADDR "$BMAP") CRASH_MAGIC=$(xdef CRASH_MAGIC "$REPO/boards/common/crash.h")
+CRASH_HUNG=$(xdef CRASH_HUNG "$REPO/boards/common/crash.h")
+[ -n "$CRASH" ] && [ -n "$CRASH_MAGIC" ] && [ -n "$CRASH_HUNG" ] || infra "the crash records' place was not read from $BMAP and crash.h"
+crash_record() {
+  words $((CRASH + $1 * 64)) 16
+  CRASHES=0
+  [ $((W[0])) = $((CRASH_MAGIC)) ] && CRASHES=$((W[1]))
+  return 0
+}
 # info_reason: the info cell's reason into REASON, -1 without its magic (bootmap.h BOOT_REASON_*:
 # 0 a normal start, 2 the boot manager stayed)
 info_reason() {
@@ -356,6 +371,12 @@ FREC=$(reg 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
 make LOOPBACK="$LOOPBACK" flash >"$TMP/flash.log" 2>&1 || { echo "FAIL: make flash failed:"; tail -15 "$TMP/flash.log"; exit 1; }
 ok "make flash (boot-flash) returned 0: the boot manager, the application's factory image and CM7_2's image, reset into"
 sleep 2
+crash_record 0
+RECS0=$CRASHES
+note "CM7_0's record: $RECS0 crashes, the last ${W[*]}"
+crash_record 1
+RECS1=$CRASHES
+note "CM7_2's record: $RECS1 crashes, the last ${W[*]}"
 
 # --- 1. the boot ------------------------------------------------------------------------------------
 echo "--- the boot (item 1)"
@@ -546,19 +567,16 @@ gdb_ready() {
   done
   return 1
 }
-# self_reset [<gdb arguments>]: a core is sent into its image's diag_sys_reset through a GDB server,
+# self_reset [<gdb arguments>]: CM7_0 is sent into its image's diag_sys_reset through its GDB server,
 # which is then ended; the arguments are GDB's, run first with the core halted (J-Link's flash
 # breakpoints and flash download off, so a `call` there writes no flash). RESET_US is the host time as
-# GDB let the core go. RESET_CORE says which core, m7_0 or m7_2 (each server's port: jlink.sh).
-RESET_CORE=m7_0
+# GDB let the core go.
 self_reset() {
-  local elf=$ELF port=2331
-  [ "$RESET_CORE" = m7_0 ] || { elf=$SAT_ELF; port=2341; }
-  "$JLINK" --device "$DEV" --range "$RANGE" gdbserver --core "$RESET_CORE" >"$TMP/gdb.log" 2>&1 &
+  "$JLINK" --device "$DEV" --range "$RANGE" gdbserver >"$TMP/gdb.log" 2>&1 &
   GDB_PID=$!
   local r=0
   if gdb_ready "$TMP/gdb.log"; then
-    timeout 30 gdb-multiarch -q -batch "$elf" -ex "target remote :$port" -ex 'monitor flash breakpoints = 0' \
+    timeout 30 gdb-multiarch -q -batch "$ELF" -ex 'target remote :2331' -ex 'monitor flash breakpoints = 0' \
       -ex 'monitor flash download = 0' "$@" -ex 'set $pc = diag_sys_reset' \
       -ex 'monitor go' -ex 'detach' >"$TMP/gdb.out" 2>&1 || r=1
     RESET_US=$(mono_us)
@@ -571,38 +589,62 @@ self_reset() {
   GDB_PID=
   return $r
 }
+# came_back <what>: the chip was restarted by the image's own reset since the tick read BEFORE, and both
+# images run as before it, LAST restored; a failure that says what is not so
+came_back() {
+  sleep 2
+  rd AFTER _tx_timer_system_clock DES g_boot_des FES g_boot_fes FREC0 g_boot_frec
+  FREC=$(reg 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
+  # MC_RGM FES bit 29 is SW_FUNC ([HAL] S32K358_MC_RGM.h)
+  if [ "$AFTER" -lt "$BEFORE" ] && [ "$DES" = 0 ] && [ "$FES" = $((0x20000000)) ] && [ "$FREC0" = 1 ] && [ $((FREC)) = 0 ] \
+    && cores_joined && judged_clean && restored_last; then
+    return 0
+  fi
+  cores_joined
+  judged_clean
+  restored_last
+  fail "$1: tick $BEFORE then $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want a restart, DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE (want bad 0, judged advancing); $RESTORED"
+  return 1
+}
 if [ "$RESETS" = 0 ]; then
   note "RESETS=0: item 7 not run"
 elif command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe >/dev/null 2>&1; then
   good=0
-  for ((i = 1; i <= RESETS + 1; i++)); do
-    [ "$i" -le "$RESETS" ] || RESET_CORE=m7_2
+  for ((i = 1; i <= RESETS; i++)); do
     journal_last
     rd BEFORE _tx_timer_system_clock
     self_reset || { fail "reset $i: the GDB session did not run:"; tail -5 "$TMP/gdb.log" "$TMP/gdb.out" 2>/dev/null | sed 's/^/    /'; break; }
-    sleep 2
-    rd AFTER _tx_timer_system_clock DES g_boot_des FES g_boot_fes FREC0 g_boot_frec
-    FREC=$(reg 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
-    # MC_RGM FES bit 29 is SW_FUNC ([HAL] S32K358_MC_RGM.h)
-    if [ "$AFTER" -lt "$BEFORE" ] && [ "$DES" = 0 ] && [ "$FES" = $((0x20000000)) ] && [ "$FREC0" = 1 ] && [ $((FREC)) = 0 ] \
-      && cores_joined && judged_clean && restored_last; then
-      good=$((good + 1))
-    else
-      cores_joined
-      judged_clean
-      restored_last
-      fail "reset $i (by $RESET_CORE): tick $BEFORE then $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want a restart, DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE (want bad 0, judged advancing); $RESTORED"
-    fi
+    came_back "reset $i" && good=$((good + 1))
   done
-  RESET_CORE=m7_0
   # DCM_GPR DCMRWP1 ([HAL] S32K358_DCM_GPR.h:141, :105; docs/s32k358.md "Recovery mode")
   RWP1=$(reg 0x402AC400) || infra "the SWD read of DCMRWP1 failed"
   (((RWP1 & 0xC00000) == 0xC00000)) \
     && ok "the chip's start-up code is told to start this image after any number of resets (DCMRWP1 $RWP1: bits 22 and 23; its counts: destructive $(((RWP1 >> 11) & 15)), recovery $(((RWP1 >> 16) & 31)))" \
     || fail "DCMRWP1 $RWP1: bits 22 and 23 are not both set (reset.S sets them)"
-  [ $good = $((RESETS + 1)) ] && ok "$good resets in a row, the last asked for by CM7_2 over message unit 2: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), both images running again and joined, each core judging the other's values again with none torn, LoadCmd restored from the journal each time"
+  [ $good = "$RESETS" ] && ok "$good resets in a row: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), both images running again and joined, each core judging the other's values again with none torn, LoadCmd restored from the journal each time"
 else
   note "gdb-multiarch or JLinkGDBServerCLExe not found: item 7 is not run (README.md says how by hand)"
+fi
+
+# --- 11. a hang of CM7_2 -----------------------------------------------------------------------------
+echo "--- a hang of CM7_2 (item 11)"
+journal_last
+crash_record 0
+C0=$CRASHES
+crash_record 1
+C1=$CRASHES
+rd BEFORE _tx_timer_system_clock
+# the first word of a thread's entry says where its passes are counted, 0 for the entry itself
+# (boards/common/watch.h, struct watch_thread); g_start_ms is a constant of that image's judge
+jl write "$(hex "${ADDR[sat:g_watch]}")" "$(hex "${ADDR[sat:g_start_ms]}")" || infra "the SWD write of CM7_2's g_watch failed"
+if came_back "the hang of CM7_2"; then
+  crash_record 0
+  N0=$CRASHES
+  crash_record 1
+  # r[2] is the reason, r[12] the late threads, a bit each: sat_main is thread 1. A count stops at 255
+  [ "$N0" = "$C0" ] && [ "$CRASHES" = $((C1 < 255 ? C1 + 1 : 255)) ] && [ $((W[2])) = $((CRASH_HUNG)) ] && [ $((W[12])) = 1 ] \
+    && ok "CM7_2's watchdog found sat_main late, recorded the hang and had CM7_0 restart the chip over message unit 2: a software functional reset, both images running again and joined, $RESTORED" \
+    || fail "CM7_2's record ($C1 crashes before, want one more, reason $((CRASH_HUNG)), late threads 1): ${W[*]}; CM7_0's record counts $N0 crashes, $C0 before (want the same)"
 fi
 
 # --- 8. a debugger's reset --------------------------------------------------------------------------
@@ -689,6 +731,15 @@ else
   note "gdb-multiarch or JLinkGDBServerCLExe not found: the handoff of item 10 is not run"
 fi
 
-[ $rc = 0 ] && echo "PASS: s32k358_threadx + s32k358_cm7_2_app — the generated ThreadX node boots, ticks and records on both cores, its signals and lifecycle cross them untorn, both images return from a reset with the journaled value, and the boot manager starts the application, stays without one and on a request, and returns (the bus checks: test/bus_bench.sh)" \
+# --- 12. no crash nobody made ---------------------------------------------------------------------
+echo "--- the crash records (item 12)"
+crash_record 0
+[ "$CRASHES" = "$RECS0" ] && ok "CM7_0 recorded no crash since the flash" \
+  || fail "CM7_0's record counts $CRASHES crashes, $RECS0 after the flash: ${W[*]}"
+crash_record 1
+[ "$CRASHES" = $((RECS1 < 255 ? RECS1 + 1 : 255)) ] && ok "CM7_2 recorded none but item 11's" \
+  || fail "CM7_2's record counts $CRASHES crashes, $RECS1 after the flash (want item 11's one more): ${W[*]}"
+
+[ $rc = 0 ] && echo "PASS: s32k358_threadx + s32k358_cm7_2_app — the generated ThreadX node boots, ticks and records on both cores, its signals and lifecycle cross them untorn, both images return from a reset and from a hang of CM7_2 with the journaled value, and the boot manager starts the application, stays without one and on a request, and returns (the bus checks: test/bus_bench.sh)" \
   || echo "FAILED"
 exit $rc

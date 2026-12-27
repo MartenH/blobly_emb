@@ -123,7 +123,7 @@ endif
 # blobly_net is the pinned one (make deps-blobly-net in the root), or BLOBLY_NET=<checkout>.
 LINUX = build/linux
 SAT   = ../domain_m4
-TESTS = $(addprefix $(SYSDIR)/test/,load_fbs.lua xcore_domain.lua ioctl_domain.lua diag_domain.lua)
+TESTS = $(addprefix $(SYSDIR)/test/,load_fbs.lua xcore_domain.lua ioctl_domain.lua diag_domain.lua shell_domain.lua)
 linux:
 	$(MAKE) $(BUILD)/app.c
 	$(MAKE) -C $(SAT) $(BUILD)/app.c

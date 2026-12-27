@@ -74,6 +74,10 @@ static int model_block(bulk_t p, uint32_t seq) {
 	return 1;
 }
 
+/* How long one pass may burst: half of what the watchdog lets this thread be silent (100 ms,
+ * docs/watchdog.md), so a longer burst is several passes with the FBs' handlers between them. */
+#define BURST_PASS_US 50000u
+
 void xcore_bulk_produce(void) {
 	/* "model" is the only cross-core pool, so each of its parts is the first in its half, this core's
 	 * with the blocks, and its geometry here is ecu.toml's (nbuf 32, bufsz 256). A second pool would
@@ -86,10 +90,11 @@ void xcore_bulk_produce(void) {
 	}
 
 	/* While the CM7 raises the burst flag (the shell's bulkperf): block after block, and a full
-	 * pool is waited for, so no number is skipped. */
+	 * pool is waited for, so no number is skipped. The next pass goes on with it. */
 	volatile uint32_t *burst = (volatile uint32_t *)XCORE_BULK_BURST_ADDR;
 	if (*burst) {
-		while (*burst) {
+		uint64_t from = board_now_us();
+		while (*burst && board_now_us() - from < BURST_PASS_US) {
 			if (model_block(p, g_bulk_tx_seq)) {
 				g_bulk_tx_seq++;
 			}

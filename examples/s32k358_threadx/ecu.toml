@@ -147,10 +147,6 @@ tick_ms = 1
 # docs/s32k358.md "The protection between the cores")
 core_protection = false
 
-# off until the rig has run the watchdog on this board (docs/watchdog.md)
-[watchdog]
-enabled = false
-
 # --- CM7_2: the satellite image (../s32k358_cm7_2_app) ---------------------------------------
 # core = 1 is the node's second core: Load_Core1 in CpuLoad, CM7_2 on the chip (CM7_1 is the
 # lockstep checker, which software never sees).

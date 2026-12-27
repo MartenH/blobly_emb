@@ -11,8 +11,8 @@ keep their last values, and the communication thread goes on sending them with a
 | part | state |
 |---|---|
 | one core: its threads judged in the kernel tick, the record, the hardware watchdog | built; run on zone_a's board (["On the board"](#on-the-board)), on the simulated one and on the PC |
-| the second core (the H755's CM4, the S32K358's CM7_2): its own judge, and the main core's watch over it | built; run on the PC with a process for each core, on no real board yet |
-| an ECU that cannot start: the boot manager stays after three failed starts ([bootloader.md](bootloader.md#an-application-that-cannot-start-req-boot-021)) | built; run on the simulated board, on no real board yet |
+| the second core (the H755's CM4, the S32K358's CM7_2): its own judge, and the main core's watch over it | built; run on both boards, and on the PC with a process for each core |
+| an ECU that cannot start: the boot manager stays after three failed starts ([bootloader.md](bootloader.md#an-application-that-cannot-start-req-boot-021)) | built; run on zone_a's board and on the simulated one |
 
 ## How it works
 
@@ -99,8 +99,11 @@ Read it on a running node before setting a shorter limit.
 - **A core stopped by a debugger.** The hardware watchdog stands still while the core is halted, and the
   tick takes no time it did not see. A thread that is late with a debugger attached stops at a breakpoint in
   `crash_entry` before the reset, as a crash does. A debugger that halts **only the second core** is not seen: the
-  main core finds it silent and resets the chip, or stops at that breakpoint if a debugger is on it too. To
-  debug the second core, halt both, or build the node with `[watchdog] enabled = false`.
+  main core finds it silent and resets the chip, or stops at that breakpoint if a debugger is on it too. Three such
+  resets, each soon after a start, and the boot manager keeps the application back for a minute
+  ([bootloader.md](bootloader.md#an-application-that-cannot-start-req-boot-021)). To
+  debug the second core, halt both, or build the node with `[watchdog] enabled = false`. What each J-Link session
+  does to the S32K358 is in [s32k358.md](s32k358.md#the-watchdog).
 - **The boot manager.** It runs without a watchdog: a reset stops the application's.
 
 An ECUReset is not a hang either: the comm thread waits at most 0.52 s for its answer to leave, and tries a
@@ -160,9 +163,8 @@ it is watched.
 A node's image on the second core has it where the node has it: there is one switch for both, and both images are
 flashed together when it changes.
 
-`enabled = false` builds the node without any of it. The board nodes here say so until the bench has run them
-(telem, sysnode, domain, h755_io_analog, s32k358_threadx); zone_a does not, since its image has hung on the
-simulated board.
+`enabled = false` builds the node without any of it. Three board nodes here say so, until the bench has run them
+with it: telem, sysnode and h755_io_analog.
 
 ## How it is tested
 
@@ -176,17 +178,19 @@ simulated board.
   there the parent process that started the cores plays the hardware watchdog
   ([threadx-linux-port.md](threadx-linux-port.md)). Then a handler of the second core never ends, and that core's
   process is stopped from outside; the test reads both records back over UDS.
+- `make linux` in domain's directory runs `test/shell_domain.lua` with the rest: `bulkperf` keeps the second core's
+  thread busy for 0.2 s, in passes of at most 50 ms, and the node stays up.
 - `scripts/glue_link_check.sh` links it into the H735's, the H755's and the S32K358's images, both cores' of the
   last two.
 
 Only a board can show the hardware watchdogs themselves, their clocks, the time an erase takes a core, and a second
-core of a real chip that stops. The STM32H7's watchdog and its erase have been seen, below; the S32K358's and a
-second core have not.
+core of a real chip that stops. All of that has been seen, below, but for an erase on the S32K358
+([s32k358.md](s32k358.md#the-watchdog)) and an Ethernet thread that waits for its link.
 
 ### On the board
 
-zone_a's own (NUCLEO-H723ZG, an STM32H723), 2026-12-27, with the image as it is flashed for use, read over SWD and by a
-tester on the bus:
+**One core**: zone_a's own (NUCLEO-H723ZG, an STM32H723), 2026-12-27, with the image as it is flashed for use, read over
+SWD and by a tester on the bus:
 
 | what was done | what came of it |
 |---|---|
@@ -198,7 +202,46 @@ tester on the bus:
 | the same with the interrupts off, twice | reset by the hardware watchdog after 5.09 s, of the 5 s it is set to; the next start says so |
 
 `watch` itself, the shell's command, was not run there, since the shell's bus is not wired on that bench: the silences
-were read from `g_watch`.
+were read from `g_watch`. On the H755 it was, and gave what `g_watch` held.
+
+**Two cores**: `domain` with `domain_m4` (NUCLEO-H755ZI-Q) and `s32k358_threadx` with `s32k358_cm7_2_app`
+(FRDM-A-S32K358), 2026-12-27. Each ran its `bench_test.sh` and was then left alone, 621 s and 687 s: no restart
+and no record, also as the H755 slept and woke. The longest silences:
+
+| | thread | longest | limit |
+|---|---|---|---|
+| H755, CM7 | comm | 10 ms | 1000 ms |
+| | `fast` | 2 ms | 100 ms |
+| | `detail`, a service | 3 ms | 3000 ms |
+| | `io` | 10 ms | 100 ms |
+| H755, CM4 | `model` | 1 ms | 100 ms |
+| | the core as a whole | below 1 ms | 100 ms |
+| S32K358, CM7_0 | comm | 9 ms | 1000 ms |
+| | `app_main` | below 1 ms | 100 ms |
+| S32K358, CM7_2 | `sat_main` | below 1 ms | 100 ms |
+| | the core as a whole | below 1 ms | 100 ms |
+
+Then images that hang on purpose 30 s after their start, each at least twice, as every restart led to the next. On
+the H755 the time is from the last thing the hung core did, looked at every 8 ms, to the reset. The S32K358 cannot be looked
+at that often, so only the time from start to start is known there, those 30 s and the start among it:
+
+| what hung | H755 | S32K358, start to start | the record |
+|---|---|---|---|
+| a handler of the second core | 109, 111 ms | 30.12, 30.34 s | 8, the second core's: its thread, the handler and the loop |
+| the whole second core | 103, 107 ms | 30.26, 30.18 s | 10, the second core's |
+| a handler of the main core | 105, 109 ms | 30.22, 30.32 s | 8: the thread, the handler and the loop |
+| the whole main core, its interrupts off | 5.02, 5.03 s | 35.10, 35.15 s | 9 |
+
+**An application that cannot start**: zone_a's, 2026-12-27, with an image that hangs 3 s after every start:
+
+| what was done | what came of it |
+|---|---|
+| left alone | three starts, then the boot manager stays (F181 reads 2); tried again after 59.9 s, twice |
+| a tester's request every 2 s, in the default session | the tries come all the same, 63 s apart |
+| a programming session, held for 131 s | no try; the application starts 4 s after the last request |
+| an ECUReset | it starts at once |
+| the good image, by the debugger and by a download over UDS | it starts at once, and stays |
+| an image that hangs 15 s after every start | eight restarts in a row, 15.0 s apart, never held back |
 
 ## Where it lives
 

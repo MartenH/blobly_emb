@@ -132,10 +132,6 @@ thread = "fast"
 kind    = "threadx"
 tick_ms = 1
 
-# off until the rig has run the watchdog on this board (docs/watchdog.md)
-[watchdog]
-enabled = false
-
 [telemetry]
 enabled   = true
 bus       = "can0"

@@ -258,6 +258,9 @@ hbreak app__Governor__on_100ms
 ignore 2 20
 continue
 delete
+# the program keeps this thread from its next pass for longer than its watchdog limit, 100 ms: hold
+# the count, as the driver itself does for an erase
+call watch_hold(1000)
 set $t0 = _tx_timer_system_clock
 set $c0 = {unsigned}0xE0001004
 printf "w_prog=%d\n", bflash_program(0x10012000, (unsigned char *)0x00400000, 0xC000)
