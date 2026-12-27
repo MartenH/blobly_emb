@@ -253,7 +253,8 @@ the FB never calls a service API.
   bit, requests dropped and S3 held meanwhile, a timeout answered 0x22, on CAN and over DoIP (pushed);
   the DoIP gateway forwards each 0x78 (REQ-DIAG-086). zone_a runs a sync and an async routine (bench
   suite `test/routine_zone_a.lua`, run pending), overspeed a sync one (`test/routine.lua`, vcan).
-  blobly_net's simulated zone_a serves them too, with no FB behind them (docs/diagnostics.md §5).
+  blobly_net's simulated zone_a serves them too, with no FB behind them (docs/diagnostics.md §5);
+  it and the simulated domain gave the boards' answer to each of 83 requests, refusals included (2026-12-27).
   Left: a routine's FB on a satellite core or in a multi-thread partition (REQ-PLACE-013), and start
   records over 19 bytes on a `[doip]` node (the push slot, 24)
 - 🧭 **U2b input/output control in the application** — *built:* InputOutputControlByIdentifier (0x2F)

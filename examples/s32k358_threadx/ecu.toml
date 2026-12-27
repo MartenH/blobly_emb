@@ -143,8 +143,8 @@ min_years      = 10
 [target]
 kind    = "threadx"
 tick_ms = 1
-# the chip does not hold CM7_0, CM7_2 and DMA apart until the rig has run it (docs/s32k358.md "The
-# protection between the cores")
+# the chip does not hold CM7_2 with the table as it is: its accesses are secure ones (#578,
+# docs/s32k358.md "The protection between the cores")
 core_protection = false
 
 # --- CM7_2: the satellite image (../s32k358_cm7_2_app) ---------------------------------------

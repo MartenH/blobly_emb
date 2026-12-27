@@ -66,6 +66,9 @@ else
   fi
 fi
 
+# every st-flash read below sets the debug bit again: the board is left on the bench without it
+trap '../../../../scripts/stlink_release.sh "$SERIAL"' EXIT
+
 if [ "$FLASH" = 1 ]; then
   echo "building + flashing domain (CM7 bank 1: its bootloader + the app slot) and its CM4 satellite (bank 2) ..."
   make >/dev/null 2>&1 || { echo "FAIL: build error (domain)"; exit 1; }

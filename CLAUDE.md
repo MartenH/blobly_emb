@@ -468,7 +468,8 @@ max_message` through the `boot.bufs` layout, which the image carves it by too) a
 at the app slot, `make image SW_VERSION=<n>`, and `make flash` = boot + factory image
 (`threadx_makefiles_test.v` pins that). The system_full CAN nodes all run that way, so
 **`make flash` on domain / sysnode / zone_a writes the boot at 0x08000000 and the app at
-0x08020000** — not one image at 0x08000000 any more. A `[boot]` node with **`[doip]`** gets a
+0x08020000** — not one image at 0x08000000 any more — and ends with `scripts/stlink_release.sh`, since
+st-flash leaves debug bits that halt the node at its next crash or reset (docs/lifecycle.md). A `[boot]` node with **`[doip]`** gets a
 bootloader that is its DoIP entity too (`BOOT_DOIP := 1` in `gen/loom_build.mk`): the decision and
 the jump stay kernel-free, the stay path enters ThreadX and runs the application's own network seam
 (`driver/eth/netx_up.c`, `doip_netx.c`, the loop in **`driver/doipnet`**, shared with the

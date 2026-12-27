@@ -361,14 +361,12 @@ needs, the reason in the bits CFSR and HFSR have for it ([threadx-linux-port.md]
 **With a debugger attached** the core stops at a breakpoint in `crash_entry` first, one frame below
 the code that crashed; `continue` records and resets. What says so is a bit the debugger sets (DHCSR
 `C_DEBUGEN`). It outlives a system reset and the image cannot clear it, so a board whose flashing tool
-left it set stops at its next crash and stays there. st-flash (1.8.0) and OpenOCD (0.12) both leave it set on the
-core they talked to, a mere read included; J-Link does not (bench, 2026-12-27). So after `make flash` on an
-STM32H7 board, or after a bench script, cycle the power, or let OpenOCD clear the bit as its last word:
-
-```sh
-openocd -f interface/stlink.cfg -c "adapter serial $SERIAL" -f target/stm32h7x.cfg \
-        -c init -c 'mww 0xE000EDF0 0xA05F0000' -c shutdown
-```
+left it set stops at its next crash and stays there. st-flash (1.8.0) and OpenOCD (0.12) both leave it set on
+the core they talked to, a mere read included; J-Link does not (bench, 2026-12-27). `st-flash
+--connect-under-reset` leaves the reset vector catch armed too (DEMCR `VC_CORERESET`), and then every reset
+by software, an ECUReset included, halts the core at its first instruction. On an STM32H7 board
+`scripts/stlink_release.sh <serial>` clears both, as a power cycle does. `make flash` of a system_full node
+ends with it; run it by hand after any other use of the probe.
 
 **The reset** is `diag_sys_reset()` (`boards/common/sys_reset.c`, the S32K358's its own): the one
 ECUReset uses, without its drain and flush. The S32K358's CM7_2 cannot reset the chip: it writes its record

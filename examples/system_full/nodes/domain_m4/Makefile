@@ -92,10 +92,10 @@ $(BUILD)/$(NAME).bin: $(BUILD)/$(NAME).elf
 $(BUILD):
 	mkdir -p $(BUILD)
 
-# under reset, since st-flash halts the CM7 alone: a CM4 running from the bank fails the erase, or crashes
 flash: $(BUILD)/$(NAME).bin
-	st-flash --connect-under-reset $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(NAME).bin 0x08100000
+	st-flash $(STFLASH_CONNECT) $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(NAME).bin 0x08100000
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
+	$(REPO)/scripts/stlink_release.sh $(SERIAL)
 
 clean:
 	rm -rf $(BUILD)

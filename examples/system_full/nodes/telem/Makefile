@@ -144,6 +144,7 @@ $(BUILD):
 flash: $(BUILD)/$(NAME).bin
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(NAME).bin 0x08000000
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
+	$(REPO)/scripts/stlink_release.sh $(SERIAL)
 
 # this node on the PC, on a TAP interface in a network namespace (examples/linux_eth/Makefile says who may make one),
 # with the bench's Lua suite and the tests in test/ run against it (docs/threadx-linux-port.md "A board's node, and its

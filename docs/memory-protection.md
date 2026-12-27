@@ -182,8 +182,8 @@ address of the instruction, so it leads to the FB.
 An image is proven on the simulated board ([simulated-board.md](simulated-board.md#application-code-that-misbehaves)):
 application code that writes, reads and calls where it may not is stopped before it changes anything.
 
-What it costs: about 45 instructions and one exception each time a handler runs, not timed on a board
-yet; on zone_a, with one thread of handlers, 352 bytes of flash and 1,200 of RAM, most of it the
+What it costs: about 45 instructions and one exception each time a handler runs: 64 cycles in and 130 out,
+half a microsecond at 400 MHz (zone_a, between debugger stops, 2026-12-27); on zone_a, with one thread of handlers, 352 bytes of flash and 1,200 of RAM, most of it the
 application's stack.
 
 ### A service's pools

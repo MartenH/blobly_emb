@@ -17,8 +17,7 @@
 -- VehicleSpeed's DBC range is [0|250] (compute.dbc), so every value here stays at or below 250: a
 -- larger one is refused 0x31, and nothing here can read as implausible on zone_a. Each test returns
 -- control; a run aborted mid-test leaves an override in place only until S3 (5 s) or the next session
--- change. Before the ECUReset test, clear the core-reset vector catch a `st-flash
--- --connect-under-reset` left (the note in diag_nodes.lua), or 0x11 parks the node at its reset vector.
+-- change.
 
 local SPEED, KEPT = 0xF1A0, 0xF1A2
 local SPEED_ID, KEPT_ID = 0x120, 0x12C

@@ -137,12 +137,11 @@ boot-flash: boot image
 	$(call boot_wrap,$(BUILD)/$(BOOT_APP)-factory.img,$(BUILD)/$(BOOT_APP)-factory.img.elf)
 	$(REPO)/scripts/jlink.sh --device $(JLINK_DEVICE) --range $(JLINK_FLASH_RANGE) flash $(BOOT_DIR)/boot.elf $(BUILD)/$(BOOT_APP)-factory.img.elf $(BOOT_FLASH_EXTRA)
 else
-# under reset: on a chip with two cores st-flash halts the first one alone, and the other, running on from its
-# own bank, fails the erase ("Flash programming error: 0x00040000") or crashes (#460)
 boot-flash: boot image
-	st-flash --connect-under-reset $(if $(SERIAL),--serial $(SERIAL),) write $(BOOT_DIR)/boot.bin $(call boot_layout,boot-base)
-	st-flash --connect-under-reset $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(BOOT_APP)-factory.img $(call boot_layout,app-base)
+	st-flash $(STFLASH_CONNECT) $(if $(SERIAL),--serial $(SERIAL),) write $(BOOT_DIR)/boot.bin $(call boot_layout,boot-base)
+	st-flash $(STFLASH_CONNECT) $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(BOOT_APP)-factory.img $(call boot_layout,app-base)
 	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
+	$(REPO)/scripts/stlink_release.sh $(SERIAL)
 endif
 
 .PHONY: boot image boot-flash

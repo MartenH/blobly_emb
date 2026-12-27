@@ -9,11 +9,8 @@
 -- answers the first seed 0x37 for 3 s.
 --   BLOBLY_NET=/path/to/blobly_net; v -enable-globals \
 --     run $BLOBLY_NET/cmd/script/run.v examples/system_full/test/diag_nodes.lua
--- After flashing with `st-flash --connect-under-reset`, the core-reset vector catch (DEMCR
--- VC_CORERESET) can stay armed: 0x11 then parks the core at reset_handler, "halted due to
--- breakpoint", and the node never comes back — a probe artifact, not the firmware. Clear it first:
---   openocd -f interface/stlink.cfg -c "adapter serial <sn>" -f target/stm32h7x.cfg \
---     -c "init; reset halt; mww 0xE000EDFC 0x01000000; resume; shutdown"
+-- A node that never comes back from 0x11 may be held by its probe, not by its firmware: run
+-- scripts/stlink_release.sh <sn> (docs/lifecycle.md "With a debugger attached"); `make flash` does.
 
 local nodes = {
   { name = "sysnode", bus = "compute", req = 0x7A0, rsp = 0x7A8, ident = "BLOBLYSYSNODEH735", can = { "compute", "edge" } },

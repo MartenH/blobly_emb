@@ -44,6 +44,9 @@ BOARD_LD_THREADX  = $(BOARD_DIR)/threadx.ld
 BOARD_LD_BARE     = $(BOARD_DIR)/bare.ld
 # the embedded flash driver (the bootloader's FlashOps, the NvM journal) — boot/boot.mk links it
 BOARD_FLASH       = $(BOARD_DIR)/flash.c
+# st-flash halts the CM7 alone: a CM4 that runs on from its own bank fails the erase ("Flash
+# programming error: 0x00040000") or crashes (#460), so this board is written under reset
+STFLASH_CONNECT   = --connect-under-reset
 # the CAN controller's Rx interrupt for a generated ThreadX image: loom2v lists it beside
 # boards/common/comm_glue.c (gen/loom_build.mk LOOM_GLUE_SRCS)
 BOARD_CAN_GLUE    = $(BOARD_COMMON)/comm_glue_fdcan.c
