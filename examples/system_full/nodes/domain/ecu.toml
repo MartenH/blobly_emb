@@ -134,6 +134,10 @@ thread = "fast"
 kind    = "threadx"
 tick_ms = 1
 
+# off until the rig has run the watchdog on this board (docs/watchdog.md)
+[watchdog]
+enabled = false
+
 [telemetry]
 enabled   = true
 bus       = "can0"
@@ -292,10 +296,11 @@ bufsz    = 256
 nbuf     = 32
 
 [[service]]
-name    = "ModelDetail"
-thread  = "detail"
-wait_ms = 1000
-stack   = 2048
+name        = "ModelDetail"
+thread      = "detail"
+wait_ms     = 1000
+deadline_ms = 3000
+stack       = 2048
 
 # --- the CM4 co-processor (satellite image, docs/multi-image.md): an ORDINARY partition whose
 # image the generator emits into examples/system_full/nodes/domain_m4 (image = <dir>). It runs the

@@ -51,6 +51,7 @@ thread = "fast"
 name = "Packer"
 thread = "work"
 wait_ms = 50
+deadline_ms = 1000
 stack = 4096
 reads = ["Start"]
 writes = ["State"]
@@ -170,6 +171,7 @@ const svc_pool = '
 name = "Sender"
 thread = "spare"
 wait_ms = 50
+deadline_ms = 0
 
 [[bulk]]
 name = "log"

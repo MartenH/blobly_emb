@@ -40,16 +40,18 @@ bufsz    = 512
 nbuf     = 3
 
 [[service]]
-name    = "Packer"
-thread  = "pack_thread"
-wait_ms = 20
-stack   = 1536
+name        = "Packer"
+thread      = "pack_thread"
+wait_ms     = 20
+deadline_ms = 1000
+stack       = 1536
 
 [[service]]
-name    = "Checker"
-thread  = "check_thread"
-wait_ms = 20
-writes  = ["CheckState"]
+name        = "Checker"
+thread      = "check_thread"
+wait_ms     = 20
+deadline_ms = 1000
+writes      = ["CheckState"]
 
 [[fb]]
 name   = "Front"

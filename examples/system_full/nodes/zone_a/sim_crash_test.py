@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""zone_a's board image, run in QEMU and made to crash (docs/lifecycle.md "A crash"): each time the
-node restarts by itself, and its start says where it crashed.
+"""zone_a's board image, run in QEMU and made to crash (docs/lifecycle.md "A crash") and to hang
+(docs/watchdog.md): each time the node restarts by itself, and its start says where it crashed or hung.
 
     make BOARD=sim_m7 BUILD=build/sim all image && ./sim_crash_test.py
 
@@ -21,14 +21,17 @@ from sim_m7 import DACCVIOL, IACCVIOL, MSTKERR, PRECISERR, UNDEFINSTR, Crash, Mi
 UDS_RX, UDS_TX, STEERING = 0x7C0, 0x7C8, 306
 DID = b"\x01\x21"
 DTC = b"\x06\x06\x00"
-COMM, FRONT = 1, 2  # threads
+COMM, FRONT, IO = 1, 2, 3  # threads
 LIMITER, MONITOR = 1, 2  # handlers
 NOWHERE = 0x90000000  # no memory there
-HARD_FAULT, SVCALL = 3, 11
+HARD_FAULT, HUNG, WATCHDOG, SVCALL = 3, 8, 9, 11  # boards/common/crash.h
+THREAD_MS, COMM_MS, START_MS = 100, 1000, 1000  # the watchdog's limits, gen/loom_gen.v watch_limit and watch_start
+FOR_EVER = 0xFFFFFFFF
 UART0, AIRCR, MPU_CTRL = 0x40004000, 0xE000ED0C, 0xE000ED94
 GAP = 128  # below application memory, tools/loom2v/gen_app.v app_mem_gap
-# turns of a loop in misdeeds.c, each some tens of milliseconds here, the tick being one
-WORK_TURNS, STACK_TURNS = 3_000_000, 60_000_000
+# turns of a loop in misdeeds.c, each some 25 ms here, the tick being one: more than the comm thread's 10 ms,
+# and less than the watchdog's 100 ms on a slower computer too
+WORK_TURNS, STACK_TURNS = 1_250_000, 21_000_000
 
 
 def check(cond, what):
@@ -158,6 +161,61 @@ def misbehave():
     misdeed("spoil", then="app__SafetyMonitor__on_50ms")
 
 
+def hang(where, *steps, late, thread, limit=None, handler=0xFFFF, pc=None, vector=0):
+    """Hangs the node: each step is a function, and the registers set there, the last of which are what
+    hangs it. Then holds the record to what was `late` (one of them, or several), what ran and how long it
+    took to be found."""
+    print(where)
+    with node.debugger() as d:
+        d.write(misdeeds.addr, misdeeds.code)
+        for at, regs in steps:
+            d.run_to(node.symbol(at) & ~1)
+            for r, v in regs.items():
+                d.set_reg(r, v)
+        began, mark = d.word(node.symbol("_tx_timer_system_clock")), can.mark()
+        d.run_to(node.symbol("crash_entry") & ~1)
+        took = d.word(node.symbol("_tx_timer_system_clock")) - began
+        sent = sum(f.id == STEERING for f in can.frames[mark:])
+        mark = can.mark()
+    check(can.wait(lambda f: f.id == STEERING, since=mark), "restarts by itself")
+    c = crash_did()
+    if late:
+        check(c.exception == HUNG and c.hfsr and not c.hfsr & ~sum(1 << t - 1 for t in late), f"says who was late ({c})")
+    else:
+        check(c.exception == WATCHDOG and c.hfsr == 0, f"says the hardware watchdog ended it ({c})")
+    check((c.thread, c.handler, c.vector) == (thread, handler, vector), "and what ran")
+    check(c.pc == 0 if pc is None else pc <= c.pc < pc + 16, "at which instruction" if pc else "nothing: it waited")
+    if limit:
+        check(limit - 20 <= took <= limit + 20, f"found after {took} ms")
+    return sent
+
+
+def hangs():
+    """What docs/watchdog.md says is found, and by whom: the tick, or the hardware watchdog."""
+    spin, masked = misdeeds.at["spin"], misdeeds.at["spin_masked"]
+    sleep = node.symbol("_tx_thread_sleep") & ~1
+    front, limiter = "load_pub", "app__SteerLimiter__on_50ms"  # load_pub: front_thread at the end of a pass
+
+    sent = hang("a handler never ends", (limiter, {15: spin}), late=[FRONT], thread=FRONT, handler=LIMITER, pc=spin,
+                limit=THREAD_MS)
+    check(sent <= 3, f"its last SteeringAngle goes out {sent} times more, and no longer than that")
+    check(dtc_status() & 0x09 == 0x09, "the crash DTC failed, and confirmed")
+
+    hang("its thread waits for something that never comes", (front, {0: FOR_EVER, 15: sleep}), late=[FRONT], thread=0,
+         limit=THREAD_MS)
+    hang("the comm thread waits for something that never comes", ("diag__next_frame", {0: FOR_EVER, 15: sleep}),
+         late=[COMM], thread=0, limit=COMM_MS)
+    hang("the comm thread never ends, above every other", ("diag__next_frame", {15: spin}), late=[FRONT, IO],
+         thread=COMM, pc=spin, limit=THREAD_MS)
+    hang("a handler never ends in its first call, after a crash", (limiter, {15: NOWHERE}),
+         ("_tx_initialize_kernel_enter", {}), (limiter, {15: spin}), late=[FRONT], thread=FRONT, handler=LIMITER, pc=spin,
+         limit=START_MS)
+    hang("the comm thread stops the interrupts, and never ends", ("diag__next_frame", {15: masked}), late=[],
+         thread=COMM, pc=spin)
+    hang("the CAN interrupt never ends", ("UARTRX0_IRQHandler", {15: spin}), late=[], thread=0,
+         pc=spin, vector=16)
+
+
 def inside(pc, name):
     return 0 <= pc - (node.symbol(name) & ~1) < 0x400
 
@@ -243,6 +301,7 @@ with Node(os.path.join(HERE, "build/sim")) as node:
     check((c.thread, c.count) == (0, 2), f"the last is told, and both are counted ({c})")
 
     misbehave()
+    hangs()
 
     print("then a reset a tester asks for")
     time.sleep(1.5)  # [nvm] min_write_ms

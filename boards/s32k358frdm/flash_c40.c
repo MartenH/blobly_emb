@@ -43,6 +43,7 @@
  *       sequence. [NX] apache/nuttx arch/arm/src/s32k3xx/s32k3xx_progmem.c (Apache-2.0), likewise.
  * [HAL] hal_nxp S32K358_FLASH.h, S32K358_PFLASH.h, S32K358_XRDC.h: the registers. */
 #include <stdint.h>
+#include "watch.h"
 #include "S32K358_FLASH.h"
 #include "S32K358_PFLASH.h"
 #include "S32K358_XRDC.h"
@@ -236,7 +237,10 @@ int bflash_erase(uint32_t addr, uint32_t size) {
 		if (!take(s)) return 0;
 		C40->DATA[0] = 0xFFFFFFFFu; /* the erase interlock */
 		C40->MCR &= ~FLASH_MCR_ESS_MASK;
-		if (!run(s, FLASH_MCR_ERS_MASK)) return 0;
+		watch_hold_ms(WATCH_HOLD_MAX); /* the calling thread waits here, and those below it with it */
+		int ok = run(s, FLASH_MCR_ERS_MASK);
+		watch_hold_ms(0);
+		if (!ok) return 0;
 	}
 	return 1;
 }

@@ -33,8 +33,9 @@ fn test_swd_globals_keep_their_names() {
 			}
 		}
 	}
-	// the committed examples carry the ring, the io counter, the comm thread's counters and a journal
-	for name in ['g_trace_ring', 'io_startup_faults', 'g_rx_count', 'g_rx_last', 'g_nvm'] {
+	// the committed examples carry the ring, the io counter, the comm thread's counters, a journal
+	// and the watchdog's
+	for name in ['g_trace_ring', 'io_startup_faults', 'g_rx_count', 'g_rx_last', 'g_nvm', 'g_watch'] {
 		assert seen[name], '${name} is declared by no committed example'
 	}
 }

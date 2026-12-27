@@ -79,6 +79,8 @@ BOARD_LD_THREADX  = $(BOARD_DIR)/threadx.ld
 # the CAN controller's Rx interrupt for a generated ThreadX image: loom2v lists it beside
 # boards/common/comm_glue.c (gen/loom_build.mk LOOM_GLUE_SRCS)
 BOARD_CAN_GLUE    = $(BOARD_DIR)/comm_glue_flexcan.c
+# the hardware watchdog (boards/common/watch.h), in the images of a node whose [watchdog] is on
+BOARD_WATCHDOG    = $(BOARD_DIR)/watchdog.c
 # no driver/io backend: an image with io points does not build for this board yet
 IO_DEFS           =
 # board.h forced into every translation unit, as on every board (boards/h723/board.mk says why),

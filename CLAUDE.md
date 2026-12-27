@@ -106,7 +106,7 @@ osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP); txport
         ASAN=1 on tools/threadx_amp, examples/linux_two_core, examples/linux_eth and `make linux` of domain and telem builds with AddressSanitizer)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
         and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
-        directory, its generated C first compared with the board's, then crashed on purpose
+        directory, its generated C first compared with the board's, then crashed and hung on purpose
         (sim_crash_test.py, with misdeeds.c in a handler's place for what application code may not do;
         `scripts/app_threads_check.sh` runs two threads of handlers and two services there) (docs/simulated-board.md; needs qemu-system-arm; CI's cross job runs it). A
         sixth, linux, is the PC itself with real
@@ -127,7 +127,14 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         what they share (startup.c, the ThreadX glue, board.h, and crash.c: every processor fault, V
         panic and interrupt nobody handles, in every image, is recorded at the board's `CRASH_ADDR` and
         resets the chip through `diag_sys_reset`, sys_reset.c; a debugger stops first. A board names both
-        files in `BOARD_CRASH`; the Linux board, whose faults are signals, a third, crash_signal.c; and mpu.c: the MPU on in every image but a bootloader's and the Linux board's, whose page tables do it, with the board's
+        files in `BOARD_CRASH`; the Linux board, whose faults are signals, a third, crash_signal.c; watch.c, the
+        watchdog (`[watchdog]`, on by default in every image with a kernel; docs/watchdog.md, REQ-WDG): each thread
+        counts its passes in its own word of `g_watch` (tools/loom2v/gen_watch.v; limits in tools/ecumodel/watch.v,
+        `deadline_ms` of a `[[partition.thread]]` or `[[service]]`), the kernel tick judges them all and feeds the hardware
+        watchdog, the board's `BOARD_WATCHDOG` file, only while none is late, and a late thread is recorded as a
+        crash is and resets the chip; tools/watch runs the judge on the PC, a second core's threads are not judged yet, and
+        every real board's node but zone_a says `enabled = false` until the bench has run it — a thread added to generated
+        code needs its `watch_pass` line, and a driver that stops the core for long its `watch_hold_ms`; and mpu.c: the MPU on in every image but a bootloader's and the Linux board's, whose page tables do it, with the board's
         `mpu_map.h` (held against its linker scripts by tools/mpumap, and with it the S32K358's `xrdc_map.h`: what the chip
         itself allows each core and DMA, which xrdc.c there turns on before CM7_2 starts, unless the node says
         `[target] core_protection = false`, as the one example does until the rig has run it; tools/xrdc runs
@@ -286,7 +293,7 @@ starting the node themselves; overspeed's is the example, and linux_eth's for a 
 on vcan by `make bus-test` (its runner's kernel has vcan as a module), linux_eth's in the cross job.
 
 **Unit coverage is a ratchet** (`tools/cover`): `make coverage` runs the host tests of the image
-code (`comm driver ecu loom nvm wdg bcrypto boot`; `tools/` is build-time and not measured)
+code (`comm driver ecu loom nvm bcrypto boot`; `tools/` is build-time and not measured)
 under V's `-coverage` and writes `docs/coverage.md` — statement coverage per file, **own** (only
 the tests in the file's own directory, its V module) and **any** (every test). Commit it with the
 change: CI's `make coverage-check` fails on a file whose own coverage dropped below the recorded
@@ -634,7 +641,7 @@ and the sources:
 
 Plain **`v test .` at the repo root looks broken** — it walks into `.claude/worktrees/` and runs
 duplicate copies of every example e2e test concurrently. Test the real tree instead
-(`make deps-cmsis && v -cc cc -nocache -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples`), which is
+(`make deps-cmsis && v -cc cc -nocache -enable-globals test comm driver tools ecu loom nvm bcrypto boot examples`), which is
 what CI does. deps-cmsis brings hal_nxp's S32K358 headers too, which `tools/vectab` reads.
 
 ### Commit identity (enforced)

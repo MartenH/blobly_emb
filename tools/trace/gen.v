@@ -182,7 +182,7 @@ fn main() {
 	mut tfiles := os.walk_ext('examples', '.lua')
 	tfiles << os.walk_ext('examples', '.py').filter(os.file_name(it).starts_with('test_'))
 	// examples too: they carry V e2e tests (e.g. io) beside their lua and python ones
-	for dir in ['comm', 'loom', 'osal', 'driver', 'ecu', 'wdg', 'boot', 'nvm', 'bcrypto', 'tools',
+	for dir in ['comm', 'loom', 'osal', 'driver', 'ecu', 'boot', 'nvm', 'bcrypto', 'tools',
 		'examples'] {
 		for f in os.walk_ext(dir, '.v') {
 			if f.ends_with('_test.v') {

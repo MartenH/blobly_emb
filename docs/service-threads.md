@@ -28,12 +28,13 @@ name     = "log_pack"
 priority = 20
 
 [[service]]
-name    = "LogPacker"
-thread  = "log_pack"
-wait_ms = 50
-stack   = 4096
-reads   = ["LogStart"]
-writes  = ["LogState"]
+name        = "LogPacker"
+thread      = "log_pack"
+wait_ms     = 50
+deadline_ms = 1000
+stack       = 4096
+reads       = ["LogStart"]
+writes      = ["LogState"]
 
 [[bulk]]
 name     = "log"
@@ -47,7 +48,9 @@ A `[[bulk]]` end that names a service's thread belongs to that service. One that
 platform code's, as the CM4 end of [domain](../examples/system_full/nodes/domain/ecu.toml)'s `model`
 pool is.
 
-`wait_ms` is the longest it waits for data, 1..60000. `stack` is the stack `on_wake` runs on, on a ThreadX
+`wait_ms` is the longest it waits for data, 1..60000. `deadline_ms` is the longest one run of `on_wake` may
+take, 200..60000: past it the [watchdog](watchdog.md) resets the ECU. Waiting is not counted. 0 says it is not
+judged, and a node whose watchdog is off, or that has none, need not state it. `stack` is the stack `on_wake` runs on, on a ThreadX
 board, in bytes (4096 unless stated), to which generation adds what unusually large ports take. It lies in
 the service's own memory, beside a stack of the platform's; in a partition that says `trusted = true` it is
 the thread's one stack. The PC ignores it.
@@ -65,6 +68,7 @@ Refused at generation:
 - a parameter, or a received signal of more than 4 bytes, read by a service and by an FB on another
   thread of a ThreadX image: its cell has one reader (a received signal of a word is a plain load, for
   any number). Read it in the FB and pass it on in a signal of its own;
+- `deadline_ms` missing where the watchdog is on: how long its work takes is nobody else's to know;
 - `wait_ms` missing or 0: a service always wakes by itself in the end, so a lost wake costs time and
   never the data;
 - a fault's test, a routine or a persistent signal in a service: each is counted or checked against a

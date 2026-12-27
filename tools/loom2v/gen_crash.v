@@ -17,6 +17,11 @@ struct ThreadName {
 	note  string
 }
 
+// the platform's own threads
+const comm_tcb = '&g_comm_tcb[0]'
+const io_tcb = '&g_io_tcb[0]'
+const eth_tcb = '&g_eth_tcb[0]'
+
 // owner_thread_names: this image's threads in the order gen/trace-manifest.csv numbers them, from 1
 // (emit_manifest): the comm thread, the application's, the io thread, the eth thread, DoIP's.
 // The kernel's timer and the display's thread are not named here: they own no manifest id a node
@@ -25,7 +30,7 @@ fn owner_thread_names(m Model, part string, app_threads []string, comm_thread_on
 	mut out := []ThreadName{}
 	if comm_thread_on {
 		out << ThreadName{
-			tcb: '&g_comm_tcb[0]'
+			tcb: comm_tcb
 		}
 	}
 	for thr in app_threads {
@@ -38,12 +43,12 @@ fn owner_thread_names(m Model, part string, app_threads []string, comm_thread_on
 	}
 	if m.io_points.len > 0 {
 		out << ThreadName{
-			tcb: '&g_io_tcb[0]'
+			tcb: io_tcb
 		}
 	}
 	if eth_thread_on(m) {
 		out << ThreadName{
-			tcb: '&g_eth_tcb[0]'
+			tcb: eth_tcb
 		}
 	}
 	if comm_thread_on {

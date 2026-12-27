@@ -10,7 +10,7 @@
 # code has no state and no C of its own.
 set -euo pipefail
 
-dirs=("comm" "loom" "ecu" "wdg" "boot" "nvm" "examples")
+dirs=("comm" "loom" "ecu" "boot" "nvm" "examples")
 # string keyword | map literal/type | empty-bracket slice type []T
 pattern='(\bstring\b|\bmap\[|\[\][A-Za-z_])'
 fail=0

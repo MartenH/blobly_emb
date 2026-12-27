@@ -1,7 +1,7 @@
-/* boards/common/shell_glue.c — the CAN shell's built-in TARGET commands, `ps` and `bmc`.
+/* boards/common/shell_glue.c — the CAN shell's built-in TARGET commands, `ps`, `bmc` and `watch`.
  *
- * loom2v declares shell_ps and shell_bmc on every image with a [shell] (tools/loom2v
- * gen_shell.v) and lists this file in gen/loom_build.mk (LOOM_GLUE_SRCS) whenever it does, so a
+ * loom2v declares shell_ps and shell_bmc on every image with a [shell], and shell_watch where the node
+ * has its watchdog on (tools/loom2v gen_shell.v), and lists this file in gen/loom_build.mk (LOOM_GLUE_SRCS) whenever it does, so a
  * node gets them by turning the shell on — they are the platform's, not the example's. A node's
  * OWN commands ([shell] commands = [...]) live in its target_ext.c. Three byte-identical
  * copies of these lived in the example glue files until #359.
@@ -11,6 +11,7 @@
 #include "tx_api.h"
 #include "board_mcu.h" /* CMSIS: DWT */
 #include "mpu.h"
+#include "watch.h"
 
 /* shell_ps: the `ps` command — walk ThreadX's created-thread list and format one line per
  * thread: name, priority, state, stack used/size (high-water = first untouched byte from the
@@ -194,6 +195,35 @@ int shell_ps(unsigned char *out, int cap) {
             p = ps_str(p, end, " ");
             p = ps_used(p, end, (unsigned char *)(app->rbar & ~0x1Fu), (unsigned char *)app->top - 1);
         }
+        p = ps_str(p, end, "\n");
+    }
+    return (int)(p - (char *)out);
+}
+
+/* shell_watch: the `watch` command — each thread the watchdog counts, the longest it went without a pass
+ * since its first, and how long it may (watch.h). */
+#define WATCH_ROW 40 /* name 20 + longest 9 + limit "65535" or "not judged" + newline */
+
+int shell_watch(unsigned char *out, int cap) {
+    char *p = (char *)out, *end = (char *)out + cap;
+    p = ps_str(p, end, "name                longest  limit (ms)\n");
+    TX_THREAD *t = _tx_thread_created_ptr;
+    for (ULONG i = 0; watch_silence && i < _tx_thread_created_count && t; i++, t = t->tx_thread_created_next) {
+        uint32_t limit = 0;
+        int32_t longest = watch_silence(t, &limit);
+        if (longest < 0) continue;
+        if (end - p < WATCH_ROW + PS_MORE) {
+            p = ps_str(p, end, "...\n");
+            break;
+        }
+        const char *nm = t->tx_thread_name ? t->tx_thread_name : "?";
+        char *col = p + 20;
+        for (int c = 0; nm[c] && c < 19; c++) *p++ = nm[c];
+        while (p < col) *p++ = ' ';
+        col = p + 9;
+        p = ps_u32(p, end, (unsigned)longest);
+        while (p < col) *p++ = ' ';
+        p = limit ? ps_u32(p, end, limit) : ps_str(p, end, "not judged");
         p = ps_str(p, end, "\n");
     }
     return (int)(p - (char *)out);

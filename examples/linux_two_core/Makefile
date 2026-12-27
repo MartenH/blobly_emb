@@ -33,8 +33,8 @@ TX_CMD   = $(CC) $(CFLAGS)
 TX_C     = $(filter-out %/tx_misra.c,$(wildcard $(TX)/common/src/*.c))
 TX_OBJ   = $(patsubst $(TX)/common/src/%.c,$(BUILD)/tx/%.o,$(TX_C))
 
-# board bring-up + the glue the generated code declares + the trace recorder's hooks
-BSP = $(BOARD_BSP_THREADX) $(LOOM_GLUE_SRCS) $(REPO)/boards/common/trace_hooks.c $(LOOM_FAULT_SRCS)
+# board bring-up + the glue the generated code declares + the trace recorder's hooks + the shell's own commands
+BSP = $(BOARD_BSP_THREADX) $(LOOM_GLUE_SRCS) $(REPO)/boards/common/trace_hooks.c $(LOOM_FAULT_SRCS) target_ext.c
 
 all: $(BUILD)/app.elf sat
 

@@ -164,7 +164,7 @@ derives = "SYS-REQ-IO-001"
 [[req]]
 id = "REQ-IO-014"
 title = "IO thread supervision"
-text = "The io thread shall be enrolled as a supervised entity of the ECU watchdog; a stalled io thread shall trigger the configured supervision reaction rather than leaving outputs at stale values indefinitely."
+text = "The io thread shall be enrolled as a supervised entity of the ECU watchdog; a stalled io thread shall reset the ECU rather than leaving outputs at stale values indefinitely."
 status = "draft"
 method = "test"
 asil = "QM"

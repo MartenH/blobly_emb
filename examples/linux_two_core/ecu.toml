@@ -99,11 +99,13 @@ bus       = "can0"
 id        = 0x7E0
 period_ms = 1000
 
+# hang, hang_off: target_ext.c, for the watchdog to end
 [shell]
-bus = "can0"
-in  = 0x7F0
-out = 0x7F1
-fc  = 0x7F2
+bus      = "can0"
+in       = 0x7F0
+out      = 0x7F1
+fc       = 0x7F2
+commands = ["hang", "hang_off"]
 
 [isotp]
 bus           = "can0"

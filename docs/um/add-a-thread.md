@@ -15,6 +15,7 @@ core    = 0                    # REQUIRED (omitting would silently pin to core 0
   name     = "load_fast"       # globally unique — FBs bind by this name
   priority = 11                # ThreadX: LOWER number = HIGHER priority
   # stack  = 2048              # what its handlers run on, bytes; absent = 1024 and room for large inputs
+  # deadline_ms = 200          # silent for longer, the watchdog resets the ECU; absent = two periods, at least 100
 
   [[partition.thread]]
   name     = "ctrl_slow"
@@ -55,4 +56,5 @@ make gen && git diff gen/
 Check the diff: new `g_<thread>_tcb/stack/sched` globals, a `run_<thread>()` loop, the
 `tx_application_define` creation order (which is also the deterministic trace thread-id
 order), and updated manifest `thread,` rows. Then `make && make flash`, and `ps` over
-the shell shows the new thread with its stack high-water, and that of the stack its handlers run on.
+the shell shows the new thread with its stack high-water, and that of the stack its handlers run on. `watch`
+shows the longest it went without finishing a pass, and its limit ([../watchdog.md](../watchdog.md)).

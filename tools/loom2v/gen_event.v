@@ -470,6 +470,7 @@ fn emit_eth_thread(m Model) []string {
 		glue << eth_pool_attach_lines(m)
 	} else {
 		glue << 'fn eth_thread_entry(_ u32) {'
+		glue << watch_park_lines(m, eth_tcb, '\t') // the open waits for the link, however long
 		glue << eth_pool_attach_lines(m)
 		glue << "\tif C.blob_eth_open(c'${m.eth_iface}', someip_port) != 0 {"
 		glue << '\t\tfor {'
@@ -555,6 +556,8 @@ fn emit_eth_thread(m Model) []string {
 	}
 	if side.host {
 		glue << '\t\tosal.sleep_us(1000)'
+	} else {
+		glue << watch_pass_lines(m, eth_tcb, '\t\t')
 	}
 	glue << '\t}'
 	glue << '}'

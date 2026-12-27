@@ -2,7 +2,7 @@
 
 The CAN shell ([../com-modules.md](../com-modules.md)) runs on the bus-owning comm
 thread: one raw frame in = one command line, one ISO-TP text block out. Built-ins
-(`help`, `ps`, `bmc`, `uptime`, `stat`, ...) come with the platform — `ps` and `bmc` are
+(`help`, `ps`, `watch`, `bmc`, `uptime`, `stat`, ...) come with the platform — `ps`, `watch` and `bmc` are
 `boards/common/shell_glue.c`, which `gen/loom_build.mk` lists whenever `[shell]` is on;
 example-specific commands are one config entry + one C function.
 

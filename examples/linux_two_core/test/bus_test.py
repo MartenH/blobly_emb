@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """bus_test.py <chip> <image>... - the node checked from its buses (`make test`): the application on both
-cores, the events queued between them, a bus on each, the diagnostic server, the shell, a reset, a crash, the
-persisted count and going to sleep, alone on the bus and not. A bus is a datagram socket this program holds
-(driver/can/can_linux.c), so it needs no CAN driver. About thirty seconds."""
+cores, the events queued between them, a bus on each, the diagnostic server, the shell, a reset, a crash, two
+hangs the watchdog ends, the persisted count and going to sleep, alone on the bus and not. A bus is a datagram socket this program holds
+(driver/can/can_linux.c), so it needs no CAN driver. About forty seconds."""
 import os
 import signal
 import socket
@@ -18,6 +18,8 @@ QUEUE = 8  # the orders that can wait for core 1
 NEAR, NEAR_BACK, FAR, FAR_BACK = 0x300, 0x301, 0x302, 0x303  # core 1's bus
 FAR_ID, FAR_BACK_ID = 0x51, 0x52  # their E2E data ids
 OK, TIMEOUT, INTEGRITY = 1, 2, 3  # RxStatus
+HUNG, WATCHDOG = 8, 9  # ecu/crash.v crash_hung, crash_watchdog
+COMM, APP = 1, 2  # threads, as gen/trace-manifest.csv numbers them
 PEER_NM = 0x510  # another node's network management ([nm] peers)
 FRAME = struct.Struct("=IB3x8s")  # struct can_frame
 
@@ -112,6 +114,44 @@ def crash(bus):
     """what this start says of a crash before it (ecu/crash.v), 28 bytes"""
     answer = bus.uds(0x22, 0x01, 0x21) or b""
     return answer[3:] if answer[:3] == b"\x62\x01\x21" else None
+
+
+def hangs(bus, image):
+    """a thread that loops, seen by the tick, and one with the interrupts off, seen by the hardware alone. The
+    chip takes one as long as a loaded PC needs to notice, so only the least time is checked"""
+    silence = bus.shell("watch")
+    check("comm " in silence and "app " in silence, "the shell says how long each thread has been silent")
+    print("    " + silence.strip().replace("\n", "\n    "))
+    loop, size = symbol(image, "shell_hang")
+
+    bus.drain()
+    bus.send(0x7F0, b"hang")
+    check(bus.frame(CPU_LOAD, 8) is not None, "the comm thread loops: the node restarts")
+    did = crash(bus) or bytes(28)
+    late = int.from_bytes(did[24:28], "big")
+    check(
+        did[:2] == b"\x00\x01" and did[3] == 1 and did[6] == HUNG and did[2] == COMM
+        and loop <= int.from_bytes(did[8:12], "big") < loop + size
+        and late and late & ~(1 << COMM - 1 | 1 << APP - 1) == 0,
+        f"read back as a hang, with the thread and the instruction that ran: {did.hex()}",
+    )
+
+    bus.drain()
+    sent = time.monotonic()
+    bus.send(0x7F0, b"hang_off")
+    check(bus.frame(CPU_LOAD, 15) is not None, "it loops with the interrupts off: the node restarts")
+    check(time.monotonic() - sent > 5, "but not before the hardware watchdog's time")
+    did = crash(bus) or bytes(28)
+    check(did == b"\x00\x01\x00\x01\xff\xff" + bytes([WATCHDOG]) + bytes(21), f"read back as its reset: {did.hex()}")
+
+
+def symbol(image, name):
+    """where a function of an image is, and its size"""
+    for line in subprocess.run(["nm", "-S", image], capture_output=True, text=True, check=True).stdout.splitlines():
+        at = line.split()
+        if at[-1] == name and len(at) == 4:
+            return int(at[0], 16), int(at[1], 16)
+    raise KeyError(name)
 
 
 def core_pids(chip):
@@ -332,7 +372,10 @@ def run(bus, bus1, chip):
     check(starts(bus) == 3, "the third start")
     cores(bus, 3, "after the crash")
     orders(bus, chip, "after the crash")
-    second_bus(bus1, "after the crash")
+    hangs(bus, sys.argv[2])
+    check(starts(bus) == 5, "the fifth start")
+    cores(bus, 3, "after the hangs")
+    second_bus(bus1, "after the hangs")
     # last: going to sleep flushes the count, which had to survive the crash without that
     sleep(bus, bus1)
     sleep_alone(bus)

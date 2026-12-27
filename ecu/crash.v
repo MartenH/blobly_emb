@@ -1,7 +1,7 @@
 module ecu
 
-// The run before ended in a crash: what boards/common/crash.c recorded, as this start reports it
-// (docs/lifecycle.md "A crash"). A node's DTC says that it happened ([[fault]] on = "crash"), and
+// The run before ended in a crash, or the watchdog ended it (docs/watchdog.md): what boards/common/crash.c
+// recorded, as this start reports it (docs/lifecycle.md "A crash"). A node's DTC says that it happened ([[fault]] on = "crash"), and
 // its [[did]] with crash = true says where: the record's words, laid out as the bytes a tester
 // reads.
 
@@ -19,7 +19,10 @@ pub const crash_w_cfsr = 11
 pub const crash_w_hfsr = 12
 
 pub const crash_no_handler = u32(0xFFFF)
-pub const crash_refused = u32(13) // crash_w_exception: the chip refused an access
+// crash_w_exception where no processor fault ended the run
+pub const crash_hung = u32(8) // the watchdog: a thread made no pass for longer than it may
+pub const crash_watchdog = u32(9) // the hardware watchdog: not even the kernel tick ran
+pub const crash_refused = u32(13) // the chip refused an access
 
 // crash_did_len: the bytes of a [[did]] crash = true:
 //
@@ -30,7 +33,8 @@ pub const crash_refused = u32(13) // crash_w_exception: the chip refused an acce
 //	 3  crashes in a row that no start had reported, this one included
 //	 4  the handler, its id in the manifest (2 bytes): 0xFFFF = none was running
 //	 6  what ended it: 3 = HardFault, 2 = NMI, 16 and up = an interrupt nobody handles, 13 = the chip
-//	    refused an access of one of its bus masters (docs/memory-protection.md "Outside the cores")
+//	    refused an access of one of its bus masters (docs/memory-protection.md "Outside the cores"),
+//	    8 = a thread was late, 9 = the hardware watchdog was not fed (docs/watchdog.md)
 //	 7  the interrupt it happened in: its vector number, 0 = none
 //	 8  the instruction's address
 //	12  the link register: where the function it was in returns to
@@ -38,10 +42,13 @@ pub const crash_refused = u32(13) // crash_w_exception: the chip refused an acce
 //	20  CFSR, the processor's reason
 //	24  HFSR; where the chip refused an access, which: bits 3..0 whose (0 or 1 that core's, 2 a DMA
 //	    controller's or another master's, 3 the security core's), bit 11 set for a write, the rest the
-//	    chip's own
+//	    chip's own; where a thread was late, which: bit n - 1 set for thread n of the manifest
 //
 // Where the chip refused an access, 8, 12 and 20 are zero if no core took a fault for it: a DMA
 // controller has no program to name.
+// Where a thread was late, 2, 4 and 8 are what ran when it was found: the late thread where it loops,
+// and nothing (2 and 8 zero) where it waits for what never comes. The hardware watchdog says what ran on
+// a chip that interrupts before it resets (the S32K358), else 2 and 8 are zero.
 //
 // each number big-endian, and every byte zero when this start did not follow a crash.
 pub const crash_did_len = 28

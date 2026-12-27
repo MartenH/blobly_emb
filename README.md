@@ -339,8 +339,9 @@ The ST HAL and AUTOSAR CanIf CAN backends are not built in CI.
 - **DoIP** runs on ThreadX targets only, one tester at a time, with no TLS. SOME/IP has no
   Service Discovery.
 - **The MPU guards code, constants and stacks**, not one application thread from another yet
-  ([memory-protection.md](docs/memory-protection.md)). No hardware watchdog wiring yet; the supervisor
-  is a host-tested library. A processor fault is recorded and resets the ECU, but a hang is not caught.
+  ([memory-protection.md](docs/memory-protection.md)).
+- **The watchdog** records a thread that hangs and resets the ECU ([watchdog.md](docs/watchdog.md)), but has run on no
+  board yet, only on the simulated one and on the PC, and a second core's threads are not watched.
 - **The bootloader** has no dual-bank activation, anti-rollback or encryption yet.
 - **Pre-release**: version 0.0.1 with no releases; the config format and wire formats still move.
 
@@ -353,7 +354,7 @@ comm/             com, e2e, secoc, isotp, uds, udsauth, diag, diagroute, fault, 
                   nm, nm_can, nm_udp, doip, someip, bulk, shell, telem, trace
 driver/           can (SocketCAN, FDCAN, ST HAL, CanIf), eth, doipnet, io
 boot/  bcrypto/   the bootloader, and Ed25519/SHA-512
-nvm/  wdg/  ecu/  the journal, the watchdog supervisor, the ECU lifecycle
+nvm/  ecu/        the journal, the ECU lifecycle
 boards/  net/     STM32H7 board packages, the NetX Duo Ethernet driver
 tools/            the generators and checkers: dbc2cfg, ecucheck, cfg2v, loom2v, sigmap,
                   cfgschema, sysgen, syscheck, mkimage, trace, benches

@@ -41,6 +41,12 @@ int tx_linux_irq_fd(int irq, int fd);
 #define TX_LINUX_TIMER_MIN_US 20
 int tx_linux_timer(int irq, unsigned period_us);
 
+/* The program may define this: called at a tick that has just come, after the kernel's part of it, in the tick's
+ * ISR. Not at one the machine was late with, so no time counts here in which this core did not run. `interrupted`
+ * is what the tick interrupted, numbered as below, and `context` its ucontext_t; NULL when the tick was taken where
+ * the core had nothing to run, or had its interrupts off until then. */
+void tx_linux_tick_notify(int interrupted, const void *context) __attribute__((weak));
+
 /* The ISR running, as a Cortex-M numbers it: 15 the tick, 16 + irq; 0 in a thread. */
 extern volatile int _tx_linux_vector;
 

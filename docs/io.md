@@ -7,7 +7,7 @@
 > `system_full` (zone_a's button, headlamp and PWM; domain's analog input and two PWM outputs, whose
 > checks, `nodes/domain/io_regs_bench.sh`, have not run on a board yet). GPIO was first verified on the
 > H755, in emb#150. What is marked
-> not built below — cross-core io, fan-out to several consumers, the watchdog checkpoint,
+> not built below — cross-core io, fan-out to several consumers,
 > the io side of sleep and the transceiver port (P4), irq handlers (P5) — is still design.
 > Requirements: `requirements/io.toml` (draft, deriving from SYS-REQ-IO-001).
 > (AUTOSAR-comparison note: this is the territory IoHwAb + MCAL drivers occupy —
@@ -234,10 +234,10 @@ name through and never touches pins or peripherals:
   or a compiler that caches the load, can serve a torn or stale value through
   a perfectly aligned address.
 - **Management plane**: the io thread is a platform thread like the comm
-  thread — it appears in the manifest and trace by name. Not built: it is to
-  checkpoint the watchdog (a stuck io thread must not leave stale actuator
-  values behind a happily-fed watchdog; no watchdog runs, docs/lifecycle.md),
-  and to take the quiesce/resume mode events (P4): at sleep-entry it stops the free-running
+  thread — it appears in the manifest and trace by name, and the watchdog
+  watches it like any other, so a stuck io thread resets the ECU instead of
+  leaving stale actuator values behind ([watchdog.md](watchdog.md)). Not built: it is to
+  take the quiesce/resume mode events (P4): at sleep-entry it stops the free-running
   ADC/DMA, drives outputs to their `init` values, and parks; wake restarts
   the sampling before the app resumes (the NM/NvM in-sleep pattern;
   REQ-IO-009/015/016 make this choreography traceable evidence, not a hope).

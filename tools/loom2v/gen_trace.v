@@ -281,7 +281,7 @@ fn thread_globals(decls []string) []string {
 
 // swd_names: the generated globals a debugger or bench reads by name (the SWD-observable rule)
 const swd_names = ['g_trace_ring', 'io_startup_faults', 'g_rx_count', 'g_rx_last', 'g_fwd_count',
-	'g_eth_rx_ok', 'g_eth_rx_drops', 'g_life', 'g_nvm']
+	'g_eth_rx_ok', 'g_eth_rx_drops', 'g_life', 'g_nvm', 'g_watch']
 
 // swd_name: is `name` one of them — a listed name, one of the journal's per-signal globals, or a
 // satellite bus's lost frames

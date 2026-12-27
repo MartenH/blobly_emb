@@ -74,7 +74,7 @@ fn parse_shell(doc toml.Doc, dbc string) ShellCfg {
 	return t
 }
 
-// shell_c_decls: the target-backed command externs (ps walks the ThreadX created-thread list).
+// shell_c_decls: the target-backed command externs (ps and watch walk the ThreadX created-thread list).
 fn shell_c_decls(m Model) []string {
 	if !m.shell.on {
 		return []string{}
@@ -83,6 +83,9 @@ fn shell_c_decls(m Model) []string {
 		'fn C.shell_ps(&u8, int) int',
 		'fn C.shell_bmc(&u8, int) int',
 	]
+	if m.watch.on {
+		g << 'fn C.shell_watch(&u8, int) int'
+	}
 	for name in m.shell.commands {
 		g << 'fn C.shell_${name}(&u8, int) int'
 	}
@@ -109,6 +112,9 @@ fn shell_module_init(m Model) []string {
 		'\tmut shell_txf := can.Frame{}',
 	]
 	mut g := base.clone()
+	if m.watch.on {
+		g.insert(g.len - 1, "\tg_sh.register('watch', 'threads: longest silence and limit, ms', shell_watch_cmd)")
+	}
 	for name in m.shell.commands {
 		g.insert(g.len - 1, "\tg_sh.register('${name}', 'target command (target_ext.c)', shell_${name}_cmd)")
 	}
@@ -116,7 +122,7 @@ fn shell_module_init(m Model) []string {
 }
 
 // shell_cmd_fns: module-level command adapters (target-backed commands bridge to C here — the
-// platform module stays pure V and host-testable). ps and bmc only with a comm thread: the CAN
+// platform module stays pure V and host-testable). ps, bmc and watch only with a comm thread: the CAN
 // shell it inits registers them (shell_module_init), an eth-bound shell does not.
 fn shell_cmd_fns(m Model, comm_thread_on bool) []string {
 	if !m.shell.on {
@@ -139,6 +145,17 @@ fn shell_cmd_fns(m Model, comm_thread_on bool) []string {
 		'}',
 	] }
 	mut g := base.clone()
+	if comm_thread_on && m.watch.on {
+		g << [
+			'',
+			'fn shell_watch_cmd(args &u8, args_len int, now u64, mut rsp shell.Rsp) {',
+			'\tn := C.shell_watch(&rsp.buf[0], ${shell.max_rsp})',
+			'\tif n > 0 {',
+			'\t\trsp.len = n',
+			'\t}',
+			'}',
+		]
+	}
 	for name in m.shell.commands {
 		g << ''
 		g << 'fn shell_${name}_cmd(args &u8, args_len int, now u64, mut rsp shell.Rsp) {'
