@@ -1382,6 +1382,21 @@ verifies = ["REQ-WDG-001", "REQ-WDG-002", "REQ-WDG-003", "REQ-WDG-004", "REQ-WDG
 approved_by = "Claude (coding agent) on Marten Hildell's bench — NUCLEO-H723ZG over SWD and PCAN"
 date = "2026-12-27"
 
+# The same on system_full's sysnode, the first run of an H735's, and on telem on the H723 (docs/watchdog.md "On the board"), images
+# of b2e0f5c7, on which the watchdog is on for good. sysnode: ten minutes alone, the shell, DoIP and a download over it, and what
+# of the power-mode suite the bench can run, no reset and no record; `watch` gave each thread's longest silence. Images that hang 30 s
+# after every start, each twice or more: a handler, reset after 107 and 133 ms; the Ethernet thread, which waits for ever, after
+# 1003 and 1008 ms, recorded by its bit with nothing running; the core with its interrupts off, by the IWDG after 4.98 s, reason 9 at
+# the next start. telem had no network link: ten minutes alone with its Ethernet thread waiting for one, no reset and no record
+# (REQ-WDG-008), and a handler that hangs, reset after 205 and 208 ms. Its suites over Ethernet did not run.
+[[review]]
+id = "h735-watchdog"
+method = "review"
+context = "h735/ThreadX"
+verifies = ["REQ-WDG-001", "REQ-WDG-002", "REQ-WDG-003", "REQ-WDG-004", "REQ-WDG-008", "REQ-WDG-009"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK and NUCLEO-H723ZG over SWD and CAN"
+date = "2026-12-27"
+
 # The watchdog on both cores of the H755 (system_full's domain and domain_m4), images of main b41fc373 with it on (docs/watchdog.md
 # "On the board"), over SWD: 621 s alone with a sleep and a wake, no reset and no record; the shell's `watch` gave each thread's longest
 # silence, as g_watch holds it (REQ-WDG-009). Images that hang 30 s after every start, each twice or more: a handler of each core

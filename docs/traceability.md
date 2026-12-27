@@ -461,15 +461,15 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-TOPO-012 | QM | test | verified | model_test.v (pass) |
 | REQ-TOPO-013 | QM | test | verified | addressing_test.v (pass), diag_format_test.v (pass) |
 | REQ-TOPO-014 | QM | test | verified | diag_format_test.v (pass), fb_move_test.v (pass), gen_test.v (pass) |
-| REQ-WDG-001 | B | test | verified | h723-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
-| REQ-WDG-002 | B | test | verified | h723-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
-| REQ-WDG-003 | B | test | verified | h723-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass) |
-| REQ-WDG-004 | B | test | verified | h723-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass) |
+| REQ-WDG-001 | B | test | verified | h723-watchdog (approved), h735-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-002 | B | test | verified | h723-watchdog (approved), h735-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-003 | B | test | verified | h723-watchdog (approved), h735-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass) |
+| REQ-WDG-004 | B | test | verified | h723-watchdog (approved), h735-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass) |
 | REQ-WDG-005 | B | test | verified | gen_watch_test.v (pass), watch_test.v (pass) |
 | REQ-WDG-006 | B | test | verified | gen_watch_test.v (pass), watch_test.v (pass), watch_test.v (pass) |
 | REQ-WDG-007 | QM | test | verified | h723-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
-| REQ-WDG-008 | QM | test | verified | gen_watch_test.v (pass), watch_test.v (pass) |
-| REQ-WDG-009 | QM | test | verified | crash_test.v (pass), h755-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-008 | QM | test | verified | gen_watch_test.v (pass), h735-watchdog (approved), watch_test.v (pass) |
+| REQ-WDG-009 | QM | test | verified | crash_test.v (pass), h735-watchdog (approved), h755-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
 | REQ-WDG-010 | B | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), gen_watch_test.v (pass), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass), watch_test.v (pass), watch_test.v (pass), watch_test.v (pass) |
 
 ## Matrix — requirement × execution context
@@ -922,13 +922,13 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-TOPO-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-TOPO-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-TOPO-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-WDG-001 | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
-| REQ-WDG-002 | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
-| REQ-WDG-003 | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
-| REQ-WDG-004 | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-001 | ✓ | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-002 | ✓ | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-003 | ✓ | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-004 | ✓ | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
 | REQ-WDG-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-WDG-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-WDG-007 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-WDG-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-WDG-009 | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-008 | | | | | | | | | | | ✓ | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-009 | | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | ✓ | | | | | | | | | | |
 | REQ-WDG-010 | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |

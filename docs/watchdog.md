@@ -10,7 +10,7 @@ keep their last values, and the communication thread goes on sending them with a
 
 | part | state |
 |---|---|
-| one core: its threads judged in the kernel tick, the record, the hardware watchdog | built; run on zone_a's board (["On the board"](#on-the-board)), on the simulated one and on the PC |
+| one core: its threads judged in the kernel tick, the record, the hardware watchdog | built; run on zone_a's, sysnode's and telem's boards (["On the board"](#on-the-board)), on the simulated one and on the PC |
 | the second core (the H755's CM4, the S32K358's CM7_2): its own judge, and the main core's watch over it | built; run on both boards, and on the PC with a process for each core |
 | an ECU that cannot start: the boot manager stays after three failed starts ([bootloader.md](bootloader.md#an-application-that-cannot-start-req-boot-021)) | built; run on zone_a's board and on the simulated one |
 
@@ -187,7 +187,7 @@ run with it.
   last two.
 
 Only a board can show the hardware watchdogs themselves, their clocks, the time an erase takes a core, and a second
-core of a real chip that stops. All of that has been seen, below, but for an Ethernet thread that waits for its link.
+core of a real chip that stops. All of that has been seen, below.
 
 ### On the board
 
@@ -205,6 +205,21 @@ SWD and by a tester on the bus:
 
 `watch` itself, the shell's command, was not run there, since the shell's bus is not wired on that bench: the silences
 were read from `g_watch`. On the H755 it was, and gave what `g_watch` held.
+
+**One core with Ethernet**: `sysnode` (STM32H735G-DK) and `telem` (NUCLEO-H723ZG), 2026-12-27:
+
+| what was done | sysnode, with its network link | telem, with no cable in |
+|---|---|---|
+| left alone for ten minutes | no restart, no record | no restart, no record: its `eth` thread waited for the link all the while |
+| each thread's longest silence, of its limit | comm 9 ms of 1000, `gateway` below 1 ms of 100, `eth` below 1 ms of 1000 | `app` below 1 ms of 200 |
+| the bench suites: the shell with `watch`, DoIP, a download over it, the power modes | no restart, no record | not run, for want of the link |
+| flashed twenty times, another image each time | no record | |
+| a handler that never ends, twice | reset 107 and 133 ms after the thread's last pass; the record names the thread, the handler and the loop | 205 and 208 ms, likewise; then 104 restarts in 52 minutes, all counted in the one record |
+| the `eth` thread waiting for ever, twice | reset 1003 and 1008 ms after its last pass; the record has its bit, and nothing that ran | |
+| the core stopped with its interrupts off, three times | reset by the hardware watchdog, 4.98 s after the last tick; the next start says so | |
+
+On sysnode the threads without a limit were silent for longer, as they may be: DoIP for 12.5 s, waiting for a tester.
+telem's `watch` over SOME/IP has been asked on the PC only.
 
 **Two cores**: `domain` with `domain_m4` (NUCLEO-H755ZI-Q) and `s32k358_threadx` with `s32k358_cm7_2_app`
 (FRDM-A-S32K358), 2026-12-27. Each ran its `bench_test.sh` and was then left alone, 621 s and 687 s: no restart
