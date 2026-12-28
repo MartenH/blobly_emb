@@ -72,6 +72,11 @@ tx   = { mode = "mixed", cycle_ms = 100, min_delay_ms = 20 }
 | `mixed` | both: cyclic heartbeat + immediate on change |
 | `triggered` | only on an explicit `trigger` — not offered in a config yet: no generated code calls it (REQ-COM-004) |
 
+A `cyclic` PDU keeps its period on average. The bridge looks at its PDUs once a pass, so a send is up to a
+pass late; the next one is timed from when that send was due, not from when it went out. A send late by half a
+period or more (the bus was silenced, the transmit path full) starts the period again, so two frames never
+follow each other closer than half a period. A `mixed` PDU's heartbeat runs from its last send, whatever caused it.
+
 **RX deadline monitoring** (per rx PDU): if no frame arrives within `timeout_ms` — counted
 from bridge start, so a sender absent since boot times out too — the signals are published
 once with value zero and, where the signal declares one, `status = .timeout`.

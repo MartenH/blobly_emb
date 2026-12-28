@@ -379,7 +379,7 @@ fn comm_tx_sat_load_frame(mut st Comm_state, mut ch can.Channel, now u64) {
 		}
 	}
 	if ch.send(fr) {
-		st.tx_sat_load_frame_st.mark_sent(now)
+		st.tx_sat_load_frame_st.mark_sent(now, 100000)
 		st.tx_sat.add(sat)
 	}
 }
@@ -419,7 +419,7 @@ fn comm_tx_xcore_frame(mut st Comm_state, mut ch can.Channel, now u64) {
 		}
 	}
 	if ch.send(fr) {
-		st.tx_xcore_frame_st.mark_sent(now)
+		st.tx_xcore_frame_st.mark_sent(now, 100000)
 		st.tx_sat.add(sat)
 	}
 }

@@ -126,7 +126,7 @@ fn comm_tx_pot_state(mut st Comm_state, mut ch can.Channel, now u64) {
 		}
 	}
 	if ch.send(fr) {
-		st.tx_pot_state_st.mark_sent(now)
+		st.tx_pot_state_st.mark_sent(now, 100000)
 		st.tx_sat.add(sat)
 	}
 }

@@ -266,7 +266,7 @@ fn comm_tx_near_back_frame(mut st Comm_state, mut ch can.Channel, now u64) {
 		}
 	}
 	if ch.send(fr) {
-		st.tx_near_back_frame_st.mark_sent(now)
+		st.tx_near_back_frame_st.mark_sent(now, 20000)
 		st.tx_sat.add(sat)
 	}
 }

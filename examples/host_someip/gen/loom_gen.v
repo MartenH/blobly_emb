@@ -394,7 +394,7 @@ fn eth_send_bench_telem(now u64, sock eth.Socket) {
 	g_eth_e2e_bench_telem.protect(pay, bench_telem_len, bench_telem_e2e_id, bench_telem_e2e_crc, bench_telem_e2e_ctr)
 	someip.encode(someip.notification(someip_service, bench_telem_event_id, someip_version, bench_telem_len), &g_eth_tx[0])
 	if sock.send(someip_peer_ip, someip_peer_port, &g_eth_tx[0], 16 + bench_telem_len) {
-		g_eth_due_bench_telem.mark_sent(now)
+		g_eth_due_bench_telem.mark_sent(now, 300000)
 	} else {
 		g_eth_e2e_bench_telem = e2e_was // unsent: the counter stands
 	}
