@@ -11,7 +11,8 @@
 #
 # An address counts where it is read or written, and in C also where it is handed on. In V code
 # (module__function) a number that is only handed on is a value: the f32 2.5 has the bits of a register's
-# address, and V code has no registers.
+# address, and V code has no registers. Nor is the layout id the two cores compare an address (the image's
+# symbol xcore_layout_id): it is a hash, and may have the bits of any.
 #
 # Known limit: addresses are read from the code of one function at a time. One taken from a table or worked
 # out at run time is left to the fault.
@@ -33,8 +34,10 @@ read -r from size < <(awk '$4 == "g_mpu_map" {print $1, $2}' "$tmp/nm") || true
 	&& "$objdump" -d --no-show-raw-insn "$elf" > "$tmp/code" \
 	|| { echo "check_fence: could not read the code of $elf" >&2; exit 2; }
 
+layout=$(awk '$3 == "xcore_layout_id" {print $1}' "$tmp/nm")
+
 # mawk has no strtonum, hence hex()
-awk -v elf="$elf" '
+awk -v elf="$elf" -v layout="$layout" '
 function hex(s,    i, n) {
 	n = 0
 	for (i = 1; i <= length(s); i++) n = n * 16 + index("0123456789abcdef", substr(s, i, 1)) - 1
@@ -62,12 +65,13 @@ function use(a,    i) {
 }
 # a register gets another value: a literal nothing was read or written by may still be an address
 function forget(r) {
-	if ((r in val) && literal[r] && fn !~ /[a-z0-9]__[A-Za-z]/) use(val[r])
+	if ((r in val) && literal[r] && val[r] != id && fn !~ /[a-z0-9]__[A-Za-z]/) use(val[r])
 	delete val[r]; delete literal[r]
 }
 function set(r, v, lit) { forget(r); val[r] = v; literal[r] = lit }
 function forget_all(    r) { for (r in val) forget(r) }
 
+BEGIN { id = layout == "" ? -1 : hex(layout) }
 FNR == 1 { file++ }
 file == 1 { # the board list
 	if ($0 !~ /^#/ && NF > 2) {

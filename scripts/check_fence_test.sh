@@ -13,6 +13,7 @@ nm_out() {
 	cat <<'OUT'
 08107f4c 00000028 t g_mpu_map
 00000001 A mpu_fence
+40020010 A xcore_layout_id
 08101714 000000b0 T mpu_start
 OUT
 }
@@ -94,6 +95,9 @@ check refuse 'a number C code stores' "$(at 0x40020000 ' 8102002:\tstr\tr3, [r0,
 FN=app__Speed_step check pass 'a number V code stores' "$(at 0x40020000 ' 8102002:\tstr\tr3, [r0, #4]')"
 FN=app__Speed_step check refuse 'an address V code writes by' "$(at 0x40020000 ' 8102002:\tstr\tr0, [r3, #4]')" 'a DMA controller'
 check pass 'a number a floating point register takes' "$(at 0x40020000 ' 8102002:\tvmov\ts15, r3')"
+# the layout id is a hash with the bits of a DMA register here: a value, until something is read or written by it
+check pass 'the layout id' "$(at 0x40020010 ' 8102002:\tldreq\tr3, [r0, #0]\n 8102004:\teorne\tr3, r4')"
+check refuse 'a register at the address the layout id has' "$(at 0x40020010 ' 8102002:\tstr\tr2, [r3, #0]')" 'a DMA controller'
 
 # an image in which it finds nothing to look at was not looked at
 code '' > "$tmp/code.out"
