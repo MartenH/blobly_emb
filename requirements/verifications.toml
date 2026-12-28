@@ -146,8 +146,9 @@ verifies = ["REQ-ECU-031", "SYS-REQ-SAFE-002", "SYS-REQ-SAFE-004", "REQ-MPU-001"
 # asleep it sends nothing, and woken it sends the values of now. REQ-NVM-001: StartCounter takes the persisted
 # count at its first activation only, and the count on the bus goes up by one a start. It exercises
 # REQ-PLACE-012 too (core 1 drives a bus, whose E2E frames core 0 checks and builds, and which 0x28 and the
-# network's sleep silence) and REQ-PLACE-010 (core 1 turns a fan by a knob, both on core 0's simulated pins), off
-# `verifies` as with zone-a-crash-sim: satcomm_gen_test.v and xcore_down_gen_test.v verify them on every run.
+# network's sleep silence), REQ-PLACE-010 (core 1 turns a fan by a knob, both on core 0's simulated pins) and
+# REQ-PLACE-016 (core 1 releases the networks and wakes them), off `verifies` as with zone-a-crash-sim:
+# satcomm_gen_test.v and xcore_down_gen_test.v verify them on every run.
 # CI's cross job runs it on every pull request; here it runs when asked for. A PC's cores, not silicon.
 [[check]]
 id = "linux-two-core"

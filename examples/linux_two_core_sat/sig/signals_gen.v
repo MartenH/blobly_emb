@@ -110,3 +110,11 @@ pub struct Fan {
 pub mut:
 	duty u16
 }
+
+pub struct Awake {
+pub mut:
+	on bool
+}
+
+// per NM instance, in [nm] demand's bit order: repeat_ms + timeout_ms + wait_sleep_ms (docs/nm.md)
+pub const nm_sleep_ms = [u32(650)]!

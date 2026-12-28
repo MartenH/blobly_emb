@@ -124,9 +124,10 @@ crash = true
 
 # a persisted signal needs network management: its sleep edge flushes the journal (docs/nvm.md)
 [nm]
-node  = 0x16
-alive = 0x516
-peers = [0x500, 0x53F]
+node   = 0x16
+alive  = 0x516
+peers  = [0x500, 0x53F]
+demand = "Awake" # an FB on core 1 writes it, the comm thread on core 0 goes by it
 
 # the journal is in a file, which does not wear: the endurance only satisfies the wear check
 [nvm]
@@ -333,6 +334,13 @@ fields = { duty = "u16" }
 from   = "sat"
 to     = "io"
 
+# whether the node needs its networks (docs/nm.md)
+[[signal]]
+name   = "Awake"
+fields = { on = "bool" }
+from   = "sat"
+to     = "sat"
+
 [[fb]]
 name   = "Dial"
 thread = "sat_main"
@@ -340,7 +348,7 @@ thread = "sat_main"
   name      = "on_10ms"
   period_ms = 10
   reads     = ["Knob"]
-  writes    = ["Fan"]
+  writes    = ["Fan", "Awake"]
 
 [[fb]]
 name   = "Pong"

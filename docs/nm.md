@@ -129,8 +129,9 @@ wait_sleep_ms = 150    # prepare_bus_sleep grace period
 A node's network is requested by three sources, none of which overrides another: the application's
 request (`request` at boot, the shell's `nm req` / `nm rel`), a platform service's hold (the
 diagnostic server, a routed DoIP exchange) and the node's power demand. `demand` names a signal an FB
-on the comm thread's core writes: a CAN signal it sends, or a node-internal signal (not persisted),
-which the FB then also publishes for the comm thread. Its value has a bit per NM instance of the
+writes, on the comm thread's core or on a generated satellite ([fb-placement.md](fb-placement.md)): a
+CAN signal it sends, or a node-internal signal (not persisted), which the FB then also publishes for
+the comm thread. Its value has a bit per NM instance of the
 node: bit 0 is `[nm]`'s, bit n the n-th `[[nm_bus]]`'s. Every comm pass, each instance is requested
 while its bit is set; before the FB first publishes the signal, by its start value (a CAN signal's
 from the DBC, an internal signal's 0). A node with one network writes 1 or 0. A node with a `demand`
@@ -285,5 +286,6 @@ last-is-best semantics mean wake resumes with CURRENT values — no stale-frame
 flush. Frames already in the CAN controller's transmit FIFO are not withdrawn: on a bus where
 nobody acknowledged them the controller keeps retrying them in `bus_sleep`, and they go out when
 another node appears. Bench: release → total bus silence within one wait-sleep interval;
-peers frame → everything resumes. `examples/linux_two_core`'s test checks the same on a PC, in CI.
+peers frame → everything resumes. `examples/linux_two_core`'s test checks the same on a PC, in CI,
+the network released and requested by an FB on the second core.
 

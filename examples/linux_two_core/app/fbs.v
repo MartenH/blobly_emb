@@ -101,11 +101,12 @@ pub fn (mut p Pong) on_1ms(inp ports.PongIn, mut out ports.PongOut) {
 }
 
 // Dial, on core 1, turns the fan up with the knob, both on core 0's pins: a duty in permille from a
-// 12-bit count.
+// 12-bit count. With the knob at its end the node needs its networks no longer.
 pub struct Dial {}
 
 pub fn (mut d Dial) on_10ms(inp ports.DialIn, mut out ports.DialOut) {
 	out.fan.duty = inp.knob.count / 4
+	out.awake.on = inp.knob.count < 4095
 }
 
 // Worker computes for much longer than Pong's period in one call.

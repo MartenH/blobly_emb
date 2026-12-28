@@ -3,7 +3,7 @@ module main
 import os
 import tools.sysmodel
 
-// @verifies REQ-INV-006, REQ-PLACE-001, REQ-PLACE-002, REQ-PLACE-005, REQ-PLACE-006, REQ-PLACE-007, REQ-PLACE-008, REQ-PLACE-009, REQ-PLACE-010, REQ-EVQ-008
+// @verifies REQ-INV-006, REQ-PLACE-001, REQ-PLACE-002, REQ-PLACE-005, REQ-PLACE-006, REQ-PLACE-007, REQ-PLACE-008, REQ-PLACE-009, REQ-PLACE-010, REQ-PLACE-016, REQ-EVQ-008
 // Owner -> satellite signals end to end: loom2v run on a scratch copy of testdata/two_core
 // (an owner with a generated CM4 image) with signals added in each shape — a received signal read
 // on both cores, an owner FB output in the wider lane types, a wide satellite signal an owner FB
@@ -607,6 +607,88 @@ fn test_a_live_did_on_a_hand_written_satellite_signal_is_refused() {
 	// refused, never a pair slot moved to a wide channel the hand-written image does not publish
 	assert r.code != 0
 	assert r.output.contains('[[did]] 0xf1a2 reads signal "M4Count"'), r.output
+}
+
+// m4_demand: the networks' demand `sig`, a node-internal signal of `fields` that M4Load writes
+fn m4_demand(src string, sig string, fields string) string {
+	s := must_replace(src, 'alive = 0x513 ', 'demand = "${sig}"\nalive = 0x513 ')
+	if fields == '' {
+		return s
+	}
+	return must_replace(s, 'writes    = ["M4Count"]', 'writes    = ["M4Count", "${sig}"]') +
+		'\n[[signal]]\nname   = "${sig}"\nfields = { ${fields} }\n'
+}
+
+fn test_the_networks_are_requested_by_a_satellite_fb() {
+	r := gen_scratch('demand', fn (src string) string {
+		return m4_demand(src, 'M4Need', 'request = "u8", keep = "bool"')
+	})
+	assert r.code == 0, r.output
+	assert r.header.contains('#define XCORE_XW_M4_NEED_WORDS 1u'), r.header
+	assert r.sat.contains('&xw_m4_need[0])')
+	assert r.owner.contains('\tg_commx_m4_need [2]u32'), r.owner
+	// every comm pass, before NM: the channel's newest value, 0 until the FB has published one
+	in_order(r.owner, [
+		'if C.xcore_layout_ok() != 0 { // M4Need',
+		', 1, &g_commx_m4_need[0], &g_commx_m4_need[1])',
+		'mut nd_a := u32(0)',
+		'if g_commx_m4_need[0] != 0 {',
+		'nd_a = u32(u8(g_commx_m4_need[1]))',
+		'nd_b = if u8(g_commx_m4_need[1] >> 8) != 0 { u32(1) } else { u32(0) }',
+		'g_nm.demand(t1, nd_a & 1 != 0)',
+		'g_nm.keep(t1, nd_b & 1 != 0)',
+		'g_nm.produce(t1',
+	])
+}
+
+// a demand that is sent on CAN too is read beside the send, each with reader state of its own
+fn test_a_demand_a_satellite_fb_writes_may_be_a_can_signal() {
+	r := gen_scratch_dbc('demand_can', fn (src string) string {
+		return m4_demand(src, 'M4Count', '')
+	}, fn (d string) string {
+		return d + '\nBA_DEF_ SG_ "GenSigStartValue" INT 0 65535;\nBA_DEF_DEF_ "GenSigStartValue" 0;\nBA_ "GenSigStartValue" SG_ 513 M4Count 1;\n'
+	})
+	assert r.code == 0, r.output
+	assert r.header.contains('#define XCORE_XW_M4_COUNT_WORDS 2u'), r.header
+	assert r.owner.contains('&st.xs_m4_count_seq, &st.xs_m4_count_lanes[0])')
+	assert r.owner.contains('&g_commx_m4_count[0], &g_commx_m4_count[1])')
+	assert r.owner.contains('mut nd_a := u32(1) // [nm] demand: M4Count, its start value until published'), r.owner
+	assert !r.owner.contains('mut nd_b')
+}
+
+fn test_a_demand_on_a_hand_written_satellite_is_refused() {
+	r := gen_scratch('demand_external', fn (src string) string {
+		return must_replace(m4_demand(src, 'M4Count', ''), 'image = "../two_core_m4"', 'external = true\nwatched  = true')
+	})
+	assert r.code != 0
+	assert r.output.contains('[nm] demand "M4Count" is neither a CAN signal an FB of this node sends'), r.output
+}
+
+fn test_a_demand_two_satellite_threads_write_is_refused() {
+	r := gen_scratch('demand_two', fn (src string) string {
+		return must_replace(m4_demand(src, 'M4Need', 'request = "u8"'), 'writes    = ["M4Stress"]',
+			'writes    = ["M4Stress", "M4Need"]')
+	})
+	assert r.code != 0
+	assert r.output.contains('remote signal "M4Need" is written from 2 threads (m4_app, m4_stress)'), r.output
+}
+
+// [uds] ready: ready until the satellite's FB has said otherwise
+fn test_the_programming_handoff_waits_for_a_satellite_fb() {
+	r := gen_scratch('ready', fn (src string) string {
+		mut s := must_replace(src, 'writes    = ["M4Count"]', 'writes    = ["M4Count", "M4Parked"]')
+		s += '\n[isotp]\nbus           = "can0"\nrx_id         = 0x7B0\ntx_id         = 0x7B8\nfunctional_id = 0x7DF\n'
+		s += '\n[uds]\nready = "M4Parked"\n\n[[signal]]\nname   = "M4Parked"\nfields = { yes = "bool" }\n'
+		return s + '\n[boot]\nimage_key   = "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"\n' +
+			'session_key = "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7"\n'
+	})
+	assert r.code == 0, r.output
+	in_order(r.owner, [
+		'\tg_commx_m4_parked [2]u32',
+		'if C.xcore_layout_ok() != 0 { // M4Parked',
+		', 1, &g_commx_m4_parked[0], &g_commx_m4_parked[1])',
+		'C.power_ready_set(if g_commx_m4_parked[0] == 0 || u8(g_commx_m4_parked[1]) != 0 { 1 } else { 0 })',
+	])
 }
 
 fn test_a_fault_on_a_hand_written_satellite_is_refused() {

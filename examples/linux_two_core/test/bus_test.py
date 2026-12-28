@@ -4,6 +4,7 @@ cores, the events queued between them, a bus on each, a knob and a fan on core 0
 them on core 1, the diagnostic server, the shell, a reset, a crash, a
 hang of a thread and of everything on each core, which the watchdog ends, the persisted count and going to sleep, alone on the bus and not. A bus is a datagram socket this program holds
 (driver/can/can_linux.c), so it needs no CAN driver. About forty seconds."""
+import contextlib
 import os
 import signal
 import socket
@@ -310,15 +311,24 @@ def second_bus(bus1, when):
     check(answers(0, TIMEOUT), f"and notices when they stop {when}")
 
 
-def pins(chip, image, when):
-    """a knob and a fan on core 0's simulated pins, words of its memory (driver/io/io_sim.c). The FB that turns the
-    one by the other is on core 1"""
-    at = symbol(image, "blob_sim_io")[0]
+@contextlib.contextmanager
+def simulated_pins(chip):
+    """core 0's pins, words of its memory (driver/io/io_sim.c): the memory, and where they are"""
     with open(f"/proc/{core_pids(chip)[0]}/mem", "r+b", buffering=0) as mem:
+        yield mem, symbol(sys.argv[2], "blob_sim_io")[0]
+
+
+def turn(mem, at, count):
+    mem.seek(at + 4 * KNOB)
+    mem.write(struct.pack("<I", count))
+
+
+def pins(chip, when):
+    """the FB that turns the fan by the knob is on core 1"""
+    with simulated_pins(chip) as (mem, at):
 
         def follows(count):
-            mem.seek(at + 4 * KNOB)
-            mem.write(struct.pack("<I", count))
+            turn(mem, at, count)
             end = time.monotonic() + 1
             while time.monotonic() < end:
                 mem.seek(at + 4 * FAN)
@@ -343,10 +353,12 @@ def silenced(bus, bus1):
     check(bus.frame(WARNING, 1) and bus1.frame(NEAR_BACK, 1) and bus1.frame(FAR_BACK, 1), "both have them")
 
 
-def sleep(bus, bus1):
-    """released, the node leaves both its buses alone until another node wakes it (REQ-COM-007)"""
+def sleep(bus, bus1, chip):
+    """released by the FB on core 1, the node leaves both its buses alone until another node wakes it
+    (REQ-COM-007), or that FB"""
     check(warns(bus, 100, on=0), "100 km/h: the warning is off")
-    bus.shell("nm rel")
+    with simulated_pins(chip) as (mem, at):
+        turn(mem, at, 4095)
     end = time.monotonic() + 3
     while (last := bus.recv(0.5)) and last[0] < end:
         pass
@@ -371,15 +383,22 @@ def sleep(bus, bus1):
     check([words(f)[0] for f in frames if f[1] == WARNING][:1] == [1], "the first one has the value of now: the warning is on")
     check(any(f[1] == 0x7F1 for f in frames), "the shell's answer comes too")
     check(bus1.frame(NEAR_BACK, 0.01) and bus1.frame(FAR_BACK, 0.01), "core 1's bus is awake again")
-    bus.shell("nm req")
+    end = time.monotonic() + 3
+    while (last := bus.recv(0.5)) and last[0] < end:
+        pass
+    check(not last, "the other node silent, it sleeps again")
+    with simulated_pins(chip) as (mem, at):
+        turn(mem, at, 0)
+    check(bus.frame(WARNING, 1), "the FB on core 1 needs the networks: the node wakes them itself")
 
 
-def sleep_alone(bus):
+def sleep_alone(bus, chip):
     """the node released while nobody takes its frames, as on a CAN bus where it is alone, and while it owes
     a tester that has gone an answer that cannot leave: it goes to sleep"""
     time.sleep(3)  # nothing read: the node's transmit queue fills
     bus.send(0x7C0, [0x02, 0x3E, 0x00, 0, 0, 0, 0, 0])
-    bus.send(0x7F0, b"nm rel")
+    with simulated_pins(chip) as (mem, at):
+        turn(mem, at, 4095)
     time.sleep(2.5)  # the answer is given up after 1 s (N_As); timeout_ms and wait_sleep_ms are 300 and 150
     bus.drain()
     f = bus.recv(1)
@@ -396,7 +415,7 @@ def run(bus, bus1, chip):
     cores(bus, 5, "while running")
     orders(bus, chip, "while running")
     second_bus(bus1, "while running")
-    pins(chip, sys.argv[2], "while running")
+    pins(chip, "while running")
 
     check(warns(bus, 130, on=1), "130 km/h: the warning is on")
     check(warns(bus, 100, on=0), "100 km/h: it is off")
@@ -419,7 +438,7 @@ def run(bus, bus1, chip):
     check(starts(bus) == 2, "the count outlived the reset: the second start")
     cores(bus, 3, "after the reset")
     orders(bus, chip, "after the reset")
-    pins(chip, sys.argv[2], "after the reset")
+    pins(chip, "after the reset")
 
     check(crash(bus) == bytes(28), "no crash before this start")
     os.kill(core_pids(chip)[1], signal.SIGSEGV)
@@ -430,14 +449,14 @@ def run(bus, bus1, chip):
     check(starts(bus) == 3, "the third start")
     cores(bus, 3, "after the crash")
     orders(bus, chip, "after the crash")
-    pins(chip, sys.argv[2], "after the crash")
+    pins(chip, "after the crash")
     hangs(bus, sys.argv[2], chip)
     check(starts(bus) == 7, "the seventh start")
     cores(bus, 3, "after the hangs")
     second_bus(bus1, "after the hangs")
     # last: going to sleep flushes the count, which had to survive the crash without that
-    sleep(bus, bus1)
-    sleep_alone(bus)
+    sleep(bus, bus1, chip)
+    sleep_alone(bus, chip)
     check(chip.poll() is None, "both cores run")
 
 
