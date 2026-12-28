@@ -354,8 +354,8 @@ struct XDownAlso {
 }
 
 // xdown_derive decides which signals need a down channel and lays them out, or says why a
-// satellite reader cannot be served. `params` are the node's [[param]]s. `eth` the eth bus name ('' = none).
-fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, groups []RxGroup, params []ParamCfg, p PartMap, fbs []FbRW, eth string, also XDownAlso) !XDown {
+// satellite reader cannot be served. `params` are the node's [[param]]s.
+fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, groups []RxGroup, params []ParamCfg, p PartMap, fbs []FbRW, also XDownAlso) !XDown {
 	mut d := XDown{}
 	for sname in sig_names {
 		si := sig_of[sname] or { continue }
@@ -382,11 +382,6 @@ fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, groups []RxGroup,
 		}
 		if groups.any(it.down && sname in it.sigs) {
 			continue // it crosses with its frame, below
-		}
-		if si.rx && eth != '' && si.bus == eth {
-			return error('signal "${sname}" is received on the eth bus, which the eth thread owns; a ' +
-				'satellite fb ("${sat[0].name}") reading it is not generated (docs/multi-image.md) — ' +
-				'read it on the owner image')
 		}
 		if si.external && !si.rx {
 			return error('signal "${sname}" is sent on bus "${si.bus}" and read by satellite fb ' +
@@ -707,9 +702,15 @@ fn xup_wide_read_lines(m Model, rn string) []string {
 // while nothing newer came.
 fn xup_state_lines(m Model, sname string, r string, ind string) []string {
 	si := m.sig_of[sname] or { SigInfo{} }
-	return ['${ind}if C.xcore_layout_ok() != 0 { // ${sname}: an FB on the satellite writes it',
-		'${ind}\tC.xcore_poll_n(u32(${m.xcore_xw_off[sname] or { 0 }}), ${sig_lanes(si)}, &${r}[0], &${r}[1])',
-		'${ind}}']
+	mut g := ['${ind}if C.xcore_layout_ok() != 0 { // ${sname}: an FB on the satellite writes it']
+	if slot := m.xcore_idx[sname] {
+		g << ['${ind}\tif C.xcore_poll(${slot}, &${r}[1], &${r}[2]) != 0 {', '${ind}\t\t${r}[0] = 1',
+			'${ind}\t}']
+	} else {
+		g << '${ind}\tC.xcore_poll_n(u32(${m.xcore_xw_off[sname] or { 0 }}), ${sig_lanes(si)}, &${r}[0], &${r}[1])'
+	}
+	g << '${ind}}'
+	return g
 }
 
 // comm_up_state: the comm thread's own reader of a comm_ups signal, among the module globals.

@@ -231,9 +231,11 @@ channel.
   dispatch (REQ-PLACE-006, [nvm.md](nvm.md)).
 - **What the comm thread itself goes by**, `[nm] demand` and `[uds] ready`, goes up a channel it
   reads every pass (REQ-PLACE-016, [nm.md](nm.md)).
-- **Not generated yet**, each refused at generation ([fb-placement.md](fb-placement.md)): eth
-  endpoints and routines in a satellite; a hand-written satellite (`external = true`) reads nothing
-  down.
+- **A SOME/IP signal** crosses as one on CAN does: the eth thread reads the up channel of one a satellite FB
+  writes, and writes the down channel of one it reads (REQ-PLACE-011, [someip.md](someip.md) "An FB on the second
+  core").
+- **Not generated yet**, refused at generation ([fb-placement.md](fb-placement.md)): a routine in a
+  satellite; a hand-written satellite (`external = true`) reads nothing down.
 
 ## A bus on the second core
 

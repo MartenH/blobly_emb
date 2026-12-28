@@ -53,6 +53,34 @@ fn (s EthSide) send(to string, port string, len string) string {
 	}
 }
 
+// eth_crosses: the FB at the signal's other end is on a satellite, so its value rides a channel between
+// the cores, and no byte-IOC cell.
+fn eth_crosses(m Model, sname string) bool {
+	return sname in m.xdown_off || sname in m.xcore_idx || sname in m.xcore_xw_off
+}
+
+// eth_up_var: the eth thread's reader of a sent signal that crosses: the read's seq, 0 until a first
+// value, then its lanes (xup_state_lines).
+fn eth_up_var(sname string) string {
+	return 'g_ethx_${snake(sname)}'
+}
+
+// eth_sent_lines: signal `sname` read into its struct for the event that sends it, `any` set once it has
+// a value.
+fn eth_sent_lines(m Model, sname string) []string {
+	s := 's_${snake(sname)}'
+	if !eth_crosses(m, sname) {
+		return ['\tif C.iocb_get_ever(${eth_sent_cell(m, sname)}, ${s}) != 0 {', '\t\tany = true', '\t}']
+	}
+	si := m.sig_of[sname] or { SigInfo{} }
+	r := eth_up_var(sname)
+	mut g := xup_state_lines(m, sname, r, '\t')
+	g << '\tif ${r}[0] != 0 {'
+	g << lane_unpack_lines(si, r, 1, s, '\t\t')
+	g << ['\t\tany = true', '\t}']
+	return g
+}
+
 // eth_sent_cell: the cell a sent event's signal is read from.
 fn eth_sent_cell(m Model, sname string) string {
 	return if m.target.on {
@@ -64,6 +92,9 @@ fn eth_sent_cell(m Model, sname string) string {
 
 // eth_pub_lines: a received signal, at pointer `p`, published to whoever reads it.
 fn eth_pub_lines(m Model, sname string, p string) []string {
+	if eth_crosses(m, sname) {
+		return ['\txdown_pub_${snake(sname)}(*${p}) // read on the satellite']
+	}
 	cells := if m.target.on {
 		['${eth_iocb_idx(m)[sname] or { 0 }}']
 	} else {
@@ -127,6 +158,9 @@ fn eth_globals(m Model) []string {
 			continue
 		}
 		largest = int_max(largest, fr.len)
+		for s in fr.signals.filter(eth_crosses(m, it)) {
+			g << '${eth_up_var(s)} [${sig_lanes(m.sig_of[s] or { SigInfo{} }) + 1}]u32 // ${s}\'s up channel: seq, lanes'
+		}
 		if fr.on_change() {
 			g << 'g_eth_due_${fb} com.TxEvent'
 			g << 'g_eth_last_${fb} [${fr.layout_len()}]u8 // the payload last sent'
@@ -324,9 +358,7 @@ fn eth_send_fn(m Model, side EthSide, fr EthFrame) []string {
 	g << ['\t\treturn', '\t}', '\tmut any := false']
 	g << eth_sig_lines(m, fr)
 	for s in fr.signals {
-		g << '\tif C.iocb_get_ever(${eth_sent_cell(m, s)}, s_${snake(s)}) != 0 {'
-		g << '\t\tany = true'
-		g << '\t}'
+		g << eth_sent_lines(m, s)
 	}
 	g << ['\tif !any {', '\t\treturn // nothing published yet', '\t}']
 	g << '\tpay := unsafe { &g_eth_tx[${someip.header_len}] }'
@@ -608,7 +640,7 @@ fn eth_receive_lines(m Model, side EthSide, rx_frames []EthFrame) []string {
 	return g
 }
 
-// eth_iocb_idx assigns each eth-frame signal its byte-IOC channel index —
+// eth_iocb_idx assigns each eth-frame signal that stays on the owner's core its byte-IOC channel index —
 // deterministic (sorted names), derived identically by the FB glue and the
 // eth thread so the two sides can never disagree. Empty off the ThreadX
 // target (the host bridge rides osal channels instead).
@@ -620,7 +652,7 @@ fn eth_iocb_idx(m Model) map[string]int {
 	mut names := []string{}
 	for fr in m.eth_frames {
 		for s in fr.signals {
-			if s !in names {
+			if s !in names && !eth_crosses(m, s) {
 				names << s
 			}
 		}

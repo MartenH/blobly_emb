@@ -128,7 +128,7 @@ rather than in sysnode (rung 5):
   cores, and `PtState` down; `DynEcho`/`DynLed`/`DynPt` back (`test/xcore_domain.lua`, 7/7 on the
   bench; a CM7 -> CM4 tear stress at rate is still to run). Not yet, each refused at generation: parameters read on a satellite, faults
   owned by a satellite FB, persisted signals written there, io/eth endpoints in a
-  satellite, live DIDs on satellite values. The pool, layout handshake, load and trace
+  satellite, live DIDs on satellite values (all since built, `docs/fb-placement.md`). The pool, layout handshake, load and trace
   functions the generated code calls (`xcore_pub`/`poll`/`layout_*`/`trace_*`) are in the
   shared files too, one implementation for every two-core board; an image keeps its
   satellite's release (`xcore_clocks_ready`).

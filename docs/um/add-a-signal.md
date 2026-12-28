@@ -139,8 +139,9 @@ fields are packed; the signals of one received frame cross together, as one chan
 of [move-data.md](move-data.md), only the types the comm thread encodes (`bool`…`i32`), and
 3+ lanes waits for the FD comm owner. A satellite FB reads a parameter like any input (its own
 channel, restored before the satellite starts), and writes a persisted signal as an owner FB does
-(the owner's journal keeps it), owns a fault, and reads or writes an io point. Not generated on a
-satellite yet: an eth endpoint — [../fb-placement.md](../fb-placement.md) has the matrix. See [add-a-core.md](add-a-core.md) and [../multi-image.md](../multi-image.md).
+(the owner's journal keeps it), owns a fault, reads or writes an io point, and sends or receives a
+SOME/IP signal. What a core can do is in
+[../fb-placement.md](../fb-placement.md). See [add-a-core.md](add-a-core.md) and [../multi-image.md](../multi-image.md).
 
 ```toml
 [[signal]]

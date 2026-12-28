@@ -400,6 +400,22 @@ prints it for each event over 64 bytes. An event sent on change compares its who
 pass, so one that always differs is better `cyclic`. `examples/host_someip` sends 1,400 bytes there
 and back on a PC. The board images are built, not run: no board has carried an event over 64 bytes.
 
+## An FB on the second core
+
+An FB of a generated second core (`image =`) sends and receives events as one on the platform owner does: its
+thread says where it runs, and nothing else in the configuration changes but its signals' ends (REQ-PLACE-011).
+The eth thread stays the network's one owner. It takes what the FB sends from the channel between the cores, and
+puts what it has received, with its E2E status and lost count, on the channel the FB reads
+([multi-image.md](multi-image.md)).
+
+- **A signal that crosses** holds up to 64 bytes of scalars, no array.
+- **An event with signals of both cores** goes out once either core has written one of them; what the other has not
+  written yet is zero. Two FBs on two threads of one core share an event by the same rule.
+- **A core that stops** leaves its last value, which a `cyclic` event repeats until the watchdog restarts the node.
+- **A hand-written second core** (`external = true`) sends, and receives nothing.
+
+`examples/linux_eth` has its FB for SOME/IP and CAN on the second core and runs on a PC. No board has run it.
+
 ## Blocks from a pool
 
 A signal is copied whole through its cells, which costs several times its size

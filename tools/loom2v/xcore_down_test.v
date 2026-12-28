@@ -115,7 +115,7 @@ fn test_lane_counts_and_channel_footprint() {
 
 fn test_an_owner_fb_output_read_on_the_satellite_gets_a_channel() {
 	fbs := [rw('Pt', 'ctl', 'fast', [], ['PtState']), rw('Dyn', 'sat', 'model', ['PtState'], [])]
-	d := xdown_derive(['PtState'], down_sigs(), [], [], two_core_parts(), fbs, '') or { panic(err) }
+	d := xdown_derive(['PtState'], down_sigs(), [], [], two_core_parts(), fbs) or { panic(err) }
 	assert d.names == ['PtState']
 	assert d.off['PtState'] == 0
 	assert d.lanes['PtState'] == 2
@@ -124,14 +124,14 @@ fn test_an_owner_fb_output_read_on_the_satellite_gets_a_channel() {
 
 fn test_a_received_signal_of_one_field_rides_one_lane() {
 	fbs := [rw('Dyn', 'sat', 'model', ['Cmd'], [])]
-	d := xdown_derive(['Cmd'], down_sigs(), [], [], two_core_parts(), fbs, '') or { panic(err) }
+	d := xdown_derive(['Cmd'], down_sigs(), [], [], two_core_parts(), fbs) or { panic(err) }
 	assert d.names == ['Cmd']
 	assert d.lanes['Cmd'] == 1
 }
 
 fn test_a_received_signal_carries_every_field_and_its_status() {
 	fbs := [rw('Dyn', 'sat', 'model', ['Speed'], [])]
-	d := xdown_derive(['Speed'], down_sigs(), [], [], two_core_parts(), fbs, '') or {
+	d := xdown_derive(['Speed'], down_sigs(), [], [], two_core_parts(), fbs) or {
 		panic(err)
 	}
 	assert d.lanes['Speed'] == 1 // kph and its status, in one word
@@ -140,7 +140,7 @@ fn test_a_received_signal_carries_every_field_and_its_status() {
 fn test_readers_decide_not_the_signal_to() {
 	// `to` names the owner partition, but a satellite fb reads it too: fan-out, one channel
 	fbs := [rw('Pt', 'ctl', 'fast', ['Speed'], []), rw('Dyn', 'sat', 'model', ['Speed'], [])]
-	d := xdown_derive(['Speed'], down_sigs(), [], [], two_core_parts(), fbs, '') or {
+	d := xdown_derive(['Speed'], down_sigs(), [], [], two_core_parts(), fbs) or {
 		panic(err)
 	}
 	assert d.names == ['Speed']
@@ -149,13 +149,13 @@ fn test_readers_decide_not_the_signal_to() {
 	// `to` names the satellite but nobody there reads it: no channel
 	nobody := xdown_derive(['PtState'], down_sigs(), [], [], two_core_parts(), [
 		rw('Pt', 'ctl', 'fast', [], ['PtState']),
-	], '') or { panic(err) }
+	]) or { panic(err) }
 	assert nobody.names.len == 0
 }
 
 fn test_a_satellite_produced_signal_is_the_up_direction() {
 	fbs := [rw('Dyn', 'sat', 'model', [], ['Torque']), rw('Pt', 'ctl', 'fast', ['Torque'], [])]
-	d := xdown_derive(['Torque'], down_sigs(), [], [], two_core_parts(), fbs, '') or { panic(err) }
+	d := xdown_derive(['Torque'], down_sigs(), [], [], two_core_parts(), fbs) or { panic(err) }
 	assert d.names.len == 0
 	// a satellite THREAD named as the endpoint is the same partition
 	mut s := down_sigs()
@@ -165,14 +165,14 @@ fn test_a_satellite_produced_signal_is_the_up_direction() {
 	}
 	d2 := xdown_derive(['Torque'], s, [], [], two_core_parts(), [
 		rw('Dyn2', 'sat', 'slow', ['Torque'], []),
-	], '') or { panic(err) }
+	]) or { panic(err) }
 	assert d2.names.len == 0
 }
 
 fn test_channels_are_laid_out_in_declaration_order_on_the_line() {
 	fbs := [rw('Pt', 'ctl', 'fast', [], ['PtState', 'Wide']),
 		rw('Dyn', 'sat', 'model', ['PtState', 'Cmd', 'Wide'], [])]
-	d := xdown_derive(all_sigs, down_sigs(), [], [], two_core_parts(), fbs, '') or { panic(err) }
+	d := xdown_derive(all_sigs, down_sigs(), [], [], two_core_parts(), fbs) or { panic(err) }
 	assert d.names == ['PtState', 'Cmd', 'Wide']
 	// the one-word channel first: a word and a published byte, rounded up to the line
 	assert d.cells == 1
@@ -206,8 +206,8 @@ fn test_one_lane_channels_are_words_laid_first() {
 	assert xwin_layout([], {}).total == 0
 }
 
-fn refused(names []string, s map[string]SigInfo, fbs []FbRW, eth string) string {
-	xdown_derive(names, s, [], [], two_core_parts(), fbs, eth) or { return err.msg() }
+fn refused(names []string, s map[string]SigInfo, fbs []FbRW) string {
+	xdown_derive(names, s, [], [], two_core_parts(), fbs) or { return err.msg() }
 	return ''
 }
 
@@ -215,12 +215,12 @@ fn test_a_hand_written_satellite_reader_is_refused() {
 	msg := refused(['PtState'], down_sigs(), [
 		rw('Pt', 'ctl', 'fast', [], ['PtState']),
 		rw('H', 'hand', 'hw', ['PtState'], []),
-	], '')
+	])
 	assert msg.contains('hand-written satellite')
 	assert msg.contains('"H"')
 }
 
-fn test_an_io_input_goes_down_and_an_eth_signal_is_refused() {
+fn test_an_io_input_and_a_received_eth_signal_go_down() {
 	mut s := down_sigs()
 	s['Btn'] = SigInfo{
 		name:   'Btn'
@@ -238,11 +238,10 @@ fn test_an_io_input_goes_down_and_an_eth_signal_is_refused() {
 		bus:      'eth0'
 		fields:   [sf('v', 'u32')]
 	}
-	d := xdown_derive(['Btn'], s, [], [], two_core_parts(), [rw('Dyn', 'sat', 'model', ['Btn'], [])], '') or {
+	d := xdown_derive(['Btn', 'Eth'], s, [], [], two_core_parts(), [rw('Dyn', 'sat', 'model', ['Btn', 'Eth'], [])]) or {
 		panic(err)
 	}
-	assert d.names == ['Btn'] && d.lanes['Btn'] == 1
-	assert refused(['Eth'], s, [rw('Dyn', 'sat', 'model', ['Eth'], [])], 'eth0').contains('eth bus')
+	assert d.names == ['Btn', 'Eth'] && d.lanes['Btn'] == 1 && d.lanes['Eth'] == 1
 }
 
 fn test_two_owner_writer_threads_are_refused() {
@@ -250,7 +249,7 @@ fn test_two_owner_writer_threads_are_refused() {
 	p.thread_part['other'] = 'ctl'
 	fbs := [rw('A', 'ctl', 'fast', [], ['PtState']), rw('B', 'ctl', 'other', [], ['PtState']),
 		rw('Dyn', 'sat', 'model', ['PtState'], [])]
-	xdown_derive(['PtState'], down_sigs(), [], [], p, fbs, '') or {
+	xdown_derive(['PtState'], down_sigs(), [], [], p, fbs) or {
 		assert err.msg().contains('ONE producer context')
 		return
 	}
@@ -265,7 +264,7 @@ fn test_a_field_no_lane_carries_is_refused() {
 		to:     'sat'
 		fields: [sf('blob', 'string')]
 	}
-	msg := refused(['Big'], s, [rw('Dyn', 'sat', 'model', ['Big'], [])], '')
+	msg := refused(['Big'], s, [rw('Dyn', 'sat', 'model', ['Big'], [])])
 	assert msg.contains('field "blob" is string')
 	// RxStatus rides a lane only on a received signal
 	s['St'] = SigInfo{
@@ -274,7 +273,7 @@ fn test_a_field_no_lane_carries_is_refused() {
 		to:     'sat'
 		fields: [sf('status', 'RxStatus')]
 	}
-	assert refused(['St'], s, [rw('Dyn', 'sat', 'model', ['St'], [])], '').contains('RxStatus')
+	assert refused(['St'], s, [rw('Dyn', 'sat', 'model', ['St'], [])]).contains('RxStatus')
 }
 
 fn test_more_than_sixteen_lanes_is_refused() {
@@ -289,7 +288,7 @@ fn test_more_than_sixteen_lanes_is_refused() {
 		to:     'sat'
 		fields: fields
 	}
-	assert refused(['Huge'], s, [rw('Dyn', 'sat', 'model', ['Huge'], [])], '').contains('18 lanes')
+	assert refused(['Huge'], s, [rw('Dyn', 'sat', 'model', ['Huge'], [])]).contains('18 lanes')
 }
 
 fn test_lane_pack_and_unpack_are_inverse_for_every_type() {
@@ -326,7 +325,7 @@ fn test_bit_cast_helpers_are_emitted_only_when_used() {
 fn down_model() Model {
 	fbs := [rw('Pt', 'ctl', 'fast', [], ['PtState']),
 		rw('Dyn', 'sat', 'model', ['PtState', 'Cmd'], [])]
-	d := xdown_derive(all_sigs, down_sigs(), [], [], two_core_parts(), fbs, '') or { panic(err) }
+	d := xdown_derive(all_sigs, down_sigs(), [], [], two_core_parts(), fbs) or { panic(err) }
 	return Model{
 		sig_of:      down_sigs()
 		sig_names:   all_sigs.clone()
@@ -458,7 +457,7 @@ fn test_a_signal_the_comm_thread_sends_is_not_a_satellite_input() {
 		fields:   [sf('kph', 'u32')]
 	}
 	msg := refused(['Speed2'], s, [rw('Pt', 'ctl', 'fast', [], ['Speed2']),
-		rw('Dyn', 'sat', 'model', ['Speed2'], [])], '')
+		rw('Dyn', 'sat', 'model', ['Speed2'], [])])
 	assert msg.contains('is sent on bus "can0" and read by satellite fb "Dyn"')
 }
 
@@ -478,17 +477,17 @@ fn gain_param() ParamCfg {
 // @verifies REQ-PLACE-007
 fn test_a_parameter_a_satellite_fb_reads_gets_a_channel() {
 	d := xdown_derive([], down_sigs(), [], [gain_param()], two_core_parts(), [rw('S', 'sat', 'model',
-		['Gain'], [])], '') or { panic(err) }
+		['Gain'], [])]) or { panic(err) }
 	assert d.names == ['Gain']
 	assert d.lanes['Gain'] == 1 // u16 and bool
 	assert d.param['Gain']
 	// read on the owner only: its cell, no channel
 	own := xdown_derive([], down_sigs(), [], [gain_param()], two_core_parts(), [rw('O', 'ctl', 'fast',
-		['Gain'], [])], '') or { panic(err) }
+		['Gain'], [])]) or { panic(err) }
 	assert own.names == []
 	// a hand-written satellite has no generated reader
 	xdown_derive([], down_sigs(), [], [gain_param()], two_core_parts(), [rw('H', 'hand', 'hw', ['Gain'],
-		[])], '') or {
+		[])]) or {
 		assert err.msg().contains('parameter "Gain" is read by fb "H"')
 		assert err.msg().contains('hand-written satellite')
 		return

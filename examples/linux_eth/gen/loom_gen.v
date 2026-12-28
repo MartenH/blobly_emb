@@ -17,12 +17,6 @@ import driver.doipnet
 import comm.diag
 import comm.uds
 
-struct Ports_overspeed_on_10ms {
-mut:
-	inp  ports.OverspeedIn
-	outp ports.OverspeedOut
-}
-
 struct Ports_echo_on_10ms {
 mut:
 	inp  ports.EchoIn
@@ -31,14 +25,12 @@ mut:
 
 union Ports_app {
 mut:
-	overspeed_on_10ms Ports_overspeed_on_10ms
 	echo_on_10ms Ports_echo_on_10ms
 }
 
 // App_app: what the application code on this thread may write (docs/memory-protection.md)
 struct App_app {
 mut:
-	overspeed app.Overspeed
 	echo app.Echo
 	ports Ports_app // of the handler that is running
 }
@@ -48,29 +40,6 @@ __global (
 )
 
 struct Partition_app_state {}
-
-fn app_app_overspeed_on_10ms() {
-	unsafe {
-		mut p := &g_appmem_app.ports.overspeed_on_10ms
-		g_appmem_app.overspeed.on_10ms(p.inp, mut p.outp)
-	}
-}
-
-fn handler_app_overspeed_on_10ms(_ voidptr) {
-	mut p := unsafe { &g_appmem_app.ports.overspeed_on_10ms }
-	p.inp = ports.OverspeedIn{}
-	mut inp := &p.inp
-	mut speed_a := u32(0)
-	mut speed_b := u32(0)
-	C.ioc_get(0, &speed_a, &speed_b)
-	inp.speed.kph = u32(speed_a)
-	C.iocb_get(0, &inp.limit)
-	p.outp = ports.OverspeedOut{}
-	mut outp := &p.outp
-	loom.app_call_trusted(app_app_overspeed_on_10ms)
-	C.ioc_pub(1, u32(outp.warning.on), u32(0))
-	C.iocb_pub(1, &outp.speed_info)
-}
 
 fn app_app_echo_on_10ms() {
 	unsafe {
@@ -83,11 +52,11 @@ fn handler_app_echo_on_10ms(_ voidptr) {
 	mut p := unsafe { &g_appmem_app.ports.echo_on_10ms }
 	p.inp = ports.EchoIn{}
 	mut inp := &p.inp
-	C.iocb_get(2, &inp.wave_in)
+	C.iocb_get(0, &inp.wave_in)
 	p.outp = ports.EchoOut{}
 	mut outp := &p.outp
 	loom.app_call_trusted(app_app_echo_on_10ms)
-	C.iocb_pub(3, &outp.wave_out)
+	C.iocb_pub(1, &outp.wave_out)
 }
 
 // --- SOME/IP eth frames (docs/someip.md): derived-layout codec ---
@@ -154,7 +123,7 @@ fn eth_take_limit_event(_ u64, p &u8) {
 	unsafe { vmemset(&g_eth_sigs[0], 0, 8) }
 	mut s_limit := unsafe { &sig.Limit(&g_eth_sigs[0]) }
 	limit_event_unpack(p, mut s_limit)
-	C.iocb_pub(0, s_limit)
+	xdown_pub_limit(*s_limit) // read on the satellite
 	g_eth_rx_ok++
 }
 
@@ -164,7 +133,7 @@ fn eth_take_wave_in_event(_ u64, p &u8) {
 	unsafe { vmemset(&g_eth_sigs[0], 0, 1400) }
 	mut s_wave_in := unsafe { &sig.WaveIn(&g_eth_sigs[0]) }
 	wave_in_event_unpack(p, mut s_wave_in)
-	C.iocb_pub(2, s_wave_in)
+	C.iocb_pub(0, s_wave_in)
 	g_eth_rx_ok++
 }
 
@@ -177,7 +146,13 @@ fn eth_send_speed_event(now u64) {
 	mut any := false
 	unsafe { vmemset(&g_eth_sigs[0], 0, 16) }
 	mut s_speed_info := unsafe { &sig.SpeedInfo(&g_eth_sigs[0]) }
-	if C.iocb_get_ever(1, s_speed_info) != 0 {
+	if C.xcore_layout_ok() != 0 { // SpeedInfo: an FB on the satellite writes it
+		C.xcore_poll_n(u32(32), 3, &g_ethx_speed_info[0], &g_ethx_speed_info[1])
+	}
+	if g_ethx_speed_info[0] != 0 {
+		s_speed_info.kph = g_ethx_speed_info[1]
+		s_speed_info.limit = g_ethx_speed_info[2]
+		s_speed_info.over = u8(g_ethx_speed_info[3]) != 0
 		any = true
 	}
 	if !any {
@@ -201,7 +176,7 @@ fn eth_send_wave_out_event(now u64) {
 	mut any := false
 	unsafe { vmemset(&g_eth_sigs[0], 0, 1400) }
 	mut s_wave_out := unsafe { &sig.WaveOut(&g_eth_sigs[0]) }
-	if C.iocb_get_ever(3, s_wave_out) != 0 {
+	if C.iocb_get_ever(1, s_wave_out) != 0 {
 		any = true
 	}
 	if !any {
@@ -309,9 +284,66 @@ fn C.crash_clear(u32)
 fn C.watch_start(voidptr, u32, u32, u32) // the threads' storage, how many, a first pass within (ms), the hardware's timeout (ms)
 fn C.watch_limit(u32, u32) // thread, the longest it may be silent (ms)
 fn C.watch_pass(u32) // the calling thread made a pass
+fn C.watch_core(voidptr, u32) // the second core: the word it moves, the longest it may stand (ms)
+fn C.xcore_alive_word() voidptr // that word (xcore_map.h)
 fn C.watch_shown(u32, voidptr) // thread, its TX_THREAD: counted by its runs, never judged
 fn C.watch_hold(u32) // nobody is counted for so long (ms)
 fn C.watch_park(u32) // the calling thread is not counted until its next pass
+fn C.xcore_poll(int, &u32, &u32) int // xioc reader (xcore_owner.c): 1 = fresh value
+fn C.xcore_layout_ok() int // layout-id handshake: 0 = satellite absent or a DIFFERENT build
+fn C.xcore_poll_n(u32, u32, &u32, &u32) int // reader of one channel in the window: (its offset, OUR lane count, &rd seq, &lanes[0]) — a mismatched writer reads as never-fresh
+fn C.xcore_owner_begin() // owner->satellite window: retract the ack, new boot nonce
+fn C.xcore_owner_commit() // publish the ack: the satellite may read the down channels
+fn C.xcore_ow_init(u32, u32) // one down channel (window offset, lanes), seeded per boot
+fn C.xcore_opub_n(u32, u32, &u32) // down channel writer (window offset, lanes, &lanes[0])
+fn C.xcore_owner_nonce() u32 // this boot's identity: the lifecycle's boot (xcore_owner.c)
+fn C.xcore_life_pub(&u32) // the lifecycle command to every satellite (ecu.Command.lanes)
+fn C.xcore_life_ack_read(int, &u32) int // a satellite's acknowledgement: {rd_seq, lanes[3]}, 1 = newer
+
+// Speed -> the satellite (owner->satellite channel, xcore_gen.h XCORE_OW_SPEED_OFF)
+fn xdown_pub_speed(v sig.Speed) {
+	mut l := [1]u32{}
+	l[0] = v.kph
+	C.xcore_opub_n(u32(0), 1, &l[0])
+}
+
+// Limit -> the satellite (owner->satellite channel, xcore_gen.h XCORE_OW_LIMIT_OFF)
+fn xdown_pub_limit(v sig.Limit) {
+	mut l := [1]u32{}
+	l[0] = v.kph
+	C.xcore_opub_n(u32(4), 1, &l[0])
+}
+
+// life_core_up: every FB thread of this core has done its init (gen_life.v)
+fn life_core_up() bool {
+	return g_life_up_app
+}
+
+// life_publish: the current command into the satellites' cell
+fn life_publish() {
+	l := g_life.cmd.lanes()
+	C.xcore_life_pub(&l[0])
+}
+
+// life_step: one pass of the ECU manager — each core's acknowledgement, then the next command.
+// This core acknowledges once all its FB threads have done their init; the demand keeps the ECU
+// in Run (prepare-sleep and shutdown are driven by the generated main loop, ROADMAP step 3).
+fn life_step(now u64) {
+	if life_core_up() && g_life_self.take(g_life.cmd) {
+		g_life.ack(g_life_self.ack(), now)
+	}
+	if C.xcore_life_ack_read(1, &g_life_ack[1][0]) == 1 {
+		if a := ecu.ack_of(1, [g_life_ack[1][1], g_life_ack[1][2], g_life_ack[1][3]]!) {
+			g_life.ack(a, now)
+		}
+	}
+	seq := g_life.cmd.seq
+	g_life.step(ecu.Demand{ init_done: true, app_busy: true }, now)
+	if g_life.cmd.seq != seq {
+		life_publish()
+	}
+}
+fn C.xcore_clocks_ready() // release the satellite: this core's clocks stand (xcore_api.h)
 // [nvm]: the journal storage map + flash driver (boards layer / example glue)
 fn C.nvm_map_a() u32
 fn C.nvm_map_b() u32
@@ -320,6 +352,7 @@ fn C.bflash_erase(addr u32, size u32) int
 fn C.bflash_program(addr u32, data &u8, len u32) int
 fn C.bflash_read(addr u32, out &u8, len u32) int
 fn C.bflash_blank(addr u32, len u32) int
+fn C.xcore_load_get(int) u16 // a satellite core's per-mille load (xcore_map.h; weak 0)
 
 fn C.diag_sa_init() int
 fn C.diag_sa_seed(&u8, int) int
@@ -358,8 +391,13 @@ fn doip_udp(req &u8, n int, resp &u8) int {
 fn crash_handler_id(core u32, thr u32, place u32) u32 {
 	match core << 8 | thr {
 		0x2 {
-			if place < 2 {
+			if place < 1 {
 				return place
+			}
+		}
+		0x101 {
+			if place < 1 {
+				return place + 1
 			}
 		}
 		else {}
@@ -374,10 +412,6 @@ fn C.load_100ms() u32
 fn C.load_1s() u32
 fn C.load_10s() u32
 fn C.load_overruns() u32
-fn C.ioc_pool_init()
-fn C.ioc_pub(int, u32, u32)
-fn C.ioc_get(int, &u32, &u32)
-fn C.ioc_get_ever(int, &u32, &u32) int
 fn C.blob_eth_open(&char, u16) int
 fn C.blob_eth_send(int, &u8, u16, &u8, int) int
 fn C.blob_eth_recv(int, &u8, &u16, &u8, int) int
@@ -394,6 +428,8 @@ struct Comm_state {
 mut:
 	rxg com.RxGate // reception: UDS 0x28 on, the network awake
 	tx_warning_frame_st com.TxCyclic
+	xs_warning_have bool // a value has come from the satellite
+	xs_warning_lanes [1]u32
 	tx_sat com.TxSaturations // sent values com.encode_raw saturated (docs/communication.md)
 }
 
@@ -418,10 +454,12 @@ fn comm_tx_warning_frame(mut st Comm_state, mut ch can.Channel, now u64) {
 	fr.data[7] = u8(0x00)
 	mut sat := u32(0) // values com.encode_raw saturated
 	mut v_warning := sig.Warning{}
-	mut v_warning_a := u32(0)
-	mut v_warning_b := u32(0)
-	if C.ioc_get_ever(1, &v_warning_a, &v_warning_b) != 0 {
-		v_warning.on = u32(v_warning_a)
+	mut v_warning_seq := u32(0)
+	if C.xcore_layout_ok() != 0 && C.xcore_poll_n(u32(0), 1, &v_warning_seq, &st.xs_warning_lanes[0]) != 0 {
+		st.xs_warning_have = true
+	}
+	if st.xs_warning_have {
+		v_warning.on = st.xs_warning_lanes[0]
 		if warning_frame_warning_set(mut fr.data, f64(v_warning.on)) {
 			sat++
 		}
@@ -452,11 +490,15 @@ __global (
 	g_eth_tcb   [32]u64  // the SOME/IP eth comm thread (docs/someip.md)
 	g_eth_stack [4352]u8
 	g_eth_rx [1472]u8 // someip.max_datagram: a datagram may carry several messages
+	g_ethx_speed_info [4]u32 // SpeedInfo's up channel: seq, lanes
 	g_eth_due_speed_event com.TxCyclic
 	g_eth_due_wave_out_event com.TxEvent
 	g_eth_last_wave_out_event [1400]u8 // the payload last sent
 	g_eth_tx [1416]u8 // the header and the largest event sent
 	g_eth_sigs [175]u64 // the signals of the event being sent or received
+	g_life_self ecu.Participant // this core's own part in the lifecycle
+	g_life_ack [2][4]u32 // per satellite core: the acknowledgement reader {rd_seq, lanes}
+	g_life_up_app bool // thread app has done its init (life_up_line)
 	g_crash_names [6][4]u32 // struct crash_thread, one a thread
 	g_crash ecu.Crash // the crash the run before ended in, if it did
 )
@@ -472,16 +514,17 @@ __global g_eth_rx_drops u32
 __global g_watch [6][4]u32
 @[export: 'g_nvm']
 __global g_nvm nvm.Journal // the persistence journal (mounted pre-kernel)
+@[export: 'g_life']
+__global g_life ecu.Coordinator
 
 pub fn run() {
 	g_st_app = Partition_app_state{} // its field defaults, at entry: bss is all zero
 	mut st := &g_st_app
 	mut sched := &g_sched_app // module-sized: lives in bss, not this lifetime frame
-	g_appmem_app.overspeed = app.Overspeed{} // its field defaults: bss is all zero
-	sched.every(10000, handler_app_overspeed_on_10ms, st)
 	g_appmem_app.echo = app.Echo{} // its field defaults: bss is all zero
 	sched.every(10000, handler_app_echo_on_10ms, st)
 	tick_us := u64(1000)
+	g_life_up_app = true // this thread's init is done: the core's startup waits for it (gen_life.v)
 	for {
 		t0 := C.board_now_us()
 		sched.run(t0)
@@ -588,10 +631,13 @@ fn comm_thread_entry(_ u32) {
 	// nvm_globals declares. Initialized from the staging cells, which boot() seeded
 	// with the RESTORED values — the first pass sees no phantom change.
 	mut rx := &g_comm_rx // bss: see the __global block
+	g_life.start(C.board_now_us()) // startup is timed from here: the kernel cleared the clock boot() saw
+	life_step(C.board_now_us())
 	for {
-		wait_ticks := if g_diag.link.busy() { u32(1) } else { u32(10) }
+		wait_ticks := if g_diag.link.busy() || g_life.waiting() { u32(1) } else { u32(10) }
 		C.comm_rx_wait(wait_ticks) // the CAN Rx ISR wakes us early on a new frame
 		C.core_load_tick() // the core's total load, every thread and ISR (trace_hooks.c)
+		life_step(C.board_now_us()) // the ECU manager (gen_life.v)
 		// pass: housekeep
 		g_diag.housekeep(C.board_now_us())
 		// pass: open
@@ -608,7 +654,7 @@ fn comm_thread_entry(_ u32) {
 				if st.rxg.on {
 					mut v_speed := sig.Speed{}
 					v_speed.kph = u32(speed_frame_speed_raw(rx.data))
-					C.ioc_pub(0, u32(v_speed.kph), u32(0)) // to the FBs
+					xdown_pub_speed(v_speed) // to the satellite readers, status and all
 				}
 			}
 			match g_diag.on_frame(C.board_now_us(), rx) {
@@ -645,7 +691,8 @@ fn comm_thread_entry(_ u32) {
 			last_telem = t1
 			mut load := [8]u16{}
 			load[0] = u16(C.load_permille())
-			frame := telem.encode_cpuload(load, 1)
+			load[1] = C.xcore_load_get(1) // sat satellite (cross-core)
+			frame := telem.encode_cpuload(load, 2)
 			mut f := can.Frame{
 				id:  u32(0x7e0)
 				len: 8
@@ -766,7 +813,10 @@ fn nvm_store_get(_ voidptr, id u16, out &u8, cap u16) u16 {
 	return g_nvm.get(id, out, cap)
 }
 pub fn boot() {
-	C.ioc_pool_init() // the cross-thread signal IOC cells, before any thread runs
+	C.xcore_owner_begin() // owner->satellite window: retract, then init, then publish
+	C.xcore_ow_init(u32(0), u32(1)) // Speed
+	C.xcore_ow_init(u32(4), u32(1)) // Limit
+	C.xcore_owner_commit()
 	// [nvm]: mount + restore BEFORE the kernel — the single-threaded window.
 	// Restored values seed both the thread-init staging AND the persist ioc
 	// cells (so the comm service sees no phantom change on the first pass).
@@ -795,10 +845,16 @@ pub fn boot() {
 			g_nvm.erase_pending() // the run starts with half a sector or more free
 		}
 	}
-	C.iocb_cfg(0, u16(sizeof(sig.Limit)))
-	C.iocb_cfg(1, u16(sizeof(sig.SpeedInfo)))
-	C.iocb_cfg(2, u16(sizeof(sig.WaveIn)))
-	C.iocb_cfg(3, u16(sizeof(sig.WaveOut)))
+	C.iocb_cfg(0, u16(sizeof(sig.WaveIn)))
+	C.iocb_cfg(1, u16(sizeof(sig.WaveOut)))
+	g_life = ecu.new_coordinator(2, u64(1000000), C.xcore_owner_nonce(), 0)
+	g_life_self = ecu.Participant{
+		core: 0
+		boot: g_life.cmd.ident.boot
+	}
+	life_publish() // startup, before the release
+	C.xcore_clocks_ready()
 	C.watch_start(&g_watch[0][0], u32(6), u32(1000), u32(5000))
+	C.watch_core(C.xcore_alive_word(), u32(100))
 	C._tx_initialize_kernel_enter()
 }

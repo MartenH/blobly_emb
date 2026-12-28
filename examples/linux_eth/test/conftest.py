@@ -16,7 +16,7 @@ SETUP_TAP = os.path.join(os.path.dirname(__file__), "../../../scripts/setup_tap.
 
 def pytest_addoption(parser):
     parser.addoption("--chip", help="boards/linux/build/chip")
-    parser.addoption("--image", help="the node's image")
+    parser.addoption("--image", action="append", help="a core's image, core 0's first")
 
 
 class Can:
@@ -65,9 +65,9 @@ class Can:
 
 
 class Node:
-    def __init__(self, chip, image, folder):
+    def __init__(self, chip, images, folder):
         self.can = Can(os.path.join(folder, "can0"))
-        self.command = [chip, "-f", os.path.join(folder, "flash.bin"), image]
+        self.command = [chip, "-f", os.path.join(folder, "flash.bin"), *images]
         self.env = {**os.environ, "BLOB_CAN0": "unix:" + os.path.join(folder, "can0"), "BLOB_ETH0": "tap0"}
 
     def on(self):
@@ -90,8 +90,8 @@ class Node:
 def node(request, tmp_path_factory):
     subprocess.run([SETUP_TAP, "tap0", "10.77.0.1/24"], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["ip", "route", "add", "224.0.0.0/4", "dev", "tap0"], check=True)  # where the PC's groups are
-    chip, image = request.config.getoption("--chip"), request.config.getoption("--image")
-    n = Node(chip, image, str(tmp_path_factory.mktemp("node")))
+    chip, images = request.config.getoption("--chip"), request.config.getoption("--image")
+    n = Node(chip, images, str(tmp_path_factory.mktemp("node")))
     n.on()
     yield n
     n.off()

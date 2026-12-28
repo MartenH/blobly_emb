@@ -2004,7 +2004,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	}
 	display_reads_check(m.display, m.sig_of, fb_rws, part)
 	// owner -> satellite channels: needs the built model
-	xd := xdown_derive(m.sig_names, m.sig_of, m.rx_groups, m.params, m.part, fb_rws, m.eth, gate: sat_gate_on(m)) or {
+	xd := xdown_derive(m.sig_names, m.sig_of, m.rx_groups, m.params, m.part, fb_rws, gate: sat_gate_on(m)) or {
 		panic('loom2v: ${err}')
 	}
 	m.xdown_names = xd.names
