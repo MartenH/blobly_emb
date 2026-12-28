@@ -173,7 +173,7 @@ BLOB_S32K358_CAN=cansub:e5a16adf/3 test/can_bench.sh --busoff   # plus the two s
 
 | test | what |
 |---|---|
-| alive | 18 to 22 heartbeats in 2 s, counting |
+| alive | 16 to 24 heartbeats in 2 s (20 sent; an adapter may deliver in batches), counting |
 | open classic | the status says classic, `g_can_fault` 0 |
 | classic | 11- and 29-bit frames of 0, 1, 7 and 8 bytes at the edge ids come back with id + 1, width and payload kept (REQ-CAN-DRV-010) |
 | CAN-FD | the same at 8..64 bytes with BRS, and classic frames sent to it, come back as CAN-FD; then classic again |
