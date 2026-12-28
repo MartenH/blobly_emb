@@ -641,6 +641,35 @@ fn test_the_networks_are_requested_by_a_satellite_fb() {
 	])
 }
 
+// an FB on the comm thread's core may read what it goes by too: two readers of one channel
+fn test_what_the_comm_thread_goes_by_may_be_read_beside_it() {
+	r := gen_scratch('demand_read', fn (src string) string {
+		mut s := m4_ready(m4_demand(src, 'M4Need', 'request = "u8", keep = "bool"').replace('writes    = ["M4Count", "M4Need"]',
+			'writes    = ["M4Count", "M4Need", "M4Parked"]'))
+		return must_replace(s, '  reads     = ["Command", "LoadCmd"]', '  reads     = ["Command", "LoadCmd", "M4Need", "M4Parked"]')
+	})
+	assert r.code == 0, r.output
+	assert r.owner.contains(', 1, &g_commx_m4_need[0], &g_commx_m4_need[1])')
+	assert r.owner.contains('g_nm.keep(t1, nd_b & 1 != 0)'), r.owner
+	assert r.owner.contains('C.power_ready_set(if g_commx_m4_parked[0] == 0 || '), r.owner
+	need := r.header.all_after('#define XCORE_XW_M4_NEED_OFF ').all_before('u')
+	assert r.owner.count('C.xcore_poll_n(u32(' + need + '), 1, ') == 2, r.owner
+}
+
+fn test_what_no_satellite_fb_writes_is_refused() {
+	r := gen_scratch('demand_unwritten', fn (src string) string {
+		s := m4_demand(src, 'M4Need', 'request = "u8"').replace('writes    = ["M4Count", "M4Need"]', 'writes    = ["M4Count"]')
+		return s.replace('name   = "M4Need"\n', 'name   = "M4Need"\nfrom   = "m4"\nto     = "m4"\n')
+	})
+	assert r.code != 0
+	assert r.output.contains('[nm] demand "M4Need" is neither a CAN signal'), r.output
+	r2 := gen_scratch('ready_unwritten', fn (src string) string {
+		return m4_ready(src).replace('name   = "M4Parked"\n', 'name   = "M4Parked"\nfrom   = "m4"\nto     = "m4"\n')
+	})
+	assert r2.code != 0
+	assert r2.output.contains('[uds] ready "M4Parked" must be written by FBs of one thread'), r2.output
+}
+
 // a demand that is sent on CAN too is read beside the send, each with reader state of its own
 fn test_a_demand_a_satellite_fb_writes_may_be_a_can_signal() {
 	r := gen_scratch_dbc('demand_can', fn (src string) string {
@@ -673,14 +702,19 @@ fn test_a_demand_two_satellite_threads_write_is_refused() {
 	assert r.output.contains('remote signal "M4Need" is written from 2 threads (m4_app, m4_stress)'), r.output
 }
 
+// m4_ready: a diagnostic server with a programming handoff, whose [uds] ready is M4Parked
+fn m4_ready(src string) string {
+	return src +
+		'\n[isotp]\nbus           = "can0"\nrx_id         = 0x7B0\ntx_id         = 0x7B8\nfunctional_id = 0x7DF\n' +
+		'\n[uds]\nready = "M4Parked"\n\n[[signal]]\nname   = "M4Parked"\nfields = { yes = "bool" }\n' +
+		'\n[boot]\nimage_key   = "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"\n' +
+		'session_key = "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7"\n'
+}
+
 // [uds] ready: ready until the satellite's FB has said otherwise
 fn test_the_programming_handoff_waits_for_a_satellite_fb() {
 	r := gen_scratch('ready', fn (src string) string {
-		mut s := must_replace(src, 'writes    = ["M4Count"]', 'writes    = ["M4Count", "M4Parked"]')
-		s += '\n[isotp]\nbus           = "can0"\nrx_id         = 0x7B0\ntx_id         = 0x7B8\nfunctional_id = 0x7DF\n'
-		s += '\n[uds]\nready = "M4Parked"\n\n[[signal]]\nname   = "M4Parked"\nfields = { yes = "bool" }\n'
-		return s + '\n[boot]\nimage_key   = "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"\n' +
-			'session_key = "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7"\n'
+		return must_replace(m4_ready(src), 'writes    = ["M4Count"]', 'writes    = ["M4Count", "M4Parked"]')
 	})
 	assert r.code == 0, r.output
 	in_order(r.owner, [

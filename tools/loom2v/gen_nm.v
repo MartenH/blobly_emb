@@ -465,7 +465,7 @@ fn nm_sig_consts(m Model) []string {
 // signal's second word, a bit per instance as its value: an instance that is up as its bit rises
 // is kept up while it is set, and none is woken.
 fn nm_keep_field(si SigInfo) string {
-	if si.local && si.fields.any(it.name == 'keep') {
+	if !si.external && si.fields.any(it.name == 'keep') {
 		return 'keep'
 	}
 	return ''

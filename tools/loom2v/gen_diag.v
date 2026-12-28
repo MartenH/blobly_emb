@@ -1289,7 +1289,9 @@ fn uds_ready_refusal(m Model, fbs []FbRW, p PartMap) ?string {
 	}
 	si := m.sig_of[name] or { return '${pre} is not a signal of this node' }
 	on_satellite := name in m.comm_ups
-	if !si.local || (si.remote && !on_satellite) || si.persist != '' || si.fields.len != 1
+	// a satellite's is not `local` where an FB on the comm thread's core reads it too
+	internal := if on_satellite { !si.external } else { si.local && !si.remote }
+	if !internal || si.persist != '' || si.fields.len != 1
 		|| (did_value_width(si.val_type) or { 8 }) > 4 {
 		return '${pre} must be a node-internal signal, not persisted, of one field, a bool or an integer of at most 32 bits'
 	}

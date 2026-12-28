@@ -1800,8 +1800,9 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		persisted := si.persist != '' && generated
 		// a live DID on it: the diagnostic refresh reads the up channel (REQ-PLACE-009)
 		did_read := sname in did_sigs
-		// what the comm thread itself goes by: [nm] demand and [uds] ready
+		// what the comm thread itself goes by: [nm] demand and [uds] ready, where an FB writes it
 		comm_read := generated && si.persist == '' && sname in [nm_cfg.demand, uds_cfg.ready]
+			&& fb_rws.any(sname in it.writes)
 		if comm_read {
 			comm_ups[sname] = true
 		}
