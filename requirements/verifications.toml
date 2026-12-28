@@ -1371,7 +1371,8 @@ date = "2026-12-27"
 # cores"). REQ-MPU-022: the whole of bench_test.sh with it, so at every one of its starts, after functional resets, a
 # hang of CM7_2, a debugger's reset and the boot manager's hand-over: g_core2_fault 0, which takes the table read back
 # as written and CM7_2's read refused; the controller's own row read over SWD, closed to CM7_2 but for reads, and
-# locked. REQ-MPU-023: from a trial build of both images that makes one access on request, its core's MPU off: CM7_2
+# locked; and a trial build of CM7_0's image that leaves that row open: CM7_2's image ran at none of 27 starts.
+# REQ-MPU-023: from a trial build of both images that makes one access on request, its core's MPU off: CM7_2
 # reading and writing CM7_0's RAM, reading its flash, reading and writing FlexCAN0 and writing the controller; CM7_0
 # reading message unit 2's side B and writing CM7_2's RAM; an eDMA channel reading CM7_0's RAM and writing it. Each
 # time one record, of the right core and with the address, the access and, for a core, the instruction, then one

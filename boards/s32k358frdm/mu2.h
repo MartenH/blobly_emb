@@ -24,7 +24,7 @@
 
 /* the transmit registers CM7_2 asks by */
 #define MU2_RESTART 1u /* the restart of the chip, which only CM7_0 can do (sys_reset.c) */
-#define MU2_GUARDED 2u /* CM7_2 was refused the read that it may not do (xrdc.c) */
+#define MU2_GUARDED 2u /* CM7_2 was refused the read that it may not do, and waits (xrdc.c) */
 
 #ifdef BOARD_SATELLITE
 /* A buffer of a shared pool moved (doorbell.c). What this core wrote before it is in memory before the
@@ -41,6 +41,9 @@ static inline void mu2_ask(uint32_t what) {
 	if ((IP_MU_2__MUB->TSR & (1u << what)) != 0u) IP_MU_2__MUB->TR[what] = 1u;
 	__asm__ volatile("dsb" ::: "memory");
 }
+
+/* CM7_0 has taken what was asked */
+static inline int mu2_taken(uint32_t what) { return (IP_MU_2__MUB->TSR & (1u << what)) != 0u; }
 #endif
 
 #endif

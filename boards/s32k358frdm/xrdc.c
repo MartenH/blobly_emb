@@ -6,10 +6,10 @@
  * In order, all of it before CM7_2 has a bus:
  *   CM7_0  writes the table, reads it back, switches the controller on and reads it back again (xrdc_start).
  *          Only then does it start CM7_2 (xcore_release.c)
- *   CM7_2  tries one read the table does not allow it, finds it in the controller's log, clears it there and
- *          says so (xrdc_prove)
+ *   CM7_2  tries one read the table does not allow it, finds it in the controller's log, clears it there,
+ *          says so and waits (xrdc_prove)
  *   CM7_0  closes the controller's own registers to CM7_2 but for reads, and turns its interrupt on
- *          (xrdc_proven)
+ *          (xrdc_proven). Only then does CM7_2 go on, to its image
  *
  * From then on a refused access ends as any crash does: a record (crash.h, CRASH_REFUSED) and a restart. A
  * core that is refused takes a bus fault and writes its own record, with what the log says of it; what was
@@ -134,6 +134,8 @@ void xrdc_prove(void) {
 		}
 	}
 	mu2_ask(MU2_GUARDED);
+	while (!mu2_taken(MU2_GUARDED)) { /* until the controller is closed to this core (xcore_release.c) */
+	}
 }
 #else
 
@@ -309,14 +311,15 @@ void XRDC_IRQHandler(void) {
 	diag_sys_reset();
 }
 
-void xrdc_proven(void) {
+int xrdc_proven(void) {
 	g_held = 1;
-	if (!slot_row(1, XRDC_SLOT(IP_XRDC_BASE))) return;
+	if (!slot_row(1, XRDC_SLOT(IP_XRDC_BASE))) return 0;
 	SYNC();
-	if (!slot_row(0, XRDC_SLOT(IP_XRDC_BASE))) return;
+	if (!slot_row(0, XRDC_SLOT(IP_XRDC_BASE))) return 0;
 	IRQ_ON();
 	(void)board_core2_fault(0u, 0u);
 	if (refused_domain() != XRDC_DERRLOC_COUNT) XRDC_IRQHandler(); /* what was refused to anyone until now */
+	return 1;
 }
 #endif
 #endif

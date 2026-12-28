@@ -89,10 +89,10 @@ void MU_A_1_IRQHandler(void) {
 #endif
 #if BOARD_PROTECT_CORES
 	if ((asked & IP_MU_2__MUA->RCR & MU_RSR_RF2_MASK) != 0u) {
-		/* taken once: the image that runs after it does not ask again */
+		/* asked once: the image that runs after it does not ask again. CM7_2 runs it when this is taken, so
+		 * where the controller did not close it is not, and CM7_2 stands (g_core2_fault says why) */
 		IP_MU_2__MUA->RCR = MU_RCR_RIE1_MASK;
-		(void)IP_MU_2__MUA->RR[MU2_GUARDED];
-		xrdc_proven();
+		if (xrdc_proven()) (void)IP_MU_2__MUA->RR[MU2_GUARDED];
 	}
 #endif
 #ifdef TRACE_SWITCHES

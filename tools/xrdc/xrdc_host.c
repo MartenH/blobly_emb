@@ -351,15 +351,15 @@ static void test_the_proof(void) {
 	power_on();
 	CHECK(xrdc_start() == 1);
 	fault = CORE2_FAULT_UNPROVEN;
-	xrdc_proven();
+	CHECK(xrdc_proven() == 1);
 	CHECK(fault == 0u && g_host_irq && lock_of(SLOT(OWN_SLOT)) != 0u && locked_writes == 0);
 	CHECK(may(CM7_2, IP_XRDC_BASE) == READS && may(CM7_0, IP_XRDC_BASE) == ANYTHING && may(DMA, IP_XRDC_BASE) == NOTHING);
 
-	power_on(); /* they stay open to it */
+	power_on(); /* they stay open to it: it does not run */
 	CHECK(xrdc_start() == 1);
 	dead_word = SLOT(OWN_SLOT), dead_bits = 0u;
 	set(SLOT(OWN_SLOT) + 1u, ROW_IN_FORCE);
-	xrdc_proven();
+	CHECK(xrdc_proven() == 0);
 	CHECK(fault == CORE2_FAULT_TABLE && fault_reg == ADDRESS(SLOT(OWN_SLOT)) && !g_host_irq);
 }
 
@@ -372,7 +372,7 @@ static void interrupt(void) {
 static void held_core2(void) {
 	power_on();
 	CHECK(xrdc_start() == 1);
-	xrdc_proven();
+	CHECK(xrdc_proven() == 1);
 }
 
 /* the record says that the chip refused an access, and what it says of the program */
@@ -386,7 +386,7 @@ static void test_a_refusal_before_the_proof(void) {
 	power_on();
 	CHECK(xrdc_start() == 1);
 	log_refusal(2u, 3u, XCORE_BASE, 0x800u);
-	if (setjmp(reset) == 0) xrdc_proven();
+	if (setjmp(reset) == 0) (void)xrdc_proven();
 	CHECK(resets == 1 && says(0u, XCORE_BASE, 0x802u, 0u) && !crash_read(1u, rec));
 	CHECK(lost == 0 && interruptible == 0);
 }

@@ -348,9 +348,11 @@ access as secure or not. Both cores' always are, and DMA's never, which the tabl
 3. Only then does it start CM7_2. If anything differs, CM7_2 does not run, and `g_core2_fault` says why
    ([the codes](s32k358.md#the-protection-between-the-cores)).
 4. CM7_2, before its image runs, tries one read of CM7_0's RAM. If the chip lets it through, or its log does not
-   name it, CM7_2 stops there for good. Otherwise CM7_2 clears the log of it, which it alone can, and tells CM7_0.
+   name it, CM7_2 stops there for good. Otherwise CM7_2 clears the log of it, which it alone can, tells CM7_0, and
+   waits.
 5. CM7_0 closes the controller's registers to CM7_2 but for reads, locks that row as well, and turns the
    controller's interrupt on. What was refused to anybody until then is recorded now.
+6. CM7_2's image runs. If step 5 does not hold, it never does.
 
 Every reset switches the controller off and leaves nothing of the table, its locks or its log, so each start writes
 all of it. The boot manager leaves the controller alone, and a node with one core has no use for it.
