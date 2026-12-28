@@ -152,7 +152,7 @@ static uint8_t len_to_dlc(uint8_t len) {
  * three share MUX_3 and have the enhanced Rx FIFO this backend receives through ([RTD]
  * DeviceReg.h:216-222; [HAL] S32K358_COMMON.h gives these three alone an interrupt line for message
  * buffers 64-95, FlexCAN1_3 and FlexCAN2_3, which the S32K344, with the FIFO on CAN0 only, lacks).
- * FlexCAN1 and FlexCAN2 have run in loopback alone (examples/s32k358_can). */
+ * FlexCAN1 and FlexCAN2 have run in loopback alone (docs/s32k358.md). */
 #define INSTANCES 3u
 /* The ones this image's core may use, bit n for FlexCANn. On a chip whose cores each drive some, the board
  * says which are this core's: the others' registers may be closed to it. */

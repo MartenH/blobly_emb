@@ -23,6 +23,9 @@ include $(REPO)/boards/$(BOARD)/board.mk
 # repo tools and the V-transpile dependency rule (tools/tools.mk)
 include $(REPO)/tools/tools.mk
 
+# FlexCAN1, this core's bus, hears its own frames inside the chip: the board wires it to nothing
+CAN_DEFS += -DBLOB_FLEXCAN_LOOPBACK=2u
+
 # TRACE_SWITCHES: this core records its own thread and interrupt trace
 # (boards/common/trace_hooks.c, the owner's recorder with its ring in this image's bss).
 CFLAGS  = $(MCU_SAT) -Os -g -ffreestanding -ffunction-sections -fdata-sections \

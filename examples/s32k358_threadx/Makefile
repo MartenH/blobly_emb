@@ -30,10 +30,14 @@ include $(REPO)/boards/$(BOARD)/board.mk
 # repo tools are built once into bin/ and run from there, never `v run` (tools/tools.mk, #333)
 include $(REPO)/tools/tools.mk
 
-# LOOPBACK=1: FlexCAN0 hears its own frames inside the chip (driver/can/can_flexcan.c
-# BLOB_FLEXCAN_LOOPBACK), for a bench with nothing wired to J15 (LOOPBACK=1 ./bench_test.sh --flash)
+# FlexCAN1, CM7_2's bus, is wired to nothing on this board: it hears its own frames inside the chip
+# (driver/can/can_flexcan.c BLOB_FLEXCAN_LOOPBACK, a bit a controller), and this image, which sets the
+# clocks of both, is told so. LOOPBACK=1: so does FlexCAN0, for a bench with nothing wired to J15
+# (LOOPBACK=1 ./bench_test.sh --flash)
 ifeq ($(LOOPBACK),1)
-  CAN_DEFS += -DBLOB_FLEXCAN_LOOPBACK
+  CAN_DEFS += -DBLOB_FLEXCAN_LOOPBACK=3u
+else
+  CAN_DEFS += -DBLOB_FLEXCAN_LOOPBACK=2u
 endif
 
 # BOARD_ENTRY: crt0 jumps into the generated V image's blob_entry.

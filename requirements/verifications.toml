@@ -1277,6 +1277,19 @@ verifies = ["REQ-INV-002"]
 approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
 date = "2026-12-18"
 
+# A CAN bus on CM7_2 (REQ-PLACE-012) in the same pair: FlexCAN1 in loopback, driven by the comm thread of CM7_2's
+# image, each core sending a frame the other needs, one with E2E (app/xcore_fbs.v BusAsk, BusAnswer). bench_test.sh
+# reads the rate and the turns over SWD, test/diag.lua silences both cores' buses with 0x28 from J15. Run 2026-12-29,
+# WINDOW_S=600: 200.0 frames a second, 30,093 turns, none late, damaged or lost (docs/s32k358.md, "A CAN bus on
+# CM7_2"). Off `verifies`: a bus with nobody else on it, and satcomm_gen_test.v verifies the requirement on every run.
+[[review]]
+id = "s32k358-satcan"
+method = "review"
+context = "s32k358/dual-core"
+verifies = []
+approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
+date = "2026-12-29"
+
 # The NvM journal in the S32K358's data flash (port PR 6): boards/s32k358frdm/flash_c40.c under
 # the journal, in examples/s32k358_threadx. Two scripts, both by SWD and neither with a tester (the
 # bus was not wired). bench_test.sh item 9: LoadCmd journaled a write floor apart (15 records in a

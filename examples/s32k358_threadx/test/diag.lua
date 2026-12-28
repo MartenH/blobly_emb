@@ -1,6 +1,6 @@
 -- @project s32k358_threadx.blobnet
 -- examples/s32k358_threadx on the FRDM-A-S32K358, from its J15 bus: the CpuLoad cadence, CM7_2's
--- two signals (which CM7_0 sends), the diagnostic server (ecu.toml [isotp]: request 0x7C0, response
+-- three signals (which CM7_0 sends), one of them the turns made over CM7_2's own bus, the diagnostic server (ecu.toml [isotp]: request 0x7C0, response
 -- 0x7C8) and the shell (in 0x7F0, out 0x7F1, flow control 0x7F2). Bench only: bus_bench.sh runs it, with the board flashed and J15 on
 -- BLOB_S32K358_CAN. The last two tests restart the image.
 -- No @verifies tag here: tools/trace would read one as a host test.
@@ -9,6 +9,7 @@ local CH = "CAN"
 local CPU_LOAD = 0x7E0
 local SAT_LOAD = 0x201
 local XCORE = 0x202
+local BUS = 0x203
 
 local function diag()
   return uds.open(CH, { tx = 0x7C0, rx = 0x7C8 })
@@ -44,6 +45,22 @@ local function xcore_judged(what)
   check.equal(sb.XcoreBad, 0, "no torn read in either direction " .. what)
 end
 
+-- BusFrame decoded: the turns CM7_2 and CM7_0 made over CM7_2's own bus, and what went wrong with an answer
+local function turns(what)
+  local f = next_frame(BUS, 1000)
+  check.truthy(f ~= nil, "a BusFrame within 1 s " .. what)
+  return decode(CH, f.id, f.data)
+end
+
+-- twice, a second apart: a turn takes a few of the 10 ms the frames and the blocks go by
+local function turning(what)
+  local a = turns(what)
+  local b = a
+  for _ = 1, 10 do b = turns(what) end
+  check.truthy(b.BusTurns - a.BusTurns >= 20, "the turns over CM7_2's bus go on " .. what .. ": " .. a.BusTurns .. " to " .. b.BusTurns)
+  check.equal(b.BusBad, 0, "no answer late, damaged or lost " .. what)
+end
+
 test("CpuLoad on 0x7E0 once a second", function()
   while bus.recv(CH, 0) do end
   local first = next_cpuload(3000)
@@ -72,6 +89,11 @@ test("CM7_2's signals reach the bus, nothing torn between the cores", function()
   local dt = b.t_ms - a.t_ms
   check.between((sb.SatCount - sa.SatCount) * 10, dt * 0.9, dt * 1.1, "SatLoad on CM7_2 counts once per 10 ms")
   xcore_judged("while running")
+end)
+
+test("CM7_2's own bus carries turns between the cores", function()
+  while bus.recv(CH, 0) do end
+  turning("while running")
 end)
 
 test("UDS: tester present and the sessions", function()
@@ -110,6 +132,28 @@ test("shell answers over CAN", function()
   tp:close()
 end)
 
+-- CM7_0's diagnostic server holds the bus CM7_2 drives too. Held in both directions, there is no answer and no
+-- turn on it, and none is called late: CM7_2 holds its receive deadlines as well.
+test("UDS: 0x28 silences both cores' buses", function()
+  local d = diag()
+  d:session(0x03)
+  while bus.recv(CH, 0) do end
+  local before = turns("before 0x28")
+  check.equal(before.BusBad, 0, "none went wrong before 0x28")
+  check.equal(tohex(d:raw(fromhex("28 03 01"))), "68 03")
+  bus.recv(CH, 100) -- one that was on its way
+  while bus.recv(CH, 0) do end
+  check.truthy(next_frame(BUS, 1500) == nil, "CM7_0 sends no BusFrame for 1.5 s")
+  check.equal(tohex(d:raw(fromhex("28 00 01"))), "68 00")
+  local after = turns("after 0x28")
+  check.truthy(after.BusTurns - before.BusTurns <= 40, "no turn meanwhile: " .. before.BusTurns .. " to " .. after.BusTurns)
+  local on = turns("on again")
+  for _ = 1, 5 do on = turns("on again") end
+  check.truthy(on.BusTurns > after.BusTurns + 5, "then they go on: " .. after.BusTurns .. " to " .. on.BusTurns)
+  check.equal(on.BusBad, 0, "none called late")
+  print("turns: " .. before.BusTurns .. " before 0x28, " .. after.BusTurns .. " after it, then " .. on.BusTurns)
+end)
+
 test("UDS: 0x11 is answered, both images restart and answer again", function()
   local d = diag()
   check.equal(tohex(d:raw(fromhex("11 01"))), "51 01")
@@ -119,6 +163,7 @@ test("UDS: 0x11 is answered, both images restart and answer again", function()
   diag():tester_present()
   -- a functional reset stops CM7_2: CM7_0 started it again, and the cores joined
   xcore_judged("after the reset")
+  turning("after the reset")
 end)
 
 -- 0x10 02 from the extended session hands the ECU to its boot manager, which answers on the same
@@ -141,4 +186,5 @@ test("UDS: 0x10 02 hands over to the boot manager, which refuses the download an
   check.truthy(next_cpuload(5000) ~= nil, "CpuLoad again within 5 s of the boot manager's reset")
   diag():tester_present()
   xcore_judged("after the return from the boot manager")
+  turning("after the return from the boot manager")
 end)

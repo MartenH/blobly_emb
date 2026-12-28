@@ -43,6 +43,19 @@ pub mut:
 	own_beat sig.OwnBeat
 }
 
+pub struct BusAnswerIn {
+pub mut:
+	// signal "AskHeard" — can1 -> app
+	ask_heard sig.AskHeard
+	// signal "AnswerHeard" — can1 -> app
+	answer_heard sig.AnswerHeard
+}
+pub struct BusAnswerOut {
+pub mut:
+	// signal "Answer" — app -> can1
+	answer sig.Answer
+}
+
 pub struct SatLoadIn {
 pub mut:
 }
@@ -70,4 +83,17 @@ pub struct SatCheckOut {
 pub mut:
 	// signal "XcoreBad" — sat -> can0
 	xcore_bad sig.XcoreBad
+}
+
+pub struct BusAskIn {
+pub mut:
+	// signal "AnswerHeard" — can1 -> app
+	answer_heard sig.AnswerHeard
+}
+pub struct BusAskOut {
+pub mut:
+	// signal "Ask" — sat -> can1
+	ask sig.Ask
+	// signal "BusTurns" — sat -> can0
+	bus_turns sig.BusTurns
 }

@@ -17,9 +17,9 @@
  * 32-63 and 64-95 (FlexCAN0: 109 and 110-112), and none as the enhanced Rx FIFO's. On FlexCAN0 it is
  * the 0-31 line, FlexCAN0_1 (IRQ 110), as RTD serves it: measured on the bench with all four
  * enabled, where every frame received interrupted on that line and none on the others
- * (docs/s32k358.md). FlexCAN1_1 (114) and FlexCAN2_1 (117) are the same line of the other two, not
- * measured yet: examples/s32k358_can asks the silicon (g_can_rx_irq1, g_can_rx_irq2). Nothing else
- * in a controller has an interrupt enabled (can_flexcan.c leaves IMASK and CTRL1's masks 0). */
+ * (docs/s32k358.md). FlexCAN1_1 (114) and FlexCAN2_1 (117) are the same line of the other two,
+ * measured in loopback (examples/s32k358_can: g_can_rx_irq1, g_can_rx_irq2). Nothing else in a
+ * controller has an interrupt enabled (can_flexcan.c leaves IMASK and CTRL1's masks 0). */
 #include "tx_api.h"
 #include "board_mcu.h"
 
