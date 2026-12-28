@@ -188,16 +188,17 @@ trace-check: $(TOOL_trace)
 	$(TOOL_trace) --check $(TRACE_RESULTS)
 
 # ---- Unit coverage ----------------------------------------------------------
-# Statement coverage of the image code (tools/cover's scope) from the host unit tests, per file
+# Statement coverage of the image code (COVER_DIRS) from every host unit test, tools/ included, per file
 # by its OWN module's tests and by any test, into docs/coverage.md. The file is a ratchet: CI
 # fails when it is stale, so a file whose coverage drops shows that drop in the PR's diff, and
 # coverage-check fails outright on a drop not yet recorded.
-# the image code: the unit directories but the build-time tools/
+# What is reported: the image code, so the unit directories but the build-time tools/. The tests of
+# tools/loom2v run the generator as a program of its own, which the run does not see into.
 COVER_DIRS = $(filter-out tools,$(UNIT_DIRS))
 # VTOOLS_NO_CACHE: the coverage directory is new each run, so a cached `v test` runner never
 # serves a second run; uncached, it is built plain rather than with -prod
 COVER_RUN = d=$$(mktemp -d) && trap 'rm -rf "$$d"' EXIT && \
-	VJOBS=$${VJOBS:-$$(nproc)} VTOOLS_NO_CACHE=1 $(V) -cc $(HOST_CC) -nocache -enable-globals -no-skip-unused -coverage "$$d" test $(COVER_DIRS) && \
+	VJOBS=$${VJOBS:-$$(nproc)} VTOOLS_NO_CACHE=1 $(V) -cc $(HOST_CC) -nocache -enable-globals -no-skip-unused -coverage "$$d" test $(UNIT_DIRS) && \
 	$(TOOL_cover) "$$d" $(COVER_DIRS)
 coverage: $(TOOL_cover)
 	@$(COVER_RUN)

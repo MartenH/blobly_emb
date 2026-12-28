@@ -295,23 +295,21 @@ Python** (docs/testing.md rule 2): `test/test_*.py` under pytest with blobly_net
 starting the node themselves; overspeed's is the example, and linux_eth's for a node on Ethernet. CI runs the suites
 on vcan by `make bus-test` (its runner's kernel has vcan as a module), linux_eth's in the cross job.
 
-**Unit coverage is a ratchet** (`tools/cover`): `make coverage` runs the host tests of the image
-code (`comm driver ecu loom nvm bcrypto boot`; `tools/` is build-time and not measured)
-under V's `-coverage` and writes `docs/coverage.md` — statement coverage per file, **own** (only
-the tests in the file's own directory, its V module) and **any** (every test). Commit it with the
+**Unit coverage is a ratchet** (`tools/cover`): `make coverage` runs the host unit tests under V's
+`-coverage` and writes `docs/coverage.md` — statement coverage per file of the image code (`comm driver
+ecu loom nvm bcrypto boot`), **own** (only the tests in the file's own directory, its V module) and **any**
+(every test, those of `tools/` too). `tools/` itself is not reported: it is build-time, and `tools/loom2v`'s
+tests run the generator as a program of its own, which the run does not see into. Commit it with the
 change: CI's `make coverage-check` fails on a file whose own coverage dropped below the recorded
 value, and on the file being stale, so a drop lands only as a diff the review sees.
 `-no-skip-unused` is required — without it V drops a function no test calls from the build, and
 the report cannot tell "not tested" from "not built". Points are joined by LINE across builds,
 since each test build instruments a file with its own point list. Statement level only: V
-records no branches. About 50 s with four jobs, the runner build included. The run sets `VTOOLS_NO_CACHE=1`: the pinned V
+records no branches. About two minutes with eight jobs, the runner build included. The run sets `VTOOLS_NO_CACHE=1`: the pinned V
 builds `v test`'s own runner with `-prod` for each set of test flags and caches it, and the fresh
 coverage directory of every run is a new set (vlang/v 8f41bbfc63; vlang/v#34573 leaves it out),
 so cached it would cost about 40 s more per run and leave a runner binary in `~/.cache/v/tools`;
-uncached, the runner is built plain in about 10 s. CI's unit-test step IS this run (the image code's
-tests run once, instrumented), plus a plain `v test tools` — the pinned V compiles the
-`tools/loom2v` tests under `-no-skip-unused` (an unqualified `seed_len` in `comm/diag`'s generated
-C, vlang/v#31391, is fixed in it); folding `tools/` into the instrumented run is #507.
+uncached, the runner is built plain in about 10 s. CI's unit-test step IS this run.
 
 ### CI — what is and is NOT gated
 
@@ -327,8 +325,7 @@ what-ifs as `--eval=override ...`, which no make exports, so make 4.3 in CI and 
 `tools.mk` `unexport`s those macros for a person who gives one on the command line). Moving to a newer
 image is its own PR.
 
-It runs more than the four you would run by hand: host unit tests (the image code's through
-`make coverage-check`, then `v -cc cc -nocache -enable-globals test tools`), `make lint`,
+It runs more than the four you would run by hand: host unit tests (through `make coverage-check`), `make lint`,
 `make check`, `make trace-check` (not `make trace`; it also holds `requirements/gaps.toml` — the
 uncovered and above-QM-unverified requirements — to exactly what it computes; it runs after the
 steps that run tagged tests and reads their results from the output they keep in `$TEST_LOG`,
