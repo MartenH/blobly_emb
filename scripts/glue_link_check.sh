@@ -635,10 +635,12 @@ for want in 'pack_frame_pack_press_set(mut fr.data' 'pack_frame_pack_temp_set(mu
 done
 [ "$(grep -c 'evq.push(' "$gen")" = 3 ] || { echo "glue_link_check: the three queues' senders were not generated" >&2; exit 1; }
 # the CM4's lamp and button: the CM7's io thread serves both, and has sampled the button before the CM4 runs
+served=$(sed -n '/^fn io_thread_entry(/,/^}/p' "$gen")
 for want in 'xr_x_lamp[1] != 0)' 'xdown_pub_x_btn(sig.XBtn{ on: x_btn_v })'; do
-	sed -n '/^fn io_thread_entry(/,/^}/p' "$gen" | grep -qF "$want" || { echo "glue_link_check: the io thread lacks $want" >&2; exit 1; }
+	grep -qF "$want" <<< "$served" || { echo "glue_link_check: the io thread lacks $want" >&2; exit 1; }
 done
-sed -n '/^pub fn boot() {/,/C.xcore_clocks_ready()/p' "$gen" | grep -qF 'xdown_pub_x_btn(' || { echo "glue_link_check: the CM4 starts before its button is read" >&2; exit 1; }
+before=$(sed -n '/^pub fn boot() {/,/C.xcore_clocks_ready()/p' "$gen")
+grep -qF 'xdown_pub_x_btn(' <<< "$before" || { echo "glue_link_check: the CM4 starts before its button is read" >&2; exit 1; }
 calls() { # calls <node dir> <function>: how often generated code calls it, its declaration aside
 	grep -v '^fn C\.' "$1/gen/loom_gen.v" | grep -c "$2(" || true
 }

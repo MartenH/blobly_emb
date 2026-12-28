@@ -168,7 +168,7 @@ fn watch_define_lines(m Model) []string {
 }
 
 // watch_boot_lines: the last thing before the kernel, whose tick feeds the hardware watchdog from then
-// on — but for the io points and the satellite's release where an FB there reads an input
+// on — but for the io points and the satellite's release where an FB there uses an io point
 fn watch_boot_lines(m Model) []string {
 	if !m.watch.on {
 		return []string{}

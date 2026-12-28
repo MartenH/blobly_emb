@@ -191,10 +191,10 @@ fn io_crosses(m Model, name string) bool {
 	return name in m.xdown_off || name in m.xcore_xw_off
 }
 
-// io_feeds_satellite: an FB on the satellite reads an input, whose boot sample therefore comes before
-// the satellite is released.
-fn io_feeds_satellite(m Model) bool {
-	return m.io_points.any(!it.output && it.name in m.xdown_off)
+// io_before_satellite: an FB on the satellite uses a point, so the points are set up, and the inputs
+// sampled, before that core is released: application dispatch is there too.
+fn io_before_satellite(m Model) bool {
+	return m.io_points.any(io_crosses(m, it.name))
 }
 
 // io_pub_line: the io thread's (and boot's) publish of input `pt`, read into `v`.
@@ -377,7 +377,7 @@ fn emit_io_target_entry(m Model, doc toml.Doc, ioc_idx map[string]int, with_load
 // emit_io_target_boot emits the io cfg + init + one synchronous boot publish, injected at
 // the TOP of tx_application_define — before any thread is created, so it runs to completion
 // before application dispatch can begin (REQ-IO-009: platform first, app after) — or in boot(),
-// before the satellite is released, where an FB of its reads an input (io_feeds_satellite). Outputs
+// before the satellite is released, where an FB of its uses a point (io_before_satellite). Outputs
 // hold their configured init from io.start() on; each input gets ONE boot sample so the
 // first activation never reads an empty cell. An INPUT failure bumps the exported
 // io_startup_faults counter (degraded, observable start); an OUTPUT cfg/init failure

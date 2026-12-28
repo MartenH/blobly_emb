@@ -182,9 +182,9 @@ fn test_io_points_are_read_and_written_on_the_satellite() {
 	assert !r.sat.contains('io.') && !r.sat.contains('io_thread_entry')
 }
 
-// an output alone needs no place ahead of the satellite: the io thread applies its first command after
-// it has set the pin to init, whenever that command came
-fn test_an_output_of_the_satellites_leaves_the_boot_as_it_was() {
+// an output alone comes before the satellite's release too: where it does not reach its init, no FB
+// that would command it dispatches (REQ-IO-009)
+fn test_an_output_of_the_satellites_is_at_its_init_before_it_runs() {
 	r := gen_scratch('io_out', fn (src string) string {
 		s := must_replace(src, 'writes    = ["M4Count"]', 'writes    = ["M4Count", "Beep"]')
 		return s + '\n[[io.gpio]]\nname      = "Beep"\npin       = "PB1"\nperiod_ms = 10\ninit      = true\n' +
@@ -193,9 +193,24 @@ fn test_an_output_of_the_satellites_leaves_the_boot_as_it_was() {
 	assert r.code == 0, r.output
 	assert r.owner.contains('io.gpio_write(0, xr_beep[1] != 0)')
 	boot := r.owner.all_after('pub fn boot() {').all_before('\n}\n')
+	in_order(boot, ['C.watch_start(', "io.cfg(0, 'Beep'", 'if !io.start() {', 'for {}', 'C.xcore_clocks_ready()',
+		'C._tx_initialize_kernel_enter()'])
+	assert !r.owner.all_after('fn tx_application_define(').all_before('\n}\n').contains('io.cfg(')
+}
+
+// points that only the owner's FBs use leave the start as it was
+fn test_the_owners_own_io_points_are_set_up_in_the_kernels_start() {
+	r := gen_scratch('io_own', fn (src string) string {
+		s := must_replace(src, 'name      = "LoadMid"\nthread    = "load_mid"\n  [[fb.handler]]\n  name      = "on_20ms"\n  period_ms = 20\n',
+			'name      = "LoadMid"\nthread    = "load_mid"\n  [[fb.handler]]\n  name      = "on_20ms"\n  period_ms = 20\n  reads     = ["OwnBtn"]\n')
+		return s + '\n[[io.gpio]]\nname      = "OwnBtn"\npin       = "PB1"\nperiod_ms = 10\ndefault   = false\n' +
+			'\n[[signal]]\nname   = "OwnBtn"\nfields = { on = "bool" }\nfrom   = "io"\nto     = "app"\n'
+	})
+	assert r.code == 0, r.output
+	boot := r.owner.all_after('pub fn boot() {').all_before('\n}\n')
 	assert !boot.contains('io.cfg(')
 	in_order(boot, ['C.xcore_clocks_ready()', 'C.watch_start(', 'C._tx_initialize_kernel_enter()'])
-	assert r.owner.all_after('fn tx_application_define(').all_before('\n}\n').contains("io.cfg(0, 'Beep'")
+	assert r.owner.all_after('fn tx_application_define(').all_before('\n}\n').contains("io.cfg(0, 'OwnBtn'")
 }
 
 // each core's total load (trace_hooks.c): the owner's comm thread closes its window every pass, and

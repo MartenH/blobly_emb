@@ -201,9 +201,10 @@ name through and never touches pins or peripherals:
   host, `tx_application_define` on target) publishes ONE initial sample of every
   input before any application thread exists, so the first activation
   never reads an empty channel's zero as if it were a hardware sample. Where an FB in a
-  satellite image reads an input, `boot()` does this instead, before it releases the
-  satellite, and starts the watchdog first, so that a start that stops at an output's fault
-  is ended by a reset there too. The
+  satellite image uses a point, `boot()` sets the points up and samples the inputs instead,
+  before it releases the satellite: an output that does not reach its `init` stops the start
+  before either core's FBs run. The watchdog starts first there, so a reset ends that stop
+  too. The
   ADC's first-conversion wait is BOUNDED (a fixed spin count in the backend):
   a silent converter must not hang deterministic startup — on timeout
   the start-up code publishes NOTHING for that point (no fabricated sample: an
