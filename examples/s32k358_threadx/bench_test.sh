@@ -635,8 +635,9 @@ crash_record 1
 C1=$CRASHES
 rd BEFORE _tx_timer_system_clock
 # the first word of a thread's entry says where its passes are counted, 0 for the entry itself
-# (boards/common/watch.h, struct watch_thread); g_start_ms is a constant of that image's judge
-jl write "$(hex "${ADDR[sat:g_watch]}")" "$(hex "${ADDR[sat:g_start_ms]}")" || infra "the SWD write of CM7_2's g_watch failed"
+# (boards/common/watch.h, struct watch_thread); g_start_ms is a constant of that image's judge. Through
+# CM7_2's own port: the chip lets CM7_0's read that RAM only (docs/s32k358.md "The protection between the cores")
+DEV=${DEV%_M7_0}_M7_2 jl write "$(hex "${ADDR[sat:g_watch]}")" "$(hex "${ADDR[sat:g_start_ms]}")" || infra "the SWD write of CM7_2's g_watch failed"
 if came_back "the hang of CM7_2"; then
   crash_record 0
   N0=$CRASHES

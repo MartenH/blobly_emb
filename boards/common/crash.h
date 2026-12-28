@@ -107,11 +107,9 @@ void crash_clear(uint32_t core);
 /* crash_second_starts: the second core's record, if there is one, is of an earlier run. Called at the start of a
  * main core that watches that core (watch.h). */
 void crash_second_starts(void);
-/* crash_refused writes core's record of an access that the chip refused and no core took a fault for.
- * crash_name_refused adds the refusal to the record that core has just written of its own fault. Neither
- * resets the chip. */
+/* crash_refused writes core's record of an access that the chip refused and no core took a fault for. It does not
+ * reset the chip. */
 void crash_refused(uint32_t core, uint32_t address, uint32_t access);
-void crash_name_refused(uint32_t core, uint32_t address, uint32_t access);
 /* crash_watchdog writes this core's record of a run the hardware watchdog ended without a word. At a start. */
 void crash_watchdog(void);
 /* crash_ended_the_run: 1 = the run before this start ended in a record, of either core. Asked once a start, by the

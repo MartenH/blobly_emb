@@ -82,14 +82,14 @@ fn code(rights u32, domain int) u32 {
 }
 
 // allowed: what an access code lets a domain do, the manual's table 91 for the four codes the table uses, which
-// tell apart whether an access is secure and not whether it has privileges. CM7_0's and the security core's are
-// secure (the manual's table 73); the other masters' words say that theirs are not.
+// tell apart whether an access is secure and not whether it has privileges. The cores' are secure, CM7_2's as
+// well (the bench, docs/s32k358.md); the other masters' words say that theirs are not.
 fn allowed(rights u32, domain int) Rights {
-	secure := domain in [cm7_0, hse]
+	secure := domain != others
 	c := code(rights, domain)
-	assert c in [u32(1), 3, 5, 7] || (c == 0 && secure), 'access code ${c}'
-	write := c == 7 || (secure && c in [u32(3), 5])
-	read := write || c == 5 || (secure && c == 1)
+	assert c in [u32(0), 1, 3, 7], 'access code ${c}'
+	write := c == 7 || (secure && c == 3)
+	read := write || (secure && c == 1)
 	return Rights{read, write, read}
 }
 
@@ -176,10 +176,8 @@ fn test_dma_reaches_nothing_and_the_security_core_everything() {
 		for r in all {
 			assert allowed(r, others) == Rights{}, '0x${r:x}'
 			assert allowed(r, hse) == Rights{true, true, true}, '0x${r:x}'
-			// CM7_0, secure as it is, reaches what is its own from the other domains as well
-			if allowed(r, cm7_0).write {
-				assert code(r, cm7_2) in [u32(3), 5, 7] && code(r, others) == 3, '0x${r:x}'
-			}
+			// CM7_0, secure as it is, reaches what is its own from DMA's domain as well (xrdc.c)
+			assert code(r, others) == 3, '0x${r:x}'
 		}
 		// a slot the memory map does not list is CM7_0's: one whose word does not count is open to all
 		for slot, r in t.rest {
@@ -291,7 +289,9 @@ fn test_the_chip_opens_little_more_to_cm7_2() {
 		for addr in t.edges(mpu) {
 			own, chip := rights(mpu, addr)?, t.at(addr, cm7_2)
 			record := addr >= 0x204BFF80 && addr <= 0x204BFFBF // written with the MPU off (crash.c)
-			assert record || (chip.read == own.read && chip.write == own.write), '0x${addr:x}'
+			// and read: the controller's log (xrdc.c), and SIUL2 and DCM by a debugger on that core's port
+			reads := addr in [u64(0x40278000), 0x40290000, 0x402AC000] && chip == Rights{true, false, true}
+			assert record || reads || (chip.read == own.read && chip.write == own.write), '0x${addr:x}'
 		}
 	}
 }
@@ -333,7 +333,7 @@ fn test_every_block_of_registers_has_a_slot_and_its_core() {
 		reads.sort()
 		writes.sort()
 		taken.sort()
-		assert reads == ['CONFIGURATION_GPR', 'MC_CGM', 'MC_ME', 'STM_0']
+		assert reads == ['CONFIGURATION_GPR', 'DCM', 'DCM_GPR', 'MC_CGM', 'MC_ME', 'SIUL2', 'STM_0', 'XRDC']
 		mut its_own := []string{}
 		for n in 0 .. 3 {
 			if cans >> n & 1 == 1 {

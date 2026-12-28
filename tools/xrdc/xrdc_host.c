@@ -1,7 +1,8 @@
 /* tools/xrdc/xrdc_host.c — boards/s32k358frdm/xrdc.c, CM7_0's part, on the host, with the crash record's
  * writer beside it (boards/common/crash.c). xrdc_test.v builds the three and runs the result: the controller's
  * registers as plain memory, a model of what it does with them, and the checks. The model is what NXP's
- * reference manual states (xrdc_map.h, [RM]) and no more: a locked word keeps its value, a write to a row's
+ * reference manual states (xrdc_map.h, [RM]), but for whose accesses are secure, which is what the bench
+ * showed (docs/s32k358.md): a locked word keeps its value, a write to a row's
  * other words takes it out of force, a domain's entries of the log are read and cleared by that domain alone,
  * a slot whose row does not count is open to all, and an access is let through by the rows as written, whoever
  * wrote them. */
@@ -24,17 +25,14 @@ MC_ME_Type g_host_mc_me;
 MU_Type g_host_mu2a;
 int g_host_debugged, g_host_stops, g_host_irq;
 uint32_t g_host_primask;
-volatile uint32_t g_boot_des;
 
 /* what CM7_2 asked over message unit 2 and is not taken yet: read-only to CM7_0 */
 #define host_mu2a_asked (*(uint32_t *)(uintptr_t)&g_host_mu2a.RSR)
 
 static uint32_t held[WORDS];                   /* the registers as the chip has them */
 static uint32_t dead_word = WORDS, dead_bits; /* bits of one word that no write reaches */
-static int log_sticks;                         /* a log that nothing clears */
-static int stuck;                              /* a domain that CM7_0 does not leave */
 static uint32_t fault, fault_reg;              /* board_core2_fault */
-static int unlocks, resets, half_table, locked_writes, writes_in_force;
+static int resets, half_table, locked_writes, writes_in_force;
 static uint32_t cm7_0_is;                         /* the domain the controller takes CM7_0 for */
 static uint32_t entries[XRDC_DERRLOC_COUNT][XRDC_DERRW0_COUNT][2]; /* the log: a refusal's address and access */
 static int lost, interruptible; /* what CM7_0 cannot reach from another domain, and an interrupt let in there */
@@ -55,16 +53,16 @@ int board_core2_fault(uint32_t code, uint32_t reg) {
 	fault_reg = reg;
 	return 0;
 }
-void board_unlock(void) { unlocks++; }
 
 /* the crash records, at their address */
 #define RECORD(core) ((volatile uint32_t *)(uintptr_t)CRASH_ADDR + (core) * CRASH_WORDS)
 
-/* CM7_2's record of a fault of its own, as crash.c writes it there */
-static void core2_crashes(uint32_t cfsr) {
+/* CM7_2's record of a fault of its own, as crash.c writes it there, and the restart it asks for then */
+static void core2_crashes(void) {
 	volatile uint32_t *r = RECORD(1u);
 	for (uint32_t i = 0; i < CRASH_WORDS; i++) r[i] = 0u;
-	r[CRASH_W_COUNT] = 1u, r[CRASH_W_EXCEPTION] = 3u, r[CRASH_W_PC] = 0x00481234u, r[CRASH_W_CFSR] = cfsr;
+	r[CRASH_W_COUNT] = 1u, r[CRASH_W_EXCEPTION] = CRASH_REFUSED, r[CRASH_W_PC] = 0x00481234u;
+	r[CRASH_W_ADDRESS] = 0x402B8000u, r[CRASH_W_HFSR] = 0x801u;
 	r[CRASH_W_CHECK] = crash_check(r);
 	r[CRASH_W_MAGIC] = CRASH_MAGIC;
 	host_mu2a_asked |= MU_RSR_RF1_MASK;
@@ -72,7 +70,7 @@ static void core2_crashes(uint32_t cfsr) {
 
 uint64_t board_now_us(void) {
 	now += 10;
-	if (restart_at != 0u && now >= restart_at) core2_crashes(1u << 9), restart_at = 0u;
+	if (restart_at != 0u && now >= restart_at) core2_crashes(), restart_at = 0u;
 	return now;
 }
 void diag_sys_reset(void) {
@@ -104,9 +102,11 @@ static int exists(uint32_t slot) {
 	return xrdc_slot_kind(slot, &needs) != XRDC_SLOT_UNKNOWN || slot == 189u || slot == 190u || slot == 284u;
 }
 
+/* everything locked, but for the controller's own row until CM7_2 has shown that it is held */
+#define OWN_SLOT XRDC_SLOT(IP_XRDC_BASE)
 static int whole_table(void) {
 	for (uint32_t n = 0; n < XRDC_SLOTS; n++) {
-		if (exists(n) && lock_of(SLOT(n)) == 0u) return 0;
+		if (exists(n) && n != OWN_SLOT && lock_of(SLOT(n)) == 0u) return 0;
 	}
 	for (uint32_t n = 1; n < 8u; n++) {
 		if (lock_of(MASTER(n)) == 0u) return 0;
@@ -115,8 +115,8 @@ static int whole_table(void) {
 		&& lock_of(ROW(2, 0)) != 0u && lock_of(ROW(3, 5)) != 0u;
 }
 
-/* What the chip lets a master do, from its registers alone, with privileges or without. A master is secure as
- * the chip is wired ([RM] table 73), one that is no core as its word says. */
+/* What the chip lets a master do, from its registers alone, with privileges or without. A core is secure as the
+ * chip is wired (the bench), a master that is no core as its word says. */
 enum { NOTHING, READS, ANYTHING };
 static int code_lets(uint32_t code, int secure) {
 	static const int lets[8][2] = {
@@ -128,7 +128,7 @@ static int code_lets(uint32_t code, int secure) {
 }
 static int may(uint32_t master, uint32_t address) {
 	uint32_t word = held[MASTER(master)], domain = word & 3u;
-	int secure = (word & XRDC_MDA_W0_1_DFMT1_DFMT_MASK) != 0u ? (word & XRDC_MDA_W0_1_DFMT1_SA_MASK) == 0u : master != 6u;
+	int secure = (word & XRDC_MDA_W0_1_DFMT1_DFMT_MASK) == 0u || (word & XRDC_MDA_W0_1_DFMT1_SA_MASK) == 0u;
 	if (address >= 0x40000000u) {
 		uint32_t w = SLOT(XRDC_SLOT(address));
 		return (held[w + 1u] & XRDC_PDAC_W1_VLD_MASK) == 0u ? ANYTHING : code_lets(held[w] >> 3u * domain & 7u, secure);
@@ -173,13 +173,7 @@ void host_sync(void) {
 	memcpy(before, held, sizeof before);
 	for (uint32_t w = 0; w < WORDS; w++) {
 		if (g_host_xrdc[w] == before[w]) continue;
-		if (w >= AT(DERRW0) && w < AT(DERRW0) + 4u * XRDC_DERRW0_COUNT && w % 4u == 3u) {
-			uint32_t n = (w - AT(DERRW0)) / 4u;
-			if (g_host_xrdc[w] == XRDC_DERR_W3_RECR(1u) && !log_sticks) {
-				held[AT(DERRLOC) + cm7_0_is] &= ~(1u << n);
-				entries[cm7_0_is][n][0] = entries[cm7_0_is][n][1] = 0u;
-			}
-		} else if (lock_of(w) != 0u) {
+		if (lock_of(w) != 0u) {
 			locked_writes++; /* it keeps its value */
 		} else if (w < AT(PDAC_SLOT) || w >= AT(MRGDN) || exists((w - AT(PDAC_SLOT)) / 2u)) {
 			if (!off && w > MASTER(0)) writes_in_force++;
@@ -188,7 +182,7 @@ void host_sync(void) {
 			if (w >= AT(PDAC_SLOT) && w < AT(MRGDN) && w % 2u == 0u) held[w + 1u] &= ~XRDC_PDAC_W1_VLD_MASK;
 		}
 	}
-	if (!stuck) cm7_0_is = moves_to; /* a write of its domain is in force at the SYNC after the next */
+	cm7_0_is = moves_to; /* a write of its domain is in force at the SYNC after the next */
 	held[AT(HWCFG1)] = cm7_0_is;
 	show_log();
 	memcpy(g_host_xrdc, held, sizeof held);
@@ -239,28 +233,27 @@ static void power_on(void) {
 	chips_rows(FOR_ALL);
 	*(uint32_t *)(uintptr_t)&g_host_mc_me.PRTN1_COFB0_STAT = MC_ME_PRTN1_COFB0_STAT_BLOCK30_MASK;
 	host_mu2a_asked = 0u;
-	dead_word = WORDS, dead_bits = 0u, log_sticks = stuck = 0;
+	dead_word = WORDS, dead_bits = 0u;
 	memset(entries, 0, sizeof entries);
 	cm7_0_is = 0u;
 	g_host_primask = 0u;
 	fault = fault_reg = 0u;
-	unlocks = resets = half_table = locked_writes = writes_in_force = lost = interruptible = 0;
+	resets = half_table = locked_writes = writes_in_force = lost = interruptible = 0;
 	g_host_debugged = g_host_stops = g_host_irq = 0;
 	now = restart_at = 0u;
-	g_boot_des = 1u;
 }
 
 /* the table goes in whole, locked, and then in force */
 static void test_a_start(void) {
 	power_on();
 	CHECK(xrdc_start() == 1);
-	CHECK(fault == 0u && unlocks == 0 && whole_table() && !half_table && locked_writes == 0);
+	CHECK(fault == 0u && whole_table() && !half_table && locked_writes == 0);
 	CHECK((held[AT(CR)] & 0x40000001u) == 0x40000001u);
 	CHECK(held[MASTER(3)] == 0xC0000003u);
 	CHECK(may(CM7_0, XRDC_SRAM_1 - 4u) == ANYTHING && may(CM7_2, XRDC_SRAM_1 - 4u) == NOTHING);
 	CHECK(may(CM7_0, XRDC_SRAM_1) == READS && may(CM7_2, XRDC_SRAM_1) == ANYTHING);
 	CHECK(may(CM7_0, XCORE_SAT_BASE - 4u) == ANYTHING && may(CM7_2, XCORE_SAT_BASE - 4u) == READS);
-	CHECK(may(CM7_2, 0x40278000u) == NOTHING && may(CM7_2, 0x40260000u) == NOTHING);
+	CHECK(may(CM7_2, IP_XRDC_BASE) == ANYTHING && may(CM7_2, 0x40260000u) == NOTHING); /* its log, until its proof */
 	CHECK(may(CM7_2, 0x400BC000u) == ANYTHING && may(CM7_0, 0x400BC000u) == NOTHING);
 	CHECK(may(CM7_2, BOARD_SAT_VTOR) == READS && may(CM7_2, BOARD_SAT_VTOR - 4u) == NOTHING);
 	CHECK(may(DMA, XRDC_SRAM_0) == NOTHING && may(DMA, 0x40304000u) == NOTHING && may(HSE, XRDC_SRAM_0) == ANYTHING);
@@ -273,7 +266,7 @@ static void test_a_start(void) {
 		if (exists(slot) && !chips_own) CHECK(may(DMA, 0x40000000u + (slot << 14)) == NOTHING);
 	}
 	CHECK(may(CM7_2, 0x40000000u + (189u << 14)) == NOTHING && may(CM7_2, 0x40000000u + (284u << 14)) == NOTHING);
-	/* nobody changes it, CM7_0 neither */
+	/* nobody changes it, CM7_0 neither, nor CM7_2, which reaches the controller for now */
 	g_host_xrdc[ROW(1, 0) + 2u] = 0xFFFu;
 	g_host_xrdc[SLOT(0x78) + 0u] = 0xFFFu;
 	g_host_xrdc[MASTER(6)] = 0u;
@@ -340,7 +333,7 @@ static void test_the_chips_own_slots(void) {
 	power_on();
 	chips_rows(7u << 9); /* to nobody but the security core */
 	CHECK(xrdc_start() == 0 && fault == CORE2_FAULT_TABLE && fault_reg == ADDRESS(SLOT(187)));
-	CHECK((held[AT(CR)] & XRDC_CR_GVLD_MASK) == 0u && unlocks == 0);
+	CHECK((held[AT(CR)] & XRDC_CR_GVLD_MASK) == 0u);
 	power_on(); /* the two that no core uses */
 	chips_rows(7u << 9);
 	set(SLOT(187), FOR_ALL), set(SLOT(231), FOR_ALL);
@@ -352,104 +345,22 @@ static void test_the_chips_own_slots(void) {
 	CHECK(may(CM7_2, 0x402EC000u) == NOTHING && may(CM7_0, 0x402EC000u) == ANYTHING && may(CM7_2, 0x4039C000u) == READS);
 }
 
-/* the rows' locks gone, the masters' too; what they say stays */
-static void unlock_rows(void) {
-	for (uint32_t n = 0; n < 8u; n++) {
-		if (n != HSE) set(MASTER(n), held[MASTER(n)] & ~XRDC_MDA_W0_0_DFMT0_LK1_MASK);
-	}
-	for (uint32_t n = 0; n < 384u; n++) set(SLOT(n) + 1u, held[SLOT(n) + 1u] & ~XRDC_PDAC_W1_LK2_MASK);
-	for (uint32_t n = 0; n < 64u; n++) {
-		uint32_t last = ROW(n / 16u, n % 16u) + 3u;
-		set(last, held[last] & ~XRDC_PDAC_W1_LK2_MASK);
-	}
-}
-
-/* the domains with a refusal in the log, a bit each */
-static uint32_t refused_to(void) {
-	uint32_t domains = 0;
-	for (uint32_t d = 0; d < XRDC_DERRLOC_COUNT; d++) domains |= (held[AT(DERRLOC) + d] != 0u ? 1u : 0u) << d;
-	return domains;
-}
-
-/* A restart that left the controller as it was, or a part of it: what is ours stays without a write to what is
- * locked, what is not locked is written anew, and another image's table, locked, asks for a restart in full. */
-static void test_a_table_found_there(void) {
-	static const uint32_t switches[4] = {0u, XRDC_CR_GVLD_MASK, XRDC_CR_LK1_MASK, XRDC_CR_GVLD_MASK | XRDC_CR_LK1_MASK};
-	for (uint32_t i = 0; i < 8u; i++) {
-		uint32_t left = switches[i / 2u];
-		power_on();
-		CHECK(xrdc_start() == 1);
-		log_refusal(1u, 1u, 0x20400000u, 0x800u); /* what the restart was for */
-		set(AT(CR), left);
-		set(MASTER(0), XRDC_CM7_0_IN(1u)); /* and it came while CM7_0 read that */
-		if (i % 2u != 0u) unlock_rows();
-		if (left == XRDC_CR_LK1_MASK) { /* off, and it cannot be switched on */
-			CHECK(xrdc_start() == 0 && unlocks == 1 && fault == CORE2_FAULT_TABLE && fault_reg == ADDRESS(AT(CR)));
-		} else {
-			CHECK(xrdc_start() == 1 && fault == 0u && unlocks == 0 && whole_table() && !half_table);
-			CHECK(held[AT(CR)] == (XRDC_CR_GVLD_MASK | XRDC_CR_LK1_MASK) && held[AT(DERRLOC) + 1u] == 0u);
-			CHECK(held[MASTER(0)] == XRDC_CM7_0_IN(0u) && cm7_0_is == 0u && lost == 0 && interruptible == 0);
-		}
-		CHECK(locked_writes == 0);
-	}
-	static const struct {
-		uint32_t word, value;
-	} others[] = {
-		{ROW(1, 0) + 1u, 0x20440FFFu},                                 /* a memory's end */
-		{ROW(1, 9) + 3u, XRDC_PDAC_W1_VLD_MASK | XRDC_PDAC_W1_LK2(3u)}, /* a row more */
-		{SLOT(32), XRDC_RIGHTS(ALL, ALL)},                              /* one slot open to CM7_2 */
-		{MASTER(6), XRDC_CORE(0u)},
-	};
-	for (uint32_t i = 0; i < 2u * sizeof others / sizeof others[0]; i++) {
-		power_on();
-		CHECK(xrdc_start() == 1);
-		set(others[i / 2u].word, others[i / 2u].value);
-		if (i % 2u == 0u) {
-			CHECK(xrdc_start() == 0 && unlocks == 1);
-			CHECK(fault == CORE2_FAULT_TABLE && fault_reg == ADDRESS(others[i / 2u].word));
-		} else {
-			unlock_rows();
-			set(AT(CR), XRDC_CR_GVLD_MASK);
-			writes_in_force = 0;
-			CHECK(xrdc_start() == 1 && unlocks == 0 && whole_table() && !half_table && writes_in_force == 0);
-			CHECK(may(CM7_2, XRDC_SRAM_1 - 4u) == NOTHING && may(CM7_2, 0x40080000u) == NOTHING);
-		}
-		CHECK(locked_writes == 0);
-	}
-	power_on();
-	log_refusal(0u, 17u, 0x40278000u, 0u);
-	log_sticks = 1;
-	CHECK(xrdc_start() == 0 && fault == CORE2_FAULT_LOG && fault_reg == ADDRESS(AT(DERRLOC)));
-	power_on(); /* every domain's refusals go, and each is CM7_0's to clear in that domain only */
-	for (uint32_t domain = 0; domain < XRDC_DERRLOC_COUNT; domain++) log_refusal(domain, 1u, XRDC_SRAM_0, 0u);
-	CHECK(xrdc_start() == 1 && refused_to() == 0u && cm7_0_is == 0u && lost == 0 && interruptible == 0);
-	power_on(); /* CM7_0 does not get into another domain, so what is logged there stays */
-	log_refusal(2u, 1u, XRDC_SRAM_0, 0u);
-	stuck = 1;
-	CHECK(xrdc_start() == 0 && fault == CORE2_FAULT_LOG && fault_reg == ADDRESS(AT(DERRLOC) + 2u) && g_host_primask == 0u);
-}
-
-/* CM7_2's word that it was refused is held against the log, which is then empty and watched */
+/* CM7_2's word that it was refused: the controller's registers are read-only to it from then on, and what is
+ * refused after that is a crash */
 static void test_the_proof(void) {
 	power_on();
 	CHECK(xrdc_start() == 1);
 	fault = CORE2_FAULT_UNPROVEN;
-	log_refusal(1u, 1u, XRDC_SRAM_1 - 4u, 0u);
-	log_refusal(1u, 3u, XCORE_BASE + 0x800u, 0u); /* read ahead, before its MPU was on */
 	xrdc_proven();
-	CHECK(fault == 0u && g_host_irq && held[AT(DERRLOC) + 1u] == 0u);
+	CHECK(fault == 0u && g_host_irq && lock_of(SLOT(OWN_SLOT)) != 0u && locked_writes == 0);
+	CHECK(may(CM7_2, IP_XRDC_BASE) == READS && may(CM7_0, IP_XRDC_BASE) == ANYTHING && may(DMA, IP_XRDC_BASE) == NOTHING);
 
-	power_on(); /* nothing refused: the controller did not see that read */
+	power_on(); /* they stay open to it */
 	CHECK(xrdc_start() == 1);
+	dead_word = SLOT(OWN_SLOT), dead_bits = 0u;
+	set(SLOT(OWN_SLOT) + 1u, ROW_IN_FORCE);
 	xrdc_proven();
-	CHECK(fault == CORE2_FAULT_LOG && fault_reg == ADDRESS(AT(DERRLOC) + 1u) && !g_host_irq);
-
-	power_on();
-	CHECK(xrdc_start() == 1);
-	log_refusal(1u, 1u, XRDC_SRAM_1 - 4u, 0u);
-	log_sticks = 1;
-	xrdc_proven();
-	CHECK(fault == CORE2_FAULT_LOG && !g_host_irq);
+	CHECK(fault == CORE2_FAULT_TABLE && fault_reg == ADDRESS(SLOT(OWN_SLOT)) && !g_host_irq);
 }
 
 static uint32_t rec[CRASH_WORDS];
@@ -461,7 +372,6 @@ static void interrupt(void) {
 static void held_core2(void) {
 	power_on();
 	CHECK(xrdc_start() == 1);
-	log_refusal(1u, 1u, XRDC_SRAM_1 - 4u, 0u);
 	xrdc_proven();
 }
 
@@ -471,12 +381,11 @@ static int says(uint32_t core, uint32_t address, uint32_t access, uint32_t pc) {
 		&& rec[CRASH_W_HFSR] == access && rec[CRASH_W_PC] == pc;
 }
 
-/* what was refused to somebody else while CM7_2 started is not cleared with CM7_2's proof */
+/* what was refused to somebody while CM7_2 started, before the interrupt was on, is not lost */
 static void test_a_refusal_before_the_proof(void) {
 	power_on();
 	CHECK(xrdc_start() == 1);
 	log_refusal(2u, 3u, XCORE_BASE, 0x800u);
-	log_refusal(1u, 1u, XRDC_SRAM_1 - 4u, 0u);
 	if (setjmp(reset) == 0) xrdc_proven();
 	CHECK(resets == 1 && says(0u, XCORE_BASE, 0x802u, 0u) && !crash_read(1u, rec));
 	CHECK(lost == 0 && interruptible == 0);
@@ -493,17 +402,17 @@ static void test_a_refusal(void) {
 	interrupt(); /* and once more, before a start has told of it */
 	CHECK(says(0u, 0x20400100u, 0x802u, 0u) && rec[CRASH_W_COUNT] == 2u);
 
-	held_core2(); /* CM7_2's: its own record, told whose fault it was */
+	held_core2(); /* CM7_2's: its own record stays as it is */
 	log_refusal(1u, 17u, 0x402B8000u, 0x800u);
 	log_refusal(0u, 0u, 0x00480100u, 0u); /* it has more to say than CM7_0's read ahead */
 	restart_at = 500u;
 	interrupt();
 	CHECK(resets == 1 && says(1u, 0x402B8000u, 0x801u, 0x00481234u) && rec[CRASH_W_COUNT] == 1u && !crash_read(0u, rec));
 
-	held_core2(); /* and where it writes none */
+	held_core2(); /* and where it writes none, CM7_0 cannot say where to: that it was CM7_2 */
 	log_refusal(1u, 0u, 0x00420000u, 0u);
 	interrupt();
-	CHECK(resets == 1 && says(1u, 0x00420000u, 1u, 0u) && now >= 1000u && now < 2000u && !crash_read(0u, rec));
+	CHECK(resets == 1 && says(1u, 0u, 1u, 0u) && now >= 1000u && now < 2000u && !crash_read(0u, rec));
 	CHECK(cm7_0_is == 0u && lost == 0 && interruptible == 0 && g_host_primask == 0u);
 
 	power_on(); /* one behind CM7_0 that it took no fault for: a debugger's read */
@@ -516,30 +425,6 @@ static void test_a_refusal(void) {
 	g_host_irq = 1;
 	interrupt();
 	CHECK(resets == 0 && !g_host_irq && fault == CORE2_FAULT_LOG && !crash_read(0u, rec));
-}
-
-/* CM7_2 asks for the restart after a crash: refused, or its own */
-static void test_core2s_restart(void) {
-	power_on();
-	CHECK(xrdc_start() == 1);
-	log_refusal(1u, 1u, XRDC_SRAM_1 - 4u, 0u); /* its proof, not taken yet: a crash has another reason */
-	core2_crashes(1u << 9);
-	xrdc_name_crash();
-	CHECK(crash_read(1u, rec) && rec[CRASH_W_EXCEPTION] == 3u);
-
-	held_core2();
-	xrdc_name_crash();
-	CHECK(!crash_read(1u, rec));
-	core2_crashes(1u << 9);
-	xrdc_name_crash();
-	CHECK(crash_read(1u, rec) && rec[CRASH_W_EXCEPTION] == 3u); /* a bus fault that nobody refused */
-	log_refusal(1u, 3u, XCORE_BASE, 0x800u);
-	core2_crashes(1u << 16);
-	xrdc_name_crash();
-	CHECK(crash_read(1u, rec) && rec[CRASH_W_EXCEPTION] == 3u); /* an undefined instruction is one */
-	core2_crashes(1u << 9);
-	xrdc_name_crash();
-	CHECK(says(1u, XCORE_BASE, 0x801u, 0x00481234u));
 }
 
 /* CM7_0's own bus fault, through crash.c */
@@ -584,11 +469,9 @@ int main(void) {
 	test_a_start();
 	test_a_table_that_does_not_hold();
 	test_the_chips_own_slots();
-	test_a_table_found_there();
 	test_the_proof();
 	test_a_refusal_before_the_proof();
 	test_a_refusal();
-	test_core2s_restart();
 	test_core0s_record();
 	if (!failed) printf("xrdc_host: ok\n");
 	return failed;

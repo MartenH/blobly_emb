@@ -287,9 +287,7 @@ CAN controllers to CM7_2's whole image
 ([memory-protection.md](memory-protection.md#the-second-core-of-the-s32k358)). That map is CM7_2's own, which
 its code could switch off, and nothing holds DMA to it. The chip's own controller
 ([XRDC](memory-protection.md#outside-the-cores)) does both. A bus on CM7_2 needs it: `[target]
-core_protection = false` beside one is refused. On the board it does not hold CM7_2 yet
-([s32k358.md](s32k358.md#the-protection-between-the-cores)), so no board example puts a bus on
-CM7_2. (The H755's CM4 has a [fence](memory-protection.md#the-helper-core) with no bus inside.)
+core_protection = false` beside one is refused. No board example puts a bus on CM7_2 yet. (The H755's CM4 has a [fence](memory-protection.md#the-helper-core) with no bus inside.)
 
 `examples/linux_two_core` runs one on the PC: its test answers a frame on core 1 and one on core 0, breaks a CRC
 that core 0 has to find, and silences both buses with 0x28 and with the network's sleep. For a board it is

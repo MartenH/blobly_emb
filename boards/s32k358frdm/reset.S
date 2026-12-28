@@ -39,10 +39,6 @@
  *     and the first boot after the first flash read a DES of 0x1 left from power-on, took this
  *     path and ran. So did a power-on that no connect preceded (bench item 9, docs/s32k358.md):
  *     it read DES 0x1, so it took this path, and the image ran after it.
- *     Where the chip's protection between the cores is still in force from before the reset (XRDC's
- *     CR.GVLD, xrdc.c), CM7_2's RAM is closed to this core, and the store into it would lock it up: then,
- *     whatever the causes say, only the image's own RAM is filled. A reset that left the protection on
- *     left the ECC too. Whether any does is not known.
  *  7. The captured DES, FES, FREC and SWT_0 CR stored to their .noinit globals (board.c), now
  *     that RAM may be written; then the DES and FES bits read are cleared, so the next functional
  *     reset does not read as destructive (write-1-to-clear assumed, R3). Reset escalation is not
@@ -112,9 +108,6 @@
 	.equ MC_RGM_FREC,             0x14       /* [HAL] S32K358_MC_RGM.h:78 */
 	.equ DCMRWP1,                 0x402AC400 /* [HAL] S32K358_DCM_GPR.h:141 (base), :105; reset by a power-on alone */
 	.equ DCMRWP1_NO_RECOVERY,     0x00C00000 /* bit 22 after functional resets, 23 after destructive ([RM] 38.2.30) */
-	.equ XRDC_CR,                 0x40278000 /* [HAL] S32K358_XRDC.h IP_XRDC_BASE; GVLD bit 0 */
-	.equ XRDC_CR_GVLD,            0x1
-	.equ COFB0_XRDC,              0x40000000 /* BLOCK30 of PRTN1_COFB0_STAT ([HAL] S32K358_MC_ME.h) */
 	.equ SCB_VTOR,                0xE000ED08 /* [ARM] */
 	.equ WAIT_MAX,                0x100000   /* bound on the gate polls: well under 1 s at FIRC 48 MHz */
 
@@ -255,15 +248,7 @@ board_reset_entry:
 	bne 4f
 	cmp r5, #0
 	bne 5f
-4:	ldr r0, =MC_ME_PRTN1_COFB0_STAT
-	ldr r1, [r0]
-	tst r1, #COFB0_XRDC             /* not clocked: its registers would fault, and it holds nobody */
-	beq 8f
-	ldr r0, =XRDC_CR
-	ldr r1, [r0]
-	tst r1, #XRDC_CR_GVLD
-	bne 5f
-8:	ldr r0, =__ecc_sram_start
+4:	ldr r0, =__ecc_sram_start
 	ldr r1, =__ecc_sram_end
 	bl ecc_fill64
 	ldr r0, =ITCMCR

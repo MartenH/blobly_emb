@@ -25,7 +25,7 @@
 # And the S32K358's two images with a pool CM7_2 fills and a service on CM7_0 empties: no committed
 # image there has one, and its doorbell (boards/s32k358frdm/doorbell.c) is linked nowhere else. Then the
 # same two with a CAN BUS on CM7_2 (docs/multi-image.md "A bus on the second core"), and with what the
-# committed pair leaves off until it holds CM7_2 (#578), the chip's own protection between the cores
+# committed pair has as well, the chip's own protection between the cores
 # (boards/s32k358frdm/xrdc.c), without which that bus is refused.
 #
 # Every image here has the watchdog (docs/watchdog.md): its judge and each board's hardware watchdog link, and
@@ -915,7 +915,8 @@ for d in "$node" "$sat"; do
 	sed -i '0,/^CFLAGS /s//CAN_DEFS += -DBLOB_FLEXCAN_LOOPBACK=2u\nCFLAGS /' "$d/Makefile"
 	grep -q '^CAN_DEFS += -DBLOB_FLEXCAN_LOOPBACK=2u' "$d/Makefile" || { echo "glue_link_check: $d/Makefile changed shape" >&2; exit 1; }
 done
-# the committed node leaves the cores unprotected from each other, and then this bus is refused
+# with the cores left unprotected from each other this bus is refused
+sed -i 's/^\[target\]$/&\ncore_protection = false/' "$node/ecu.toml"
 if make -C "$node" gen > "$tmp/refused.log" 2>&1 || ! grep -q 'bus "can1" is on the second core, and \[target\] core_protection = false' "$tmp/refused.log"; then
 	echo "glue_link_check: a bus went to the second core with the cores unprotected from each other" >&2
 	exit 1

@@ -297,9 +297,7 @@ the bench has to show is in [s32k358.md](s32k358.md#cm7_2-inside-its-fence).
 
 The S32K358 has a controller, XRDC, between every bus master and what it reaches: with it on, what a core may do
 no longer rests on that core's own MPU, and DMA is held too (`boards/s32k358frdm/xrdc_map.h`, the table, and
-`xrdc.c`). **It does not hold CM7_2 yet**: on the board that core's accesses turn out to be secure ones, which the
-table's codes let through ([s32k358.md](s32k358.md#the-protection-between-the-cores)). The start finds that out and
-leaves CM7_2 standing, so the one node here with both cores leaves the protection off:
+`xrdc.c`). It is on in a node with an image for each core, unless the node says otherwise:
 
 ```toml
 [target]
@@ -311,25 +309,25 @@ and controllers.
 
 A master belongs to a domain: CM7_0, with the core that checks it in lockstep; CM7_2; the security core, which the
 chip itself puts in a domain of its own; and everything else, DMA first, in the fourth. The chip also marks each
-access as secure or not, CM7_0's always and CM7_2's never, and the controller's own registers take secure ones
-alone: CM7_2 cannot change the table, whatever it says.
+access as secure or not. Both cores' always are, and DMA's never, which the table says of it.
 
 | | CM7_0 | CM7_2 | DMA and the rest | security core |
 |---|---|---|---|---|
 | CM7_0's program and RAM, the journal, the boot cells | all | no | no | all |
-| CM7_2's program and RAM | read | all | no | all |
+| CM7_2's program | read | read | no | all |
+| CM7_2's RAM | read | all | no | all |
 | the shared memory, CM7_0's half | all | read | no | all |
 | the shared memory, CM7_2's half | read | all | no | all |
 | CM7_2's crash record | all | all | no | all |
 | CM7_2's CAN controllers (`[bus.canN] core = 1`), its side of message unit 2 | no | all | no | all |
-| the time base, which clocks run | all | read | no | all |
+| the time base, which clocks run, which chip this is and how it is set up, the controller itself with its log | all | read | no | all |
 | every other register | all | no | no | all |
 | the way into a core's fast RAM from outside, an external flash | no | no | no | all |
 
 - **No core's MPU opens what the chip closes**, and a test holds the maps together: such a stretch would fault an
   image that did nothing wrong, or be logged when the core reads ahead by itself. CM7_2 has the same in both, but
-  for two things the chip leaves it: its own program for writing, because the chip has no right that is "read, for
-  everybody", which the handlers without privileges need; and its crash record, which it writes with its MPU off.
+  for its crash record and the controller's log, which it needs in a crash, with its MPU off, and for what a
+  debugger on its port reads first (SIUL2 and DCM).
 - **DMA reaches nothing** until a driver needs it. The chip could give each channel the rights of the core that set
   it up; here every channel has the fourth domain's, so that a channel set up wrongly reaches less than its core
   does. A driver that comes to use DMA opens the buffers it names, for that domain, and only CM7_0 sets a channel
@@ -344,28 +342,27 @@ alone: CM7_2 cannot change the table, whatever it says.
 
 1. CM7_0 opens the clocks CM7_2 needs, routes each interrupt to the core that takes it, and locks those routes.
 2. It writes the table, each row locked until the next reset, and reads all of it back. It switches the controller
-   on, locks that too, and reads everything back once more. One word stays unlocked, its own domain: the log of
-   refused accesses is read from inside the domain it is about, so CM7_0 goes there for a moment and back.
+   on, locks that too, and reads everything back once more. Two words stay unlocked. One is its own domain: the log
+   of refused accesses is read from inside the domain it is about, so CM7_0 goes into DMA's for a moment and back.
+   The other is the row of the controller's own registers, until step 5.
 3. Only then does it start CM7_2. If anything differs, CM7_2 does not run, and `g_core2_fault` says why
    ([the codes](s32k358.md#the-protection-between-the-cores)).
-4. CM7_2, before its image runs, tries one read of CM7_0's RAM. If the chip lets it through, CM7_2 stops there
-   for good. If the chip refuses it, CM7_2 tells CM7_0.
-5. CM7_0 finds that read in the controller's log, clears what the log has of CM7_2, and turns the controller's
-   interrupt on. What was refused to anybody else until then is recorded now.
+4. CM7_2, before its image runs, tries one read of CM7_0's RAM. If the chip lets it through, or its log does not
+   name it, CM7_2 stops there for good. Otherwise CM7_2 clears the log of it, which it alone can, and tells CM7_0.
+5. CM7_0 closes the controller's registers to CM7_2 but for reads, locks that row as well, and turns the
+   controller's interrupt on. What was refused to anybody until then is recorded now.
 
-Whether a restart after a crash switches the controller off is not known, nor whether it opens the locks, so
-each is handled: what is locked is compared, not written, and what is not is written again, with the controller
-off. A lock on something else than the table says is another image's, and the chip is restarted in full, once,
-which leaves nothing of it. A node that says `core_protection = false` does that too where it finds the
-controller on. The boot manager leaves the controller alone, and a node with one core has no use for it.
+Every reset switches the controller off and leaves nothing of the table, its locks or its log, so each start writes
+all of it. The boot manager leaves the controller alone, and a node with one core has no use for it.
 
 ### A refused access
 
 It ends as a crash does: a record and a restart ([lifecycle.md](lifecycle.md#a-crash)). The record says that the
 chip refused it, whose access it was, where to, and whether it was a write. A core that is refused takes a bus
 fault, so its record names the thread, the handler and the instruction too. DMA takes none: the controller's
-interrupt tells CM7_0, which writes a record that names no program. CM7_2 cannot read the log, so CM7_0 puts the
-refusal into its record, when CM7_2 asks for the restart.
+interrupt tells CM7_0, which writes a record that names no program. Each core completes its own record from the
+log, which knows the address also of a write that was refused after the core went on. Should CM7_2 be refused
+something and write no record, CM7_0 writes one after a millisecond, with no address: that entry is not its to read.
 
 A core with its MPU off reads ahead from wherever it likes, which the chip then refuses. So CM7_0's MPU stays on
 under FAULTMASK where the flash driver reads a segment that may be damaged (`c40_rd64`), and a bus fault whose
@@ -378,7 +375,7 @@ address the core knows is put down to a refusal in that cache line or to none.
 One step, one pull request, in this order:
 
 Steps 1 to 5, 7 and 8 have run on the boards (2026-12-27: `requirements/verifications.toml`, `h755-crash` and
-`s32k358-crash`).
+`s32k358-crash`), and step 9 on the S32K358 (2026-12-28: [s32k358.md](s32k358.md#the-protection-between-the-cores)).
 
 1. **Record and reset** (built): every processor fault writes a crash record
    and resets, and the next start reports it ([lifecycle.md](lifecycle.md#a-crash)). No MPU yet.
@@ -401,6 +398,5 @@ Steps 1 to 5, 7 and 8 have run on the boards (2026-12-27: `requirements/verifica
    clocks. FBs on it are not separated from each other ([the helper core](#the-helper-core)).
 8. **The S32K358's CM7_2** (built): a fence around its whole image, inside which its
    handlers are separated as on any core ([its section](#the-second-core-of-the-s32k358)).
-9. **The S32K358's XRDC** (built; on the board it does not hold CM7_2 yet, so the one node with both cores says
-   `core_protection = false`): what each core and DMA may reach, held by the chip
-   ([outside the cores](#outside-the-cores)). The first board example with a bus on CM7_2 comes once it does.
+9. **The S32K358's XRDC** (built): what each core and DMA may reach, held by the chip
+   ([outside the cores](#outside-the-cores)).

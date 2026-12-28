@@ -1367,6 +1367,23 @@ verifies = ["REQ-MPU-003", "REQ-MPU-004"]
 approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
 date = "2026-12-27"
 
+# The S32K358's domain controller in force between the same two images (docs/s32k358.md "The protection between the
+# cores"). REQ-MPU-022: the whole of bench_test.sh with it, so at every one of its starts, after functional resets, a
+# hang of CM7_2, a debugger's reset and the boot manager's hand-over: g_core2_fault 0, which takes the table read back
+# as written and CM7_2's read refused; the controller's own row read over SWD, closed to CM7_2 but for reads, and
+# locked. REQ-MPU-023: from a trial build of both images that makes one access on request, its core's MPU off: CM7_2
+# reading and writing CM7_0's RAM, reading its flash, reading and writing FlexCAN0 and writing the controller; CM7_0
+# reading message unit 2's side B and writing CM7_2's RAM; an eDMA channel reading CM7_0's RAM and writing it. Each
+# time one record, of the right core and with the address, the access and, for a core, the instruction, then one
+# functional reset, after which both cores ran.
+[[review]]
+id = "s32k358-xrdc"
+method = "review"
+context = "s32k358/dual-core"
+verifies = ["REQ-MPU-022", "REQ-MPU-023"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
+date = "2026-12-28"
+
 # The watchdog on zone_a's board, the image of main 7b2414ed (docs/watchdog.md "On the board"). SteerSensor's handler made to
 # loop over SWD, the debug bits cleared: a reset after 103 and 106 ms, reason 8, naming front_thread and that handler, by
 # record, DID 0x0121 and DTC. The same with PRIMASK set: a reset by the IWDG after 5.09 s, reason 9. Ten minutes alone, the

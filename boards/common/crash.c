@@ -187,15 +187,6 @@ int crash_ended_the_run(void) {
 	return ended;
 }
 
-void crash_name_refused(uint32_t core, uint32_t address, uint32_t access) {
-	if (core >= CRASH_CORES) return;
-	volatile uint32_t *r = CRASH_REC(core);
-	if (!crash_valid(r)) return;
-	record_open(r);
-	crash_as_refused(r, address, access);
-	record_close(r);
-}
-
 NO_FPU static void record_own(const struct crash_regs *f) {
 	volatile uint32_t *r = CRASH_REC(CRASH_CORE);
 	record_next(r);
