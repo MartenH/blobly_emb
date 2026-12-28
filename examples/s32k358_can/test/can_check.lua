@@ -77,7 +77,8 @@ test("the node is alive: 0x6F3 every 100 ms, counting", function()
       prev = c
     end
   end
-  check.between(n, 18, 22, "0x6F3 frames in 2 s")
+  -- 20 sent; an adapter may hand frames over in batches (a CANsub held some for 0.4 s)
+  check.between(n, 16, 24, "0x6F3 frames in 2 s")
   check.equal(steps, n - 1, "each 0x6F3 counts one past the last")
 end)
 

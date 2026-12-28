@@ -164,7 +164,8 @@ BLOB_S32K358_CAN=cansub:e5a16adf/3 test/bus_bench.sh
 ```
 
 It runs `test/diag.lua` (the CpuLoad cadence, CM7_2's two frames with `XcoreBad` 0, 0x3E, 0x10, the
-two DIDs, 0x27 refused, the shell, and 0x11 followed by both images answering again), then
+two DIDs, 0x27 refused, the shell, 0x11 followed by both images answering again, and 0x10 02: the
+boot manager answers, refuses 0x29 and the erase, and returns on 0x11), then
 blobly_net's `cmd/trace_dump` (op_ident and a dump).
 
 ## Board specifics

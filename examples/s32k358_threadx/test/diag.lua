@@ -2,7 +2,7 @@
 -- examples/s32k358_threadx on the FRDM-A-S32K358, from its J15 bus: the CpuLoad cadence, CM7_2's
 -- two signals (which CM7_0 sends), the diagnostic server (ecu.toml [isotp]: request 0x7C0, response
 -- 0x7C8) and the shell (in 0x7F0, out 0x7F1, flow control 0x7F2). Bench only: bus_bench.sh runs it, with the board flashed and J15 on
--- BLOB_S32K358_CAN. The reset test is last: it restarts the image.
+-- BLOB_S32K358_CAN. The last two tests restart the image.
 -- No @verifies tag here: tools/trace would read one as a host test.
 
 local CH = "CAN"
@@ -119,4 +119,26 @@ test("UDS: 0x11 is answered, both images restart and answer again", function()
   diag():tester_present()
   -- a functional reset stops CM7_2: CM7_0 started it again, and the cores joined
   xcore_judged("after the reset")
+end)
+
+-- 0x10 02 from the extended session hands the ECU to its boot manager, which answers on the same
+-- connection. What tells it from the application: no CpuLoad, and 0x29 and the erase routine are
+-- there to refuse (no challenge source on this board: 0x22; locked: 0x33), where the application
+-- serves neither.
+test("UDS: 0x10 02 hands over to the boot manager, which refuses the download and returns on 0x11", function()
+  local d = diag()
+  check.nrc(0x7E, function() d:raw(fromhex("10 02")) end)
+  d:session(0x03)
+  check.equal(tohex(d:raw(fromhex("10 02"))):sub(1, 5), "50 02")
+  while bus.recv(CH, 0) do end
+  check.truthy(next_cpuload(2500) == nil, "no CpuLoad for 2.5 s: the application is not running")
+  local b = diag()
+  b:tester_present()
+  check.equal(tohex(b:raw(fromhex("10 02"))):sub(1, 5), "50 02")
+  check.nrc(0x22, function() b:raw(fromhex("29 01")) end)
+  check.nrc(0x33, function() b:raw(fromhex("31 01 FF 00")) end)
+  check.equal(tohex(b:raw(fromhex("11 01"))), "51 01")
+  check.truthy(next_cpuload(5000) ~= nil, "CpuLoad again within 5 s of the boot manager's reset")
+  diag():tester_present()
+  xcore_judged("after the return from the boot manager")
 end)
