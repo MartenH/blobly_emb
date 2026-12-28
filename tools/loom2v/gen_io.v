@@ -148,7 +148,8 @@ fn emit_partition_io(m Model, producers []Producer) []string {
 // target): the same fastest-period loop + (tick+1)%mult sub-rating as the host emitter,
 // paced to a monotonic deadline on the DWT timebase (tx_thread_sleep is relative, so a
 // fixed sleep would accumulate serve-time as drift). Values cross on the target IOC pool
-// cells; outputs are freshness-gated through ioc_get_ever (init holds until the first
+// cells, or on the shared window's channels where the point's FB is on the satellite
+// (io_crosses); outputs are freshness-gated (init holds until the first
 // publish), inputs keep the checked read (only REAL values publish — uniform with the
 // host, and the port contract's failure leg stays honest on target too). with_load (the
 // comm-thread target): serve time is accounted like an FB thread's pass and published to
@@ -184,6 +185,59 @@ fn io_fastest_ms(m Model) int {
 	return fastest
 }
 
+// io_crosses: the point's FB is on the satellite, so its value rides a channel in the shared
+// window, an input down and an output up, and no IOC cell.
+fn io_crosses(m Model, name string) bool {
+	return name in m.xdown_off || name in m.xcore_xw_off
+}
+
+// io_feeds_satellite: an FB on the satellite reads an input, whose boot sample therefore comes before
+// the satellite is released.
+fn io_feeds_satellite(m Model) bool {
+	return m.io_points.any(!it.output && it.name in m.xdown_off)
+}
+
+// io_pub_line: the io thread's (and boot's) publish of input `pt`, read into `v`.
+fn io_pub_line(m Model, pt IoPoint, ioc_idx map[string]int, v string) string {
+	if io_crosses(m, pt.name) {
+		si := m.sig_of[pt.name] or { SigInfo{} }
+		val := if pt.kind == 'adc' { '${adc_cast(si.val_type)}(${v})' } else { v }
+		return 'xdown_pub_${snake(pt.name)}(${m.v_type(pt.name)}{ ${snake(si.val_field)}: ${val} }) // read on the satellite'
+	}
+	word := if pt.kind == 'adc' { v } else { 'if ${v} { u32(1) } else { u32(0) }' }
+	return 'C.ioc_pub(${ioc_idx[pt.name] or { 0 }}, ${word}, u32(0))'
+}
+
+// io_apply_lines: the io thread's read of output `pt`'s command and its write to the pin; init
+// holds until the first one, and the last one after the writer stops.
+fn io_apply_lines(m Model, pt IoPoint, ioc_idx map[string]int, ind string) []string {
+	fld := snake(pt.name)
+	mut g := []string{}
+	mut have := 'C.ioc_get_ever(${ioc_idx[pt.name] or { 0 }}, &${fld}_a, &${fld}_b) != 0'
+	mut val := '${fld}_a'
+	if io_crosses(m, pt.name) {
+		si := m.sig_of[pt.name] or { SigInfo{} }
+		xr := 'xr_${fld}'
+		g << '${ind}mut ${xr} := [2]u32{} // written on the satellite'
+		g << '${ind}if C.xcore_layout_ok() != 0 {'
+		g << '${ind}\tC.xcore_poll_n(u32(${m.xcore_xw_off[pt.name] or { 0 }}), ${sig_lanes(si)}, &${xr}[0], &${xr}[1])'
+		g << '${ind}}'
+		have = '${xr}[0] != 0'
+		val = '${xr}[1]'
+	} else {
+		g << '${ind}mut ${fld}_a := u32(0)'
+		g << '${ind}mut ${fld}_b := u32(0)'
+	}
+	g << '${ind}if ${have} {'
+	if pt.kind == 'pwm' {
+		g << '${ind}\tio.pwm_write(${pt.ch}, ${val}) // duty permille; freshness-gated: init holds until the first publish'
+	} else {
+		g << '${ind}\tio.gpio_write(${pt.ch}, ${val} != 0) // freshness-gated: init holds until the first publish'
+	}
+	g << '${ind}}'
+	return g
+}
+
 fn emit_io_target_entry(m Model, doc toml.Doc, ioc_idx map[string]int, with_load bool, load_slot int) []string {
 	mut g := []string{}
 	if m.io_points.len == 0 {
@@ -208,10 +262,10 @@ fn emit_io_target_entry(m Model, doc toml.Doc, ioc_idx map[string]int, with_load
 	g << '\t// UP: late <= 1 tick, never early) keeps the cadence drift-free under serve'
 	g << '\t// jitter. Sleeping BEFORE serving makes the first output apply land one full io'
 	g << '\t// period after resume — the driver-established init observably holds for >= one'
-	g << '\t// period (REQ-IO-009); inputs are covered by the boot sample published in'
-	g << '\t// tx_application_define before any thread ran.'
+	g << '\t// period (REQ-IO-009); inputs are covered by the boot sample, published'
+	g << '\t// before any thread ran.'
 	g << '\tmut next_us := C.board_now_us()'
-	// what tx_application_define did for it, every output set and every input read, was the first pass
+	// what the boot did for it, every output set and every input read, was the first pass
 	g << watch_pass_lines(m, io_tcb, '\t')
 	g << '\tfor {'
 	g << '\t\tnext_us += ${fastest * 1000}'
@@ -255,10 +309,12 @@ fn emit_io_target_entry(m Model, doc toml.Doc, ioc_idx map[string]int, with_load
 	for pi, pt in m.io_points {
 		// The id is the point's INDEX in m.io_points, not a running counter over the points
 		// that survive the `continue` below: emit_manifest writes a row for every point
-		// unconditionally, so a point without an IOC cell would otherwise shift every later
+		// unconditionally, so a point with no cell and no channel would otherwise shift every later
 		// point's records onto the wrong row — the one invariant this change exists to hold.
 		hid := io_id_base + u32(pi)
-		idx := ioc_idx[pt.name] or { continue }
+		if pt.name !in ioc_idx && !io_crosses(m, pt.name) {
+			continue
+		}
 		fld := snake(pt.name)
 		mult := pt.period_ms / fastest
 		ind := if mult > 1 { '\t\t\t' } else { '\t\t' }
@@ -271,25 +327,17 @@ fn emit_io_target_entry(m Model, doc toml.Doc, ioc_idx map[string]int, with_load
 			g << '${ind}p${hid}_t0 := C.board_now_us()'
 		}
 		if pt.output {
-			g << '${ind}mut ${fld}_a := u32(0)'
-			g << '${ind}mut ${fld}_b := u32(0)'
-			g << '${ind}if C.ioc_get_ever(${idx}, &${fld}_a, &${fld}_b) != 0 {'
-			if pt.kind == 'pwm' {
-				g << '${ind}\tio.pwm_write(${pt.ch}, ${fld}_a) // duty permille; freshness-gated: init holds until the first publish'
-			} else {
-				g << '${ind}\tio.gpio_write(${pt.ch}, ${fld}_a != 0) // freshness-gated: init holds until the first publish'
-			}
-			g << '${ind}}'
+			g << io_apply_lines(m, pt, ioc_idx, ind)
 		} else if pt.kind == 'adc' {
 			// analog input: publish only a REAL conversion (checked) — a degraded
 			// converter must not push a fabricated zero (codex emb#152); the cell
 			// keeps its last published value / declared default meanwhile.
 			g << '${ind}if ${fld}_v := io.adc_read_checked(${pt.ch}) {'
-			g << '${ind}\tC.ioc_pub(${idx}, ${fld}_v, u32(0))'
+			g << '${ind}\t${io_pub_line(m, pt, ioc_idx, fld + '_v')}'
 			g << '${ind}}'
 		} else {
 			g << '${ind}if ${fld}_v := io.gpio_read_checked(${pt.ch}) {'
-			g << '${ind}\tC.ioc_pub(${idx}, if ${fld}_v { u32(1) } else { u32(0) }, u32(0))'
+			g << '${ind}\t${io_pub_line(m, pt, ioc_idx, fld + '_v')}'
 			g << '${ind}}'
 		}
 		if excl {
@@ -328,7 +376,8 @@ fn emit_io_target_entry(m Model, doc toml.Doc, ioc_idx map[string]int, with_load
 
 // emit_io_target_boot emits the io cfg + init + one synchronous boot publish, injected at
 // the TOP of tx_application_define — before any thread is created, so it runs to completion
-// before application dispatch can begin (REQ-IO-009: platform first, app after). Outputs
+// before application dispatch can begin (REQ-IO-009: platform first, app after) — or in boot(),
+// before the satellite is released, where an FB of its reads an input (io_feeds_satellite). Outputs
 // hold their configured init from io.start() on; each input gets ONE boot sample so the
 // first activation never reads an empty cell. An INPUT failure bumps the exported
 // io_startup_faults counter (degraded, observable start); an OUTPUT cfg/init failure
@@ -382,14 +431,16 @@ fn emit_io_target_boot(m Model, ioc_idx map[string]int) []string {
 		if pt.output {
 			continue
 		}
-		idx := ioc_idx[pt.name] or { continue }
+		if pt.name !in ioc_idx && !io_crosses(m, pt.name) {
+			continue
+		}
 		fld := snake(pt.name)
 		if pt.kind == 'adc' {
 			// checked: publish only a REAL first conversion (REQ-IO-018). If none
 			// landed, publish the declared default, else count a fault (never a
 			// fabricated zero — codex emb#152).
 			g << '\tif boot_${fld}_v := io.adc_read_checked(${pt.ch}) {'
-			g << '\t\tC.ioc_pub(${idx}, boot_${fld}_v, u32(0))'
+			g << '\t\t${io_pub_line(m, pt, ioc_idx, 'boot_' + fld + '_v')}'
 			g << '\t} else {'
 			g << '\t\tio_startup_faults++ // no first conversion: publish NOTHING (the'
 			g << '\t\t// port initializer holds the declared default; a published default'
@@ -397,7 +448,7 @@ fn emit_io_target_boot(m Model, ioc_idx map[string]int) []string {
 			g << '\t}'
 		} else {
 			g << '\tif boot_${fld}_v := io.gpio_read_checked(${pt.ch}) {'
-			g << '\t\tC.ioc_pub(${idx}, if boot_${fld}_v { u32(1) } else { u32(0) }, u32(0))'
+			g << '\t\t${io_pub_line(m, pt, ioc_idx, 'boot_' + fld + '_v')}'
 			g << '\t} else {'
 			g << '\t\tio_startup_faults++ // unreadable at boot: publish NOTHING (no fabricated sample)'
 			g << '\t}'

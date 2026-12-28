@@ -194,7 +194,10 @@ fn test_a_second_core_judges_its_own_threads() {
 	examples := os.join_path(os.dir(os.dir(@DIR)), 'examples')
 	own := os.read_file(os.join_path(examples, 'linux_two_core', 'gen', 'loom_gen.v')) or { panic(err) }
 	sat := os.read_file(os.join_path(examples, 'linux_two_core_sat', 'gen', 'loom_gen.v')) or { panic(err) }
-	assert gw_body(own, 'boot').contains('\tC.watch_core(C.xcore_alive_word(), u32(${ecumodel.watch_core_ms}))\n\tC._tx_initialize_kernel_enter()')
+	s32 := os.read_file(os.join_path(examples, 's32k358_threadx', 'gen', 'loom_gen.v')) or { panic(err) }
+	core := '\tC.watch_core(C.xcore_alive_word(), u32(${ecumodel.watch_core_ms}))\n'
+	assert gw_body(own, 'boot').contains(', u32(5000))\n' + core) // where io feeds the second core (xcore_down_gen_test.v)
+	assert gw_body(s32, 'boot').contains(core + '\tC._tx_initialize_kernel_enter()')
 	assert !sat.contains('watch_core')
 	assert gw_body(sat, 'boot').contains('\tC.watch_start(&g_watch[0][0], u32(3), u32(1000), u32(0))\n\tC._tx_initialize_kernel_enter()')
 	define := gw_body(sat, 'tx_application_define')

@@ -682,7 +682,7 @@
       "description": "Physical IO points (docs/io.md), each bound to the [[signal]] of the same name; at most 32.",
       "type": "object",
       "properties": {
-        "core": {"type": "integer", "default": 0, "description": "the io thread's home core; every io signal's partition must be on it Default: 0."},
+        "core": {"type": "integer", "default": 0, "description": "the io thread's home core; on a target the owner image's. An FB on any core reads and writes a point Default: 0."},
         "gpio": {"type": "array", "items": {"$ref": "#/definitions/io_gpio"}, "description": "digital pins"},
         "adc": {"type": "array", "items": {"$ref": "#/definitions/io_adc"}, "description": "analog inputs (at most 16, one scan sequence)"},
         "pwm": {"type": "array", "items": {"$ref": "#/definitions/io_pwm"}, "description": "PWM outputs"}

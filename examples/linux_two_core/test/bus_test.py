@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """bus_test.py <chip> <image>... - the node checked from its buses (`make test`): the application on both
-cores, the events queued between them, a bus on each, the diagnostic server, the shell, a reset, a crash, a
+cores, the events queued between them, a bus on each, a knob and a fan on core 0's pins with the FB between
+them on core 1, the diagnostic server, the shell, a reset, a crash, a
 hang of a thread and of everything on each core, which the watchdog ends, the persisted count and going to sleep, alone on the bus and not. A bus is a datagram socket this program holds
 (driver/can/can_linux.c), so it needs no CAN driver. About forty seconds."""
 import os
@@ -17,10 +18,11 @@ ORDER, ORDERS = 0x201, 0x104
 QUEUE = 8  # the orders that can wait for core 1
 NEAR, NEAR_BACK, FAR, FAR_BACK = 0x300, 0x301, 0x302, 0x303  # core 1's bus
 FAR_ID, FAR_BACK_ID = 0x51, 0x52  # their E2E data ids
+KNOB, FAN = 0, 1  # the io points' channels, as boot() configures them (gen/loom_gen.v)
 OK, TIMEOUT, INTEGRITY = 1, 2, 3  # RxStatus
 HANG_ORDER = 0xFFFFFFFF  # app/fbs.v hang_order
 HUNG, WATCHDOG, SILENT = 8, 9, 10  # ecu/crash.v crash_hung, crash_watchdog, crash_silent
-COMM, APP = 1, 2  # threads, as gen/trace-manifest.csv numbers them
+COMM, APP, IO = 1, 2, 3  # threads, as gen/trace-manifest.csv numbers them
 SAT_MAIN = 2  # core 1's, after its comm thread
 PEER_NM = 0x510  # another node's network management ([nm] peers)
 FRAME = struct.Struct("=IB3x8s")  # struct can_frame
@@ -138,7 +140,7 @@ def hangs(bus, image, chip):
     check(
         did[:2] == b"\x00\x01" and did[3] == 1 and did[6] == HUNG and did[2] == COMM
         and loop <= int.from_bytes(did[8:12], "big") < loop + size
-        and late and late & ~(1 << COMM - 1 | 1 << APP - 1) == 0,
+        and late and late & ~(1 << COMM - 1 | 1 << APP - 1 | 1 << IO - 1) == 0,
         f"read back as a hang, with the thread and the instruction that ran: {did.hex()}",
     )
 
@@ -308,6 +310,28 @@ def second_bus(bus1, when):
     check(answers(0, TIMEOUT), f"and notices when they stop {when}")
 
 
+def pins(chip, image, when):
+    """a knob and a fan on core 0's simulated pins, words of its memory (driver/io/io_sim.c). The FB that turns the
+    one by the other is on core 1"""
+    at = symbol(image, "blob_sim_io")[0]
+    with open(f"/proc/{core_pids(chip)[0]}/mem", "r+b", buffering=0) as mem:
+
+        def follows(count):
+            mem.seek(at + 4 * KNOB)
+            mem.write(struct.pack("<I", count))
+            end = time.monotonic() + 1
+            while time.monotonic() < end:
+                mem.seek(at + 4 * FAN)
+                if struct.unpack("<I", mem.read(4))[0] == count // 4:
+                    return True
+                time.sleep(0.005)
+            return False
+
+        # the fan starts at its init, 150, which none of these is
+        ok = [follows(count) for count in (2000, 400, 0, 3999)]
+    check(all(ok), f"core 1 turns core 0's fan with core 0's knob {when}: {ok}")
+
+
 def silenced(bus, bus1):
     """CommunicationControl holds both cores' buses"""
     bus.uds(0x10, 0x03)
@@ -372,6 +396,7 @@ def run(bus, bus1, chip):
     cores(bus, 5, "while running")
     orders(bus, chip, "while running")
     second_bus(bus1, "while running")
+    pins(chip, sys.argv[2], "while running")
 
     check(warns(bus, 130, on=1), "130 km/h: the warning is on")
     check(warns(bus, 100, on=0), "100 km/h: it is off")
@@ -394,6 +419,7 @@ def run(bus, bus1, chip):
     check(starts(bus) == 2, "the count outlived the reset: the second start")
     cores(bus, 3, "after the reset")
     orders(bus, chip, "after the reset")
+    pins(chip, sys.argv[2], "after the reset")
 
     check(crash(bus) == bytes(28), "no crash before this start")
     os.kill(core_pids(chip)[1], signal.SIGSEGV)
@@ -404,6 +430,7 @@ def run(bus, bus1, chip):
     check(starts(bus) == 3, "the third start")
     cores(bus, 3, "after the crash")
     orders(bus, chip, "after the crash")
+    pins(chip, sys.argv[2], "after the crash")
     hangs(bus, sys.argv[2], chip)
     check(starts(bus) == 7, "the seventh start")
     cores(bus, 3, "after the hangs")

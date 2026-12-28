@@ -207,7 +207,7 @@ the lane model above. Nothing is configured; moving the reading FB between cores
 channel.
 
 - **Writers.** The comm thread writes a received signal as every field, its `RxStatus`
-  included, on receipt and, for a frame with a deadline, on timeout. An owner FB's output is written by that FB's thread; a down channel has one
+  included, on receipt and, for a frame with a deadline, on timeout. An owner FB's output is written by that FB's thread, an io input by the io thread; a down channel has one
   writer thread (SPSC). The owner allocates IOC / byte-IOC cells only for owner readers.
 - **A received frame is one channel.** Two or more signals of one frame read on the satellite share
   one channel, with one status and one lost count (`Rx_<bus>_<frame>_down`, `tools/loom2v/gen_frame.v`),
@@ -229,10 +229,9 @@ channel.
   reads (its one owner reader), and its restored value comes down a channel the owner writes
   before it releases the satellite; the writer's thread seeds its cell from it before the first
   dispatch (REQ-PLACE-006, [nvm.md](nvm.md)).
-- **Not generated yet**, each refused at generation ([fb-placement.md](fb-placement.md)): faults
-  owned by a satellite FB, io / eth endpoints in a satellite,
-  live DIDs on satellite values; a hand-written satellite (`external = true`) reads nothing
-  down.
+- **Not generated yet**, each refused at generation ([fb-placement.md](fb-placement.md)): eth
+  endpoints, routines and `[nm] demand` in a satellite; a hand-written satellite
+  (`external = true`) reads nothing down.
 
 ## A bus on the second core
 

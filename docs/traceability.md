@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 456 | 324 | 51 | 81 | 0 |
+| 456 | 325 | 51 | 80 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -362,7 +362,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-PLACE-007 | QM | test | covered | domain-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
 | REQ-PLACE-008 | QM | test | covered | domain-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass) |
 | REQ-PLACE-009 | QM | test | covered | domain-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass) |
-| REQ-PLACE-010 | QM | test | uncovered | — |
+| REQ-PLACE-010 | QM | test | verified | xcore_down_gen_test.v (pass) |
 | REQ-PLACE-011 | QM | test | uncovered | — |
 | REQ-PLACE-012 | QM | test | verified | satcomm_gen_test.v (pass) |
 | REQ-PLACE-013 | QM | test | uncovered | — |
@@ -823,7 +823,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-PLACE-007 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | · | | | | | | | | | |
 | REQ-PLACE-008 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | · | | | | | | | | | |
 | REQ-PLACE-009 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | · | | | | | | | | | |
-| REQ-PLACE-010 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-PLACE-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-PLACE-011 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-PLACE-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-PLACE-013 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |

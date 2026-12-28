@@ -3,7 +3,7 @@ module main
 import os
 import tools.sysmodel
 
-// @verifies REQ-INV-006, REQ-PLACE-001, REQ-PLACE-002, REQ-PLACE-005, REQ-PLACE-006, REQ-PLACE-007, REQ-PLACE-008, REQ-PLACE-009, REQ-EVQ-008
+// @verifies REQ-INV-006, REQ-PLACE-001, REQ-PLACE-002, REQ-PLACE-005, REQ-PLACE-006, REQ-PLACE-007, REQ-PLACE-008, REQ-PLACE-009, REQ-PLACE-010, REQ-EVQ-008
 // Owner -> satellite signals end to end: loom2v run on a scratch copy of testdata/two_core
 // (an owner with a generated CM4 image) with signals added in each shape — a received signal read
 // on both cores, an owner FB output in the wider lane types, a wide satellite signal an owner FB
@@ -128,6 +128,74 @@ fn test_the_unchanged_example_generates_no_owner_window() {
 	c := r.owner.index('\tC.xcore_owner_commit()') or { -1 }
 	rel := r.owner.index('\tC.xcore_clocks_ready()') or { -1 }
 	assert b >= 0 && b < c && c < rel
+}
+
+// io_both_cores: a point of each kind and direction read or written on the CM4, and one, Knob, read
+// on the CM7
+fn io_both_cores(src string) string {
+	mut s := must_replace(src, 'writes    = ["M4Count"]', 'reads     = ["Pot", "Btn"]\nwrites    = ["M4Count", "Fan", "Beep"]')
+	s = must_replace(s, '  name      = "on_20ms"\n  period_ms = 20\n', '  name      = "on_20ms"\n  period_ms = 20\n  reads     = ["Knob"] # trailing comment ends the nested table (vlang/v#27684)\n')
+	s += '\n[[io.adc]]\nname      = "Pot"\npin       = "PA0"\nperiod_ms = 10\ndefault   = 2000\n'
+	s += '\n[[io.gpio]]\nname      = "Btn"\npin       = "PC13"\nperiod_ms = 20\n'
+	s += '\n[[io.gpio]]\nname      = "Knob"\npin       = "PB2"\nperiod_ms = 10\n'
+	s += '\n[[io.gpio]]\nname      = "Beep"\npin       = "PB1"\nperiod_ms = 10\ninit      = true\n'
+	s += '\n[[io.pwm]]\nname      = "Fan"\npin       = "PB0"\nperiod_ms = 10\nfreq_hz   = 20000\ninit      = 150\n'
+	s += '\n[[signal]]\nname   = "Pot"\nfields = { count = "u16" }\nfrom   = "io"\nto     = "m4"\n'
+	s += '\n[[signal]]\nname   = "Btn"\nfields = { on = "bool" }\nfrom   = "io"\nto     = "m4"\n'
+	s += '\n[[signal]]\nname   = "Knob"\nfields = { on = "bool" }\nfrom   = "io"\nto     = "app"\n'
+	s += '\n[[signal]]\nname   = "Beep"\nfields = { on = "bool" }\nfrom   = "m4"\nto     = "io"\n'
+	s += '\n[[signal]]\nname   = "Fan"\nfields = { duty = "u16" }\nfrom   = "m4"\nto     = "io"\n'
+	return s
+}
+
+fn test_io_points_are_read_and_written_on_the_satellite() {
+	r := gen_scratch('io', io_both_cores)
+	assert r.code == 0, r.output
+	// the io thread, the owner's, serves every point: an input down its channel, an output from its
+	// up channel once the satellite acks this build, the CM7's own through its IOC cell
+	io := r.owner.all_after('fn io_thread_entry(').all_before('\n}\n')
+	assert io.contains('xdown_pub_pot(sig.Pot{ count: u16(pot_v) })'), io
+	assert io.contains('xdown_pub_btn(sig.Btn{ on: btn_v })'), io
+	assert io.count('C.ioc_pub(') == 1 && !io.contains('C.ioc_get'), io
+	fan := r.header.all_after('#define XCORE_XW_FAN_OFF ').all_before('u')
+	beep := r.header.all_after('#define XCORE_XW_BEEP_OFF ').all_before('u')
+	in_order(io, ['mut xr_beep := [2]u32{}', 'if C.xcore_layout_ok() != 0 {',
+		'C.xcore_poll_n(u32(${beep}), 1, &xr_beep[0], &xr_beep[1])', 'if xr_beep[0] != 0 {',
+		'io.gpio_write(', ', xr_beep[1] != 0)', 'mut xr_fan := [2]u32{}', 'if C.xcore_layout_ok() != 0 {',
+		'C.xcore_poll_n(u32(${fan}), 1, &xr_fan[0], &xr_fan[1])', 'if xr_fan[0] != 0 {',
+		'io.pwm_write(', ', xr_fan[1])'])
+	// every point configured, each output at its init and each input sampled before the satellite
+	// starts (REQ-IO-009): the window is there, the release comes after
+	boot := r.owner.all_after('pub fn boot() {').all_before('\n}\n')
+	in_order(boot, ['C.xcore_owner_commit()', 'C.ioc_pool_init()', "io.cfg(0, 'Btn'", 'if !io.start() {',
+		'xdown_pub_btn(sig.Btn{ on: boot_btn_v })', 'C.ioc_pub(', 'xdown_pub_pot(sig.Pot{ count: u16(boot_pot_v) })',
+		'C.xcore_clocks_ready()', 'C._tx_initialize_kernel_enter()'])
+	assert boot.count('io.cfg(') == 5
+	// an output that never reaches its init stops the start there, with the watchdog running to end it
+	in_order(boot, ['C.watch_start(', 'C.watch_core(', 'io_out_fault = true', 'for {}', 'C.xcore_clocks_ready()'])
+	assert boot.count('C.watch_start(') == 1
+	assert !r.owner.all_after('fn tx_application_define(').all_before('\n}\n').contains('io.cfg(')
+	// the satellite reads and writes its channels and touches no pin
+	assert r.sat.contains('inp.pot.count = u16(xr_pot[2])') && r.sat.contains('inp.btn.on = u8(xr_btn[2]) != 0')
+	assert r.sat.contains('C.xcore_pub_n(u32(${fan}), 1, &xw_fan[0])')
+	assert r.sat.contains('C.xcore_pub_n(u32(${beep}), 1, &xw_beep[0])')
+	assert !r.sat.contains('io.') && !r.sat.contains('io_thread_entry')
+}
+
+// an output alone needs no place ahead of the satellite: the io thread applies its first command after
+// it has set the pin to init, whenever that command came
+fn test_an_output_of_the_satellites_leaves_the_boot_as_it_was() {
+	r := gen_scratch('io_out', fn (src string) string {
+		s := must_replace(src, 'writes    = ["M4Count"]', 'writes    = ["M4Count", "Beep"]')
+		return s + '\n[[io.gpio]]\nname      = "Beep"\npin       = "PB1"\nperiod_ms = 10\ninit      = true\n' +
+			'\n[[signal]]\nname   = "Beep"\nfields = { on = "bool" }\nfrom   = "m4"\nto     = "io"\n'
+	})
+	assert r.code == 0, r.output
+	assert r.owner.contains('io.gpio_write(0, xr_beep[1] != 0)')
+	boot := r.owner.all_after('pub fn boot() {').all_before('\n}\n')
+	assert !boot.contains('io.cfg(')
+	in_order(boot, ['C.xcore_clocks_ready()', 'C.watch_start(', 'C._tx_initialize_kernel_enter()'])
+	assert r.owner.all_after('fn tx_application_define(').all_before('\n}\n').contains("io.cfg(0, 'Beep'")
 }
 
 // each core's total load (trace_hooks.c): the owner's comm thread closes its window every pass, and

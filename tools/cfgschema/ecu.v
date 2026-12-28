@@ -57,7 +57,7 @@ fn ecu_schema() Schema {
 			k('dbc', .str).doc('the DBC comm matrix, relative to the node (read for provenance; generation takes the DBC on its command line)'),
 		]),
 		tbl('io', '[io]', 'Physical IO points (docs/io.md), each bound to the [[signal]] of the same name; at most 32.', [
-			k('core', .int).d('0').doc("the io thread's home core; every io signal's partition must be on it"),
+			k('core', .int).d('0').doc("the io thread's home core; on a target the owner image's. An FB on any core reads and writes a point"),
 			sub('gpio', .arr, 'io_gpio').doc('digital pins'),
 			sub('adc', .arr, 'io_adc').doc('analog inputs (at most 16, one scan sequence)'),
 			sub('pwm', .arr, 'io_pwm').doc('PWM outputs'),

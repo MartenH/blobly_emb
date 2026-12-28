@@ -105,6 +105,17 @@ pub mut:
 	near_back sig.NearBack
 }
 
+pub struct DialIn {
+pub mut:
+	// signal "Knob" — io -> sat
+	knob sig.Knob
+}
+pub struct DialOut {
+pub mut:
+	// signal "Fan" — sat -> io
+	fan sig.Fan
+}
+
 pub struct PongIn {
 pub mut:
 	// signal "Down" — app -> sat

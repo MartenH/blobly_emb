@@ -1729,17 +1729,6 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	}
 	fb_rws := fb_rw_list(doc)
 	io_points, io_core := parse_io(doc, sig_of)
-	// P1 generates the SAME-core transport derivation only (triple): the io thread
-	// and every io-signal endpoint must share [io].core (docs/io.md).
-	for pt in io_points {
-		si := sig_of[pt.name] or { continue }
-		other := if pt.output { si.from } else { si.to }
-		pname := if other in part.core_of { other } else { part.thread_part[other] or { '' } }
-		if (part.core_of[pname] or { 0 }) != io_core {
-			panic('loom2v: io signal "${pt.name}": cross-core io arrives with the target phase ' +
-				'(endpoint "${other}" is on core ${part.core_of[pname] or { 0 }}, [io].core is ${io_core})')
-		}
-	}
 	// Derive the cross-image crossings: a signal FROM a partition whose code lives in another
 	// image is REMOTE — it rides an xioc slot (see docs/multi-image.md; the transport is derived
 	// from the topology, never configured). The satellite side publishes, this image polls.
@@ -3552,7 +3541,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << 'fn tx_application_define(_ voidptr) {'
 				glue << service_target_init(m)
 				glue << doorbell_arm_lines(m)
-				glue << emit_io_target_boot(m, ioc_idx)
+				if !io_feeds_satellite(m) { // else boot() has done it
+					glue << emit_io_target_boot(m, ioc_idx)
+				}
 				if multi {
 					for thr in app_threads {
 						pr := m.part.thread_prio[thr] or { 10 }
@@ -3617,7 +3608,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << 'fn tx_application_define(_ voidptr) {'
 				glue << service_target_init(m)
 				glue << doorbell_arm_lines(m)
-				glue << emit_io_target_boot(m, ioc_idx)
+				if !io_feeds_satellite(m) { // else boot() has done it
+					glue << emit_io_target_boot(m, ioc_idx)
+				}
 				if multi {
 					for thr in app_threads {
 						pr := m.part.thread_prio[thr] or { 10 }
@@ -3681,6 +3674,12 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << fault_target_boot(m)
 			glue << routine_target_boot(m)
 			glue << thread_cell_boot(m, doc, part)
+			if io_feeds_satellite(m) {
+				// an input's boot sample is there before the satellite's FBs dispatch (REQ-IO-009).
+				// The hardware watchdog first: it ends a start that stops at an output's fault
+				glue << watch_boot_lines(m)
+				glue << emit_io_target_boot(m, ioc_idx)
+			}
 			// the ECU manager, once every restored value is published; on an owner its startup
 			// command goes out just before the release: its time is the cores' start, not this
 			// core's restores (gen_life.v)
@@ -3693,7 +3692,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << doorbell_open_lines(m)
 				glue << '\tC.xcore_clocks_ready()'
 			}
-			glue << watch_boot_lines(m)
+			if !io_feeds_satellite(m) {
+				glue << watch_boot_lines(m)
+			}
 			glue << '\tC._tx_initialize_kernel_enter()'
 			glue << '}'
 		}
@@ -5117,10 +5118,13 @@ fn main() {
 	// io points on the ThreadX target: the io thread and the FB thread(s) are different
 	// kernel threads, so every io signal crosses through the same target IOC pool — one
 	// cell per point, allocated after the comm/persist cells (docs/io.md; the host io
-	// thread uses the osal channels instead).
+	// thread uses the osal channels instead). A point whose FB is on the satellite has a
+	// channel in the shared window instead (io_crosses).
 	if m.target.threadx {
 		for pt in m.io_points {
-			ioc_idx[pt.name] = ioc_idx.len
+			if !io_crosses(m, pt.name) {
+				ioc_idx[pt.name] = ioc_idx.len
+			}
 		}
 	}
 	// [display] reads: a cell per signal, read by the display thread alone

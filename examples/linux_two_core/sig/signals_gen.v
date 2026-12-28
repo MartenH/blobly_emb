@@ -100,3 +100,13 @@ pub struct FarStatus {
 pub mut:
 	code u8
 }
+
+pub struct Knob {
+pub mut:
+	count u16
+}
+
+pub struct Fan {
+pub mut:
+	duty u16
+}

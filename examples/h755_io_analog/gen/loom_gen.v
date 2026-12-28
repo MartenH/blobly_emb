@@ -184,8 +184,8 @@ fn io_thread_entry(_ u32) {
 	// UP: late <= 1 tick, never early) keeps the cadence drift-free under serve
 	// jitter. Sleeping BEFORE serving makes the first output apply land one full io
 	// period after resume — the driver-established init observably holds for >= one
-	// period (REQ-IO-009); inputs are covered by the boot sample published in
-	// tx_application_define before any thread ran.
+	// period (REQ-IO-009); inputs are covered by the boot sample, published
+	// before any thread ran.
 	mut next_us := C.board_now_us()
 	for {
 		next_us += 10000

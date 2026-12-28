@@ -686,7 +686,7 @@ thread = "w_main"
 	assert e.any(it.contains('must live in the declared partition'))
 }
 
-fn test_io_rejects_input_init_and_cross_core() {
+fn test_io_rejects_input_init_and_takes_an_fb_on_another_core() {
 	e := errs_of('
 [io]
 core = 0
@@ -717,7 +717,71 @@ thread = "far_main"
   reads = ["Btn"]
 ')
 	assert e.any(it.contains('init belongs to outputs'))
-	assert e.any(it.contains('cross-core io arrives with the target phase'))
+	assert !e.any(it.contains('core')), e.str()
+}
+
+// io_two_images: a ThreadX node whose second core reads an input and writes an output, its
+// partition's own line and the [io] core as given
+fn io_two_images(io_core int, far string) []string {
+	return errs_of('
+[target]
+kind = "threadx"
+
+[io]
+core = ${io_core}
+[[io.adc]]
+name      = "Pot"
+pin       = "PA0"
+period_ms = 10
+[[io.gpio]]
+name      = "Beep"
+pin       = "PB0"
+period_ms = 10
+init      = false
+
+[[signal]]
+name = "Pot"
+fields = { count = "u16" }
+from = "io"
+to   = "far"
+[[signal]]
+name = "Beep"
+fields = { on = "bool" }
+from = "far"
+to   = "io"
+
+[[partition]]
+name = "near"
+core = 0
+  [[partition.thread]]
+  name = "near_main"
+
+[[partition]]
+name = "far"
+core = 1
+${far}
+  [[partition.thread]]
+  name = "far_main"
+
+[[fb]]
+name = "W"
+thread = "far_main"
+  [[fb.handler]]
+  name = "on_10ms"
+  period_ms = 10
+  reads = ["Pot"]
+  writes = ["Beep"]
+')
+}
+
+fn test_an_io_point_is_read_and_written_from_a_satellite_image() {
+	e := io_two_images(0, 'image = "../far"')
+	assert !e.any(it.contains('io') || it.contains('Pot') || it.contains('Beep')), e.str()
+	// the pins are the owner image's, and a hand-written satellite has no channel generated
+	on_far := io_two_images(1, 'image = "../far"')
+	assert on_far.any(it.contains('[io].core = 1 is not the owner image\'s core (0, partition "near")')), on_far.str()
+	by_hand := io_two_images(0, 'external = true')
+	assert by_hand.filter(it.contains('is a hand-written satellite (external = true)')).len == 2, by_hand.str()
 }
 
 // ---- [someip] / eth bus rules (docs/someip.md) ------------------------------

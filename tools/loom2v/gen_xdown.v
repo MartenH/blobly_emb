@@ -383,11 +383,6 @@ fn xdown_derive(sig_names []string, sig_of map[string]SigInfo, groups []RxGroup,
 		if groups.any(it.down && sname in it.sigs) {
 			continue // it crosses with its frame, below
 		}
-		if si.io_in || si.from == 'io' {
-			return error('signal "${sname}" comes from an io point, which the io thread publishes on ' +
-				'the owner image; a satellite fb ("${sat[0].name}") reading it is not generated ' +
-				'(docs/io.md) — read it on the owner image')
-		}
 		if si.rx && eth != '' && si.bus == eth {
 			return error('signal "${sname}" is received on the eth bus, which the eth thread owns; a ' +
 				'satellite fb ("${sat[0].name}") reading it is not generated (docs/multi-image.md) — ' +

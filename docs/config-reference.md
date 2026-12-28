@@ -730,7 +730,7 @@ Physical IO points (docs/io.md), each bound to the [[signal]] of the same name; 
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
-| `core` | integer |  | `0` |  | the io thread's home core; every io signal's partition must be on it |
+| `core` | integer |  | `0` |  | the io thread's home core; on a target the owner image's. An FB on any core reads and writes a point |
 | `gpio` | array of tables → [`[[io.gpio]]`](#ecu-io-gpio) |  | — |  | digital pins |
 | `adc` | array of tables → [`[[io.adc]]`](#ecu-io-adc) |  | — |  | analog inputs (at most 16, one scan sequence) |
 | `pwm` | array of tables → [`[[io.pwm]]`](#ecu-io-pwm) |  | — |  | PWM outputs |

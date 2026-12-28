@@ -17,6 +17,7 @@
 #     one between two app threads;
 #   - the same between the two cores' images (tools/loom2v/gen_xqueue.v): from CAN and from an FB to
 #     the CM4, back to the CM7, and between the CM4's own two threads;
+#   - IO POINTS of the CM7's read and written by the CM4 (docs/io.md);
 #   - a second SERVICE (docs/service-threads.md) that a queue wakes, with a buffer pool to the first;
 #   - a buffer pool between the cores that the owner's PLATFORM code drains on the comm thread
 #     (docs/bulk-transport.md), beside the one a service holds.
@@ -191,7 +192,7 @@ thread = "model"
   [[fb.handler]]
   name      = "on_10ms"
   period_ms = 10
-  writes    = ["XSat"]
+  writes    = ["XSat", "XLamp"]
 
 [[fb]]
 name   = "XSatR"
@@ -200,7 +201,30 @@ thread = "aux"
   [[fb.handler]]
   name      = "on_10ms"
   period_ms = 10
-  reads     = ["XSat"]
+  reads     = ["XSat", "XBtn"]
+
+[[io.gpio]]
+name      = "XBtn"
+pin       = "PC13"
+period_ms = 10
+
+[[io.gpio]]
+name      = "XLamp"
+pin       = "PB0"
+period_ms = 10
+init      = false
+
+[[signal]]
+name   = "XBtn"
+fields = { on = "bool" }
+from   = "io"
+to     = "dynamics"
+
+[[signal]]
+name   = "XLamp"
+fields = { on = "bool" }
+from   = "dynamics"
+to     = "io"
 
 [[signal]]
 name   = "PackPress"
@@ -442,6 +466,7 @@ pub fn (mut fb XSatW) on_10ms(_ ports.XSatWIn, mut out ports.XSatWOut) {
 	out.x_sat.a = fb.n
 	out.x_sat.b = fb.n
 	out.x_sat.c = fb.n
+	out.x_lamp.on = fb.n % 100 < 50
 }
 
 pub struct XSatR {
@@ -451,6 +476,9 @@ pub mut:
 
 pub fn (mut fb XSatR) on_10ms(inp ports.XSatRIn, mut _ ports.XSatROut) {
 	fb.sum += inp.x_sat.a + inp.x_sat.b + inp.x_sat.c
+	if inp.x_btn.on {
+		fb.sum++
+	}
 }
 EOF
 cat > "$node/app/pack.v" <<'EOF'
@@ -606,6 +634,11 @@ for want in 'pack_frame_pack_press_set(mut fr.data' 'pack_frame_pack_temp_set(mu
 	grep -qF "$want" "$gen" || { echo "glue_link_check: the owner lacks $want" >&2; exit 1; }
 done
 [ "$(grep -c 'evq.push(' "$gen")" = 3 ] || { echo "glue_link_check: the three queues' senders were not generated" >&2; exit 1; }
+# the CM4's lamp and button: the CM7's io thread serves both, and has sampled the button before the CM4 runs
+for want in 'xr_x_lamp[1] != 0)' 'xdown_pub_x_btn(sig.XBtn{ on: x_btn_v })'; do
+	sed -n '/^fn io_thread_entry(/,/^}/p' "$gen" | grep -qF "$want" || { echo "glue_link_check: the io thread lacks $want" >&2; exit 1; }
+done
+sed -n '/^pub fn boot() {/,/C.xcore_clocks_ready()/p' "$gen" | grep -qF 'xdown_pub_x_btn(' || { echo "glue_link_check: the CM4 starts before its button is read" >&2; exit 1; }
 calls() { # calls <node dir> <function>: how often generated code calls it, its declaration aside
 	grep -v '^fn C\.' "$1/gen/loom_gen.v" | grep -c "$2(" || true
 }
@@ -630,6 +663,7 @@ done
 echo "glue_link_check: signals between two threads link on both cores"
 echo "glue_link_check: a board packs and unpacks frames of several signals"
 echo "glue_link_check: queues between the two cores link in both images"
+echo "glue_link_check: io points read and written by the CM4 link in both images"
 echo "glue_link_check: event queues, a second service and a pool between two services link, and allocate nothing"
 echo "glue_link_check: a pool between the cores that platform code drains links beside a service's"
 
