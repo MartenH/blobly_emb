@@ -14,8 +14,9 @@
 # address, and V code has no registers. Nor is the layout id the two cores compare an address (the image's
 # symbol xcore_layout_id): it is a hash, and may have the bits of any.
 #
-# Known limit: addresses are read from the code of one function at a time. One taken from a table or worked
-# out at run time is left to the fault.
+# Known limits: addresses are read from the code of one function at a time. One taken from a table or worked
+# out at run time is left to the fault. So is one that C code hands on where it equals the layout id bit for
+# bit.
 #
 #   NM=<nm> OBJDUMP=<objdump>   the binutils (default arm-none-eabi-*); scripts/check_fence_test.sh fakes them
 set -euo pipefail
