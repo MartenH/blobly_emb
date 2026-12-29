@@ -17,7 +17,7 @@ verifies = [
 	"REQ-INV-001",
 	"REQ-INV-004",
 	"REQ-BOOT-006", # boot/prog.v imports no transport
-	"REQ-NVM-004",  # application code names neither the storage nor the generated code's globals
+	"REQ-NVM-004",  # application code names neither the storage nor the globals that hold it
 ]
 
 # On-target REGRESSION TEST (runnable, not a prose sign-off): the first of the

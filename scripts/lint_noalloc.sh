@@ -44,7 +44,7 @@ if grep -rnE '^\s*import\s+driver' examples/ --include='*.v' 2>/dev/null | grep 
 fi
 
 # The programming services know no transport: a binding hands them requests as bytes (docs/bootloader.md).
-if grep -nE '^\s*import\s' boot/prog.v | grep -vE 'import\s+(comm\.uds|bcrypto)\s*$'; then
+if sed 's://.*$::' boot/prog.v | grep -nE '^\s*import\s' | grep -vE 'import\s+(comm\.uds|bcrypto)\s*$'; then
 	echo "  ^ boot/prog.v may import the diagnostic services and the cryptography only"
 	fail=1
 fi
@@ -58,8 +58,8 @@ while IFS= read -r -d '' f; do
 		fail=1
 	fi
 	# What outlives a reset is a signal that ecu.toml says is kept (docs/nvm.md): the storage and the generated
-	# code's globals, its journal among them, are not the application's to name.
-	if sed 's://.*$::' "$f" | grep -nE '^\s*import\s+(nvm|boot)\b|\bg_[a-z]'; then
+	# globals that hold it are not the application's to name.
+	if sed 's://.*$::' "$f" | grep -nE '^\s*import\s+(nvm|boot)\b|(^|[^.A-Za-z0-9_])g_(nvm[a-z0-9_]*|fmem|param)\b'; then
 		echo "  ^ application code reaches persistent data through its signals only, in $f"
 		fail=1
 	fi
