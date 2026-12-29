@@ -187,15 +187,15 @@ command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
 verifies = ["REQ-PLACE-006", "REQ-PLACE-007", "REQ-PLACE-008", "REQ-PLACE-009"]
 
-# telem on the Linux board (docs/threadx-linux-port.md "A board's node, and its bench tests"): the calls that
-# telem-someip-hwtest makes on the bench, over NetX Duo, among the tests in nodes/telem/test. CI's cross job
+# examples/h723_someip on the Linux board (docs/threadx-linux-port.md "A board's node, and its bench tests"): the
+# calls that h723-someip-hwtest makes on the bench, over NetX Duo, among the tests in its test/. CI's cross job
 # runs it on every pull request; here it runs when asked for, `make deps-blobly-net deps-blobly-py` first. It
-# exercises REQ-E2E-002 and REQ-NET-022 too, off `verifies` as with zone-a-crash-sim.
+# exercises REQ-E2E-002 too, off `verifies` as with zone-a-crash-sim.
 [[check]]
-id = "telem-linux"
+id = "h723-someip-linux"
 method = "test"
 context = "linux/ThreadX"
-command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/system_full/nodes/telem linux || exit 1'"
+command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/h723_someip linux || exit 1'"
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
 verifies = ["REQ-NET-016"]
 
@@ -557,13 +557,13 @@ verifies = ["REQ-NET-019", "REQ-NET-020"]
 approved_by = "Claude (coding agent) on Marten Hildell's bench — routed reads 1.4-1.7 ms, NACK 0x06 before the unlock and on a new connection, zone_a reprogrammed through sysnode in 3.0 s (v404 -> 1 -> 2 -> 1)"
 date = "2026-10-10"
 
-# The SOME/IP RPC on system_full's telem (NUCLEO-H723, 192.168.0.51); --flash needs
-# BLOB_TELEM_SERIAL and replaces whatever that H723 holds (zone_a, on a CAN bench) with telem.
+# The SOME/IP RPC on examples/h723_someip (NUCLEO-H723, 192.168.77.51); --flash needs
+# BLOB_H723_SOMEIP_SERIAL and replaces whatever that H723 holds (zone_a, on a CAN bench).
 [[check]]
-id = "telem-someip-hwtest"
+id = "h723-someip-hwtest"
 method = "test"
 context = "h723/target"
-command = "sh -c 'if [ -z \"$BLOB_HWTEST\" ]; then exit 2; fi; exec examples/system_full/nodes/telem/bench_test.sh --flash'"
+command = "sh -c 'if [ -z \"$BLOB_HWTEST\" ]; then exit 2; fi; exec examples/h723_someip/bench_test.sh --flash'"
 skip_exit = 2 # exit 2 = disabled/no-board/no-probe-host -> pending; 1 = a real FAIL
 verifies = ["REQ-NET-016"]
 
@@ -1430,7 +1430,7 @@ verifies = ["REQ-WDG-001", "REQ-WDG-002", "REQ-WDG-003", "REQ-WDG-004", "REQ-WDG
 approved_by = "Claude (coding agent) on Marten Hildell's bench — NUCLEO-H723ZG over SWD and PCAN"
 date = "2026-12-27"
 
-# The same on system_full's sysnode, the first run of an H735's, and on telem on the H723 (docs/watchdog.md "On the board"), images
+# The same on system_full's sysnode, the first run of an H735's, and on telem (examples/h723_someip now) on the H723 (docs/watchdog.md "On the board"), images
 # of b2e0f5c7, on which the watchdog is on for good. sysnode: ten minutes alone, the shell, DoIP and a download over it, and what
 # of the power-mode suite the bench can run, no reset and no record; `watch` gave each thread's longest silence. Images that hang 30 s
 # after every start, each twice or more: a handler, reset after 107 and 133 ms; the Ethernet thread, which waits for ever, after

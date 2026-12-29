@@ -63,10 +63,9 @@
 #  bulk / CpuLoad runs; a reset after flashing both starts the dual-core node.)
 #
 # tel (SOME/IP, a row of its own below): blobly_net listens where the boards send their events —
-# the tester node's endpoint, port 30491 (system.toml) — so telem's BenchTelem and the gateway's
-# GwStatus show in the trace and name their senders in the System panel. tel_group beside it joins
-# the multicast group the gateway sends PowerStatusEvent to, which telem receives too: an event
-# between two ECUs, port 30490. Under WSL (mirrored
+# the tester node's endpoint, port 30491 (system.toml) — so the gateway's GwStatus
+# shows in the trace and names its sender in the System panel. tel_group beside it joins the
+# multicast group the gateway sends PowerStatusEvent to, port 30490. Under WSL (mirrored
 # networking) Windows drops inbound UDP the PC did not ask for, so the rows hear nothing until a
 # Hyper-V firewall rule lets the ports in; once, from an elevated PowerShell:
 #     New-NetFirewallHyperVRule -Name blobly-someip -DisplayName "blobly_net SOME/IP" `
@@ -123,7 +122,7 @@ buses:
     databases:
       - edge.dbc               # resolved against this .blobnet's own dir (blobly_net resolve_asset)
 
-  # --- tel segment: SOME/IP over Ethernet (telem, the gateway's GwStatus) — listened to, never sent on ---
+  # --- tel segment: SOME/IP over Ethernet (the gateway's GwStatus) — listened to, never sent on ---
   - name: tel
     network: system_full
     adapter: someip
@@ -131,7 +130,7 @@ buses:
     mode: normal
     enabled: true
 
-  # --- the tel segment's multicast group: PowerStatusEvent, the gateway's event to telem ---
+  # --- the tel segment's multicast group: the gateway's PowerStatusEvent ---
   - name: tel_group
     network: system_full
     adapter: someip

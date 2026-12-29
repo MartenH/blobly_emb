@@ -1,0 +1,4 @@
+# e2e.lua's project. No channel: the suite sends and hears SOME/IP by itself.
+project:
+  name: h723_someip — E2E
+  version: 13

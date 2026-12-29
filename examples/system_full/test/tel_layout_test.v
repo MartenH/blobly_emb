@@ -1,11 +1,10 @@
 module main
 
-// The tel segment's events the bench decodes at fixed offsets, as every end lowers them from
-// system.toml: telem's E2E command / status pair, and sysnode's PowerStatus. An event's
-// payload is laid out by ecumodel.eth_layouts — signals in list order, fields NAME-SORTED — so
-// renaming a SafeStatus field moves its bytes. telem_e2e.lua decodes BenchSafeStatus and builds
-// BenchCmdSafe at fixed offsets; this pins those offsets to what the generator derives from the
-// committed system.toml, so a rename fails here and not on the bench.
+// The tel segment's event the bench decodes at fixed offsets, as both ends lower it from
+// system.toml: sysnode's PowerStatus. An event's payload is laid out by ecumodel.eth_layouts —
+// signals in list order, fields NAME-SORTED — so renaming a field moves its bytes.
+// power_modes.lua decodes it at fixed offsets; this pins those offsets to what the generator
+// derives from the committed system.toml, so a rename fails here and not on the bench.
 import os
 import toml
 import tools.ecumodel
@@ -31,7 +30,7 @@ fn lowered() map[string]toml.Doc {
 	r := os.exec([sysgen, sys, '--out', out])
 	assert r.exit_code == 0, r.output
 	mut docs := map[string]toml.Doc{}
-	for node in ['sysnode', 'telem', 'tester'] {
+	for node in ['sysnode', 'tester'] {
 		docs[node] = toml.parse_file(os.join_path(out, 'gen-${node}.toml')) or { panic(err) }
 	}
 	return docs
@@ -45,34 +44,21 @@ fn cells(doc toml.Doc, frame string) []Cell {
 	})
 }
 
-// what telem_e2e.lua reads: level byte 1, missed bytes 2..3 (LE), verdict byte 4 (Lua is 1-based)
-const safe_status = [Cell{'level', 0, 1}, Cell{'missed', 1, 2}, Cell{'verdict', 3, 1}]
-// what telem_e2e.lua sends: level at 0, the E2E counter at 1 and CRC at 2 (system.toml's e2e)
-const cmd_safe = [Cell{'level', 0, 1}]
-// what power_modes.lua reads of PowerStatus, and nodes/telem/test/test_telem.py sends: compute @0 and
-// edge @5 (u32 LE), demand @4, keep @9, mode @10, reasons @11, wake @12 (u16 LE)
+// what power_modes.lua reads of PowerStatus: compute @0 and edge @5 (u32 LE), demand @4, keep @9,
+// mode @10, reasons @11, wake @12 (u16 LE)
 const power_status = [Cell{'compute', 0, 4}, Cell{'demand', 4, 1}, Cell{'edge', 5, 4},
 	Cell{'keep', 9, 1}, Cell{'mode', 10, 1}, Cell{'reasons', 11, 1}, Cell{'wake', 12, 2}]
 
 // the group system.toml sends PowerStatusEvent to
 const power_group = '239.77.0.1:30490'
 
-fn test_both_ends_lower_the_layout_the_bench_decodes() {
-	docs := lowered()
-	for node in ['telem', 'tester'] {
-		doc := docs[node] or { panic(node) }
-		assert cells(doc, 'BenchSafeStatus') == safe_status, '${node}: BenchSafeStatus'
-		assert cells(doc, 'BenchCmdSafe') == cmd_safe, '${node}: BenchCmdSafe'
-	}
-}
-
-// The gateway sends PowerStatus to one multicast group: telem and the tester both join it, and the
-// bench's project and script listen there. Each receiver takes it from the gateway alone.
-fn test_power_status_reaches_telem_and_the_bench_by_one_group() {
+// The gateway sends PowerStatus to one multicast group: the tester joins it, and the
+// bench's project and script listen there. The tester takes it from the gateway alone.
+fn test_power_status_reaches_the_bench_by_one_group() {
 	docs := lowered()
 	gw := docs['sysnode'] or { panic('sysnode') }
 	gateway := '${gw.value('bus.eth0.interface').string()}:${gw.value('someip.port').int()}'
-	for node in ['sysnode', 'telem', 'tester'] {
+	for node in ['sysnode', 'tester'] {
 		doc := docs[node] or { panic(node) }
 		assert cells(doc, 'PowerStatusEvent') == power_status, '${node}: PowerStatusEvent'
 		for f in doc.value('frame').array() {
@@ -81,8 +67,9 @@ fn test_power_status_reaches_telem_and_the_bench_by_one_group() {
 				continue
 			}
 			assert (fr['group'] or { panic('${node}: no group') }).string() == power_group, node
-			peer := (fr['peer'] or { toml.Any('') }).string()
-			assert peer == if node == 'sysnode' { '' } else { gateway }, node
+			// an event names its sender only where that is not the segment peer
+			peer := (fr['peer'] or { doc.value('someip.peer') }).string()
+			assert node == 'sysnode' || peer == gateway, node
 		}
 	}
 	dir := os.join_path(repo, 'examples', 'system_full')

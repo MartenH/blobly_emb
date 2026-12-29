@@ -102,7 +102,7 @@ driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boa
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP); txport_linux/ is our ThreadX
         port for Linux: a core is a process, its threads share one Linux thread, an interrupt is a
         signal (its README.md; after a change run scripts/threadx_linux_test.sh, with -m32 and with TXDEFS=-DTX_LINUX_SWAPCONTEXT;
-        ASAN=1 on tools/threadx_amp, examples/linux_two_core, examples/linux_eth and `make linux` of domain and telem builds with AddressSanitizer)
+        ASAN=1 on tools/threadx_amp, examples/linux_two_core, examples/linux_eth and `make linux` of domain and h723_someip builds with AddressSanitizer)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
         and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
         directory, its generated C first compared with the board's, then crashed, hung and kept from starting on purpose
@@ -116,8 +116,8 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         node's images for it from the board's own generated C and runs domain's bench suites on them, unchanged,
         with blobly_net (bench.py: on a CAN interface, or bridged to blobly_net's UDP software bus where the kernel
         has no CAN), then nodes/domain/test/test_blocks.py, which looks into both cores' memory (needs gdb); in
-        telem it does the same on Ethernet, in a network namespace: the bench's Lua suite and pytest
-        ones, nodes/telem/test). A board with no boot manager says `BOARD_BOOT := none`, one with its own way into application
+        examples/h723_someip it does the same on Ethernet, in a network namespace: the bench's Lua suite and pytest
+        ones, in its test/). A board with no boot manager says `BOARD_BOOT := none`, one with its own way into application
         code `BOARD_APP_CALL` (docs/porting.md). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
         S32K358: ThreadX on both cores; CM7_0 starts CM7_2, whose images link the same board.c with
         -DBOARD_SATELLITE; the NvM journal in the C40 data flash behind flash_c40.c, which
@@ -202,7 +202,7 @@ make threadx-cores                         # two cores, several ThreadX threads 
 make -C examples/linux_two_core test       # a two-core node on the PC, a process per core
 make -C examples/linux_eth test            # a node with CAN and Ethernet (NetX, SOME/IP, DoIP) on the PC; needs `make deps-blobly-py`
 make -C examples/system_full/nodes/domain linux [CAN=vcan0]   # the H755's domain there, by its bench suites, and the blocks between its cores; needs `make deps-blobly-net deps-blobly-py` and gdb
-make -C examples/system_full/nodes/telem linux   # and the H723's telem, on Ethernet, by its Lua suite and nodes/telem/test
+make -C examples/h723_someip linux          # and an H723's node on Ethernet, by its Lua suite and its Python tests
 make bench                                  # IOC transport + Loom dispatch benchmarks
 make deps-blobly-net                        # blobly_net at the pinned commit: the bus tests' tester
 (cd examples/overspeed && make test)        # on-bus integration test; BLOBLY_NET=<dir> for another blobly_net
@@ -582,11 +582,11 @@ Know five things before running it on the bench:
   writes the last 64 KB of its external NOR flash. It tests both external memories
   (`boards/h735dk/hyperram.c`, `norflash.c`) and reads the result over SWD. Reflash sysnode
   afterwards here too, bootloader included.
-- **`system_full/nodes/telem` flashes only given `BLOB_TELEM_SERIAL`** — a telem-specific variable,
+- **`h723_someip` flashes only given `BLOB_H723_SOMEIP_SERIAL`** — this image's own variable,
   because the bench H723 is usually **zone_a**'s board and `make hwtest` passes `--flash` to every
   script; without it the script skips. Set it, and reflash zone_a afterwards for a CAN bench. It
   probes over UDP from the Windows host (powershell.exe, an Ethernet link — the H723's RJ45 must
-  be on the LAN), binding the tester's port and sending first.
+  be on the LAN), binding its peer's port and sending first.
 - **`examples/s32k358_can` and `examples/s32k358_threadx` flash the FRDM-A-S32K358 only given
   `BLOB_S32K358_SERIAL`** (the J-Link's S/N, decimal), through `scripts/jlink.sh` alone. Each skips
   when the variable is unset, when that J-Link is not on USB, or when the chip does not read part

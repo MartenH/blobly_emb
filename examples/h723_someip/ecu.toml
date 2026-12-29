@@ -1,0 +1,122 @@
+# h723_someip: a node on Ethernet alone (NUCLEO-H723ZG): SOME/IP events out and in, E2E on both, and the
+# shell as a method that a tester calls (docs/someip.md). It is the one image whose shell is on Ethernet,
+# which needs a node without CAN, and the one with the H723's Ethernet MAC (boards/h723/eth.c).
+#
+# Its peer is a PC at 192.168.77.190, port 30491: the node takes messages from there alone. BenchTelem,
+# BenchCmd and BenchCmdSafe are laid out as examples/host_someip's.
+#
+# NOTE: no inline comments inside [[...]] tables (vlang/v#27684).
+
+[bus.eth0]
+kind      = "eth"
+interface = "192.168.77.51"
+core      = 0
+
+[someip]
+bus     = "eth0"
+service = 0x0100
+version = 1
+port    = 30490
+peer    = "192.168.77.190:30491"
+
+[[signal]]
+name   = "BenchLoad"
+fields = { load = "u8" }
+from   = "app"
+to     = "eth0"
+
+[[signal]]
+name   = "BenchTicks"
+fields = { wraps = "u16", ticks = "u32" }
+from   = "app"
+to     = "eth0"
+
+[[frame]]
+name    = "BenchTelem"
+bus     = "eth0"
+id      = 0x8001
+signals = ["BenchLoad", "BenchTicks"]
+tx      = { mode = "cyclic", cycle_ms = 300 }
+e2e     = { data_id = 0x21, counter_pos = 7, crc_pos = 8 }
+
+# the round trip: the level of BenchCmd comes back on BenchEcho
+[[signal]]
+name   = "EchoVal"
+fields = { level = "u8" }
+from   = "app"
+to     = "eth0"
+
+[[frame]]
+name    = "BenchEcho"
+bus     = "eth0"
+id      = 0x8004
+signals = ["EchoVal"]
+tx      = { mode = "event", min_delay_ms = 30 }
+
+# what came of the protected command below: the level, E2E's verdict (ok 1, timeout 2, integrity 3) and the
+# frames that its counter showed missing. An event's fields are laid out by name: level @0, missed @1 (u16),
+# verdict @3, where test/e2e.lua reads them.
+[[signal]]
+name   = "SafeStatus"
+fields = { level = "u8", verdict = "u8", missed = "u16" }
+from   = "app"
+to     = "eth0"
+
+[[frame]]
+name    = "BenchSafeStatus"
+bus     = "eth0"
+id      = 0x8005
+signals = ["SafeStatus"]
+tx      = { mode = "event", min_delay_ms = 30 }
+
+[[signal]]
+name   = "LampCmd"
+fields = { level = "u8" }
+from   = "eth0"
+to     = "app"
+
+[[frame]]
+name    = "BenchCmd"
+bus     = "eth0"
+id      = 0x8010
+signals = ["LampCmd"]
+
+# a command protected by AUTOSAR E2E Profile 1; `status` and `lost` are not on the wire, the bridge fills them
+[[signal]]
+name   = "LampCmdSafe"
+fields = { level = "u8", status = "RxStatus", lost = "u32" }
+from   = "eth0"
+to     = "app"
+
+[[frame]]
+name    = "BenchCmdSafe"
+bus     = "eth0"
+id      = 0x8011
+signals = ["LampCmdSafe"]
+e2e     = { data_id = 0x22, counter_pos = 1, crc_pos = 2, timeout_ms = 500 }
+
+[target]
+kind    = "threadx"
+tick_ms = 1
+
+# a request to method 1 is a command line, its response the answer; commands that change something are refused
+# (allow_mutate, REQ-NET-018)
+[shell]
+bus    = "eth0"
+method = 0x0001
+
+[[partition]]
+name    = "app"
+core    = 0
+  [[partition.thread]]
+  name     = "app_main"
+  priority = 10
+
+[[fb]]
+name   = "Bench"
+thread = "app_main"
+  [[fb.handler]]
+  name      = "on_100ms"
+  period_ms = 100
+  reads     = ["LampCmd", "LampCmdSafe"]
+  writes    = ["BenchLoad", "BenchTicks", "EchoVal", "SafeStatus"]

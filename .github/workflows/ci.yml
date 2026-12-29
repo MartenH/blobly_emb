@@ -419,15 +419,15 @@ jobs:
       # The same for two boards' nodes, their C first compared with the board's (docs/threadx-linux-port.md
       # "A board's node"). Both cores of system_full's domain run the bench's own suites: on vcan, and one
       # suite on the bus that a machine without vcan gets. Each time the blocks between the cores are checked in
-      # their memory after that (nodes/domain/test/test_blocks.py, which needs gdb). telem runs its own and more,
-      # on Ethernet.
-      - name: domain's and telem's bench tests on Linux (make -C examples/system_full/nodes/domain linux, .../telem linux)
+      # their memory after that (nodes/domain/test/test_blocks.py, which needs gdb). h723_someip runs its own, on
+      # Ethernet.
+      - name: domain's and h723_someip's bench tests on Linux (make linux in examples/system_full/nodes/domain and examples/h723_someip)
         timeout-minutes: 10
         run: |
           make deps-blobly-net vcan
           make -s -C examples/system_full/nodes/domain linux CAN=vcan0
           make -s -C examples/system_full/nodes/domain linux TESTS=../../test/load_fbs.lua
-          make -s -j"$(nproc)" -C examples/system_full/nodes/telem linux NETNS="sudo unshare --net"
+          make -s -j"$(nproc)" -C examples/h723_someip linux NETNS="sudo unshare --net"
 
       # Two threads whose handlers run without privileges, on the simulated board: one interrupts the
       # other inside a handler, which no committed image does. Built in a scratch copy.

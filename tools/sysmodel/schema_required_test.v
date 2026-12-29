@@ -32,7 +32,6 @@ const conditional = {
 	'sys_diag.req':             "the node has an [isotp], which serves on its allocation (REQ-TOPO-014)"
 	'sys_diag.rsp':             "the node has an [isotp], which serves on its allocation (REQ-TOPO-014)"
 	'sys_frame_e2e.timeout_ms': 'the event is not mode = "event"'
-	'sys_frame.group':          'more than one member reads the event'
 	'sys_node.endpoint':        'a member of a someip bus, or a DoIP entity'
 	'sys_route.signal':         'exactly one of frame / signal'
 }
@@ -105,9 +104,11 @@ fn test_a_required_row_is_exactly_a_key_sysmodel_refuses_to_miss() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
+	gw_tx := 'tx      = { mode = "cyclic", cycle_ms = 1000 }\n'
+	// system_full protects no event of its own: its first one is, here
 	text := os.read_file(os.join_path(@VMODROOT, 'examples', 'system_full', 'system.toml')) or {
 		panic(err)
-	}
+	}.replace_once(gw_tx, gw_tx + 'e2e     = { data_id = 0x21, counter_pos = 4, crc_pos = 5, timeout_ms = 3000 }\n')
 	assert refused(dir, text) == [], 'the fixture itself is refused'
 	mut drops := []Drop{}
 	for k in ['interface', 'fd', 'dbc'] {
@@ -148,13 +149,13 @@ fn test_a_required_row_is_exactly_a_key_sysmodel_refuses_to_miss() {
 	drops << Drop{'sys_diag.req', 'diag     = { req = 0x7A0, rsp', 'diag     = { rsp'}
 	drops << Drop{'sys_diag.rsp', 'req = 0x7A0, rsp = 0x7A8 }', 'req = 0x7A0 }'}
 	drops << Drop{'sys_frame.group', 'group   = "239.77.0.1:30490"\n', ''}
-	drops << Drop{'sys_frame_tx.mode', 'tx      = { mode = "cyclic", cycle_ms = 300 }', 'tx      = { cycle_ms = 300 }'}
-	drops << Drop{'sys_frame_tx.cycle_ms', 'tx      = { mode = "cyclic", cycle_ms = 300 }', 'tx      = { mode = "cyclic" }'}
-	drops << Drop{'sys_frame_tx.min_delay_ms', 'tx      = { mode = "event", min_delay_ms = 30 }', 'tx      = { mode = "event" }'}
+	drops << Drop{'sys_frame_tx.mode', 'tx      = { mode = "cyclic", cycle_ms = 1000 }', 'tx      = { cycle_ms = 1000 }'}
+	drops << Drop{'sys_frame_tx.cycle_ms', 'tx      = { mode = "cyclic", cycle_ms = 1000 }', 'tx      = { mode = "cyclic" }'}
+	drops << Drop{'sys_frame_tx.min_delay_ms', 'cycle_ms = 1000, min_delay_ms = 100 }', 'cycle_ms = 1000 }'}
 	drops << Drop{'sys_frame_e2e.data_id', 'e2e     = { data_id = 0x21, ', 'e2e     = { '}
-	drops << Drop{'sys_frame_e2e.counter_pos', 'counter_pos = 7, ', ''}
-	drops << Drop{'sys_frame_e2e.crc_pos', 'crc_pos = 8, ', ''}
-	drops << Drop{'sys_frame_e2e.timeout_ms', 'crc_pos = 8, timeout_ms = 1000 }', 'crc_pos = 8 }'}
+	drops << Drop{'sys_frame_e2e.counter_pos', 'counter_pos = 4, ', ''}
+	drops << Drop{'sys_frame_e2e.crc_pos', 'crc_pos = 5, ', ''}
+	drops << Drop{'sys_frame_e2e.timeout_ms', 'crc_pos = 5, timeout_ms = 3000 }', 'crc_pos = 5 }'}
 
 	mut seen := map[string]bool{}
 	for d in drops {
@@ -202,7 +203,7 @@ fn test_an_endpoint_subnet_is_read_and_checked() {
 	text := os.read_file(os.join_path(@VMODROOT, 'examples', 'system_full', 'system.toml')) or {
 		panic(err)
 	}.replace_each(['subnet  = "192.168.77.0/24"\n', '', '{ host = 50,', '{ address = "192.168.0.50",',
-		'{ host = 51,', '{ address = "192.168.0.51",', '{ host = 190,', '{ address = "192.168.0.190",',
+		'{ host = 190,', '{ address = "192.168.0.190",',
 		'{ host = 52,', '{ address = "192.168.0.52",'])
 	ep := 'endpoint = { address = "192.168.0.50", port = 30490 }'
 	assert text.contains(ep)

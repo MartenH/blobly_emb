@@ -1,10 +1,9 @@
-# examples/system_full/nodes/telem — the H723 telemetry/Ethernet node through the
-# FULL loom2v pipeline (docs/someip.md target rung): ecu.toml -> generated FB thread
-# + SOME/IP eth comm thread over the NetX seam (driver/eth/eth_netx.c) + the H723
-# board driver (boards/h723/eth.c). Its benches: bench_test.sh here (the RPC) and
-# ../../test/telem_e2e.lua (the E2E-protected receive path). Without the board: `make linux`.
+# h723_someip — a node on Ethernet through the FULL loom2v pipeline: ecu.toml -> generated FB thread
+# + SOME/IP eth comm thread over the NetX seam (driver/eth/eth_netx.c) + the H723 board driver
+# (boards/h723/eth.c). On the board: bench_test.sh (the calls) and test/e2e.lua (E2E on what it
+# receives). Without the board: `make linux`.
 #
-#   make -C ../../../.. deps      # once: ThreadX + NetX Duo + CMSIS
+#   make -C ../.. deps      # once: ThreadX + NetX Duo + CMSIS
 #   make flash SERIAL=0029003E3233510639363634
 CROSS   ?= arm-none-eabi-
 CC       = $(CROSS)gcc
@@ -12,14 +11,9 @@ AR       = $(CROSS)ar
 OBJCOPY  = $(CROSS)objcopy
 SIZE     = $(CROSS)size
 V       ?= v
-REPO     = ../../../..
-NAME    := telem
-SYSDIR  = $(REPO)/examples/system_full
-# the generators whose output this node's config depends on (mirrors nodes/zone_a)
-GENSRC  = $(wildcard $(REPO)/tools/ecucheck/*.v) $(wildcard $(REPO)/tools/sysgen/*.v) $(wildcard $(REPO)/tools/loom2v/*.v) \
-          $(wildcard $(REPO)/tools/ecumodel/*.v) $(wildcard $(REPO)/tools/cfgschema/*.v) $(wildcard $(REPO)/tools/sysmodel/*.v) \
-          $(wildcard $(REPO)/tools/candb/*.v)
-EX       = examples/system_full/nodes/$(NAME)
+REPO     = ../..
+NAME    := h723_someip
+EX       = examples/$(NAME)
 TX       = $(REPO)/third_party/threadx
 PORT     = $(TX)/ports/cortex_m7/gnu
 NX       = $(REPO)/third_party/netxduo
@@ -71,20 +65,13 @@ BSP = $(BOARD_BSP_THREADX) $(LOOM_GLUE_SRCS) $(LOOM_NET_SRCS) $(LOOM_FAULT_SRCS)
 
 all: $(BUILD)/$(NAME).bin
 
-# 0) generate the ThreadX target (gen/ports/sig) from the SYSTEM's lowered config. telem is a
-#    dissolved node like every other (#245): system.toml owns its bus, endpoint, signals and
-#    service events, tools/sysgen lowers them into gen-telem.toml with the authored internals
-#    appended, and loom2v reads THAT — the same shape as nodes/zone_a. The eth bus has no DBC,
-#    so the dbc argument names a file that does not exist and loom2v skips it.
+# 0) generate the ThreadX target (gen/ports/sig) from ecu.toml via loom2v. The eth bus has no DBC, so the
+#    dbc argument names a file that does not exist and loom2v skips it.
 gen: gen/.stamp
-# EVERY member's config, not just this node's: gen-system reads them all, and the segment rules
-# are cross-node (a peer that stops reading one signal of an event this node sends makes the
-# system invalid). Depending only on our own file left a stale image passing a gate that would
-# now reject it (codex on #245).
-gen/.stamp: $(SYSDIR)/system.toml $(call net_sign,gen/net) $(wildcard $(SYSDIR)/nodes/*/ecu.toml) $(wildcard app/*.v) $(GENSRC) $(TOOL_loom2v)
+gen/.stamp: ecu.toml $(wildcard app/*.v) $(TOOL_ecucheck) $(TOOL_loom2v)
 	@mkdir -p gen ports sig
-	$(MAKE) -C $(REPO) gen-system SYSTEM=examples/system_full/system.toml
-	cd $(REPO) && $(TOOL_loom2v) examples/system_full/gen-$(NAME).toml $(EX)/bus.dbc \
+	cd $(REPO) && $(TOOL_ecucheck) $(EX)/ecu.toml
+	cd $(REPO) && $(TOOL_loom2v) $(EX)/ecu.toml $(EX)/bus.dbc \
 	  $(EX)/sig/signals_gen.v $(EX)/ports/ports_gen.v $(EX)/gen/loom_gen.v \
 	  $(EX)/gen/trace-manifest.csv
 	@touch gen/.stamp

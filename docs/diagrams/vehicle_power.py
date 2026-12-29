@@ -113,8 +113,6 @@ w.line([(680, 380), (680, BUS['edge'])], GREEN)
 # tel members
 w.box(380, 520, 170, 60, 'A4 DoIP tester\nblobly_net, .190', 'orange', fs=11)
 w.line([(465, 580), (465, BUS['tel'])], GREY, arrow=False)
-w.box(600, 520, 160, 60, 'telem\nH723, no NM', 'plain', fs=11)
-w.line([(680, 580), (680, BUS['tel'])], GREY, arrow=False)
 # timer
 w.box(10, 360, 110, 80, 'A0 power-on\nor reset\nA3 timer:\nbattery check', 'orange', fs=11)
 w.line([(120, 400), (140, 400)])
@@ -176,7 +174,7 @@ for row in ('compute wire', 'edge wire'):
     seg(row, 8.15, END, 'silent', 'grey')
     for sec in range(-1, 6):
         t.line([(tx(sec), RY[row] - 8), (tx(sec), RY[row] - 1)], GREEN, arrow=False, width=2)
-seg('tel', -1.5, 5, 'GwStatus, BenchTelem: cyclic events', 'green')
+seg('tel', -1.5, 5, 'GwStatus, PowerStatus: cyclic events', 'green')
 seg('tel', 5, END, 'no cyclic event from ParkedSleep on (Q6 a); DoIP served', 'grey')
 t.text(tx(0) - 60, yb + 4, 120, 14, 'locked', align='center', color=RED, bold=True)
 t.text(tx(5) - 80, yb + 4, 160, 14, 'last demand ends', align='center', color=RED, bold=True)
