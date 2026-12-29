@@ -6,6 +6,12 @@ module main
 import osal
 import loom
 
+// The boards' signal cells (boards/common/iocb.c), which the host compiles too.
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
 const ch_speed = 0
 const ch_over = 1
 const ch_ctrl = 2
@@ -54,9 +60,9 @@ mut:
 fn app_tick(ctx voidptr) {
 	mut st := unsafe { &AppState(ctx) }
 	mut speed := FilteredSpeed{}
-	osal.ioc_acquire(ch_speed, &speed, u8(sizeof(speed)))
+	C.iocb_get(ch_speed, &speed)
 	mut over := st.det.on_10ms(speed)
-	osal.ioc_publish(ch_over, &over, u8(sizeof(over)))
+	C.iocb_pub(ch_over, &over)
 }
 
 fn partition_app(_ i32, _ voidptr) {
@@ -66,7 +72,7 @@ fn partition_app(_ i32, _ voidptr) {
 	for {
 		sched.run(osal.now_us())
 		mut c := Ctrl{}
-		if osal.ioc_acquire(ch_ctrl, &c, u8(sizeof(c))) && c.stop != 0 {
+		if C.iocb_get_ever(ch_ctrl, &c) != 0 && c.stop != 0 {
 			break
 		}
 		osal.sleep_us(5000)
@@ -81,10 +87,10 @@ fn partition_io(_ i32, _ voidptr) {
 			kph:   u16(cycle * 10)
 			valid: true
 		}
-		osal.ioc_publish(ch_speed, &fs, u8(sizeof(fs)))
+		C.iocb_pub(ch_speed, &fs)
 		osal.sleep_us(30000)
 		mut ov := Overspeed{}
-		if osal.ioc_acquire(ch_over, &ov, u8(sizeof(ov))) && ov.active {
+		if C.iocb_get_ever(ch_over, &ov) != 0 && ov.active {
 			on_count++
 			if first_on < 0 {
 				first_on = cycle * 10
@@ -95,15 +101,20 @@ fn partition_io(_ i32, _ voidptr) {
 		first_on: first_on
 		on_count: u32(on_count)
 	}
-	osal.ioc_publish(ch_result, &res, u8(sizeof(res)))
+	C.iocb_pub(ch_result, &res)
 	mut c := Ctrl{
 		stop: 1
 	}
-	osal.ioc_publish(ch_ctrl, &c, u8(sizeof(c)))
+	C.iocb_pub(ch_ctrl, &c)
 }
 
 fn main() {
 	osal.ioc_shared_init()
+	// each cell's storage, before the fork: the pool is shared, and so is its bookkeeping
+	C.iocb_cfg(ch_speed, u16(sizeof(FilteredSpeed)))
+	C.iocb_cfg(ch_over, u16(sizeof(Overspeed)))
+	C.iocb_cfg(ch_ctrl, u16(sizeof(Ctrl)))
+	C.iocb_cfg(ch_result, u16(sizeof(Result)))
 	backend := $if threadx ? { 'ThreadX' } $else { 'POSIX' }
 	println('OverspeedDetector FB on ${backend} AMP (real Loom, inline FB):')
 	pid_io := osal.start_core(0, partition_io, unsafe { nil })
@@ -113,6 +124,6 @@ fn main() {
 	mut res := Result{
 		first_on: -1
 	}
-	osal.ioc_acquire(ch_result, &res, u8(sizeof(res)))
+	C.iocb_get(ch_result, &res)
 	println('  overspeed first active at kph=${res.first_on} (expect 130 = first >120), count=${res.on_count}')
 }

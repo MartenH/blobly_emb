@@ -9,6 +9,7 @@
  * (32 bytes, 8 consecutive u32 writes, naturally triggered when the word
  * buffer fills). Bank 1 @ 0x08000000, bank 2 @ 0x08100000. */
 #include <stdint.h>
+#include "watch.h"
 
 #define FLASHR_BASE 0x52002000u
 #define FLASH_KEY1 0x45670123u
@@ -76,8 +77,11 @@ int bflash_erase(uint32_t addr, uint32_t size) {
 		uint32_t snb = (addr - base) / SECTOR_SIZE;
 		unlock(b);
 		CR(b) = CR_SER | CR_PSIZE_32 | (snb << CR_SNB_SHIFT);
+		watch_hold_ms(WATCH_HOLD_MAX); /* the calling thread waits here, and those below it with it */
 		CR(b) |= CR_START;
-		if (!wait_done(b)) return 0;
+		int ok = wait_done(b);
+		watch_hold_ms(0);
+		if (!ok) return 0;
 		CR(b) = 0;
 		addr = base + (snb + 1u) * SECTOR_SIZE;
 	}

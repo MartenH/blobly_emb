@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 void display_thread_create(unsigned int priority);
+void *board_display_tcb(void); /* its TX_THREAD */
 
 void ui_create(void);
 void ui_update(void);

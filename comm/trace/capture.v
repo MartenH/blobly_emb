@@ -8,8 +8,8 @@ module trace
 // supports), not a compiler-private symbol, so this layer stays platform-independent (codex #271
 // r5); the import exists to bring that header in — nothing else of the module is used. The one
 // compare-and-swap goes through boards/common/blob_cas.h instead: V's compiles to an LDREX/STREX
-// loop on Cortex-M, which the S32K358 does not support (docs/s32k358.md), so blob_cas_u32 masks
-// interrupts there and is the compiler's atomic on the host. Including a header makes V3 take it
+// loop on every Cortex-M, and the S32K358 does not support those (docs/s32k358.md), so blob_cas_u32
+// masks interrupts on such a part and is the compiler's atomic elsewhere. Including a header makes V3 take it
 // to declare the module's C functions (comm/bulk/bulk.v says how), so the include is anchored at
 // the v.mod root and blob_cas_u32 declared beside it.
 import sync.stdatomic as _

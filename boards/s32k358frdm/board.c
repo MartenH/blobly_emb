@@ -1,7 +1,13 @@
 /* FRDM-A-S32K358 board bring-up, CM7_0 (the lockstep pair checked by CM7_1): register-level, no
  * RTD. reset.S has already run: interrupts masked, SWT_0 disabled, SRAM and TCM ECC initialised,
  * VTOR set. This file raises the core from FIRC 48 MHz to 240 MHz, starts the STM_0 time base, drives
- * the two RGB LEDs and keeps the boot snapshot the bench reads over SWD.
+ * the two RGB LEDs, keeps the boot snapshot the bench reads over SWD and starts the second core.
+ *
+ * TWO CORES, ONE FILE. CM7_0 is the owner: it alone writes MC_ME, MC_CGM, the PLL and STM_0's
+ * control register. CM7_2's image compiles this file with BOARD_SATELLITE (board.mk BOARD_DEFS_SAT),
+ * which leaves out every function that does (the clock, the time base's start, CAN, the core start)
+ * and gives it a board_timebase_init of its own, which takes the time base as it runs; the time
+ * base's read, the LEDs and the doorbell are the same code on both (THE SECOND CORE, below).
  *
  * THE CLOCK (plan D5 (a)). FXOSC 16 MHz ([ACH] uart.mex:153) / RDIV 2 * MFI 120 = 960 MHz VCO, / ODIV2
  * 2 = 480 MHz, / PHI0 2 = 240 MHz: NXP's FRDM PLL settings with PHI0 /2 for their /3 ([ACH]
@@ -39,6 +45,7 @@
  * reads CPUID 0x411FC272, r1p2 ([ST0]). */
 #define __CM7_REV 0x0102U
 #include "core_cm7.h"
+#include <stddef.h>
 
 /* Where MUX_0 reports the core is: 48 (FIRC at reset) until board_clock_init() has read MUX_0; then
  * 240 on the PLL PHI0 it set up, FIRC's rate (firc_mhz()) on FIRC, and 48 still elsewhere. */
@@ -70,7 +77,18 @@ enum {
 
 /* The boot snapshot (s32k358frdm.h). reset.S stores the first four before Reset_Handler copies
  * .data and zeroes .bss, so they live in .noinit, which neither touches (bare.ld). The rest start
- * as 0xFFFFFFFF, "not read", and board_clock_init() reads them first. */
+ * as 0xFFFFFFFF, "not read", and board_clock_init() reads them first. CM7_0's alone: it has cleared
+ * the reset causes before CM7_2 runs. */
+#ifndef BOARD_SATELLITE
+#if defined(BOARD_BOOT_IMAGE) || defined(BOARD_BEHIND_BOOT)
+#include "bootmap.h"
+/* where the boot manager's reset entry leaves the four words below for the application's
+ * (reset.S, which cannot include bootmap.h): in flash, so it reads before any RAM is initialised */
+const uint32_t board_boot_cause = BOOT_CAUSE_ADDR;
+#include "xcore.h"
+_Static_assert(BOOT_CAUSE_ADDR >= XCORE_BASE + 2u * XCORE_HALF && BOOTCELL_INFO_ADDR + 8u <= XCORE_BASE + XCORE_SIZE,
+               "bootmap.h's cells lie in SRAM_2 past what xcore_map.h lays out");
+#endif
 __attribute__((section(".noinit"))) volatile uint32_t g_boot_des;
 __attribute__((section(".noinit"))) volatile uint32_t g_boot_fes;
 __attribute__((section(".noinit"))) volatile uint32_t g_boot_frec;
@@ -83,6 +101,7 @@ volatile uint32_t g_boot_dcmrof19 = 0xFFFFFFFFu;
 volatile uint32_t g_boot_dcmrof20 = 0xFFFFFFFFu;
 volatile uint32_t g_boot_mvfr0 = 0xFFFFFFFFu;
 volatile uint32_t g_boot_rwsc_before = 0xFFFFFFFFu;
+#endif
 
 /* Every wait polls a peripheral register at most this many times: well past any lock or switch
  * time, and still under a second at FIRC, so a fault is reported rather than hung on. */
@@ -117,12 +136,13 @@ static int wait_bits(volatile const uint32_t *reg, uint32_t mask, uint32_t want)
 	return 0;
 }
 
-/* Opens (on) or closes the partition-1 clock gates in `mask` of one COFB set, skipped when they
- * already read so: CLKEN set or cleared, PCONF.PCE, PUPD.PCUD, the key, then a wait on STAT
- * ([HALC] Clock_Ip_Gate.c:136-213, RTD's sequence both ways, and Clock_Ip_Specific.c:198-285 for
- * the PLL and FXOSC gates; [HAL] S32K358_MC_ME.h:107-117). Never partition 2: PR 1 leaves it as
- * the boot left it. */
-static int prtn1_gate(volatile uint32_t *clken, volatile const uint32_t *stat, uint32_t mask, int on) {
+#ifndef BOARD_SATELLITE /* MC_ME is CM7_0's: it opens what CM7_2 uses before it starts it (board_core2_open) */
+/* Opens (on) or closes the clock gates in `mask` of one COFB set, skipped when they already read so:
+ * CLKEN set or cleared, the partition's PCONF.PCE and PUPD.PCUD (the same bits in each), the key, then
+ * a wait on STAT ([HALC] Clock_Ip_Gate.c:136-213, RTD's sequence both ways, and Clock_Ip_Specific.c:198-285
+ * for the PLL and FXOSC gates; [HAL] S32K358_MC_ME.h:79-117). Never partition 2: PR 1 leaves it as the
+ * boot left it. */
+static int prtn_gate(volatile uint32_t *pconf, volatile uint32_t *pupd, volatile uint32_t *clken, volatile const uint32_t *stat, uint32_t mask, int on) {
 	uint32_t want = on ? mask : 0u;
 	if ((*stat & mask) == want) return 1;
 	if (on) {
@@ -130,11 +150,17 @@ static int prtn1_gate(volatile uint32_t *clken, volatile const uint32_t *stat, u
 	} else {
 		*clken &= ~mask;
 	}
-	IP_MC_ME->PRTN1_PCONF |= MC_ME_PRTN1_PCONF_PCE_MASK;
-	IP_MC_ME->PRTN1_PUPD |= MC_ME_PRTN1_PUPD_PCUD_MASK;
+	*pconf |= MC_ME_PRTN1_PCONF_PCE_MASK;
+	*pupd |= MC_ME_PRTN1_PUPD_PCUD_MASK;
 	IP_MC_ME->CTL_KEY = MC_ME_KEY;
 	IP_MC_ME->CTL_KEY = MC_ME_INV_KEY;
 	return wait_bits(stat, mask, want);
+}
+_Static_assert(MC_ME_PRTN0_PCONF_PCE_MASK == MC_ME_PRTN1_PCONF_PCE_MASK && MC_ME_PRTN0_PUPD_PCUD_MASK == MC_ME_PRTN1_PUPD_PCUD_MASK,
+               "partitions 0 and 1 are updated by the same bits");
+
+static int prtn1_gate(volatile uint32_t *clken, volatile const uint32_t *stat, uint32_t mask, int on) {
+	return prtn_gate(&IP_MC_ME->PRTN1_PCONF, &IP_MC_ME->PRTN1_PUPD, clken, stat, mask, on);
 }
 
 static int prtn1_gate_on(volatile uint32_t *clken, volatile const uint32_t *stat, uint32_t mask) {
@@ -327,12 +353,21 @@ static uint32_t clock_to_pll_240(void) {
 }
 
 /* board_clock_init: the snapshot, the clock tree to 240 MHz (or FIRC on a fault, see above), the
- * I-cache on. D-cache and MPU stay off until the safety plan decides them (plan D11).
+ * I-cache on. D-cache stays off until the safety plan decides it (plan D11); mpu_start() is the MPU's.
  *
  * g_cpu_mhz follows where MUX_0 reports it is, not whether every step reported success: a switch
  * whose SWTRG did not read "succeeded" may still have landed on PLL PHI0 (RTD reports that case
  * as an error and does not switch back, [HALC] Clock_Ip_Selector.c:350-358), and then the core
- * runs at 240 MHz whatever g_clock_fault says. */
+ * runs at 240 MHz whatever g_clock_fault says.
+ *
+ * With the clock up and no fault, the functional reset count starts again: MC_RGM counts each
+ * functional reset in FREC (a tester's ECUReset is one, diag_board.c) and escalates to a
+ * destructive reset at the threshold FRET, and a write to FRET clears FREC (both measured,
+ * docs/s32k358.md). FRET is written back as found. So resets escalate only when no boot between
+ * them got this far, and g_boot_frec, read before this, is 1 after a counted reset and never more.
+ * DRET, the destructive resets' threshold, is written back likewise: at the count it holds, the chip
+ * stays in reset until the next power-on ([RM] 33.7.8, NXP S32K3xx Reference Manual, Rev. 11).
+ * After a clock fault both counts are left to run. */
 void board_clock_init(void) {
 	boot_snapshot();
 	uint32_t pll_ours = clock_to_pll_240();
@@ -343,7 +378,12 @@ void board_clock_init(void) {
 		g_cpu_mhz = firc_mhz();
 	}
 	SCB_EnableICache();
+	if (g_clock_fault == 0u) {
+		IP_MC_RGM->FRET = IP_MC_RGM->FRET;
+		IP_MC_RGM->DRET = IP_MC_RGM->DRET;
+	}
 }
+#endif /* !BOARD_SATELLITE */
 
 /* THE TIME BASE. Not the DWT: J-Link writes DEMCR 0 when a session ends, so TRCENA is clear, the
  * DWT stops and its registers read 0 to the image until the next connect enables it again; CYCCNT
@@ -359,18 +399,27 @@ void board_clock_init(void) {
  * FXOSC did not come up (its gate closed, or not stable), if FIRC runs at 48 MHz (firc_mhz()): no prescaler makes STM_MHZ of 24 or
  * 3, so then the time base does not start (TIMEBASE_FAULT_FIRC_RATE). That fallback has never run.
  * The STM's prescaler divides by CPS + 1 ([Z] counter_nxp_s32_sys_timer.c:320) to one rate either
- * way, STM_MHZ: a 62.5 ns tick, wrapping every 268 s. FRZ set: the count stops while the core is halted in debug, as CYCCNT does on the H7
- * boards; an attach does not halt the core.
+ * way, STM_MHZ: a 62.5 ns tick, wrapping every 268 s. FRZ set: the count stops while a core is
+ * halted in debug, as CYCCNT does on the H7 boards; an attach does not halt the core. Either core's
+ * halt stops it, for both: DCM_GPR's STM0_DBG_DIS bits (DCMRWD6 for CM7_0, DCMRWD12 for CM7_2) are
+ * cleared here, as they read after reset, so the two cores keep one clock and neither sees the
+ * other time out while a debugger holds it.
  *
  * A time base that does not start is reported, not hung on: g_timebase_fault names the step and
  * g_timebase_fault_reg the register it stopped on, and board_now_us() then reads 0 forever, since
  * a read of STM_0 with its gate closed faults.
  *
- * One core starts it: starting STM_0 zeroes the count every core reads. That is CM7_0, the core
- * this board layer runs on today; a second core (port plan, PR 3) reads STM_0 without starting it. */
+ * One core starts it: starting STM_0 zeroes the count every core reads. That is CM7_0
+ * (its board_timebase_init); CM7_2 reads the same counter and never writes it (its own). Each
+ * core extends the count to 64 bits on its own, from 0: CM7_2 is started within one wrap of the
+ * count's start, so its first read takes in everything since then and the two cores' board_now_us()
+ * share an epoch. */
 #define MUX1_SRC_FIRC 0u
 #define MUX1_SRC_FXOSC 2u
 #define STM_MHZ 16u                     /* the tick; a power of two, so board_now_us() shifts */
+/* board.mk states the same counter and rate for the trace recorder's clock */
+_Static_assert(TRACE_CLOCK_MHZ == STM_MHZ && TRACE_CLOCK_ADDR == IP_STM_0_BASE + offsetof(STM_Type, CNT),
+               "board.mk's TRACE_CLOCK_* must name STM_0's count at STM_MHZ");
 #define STM_CPS_FXOSC (16u / STM_MHZ - 1u) /* 0 */
 #define STM_CPS_FIRC (48u / STM_MHZ - 1u)  /* 2 */
 
@@ -381,6 +430,8 @@ enum {
 	TIMEBASE_FAULT_GATE = 3,    /* STM_0's MC_ME gate never reported running */
 	TIMEBASE_FAULT_FIRC_RATE = 4, /* FIRC needed (FXOSC down, or MUX_1 would not take it) and not at
 	                                 48 MHz (reg: CONFIG_REG_GPR) */
+	TIMEBASE_FAULT_NOT_STARTED = 5, /* CM7_2: STM_0's gate is closed (reg: PRTN1_COFB0_STAT) or CM7_0
+	                                   has not started it (reg: STM_0 CR) */
 };
 
 volatile uint32_t g_timebase_fault;
@@ -398,6 +449,7 @@ static uint32_t timebase_fault(uint32_t code, uint32_t reg) {
 	return 0u;
 }
 
+#ifndef BOARD_SATELLITE
 /* MUX_1's divider to /1: DIV is one bit ([HAL] S32K358_MC_CGM.h:472-480), written, its update
  * waited on, then DE set ([HALC] Clock_Ip_Divider.c:161-200). */
 static int mux1_div1(void) {
@@ -437,12 +489,15 @@ static uint32_t stm_start(void) {
 		stm->CHANNEL[i].CIR = STM_CIR_CIF_MASK; /* write 1 to clear */
 	}
 	stm->CNT = 0u;
+	IP_DCM_GPR->DCMRWD6 &= ~DCM_GPR_DCMRWD6_STM0_DBG_DIS_CM7_0_MASK;
+	IP_DCM_GPR->DCMRWD12 &= ~DCM_GPR_DCMRWD12_STM0_DBG_DIS_CM7_2_MASK;
 	stm->CR = STM_CR_CPS(on_fxosc ? STM_CPS_FXOSC : STM_CPS_FIRC) | STM_CR_FRZ_MASK;
 	stm->CR |= STM_CR_TEN_MASK;
 	g_timebase_src = (cgm->MUX_1_CSS & MC_CGM_MUX_1_CSS_SELSTAT_MASK) >> MC_CGM_MUX_1_CSS_SELSTAT_SHIFT;
 	stm_on = 1u;
 	return 1u;
 }
+#endif /* !BOARD_SATELLITE */
 
 /* The core clock against STM_0: SysTick, a core peripheral the probe leaves alone, counts core
  * cycles ([ARM] CLKSOURCE 1) from one STM_0 edge until CORE_KHZ_WINDOW ticks (1 ms) later, with
@@ -469,11 +524,44 @@ static void core_khz_measure(void) {
 	if (n < WAIT_MAX) g_core_khz = (c0 - c1) & SysTick_LOAD_RELOAD_Msk; /* SysTick counts down */
 }
 
+#ifndef BOARD_SATELLITE
 /* board_timebase_init: STM_0 from 0, then the core clock measured against it. Call once, on CM7_0,
  * after board_clock_init(), which starts FXOSC (on FIRC if it could not). */
 void board_timebase_init(void) {
 	if (stm_start()) core_khz_measure();
 }
+
+/* board_clock_require (s32k358frdm.h): stops here, D16 steady red, unless the core is at the
+ * clock board.mk states (SYSTEM_CLOCK) and STM_0 counts. */
+void board_clock_require(void) {
+	if (g_cpu_mhz * 1000000u == SYSTEM_CLOCK && stm_on != 0u) return;
+	board_led_set(0, 1);
+	for (;;) {
+	}
+}
+#else
+/* board_timebase_init, CM7_2's (s32k358frdm.h): what CM7_2 sets up for itself, and nothing a second core shares.
+ * g_cpu_mhz from where MUX_0 reports CORE_CLK is (one clock for every core); the I-cache on, each
+ * core's own (plan D11: D-cache off); then the time base CM7_0 started is taken as found,
+ * and this core measured against it. */
+void board_timebase_init(void) {
+	uint32_t src = (IP_MC_CGM->MUX_0_CSS & MC_CGM_MUX_0_CSS_SELSTAT_MASK) >> MC_CGM_MUX_0_CSS_SELSTAT_SHIFT;
+	if (src == MUX0_SRC_PLL_PHI0) g_cpu_mhz = 240u;
+	else if (src == MUX0_SRC_FIRC) g_cpu_mhz = firc_mhz();
+	SCB_EnableICache();
+	if ((IP_MC_ME->PRTN1_COFB0_STAT & MC_ME_PRTN1_COFB0_STAT_BLOCK29_MASK) == 0u) {
+		timebase_fault(TIMEBASE_FAULT_NOT_STARTED, IP_MC_ME->PRTN1_COFB0_STAT);
+		return;
+	}
+	if ((IP_STM_0->CR & STM_CR_TEN_MASK) == 0u) {
+		timebase_fault(TIMEBASE_FAULT_NOT_STARTED, IP_STM_0->CR);
+		return;
+	}
+	g_timebase_src = (IP_MC_CGM->MUX_1_CSS & MC_CGM_MUX_1_CSS_SELSTAT_MASK) >> MC_CGM_MUX_1_CSS_SELSTAT_SHIFT;
+	stm_on = 1u;
+	core_khz_measure();
+}
+#endif
 
 /* board_now_us: monotonic microseconds since board_timebase_init(), 0 if the time base did not
  * start. The 32-bit STM_0 count is extended to 64 bits by modular deltas, so it must be read at
@@ -493,6 +581,7 @@ uint64_t board_now_us(void) {
 	return r;
 }
 
+#ifndef BOARD_SATELLITE /* the pads are CM7_0's: CM7_2's memory map closes SIUL2 (mpu_map.h) */
 /* The LED pads as SIUL2 indices, port * 32 + pin (PTF = 5, PTG = 6): D16 = PTG29/30/31, D22 =
  * PTF21/22/23, red, green, blue ([UM] §12.1 Table 17; [ACH] multicore blinky .mex:59-88). */
 static const uint8_t led_pad[2][3] = {
@@ -520,9 +609,63 @@ void board_led_set(int led, int rgb) {
 	}
 }
 
+/* THE SECOND CORE (plan D10, D16). The IVT boots CM7_0 alone (ivt.S). CM7_0 starts CM7_2 through
+ * MC_ME's partition-0 core 4, the name MC_ME gives it ([HAL] S32K358_MC_ME.h:79-82; cores 0 and 2
+ * there have status registers only): the address of the vector table it takes its stack and entry
+ * from in ADDR, PCONF.CCE, PUPD.CCUPD, the key pair the clock gates take, then STAT.CCS (plan D10;
+ * the bench saw it start, docs/s32k358.md). MSCM numbers CM7_0 as processor 0 and CM7_2 as processor 2:
+ * each reads its own number in CPXNUM (bench, docs/s32k358.md). Processor 1 is CM7_1, the lockstep
+ * checker, which runs no code of its own.
+ *
+ * Before the start, CM7_0 opens what CM7_2 uses and may not open itself: the message unit it interrupts
+ * CM7_0 through (mu2.h), both sides' gates, partition 0's COFB1 REQ46 and REQ47 ([HAL] S32K358_MC_ME.h),
+ * and its CAN controllers (board_can_clock_pins_init). CM7_2 never writes MC_ME. A functional reset stops
+ * CM7_2 again, so every boot of CM7_0 starts it. Found running already, it is not started a second time
+ * and that is reported (CORE2_FAULT_RUNNING); CM7_0's boot has by then restarted the time base under it. */
+
+volatile uint32_t g_core2_fault;
+volatile uint32_t g_core2_fault_reg;
+
+/* board_core2_fault (s32k358frdm.h). */
+int board_core2_fault(uint32_t code, uint32_t reg) {
+	g_core2_fault_reg = reg;
+	g_core2_fault = code;
+	return 0;
+}
+
+/* board_core2_open (s32k358frdm.h). */
+int board_core2_open(void) {
+	MC_ME_Type *const me = IP_MC_ME;
+	if (!prtn_gate(&me->PRTN0_PCONF, &me->PRTN0_PUPD, &me->PRTN0_COFB1_CLKEN, &me->PRTN0_COFB1_STAT,
+	               MC_ME_PRTN0_COFB1_CLKEN_REQ46_MASK | MC_ME_PRTN0_COFB1_CLKEN_REQ47_MASK, 1)) {
+		return board_core2_fault(CORE2_FAULT_MU2, me->PRTN0_COFB1_STAT);
+	}
+	return 1;
+}
+
+/* board_core2_running (s32k358frdm.h). */
+int board_core2_running(void) { return (IP_MC_ME->PRTN0_CORE4_STAT & MC_ME_PRTN0_CORE4_STAT_CCS_MASK) != 0u; }
+
+/* board_core2_start (s32k358frdm.h). */
+int board_core2_start(uint32_t vtor) {
+	MC_ME_Type *const me = IP_MC_ME;
+	if (board_core2_running()) return board_core2_fault(CORE2_FAULT_RUNNING, me->PRTN0_CORE4_STAT);
+	me->PRTN0_CORE4_ADDR = vtor;
+	me->PRTN0_CORE4_PCONF = MC_ME_PRTN0_CORE4_PCONF_CCE_MASK;
+	me->PRTN0_CORE4_PUPD = MC_ME_PRTN0_CORE4_PUPD_CCUPD_MASK;
+	me->CTL_KEY = MC_ME_KEY;
+	me->CTL_KEY = MC_ME_INV_KEY;
+	if (!wait_bits(&me->PRTN0_CORE4_PUPD, MC_ME_PRTN0_CORE4_PUPD_CCUPD_MASK, 0u)) return board_core2_fault(CORE2_FAULT_UPDATE, me->PRTN0_CORE4_PUPD);
+	if (!wait_bits(&me->PRTN0_CORE4_STAT, MC_ME_PRTN0_CORE4_STAT_CCS_MASK, MC_ME_PRTN0_CORE4_STAT_CCS_MASK)) {
+		return board_core2_fault(CORE2_FAULT_START, me->PRTN0_CORE4_STAT);
+	}
+	return 1;
+}
+
 /* THE CAN BUS. FlexCAN0 on J15 through the TJA1043 transceiver, the board's only CAN interface ([UM]
- * §11, Tables 12-13). board_can_clock_pins_init (boards/common/board.h) sets up what sits around the
- * controller, which driver/can/can_flexcan.c configures and drives:
+ * §11, Tables 12-13). The driver (driver/can/can_flexcan.c) also serves FlexCAN1 and FlexCAN2, which
+ * this board wires to nothing. board_can_clock_pins_init (boards/common/board.h) sets up what sits
+ * around the controllers, which the driver configures and drives:
  *
  * The protocol-engine clock: MC_CGM MUX_3, FlexCAN0..2's FLEXCANA_CLK ([HALC]
  * Clock_Ip_Data.c:1437-1457, Clock_Ip_Frequency.c:3011-3022), on AIPS_PLAT_CLK / 3 = 40 MHz. MUX_3
@@ -536,10 +679,15 @@ void board_led_set(int led, int rgb) {
  * H7 boards' bit timing at prescalers 5 (500 kbit/s) and 1 (2 Mbit/s); BLOB_FLEXCAN_PE_HZ in board.mk
  * states it to the driver, and the assert below holds the two together.
  *
- * The gate: PRTN1 COFB2 REQ65 ([HALC] Clock_Ip_Data.c:4023-4037). It is opened last, once the clock
- * and SIUL2's gate are right, and any fault closes it, open from before this image or not: on a
- * clock fault AIPS_PLAT_CLK is not 120 MHz and every bit time would be wrong, on a SIUL2 fault the
- * pads are not routed, and a closed gate makes blob_can_open() fail (it reads the gate) instead.
+ * The gates: PRTN1 COFB2 REQ65..67, FlexCAN0..2 ([HALC] Clock_Ip_Data.c:4023-4037 for FlexCAN0;
+ * [HAL] S32K358_MC_ME.h names the bits). An open gate tells the driver the controller is ready to
+ * use: blob_can_open() reads it and fails on a closed one. So only the controllers this image can
+ * use have theirs open (CAN_SERVED): FlexCAN0, which the board wires, and any the build runs in
+ * loopback inside the chip (BLOB_FLEXCAN_LOOPBACK, can_flexcan.c), which needs no pads. The others'
+ * are closed, open from before this image or not. They are opened last, once the clock and SIUL2's
+ * gate are right, and any fault closes them all: on a clock fault AIPS_PLAT_CLK is not 120 MHz and
+ * every bit time would be wrong, on a SIUL2 fault the pads are not routed. MC_ME is CM7_0's, so this
+ * runs on CM7_0 for a controller CM7_2 drives too, before board_core2_start().
  *
  * The pads ([UM] Tables 12-13; Zephyr hal_nxp's S32K358 289BGA pinctrl and NuttX's s32k344_pinmux.h
  * agree): CAN0_TX on PTA7 (MSCR 7, SSS 4, output buffer on), CAN0_RX on PTA6 (MSCR 6, input buffer
@@ -554,7 +702,7 @@ void board_led_set(int led, int rgb) {
 #define CAN_PE_DIV 3u             /* AIPS_PLAT_CLK 120 MHz / 3 */
 #define CAN_PE_HZ (120000000u / CAN_PE_DIV)
 #ifdef BLOB_FLEXCAN_PE_HZ
-_Static_assert(BLOB_FLEXCAN_PE_HZ == CAN_PE_HZ, "board.mk's BLOB_FLEXCAN_PE_HZ is not the clock board.c gives FlexCAN0");
+_Static_assert(BLOB_FLEXCAN_PE_HZ == CAN_PE_HZ, "board.mk's BLOB_FLEXCAN_PE_HZ is not the clock board.c gives FlexCAN0..2");
 #endif
 _Static_assert(MC_CGM_MUX_3_CSS_SWIP_MASK == MC_CGM_MUX_0_CSS_SWIP_MASK &&
                    MC_CGM_MUX_3_CSS_CLK_SW_MASK == MC_CGM_MUX_0_CSS_CLK_SW_MASK &&
@@ -574,23 +722,43 @@ _Static_assert(MC_CGM_MUX_3_CSS_SWIP_MASK == MC_CGM_MUX_0_CSS_SWIP_MASK &&
 #define IMCR_CAN0_RX_PTA6 2u
 #define MSCR_SSS_CAN0_TX 4u
 
+/* which controllers, as a mask: bit n is FlexCANn */
+#define CAN_WIRED 0x1u /* FlexCAN0, on J15 */
+#ifndef BLOB_FLEXCAN_LOOPBACK
+#define BLOB_FLEXCAN_LOOPBACK 0u /* bit n: FlexCANn in internal loopback (can_flexcan.c) */
+#endif
+#define CAN_SERVED (CAN_WIRED | (uint32_t)(BLOB_FLEXCAN_LOOPBACK))
+/* their gates in PRTN1 COFB2: REQ65..67, one bit apart */
+#define CAN_GATES(mask) ((mask) * MC_ME_PRTN1_COFB2_CLKEN_REQ65_MASK)
+#define CAN_ALL 0x7u /* FlexCAN0..2, the three on MUX_3 */
+_Static_assert(CAN_GATES(CAN_ALL) == (MC_ME_PRTN1_COFB2_CLKEN_REQ65_MASK | MC_ME_PRTN1_COFB2_CLKEN_REQ66_MASK |
+                                      MC_ME_PRTN1_COFB2_CLKEN_REQ67_MASK),
+               "FlexCAN0..2's gates are not three bits in a row");
+_Static_assert((CAN_SERVED & ~CAN_ALL) == 0u, "BLOB_FLEXCAN_LOOPBACK names a controller the driver does not serve");
+
 /* Which step of board_can_clock_pins_init() did not complete. */
 enum {
 	CAN_FAULT_CLOCK = 1,   /* the core is not on the PLL board_clock_init() set up (reg: MUX_0_CSS) */
 	CAN_FAULT_DIVIDER = 2, /* MUX_3's divider update never completed */
 	CAN_FAULT_MUX = 3,     /* MUX_3 did not switch to AIPS_PLAT_CLK */
-	CAN_FAULT_GATE = 4,    /* FlexCAN0's MC_ME gate never reported running */
+	CAN_FAULT_GATE = 4,    /* a controller's MC_ME gate never reported running, or closed */
 	CAN_FAULT_SIUL2 = 5,   /* SIUL2's gate (the pads) never reported running */
 };
 volatile uint32_t g_can_fault;
 volatile uint32_t g_can_fault_reg;
 
-/* A fault closes FlexCAN0's gate, which may be open from before this image ran (step 0 read it
- * open), so blob_can_open() fails rather than run at a wrong bit time or on unrouted pads. */
+/* The gates of the controllers in `mask`, opened or closed. */
+static int can_gates(uint32_t mask, int on) {
+	return prtn1_gate(&IP_MC_ME->PRTN1_COFB2_CLKEN, &IP_MC_ME->PRTN1_COFB2_STAT, CAN_GATES(mask), on);
+}
+
+/* A fault closes every controller's gate, which may be open from before this image ran (step 0 read
+ * FlexCAN0's open), so blob_can_open() fails rather than run at a wrong bit time or on unrouted
+ * pads. */
 static void can_fault(uint32_t code, uint32_t reg) {
 	g_can_fault_reg = reg;
 	g_can_fault = code;
-	(void)prtn1_gate(&IP_MC_ME->PRTN1_COFB2_CLKEN, &IP_MC_ME->PRTN1_COFB2_STAT, MC_ME_PRTN1_COFB2_CLKEN_REQ65_MASK, 0);
+	(void)can_gates(CAN_ALL, 0);
 }
 
 /* MUX_3's divider to /div: DIV written, its update waited on, DE set ([HALC]
@@ -611,9 +779,9 @@ static void pad_out(uint32_t n, uint32_t level) {
 }
 
 /* board_can_clock_pins_init (boards/common/board.h): MUX_3 in RTD's order (divider, selector),
- * SIUL2's gate, FlexCAN0's gate, then the pads and the transceiver into Normal mode. Call after
- * board_clock_init(), before blob_can_open(). A step that does not complete is reported in
- * g_can_fault, closes FlexCAN0's gate and stops the rest. */
+ * SIUL2's gate, the controllers' gates, then FlexCAN0's pads and the transceiver into Normal mode.
+ * Call after board_clock_init(), before blob_can_open(). A step that does not complete is reported
+ * in g_can_fault, closes the controllers' gates and stops the rest. */
 void board_can_clock_pins_init(void) {
 	MC_ME_Type *const me = IP_MC_ME;
 	if (g_cpu_mhz != 240u) {
@@ -632,9 +800,14 @@ void board_can_clock_pins_init(void) {
 		can_fault(CAN_FAULT_SIUL2, me->PRTN1_COFB1_STAT);
 		return;
 	}
+	/* a controller this image cannot use is refused at open, not opened on pads nothing routes */
+	if (!can_gates(CAN_ALL & ~CAN_SERVED, 0)) {
+		can_fault(CAN_FAULT_GATE, me->PRTN1_COFB2_STAT);
+		return;
+	}
 	/* the last step that can fail, so an open gate means every one before it completed; the pads
 	 * after it, so CAN0_TX is routed only from a clocked controller */
-	if (!prtn1_gate_on(&me->PRTN1_COFB2_CLKEN, &me->PRTN1_COFB2_STAT, MC_ME_PRTN1_COFB2_CLKEN_REQ65_MASK)) {
+	if (!can_gates(CAN_SERVED, 1)) {
 		can_fault(CAN_FAULT_GATE, me->PRTN1_COFB2_STAT);
 		return;
 	}
@@ -646,3 +819,4 @@ void board_can_clock_pins_init(void) {
 	siul->MSCR[PAD_CAN0_RX] = SIUL2_MSCR_IBE_MASK;
 	siul->IMCR[IMCR_CAN0_RX] = IMCR_CAN0_RX_PTA6;
 }
+#endif /* !BOARD_SATELLITE */

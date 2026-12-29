@@ -1,0 +1,20 @@
+# a gateway whose only sender is can0's bridge: one signal route from can0 into a frame on can1
+# (tx_saturation_test.v: which bridge counts a saturated value). examples/gateway has every route.
+
+[import]
+dbc = "bus.dbc"
+
+[bus.can0]
+interface = "vcan0"
+fd        = false
+core      = 0
+
+[bus.can1]
+interface = "vcan1"
+fd        = false
+core      = 0
+
+[[route]]
+signal = "Speed"
+from = { bus = "can0", frame = "SrcFrame" }
+to   = { bus = "can1", frame = "DstFrame" }

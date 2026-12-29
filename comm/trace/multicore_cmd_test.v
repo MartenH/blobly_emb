@@ -229,9 +229,10 @@ fn test_a_dump_during_a_queued_stream_is_refused() {
 	m.on_cmd_multicore(cmd_frame(op_stop, 0x0003), mut sat, 1, &remote[0], 64, zero_clock)
 	assert m.on_cmd_multicore(cmd_frame(op_dump, 0x0003), mut sat, 1, &remote[0], 64, zero_clock)
 	assert m.is_dumping(), 'precondition: a dump is queued'
-	// drain the first dump's response the way the bus loop does each pass, so the busy answer
+	// drain the stop's and the first dump's responses the way the bus loop does each pass, so the busy answer
 	// below is not refused by queue_rsp's don't-overwrite rule
 	mut f := can.Frame{}
+	m.produce(1000, mut f)
 	m.produce(1000, mut f)
 	assert !m.rsp_pending()
 

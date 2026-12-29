@@ -4,16 +4,17 @@
 
 /* CAN-FD backend for STM32 H7 over the ST HAL — bare-metal, no AUTOSAR.
  *
- * On the STM32H735G-DK the three FDCAN instances are wired to onboard 3V3
- * CAN-FD transceivers brought out to the board edge, so bus "0".."2" map
- * straight to a physical CAN-FD connector with no extra Click/transceiver.
+ * On the STM32H735G-DK FDCAN1 and FDCAN2 are wired to onboard 3V3 CAN-FD
+ * transceivers brought out to the board edge, so buses "0" and "1" map straight
+ * to a physical CAN-FD connector with no extra Click/transceiver. FDCAN3's
+ * connector is cut off as the board is delivered (docs/porting.md).
  *
  * Clock tree, GPIO AF, and bit timing (nominal + data) are set up by CubeMX in
  * the app's startup (MX_FDCANx_Init, called from main.v before gen.run); this
  * backend only starts/stops the peripheral and moves frames. recv() polls Rx
  * FIFO0, matching the bridge's polled tick — no ISR needed for first bring-up
  * (for lower latency an Rx IRQ only has to wake the polling thread, as
- * boards/common/comm_glue.c does for can_fdcan.c; the frames stay in FIFO0). */
+ * boards/common/comm_glue_fdcan.c does for can_fdcan.c; the frames stay in FIFO0). */
 
 extern FDCAN_HandleTypeDef hfdcan1;
 extern FDCAN_HandleTypeDef hfdcan2;

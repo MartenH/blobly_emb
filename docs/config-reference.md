@@ -46,6 +46,7 @@ The sections of an ecu.toml. Only what the node declares is generated; every sec
 | `bus` | tables by name → [`[bus.*]`](#ecu-bus) |  | — |  | the node's buses, one [bus.<name>] each; signals and frames name them |
 | `partition` | array of tables → [`[[partition]]`](#ecu-partition) |  | — |  | memory-protection partitions, each pinned to a core with its threads |
 | `fb` | array of tables → [`[[fb]]`](#ecu-fb) |  | — |  | Function Blocks: the application, scheduled on a thread |
+| `service` | array of tables → [`[[service]]`](#ecu-service) |  | — |  | services: application code run when data arrives, each on a thread of its own (docs/service-threads.md) |
 | `signal` | array of tables → [`[[signal]]`](#ecu-signal) |  | — |  | typed signals between partitions and to/from buses |
 | `frame` | array of tables → [`[[frame]]`](#ecu-frame) |  | — |  | per-frame COM settings: tx mode, rx deadline, E2E, SecOC (CAN), or a SOME/IP event (eth) |
 | `isotp` | table → [`[isotp]`](#ecu-isotp) |  | — |  | ISO 15765-2: the diagnostic server on CAN |
@@ -62,6 +63,7 @@ The sections of an ecu.toml. Only what the node declares is generated; every sec
 | `io` | table → [`[io]`](#ecu-io) |  | — |  | physical IO points (docs/io.md) |
 | `bulk` | array of tables → [`[[bulk]]`](#ecu-bulk) |  | — |  | bulk transport pools (docs/bulk-transport.md) |
 | `lifecycle` | table → [`[lifecycle]`](#ecu-lifecycle) |  | — |  | the ECU lifecycle: how long a transition may take (docs/lifecycle.md) |
+| `watchdog` | table → [`[watchdog]`](#ecu-watchdog) |  | — |  | a thread that hangs resets the ECU (ThreadX target; docs/watchdog.md) |
 
 <a id="ecu-import"></a>
 
@@ -134,7 +136,7 @@ The command shell: a command line in, its response out, over CAN or as a SOME/IP
 | `in` | CAN id or DBC message name |  | `0x7F0` |  | the frame a command line arrives on (1..8 bytes) |
 | `out` | CAN id or DBC message name |  | `0x7F1` |  | the frame the response leaves on (one ISO-TP block) |
 | `fc` | CAN id or DBC message name |  | `0x7F2` |  | the ISO-TP flow control for the response |
-| `commands` | array of strings |  | `[]` |  | example-provided target commands (shell_<name> in target_ext.c), each 1..8 of [a-z0-9_] |
+| `commands` | array of strings |  | `[]` |  | example-provided target commands (shell_<name> in target_ext.c), at most 12, each 1..8 of [a-z0-9_] |
 | `method` | CAN id or DBC message name |  | — | 0x1..0x7FFF | eth: the SOME/IP method id the command line rides (required there) |
 | `allow_mutate` | boolean |  | `false` |  | the REQ-NET-018 access gate: false exposes only read-class commands over eth |
 
@@ -226,6 +228,7 @@ Vehicle usage rates the wear check assumes, per day.
 |---|---|---|---|---|---|
 | `cycles_per_day` | integer |  | `144` | 1..1000000 | operation cycles: NM wake -> sleep, or power-ups |
 | `resets_per_day` | integer |  | `24` | 0..1000000 | ECUResets (0x11) |
+| `crashes_per_day` | integer |  | `24` | 0..1000000 | starts that follow a crash; only where the node has a fault with on = "crash" |
 | `clears_per_day` | integer |  | `24` | 0..1000000 | ClearDiagnosticInformation (0x14) |
 | `setting_changes_per_day` | integer |  | `24` | 0..1000000 | ControlDTCSetting (0x85) changes |
 | `codings_per_day` | integer |  | `24` | 0..1000000 | accepted 0x2E codings of a [[param]] |
@@ -241,6 +244,7 @@ What the node is built for; absent = the host (POSIX) build.
 |---|---|---|---|---|---|
 | `kind` | string |  | — | `"baremetal"`, `"threadx"` | "baremetal" (superloop) or "threadx" (RTOS); absent = host |
 | `tick_ms` | integer |  | `1` |  | the scheduler tick (ms) |
+| `core_protection` | boolean |  | — |  | whether the chip holds the two cores of the node, and DMA, apart (docs/memory-protection.md "Outside the cores"); a node whose second core has an image of its own, on a board that can. Absent = yes, where the board can |
 
 <a id="ecu-someip"></a>
 
@@ -266,7 +270,7 @@ One of the node's buses: a CAN channel or the eth interface.
 |---|---|---|---|---|---|
 | `interface` | string | yes | — |  | the platform interface (e.g. "vcan0"), or on eth the node's static IPv4 address |
 | `fd` | boolean |  | `false` |  | open the channel as CAN-FD |
-| `core` | integer |  | `0` |  | the core the bus bridge runs on |
+| `core` | integer |  | `0` |  | the core that drives the bus; on a ThreadX node it may be a generated satellite's, for a CAN bus (docs/multi-image.md "A bus on the second core") |
 | `kind` | string |  | `"can"` | `"can"`, `"eth"` | "can", or "eth" (SOME/IP, docs/someip.md; at most one) |
 | `dbc` | string |  | — |  | a per-bus DBC (a multi-bus GATEWAY speaks more than one contract) |
 | `netmask` | string |  | — | dotted IPv4 | eth only (a CAN bus has none): the subnet mask the node is brought up on; contiguous, /1../30, equal to [doip]'s where the node has one. Absent = 255.255.255.0 |
@@ -282,9 +286,10 @@ A memory-protection partition, pinned to a core, with its threads.
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | identifier, unique (required; "io" is reserved) |
 | `core` | integer | yes | — |  | the core index it is pinned to (required) |
-| `trusted` | boolean |  | `false` |  | privileged: the MPU domain with peripheral / IO access |
+| `trusted` | boolean |  | `false` |  | its handlers run as the platform does, reaching everything; otherwise, on a ThreadX target, they run without privileges and reach their thread's own memory, constants and code alone (docs/memory-protection.md) |
 | `external` | boolean |  | `false` |  | declared but hand-written: a satellite core's image built elsewhere |
 | `image` | string |  | — |  | emit this partition's image into this directory (docs/multi-image.md; ThreadX) |
+| `watched` | boolean |  | — |  | for an `external` image alone, and required there where [watchdog] is on: whether it shows the main core at every tick that it is alive, which resets the ECU when it stops (docs/watchdog.md) |
 | `thread` | array of tables → [`[[partition.thread]]`](#ecu-thread) | yes | — |  | its threads, 1..4 (required) |
 
 <a id="ecu-thread"></a>
@@ -297,6 +302,8 @@ A thread; an fb names it to run there.
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | identifier, unique across the node (required) |
 | `priority` | integer |  | `10` |  | scheduling priority, lower = higher (ThreadX: 0..31) |
+| `stack` | integer |  | — | 512..65536 | the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs. A service states its own |
+| `deadline_ms` | integer |  | — | 1..60000 | how long it may go without finishing a pass before the watchdog resets the ECU (ms), at least two periods of its fastest handler and two of tick_ms; absent = two of the longer, at least 100 (docs/watchdog.md). A service states its own |
 
 <a id="ecu-fb"></a>
 
@@ -319,10 +326,27 @@ A handler: an FB entry point the Loom dispatches.
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | identifier (required) |
-| `period_ms` | integer | yes | — |  | the period it runs at (ms; the trigger, required) |
+| `period_ms` | integer |  | — |  | the period it runs at (ms); a handler has this trigger or `on` |
+| `on` | string |  | — |  | the queued signal it runs on, once per event (also listed in `reads`); a handler has this trigger or `period_ms` |
 | `irq` | string |  | — |  | reserved: an interrupt trigger, refused until it is generated |
 | `reads` | array of strings |  | `[]` |  | the signals (and params) it reads |
 | `writes` | array of strings |  | `[]` |  | the signals it writes |
+
+<a id="ecu-service"></a>
+
+### `[[service]]`
+
+A service: application code that waits for data, on a thread of its own below every fb thread of its core (docs/service-threads.md). The platform calls its `on_wake` when a queued signal it reads arrives, and at the latest after `wait_ms`.
+
+| key | type | required | default | allowed | description |
+|---|---|---|---|---|---|
+| `name` | string | yes | — |  | PascalCase, unique among the fbs and services (required) |
+| `thread` | string | yes | — |  | the [[partition.thread]] it runs on, which hosts nothing else (required); on the host simulation in a partition of its own |
+| `wait_ms` | integer | yes | — | 1..60000 | the longest it waits before it runs again without data (ms; required) |
+| `stack` | integer |  | `4096` | 1024..65536 | the stack its `on_wake` runs on, on a ThreadX target, bytes, a multiple of 8; its ports add to it where they are large |
+| `deadline_ms` | integer |  | — | 0..60000 | how long one piece of its work may take before the watchdog calls it hung and resets the ECU (ms), at least 200; 0 = not judged. Required where [watchdog] is on. Waiting for data is not work: it shows it is alive every 100 ms then |
+| `reads` | array of strings |  | `[]` |  | the signals (and params) it reads; a queued one wakes it, any other is its latest value |
+| `writes` | array of strings |  | `[]` |  | the signals it writes, published when `on_wake` returns |
 
 <a id="ecu-signal"></a>
 
@@ -333,10 +357,10 @@ A typed signal from one endpoint to another: a partition, a thread, a bus, or "i
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | PascalCase; a signal a bus carries takes its DBC name |
-| `fields` | table of strings | yes | — |  | field name -> type, the signal's struct; a received signal may add `status = "RxStatus"`, and one from an E2E frame needs it and `lost = "u16"` or `"u32"` (the bridge fills both) |
+| `fields` | table of strings | yes | — |  | field name -> type, the signal's struct (a fixed-width scalar; in a signal of a SOME/IP event also an array of one, as `[50]f32`); a received signal may add `status = "RxStatus"`, and one from an E2E frame needs it and `lost = "u16"` or `"u32"` (the bridge fills both) |
 | `from` | string |  | — |  | the producer: a partition, thread, bus or "io"; left out, the partition of the fb that writes it (REQ-INV-007) |
 | `to` | string |  | — |  | the consumer: a partition, thread, bus or "io"; left out, the partition of an fb that reads it (REQ-INV-007) |
-| `transport` | string |  | `"double"` | `"double"`, `"triple"`, `"seqlock"`, `"dma"`, `"hw_sem"`, `"mailbox"` | the IOC buffer between partitions on host (derived for io signals); dma, hw_sem and mailbox have no backend and build as double. On target every cross-thread cell is the triple buffer, xioc across cores |
+| `queue` | integer |  | — | 1..64 | makes it an event: up to this many wait, in order, for the one handler that runs `on` it or the service that reads it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md) |
 | `persist` | string |  | — | `"now"`, `"shutdown"` | keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md) |
 | `nvm_id` | integer |  | `0` | 0..65534 | pins the NvM record id (0 = derived; only to resolve a reported collision) |
 | `retain` | boolean |  | `false` |  | kept across a reset, lost at power-on: a node-internal signal of u32 fields an FB writes, restored before the first dispatch (ThreadX; the board keep cell, boards/common/keep.c) |
@@ -353,7 +377,9 @@ Per-frame COM settings. CAN: the DBC message `name` and its tx / rx / E2E / SecO
 | `bus` | string | yes | — |  | the [bus.*] it travels on |
 | `id` | integer |  | — | 0x8000..0xFFFF | eth: the SOME/IP event id (required there; CAN ids come from the DBC) |
 | `signals` | array of strings |  | — |  | eth: its member signals; the payload layout is derived from them |
+| `pool` | string |  | — |  | eth: in place of `signals`, the [[bulk]] pool whose blocks it carries, one block an event (docs/someip.md "Blocks from a pool") |
 | `peer` | string |  | — |  | eth: this event's own address:port, when not [someip].peer |
+| `group` | string |  | — |  | eth: the multicast group, address:port, this event is sent to in place of one peer; a node that receives it joins the group and still accepts it from its peer alone (docs/someip.md) |
 | `tx` | table → [`inline tx`](#ecu-tx) |  | — |  | how it is sent |
 | `rx` | table → [`inline rx`](#ecu-rx) |  | — |  | the receive deadline |
 | `e2e` | table → [`inline e2e`](#ecu-e2e) |  | — |  | AUTOSAR E2E Profile 1 or 5 (the DBC's E2E attributes otherwise) |
@@ -367,7 +393,7 @@ How a frame is sent (comm/com).
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
-| `mode` | string |  | `"cyclic"` | `"cyclic"`, `"event"`, `"mixed"`, `"triggered"` | periodic, on a change, both, or on an explicit trigger (eth: not triggered) |
+| `mode` | string |  | `"cyclic"` | `"cyclic"`, `"event"`, `"mixed"` | periodic, on a change, or both (no generated code triggers a send yet, so `triggered` is not offered) |
 | `cycle_ms` | integer |  | — |  | the period of a cyclic or mixed frame (ms). Absent: CAN takes the DBC's GenMsgCycleTime, else 100, in multiples of 10; eth takes 100, within 1..1000000 |
 | `min_delay_ms` | integer |  | `0` |  | the least gap between two event sends (ms; eth: 0..1000000) |
 
@@ -443,7 +469,7 @@ The node's one ISO 14229 diagnostic server: session and security timing, how a s
 | `security_attempts` | integer |  | `3` | 0..255 | wrong 0x27 keys (or failed 0x29 proofs) before the lockout (0 = the default) |
 | `security_delay_ms` | integer |  | `10000` |  | the lockout delay after too many wrong keys or failed proofs (ms; 0 = the default) |
 | `engaged` | string |  | — |  | a node-internal signal of two u32 fields that FBs of the comm thread's core read and none writes: the comm thread writes into the first how many passes the server has been engaged — a non-default session open or an answer owed (0x78) — counted from start and wrapping, so an FB that runs less often than the comm pass still sees a short engagement, and into the second 1 while it is engaged. An exchange in the default session alone does not count |
-| `ready` | string |  | — |  | a node-internal signal FBs of one thread on the comm thread's core write, of one field (a bool or an integer of at most 32 bits); on a [target] kind="threadx" node. While its value is 0 the vehicle's power mode does not allow diagnostics that change the node: DoIP's diagnostic power mode (0x4003) answers "not ready" and the programming handoff (0x10 02, [boot]) is refused with conditionsNotCorrect (0x22). Ready until an FB has written it |
+| `ready` | string |  | — |  | a node-internal signal FBs of one thread write, on the comm thread's core or a generated satellite, of one field (a bool or an integer of at most 32 bits); on a [target] kind="threadx" node. While its value is 0 the vehicle's power mode does not allow diagnostics that change the node: DoIP's diagnostic power mode (0x4003) answers "not ready" and the programming handoff (0x10 02, [boot]) is refused with conditionsNotCorrect (0x22). Ready until an FB has written it |
 | `security_key` | string |  | — | `"reference"` | access = "seed_key" only: "reference" = blobly_net's PUBLIC bench key (a target); absent = the OEM's diag_sa_key_ok |
 | `auth_keys` | table of strings |  | — |  | access = "authentication" only: level ("1".."8") -> the tester's Ed25519 PUBLIC key, 64 hex, or "reference" = blobly_net's dev tester key (the one examples/keys/tester.seed signs with); exactly the levels a gate names |
 | `services` | tables by name → [`[uds] services row`](#ecu-uds-service) |  | — |  | the service table, "0xSID" = { ... } ("0x10 02": the [boot] handoff); absent = every service the build performs |
@@ -527,7 +553,7 @@ A local screen: one more ThreadX thread (boards/<board>/display.c, docs/display.
 
 ### `[[did]]`
 
-A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE of: `ascii` / `bytes` (a constant), `signal` (live), `param` (a coded [[param]]), `param_status`, `tx_saturations`. A live signal's DID may also carry a `control` (0x2F).
+A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE of: `ascii` / `bytes` (a constant), `signal` (live), `param` (a coded [[param]]), `param_status`, `tx_saturations`, `can_errors`, `crash`. A live signal's DID may also carry a `control` (0x2F).
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
@@ -539,6 +565,8 @@ A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE
 | `param` | string |  | — |  | the [[param]] this DID codes (0x2E, a record of exactly its width) and reads back (0x22) |
 | `param_status` | boolean |  | `false` |  | one byte per [[param]]: 0 default / 1 coded / 2 reverted |
 | `tx_saturations` | boolean |  | `false` |  | the count of sent values saturated to their DBC range since start (u32 BE) |
+| `can_errors` | string |  | — |  | a CAN bus ([bus.*] name): what its driver counted since start, 8 bytes — the receive overruns, each one lost frame or more, then the recoveries from bus-off (two u32 BE); read-only, one row a bus. Not the controller's own TEC and REC |
+| `crash` | boolean |  | `false` |  | where the run before crashed, 28 bytes, zero when it did not (docs/lifecycle.md "A crash"; ThreadX target); read-only |
 | `read` | table → [`[[did]] read/write`](#ecu-did-access) |  | — |  | the 0x22 gate; absent = every session, no security |
 | `write` | table → [`[[did]] read/write`](#ecu-did-access) |  | — |  | the 0x2E gate (makes the DID writable; a record of exactly its size); absent = every session, no security |
 | `control` | table → [`[[did]] control`](#ecu-did-control) |  | — |  | 0x2F InputOutputControlByIdentifier on the `signal` this DID reads: a tester's value replaces the signal where the node encodes it into its frame (docs/diagnostics.md §3.1); absent = no control |
@@ -576,9 +604,9 @@ A diagnostic fault: a DTC, the test that sets it and how its results are debounc
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | PascalCase, unique; a field of the testing FB's Faults struct |
 | `dtc` | integer | yes | — | 0x1..0xFFFFFF | the 3-byte DTC 0x19 reports; unique per server |
-| `from` | string |  | — |  | "Fb.handler" — the handler that tests it (or `signal` + `on` for a signal-status fault) |
+| `from` | string |  | — |  | "Fb.handler" — the handler that tests it (or `signal` + `on` for a signal-status fault, or `on = "crash"`) |
 | `signal` | string |  | — |  | a signal-status fault: the received signal whose rx status the bridge watches |
-| `on` | string |  | — | `"timeout"`, `"integrity"`, `"lost"` | a signal-status fault: the rx status that counts as failed |
+| `on` | string |  | — | `"timeout"`, `"integrity"`, `"lost"`, `"crash"` | a signal-status fault: the rx status that counts as failed; or `crash`, with neither `signal` nor `from`: the run before ended in a crash, tested once a start (ThreadX target) |
 | `debounce` | table → [`[[fault]] debounce`](#ecu-fault-debounce) |  | — |  | how test results become failed / passed; absent = counter, fail 1, pass 1 |
 | `enable` | array of strings |  | `[]` |  | "Signal.field" bool conditions (read by the handler) that must hold for a result to count |
 | `confirm` | integer |  | `1` | 1..255 | failed operation cycles to confirm the DTC |
@@ -702,7 +730,7 @@ Physical IO points (docs/io.md), each bound to the [[signal]] of the same name; 
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
-| `core` | integer |  | `0` |  | the io thread's home core; every io signal's partition must be on it |
+| `core` | integer |  | `0` |  | the io thread's home core; on a target the owner image's. An FB on any core reads and writes a point |
 | `gpio` | array of tables → [`[[io.gpio]]`](#ecu-io-gpio) |  | — |  | digital pins |
 | `adc` | array of tables → [`[[io.adc]]`](#ecu-io-adc) |  | — |  | analog inputs (at most 16, one scan sequence) |
 | `pwm` | array of tables → [`[[io.pwm]]`](#ecu-io-pwm) |  | — |  | PWM outputs |
@@ -753,13 +781,13 @@ A PWM output bound to a u16/u32 [[signal]] to "io" carrying duty in permille.
 
 ### `[[bulk]]`
 
-A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same partition = a per-image arena; different cores = the H755 shared window.
+A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same image = a place in the platform's arena; different cores = the board's shared window. An end that names a [[service]]'s thread is that service's (docs/service-threads.md); any other is platform code's.
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | identifier, unique |
-| `producer` | string | yes | — |  | a partition or thread name |
-| `consumer` | string | yes | — |  | a partition or thread name |
+| `producer` | string | yes | — |  | who fills the buffers: the thread of a [[service]], else a partition (platform code), or the eth bus for blocks received as the events of a [[frame]] with this `pool` |
+| `consumer` | string | yes | — |  | who empties them, named the same way; the eth bus sends each block as an event |
 | `bufsz` | integer | yes | — | 1..1048576 | bytes per buffer, a multiple of 32 |
 | `nbuf` | integer | yes | — | 1..1024 | the ring depth |
 
@@ -771,7 +799,19 @@ The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a Threa
 
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
-| `transition_ms` | integer |  | `1000` | 10..60000 | the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start |
+| `transition_ms` | integer |  | `1000` | 10..60000 | the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start. With [watchdog] on, also the time each thread has to finish its first pass, or its own limit where that is longer, before the start has failed |
+
+<a id="ecu-watchdog"></a>
+
+### `[watchdog]`
+
+The watchdog (docs/watchdog.md): a thread that stops making its passes, on either core, is recorded and the ECU is reset; the main core watches the second one, and the hardware watchdog the main one. An application thread may be silent for two periods of its fastest handler, at least 100 ms, unless it states `deadline_ms`.
+
+| key | type | required | default | allowed | description |
+|---|---|---|---|---|---|
+| `enabled` | boolean |  | `true` |  | on for a ThreadX image; any other has no kernel tick to judge by, and no watchdog |
+| `timeout_ms` | integer |  | `5000` | 4000..30000 | the hardware watchdog's time (ms): longer than an erase can keep a single-bank flash's core from its tick |
+| `comm_ms` | integer |  | `1000` | 100..10000 | how long the comm thread and the SOME/IP thread may be silent (ms) |
 
 ## system.toml
 
@@ -903,7 +943,7 @@ A cross-node signal, declared exactly once: who produces it, on which bus and in
 | key | type | required | default | allowed | description |
 |---|---|---|---|---|---|
 | `name` | string | yes | — |  | the signal name; FBs read and write it by this name |
-| `fields` | table of strings | yes | — |  | payload fields, name -> scalar type (bool, u8/i8, u16/i16, u32/i32, f32, f64; u64/i64 not on CAN); one value field on CAN |
+| `fields` | table of strings | yes | — |  | payload fields, name -> scalar type (bool, u8/i8, u16/i16, u32/i32, f32, f64; u64/i64 not on CAN), or in a SOME/IP event an array of one, as `[50]f32`; one value field on CAN |
 | `producer` | string | yes | — |  | the node that transmits it; must be on `bus` and have an FB that writes it |
 | `bus` | string | yes | — |  | the system bus it rides |
 | `frame` | string | yes | — |  | CAN: the DBC message carrying it (sent by the producer); someip: the [[frame]] event carrying it |
@@ -922,6 +962,7 @@ A SOME/IP event on a someip bus: its id, its signals and how it is sent. Lowerin
 | `bus` | string | yes | — |  | the someip bus it is on |
 | `id` | integer | yes | — | 0x8000..0xFFFF | the SOME/IP event id (bit 15 set; methods own 0x0001..0x7FFF); unique per bus |
 | `signals` | array of strings | yes | — |  | its payload signals, in packing order; non-empty, all on the same bus |
+| `group` | string |  | — |  | the multicast group it is sent to, "<address>:<port>" (e.g. "239.77.0.1:30490"): several nodes may then receive it, and a tester on the segment can listen without being one of them; the port is that of the receivers built for a board. Required when more than one node reads the event; absent, it is sent to its one receiver's endpoint |
 | `tx` | table → [`[[frame]] tx`](#system-sys-frame-tx) |  | — |  | how the producer sends it; absent = cyclic every 100 ms |
 | `e2e` | table → [`[[frame]] e2e`](#system-sys-frame-e2e) |  | — |  | AUTOSAR E2E Profile 1 trailer |
 

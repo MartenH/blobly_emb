@@ -1,7 +1,8 @@
 module main
 
 // @verifies REQ-ECU-009, REQ-ECU-010, REQ-ECU-011, REQ-ECU-016, REQ-ECU-017
-// The lifecycle link on the H755 cells (boards/h755zi/xcore_owner.c, xcore_sat.c), on the host:
+// The lifecycle link (boards/common/xcore_owner.c, xcore_sat.c) on a two-core board's cells (the
+// H755's; the S32K358's with -d xcore_s32k358, which xcore_boards_test.v runs), on the host:
 // the owner-written window and the acknowledgement cells are ordinary arrays (testdata/xcore_gen.h).
 // The real ecu.Coordinator drives the owner's side and an ecu.Participant the satellite's, every
 // value crossing as the lanes ecu/link.v encodes. Covered: a satellite takes part under the owner
@@ -12,7 +13,13 @@ module main
 import ecu
 
 #flag -I @VMODROOT/tools/xioc/testdata
-#flag -I @VMODROOT/boards/h755zi
+$if xcore_s32k358 ? {
+	#flag -I @VMODROOT/boards/s32k358frdm
+} $else $if xcore_linux ? {
+	#flag -I @VMODROOT/boards/linux
+} $else {
+	#flag -I @VMODROOT/boards/h755zi
+}
 #flag -I @VMODROOT/boards/common
 #include "xcore_gen.h"
 #include "xcore_owner.c"
@@ -30,10 +37,15 @@ fn C.xcore_life_ack_pub(core int, lanes &u32)
 fn C.xcore_test_sram() &u32
 fn C.xcore_test_life_acks() &u32
 fn C.xcore_clk_release(id u32)
-fn C.xcore_test_take()
+fn C.xcore_clk_take()
+fn C.xcore_clk_waiting() u32
+fn C.xcore_clk_retract()
+fn C.xcore_wait_clocks()
+fn C.xcore_load_pub(core int, pm u16)
+fn C.xcore_load_get(core int) u16
 fn C.xcore_test_clk_cells() &u32
 fn C.xioc_n_init(c voidptr, words u32, seed u32)
-fn C.xioc_n_write(c voidptr, src &u32)
+fn C.xioc_n_write(c voidptr, words u32, src &u32)
 
 const limit = u64(1_000_000)
 
@@ -98,8 +110,12 @@ mut:
 }
 
 // the satellite takes the release, then binds the identity it carried
+// (the window has one satellite, so one cell for what is taken: a further core of this test's boot
+// finds the release taken already)
 fn release(core int) Sat {
-	C.xcore_test_take()
+	if C.xcore_clk_waiting() != 0 {
+		C.xcore_clk_take()
+	}
 	boot := C.xcore_sat_boot()
 	C.xcore_life_ack_init(core)
 	return Sat{
@@ -207,7 +223,7 @@ fn test_a_command_never_reads_before_the_owner_commits() {
 // binds none in a new owner boot, before that boot's release or after it (its magic not yet taken)
 fn test_the_identity_is_the_release_taken() {
 	o := new_owner(2, 0)
-	C.xcore_test_take()
+	C.xcore_clk_take()
 	assert C.xcore_sat_boot() == o.c.cmd.ident.boot
 	// the owner boots again (alone) after the satellite took its release
 	C.xcore_owner_begin()
@@ -215,14 +231,54 @@ fn test_the_identity_is_the_release_taken() {
 	assert C.xcore_sat_boot() == 0, 'the earlier release no longer stands'
 	C.xcore_clk_release(C.xcore_owner_nonce())
 	assert C.xcore_sat_boot() == 0, 'a release this satellite has not taken'
-	C.xcore_test_take()
+	C.xcore_clk_take()
 	assert C.xcore_sat_boot() == C.xcore_owner_nonce(), 'taken: its identity'
 	// a release whose identity is not the gate's boot (written by another build or boot) binds none
 	unsafe {
 		mut clk := C.xcore_test_clk_cells()
 		clk[1] = clk[1] + 2
+		clk[2] = clk[1]
 	}
 	assert C.xcore_sat_boot() == 0
+}
+
+// a release is taken once, whatever the memory keeps across a reset, and by the satellite's own cell
+// alone: it writes neither the magic nor the identity
+fn test_a_release_is_taken_once() {
+	mut clk := C.xcore_test_clk_cells()
+	unsafe {
+		clk[2] = 0 // not what the test before this one made up
+	}
+	owner_boot()
+	assert C.xcore_clk_waiting() == 0, 'none before the release'
+	C.xcore_clk_release(C.xcore_owner_nonce())
+	magic := unsafe { clk[0] }
+	id := unsafe { clk[1] }
+	assert id == C.xcore_owner_nonce() && C.xcore_clk_waiting() == id
+	C.xcore_clk_take()
+	assert unsafe { clk[0] == magic && clk[1] == id && clk[2] == id }
+	assert C.xcore_clk_waiting() == 0, 'a satellite that starts again on the same release'
+	// the next boot: retracted at its start, and a release of its own
+	owner_boot()
+	assert C.xcore_clk_waiting() == 0
+	C.xcore_clk_release(C.xcore_owner_nonce())
+	assert C.xcore_clk_waiting() == C.xcore_owner_nonce()
+	// a load of the boot before: not this one's until the satellite has started in it
+	C.xcore_load_pub(1, 321)
+	assert C.xcore_load_get(1) == 0
+	C.xcore_wait_clocks()
+	assert C.xcore_load_get(1) == 0
+	C.xcore_load_pub(1, 123)
+	assert C.xcore_load_get(1) == 123 && C.xcore_load_get(2) == 0 && C.xcore_load_get(8) == 0
+	// a boot manager that stays
+	C.xcore_clk_retract()
+	assert C.xcore_clk_waiting() == 0
+	// what a power-on leaves is no release
+	unsafe {
+		clk[0] = 0xA5A5_1234
+		clk[1] = 77
+	}
+	assert C.xcore_clk_waiting() == 0
 }
 
 fn test_a_different_build_reads_no_command() {
@@ -262,7 +318,7 @@ fn test_each_core_writes_only_its_own_cell() {
 	}
 	// a valid acknowledgement where a core 8 would be is never read: core 7 is the last
 	C.xioc_n_init(unsafe { voidptr(&acks[7 * 24]) }, 3, 41)
-	C.xioc_n_write(unsafe { voidptr(&acks[7 * 24]) }, &l[0])
+	C.xioc_n_write(unsafe { voidptr(&acks[7 * 24]) }, 3, &l[0])
 	mut st8 := [4]u32{}
 	assert C.xcore_life_ack_read(8, &st8[0]) == 0
 }

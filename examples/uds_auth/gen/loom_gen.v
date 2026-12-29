@@ -13,18 +13,52 @@ import comm.diag
 import comm.uds
 import comm.udsauth
 
-struct Partition_app_state {
+// the boards' signal cells (boards/common/iocb.c), which the host compiles too
+fn C.iocb_cfg(i32, u16)
+fn C.iocb_pub(i32, voidptr)
+fn C.iocb_get(i32, voidptr)
+fn C.iocb_get_ever(i32, voidptr) i32
+
+struct Ports_speed_monitor_on_10ms {
 mut:
-	speed_monitor app.SpeedMonitor
+	inp  ports.SpeedMonitorIn
+	outp ports.SpeedMonitorOut
 }
 
-fn handler_app_speed_monitor_on_10ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.SpeedMonitorIn{}
-	osal.ioc_acquire2(vehicle_speed_ch, &inp.vehicle_speed, u8(sizeof(inp.vehicle_speed)))
-	mut outp := ports.SpeedMonitorOut{}
-	st.speed_monitor.on_10ms(inp, mut outp)
-	osal.ioc_publish2(warn_lamp_ch, &outp.warn_lamp, u8(sizeof(outp.warn_lamp)))
+union Ports_app {
+mut:
+	speed_monitor_on_10ms Ports_speed_monitor_on_10ms
+}
+
+// App_app: what the application code on this thread may write (docs/memory-protection.md)
+struct App_app {
+mut:
+	speed_monitor app.SpeedMonitor
+	ports Ports_app // of the handler that is running
+}
+
+__global (
+	g_appmem_app App_app // bss; its FBs' field defaults are set at thread entry
+)
+
+struct Partition_app_state {}
+
+fn app_app_speed_monitor_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.speed_monitor_on_10ms
+		g_appmem_app.speed_monitor.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_speed_monitor_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.speed_monitor_on_10ms }
+	p.inp = ports.SpeedMonitorIn{}
+	mut inp := &p.inp
+	C.iocb_get(vehicle_speed_ch, &inp.vehicle_speed)
+	p.outp = ports.SpeedMonitorOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_speed_monitor_on_10ms)
+	C.iocb_pub(warn_lamp_ch, &outp.warn_lamp)
 }
 
 __global (
@@ -33,9 +67,10 @@ __global (
 )
 pub fn partition_app(core i32, _ voidptr) {
 	osal.pin_to_core(1)
-	g_st_app = Partition_app_state{} // the FB field defaults
+	g_st_app = Partition_app_state{} // its field defaults
 	mut st := &g_st_app
 	mut sched := &g_sched_app
+	g_appmem_app.speed_monitor = app.SpeedMonitor{} // its field defaults: bss is all zero
 	sched.every(10000, handler_app_speed_monitor_on_10ms, st)
 	for {
 		loom_t0 := osal.now_us()
@@ -60,6 +95,34 @@ mut:
 	auth_keys_diag udsauth.Keys // 0x29: the public keys per level ([uds] auth_keys)
 }
 
+// tx_can0_lamp_frame: sends the frame on "can0" when it is due (mixed): WarnLamp
+@[noinline]
+fn tx_can0_lamp_frame(mut st Bridge_can0_state, now u64) {
+	if !st.chan.tx_ready() {
+		return
+	}
+	mut fr := can.Frame{
+		id:  lamp_frame_id
+		len: lamp_frame_dlc
+	}
+	// initial payload of lamp_frame: every signal at its initial value (REQ-COM-011)
+	fr.data[0] = u8(0x00)
+	mut sat := u32(0) // values com.encode_raw saturated
+	mut v_warn_lamp := sig.WarnLamp{}
+	if C.iocb_get_ever(warn_lamp_ch, &v_warn_lamp) != 0 {
+		if lamp_frame_warn_lamp_set(mut fr.data, if v_warn_lamp.on { f64(1) } else { f64(0) }) {
+			sat++
+		}
+	}
+	if !st.tx_lamp_frame_st.should_send(now, fr.data, lamp_frame_dlc) {
+		return
+	}
+	if st.chan.send(fr) {
+		st.tx_lamp_frame_st.mark_sent(now, fr.data, lamp_frame_dlc)
+		st.tx_sat.add(sat)
+	}
+}
+
 fn io_can0_10ms(ctx voidptr) {
 	mut st := unsafe { &Bridge_can0_state(ctx) }
 	now := osal.now_us()
@@ -70,12 +133,12 @@ fn io_can0_10ms(ctx voidptr) {
 		if rx.id == powertrain_id && rx.len == powertrain_dlc && rx.ext == false {
 			p_powertrain := st.rxm_powertrain.received(now, st.rxg.on)
 			if p_powertrain != .none {
-				mut vehicle_speed := sig.VehicleSpeed{}
+				mut v_vehicle_speed := sig.VehicleSpeed{}
 				if p_powertrain == .ok {
-					vehicle_speed.kph = u16(powertrain_vehicle_speed_phys(rx.data))
+					v_vehicle_speed.kph = u16(powertrain_vehicle_speed_phys32(rx.data))
 				}
-				vehicle_speed.status = rx_status_of(p_powertrain)
-				osal.ioc_publish2(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
+				v_vehicle_speed.status = rx_status_of(p_powertrain)
+				C.iocb_pub(vehicle_speed_ch, &v_vehicle_speed)
 			}
 		}
 		match st.conn_diag.on_frame(now, rx) {
@@ -93,31 +156,13 @@ fn io_can0_10ms(ctx voidptr) {
 		st.rxm_powertrain.restart(now)
 	}
 	if st.rxg.live() && st.rxm_powertrain.expire(now) {
-		mut vehicle_speed := sig.VehicleSpeed{}
-		vehicle_speed.status = .timeout
-		osal.ioc_publish2(vehicle_speed_ch, &vehicle_speed, u8(sizeof(vehicle_speed)))
+		mut v_vehicle_speed := sig.VehicleSpeed{}
+		v_vehicle_speed.status = .timeout
+		C.iocb_pub(vehicle_speed_ch, &v_vehicle_speed)
 	}
 	diag_tx_ok := st.conn_diag.server.tx_enabled()
-	mut tx_lamp_frame := can.Frame{
-		id:  lamp_frame_id
-		len: lamp_frame_dlc
-	}
-	// initial payload of lamp_frame: every signal at its initial value (REQ-COM-011)
-	tx_lamp_frame.data[0] = u8(0x00)
-	mut tx_lamp_frame_any := false
-	mut tx_lamp_frame_sat := u32(0) // values com.encode_raw saturated
-	mut warn_lamp := sig.WarnLamp{}
-	if osal.ioc_acquire2(warn_lamp_ch, &warn_lamp, u8(sizeof(warn_lamp))) {
-		if lamp_frame_warn_lamp_set(mut tx_lamp_frame.data, if warn_lamp.on { f64(1) } else { f64(0) }) {
-			tx_lamp_frame_sat++
-		}
-		tx_lamp_frame_any = true
-	}
-	if tx_lamp_frame_any && diag_tx_ok && st.chan.tx_ready() && st.tx_lamp_frame_st.should_send(now, tx_lamp_frame.data, lamp_frame_dlc) {
-		if st.chan.send(tx_lamp_frame) {
-			st.tx_lamp_frame_st.mark_sent(now, tx_lamp_frame.data, lamp_frame_dlc)
-			st.tx_sat.add(tx_lamp_frame_sat)
-		}
+	if diag_tx_ok {
+		tx_can0_lamp_frame(mut st, now)
 	}
 }
 
@@ -201,6 +246,8 @@ pub fn partition_can0(ch can.Channel) {
 }
 
 pub fn run(can0 can.Channel) {
+	C.iocb_cfg(vehicle_speed_ch, u16(sizeof(sig.VehicleSpeed)))
+	C.iocb_cfg(warn_lamp_ch, u16(sizeof(sig.WarnLamp)))
 	t_can0 := spawn partition_can0(can0)
 	t_app := spawn partition_app(1, unsafe { nil })
 	t_can0.wait()

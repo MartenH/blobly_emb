@@ -3,8 +3,8 @@ module sysmodel
 import os
 
 // @verifies REQ-CAN-TP-023
-// a gateway carries routed messages up to its own maximum message: system_full's zone_a, at 4095
-// behind sysnode at the default 520, is the one route syscheck warns about — named by both nodes and
+// a gateway carries routed messages up to its own maximum message: system_full's h723_node, at 4095
+// behind h735_node at the default 520, is the one route syscheck warns about — named by both nodes and
 // what the gateway does with a longer request, a longer answer and the bootloader's blocks — and
 // with equal sizes there is no such warning; nor with the gateway the larger, where the route
 // carries the node's maximum and nothing the node takes is lost
@@ -29,21 +29,21 @@ fn test_a_routed_target_longer_than_its_gateway_is_warned_about() {
 	}
 	warned := size_warnings(dir)
 	assert warned.len == 1, warned.str()
-	assert warned[0].contains('node "sysnode": doip route to "zone_a"'), warned[0]
+	assert warned[0].contains('node "h735_node": doip route to "h723_node"'), warned[0]
 	assert warned[0].contains("max_message is 4095 and the gateway's 520"), warned[0]
 	assert warned[0].contains("a request longer than 520 bytes is refused by the gateway's entity (generic NACK 0x02, the message discarded)"), warned[0]
 	assert warned[0].contains('an answer longer than 520 bytes is answered responseTooLong (0x14)'), warned[0]
 	assert warned[0].contains('TransferData blocks are lowered to 520 bytes'), warned[0]
-	// zone_a at the default: nothing to say
-	zone := os.join_path(dir, 'nodes', 'zone_a', 'ecu.toml')
+	// h723_node at the default: nothing to say
+	zone := os.join_path(dir, 'nodes', 'h723_node', 'ecu.toml')
 	text := os.read_file(zone) or { panic(err) }
 	assert text.contains('max_message   = 4095')
 	os.write_file(zone, text.replace('max_message   = 4095', 'max_message   = 520')) or { panic(err) }
 	assert size_warnings(dir).len == 0
-	// the gateway at 4095 and zone_a at 520: nothing to say either
-	gw := os.join_path(dir, 'nodes', 'sysnode', 'ecu.toml')
+	// the gateway at 4095 and h723_node at 520: nothing to say either
+	gw := os.join_path(dir, 'nodes', 'h735_node', 'ecu.toml')
 	gtext := os.read_file(gw) or { panic(err) }
-	at := gtext.index('[isotp]\n') or { panic('sysnode has no [isotp]') }
+	at := gtext.index('[isotp]\n') or { panic('h735_node has no [isotp]') }
 	os.write_file(gw, gtext[..at + 8] + 'max_message = 4095\n' + gtext[at + 8..]) or { panic(err) }
 	assert size_warnings(dir).len == 0
 }

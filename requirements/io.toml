@@ -119,7 +119,8 @@ derives = "SYS-REQ-IO-001"
 
 # Capability-specific children: GPIO evidence (P1) must not roll SYS-REQ-IO-001
 # up as verified on its own. Analog input (P2) and PWM output (P3) are built, and
-# examples/h755_io_analog/bench_test.sh checks them on silicon (REQ-IO-018/021),
+# examples/h755_io_analog/bench_test.sh checks them on silicon (REQ-IO-018/021), as
+# io_regs_bench.sh does on system_full's h755_node,
 # but nothing verifies these two yet, so they stay unverified (gaps.toml).
 [[req]]
 id = "REQ-IO-010"
@@ -163,7 +164,7 @@ derives = "SYS-REQ-IO-001"
 [[req]]
 id = "REQ-IO-014"
 title = "IO thread supervision"
-text = "The io thread shall be enrolled as a supervised entity of the ECU watchdog; a stalled io thread shall trigger the configured supervision reaction rather than leaving outputs at stale values indefinitely."
+text = "The io thread shall be enrolled as a supervised entity of the ECU watchdog; a stalled io thread shall reset the ECU rather than leaving outputs at stale values indefinitely."
 status = "draft"
 method = "test"
 asil = "QM"
@@ -172,7 +173,7 @@ derives = "SYS-REQ-IO-001"
 [[req]]
 id = "REQ-IO-017"
 title = "Pad polarity is a property of the point"
-text = "A GPIO point may declare active_low: the platform inverts between the LOGICAL signal value (true = asserted: lamp on, button pressed) and the PAD level at the driver boundary, for inputs and outputs alike, including the configured init level. Application signals never carry board wiring polarity. The logical-mirror half (polarity never leaks above the driver) is unit-tested; the pad-boundary inversion is target-only and BENCH-verified (the H735G-DK lamp is wired active-low and lit idle until active_low was declared)."
+text = "A GPIO point may declare active_low: the platform inverts between the LOGICAL signal value (true = asserted: lamp on, button pressed) and the PAD level at the driver boundary, for inputs and outputs alike, including the configured init level. Application signals never carry board wiring polarity."
 status = "draft"
 method = "test"
 asil = "QM"

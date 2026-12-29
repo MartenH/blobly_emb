@@ -7,7 +7,7 @@
 // which then feeds the existing ecucheck/loom2v unchanged.
 //
 //   make tool-sysgen   # built once by tools/tools.mk, rebuilt when its sources change
-//   bin/.tool-sysgen examples/system_bench/system.toml
+//   bin/.tool-sysgen examples/system_full/system.toml
 //
 // Generated files land in <node-dir>/gen-ecu.toml. The generator NEVER edits the
 // authored node or the DBC (the DBC is the hand-authored wire contract).
@@ -245,8 +245,8 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 	sig_part := signal_partitions(doc)
 
 	// A multi-bus node is a ROUTER — its [[route]]s are the whole point — UNLESS it is a plain
-	// LEAF that happens to sit on a CAN bus and a someip segment at once. nodes/tester is
-	// exactly that: it breathes an LED on compute and answers telem's telemetry on tel, routing
+	// LEAF that happens to sit on a CAN bus and a someip segment at once. nodes/tester_node is
+	// exactly that: it breathes an LED on can_net and hears h735_node's events on eth_net, routing
 	// nothing between them. The router lowering emits every bus in the CAN/DBC shape and no
 	// [someip] at all, so a leaf like that needs both halves in one file instead (#245 step 3).
 	someip_leaf := sys.is_someip_leaf(node)
@@ -334,7 +334,7 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 		return !(someip_leaf && sig.bus == someip_bus.name)
 	})!
 
-	// the someip half of a leaf that is also a segment member (tester: compute + tel).
+	// the someip half of a leaf that is also a segment member (tester: can_net + eth_net).
 	if someip_leaf {
 		b << someip_sections(sys, node, someip_bus, view, sig_part)!
 	}
@@ -397,8 +397,8 @@ fn can_signal_sections(sys sysmodel.System, node sysmodel.Node, bus sysmodel.Bus
 			continue
 		}
 		// NOTE: no filter on sig.bus otherwise. A CONSUMER receives on ITS OWN bus, which for a
-		// ROUTED signal is not the bus it was declared on — SteeringAngle originates on edge and
-		// reaches domain on compute through sysnode. Filtering rx by origin dropped exactly
+		// ROUTED signal is not the bus it was declared on — SteeringAngle originates on canfd_net and
+		// reaches h755_node on can_net through h735_node. Filtering rx by origin dropped exactly
 		// those three cross-bus reads (caught by diffing the regenerated tree).
 		part := sig_part.reader[name] or { continue }
 		// received through E2E (the frame on THIS node's bus says so in its DBC): the bridge's
@@ -563,7 +563,7 @@ fn generate_gateway_node(sys sysmodel.System, node sysmodel.Node, authored strin
 		b << lower_signal_route(sys, r)!
 	}
 	// the gateway's own SOME/IP half: a member of a segment publishes / consumes events there
-	// (sysnode's GwStatus on tel). Routes never touch it — check_routes refuses a route across a
+	// (h735_node's GwStatus on eth_net). Routes never touch it — check_routes refuses a route across a
 	// someip bus, so nothing here translates between CAN and SOME/IP.
 	if sb := someip_bus {
 		b << someip_sections(sys, node, sb, view, sig_part)!
@@ -842,8 +842,8 @@ fn generate_someip_node(sys sysmodel.System, node sysmodel.Node, bus sysmodel.Bu
 
 // someip_sections: the SOME/IP half of a node's wiring — its eth bus, the service contract and
 // the events it produces or consumes. Split out of generate_someip_node because a node can be a
-// member of a someip segment AND sit on a CAN bus: nodes/tester breathes an LED on compute and
-// answers telem's telemetry on tel, so one generated file carries both halves (#245 step 3, leaf).
+// member of a someip segment AND sit on a CAN bus: nodes/tester_node breathes an LED on can_net and
+// hears h735_node's events on eth_net, so one generated file carries both halves (#245 step 3, leaf).
 // A plain IP host (`someip = false`) has no SOME/IP half: it is an address on the segment only.
 fn someip_sections(sys sysmodel.System, node sysmodel.Node, bus sysmodel.Bus, view sysmodel.NodeView, sig_part SigParts) ![]string {
 	if node.ip_host() {
@@ -951,6 +951,9 @@ fn someip_frame_lines(fr sysmodel.SysFrame, iface string, tx bool, peer string) 
 	b << 'name    = "${fr.name}"'
 	b << 'bus     = "${iface}"'
 	b << 'id      = 0x${fr.id.hex().to_upper()}'
+	if fr.has_group {
+		b << 'group   = "${fr.group}"' // where it goes (tx), what the node joins (rx)
+	}
 	if peer != '' {
 		// where this event goes (tx) or the only source it is accepted from (rx), when that is
 		// not the node's default [someip].peer
@@ -999,13 +1002,17 @@ fn endpoint_of(sys sysmodel.System, name string) ?string {
 }
 
 // frame_peer: the event's own `peer` — its partner's endpoint — when that partner is not the
-// node's default peer; '' when it is (so a segment of two lowers exactly as it always has).
+// node's default peer; '' when it is (so a segment of two lowers exactly as it always has), and for
+// an event the node sends to a group.
 fn frame_peer(sys sysmodel.System, node sysmodel.Node, fr sysmodel.SysFrame, default_peer string) string {
-	p := sys.someip_event_partner(node, fr) or { return '' }
-	if p == default_peer {
+	if fr.has_group && sys.someip_event_producer(fr) == node.name {
 		return ''
 	}
-	return endpoint_of(sys, p) or { '' }
+	partners := sys.someip_event_partners(node, fr)
+	if partners.len != 1 || partners[0] == default_peer {
+		return ''
+	}
+	return endpoint_of(sys, partners[0]) or { '' }
 }
 
 // subnet_lines: the endpoint's `netmask` and `gateway`, beside its address wherever the address is

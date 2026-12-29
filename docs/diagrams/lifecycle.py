@@ -70,7 +70,7 @@ s.box(260, 450, 200, 70, 'ThreadX kernel enter: cycle\ncounter and SysTick start
 for y0, y1 in [(210, 225), (279, 294), (380, 395), (435, 450)]:
     s.line([(360, y0), (360, y1)])
 s.line([(460, 500), (590, 500), (590, 540)])
-s.box(490, 540, 200, 40, 'open the bus, arm Rx;\na dead bus parks it here', fs=11)
+s.box(490, 540, 200, 40, 'open the bus, arm Rx; a dead\nbus ends in a restart', fs=11)
 s.box(490, 595, 200, 54, 'diagnostics and the 0x27\nstate restored; fault memory\nrestored (ends an open cycle)', 'blue', fs=11)
 s.box(490, 664, 200, 40, 'NM init; request the network\n([nm] request, default true)', fs=11)
 for y0, y1 in [(580, 595), (649, 664)]:
@@ -82,7 +82,7 @@ s.box(720, 638, 200, 66, 'once comm blocks: seed the\nrestored cells, fault init
 s.box(720, 715, 200, 30, 'dispatch, sleep one tick', 'green', fs=11)
 s.line([(820, 704), (820, 715)])
 s.text(720, 80, 220, 145,
-       'No watchdog runs yet, and an\nexception hangs rather than resets\n(lifecycle step 5).\n\n'
+       'boot() starts the watchdog last.\nA hang from there on, like an\nexception anywhere, is recorded\nand resets the ECU.\n\n'
        'On an NM node the ECU manager\nruns with n = 1: boot() creates\nit, the comm thread steps it each\npass, and it commands Run once\nevery FB thread is up.',
        fs=11, color='#333333', valign='top')
 s.text(490, 80, 220, 140,
@@ -209,13 +209,13 @@ p.box(MG - 150, 452, 300, 44, 'Run issued under a new wake identity', 'green', f
 p.line([(MG + 150, 474), (SAT - 120, 480)], BLUE)
 p.box(SAT - 120, 466, 240, 30, 'takes Run, acknowledges', fs=11)
 p.text(20, 520, 960, 190,
-       'One core (sysnode, n = 1): the same, without the CM4. Every ThreadX image with NM enabled or a generated satellite runs it.\n'
+       'One core (h735_node, n = 1): the same, without the CM4. Every ThreadX image with NM enabled or a generated satellite runs it.\n'
        'A CM4 that misses transition_ms: g_life.failed names it; core 0 still writes, the word carries its bit and no marker is laid.\n'
        'Until step 5, a failed lifecycle falls back to today\'s flush on NM\'s edges.\n'
        'Coordinator.unwritten names the cores whose data was not written, readable over SWD in g_life.\n'
        'FBs keep dispatching and outputs are left alone in step 3; a write made in bus sleep still re-lays the marker.\n'
-       'On domain the fault cycle is still ending at the write, so the marker comes from the in-sleep flush after it ends.\n'
-       'sysnode\'s eth thread holds its SOME/IP events while the core prepares to sleep or sleeps.\n'
+       'On h755_node the fault cycle is still ending at the write, so the marker comes from the in-sleep flush after it ends.\n'
+       'h735_node\'s eth thread holds its SOME/IP events while the core prepares to sleep or sleeps.\n'
        'Step 4 then adds low power (the CM4 in a state-keeping mode, the CM7 last); step 5 resets on a failed transition.',
        fs=11, color='#333333', valign='top')
 p.write(f'{out}/lifecycle-sleep-step3.drawio.svg')
@@ -224,7 +224,7 @@ p.write(f'{out}/lifecycle-sleep-step3.drawio.svg')
 r = Diagram('lifecycle-reset', 'ECUReset and power loss', 1000, 620)
 TS, CT = 90, 380
 r.box(20, 20, 600, 30, 'ECUReset (0x11 01 or 03) and the programming handoff (0x10 02)', 'grey', bold=True, fs=12)
-r.box(TS - 70, 66, 140, 36, 'tester', 'blue', bold=True)
+r.box(TS - 70, 66, 140, 36, 'tester_node', 'blue', bold=True)
 r.box(CT - 150, 66, 300, 36, 'node: comm thread', 'blue', bold=True)
 for x in (TS, CT):
     r.line([(x, 102), (x, 540)], '#999999', arrow=False, dashed=True)
@@ -243,8 +243,7 @@ for y0, y1 in [(230, 244), (288, 302), (360, 374), (404, 418), (462, 476)]:
     r.line([(CT, y0), (CT, y1)])
 r.text(20, 550, 600, 80,
        'Both sub-functions do the same on a target. The CM4 is never told: no lifecycle command goes out.\n'
-       'Without [boot] the reset simply restarts the application. The h755_threadx example\'s shell "boot"\n'
-       'command resets at once, with no answer, drain or flush.',
+       'Without [boot] the reset simply restarts the application.',
        fs=11, color='#333333', valign='top')
 r.box(660, 20, 320, 30, 'Power loss', 'grey', bold=True, fs=12)
 steps = [('no handler runs: there is no\nbrown-out or PVD code', 'red'),

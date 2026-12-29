@@ -50,10 +50,17 @@ fn fault_ctl_lanes(m Model, fb string) int {
 // the handshake carries (build_model's guard counts the signals' producers).
 fn fault_xcore_derive(mut m Model) {
 	mut producers := []string{}
-	for sname in m.xcore_names {
+	mut to_owner := m.xcore_names.clone()
+	to_owner << xqueue_ups(m.sig_names, m.sig_of, m.part)
+	for sname in to_owner {
 		p := ep_part(m.part, (m.sig_of[sname] or { SigInfo{} }).from)
 		if p !in producers {
 			producers << p
+		}
+	}
+	for q in raw_queues(m) { // a bus of its own whose frames cross, either way (gen_satcomm.v)
+		if q.sat !in producers {
+			producers << q.sat
 		}
 	}
 	for fb in fault_fbs(m) {
@@ -65,7 +72,7 @@ fn fault_xcore_derive(mut m Model) {
 	if producers.len > 1 {
 		producers.sort()
 		panic('loom2v: ${producers.len} satellite partitions publish to the owner (${producers.join(', ')}) ' +
-			'— remote signals or a fault\'s reports; the cross-core layout handshake carries ONE satellite today')
+			"— signals, events, a fault's reports or the frames of a bus it drives; the cross-core layout handshake carries ONE satellite today")
 	}
 	for fb in fault_fbs(m) {
 		if !fault_on_sat(m, fb) {
@@ -93,7 +100,7 @@ fn fault_xw_gen_h(m Model) []string {
 	mut g := []string{}
 	for fb in fault_fbs(m) {
 		if off := m.fault_xup_off[fb] {
-			g << '#define XCORE_XW_${fault_macro(fb)}_OFF ${off}u // ${fb}\'s fault reports'
+			g << "#define XCORE_XW_${fault_macro(fb)}_OFF ${off}u // ${fb}'s fault reports"
 			g << '#define XCORE_XW_${fault_macro(fb)}_WORDS ${fault_rep_lanes(m, fb)}u'
 		}
 	}
@@ -104,7 +111,7 @@ fn fault_ow_gen_h(m Model) []string {
 	mut g := []string{}
 	for fb in fault_fbs(m) {
 		if off := m.fault_xdn_off[fb] {
-			g << '#define XCORE_OW_${fault_macro(fb)}_OFF ${off}u // ${fb}\'s fault control'
+			g << "#define XCORE_OW_${fault_macro(fb)}_OFF ${off}u // ${fb}'s fault control"
 			g << '#define XCORE_OW_${fault_macro(fb)}_WORDS ${fault_ctl_lanes(m, fb)}u'
 		}
 	}
@@ -132,7 +139,7 @@ fn fault_layout_desc(m Model) string {
 fn fault_sat_take_lines(m Model, fb string, ind string) []string {
 	f := snake(fb)
 	r := 'g_frx_${f}'
-	mut g := ['${ind}if C.xcore_layout_ok() != 0 && C.xcore_poll_n(u32(${m.fault_xup_off[fb] or { 0 }}), ${fault_rep_lanes(m, fb)}, &${r}[0], &${r}[1]) != 0 { // ${fb}\'s debounced reports, from the satellite']
+	mut g := ["${ind}if C.xcore_layout_ok() != 0 && C.xcore_poll_n(u32(${m.fault_xup_off[fb] or { 0 }}), ${fault_rep_lanes(m, fb)}, &${r}[0], &${r}[1]) != 0 { // ${fb}'s debounced reports, from the satellite"]
 	for k in 0 .. fault_count(m, fb) {
 		a := '${r}[${1 + 2 * k}]'
 		b := '${r}[${2 + 2 * k}]'
@@ -154,7 +161,7 @@ fn fault_sat_give_lines(m Model, fb string, ind string) []string {
 	for k in 0 .. fault_count(m, fb) {
 		g << '${ind}g_fxl_${f}[${k}] = u32(g_fctl_${f}.gen[${k}]) | if g_fctl_${f}.held[${k}] { u32(0x1_0000) } else { u32(0) }'
 	}
-	g << '${ind}C.xcore_opub_n(u32(${m.fault_xdn_off[fb] or { 0 }}), &g_fxl_${f}[0]) // ${fb}\'s control -> the satellite'
+	g << "${ind}C.xcore_opub_n(u32(${m.fault_xdn_off[fb] or { 0 }}), ${fault_ctl_lanes(m, fb)}, &g_fxl_${f}[0]) // ${fb}'s control -> the satellite"
 	return g
 }
 
@@ -165,7 +172,7 @@ fn fault_sat_give_lines(m Model, fb string, ind string) []string {
 fn fault_sat_control_lines(m Model, fb string) []string {
 	f := snake(fb)
 	x := 'st.fxr_${f}'
-	mut g := ['\tif C.xcore_down_read(u32(${m.fault_xdn_off[fb] or { 0 }}), u32(${fault_ctl_lanes(m, fb)}), &${x}[0]) != 0 { // the generations to apply (and held flags), from the owner\'s comm thread']
+	mut g := ["\tif C.xcore_down_read(u32(${m.fault_xdn_off[fb] or { 0 }}), u32(${fault_ctl_lanes(m, fb)}), &${x}[0]) != 0 { // the generations to apply (and held flags), from the owner's comm thread"]
 	for k in 0 .. fault_count(m, fb) {
 		g << '\t\tst.fctl_${f}.gen[${k}] = u16(${x}[${2 + k}])'
 		g << '\t\tst.fctl_${f}.held[${k}] = ${x}[${2 + k}] & 0x1_0000 != 0'
@@ -184,6 +191,6 @@ fn fault_sat_report_lines(m Model, fb string) []string {
 		g << '\t${w}[${2 * k}] = u32(${r}.gen) | if ${r}.failed { u32(0x1_0000) } else { u32(0) }'
 		g << '\t${w}[${2 * k + 1}] = u32(${r}.fails) | (u32(${r}.tests) << 16)'
 	}
-	g << '\tC.xcore_pub_n(u32(${m.fault_xup_off[fb] or { 0 }}), &${w}[0]) // debounced state + counters, to the owner\'s comm thread'
+	g << "\tC.xcore_pub_n(u32(${m.fault_xup_off[fb] or { 0 }}), ${fault_rep_lanes(m, fb)}, &${w}[0]) // debounced state + counters, to the owner's comm thread"
 	return g
 }

@@ -1,6 +1,6 @@
 module nm
 
-// @verifies REQ-NM-001, REQ-NM-002, REQ-NM-003, REQ-NM-004, REQ-NM-006, REQ-NM-007, REQ-NM-008
+// @verifies REQ-NM-001, REQ-NM-002, REQ-NM-003, REQ-NM-004, REQ-NM-006, REQ-NM-007, REQ-NM-008, REQ-NM-014
 // Deterministic NM state-machine tests: drive `now` (microseconds) by hand.
 
 fn timings() Timings {
@@ -230,4 +230,81 @@ fn test_wakes_are_counted_with_their_waker() {
 	assert n.state == .prepare_bus_sleep
 	n.request(2110) // a request in the sleep sequence is a wake
 	assert n.wakes == 3 && n.woken_by(0x11) == waker_own | 0x11
+}
+
+// pass runs the machine every 10 µs from `from` up to and with `to`, the transmit queue taking a
+// frame or not, and returns how many NM messages went out and when the machine reached bus_sleep (0:
+// it did not)
+fn pass(mut n Nm, from u64, to u64, room bool) (int, u64) {
+	mut sent := 0
+	mut asleep := u64(0)
+	for now := from; now <= to; now += 10 {
+		if n.advance(now, room) {
+			sent++
+		}
+		if asleep == 0 && n.state == .bus_sleep {
+			asleep = now
+		}
+	}
+	return sent, asleep
+}
+
+// a transmit queue that takes nothing (alone on the bus, nobody acknowledges) stops no timer: the node
+// sleeps the timeout and the grace time after its release, as it does with room in the queue, however long
+// the queue had been full before — neither never, nor at once because its last message is long ago
+fn test_a_full_transmit_queue_does_not_keep_the_node_awake() {
+	for full_for in [u64(0), 100, 5000] {
+		mut times := [2]u64{}
+		for i, room in [true, false]! {
+			mut n := Nm{
+				cfg: timings()
+			}
+			n.request(0)
+			pass(mut n, 0, 1000, true)
+			assert n.state == .normal_operation
+			released := 1000 + full_for
+			sent, early := pass(mut n, 1010, released, room)
+			assert n.state == .normal_operation && early == 0
+			assert room || sent == 0
+			n.release()
+			_, times[i] = pass(mut n, released + 10, released + 2000, room)
+			assert n.state == .bus_sleep, 'full for ${full_for}, room ${room}: ${n.state}'
+			assert times[i] >= released + 300 + 150, 'full for ${full_for}, room ${room}: asleep at ${times[i]}, released at ${released}'
+			assert times[i] <= released + 10 + 300 + 150, 'full for ${full_for}, room ${room}: asleep at ${times[i]}, released at ${released}'
+		}
+	}
+}
+
+// woken by a frame with a queue that takes nothing, a node nobody requests goes back to sleep: the
+// repeat-message phase ends on its time too
+fn test_a_full_transmit_queue_does_not_hold_the_repeat_phase() {
+	mut n := Nm{
+		cfg: timings()
+	}
+	n.on_rx(0)
+	sent, asleep := pass(mut n, 0, 2000, false)
+	assert sent == 0
+	assert asleep == 200 + 300 + 150
+}
+
+// a due message waits for room and goes out once, then the cycle runs from there; one still waiting
+// when the node stops sending is never sent
+fn test_a_due_message_waits_for_room() {
+	mut n := Nm{
+		cfg: timings()
+	}
+	n.request(0)
+	assert !n.advance(0, false)
+	assert !n.advance(210, false) // repeat elapsed with nothing sent
+	assert n.state == .normal_operation
+	assert !n.advance(900, false)
+	assert n.advance(910, true)
+	assert !n.advance(910, true), 'one message, not one per cycle missed'
+	assert !n.advance(1000, true)
+	assert n.advance(1010, true)
+	assert !n.advance(1110, false) // due again
+	n.release()
+	assert !n.advance(1120, false)
+	assert n.state == .ready_sleep
+	assert !n.advance(1130, true), 'a message sent after the release'
 }

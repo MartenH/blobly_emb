@@ -1,11 +1,7 @@
-/* STM32H755 (CM7, flash bank 1)IG ThreadX image (P3c-1 Phase 3). Same section layout as the QEMU
- * foundation (threadx_min/threadx.ld) — the ThreadX bring-up triad (crt0/vectors/
- * tx_initialize_low_level) depends on these symbols (__stack_end__, __data_*,
- * __bss_*, __RAM_segment_used_end__) — retargeted to real H735 memory:
- *   FLASH 1 MB @ 0x08000000   (code + .vectors first, so reset reads it)
- *   DTCM  128 KB @ 0x20000000 (ThreadX static memory: stacks, ring, .data/.bss)
- * The FDCAN message RAM (SRAMCAN) is a fixed peripheral address the driver writes
- * directly and is NOT placed here (Phase 3 dumps over semihosting, no CAN yet). */
+/* A ThreadX image of the STM32H755's Cortex-M4: its program in flash bank 2 (.vectors first, where
+ * reset reads them), its memory in D2 SRAM. The bring-up files (crt0.S, vectors_h75x.S,
+ * tx_initialize_low_level.S) use the symbols defined here (__stack_end__, __data_*, __bss_*,
+ * __RAM_segment_used_end__). mpu_map.h closes this core everything else but the shared memory. */
 MEMORY
 {
   RAM   (wx) : ORIGIN = 0x10000000, LENGTH = 0x00040000   /* 256 KiB D2 SRAM1+2 (SRAM3 reserved for CM7 ADC DMA, emb#152) */
@@ -105,10 +101,18 @@ SECTIONS
 
 	} > RAM
 
-	.bss :
+	/* What the startup zeroes: each application thread's memory, in an area of its own
+	 * (gen/app_mem.ld, docs/memory-protection.md "Application memory"), then everything else. */
+	.bss_start :
 	{
 		. = ALIGN(4);
 		__bss_start__ = .;
+	} > RAM
+
+	INCLUDE app_mem.ld
+
+	.bss :
+	{
 		*(.bss*)
 		*(COMMON)
 		. = ALIGN(4);
@@ -126,11 +130,11 @@ SECTIONS
 
   /* 8-byte aligned so the initial MSP (= __stack_end__, loaded by _start) meets the
      AAPCS 8-byte stack alignment the hard-float ABI requires. */
-  .stack ALIGN(8) (NOLOAD) :
+  .stack ALIGN(128) (NOLOAD) :
   {
-    __stack_start__ = ALIGN(8);
+    __stack_start__ = .; /* 128 bytes nothing may write: the guard, MPU_GUARD (mpu.h) */
     *(.stack)
-    . = ALIGN(. + __STACKSIZE__, 8);
+    . = ALIGN(. + 128 + __STACKSIZE__, 8);
     __stack_end__ = ALIGN(8);
   } > RAM
 

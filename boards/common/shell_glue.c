@@ -1,7 +1,7 @@
-/* boards/common/shell_glue.c — the CAN shell's built-in TARGET commands, `ps` and `bmc`.
+/* boards/common/shell_glue.c — the CAN shell's built-in TARGET commands, `ps`, `bmc` and `watch`.
  *
- * loom2v declares shell_ps and shell_bmc on every image with a [shell] (tools/loom2v
- * gen_shell.v) and lists this file in gen/loom_build.mk (LOOM_GLUE_SRCS) whenever it does, so a
+ * loom2v declares shell_ps and shell_bmc on every image with a [shell], and shell_watch where the node
+ * has its watchdog on (tools/loom2v gen_shell.v), and lists this file in gen/loom_build.mk (LOOM_GLUE_SRCS) whenever it does, so a
  * node gets them by turning the shell on — they are the platform's, not the example's. A node's
  * OWN commands ([shell] commands = [...]) live in its target_ext.c. Three byte-identical
  * copies of these lived in the example glue files until #359.
@@ -9,7 +9,9 @@
  * Built with the board's TRACE_CPU_MHZ (boards/<board>/board.mk), the DWT tick rate.
  */
 #include "tx_api.h"
-#include <stm32h7xx.h> /* CMSIS: DWT */
+#include "board_mcu.h" /* CMSIS: DWT */
+#include "mpu.h"
+#include "watch.h"
 
 /* shell_ps: the `ps` command — walk ThreadX's created-thread list and format one line per
  * thread: name, priority, state, stack used/size (high-water = first untouched byte from the
@@ -58,6 +60,10 @@ static const char *ps_state(unsigned st) {
 #define BMC_ITERS  64 /* per chunk: ~5 instr each, every 8-bit delta stays < 256 */
 int shell_bmc(unsigned char *out, int cap) {
     char *p = (char *)out, *end = (char *)out + cap;
+    /* the DWT on, as tx_initialize_low_level.S left it: a debugger may have turned it off since
+     * (J-Link clears DEMCR as its session ends on the S32K358, and the DWT then reads 0) */
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     if (DWT->CTRL & DWT_CTRL_NOPRFCNT_Msk)
         return (int)(ps_str(p, end, "no DWT profiling counters on this core\n") - (char *)out);
     DWT->CTRL |= DWT_CTRL_CPIEVTENA_Msk | DWT_CTRL_EXCEVTENA_Msk | DWT_CTRL_SLEEPEVTENA_Msk
@@ -106,8 +112,9 @@ int core_thread_bp(void *tcb);
 int xcore_busy_get(int core);
 
 /* ps's longest row: name 20 + pri 4 + state 6 + stack 12 (two 5-digit sizes) + "100.00%" + newline,
- * and its "+N more" line */
+ * and its "+N more" line; PS_APP is what the last column adds where a thread has it */
 #define PS_ROW  50
+#define PS_APP  12
 #define PS_MORE 12
 
 /* a share in basis points (0.01 %) as "12.34%", or "n/a" when it cannot be measured on this image */
@@ -118,6 +125,17 @@ static char *ps_bp(char *p, char *end, int bp) {
     p = ps_str(p, end, (unsigned)bp % 100u < 10u ? ".0" : ".");
     p = ps_u32(p, end, (unsigned)bp % 100u);
     return ps_str(p, end, "%");
+}
+
+/* how much of the stack at lo..hi was ever used, "used/size". ThreadX fills a stack with TX_STACK_FILL (0xEF)
+ * when it creates the thread (TX_DISABLE_STACK_FILLING is off), and app_bind an application's: the first
+ * byte that is no longer that, from the low end, is as far down as it went. */
+static char *ps_used(char *p, char *end, const unsigned char *lo, const unsigned char *hi) {
+    unsigned size = (unsigned)(hi - lo) + 1u, untouched = 0;
+    while (untouched < size && lo[untouched] == 0xEFu) untouched++;
+    p = ps_u32(p, end, size - untouched);
+    p = ps_str(p, end, "/");
+    return ps_u32(p, end, size);
 }
 
 int shell_ps(unsigned char *out, int cap) {
@@ -144,12 +162,13 @@ int shell_ps(unsigned char *out, int cap) {
         p = ps_bp(p, end, bp);
         p = ps_str(p, end, "\n");
     }
-    p = ps_str(p, end, "name                pri state stack       cpu\n");
+    p = ps_str(p, end, "name                pri state stack       cpu app stack\n");
     TX_THREAD *t = _tx_thread_created_ptr;
     for (ULONG i = 0; i < _tx_thread_created_count && t && i < 16u; i++, t = t->tx_thread_created_next) {
-        /* a row is at most PS_ROW bytes: one that would not fit, or would leave no room to say how
+        const struct app_area *app = t->tx_thread_app; /* its handlers run on a stack of their own there */
+        /* a row is at most PS_ROW bytes, and PS_APP: one that would not fit, or would leave no room to say how
          * many are left out, is not started — the answer ends on a whole row and the count */
-        if (end - p < PS_ROW + PS_MORE) {
+        if (end - p < PS_ROW + (app ? PS_APP : 0) + PS_MORE) {
             p = ps_str(p, end, "+");
             p = ps_u32(p, end, (unsigned)(_tx_thread_created_count - i));
             p = ps_str(p, end, " more\n");
@@ -167,22 +186,51 @@ int shell_ps(unsigned char *out, int cap) {
         col = p + 6;
         p = ps_str(p, end, ps_state((unsigned)t->tx_thread_state));
         while (p < col && p < end) *p++ = ' ';
-        /* high-water: first non-zero byte from the stack's LOW end (stacks grow down) */
-        unsigned char *lo = (unsigned char *)t->tx_thread_stack_start;
-        unsigned char *hi = (unsigned char *)t->tx_thread_stack_end;
-        unsigned size = (unsigned)(hi - lo) + 1u;
-        /* ThreadX memsets the whole stack to TX_STACK_FILL (0xEF) at create (default build,
-         * TX_DISABLE_STACK_FILLING off) — the high-water mark is the first byte the thread
-         * overwrote, scanning up from the stack's low end. */
-        unsigned untouched = 0;
-        while (lo + untouched <= hi && lo[untouched] == 0xEFu) untouched++;
         col = p + 12;
-        p = ps_u32(p, end, size - untouched);
-        p = ps_str(p, end, "/");
-        p = ps_u32(p, end, size);
+        p = ps_used(p, end, (unsigned char *)MPU_GUARD_AT(t->tx_thread_stack_start) + MPU_GUARD, /* above the guard */
+                    (unsigned char *)t->tx_thread_stack_end);
         while (p < col && p < end) *p++ = ' ';
         p = ps_bp(p, end, core_thread_bp(t));
+        if (app) {
+            p = ps_str(p, end, " ");
+            p = ps_used(p, end, (unsigned char *)(app->rbar & ~0x1Fu), (unsigned char *)app->top - 1);
+        }
         p = ps_str(p, end, "\n");
+    }
+    return (int)(p - (char *)out);
+}
+
+/* shell_watch: the `watch` command — each thread the watchdog counts, the longest it went without a pass
+ * since its first, and how long it may (watch.h); and before them the second core as a whole, where the node
+ * has one that is watched. */
+#define WATCH_ROW 40 /* name 20 + longest 9 + limit "65535" or "not judged" + newline */
+
+static char *watch_row(char *p, char *end, const char *nm, int32_t longest, uint32_t limit) {
+    char *col = p + 20;
+    for (int c = 0; nm[c] && c < 19; c++) *p++ = nm[c];
+    while (p < col) *p++ = ' ';
+    col = p + 9;
+    p = ps_u32(p, end, (unsigned)longest);
+    while (p < col) *p++ = ' ';
+    p = limit ? ps_u32(p, end, limit) : ps_str(p, end, "not judged");
+    return ps_str(p, end, "\n");
+}
+
+int shell_watch(unsigned char *out, int cap) {
+    char *p = (char *)out, *end = (char *)out + cap;
+    p = ps_str(p, end, "name                longest  limit (ms)\n");
+    uint32_t limit = 0;
+    int32_t core = watch_core_silence ? watch_core_silence(&limit) : -1;
+    if (core >= 0 && end - p >= WATCH_ROW) p = watch_row(p, end, "(core 1)", core, limit);
+    TX_THREAD *t = _tx_thread_created_ptr;
+    for (ULONG i = 0; watch_silence && i < _tx_thread_created_count && t; i++, t = t->tx_thread_created_next) {
+        int32_t longest = watch_silence(t, &limit);
+        if (longest < 0) continue;
+        if (end - p < WATCH_ROW + PS_MORE) {
+            p = ps_str(p, end, "...\n");
+            break;
+        }
+        p = watch_row(p, end, t->tx_thread_name ? t->tx_thread_name : "?", longest, limit);
     }
     return (int)(p - (char *)out);
 }

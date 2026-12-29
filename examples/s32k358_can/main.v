@@ -28,6 +28,11 @@ module main
 //   busoff_recoveries (u16, the same), flags, g_can_fault]; flags bit 0 the stall close ran. An open
 //   that fails sends nothing more (g_can_open 0, D16 turns red).
 //
+// Before that, once, FlexCAN1 and FlexCAN2 are asked too (loop_check). The board wires neither, so the
+// Makefile has the driver run both in internal loopback, each hearing only itself: they are opened
+// beside FlexCAN0, classic and then CAN-FD, send and receive a frame each, and say which interrupt
+// line their Rx FIFO raises. g_can_loop and g_can_rx_irq hold the answers.
+//
 // D16 blinks green when board_clock_init() reached PLL PHI0 and FlexCAN0 is open, red otherwise
 // (g_clock_fault, g_can_fault and g_can_open say which), so a cold boot with no probe attached
 // still shows which. test/can_check.lua (blobly_net, run by test/can_bench.sh) is the tester.
@@ -48,6 +53,7 @@ fn C.board_now_us() u64
 fn C.board_led_set(led i32, rgb i32)
 fn C.check_clock_ok() i32
 fn C.check_can_fault() u32
+fn C.check_rx_lines(n i32) u32
 
 // the value g_canary holds from the first instruction of blob_entry on: a connect that wrote this
 // RAM, or an image that never got here, reads anything else
@@ -97,7 +103,13 @@ __global g_can_open u32 // 1 while FlexCAN0 is open
 @[export: 'g_can_fd']
 __global g_can_fd u32 // 1 when it is open in CAN-FD mode
 @[export: 'g_can_bad_open']
-__global g_can_bad_open u32 // 1: opening an instance the board does not have was refused (REQ-CAN-DRV-005)
+__global g_can_bad_open u32 // 1: opening an instance the driver does not serve was refused (REQ-CAN-DRV-005)
+@[export: 'g_can_loop']
+__global g_can_loop u32 // loop_check's steps that passed, a bit each: 0xFF when all did
+@[export: 'g_can_rx_irq1']
+__global g_can_rx_irq1 u32 // the interrupt lines FlexCAN1's Rx FIFO raised, a byte each (check.h)
+@[export: 'g_can_rx_irq2']
+__global g_can_rx_irq2 u32 // and FlexCAN2's
 @[export: 'g_can_echoed']
 __global g_can_echoed u32 // frames echoed
 @[export: 'g_can_stall_closes']
@@ -112,13 +124,17 @@ fn entry() {
 	C.board_timebase_init() // STM_0 from 0 -> board_now_us(), and g_core_khz measured
 	C.board_can_clock_pins_init() // FlexCAN0's clock and gate, PTA6/PTA7, the TJA1043 to Normal
 
-	// FlexCAN0 is the board's one CAN instance: any other name is refused, not opened
+	// the driver serves FlexCAN0..2: any other name is refused, not opened
 	mut bad := can.Channel{}
-	if !bad.open('1', false) {
+	if !bad.open('3', false) {
 		g_can_bad_open = 1
 	}
 	mut ch := can.Channel{}
 	reopen(mut ch, false)
+	// with FlexCAN0 open, so that opening the other two is seen to leave it as it was: bench_test.sh
+	// reads its registers, and test/can_check.lua talks to it, after this
+	loop_check(false)
+	loop_check(true)
 
 	mut lit := false
 	mut next_blink := C.board_now_us() + half_period_us
@@ -237,6 +253,84 @@ fn reopen(mut ch can.Channel, fd bool) {
 	}
 	g_can_open = if ch.open('0', fd) { u32(1) } else { u32(0) }
 	g_can_fd = if g_can_open != 0 && fd { u32(1) } else { u32(0) }
+}
+
+// loop_check opens FlexCAN1 and FlexCAN2 together, each in internal loopback, sends a frame of its
+// own on each and asks that each receives that frame and no other. In g_can_loop, from bit 0 classic
+// and from bit 4 CAN-FD: FlexCAN1 opened, FlexCAN2 opened, FlexCAN1 received, FlexCAN2 received.
+fn loop_check(fd bool) {
+	base := if fd { u32(1) << 4 } else { u32(1) }
+	mut one := can.Channel{}
+	mut two := can.Channel{}
+	open1 := one.open('1', fd)
+	open2 := two.open('2', fd)
+	if open1 {
+		g_can_loop |= base
+	}
+	if open2 {
+		g_can_loop |= base << 1
+	}
+	if open1 && open2 {
+		f1 := loop_frame(1, fd)
+		f2 := loop_frame(2, fd)
+		sent1 := one.send(f1)
+		sent2 := two.send(f2)
+		if !fd {
+			g_can_rx_irq1 = C.check_rx_lines(1)
+			g_can_rx_irq2 = C.check_rx_lines(2)
+		}
+		if sent1 && only(mut one, f1) {
+			g_can_loop |= base << 2
+		}
+		if sent2 && only(mut two, f2) {
+			g_can_loop |= base << 3
+		}
+	}
+	if open1 {
+		one.close()
+	}
+	if open2 {
+		two.close()
+	}
+}
+
+// loop_frame: controller n's frame, unlike the other's in id and in every byte: 11-bit with 8 bytes
+// on a classic channel, 29-bit with 64 on a CAN-FD one
+fn loop_frame(n u8, fd bool) can.Frame {
+	mut f := can.Frame{
+		id:  if fd { u32(0x1234_5670) + u32(n) } else { u32(0x120) + u32(n) }
+		len: if fd { u8(64) } else { u8(8) }
+		ext: fd
+	}
+	for i in 0 .. int(f.len) {
+		f.data[i] = (n << 6) | u8(i)
+	}
+	return f
+}
+
+// only: ch receives `want` within tx_wait_us, and nothing else once its wire is idle
+fn only(mut ch can.Channel, want can.Frame) bool {
+	mut got := can.Frame{}
+	end := C.board_now_us() + tx_wait_us
+	for !ch.recv(mut got) {
+		if C.board_now_us() >= end {
+			return false
+		}
+	}
+	if got.id != want.id || got.ext != want.ext || got.len != want.len {
+		return false
+	}
+	for i in 0 .. int(want.len) {
+		if got.data[i] != want.data[i] {
+			return false
+		}
+	}
+	for !ch.tx_idle() {
+		if C.board_now_us() >= end {
+			return false
+		}
+	}
+	return !ch.recv(mut got)
 }
 
 // send_within sends f once a message buffer is free, or gives up after tx_wait_us

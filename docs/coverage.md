@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 56 | 6 | 4214 | 92.1% | 94.7% |
+| 65 | 7 | 4390 | 92.6% | 95.1% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -18,60 +18,70 @@ drops below what is recorded here, and CI fails when this file is stale.
 | boot/boot.v | 38 | 37 | 97.4% | 97.4% |
 | boot/bufs/bufs.v | 6 | 6 | 100.0% | 100.0% |
 | boot/link.v | 3 | 0 | 0.0% | 100.0% |
-| boot/prog.v | 275 | 240 | 87.3% | 88.7% |
+| boot/prog.v | 280 | 251 | 89.6% | 91.4% |
 | boot/target/main.v | — | — | not built | not built |
 | boot/target/serve_d_boot_doip.v | — | — | not built | not built |
 | boot/target/serve_notd_boot_doip.v | — | — | not built | not built |
-| comm/bulk/bulk.v | — | — | not built | not built |
-| comm/com/com.v | 20 | 20 | 100.0% | 100.0% |
+| comm/bulk/bulk.v | 17 | 12 | 70.6% | 70.6% |
+| comm/bulk/ends.v | 57 | 57 | 100.0% | 100.0% |
+| comm/bulk/handles.v | 27 | 26 | 96.3% | 96.3% |
+| comm/bulk/store_d_freestanding.v | — | — | not built | not built |
+| comm/bulk/store_notd_freestanding.v | 6 | 4 | 66.7% | 66.7% |
+| comm/com/com.v | 31 | 31 | 100.0% | 100.0% |
 | comm/com/encode.v | 12 | 12 | 100.0% | 100.0% |
 | comm/com/endpoint.v | — | — | not built | not built |
 | comm/com/rxmon.v | 36 | 36 | 100.0% | 100.0% |
 | comm/diag/diag.v | 117 | 112 | 95.7% | 95.7% |
-| comm/diag/step.v | 36 | 35 | 97.2% | 97.2% |
+| comm/diag/step.v | 40 | 39 | 97.5% | 97.5% |
 | comm/diagroute/diagroute.v | 171 | 162 | 94.7% | 94.7% |
 | comm/doip/doip.v | 201 | 194 | 96.5% | 96.5% |
 | comm/doip/policy.v | 4 | 4 | 100.0% | 100.0% |
 | comm/e2e/e2e.v | 61 | 61 | 100.0% | 100.0% |
+| comm/evq/evq.v | 6 | 6 | 100.0% | 100.0% |
+| comm/evq/store_d_freestanding.v | — | — | not built | not built |
+| comm/evq/store_notd_freestanding.v | 1 | 1 | 100.0% | 100.0% |
 | comm/fault/entry.v | 90 | 86 | 95.6% | 95.6% |
 | comm/fault/fault.v | 153 | 152 | 99.3% | 99.3% |
 | comm/fault/persist.v | 212 | 204 | 96.2% | 96.2% |
+| comm/fault/start.v | 8 | 8 | 100.0% | 100.0% |
 | comm/isotp/addressing.v | 2 | 2 | 100.0% | 100.0% |
-| comm/isotp/isotp.v | 174 | 173 | 99.4% | 100.0% |
+| comm/isotp/isotp.v | 178 | 177 | 99.4% | 100.0% |
 | comm/nm/frame.v | 39 | 37 | 94.9% | 97.4% |
-| comm/nm/nm.v | 46 | 44 | 95.7% | 95.7% |
+| comm/nm/nm.v | 48 | 46 | 95.8% | 95.8% |
 | comm/nm_can/module.v | 25 | 25 | 100.0% | 100.0% |
 | comm/nm_can/nm_can.v | 12 | 11 | 91.7% | 91.7% |
 | comm/nm_udp/nm_udp.v | 13 | 13 | 100.0% | 100.0% |
 | comm/param/param.v | 97 | 88 | 90.7% | 90.7% |
 | comm/secoc/secoc.v | 96 | 95 | 99.0% | 99.0% |
 | comm/shell/shell.v | 81 | 69 | 85.2% | 85.2% |
-| comm/someip/someip.v | 61 | 59 | 96.7% | 96.7% |
+| comm/someip/someip.v | 72 | 70 | 97.2% | 97.2% |
 | comm/telem/telem.v | 38 | 26 | 68.4% | 68.4% |
 | comm/trace/capture.v | 52 | 45 | 86.5% | 86.5% |
 | comm/trace/control.v | 47 | 47 | 100.0% | 100.0% |
-| comm/trace/module.v | 87 | 80 | 92.0% | 92.0% |
+| comm/trace/module.v | 95 | 89 | 93.7% | 93.7% |
 | comm/trace/multicore.v | 32 | 29 | 90.6% | 90.6% |
 | comm/trace/trace.v | 128 | 121 | 94.5% | 94.5% |
 | comm/uds/auth.v | 81 | 80 | 98.8% | 98.8% |
+| comm/uds/can_errors.v | 3 | 3 | 100.0% | 100.0% |
 | comm/uds/io_control.v | 52 | 50 | 96.2% | 96.2% |
 | comm/uds/pending.v | 45 | 44 | 97.8% | 97.8% |
 | comm/uds/remote.v | 7 | 0 | 0.0% | 100.0% |
 | comm/uds/routine.v | 78 | 75 | 96.2% | 96.2% |
 | comm/uds/sa_store.v | 32 | 31 | 96.9% | 96.9% |
-| comm/uds/uds.v | 355 | 254 | 71.5% | 95.8% |
+| comm/uds/uds.v | 356 | 255 | 71.6% | 95.8% |
 | comm/udsauth/udsauth.v | 22 | 21 | 95.5% | 95.5% |
-| driver/can/can.v | 23 | 16 | 69.6% | 69.6% |
+| driver/can/can.v | 23 | 17 | 73.9% | 73.9% |
 | driver/doipnet/doipnet.v | 24 | 22 | 91.7% | 91.7% |
 | driver/doipnet/netx_d_freestanding.v | — | — | not built | not built |
-| driver/eth/eth.v | 7 | 0 | 0.0% | 0.0% |
+| driver/eth/eth.v | 8 | 8 | 100.0% | 100.0% |
 | driver/io/io.v | 13 | 12 | 92.3% | 92.3% |
 | ecu/coordinator.v | 46 | 44 | 95.7% | 95.7% |
+| ecu/crash.v | 6 | 6 | 100.0% | 100.0% |
 | ecu/init.v | 12 | 12 | 100.0% | 100.0% |
 | ecu/lifecycle.v | 4 | 4 | 100.0% | 100.0% |
 | ecu/link.v | 24 | 24 | 100.0% | 100.0% |
 | ecu/modes.v | 13 | 13 | 100.0% | 100.0% |
 | ecu/power/power.v | 114 | 114 | 100.0% | 100.0% |
-| loom/loom.v | 48 | 40 | 83.3% | 83.3% |
+| loom/app_call.v | 2 | 2 | 100.0% | 100.0% |
+| loom/loom.v | 60 | 52 | 86.7% | 86.7% |
 | nvm/journal.v | 374 | 331 | 88.5% | 89.6% |
-| wdg/sentinel.v | 16 | 16 | 100.0% | 100.0% |

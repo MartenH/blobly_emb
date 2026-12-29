@@ -476,8 +476,8 @@ fn test_ecu_reset_is_recorded_not_performed() {
 	assert s.reset_req == 0x03
 }
 
-// REQ-DIAG-030: 0x28 per communication type, "this network" always, "all networks" only on a
-// single-network node.
+// REQ-DIAG-030: 0x28 per communication type, "this network", "all networks" on a single-network node,
+// and on one whose networks fall silent together, which refuses "this network".
 fn test_communication_control() {
 	mut s := started()
 	call(mut s, [u8(0x10), 0x03])
@@ -493,6 +493,15 @@ fn test_communication_control() {
 	assert call(mut s, [u8(0x28), 0x03, 0x03]) == [u8(0x7F), 0x28, 0x31]
 	assert s.tx_enabled()
 	assert call(mut s, [u8(0x28), 0x00, 0x05]) == [u8(0x7F), 0x28, 0x31] // reserved type bits
+	// a node whose networks fall silent together: all of them, never the request's alone
+	s.single_network = false
+	s.all_networks = true
+	assert call(mut s, [u8(0x28), 0x01, 0xF1]) == [u8(0x7F), 0x28, 0x31]
+	assert s.tx_enabled()
+	assert call(mut s, [u8(0x28), 0x01, 0x01]) == [u8(0x68), 0x01]
+	assert !s.tx_enabled() && s.rx_enabled()
+	assert call(mut s, [u8(0x28), 0x00, 0x21]) == [u8(0x7F), 0x28, 0x31] // a network by its number
+	assert !s.tx_enabled()
 }
 
 // A request handled when the owner's clock reads 0 still starts S3 — 0 is a valid time.

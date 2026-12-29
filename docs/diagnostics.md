@@ -31,10 +31,10 @@ security level its row names (unlocked by 0x27, or by 0x29 on an authenticating 
 | 0x11 | **ECUReset**<br>01 hardReset, 03 softReset: answered, then performed, never performed unanswered | 02 keyOffOnReset, 04 / 05 rapid power shutdown |
 | 0x14 | **ClearDiagnosticInformation**<br>all DTCs (0xFFFFFF) or one DTC. On a target, stored before the answer (0x22 when the journal is full until its next erase point, 0x72 when the flash failed) | DTC groups other than "all"; the memorySelection byte |
 | 0x19 | **ReadDTCInformation**<br>01, 02, 03, 04, 06, 0A | every other sub-function (05, 07–09, 0B–19, 42, 55, …) |
-| 0x22 | **ReadDataByIdentifier**<br>several DIDs per request; up to 16 DIDs of up to 32 bytes: constants, live signals, parameters and their status, `tx_saturations`; 0xF186 (the active session) and, with `[boot]`, 0xF195 (the running image's version), served by the server itself. A live DID of a controlled signal reads the value published (the FB's held to its range as the encoder sends it; the initial value before the FB's first publish) | ISO identification DIDs not declared as constants |
+| 0x22 | **ReadDataByIdentifier**<br>several DIDs per request; up to 16 DIDs of up to 32 bytes: constants, live signals, parameters and their status, `tx_saturations`, `can_errors`, `crash`; 0xF186 (the active session) and, with `[boot]`, 0xF195 (the running image's version), served by the server itself. A live DID of a controlled signal reads the value published (the FB's held to its range as the encoder sends it; the initial value before the FB's first publish) | ISO identification DIDs not declared as constants |
 | 0x27 | **SecurityAccess**<br>levels 1–8, a 4-byte seed, attempt limit and lockout delay, the failed-key count kept across a reset — on a node with `access = "seed_key"` (the default) | a power-up delay; a securityAccessDataRecord is accepted and ignored; on a node with `access = "authentication"` (answered 0x11) |
 | 0x29 | **Authentication**<br>on a node with `access = "authentication"`: 00 deAuthenticate, 05 requestChallengeForAuthentication, 06 verifyProofOfOwnershipUnidirectional — ISO's challenge-response with Ed25519, unlocking the same levels 0x27 would (§3.1). The bootloader has its own profile ([bootloader.md](bootloader.md)) | 01 verifyCertificateUnidirectional, 02 verifyCertificateBidirectional, 03 proofOfOwnership, 04 transmitCertificate (the certificate exchange, APCE); 07 verifyProofOfOwnershipBidirectional (bidirectional ACR); 08 authenticationConfiguration — all answered 0x12; on a `seed_key` node, 0x29 itself (answered 0x11) |
-| 0x28 | **CommunicationControl**<br>00–03 on normal messages, this network (or all networks on a node with one) | network-management message types; 04 / 05 (enhanced address information) |
+| 0x28 | **CommunicationControl**<br>00–03 on normal messages, this network (or all networks on a node with one; on a node with a bus on each core, all networks and nothing less) | network-management message types; 04 / 05 (enhanced address information) |
 | 0x2E | **WriteDataByIdentifier**<br>writable RAM DIDs (a record of exactly the DID's size) and parameters (stored before the answer) | — |
 | 0x2F | **InputOutputControlByIdentifier**<br>00 return control, 01 reset to default, 02 freeze current state, 03 short-term adjustment, on a live `[[did]]` declared with a `control` (up to 4), applied where the node publishes the signal, never inside an FB (§3.1) | a controlEnableMask (signals of several fields); a signal whose DBC names values outside its range, whose scaling leaves a whole value between raw steps, or whose raw mapping f64 cannot hold exactly; a multiplexed signal or a multiplexor; functional requests (ignored) |
 | 0x31 | **RoutineControl**<br>01 start, 02 stop, 03 results, per `[[routine]]`, each run by an FB and answered responsePending (0x78) while it runs (§3.1 "Routines"); in the bootloader, its erase and check routines ([bootloader.md](bootloader.md)) | functional requests; identifiers outside 0x0200–0xDFFF and 0xF000–0xFEFF |
@@ -69,11 +69,11 @@ security level its row names (unlocked by 0x27, or by 0x29 on an authenticating 
 | Fault memory (0x19 / 0x14 / 0x85) | RAM only | stored in the NvM journal; faults may be owned by an FB on a satellite core |
 | Operation cycle | a declared bool signal, or `"power"` | NM (wake to bus sleep), or `"power"` |
 | Parameters (0x2E coding) | — | yes, satellite readers included |
-| Routines (0x31) | run by an FB in any single-thread partition | run by an FB in a single-thread partition on the owner image (not on a satellite core yet, REQ-PLACE-013); not on bare metal |
+| Routines (0x31) | run by an FB in any single-thread partition | run by an FB in a partition with one thread of FBs (services beside it do not count) on the owner image (not on a satellite core yet, REQ-PLACE-013); not on bare metal |
 | DoIP | — | with `[doip]` |
 
-The server is bench-verified on all three `system_full` CAN nodes: domain (H755), the gateway
-sysnode (H735) and zone_a (H723, on the CAN-FD edge bus). §6 lists the guarantees and the tests and
+The server is bench-verified on all three `system_full` CAN nodes: h755_node (H755), the gateway
+h735_node (H735) and h723_node (H723, on canfd_net). §6 lists the guarantees and the tests and
 bench suites behind them.
 
 ## 2. Principles
@@ -154,9 +154,9 @@ moves neither. system_full's power master reads it for the
 diagnostics reason ([vehicle-power.md](vehicle-power.md), table C).
 
 `ready` names a node-internal signal of one field (a bool or an integer of at most 32 bits)
-that FBs of one thread on the comm thread's core write, on a ThreadX target: whether the vehicle's
-power mode allows diagnostics that change the node. The comm thread reads it from its cell every
-pass; while it is 0 the programming handoff (0x10 02, `[boot]`) is refused with conditionsNotCorrect
+that FBs of one thread write, on the comm thread's core or on a generated satellite, on a ThreadX
+target: whether the vehicle's power mode allows diagnostics that change the node. The comm thread
+reads it every pass; while it is 0 the programming handoff (0x10 02, `[boot]`) is refused with conditionsNotCorrect
 (0x22) after its other gates, and DoIP's diagnostic power mode (0x4003) answers "not ready" (0x00).
 Until an FB has written it the node is ready. system_full's power master writes it from the mode,
 ready in ParkedSleep and ParkedAwake only (SYS-REQ-PWR-026, [vehicle-power.md](vehicle-power.md)).
@@ -199,7 +199,7 @@ node has a `[[routine]]` (below).
 | a 0x10 row without the default session; a row reachable only outside default with 0x10 left out | a tester could never reach it |
 | a level on 0x10, 0x27 or 0x3E | they are how a tester reaches, unlocks and keeps a session |
 | a level on a row not allowed in extended; a 0x27 row without extended | an application server unlocks only in extended |
-| a table without 0x27 while a level is gated, without 0x22 while a DID exists, without 0x2E while one is writable, without 0x2F while one has a `control` | the gate would be unreachable |
+| a table without 0x27 while a level is gated, without 0x22 while a DID exists, without 0x2E while one is writable, without 0x2F while one has a `control`, without 0x19 while the node has a `[[fault]]` | what it declares would be unreachable |
 | a DID gate or control sharing no session with its service's row (the default table's 0x2F row included), or naming another level than the row | one unlock cannot satisfy both |
 | a DID gate or control whose level — its own, else its row's — leaves out extended among the sessions both allow | an application server unlocks only in extended, and entering another session relocks |
 | more than 16 rows (`uds.max_services`) | fixed table |
@@ -316,8 +316,8 @@ slice at a time (`VerifyJob`) where the bootloader's `Verifier.finish` runs them
 Both are **two-phase**: the server answers first, and the owner resets only once the answer has
 left. On CAN that means the controller has sent it, waited for at most 20 ms (`diag.drain_us`),
 because ISO-TP going idle only means the last frame reached the transmit FIFO. Over DoIP it means
-the connection has sent it. An answer that cannot be sent cancels the reset: **never reset
-unanswered**.
+the connection has sent it. An answer that cannot be sent cancels the reset, one ISO-TP gives up
+(N_As, [can-tp.md](can-tp.md) §3.1) included: **never reset unanswered**.
 
 - **0x11** on the host returns the diagnostic state to power-on; on a target it resets the MCU.
 - **0x10 02** on a `[boot]` node answers 0x50 02 with the bootloader session's P2/P2\*, then writes
@@ -334,9 +334,19 @@ unanswered**.
 #### DIDs (0x22, 0x2E)
 
 - **A DID is one of**: a constant (`ascii`, `bytes`), a live signal (big-endian at its width), a
-  parameter (§3.4), the parameter status byte, or `tx_saturations` (the count of sent values held
-  to their DBC range). Up to 16 DIDs of up to 32 bytes. A live signal's DID may carry a `control`
+  parameter (§3.4), the parameter status byte, `tx_saturations` (the count of sent values held
+  to their DBC range), `can_errors` (what the CAN driver counted on one bus, below), or `crash` (where the run before this start crashed, 28 bytes laid out in
+  [`ecu/crash.v`](../ecu/crash.v), all zero after any other start; a ThreadX target only). Up to 16 DIDs of up to 32 bytes. A live signal's DID may carry a `control`
   (0x2F, below); it is still never writable.
+- **`can_errors = "can0"`** answers 8 bytes: how often received frames were lost on that bus because
+  the controller's receive buffer was full (each time one frame or more), then how often the driver
+  brought the controller back from bus-off, each a big-endian u32 counted since start and brought up
+  to date once a pass ([`comm/uds/can_errors.v`](../comm/uds/can_errors.v), REQ-DIAG-130). They only
+  go up. They are not the controller's own transmit and receive error counters (TEC and REC), which
+  go up and down with the bus and which the driver port does not give. One row a bus; a gateway has
+  one for each bus it routes on. On the PC the bus must be the one `[isotp]` is on, and SocketCAN
+  leaves bus-off to the kernel, so the second count stays 0. A bus the second core drives is refused:
+  its counts stay in that core's image.
 - **0x22 reads several DIDs per request**; an answer too long for the buffer is 0x14
   responseTooLong.
 - **Per-DID gates**: `read` and `write`, each a session list and a security level. A DID is writable
@@ -358,7 +368,7 @@ thread, never by the diagnostic server: the server and the FB exchange two cells
 fault-owning FB does (§3.3) — the **request** cell the server writes (a sequence number, the
 operation, the option record, and a stop the FB has not been seen to take) and the **result** cell
 the FB writes (the request it answers, the routine's state, an NRC for a refusal, the result
-record). On a ThreadX target they are byte-IOC cells; on the host bridge, triple IOC channels; each
+record). They are byte-IOC cells, on a ThreadX target and on the host bridge alike; each
 holds only its latest value. The server answers responsePending (0x78) until the FB has reported
 (below).
 
@@ -511,7 +521,7 @@ the first `results_out`, 02's none.
   answer) is pushed through the mailbox's push slot (`driver/doipnet` `push_max`, 24 bytes) once the
   one before it is acknowledged — hence `start_out` ≤ 19 on a `[doip]` node.
 - **Latency**: an FB sees a request at its next dispatch after the next comm pass, and the server its
-  report at the comm pass after that — at most the handler's period plus two comm passes (on zone_a,
+  report at the comm pass after that — at most the handler's period plus two comm passes (on h723_node,
   50 ms plus up to 20 ms), so every start and stop costs a 0x78.
 - **A gateway** routing to a node forwards each 0x78 and renews its wait by 6 s from each (REQ-DIAG-086,
   [net.md](net.md)). A request the DoIP tester routes to that node meanwhile supersedes the gateway's
@@ -528,8 +538,8 @@ timing every 0x10 answer announces (`uds.p2_server_us`, `uds.p2_star_server_us`)
 **Refused at generation** (REQ-DIAG-087), each naming the routine: everything the table above bounds,
 plus no `[isotp]` or a bare-metal target; a request not read by exactly one FB handler, or written by
 any; a result not written by that same handler, written by another or read by any; an FB on a
-satellite core or a hand-written satellite (REQ-PLACE-013), or in a multi-thread partition; a gate
-sharing no session or another level with the 0x31 row, or a table leaving 0x31 out; a
+satellite core or a hand-written satellite (REQ-PLACE-013), or in a partition with several threads of
+FBs; a gate sharing no session or another level with the 0x31 row, or a table leaving 0x31 out; a
 `<name>Request` / `<name>Result` that is another port's name once snake-cased (the port field); a
 request or answer longer than `[isotp] max_message`; more than 4 routines (`uds.max_routines`), or more byte
 cells than the image has (two per routine, eight per image with the fault and checked-signal cells).
@@ -577,6 +587,11 @@ The comm thread (and the host bridge) gate the application's frames on it: on re
 and the checked frames, on transmission the COM producers, a satellite's included. Routed and
 diagnostic traffic is never gated. While reception is off no receive deadline fires (§3.2).
 
+Which networks a request may name is what the node can silence: the one it arrived on (subnet F);
+"all networks" (subnet 0) where the node has one. A ThreadX node whose second core drives a bus
+([multi-image.md](multi-image.md) "A bus on the second core") is one ECU with one server, and its
+buses fall silent together: it serves subnet 0 and refuses F with 0x31.
+
 #### Input/output control (0x2F)
 
 A tester takes over an **output** for a while — the value a function block computes and the node
@@ -605,8 +620,7 @@ because the answer carries the value and 00 is accepted wherever the control is 
 **Where the value goes.** The function blocks never see a control: no FB code and no FB declaration
 changes, and the FB keeps computing and writing its output. The tester's value replaces the FB's
 **where the node encodes the signal into its frame**, on the thread that serves the diagnostic
-server, which also holds the control: on a target the comm thread — an owner FB's signal at its
-local producer, a satellite FB's single-field signal where the comm thread sends its lanes
+server, which also holds the control: on a target the comm thread — an owner FB's signal and a satellite FB's single-field one alike
 ([communication.md](communication.md), "A value under input/output control") — and on the host the
 bridge of the `[isotp]` bus. So no
 state crosses a thread. Generation refuses, naming why (REQ-DIAG-104), a control the server could
@@ -645,7 +659,7 @@ What ISO leaves open, as built:
 | Range and default | the signal's DBC range converted to its field's values, and its initial value (REQ-COM-011: `GenSigStartValue`, else the in-range value nearest 0). A value under control is always inside the range and on the DBC's grid, so it is never saturated, never rounded and never counted in `tx_saturations` |
 | 02 freeze | holds the value being published at that moment: a value already under control stays; else the FB's latest value, held to the range as the encoder sends it; else, before the FB's first publish, the initial value. On a cyclic frame that is what the next frame would carry |
 | 01 reset to default | the initial value |
-| 00 return control | the signal is published as with no control: the FB's value from the next frame. If the FB never published, what the node sends then — on a target the frame at its initial payload; on the host bridge, which sends a frame once one of its signals has been published, nothing until then (a frame another signal publishes carries this one at its initial value) |
+| 00 return control | the signal is published as with no control: the FB's value from the next frame. If the FB never published, what the node sends then — a cyclic or mixed frame at its initial payload, an event or triggered one nothing until one of its signals has been published |
 | Before the FB's first publish | an active control is published anyway: the frame carries the tester's value from the next send |
 | Reads | every live DID of the signal, and a fault snapshot that freezes one, reads the value published — under control the tester's; else the FB's, held to the range as the encoder saturates it (an FB writing 300 of a [0\|250] signal reads 250, which the frame carries); before the FB's first publish the initial value (an uncontrolled live DID reads 0 then on a target, whose comm thread reads the signal's cell; on the host bridge, which writes the DID only once the FB has published, its record carries no value bytes until then). One rule (`uds.io_published`) gives the reads, the 0x6F answer and what 02 freezes |
 | On-change frames | setting or returning a control changes the payload, so an on-change or mixed frame sends at once; E2E and SecOC stamp after the substitution |
@@ -723,9 +737,23 @@ name   = "SpeedMsgTimeout"
 dtc    = 0xC10000            # U0100-00
 signal = "VehicleSpeed"      # detector: the receiver, from the rx status (§3.2)
 on     = "timeout"           # or "integrity", "lost"
+
+[[fault]]
+name     = "Crashed"
+dtc      = 0x060600
+on       = "crash"           # detector: the platform, once a start (a ThreadX target only)
+priority = 1
+freeze   = [0x0121]          # a [[did]] with crash = true: where it was
 ```
 
-Up to 32 faults per node, and 8 per fault-owning FB (its report cell is bounded); signal-status faults count only toward the 32.
+Up to 32 faults per node, and 8 per fault-owning FB (its report cell is bounded); signal-status and
+crash faults count only toward the 32.
+
+A **crash fault** ([lifecycle.md](lifecycle.md#a-crash)) is the platform's own, one a node: failed
+when the run before this start ended in a processor fault, a panic or an unhandled interrupt, on any
+core of the node, and passed otherwise. It takes no `from`, `signal`, `debounce` or `enable`. Its one
+result a start is given in the first pass in which the memory counts one, and not again: after a 0x14
+the DTC reads as not tested until the next start.
 
 #### Reporting is one-way
 
@@ -749,7 +777,7 @@ conditions are evaluated on the producer: a fault whose condition is false stops
 
 An FB on a **generated satellite core** owns faults too: its report and control cells cross the
 cores, packed field by field (`tools/loom2v/gen_xfault.v`). Not supported: a fault owned by a
-hand-written satellite or by an FB in a multi-thread partition.
+hand-written satellite or by an FB in a partition with several threads of FBs.
 
 #### Clears and 0x85 reach the producer
 
@@ -871,12 +899,12 @@ re-runs the flush **without its erase** (REQ-NVM-015).
   sector rollover left one pending (a stall of 1–2 s just before the reset), never otherwise at run
   time: an erase on a single-bank chip stalls every instruction fetch. Boot leaves at least half a
   sector free; past a second fill in one run, writes are refused until the next boot (a 0x14 then
-  answers 0x22; on zone_a that is about 350 clears in one power cycle, emb#393).
+  answers 0x22; on h723_node that is about 350 clears in one power cycle, emb#393).
 
 **Worst-case comm-thread stall** per pass: one flash program per 32-byte record, at most the
 unwritten snapshots, one image (up to 17 records for 32 faults) and the tombstones. A write that
 fills the sector first copies the whole live set into the erased partner (an inline compaction:
-every persisted value, signals and parameters included), which is the worst case. On zone_a, with
+every persisted value, signals and parameters included), which is the worst case. On h723_node, with
 a live set of a few records, that is a handful of programs, well under a millisecond. No erase in a pass (the ECUReset flush above is
 after the answer).
 
@@ -952,25 +980,18 @@ param_status = true                         # one byte per parameter: 0 default,
 - live DIDs on a target's inputs (a live DID there reads only what the node transmits, a
   satellite's value, or a node-internal signal one owner thread writes);
 - an operation-cycle signal on a target;
-- faults in a multi-thread partition or a hand-written satellite;
+- faults in a partition with several threads of FBs or a hand-written satellite;
 - parameters on the host bridge, and a coding record behind one DID;
 - an application refusal seam for 0x2F on the host bridge (it accepts every request);
 - a host-side DoIP transport;
 - an incremental flash path: stored writes are synchronous (bounded, no erase at run time);
-- a routine run by an FB on a satellite core, a hand-written satellite or in a multi-thread
-  partition (REQ-PLACE-013); a routine record over 32 bytes; a start record over 19 bytes on a
+- a routine run by an FB on a satellite core, a hand-written satellite or in a partition with
+  several threads of FBs (REQ-PLACE-013); a routine record over 32 bytes; a start record over 19 bytes on a
   `[doip]` node (the push slot);
-- **routines in blobly_net's simulated ECUs**: its system-model reader (`blobly/sysview`) skips
-  `[[routine]]`, so a node it simulates from its ecu.toml answers every 0x31 with 0x11, with no
-  note at Start, where the board serves it. Its described-ecu-demo copy of zone_a and
-  `tests/diag_described.lua` (`31 01 FF 00` answered 0x11, "the answer the real zone_a gives") and
-  `sysview/ecudesc.v`'s "the format has no RoutineControl" describe zone_a as it was before its
-  routines; a blobly_net change listing routines and serving a simulated 0x31 makes them true again;
-- **input/output control in blobly_net's simulated ECUs**: its system-model reader skips a
-  `[[did]]`'s `control` too, so a node it simulates from its ecu.toml — domain's 0xF1A0 and 0xF1A2 —
-  answers every 0x2F with 0x11, with no note at Start, where the board serves it (its simulated
-  server serves 0x2F only for IO DIDs a blobly_net project declares, by its own rules rather than the
-  control's parameters, range and gate). A blobly_net change reading `control` makes it serve them.
+- a routine's application in blobly_net's simulated ECUs: a node it simulates from its ecu.toml serves
+  the declared routines (0x31) and controls (0x2F) by the rules above (MartenH/blobly_net#804), but
+  runs no FB, so a synchronous routine is done when its start is answered, with no 0x78, an
+  asynchronous one runs until it is stopped, and the records are zeros.
 
 ## 6. Guarantees and how they are proved
 
@@ -983,14 +1004,15 @@ param_status = true                         # one byte per parameter: 0 default,
 | The session survives the handoff: the bootloader opens programming, locked, so 0x29 follows directly | `boot/prog_test.v` `test_a_handed_off_boot_opens_the_programming_session` |
 | A non-default session, a CAN exchange in flight or a routine's owed answer holds NM awake | generation (`g_nm.hold`); `comm/diag/routine_test.v` (`active()`) |
 | A routine's FB sees each request exactly once, and a stale result is ignored | `comm/uds/routine_test.v`; `tools/loom2v/routine_gen_test.v` (the glue) |
-| While a routine's answer is owed, every other request is dropped (a 0x2F 00 included), the answer stays with its transport, S3 is held and a 0x78 comes within P2\* — the final answer even under the suppress bit; a timeout, a session change and a dropped connection end it | `comm/uds/routine_test.v`, `comm/diag/routine_test.v`; bench `test/routine_zone_a.lua` |
+| While a routine's answer is owed, every other request is dropped (a 0x2F 00 included), the answer stays with its transport, S3 is held and a 0x78 comes within P2\* — the final answer even under the suppress bit; a timeout, a session change and a dropped connection end it | `comm/uds/routine_test.v`, `comm/diag/routine_test.v`; bench `test/routine_h723_node.lua` |
 | A relock without a session entry (another level unlocked by 0x27 or 0x29, a 0x29 00 deAuthenticate, a DoIP tester's unlock ending with its connection) asks the routines its level gated to stop, as it returns that level's controls | `comm/uds/routine_test.v` `test_a_relock_asks_the_routines_it_gated_to_stop`; `comm/diag/io_control_test.v` `test_a_network_testers_routine_ends_with_its_unlock` |
-| A gateway forwards every 0x78 of a routed node and keeps the exchange open through them | `comm/diagroute/diagroute_test.v` `test_several_responses_pending_keep_a_long_exchange_open`; bench `test/routine_zone_a.lua` (through sysnode) |
+| A gateway forwards every 0x78 of a routed node and keeps the exchange open through them | `comm/diagroute/diagroute_test.v` `test_several_responses_pending_keep_a_long_exchange_open`; bench `test/routine_h723_node.lua` (through h735_node) |
 | A routine is generated only where it can run | `tools/loom2v/routine_gen_test.v` (REQ-DIAG-087) |
 | A sender absent from boot reaches `timeout`; NM sleep suspends the deadlines | `comm/com/rxmon_test.v` |
-| An E2E sender loss is seen by E2E's own deadline, independent of the COM deadline | host e2e; bench `test/rx_faults_zone_a.lua` |
+| An E2E sender loss is seen by E2E's own deadline, independent of the COM deadline | host e2e; bench `test/rx_faults_h723_node.lua` |
 | A clear makes older reports obsolete, so an old failure cannot recreate a cleared DTC | `comm/fault/fault_test.v` |
 | 0x85 off records nothing; "on" replays nothing produced while off | `comm/fault/fault_test.v` |
+| A crash is one failed test at the next start, and the record is dropped only once the memory took it and the journal refused nothing of it | `comm/fault/start_test.v`; `persist_test.v`; `tools/loom2v/crash_test.v` (the glue); h723_node on the simulated board (`sim_crash_test.py`) |
 | A test result is never lost to the not-completed bits or aging: the tested count is monotonic | `comm/fault/fault_test.v` |
 | The cycle end waits for reports in flight (the grace) | `comm/fault/fault_test.v` |
 | A snapshot is never a side door around a DID's gate | `tools/loom2v/fault_target_test.v` `test_snapshot_declarations_are_checked` |
@@ -1001,13 +1023,13 @@ param_status = true                         # one byte per parameter: 0 default,
 | Counters have fixed widths and saturate | `comm/fault/records_test.v` `test_counters_saturate_at_their_width` |
 | A parameter's record is restored only under its exact header, and revalidated against the current range | `comm/param/param_test.v`; `tools/loom2v/param_target_test.v` |
 | Physical ids are unique per bus; a functional id is never another node's physical id | syscheck tests |
-| 0x2F overrides an output only where the node encodes it, on the thread serving the server: served per control with its gate and NRC order, the four parameters, a value under control always in range and on the DBC grid, one rule for the value published (read, answered and frozen alike), control returned on a session entry, S3, a reset and a relock (a DoIP tester's included), the target's conditions seam, a functional 0x2F ignored; a control the server cannot apply refused at generation | `comm/uds/io_control_test.v`; `comm/diag/io_control_test.v`; `tools/loom2v/io_control_test.v` (the substitution on the target's local producer, a satellite's lanes and the host bridge, each with the encode reading it; an uncontrolled node's glue unchanged; every refusal); CI's cross build of domain (both target paths) and host build of overspeed. On the bus: `test/ioctl_domain.lua` (bench) and overspeed's `test/ioctl.lua` (vcan) |
+| 0x2F overrides an output only where the node encodes it, on the thread serving the server: served per control with its gate and NRC order, the four parameters, a value under control always in range and on the DBC grid, one rule for the value published (read, answered and frozen alike), control returned on a session entry, S3, a reset and a relock (a DoIP tester's included), the target's conditions seam, a functional 0x2F ignored; a control the server cannot apply refused at generation | `comm/uds/io_control_test.v`; `comm/diag/io_control_test.v`; `tools/loom2v/io_control_test.v` (the substitution on the target's local producer, a satellite's lanes and the host bridge, each with the encode reading it; an uncontrolled node's glue unchanged; every refusal); CI's cross build of h755_node (both target paths) and host build of overspeed. On the bus: `test/ioctl_h755_node.lua` (bench) and overspeed's `test/ioctl.lua` (vcan) |
 | 0x29 Authentication in an application (one access method per node; every challenge fresh and bound to its level, the proof over the application message (context, level, challenge) under that level's key — a bootloader's bare-challenge proof and another level's refused, answered 0x78 and verified a slice per pass, its verdict counted before its answer, single use and every voiding event, failed and abandoned proofs counted (one voided by the other transport's session entry not), persisted and locked out with 0x27's rules, deAuthenticate, the NRC order, per transport and the unlock the owing transport's, the keys refused at generation, the dev key over DoIP only by name) | `bcrypto/ed25519_test.v` `test_verify_job_agrees_with_verify` (the stepped verify against the one-shot one, at every budget); `comm/uds/auth_test.v` (a fake stepped verify: the golden 0x29 05/06 bytes, a varying source and a replayed proof refused, the slice per pass, the abandoned verify counted, the NRC order including the lockout and capacity cases, a power cycle over a store); `comm/udsauth/udsauth_test.v` (the golden Ed25519 vector, committed in blobly_net too, verified at its level and refused under another key, tampered or non-canonical; whole exchanges with fresh challenges and a replayed proof refused); `comm/diag/auth_test.v` (0x78 then the answer on the bus and pushed over DoIP, the unlock the owing transport's, per transport, a dropped connection counting its proof, the other transport's session entry voiding one uncounted); `tools/loom2v/diag_target_test.v` (wiring on both owners, every refusal); `tools/loom2v/doip_target_test.v` and `tools/sysmodel/auth_bench_key_test.v` (the dev key over DoIP, the push wiring); `scripts/auth_target_check.sh` (a ThreadX authentication image cross-built, `lint_vinit` and `check_no_heap` clean). On the bus: `examples/uds_auth/test/auth.lua` (vcan, not CI); not yet run on silicon — the verify's time there is unmeasured |
 | The 0x27 failed-key counts survive a power cycle on a target: restored as after a reset (a count at the limit as a lockout from start-up), written only when they change — a wrong key below the limit, a correct key clearing a count — and before the CAN answer, so at most `security_attempts` writes per level between correct keys plus one per correct key, whatever a tester sends, resets or power-cycles, and a wrong-key stream never fills the journal for the other writers; a refused or unconfirmed write changing no answer and retried until the journal holds the record; a full journal never erased at run time, an ECUReset's flush or an NM sleep edge freeing it; a node that performs 0x27 without `[nvm]` is refused | `comm/uds/sa_store_test.v` (a randomised bound over keys, resets, ECUResets, power cycles, refused and unconfirmed writes, at the default limit and at 5 and 1); `comm/uds/uds_test.v` (a reset after an ended lockout, the attempts after it); `comm/diag/sa_persist_test.v` (power cuts anywhere, the boot's own work included; three hours of wrong keys; a filled journal holding the counts in RAM until a reset's flush or a sleep edge; a refused clear); `tools/loom2v/diag_target_test.v`; `tools/loom2v/wear_test.v`. On the bench: `uds-on-target-journal` (REQ-DIAG-033, on the build before the rework; a re-run on this rule is recommended) — no real power removal yet |
 
 Bench suites on `examples/system_full` (blobly_net over the CANsub), their runs recorded in
-`requirements/verifications.toml`: `test/diag_domain.lua`, `test/diag_nodes.lua`,
-`test/doip_sysnode.lua`, `test/faults_zone_a.lua` and `test/faults_zone_a_persist.lua` (with a power
-cut). Written, with no recorded run: `test/boot_handoff.lua`, `test/rx_faults_zone_a.lua`,
-`test/param_zone_a.lua`, `test/routine_zone_a.lua`, `test/ioctl_domain.lua`. On the host,
+`requirements/verifications.toml`: `test/diag_h755_node.lua`, `test/diag_nodes.lua`,
+`test/doip_h735_node.lua`, `test/faults_h723_node.lua` and `test/faults_h723_node_persist.lua` (with a power
+cut). Written, with no recorded run: `test/boot_handoff.lua`, `test/rx_faults_h723_node.lua`,
+`test/param_h723_node.lua`, `test/routine_h723_node.lua`, `test/ioctl_h755_node.lua`. On the host,
 `examples/overspeed/test/routine.lua` and `examples/overspeed/test/ioctl.lua` (vcan0, `make test`).

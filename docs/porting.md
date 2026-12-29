@@ -7,9 +7,11 @@ code, and the application FBs never change. This is the seam, how to pick a back
 and what each one has to provide.
 
 Four boards exist today: three STM32H7 boards (`h723`, `h735dk`, `h755zi`) with all
-three layers, and the NXP FRDM-A-S32K358 (`s32k358frdm`), which has the board layer
-only — a bare-metal bring-up, no CAN backend and no OSAL backend yet
-([s32k358.md](s32k358.md)).
+three layers, and the NXP FRDM-A-S32K358 (`s32k358frdm`), which has them too: FlexCAN
+(`driver/can/can_flexcan.c`, FlexCAN0..2), ThreadX on both cores, the NvM journal and the boot manager
+([s32k358.md](s32k358.md)). A fifth, `sim_m7`, is QEMU: a node's image run on the PC, with a stand-in for
+each driver ([simulated-board.md](simulated-board.md)), and a sixth, `linux`, is the PC itself: a two-core
+node with a process per core ([threadx-linux-port.md](threadx-linux-port.md)).
 
 ## The CAN driver port
 
@@ -45,6 +47,9 @@ silently. Each backend reports it from its own overflow source: FDCAN counts `IR
 (Rx-FIFO0 message lost), FlexCAN `ERFSR.ERFOVF` (enhanced Rx FIFO overflow, polled from
 `recv` and from the counter read), the ST HAL `FDCAN_FLAG_RX_FIFO0_MESSAGE_LOST`, the CanIf CDD its
 SPSC-ring push failures, and host SocketCAN the `SO_RXQ_OVFL` per-socket drop count.
+
+A tester reads both counts with 0x22, from a `[[did]]` with `can_errors = "<bus>"`
+([diagnostics.md](diagnostics.md), "DIDs").
 
 `blob_can_tx_ready` is the non-blocking back-pressure query: return 1 only when `send`
 can accept a frame right now (e.g. the Tx FIFO has a free slot). A burst sender (the
@@ -106,10 +111,20 @@ derives the bit timing from it, and `recv` reads Rx FIFO0. `can_sthal.c` is the 
 `HAL_FDCAN_AddMessageToTxFifoQ`, `recv` → poll Rx FIFO0, with CubeMX (`MX_FDCANx_Init`,
 called from `main.v`/startup) setting the clock tree, GPIO AF and nominal+data bit
 timing, and the backend only starting, stopping and moving frames. On the
-**STM32H735G-DK** the three FDCAN instances are wired to onboard 3V3 CAN-FD
-transceivers at the board edge, so bus `"0".."2"` are three real CAN-FD connectors
-with no extra transceiver — wire one straight to a PCAN/Kvaser and the blobly_net
-tests run unchanged.
+**STM32H735G-DK** FDCAN1 and FDCAN2 are wired to onboard 3V3 CAN-FD transceivers at
+the board edge, so buses `"0"` and `"1"` are real CAN-FD connectors with no extra
+transceiver — wire one straight to a PCAN/Kvaser and the blobly_net tests run
+unchanged. The board has a third, for FDCAN3 (CN16), but as delivered it is cut off:
+its solder bridges SB29 and SB30 are open, and their pins, PF6 and PF7, carry the audio.
+Never close them with an image in flash that plays sound (system_full's h735_node does):
+two outputs would drive one pin.
+
+`tools/canregs` runs a register-level driver on the PC (`v test tools/canregs`): `can_fdcan.c` and `can_flexcan.c` as
+they are, their registers in plain memory, and a small model of each controller in `model_*.h`. One set of checks holds both
+to the port's contract, in states a bench hardly reaches: nobody on the bus to acknowledge, more frames than there is room
+for, bus-off and the way back. A new driver of this shape needs a model of its own and no new checks. Bit timing, clocks
+and pins are the board's to show. `tools/ioregs` runs the STM32H7's IO driver (`io_stm32.c`) the same way: a pad's polarity,
+and the PWM carriers its start refuses.
 
 **You plug in above CanIf (AUTOSAR).** On a vendor BSW you do **not** own the Can
 driver/MCAL — CanIf does. blobly integrates as a **CDD / CanIf user**:
@@ -131,7 +146,7 @@ and stays the default backend; the targets supply their own:
 |---|---|---|---|
 | host / sim | `fork` + pin per partition | `clock_gettime` | `mmap(MAP_SHARED)` |
 | STM32 H7 (no AUTOSAR) | bare M7 (+M4 on dual-core) / ThreadX AMP | DWT cycle counter | shared SRAM |
-| S32K358 (bring-up) | bare CM7_0 | STM_0 on the 16 MHz crystal (the DWT counts only while a J-Link is attached) | not yet |
+| S32K358 (bring-up) | bare CM7_0 / ThreadX AMP on CM7_0 and CM7_2 | STM_0 on the 16 MHz crystal (the DWT counts only while a J-Link is attached) | shared SRAM |
 | AUTOSAR ECU | Os tasks + SchM schedule | GPT / Os counter | shared section |
 
 A single-core target (the H735) runs the whole stack — COM, ISO-TP/UDS, E2E/SecOC,
@@ -156,13 +171,28 @@ and the board, as make variables:
 | `MCU` | the compiler's core and FPU flags (`-mfpu=fpv5-d16` on the H7s, `fpv5-sp-d16` on the S32K358: its FPU is single precision) |
 | `CMSIS` | the include paths of the device headers and CMSIS core |
 | `BOARD_DEFS` | the part's define (`-DSTM32H735xx`, `-DS32K358`), the clock it runs at |
+| `MCU_EXCLUSIVES` | 1 where `LDREX`/`STREX` make a read-modify-write atomic between the threads and handlers of one core, 0 where the part does not support them. `BOARD_DEFS` (and `BOARD_DEFS_SAT`) carry it, and shared C picks its exchange by it (`boards/common/mcu_features.h`); a target that states neither does not compile |
+| `MCU_MPU_REGIONS` | how many regions the core's memory protection unit has, 8 or 16 (a core with 16 can run its handlers [without privileges](memory-protection.md#the-call)), handed to `$(call mpu_defs,...)` (`boards/common/mpu.mk`) in `BOARD_DEFS`; a second core with its own count states `MCU_MPU_REGIONS_SAT` |
+| `BOARD_SAT_CLOSED` | where the second core has a fence around it ([the H755's](memory-protection.md#the-helper-core), [the S32K358's](memory-protection.md#the-second-core-of-the-s32k358)): the file that names what the fence closes (`closed.txt`), for the check of its image's link |
 | `BOARD_BSP_BARE`, `BOARD_LD_BARE` | the sources and linker script of a bare-metal image |
 | `BOARD_BSP_THREADX`, `BOARD_LD_THREADX` | the same for a ThreadX image (the H7 boards) |
+| `BOARD_CRASH` | the memory protection, the crash record and this chip's reset, in both lists above: `boards/common/mpu.c`, `boards/common/crash.c` with `boards/common/sys_reset.c` (SYSRESETREQ) or the board's own; `CRASH_ADDR` in `bootmap.h` is where the record lies, RAM that a reset, the boot manager and the startup code leave alone ([lifecycle.md](lifecycle.md#a-crash)) |
+| `BOARD_WATCHDOG` | the hardware watchdog of a ThreadX board, in the images of a node whose [watchdog](watchdog.md) is on: the four functions at the end of `boards/common/watch.h`, which start it, feed it, and say whether the last reset was its and whether it is warning now. `boards/common/watchdog_iwdg.c` on the STM32H7s. Feeding must do at any distance from the last one, since the tick does it every millisecond, and the time must stand still while a debugger holds the core. A second core's image needs no file: its place is taken by `boards/common/watchdog_sat.c`, whose word the main core watches |
 | `BOARD_INCS` | include paths, and `boards/common/board.h` forced into every translation unit |
 | `CAN_DEFS`, `IO_DEFS` | which backends the board's drivers compile (the H7 boards) |
+| `BOARD_APP_CALL` | the board's own way into application code and from a service to its pools, where it is not `boards/common/app_call.c`, which is Arm's |
+| `BOARD_BOOT` | `none` on a board with no boot manager: a `[boot]` node is its application alone, which refuses the hand-over |
 
 Beside it the board's own sources: `board.c` (clocks, the cycle counter, LEDs), the
-linker scripts, and on a ThreadX board its Ethernet, flash and cross-core files.
+linker scripts, `mpu_map.h` (what may be written and executed where:
+[memory-protection.md](memory-protection.md#the-map); `tools/mpumap` holds it against the linker
+scripts), and on a ThreadX board its Ethernet (`eth.c` and `eth.h`, whose functions `net/nx_driver_eth.c`
+hands to NetX Duo), flash and cross-core files. A linker script defines
+`__stack_start__`, the low end of the main stack, which the guard under it needs, and has the line
+`INCLUDE app_mem.ld` between a `.bss_start` section that sets the startup's first zeroed address and
+`.bss` ([memory-protection.md](memory-protection.md#application-memory)). The generator writes that file
+in `gen/`, which the example's Makefile hands the linker with `-Lgen`; an image with no FB takes the
+empty one in `boards/common/no_app/`.
 `boards/common/` holds what every board shares: `startup.c` (the vector table and
 `Reset_Handler` of a bare image, sized for each part's interrupts and checked against
 its device header by `tools/vectab/vectab_test.v`), `board.h` and the ThreadX glue.
@@ -198,8 +228,15 @@ so a register a change uses is checked against the manual.
 
 ## What a new port actually costs
 
-1. `boards/<board>/` — `board.mk`, the startup and clocks, a linker script (and the
+1. `boards/<board>/` — `board.mk`, the startup and clocks, `mpu_map.h`, a linker script (and the
    part's interrupt count in `boards/common/startup.c`).
+   A two-core part also states where its shared window is (`xcore.h`, which includes the one map,
+   `boards/common/xcore_map.h`) and, where it can interrupt one core from
+   the other, `BOARD_DOORBELL` ([xcore.md](xcore.md) "The doorbell"). `BOARD_SAT_CAN = 1` says its
+   second core may drive a CAN controller: the owner routes its interrupt to that core
+   (`LOOM_SAT_CANS` says which controllers), and the board's CAN Rx glue compiles for it ([multi-image.md](multi-image.md) "A bus on the second core").
+   `BOARD_CORE_PROTECTION = 1` says that the chip can hold its cores and DMA apart, which a node's `[target]
+   core_protection` turns off ([memory-protection.md](memory-protection.md) "Outside the cores").
 2. `driver/can/can_<backend>.c` — implement the eight `blob_can_*` functions.
 3. `osal/osal_<backend>.c` — cores, `now_us`, the shared IOC region.
 4. `main.v` — the platform init (HAL/CubeMX or `Can_Init`/`CanIf_Init`) + `gen.run`.

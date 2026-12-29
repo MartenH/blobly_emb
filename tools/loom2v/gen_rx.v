@@ -1,5 +1,7 @@
 module main
 
+import tools.candb
+
 // The CAN receive path — ONE set of templates for both owners of a bus: the host COM bridge
 // (emit_bridges) and the ThreadX comm thread (emit_run_target). A received frame is checked by its
 // protections (comm/secoc, comm/e2e), judged by com.RxMonitor (its deadlines, E2E's receive rule,
@@ -46,17 +48,35 @@ fn rx_monitored(m Model, msg string, bname string) bool {
 	return has_deadline(m, msg, bname) || m.frames.e2e_here(msg, bname) || m.frames.secoc_here(msg, bname)
 }
 
-// rx_state_fields: the owner state of the received frames `msgs` on `bname` — a monitor per
-// monitored frame, SecOC's key and freshness, the reception gate.
-fn rx_state_fields(m Model, msgs []string, bname string, owner RxOwner) []string {
+// RxFrame is one received frame of an owner: its DBC message and the bus it arrives on. An owner
+// has one reception gate for all its frames, whichever of its buses each comes in on.
+struct RxFrame {
+	msg string
+	bus string
+}
+
+// frames_on: the frames `msgs`, all received on `bus`.
+fn frames_on(msgs []string, bus string) []RxFrame {
+	return msgs.map(RxFrame{it, bus})
+}
+
+// rx_state_fields: the owner state of its received frames — a monitor per monitored frame, SecOC's
+// key and freshness, the reception gate.
+fn rx_state_fields(m Model, frames []RxFrame, owner RxOwner) []string {
 	mut out := []string{}
-	for msg in msgs {
+	for fr in frames {
+		msg, bname := fr.msg, fr.bus
 		if rx_monitored(m, msg, bname) {
 			out << '\trxm_${msg} com.RxMonitor // its deadlines, E2E receive state and silences (comm/com)'
 		}
 		if m.frames.secoc_here(msg, bname) {
 			out << '\tsecoc_key_${msg} secoc.Key'
 			out << '\tsecoc_rx_${msg} secoc.RxState'
+		}
+	}
+	for g in m.rx_groups {
+		if RxFrame{g.msg, g.bus} in frames && rx_group_held(m, g) {
+			out << '\trxf_${snake(g.name)} ${g.name} // frame ${g.msg} as last handed on'
 		}
 	}
 	if owner.gated() {
@@ -106,9 +126,10 @@ fn signal_fault_init(m Model, ind string) []string {
 
 // rx_state_init: the monitors' deadlines, armed from the owner's start (a sender absent since
 // boot still reaches `timeout`, docs/diagnostics.md §6), and SecOC's keys.
-fn rx_state_init(m Model, msgs []string, bname string, now string, ind string) []string {
+fn rx_state_init(m Model, frames []RxFrame, now string, ind string) []string {
 	mut out := []string{}
-	for msg in msgs {
+	for fr in frames {
+		msg, bname := fr.msg, fr.bus
 		if rx_monitored(m, msg, bname) {
 			if (m.frames.rx_timeout_us[msg] or { 0 }) > 0 {
 				out << '${ind}st.rxm_${msg}.com.timeout_us = ${m.frames.rx_timeout_us[msg]}'
@@ -132,7 +153,7 @@ fn rx_state_init(m Model, msgs []string, bname string, now string, ind string) [
 // is latched (com.RxGate), each E2E frame's next gap is marked commanded, and a watched signal's
 // status goes stale — reset HERE, never after the drain, so a publication after the re-enable is
 // not overwritten.
-fn rx_gate_lines(m Model, msgs []string, bname string, owner RxOwner, ind string) []string {
+fn rx_gate_lines(m Model, frames []RxFrame, owner RxOwner, ind string) []string {
 	if !owner.gated() {
 		return []string{}
 	}
@@ -140,9 +161,9 @@ fn rx_gate_lines(m Model, msgs []string, bname string, owner RxOwner, ind string
 	awake := if owner.awake != '' { owner.awake } else { 'true' }
 	call := 'st.rxg.sample(${rx_on}, ${awake})'
 	mut quiet := []string{}
-	for msg in msgs {
-		if m.frames.e2e_here(msg, bname) {
-			quiet << '${ind}\tst.rxm_${msg}.silenced()'
+	for fr in frames {
+		if m.frames.e2e_here(fr.msg, fr.bus) {
+			quiet << '${ind}\tst.rxm_${fr.msg}.silenced()'
 		}
 	}
 	if owner.faults {
@@ -223,6 +244,23 @@ fn rx_frame_arm(m Model, msg string, list []string, ext bool, bname string, owne
 	return out
 }
 
+// rx_local: the local a received signal is decoded into, prefixed since a DBC signal may be named
+// like a local of the owner's loop.
+fn rx_local(sname string) string {
+	return 'v_${snake(sname)}'
+}
+
+// rx_value: a received signal's field from its frame, by the cheapest decode that gives the value the
+// DBC means (candb `decode_with`). `acc` is the signal's accessors' common name.
+fn rx_value(si SigInfo, acc string) string {
+	how := if si.dbc_lanes.len > 0 { si.dbc_lanes[0].decode_with(si.val_type) } else { candb.Decode.phys }
+	dec := '${acc}_${how}(rx.data)'
+	if si.val_type != 'bool' {
+		return '${si.val_type}(${dec})'
+	}
+	return if how == .raw { '${dec} != 0' } else { '${dec} != 0.0' }
+}
+
 // rx_publish_block: the publication of a frame's signals, with what com.RxMonitor answered in the
 // variable `p` — or, with p = '', the fixed status `fixed` ('ok' / 'timeout'). A signal's value is
 // decoded only from a good frame (`decode` = a received frame is in scope); a timeout or an
@@ -239,9 +277,8 @@ fn rx_publish_block(m Model, msg string, bname string, list []string, p string, 
 	}
 	for sname in list {
 		si := m.sig_of[sname] or { continue }
-		fld := snake(sname)
-		dec := '${msg}_${fld}_phys(rx.data)'
-		val := if si.val_type == 'bool' { '${dec} != 0.0' } else { '${si.val_type}(${dec})' }
+		fld := rx_local(sname)
+		val := rx_value(si, '${msg}_${snake(sname)}')
 		out << '${i}mut ${fld} := sig.${sname}{}'
 		if decode && si.val_field != '' {
 			if p != '' {
@@ -276,6 +313,7 @@ fn rx_publish_block(m Model, msg string, bname string, list []string, p string, 
 			}
 		}
 	}
+	out << rx_group_lines(m, msg, bname, p, fixed, integ, i)
 	guard := if integ { '${p} != .integrity && ' } else { '' }
 	out << rx_group_hooks(m, list, owner, guard, i)
 	if p != '' {
@@ -284,26 +322,27 @@ fn rx_publish_block(m Model, msg string, bname string, list []string, p string, 
 	return out
 }
 
-// rx_settle_lines: the pass's end for the frames `msgs` — the gate re-sampled after the pass's
+// rx_settle_lines: the pass's end for the owner's `frames` — the gate re-sampled after the pass's
 // requests were served (a 0x28 answered now suspends the deadlines before any can fire), every
 // deadline restarted when reception has come back, and each deadline polled: one silence, one
 // `timeout`, whichever of the COM deadline (REQ-COM-005) and E2E's own (REQ-E2E-002) saw it.
-fn rx_settle_lines(m Model, msgs []string, list_of map[string][]string, bname string, owner RxOwner, ind string) []string {
+fn rx_settle_lines(m Model, frames []RxFrame, list_of map[string][]string, owner RxOwner, ind string) []string {
 	mut out := []string{}
 	if owner.gated() {
-		out << rx_gate_lines(m, msgs, bname, owner, ind)
-		mon := msgs.filter(rx_monitored(m, it, bname))
+		out << rx_gate_lines(m, frames, owner, ind)
+		mon := frames.filter(rx_monitored(m, it.msg, it.bus))
 		if mon.len > 0 {
 			out << '${ind}if st.rxg.settle() { // reception is back: every deadline runs from now'
-			for msg in mon {
-				out << '${ind}\tst.rxm_${msg}.restart(now)'
+			for fr in mon {
+				out << '${ind}\tst.rxm_${fr.msg}.restart(now)'
 			}
 			out << '${ind}}'
 		} else {
 			out << '${ind}st.rxg.settle()'
 		}
 	}
-	for msg in msgs {
+	for fr in frames {
+		msg, bname := fr.msg, fr.bus
 		if !has_deadline(m, msg, bname) {
 			continue
 		}
@@ -405,16 +444,16 @@ fn rx_group_hooks(m Model, list []string, owner RxOwner, guard string, ind strin
 	g := if has_cycle && (m.sig_of[cyc] or { SigInfo{} }).has_status { '' } else { guard }
 	fm := owner.fmem
 	if has_cycle {
-		out << '${ind}if ${g}${snake(cyc)}.${cf} && !st.fcycle_on {'
+		out << '${ind}if ${g}${rx_local(cyc)}.${cf} && !st.fcycle_on {'
 		out << '${ind}\t${fm}.cycle_start()'
 		out << '${ind}\tst.fcycle_on = true'
 		out << '${ind}}'
 	}
 	for sname in list {
-		out << rx_publish_hooks(m, sname, snake(sname), owner, ind)
+		out << rx_publish_hooks(m, sname, rx_local(sname), owner, ind)
 	}
 	if has_cycle {
-		out << '${ind}if ${g}!${snake(cyc)}.${cf} && st.fcycle_on {'
+		out << '${ind}if ${g}!${rx_local(cyc)}.${cf} && st.fcycle_on {'
 		out << '${ind}\t${fm}.cycle_end()'
 		out << '${ind}\tst.fcycle_on = false'
 		out << '${ind}}'

@@ -104,19 +104,21 @@ fn test_a_required_row_is_exactly_a_key_sysmodel_refuses_to_miss() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
+	gw_tx := 'tx      = { mode = "cyclic", cycle_ms = 1000 }\n'
+	// system_full protects no event of its own: its first one is, here
 	text := os.read_file(os.join_path(@VMODROOT, 'examples', 'system_full', 'system.toml')) or {
 		panic(err)
-	}
+	}.replace_once(gw_tx, gw_tx + 'e2e     = { data_id = 0x21, counter_pos = 4, crc_pos = 5, timeout_ms = 3000 }\n')
 	assert refused(dir, text) == [], 'the fixture itself is refused'
 	mut drops := []Drop{}
 	for k in ['interface', 'fd', 'dbc'] {
-		drops << line('sys_bus.${k}', '[bus.compute]', k, text)
+		drops << line('sys_bus.${k}', '[bus.can_net]', k, text)
 	}
 	for k in ['kind', 'service', 'version', 'subnet'] {
-		drops << line('sys_bus.${k}', '[bus.tel]', k, text)
+		drops << line('sys_bus.${k}', '[bus.eth_net]', k, text)
 	}
 	for k in ['peers', 'msg_cycle_ms', 'timeout_ms'] {
-		drops << line('sys_bus_nm.${k}', '[bus.compute.nm]', k, text)
+		drops << line('sys_bus_nm.${k}', '[bus.can_net.nm]', k, text)
 	}
 	for k in ['name', 'fields', 'producer', 'bus', 'frame', 'cycle_ms'] {
 		drops << line('sys_signal.${k}', '[[signal]]', k, text)
@@ -139,20 +141,21 @@ fn test_a_required_row_is_exactly_a_key_sysmodel_refuses_to_miss() {
 	drops << Drop{'sys_doip.logical', 'doip     = { logical = 0x07A0, ', 'doip     = { '}
 	drops << Drop{'sys_doip.testers', 'testers = [0x0E00], ', ''}
 	drops << Drop{'sys_doip.allow_bench_key', ', allow_bench_key = true }', ' }'}
-	drops << Drop{'sys_doip.routes', 'routes = ["zone_a"], ', ''}
+	drops << Drop{'sys_doip.routes', 'routes = ["h723_node"], ', ''}
 	drops << Drop{'sys_node.nm_demand', 'nm_demand = "NmDemand"\n', ''}
 	drops << Drop{'sys_node.nm_requesters', 'nm_requesters = ["NmHeard", "NmHeardE"]\n', ''}
 	drops << Drop{'sys_node.nm_wakes', 'nm_wakes = ["NmWoke", "NmWokeE"]\n', ''}
 	drops << Drop{'sys_diag.logical', 'rsp = 0x7C8, logical = 0x07C0 }', 'rsp = 0x7C8 }'}
 	drops << Drop{'sys_diag.req', 'diag     = { req = 0x7A0, rsp', 'diag     = { rsp'}
 	drops << Drop{'sys_diag.rsp', 'req = 0x7A0, rsp = 0x7A8 }', 'req = 0x7A0 }'}
-	drops << Drop{'sys_frame_tx.mode', 'tx      = { mode = "cyclic", cycle_ms = 300 }', 'tx      = { cycle_ms = 300 }'}
-	drops << Drop{'sys_frame_tx.cycle_ms', 'tx      = { mode = "cyclic", cycle_ms = 300 }', 'tx      = { mode = "cyclic" }'}
-	drops << Drop{'sys_frame_tx.min_delay_ms', 'tx      = { mode = "event", min_delay_ms = 30 }', 'tx      = { mode = "event" }'}
+	drops << Drop{'sys_frame.group', 'group   = "239.77.0.1:30490"\n', ''}
+	drops << Drop{'sys_frame_tx.mode', 'tx      = { mode = "cyclic", cycle_ms = 1000 }', 'tx      = { cycle_ms = 1000 }'}
+	drops << Drop{'sys_frame_tx.cycle_ms', 'tx      = { mode = "cyclic", cycle_ms = 1000 }', 'tx      = { mode = "cyclic" }'}
+	drops << Drop{'sys_frame_tx.min_delay_ms', 'cycle_ms = 1000, min_delay_ms = 100 }', 'cycle_ms = 1000 }'}
 	drops << Drop{'sys_frame_e2e.data_id', 'e2e     = { data_id = 0x21, ', 'e2e     = { '}
-	drops << Drop{'sys_frame_e2e.counter_pos', 'counter_pos = 7, ', ''}
-	drops << Drop{'sys_frame_e2e.crc_pos', 'crc_pos = 8, ', ''}
-	drops << Drop{'sys_frame_e2e.timeout_ms', 'crc_pos = 8, timeout_ms = 1000 }', 'crc_pos = 8 }'}
+	drops << Drop{'sys_frame_e2e.counter_pos', 'counter_pos = 4, ', ''}
+	drops << Drop{'sys_frame_e2e.crc_pos', 'crc_pos = 5, ', ''}
+	drops << Drop{'sys_frame_e2e.timeout_ms', 'crc_pos = 5, timeout_ms = 3000 }', 'crc_pos = 5 }'}
 
 	mut seen := map[string]bool{}
 	for d in drops {
@@ -200,7 +203,7 @@ fn test_an_endpoint_subnet_is_read_and_checked() {
 	text := os.read_file(os.join_path(@VMODROOT, 'examples', 'system_full', 'system.toml')) or {
 		panic(err)
 	}.replace_each(['subnet  = "192.168.77.0/24"\n', '', '{ host = 50,', '{ address = "192.168.0.50",',
-		'{ host = 51,', '{ address = "192.168.0.51",', '{ host = 190,', '{ address = "192.168.0.190",',
+		'{ host = 190,', '{ address = "192.168.0.190",',
 		'{ host = 52,', '{ address = "192.168.0.52",'])
 	ep := 'endpoint = { address = "192.168.0.50", port = 30490 }'
 	assert text.contains(ep)
@@ -212,7 +215,7 @@ fn test_an_endpoint_subnet_is_read_and_checked() {
 	path := os.join_path(dir, 'system.toml')
 	os.write_file(path, good) or { panic(err) }
 	s := parse_system(path) or { panic(err) }
-	n := s.nodes.filter(it.name == 'sysnode')[0]
+	n := s.nodes.filter(it.name == 'h735_node')[0]
 	assert n.endpoint_netmask or { '' } == '255.255.0.0'
 	assert n.endpoint_gateway or { '' } == '192.168.3.1'
 	for keys, want in {
@@ -241,17 +244,17 @@ fn test_the_someip_key_is_read_from_the_file() {
 	path := os.join_path(dir, 'system.toml')
 	os.write_file(path, text) or { panic(err) }
 	s := parse_system(path) or { panic(err) }
-	gw := s.nodes.filter(it.name == 'tcu')[0]
+	gw := s.nodes.filter(it.name == 'mp257_node')[0]
 	assert gw.ip_host() && !gw.has_port
-	assert s.nodes.filter(it.name != 'tcu').all(!it.ip_host())
+	assert s.nodes.filter(it.name != 'mp257_node').all(!it.ip_host())
 	// a value that is not a boolean is that one error, not also a member with no port or event
 	e := refused(dir, text.replace_once('host = 52, someip = false', 'host = 52, someip = "false"'))
-	assert e == ['node "tcu": endpoint `someip` must be a boolean — false makes the node a plain IP host on its segment'], e.str()
+	assert e == ['node "mp257_node": endpoint `someip` must be a boolean — false makes the node a plain IP host on its segment'], e.str()
 }
 
 // @verifies REQ-TOPO-004
 // `built = false` is read as the boolean it must be, and lets a node built elsewhere hold an NM
-// allocation: system_full's tcu, a Linux box on compute's cluster. The allocation is still held to
+// allocation: system_full's mp257_node, a Linux box on can_net's cluster. The allocation is still held to
 // the cluster's range and to uniqueness; only the runtime this repository would give it is not asked.
 fn test_a_node_built_elsewhere_may_hold_an_nm_allocation() {
 	dir := fixture_dir()
@@ -265,22 +268,22 @@ fn test_a_node_built_elsewhere_may_hold_an_nm_allocation() {
 	os.write_file(path, text) or { panic(err) }
 	s := parse_system(path) or { panic(err) }
 	elsewhere := s.nodes.filter(!it.built).map(it.name)
-	assert elsewhere == ['tester', 'chassis', 'tcu'], elsewhere.str()
-	tcu := s.nodes.filter(it.name == 'tcu')[0]
-	assert tcu.has_nm_alloc && tcu.nm == 0x14
+	assert elsewhere == ['tester_node', 'chassis_node', 'mp257_node'], elsewhere.str()
+	mp257_node := s.nodes.filter(it.name == 'mp257_node')[0]
+	assert mp257_node.has_nm_alloc && mp257_node.nm == 0x14
 	alloc := 'nm       = 0x14\nbuilt    = false\n'
 	// built here, the same allocation has no runtime
 	e := refused(dir, text.replace_once(alloc, 'nm       = 0x14\n'))
-	assert e.any(it.contains('node "tcu": is on an NM cluster but is not a threadx target')), e.str()
+	assert e.any(it.contains('node "mp257_node": is on an NM cluster but is not a threadx target')), e.str()
 	// the allocation is still one of the cluster's: unique, and inside its peers
 	e2 := refused(dir, text.replace_once(alloc, 'nm       = 0x12\nbuilt    = false\n'))
-	assert e2.any(it.contains('NM id 0x12 shared by "domain" and "tcu"')), e2.str()
+	assert e2.any(it.contains('NM id 0x12 shared by "h755_node" and "mp257_node"')), e2.str()
 	e3 := refused(dir, text.replace_once(alloc, 'nm       = 0x40\nbuilt    = false\n'))
-	assert e3.any(it.contains('node "tcu": derived alive id 0x540')), e3.str()
+	assert e3.any(it.contains('node "mp257_node": derived alive id 0x540')), e3.str()
 	// a value that is not a boolean is refused rather than read as either answer
 	e4 := refused(dir, text.replace_once(alloc, 'nm       = 0x14\nbuilt    = "no"\n'))
-	assert e4.any(it.contains('node "tcu": `built` must be a boolean')), e4.str()
+	assert e4.any(it.contains('node "mp257_node": `built` must be a boolean')), e4.str()
 	// a node with a [target] is an image built here, whatever its [[node]] says
 	e5 := refused(dir, text.replace_once('nm    = 0x12\n', 'nm    = 0x12\nbuilt = false\n'))
-	assert e5.any(it.contains('node "domain": `built = false` beside a [target]')), e5.str()
+	assert e5.any(it.contains('node "h755_node": `built = false` beside a [target]')), e5.str()
 }

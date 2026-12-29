@@ -118,7 +118,7 @@ method = "test"
 asil = "QM"
 derives = "SYS-REQ-NET-001"
 
-# 013..017: service-oriented signal/event communication over the datagram
+# 013..018 and 022: service-oriented signal/event communication over the datagram
 # service — refining SYS-REQ-NET-002 (application communication), NOT -001
 # (diagnostics/update). Capability-level as above — SOME/IP is the first
 # BINDING (docs/someip.md), exactly as DoIP binds REQ-NET-007.
@@ -144,7 +144,7 @@ derives = "SYS-REQ-NET-002"
 [[req]]
 id = "REQ-NET-015"
 title = "Event reception and routing"
-text = "Events received over the network datagram service shall be routed to signals or module endpoints by the same configured frame routing the bus transport uses; unknown or malformed messages shall be counted and dropped, never faulting the ECU."
+text = "Events received over the network datagram service, one or several to a datagram, shall be routed to signals or module endpoints by the same configured frame routing the bus transport uses; unknown or malformed messages shall be counted and dropped, never faulting the ECU."
 status = "draft"
 method = "test"
 asil = "QM"
@@ -177,7 +177,34 @@ method = "test"
 asil = "QM"
 derives = "SYS-REQ-NET-002"
 
-# 019..020: diagnostics routed through a gateway — refining SYS-REQ-NET-001 like 007..012: a node
+[[req]]
+id = "REQ-NET-022"
+title = "Events to several receivers"
+text = "An event shall be sendable once to several configured receivers, and be receivable at the same time by a listener that is not in the configuration; each configured receiver shall accept it only from its configured sender."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-NET-002"
+
+[[req]]
+id = "REQ-NET-023"
+title = "Events up to one Ethernet packet"
+text = "An event's payload shall hold up to 1400 bytes, one unfragmented Ethernet packet with its headers, and a signal in it shall be able to hold arrays of the fixed-width scalars: elements in index order, little-endian, with no padding. A configuration past that, or past the 64 bytes an E2E Profile 1 trailer protects, shall be refused when the node is built, and a received event of any other length than its configured one shall be refused whole."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-NET-002"
+
+[[req]]
+id = "REQ-NET-024"
+title = "Blocks of a buffer pool as events"
+text = "A service shall be able to send the blocks of a buffer pool as events, and to receive events as the blocks of one: one block an event, unchanged and as long as it is, up to 1400 bytes. Published blocks shall be sent in their order with none skipped, one that the network stack refuses being kept and tried again. A received event that finds no free buffer, or is longer than a block may be, shall be refused whole and counted, and the receiving thread shall never wait for a buffer. A configuration in which such a pool has no service at its other end, or is not carried by exactly one event, shall be refused when the node is built."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-NET-002"
+
+# 019..021: diagnostics routed through a gateway — refining SYS-REQ-NET-001 like 007..012: a node
 # with no network of its own is diagnosed and reprogrammed over the network through the gateway
 # on its bus (DoIP: ISO 13400-2 diagnostic message routing, comm/diagroute).
 

@@ -117,8 +117,7 @@ thread = "app_main"
 // --- [trace] block validation ---
 
 fn test_trace_valid_block_ok() {
-	assert errs_of(
-		'
+	assert errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -145,8 +144,7 @@ bus = "can9"
 
 // when trace omits `bus`, the default [telemetry].bus is validated too (must be declared).
 fn test_trace_default_telemetry_bus_flagged() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -171,8 +169,7 @@ level = "thread"
 }
 
 fn test_trace_bad_level_and_mode_flagged() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -187,8 +184,7 @@ mode = "circular"
 }
 
 fn test_trace_pre_pct_and_buffer_range_flagged() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -231,8 +227,7 @@ buffer_records = 0
 
 // buffer_records above 2^32 must be rejected — .int() would truncate 0x100000001 back to 1.
 fn test_trace_buffer_records_above_u32_flagged() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -245,8 +240,7 @@ buffer_records = 0x100000001
 
 // an "overrun" trigger with no positive budget_us never freezes the ring -> reject it.
 fn test_trace_overrun_trigger_needs_budget() {
-	no_budget := errs_of(
-		'
+	no_budget := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -257,8 +251,7 @@ trigger = { source = "overrun" }
 		app)
 	assert no_budget.any(it.contains('positive budget_us'))
 
-	zero_budget := errs_of(
-		'
+	zero_budget := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -269,8 +262,7 @@ trigger = { source = "overrun", budget_us = 0 }
 		app)
 	assert zero_budget.any(it.contains('positive budget_us'))
 
-	ok := errs_of(
-		'
+	ok := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -284,8 +276,7 @@ trigger = { source = "overrun", budget_us = 500 }
 
 // an unsupported/misspelled trigger source is rejected (only "overrun" is generated).
 fn test_trace_unsupported_trigger_source() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -299,8 +290,7 @@ trigger = { source = "signal" }
 
 // a trigger table present but with no source is rejected (omit it entirely for no trigger).
 fn test_trace_trigger_without_source() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -360,6 +350,68 @@ fn test_io_good_config_passes() {
 	assert errs_of(io_ok) == []
 }
 
+// io_app_side: the application behind one point's signal, `endpoints` its from and to, `ports` what the handler
+// reads or writes
+fn io_app_side(name string, typ string, endpoints string, ports string) string {
+	return '
+[[signal]]
+name = "${name}"
+fields = { v = "${typ}" }
+${endpoints}
+
+[[partition]]
+name = "app"
+core = 0
+  [[partition.thread]]
+  name = "app_main"
+
+[[fb]]
+name = "Work"
+thread = "app_main"
+  [[fb.handler]]
+  name = "on_10ms"
+  period_ms = 10
+  ${ports}
+'
+}
+
+const io_into_app = 'from = "io"\nto = "app"'
+const io_out_of_app = 'from = "app"\nto = "io"'
+
+// An analog input flows out of io and nowhere else; the direction is the signal's, as a gpio's is.
+// @verifies REQ-IO-020
+fn test_an_analog_point_is_an_input() {
+	adc := '[[io.adc]]\nname = "Pot"\npin = "PA3"\nperiod_ms = 10\n'
+	gpio := '[[io.gpio]]\nname = "Pot"\npin = "PA3"\nperiod_ms = 10\n'
+	assert errs_of(adc + io_app_side('Pot', 'u16', io_into_app, 'reads = ["Pot"]')) == []
+	assert errs_of(gpio + io_app_side('Pot', 'bool', io_into_app, 'reads = ["Pot"]')) == []
+	assert errs_of(gpio + 'init = false\n' + io_app_side('Pot', 'bool', io_out_of_app,
+		'writes = ["Pot"]')) == []
+	// with an init, as every output has: the direction is the one thing wrong with it
+	for init in ['', 'init = 0\n'] {
+		e := errs_of(adc + init + io_app_side('Pot', 'u16', io_out_of_app, 'writes = ["Pot"]'))
+		assert e.any(it.contains('io.adc "Pot" is an analog INPUT')), '${e}'
+	}
+}
+
+// The carrier's range is the configuration's to check; what a pin's timer can make of it is the driver's
+// (tools/ioregs).
+// @verifies REQ-IO-022
+fn test_a_pwm_carrier_is_a_positive_number_the_code_can_hold() {
+	fan := fn (freq string) []string {
+		return errs_of('[[io.pwm]]\nname = "Fan"\npin = "PE9"\nperiod_ms = 10\ninit = 0\n${freq}\n' +
+			io_app_side('Fan', 'u16', io_out_of_app, 'writes = ["Fan"]'))
+	}
+	for ok in ['1', '20000', '10000000'] {
+		assert fan('freq_hz = ${ok}') == [], ok
+	}
+	for bad in ['', 'freq_hz = 0', 'freq_hz = -1', 'freq_hz = 10000001', 'freq_hz = 4294967296',
+		'freq_hz = 20000.5', 'freq_hz = "20000"'] {
+		e := fan(bad)
+		assert e.any(it.contains('io.pwm "Fan" needs a freq_hz in 1..10000000')), '${bad}: ${e}'
+	}
+}
+
 fn test_io_reserved_endpoint_name() {
 	e := errs_of('
 [[partition]]
@@ -383,8 +435,7 @@ period_ms = 10
 }
 
 fn test_io_signal_without_point_rejected() {
-	e := errs_of(
-		'
+	e := errs_of('
 [io]
 [[io.gpio]]
 name      = "UserButton"
@@ -437,8 +488,7 @@ fn test_io_too_many_points_rejected() {
 // (two prefix-sharing names would collide on one mirror file)
 fn test_io_overlong_name_rejected() {
 	long := 'P' + 'x'.repeat(63)
-	e := errs_of(
-		'
+	e := errs_of('
 [io]
 [[io.gpio]]
 name      = "${long}"
@@ -456,8 +506,7 @@ to   = "app"
 }
 
 fn test_io_output_needs_init_and_one_writer() {
-	e := errs_of(
-		'
+	e := errs_of('
 [io]
 [[io.gpio]]
 name      = "Led"
@@ -477,8 +526,7 @@ to   = "io"
 
 // default is the INPUT pre-first-sample port value — an output has init instead
 fn test_io_output_rejects_default() {
-	e := errs_of(
-		'
+	e := errs_of('
 [io]
 [[io.gpio]]
 name      = "Led"
@@ -497,9 +545,8 @@ to   = "io"
 	assert e.any(it.contains('default is an input'))
 }
 
-fn test_io_rejects_bus_to_pin_and_explicit_transport() {
-	e := errs_of(
-		'
+fn test_io_rejects_bus_to_pin() {
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -515,16 +562,13 @@ name = "Led"
 fields = { on = "bool" }
 from = "can0"
 to   = "io"
-transport = "double"
 ' +
 		app)
 	assert e.any(it.contains('never bus-to-pin'))
-	assert e.any(it.contains('transport is derived'))
 }
 
 fn test_io_pin_exclusive_and_harmonic_periods() {
-	e := errs_of(
-		'
+	e := errs_of('
 [io]
 [[io.gpio]]
 name      = "A"
@@ -576,8 +620,7 @@ period_ms = 10
 }
 
 fn test_io_shape_must_be_single_bool() {
-	e := errs_of(
-		'
+	e := errs_of('
 [io]
 [[io.gpio]]
 name      = "Btn"
@@ -705,7 +748,7 @@ thread = "w_main"
 	assert e.any(it.contains('must live in the declared partition'))
 }
 
-fn test_io_rejects_input_init_and_cross_core() {
+fn test_io_rejects_input_init_and_takes_an_fb_on_another_core() {
 	e := errs_of('
 [io]
 core = 0
@@ -736,7 +779,71 @@ thread = "far_main"
   reads = ["Btn"]
 ')
 	assert e.any(it.contains('init belongs to outputs'))
-	assert e.any(it.contains('cross-core io arrives with the target phase'))
+	assert !e.any(it.contains('core')), e.str()
+}
+
+// io_two_images: a ThreadX node whose second core reads an input and writes an output, its
+// partition's own line and the [io] core as given
+fn io_two_images(io_core int, far string) []string {
+	return errs_of('
+[target]
+kind = "threadx"
+
+[io]
+core = ${io_core}
+[[io.adc]]
+name      = "Pot"
+pin       = "PA0"
+period_ms = 10
+[[io.gpio]]
+name      = "Beep"
+pin       = "PB0"
+period_ms = 10
+init      = false
+
+[[signal]]
+name = "Pot"
+fields = { count = "u16" }
+from = "io"
+to   = "far"
+[[signal]]
+name = "Beep"
+fields = { on = "bool" }
+from = "far"
+to   = "io"
+
+[[partition]]
+name = "near"
+core = 0
+  [[partition.thread]]
+  name = "near_main"
+
+[[partition]]
+name = "far"
+core = 1
+${far}
+  [[partition.thread]]
+  name = "far_main"
+
+[[fb]]
+name = "W"
+thread = "far_main"
+  [[fb.handler]]
+  name = "on_10ms"
+  period_ms = 10
+  reads = ["Pot"]
+  writes = ["Beep"]
+')
+}
+
+fn test_an_io_point_is_read_and_written_from_a_satellite_image() {
+	e := io_two_images(0, 'image = "../far"')
+	assert !e.any(it.contains('io') || it.contains('Pot') || it.contains('Beep')), e.str()
+	// the pins are the owner image's, and a hand-written satellite has no channel generated
+	on_far := io_two_images(1, 'image = "../far"')
+	assert on_far.any(it.contains('[io].core = 1 is not the owner image\'s core (0, partition "near")')), on_far.str()
+	by_hand := io_two_images(0, 'external = true')
+	assert by_hand.filter(it.contains('is a hand-written satellite (external = true)')).len == 2, by_hand.str()
 }
 
 // ---- [someip] / eth bus rules (docs/someip.md) ------------------------------
@@ -785,8 +892,7 @@ fn test_someip_good_config_has_no_errors() {
 }
 
 fn test_someip_one_eth_bus_per_image() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.eth0]
 kind      = "eth"
 interface = "a"
@@ -799,8 +905,7 @@ interface = "b"
 }
 
 fn test_someip_block_needs_an_eth_bus_and_traffic() {
-	e := errs_of(
-		'
+	e := errs_of('
 [someip]
 bus     = "eth0"
 service = 1
@@ -896,7 +1001,7 @@ signals = []
 	assert e.any(it.contains('non-empty `signals` list'))
 }
 
-fn test_someip_payload_bound_is_the_shared_64() {
+fn test_someip_payload_may_pass_a_can_frame() {
 	e := errs_of(eth_head +
 		'
 [[signal]]
@@ -912,12 +1017,11 @@ id      = 0x8001
 signals = ["Big"]
 ' +
 		app)
-	assert e.any(it.contains('shared PDU bound is 64'))
+	assert !e.any(it.contains('derived payload')), 'an event is not bounded by a CAN frame: ${e}'
 }
 
 fn test_someip_identity_ranges_and_peer() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.eth0]
 kind      = "eth"
 interface = "192.168.0.50"
@@ -955,7 +1059,7 @@ signals = ["Full"]
 e2e     = { data_id = 1, crc_pos = 0, counter_pos = 1 }
 ' +
 		app)
-	assert e.any(it.contains('E2E trailer included'))
+	assert e.any(it.contains('is 66 bytes with its E2E trailer — Profile 1 protects at most 64')), e.str()
 	assert e.any(it.contains('counter_pos must equal the derived layout size (64)'))
 }
 
@@ -1133,8 +1237,7 @@ to   = "eth0"
 }
 
 fn test_someip_eth_keys_rejected_on_can_frames() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.can0]
 interface = "vcan0"
 
@@ -1149,8 +1252,7 @@ signals = ["X"]
 }
 
 fn test_someip_peer_address_must_be_ipv4() {
-	e := errs_of(
-		'
+	e := errs_of('
 [bus.eth0]
 kind      = "eth"
 interface = "192.168.0.50"
@@ -1165,8 +1267,7 @@ peer    = "not-an-address:30490"
 		eth_tx_frame + app)
 	assert e.any(it.contains('address:port'))
 
-	e2 := errs_of(
-		'
+	e2 := errs_of('
 [bus.eth0]
 kind      = "eth"
 interface = "192.168.0.50"
@@ -1189,6 +1290,103 @@ fn test_someip_frame_peer() {
 	assert errs_of(eth_head + ok + app) == []
 	bad := eth_tx_frame.replace('signals = ["CpuLoad"]', 'signals = ["CpuLoad"]\npeer    = "192.168.0.11"')
 	assert errs_of(eth_head + bad + app).any(it.contains('eth frame "BenchTelem" peer') && it.contains('address:port'))
+}
+
+// an event's multicast group: where a tx event goes in place of a peer, what a node joins for an rx
+// one — which still names the one node it is accepted from (docs/someip.md)
+fn test_someip_frame_group() {
+	with_group := fn (group string, more string) string {
+		return eth_tx_frame.replace('signals = ["CpuLoad"]', 'signals = ["CpuLoad"]\ngroup   = "${group}"${more}')
+	}
+	assert errs_of(eth_head + with_group('239.77.0.1:30490', '') + app) == []
+	for bad, why in {
+		'239.77.0.1':         'address:port'
+		'239.77.0.1:0':       'address:port'
+		'192.168.0.11:30490': 'is not a multicast address'
+		'240.0.0.1:30490':    'is not a multicast address'
+		'224.0.0.1:30490':    'reserved for routing protocols'
+		'224.0.0.251:30490':  'reserved for routing protocols'
+		'239.77.0.01:30490':  'leading zero'
+		'239.77.0.1:030490':  'leading zero'
+	} {
+		e := errs_of(eth_head + with_group(bad, '') + app)
+		assert e.any(it.contains('eth frame "BenchTelem" group "${bad}"') && it.contains(why)), '${bad}: ${e}'
+	}
+	assert errs_of(eth_head + with_group('224.0.1.1:30490', '') + app) == []
+	// one destination: the group, or a peer
+	e := errs_of(eth_head + with_group('239.77.0.1:30490', '\npeer    = "192.168.0.11:30491"') + app)
+	assert e.any(it.contains('is sent to its `group`, so it has no `peer`')), e.str()
+}
+
+// n events received, the i-th on group 239.77.0.<i % groups>:<port>
+fn rx_group_frames(n int, groups int, port int) string {
+	mut out := ''
+	for i in 0 .. n {
+		out += '
+[[signal]]
+name   = "Mode${i}"
+fields = { v = "u8" }
+from   = "eth0"
+to     = "app"
+
+[[frame]]
+name    = "ModeEvt${i}"
+bus     = "eth0"
+id      = ${0x8100 + i}
+signals = ["Mode${i}"]
+group   = "239.77.0.${1 + i % groups}:${port}"
+peer    = "192.168.0.11:30490"
+'
+	}
+	return out
+}
+
+fn mode_readers(n int) string {
+	return app + '
+[[fb]]
+name   = "Reader"
+type   = "Reader"
+thread = "app"
+[[fb.handler]]
+name      = "on_10ms"
+period_ms = 10
+reads     = [${[]string{len: n, init: '"Mode${index}"'}.join(', ')}]
+'
+}
+
+// A board has one socket, on [someip].port, and a table of seven groups; the PC keeps to the table
+// and may take a group on a port of its own.
+fn test_someip_received_groups() {
+	target := '
+[target]
+kind  = "threadx"
+board = "h723"
+'
+	group_errs := fn (cfg string) []string {
+		return errs_of(cfg).filter(it.contains('group'))
+	}
+	assert group_errs(eth_head + rx_group_frames(1, 1, 30490) + mode_readers(1)) == []
+	assert group_errs(eth_head + rx_group_frames(1, 1, 30499) + mode_readers(1)) == []
+	assert group_errs(eth_head + target + rx_group_frames(1, 1, 30490) + mode_readers(1)) == []
+	e := group_errs(eth_head + target + rx_group_frames(1, 1, 30499) + mode_readers(1))
+	assert e.len == 1 && e[0].contains('a board receives on one port, [someip].port = 30490'), e.str()
+	// nine events on seven groups fit; on eight they do not
+	assert group_errs(eth_head + rx_group_frames(9, 7, 30490) + mode_readers(9)) == []
+	e8 := group_errs(eth_head + rx_group_frames(9, 8, 30490) + mode_readers(9))
+	assert e8.len == 1 && e8[0].contains('arrive on 8 multicast groups'), e8.str()
+}
+
+fn test_a_can_frame_has_no_group() {
+	e := errs_of('
+[bus.can0]
+
+[[frame]]
+name  = "Legacy"
+bus   = "can0"
+group = "239.77.0.1:30490"
+' +
+		app)
+	assert e.any(it.contains('declares eth-frame keys')), e.str()
 }
 
 fn test_someip_round3_gates() {
@@ -1310,7 +1508,7 @@ id      = 0x8001
 signals = ["Padded"]
 ' +
 		app)
-	assert e.any(it.contains('in-memory struct is 72 bytes after alignment'))
+	assert !e.any(it.contains('in-memory struct')), e.str()
 }
 
 fn test_someip_eth_ownership_spsc() {
@@ -1603,12 +1801,11 @@ tx      = { mode = "cyclic", cycle_ms = 100 }
 	assert e2.any(it.contains('kind = "threadx"')), '${e2}'
 }
 
-fn test_someip_target_pool_bound_and_satellite_gated() {
-	// nine eth signals overflow the fixed byte-IOC pool (IOCB_POOL_N = 8) —
-	// the glue would halt at boot; the BUILD must fail instead
+fn test_someip_target_takes_many_signals_on_either_core() {
+	// the byte cells are sized to the node (gen/ioc_cells.h): no count of eth signals is too many
 	mut sigs := ''
 	mut names := []string{}
-	for i in 0 .. 9 {
+	for i in 0 .. 40 {
 		sigs += '
 [[signal]]
 name = "S${i}"
@@ -1644,9 +1841,8 @@ thread = "app_main"
   period_ms = 10
   writes = ["${names.join('", "')}"]
 ')
-	assert e.any(it.contains('byte-IOC pool holds 8')), '${e}'
-	// a satellite-produced eth signal has no generated transport to the eth
-	// thread — rejected until that rung
+	assert e.len == 0, '${e}'
+	// nor does it matter which core an FB at an eth signal's end is on (REQ-PLACE-011)
 	e2 := errs_of(eth_head + '
 [target]
 kind = "threadx"
@@ -1681,7 +1877,7 @@ thread = "sat_main"
   period_ms = 10
   writes = ["S"]
 ')
-	assert e2.any(it.contains('cross-image transport')), '${e2}'
+	assert e2.len == 0, '${e2}'
 	// a non-numeric interface would park the target eth thread forever at
 	// boot (blob_eth_open -1) — fail the build
 	e3 := errs_of(eth_head.replace('192.168.0.50', '192.168.0.x') + '
@@ -1805,8 +2001,8 @@ fn test_bulk_good_config_has_no_errors() {
 	assert errs_of('
 [[bulk]]
 name     = "trace_dump"
-producer = "app_main"
-consumer = "app_main"
+producer = "app"
+consumer = "app"
 bufsz    = 64
 nbuf     = 4
 ' + app) == []
@@ -1829,7 +2025,7 @@ nbuf     = 0
 
 fn test_bulk_cross_core_allowed() {
 	// CROSS-CORE (app core 0 -> part_b core 1) on the ThreadX target: transported through the
-	// H755 shared window, so it is NO LONGER rejected — both images address XCORE_BULK_ADDR.
+	// H755 shared window, so it is NO LONGER rejected — both images address the same bytes of it.
 	e := errs_of('
 [target]
 kind = "threadx"
@@ -1842,7 +2038,7 @@ name = "thread_b"
 
 [[bulk]]
 name     = "cross_bulk"
-producer = "app_main"
+producer = "app"
 consumer = "thread_b"
 bufsz    = 64
 nbuf     = 4
@@ -1852,7 +2048,7 @@ nbuf     = 4
 }
 
 fn test_bulk_cross_core_needs_threadx_backend() {
-	// CROSS-CORE on a NON-ThreadX (host/sim) target: there is no xcore_bulk_base() shared-window
+	// CROSS-CORE on a NON-ThreadX (host/sim) target: there is no xcore_bulk_own() shared-window
 	// backend to link, so the pool must be rejected up front.
 	e := errs_of('
 [[partition]]
@@ -1863,7 +2059,7 @@ name = "thread_b"
 
 [[bulk]]
 name     = "cross_bulk"
-producer = "app_main"
+producer = "app"
 consumer = "thread_b"
 bufsz    = 64
 nbuf     = 4
@@ -1877,8 +2073,8 @@ fn test_bulk_oversize_dimensions_rejected() {
 	e := errs_of('
 [[bulk]]
 name     = "huge"
-producer = "app_main"
-consumer = "app_main"
+producer = "app"
+consumer = "app"
 bufsz    = 33554432
 nbuf     = 67108864
 ' + app)
@@ -1898,15 +2094,13 @@ name = "thread_c"
 
 [[bulk]]
 name     = "same_core_bulk"
-producer = "app_main"
+producer = "app"
 consumer = "thread_c"
 bufsz    = 64
 nbuf     = 4
 ' + app)
 	assert e.any(it.contains('cross partitions on the SAME core'))
 }
-
-
 
 // The rule applied to a config: our names take the one spelling; a bus signal keeps its DBC name
 // but still shares the signal scope.
@@ -1969,7 +2163,7 @@ rx_id = 0x101
 tx_id = 0x102
 security_key = "reference"
 ' + app)
-	assert keys.any(it.contains('[isotp] `security_key` is the ISO 14229 server\'s setting')), keys.str()
+	assert keys.any(it.contains("[isotp] `security_key` is the ISO 14229 server's setting")), keys.str()
 	assert keys.any(it.contains('[isotp] `name` is gone')), keys.str()
 	ok := errs_of('
 [uds]
@@ -1997,6 +2191,26 @@ fn test_signal_field_types_are_sized_scalars() {
 	for typ in ['bool', 'u8', 'i32', 'u64', 'f32', 'f64'] {
 		f := errs_of(sig('a = "${typ}"') + app)
 		assert !f.any(it.contains('field "a"')), f.str()
+	}
+}
+
+// @verifies REQ-NET-023
+// a signal of a SOME/IP event may hold arrays, and the event one Ethernet packet (1,400 bytes)
+fn test_someip_event_carries_arrays_up_to_one_packet() {
+	event := fn (fields string, e2e string) []string {
+		return errs_of(eth_head +
+			'\n[[signal]]\nname = "Samples"\nfields = { ${fields} }\nfrom = "app"\nto   = "eth0"\n\n[[frame]]\nname    = "Wave"\nbus     = "eth0"\nid      = 0x8001\nsignals = ["Samples"]\n${e2e}\n' +
+			app).filter(!it.contains('has no writing handler'))
+	}
+	assert event('seq = "u32", samples = "[50]f32"', '') == []
+	assert event('samples = "[350]f32"', '') == []
+	over := event('samples = "[350]f32", seq = "u8"', '')
+	assert over.any(it.contains('1401 bytes') && it.contains('1400')), over.str()
+	trailer := event('samples = "[16]f32"', 'e2e = { data_id = 1, counter_pos = 64, crc_pos = 65 }')
+	assert trailer.any(it.contains('Profile 1 protects at most 64')), trailer.str()
+	for bad in ['[0]u8', '[]f32', '[4]string', '[4][4]u8', '[x]u8', '[-1]u8'] {
+		e := event('samples = "${bad}"', '')
+		assert e.any(it.contains('samples')), '${bad}: ${e}'
 	}
 }
 

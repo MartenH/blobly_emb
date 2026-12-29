@@ -1,6 +1,7 @@
 module main
 
 import os
+import tools.sysmodel
 
 // No @verifies: this proves a property of the GENERATOR's output, not a requirement — the
 // telemetry requirements (REQ-TELEM-002) are verified by the target tests that read the frame.
@@ -58,4 +59,68 @@ fn test_the_overrun_delta_advances_only_on_an_accepted_send() {
 		}
 	}
 	assert checked > 0, 'found no generated overrun bookkeeping to check — did LoadDetail move?'
+}
+
+// The CpuLoad frame has a byte for each of the cores 0..7. On the PC the io thread runs on any core, whatever
+// core reads its points, so a node with telemetry keeps it on one of those.
+fn test_the_io_threads_core_has_a_place_in_the_load_frame() {
+	for c in [LoadCore{7, true, ''}, LoadCore{8, true, 'core 8 (a partition'}, LoadCore{8, false, ''}] {
+		code, out := gen_io_on(c.core, c.telemetry)
+		if c.refused == '' {
+			assert code == 0, '${c}: ${out}'
+		} else {
+			assert code != 0 && out.contains(c.refused) && out.contains('does not fit the CpuLoad frame'), '${c}: ${out}'
+		}
+	}
+}
+
+struct LoadCore {
+	core      int
+	telemetry bool
+	refused   string // '' = generated
+}
+
+// gen_io_on: overspeed's node with a button on the io thread's core `core`, read on core 1
+fn gen_io_on(core int, telemetry bool) (int, string) {
+	ex := os.join_path(@VMODROOT, 'examples', 'overspeed')
+	tmp := os.join_path(os.vtmp_dir(), 'telem_core_${core}_${telemetry}_${os.getpid()}')
+	os.mkdir_all(tmp) or { panic(err) }
+	defer {
+		os.rmdir_all(tmp) or {}
+	}
+	src := os.read_file(os.join_path(ex, 'ecu.toml')) or { panic(err) }
+	ecu := os.join_path(tmp, 'ecu.toml')
+	os.write_file(ecu, src + '
+[telemetry]
+enabled   = ${telemetry}
+bus       = "can0"
+id        = 0x7E0
+period_ms = 500
+
+[io]
+core = ${core}
+[[io.gpio]]
+name      = "Btn"
+pin       = "PB1"
+period_ms = 10
+
+[[signal]]
+name   = "Btn"
+fields = { on = "bool" }
+from   = "io"
+to     = "ctrl"
+
+[[fb]]
+name   = "BtnReader"
+thread = "ctrl_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["Btn"]
+') or { panic(err) }
+	dbc := os.join_path(tmp, 'bus.dbc')
+	os.cp(os.join_path(ex, 'bus.dbc'), dbc) or { panic(err) }
+	r := os.exec([sysmodel.tool_binary('loom2v') or { panic(err) }, ecu, dbc, os.join_path(tmp, 'sig.v'),
+		os.join_path(tmp, 'ports.v'), os.join_path(tmp, 'gen.v'), os.join_path(tmp, 'manifest.csv')])
+	return r.exit_code, r.output
 }

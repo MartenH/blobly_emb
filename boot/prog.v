@@ -186,6 +186,13 @@ pub mut:
 	// announcement sequence (gen/boot_gen.h BOOT_DOIP_NET_WAIT_MS — every announcement goes out
 	// before the DoIP listener opens); 0 = net_wait_default_us
 	net_wait_us u64
+	// an image downloaded, checked and marked valid since the last erase: what the owner's reset
+	// tells the application it starts (the info cell's "programmed", boards/common/bootcell.h). Of
+	// this run of the boot manager, not of a session: a session that expired leaves the image it
+	// marked. A check over an image nobody downloaded here is not one: `downloaded` says a transfer
+	// was completed (0x37) since that erase.
+	programmed bool
+	downloaded bool
 }
 
 // the transports a request reaches the programming server over: the bus (ISO-TP on CAN) and the
@@ -422,6 +429,9 @@ pub const s3_server_us = u64(5_000_000)
 // session + this much silence -> give the ECU back to the application.
 pub const idle_return_us = u64(10_000_000)
 
+// How long an application that cannot start is held back before it is tried again (REQ-BOOT-021).
+pub const retry_us = u64(60_000_000)
+
 // The longest a session handed off over the network waits for the boot's own network (PHY
 // auto-negotiation, NetX, the vehicle announcements) before S3 times it from the handoff as usual
 // — a network that never comes up must not park the ECU in its bootloader (REQ-BOOT-014). The
@@ -506,6 +516,7 @@ pub fn (mut p Prog) step(now u64, resp &u8) int {
 	p.work_ready = false
 	if p.work == work_check {
 		ok := p.check_and_mark()
+		p.programmed = p.programmed || (ok && p.downloaded)
 		return p.answer_out(resp, routine_rsp(resp, routine_check, if ok { u8(0x00) } else { u8(0x01) }))
 	}
 	// erase the unit holding work_addr, up to the next unit boundary (units count from app_base)
@@ -516,6 +527,8 @@ pub fn (mut p Prog) step(now u64, resp &u8) int {
 			next = b
 		}
 	}
+	p.programmed = false // whatever was marked is going
+	p.downloaded = false
 	if !p.flash.erase(p.flash.ctx, p.work_addr, next - p.work_addr) {
 		return p.answer_out(resp, negative(resp, 0x31, nrc_general_programming_failure))
 	}
@@ -572,6 +585,14 @@ pub fn (p &Prog) idle_return_due(now u64, boot_start_us u64) bool {
 	}
 	last := if p.heard { p.last_rx_us } else { boot_start_us }
 	return elapsed(now, last) > idle_return_us
+}
+
+// retry_due: the same question of a boot that holds the application back because its starts failed
+// (REQ-BOOT-021). What a tester asks in the default session puts the next try off no further — there
+// may be one that asks for ever —; a session of its own does, as long as it lasts, and so does an answer
+// still on its way over the network (the bus's exchange is the owner's to ask for: comm/diag in_flight).
+pub fn (p &Prog) retry_due(now u64, boot_start_us u64) bool {
+	return p.srv.session == 0x01 && !p.remote.inflight && elapsed(now, boot_start_us) > retry_us
 }
 
 fn (mut p Prog) in_programming_session() bool {
@@ -842,6 +863,7 @@ fn (mut p Prog) transfer_exit(_ &u8, _ int, resp &u8) int {
 		}
 	}
 	p.downloading = false
+	p.downloaded = true
 	unsafe {
 		resp[0] = 0x77
 	}

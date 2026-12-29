@@ -1,0 +1,101 @@
+# io — pins as ordinary signals, no bus (docs/io.md): a digital input and two digital outputs, an
+# analog input and a PWM output, each bound to a [[signal]] from or to "io". On the PC every pin is
+# a file under io/ in the working directory; on a board the platform's io thread serves the pins.
+# NOTE: no comments inside [[...]] tables (vlang/v#27684).
+
+# The io thread's home core. A point's direction comes from its signal, not from the point.
+[io]
+core = 0
+
+# default = what the reader sees until the first REAL sample publishes (REQ-IO-009).
+[[io.gpio]]
+name      = "UserButton"
+pin       = "PC13"
+period_ms = 10
+default   = false
+
+# init = true: distinguishable from the app's first command (0, unpressed), so the e2e test can see
+# the driver-established init actually holding.
+[[io.gpio]]
+name      = "LedGreen"
+pin       = "PB0"
+period_ms = 10
+init      = true
+
+[[io.gpio]]
+name      = "LedHi"
+pin       = "PE1"
+period_ms = 10
+init      = false
+
+# The raw converter count, 0..4095 (continuous scan + circular DMA on a board).
+[[io.adc]]
+name      = "PotVolt"
+pin       = "PA3"
+period_ms = 10
+
+# The signal carries the duty in permille, 0..1000.
+[[io.pwm]]
+name      = "FanDuty"
+pin       = "PE9"
+period_ms = 10
+freq_hz   = 20000
+init      = 0
+
+[[partition]]
+name    = "app"
+core    = 0
+trusted = false
+  [[partition.thread]]
+  name     = "app_main"
+  priority = 10
+
+# io is a signal endpoint like a bus or a partition.
+[[signal]]
+name = "UserButton"
+fields = { pressed = "bool" }
+from = "io"
+to   = "app"
+
+[[signal]]
+name = "PotVolt"
+fields = { count = "u16" }
+from = "io"
+to   = "app"
+
+[[signal]]
+name = "LedGreen"
+fields = { on = "bool" }
+from = "app"
+to   = "io"
+
+[[signal]]
+name = "LedHi"
+fields = { on = "bool" }
+from = "app"
+to   = "io"
+
+[[signal]]
+name = "FanDuty"
+fields = { duty = "u16" }
+from = "app"
+to   = "io"
+
+[[fb]]
+name   = "ButtonLamp"
+thread = "app_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["UserButton"]
+  writes    = ["LedGreen"]
+
+# An io input has one reading handler, so one FB makes both outputs from the analog input.
+[[fb]]
+name   = "Dimmer"
+thread = "app_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["PotVolt"]
+  writes    = ["FanDuty", "LedHi"]

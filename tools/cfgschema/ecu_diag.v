@@ -5,6 +5,7 @@ import comm.isotp
 import comm.uds
 import comm.fault
 import comm.param
+import ecu as ecurt // `ecu` is the configuration here
 
 // the diagnostic tables of ecu.toml: the server ([isotp], [uds], [doip]), its data ([[did]],
 // [[param]]) and its fault memory ([[fault]], [fault_memory]) — docs/diagnostics.md
@@ -31,7 +32,7 @@ fn ecu_diag_tables() []Table {
 			k('security_attempts', .int).d('${uds.default_sa_attempts}').range(0, 255).doc('wrong 0x27 keys (or failed 0x29 proofs) before the lockout (0 = the default)'),
 			k('security_delay_ms', .int).d('${uds.default_sa_delay_us / 1000}').doc('the lockout delay after too many wrong keys or failed proofs (ms; 0 = the default)'),
 			k('engaged', .str).doc("a node-internal signal of two u32 fields that FBs of the comm thread's core read and none writes: the comm thread writes into the first how many passes the server has been engaged — a non-default session open or an answer owed (0x78) — counted from start and wrapping, so an FB that runs less often than the comm pass still sees a short engagement, and into the second 1 while it is engaged. An exchange in the default session alone does not count"),
-			k('ready', .str).doc("a node-internal signal FBs of one thread on the comm thread's core write, of one field (a bool or an integer of at most 32 bits); on a [target] kind=\"threadx\" node. While its value is 0 the vehicle's power mode does not allow diagnostics that change the node: DoIP's diagnostic power mode (0x4003) answers \"not ready\" and the programming handoff (0x10 02, [boot]) is refused with conditionsNotCorrect (0x22). Ready until an FB has written it"),
+			k('ready', .str).doc("a node-internal signal FBs of one thread write, on the comm thread's core or a generated satellite, of one field (a bool or an integer of at most 32 bits); on a [target] kind=\"threadx\" node. While its value is 0 the vehicle's power mode does not allow diagnostics that change the node: DoIP's diagnostic power mode (0x4003) answers \"not ready\" and the programming handoff (0x10 02, [boot]) is refused with conditionsNotCorrect (0x22). Ready until an FB has written it"),
 			k('security_key', .str).one_of(['reference']).doc('access = "seed_key" only: "reference" = blobly_net\'s PUBLIC bench key (a target); absent = the OEM\'s diag_sa_key_ok'),
 			sub('auth_keys', .str_map, '').doc('access = "authentication" only: level ("1".."8") -> the tester\'s Ed25519 PUBLIC key, 64 hex, or "reference" = blobly_net\'s dev tester key (the one examples/keys/tester.seed signs with); exactly the levels a gate names'),
 			sub('services', .namedmap, 'uds_service').doc('the service table, "0xSID" = { ... } ("0x10 02": the [boot] handoff); absent = every service the build performs'),
@@ -51,7 +52,7 @@ fn ecu_diag_tables() []Table {
 			k('max_message', .int).d('${isotp.default_message}').range(isotp.min_message, isotp.message_limit).doc('its [isotp] max_message: the gateway refuses a longer routed request at once (diagnostic NACK 0x04) rather than forward one the node would refuse on its bus (REQ-CAN-TP-023); sysgen writes it when the node\'s is not the default'),
 			k('tx_dl', .int).d('8').one_of_ints(tx_dls()).doc('its [isotp] tx_dl: the frame length the gateway sends to it with (${tx_dl_list()}; above 8 only on a CAN-FD bus); sysgen writes it when the node\'s is not 8, and syscheck refuses an authored route whose tx_dl is not its node\'s (REQ-CAN-TP-026)'),
 		]),
-		tbl('did', '[[did]]', 'A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE of: `ascii` / `bytes` (a constant), `signal` (live), `param` (a coded [[param]]), `param_status`, `tx_saturations`. A live signal\'s DID may also carry a `control` (0x2F).', [
+		tbl('did', '[[did]]', 'A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE of: `ascii` / `bytes` (a constant), `signal` (live), `param` (a coded [[param]]), `param_status`, `tx_saturations`, `can_errors`, `crash`. A live signal\'s DID may also carry a `control` (0x2F).', [
 			req('id', .int).range(0, 0xFFFF).hex().doc('the 16-bit data identifier (0 is skipped)'),
 			k('ascii', .str).doc('a constant value as an ASCII string (at most ${uds.max_did_data} bytes)'),
 			k('bytes', .str).doc('a constant value as space-separated hex bytes (at most ${uds.max_did_data})'),
@@ -60,6 +61,8 @@ fn ecu_diag_tables() []Table {
 			k('param', .str).doc('the [[param]] this DID codes (0x2E, a record of exactly its width) and reads back (0x22)'),
 			k('param_status', .boolean).d('false').doc('one byte per [[param]]: 0 default / 1 coded / 2 reverted'),
 			k('tx_saturations', .boolean).d('false').doc('the count of sent values saturated to their DBC range since start (u32 BE)'),
+			k('can_errors', .str).doc('a CAN bus ([bus.*] name): what its driver counted since start, ${uds.can_errors_len} bytes — the receive overruns, each one lost frame or more, then the recoveries from bus-off (two u32 BE); read-only, one row a bus. Not the controller\'s own TEC and REC'),
+			k('crash', .boolean).d('false').doc('where the run before crashed, ${ecurt.crash_did_len} bytes, zero when it did not (docs/lifecycle.md "A crash"; ThreadX target); read-only'),
 			sub('read', .tbl, 'did_access').doc('the 0x22 gate; absent = every session, no security'),
 			sub('write', .tbl, 'did_access').doc('the 0x2E gate (makes the DID writable; a record of exactly its size); absent = every session, no security'),
 			sub('control', .tbl, 'did_control').doc('0x2F InputOutputControlByIdentifier on the `signal` this DID reads: a tester\'s value replaces the signal where the node encodes it into its frame (docs/diagnostics.md §3.1); absent = no control'),
@@ -102,9 +105,9 @@ fn ecu_diag_tables() []Table {
 		tbl('fault', '[[fault]]', 'A diagnostic fault: a DTC, the test that sets it and how its results are debounced, confirmed and aged (docs/diagnostics.md §3.3).', [
 			req('name', .str).doc("PascalCase, unique; a field of the testing FB's Faults struct"),
 			req('dtc', .int).range(1, 0xFFFFFF).hex().doc('the 3-byte DTC 0x19 reports; unique per server'),
-			k('from', .str).doc('"Fb.handler" — the handler that tests it (or `signal` + `on` for a signal-status fault)'),
+			k('from', .str).doc('"Fb.handler" — the handler that tests it (or `signal` + `on` for a signal-status fault, or `on = "crash"`)'),
 			k('signal', .str).doc('a signal-status fault: the received signal whose rx status the bridge watches'),
-			k('on', .str).one_of(['timeout', 'integrity', 'lost']).doc('a signal-status fault: the rx status that counts as failed'),
+			k('on', .str).one_of(['timeout', 'integrity', 'lost', 'crash']).doc('a signal-status fault: the rx status that counts as failed; or `crash`, with neither `signal` nor `from`: the run before ended in a crash, tested once a start (ThreadX target)'),
 			sub('debounce', .tbl, 'fault_debounce').doc('how test results become failed / passed; absent = counter, fail 1, pass 1'),
 			k('enable', .str_arr).d('[]').doc('"Signal.field" bool conditions (read by the handler) that must hold for a result to count'),
 			k('confirm', .int).d('1').range(1, 255).doc('failed operation cycles to confirm the DTC'),

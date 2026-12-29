@@ -35,6 +35,10 @@ mut:
 	// of more than two exchanges different events with different members: a tx event goes to,
 	// and an rx event is accepted only from, its own peer (docs/someip.md)
 	peer string
+	// the multicast group ("address:port") a tx event is sent to in place of a peer, and an rx
+	// event's node joins; '' = none
+	group string
+	pool  BulkPoolCfg // the pool whose blocks it carries in place of signals; name '' = none
 }
 
 fn parse_someip(doc toml.Doc) SomeipCfg {
@@ -60,6 +64,7 @@ fn parse_eth_frames(doc toml.Doc, eth string, sig_of map[string]SigInfo) []EthFr
 	if eth == '' {
 		return out
 	}
+	pools := parse_bulk(doc)
 	for f in ecumodel.toml_arr(doc, 'frame') {
 		fm := f.as_map()
 		if (fm['bus'] or { toml.Any('') }).string() != eth {
@@ -72,12 +77,24 @@ fn parse_eth_frames(doc toml.Doc, eth string, sig_of map[string]SigInfo) []EthFr
 			tx_mode:     'cyclic'
 			tx_cycle_us: 100_000
 			peer:        (fm['peer'] or { toml.Any('') }).string()
+			group:       (fm['group'] or { toml.Any('') }).string()
 		}
 		if txv := fm['tx'] {
 			txm := txv.as_map()
 			fr.tx_mode = (txm['mode'] or { toml.Any('cyclic') }).string()
 			fr.tx_cycle_us = int((txm['cycle_ms'] or { toml.Any(100) }).int()) * 1000
 			fr.tx_min_us = int((txm['min_delay_ms'] or { toml.Any(0) }).int()) * 1000
+		}
+		if pv := fm['pool'] {
+			fr.pool = pools.filter(it.name == pv.string())[0] or {
+				panic('loom2v: eth frame "${fname}" names unknown pool "${pv.string()}"')
+			}
+			fr.tx = fr.pool.cons_eth
+			fr.tx_mode = 'pool'
+			fr.tx_cycle_us = 0
+			fr.len = fr.pool.event_len() // the most one carries; each is as long as its block
+			out << fr
+			continue
 		}
 		mut off := 0
 		for sv in (fm['signals'] or { toml.Any([]toml.Any{}) }).array() {
@@ -166,6 +183,14 @@ fn someip_manifest(m Model) []string {
 			}
 		}
 	}
+	if m.eth_frames.any(it.group != '') {
+		rows << '# eth frame groups (an event sent to a multicast group): frame,group'
+		for fr in m.eth_frames {
+			if fr.group != '' {
+				rows << 'ethgroup,${fr.name},${fr.group}'
+			}
+		}
+	}
 	rows << '# eth layout: frame,signal,field,offset,width,type'
 	for fr in m.eth_frames {
 		for cell in fr.layout {
@@ -201,313 +226,13 @@ fn telem_on_can(m Model) bool {
 	return m.telem.on && (m.bus_kind[m.telem.bus] or { 'can' }) != 'eth'
 }
 
-// emit_eth_codec emits the SOME/IP eth frame table + derived-layout codec
-// (docs/someip.md): the [someip] identity consts, per-frame event-id/len
-// consts, and a no-alloc pack fn per TX frame writing each field at its
-// natural width, little-endian, in canonical order (signals-list order,
-// name-sorted fields). The DBC-codec analog for the eth bus — the tx loop
-// that wraps these payloads in the comm/someip header is the UDP rung; rx
-// unpack is the rx rung (consts only here).
-fn emit_eth_codec(m Model) []string {
-	mut glue := []string{}
-	// identity keys on [someip] itself — a module-only eth service (trace/telem
-	// bound, no [[frame]]) still needs its runtime identity/endpoint consts
-	if !m.someip.on {
-		return glue
-	}
-	glue << ''
-	glue << '// --- SOME/IP eth frames (docs/someip.md): derived-layout codec ---'
-	glue << ''
-	glue << 'pub const someip_service = u16(0x${m.someip.service.hex()})'
-	glue << 'pub const someip_version = u8(${m.someip.version})'
-	glue << 'pub const someip_port = u16(${m.someip.port})'
-	// the peer as fixed-width scalars — a `string` const in generated runtime
-	// code would violate no-alloc (AGENTS.md), inferred type or not
-	oct, pport := peer_parts(m.someip.peer)
-	glue << 'pub const someip_peer_ip = [u8(${oct[0]}), ${oct[1]}, ${oct[2]}, ${oct[3]}]!'
-	glue << 'pub const someip_peer_port = u16(${pport})'
-	glue << eth_src_is_fn(m)
-	for fr in m.eth_frames {
-		fb := snake(fr.name)
-		dir := if fr.tx { 'tx' } else { 'rx' }
-		e2e_note := if fr.e2e_on { ' (incl. 2-byte E2E trailer)' } else { '' }
-		glue << ''
-		glue << '// ${fr.name}: ${dir} event 0x${fr.id.hex()}, ${fr.len}-byte payload${e2e_note}'
-		glue << 'pub const ${fb}_event_id = u16(0x${fr.id.hex()})'
-		glue << 'pub const ${fb}_len = u8(${fr.len})'
-		if fr.peer != '' {
-			// this event's own static endpoint (docs/someip.md: a segment of more than two)
-			foct, fport := peer_parts(fr.peer)
-			glue << 'pub const ${fb}_peer_ip = [u8(${foct[0]}), ${foct[1]}, ${foct[2]}, ${foct[3]}]!'
-			glue << 'pub const ${fb}_peer_port = u16(${fport})'
-		}
-		if fr.e2e_on {
-			// the trailer sits after the signal layout: counter, then CRC
-			glue << 'pub const ${fb}_e2e_id = u16(0x${fr.e2e_id.hex()})'
-			glue << 'pub const ${fb}_e2e_ctr = ${fr.len - 2}'
-			glue << 'pub const ${fb}_e2e_crc = ${fr.len - 1}'
-		}
-		if !fr.tx {
-			// the rx unpack: pack's exact inverse — each field read at its
-			// natural width, LE, from the same canonical offsets
-			mut uparams := []string{}
-			for s in fr.signals {
-				uparams << 'mut s_${snake(s)} sig.${s}'
-			}
-			glue << '// 64 = com.max_pdu (a literal: V codegen mishandles const-sized mut fixed-array params)'
-			glue << 'pub fn ${fb}_unpack(d [64]u8, ${uparams.join(', ')}) {'
-			for cell in fr.layout {
-				tgt := 's_${snake(cell.sig)}.${cell.field}'
-				o := cell.offset
-				match cell.typ {
-					'bool' {
-						glue << '\t${tgt} = d[${o}] != 0'
-					}
-					'f32', 'f64' {
-						// bit-copy: host and target are both little-endian
-						glue << '\tunsafe {'
-						glue << '\t\tup_${o} := &u8(&${tgt})'
-						glue << '\t\tfor i in 0 .. ${cell.width} {'
-						glue << '\t\t\tup_${o}[i] = d[${o} + i]'
-						glue << '\t\t}'
-						glue << '\t}'
-					}
-					else {
-						// integer scalars: LE compose through u64, then the
-						// narrowing cast truncates/sign-adjusts to the field type
-						mut parts := []string{}
-						for i in 0 .. cell.width {
-							if i == 0 {
-								parts << 'u64(d[${o}])'
-							} else {
-								parts << '(u64(d[${o + i}]) << ${i * 8})'
-							}
-						}
-						glue << '\t${tgt} = ${cell.typ}(${parts.join(' | ')})'
-					}
-				}
-			}
-			glue << '}'
-			continue
-		}
-		mut params := []string{}
-		for s in fr.signals {
-			params << 's_${snake(s)} sig.${s}'
-		}
-		glue << '// 64 = com.max_pdu (a literal: V codegen mishandles const-sized mut fixed-array params)'
-		glue << 'pub fn ${fb}_pack(mut d [64]u8, ${params.join(', ')}) {'
-		for cell in fr.layout {
-			expr := 's_${snake(cell.sig)}.${cell.field}'
-			o := cell.offset
-			match cell.typ {
-				'bool' {
-					glue << '\td[${o}] = if ${expr} { u8(1) } else { u8(0) }'
-				}
-				'f32', 'f64' {
-					// bit-copy: host and target are both little-endian
-					glue << '\tunsafe {'
-					glue << '\t\tfp_${o} := &u8(&${expr})'
-					glue << '\t\tfor i in 0 .. ${cell.width} {'
-					glue << '\t\t\td[${o} + i] = fp_${o}[i]'
-					glue << '\t\t}'
-					glue << '\t}'
-				}
-				else {
-					// integer scalars: LE shifts through the unsigned widening cast
-					for i in 0 .. cell.width {
-						if i == 0 {
-							glue << '\td[${o}] = u8(${expr})'
-						} else {
-							glue << '\td[${o + i}] = u8(u64(${expr}) >> ${i * 8})'
-						}
-					}
-				}
-			}
-		}
-		glue << '}'
-	}
-	return glue
-}
-
-// emit_eth_bridge emits the eth comm thread (docs/someip.md): the tx side
-// acquires each tx frame's signals from IOC, packs the derived layout, gates
-// on com.TxState (the same cyclic/event/mixed machinery as CAN), stamps the
-// E2E trailer when configured, wraps in the comm/someip notification header,
-// and sends one datagram to the static peer through the driver/eth seam. The
-// rx side drains the same socket: source filter (REQ-NET-017) -> envelope
-// gate (REQ-NET-015) -> route by event id -> unpack -> IOC publish, every
-// refusal a counted drop, never a fault.
-fn emit_eth_bridge(m Model) []string {
-	mut glue := []string{}
-	mut tx_frames := []EthFrame{}
-	mut rx_frames := []EthFrame{}
-	for fr in m.eth_frames {
-		if fr.tx {
-			tx_frames << fr
-		} else {
-			rx_frames << fr
-		}
-	}
-	if m.eth_frames.len == 0 {
-		return glue
-	}
-	eb := snake(m.eth)
-	glue << ''
-	glue << '// --- eth comm thread (${m.eth}): SOME/IP event tx over the UDP seam ---'
-	glue << 'pub fn partition_${eb}(sock eth.Socket) {'
-	glue << '\tosal.pin_to_core(${m.bus_core[m.eth] or { 0 }})'
-	for fr in tx_frames {
-		fb := snake(fr.name)
-		glue << '\tmut tx_${fb}_st := com.TxState{'
-		glue << '\t\tmode: com.TxMode.${fr.tx_mode}'
-		glue << '\t\tcycle_us: ${fr.tx_cycle_us}'
-		glue << '\t\tmin_delay_us: ${fr.tx_min_us}'
-		glue << '\t}'
-		if fr.e2e_on {
-			glue << '\tmut e2e_tx_${fb} := e2e.TxState{}'
-		}
-	}
-	if tx_frames.len > 0 {
-		glue << '\tmut dgram := [80]u8{} // someip.header_len + com.max_pdu'
-	}
-	for fr in rx_frames {
-		glue << eth_rx_e2e_init(fr, 'osal.now_us()')
-	}
-	if rx_frames.len > 0 {
-		glue << '\tmut rx_buf := [80]u8{} // someip.header_len + com.max_pdu — an oversize datagram truncates here and fails the Length gate'
-		glue << '\tmut rx_ip := [4]u8{}'
-		glue << '\tmut rx_port := u16(0)'
-		glue << '\tmut rx_drops := u32(0) // every refusal counted, never faulting (REQ-NET-015)'
-		glue << '\tmut rx_drops_told := u32(0)'
-		glue << '\tmut rx_told_at := u64(0)'
-	}
-	glue << '\tfor {'
-	glue << '\t\tnow := osal.now_us()'
-	if rx_frames.len > 0 {
-		glue << '\t\t// drain pending datagrams — BOUNDED, so a flood cannot starve the'
-		glue << '\t\t// tx work below — and COALESCE per frame: signals are state (IOC'
-		glue << '\t\t// keeps only the latest), so one publish per pass delivers the same'
-		glue << '\t\t// values without back-to-back publishes lapping an app-side reader'
-		for fr in rx_frames {
-			fb := snake(fr.name)
-			glue << '\t\tmut got_${fb} := false'
-			for s in fr.signals {
-				glue << '\t\tmut rxs_${snake(s)} := sig.${s}{}'
-			}
-		}
-		glue << '\t\tfor _ in 0 .. 16 {'
-		glue << '\t\t\trx_n := sock.recv(mut rx_ip, &rx_port, &rx_buf[0], 80)'
-		glue << '\t\t\tif rx_n < 0 {'
-		glue << '\t\t\t\tbreak // nothing pending — a zero-length datagram is REAL'
-		glue << '\t\t\t}'
-		glue << '\t\t\t// ... and falls through: decode rejects it as short, so an empty-'
-		glue << '\t\t\t// datagram stream is counted AND cannot throttle the bounded drain'
-		glue << '\t\t\t// recv reports the REAL datagram length (MSG_TRUNC): an oversize'
-		glue << '\t\t\t// datagram was truncated into the buffer — drop, never decode a prefix'
-		glue << '\t\t\tif rx_n > 80 {'
-		glue << '\t\t\t\trx_drops++'
-		glue << '\t\t\t\tcontinue'
-		glue << '\t\t\t}'
-		glue << '\t\t\t// static-peer source filter (REQ-NET-017): SD-less, the configured'
-		glue << '\t\t\t// endpoint is the only legal talker — anyone else is a counted drop'
-		glue << eth_src_filter(m, rx_frames, 'rx_drops++')
-		glue << '\t\t\trh, rh_ok := someip.decode(&rx_buf[0], rx_n)'
-		glue << '\t\t\tif !rh_ok || someip.check_event(rh, rx_n, someip_service, someip_version) != .none {'
-		glue << '\t\t\t\trx_drops++'
-		glue << '\t\t\t\tcontinue'
-		glue << '\t\t\t}'
-		for i, fr in rx_frames {
-			fb := snake(fr.name)
-			kw := if i == 0 { 'if' } else { '} else if' }
-			glue << '\t\t\t${kw} rh.method == ${fb}_event_id {'
-			glue << '\t\t\t\t// the router\'s length check: the payload IS the frame, exactly'
-			glue << '\t\t\t\tif rx_n - someip.header_len != int(${fb}_len) {'
-			glue << '\t\t\t\t\trx_drops++'
-			glue << '\t\t\t\t\tcontinue'
-			glue << '\t\t\t\t}'
-			glue << '\t\t\t\tmut pay_rx_${fb} := [64]u8{} // com.max_pdu'
-			glue << '\t\t\t\tfor i in 0 .. int(${fb}_len) {'
-			glue << '\t\t\t\t\tpay_rx_${fb}[i] = rx_buf[someip.header_len + i]'
-			glue << '\t\t\t\t}'
-			// the trailer check gates the unpack, as the CAN bridge gates decode: ok and lost
-			// are usable (loss flagged, data valid); a wrong CRC/id is a counted drop
-			glue << eth_src_check(m, fr, 'rx_drops++')
-			glue << eth_rx_accept(m, fr, '\t\t\t\t', 'rx_drops++', '')
-		}
-		glue << '\t\t\t} else {'
-		glue << '\t\t\t\trx_drops++ // an event id the config does not route'
-		glue << '\t\t\t}'
-		glue << '\t\t}'
-		for fr in rx_frames {
-			glue << eth_rx_expiry(m, fr, '\t\t')
-		}
-		for fr in rx_frames {
-			fb := snake(fr.name)
-			glue << '\t\tif got_${fb} {'
-			for s in fr.signals {
-				ss := snake(s)
-				tr := (m.sig_of[s] or { SigInfo{} }).transport
-				glue << '\t\t\tosal.${publish_fn(tr)}(${ss}_ch, &rxs_${ss}, u8(sizeof(rxs_${ss})))'
-			}
-			glue << '\t\t}'
-		}
-		glue << '\t\tif rx_drops != rx_drops_told && now - rx_told_at > 1_000_000 {'
-		glue << "\t\t\teprintln('someip: rx drops counted') // no count in the text: -gc none forbids interpolation"
-		glue << '\t\t\trx_drops_told = rx_drops'
-		glue << '\t\t\trx_told_at = now'
-		glue << '\t\t}'
-	}
-	for fr in tx_frames {
-		fb := snake(fr.name)
-		mut params := []string{}
-		glue << '\t\tmut pay_${fb} := [64]u8{} // com.max_pdu'
-		glue << '\t\tmut any_${fb} := false'
-		for s in fr.signals {
-			ss := snake(s)
-			// the acquire must match the signal's configured transport — the
-			// FB publishes into that pool, not necessarily the double-buffer
-			tr := (m.sig_of[s] or { SigInfo{} }).transport
-			glue << '\t\tmut s_${ss} := sig.${s}{}'
-			glue << '\t\tif osal.${acquire_fn(tr)}(${ss}_ch, &s_${ss}, u8(sizeof(s_${ss}))) {'
-			glue << '\t\t\tany_${fb} = true'
-			glue << '\t\t}'
-			params << 's_${ss}'
-		}
-		glue << '\t\t${fb}_pack(mut pay_${fb}, ${params.join(', ')})'
-		glue << '\t\tif any_${fb} && tx_${fb}_st.should_send(now, pay_${fb}, ${fb}_len) {'
-		glue << '\t\t\tpre_${fb} := pay_${fb} // pre-E2E payload, for change detection'
-		if fr.e2e_on {
-			glue << '\t\t\te2e_save_${fb} := e2e_tx_${fb}'
-			glue << '\t\t\te2e_tx_${fb}.protect(&pay_${fb}[0], int(${fb}_len), ${fb}_e2e_id, ${fb}_e2e_crc, ${fb}_e2e_ctr)'
-		}
-		glue << '\t\t\th_${fb} := someip.notification(someip_service, ${fb}_event_id, someip_version, int(${fb}_len))'
-		glue << '\t\t\tn_${fb} := someip.encode(h_${fb}, &dgram[0])'
-		glue << '\t\t\tfor i in 0 .. int(${fb}_len) {'
-		glue << '\t\t\t\tdgram[n_${fb} + i] = pay_${fb}[i]'
-		glue << '\t\t\t}'
-		pip, pport := eth_peer_consts(fr)
-		glue << '\t\t\tif sock.send(${pip}, ${pport}, &dgram[0], n_${fb} + int(${fb}_len)) {'
-		glue << '\t\t\t\ttx_${fb}_st.mark_sent(now, pre_${fb}, ${fb}_len)'
-		if fr.e2e_on {
-			glue << '\t\t\t} else {'
-			glue << '\t\t\t\te2e_tx_${fb} = e2e_save_${fb} // unsent: keep the counter honest'
-		}
-		glue << '\t\t\t}'
-		glue << '\t\t}'
-	}
-	glue << '\t\tosal.sleep_us(1000)'
-	glue << '\t}'
-	glue << '}'
-	return glue
-}
-
 // bus_hosts_modules: does this bus carry PLATFORM MODULES rather than signals? The comm thread
 // is where trace and telemetry live (docs/com-modules.md), so a dedicated diagnostic bus needs a
 // partition to own it even though no [[signal]] mentions it.
 //
 // Without this a signal-less trace bus was dropped from the bridge set entirely, so it never
-// became a run() parameter and nothing owned the channel — which is how examples/trace_comm and
-// examples/trace_multicore ended up with a run() their own main.v could not call (#191). The
+// became a run() parameter and nothing owned the channel — which is how trace_comm and
+// trace_multicore (testdata/) ended up with a run() their own main.v could not call (#191). The
 // config still declared cmd/rsp/record ids; they simply went nowhere.
 // `trace_host` = the single-partition host runner is already the trace bus's owner, so that bus
 // needs no bridge; generating one anyway produced a partition nothing spawns.
@@ -590,8 +315,8 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 		}
 		// A bus with no signals of its own may still HOST PLATFORM MODULES: the comm thread is
 		// where trace/telemetry live (docs/com-modules.md), so a dedicated diagnostic bus needs
-		// a partition to own it. Skipping it silently is what broke examples/trace_comm and
-		// examples/trace_multicore (#191): the trace bus vanished from run(), taking the dump
+		// a partition to own it. Skipping it silently is what broke trace_comm and
+		// trace_multicore (testdata/, #191): the trace bus vanished from run(), taking the dump
 		// path with it, and the config still declared cmd/rsp/record ids that went nowhere.
 		if tctx.on() && bname == tctx.trace_bus {
 			// P3b: the dedicated trace bus is a run() PARAMETER (so main.v's call is unchanged
@@ -610,7 +335,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 
 		// SIGNAL routes, two roles per bridge (P2a.2b + the crossing extension):
 		//   rx_routes  — source side (from == this bus): decode on rx; same-core stores the
-		//                value+freshness locally, a crossing PUBLISHES it (one f64) instead.
+		//                value+freshness locally, a crossing PUBLISHES it instead.
 		//   sig_routes — producer side (same-core from here, or crossing TO here): holds the
 		//                value+freshness state, composes the WHOLE destination frame and
 		//                re-emits it per the dest frame's cadence + TX mode. dst_frames = one
@@ -650,8 +375,24 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 			fmem:    'st.fmem'
 			rx_on:   conns.map('st.conn_${snake(it.name)}.server.rx_enabled()').join(' && ')
 			faults:  m.faults.len > 0 && conns.len > 0
-			publish: fn (si SigInfo, fld string) string {
-				return 'osal.${publish_fn(si.transport)}(${fld}_ch, &${fld}, u8(sizeof(${fld})))'
+			publish: fn [m] (si SigInfo, fld string) string {
+				if si.queue > 0 {
+					return queue_publish(m, si, '&${fld}')
+				}
+				return host_pub_lines(m, si.name, fld, '').join('\n')
+			}
+		}
+
+		// its send path (gen_tx.v): the values come from the FBs' OSAL channels
+		tx_owner := TxOwner{
+			state:  'Bridge_${bb}_state'
+			prefix: 'tx_${bb}_'
+			ch:     'st.chan'
+			srv:    if conns.len > 0 { 'st.conn_${snake(conns[0].name)}.server' } else { '' }
+			source: fn [m, bname] (si SigInfo, v string) TxSource {
+				return TxSource{
+					have: 'C.iocb_get_ever(${host_cell(m, si.name, ecumodel.bus_reader(bname))}, &${v}) != 0'
+				}
 			}
 		}
 
@@ -659,16 +400,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 		glue << 'struct Bridge_${bb}_state {'
 		glue << 'mut:'
 		glue << '\tchan can.Channel'
-		for msg, _ in tx_by_msg {
-			glue << '\ttx_${msg}_st com.TxState'
-			if m.frames.e2e_here(msg, bname) {
-				glue << '\te2e_tx_${msg} e2e.TxState'
-			}
-			if m.frames.secoc_here(msg, bname) {
-				glue << '\tsecoc_key_${msg} secoc.Key'
-				glue << '\tsecoc_tx_${msg} secoc.TxState'
-			}
-		}
+		glue << tx_state_fields(m, tx_by_msg.keys(), bname)
 		encodes := tx_by_msg.len > 0 || dst_frames.len > 0
 		if encodes {
 			glue << '\ttx_sat com.TxSaturations // sent values com.encode_raw saturated (docs/communication.md)'
@@ -676,7 +408,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 				panic('loom2v: [[did]] tx_saturations: bus "${bname}" encodes sent values, but its bridge serves no diagnostic connection — on the host each bus bridge counts its own, and the DID reads the one bridge that serves it (put the node\'s sent signals on its [isotp] bus, or drop the DID)')
 			}
 		}
-		glue << rx_state_fields(m, rx_msgs, bname, owner)
+		glue << rx_state_fields(m, frames_on(rx_msgs, bname), owner)
 		for c in conns {
 			tp := snake(c.name)
 			glue << '\tconn_${tp} diag.Connection // the node\'s diagnostic server on its ISO-TP connection'
@@ -707,6 +439,12 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 			rk := route_field(r)
 			glue << '\t${rk}_v f64 // routed physical value'
 			glue << '\t${rk}_fresh u64 // rx timestamp (0 = never received)'
+			if r.crossing(m.bus_core) {
+				glue << '\t${rk}_n u32 // the publication last taken from the source bridge'
+			}
+		}
+		for r in rx_routes.filter(it.crossing(m.bus_core)) {
+			glue << '\txr_${route_field(r)} Crossing // what this bridge last sent to the route\'s destination bridge'
 		}
 		// source-route VERIFY state: a PROTECTED source frame is checked (E2E/SecOC)
 		// before its value is decoded. One RxState per distinct source frame; a frame
@@ -756,7 +494,10 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 		}
 		glue << '}'
 		for c in conns {
-			glue << did_refresh_fn(m, snake(c.name))
+			glue << did_refresh_fn(m, snake(c.name), bname)
+		}
+		for msg, list in tx_by_msg {
+			glue << tx_frame_fn(m, msg, list, bname, tx_owner)
 		}
 		glue << ''
 		// A module-host bus has no signal work, so it gets no tick handler at all — see the
@@ -798,7 +539,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 			for c in conns {
 				glue << '\tst.conn_${snake(c.name)}.housekeep(now)'
 			}
-			glue << rx_gate_lines(m, rx_msgs, bname, owner, '\t')
+			glue << rx_gate_lines(m, frames_on(rx_msgs, bname), owner, '\t')
 			glue << fault_pass_lines(m, owner)
 			glue << routine_bridge_lines(m, 'st.conn_${snake(conns[0].name)}')
 			if m.faults.len > 0 {
@@ -850,11 +591,12 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 						ind = '\t\t\t\t'
 					}
 					if r.crossing(m.bus_core) {
-						// crossing (REQ-TOPO-010): the value leaves this core here — one f64
-						// over the route's IOC channel; the DESTINATION bridge stamps its own
+						// crossing (REQ-TOPO-010): the value leaves this core here, in the
+						// route's cell with its count; the DESTINATION bridge stamps its own
 						// freshness on acquire, so no clock ever crosses the boundary.
-						glue << '${ind}xr_${rk} := ${frof}_${snake(r.signal)}_phys(rx.data)'
-						glue << '${ind}osal.ioc_publish(${r.xr_ch()}, &xr_${rk}, 8) // triple: tear-free when rx bursts lap the 10ms consumer (codex #200)'
+						glue << '${ind}st.xr_${rk}.v = ${frof}_${snake(r.signal)}_phys(rx.data)'
+						glue << '${ind}st.xr_${rk}.n++'
+						glue << '${ind}C.iocb_pub(${r.xr_ch()}, &st.xr_${rk})'
 					} else {
 						glue << '${ind}st.${rk}_v = ${frof}_${snake(r.signal)}_phys(rx.data)'
 						glue << '${ind}st.${rk}_fresh = now'
@@ -903,7 +645,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 				glue << '\t\t\t.request { break }'
 				if c.functional_id != 0 {
 					glue << '\t\t\t.served {'
-					glue << rx_gate_lines(m, rx_msgs, bname, owner, '\t\t\t\t')
+					glue << rx_gate_lines(m, frames_on(rx_msgs, bname), owner, '\t\t\t\t')
 					glue << '\t\t\t}'
 				}
 				glue << '\t\t\telse {}'
@@ -924,117 +666,26 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 		}
 		// the pass's end: the gate re-sampled after its requests, the deadlines restarted when
 		// reception is back, and polled. While 0x28 has rx off, silence is commanded, not a fault.
-		glue << rx_settle_lines(m, rx_msgs, rx_by_msg, bname, owner, '\t')
+		glue << rx_settle_lines(m, frames_on(rx_msgs, bname), rx_by_msg, owner, '\t')
 		if conns.len > 0 {
 			// evaluated AFTER the requests of this pass were served, so a 0x28 answered just
 			// above already gates this pass's application frames
 			glue << '\tdiag_tx_ok := ${conns.map('st.conn_${snake(it.name)}.server.tx_enabled()').join(' && ')}'
 		}
-		for msg, list in tx_by_msg {
-			glue << '\tmut tx_${msg} := can.Frame{'
-			glue << '\t\tid:  ${msg}_id'
-			glue << '\t\tlen: ${msg}_dlc'
-			if msg_ext[msg] {
-				glue << '\t\text: true // an extended (29-bit) DBC message'
-			}
-			glue << '\t}'
-			// a field no local signal has published this pass goes out at its initial value
-			glue << pdu_init_lines(m.sig_of[list[0]] or { SigInfo{} }, 'tx_${msg}', '\t')
-			glue << '\tmut tx_${msg}_any := false'
-			glue << '\tmut tx_${msg}_sat := u32(0) // values com.encode_raw saturated'
-			for sname in list {
-				si := m.sig_of[sname] or { continue }
-				fld := snake(sname)
-				phys := if si.val_type == 'bool' {
-					'if ${fld}.${si.val_field} { f64(1) } else { f64(0) }'
-				} else {
-					'f64(${fld}.${si.val_field})'
-				}
-				glue << '\tmut ${fld} := sig.${sname}{}'
-				if k := io_index(m, sname) {
-					// a 0x2F control (gen_ioctl.v): the tester's value in place of the FB's, written
-					// over what was acquired before the encode — the FB never sees it. Asked of the
-					// server in place, with no local of its own: this scope's locals are the signals'
-					// snake names, and a DBC signal may be named like any identifier
-					srv := 'st.conn_${snake(conns[0].name)}.server'
-					glue << '\tif osal.${acquire_fn(si.transport)}(${fld}_ch, &${fld}, u8(sizeof(${fld}))) || ${srv}.io_on(${k}) { // 0x2F'
-					glue << '\t\tif ${srv}.io_on(${k}) {'
-					glue << '\t\t\t${fld}.${si.val_field} = ${io_field_of(si.val_type, '${srv}.io_published(${k})')}'
-					glue << '\t\t}'
-				} else {
-					glue << '\tif osal.${acquire_fn(si.transport)}(${fld}_ch, &${fld}, u8(sizeof(${fld}))) {'
-				}
-				glue << '\t\tif ${si.dbc_msg}_${snake(sname)}_set(mut tx_${msg}.data, ${phys}) {'
-				glue << '\t\t\ttx_${msg}_sat++'
-				glue << '\t\t}'
-				glue << '\t\ttx_${msg}_any = true'
-				glue << '\t}'
-			}
-			// Gate on tx_ready() BEFORE the change decision so a full Tx FIFO neither
-			// advances the E2E/SecOC counter nor consumes the change/trigger — the PDU
-			// just retries next tick (REQ-COM-006). mark_sent() commits the send only
-			// once the channel accepts the frame.
-			e2e_here := m.frames.e2e_here(msg, bname)
-			secoc_here := m.frames.secoc_here(msg, bname)
-			needs_pre := e2e_here || secoc_here
-			tx_gate := if conns.len > 0 { ' && diag_tx_ok' } else { '' }
-			glue << '\tif tx_${msg}_any${tx_gate} && st.chan.tx_ready() && st.tx_${msg}_st.should_send(now, tx_${msg}.data, ${msg}_dlc) {'
-			if needs_pre {
-				glue << '\t\ttx_${msg}_pre := tx_${msg}.data // pre-E2E/SecOC payload, for change detection'
-			}
-			if e2e_here {
-				// snapshot the alive counter so a rejected send can rewind it (protect()
-				// advances the counter as a side effect); then stamp CRC + counter after the
-				// change decision (so the counter doesn't make every frame look "changed").
-				// With SecOC on the same frame, the CRC must EXCLUDE the freshness/MAC
-				// bytes SecOC stamps after this call (REQ-E2E-004) — protect_ex windows.
-				glue << '\t\te2e_save_${msg} := st.e2e_tx_${msg}'
-				pm, pa := m.frames.e2e_call(msg, 'protect', secoc_here)
-				glue << '\t\tst.e2e_tx_${msg}.${pm}(&tx_${msg}.data[0], int(${msg}_dlc), u16(0x${(m.frames.e2e_id[msg] or {
-					0
-				}).hex()}), ${pa})'
-			}
-			if secoc_here {
-				// snapshot freshness for the same rewind; then authenticate (stamp freshness
-				// + truncated AES-CMAC) after the change decision.
-				glue << '\t\tsecoc_save_${msg} := st.secoc_tx_${msg}'
-				glue << '\t\tst.secoc_tx_${msg}.protect(&st.secoc_key_${msg}, &tx_${msg}.data[0], int(${msg}_dlc), u16(0x${(m.frames.secoc_id[msg] or {
-					0
-				}).hex()}), ${m.frames.secoc_fresh[msg] or { 0 }}, ${m.frames.secoc_mac[msg] or { 0 }}, ${m.frames.secoc_maclen[msg] or {
-					0
-				}})'
-			}
-			mark_arg := if needs_pre { 'tx_${msg}_pre' } else { 'tx_${msg}.data' }
-			glue << '\t\tif st.chan.send(tx_${msg}) {'
-			glue << '\t\t\tst.tx_${msg}_st.mark_sent(now, ${mark_arg}, ${msg}_dlc)'
-			glue << '\t\t\tst.tx_sat.add(tx_${msg}_sat)'
-			if e2e_here || secoc_here {
-				// send rejected after tx_ready() (e.g. a multi-writer bus race, or a
-				// nonblocking write losing queue space): rewind the protection counter so the
-				// retry re-stamps the SAME value — otherwise the receiver sees a counter skip
-				// and false-alarms a lost frame (E2E is ASIL B).
-				glue << '\t\t} else {'
-				if e2e_here {
-					glue << '\t\t\tst.e2e_tx_${msg} = e2e_save_${msg}'
-				}
-				if secoc_here {
-					glue << '\t\t\tst.secoc_tx_${msg} = secoc_save_${msg}'
-				}
-				glue << '\t\t}'
-			} else {
-				glue << '\t\t}'
-			}
-			glue << '\t}'
+		for msg, _ in tx_by_msg {
+			glue << tx_frame_call(msg, tx_owner, if conns.len > 0 { 'diag_tx_ok' } else { '' }, '', 'now', '\t')
 		}
 		// CROSSING intake (REQ-TOPO-010): a routed value arriving from another core's comm
-		// owner. Freshness is stamped HERE, from the transport's fresh flag — never a
+		// owner. Freshness is stamped HERE, from the count that came with the value — never a
 		// timestamp carried across cores (their clocks are not comparable; the trace
 		// correlation work exists precisely because of that).
 		for r in in_routes {
 			rk := route_field(r)
-			glue << '\tmut xr_in_${rk} := f64(0)'
-			glue << '\tif osal.ioc_acquire_fresh(${r.xr_ch()}, &xr_in_${rk}, 8) { // fresh = NEW publication only — ever-written freshness never trips the staleness deadline (codex #200)'
-			glue << '\t\tst.${rk}_v = xr_in_${rk}'
+			glue << '\tmut xr_in_${rk} := Crossing{}'
+			glue << '\tC.iocb_get(${r.xr_ch()}, &xr_in_${rk})'
+			glue << '\tif xr_in_${rk}.n != st.${rk}_n { // a NEW publication only: the last value read again must not hold off the staleness deadline'
+			glue << '\t\tst.${rk}_n = xr_in_${rk}.n'
+			glue << '\t\tst.${rk}_v = xr_in_${rk}.v'
 			glue << '\t\tst.${rk}_fresh = now'
 			glue << '\t}'
 		}
@@ -1148,6 +799,9 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 		if encodes {
 			glue << tx_sat_did_lines(m, conns.map('st.conn_${snake(it.name)}.server'), 'st.tx_sat.count', '\t')
 		}
+		for c in conns {
+			glue << can_errors_did_lines(m, 'st.conn_${snake(c.name)}.server', '\t')
+		}
 		glue << '}'
 		glue << ''
 		} // end: no tick handler for a module-host bus
@@ -1179,30 +833,18 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 			glue << '\tst.route_${snake(d)} = route_${snake(d)}'
 		}
 		for msg, _ in tx_by_msg {
-			mode := m.frames.tx_mode[msg] or { 'cyclic' }
-			mut cyc := m.frames.tx_cycle_us[msg] or { 0 }
-			if cyc == 0 {
-				cyc = 100000 // default cyclic period when unspecified
-			}
+			mode := tx_mode_of(m, msg)
+			cyc := tx_cycle_of(m, msg)
 			// this HOST bridge runs the tx pass once per 10 ms tick: a period below or
 			// unaligned to that tick silently transmits at the wrong rate — reject it
-			// loudly instead of letting should_send hide it (REQ-COM-003, codex #218)
+			// loudly instead of letting the decision hide it (REQ-COM-003, codex #218)
 			if (mode == 'cyclic' || mode == 'mixed') && (cyc < 10000 || cyc % 10000 != 0) {
 				panic('frame "${msg}": cycle ${cyc / 1000} ms is not a multiple of the host ' +
 					"bridge's 10 ms tick — the bridge cannot transmit at that period; use a " +
 					'multiple of 10 ms')
 			}
-			glue << '\tst.tx_${msg}_st = com.TxState{'
-			glue << '\t\tmode: com.TxMode.${mode}'
-			glue << '\t\tcycle_us: ${cyc}'
-			glue << '\t\tmin_delay_us: ${m.frames.tx_min_us[msg] or { 0 }}'
-			glue << '\t}'
-			if m.frames.secoc_here(msg, bname) {
-				glue << '\tst.secoc_key_${msg} = secoc.new_key(${byte16_lit(m.frames.secoc_key[msg] or {
-					[]u8{}
-				})})'
-			}
 		}
+		glue << tx_state_init(m, tx_by_msg.keys(), bname, '\t')
 		// one TxState per routed destination frame: its TX mode + cadence come from an
 		// authored [[frame]].tx if present, else cyclic at the dest DBC GenMsgCycleTime
 		// (default 100 ms). The destination composes + re-emits per this state.
@@ -1236,7 +878,7 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 				})})'
 			}
 		}
-		glue << rx_state_init(m, rx_msgs, bname, 'osal.now_us()', '\t')
+		glue << rx_state_init(m, frames_on(rx_msgs, bname), 'osal.now_us()', '\t')
 		// SecOC key for a protected source-route frame (verified before decode). rx_routes,
 		// NOT sig_routes: verify state+key live at the SOURCE (rx) side. With sig_routes a
 		// crossing left the source key uninitialized AND made the destination assign a
@@ -1324,239 +966,6 @@ fn emit_bridges(m Model, comm_thread_on bool, trace_host bool, producers []Produ
 	return glue, bus_names, bus_dests
 }
 
-// eth_iocb_idx assigns each eth-frame signal its byte-IOC channel index —
-// deterministic (sorted names), derived identically by the FB glue and the
-// eth thread so the two sides can never disagree. Empty off the ThreadX
-// target (the host bridge rides osal channels instead).
-fn eth_iocb_idx(m Model) map[string]int {
-	mut idx := map[string]int{}
-	if !(m.target.threadx && m.eth_frames.len > 0) {
-		return idx
-	}
-	mut names := []string{}
-	for fr in m.eth_frames {
-		for s in fr.signals {
-			if s !in names {
-				names << s
-			}
-		}
-	}
-	names.sort()
-	for i, n in names {
-		idx[n] = i
-	}
-	return idx
-}
-
-// emit_eth_target_create emits the eth comm thread's tx_thread_create line
-// (both tx_application_define shapes call it; prio is the caller's platform
-// slot — comm-thread class).
-fn emit_eth_target_create(m Model, prio int) []string {
-	mut glue := []string{}
-	if !eth_thread_on(m) {
-		return glue
-	}
-	if prio < 0 {
-		panic('loom2v: the eth comm thread priority fell below 0 — it sits above the io ' +
-			'thread (min FB - 2 without a CAN comm thread), so use FB priorities >= 2')
-	}
-	glue << "\tC._tx_thread_create(&g_eth_tcb[0], c'eth', eth_thread_entry, u32(0),"
-	glue << '\t\t&g_eth_stack[0], u32(g_eth_stack.len), u32(${prio}), u32(${prio}), u32(0), u32(1))'
-	return glue
-}
-
-// emit_eth_thread_target emits the ThreadX eth comm thread — the target twin
-// of emit_eth_bridge, same chain over different seams: signals cross threads
-// through the byte IOC pool (iocb_*, ioc.h size-proportional arenas) instead
-// of osal channels, datagrams ride the NetX blob_eth_* seam instead of the
-// POSIX Socket, time is board_now_us, pacing is one kernel tick. The two
-// emitters share the codec (pack/unpack/consts) and the manifest — only the
-// loop's seams differ, and each side is bench-proven against the same host
-// oracle, so parameterizing one emitter over both seam sets would trade two
-// straight-line loops for one harder-to-review indirection (deliberate).
-fn emit_eth_thread_target(m Model) []string {
-	mut glue := []string{}
-	if !eth_thread_on(m) {
-		return glue
-	}
-	iocb := eth_iocb_idx(m)
-	iface := m.eth_iface
-	mut tx_frames := []EthFrame{}
-	mut rx_frames := []EthFrame{}
-	for fr in m.eth_frames {
-		if fr.tx {
-			tx_frames << fr
-		} else {
-			rx_frames << fr
-		}
-	}
-	glue << ''
-	glue << '// --- eth comm thread (${m.eth}): SOME/IP over the NetX seam (docs/someip.md'
-	glue << '//     target rung). Rx/tx chain identical to the host bridge; IOC + NetX seams. ---'
-	glue << 'fn eth_thread_entry(_ u32) {'
-	glue << "\tif C.blob_eth_open(c'${iface}', someip_port) != 0 {"
-	glue << '\t\tfor {'
-	glue << '\t\t\tC._tx_thread_sleep(1000) // dead endpoint — park, never fake a service'
-	glue << '\t\t}'
-	glue << '\t}'
-	glue << shell_eth_init(m)
-	if shell_on_eth(m) {
-		glue << '\tmut rpc_buf := [1040]u8{} // someip.header_len + someip.max_rpc: ONE response datagram'
-	}
-	for fr in tx_frames {
-		fb := snake(fr.name)
-		glue << '\tmut tx_${fb}_st := com.TxState{'
-		glue << '\t\tmode: com.TxMode.${fr.tx_mode}'
-		glue << '\t\tcycle_us: ${fr.tx_cycle_us}'
-		glue << '\t\tmin_delay_us: ${fr.tx_min_us}'
-		glue << '\t}'
-		if fr.e2e_on {
-			glue << '\tmut e2e_tx_${fb} := e2e.TxState{}'
-		}
-	}
-	for fr in rx_frames {
-		glue << eth_rx_e2e_init(fr, 'C.board_now_us()')
-	}
-	glue << '\tpeer_ip := someip_peer_ip // local copy: a stable address for the send seam'
-	for fr in tx_frames {
-		if fr.peer != '' {
-			glue << '\tpeer_ip_${snake(fr.name)} := ${snake(fr.name)}_peer_ip // this event\'s own peer'
-		}
-	}
-	if tx_frames.len > 0 {
-		glue << '\tmut dgram := [80]u8{} // someip.header_len + com.max_pdu'
-	}
-	// rx buffers exist for EVERY image: a tx-only endpoint still drains its
-	// bound socket — NetX queues unsolicited datagrams out of the same fixed
-	// packet pool the sends allocate from, so an undrained queue starves tx
-	// (the hand-wired glue's pool-starvation guard, kept by the generator)
-	glue << '\tmut rx_buf := [80]u8{} // oversize datagrams truncate here and drop (real length reported)'
-	glue << '\tmut rx_ip := [4]u8{}'
-	glue << '\tmut rx_port := u16(0)'
-	glue << '\tfor {'
-	glue << '\t\tC._tx_thread_sleep(1) // one kernel tick — the [target] tick_ms pace'
-	glue << '\t\tnow := C.board_now_us()'
-	if rx_frames.len == 0 && !shell_on_eth(m) {
-		glue << '\t\t// tx-only endpoint: drain and count unsolicited datagrams (bounded) —'
-		glue << '\t\t// nothing routes here, but the pool packets must come back'
-		glue << '\t\tfor _ in 0 .. 16 {'
-		glue << '\t\t\tif C.blob_eth_recv(0, &rx_ip[0], &rx_port, &rx_buf[0], 80) < 0 {'
-		glue << '\t\t\t\tbreak'
-		glue << '\t\t\t}'
-		glue << '\t\t\tg_eth_rx_drops++'
-		glue << '\t\t}'
-	}
-	if rx_frames.len > 0 || shell_on_eth(m) {
-		glue << '\t\t// bounded drain, coalesced publish — the host bridge rules (docs/someip.md)'
-		for fr in rx_frames {
-			fb := snake(fr.name)
-			glue << '\t\tmut got_${fb} := false'
-			glue << '\t\tmut rxok_${fb} := false // a value received, not a status published'
-			for s in fr.signals {
-				glue << '\t\tmut rxs_${snake(s)} := sig.${s}{}'
-			}
-		}
-		glue << '\t\tfor _ in 0 .. 16 {'
-		glue << '\t\t\trx_n := C.blob_eth_recv(0, &rx_ip[0], &rx_port, &rx_buf[0], 80)'
-		glue << '\t\t\tif rx_n < 0 {'
-		glue << '\t\t\t\tbreak // nothing pending — a zero-length datagram is REAL and falls through'
-		glue << '\t\t\t}'
-		glue << '\t\t\tif rx_n > 80 {'
-		glue << '\t\t\t\tg_eth_rx_drops++ // truncated oversize: never decode a prefix'
-		glue << '\t\t\t\tcontinue'
-		glue << '\t\t\t}'
-		glue << '\t\t\t// static-peer source filter (REQ-NET-017)'
-		glue << eth_src_filter(m, rx_frames, 'g_eth_rx_drops++')
-		glue << '\t\t\trh, rh_ok := someip.decode(&rx_buf[0], rx_n)'
-		glue << '\t\t\tif !rh_ok {'
-		glue << '\t\t\t\tg_eth_rx_drops++'
-		glue << '\t\t\t\tcontinue'
-		glue << '\t\t\t}'
-		glue << emit_eth_rpc_branch(m)
-		glue << '\t\t\tif someip.check_event(rh, rx_n, someip_service, someip_version) != .none {'
-		glue << '\t\t\t\tg_eth_rx_drops++'
-		glue << '\t\t\t\tcontinue'
-		glue << '\t\t\t}'
-		if rx_frames.len == 0 {
-			// rpc-only image: a valid event NOTIFICATION has nowhere to route
-			glue << '\t\t\tg_eth_rx_drops++ // no rx event frames configured'
-		}
-		for i, fr in rx_frames {
-			fb := snake(fr.name)
-			kw := if i == 0 { 'if' } else { '} else if' }
-			glue << '\t\t\t${kw} rh.method == ${fb}_event_id {'
-			glue << '\t\t\t\tif rx_n - someip.header_len != int(${fb}_len) {'
-			glue << '\t\t\t\t\tg_eth_rx_drops++ // the router: the payload IS the frame, exactly'
-			glue << '\t\t\t\t\tcontinue'
-			glue << '\t\t\t\t}'
-			glue << '\t\t\t\tmut pay_rx_${fb} := [64]u8{} // com.max_pdu'
-			glue << '\t\t\t\tfor i in 0 .. int(${fb}_len) {'
-			glue << '\t\t\t\t\tpay_rx_${fb}[i] = rx_buf[someip.header_len + i]'
-			glue << '\t\t\t\t}'
-			glue << eth_src_check(m, fr, 'g_eth_rx_drops++')
-			glue << eth_rx_accept(m, fr, '\t\t\t\t', 'g_eth_rx_drops++', 'rxok_${fb}')
-		}
-		if rx_frames.len > 0 {
-			glue << '\t\t\t} else {'
-			glue << '\t\t\t\tg_eth_rx_drops++ // an event id the config does not route'
-			glue << '\t\t\t}'
-		}
-		glue << '\t\t}'
-		for fr in rx_frames {
-			glue << eth_rx_expiry(m, fr, '\t\t')
-		}
-		for fr in rx_frames {
-			fb := snake(fr.name)
-			glue << '\t\tif got_${fb} {'
-			for s in fr.signals {
-				glue << '\t\t\tC.iocb_pub(${iocb[s] or { 0 }}, &rxs_${snake(s)})'
-			}
-			glue << '\t\t\tif rxok_${fb} {'
-			glue << '\t\t\t\tg_eth_rx_ok++ // receptions only: an expiry or an integrity publish is not one'
-			glue << '\t\t\t}'
-			glue << '\t\t}'
-		}
-	}
-	for fr in tx_frames {
-		fb := snake(fr.name)
-		mut params := []string{}
-		glue << '\t\tmut pay_${fb} := [64]u8{} // com.max_pdu'
-		glue << '\t\tmut any_${fb} := false'
-		for s in fr.signals {
-			ss := snake(s)
-			glue << '\t\tmut s_${ss} := sig.${s}{}'
-		glue << '\t\tif C.iocb_get_ever(${iocb[s] or { 0 }}, &s_${ss}) != 0 {'
-		glue << '\t\t\tany_${fb} = true'
-		glue << '\t\t}'
-			params << 's_${ss}'
-		}
-		glue << '\t\t${fb}_pack(mut pay_${fb}, ${params.join(', ')})'
-		glue << '\t\tif any_${fb} && tx_${fb}_st.should_send(now, pay_${fb}, ${fb}_len) {'
-		glue << '\t\t\tpre_${fb} := pay_${fb} // pre-E2E payload, for change detection'
-		if fr.e2e_on {
-			glue << '\t\t\te2e_save_${fb} := e2e_tx_${fb}'
-			glue << '\t\t\te2e_tx_${fb}.protect(&pay_${fb}[0], int(${fb}_len), ${fb}_e2e_id, ${fb}_e2e_crc, ${fb}_e2e_ctr)'
-		}
-		glue << '\t\t\th_${fb} := someip.notification(someip_service, ${fb}_event_id, someip_version, int(${fb}_len))'
-		glue << '\t\t\tn_${fb} := someip.encode(h_${fb}, &dgram[0])'
-		glue << '\t\t\tfor i in 0 .. int(${fb}_len) {'
-		glue << '\t\t\t\tdgram[n_${fb} + i] = pay_${fb}[i]'
-		glue << '\t\t\t}'
-		tip, tport := if fr.peer != '' { 'peer_ip_${fb}', '${fb}_peer_port' } else { 'peer_ip', 'someip_peer_port' }
-		glue << '\t\t\tif C.blob_eth_send(0, &${tip}[0], ${tport}, &dgram[0], n_${fb} + int(${fb}_len)) == 0 {'
-		glue << '\t\t\t\ttx_${fb}_st.mark_sent(now, pre_${fb}, ${fb}_len)'
-		if fr.e2e_on {
-			glue << '\t\t\t} else {'
-			glue << '\t\t\t\te2e_tx_${fb} = e2e_save_${fb} // unsent: keep the counter honest'
-		}
-		glue << '\t\t\t}'
-		glue << '\t\t}'
-	}
-	glue << '\t}'
-	glue << '}'
-	return glue
-}
-
 // eth_only_img: the node's ONLY bus is the eth bus — no CAN channel exists
 // anywhere in the image, so the app entry and run() are emitted channel-free
 // (the io-only shape's rule, docs/someip.md target rung).
@@ -1564,74 +973,10 @@ fn eth_only_img(m Model) bool {
 	return m.eth != '' && m.buses.len == 1
 }
 
-// emit_eth_rpc_branch: the request path inside the eth thread's drain
-// (docs/someip.md P3): a REQUEST message type takes this branch — envelope
-// gate (check_request: live Request ID, bit-15-clear method), the router's
-// method match (unknown method ANSWERS rc_unknown_method — a served port is
-// never a silent drop), the REQ-NET-018 access gate (rc_denied before the
-// command runs), then dispatch -> ONE response datagram (correlation
-// mirrored by someip.response). Single in-flight per method by construction:
-// dispatch is synchronous on this thread.
-fn emit_eth_rpc_branch(m Model) []string {
-	mut glue := []string{}
-	if !shell_on_eth(m) {
-		return glue
-	}
-	am := if m.shell.allow_mutate { 'true' } else { 'false' }
-	glue << '\t\t\tif rh.mtype == someip.mt_request {'
-	if m.eth_frames.any(it.peer != '') {
-		// the pre-filter admits every event's peer; a request is the DEFAULT peer's alone
-		glue << '\t\t\t\tif !eth_src_is(rx_ip, rx_port, someip_peer_ip, someip_peer_port) {'
-		glue << '\t\t\t\t\tg_eth_rx_drops++'
-		glue << '\t\t\t\t\tcontinue'
-		glue << '\t\t\t\t}'
-	}
-	glue << '\t\t\t\tif someip.check_request(rh, rx_n, someip_service, someip_version) != .none {'
-	glue << '\t\t\t\t\tg_eth_rx_drops++'
-	glue << '\t\t\t\t\tcontinue'
-	glue << '\t\t\t\t}'
-	glue << '\t\t\t\tif rh.method != u16(0x${m.shell.method.hex()}) {'
-	glue << '\t\t\t\t\teh := someip.error_response(rh, someip.rc_unknown_method)'
-	glue << '\t\t\t\t\ten := someip.encode(eh, &rpc_buf[0])'
-	glue << '\t\t\t\t\tC.blob_eth_send(0, &peer_ip[0], someip_peer_port, &rpc_buf[0], en)'
-	glue << '\t\t\t\t\tcontinue'
-	glue << '\t\t\t\t}'
-	glue << '\t\t\t\t// the payload IS the command line (requests stay <= max_payload)'
-	glue << '\t\t\t\tmut cmd_line := [64]u8{}'
-	glue << '\t\t\t\tcl := rx_n - someip.header_len'
-	glue << '\t\t\t\tfor i in 0 .. cl {'
-	glue << '\t\t\t\t\tcmd_line[i] = rx_buf[someip.header_len + i]'
-	glue << '\t\t\t\t}'
-	glue << '\t\t\t\tg_sh.rsp.len = 0 // module-sized Rsp lives IN the module __global, never on the 4 KB comm stack (codex #206)'
-	glue << '\t\t\t\tif !g_sh.dispatch(cmd_line, cl, now, ${am}, mut g_sh.rsp) {'
-	glue << '\t\t\t\t\t// the access gate refused a state-changing command (REQ-NET-018)'
-	glue << '\t\t\t\t\teh := someip.error_response(rh, someip.rc_denied)'
-	glue << '\t\t\t\t\ten := someip.encode(eh, &rpc_buf[0])'
-	glue << '\t\t\t\t\tC.blob_eth_send(0, &peer_ip[0], someip_peer_port, &rpc_buf[0], en)'
-	glue << '\t\t\t\t\tcontinue'
-	glue << '\t\t\t\t}'
-	glue << '\t\t\t\tmut rl := int(g_sh.rsp.len)'
-	glue << '\t\t\t\tif rl > shell.max_rsp {'
-	glue << '\t\t\t\t\trl = shell.max_rsp // the Rsp BUFFER bound: an over-reporting C command must not read past it'
-	glue << '\t\t\t\t}'
-	glue << '\t\t\t\tif rl > someip.max_rpc {'
-	glue << '\t\t\t\t\trl = someip.max_rpc // one datagram, never segmentation'
-	glue << '\t\t\t\t}'
-	glue << '\t\t\t\tph := someip.response(rh, rl)'
-	glue << '\t\t\t\tpn := someip.encode(ph, &rpc_buf[0])'
-	glue << '\t\t\t\tfor i in 0 .. rl {'
-	glue << '\t\t\t\t\trpc_buf[pn + i] = g_sh.rsp.buf[i]'
-	glue << '\t\t\t\t}'
-	glue << '\t\t\t\tC.blob_eth_send(0, &peer_ip[0], someip_peer_port, &rpc_buf[0], pn + rl)'
-	glue << '\t\t\t\tcontinue'
-	glue << '\t\t\t}'
-	return glue
-}
-
 // did_refresh_fn emits connection `tp`'s live-signal DID refresh — the fn comm/diag calls before
 // every dispatch, physical or functional, so a read answers with the value current then. None when
 // no DID is signal-backed.
-fn did_refresh_fn(m Model, tp string) []string {
+fn did_refresh_fn(m Model, tp string, bname string) []string {
 	if !m.dids.any(it.signal != '') {
 		return []string{}
 	}
@@ -1641,7 +986,7 @@ fn did_refresh_fn(m Model, tp string) []string {
 			continue
 		}
 		si := m.sig_of[did.signal] or { continue }
-		f := snake(did.signal)
+		cell := host_cell(m, did.signal, ecumodel.bus_reader(bname))
 		// the locals are named by the DID's index, as the target's (diag_target_fns): several live
 		// DIDs may read one signal
 		v := 'v_${idx}'
@@ -1649,12 +994,12 @@ fn did_refresh_fn(m Model, tp string) []string {
 		if k := io_index(m, did.signal) {
 			// a controlled signal: the FB's value noted for 0x2F 02, and the DID reads what is
 			// published — the control's value, the FB's, or the initial value before its first
-			out << '\t${v}_have := osal.${acquire_fn(si.transport)}(${f}_ch, &${v}, u8(sizeof(${v})))'
+			out << '\t${v}_have := C.iocb_get_ever(${cell}, &${v}) != 0'
 			out << '\tsrv.io_note(${k}, ${as_i64(si.val_type, '${v}.${si.val_field}', false)}, ${v}_have)'
 			out << did_io_encode_lines(idx, k, v, si.val_type)
 			continue
 		}
-		out << '\tif osal.${acquire_fn(si.transport)}(${f}_ch, &${v}, u8(sizeof(${v}))) {'
+		out << '\tif C.iocb_get_ever(${cell}, &${v}) != 0 {'
 		out << did_encode_lines(idx, '${v}.${si.val_field}', si.val_type, '\t\t')
 		out << '\t}'
 	}
@@ -1703,9 +1048,9 @@ fn fault_pass_lines(m Model, owner RxOwner) []string {
 	out << signal_fault_step_lines(m, owner, '\t')
 	for fb in fault_fbs(m) {
 		f := snake(fb)
-		out << '\tosal.${acquire_fn('triple')}(fault_rep_${f}_ch, &st.frep_${f}, u8(sizeof(st.frep_${f})))'
+		out << '\tC.iocb_get(fault_rep_${f}_ch, &st.frep_${f})'
 		out << fault_consume_lines(m, fb, 'st.fmem', 'st.frep_${f}', 'st.fctl_${f}', '\t')
-		out << '\tosal.${publish_fn('triple')}(fault_ctl_${f}_ch, &st.fctl_${f}, u8(sizeof(st.fctl_${f})))'
+		out << '\tC.iocb_pub(fault_ctl_${f}_ch, &st.fctl_${f})'
 	}
 	return out
 }
@@ -1784,181 +1129,6 @@ fn fault_capture_lines(m Model, fmem string, conn string, ind string) []string {
 		'${ind}\t${conn}.refresh_now()',
 		'${ind}\t${fmem}.capture(&${conn}.server) // the snapshot: the DIDs as 0x22 reads them now',
 		'${ind}}',
-	]
-}
-
-// --- the SOME/IP receive path's E2E and receive status (REQ-E2E-002, #299): one set of templates
-// for the host bridge and the ThreadX eth thread, so the two cannot answer a frame differently,
-// and the decision itself is comm/e2e's RxState.receive — the rule lives in one tested function,
-// the templates only map its verdict to a publish. Signals without a `status` field get values
-// only; on an E2E frame every signal has one (validate_e2e_timeouts).
-
-// eth_rx_e2e_init declares a received frame's RxState and arms its timeout from start.
-fn eth_rx_e2e_init(fr EthFrame, now string) []string {
-	if !fr.e2e_on {
-		return []
-	}
-	fb := snake(fr.name)
-	return ['\tmut e2e_rx_${fb} := e2e.RxState{', '\t\ttimeout_us: ${fr.e2e_tmo_us}', '\t}',
-		'\te2e_rx_${fb}.arm(${now}) // from start: a sender absent since then times out too']
-}
-
-// eth_status_set is `rxs_<sig> = sig.<Sig>{ status: <st> }` for every signal of the frame: the
-// value withheld, as the CAN bridge withholds it.
-fn eth_status_set(m Model, fr EthFrame, ind string, st string) []string {
-	mut out := []string{}
-	for sn in fr.signals {
-		si := m.sig_of[sn] or { SigInfo{} }
-		if si.has_status {
-			out << '${ind}rxs_${snake(sn)} = sig.${sn}{ status: ${st}${eth_lost_field(fr, si)} }'
-		}
-	}
-	return out
-}
-
-// eth_lost_field is `, lost: T(<count>)` for a signal with a lost counter: the E2E sequence's
-// count of frames it showed missing (REQ-E2E-002's skipped-sequence report), as the CAN bridge
-// carries it — a `lost` verdict is otherwise indistinguishable from `ok`.
-fn eth_lost_field(fr EthFrame, si SigInfo) string {
-	if si.lost_type == '' || !fr.e2e_on {
-		return ''
-	}
-	return ', lost: ${si.lost_type}(e2e_rx_${snake(fr.name)}.lost_frames)'
-}
-
-// eth_rx_accept is a received frame's body once its payload is in pay_rx_<fb>: the E2E check, the
-// verdict, the unpack and the status. `drop` counts a refusal; `ok_flag`, when given, is set on a
-// frame whose value was published (the target counts those as receptions).
-fn eth_rx_accept(m Model, fr EthFrame, ind string, drop string, ok_flag string) []string {
-	fb := snake(fr.name)
-	mut uargs := []string{}
-	for sn in fr.signals {
-		uargs << 'mut rxs_${snake(sn)}'
-	}
-	mut ok := ['${fb}_unpack(pay_rx_${fb}, ${uargs.join(', ')})']
-	for sn in fr.signals {
-		si := m.sig_of[sn] or { SigInfo{} }
-		if si.has_status {
-			ok << 'rxs_${snake(sn)}.status = .ok'
-		}
-		if eth_lost_field(fr, si) != '' {
-			ok << 'rxs_${snake(sn)}.lost = ${si.lost_type}(e2e_rx_${fb}.lost_frames)'
-		}
-	}
-	ok << 'got_${fb} = true'
-	if ok_flag != '' {
-		ok << '${ok_flag} = true'
-	}
-	mut out := []string{}
-	if !fr.e2e_on {
-		for l in ok {
-			out << ind + l
-		}
-		return out
-	}
-	out << '${ind}e2e_${fb} := e2e_rx_${fb}.check(&pay_rx_${fb}[0], int(${fb}_len), ${fb}_e2e_id, ${fb}_e2e_crc, ${fb}_e2e_ctr)'
-	out << '${ind}match e2e_rx_${fb}.receive(now, e2e_${fb}) {'
-	out << '${ind}\t.ok {'
-	for l in ok {
-		out << ind + '\t\t' + l
-	}
-	out << '${ind}\t}'
-	out << '${ind}\t.timeout {'
-	out << eth_status_set(m, fr, ind + '\t\t', '.timeout')
-	out << '${ind}\t\tgot_${fb} = true'
-	out << '${ind}\t}'
-	out << '${ind}\t.integrity {'
-	out << '${ind}\t\t${drop}'
-	out << eth_status_set(m, fr, ind + '\t\t', '.integrity')
-	out << '${ind}\t\tgot_${fb} = true'
-	out << '${ind}\t}'
-	out << '${ind}\t.none {'
-	out << '${ind}\t\t${drop} // a repeat: the last value stands'
-	out << '${ind}\t}'
-	out << '${ind}}'
-	return out
-}
-
-// eth_rx_expiry publishes `timeout` once the E2E timeout runs out with nothing valid since.
-fn eth_rx_expiry(m Model, fr EthFrame, ind string) []string {
-	if !fr.e2e_on {
-		return []
-	}
-	fb := snake(fr.name)
-	mut out := ['${ind}if e2e_rx_${fb}.expired(now) {']
-	out << eth_status_set(m, fr, ind + '\t', '.timeout')
-	out << '${ind}\tgot_${fb} = true'
-	out << '${ind}}'
-	return out
-}
-
-// eth_peer_consts: the generated consts naming where event `fr` goes / comes from — its own peer
-// when it has one, else [someip].peer.
-fn eth_peer_consts(fr EthFrame) (string, string) {
-	if fr.peer != '' {
-		return '${snake(fr.name)}_peer_ip', '${snake(fr.name)}_peer_port'
-	}
-	return 'someip_peer_ip', 'someip_peer_port'
-}
-
-// eth_src_filter: the bridge's static-peer source filter (REQ-NET-017), ahead of any decode. With
-// one peer it is the one compare it has always been (and generates byte-identically); when events
-// carry their own peers it admits each of those and the default, and eth_src_check then holds
-// each event to its own — a known talker cannot inject another member's event.
-fn eth_src_filter(m Model, rx_frames []EthFrame, drop string) []string {
-	if !m.eth_frames.any(it.peer != '') {
-		return [
-			'\t\t\tif rx_ip[0] != someip_peer_ip[0] || rx_ip[1] != someip_peer_ip[1] || rx_ip[2] != someip_peer_ip[2] || rx_ip[3] != someip_peer_ip[3] || rx_port != someip_peer_port {',
-			'\t\t\t\t${drop}',
-			'\t\t\t\tcontinue',
-			'\t\t\t}',
-		]
-	}
-	mut terms := ['eth_src_is(rx_ip, rx_port, someip_peer_ip, someip_peer_port)']
-	mut seen := map[string]bool{}
-	for fr in rx_frames {
-		if fr.peer == '' || fr.peer in seen {
-			continue
-		}
-		seen[fr.peer] = true
-		ip, port := eth_peer_consts(fr)
-		terms << 'eth_src_is(rx_ip, rx_port, ${ip}, ${port})'
-	}
-	return [
-		'\t\t\tif !(${terms.join(' || ')}) {',
-		'\t\t\t\t${drop}',
-		'\t\t\t\tcontinue',
-		'\t\t\t}',
-	]
-}
-
-// eth_src_check: inside an rx event's branch, the event's OWN source — emitted only when events
-// carry their own peers (otherwise the pre-filter already admitted exactly one talker).
-fn eth_src_check(m Model, fr EthFrame, drop string) []string {
-	if !m.eth_frames.any(it.peer != '') {
-		return []string{}
-	}
-	ip, port := eth_peer_consts(fr)
-	return [
-		'\t\t\t\tif !eth_src_is(rx_ip, rx_port, ${ip}, ${port}) {',
-		'\t\t\t\t\t${drop} // a known talker, but not this event\'s producer',
-		'\t\t\t\t\tcontinue',
-		'\t\t\t\t}',
-	]
-}
-
-// eth_src_is_fn: the compare eth_src_filter / eth_src_check call, emitted beside the codec when
-// events carry their own peers.
-fn eth_src_is_fn(m Model) []string {
-	if !m.eth_frames.any(it.peer != '') {
-		return []string{}
-	}
-	return [
-		'',
-		'// is a datagram from ip:port? (the static-peer filter, per event — docs/someip.md)',
-		'fn eth_src_is(ip [4]u8, port u16, want [4]u8, want_port u16) bool {',
-		'\treturn ip[0] == want[0] && ip[1] == want[1] && ip[2] == want[2] && ip[3] == want[3] && port == want_port',
-		'}',
 	]
 }
 

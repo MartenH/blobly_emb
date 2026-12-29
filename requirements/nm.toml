@@ -118,3 +118,13 @@ status = "agreed"
 method = "test"
 asil = "QM"
 derives = "SYS-REQ-NM-001"
+
+# A node alone on its bus gets no acknowledgement, so its transmit queue stays full.
+[[req]]
+id = "REQ-NM-014"
+title = "Sleep with a blocked transmit path"
+text = "Network management shall advance its states and timeouts while the transmit path cannot accept its NM message, and shall not transmit an NM message that is still waiting when the node stops transmitting them."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "SYS-REQ-NM-001"

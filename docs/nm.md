@@ -33,9 +33,16 @@ How the vehicle power modes request a network through this machine, and what hap
 master is lost, is in [vehicle-power.md](vehicle-power.md), "How the power modes and NM fit together".
 
 `tick(now)` advances the machine and returns `true` when an NM frame should be
-sent; `request`/`release`/`on_rx` are the inputs. `hold` is a second, independent request for a platform
+sent; `request`/`release`/`on_rx` are the inputs. A caller whose transmit queue can be full calls
+`advance(now, room)` instead, on every pass and not only when there is room: a due frame waits for
+room, the timers do not. So a node alone on its bus, whose frames nobody acknowledges and whose queue
+therefore stays full, sleeps `timeout` and `wait_sleep` after its release like any other, and a frame
+still waiting at the release is not sent. `hold` is a second, independent request for a platform
 service: the diagnostic server holds the network while an exchange is in flight or a non-default
 session is open, so the application's `release` (or `nm rel`) cannot put it to sleep under a tester.
+An answer that cannot leave holds it for at most 1 s: with a tester that disappears after a request,
+on a bus where nobody else acknowledges, ISO-TP gives the answer up (N_As, [can-tp.md](can-tp.md) §3.1)
+and the node sleeps as above.
 
 | state / transition | realises |
 |---|---|
@@ -46,6 +53,7 @@ session is open, so the application's `release` (or `nm rel`) cannot put it to s
 | `prepare_bus_sleep` after `timeout` with no demand | REQ-NM-006 |
 | hold `repeat_message` for `repeat_ms` after wake | REQ-NM-007 |
 | transmit every `msg_cycle_ms` while awake | REQ-NM-008 |
+| the timers run while the transmit queue is full (`advance`) | REQ-NM-014 |
 
 ## The NM frame
 
@@ -121,8 +129,9 @@ wait_sleep_ms = 150    # prepare_bus_sleep grace period
 A node's network is requested by three sources, none of which overrides another: the application's
 request (`request` at boot, the shell's `nm req` / `nm rel`), a platform service's hold (the
 diagnostic server, a routed DoIP exchange) and the node's power demand. `demand` names a signal an FB
-on the comm thread's core writes: a CAN signal it sends, or a node-internal signal (not persisted),
-which the FB then also publishes for the comm thread. Its value has a bit per NM instance of the
+writes, on the comm thread's core or on a generated satellite ([fb-placement.md](fb-placement.md)): a
+CAN signal it sends, or a node-internal signal (not persisted), which the FB then also publishes for
+the comm thread. Its value has a bit per NM instance of the
 node: bit 0 is `[nm]`'s, bit n the n-th `[[nm_bus]]`'s. Every comm pass, each instance is requested
 while its bit is set; before the FB first publishes the signal, by its start value (a CAN signal's
 from the DBC, an internal signal's 0). A node with one network writes 1 or 0. A node with a `demand`
@@ -158,11 +167,11 @@ the demand's bit order: `repeat_ms + timeout_ms + wait_sleep_ms` as that instanc
 included. It is the NM part of the sleep bound an FB judges its networks by
 ([vehicle-power.md](vehicle-power.md), S11).
 
-In system_full sysnode, the power master, writes `NmDemand` with both fields from the mode and its
-reasons (compute is bit 0, edge bit 1); domain and zone_a request their network by an internal
+In system_full h735_node, the power master, writes `NmDemand` with both fields from the mode and its
+reasons (can_net is bit 0, canfd_net bit 1); h755_node and h723_node request their network by an internal
 `NmDemand` their FB writes from the mode frame they receive ([vehicle-power.md](vehicle-power.md),
-tables B and C). sysnode reads `NmHeard` for the remote reason: the connected unit (NID 0x14)
-requesting compute. Its `[[nm_bus]]` on edge publishes `NmHeardE`, and the master sends both in
+tables B and C). h735_node reads `NmHeard` for the remote reason: the connected unit (NID 0x14)
+requesting can_net. Its `[[nm_bus]]` on canfd_net publishes `NmHeardE`, and the master sends both in
 PowerStatus and names from them the nodes keeping a network it released ([vehicle-power.md](vehicle-power.md), S11). From `NmWoke` and `NmWokeE` it keeps the wake record ([vehicle-power.md](vehicle-power.md),
 "The wake record").
 
@@ -233,7 +242,7 @@ v run cmd/nm_demo            # two nodes on vcan0: real NM frames, hand-off, sle
 ```
 
 The unit tests cover the state machine + timers (`comm/nm/nm_test.v`,
-`REQ-NM-001..004, 006..008`), and the frame codec + on-wire binding
+`REQ-NM-001..004, 006..008, 014`), and the frame codec + on-wire binding
 (`comm/nm/frame_test.v`, `comm/nm_can/nm_can_test.v`, `REQ-NM-005, 009..013`);
 `make trace` links them via `@verifies` tags. The demo drives the **real**
 binding over `vcan0` — bring the interface up first with `sudo make vcan` (works
@@ -243,7 +252,7 @@ whether vcan is a module or built into the kernel, e.g. WSL2).
 
 | layer | artifact |
 |---|---|
-| requirements | `requirements/nm.toml` (`REQ-NM-001..013` → `SYS-REQ-NM-001` / `LIFE-002`) |
+| requirements | `requirements/nm.toml` (`REQ-NM-001..014` → `SYS-REQ-NM-001` / `LIFE-002`) |
 | design | this document (state machine + frame) |
 | config | `ecu.toml` `[nm.<bus>]` (timer values, ids, byte offsets) |
 | verification | `comm/nm/nm_test.v` (state machine) + `comm/nm/frame_test.v` (frame codec) + `comm/nm_can/nm_can_test.v` (on-wire binding) — all `@verifies`-linked |
@@ -274,6 +283,9 @@ the wake path is `request()` or a peers-range rx). Two consequences worth
 knowing: a shell/trace response caught by sleep stays queued in its module and
 goes out after wake (the ISO-TP link does not tick while gated), and
 last-is-best semantics mean wake resumes with CURRENT values — no stale-frame
-flush. Bench: release → total bus silence within one wait-sleep interval;
-peers frame → everything resumes.
+flush. Frames already in the CAN controller's transmit FIFO are not withdrawn: on a bus where
+nobody acknowledged them the controller keeps retrying them in `bus_sleep`, and they go out when
+another node appears. Bench: release → total bus silence within one wait-sleep interval;
+peers frame → everything resumes. `examples/linux_two_core`'s test checks the same on a PC, in CI,
+the network released and requested by an FB on the second core.
 

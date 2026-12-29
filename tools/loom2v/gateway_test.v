@@ -2,7 +2,7 @@ module main
 
 import tools.candb
 
-// The ThreadX multi-bus GATEWAY comm owner: sysnode (examples/system_full) opens one channel
+// The ThreadX multi-bus GATEWAY comm owner: h735_node (examples/system_full) opens one channel
 // per FDCAN bus and forwards LAYOUT-IDENTICAL routes under the destination id: the payload copied,
 // a signal route's value re-encoded through the one send encode (held to its range, #306). These guard the pure emit helpers that build that comm thread —
 // the target cross-build is not gated in CI, so the codegen is checked here.

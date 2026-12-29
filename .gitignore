@@ -36,6 +36,7 @@ third_party/
 # bare-metal example build output
 examples/**/build/
 examples/**/gen/.stamp
+boards/linux/build/
 
 # sysgen output (regenerable from system.toml, P1b)
 examples/**/gen-*.toml

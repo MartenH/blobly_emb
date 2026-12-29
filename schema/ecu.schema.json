@@ -17,6 +17,7 @@
     "bus": {"type": "object", "additionalProperties": {"$ref": "#/definitions/bus"}, "description": "the node's buses, one [bus.<name>] each; signals and frames name them"},
     "partition": {"type": "array", "items": {"$ref": "#/definitions/partition"}, "description": "memory-protection partitions, each pinned to a core with its threads"},
     "fb": {"type": "array", "items": {"$ref": "#/definitions/fb"}, "description": "Function Blocks: the application, scheduled on a thread"},
+    "service": {"type": "array", "items": {"$ref": "#/definitions/service"}, "description": "services: application code run when data arrives, each on a thread of its own (docs/service-threads.md)"},
     "signal": {"type": "array", "items": {"$ref": "#/definitions/signal"}, "description": "typed signals between partitions and to/from buses"},
     "frame": {"type": "array", "items": {"$ref": "#/definitions/frame"}, "description": "per-frame COM settings: tx mode, rx deadline, E2E, SecOC (CAN), or a SOME/IP event (eth)"},
     "isotp": {"allOf": [{"$ref": "#/definitions/isotp"}], "description": "ISO 15765-2: the diagnostic server on CAN"},
@@ -32,7 +33,8 @@
     "route": {"type": "array", "items": {"$ref": "#/definitions/route"}, "description": "gateway routes: raw frames or decoded signals between buses"},
     "io": {"allOf": [{"$ref": "#/definitions/io"}], "description": "physical IO points (docs/io.md)"},
     "bulk": {"type": "array", "items": {"$ref": "#/definitions/bulk"}, "description": "bulk transport pools (docs/bulk-transport.md)"},
-    "lifecycle": {"allOf": [{"$ref": "#/definitions/lifecycle"}], "description": "the ECU lifecycle: how long a transition may take (docs/lifecycle.md)"}
+    "lifecycle": {"allOf": [{"$ref": "#/definitions/lifecycle"}], "description": "the ECU lifecycle: how long a transition may take (docs/lifecycle.md)"},
+    "watchdog": {"allOf": [{"$ref": "#/definitions/watchdog"}], "description": "a thread that hangs resets the ECU (ThreadX target; docs/watchdog.md)"}
   },
   "additionalProperties": false,
   "definitions": {
@@ -101,7 +103,7 @@
         "in": {"type": ["integer", "string"], "default": 2032, "description": "the frame a command line arrives on (1..8 bytes) Default: 0x7F0."},
         "out": {"type": ["integer", "string"], "default": 2033, "description": "the frame the response leaves on (one ISO-TP block) Default: 0x7F1."},
         "fc": {"type": ["integer", "string"], "default": 2034, "description": "the ISO-TP flow control for the response Default: 0x7F2."},
-        "commands": {"type": "array", "items": {"type": "string"}, "description": "example-provided target commands (shell_<name> in target_ext.c), each 1..8 of [a-z0-9_] Default: []."},
+        "commands": {"type": "array", "items": {"type": "string"}, "description": "example-provided target commands (shell_<name> in target_ext.c), at most 12, each 1..8 of [a-z0-9_] Default: []."},
         "method": {"type": ["integer", "string"], "minimum": 1, "maximum": 32767, "description": "eth: the SOME/IP method id the command line rides (required there)"},
         "allow_mutate": {"type": "boolean", "default": false, "description": "the REQ-NET-018 access gate: false exposes only read-class commands over eth Default: false."}
       },
@@ -187,6 +189,7 @@
       "properties": {
         "cycles_per_day": {"type": "integer", "minimum": 1, "maximum": 1000000, "default": 144, "description": "operation cycles: NM wake -> sleep, or power-ups Default: 144."},
         "resets_per_day": {"type": "integer", "minimum": 0, "maximum": 1000000, "default": 24, "description": "ECUResets (0x11) Default: 24."},
+        "crashes_per_day": {"type": "integer", "minimum": 0, "maximum": 1000000, "default": 24, "description": "starts that follow a crash; only where the node has a fault with on = \"crash\" Default: 24."},
         "clears_per_day": {"type": "integer", "minimum": 0, "maximum": 1000000, "default": 24, "description": "ClearDiagnosticInformation (0x14) Default: 24."},
         "setting_changes_per_day": {"type": "integer", "minimum": 0, "maximum": 1000000, "default": 24, "description": "ControlDTCSetting (0x85) changes Default: 24."},
         "codings_per_day": {"type": "integer", "minimum": 0, "maximum": 1000000, "default": 24, "description": "accepted 0x2E codings of a [[param]] Default: 24."},
@@ -200,7 +203,8 @@
       "type": "object",
       "properties": {
         "kind": {"type": "string", "enum": ["baremetal", "threadx"], "description": "\"baremetal\" (superloop) or \"threadx\" (RTOS); absent = host"},
-        "tick_ms": {"type": "integer", "default": 1, "description": "the scheduler tick (ms) Default: 1."}
+        "tick_ms": {"type": "integer", "default": 1, "description": "the scheduler tick (ms) Default: 1."},
+        "core_protection": {"type": "boolean", "description": "whether the chip holds the two cores of the node, and DMA, apart (docs/memory-protection.md \"Outside the cores\"); a node whose second core has an image of its own, on a board that can. Absent = yes, where the board can"}
       },
       "additionalProperties": false
     },
@@ -225,7 +229,7 @@
       "properties": {
         "interface": {"type": "string", "description": "the platform interface (e.g. \"vcan0\"), or on eth the node's static IPv4 address"},
         "fd": {"type": "boolean", "default": false, "description": "open the channel as CAN-FD Default: false."},
-        "core": {"type": "integer", "default": 0, "description": "the core the bus bridge runs on Default: 0."},
+        "core": {"type": "integer", "default": 0, "description": "the core that drives the bus; on a ThreadX node it may be a generated satellite's, for a CAN bus (docs/multi-image.md \"A bus on the second core\") Default: 0."},
         "kind": {"type": "string", "enum": ["can", "eth"], "default": "can", "description": "\"can\", or \"eth\" (SOME/IP, docs/someip.md; at most one) Default: \"can\"."},
         "dbc": {"type": "string", "description": "a per-bus DBC (a multi-bus GATEWAY speaks more than one contract)"},
         "netmask": {"type": "string", "pattern": "^([01]?[0-9]?[0-9]|2[0-4][0-9]|25[0-5])(\\.([01]?[0-9]?[0-9]|2[0-4][0-9]|25[0-5])){3}$", "description": "eth only (a CAN bus has none): the subnet mask the node is brought up on; contiguous, /1../30, equal to [doip]'s where the node has one. Absent = 255.255.255.0"},
@@ -241,9 +245,10 @@
       "properties": {
         "name": {"type": "string", "description": "identifier, unique (required; \"io\" is reserved)"},
         "core": {"type": "integer", "description": "the core index it is pinned to (required)"},
-        "trusted": {"type": "boolean", "default": false, "description": "privileged: the MPU domain with peripheral / IO access Default: false."},
+        "trusted": {"type": "boolean", "default": false, "description": "its handlers run as the platform does, reaching everything; otherwise, on a ThreadX target, they run without privileges and reach their thread's own memory, constants and code alone (docs/memory-protection.md) Default: false."},
         "external": {"type": "boolean", "default": false, "description": "declared but hand-written: a satellite core's image built elsewhere Default: false."},
         "image": {"type": "string", "description": "emit this partition's image into this directory (docs/multi-image.md; ThreadX)"},
+        "watched": {"type": "boolean", "description": "for an `external` image alone, and required there where [watchdog] is on: whether it shows the main core at every tick that it is alive, which resets the ECU when it stops (docs/watchdog.md)"},
         "thread": {"type": "array", "items": {"$ref": "#/definitions/thread"}, "description": "its threads, 1..4 (required)"}
       },
       "required": ["name", "core", "thread"],
@@ -255,7 +260,9 @@
       "type": "object",
       "properties": {
         "name": {"type": "string", "description": "identifier, unique across the node (required)"},
-        "priority": {"type": "integer", "default": 10, "description": "scheduling priority, lower = higher (ThreadX: 0..31) Default: 10."}
+        "priority": {"type": "integer", "default": 10, "description": "scheduling priority, lower = higher (ThreadX: 0..31) Default: 10."},
+        "stack": {"type": "integer", "minimum": 512, "maximum": 65536, "description": "the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs. A service states its own"},
+        "deadline_ms": {"type": "integer", "minimum": 1, "maximum": 60000, "description": "how long it may go without finishing a pass before the watchdog resets the ECU (ms), at least two periods of its fastest handler and two of tick_ms; absent = two of the longer, at least 100 (docs/watchdog.md). A service states its own"}
       },
       "required": ["name"],
       "additionalProperties": false
@@ -278,12 +285,29 @@
       "type": "object",
       "properties": {
         "name": {"type": "string", "description": "identifier (required)"},
-        "period_ms": {"type": "integer", "description": "the period it runs at (ms; the trigger, required)"},
+        "period_ms": {"type": "integer", "description": "the period it runs at (ms); a handler has this trigger or `on`"},
+        "on": {"type": "string", "description": "the queued signal it runs on, once per event (also listed in `reads`); a handler has this trigger or `period_ms`"},
         "irq": {"type": "string", "description": "reserved: an interrupt trigger, refused until it is generated"},
         "reads": {"type": "array", "items": {"type": "string"}, "description": "the signals (and params) it reads Default: []."},
         "writes": {"type": "array", "items": {"type": "string"}, "description": "the signals it writes Default: []."}
       },
-      "required": ["name", "period_ms"],
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "service": {
+      "title": "[[service]]",
+      "description": "A service: application code that waits for data, on a thread of its own below every fb thread of its core (docs/service-threads.md). The platform calls its `on_wake` when a queued signal it reads arrives, and at the latest after `wait_ms`.",
+      "type": "object",
+      "properties": {
+        "name": {"type": "string", "description": "PascalCase, unique among the fbs and services (required)"},
+        "thread": {"type": "string", "description": "the [[partition.thread]] it runs on, which hosts nothing else (required); on the host simulation in a partition of its own"},
+        "wait_ms": {"type": "integer", "minimum": 1, "maximum": 60000, "description": "the longest it waits before it runs again without data (ms; required)"},
+        "stack": {"type": "integer", "minimum": 1024, "maximum": 65536, "default": 4096, "description": "the stack its `on_wake` runs on, on a ThreadX target, bytes, a multiple of 8; its ports add to it where they are large Default: 4096."},
+        "deadline_ms": {"type": "integer", "minimum": 0, "maximum": 60000, "description": "how long one piece of its work may take before the watchdog calls it hung and resets the ECU (ms), at least 200; 0 = not judged. Required where [watchdog] is on. Waiting for data is not work: it shows it is alive every 100 ms then"},
+        "reads": {"type": "array", "items": {"type": "string"}, "description": "the signals (and params) it reads; a queued one wakes it, any other is its latest value Default: []."},
+        "writes": {"type": "array", "items": {"type": "string"}, "description": "the signals it writes, published when `on_wake` returns Default: []."}
+      },
+      "required": ["name", "thread", "wait_ms"],
       "additionalProperties": false
     },
     "signal": {
@@ -292,10 +316,10 @@
       "type": "object",
       "properties": {
         "name": {"type": "string", "description": "PascalCase; a signal a bus carries takes its DBC name"},
-        "fields": {"type": "object", "additionalProperties": {"type": "string"}, "description": "field name -> type, the signal's struct; a received signal may add `status = \"RxStatus\"`, and one from an E2E frame needs it and `lost = \"u16\"` or `\"u32\"` (the bridge fills both)"},
+        "fields": {"type": "object", "additionalProperties": {"type": "string"}, "description": "field name -> type, the signal's struct (a fixed-width scalar; in a signal of a SOME/IP event also an array of one, as `[50]f32`); a received signal may add `status = \"RxStatus\"`, and one from an E2E frame needs it and `lost = \"u16\"` or `\"u32\"` (the bridge fills both)"},
         "from": {"type": "string", "description": "the producer: a partition, thread, bus or \"io\"; left out, the partition of the fb that writes it (REQ-INV-007)"},
         "to": {"type": "string", "description": "the consumer: a partition, thread, bus or \"io\"; left out, the partition of an fb that reads it (REQ-INV-007)"},
-        "transport": {"type": "string", "enum": ["double", "triple", "seqlock", "dma", "hw_sem", "mailbox"], "default": "double", "description": "the IOC buffer between partitions on host (derived for io signals); dma, hw_sem and mailbox have no backend and build as double. On target every cross-thread cell is the triple buffer, xioc across cores Default: \"double\"."},
+        "queue": {"type": "integer", "minimum": 1, "maximum": 64, "description": "makes it an event: up to this many wait, in order, for the one handler that runs `on` it or the service that reads it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md)"},
         "persist": {"type": "string", "enum": ["now", "shutdown"], "description": "keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md)"},
         "nvm_id": {"type": "integer", "minimum": 0, "maximum": 65534, "default": 0, "description": "pins the NvM record id (0 = derived; only to resolve a reported collision) Default: 0."},
         "retain": {"type": "boolean", "default": false, "description": "kept across a reset, lost at power-on: a node-internal signal of u32 fields an FB writes, restored before the first dispatch (ThreadX; the board keep cell, boards/common/keep.c) Default: false."}
@@ -312,7 +336,9 @@
         "bus": {"type": "string", "description": "the [bus.*] it travels on"},
         "id": {"type": "integer", "minimum": 32768, "maximum": 65535, "description": "eth: the SOME/IP event id (required there; CAN ids come from the DBC)"},
         "signals": {"type": "array", "items": {"type": "string"}, "description": "eth: its member signals; the payload layout is derived from them"},
+        "pool": {"type": "string", "description": "eth: in place of `signals`, the [[bulk]] pool whose blocks it carries, one block an event (docs/someip.md \"Blocks from a pool\")"},
         "peer": {"type": "string", "description": "eth: this event's own address:port, when not [someip].peer"},
+        "group": {"type": "string", "description": "eth: the multicast group, address:port, this event is sent to in place of one peer; a node that receives it joins the group and still accepts it from its peer alone (docs/someip.md)"},
         "tx": {"allOf": [{"$ref": "#/definitions/tx"}], "description": "how it is sent"},
         "rx": {"allOf": [{"$ref": "#/definitions/rx"}], "description": "the receive deadline"},
         "e2e": {"allOf": [{"$ref": "#/definitions/e2e"}], "description": "AUTOSAR E2E Profile 1 or 5 (the DBC's E2E attributes otherwise)"},
@@ -326,7 +352,7 @@
       "description": "How a frame is sent (comm/com).",
       "type": "object",
       "properties": {
-        "mode": {"type": "string", "enum": ["cyclic", "event", "mixed", "triggered"], "default": "cyclic", "description": "periodic, on a change, both, or on an explicit trigger (eth: not triggered) Default: \"cyclic\"."},
+        "mode": {"type": "string", "enum": ["cyclic", "event", "mixed"], "default": "cyclic", "description": "periodic, on a change, or both (no generated code triggers a send yet, so `triggered` is not offered) Default: \"cyclic\"."},
         "cycle_ms": {"type": "integer", "description": "the period of a cyclic or mixed frame (ms). Absent: CAN takes the DBC's GenMsgCycleTime, else 100, in multiples of 10; eth takes 100, within 1..1000000"},
         "min_delay_ms": {"type": "integer", "default": 0, "description": "the least gap between two event sends (ms; eth: 0..1000000) Default: 0."}
       },
@@ -399,7 +425,7 @@
         "security_attempts": {"type": "integer", "minimum": 0, "maximum": 255, "default": 3, "description": "wrong 0x27 keys (or failed 0x29 proofs) before the lockout (0 = the default) Default: 3."},
         "security_delay_ms": {"type": "integer", "default": 10000, "description": "the lockout delay after too many wrong keys or failed proofs (ms; 0 = the default) Default: 10000."},
         "engaged": {"type": "string", "description": "a node-internal signal of two u32 fields that FBs of the comm thread's core read and none writes: the comm thread writes into the first how many passes the server has been engaged — a non-default session open or an answer owed (0x78) — counted from start and wrapping, so an FB that runs less often than the comm pass still sees a short engagement, and into the second 1 while it is engaged. An exchange in the default session alone does not count"},
-        "ready": {"type": "string", "description": "a node-internal signal FBs of one thread on the comm thread's core write, of one field (a bool or an integer of at most 32 bits); on a [target] kind=\"threadx\" node. While its value is 0 the vehicle's power mode does not allow diagnostics that change the node: DoIP's diagnostic power mode (0x4003) answers \"not ready\" and the programming handoff (0x10 02, [boot]) is refused with conditionsNotCorrect (0x22). Ready until an FB has written it"},
+        "ready": {"type": "string", "description": "a node-internal signal FBs of one thread write, on the comm thread's core or a generated satellite, of one field (a bool or an integer of at most 32 bits); on a [target] kind=\"threadx\" node. While its value is 0 the vehicle's power mode does not allow diagnostics that change the node: DoIP's diagnostic power mode (0x4003) answers \"not ready\" and the programming handoff (0x10 02, [boot]) is refused with conditionsNotCorrect (0x22). Ready until an FB has written it"},
         "security_key": {"type": "string", "enum": ["reference"], "description": "access = \"seed_key\" only: \"reference\" = blobly_net's PUBLIC bench key (a target); absent = the OEM's diag_sa_key_ok"},
         "auth_keys": {"type": "object", "additionalProperties": {"type": "string"}, "description": "access = \"authentication\" only: level (\"1\"..\"8\") -> the tester's Ed25519 PUBLIC key, 64 hex, or \"reference\" = blobly_net's dev tester key (the one examples/keys/tester.seed signs with); exactly the levels a gate names"},
         "services": {"type": "object", "additionalProperties": {"$ref": "#/definitions/uds_service"}, "description": "the service table, \"0xSID\" = { ... } (\"0x10 02\": the [boot] handoff); absent = every service the build performs"}
@@ -482,7 +508,7 @@
     },
     "did": {
       "title": "[[did]]",
-      "description": "A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE of: `ascii` / `bytes` (a constant), `signal` (live), `param` (a coded [[param]]), `param_status`, `tx_saturations`. A live signal's DID may also carry a `control` (0x2F).",
+      "description": "A data identifier the server reads (0x22) and may write (0x2E). Its value is ONE of: `ascii` / `bytes` (a constant), `signal` (live), `param` (a coded [[param]]), `param_status`, `tx_saturations`, `can_errors`, `crash`. A live signal's DID may also carry a `control` (0x2F).",
       "type": "object",
       "properties": {
         "id": {"type": "integer", "minimum": 0, "maximum": 65535, "description": "the 16-bit data identifier (0 is skipped)"},
@@ -493,6 +519,8 @@
         "param": {"type": "string", "description": "the [[param]] this DID codes (0x2E, a record of exactly its width) and reads back (0x22)"},
         "param_status": {"type": "boolean", "default": false, "description": "one byte per [[param]]: 0 default / 1 coded / 2 reverted Default: false."},
         "tx_saturations": {"type": "boolean", "default": false, "description": "the count of sent values saturated to their DBC range since start (u32 BE) Default: false."},
+        "can_errors": {"type": "string", "description": "a CAN bus ([bus.*] name): what its driver counted since start, 8 bytes — the receive overruns, each one lost frame or more, then the recoveries from bus-off (two u32 BE); read-only, one row a bus. Not the controller's own TEC and REC"},
+        "crash": {"type": "boolean", "default": false, "description": "where the run before crashed, 28 bytes, zero when it did not (docs/lifecycle.md \"A crash\"; ThreadX target); read-only Default: false."},
         "read": {"allOf": [{"$ref": "#/definitions/did_access"}], "description": "the 0x22 gate; absent = every session, no security"},
         "write": {"allOf": [{"$ref": "#/definitions/did_access"}], "description": "the 0x2E gate (makes the DID writable; a record of exactly its size); absent = every session, no security"},
         "control": {"allOf": [{"$ref": "#/definitions/did_control"}], "description": "0x2F InputOutputControlByIdentifier on the `signal` this DID reads: a tester's value replaces the signal where the node encodes it into its frame (docs/diagnostics.md §3.1); absent = no control"}
@@ -529,9 +557,9 @@
       "properties": {
         "name": {"type": "string", "description": "PascalCase, unique; a field of the testing FB's Faults struct"},
         "dtc": {"type": "integer", "minimum": 1, "maximum": 16777215, "description": "the 3-byte DTC 0x19 reports; unique per server"},
-        "from": {"type": "string", "description": "\"Fb.handler\" — the handler that tests it (or `signal` + `on` for a signal-status fault)"},
+        "from": {"type": "string", "description": "\"Fb.handler\" — the handler that tests it (or `signal` + `on` for a signal-status fault, or `on = \"crash\"`)"},
         "signal": {"type": "string", "description": "a signal-status fault: the received signal whose rx status the bridge watches"},
-        "on": {"type": "string", "enum": ["timeout", "integrity", "lost"], "description": "a signal-status fault: the rx status that counts as failed"},
+        "on": {"type": "string", "enum": ["timeout", "integrity", "lost", "crash"], "description": "a signal-status fault: the rx status that counts as failed; or `crash`, with neither `signal` nor `from`: the run before ended in a crash, tested once a start (ThreadX target)"},
         "debounce": {"allOf": [{"$ref": "#/definitions/fault_debounce"}], "description": "how test results become failed / passed; absent = counter, fail 1, pass 1"},
         "enable": {"type": "array", "items": {"type": "string"}, "description": "\"Signal.field\" bool conditions (read by the handler) that must hold for a result to count Default: []."},
         "confirm": {"type": "integer", "minimum": 1, "maximum": 255, "default": 1, "description": "failed operation cycles to confirm the DTC Default: 1."},
@@ -654,7 +682,7 @@
       "description": "Physical IO points (docs/io.md), each bound to the [[signal]] of the same name; at most 32.",
       "type": "object",
       "properties": {
-        "core": {"type": "integer", "default": 0, "description": "the io thread's home core; every io signal's partition must be on it Default: 0."},
+        "core": {"type": "integer", "default": 0, "description": "the io thread's home core; on a target the owner image's. An FB on any core reads and writes a point Default: 0."},
         "gpio": {"type": "array", "items": {"$ref": "#/definitions/io_gpio"}, "description": "digital pins"},
         "adc": {"type": "array", "items": {"$ref": "#/definitions/io_adc"}, "description": "analog inputs (at most 16, one scan sequence)"},
         "pwm": {"type": "array", "items": {"$ref": "#/definitions/io_pwm"}, "description": "PWM outputs"}
@@ -705,12 +733,12 @@
     },
     "bulk": {
       "title": "[[bulk]]",
-      "description": "A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same partition = a per-image arena; different cores = the H755 shared window.",
+      "description": "A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same image = a place in the platform's arena; different cores = the board's shared window. An end that names a [[service]]'s thread is that service's (docs/service-threads.md); any other is platform code's.",
       "type": "object",
       "properties": {
         "name": {"type": "string", "description": "identifier, unique"},
-        "producer": {"type": "string", "description": "a partition or thread name"},
-        "consumer": {"type": "string", "description": "a partition or thread name"},
+        "producer": {"type": "string", "description": "who fills the buffers: the thread of a [[service]], else a partition (platform code), or the eth bus for blocks received as the events of a [[frame]] with this `pool`"},
+        "consumer": {"type": "string", "description": "who empties them, named the same way; the eth bus sends each block as an event"},
         "bufsz": {"type": "integer", "minimum": 1, "maximum": 1048576, "description": "bytes per buffer, a multiple of 32"},
         "nbuf": {"type": "integer", "minimum": 1, "maximum": 1024, "description": "the ring depth"}
       },
@@ -722,7 +750,18 @@
       "description": "The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a ThreadX node that owns a generated satellite core or runs NM — whose ECU manager commands each transition to every core that takes part (a hand-written satellite does not).",
       "type": "object",
       "properties": {
-        "transition_ms": {"type": "integer", "minimum": 10, "maximum": 60000, "default": 1000, "description": "the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start Default: 1000."}
+        "transition_ms": {"type": "integer", "minimum": 10, "maximum": 60000, "default": 1000, "description": "the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager's comm thread start. With [watchdog] on, also the time each thread has to finish its first pass, or its own limit where that is longer, before the start has failed Default: 1000."}
+      },
+      "additionalProperties": false
+    },
+    "watchdog": {
+      "title": "[watchdog]",
+      "description": "The watchdog (docs/watchdog.md): a thread that stops making its passes, on either core, is recorded and the ECU is reset; the main core watches the second one, and the hardware watchdog the main one. An application thread may be silent for two periods of its fastest handler, at least 100 ms, unless it states `deadline_ms`.",
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean", "default": true, "description": "on for a ThreadX image; any other has no kernel tick to judge by, and no watchdog Default: true."},
+        "timeout_ms": {"type": "integer", "minimum": 4000, "maximum": 30000, "default": 5000, "description": "the hardware watchdog's time (ms): longer than an erase can keep a single-bank flash's core from its tick Default: 5000."},
+        "comm_ms": {"type": "integer", "minimum": 100, "maximum": 10000, "default": 1000, "description": "how long the comm thread and the SOME/IP thread may be silent (ms) Default: 1000."}
       },
       "additionalProperties": false
     }

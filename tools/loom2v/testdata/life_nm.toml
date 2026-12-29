@@ -59,7 +59,6 @@ name = "Workload"
 fields = { v = "u32" }
 from = "app"
 to   = "can0"
-transport = "double"
 
 [[frame]]
 name = "WorkloadFrame"

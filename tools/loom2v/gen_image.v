@@ -2,12 +2,11 @@
 //
 // A [[partition]] with image = "<dir>" gets its WHOLE image generated into that directory
 // by the same run that generates the bus owner: sig/signals_gen.v + ports/ports_gen.v +
-// gen/loom_gen.v (+ gen/loom_build.mk). The emitted image is the ThreadX shape the
-// hand-written examples/h755_m4_app pioneered: park on clocks-ready, DWT timebase, xioc
-// pool init, this core's OWN trace recorder (trace_hooks.c, armed from boot), one kernel
-// thread + Loom scheduler per [[partition.thread]], handler wrappers whose remote writes
-// publish via xcore_pub, and the dtrace handoff serviced from the first (highest-priority)
-// thread's loop. The example keeps main.v (a gen.boot() shim), its glue C and its Makefile; its
+// gen/loom_gen.v (+ gen/loom_build.mk). The emitted image is a ThreadX one: park on clocks-ready,
+// DWT timebase, xioc pool init, this core's OWN trace recorder (trace_hooks.c, armed from boot),
+// one kernel thread + Loom scheduler per [[partition.thread]], handler wrappers whose remote
+// writes publish via xcore_pub, and the dtrace handoff serviced from the first
+// (highest-priority) thread's loop. The example keeps main.v (a gen.boot() shim), its glue C and its Makefile; its
 // FBs are the node's one app module, in the owner's folder, which every image of the node compiles.
 //
 // Nothing here is core-kind-specific: arch flags live in the satellite's Makefile/boards
@@ -17,14 +16,21 @@ module main
 
 import os
 import toml
+import tools.dbccodec
 
 // emit_satellite_images writes one generated image per `image =` partition. The image dir
 // is relative to the OWNER's ecu.toml (loom2v itself runs from the repo root, so a bare
 // relative path would escape the example). ecu is the owner's ecu.toml path (banner).
-fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string) {
+// dbc is the owner's own database, whose codec an image that drives a bus gets a copy of.
+fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu string, dbc string) {
 	// The one-satellite-producer guard lives in build_model (it must count hand-written
 	// external satellites too, which never reach this emitter — codex #211 r10).
-	for part, rel in m.part.image {
+	for part, rel in node.part.image {
+		// the node as this image has it: a bus of its own changes that, and its core judges its own threads
+		m := Model{
+			...sat_view(node, part)
+			watch: sat_watch_cfg(node, doc, part)
+		}
 		img := os.norm_path(os.join_path(os.dir(ecu), rel))
 		if !m.target.threadx {
 			panic('loom2v: partition "${part}" has image = "${rel}", but satellite images are ' +
@@ -51,24 +57,49 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 		if sat_faults.len > 0 {
 			imports << 'comm.fault' // its FBs' debounce (gen_xfault.v)
 		}
-		if sat_glue.join('\n').contains('sig.') || xlane_helpers(xcore_sigs(m)).join('\n').contains('sig.') {
+		// the comm thread of an image that drives a bus (gen_satcomm.v)
+		comm := sat_buses(m, part).len > 0
+		cm := if comm { sat_comm_view(m) } else { m }
+		mut comm_types := []string{}
+		mut comm_entry := []string{}
+		if comm {
+			comm_types = sat_comm_types(cm)
+			comm_entry = sat_comm_entry(node, cm, doc)
+			if comm_entry.any(it.contains('rx_status_of(')) {
+				comm_types << rx_status_fn()
+			}
+			imports << 'driver.can'
+			for im in ['com', 'e2e', 'secoc'] {
+				if refs_module(comm_types, im) || refs_module(comm_entry, im) {
+					imports << 'comm.${im}'
+				}
+			}
+		}
+		tcells := thread_cells(m, part)
+		cells := tcells.len > 0 || (comm && rx_iocb_idx(cm).len > 0)
+		if cells || comm_types.join('\n').contains('sig.') || sat_glue.join('\n').contains('sig.') || xlane_helpers(xcore_sigs(m)).join('\n').contains('sig.') {
 			imports.prepend('sig')
 		}
 		for im in imports {
 			g << 'import ${im}'
 		}
 		g << bulk_import(m.bulk, m.part, part)
+		g << queue_import(m, part)
 		g << sat_glue
 		g << ''
-		g << '// this image owns NO clocks, NO pins, NO bus — the owner core brings those up.'
-		g << 'fn C.board_now_us() u64 // DWT-based µs (this core\'s own counter, glue C)'
-		g << 'fn C.xcore_wait_clocks() // park until the owner signals clocks-ready (xcore.h)'
+		if comm {
+			g << "// this image drives ${sat_buses(m, part).join(', ')}; the clocks and the pins are the owner core's to bring up."
+		} else {
+			g << '// this image owns NO clocks, NO pins, NO bus — the owner core brings those up.'
+		}
+		g << "fn C.board_now_us() u64 // DWT-based µs (this core's own counter, glue C)"
+		g << 'fn C.xcore_wait_clocks() // park until the owner signals clocks-ready (xcore_map.h)'
 		g << 'fn C.board_timebase_init()'
 		g << 'fn C.xcore_ioc_init() // the shared xioc pool (satellite is the writer side)'
-		g << 'fn C.xcore_load_pub(int, u16) // publish this core\'s per-mille load for the owner\'s CpuLoad (xcore.h)'
+		g << "fn C.xcore_load_pub(int, u16) // publish this core's per-mille load for the owner's CpuLoad (xcore_map.h)"
 		g << 'fn C.core_load_tick() // total core load window (trace_hooks.c)'
-		g << 'fn C.core_busy_bp() int // the last window\'s total busy share in basis points, -1 = not measurable'
-		g << 'fn C.xcore_busy_pub(int, int) // this core\'s total load for the owner (xcore_sat.c)'
+		g << "fn C.core_busy_bp() int // the last window's total busy share in basis points, -1 = not measurable"
+		g << "fn C.xcore_busy_pub(int, int) // this core's total load for the owner (xcore_sat.c)"
 		// THIS partition's production decides the handshake role: only the PRODUCING
 		// satellite publishes the layout id — a non-producing image writing the cell
 		// would be a second writer, and could restore the id while the real producer
@@ -86,17 +117,28 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 		}
 		// a fault-owning FB publishes its reports up too (gen_xfault.v)
 		produces = produces || sat_faults.len > 0
+		// and an event queue to the owner has its ring in this core's window (gen_xqueue.v)
+		produces = produces || m.xqueues.any(it.sent_by(part))
 		if produces {
 			g << 'fn C.xcore_layout_retract() // boot FIRST act: close polling before touching channels'
 			g << 'fn C.xcore_layout_publish() // layout-id handshake: owner polls nothing until this'
 		}
 		g << 'fn C.xcore_pub(int, u32, u32) // xioc writer — slots from gen/xcore_gen.h'
 		if wide_writes.len > 0 || sat_faults.len > 0 {
-			g << 'fn C.xcore_xw_init(u32, u32) // wide xioc_n channel init (writer side, boot)'
-			g << 'fn C.xcore_pub_n(u32, &u32) // wide xioc_n writer — offsets from gen/xcore_gen.h'
+			g << 'fn C.xcore_xw_init(u32, u32) // init of one window channel (writer side, boot)'
+			g << 'fn C.xcore_pub_n(u32, u32, &u32) // its writer — offsets and widths from gen/xcore_gen.h'
 		}
+		g << xqueue_decls(m, part)
 		g << xdown_reader_decls(m, part) // owner -> satellite reader (gen_xdown.v)
+		if cells {
+			g << iocb_decls() // its FBs' signals between two threads (gen_xthread.v)
+		}
+		g << app_bind_decls(m, part)
+		if comm {
+			g << sat_comm_decls(cm)
+		}
 		g << life_sat_decls() // the lifecycle's participant (gen_life.v)
+		g << watch_c_decls(m)
 		g << xlane_helpers(xcore_sigs(m))
 		g << 'fn C._tx_thread_sleep(u32) u32'
 		g << 'fn C._tx_initialize_kernel_enter()'
@@ -104,37 +146,51 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 		g << emit_bulk_service_decls(m.bulk, m.part, part) // this satellite's cross-core bulk service
 		fb_traced := m.trace.on && m.trace.level == 'all'
 		if m.trace.on {
-			g << 'fn C.trace_arm() // this core\'s recorder free-runs; the owner re-arms per session'
+			g << "fn C.trace_arm() // this core's recorder free-runs; the owner re-arms per session"
 			g << 'fn C.trace_bind_thread(voidptr)'
 			g << 'fn C.xcore_trace_service() // the dtrace handoff (owner posts, we snapshot/ack)'
 		}
+		g << crash_decls()
 		if fb_traced {
 			g << 'fn C.trace_fb(u32, u64, u32)'
 			// the same GLOBAL handler-id tables the owner emits — the walk covers every
 			// partition, so satellite handlers land on their manifest ids.
 			g << trace_fb_hooks(m, doc, threads, true, false)
 		}
+		g << comm_types
 		g << ''
 		g << '__global ('
 		for thr in threads {
 			g << '\tg_${thr}_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned'
-			g << '\tg_${thr}_stack [4096]u8'
+			g << stack_global(thr, fb_stack_bytes(m, part, thr))
 			g << '\tg_sched_${thr} loom.Scheduler // bss, never an entry-frame local'
 			// the FB state: the scheduler keeps its address for the thread's lifetime (gen.v)
-			gsname := if threads.len > 1 { 'Thread_${thr}_state' } else { 'Partition_${part}_state' }
+			gsname := if threads.len > 1 {
+				'Thread_${thr}_state'
+			} else {
+				'Partition_${part}_state'
+			}
 			g << '\tg_st_${thr} ${gsname} // bss; its field defaults are set at thread entry'
 		}
-		g << life_sat_globals(threads)
+		if comm {
+			g << sat_comm_globals(cm)
+		}
+		g << life_sat_globals(sat_threads(m, part))
+		g << crash_name_globals(sat_threads(m, part).len)
 		g << ')'
-		g << life_sat_fns(threads)
+		if comm {
+			g << sat_comm_swd(cm)
+		}
+		g << watch_globals(m)
+		g << life_sat_fns(sat_threads(m, part))
 		for ti, thr in threads {
 			g << ''
 			g << 'fn run_${thr}() {'
 			// match emit_handlers' state-struct naming (gen.v): a SINGLE-thread partition keeps the
 			// partition-wide name (Partition_<part>_state), only a multi-thread one is per-thread. A
-			// single-thread satellite (e.g. system_full's domain_m4) hit the mismatch otherwise.
+			// single-thread satellite (e.g. system_full's h755_node_m4) hit the mismatch otherwise.
 			sname := if threads.len > 1 { 'Thread_${thr}_state' } else { 'Partition_${part}_state' }
-			g << '\tg_st_${thr} = ${sname}{} // the FB field defaults, at entry: bss is all zero'
+			g << '\tg_st_${thr} = ${sname}{} // its field defaults, at entry: bss is all zero'
 			g << '\tmut st := &g_st_${thr}'
 			g << nvm_sat_restore_lines(m, doc, thr)
 			for fb in sat_faults {
@@ -173,7 +229,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 				g << '\t\tC.xcore_trace_service() // ~one poll per tick: plenty for the dump handshake'
 			}
 			if ti == 0 {
-				g << '\t\tlife_serve() // the ECU manager\'s command, taken once and acknowledged (gen_life.v)'
+				g << "\t\tlife_serve() // the ECU manager's command, taken once and acknowledged (gen_life.v)"
 			}
 			if ti == 0 {
 				// publish this thread's per-mille load so the owner's CpuLoad frame reports this core
@@ -182,7 +238,7 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 				// load is published. Reaching into another live thread's scheduler global to sum would
 				// be an unsynchronized cross-thread read (codex #235 r2); the correct fix is per-thread
 				// VOLATILE load slots (as the owner side already uses, C.load_pub_slot) summed here —
-				// deferred. Single-thread satellites (e.g. the domain) are exact.
+				// deferred. Single-thread satellites (e.g. h755_node) are exact.
 				g << '\t\tC.xcore_load_pub(${m.part.core_of[part] or { 1 }}, sched.load_permille())'
 				// and the core's TOTAL load — every thread and ISR (trace_hooks.c), not the Loom FBs alone
 				g << '\t\tC.core_load_tick()'
@@ -196,10 +252,12 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 				g << '\t\t// boot (SRAM survives an owner-only reset — a retained id + retained channels'
 				g << '\t\t// would replay one stale frame); a live satellite restores it within a tick'
 			}
+			g << watch_pass_lines(m, '&g_${thr}_tcb[0]', '\t\t')
 			g << '\t\tC._tx_thread_sleep(u32(1))'
 			g << '\t}'
 			g << '}'
 		}
+		g << comm_entry
 		g << ''
 		for thr in threads {
 			g << 'fn ${thr}_thread_entry(_ u32) {'
@@ -209,19 +267,21 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 		}
 		g << "@[export: 'tx_application_define']"
 		g << 'fn tx_application_define(_ voidptr) {'
+		if comm {
+			g << sat_comm_create(m, part)
+		}
 		for thr in threads {
 			pr := m.part.thread_prio[thr] or { 10 }
-			g << '\tC._tx_thread_create(&g_${thr}_tcb[0], c\'${thr}\', ${thr}_thread_entry, u32(0),'
+			g << "\tC._tx_thread_create(&g_${thr}_tcb[0], c'${thr}', ${thr}_thread_entry, u32(0),"
 			g << '\t\t&g_${thr}_stack[0], u32(g_${thr}_stack.len), u32(${pr}), u32(${pr}), u32(0), u32(1))'
-			if m.trace.on {
-				g << '\tC.trace_bind_thread(&g_${thr}_tcb[0]) // deterministic thread ids, creation order'
-			}
 		}
+		g << thread_name_lines(m, sat_thread_names(m, part)) // deterministic thread ids, creation order
+		g << watch_define_lines(m)
 		g << '}'
 		g << ''
-		g << '// boot: the whole image entry — the example\'s main.v is just `gen.boot()`.'
+		g << "// boot: the whole image entry — the example's main.v is just `gen.boot()`."
 		g << 'pub fn boot() {'
-		g << '\tC.xcore_wait_clocks() // SysTick assumes the final HCLK: wait out the owner\'s PLL'
+		g << "\tC.xcore_wait_clocks() // SysTick assumes the final HCLK: wait out the owner's PLL"
 		if produces {
 			g << '\tC.xcore_layout_retract() // BEFORE any channel init: a satellite-only restart'
 			g << '\t// beside a live owner must close polling first (retained same-build id)'
@@ -234,14 +294,20 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 			g << '\tC.xcore_xw_init(u32(${m.xcore_xw_off[sname] or { 0 }}), u32(${sig_lanes(si)})) // ${sname}'
 		}
 		for fb in sat_faults {
-			g << '\tC.xcore_xw_init(u32(${m.fault_xup_off[fb] or { 0 }}), u32(${fault_rep_lanes(m, fb)})) // ${fb}\'s fault reports'
+			g << "\tC.xcore_xw_init(u32(${m.fault_xup_off[fb] or { 0 }}), u32(${fault_rep_lanes(m, fb)})) // ${fb}'s fault reports"
 		}
+		g << xqueue_init_lines(m, part)
+		if comm {
+			g << rx_target_boot(cm)
+		}
+		g << thread_cell_boot(m, doc, part)
 		if produces {
 			g << '\tC.xcore_layout_publish() // AFTER every channel init: the owner may poll now'
 		}
 		if m.trace.on {
 			g << '\tC.trace_arm()'
 		}
+		g << watch_boot_lines(m)
 		g << '\tC._tx_initialize_kernel_enter() // never returns'
 		g << '}'
 
@@ -258,14 +324,13 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 		if sat_ports.join('\n').contains('fault.') {
 			p << 'import comm.fault' // an FB's fault port (every FB of the node is declared here)
 		}
+		p << bulk_ports_import(m)
 		p << sat_ports
 
 		// loom_build.mk: right-size the Scheduler tables to this image's per-thread max.
 		mut slots := 1
 		for _, regs in sat_regs {
-			if regs.len > slots {
-				slots = regs.len
-			}
+			slots = int_max(slots, reg_slots(regs))
 		}
 
 		for sub in ['sig', 'ports', 'gen'] {
@@ -281,12 +346,34 @@ fn emit_satellite_images(m Model, doc toml.Doc, producers []Producer, ecu string
 		write_out(os.join_path(img, 'sig/signals_gen.v'), isig)
 		write_out(os.join_path(img, 'ports/ports_gen.v'), p)
 		write_out(os.join_path(img, 'gen/loom_gen.v'), g)
-		write_out(os.join_path(img, 'gen/loom_build.mk'), [
-			'# generated by loom2v from the owner\'s ecu.toml — do not edit',
-			'LOOM_VDEFS := -d loom_max_tasks=${slots}',
-			// the shared glue this image's declarations name (the owner->satellite reader)
-			glue_build_lines(g, false).trim_right('\n'),
-		])
+		mut mk := ["# generated by loom2v from the owner's ecu.toml — do not edit"]
+		if comm {
+			mk << sat_bus_build_lines(m, part)
+		}
+		mk << second_core_lines(m)
+		mk << [
+			'LOOM_VDEFS := -d loom_max_tasks=${slots}${queue_build_flag(m, part)}${bulk_build_flag(m.bulk, m.part, part)}',
+			// the shared glue this image's declarations name (the owner->satellite reader), and the
+			// CAN driver where it drives a bus: its Makefile names none, since most drive nothing
+			glue_build_lines(g, false).trim_right('\n') + if cells {
+				r' $(REPO)/boards/common/iocb.c'
+			} else {
+				''
+			} + if comm {
+				r' $(REPO)/driver/can/can_backend.c'
+			} else {
+				''
+			},
+		]
+		write_out(os.join_path(img, 'gen/loom_build.mk'), mk)
+		write_out(os.join_path(img, 'gen/app_mem.ld'), app_mem_ld(app_areas(m, part), app_shut(m, part)))
+		if cells {
+			write_out(os.join_path(img, 'gen/ioc_cells.h'), ioc_cells_h(m, g, 0, 0))
+		}
+		if comm {
+			codec := dbccodec.of(dbc) or { panic('loom2v: ${err}') }
+			write_out(os.join_path(img, 'gen/dbc_gen.v'), [codec.text.trim_right('\n')])
+		}
 		eprintln('loom2v: satellite image "${part}" -> ${img} (${threads.len} thread(s))')
 	}
 }

@@ -275,7 +275,7 @@ fn validate_params(mut m Model, doc toml.Doc) {
 	// on a satellite any (each reader holds its own channel state); nobody writes it
 	mut reader_thr := map[string]string{}
 	mut sat_read := map[string]bool{}
-	for fb in ecumodel.toml_arr(doc, 'fb') {
+	for fb in ecumodel.app_units(doc) {
 		fm := fb.as_map()
 		fbname := (fm['name'] or { toml.Any('') }).string()
 		thr := m.part.fb_thread[fbname] or { '' }
@@ -360,8 +360,16 @@ fn param_sig_structs(m Model) []string {
 	return g
 }
 
+// sig: the parameter as a signal's fields, for the lanes it crosses cores in.
+fn (p ParamCfg) sig() SigInfo {
+	return SigInfo{
+		name:   p.name
+		fields: p.fields.map(SigField{ name: it.name, typ: it.typ })
+	}
+}
+
 // param_field_lines: `inp`'s fields of parameter `p` from the u32s `srcs` (one per field, as
-// param_pub publishes them: two's complement) — the one decode both cores read a parameter by.
+// param_pub publishes them: two's complement).
 fn param_field_lines(p ParamCfg, srcs []string, ind string) []string {
 	v := snake(p.name)
 	mut g := []string{}
@@ -404,18 +412,18 @@ fn param_fns(m Model, ioc_idx map[string]int) []string {
 	]
 	for i, p in m.params {
 		// the owner FBs' cell, and a satellite's channel: one value, every reader
+		second := if p.fields.len > 1 { 'b' } else { 'u32(0)' } // the cell of one field is one word
 		off := m.xdown_off[p.name] or {
 			cell := ioc_idx[p.name] or { panic('loom2v: parameter "${p.name}" has no reader') }
-			g << '\t\t${i} { C.ioc_pub(${cell}, a, b) } // ${p.name}'
+			g << '\t\t${i} { C.ioc_pub(${cell}, a, ${second}) } // ${p.name}'
 			continue
 		}
 		g << '\t\t${i} { // ${p.name}'
 		if cell := ioc_idx[p.name] {
-			g << '\t\t\tC.ioc_pub(${cell}, a, b)'
+			g << '\t\t\tC.ioc_pub(${cell}, a, ${second})'
 		}
-		lanes := if p.fields.len > 1 { '[a, b]!' } else { '[a]!' }
-		g << '\t\t\tl := ${lanes}'
-		g << '\t\t\tC.xcore_opub_n(u32(${off}), &l[0])'
+		g << '\t\t\tl := ${cells_to_lanes(p.sig().fields, ['a', 'b'])}'
+		g << '\t\t\tC.xcore_opub_n(u32(${off}), ${sig_lanes(p.sig())}, &l[0])'
 		g << '\t\t}'
 	}
 	g << '\t\telse {}'

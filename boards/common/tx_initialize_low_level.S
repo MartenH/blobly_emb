@@ -145,23 +145,25 @@ _tx_initialize_low_level:
     BX      lr
 // }
 
-/* Define shells for each of the unused vectors.  */
+/* A processor fault, an NMI, an SVC, a debug event and every interrupt with no handler: recorded, and
+   the ECU restarts (crash.c). */
+    .global  crash_entry
     .global  __tx_BadHandler
     .thumb_func
 __tx_BadHandler:
-    B       __tx_BadHandler
+    B       crash_entry
 
 /* added to catch the hardfault */
     .global  __tx_HardfaultHandler
     .thumb_func
 __tx_HardfaultHandler:
-    B       __tx_HardfaultHandler
+    B       crash_entry
 
 /* added to catch the SVC */
-    .global  __tx_SVCallHandler
+    .weak    __tx_SVCallHandler                  // app_call.c has the one there is a use for
     .thumb_func
 __tx_SVCallHandler:
-    B       __tx_SVCallHandler
+    B       crash_entry
 
 /* Generic interrupt handler template */
     .global  __tx_IntHandler
@@ -170,12 +172,12 @@ __tx_IntHandler:
 // VOID InterruptHandler (VOID)
 // {
     PUSH    {r0, lr}
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
     BL      _tx_execution_isr_enter             // Call the ISR enter function
 #endif
     /* Do interrupt handler work here */
     /* BL <your C Function>.... */
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
     BL      _tx_execution_isr_exit              // Call the ISR exit function
 #endif
     POP     {r0, lr}
@@ -192,24 +194,33 @@ SysTick_Handler:
 // VOID SysTick_Handler (VOID)
 // {
     PUSH    {r0, lr}
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+#ifdef TRACE_SWITCHES
     BL      _tx_execution_isr_enter             // Call the ISR enter function
 #endif
     BL      _tx_timer_interrupt
-#ifdef TX_ENABLE_EXECUTION_CHANGE_NOTIFY
+    LDR     r0, =watch_tick                     // the watchdog's judge (watch.c), 0 in an image without one
+    CBZ     r0, 1f
+    BLX     r0
+    CBNZ    r0, 2f                              // a thread is late
+1:
+#ifdef TRACE_SWITCHES
     BL      _tx_execution_isr_exit              // Call the ISR exit function
 #endif
     POP     {r0, lr}
     BX      lr
+2:                                              // recorded as a crash of what the tick interrupted
+    POP     {r0, lr}
+    B       crash_entry
 // }
+    .weak   watch_tick
 
 /* NMI, DBG handlers */
     .global  __tx_NMIHandler
     .thumb_func
 __tx_NMIHandler:
-    B       __tx_NMIHandler
+    B       crash_entry
 
     .global  __tx_DBGHandler
     .thumb_func
 __tx_DBGHandler:
-    B       __tx_DBGHandler
+    B       crash_entry

@@ -6,8 +6,12 @@
 > Before designing an endpoint, this page surveys what other systems converged on. Status: the **portable core is built** —
 > `boards/common/bulk.h` (pool + SPSC rings + fallible loan/publish/take/release,
 > REQ-BULK-001..003) with host proof cross-thread and cross-process (`tools/bulk`,
-> fork + `MAP_SHARED`). The board seams (doorbell, cache hooks), the config surface and
-> silicon validation are still design, not code.
+> fork + `MAP_SHARED`). A **cross-core pool is generated** from `[[bulk]]` on a ThreadX target
+> (its placement in the shared window and the calls of each image) and ran on the H755
+> with its HSEM doorbell, both ends platform C. The doorbell is generated too, over the interrupt each
+> board has ([xcore.md](xcore.md) "The doorbell"). A `[[service]]` owns an end of a pool too, within one
+> core or across two ([service-threads.md](service-threads.md)); an end that a bus link owns is still
+> design, not code.
 > Companion: [um/move-data.md](um/move-data.md) (what exists today and its limits).
 
 ## The short answer
@@ -79,9 +83,9 @@ vrings**.
 Linux+M4 (STM32MP1), Zephyr+M4, TI, and NXP all ship this. **The H755 has no IPCC** — its
 inter-core notification is **HSEM's semaphore-release interrupt** (each core can take an
 interrupt when the other releases a semaphore; ST's own H7 OpenAMP port builds the RPMsg
-doorbell exactly this way). **`xcore.h` uses none of it** — it polls. That is fine for one
-2 KB trace snapshot per dump; it is not fine for a continuous bulk stream, because polling
-either burns cycles or adds latency.
+doorbell exactly this way), and so is ours for a shared pool ([xcore.md](xcore.md) "The
+doorbell"). The rest of `xcore.h` polls. That is fine for one 2 KB trace snapshot per dump; it
+would not be for a continuous bulk stream, because polling either burns cycles or adds latency.
 
 Neighbours in the same space: TI **MessageQ**, NXP **MU + eRPC**, and ST's own OpenAMP
 middleware.
@@ -163,12 +167,17 @@ So the layering is:
 | **board ops** (tiny, optional) | `bulk_notify()` doorbell; `bulk_flush()/bulk_invalidate()` cache hooks | yes |
 | **config/codegen** | the endpoint in `ecu.toml`: name, buffer size × count, endpoints; the generator places the pool in the board window and derives the transport | no |
 
-Three rules keep it universal rather than accidentally ST-shaped:
+Four rules keep it universal rather than accidentally ST-shaped:
 
 - **Plain stores, never exclusives.** The xioc lesson generalises: `LDREX`/`STREX` (and
   their equivalents) are not guaranteed to arbitrate between *sides* — cores, a core and a
   DMA engine, a core and an accelerator. Aligned-word stores + barriers are the lowest
   common denominator that is correct everywhere the three primitives hold.
+- **What the other side wrote is checked before it is used.** A pool is two parts, one per writing side
+  (REQ-BULK-005), but a side that has gone wrong can still write nonsense into its own. So a
+  buffer index or a length read from it is bounded against the reader's own build, and the pool's
+  geometry is never taken from the window (REQ-BULK-004). One wrong store on one core then costs a
+  buffer, not the other core's memory.
 - **The doorbell is an optimization, never a correctness requirement.** Define it as an
   edge that may be lost or coalesced, carrying no data — the ring state is the only truth.
   Then IPCC (ST), MU (NXP), IPC (TI), an SGI on A-class, an `eventfd` on the host, or
@@ -194,8 +203,8 @@ The convergence is strong enough to just follow it. A generated bulk endpoint wo
    (162 torn reads in 200k, measured 2026-07-12), which is the constraint that shaped the
    whole cross-core design.
 3. **A doorbell** — a mailbox interrupt where the hardware has one (HSEM release-interrupt
-   on the H755; IPCC on parts that have it), falling back to the current poll. This is the
-   piece `xcore.h` is missing entirely.
+   on the H755; IPCC on parts that have it), falling back to a poll. Built: the board's
+   `doorbell.c` ([xcore.md](xcore.md) "The doorbell").
 4. **A loan/publish API** on the producer and peek/release on the consumer, so an FB never
    holds a buffer it allocated. **`loan()` is fallible by contract**: when a slow consumer
    holds all N buffers, it returns an exhaustion value — it never blocks, never faults,
@@ -218,7 +227,7 @@ practices, three times, hand-written:
   *nice*: NetX is ThreadX-native, so `nx_tcp_socket_receive(&sock, &p, timeout_ticks)`
   blocks the thread properly, with a timeout, no polling. The existing instances:
   - the **comm thread** — blocks on the CAN Rx, owns the bus, runs the modules;
-  - the **DoIP threads** (`[doip]` in a node's ecu.toml, e.g. system_full's sysnode) —
+  - the **DoIP threads** (`[doip]` in a node's ecu.toml, e.g. system_full's h735_node) —
     `driver/eth/doip_netx.c` owns the sockets on the image's one NetX (`netx_up.c`); a
     dedicated thread runs the generated V protocol loop against that seam, and every byte
     above the stream is unit-tested V (`comm.doip` + `comm.uds`);
@@ -234,28 +243,32 @@ So the model is **two kinds of application execution**, not one:
 | touches a driver | never (lint-enforced) | never *directly* — it gets an injected **seam** (`net_stream_recv`-shaped), the platform owns the socket/window |
 | testable | pure V vs ports | pure V vs the seam — the DoIP loop already tests this way |
 
-What is missing is only that the second kind is **not declarable**: each instance is
-bespoke glue. The generalisation writes itself — a `[[partition.thread]]` with an
+An application declares the second kind as a `[[service]]` ([service-threads.md](service-threads.md)),
+which signals, event queues and `[[bulk]]` pools reach.
+
+What is missing is that a stream or a socket cannot be bound to one: each such instance
+is bespoke glue. The generalisation writes itself — a `[[partition.thread]]` with an
 **endpoint binding** (a stream, a datagram socket, or a bulk ring), where loom2v generates
 the glue that today is hand-written per example: the platform opens the socket / places
 the ring, creates the thread, and hands the loop its seam. The isolation rule survives
 untouched, because the seam *is* the boundary — same as `main.v` is today.
 
-The cross-core bulk consumer is then just another service thread: it blocks on a ThreadX
-event flag that the doorbell ISR (HSEM release-interrupt on the H755) sets — the same
+The cross-core bulk consumer is then just another service thread: it blocks on its wake cell,
+which the doorbell ISR (HSEM release-interrupt on the H755) sets — the same
 "sleep until data or timeout" shape as the socket case, which is exactly why the two
 belong to one endpoint concept.
 
 One isolation consequence to face rather than wave at: a consumer that receives a loaned
 buffer **by reference** has the shared pool mapped into its own partition — cross-core
-shared state reached outside `osal.ioc_*`, which the architecture forbids as an ad-hoc
+shared state reached outside the IOC, which the architecture forbids as an ad-hoc
 arrangement. MPU region permissions alone do **not** repair that: they bound the blast
-radius, but the boundary the rule demands is the *API*, not the page table. So before an
-application partition ever sees a loaned buffer, loan/peek must be defined as an **OSAL/
-IOC transport in its own right** — owned by `osal.*`, in the generated region table with
-directional permissions, ownership switched by the ring, same standing as the IOC cell
-transports today. Until then, bulk termination stays in a platform module and the app
-never touches the pool. "The FB doesn't open the socket" is necessary, not sufficient.
+radius, but the boundary the rule demands is the *API*, not the page table. So an application
+never gets the buffer: a `[[service]]` holds an **end** of the pool (`bulk.Tx` / `bulk.Rx`,
+`comm/bulk/handles.v`), typed by its side, which copies in or out and hands out no address
+([service-threads.md](service-threads.md)). An FB holds none. On a board the end is the platform's and the
+pool out of the service's reach: each call is a checked system call
+([memory-protection.md](memory-protection.md#a-services-pools)). So no region with directional permissions
+is needed within a core; between two cores each side has to check what the other wrote.
 
 One decision left to make deliberately, not by default:
 

@@ -164,6 +164,9 @@ int blob_can_recv(int sock, uint32_t *id, uint8_t *data, uint8_t *len, int *flag
 			}
 		}
 #endif
+		/* the kernel gives only whole frames; the peer of a unix socket (can_linux.c) may not */
+		if (!((n == (ssize_t)CAN_MTU && f.len <= CAN_MAX_DLEN) || (n == (ssize_t)CANFD_MTU && f.len <= CANFD_MAX_DLEN)))
+			continue;
 		if (f.can_id & CAN_RTR_FLAG)
 			continue; /* remote frame: skip, keep draining */
 		*id = f.can_id & CAN_EFF_MASK;

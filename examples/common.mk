@@ -34,14 +34,15 @@ build:
 	cd $(REPO) && $(V) -cc $(HOST_CC) -cstrict -gc none -path "@vlib|@vmodules|.|examples/$(NAME)" -o examples/$(NAME)/bin/app examples/$(NAME)
 
 # depend on `all` (gen + build), not just build, so a config edit is regenerated before running.
-# RUN_IFACE is the interface arg(s); a multi-bus example (e.g. trace_comm) overrides it with its
-# own split (trace bus first) instead of overriding the whole recipe.
+# RUN_IFACE is the interface arg(s); an example with several buses overrides it with its own list
+# instead of overriding the whole recipe.
 RUN_IFACE ?= vcan0
 run: all
 	./bin/app $(RUN_IFACE)
 
-# Integration test: run on vcan0 and drive/assert with blobly_net's headless Lua runner
-# (needs BLOBLY_NET=/path/to/blobly_net + vcan0 up).
+# Integration test: run on vcan0 and drive/assert with blobly_net (needs vcan0 up): the Lua suites by its headless
+# runner (`make deps-blobly-net` in the root, or BLOBLY_NET=<checkout>), the Python ones by its Python package
+# (`make deps-blobly-py`).
 test: build
 	BLOBLY_NET=$(BLOBLY_NET) bash $(REPO)/scripts/integration-test.sh .
 

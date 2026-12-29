@@ -2,21 +2,21 @@
 -- @verifies SYS-REQ-PWR-004, SYS-REQ-PWR-020, SYS-REQ-PWR-026, SYS-REQ-PWR-027
 -- The power master's modes on the wire (docs/vehicle-power.md): this script, as the tester, sends
 -- the bench stand-in PowerInput (PowerInputFrame 0x113: a request in bits 0..7, a count in bits
--- 8..31) and reads the mode sysnode sends as PowerMode (0x110) on compute (the mode in bits 0..7,
+-- 8..31) and reads the mode h735_node sends as PowerMode (0x110) on can_net (the mode in bits 0..7,
 -- the reasons held in bits 8..15): the daily cycle, the after-run, an unlock during it, the
 -- charging, remote and diagnostics reasons, who keeps each network awake, the wake record, the
 -- programming handoff refused outside the parked modes, the nodes named for keeping a released
--- network awake, PowerStatus on tel, and a receiver that loses the power-mode frame.
+-- network awake, PowerStatus on eth_net, and a receiver that loses the power-mode frame.
 -- The comfort time (60 s) is left to ecu/power's unit tests.
--- Bench only (sysnode flashed, compute on the CANsub), so not in CI. diag_bench.blobnet's workshop
--- NM node keeps compute awake, so PowerMode is on the wire in ParkedSleep too. No other tester may
--- address the nodes meanwhile: domain sends an NM frame with each answer, and past a release the
+-- Bench only (h735_node flashed, can_net on the CANsub), so not in CI. diag_bench.blobnet's workshop
+-- NM node keeps can_net awake, so PowerMode is on the wire in ParkedSleep too. No other tester may
+-- address the nodes meanwhile: h755_node sends an NM frame with each answer, and past a release the
 -- master names it.
---   make -C examples/system_full/nodes/sysnode flash SERIAL=<H735 sn>
+--   make -C examples/system_full/nodes/h735_node flash SERIAL=<H735 sn>
 --   BLOBLY_NET=/path/to/blobly_net; v -enable-globals \
 --     run $BLOBLY_NET/cmd/script/run.v examples/system_full/test/power_modes.lua
 
-local CH = "compute"
+local CH = "can_net"
 local SLEEP, AWAKE, COMFORT, IGNITION, DRIVING = 0, 1, 2, 3, 4
 local OPEN, LOCK, PUSH, PLUG, PULL, MOVE, STOP = 1, 2, 3, 4, 5, 6, 7
 local AFTER_RUN_MS = 5000
@@ -116,7 +116,7 @@ test("a lock and a start press while driving change nothing", function()
   park()
 end)
 
--- SYS-REQ-PWR-026: sysnode refuses the programming handoff (0x10 02) with conditionsNotCorrect in
+-- SYS-REQ-PWR-026: h735_node refuses the programming handoff (0x10 02) with conditionsNotCorrect in
 -- Comfort, Ignition and Driving, its gates met (the extended session, level 1). Asked in no parked
 -- mode, since there it is granted and the node resets into its bootloader. DoIP's diagnostic power
 -- mode (0x4003), "not ready" there too, is not asked here: blobly_net's scripts send no 0x4003
@@ -125,7 +125,7 @@ test("the programming handoff is refused outside the parked modes", function()
   park()
   local g
   local ok, err = pcall(function()
-    g = uds.open("sysnode_ip")
+    g = uds.open("h735_node_ip")
     g:session(0x03)
     g:keep_alive(2000)
     g:security_access(1)
@@ -145,19 +145,19 @@ test("the programming handoff is refused outside the parked modes", function()
   if not ok then error(err, 0) end
 end)
 
--- The wake record (DID 0x0110 at sysnode, read over DoIP on tel in the default session, which wakes
+-- The wake record (DID 0x0110 at h735_node, read over DoIP on eth_net in the default session, which wakes
 -- nothing): the master's last four wakes, newest first, two bytes each — the networks woken (bit 4
--- compute, bit 5 edge) and the source, then the active waker's NM node id.
+-- can_net, bit 5 canfd_net) and the source, then the active waker's NM node id.
 local COMPUTE, EDGE = 1, 2
 local W_ACCESS, W_REMOTE, W_CHARGING = 2, 3, 6
-local SYSNODE_NID, TCU_NID = 0x11, 0x14
+local H735_NODE_NID, MP257_NODE_NID = 0x11, 0x14
 -- the newest record, as a 16-bit value: the networks and the source in the high byte, the waker low
 local function newest_record()
-  local g = uds.open("sysnode_ip")
+  local g = uds.open("h735_node_ip")
   local ok, d = pcall(function() return g:read_did(0x0110) end)
   pcall(function() g:close() end)
   if not ok then error(d, 0) end
-  check.equal(#d, 8, "the wake record's size (is sysnode's image current?)")
+  check.equal(#d, 8, "the wake record's size (is h735_node's image current?)")
   return d:byte(1) * 256 + d:byte(2)
 end
 local function newest_wake(nets, source, waker, what)
@@ -174,102 +174,102 @@ local KEEPERS_MS = 5000
 -- the workshop node lets both networks go once the listener has heard them awake, so a reading
 -- from before the workshop's last request is not taken for the networks asleep
 local function let_go()
-  nm.expect_state(CH, "awake", KEEPERS_MS); nm.expect_state("edge", "awake", KEEPERS_MS)
-  nm.release(CH); nm.release("edge")
-  nm.expect_asleep(CH, 5000); nm.expect_asleep("edge", 5000)
+  nm.expect_state(CH, "awake", KEEPERS_MS); nm.expect_state("canfd_net", "awake", KEEPERS_MS)
+  nm.release(CH); nm.release("canfd_net")
+  nm.expect_asleep(CH, 5000); nm.expect_asleep("canfd_net", 5000)
 end
 test("each network is kept awake by the nodes the mode and the reason name", function()
   park()
-  nm.listen(CH); nm.listen("edge")
+  nm.listen(CH); nm.listen("canfd_net")
   local ok, err = pcall(function()
     let_go()
-    -- the charge plug: the master wakes compute and domain holds it from then; edge sleeps on
+    -- the charge plug: the master wakes can_net and h755_node holds it from then; canfd_net sleeps on
     request(PLUG)
-    nm.expect_state(CH, "awake", KEEPERS_MS, { "domain" })
-    newest_wake(COMPUTE, W_CHARGING, SYSNODE_NID, "the charge plug")
-    check.equal(nm.reading("edge", 300).state, "asleep", "edge while charging")
-    -- the plug out: the after-run keeps compute, which is awake, and wakes no other
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "h755_node" })
+    newest_wake(COMPUTE, W_CHARGING, H735_NODE_NID, "the charge plug")
+    check.equal(nm.reading("canfd_net", 300).state, "asleep", "canfd_net while charging")
+    -- the plug out: the after-run keeps can_net, which is awake, and wakes no other
     request(PULL)
-    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode" })
-    check.equal(nm.reading("edge", 300).state, "asleep", "edge in the after-run")
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "h735_node" })
+    check.equal(nm.reading("canfd_net", 300).state, "asleep", "canfd_net in the after-run")
     nm.expect_asleep(CH, AFTER_RUN_MS + 4000)
-    -- Comfort: the master on both, the access node on edge
+    -- Comfort: the master on both, the access node on canfd_net
     request(OPEN)
-    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode" })
-    nm.expect_state("edge", "awake", KEEPERS_MS, { "sysnode", "zone_a" })
-    newest_wake(COMPUTE | EDGE, W_ACCESS, SYSNODE_NID, "an unlock")
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "h735_node" })
+    nm.expect_state("canfd_net", "awake", KEEPERS_MS, { "h735_node", "h723_node" })
+    newest_wake(COMPUTE | EDGE, W_ACCESS, H735_NODE_NID, "an unlock")
     -- Ignition: the powertrain node too
     request(PUSH)
-    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode", "domain" })
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "h735_node", "h755_node" })
     -- ignition off and a lock: the after-run keeps both, then both sleep
     request(PUSH); request(LOCK)
-    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode" })
-    nm.expect_state("edge", "awake", KEEPERS_MS, { "sysnode" })
-    nm.expect_asleep(CH, AFTER_RUN_MS + 4000); nm.expect_asleep("edge", 4000)
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "h735_node" })
+    nm.expect_state("canfd_net", "awake", KEEPERS_MS, { "h735_node" })
+    nm.expect_asleep(CH, AFTER_RUN_MS + 4000); nm.expect_asleep("canfd_net", 4000)
   end)
-  pcall(nm.request, CH); pcall(nm.request, "edge")
+  pcall(nm.request, CH); pcall(nm.request, "canfd_net")
   if not ok then error(err, 0) end
 end)
 
--- Table C's remote reason: this script stands in for the connected unit, NM node 0x14 (tcu), and
+-- Table C's remote reason: this script stands in for the connected unit, NM node 0x14 (mp257_node), and
 -- sends its NM frame (0x514: the NID, then the control bit vector, with the active wake-up bit as
--- the node that woke compute) every 500 ms. While it requests
--- compute the master holds ParkedAwake with the remote reason and wakes nothing; the reason ends on
+-- the node that woke can_net) every 500 ms. While it requests
+-- can_net the master holds ParkedAwake with the remote reason and wakes nothing; the reason ends on
 -- the ready-to-sleep bit, or on the NM timeout once the frame stops, and the after-run follows.
-local TCU_ASKS, TCU_READY = "\20\16\0\0\0\0\0\0", "\20\24\0\0\0\0\0\0"
+local MP257_NODE_ASKS, MP257_NODE_READY = "\20\16\0\0\0\0\0\0", "\20\24\0\0\0\0\0\0"
 test("the connected unit's request holds ParkedAwake for the remote reason", function()
   park()
-  nm.listen(CH); nm.listen("edge")
-  local tcu
+  nm.listen(CH); nm.listen("canfd_net")
+  local mp257_node
   local ok, err = pcall(function()
     let_go()
     -- ended by the ready-to-sleep bit
-    tcu = bus.send_cyclic(CH, 0x514, TCU_ASKS, 500)
-    nm.expect_state(CH, "awake", KEEPERS_MS, { "tcu" })
+    mp257_node = bus.send_cyclic(CH, 0x514, MP257_NODE_ASKS, 500)
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "mp257_node" })
     becomes(AWAKE, 500)
     check.equal(reasons(), REMOTE, "the reasons in the frame")
-    check.equal(nm.reading("edge", 300).state, "asleep", "edge for the remote reason")
-    newest_wake(COMPUTE, W_REMOTE, TCU_NID, "the connected unit's NM frame")
+    check.equal(nm.reading("canfd_net", 300).state, "asleep", "canfd_net for the remote reason")
+    newest_wake(COMPUTE, W_REMOTE, MP257_NODE_NID, "the connected unit's NM frame")
     stays(AWAKE, AFTER_RUN_MS + 1500)
-    tcu:update(TCU_READY)
-    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode" })
+    mp257_node:update(MP257_NODE_READY)
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "h735_node" })
     check.equal(reasons(), 0, "the reasons in the frame")
-    tcu:stop(); tcu = nil
+    mp257_node:stop(); mp257_node = nil
     nm.expect_asleep(CH, AFTER_RUN_MS + 4000)
-    check.equal(nm.reading("edge", 300).state, "asleep", "edge in the after-run")
-    -- ended by silence: the after-run's keep holds compute as its NM times out
-    tcu = bus.send_cyclic(CH, 0x514, TCU_ASKS, 500)
-    nm.expect_state(CH, "awake", KEEPERS_MS, { "tcu" })
+    check.equal(nm.reading("canfd_net", 300).state, "asleep", "canfd_net in the after-run")
+    -- ended by silence: the after-run's keep holds can_net as its NM times out
+    mp257_node = bus.send_cyclic(CH, 0x514, MP257_NODE_ASKS, 500)
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "mp257_node" })
     becomes(AWAKE, 500)
     check.equal(reasons(), REMOTE, "the reasons in the frame")
-    tcu:stop(); tcu = nil
-    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode" })
+    mp257_node:stop(); mp257_node = nil
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "h735_node" })
     check.equal(reasons(), 0, "the reasons in the frame")
     nm.expect_asleep(CH, AFTER_RUN_MS + 4000)
   end)
-  if tcu then pcall(function() tcu:stop() end) end
-  pcall(nm.request, CH); pcall(nm.request, "edge")
+  if mp257_node then pcall(function() mp257_node:stop() end) end
+  pcall(nm.request, CH); pcall(nm.request, "canfd_net")
   if not ok then error(err, 0) end
 end)
 
--- Table C's diagnostics reason: a DoIP tester (this script, on tel) holds sysnode in its extended
--- session, kept alive with tester present. sysnode's diagnostic hold wakes compute and keeps it up,
+-- Table C's diagnostics reason: a DoIP tester (this script, on eth_net) holds h735_node in its extended
+-- session, kept alive with tester present. h735_node's diagnostic hold wakes can_net and keeps it up,
 -- and the master holds ParkedAwake with the diagnostics reason, requesting nothing for it; the
 -- session's end ends the reason, and the after-run follows.
 local DIAGNOSTICS = 4
 test("a diagnostic session at the master holds ParkedAwake for the diagnostics reason", function()
   park()
-  nm.listen(CH); nm.listen("edge")
+  nm.listen(CH); nm.listen("canfd_net")
   local g
   local ok, err = pcall(function()
     let_go()
-    g = uds.open("sysnode_ip")
+    g = uds.open("h735_node_ip")
     g:session(0x03)
     g:keep_alive(2000)
-    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode" })
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "h735_node" })
     becomes(AWAKE, 500)
     check.equal(reasons(), DIAGNOSTICS, "the reasons in the frame")
-    check.equal(nm.reading("edge", 300).state, "asleep", "edge for a session at the master")
+    check.equal(nm.reading("canfd_net", 300).state, "asleep", "canfd_net for a session at the master")
     stays(AWAKE, AFTER_RUN_MS + 1500)
     check.equal(reasons(), DIAGNOSTICS, "the reasons in the frame")
     g:keep_alive(0)
@@ -284,37 +284,37 @@ test("a diagnostic session at the master holds ParkedAwake for the diagnostics r
     pcall(function() g:session(0x01) end)
     pcall(function() g:close() end)
   end
-  pcall(nm.request, CH); pcall(nm.request, "edge")
+  pcall(nm.request, CH); pcall(nm.request, "canfd_net")
   if not ok then error(err, 0) end
 end)
 
 -- SYS-REQ-PWR-020: the nodes still requesting a network the master released are named at DID
--- 0x0111 (compute) and 0x0112 (edge) once the release is older than the sleep bound (4350 ms), a
+-- 0x0111 (can_net) and 0x0112 (canfd_net) once the release is older than the sleep bound (4350 ms), a
 -- bit per NM node id, read as a big-endian u64; the judgment ends once nobody requests the network,
 -- within the bound (naming nobody) or past it.
 -- First a release the ECUs alone follow, which names nobody; then the workshop node (NID 0x3F)
 -- wakes both networks after that judgment, and is not named, and holds them through the next
 -- release, and is named, on both: not yet 3650 ms after ParkedSleep was seen (past the NM timings,
--- 3350 ms, short of the bound), and within 2 s after. The names stay through the next unlock. sysnode's own request past a release (its shell's nm req) names sysnode. Read in the
+-- 3350 ms, short of the bound), and within 2 s after. The names stay through the next unlock. h735_node's own request past a release (its shell's nm req) names h735_node. Read in the
 -- default session, so the read holds nothing.
-local BOUND_MS = 4350 -- sysnode's sig.nm_sleep_ms (200 + 3000 + 150) and 1000 ms: a copy for the bench
+local BOUND_MS = 4350 -- h735_node's sig.nm_sleep_ms (200 + 3000 + 150) and 1000 ms: a copy for the bench
 local WORKSHOP, NOBODY = "80 00 00 00 00 00 00 00", "00 00 00 00 00 00 00 00"
-local WORKSHOP_AND_SYSNODE = "80 00 00 00 00 02 00 00" -- 0x3F and 0x11
--- a command to sysnode's CAN shell on compute (0x7F4, its answer ISO-TP on 0x7F5, our flow control
--- on 0x7F6: test/shell_sysnode.lua)
+local WORKSHOP_AND_H735 = "80 00 00 00 00 02 00 00" -- 0x3F and 0x11
+-- a command to h735_node's CAN shell on can_net (0x7F4, its answer ISO-TP on 0x7F5, our flow control
+-- on 0x7F6: test/shell_h735_node.lua)
 local function shell(cmd)
   local tp = isotp.open(CH, { tx = 0x7F6, rx = 0x7F5 })
   local ok, r = pcall(function() bus.send(CH, 0x7F4, cmd); return tp:recv(1500) end)
   tp:close()
   if not ok then error(r, 0) end
-  check.truthy(r ~= nil, "sysnode's shell answered " .. cmd)
+  check.truthy(r ~= nil, "h735_node's shell answered " .. cmd)
 end
 local function hex(d)
   return (d:gsub(".", function(ch) return string.format("%02X ", ch:byte()) end)):sub(1, -2)
 end
 -- both networks' keepers, read at `at` (now_ms) or now on a connection opened before
 local function keepers(at)
-  local g = uds.open("sysnode_ip")
+  local g = uds.open("h735_node_ip")
   local ok, c, e = pcall(function()
     if at then sleep_ms(math.max(0, at - now_ms())) end
     return g:read_did(0x0111), g:read_did(0x0112)
@@ -332,23 +332,23 @@ local function keepers_become(want, ms, what)
     if k == both(want) then return end
     sleep_ms(250)
   until now_ms() - t0 > ms
-  check.equal(k, both(want), "the keepers of compute / edge: " .. what)
+  check.equal(k, both(want), "the keepers of can_net / canfd_net: " .. what)
 end
 test("a node that keeps a network awake past the sleep bound is named", function()
   park()
-  nm.listen(CH); nm.listen("edge")
+  nm.listen(CH); nm.listen("canfd_net")
   local ok, err = pcall(function()
     let_go()
     request(OPEN); becomes(COMFORT, 500)
     request(LOCK)
     local locked = now_ms()
-    nm.expect_asleep(CH, AFTER_RUN_MS + 4000); nm.expect_asleep("edge", 4000)
+    nm.expect_asleep(CH, AFTER_RUN_MS + 4000); nm.expect_asleep("canfd_net", 4000)
     -- the networks sleep before the bound has passed: wait out the release and the bound
     sleep_ms(math.max(0, locked + AFTER_RUN_MS + BOUND_MS + 500 - now_ms()))
     check.equal(keepers(), both(NOBODY), "the keepers of a release the ECUs follow")
     -- woken after the judgment: not named
-    nm.request(CH); nm.request("edge")
-    nm.expect_state(CH, "awake", KEEPERS_MS); nm.expect_state("edge", "awake", KEEPERS_MS)
+    nm.request(CH); nm.request("canfd_net")
+    nm.expect_state(CH, "awake", KEEPERS_MS); nm.expect_state("canfd_net", "awake", KEEPERS_MS)
     check.equal(keepers(), both(NOBODY), "the keepers once the workshop node woke both")
     -- held through the next release: named once the bound has passed
     request(OPEN); becomes(COMFORT, 500)
@@ -361,24 +361,24 @@ test("a node that keeps a network awake past the sleep bound is named", function
     -- the master's own request past the release (the shell's nm req, on both networks): named too
     shell("nm req")
     request(LOCK); becomes(AWAKE, 500); becomes(SLEEP, AFTER_RUN_MS + 1000)
-    keepers_become(WORKSHOP_AND_SYSNODE, BOUND_MS + 2000, "the workshop node and sysnode")
+    keepers_become(WORKSHOP_AND_H735, BOUND_MS + 2000, "the workshop node and h735_node")
   end)
   pcall(shell, "nm rel")
-  pcall(nm.request, CH); pcall(nm.request, "edge")
+  pcall(nm.request, CH); pcall(nm.request, "canfd_net")
   if not ok then error(err, 0) end
 end)
 
--- PowerStatus on tel (system.toml PowerStatusEvent 0x8021, each second and on a change), heard at
--- the tester's endpoint: compute u32 LE @0 and edge u32 LE @5 (the nodes requesting each network,
--- bit n NM node n), demand @4, keep @9 (bit 0 compute, bit 1 edge), mode @10, reasons @11, the
--- newest wake record u16 LE @12 (test/tel_layout_test.v pins them). Each read first sends sysnode a datagram, since a WSL bench hears an endpoint only once
--- it has sent to it; sysnode's tel endpoint only sends, and counts it among its drops. The
--- addresses are sysgen's gen-net.env.
-local function sysnode_endpoint()
+-- PowerStatus on eth_net (system.toml PowerStatusEvent 0x8021, each second and on a change), heard in
+-- the multicast group h735_node sends it to: `compute` u32 LE @0 and `edge` u32 LE @5 (the nodes requesting each network,
+-- bit n NM node n), demand @4, keep @9 (bit 0 can_net, bit 1 canfd_net), mode @10, reasons @11, the
+-- newest wake record u16 LE @12 (test/eth_net_layout_test.v pins them, and the group). The group is joined on the interface that
+-- holds the tester's address (sysgen's gen-net.env). A WSL bench hears it only once the firewall lets
+-- its port in: the rule is in system_full.blobnet.
+local STATUS_GROUP, STATUS_PORT = "239.77.0.1", 30490
+local function status_group()
   local net = dofile((debug.getinfo(1, "S").source:match("^@(.*)[/\\]") or ".") .. "/net_env.lua")
-  assert(net.SYSNODE_ADDR and net.SYSNODE_PORT,
-    "no SYSNODE_ADDR in gen-net.env, regenerate it: make -C examples/system_full gen")
-  return net.SYSNODE_ADDR .. ":" .. net.SYSNODE_PORT
+  assert(net.TESTER_NODE_ADDR, "no TESTER_NODE_ADDR in gen-net.env, regenerate it: make -C examples/system_full gen")
+  return { port = STATUS_PORT, group = STATUS_GROUP, group_iface = net.TESTER_NODE_ADDR }
 end
 local function status_of(p)
   local b = { string.byte(p, 1, 14) }
@@ -388,9 +388,9 @@ local function status_of(p)
 end
 -- the first PowerStatus within about `ms` that `want` accepts
 local function status_until(want, ms, what)
-  local sysnode, t0, last, size = sysnode_endpoint(), now_ms(), nil, nil
+  local group, t0, last, size = status_group(), now_ms(), nil, nil
   repeat
-    local heard = someip.send(sysnode, { { service = 0x0100, method = 0x8010, payload = "\0" } }, { window_ms = 1200 })
+    local heard = someip.listen(1200, group)
     for _, m in ipairs(heard) do
       if m.method == 0x8021 and #m.payload ~= 14 then size = #m.payload end
       if m.method == 0x8021 and #m.payload == 14 then
@@ -400,25 +400,25 @@ local function status_until(want, ms, what)
     end
   until now_ms() - t0 > ms
   check.truthy(false, "PowerStatus never showed " .. what .. (last and string.format(
-    " (last: mode %d, reasons %d, demand %d, keep %d, compute 0x%X, edge 0x%X, wake 0x%04X)", last.mode,
+    " (last: mode %d, reasons %d, demand %d, keep %d, can_net 0x%X, canfd_net 0x%X, wake 0x%04X)", last.mode,
     last.reasons, last.demand, last.keep, last.compute, last.edge, last.wake) or size and string.format(
-    " (heard a %d-byte PowerStatus, not 14: is sysnode's image current?)", size) or " (none heard)"))
+    " (heard a %d-byte PowerStatus, not 14: is h735_node's image current?)", size) or " (none heard)"))
 end
-local DOMAIN_NID, ZONE_A_NID = 0x12, 0x13
-test("PowerStatus on tel says the mode, the master's demand, who requests each network and the last wake", function()
+local H755_NODE_NID, H723_NODE_NID = 0x12, 0x13
+test("PowerStatus on eth_net says the mode, the master's demand, who requests each network and the last wake", function()
   park()
   local s = status_until(function(t) return t.mode == SLEEP end, 3000, "ParkedSleep")
   check.equal(s.demand, 0, "the demand in ParkedSleep")
   check.equal(s.keep, 0, "the keep in ParkedSleep")
   request(OPEN); becomes(COMFORT, 500)
-  -- Comfort: the access node (zone_a) requests edge
-  s = status_until(function(t) return t.mode == COMFORT and t.edge & (1 << ZONE_A_NID) ~= 0 end,
-    KEEPERS_MS, "zone_a requesting edge in Comfort")
+  -- Comfort: the access node (h723_node) requests canfd_net
+  s = status_until(function(t) return t.mode == COMFORT and t.edge & (1 << H723_NODE_NID) ~= 0 end,
+    KEEPERS_MS, "h723_node requesting canfd_net in Comfort")
   check.equal(s.demand, 3, "the demand in Comfort: both networks")
-  -- Ignition: the powertrain node (domain) requests compute
+  -- Ignition: the powertrain node (h755_node) requests can_net
   request(PUSH); becomes(IGNITION, 500)
-  status_until(function(t) return t.mode == IGNITION and t.compute & (1 << DOMAIN_NID) ~= 0 end,
-    KEEPERS_MS, "domain requesting compute in Ignition")
+  status_until(function(t) return t.mode == IGNITION and t.compute & (1 << H755_NODE_NID) ~= 0 end,
+    KEEPERS_MS, "h755_node requesting can_net in Ignition")
   -- ignition off and a lock: the after-run keeps both networks and requests none
   request(PUSH); request(LOCK); becomes(AWAKE, 500)
   s = status_until(function(t) return t.mode == AWAKE end, 3000, "the after-run")
@@ -434,42 +434,42 @@ end)
 
 -- SYS-REQ-PWR-027 (Q7): a receiver judges the power-mode frame by a 300 ms deadline, and past it
 -- stops requesting its network by the mode. The master is halted in Ignition, so its power-mode
--- frames and its NM frames stop together: domain and zone_a stop requesting at the deadline, and
+-- frames and its NM frames stop together: h755_node and h723_node stop requesting at the deadline, and
 -- with the workshop node released nobody requests either network, so both sleep by NM's own
 -- timers. A receiver that kept requesting by its last mode would hold them awake for ever.
--- Runs only when BLOB_SYSNODE_HALT names a command that halts sysnode's core (openocd's `halt`
--- through the H735's ST-Link, say) and BLOB_SYSNODE_RESET one that resets it
--- (st-flash --serial <H735 sn> reset). It runs last: after the reset, sysnode answers on tel only
+-- Runs only when BLOB_H735_NODE_HALT names a command that halts h735_node's core (openocd's `halt`
+-- through the H735's ST-Link, say) and BLOB_H735_NODE_RESET one that resets it
+-- (st-flash --serial <H735 sn> reset). It runs last: after the reset, h735_node answers on eth_net only
 -- once its ARP query for the tester is answered, which on a WSL bench takes seconds.
 test("a receiver that loses the power-mode frame stops requesting its network", function()
-  local halt, reset = os.getenv("BLOB_SYSNODE_HALT"), os.getenv("BLOB_SYSNODE_RESET")
+  local halt, reset = os.getenv("BLOB_H735_NODE_HALT"), os.getenv("BLOB_H735_NODE_RESET")
   if halt == nil or halt == "" or reset == nil or reset == "" then
-    log("skipped: set BLOB_SYSNODE_HALT and BLOB_SYSNODE_RESET to commands that halt and reset sysnode")
+    log("skipped: set BLOB_H735_NODE_HALT and BLOB_H735_NODE_RESET to commands that halt and reset h735_node")
     return
   end
   park()
-  nm.listen(CH); nm.listen("edge")
+  nm.listen(CH); nm.listen("canfd_net")
   -- once the halt command has run, the reset runs too, whatever either says
   local halting, reset_ok = false, true
   local ok, err = pcall(function()
     let_go()
     request(OPEN); becomes(COMFORT, 500)
     request(PUSH); becomes(IGNITION, 500)
-    nm.expect_state(CH, "awake", KEEPERS_MS, { "sysnode", "domain" })
-    nm.expect_state("edge", "awake", KEEPERS_MS, { "sysnode", "zone_a" })
+    nm.expect_state(CH, "awake", KEEPERS_MS, { "h735_node", "h755_node" })
+    nm.expect_state("canfd_net", "awake", KEEPERS_MS, { "h735_node", "h723_node" })
     halting = true
     check.truthy(os.execute(halt), "the halt command failed: " .. halt)
     -- the deadline, then NM's timeout and wait-sleep from the last NM frame, and a margin
-    nm.expect_asleep(CH, 5000); nm.expect_asleep("edge", 5000)
+    nm.expect_asleep(CH, 5000); nm.expect_asleep("canfd_net", 5000)
   end)
   if halting then
     reset_ok = os.execute(reset)
-    sleep_ms(2000) -- sysnode boots and sends the mode it kept
+    sleep_ms(2000) -- h735_node boots and sends the mode it kept
   end
-  pcall(nm.request, CH); pcall(nm.request, "edge")
+  pcall(nm.request, CH); pcall(nm.request, "canfd_net")
   if not ok then error(err, 0) end
-  check.truthy(reset_ok, "the reset command failed, sysnode may be halted: " .. reset)
-  -- reset in Ignition, sysnode keeps it (SYS-REQ-PWR-004, Q15); the bench is left parked either way
+  check.truthy(reset_ok, "the reset command failed, h735_node may be halted: " .. reset)
+  -- reset in Ignition, h735_node keeps it (SYS-REQ-PWR-004, Q15); the bench is left parked either way
   local kept, why = pcall(becomes, IGNITION, 500)
   local parked, perr = pcall(park)
   if not kept then error(why, 0) end

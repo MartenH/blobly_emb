@@ -9,9 +9,12 @@
 //   bin/.tool-trace           # write docs/traceability.md
 //   bin/.tool-trace --check   # also exit nonzero on a FAILED requirement, an agreed one not
 //                             # verified, or a gap requirements/gaps.toml does not record
+//   ... --results <file>      # what `v test` printed for this tree: a test file that passed there
+//                             # is not run again
 module main
 
 import os
+import os.cmdline
 import toml
 
 struct Req {
@@ -38,35 +41,64 @@ fn arr(a toml.Any) []toml.Any {
 	return a.array()
 }
 
-// v_test_results runs the V test files in one `v test` and reads each one's result from the
-// runner's own line for it: OK or SKIP is a pass, FAIL or no line at all a failure. The SAME V
-// that runs this generator (@VEXE), so `make V=/path/to/v trace` stays consistent; -enable-globals
-// because some deterministic unit tests record call order in a test-only global.
-fn v_test_results(files []string) map[string]string {
+// results_in reads the files' results out of what `v test` printed: a file's OK or SKIP line is a
+// pass, its FAIL line a failure whatever another line says. A file with no line is not in the map.
+fn results_in(out string, files []string) map[string]string {
 	mut res := map[string]string{}
-	if files.len == 0 {
-		return res
-	}
-	// the runner hides its OK lines under CI unless told not to, and a file with no line fails
-	os.setenv('VTEST_HIDE_OK', '0', true)
-	out := os.exec([@VEXE, '-cc', 'cc', '-nocache', '-enable-globals', 'test', ...files]).output
+	// the runner names a file by its whole path or by the one it was given
+	paths := files.map(os.real_path(it))
 	for ln in out.split_into_lines() {
 		t := ln.trim_space()
 		word := t.all_before(' ')
 		if word !in ['OK', 'SKIP', 'FAIL'] {
 			continue
 		}
-		for f in files {
-			if t.ends_with(' ${os.real_path(f)}') || t.ends_with(' ${f}') {
-				res[f] = if word == 'FAIL' { 'fail' } else { 'pass' }
+		for i, f in files {
+			if t.ends_with(' ${paths[i]}') || t.ends_with(' ${f}') {
+				if word == 'FAIL' {
+					res[f] = 'fail'
+				} else if f !in res {
+					res[f] = 'pass'
+				}
 			}
 		}
 	}
 	return res
 }
 
+// v_test_results is each V test file's result. A file that passed in `log`, the saved output of
+// earlier `v test` runs of this same tree, is not run again; the others are run here, in one
+// `v test`, and one of them with no line is a failure. The SAME V that runs this generator (@VEXE),
+// so `make V=/path/to/v trace` stays consistent; -enable-globals because some deterministic unit
+// tests record call order in a test-only global.
+fn v_test_results(files []string, log string) map[string]string {
+	mut res := results_in(log, files)
+	rest := files.filter(res[it] != 'pass')
+	println('trace: ${files.len - rest.len} of ${files.len} V test files passed in the log, running ${rest.len}')
+	if rest.len == 0 {
+		return res
+	}
+	// the runner hides its OK lines under CI unless told not to, and a file with no line fails
+	os.setenv('VTEST_HIDE_OK', '0', true)
+	out := os.exec([@VEXE, '-cc', 'cc', '-nocache', '-enable-globals', 'test', ...rest]).output
+	now := results_in(out, rest)
+	for f in rest {
+		res[f] = now[f] or { 'fail' }
+	}
+	return res
+}
+
 fn main() {
 	check_mode := '--check' in os.args
+	log_file := cmdline.option(os.args, '--results', '')
+	log := if log_file == '' {
+		''
+	} else {
+		os.read_file(log_file) or {
+			eprintln('trace: cannot read the test results: ${err}')
+			exit(1)
+		}
+	}
 
 	// 1) requirements
 	mut bad_method := false
@@ -148,8 +180,9 @@ fn main() {
 
 	// 2a) inline @verifies tags in tests
 	mut tfiles := os.walk_ext('examples', '.lua')
-	// examples too: they carry V e2e tests (e.g. io_gpio) beside their lua ones
-	for dir in ['comm', 'loom', 'osal', 'driver', 'ecu', 'wdg', 'boot', 'nvm', 'bcrypto', 'tools',
+	tfiles << os.walk_ext('examples', '.py').filter(os.file_name(it).starts_with('test_'))
+	// examples too: they carry V e2e tests (e.g. io) beside their lua and python ones
+	for dir in ['comm', 'loom', 'osal', 'driver', 'ecu', 'boot', 'nvm', 'bcrypto', 'tools',
 		'examples'] {
 		for f in os.walk_ext(dir, '.v') {
 			if f.ends_with('_test.v') {
@@ -157,8 +190,8 @@ fn main() {
 			}
 		}
 	}
-	// the ids each file verifies, then the V files' results from ONE parallel `v test` run (run a
-	// process at a time they were most of trace-check's time under V3, #409)
+	// the ids each file verifies, then the V files' results, from the runs CI has already made of
+	// them or ONE parallel run here (#409)
 	mut file_ids := map[string][]string{}
 	for f in tfiles {
 		lines := os.read_lines(f) or { continue }
@@ -168,7 +201,7 @@ fn main() {
 				continue
 			}
 			for raw in ln.replace(',', ' ').replace('\t', ' ').split(' ') {
-				id := raw.trim('.;)(*/ \t')
+				id := raw.trim('.;)(*/"\' \t') // the quotes: a python docstring's
 				if id.starts_with('REQ-') || id.starts_with('SYS-REQ-') {
 					ids << id
 				}
@@ -178,14 +211,14 @@ fn main() {
 			file_ids[f] = ids
 		}
 	}
-	v_results := v_test_results(tfiles.filter(it in file_ids && !it.ends_with('.lua')))
+	v_results := v_test_results(tfiles.filter(it in file_ids && it.ends_with('.v')), log)
 	for f in tfiles {
 		ids := file_ids[f] or { continue }
-		is_lua := f.ends_with('.lua')
-		// V unit tests run here for a live result; lua integration tests need the
+		is_v := f.ends_with('.v')
+		// V unit tests run here for a live result; lua and python integration tests need the
 		// vcan + blobly_net harness, so they stay linked (pending) until run.
-		ctx := if is_lua { 'host/SocketCAN' } else { 'host/unit' }
-		result := if is_lua { 'pending' } else { v_results[f] or { 'fail' } }
+		ctx := if is_v { 'host/unit' } else { 'host/SocketCAN' }
+		result := if is_v { v_results[f] or { 'fail' } } else { 'pending' }
 		ctxset[ctx] = true
 		for id in ids {
 			vmap[id] << Verif{
@@ -250,7 +283,7 @@ fn main() {
 
 	// 3) direct coverage status per requirement
 	// A requirement is verified only when EVERY linked verification has passed; a
-	// single pending (unrun lua / unapproved review) one keeps it covered, and any
+	// single pending (unrun lua or python / unapproved review) one keeps it covered, and any
 	// failure makes it failed. (Per-context coverage still shows in the matrix.)
 	direct := fn (vs []Verif) string {
 		if vs.len == 0 {

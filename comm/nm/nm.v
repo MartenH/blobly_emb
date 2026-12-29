@@ -56,7 +56,7 @@ pub mut:
 	pn_req  [max_nm_nodes]bool
 	tx_armed       bool // a transmission is due as soon as we tick
 	last_tx_us     u64
-	last_activity_us u64 // last NM message tx OR rx — the inactivity timer base
+	last_activity_us u64 // last NM message due for tx OR heard — the inactivity timer base
 	state_since_us u64
 }
 
@@ -181,20 +181,29 @@ pub fn (n Nm) woken_by(own u8) u32 {
 	}
 }
 
-// tick advances the state machine. Returns true if an NM message should be
-// transmitted now (the caller sends it; that counts as our presence).
+// tick advances the state machine for a caller that can always send: true when an NM message is due
+// now, which the caller sends (that counts as our presence).
 pub fn (mut n Nm) tick(now u64) bool {
-	mut tx := false
+	return n.advance(now, true)
+}
+
+// advance is tick for a caller whose transmit queue may be full: `room` is whether it takes a frame
+// now, and the answer is true only when one is due and there is room. Call it every pass, room or
+// not (REQ-NM-014): the timers run while a due message waits, so a node whose queue nothing drains
+// (alone on its bus, nobody acknowledging) still goes to sleep once it is released. A waiting message
+// goes out when there is room again, unless the node has left the sending states by then.
+pub fn (mut n Nm) advance(now u64, room bool) bool {
+	mut due := false
 	match n.state {
 		.repeat_message {
-			tx = n.tx_due(now)
+			due = n.tx_due(now)
 			if now - n.state_since_us >= n.cfg.repeat_us {
 				n.enter(if n.requesting() { State.normal_operation } else { State.ready_sleep },
 					now)
 			}
 		}
 		.normal_operation {
-			tx = n.tx_due(now)
+			due = n.tx_due(now)
 			if !n.requesting() {
 				n.enter(.ready_sleep, now)
 			}
@@ -216,12 +225,17 @@ pub fn (mut n Nm) tick(now u64) bool {
 		}
 		.bus_sleep {}
 	}
-	if tx {
+	if !due {
+		return false
+	}
+	// our own NM message counts as bus activity from when it is due, sent or not: the timeout before
+	// sleep starts when we stop needing the bus, however long the queue was full before that
+	n.last_activity_us = now
+	if room {
 		n.tx_armed = false
 		n.last_tx_us = now
-		n.last_activity_us = now // our own NM tx counts as bus activity
 	}
-	return tx
+	return room
 }
 
 // tx_due: transmit on entry (armed) or once per msg_cycle thereafter.

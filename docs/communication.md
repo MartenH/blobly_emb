@@ -70,7 +70,12 @@ tx   = { mode = "mixed", cycle_ms = 100, min_delay_ms = 20 }
 | `cyclic` | every `cycle_ms` |
 | `event` | when a contributing signal changes, debounced by `min_delay_ms`, repeated `repeat` × `repeat_ms` |
 | `mixed` | both: cyclic heartbeat + immediate on change |
-| `triggered` | only on an explicit `trigger` (e.g. from an FB or diag) |
+| `triggered` | only on an explicit `trigger` — not offered in a config yet: no generated code calls it (REQ-COM-004) |
+
+A `cyclic` PDU keeps its period on average. The bridge looks at its PDUs once a pass, so a send is up to a
+pass late; the next one is timed from when that send was due, not from when it went out. A send late by half a
+period or more (the bus was silenced, the transmit path full) starts the period again, so two frames never
+follow each other closer than half a period. A `mixed` PDU's heartbeat runs from its last send, whatever caused it.
 
 **RX deadline monitoring** (per rx PDU): if no frame arrives within `timeout_ms` — counted
 from bridge start, so a sender absent since boot times out too — the signals are published
@@ -87,18 +92,119 @@ received signal of an E2E frame that reaches the application, CAN and SOME/IP al
 verdict for a gap is `ok` (the value is valid; only the gap is news), so the counter is the
 only way the FB hears that frames went missing (REQ-E2E-002), and generation refuses a
 signal without it (#334).
+An FB that reads several signals of one CAN frame gets them from one reception: they are handed to
+its thread as one value, with the status and the lost count in it once (REQ-PLACE-015,
+[multicore-perf.md](multicore-perf.md)). Nothing is configured, and the FB's inputs look the same.
 The bridge owns `status` and `lost` on a received signal (a `valid` field there fails
 generation); on an internal signal they are ordinary fields an FB may forward. See
 [diagnostics.md](diagnostics.md) §3.2.
+
+### Queued signals
+
+A signal carries its **latest value**: a frame that arrives before the last one was read replaces
+it, and a handler sees whatever is newest when its period comes round. That is right for a speed.
+It is wrong for a command or a button edge, where two arrivals are two things to do. Such a signal
+is declared an **event** by giving it a queue, and its reader is a handler that runs on it:
+
+```toml
+[[signal]]
+name   = "Command"
+fields = { steps = "u16" }
+from   = "can0"
+to     = "front"
+queue  = 16                   # 1..64: how many may wait for the handler
+
+[[fb.handler]]
+name  = "on_command_received"
+on    = "Command"             # in place of period_ms
+reads = ["Command"]
+```
+
+**What it does.** Every frame carrying the signal, and every `send()` an FB makes on it, is one
+event. The handler runs once for each, oldest first, with that event as its input. The FB's side is
+in [um/fb-programming-model.md](um/fb-programming-model.md); a running example is
+[`examples/service`](../examples/service/) (its `Dispatcher` and `Worker`).
+
+**When the queue is full**, the event being sent is dropped and those waiting are kept, so what the
+handler does see is unbroken up to the gap. The number dropped is stamped on the next event that
+gets in, and the handler reads it as `<signal>_lost` with that event. A loss is therefore known at
+its place in the sequence, and only once a later event arrives. The queue also keeps its deepest
+fill, for choosing the depth: on a target, `g_evq` in the image is every queue's storage, and the queue at
+word `evq_off_<signal>` (a constant in `gen/loom_gen.v`) is `head, lost, peak, tail`, then the slots.
+
+**When it runs.** On the next pass of the FB's thread: a pass is 1 ms on the host and
+`[target] tick_ms` on ThreadX, and nothing wakes the thread earlier. (The host's bus bridge
+reads its CAN channel every 10 ms, so there a frame waits for that first, and the queue must hold
+what arrives in between. On ThreadX the CAN interrupt wakes the comm thread.) One pass runs the handler at
+most `queue` times, so a sender that never stops cannot keep the periodic handlers beside it from
+their turn.
+
+**Work that takes longer than a period** belongs in a *service* instead of a handler: application code
+on a thread of its own, which an event wakes at once ([service-threads.md](service-threads.md)). It
+reads the queue without `on`, since every queue it reads wakes it.
+
+**Why it is one feature and not two.** Trigger and queue could be chosen apart, as in AUTOSAR. A
+trigger on a latest value would run once for an unknown number of arrivals, and a queue read on a
+period would hand the handler no event, or several, which is a second way of reading ports. Tied
+together, one run has one event, and every handler still takes `(inp, mut out)`.
+
+**How it is built.** One ring per signal (`boards/common/evq.h`), in static memory sized by the
+declaration. The memory is the platform's, as a latest-value cell's is: one arena behind `comm/evq`
+(on the host part of the shared IOC region in `osal/osal_native.c`), and each partition's generated
+code holds only the queue's place in it. One thread writes each field, with plain 32-bit loads and
+stores and barriers, so neither side waits for the other and the same code runs on every board and
+on the host. A head and a tail that no push and take could have left (a bad write into the ring)
+name no slot: what was waiting is given up, each side puts right the one it writes, and the next
+event says that something was lost. Where the sender and the reader sit on two cores' images, the
+ring is in the sender's shared window and what the reader has taken is noted in its own
+([xcore.md](xcore.md) "Event queues"); the declaration, the ports and the handlers are the same, and
+moving an FB between the cores changes none of them. An FB's events are held in its `Out` port until
+the handler returns, then queued together, like every other output.
+
+**What generation refuses**, each with the reason:
+
+- two threads sending one queued signal, two readers taking it, or a periodic handler reading it;
+- an event over 64 bytes, or a handler whose queued signals hold over 256 bytes of events together
+  (they wait in its `Out` port, which every run clears);
+- a received frame with a deadline, E2E or SecOC: their verdict is a status, which an event has no
+  place for;
+- a `status`, `lost` or `valid` field, `persist`, `retain` or `nvm_id`: they describe a
+  latest value. For the same reason a live `[[did]]`, a fault's signal, a display field or a route
+  cannot name a queued signal;
+- a `[[fault]]` test, a routine or a persistent signal in a handler that runs on events: each of them
+  is counted or checked against a period.
+
+- between two cores: an end in a hand-written satellite (`external = true`), a queue from one satellite
+  to another, and one a `[[service]]` on the other core would read, since a queue wakes nobody across
+  the cores (a buffer pool does: [service-threads.md](service-threads.md)).
+
+**Not built yet:** a queue sent onto a bus or received over SOME/IP,
+one declared in a `system.toml`, and an early wake of an FB's thread. While a tester has
+reception switched off (UDS 0x28), frames bring no events.
+
+### How a received value is unpacked
+
+`dbc2cfg` writes each signal's bytes out as shifts, one term per byte, so nothing on target walks a
+frame bit by bit. The scaling, raw * factor + offset, has three spellings, and `tools/candb`
+`decode_with` picks the cheapest one that gives the field exactly the value 64-bit float gives:
+
+| accessor | taken when |
+|---|---|
+| `_raw` | factor 1 and no offset, and the field holds every raw value: no float at all |
+| `_phys32` | the signal has at most 16 bits, and 32-bit float gave the field the same value for every raw one, tried while generating |
+| `_phys` | every other signal: 64-bit float, which the S32K358's and the Cortex-M4's FPUs do not have, so it runs in software there |
+
+A decimal factor on an `f32` field usually keeps `_phys`: 32-bit scaling ends one step beside the
+value for some raw values. A signal wider than 16 bits with a scale keeps it too.
 
 ### Sent values outside the signal range
 
 A value an FB sends is **saturated** to its DBC signal's declared `[min|max]` and to what the
 signal's bit width holds, never wrapped into the bits (#306). `comm/com` `encode_raw` is the one
 rule, and `tools/candb` `encode_lines` the one place that emits the call to it with the signal's
-bounds (`raw_range`): every generated `<frame>_<signal>_set` (`tools/dbc2cfg`) is built from it, and
-so is the ThreadX comm thread's producer — local and a satellite's lanes alike — which writes the
-same raw bits into its lane contract's bytes — and so is a ThreadX gateway's signal route, which
+bounds (`raw_range`): every generated `<frame>_<signal>_set` (`tools/dbc2cfg`) is built from it, which
+the host bridge and the ThreadX comm thread both send through (`tools/loom2v` gen_tx.v, one function
+per frame for either) — and so is a ThreadX gateway's signal route, which
 decodes the forwarded value and re-encodes it (a frame route forwards its payload as it is: those
 bytes are not the gateway's values). So the host bus bridge, a gateway's signal route and the target
 put the same bits on the wire for the same value. The value is rounded half away from
@@ -131,9 +237,9 @@ and no extra bus traffic; a saturation is the FB sending a value its own bus con
 the FB cannot be told about usefully at the moment it writes. The host bridge that serves the
 node's diagnostic connection counts the values it encodes; a host node whose sent signals ride
 another bus's bridge is refused with the DID (each bridge counts its own, and the DID reads one).
-On a target the comm thread encodes everything and serves the DID; a field it sends is carried as a
-u32 (`u32(field)` into the IOC cell), so a float or a 64-bit field on a sent signal is refused there
-rather than truncated before its range is checked.
+On a target the comm thread encodes everything and serves the DID; a value a word cannot hold (a
+float, a 64-bit integer) reaches it as the signal's whole struct, never truncated before its range is
+checked. A satellite's is refused there: its window carries a sent field as a u32.
 
 blobly_net's encoder (`blobly/candb` `raw_from_phys`) agrees with this bit for bit on every value
 this sends unchanged — inside the declared range, the rounding at both ends included — and at the
@@ -144,9 +250,9 @@ maximum (blobly_net#415).
 
 ### Initial values
 
-A PDU goes out as soon as it is due, not once every one of its signals has been published: the host
-bridge sends a frame when any of its local signals has a value, and the target's producers send on
-their cycle from boot (#399). So every signal of a PDU a node sends starts at an **initial value**,
+A PDU goes out as soon as it is due, not once every one of its signals has been published: on the PC
+and on a target alike a `cyclic` or `mixed` frame goes out from boot (#399), and an `event`
+one, which says that something happened, once any of its signals has a value. So every signal of a PDU a node sends starts at an **initial value**,
 as AUTOSAR COM's signal init value does, and the frame is built over it:
 
 - the DBC's `BA_ "GenSigStartValue" SG_ <id> <signal> <raw>;` where the signal declares one — a RAW
@@ -164,9 +270,9 @@ page's unpublished fields from the initial page's bits; no example sends a multi
 signal of a sent message must be able to hold one: a range with no value in it, a signal reaching past
 the DLC, or a refused start value on any page fails generation, a spare signal the node never writes
 included. loom2v emits those bytes in ONE place, `pdu_init_lines`, at the start of every frame
-the host bridge, a target's local producer and its satellite lanes build, before any published field
+either owner builds, before any published field
 is written over them. (A gateway's signal-route frame needs none: generation refuses one with a
-signal no route fills, and a frame route forwards its payload as it is.) A target producer encodes its IOC cell only once the FB has published it
+signal no route fills, and a frame route forwards its payload as it is.) A target encodes a cell only once the FB has published it
 (`ioc_get_ever`): until then the cell holds the slot's zero, which is not a value. An initial value
 is never counted as a saturation.
 
@@ -174,11 +280,9 @@ is never counted as a saturation.
 
 Where a `[[did]]` declares a `control` (0x2F, [diagnostics.md](diagnostics.md) §3.1) and a tester
 holds it, the producer that encodes the signal substitutes the tester's value for the FB's before
-the encode: the host bridge's per-message encode (the field written over what was acquired, before
-its `_set`), the target's local producer (after `ioc_get_ever`, the value `lane_encode_lines`
-encodes), and a satellite's frame (in `xcore_produce_drain`, the value lane of its wide channel,
-in the frame alone — the latched lanes stay the satellite's). `tx_send_lines` and `pdu_init_lines`
-stay the one place a frame is built. This runs on the thread that serves the diagnostic server —
+the encode, in the frame's own function (gen_tx.v `tx_frame_fn`, the one place a frame is built, on
+the host bridge and the comm thread, for an owner FB's signal and a satellite's): the field written
+over what was read, before its `_set`, in the frame alone. This runs on the thread that serves the diagnostic server —
 the comm thread, or the `[isotp]` bus's bridge — which also holds the control, so nothing crosses a
 thread; the FB keeps writing its cell or channel and never sees the override. While a control is
 active the frame goes out with its value even before the FB's first publish. The value is inside
@@ -243,7 +347,7 @@ from which the 29-bit ids `0x18DA<sa><ta>` (requests) and `0x18DA<ta><sa>` (answ
 What is implemented — normal addressing on 11- or 29-bit ids and normal fixed addressing (not
 extended or mixed addressing), 8-byte frames by default and CAN-FD frames up to 64 bytes per
 `[isotp] tx_dl` (any length received; every frame a CAN-FD frame on an FD bus), single, first,
-consecutive and flow-control frames, N_Bs / N_Cr / N_Ar / WFTmax — and how it
+consecutive and flow-control frames, N_As / N_Bs / N_Cr / N_Ar / WFTmax — and how it
 behaves where the standard leaves the choice, is [can-tp.md](can-tp.md); the requirements are
 [requirements/can-tp.toml](../requirements/can-tp.toml).
 
@@ -291,8 +395,9 @@ security_delay_ms = 1000      # 0x27 lockout delay (default 10000)
 The server starts in the **default session** and returns to it after `s3_ms` (default
 5 s) without a request; every session request relocks security (re-entering the active one
 included), and returning to default
-re-enables communication. An application server refuses the programming session — erase
-and download live in the bootloader, and the handoff into it is not built yet. `0x11` is
+re-enables communication. An application server has no programming session of its own — erase
+and download live in the bootloader. On a ThreadX node with `[boot]`, `0x10 02` hands over to it
+([bootloader.md](bootloader.md)); any other node refuses it. `0x11` is
 answered first and performed once the response has left (on the host that resets the
 *diagnostic* state; a ThreadX target's comm thread restarts the MCU once its controller has sent
 the answer, flushing the NvM journal first and keeping the 0x27 state across the restart). `0x28` —
@@ -300,7 +405,8 @@ non-default sessions only (extended or programming), normal messages only (netwo
 management is refused until NM is gated by it) — stops sending and/or decoding this bus's
 application frames, and suspends their rx deadlines while reception is off so a
 diagnostic command never looks like a comms timeout — on the host bridge and, since R5, a ThreadX
-comm thread. Diagnostic traffic is never gated,
+comm thread; on a node with a bus on each core, both buses' at once, asked for as "all networks".
+Diagnostic traffic is never gated,
 and neither is traffic a gateway routes between buses — that is not this ECU's own
 communication. Only an owner that acts on `0x11` / `0x28` offers them (the generated
 bridge does; DoIP and the bootloader's delegate answer serviceNotSupported). A connection with a `functional_id` also serves
@@ -542,8 +648,9 @@ the four protection fields occupy **disjoint bytes** (the generator rejects a CR
 counter inside the freshness/MAC windows). The E2E CRC then *excludes* SecOC's bytes
 (`protect_ex`), TX stamps E2E first and SecOC over the E2E-protected result, and RX
 verifies SecOC first — only an authentic frame reaches the E2E check, so a passing MAC
-never masks a repeat/loss verdict. Worked example: `examples/gw_compose` (built by CI;
-semantics pinned in `comm/e2e/compose_test.v`).
+never masks a repeat/loss verdict. Worked example: `examples/gateway`'s
+`E2eSecuredSpeed` (built by CI, its bytes checked by `test/route_e2e.lua` on vcan; semantics
+pinned in `comm/e2e/compose_test.v`).
 
 ## No-alloc & generation
 
@@ -563,7 +670,8 @@ bus-bridge partition; signals still cross to app partitions via the IOC.
 ## Phased plan
 
 1. **COM TX modes + RX deadline** — ✅ **done**. `[[frame]]` config; the generated
-   bridge holds a `com.TxState` per tx PDU (cyclic/event/mixed/triggered) and a
+   bridge, and a target's comm thread, holds a `com.TxState` per tx PDU (event/mixed;
+   a cyclic one its last time, `com.TxCyclic`) and a
    `com.RxState` per monitored rx PDU. Runtime in `comm/com/` (unit-tested);
    blobly_net asserts cadence + invalidate-on-silence.
 2. **Multi-bus + PDU routing** — ✅ **done**. Multi-bus: a signal flows in on one
@@ -575,12 +683,12 @@ bus-bridge partition; signals still cross to app partitions via the IOC.
    (unit-tested both directions). Reassembled requests go to the UDS server (§4)
    and responses are re-segmented. blobly_net's UDS
    client (`:raw`) asserts single- and multi-frame round-trips on the bus.
-4. **Diagnostics (UDS)** — the request/response half, on the **host**. `comm/uds`
+4. **Diagnostics (UDS)** — ✅ **done**, on the host and on a ThreadX target's comm thread. `comm/uds`
    table-driven server (sessions + S3, ISO NRC order, per-DID session/security gating,
    multi-DID reads, functional requests, 0x11, 0x27, 0x28) above each ISO-TP connection;
    `[[did]]` sources (constant / live signal / RAM). blobly_net's `uds` client asserts
-   all of it on vcan (`examples/overspeed/test/diag.lua`). Not yet: UDS on the target,
-   fault memory (0x19/0x14/0x85) — the rungs in [diagnostics.md](diagnostics.md).
+   all of it on vcan (`examples/overspeed/test/diag.lua`). The fault memory (0x19/0x14/0x85) and
+   what is still open are in [diagnostics.md](diagnostics.md).
 
 ## Testing
 

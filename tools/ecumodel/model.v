@@ -9,7 +9,8 @@
 //   - thread names are GLOBALLY unique (so an fb names one and its partition is derived);
 //   - at most FOUR threads per partition (one scheduler + TCB/stack + load slot per thread);
 //   - every fb has a unique `name` and a `thread` that resolves to a declared thread;
-//   - every handler has exactly the `period_ms` trigger (`irq` is reserved, not generated yet).
+//   - every handler has exactly one trigger, `period_ms` or `on = "<queued signal>"` (`irq` is
+//     reserved, not generated yet).
 module ecumodel
 
 import toml
@@ -141,10 +142,15 @@ pub fn validate(doc toml.Doc) []string {
 			}
 			has_period := 'period_ms' in hm
 			has_irq := 'irq' in hm
+			has_on := 'on' in hm
 			if has_irq {
 				errs << 'fb "${fbname}" handler "${hname}": irq-triggered handlers are not generated yet (reserved trigger); use period_ms'
-			} else if !has_period {
-				errs << 'fb "${fbname}" handler "${hname}" needs a trigger — period_ms'
+			} else if has_period && has_on {
+				errs << 'fb "${fbname}" handler "${hname}" has two triggers, period_ms and on — a handler has one; split it'
+			} else if has_on && handler_on(hm) == '' {
+				errs << 'fb "${fbname}" handler "${hname}": on = "" names no signal'
+			} else if !has_period && !has_on {
+				errs << 'fb "${fbname}" handler "${hname}" needs a trigger — period_ms, or on = "<a queued signal>"'
 			}
 		}
 		// an fb with no handler is never scheduled (no sched.every, no manifest row) — reject
@@ -153,6 +159,9 @@ pub fn validate(doc toml.Doc) []string {
 			errs << 'fb "${fbname}" has no [[fb.handler]] — an fb needs at least one handler'
 		}
 	}
+
+	errs << validate_services(doc, mut fb_scope)
+	errs << validate_watchdog(doc)
 
 	// [io] — physical IO points (docs/io.md). The reserved-name rule is load-bearing:
 	// an endpoint that matches no bus silently becomes a phantom partition in the
@@ -170,6 +179,7 @@ pub fn validate(doc toml.Doc) []string {
 	}
 	errs << validate_signal_names(doc, bus_names)
 	errs << validate_signal_field_types(doc)
+	errs << validate_signal_sizes(doc)
 	for reserved_holder in ['partition', 'thread', 'bus'] {
 		names := match reserved_holder {
 			'partition' { part_names.keys() }
@@ -184,13 +194,18 @@ pub fn validate(doc toml.Doc) []string {
 	// every signal's endpoints, as written or derived from the FBs (endpoints.v, REQ-INV-007)
 	ends, end_errs := signal_endpoints(doc)
 	errs << end_errs
+	errs << validate_queues(doc, ends, bus_names)
 	errs << validate_io(doc, ends, part_names, thread_part, bus_names)
 
 	// [someip] / eth buses — must also stay BEFORE [trace] (early return below).
 	errs << validate_someip(doc, ends, part_names, thread_part, bus_names)
 
+	// the removed [[signal]] transport (cells.v). Must stay BEFORE [trace].
+	errs << transport_errors(doc)
+
 	// [bulk] — bulk transport pools (docs/bulk-transport.md). Must stay BEFORE [trace].
 	errs << validate_bulk(doc, part_names, thread_part, part_core)
+	errs << validate_pool_events(doc)
 
 	// [isotp] / [uds] — the diagnostic layout. Must stay BEFORE [trace].
 	errs << validate_diag_layout(doc)
@@ -305,8 +320,8 @@ pub fn validate(doc toml.Doc) []string {
 }
 
 // scalar_width returns the wire width of a fixed-width scalar field type, or 0
-// for anything the derived eth layout cannot carry (strings, arrays — no fixed
-// natural width, and heap-shaped types violate no-alloc in generated code).
+// for anything else (a string has no fixed natural width, and heap-shaped types
+// violate no-alloc in generated code; an array is names.v's field_width).
 fn scalar_width(t string) int {
 	return match t {
 		'bool', 'u8', 'i8' { 1 }
@@ -316,6 +331,31 @@ fn scalar_width(t string) int {
 		else { 0 }
 	}
 }
+
+// group_problem says why s is not the multicast group of an event, '' when it is one: an address:port
+// as a peer's, its address in 224.0.0.0/4 and outside 224.0.0.0/24, which is the routers' own (RFC
+// 5771) and which a switch floods whoever joined. Groups are compared as text, here and in sysmodel,
+// so a group has one spelling.
+pub fn group_problem(s string) string {
+	if !peer_ok(s) {
+		return 'must be an address:port pair with a valid port (1..65535)'
+	}
+	octets := s.all_before(':').split('.').map(it.int())
+	if s != '${octets.map(it.str()).join('.')}:${s.all_after(':').int()}' {
+		return 'is written with a leading zero'
+	}
+	if octets[0] < 224 || octets[0] > 239 {
+		return 'is not a multicast address (224.0.0.0 to 239.255.255.255; 239.x.y.z is the range for private use)'
+	}
+	if octets[0] == 224 && octets[1] == 0 && octets[2] == 0 {
+		return 'is in 224.0.0.0/24, which is reserved for routing protocols (239.x.y.z is the range for private use)'
+	}
+	return ''
+}
+
+// group_max is how many groups a node can be in: NetX's table (NX_MAX_MULTICAST_GROUPS), and the
+// PC's driver keeps to it (driver/eth/eth_udp.c).
+pub const group_max = 7
 
 // peer_ok reports whether s parses as an IPv4 address:port pair — narrowing
 // and resolution happen in socket setup, so a bad peer must fail the build
@@ -373,7 +413,7 @@ pub:
 	sig    string
 	field  string
 	offset int
-	width  int
+	width  int // of the whole field: an array's elements lie one after another, in index order
 	typ    string
 }
 
@@ -444,7 +484,7 @@ pub fn eth_layouts(doc toml.Doc) []EthLayoutCell {
 			mut fnames := fields.keys()
 			fnames.sort()
 			for fn_ in fnames {
-				w := scalar_width(fields[fn_])
+				w := field_width(fields[fn_])
 				if w == 0 {
 					continue
 				}
@@ -467,8 +507,8 @@ pub fn eth_layouts(doc toml.Doc) []EthLayoutCell {
 // validate_someip checks the eth bus + [someip] + eth [[frame]] rules
 // (docs/someip.md): one eth bus per image, the [someip]/eth-traffic pairing,
 // event-class ids unique across bindings, the signals list with its canonical
-// fixed-width layout, one direction per frame, and the shared 64-byte PDU
-// bound (comm.com max_pdu — the codec/router path is sized for it).
+// fixed-width layout, one direction per frame, and the payload's bounds
+// (names.v event_max, and e2e_event_max with a trailer).
 fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]bool, thread_part map[string]string, bus_names map[string]bool) []string {
 	mut errs := []string{}
 	mut eth_buses := []string{}
@@ -492,7 +532,6 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 	mut sig_from := map[string]string{}
 	mut sig_to := map[string]string{}
 	mut sig_size := map[string]int{}
-	mut sig_mem := map[string]int{}
 	mut sig_badfield := map[string]string{}
 	for sg in toml_arr(doc, 'signal') {
 		sm := sg.as_map()
@@ -501,42 +540,24 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 		sig_to[sname] = (ends[sname] or { SigEnds{} }).to
 		if f := sm['fields'] {
 			mut size := 0
-			// the IN-MEMORY struct size too (natural alignment, declaration
-			// order): the handlers publish sig.<Name> through IOC, whose slot
-			// is 64 bytes (IOC_MAX, osal_native.c) — a signal can fit the wire
-			// yet overflow the slot after C/V padding
-			mut msize := 0
-			mut maxal := 1
 			for fname, ftyp in f.as_map() {
 				// a received signal's `status` is the bridge's RxStatus (a u8 enum): in the struct,
 				// never on the wire — the layout skips it like any field with no wire width
 				if eth != '' && fname == 'status' && ftyp.string() == 'RxStatus' && sig_from[sname] == eth {
-					msize += 1
 					continue
 				}
 				// ...and its `lost` (u16/u32): the bridge's E2E count, in the struct, never on the wire
 				if eth != '' && fname == 'lost' && sig_from[sname] == eth && ftyp.string() in ['u16', 'u32'] {
-					lw := scalar_width(ftyp.string())
-					if lw > maxal {
-						maxal = lw
-					}
-					msize = (msize + lw - 1) / lw * lw + lw
 					continue
 				}
-				w := scalar_width(ftyp.string())
+				w := field_width(ftyp.string())
 				if w == 0 {
 					sig_badfield[sname] = '${fname} "${ftyp.string()}"'
 					continue
 				}
 				size += w
-				if w > maxal {
-					maxal = w
-				}
-				msize = (msize + w - 1) / w * w + w
 			}
-			msize = (msize + maxal - 1) / maxal * maxal
 			sig_size[sname] = size
-			sig_mem[sname] = msize
 		}
 	}
 
@@ -548,7 +569,7 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 	// distinct THREADS touching each signal.
 	mut reader_threads := map[string]map[string]bool{}
 	mut writer_threads := map[string]map[string]bool{}
-	for c in toml_arr(doc, 'fb') {
+	for c in app_units(doc) {
 		cm := c.as_map()
 		fb_thread := str_of(cm, 'thread')
 		for h in arr_of(cm, 'handler') {
@@ -566,13 +587,14 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 	mut seen_ids := map[i64]string{} // event id -> frame (unique across bindings)
 	mut sig_frame := map[string]string{} // signal -> frame (a signal rides one frame)
 	mut n_eth_frames := 0
+	mut rx_groups := map[string]string{} // the groups this node joins -> an event that arrives on it
 	for f in toml_arr(doc, 'frame') {
 		fm := f.as_map()
 		if eth == '' || str_of(fm, 'bus') != eth {
 			// on a CAN bus the eth-frame keys are silently ignored by loom2v
 			// (identity/layout come from the DBC) — reject them loud instead
-			if 'id' in fm || 'signals' in fm || 'peer' in fm {
-				errs << 'frame "${str_of(fm, 'name')}" is not on an eth bus but declares eth-frame keys (`id`/`signals`/`peer`) — CAN identity and layout come from the DBC, and a CAN bus has no peer'
+			if 'id' in fm || 'signals' in fm || 'peer' in fm || 'group' in fm || 'pool' in fm {
+				errs << 'frame "${str_of(fm, 'name')}" is not on an eth bus but declares eth-frame keys (`id`/`signals`/`peer`/`group`/`pool`) — CAN identity and layout come from the DBC, and a CAN bus has no peer'
 			}
 			continue
 		}
@@ -608,9 +630,23 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 		if 'peer' in fm && !peer_ok(str_of(fm, 'peer')) {
 			errs << 'eth frame "${fname}" peer "${str_of(fm, 'peer')}" must be an address:port pair with a valid port (1..65535)'
 		}
+		group := str_of(fm, 'group')
+		if 'group' in fm {
+			why := group_problem(group)
+			if why != '' {
+				errs << 'eth frame "${fname}" group "${group}" ${why}'
+			}
+		}
+		if 'pool' in fm {
+			errs << pool_event_rules(doc, fm)
+			if 'group' in fm && pool_event_end(doc, str_of(fm, 'pool')) == 'producer' {
+				rx_groups[group] = fname
+			}
+			continue
+		}
 		sigs := arr_of(fm, 'signals')
 		if sigs.len == 0 {
-			errs << 'eth frame "${fname}" needs a non-empty `signals` list — membership and the derived layout come from it (docs/someip.md; module frames bind through their module block instead)'
+			errs << 'eth frame "${fname}" needs a non-empty `signals` list, or a `pool` — membership and the derived layout come from it (docs/someip.md; module frames bind through their module block instead)'
 			continue
 		}
 		mut ntx := 0
@@ -706,13 +742,16 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 			if bad := sig_badfield[sname] {
 				errs << 'signal "${sname}" field ${bad} is not a fixed-width scalar (bool, u8..u64, i8..i64, f32/f64) — the derived eth layout has no meaning for it'
 			}
-			if sig_mem[sname] or { 0 } > 64 {
-				errs << 'signal "${sname}" in-memory struct is ${sig_mem[sname]} bytes after alignment — it exceeds the 64-byte IOC slot (IOC_MAX, osal_native.c); reorder or shrink its fields'
-			}
 			size += sig_size[sname] or { 0 }
 		}
 		if ntx > 0 && nrx > 0 {
 			errs << 'eth frame "${fname}" mixes tx and rx signals — one direction per frame (a mixed frame would make the bridge a second writer on an SPSC channel)'
+		}
+		if 'group' in fm && ntx > 0 && 'peer' in fm {
+			errs << 'eth frame "${fname}" is sent to its `group`, so it has no `peer` — a received one has both: the group it arrives on, and the one node it is accepted from'
+		}
+		if 'group' in fm && nrx > 0 {
+			rx_groups[group] = fname
 		}
 		// the tx mode + timings are authoritative manifest metadata with no
 		// compiled com.TxMode reference to catch a typo, and the generator
@@ -792,9 +831,15 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 			}
 			size += 2
 		}
-		if size > 64 {
-			errs << 'eth frame "${fname}" derived payload is ${size} bytes (E2E trailer included) — the shared PDU bound is 64 (comm.com max_pdu); a wider eth PDU is its own rung, not a silent relaxation'
+		if 'e2e' in fm && size > e2e_event_max {
+			errs << 'eth frame "${fname}" derived payload is ${size} bytes with its E2E trailer — Profile 1 protects at most ${e2e_event_max}: its 8-bit CRC is made for short data'
 		}
+		if size > event_max {
+			errs << 'eth frame "${fname}" derived payload is ${size} bytes (E2E trailer included) — an event carries at most ${event_max}, which is one Ethernet packet (SOME/IP-TP is not implemented): split it into several events'
+		}
+	}
+	if rx_groups.len > group_max {
+		errs << 'eth [[frame]]s arrive on ${rx_groups.len} multicast groups — a node joins at most ${group_max}, the size of the network stack\'s table (events sent to the same nodes can share one group)'
 	}
 	// [target] images: the generated eth thread is a ThreadX thread over the
 	// NetX seam (docs/someip.md target rung) — the bare-metal superloop has no
@@ -816,6 +861,15 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 			tm := tv.as_map()
 			if (tm['kind'] or { toml.Any('') }).string() != 'threadx' {
 				errs << 'eth [[frame]]s need [target] kind = "threadx" — the eth comm thread is a ThreadX thread over the NetX seam; the bare-metal superloop has no thread to run it on (docs/someip.md)'
+			}
+			// a board has ONE UDP socket, bound to [someip].port: a datagram sent to a group's
+			// other port reaches no socket, with nothing to show for it
+			spv := doc.value_opt('someip') or { toml.Any(map[string]toml.Any{}) }
+			someip_port := (spv.as_map()['port'] or { toml.Any(0) }).int()
+			for g, fname in rx_groups {
+				if g.all_after_last(':').int() != someip_port {
+					errs << 'eth frame "${fname}" arrives on group "${g}", but a board receives on one port, [someip].port = ${someip_port} — give the group that port'
+				}
 			}
 			// the NetX backend binds a dotted-quad only — a hostname or typo'd
 			// interface would make blob_eth_open return -1 and the eth thread
@@ -881,42 +935,6 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 			if trv := doc.value_opt('trace') {
 				if (trv.as_map()['enabled'] or { toml.Any(true) }).bool() {
 					errs << 'eth [[frame]]s with [trace] on a target image — the NetX-internal threads (IP thread, eth-svc) would take first-sight trace ids the manifest does not model; trace + eth on one image is its own rung (docs/someip.md)'
-				}
-			}
-			// the target byte-IOC pool is a fixed glue contract (IOCB_POOL_N = 8,
-			// the example glue) — a ninth signal would get an index the glue
-			// answers with a boot halt; fail the BUILD instead
-			if sig_frame.len > 8 {
-				errs << 'a [target] image carries ${sig_frame.len} eth signals — the target byte-IOC pool holds 8 (IOCB_POOL_N in the glue); split frames across images or raise the pool with the glue'
-			}
-			// multi-image: a satellite-produced eth signal rides the xioc drain,
-			// which no generated path connects to the eth thread's byte IOC —
-			// reject until that transport rung exists
-			for p in toml_arr(doc, 'partition') {
-				pm := p.as_map()
-				// both satellite forms: a generated image AND a hand-written
-				// external core — either way the signal rides xioc, not the
-				// eth thread's byte IOC
-				mut is_sat := 'image' in pm
-				if ev2 := pm['external'] {
-					if ev2 is bool && ev2 {
-						is_sat = true
-					}
-				}
-				if !is_sat {
-					continue
-				}
-				pname := str_of(pm, 'name')
-				mut pthreads := map[string]bool{}
-				pthreads[pname] = true
-				for t in arr_of(pm, 'thread') {
-					pthreads[str_of(t.as_map(), 'name')] = true
-				}
-				for sname, _ in sig_frame {
-					other := if sig_from[sname] == eth { sig_to[sname] } else { sig_from[sname] }
-					if other in pthreads {
-						errs << 'eth signal "${sname}" ends in satellite partition "${pname}" (image = ...) — the cross-image transport to the eth thread is not generated yet (docs/multi-image.md); keep eth signals on the bus-owner image'
-					}
 				}
 			}
 		}
@@ -1157,13 +1175,11 @@ fn validate_io(doc toml.Doc, ends map[string]SigEnds, part_names map[string]bool
 	mut sig_to := map[string]string{}
 	mut sig_nfields := map[string]int{}
 	mut sig_ftype := map[string]string{} // the single field's type when nfields == 1
-	mut sig_has_transport := map[string]bool{}
 	for sg in toml_arr(doc, 'signal') {
 		sm := sg.as_map()
 		sname := str_of(sm, 'name')
 		sig_from[sname] = (ends[sname] or { SigEnds{} }).from
 		sig_to[sname] = (ends[sname] or { SigEnds{} }).to
-		sig_has_transport[sname] = 'transport' in sm
 		if f := sm['fields'] {
 			fm := f.as_map()
 			sig_nfields[sname] = fm.len
@@ -1203,7 +1219,7 @@ fn validate_io(doc toml.Doc, ends map[string]SigEnds, part_names map[string]bool
 	mut writers := map[string]int{}
 	mut reader_part := map[string]string{}
 	mut writer_part := map[string]string{}
-	for c in toml_arr(doc, 'fb') {
+	for c in app_units(doc) {
 		cm := c.as_map()
 		fb_part := thread_part[str_of(cm, 'thread')] or { '' }
 		for h in arr_of(cm, 'handler') {
@@ -1215,6 +1231,26 @@ fn validate_io(doc toml.Doc, ends map[string]SigEnds, part_names map[string]bool
 			for w in arr_of(hm, 'writes') {
 				writers[w.string()]++
 				writer_part[w.string()] = fb_part
+			}
+		}
+	}
+
+	// the hand-written satellites, and on a ThreadX target the core the io thread runs on
+	mut hand_written := map[string]bool{}
+	mut io_core := i64(0)
+	if iov := doc.value_opt('io') {
+		io_core = (iov.as_map()['core'] or { toml.Any(i64(0)) }).i64()
+	}
+	threadx := (doc.value_opt('target.kind') or { toml.Any('') }).string() == 'threadx'
+	for pp in toml_arr(doc, 'partition') {
+		ppm := pp.as_map()
+		pname := str_of(ppm, 'name')
+		if written_by_hand(ppm) {
+			hand_written[pname] = true
+		} else if str_of(ppm, 'image') == '' && threadx {
+			core := (ppm['core'] or { toml.Any(0) }).i64()
+			if core != io_core {
+				errs << '[io].core = ${io_core} is not the owner image\'s core (${core}, partition "${pname}") — the io thread and every pin are the owner\'s; an FB on another core reads and writes a point from where it is (docs/io.md)'
 			}
 		}
 	}
@@ -1301,9 +1337,6 @@ fn validate_io(doc toml.Doc, ends map[string]SigEnds, part_names map[string]bool
 		} else if other !in part_names {
 			errs << 'signal "${name}": endpoint "${other}" is not a declared partition or thread'
 		}
-		if sig_has_transport[name] {
-			errs << 'signal "${name}": transport is derived for io signals (triple same-core, xioc cross-core) — remove the explicit transport'
-		}
 		// shape: exactly one field, bool, for gpio
 		nf := sig_nfields[name] or { 0 }
 		if nf != 1 {
@@ -1318,36 +1351,12 @@ fn validate_io(doc toml.Doc, ends map[string]SigEnds, part_names map[string]bool
 				errs << 'signal "${name}": an ${kind} point carries a u16 or u32 field (found "${ft}")'
 			}
 		}
-		// producer/consumer counts: exactly one on the application side (P1),
+		// producer/consumer counts, below: exactly one on the application side (P1),
 		// nothing on the io-owned side, and the accessor in the declared partition
-		// P1 generates same-core io only: fail at validation, not in build_model
-		mut io_core := i64(0)
-		if iov := doc.value_opt('io') {
-			if cv := iov.as_map()['core'] {
-				if cv is i64 {
-					io_core = cv
-				}
-			}
-		}
-		for pp in toml_arr(doc, 'partition') {
-			ppm := pp.as_map()
-			if str_of(ppm, 'name') == other {
-				if cv := ppm['core'] {
-					if cv is i64 && cv != io_core {
-						errs << 'signal "${name}": endpoint partition "${other}" is on core ${cv} but [io].core is ${io_core} — cross-core io arrives with the target phase'
-					}
-				}
-				// the io thread + its IOC cell live in the LOCAL image; if the
-				// non-io endpoint is a satellite (image = ...), the satellite FB
-				// publishes through its cross-image xioc slot, NOT this local cell,
-				// so an output stays at init / an input never reaches its consumer
-				// (codex emb#150 r11). Reject until io emits into the owning image.
-				img := str_of(ppm, 'image')
-				is_ext := img != '' || ((ppm['external'] or { toml.Any(false) }).bool())
-				if is_ext {
-					errs << 'signal "${name}": io endpoint partition "${other}" is an external/satellite image — the io thread and its cell are in the LOCAL image, so the point cannot reach a satellite FB (declare the io point in the owning image)'
-				}
-			}
+		// the FB may be on any core of the node: a value crosses to a satellite image on the
+		// channels loom2v derives between the owner's image and its own
+		if other in hand_written {
+			errs << 'signal "${name}": partition "${other}" is a hand-written satellite (external = true) — an io point crosses to a generated one only (image = ..., docs/io.md)'
 		}
 		if kind == 'pwm' {
 			fh := (pm['freq_hz'] or { toml.Any(0) })
@@ -1439,6 +1448,8 @@ pub fn validate_bulk(doc toml.Doc, part_names map[string]bool, thread_part map[s
 		''
 	}
 
+	services := service_threads(doc)
+	eth := eth_bus_of(doc) // may hold an end (pool_event.v)
 	for b in toml_arr(doc, 'bulk') {
 		bm := b.as_map()
 		bname := str_of(bm, 'name')
@@ -1455,36 +1466,41 @@ pub fn validate_bulk(doc toml.Doc, part_names map[string]bool, thread_part map[s
 		prod := str_of(bm, 'producer')
 		if 'producer' !in bm {
 			errs << 'bulk pool "${bname}" is missing `producer`'
-		} else if prod !in thread_part && prod !in part_names {
+		} else if prod !in thread_part && prod !in part_names && (eth == '' || prod != eth) {
 			errs << 'bulk pool "${bname}" producer "${prod}" is not a declared partition or thread'
 		}
 
 		cons := str_of(bm, 'consumer')
 		if 'consumer' !in bm {
 			errs << 'bulk pool "${bname}" is missing `consumer`'
-		} else if cons !in thread_part && cons !in part_names {
+		} else if cons !in thread_part && cons !in part_names && (eth == '' || cons != eth) {
 			errs << 'bulk pool "${bname}" consumer "${cons}" is not a declared partition or thread'
 		}
 
+		errs << bulk_service_ends(doc, bname, prod, cons)
+		both_services := prod in services && cons in services
 		if prod in thread_part || prod in part_names {
 			if cons in thread_part || cons in part_names {
 				prod_part := thread_part[prod] or { prod }
 				cons_part := thread_part[cons] or { cons }
 				if prod_part != cons_part {
 					same_core := (part_core[prod_part] or { 0 }) == (part_core[cons_part] or { 0 })
-					if same_core {
+					if both_services {
+						// one image holds both ends: services run in the owner's alone, and on the host
+						// every partition is a thread of one process
+					} else if same_core {
 						// A cross-partition SAME-core pool would need an intra-image shared
 						// region, which isn't built, so it stays rejected.
-						errs << 'bulk pool "${bname}" producer "${prod}" (partition "${prod_part}") and consumer "${cons}" (partition "${cons_part}") cross partitions on the SAME core — same-core cross-partition bulk needs an intra-image shared region, which is not built (a CROSS-core pool is transported through the shared window)'
+						errs << 'bulk pool "${bname}" producer "${prod}" (partition "${prod_part}") and consumer "${cons}" (partition "${cons_part}") cross partitions on the SAME core — same-core cross-partition bulk needs an intra-image shared region, which is not built unless a [[service]] holds each end (a CROSS-core pool is transported through the shared window)'
 					} else if target_kind != 'threadx' {
 						// A cross-CORE pool is transported through the H755 shared window
-						// (loom2v places it at XCORE_BULK_ADDR), which only exists on the ThreadX
-						// target — a host/sim build has no `xcore_bulk_base()` backend to link.
+						// (loom2v places it in the shared window), which only exists on the ThreadX
+						// target — a host/sim build has no `xcore_bulk_own()` backend to link.
 						errs << 'bulk pool "${bname}" is cross-core (producer "${prod}" on core ${part_core[prod_part] or {
 							0
 						}}, consumer "${cons}" on core ${part_core[cons_part] or {
 							0
-						}}) but the target kind is "${target_kind}" — cross-core bulk needs the shared-window backend, only present on the ThreadX target'
+						}}) but the target kind is "${target_kind}" — cross-core bulk needs the shared-window backend, only present on the ThreadX target, or a [[service]] at each end'
 					}
 				}
 			}

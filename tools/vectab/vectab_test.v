@@ -25,6 +25,7 @@ struct Family {
 	lower  bool   // the header is named for the part in lower case
 	suffix string // what follows the part in the header's name
 	can    string
+	least  int = 100 // fewer interrupts than this were read from something else
 }
 
 const families = [
@@ -44,6 +45,16 @@ const families = [
 		lower:  false
 		suffix: '_COMMON.h'
 		can:    'FlexCAN0_0_IRQn'
+	},
+	// the simulated board (docs/simulated-board.md): QEMU's machine, whose lines our own header
+	// names, its CAN buses on UARTs
+	Family{
+		prefix: 'MPS2_'
+		dir:    os.join_path(repo, 'boards', 'sim_m7')
+		lower:  true
+		suffix: '.h'
+		can:    'UARTRX0_IRQn'
+		least:  7
 	},
 ]
 
@@ -90,7 +101,7 @@ fn device_irqs(part string) map[int]string {
 			out[n] = name
 		}
 	}
-	assert out.len > 100, '${hdr}: read only ${out.len} interrupts'
+	assert out.len >= f.least, '${hdr}: read only ${out.len} interrupts'
 	assert f.can in out.values(), '${hdr}: no ${f.can} — not a ${f.prefix} device header'
 	// NXP's header also states the table's length; the enum must agree with it
 	if src.contains('#define NUMBER_OF_INT_VECTORS ') {
@@ -197,7 +208,7 @@ struct Use {
 }
 
 // table_uses: every (vector table, part) an image can link — each board's BSP lists, each list
-// with the part its own defines name (the CM4 lists with the CM4's)
+// with the part its own defines name (the satellite lists with the satellite core's)
 fn table_uses() []Use {
 	mut out := []Use{}
 	mut boards := os.ls(os.join_path(repo, 'boards')) or { panic(err) }
@@ -207,15 +218,19 @@ fn table_uses() []Use {
 		if !os.is_file(mk) {
 			continue
 		}
+		if b == 'linux' {
+			continue // a process: its interrupts are signals and no table holds them
+		}
 		vars := mk_vars(mk)
 		for list, defs in {
 			'BOARD_BSP_THREADX':     'BOARD_DEFS'
 			'BOARD_BSP_BARE':        'BOARD_DEFS'
-			'BOARD_BSP_CM4_THREADX': 'BOARD_DEFS_CM4'
-			'BOARD_BSP_CM4_BARE':    'BOARD_DEFS_CM4'
+			'BOARD_BSP_SAT_THREADX': 'BOARD_DEFS_SAT'
+			'BOARD_BSP_SAT_BARE':    'BOARD_DEFS_SAT'
 		} {
 			files := vars[list] or { continue }
-			parts := (vars[defs] or { '' }).fields().filter(it.starts_with('-D')).map(it[2..]).filter(is_part(it))
+			// a satellite's defines may be the owner's and more: BOARD_DEFS_SAT = $(BOARD_DEFS) -D...
+			parts := (vars[defs] or { '' }).replace('$(BOARD_DEFS)', vars['BOARD_DEFS'] or { '' }).fields().filter(it.starts_with('-D')).map(it[2..]).filter(is_part(it))
 			assert parts.len == 1, '${mk}: ${defs} names ${parts.len} parts: ${parts}'
 			tables := files.fields().map(it.replace('$(BOARD_COMMON)', 'boards/common').replace('$(BOARD_DIR)',
 				'boards/${b}')).filter(has_table(os.join_path(repo, it)))
@@ -303,7 +318,7 @@ fn test_every_vector_table_covers_its_part() {
 				assert !t.any(it.contains('FDCAN3')), '${at}: names FDCAN3, which the part does not have'
 			}
 		} else {
-			// the bare-metal table: polled images, every interrupt slot the default handler
+			// the bare-metal table: every interrupt slot the default handler
 			lines := c_irq_lines(path)
 			assert u.part in lines, '${at}: no VECTOR_IRQS for ${u.part}'
 			assert lines[u.part] == top + 1, '${at}: VECTOR_IRQS ${lines[u.part]}, the part defines IRQ0..IRQ${top}'
@@ -350,6 +365,9 @@ fn test_app_vectors_fit_the_vtor_alignment() {
 			continue
 		}
 		src := os.read_file(bm) or { panic(err) }
+		if !src.contains('#define APP_BASE ') {
+			continue // a flash map that names no boot chain yet (the journal alone)
+		}
 		mut base := u64(0)
 		mut off := u64(0)
 		for l in src.split_into_lines() {
@@ -379,7 +397,7 @@ fn test_app_vectors_fit_the_vtor_alignment() {
 		assert base > 0 && base % align == 0, '${mk}: __flash_base__ 0x${base.hex()} is not ${align}-byte aligned for ${uses[0].table}'
 		checked++
 	}
-	assert checked >= 4, 'checked only ${checked} boot-chain table addresses'
+	assert checked >= 5, 'checked only ${checked} boot-chain table addresses'
 }
 
 // every vector table in the tree is one a board.mk links, so none escapes the checks above
@@ -410,14 +428,30 @@ fn bootmap_defs(path string) map[string]u64 {
 	return out
 }
 
-// The NvM journal (boards/common/nvm_map.c) lives in two whole flash sectors of the board, outside
-// the boot and the application regions — so a download or `make flash` can never erase it, and
-// the app can never be linked over it. Each board that names them is checked.
+// JournalFlash: the flash a board's journal may lie in — from `first` to `end`, in erase units of
+// `sector`.
+struct JournalFlash {
+	first  u64
+	end    u64
+	sector u64
+}
+
+// The NvM journal (boards/common/nvm_map.c) lives in two runs of whole flash sectors of the board,
+// apart from each other and outside the boot and the application regions — so a download or
+// `make flash` can never erase it, and the app can never be linked over it. Each board that names
+// them is checked.
 fn test_the_journal_lies_outside_the_boot_and_app_regions() {
-	flash_end := {
-		'h723':   u64(0x08100000)
-		'h735dk': u64(0x08100000)
-		'h755zi': u64(0x08200000)
+	flash := {
+		'h723':        JournalFlash{0x08000000, 0x08100000, 0x20000}
+		'h735dk':      JournalFlash{0x08000000, 0x08100000, 0x20000}
+		'h755zi':      JournalFlash{0x08000000, 0x08200000, 0x20000}
+		// data flash, sixteen 8 KB sectors, less the first: the boot ROM looks for a boot header
+		// at 0x10000000 (boards/s32k358frdm/bootmap.h)
+		's32k358frdm': JournalFlash{0x10002000, 0x10020000, 0x2000}
+		// memory QEMU calls code, in the journal driver's sectors (boards/sim_m7/flash_sim.c)
+		'sim_m7':      JournalFlash{0, 0x00400000, 0x20000}
+		// a file (boards/linux/board.c)
+		'linux':       JournalFlash{0x50000000, 0x50040000, 0x2000}
 	}
 	mut checked := 0
 	for board in os.ls(os.join_path(repo, 'boards')) or { panic(err) } {
@@ -429,18 +463,20 @@ fn test_the_journal_lies_outside_the_boot_and_app_regions() {
 		if 'NVM_A_ADDR' !in d {
 			continue
 		}
+		f := flash[board] or { panic('${bm}: no flash known for ${board}') }
 		size := d['NVM_SIZE']
-		assert size == 0x20000, '${bm}: NVM_SIZE is not one 128 KB sector'
-		app_end := d['APP_BASE'] + d['APP_SIZE']
-		end := flash_end[board] or { panic('${bm}: no flash size known for ${board}') }
+		assert size > 0 && size % f.sector == 0, '${bm}: NVM_SIZE 0x${size.hex()} is not whole 0x${f.sector.hex()}-byte sectors'
+		app_end := d['APP_BASE'] + d['APP_SIZE'] // 0 on a board with no boot chain yet
 		for name in ['NVM_A_ADDR', 'NVM_B_ADDR'] {
 			a := d[name]
-			assert a % size == 0, '${bm}: ${name} 0x${a.hex()} is not sector-aligned'
-			assert a + size <= end, '${bm}: ${name} lies past the end of the flash'
+			assert a % f.sector == 0, '${bm}: ${name} 0x${a.hex()} is not sector-aligned'
+			assert a >= f.first && a + size <= f.end, '${bm}: ${name} 0x${a.hex()} lies outside the flash it may use (0x${f.first.hex()}..0x${f.end.hex()})'
 			assert a + size <= d['BOOT_BASE'] || a >= app_end, '${bm}: ${name} 0x${a.hex()} overlaps the boot or the application region (0x${d['BOOT_BASE'].hex()}..0x${app_end.hex()})'
 		}
-		assert d['NVM_A_ADDR'] != d['NVM_B_ADDR'], '${bm}: both journal sectors are one'
+		lo := if d['NVM_A_ADDR'] < d['NVM_B_ADDR'] { d['NVM_A_ADDR'] } else { d['NVM_B_ADDR'] }
+		hi := if d['NVM_A_ADDR'] < d['NVM_B_ADDR'] { d['NVM_B_ADDR'] } else { d['NVM_A_ADDR'] }
+		assert lo + size <= hi, '${bm}: the two journal halves overlap'
 		checked++
 	}
-	assert checked >= 2, 'checked only ${checked} journal layouts'
+	assert checked >= 5, 'checked only ${checked} journal layouts'
 }

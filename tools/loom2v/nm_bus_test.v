@@ -68,8 +68,8 @@ fn test_the_instance_reads_and_sends_on_its_bus() {
 	assert nm_bus_rx_arm(m, 'can2') == []
 	assert nm_bus_rx_arm(m, 'can0') == [] // [nm]'s own arm is in the telemetry bus's drain
 	tx := nm_produce_drain(m, -1, map[string]int{}).join('\n')
-	assert tx.contains('for ch.tx_ready() && g_nm.produce(t1, mut nm_txf) {')
-	assert tx.contains('for ch_can1.tx_ready() && g_nm_can1.produce(t1, mut nm_txf) {')
+	assert tx.contains('for g_nm.produce(t1, ch.tx_ready(), mut nm_txf) {')
+	assert tx.contains('for g_nm_can1.produce(t1, ch_can1.tx_ready(), mut nm_txf) {')
 	assert !tx.contains('g_nm_can1.hold') // no routed exchange on can1
 	assert !tx.contains('demand')
 	assert nm_module_globals(m).join('\n').contains('g_nm_can1 nm_can.NmModule')
@@ -193,7 +193,7 @@ fn test_a_demand_requests_each_instance_by_its_bit() {
 	}) == ''
 	assert nm_demand_refusal(m, true, {
 		'Other': true
-	}).contains('[nm] demand "PowerMode" is neither a CAN signal an FB on the comm thread\'s core sends nor a node-internal signal')
+	}).contains('[nm] demand "PowerMode" is neither a CAN signal an FB of this node sends nor a node-internal signal')
 	assert nm_demand_refusal(m, false, {
 		'PowerMode': true
 	}).contains('needs the comm thread')

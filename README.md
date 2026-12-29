@@ -27,7 +27,7 @@ companion tester, [Blobly Net](https://github.com/MartenH/blobly_net). MIT licen
   to the other core is its `thread` line, or generation says why it cannot move yet.
 - **The whole system is checked at build time.** One writer per signal per bus, reachability
   through gateways, route cycles, NM clusters and unique diagnostic ids, across every node.
-- **No heap, checked on the binary.** CI fails every STM32 image it builds in which an allocator
+- **No heap, checked on the binary.** CI fails every target image it builds in which an allocator
   symbol survives the link, and every allocation the compiler reports in generated host code.
 - **Unsafe configurations do not build.** A state-changing service reachable over DoIP without a
   security level, a start value outside the signal's range, a journal that would wear out the
@@ -54,7 +54,7 @@ middleware around them. The pattern-by-pattern comparison is
 | Licence | commercial | MIT |
 
 Skipped on purpose: client-server calls, exclusive areas, multiple instantiation and XCP.
-Planned: queued (every-occurrence) signals, handlers triggered on reception, and mode management.
+Planned: mode management.
 
 ## Quick start
 
@@ -83,27 +83,30 @@ turns to `timeout` and the FB treats it as no speed. Stop the app and `candump` 
 **Drive it with the tester.** From the example's folder:
 
 ```sh
-git clone https://github.com/MartenH/blobly_net ~/blobly_net
-make test BLOBLY_NET=$HOME/blobly_net    # runs the app on vcan0 and every test/*.lua against it
+make -C ../.. deps-blobly-net    # Blobly Net, at the commit this repo's tests are run with
+make -C ../.. deps-blobly-py     # its Python package and pytest, for test/test_*.py
+make test                        # runs the app on vcan0 and every suite in test/ against it
 ```
 
 That runs overspeed's nine Lua suites: the lamp logic, the receive deadline, UDS, routines, IO
-control, fault memory, E2E, SecOC, and a simulated brake ECU sending corrupt and frozen frames.
+control, fault memory, E2E, SecOC, and a simulated brake ECU sending corrupt and frozen frames. Its Python suite checks
+what the node sends from its first frame on.
 The tester encodes signals from the same `bus.dbc`; [scripts/integration-test.sh](scripts/integration-test.sh)
 is the harness.
 
 Each example builds from its own folder (`make all`; `make list` from the root lists them). The
-host examples need only V; the STM32 ones (`h735_*`, `h755_*`, `system_full`, `system_io`, ...) cross-build and
+host examples need only V; the STM32 ones (`h735_*`, `h755_io_analog`, `system_full`, `s32k358_*`) cross-build and
 also need `arm-none-eabi-gcc` and `make deps`. Good places to start:
 
 | example | what it shows |
 |---|---|
 | [`minimal`](examples/minimal/) | one FB between two CAN signals |
+| [`service`](examples/service/) | what runs when data arrives: a handler once per queued event, a service on a thread of its own for work longer than a period, and 1 KB blocks between two services through a buffer pool |
 | [`overspeed`](examples/overspeed/) | six FBs on two cores, every signal path, UDS, faults, E2E and SecOC |
-| [`gateway`](examples/gateway/), [`gw_signal`](examples/gw_signal/) | frame routes and signal routes between two buses |
-| [`io_gpio`](examples/io_gpio/) | a button and an LED as signals; on the host the pins are files |
+| [`gateway`](examples/gateway/) | every kind of route: frames and signals from one bus to another, with E2E, SecOC, 29-bit ids, and a bus on another core |
+| [`io`](examples/io/) | pins as signals: a button, two LEDs, an analog input and a PWM output; on the host the pins are files |
 | [`boot_sim`](examples/boot_sim/) | the bootloader's programming session on `vcan`, backed by a file |
-| [`system_full`](examples/system_full/) | the reference system: four boards, two CAN buses and Ethernet, from one `system.toml` (cross build; on a PC, `make syscheck` checks it) |
+| [`system_full`](examples/system_full/) | the reference system: three boards, two CAN buses and Ethernet, from one `system.toml` (cross build; on a PC, `make syscheck` checks it) |
 
 ## An FB in ten lines
 
@@ -136,8 +139,7 @@ to   = "sense" # local (same core)
 name = "Overspeed"
 fields = { active = "bool" }
 from = "sense"
-to   = "ctrl"
-transport = "double" # across cores
+to   = "ctrl" # across cores
 
 [[fb]]
 name      = "OverspeedDetector"
@@ -156,7 +158,7 @@ writes the port structs:
 ```v
 pub struct OverspeedDetectorOut {
 pub mut:
-	// signal "Overspeed" — ch, transport double, sense -> ctrl
+	// signal "Overspeed" — sense -> ctrl
 	overspeed sig.Overspeed
 }
 ```
@@ -200,14 +202,15 @@ that writes it to its readers and, for a bus signal, to its DBC frame, bits and 
   persisted signals, read coded parameters and own faults.
 - **Cross-core bulk transfer**: a zero-copy block ring with an interrupt doorbell, about 33 MB/s
   measured on the H755 bench.
-- **Selectable buffering** per signal on the host: seqlock, double or triple buffer.
+- **One set of signal cells** on the PC and on the boards: a word for a signal of up to 4 bytes, a
+  triple buffer for a wider one.
 
 ### Communication
 
 - **DBC codec**: Intel and Motorola, signed, factor and offset, value tables; FBs see physical
   units. A sent value is held to the DBC range and counted, never wrapped into the bits.
 - **Initial payloads** from `GenSigStartValue`, so a frame sent before its FB has run is valid.
-- **Transmission modes**: cyclic, on change with a minimum gap, mixed, and triggered.
+- **Transmission modes**: cyclic, on change with a minimum gap, and mixed.
 - **Receive monitoring**: a deadline per frame, counted from start, and a per-signal status
   (`never_received`, `ok`, `timeout`, `integrity`) that can raise a DTC with no FB code.
 - **AUTOSAR E2E Profiles 1 and 5** (P05 on CAN frames), pinned to vectors from an independent
@@ -240,6 +243,7 @@ that writes it to its readers and, for a bus signal, to its DBC frame, bits and 
 - **Bootloader** per node, built from its config: a UDS programming session, images signed with
   Ed25519 (in-tree, no vendor crypto) and checked before the valid mark is written, so a torn
   update leaves the ECU in the bootloader, never bricked. The application hands off with 0x10 02.
+  An application that fails three starts in a row is held back, and tried again once a minute.
 
 ### Storage
 
@@ -280,8 +284,8 @@ commits by `make deps`.
 open bus tester for CAN, CAN-FD, LIN, DoIP and SOME/IP, written in V. It is how this repo's
 integration tests run.
 
-- Its headless Lua runner drives the examples that have `test/*.lua` suites on `vcan`
-  (`make test`) and the boards on the bench, encoding signals from the same DBC.
+- Its headless Lua runner and its Python package drive the examples that have suites in `test/` on `vcan`
+  (`make test`), and the Lua runner the boards on the bench, encoding signals from the same DBC.
 - It stands in for the ECUs a system declares but does not build: a simulated server answers
   diagnostics as `system.toml` and the node's `ecu.toml` describe it.
 - It flashes through the bootloader and draws the multi-core trace.
@@ -290,16 +294,19 @@ integration tests run.
 
 ## How it's tested
 
+What is tested where, and why: [docs/testing.md](docs/testing.md).
+
 **In CI, on every pull request and push to `main`:**
 
 | what | how much |
 |---|---|
 | Host unit tests | every module's V tests (`make unit`) |
 | Example builds | every host example generated and built, and the examples' own V tests run |
+| Bus tests | Blobly Net runs the examples' Lua and Python suites on `vcan` (`make bus-test`), and the bench suites of `system_full`'s two-core `h755_node` against [both its images on Linux](docs/threadx-linux-port.md#a-boards-node-and-its-bench-tests) |
 | Freshness | committed generated code, the config reference and the traceability report must match a fresh run |
 | Config gates | `ecucheck` on every example `ecu.toml` (a system's nodes through `syscheck`), `syscheck` on every example `system.toml` |
 | No heap | a source lint, compiler allocation warnings on generated host code, and an allocator check on every linked ELF |
-| Cross builds | every STM32H7 image: the applications and their bootloaders |
+| Cross builds | every STM32H7 and S32K358 image: the applications and their bootloaders |
 | Requirements | `make trace-check` runs the tagged tests and regenerates [docs/traceability.md](docs/traceability.md) |
 
 **Requirements:** over 300, each with its ASIL (QM or B), in `requirements/*.toml`; the generated
@@ -312,18 +319,19 @@ ISO 26262 in spirit; nothing here is safety-certified.
 who signed it. `make hwtest` runs the scripted on-target checks, which flash an image and check it
 on the board.
 
-**What CI does not cover:** the Lua suites run by hand: the examples' suites on `vcan` against
-Blobly Net, and `system_full`'s on the flashed boards.
-The ST HAL and AUTOSAR CanIf CAN backends and the ThreadX-on-Linux demo are not built in CI.
+**What CI does not cover:** anything on a board, and with it the Lua suites of `system_full`'s other nodes.
+The ST HAL and AUTOSAR CanIf CAN backends are not built in CI.
 
 ## Limits
 
-- **STM32H7 only** today (H723, H735, H755), and AMP only: one kernel per core, no SMP.
+- **STM32H7** (H723, H735, H755) **and NXP S32K358 only** today, and AMP only: one kernel per core,
+  no SMP.
 - **The target CAN path is leaner than the host's.** On ThreadX, application frames are sent
   cyclically with a simple layout and no E2E or SecOC stamping, and the ThreadX gateway forwards
   layout-identical routes only. Full TX modes, transcoding routes and TX protection run on the
   host bridge.
-- **Handlers are periodic.** No reception-triggered handlers, queued signals or mode management.
+- **A received event waits for its thread's next pass.** A queued signal's handler runs once per
+  event, but nothing wakes the thread early. No mode management.
 - **No ARXML input**; ARXML reaches a node through Blobly Net's `arxml2dbc`. DBC multiplexing is
   parsed but not modelled.
 - **E2E is Profiles 1 and 5 only**, and Profile 5 on CAN frames only (a SOME/IP trailer is
@@ -331,8 +339,10 @@ The ST HAL and AUTOSAR CanIf CAN backends and the ThreadX-on-Linux demo are not 
   8 bits in RAM and the key is written in `ecu.toml`.
 - **DoIP** runs on ThreadX targets only, one tester at a time, with no TLS. SOME/IP has no
   Service Discovery.
-- **No MPU enforcement** and no hardware watchdog wiring yet; the supervisor is a host-tested
-  library.
+- **The MPU guards code, constants and stacks**, not one application thread from another yet
+  ([memory-protection.md](docs/memory-protection.md)).
+- **The watchdog** records a thread or a core that hangs and resets the ECU ([watchdog.md](docs/watchdog.md)), but of
+  the boards only the STM32H723 has run it, and no second core.
 - **The bootloader** has no dual-bank activation, anti-rollback or encryption yet.
 - **Pre-release**: version 0.0.1 with no releases; the config format and wire formats still move.
 
@@ -345,7 +355,7 @@ comm/             com, e2e, secoc, isotp, uds, udsauth, diag, diagroute, fault, 
                   nm, nm_can, nm_udp, doip, someip, bulk, shell, telem, trace
 driver/           can (SocketCAN, FDCAN, ST HAL, CanIf), eth, doipnet, io
 boot/  bcrypto/   the bootloader, and Ed25519/SHA-512
-nvm/  wdg/  ecu/  the journal, the watchdog supervisor, the ECU lifecycle
+nvm/  ecu/        the journal, the ECU lifecycle
 boards/  net/     STM32H7 board packages, the NetX Duo Ethernet driver
 tools/            the generators and checkers: dbc2cfg, ecucheck, cfg2v, loom2v, sigmap,
                   cfgschema, sysgen, syscheck, mkimage, trace, benches
@@ -377,9 +387,12 @@ trace; build and flash; compose a system.
 - [onboard_trace.md](docs/onboard_trace.md), [telemetry.md](docs/telemetry.md): trace and load telemetry
 - [io.md](docs/io.md), [display.md](docs/display.md): IO points, the display
 - [no-alloc.md](docs/no-alloc.md): the no-heap rule and how it is enforced
+- [simulated-board.md](docs/simulated-board.md): a node's board image, run on the PC in QEMU
+- [threadx-linux-port.md](docs/threadx-linux-port.md): a two-core node on Linux, each core a process with its own ThreadX
 - [porting.md](docs/porting.md): a new board, RTOS or CAN backend
 - [autosar-comparison.md](docs/autosar-comparison.md): what is kept from AUTOSAR, planned and skipped
 - [ways-of-working.md](docs/ways-of-working.md): DBC drops, integrators and FB teams in parallel
+- [testing.md](docs/testing.md): what is tested on the PC, in QEMU and on a board, and why
 - [traceability.md](docs/traceability.md): the generated requirement report
 
 **Project**

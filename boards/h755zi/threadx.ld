@@ -108,10 +108,18 @@ SECTIONS
 
 	} > RAM
 
-	.bss :
+	/* What the startup zeroes: each application thread's memory, in an area of its own
+	 * (gen/app_mem.ld, docs/memory-protection.md "Application memory"), then everything else. */
+	.bss_start :
 	{
 		. = ALIGN(4);
 		__bss_start__ = .;
+	} > RAM
+
+	INCLUDE app_mem.ld
+
+	.bss :
+	{
 		*(.bss*)
 		*(COMMON)
 		. = ALIGN(4);
@@ -129,11 +137,11 @@ SECTIONS
 
   /* 8-byte aligned so the initial MSP (= __stack_end__, loaded by _start) meets the
      AAPCS 8-byte stack alignment the hard-float ABI requires. */
-  .stack ALIGN(8) (NOLOAD) :
+  .stack ALIGN(128) (NOLOAD) :
   {
-    __stack_start__ = ALIGN(8);
+    __stack_start__ = .; /* 128 bytes nothing may write: the guard, MPU_GUARD (mpu.h) */
     *(.stack)
-    . = ALIGN(. + __STACKSIZE__, 8);
+    . = ALIGN(. + 128 + __STACKSIZE__, 8);
     __stack_end__ = ALIGN(8);
   } > RAM
 

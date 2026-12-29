@@ -24,11 +24,12 @@ import tools.cfgschema
 import comm.uds
 import comm.fault
 import comm.isotp
+import comm.telem
+import ecu as ecurt // `ecu` is the configuration here
 
 struct SigInfo {
 mut:
 	name      string // the signal name (so a bare SigInfo still knows its own name)
-	transport string
 	from      string
 	to        string
 	local     bool
@@ -46,11 +47,11 @@ mut:
 	dbc_id    int    // the DBC message's CAN id (if external) — resolved once at parse time
 	dbc_dlc   int    // the DBC message's DLC (if external)
 	dbc_ext   bool   // the DBC message is an extended (29-bit) frame (EFF flag) — id may be stripped
-	dbc_trivial bool // the DBC signal is a plain unsigned LE 32-bit value at bit 0 (factor 1, offset 0)
 	dbc_lane_issue string // '' or why this signal's DBC MESSAGE cannot carry the lane encode
 	// (every SG must sit alone in a 32-bit lane: start%32==0, <=32 bits, unsigned LE,
 	// factor 1/offset 0) — the lane writer fills WHOLE 4-byte lanes, so any other layout
 	// means an unrelated SG gets overwritten silently (codex #211 r5)
+	dbc_off_page bool // a sent signal's m<N> is not the page the initial payload selects
 	dbc_lanes []candb.Signal // per 32-bit lane of the message, the DBC signal that owns it (lane 0 is
 	// the signal itself; a name of '' = none there) — the target producers encode through its range
 	dbc_init []u8 // a sent signal's DBC message before anything is published: every signal at its
@@ -58,14 +59,15 @@ mut:
 	fields    []SigField // the signal's fields in declaration order (for the `sig` struct emit)
 	persist   string // '' | 'now' | 'shutdown' — restored + journaled by the platform
 	retain    bool   // kept across a reset, lost at power-on (gen_keep.v)
+	queue     int    // > 0: an event signal, this many waiting for its handler (gen_queue.v)
 	nvm_id    u16 // explicit schema-identity pin (0 = derive by hash); see gen_nvm.v
 	remote    bool // `from` is a partition on ANOTHER image (external/imaged) — the crossing
 	// rides an xioc slot (gen_xcore.v); derived in build_model, never configured. SMP note:
 	// a coherent single-image target would derive `false` here and use ordinary IOC.
 	io_in  bool // `from` is the io endpoint class (docs/io.md): the io thread publishes it
 	io_out bool // `to` is the io endpoint class: the io thread acquires + applies it
-	wide   bool // remote signal that outgrows the {a,b} pair cell (fields > 2, non-u32 types,
-	// or a `valid` field): rides a wide xioc_n channel, one u32 lane per field
+	wide   bool // remote signal in the board's window instead of a {u32, u32} pair slot: one of a
+	// single lane as a word cell, a wider one as a ring
 	// (docs/multi-image.md "Wide remote signals", REQ-INV-006)
 }
 
@@ -109,6 +111,8 @@ struct DidCfg {
 	param          string // the [[param]] this DID codes (0x2E) and reads back (0x22); '' = none
 	param_status   bool   // the parameters' status: one byte per [[param]] (comm/param status_*)
 	tx_saturations bool   // the count of sent values com.encode_raw saturated: a u32, big-endian
+	crash          bool   // what the crash record of the run before holds (ecu/crash.v)
+	can_errors     string // the CAN bus whose driver counts it reports (comm/uds/can_errors.v); '' = none
 	// `control` (0x2F, gen_ioctl.v): the parameters served (bit p for parameter p, bit 0 —
 	// returnControlToECU — always; 0 = no control), its sessions (uds.in_*, extended by default)
 	// and its 0x27 level (0 = none)
@@ -152,6 +156,7 @@ mut:
 	on      bool
 	threadx bool
 	tick_us u64 = 1000
+	core_protection ?bool // none = the board's own answer
 }
 
 // TelemetryCfg is the parsed [telemetry] block (the scratch slots + iface are derived later).
@@ -245,7 +250,7 @@ fn (f FrameCfg) e2e_call(frame string, op string, secoc bool) (string, string) {
 
 // parse_signals parses [[signal]] into the model: sig_of (with each signal's fields in
 // declaration order), sig_names, and has_external. External signals are then resolved against
-// bus.dbc (message id/dlc/ext/trivial). Value field = the single non-"valid" field.
+// bus.dbc (message id/dlc/ext). Value field = the single non-"valid" field.
 // parse_nvm_id: range-check BEFORE narrowing — nvm_id = 65536 must fail, not
 // silently become 0 (= auto-hash) through the u16 cast.
 // toml_int: an integer key read WHOLE (i64) and held to [lo, hi] before anything narrows it —
@@ -325,15 +330,8 @@ fn parse_signals(doc toml.Doc, dbc string, buses map[string]bool, eth string) (m
 		}
 		// io is a RESERVED endpoint class (docs/io.md), never a bus or partition —
 		// without this an io endpoint would fall through as a phantom partition.
-		// Its transport is DERIVED, never configured: same-core consumer -> triple
-		// (wait-free both sides); cross-core (xioc) arrives with the target phase
-		// (checked in build_model).
 		io_in := from == 'io'
 		io_out := to == 'io'
-		mut transport := (m['transport'] or { toml.Any('double') }).string()
-		if io_in || io_out {
-			transport = 'triple'
-		}
 
 		fields := (m['fields'] or { toml.Any(map[string]toml.Any{}) }).as_map()
 		if fields.len == 0 {
@@ -382,9 +380,9 @@ fn parse_signals(doc toml.Doc, dbc string, buses map[string]bool, eth string) (m
 
 		sig_of[name] = SigInfo{
 			name:      name
-			transport: transport
 			persist:   (m['persist'] or { toml.Any('') }).string()
 			retain:    (m['retain'] or { toml.Any(false) }).bool()
+			queue:     ecumodel.queue_depth(m)
 			nvm_id:    parse_nvm_id(name, schema_int(m, 'signal', 'nvm_id', 0, 'signal "${name}"'))
 			from:      from
 			to:        to
@@ -424,6 +422,14 @@ fn parse_signals(doc toml.Doc, dbc string, buses map[string]bool, eth string) (m
 			si.dbc_msg = dbc_message_of(db, sname) or {
 				panic('signal "${sname}" has a bus endpoint but is not in ${os.file_name(dbc)}')
 			}
+			if si.rx {
+				// the frame's decoder fills one field of a signal, and any other would stay 0 in silence
+				val := si.val_field
+				rest := si.fields.filter(it.name != val && it.name != 'lost' && it.typ != 'RxStatus').map(it.name)
+				if rest.len > 0 {
+					panic('ecu.toml: signal "${sname}" is received from ${si.bus}, which fills its value field `${val}` alone — `${rest.join('`, `')}` would read 0 forever; a received value is a [[signal]] of its own, with the name of its DBC signal')
+				}
+			}
 			si.dbc_id = dbc_id_of(db, si.dbc_msg) or { 0 }
 			si.dbc_dlc = dbc_dlc_of(db, si.dbc_msg) or { 8 }
 			si.dbc_ext = dbc_ext_of(db, si.dbc_msg) or { false }
@@ -432,7 +438,6 @@ fn parse_signals(doc toml.Doc, dbc string, buses map[string]bool, eth string) (m
 					'0x${si.dbc_id.hex()}, which does not fit 11 bits — a 29-bit id is marked extended in the ' +
 					'DBC (CAN_EFF_FLAG on its BO_ id) (REQ-COM-012)')
 			}
-			si.dbc_trivial = dbc_signal_trivial(db, sname) or { false }
 			mut fwidths := []int{}
 			for f in si.fields {
 				fwidths << match f.typ {
@@ -457,6 +462,10 @@ fn parse_signals(doc toml.Doc, dbc string, buses map[string]bool, eth string) (m
 				}
 				si.dbc_init = msg.init_payload() or {
 					panic('loom2v: sent signal "${sname}": ${err} in ${os.file_name(dbc)} (docs/communication.md "Initial values")')
+				}
+				mux := msg.multiplexor_index()
+				if sg.is_multiplexed && mux >= 0 {
+					si.dbc_off_page = msg.signals[mux].init_raw() or { u64(0) } != u64(sg.multiplexor_value)
 				}
 			}
 			sig_of[sname] = si
@@ -514,6 +523,14 @@ mut:
 	// image = the directory a GENERATED satellite image is emitted into (relative to the
 	// example dir), keyed by partition. Implies external for the owner image.
 	image map[string]string
+	// bus_part = the CAN buses a generated satellite's core drives, each with that satellite's
+	// partition (gen_satcomm.v): its comm thread opens the controller, and the owner reaches the
+	// bus through the frames that cross. A bus of the owner's is not here.
+	bus_part map[string]string
+	// trusted = its handlers run as the platform does (gen_app.v app_protected)
+	trusted map[string]bool
+	// a thread's [[partition.thread]].stack, where it states one
+	app_stack map[string]int
 }
 
 // parse_buses returns the declared buses (endpoint names that mean "external / on the wire")
@@ -591,7 +608,7 @@ fn (r Route) xr_ch() string {
 // gateway's route buses are validated the same when the extra channels are opened.
 // frame_len_refusal: why a frame of `dlc` bytes cannot ride a CAN bus that is `fd` (or not) — none
 // when it can. The ONE statement of the rule every frame goes through before any path splits (a
-// signal's frame, TX or RX, checked or lean, and both ends of a route): a classic bus carries at
+// signal's frame, TX or RX, and both ends of a route): a classic bus carries at
 // most 8 bytes, and on an FD bus only the lengths a DLC expresses arrive — the FDCAN receiver
 // reports the canonical wire length (9 bytes arrive as 12) and every matcher compares rx.len to
 // the literal DLC, so either mismatch is a frame that is never sent or never matched.
@@ -710,49 +727,6 @@ fn gateway_forward_arms(m Model, src_bus string) []string {
 	return out
 }
 
-// rx_lean_arms: in the drain of `bus`, an arm per received frame an FB reads on that bus — the
-// lean whole-frame decode into the frame's IOC cell, and to a satellite reader's channel.
-fn rx_lean_arms(m Model, rx_sigs []SigInfo, msg_ioc_idx map[int]int, bus string) []string {
-	mut glue := []string{}
-	for si in rx_sigs {
-		if si.bus != bus {
-			continue
-		}
-		// Gate on the DBC DLC too: recv reuses the frame and copies only the bytes that
-		// arrived, so a short same-id frame would leave stale high bytes in the decode.
-		glue << '\t\t\tif rx.id == u32(0x${si.dbc_id.hex()}) && rx.len == ${si.dbc_dlc} && rx.ext == ${si.dbc_ext} { // ${si.dbc_msg}'
-		glue << '\t\t\t\tg_rx_count++'
-		glue << '\t\t\t\tg_rx_last = u32(rx.data[0]) | (u32(rx.data[1]) << 8) | (u32(rx.data[2]) << 16) | (u32(rx.data[3]) << 24)'
-		if idx := msg_ioc_idx[frame_id_key(si.dbc_id, si.dbc_ext)] {
-			// This message carries an FB-read signal (keyed by its frame, id and width, so it fires even when
-			// the de-duped representative is a different, un-read signal): publish the decoded
-			// value (byte-0 scalar) into its IOC cell so the app thread picks it up wait-free
-			// — while 0x28 has reception on.
-			if m.isotp_conns.len > 0 {
-				glue << '\t\t\t\tif st.rxg.on {'
-				glue << '\t\t\t\t\tC.ioc_pub(${idx}, g_rx_last, u32(0))'
-				glue << '\t\t\t\t}'
-			} else {
-				glue << '\t\t\t\tC.ioc_pub(${idx}, g_rx_last, u32(0))'
-			}
-		}
-		// a satellite FB reads it: the same decoded value to its owner->satellite
-		// channel, under the same reception gate (gen_xdown.v)
-		dpub := xdown_lean_pub(m, si.dbc_id, si.dbc_ext)
-		if dpub != '' {
-			if m.isotp_conns.len > 0 {
-				glue << '\t\t\t\tif st.rxg.on {'
-				glue << '\t\t\t\t\t${dpub}'
-				glue << '\t\t\t\t}'
-			} else {
-				glue << '\t\t\t\t${dpub}'
-			}
-		}
-		glue << '\t\t\t}'
-	}
-	return glue
-}
-
 // route_reencode_lines: a SIGNAL route on the target comm thread — the value decoded from the source
 // frame and re-encoded into the destination through the one send encode (candb encode_lines:
 // com.encode_raw, held to the destination signal's range, counted once sent), as the host bridge's
@@ -785,7 +759,7 @@ fn route_reencode_lines(r Route, dst string, nm_gate string) []string {
 	out << '${ind}}'
 	out << '${ind}if ${nm_gate}${dst}.tx_ready() {'
 	out << '${ind}\tif ${dst}.send(ff) && rt_sat {'
-	out << '${ind}\t\ttx_sat.add(1)'
+	out << '${ind}\t\tst.tx_sat.add(1)'
 	out << '${ind}\t}'
 	out << '${ind}\tg_fwd_count++ // count frames actually forwarded, not ones dropped on a full tx FIFO / NM sleep'
 	out << '${ind}}'
@@ -1255,6 +1229,14 @@ fn parse_dids(doc toml.Doc) []DidCfg {
 			}
 			bytes = [u8(0), 0, 0, 0] // the record's shape; the encoding context writes the count
 		}
+		crash := parse_crash_did(m, id)
+		if crash {
+			bytes = []u8{len: ecurt.crash_did_len} // the record's shape; the comm thread fills it at its start
+		}
+		can_errors := parse_can_errors_did(m, id)
+		if can_errors != '' {
+			bytes = []u8{len: uds.can_errors_len} // the record's shape; the bus's thread fills it every pass
+		}
 		rd_s, rd_sec := parse_did_access(m, 'read', id)
 		wr_s, wr_sec := parse_did_access(m, 'write', id)
 		mut ctl_p, mut ctl_s, mut ctl_sec := u8(0), u8(0), u8(0)
@@ -1284,6 +1266,8 @@ fn parse_dids(doc toml.Doc) []DidCfg {
 			param:          pname
 			param_status:   pstatus
 			tx_saturations: tx_sat
+			crash:          crash
+			can_errors:     can_errors
 			read_sessions:  rd_s
 			write_sessions: wr_s
 			read_security:  rd_sec
@@ -1304,6 +1288,9 @@ fn parse_dids(doc toml.Doc) []DidCfg {
 	}
 	if dids.filter(it.tx_saturations).len > 1 {
 		panic('loom2v: ${dids.filter(it.tx_saturations).len} [[did]]s are the count of saturated sent values — one says it')
+	}
+	if dids.filter(it.crash).len > 1 {
+		panic('loom2v: ${dids.filter(it.crash).len} [[did]]s are the crash record — one says it')
 	}
 	if dids.len > uds.max_dids {
 		panic('loom2v: ${dids.len} [[did]]s — a diagnostic server holds at most ${uds.max_dids} (comm/uds max_dids)')
@@ -1415,15 +1402,23 @@ fn parse_partitions(doc toml.Doc) PartMap {
 			p.image[pname] = img
 		}
 		p.external[pname] = (m['external'] or { toml.Any(false) }).bool() || img != ''
+		p.trusted[pname] = (m['trusted'] or { toml.Any(false) }).bool()
 		for t in (m['thread'] or { toml.Any([]toml.Any{}) }).array() {
 			tm := t.as_map()
 			tname := (tm['name'] or { toml.Any('') }).string()
 			p.thread_part[tname] = pname
 			p.threads_of[pname] << tname
 			p.thread_prio[tname] = int((tm['priority'] or { toml.Any(10) }).int())
+			if stack := tm['stack'] {
+				key := schema_key('thread', 'stack')
+				if stack !is i64 || !key.in_range(stack.i64()) || stack.i64() % 8 != 0 {
+					panic('[[partition.thread]] "${tname}": stack must be an integer ${key.min}..${key.max}, a multiple of 8')
+				}
+				p.app_stack[tname] = int(stack.i64())
+			}
 		}
 	}
-	for c in ecumodel.toml_arr(doc, 'fb') {
+	for c in ecumodel.app_units(doc) {
 		cm := c.as_map()
 		fbname := (cm['name'] or { toml.Any('') }).string()
 		thr := (cm['thread'] or { toml.Any('') }).string()
@@ -1590,6 +1585,9 @@ fn parse_target(doc toml.Doc) TargetCfg {
 		if tms := tm['tick_ms'] {
 			t.tick_us = u64(tms.int()) * 1000
 		}
+		if cp := tm['core_protection'] {
+			t.core_protection = cp.bool()
+		}
 	}
 	return t
 }
@@ -1598,6 +1596,7 @@ fn parse_target(doc toml.Doc) TargetCfg {
 // build_model is the single parse pass; the emit code (still in main for now) reads from it.
 struct Model {
 mut:
+	view         string // '' = the owner's image; else the satellite partition whose comm thread this describes (gen_satcomm.v)
 	buses        map[string]bool
 	bus_core     map[string]int
 	bus_kind     map[string]string // 'can' (default) | 'eth'
@@ -1610,6 +1609,9 @@ mut:
 	someip       SomeipCfg
 	eth_frames   []EthFrame
 	sig_of       map[string]SigInfo
+	host_cells   []ecumodel.HostCell // a host node's signal cells (gen_cells.v)
+	host_numbered int // how many of them cfg2v numbered: those below and those a group replaced
+	rx_groups    []RxGroup // the received frames read as one value (gen_frame.v)
 	sig_names    []string
 	has_external bool // any bus-endpoint signal (CAN or eth)
 	has_can_ext  bool // any CAN bus-endpoint signal (drives driver.can/DBC paths)
@@ -1634,27 +1636,32 @@ mut:
 	trace        TraceCfg
 	shell        ShellCfg
 	nm           NmCfg
+	watch        WatchCfg // [watchdog]: the threads and their limits (gen_watch.v)
 	display      DisplayCfg
 	// Cross-core signal slots (derived, never configured): every REMOTE signal — one whose
 	// `from` partition lives in another image — gets an xioc slot, allocated in declaration
 	// order. Slot numbers surface ONLY in gen/xcore_gen.h (the contract header both images
 	// compile against). xcore_names keeps the allocation order for stable emission.
 	xcore_idx   map[string]int
+	word_cells  map[string]int // a CAN signal -> its cell in the ThreadX target's scalar pool, once numbered (gen_tx.v rx_word, tx_word)
 	xcore_names []string
-	// WIDE remote signals (si.wide): byte offset of each signal's xioc_n channel inside the
-	// board's wide window (xcore.h XCORE_XW_ADDR), 32-aligned, allocation in declaration order;
+	// remote signals in the window (si.wide): byte offset of each signal's channel from the board's
+	// XCORE_XW_ADDR (xcore_map.h), word cells first and then the rings (xwin_layout);
 	// xcore_xw_total is the window budget consumed (checked against XCORE_XW_MAX in xcore_gen.h).
 	xcore_xw_off   map[string]int
 	xcore_xw_total int
+	xcore_xw_cells int // its one-word channels, laid first (xwin_layout)
 	// OWNER -> SATELLITE channels (gen_xdown.v): a signal produced on this image that a satellite
 	// FB reads, laid out in the board's owner-written window — derived, never configured.
 	xdown_names []string
 	xdown_off   map[string]int
 	xdown_lanes map[string]int
-	xdown_lean  map[string]bool // a lean received signal: one lane, the comm thread's lean decode
 	xdown_param map[string]bool // a [[param]]: its fields, published by param_pub (gen_param.v)
 	xdown_persist map[string]bool // a persisted signal a satellite FB writes: the restore (gen_nvm.v)
 	xdown_total int
+	xdown_cells int // its one-word channels, laid first (xwin_layout)
+	sat_tx      map[string]string // a sent frame a satellite builds itself -> its partition (gen_satcomm.v)
+	xqueues     []XQueue // the queued signals between the cores, behind both windows' channels (gen_xqueue.v)
 	// a fault-owning FB on a generated satellite (gen_xfault.v, REQ-PLACE-008): its reports' wide
 	// up channel and its control's down channel, in place of the two byte-IOC cells
 	fault_xup_off map[string]int
@@ -1676,6 +1683,7 @@ mut:
 	fault_grace_us  u64 // the cycle-end barrier: twice the longest period of a fault-testing handler
 	sa_block_id     u16 // the 0x27 failed-key state's journal block (derive_sa_nvm; 0 = none)
 	bulk      []BulkPoolCfg
+	services  []ServiceCfg // [[service]] in declaration order = the wake cells' (gen_service.v)
 	fb_reads    map[string]int      // signal -> how many FB handlers read it
 	fb_reads_owner map[string]int   // signal -> how many FBs on THIS image read it (owner cells are for them)
 	nm_demand_owned bool // the [nm] demand is written on one owner thread and on no satellite (gen_nm.v)
@@ -1683,7 +1691,9 @@ mut:
 	// and [uds] ready: on the target a cell the comm thread reads, its value in both words (low, then
 	// high)
 	comm_reads map[string]bool
+	comm_ups   map[string]bool // [nm] demand and [uds] ready where a generated satellite's FB writes them: the comm thread reads the up channel
 	fb_reads_by map[string][]string // fb -> the signals its handlers read
+	fbs         []FbRW // every [[fb]]: its partition, thread, reads and writes
 }
 
 fn build_model(doc toml.Doc, dbc string) Model {
@@ -1715,27 +1725,18 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		}
 	}
 	frames := parse_frames(doc, eth, buses, bus_kind, db, carries_signals)
-	part := parse_partitions(doc)
+	mut part := parse_partitions(doc)
+	part.bus_part = satellite_buses(bus_core, bus_kind, part, parse_target(doc)) or {
+		panic('loom2v: ${err}')
+	}
 	fb_rws := fb_rw_list(doc)
 	io_points, io_core := parse_io(doc, sig_of)
-	// P1 generates the SAME-core transport derivation only (triple): the io thread
-	// and every io-signal endpoint must share [io].core (docs/io.md).
-	for pt in io_points {
-		si := sig_of[pt.name] or { continue }
-		other := if pt.output { si.from } else { si.to }
-		pname := if other in part.core_of { other } else { part.thread_part[other] or { '' } }
-		if (part.core_of[pname] or { 0 }) != io_core {
-			panic('loom2v: io signal "${pt.name}": cross-core io arrives with the target phase ' +
-				'(endpoint "${other}" is on core ${part.core_of[pname] or { 0 }}, [io].core is ${io_core})')
-		}
-	}
 	// Derive the cross-image crossings: a signal FROM a partition whose code lives in another
 	// image is REMOTE — it rides an xioc slot (see docs/multi-image.md; the transport is derived
 	// from the topology, never configured). The satellite side publishes, this image polls.
 	mut xcore_idx := map[string]int{}
 	mut xcore_names := []string{}
-	mut xcore_xw_off := map[string]int{}
-	mut xcore_xw_total := 0
+	mut xw_lanes := map[string]int{}
 	mut xcore_pair_n := 0
 	// fan-out across cores: a signal whose readers span images and include its writer's own
 	// partition is held in the writer's local cell AS WELL as crossing (REQ-PLACE-003) — readers
@@ -1762,15 +1763,35 @@ fn build_model(doc toml.Doc, dbc string) Model {
 			sig_of[sname] = si
 		}
 	}
-	did_sigs := parse_dids(doc).filter(it.signal != '').map(it.signal)
+	// endpoints that name threads of one partition: node-internal, whichever two threads they are
+	// (gen_xthread.v carries it between them)
+	if parse_target(doc).threadx {
+		for sname in sig_names {
+			mut si := sig_of[sname] or { continue }
+			wp := ep_part(part, si.from)
+			if !si.local && wp != '' && wp == ep_part(part, si.to) {
+				si.local = true
+				sig_of[sname] = si
+			}
+		}
+	}
+	dids := parse_dids(doc)
+	did_sigs := dids.filter(it.signal != '').map(it.signal)
+	nm_cfg := parse_nm(doc, dbc)
+	uds_cfg := parse_uds(doc)
+	mut comm_ups := map[string]bool{}
+	sat_tx := sat_built_frames(sig_names, sig_of, part, frames, dids, nm_cfg.demand)
 	for sname in sig_names {
 		mut si := sig_of[sname] or { continue }
 		// produced on a satellite (its `from` names a satellite partition or one of its threads):
 		// the up direction. Owner-produced signals a satellite FB reads get a down channel after
 		// the model is built (xdown_derive), from the FBs' reads.
 		from_ext := part.external[ep_part(part, si.from)] or { false }
-		if !from_ext {
+		if !from_ext || si.queue > 0 { // events have their own place (gen_xqueue.v)
 			continue
+		}
+		if si.external && si.dbc_msg in sat_tx {
+			continue // written and sent on the satellite: its comm thread reads a cell there
 		}
 		// local to the satellite (from = to) and read on no other image: no channel — unless it is
 		// persisted on a generated satellite, which the owner's journal reads from an up channel
@@ -1779,16 +1800,19 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		persisted := si.persist != '' && generated
 		// a live DID on it: the diagnostic refresh reads the up channel (REQ-PLACE-009)
 		did_read := sname in did_sigs
-		if si.local && !persisted && !(did_read && generated)
+		// what the comm thread itself goes by: [nm] demand and [uds] ready, where an FB writes it
+		comm_read := generated && si.persist == '' && sname in [nm_cfg.demand, uds_cfg.ready]
+			&& fb_rws.any(sname in it.writes)
+		if comm_read {
+			comm_ups[sname] = true
+		}
+		if si.local && !persisted && !(did_read && generated) && !comm_read
 			&& !fb_rws.any(sname in it.reads && !(part.external[it.part] or { false })) {
 			continue
 		}
 		si.remote = true
-		// One u32 LANE per field (docs/multi-image.md "Wide remote signals", REQ-INV-006:
-		// capacity is placement-independent). A 1-2 x u32 signal without `valid` keeps the
-		// bench-verified {a,b} pair cell byte-identically; anything else rides a wide
-		// xioc_n channel (words = field count, <= one PDU). 64-bit fields stay rejected
-		// until a signal earns them; past one PDU it is not a signal on ANY transport —
+		// Its fields packed into u32 LANES (docs/multi-image.md "Wide remote signals", REQ-INV-006:
+		// capacity is placement-independent), at most one PDU of them. Past one PDU it is not a signal on ANY transport —
 		// that is the bulk ring's job.
 		for f in si.fields {
 			issue := lane_type_issue(sname, f, false)
@@ -1801,17 +1825,15 @@ fn build_model(doc toml.Doc, dbc string) Model {
 				'1..${xlane_max} u32 lanes (one PDU, 64 B); a bigger payload is bulk, not a signal ' +
 				'(docs/bulk-transport.md)')
 		}
-		// a 1-2 x u32 signal takes a pair slot while the board's pool has one; past it, a wide
-		// channel (same semantics, the larger window) — never an overflow the C build finds
-		// — and a wide one when a live DID reads it, whose refresh then holds its own reader state
-		// beside the comm thread's other reader of it (a pair slot has one, and its freshness is
-		// taken by whoever polls first)
-		si.wide = si.fields.len > 2 || si.fields.any(it.typ != 'u32') || xcore_pair_n >= xcore_pair_slots
-			|| (did_read && generated)
+		// one lane is a word cell, which any number of readers share; a 2 x u32 signal takes a
+		// bench-verified pair slot while the board's pool has one; past it, a ring in the window
+		// (same semantics) — never an overflow the C build finds — and a ring when a live DID or the comm
+		// thread itself reads it, which then holds its own reader state beside the signal's other reader (a pair slot
+		// has one, and its freshness is taken by whoever polls first)
+		si.wide = si.fields.len != 2 || si.fields.any(it.typ != 'u32') || xcore_pair_n >= xcore_pair_slots
+			|| (did_read && generated) || comm_read
 		if si.wide {
-			// xioc_n geometry (xioc_n_bytes): neighbouring channels never share a 32 B line
-			xcore_xw_off[sname] = xcore_xw_total
-			xcore_xw_total += xioc_n_bytes(sig_lanes(si))
+			xw_lanes[sname] = sig_lanes(si)
 		} else {
 			xcore_idx[sname] = xcore_pair_n
 			xcore_pair_n++
@@ -1819,6 +1841,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		xcore_names << sname
 		sig_of[sname] = si
 	}
+	xw := xwin_layout(xcore_names.filter(it in xw_lanes), xw_lanes)
 	// ONE satellite producer per model, counting BOTH generated (image =) and
 	// hand-written (external = true) satellites: every producer publishes the layout-id
 	// acknowledgement into the single XCORE_LAYOUT_ADDR cell, so a second satellite of
@@ -1827,7 +1850,9 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	// design (cells at XCORE_LAYOUT_ADDR + 4*i, each signal gated on its producer's cell)
 	// lands with the first real multi-satellite target.
 	mut xcore_producers := []string{}
-	for sname in xcore_names {
+	mut to_owner := xcore_names.clone()
+	to_owner << xqueue_ups(sig_names, sig_of, part)
+	for sname in to_owner {
 		si := sig_of[sname] or { continue }
 		p := ep_part(part, si.from)
 		if p !in xcore_producers {
@@ -1840,7 +1865,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	// thread run serially and are one valid producer (codex #211 r14, the same rule
 	// ecumodel's writer_threads uses).
 	mut remote_writer_ctx := map[string][]string{} // signal -> distinct writing threads
-	for fb in ecumodel.toml_arr(doc, 'fb') {
+	for fb in ecumodel.app_units(doc) {
 		fbm := fb.as_map()
 		fbname := (fbm['name'] or { toml.Any('') }).string()
 		thr := part.fb_thread[fbname] or { fbname } // unassigned fb: itself as context
@@ -1863,12 +1888,12 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		}
 	}
 	// Symmetric SINGLE-CONSUMER guard (codex #238): the owner-FB read path emits C.xcore_poll,
-	// whose reader state (seq/a/b) is ONE static per slot in the node's target_ext.c. Two owner threads polling
+	// whose reader state (seq/a/b) is ONE static per slot in boards/common/xcore_owner.c. Two owner threads polling
 	// the same slot share that state — a preemption mid-update can tear or regress the last-good
 	// value. Count owner-side reader THREADS (external/image partitions read via their own image,
 	// not xcore_poll); >1 is the rung-2c (FB-held reader state) boundary, rejected until it lands.
 	mut remote_reader_ctx := map[string][]string{} // signal -> distinct owner reader threads
-	for fb in ecumodel.toml_arr(doc, 'fb') {
+	for fb in ecumodel.app_units(doc) {
 		fbm := fb.as_map()
 		fbname := (fbm['name'] or { toml.Any('') }).string()
 		thr := part.fb_thread[fbname] or { fbname }
@@ -1900,7 +1925,12 @@ fn build_model(doc toml.Doc, dbc string) Model {
 			'(${xcore_producers.join(', ')}) — the cross-core layout handshake carries ONE ' +
 			'satellite today (generated or hand-written); see the per-cell design note here')
 	}
+	rx_groups := rx_groups_of(sig_names, sig_of, part, fb_rws, eth, parse_target(doc))
+	host_cells := ecumodel.host_cells(doc)
 	mut m := Model{
+		host_cells:   host_cells_used(doc, host_cells, rx_groups)
+		host_numbered: host_cells.len
+		rx_groups:    rx_groups
 		buses:        buses
 		bus_core:     bus_core
 		sig_of:       sig_of
@@ -1918,10 +1948,11 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		frames:       frames
 		routes:       validate_route_cores(parse_routes(doc, dbc, frames), bus_core, bus_kind)
 		isotp_conns:  parse_isotp(doc)
-		uds:          parse_uds(doc)
+		uds:          uds_cfg
 		boot:         parse_boot(doc)
 		doip:         parse_doip(doc)
-		dids:         parse_dids(doc)
+		dids:         dids
+		sat_tx:       sat_tx
 		params:       parse_params(doc)
 		faults:       parse_faults(doc)
 		routines:     parse_routines(doc)
@@ -1934,16 +1965,20 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		io_core:      io_core
 		trace:        parse_trace(doc, dbc)
 		shell:        parse_shell(doc, dbc)
-		nm:           parse_nm(doc, dbc)
+		nm:           nm_cfg
+		comm_ups:     comm_ups
 		display:      parse_display(doc)
 		xcore_idx:      xcore_idx
 		xcore_names:    xcore_names
-		xcore_xw_off:   xcore_xw_off
-		xcore_xw_total: xcore_xw_total
+		xcore_xw_off:   xw.off
+		xcore_xw_total: xw.total
+		xcore_xw_cells: xw.cells
 		nvm:          parse_nvm(doc)
 		bulk:         parse_bulk(doc)
+		services:     parse_services(doc, sig_of)
 		fb_reads:     fb_read_counts(doc)
 		fb_reads_by:  fb_reads_of(doc)
+		fbs:          fb_rws
 		fb_reads_owner: fb_reads_owner(fb_rws, part)
 	}
 	m.nm_demand_owned = one_owner_thread_writes(fb_rws, part, m.nm.demand)
@@ -1958,7 +1993,9 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		if r := uds_ready_refusal(m, fb_rws, part) {
 			panic(r)
 		}
-		m.comm_reads[m.uds.ready] = true
+		if m.uds.ready !in m.comm_ups {
+			m.comm_reads[m.uds.ready] = true
+		}
 	}
 	for pb in comm_pubs(m) {
 		if rr := comm_pub_refusal(m, pb, fb_rws, part) {
@@ -1966,27 +2003,36 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		}
 	}
 	display_reads_check(m.display, m.sig_of, fb_rws, part)
-	// owner -> satellite channels: needs the built model (which received frames are checked)
-	xd := xdown_derive(m.sig_names, m.sig_of, m.params, m.part, fb_rws, rx_checked_msgs(m), m.eth) or {
+	// owner -> satellite channels: needs the built model
+	xd := xdown_derive(m.sig_names, m.sig_of, m.rx_groups, m.params, m.part, fb_rws, gate: sat_gate_on(m)) or {
 		panic('loom2v: ${err}')
 	}
 	m.xdown_names = xd.names
 	m.xdown_off = xd.off
 	m.xdown_lanes = xd.lanes
-	m.xdown_lean = xd.lean
 	m.xdown_param = xd.param
 	m.xdown_persist = xd.persist
 	m.xdown_total = xd.total
+	m.xdown_cells = xd.cells
 	fault_xcore_derive(mut m)
+	xqueue_derive(mut m)
+	validate_core_protection(m)
+	validate_satellite_buses(m)
 	validate_signal_routes_model(m, doc)
 	validate_nm_buses(m)
 	validate_uds(m)
 	validate_live_dids(m)
 	validate_io_controls(m)
 	validate_faults(m, doc)
+	validate_crash(m)
+	validate_can_errors(m)
 	m.routine_fbs = validate_routines(m, doc)
 	validate_max_message(m) // after the DIDs and faults it measures are known good
 	validate_e2e_timeouts(m)
+	validate_queue_frames(m)
+	validate_service_prio(m)
+	validate_queue_arena(m)
+	validate_bulk_arena(m)
 	for sname in m.sig_names {
 		si := m.sig_of[sname] or { continue }
 		// the lost counter is what the E2E sequence check counts: without E2E on the frame it
@@ -2490,6 +2536,10 @@ fn emit_manifest(m Model, doc toml.Doc, ecu string, comm_thread_on bool, single_
 		}
 		xcore := m.part.core_of[pname]
 		mut xtid := 1
+		if sat_buses(m, pname).len > 0 {
+			man << 'thread,${xtid},comm,${xcore},${sat_comm_prio(m, pname)}' // it drives a bus (gen_satcomm.v)
+			xtid++
+		}
 		for tname in m.part.threads_of[pname] {
 			man << 'thread,${xtid},${tname},${xcore},${m.part.thread_prio[tname] or { 10 }}'
 			xtid++
@@ -2537,6 +2587,10 @@ fn emit_partition_telem(m Model, telem_iface string, slot_core []int, trace_owns
 			ncores = sc + 1
 		}
 	}
+	if ncores > telem.cpuload_max_cores {
+		panic('loom2v: core ${ncores - 1} (a partition\'s, a bus\'s or [io].core) does not fit the CpuLoad frame, ' +
+			'which has a byte for each of the cores 0..${telem.cpuload_max_cores - 1}. Use one of those, or disable [telemetry].')
+	}
 	mut glue := []string{}
 	glue << ''
 	glue << 'fn partition_telem() {'
@@ -2575,8 +2629,8 @@ fn emit_partition_telem(m Model, telem_iface string, slot_core []int, trace_owns
 
 // emit_run_target emits the on-target run(): the bare-metal / ThreadX single-core superloop
 // (no osal, no spawn) plus — for the ThreadX target — comm_thread_entry and tx_application_define.
-// Reads the Model; doc/all_regs/ioc_idx/msg_ioc_idx/telem_iface/comm_thread_on are main's emit state.
-fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_iface string, comm_thread_on bool, ioc_idx map[string]int, msg_ioc_idx map[int]int, producers []Producer) []string {
+// Reads the Model; doc/all_regs/ioc_idx/telem_iface/comm_thread_on are main's emit state.
+fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_iface string, comm_thread_on bool, ioc_idx map[string]int, producers []Producer) []string {
 	mut glue := []string{}
 		// --- target run(): one inline single-core superloop. No spawn, no osal. The
 		//     timebase is the board's DWT clock (board_now_us); the loop paces to a
@@ -2637,14 +2691,14 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			// [[io.gpio]]-only node and an eth-only node — both app entries are
 			// channel-free; the eth thread opens a socket, not an FDCAN index)
 			tx_bus_fd = ecumodel.bus_fd(doc, m.telem.bus)
-			// CAN-FD on a generated target: the fdcan backend handles FD framing (h755_canfd) and
+			// CAN-FD on a generated target: the fdcan backend handles FD framing and
 			// the pack/unpack paths carry up to com.max_pdu (64) bytes, so a bus.fd = true opens the
 			// channel FD (can.v flags every send from Channel.fd). The per-board data-phase timing
 			// (BLOB_FDCAN_D*) must be harmonized across every node on the bus — done by giving the
 			// FD boards a common PLL2-derived FDCAN kernel clock (boards/*/board.c), which makes the
 			// nominal + data timing and the sample points identical by construction. The FD bit
 			// timing is BENCH-PENDING on silicon (requirements/verifications.toml
-			// system-full-edge-canfd is skip_exit=2 = not-run; CI only proves generate + build). #266.
+			// system-full-canfd-net is skip_exit=2 = not-run; CI only proves generate + build). #266.
 			_ = tx_bus_fd
 			// The driver opens the bus by a SINGLE-digit index "0".."2" (blob_can_open reads
 			// name[0]-'0'); derive it from the bus name (e.g. "can0" -> "0"). Require exactly one
@@ -2667,8 +2721,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 		if m.target.threadx {
 			// ThreadX target: the FB superloop runs inside a real ThreadX thread (paced by
 			// tx_thread_sleep) that tx_application_define creates on tx_kernel_enter. TCB + stack
-			// are static (globals). This partition has one thread; a multi-thread config would
-			// emit one thread per partition.thread (+ a triple-buffer IOC for cross-thread signals).
+			// are static (globals), one thread per partition.thread; a signal between two of them
+			// crosses through an IOC cell (gen_xthread.v).
 			// The ThreadX API by FFI decl only (NOT #include "tx_api.h" — that pulls <string.h>,
 			// whose strlen conflicts with V's own). The TCB is an opaque byte buffer (>= the
 			// port's sizeof(TX_THREAD) = 200 B on cortex_m7); tx_thread_create just needs the
@@ -2678,8 +2732,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			// _tx_thread_sleep).
 			glue << 'fn C._tx_thread_sleep(u32) u32'
 			glue << 'fn C._tx_initialize_kernel_enter()'
-			if !comm_thread_on && m.io_points.len > 0 {
-				// no-comm + io (emb#150 r5): run() publishes its scratch slot and the
+			if !comm_thread_on && (multi || m.io_points.len > 0) {
+				// no-comm + several threads or io (emb#150 r5): run() publishes its scratch slot and the
 				// inline CpuLoad producer reads the sums — the comm branch declares
 				// these for itself; this cut needs them here
 				glue << 'fn C.load_pub(u32, u32, u32, u32, u32)'
@@ -2693,11 +2747,17 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << 'fn C._tx_thread_create(voidptr, &char, fn (u32), u32, voidptr, u32, u32, u32, u32, u32) u32'
 			glue << 'fn C.core_load_tick() // total core load window (trace_hooks.c; weak no-op without the hooks)'
 			glue << trace_c_decls(m)
+			glue << crash_decls()
+			glue << crash_read_decls(m)
+			glue << watch_c_decls(m)
 			glue << shell_c_decls(m)
 			glue << xcore_c_decls(m)
 			glue << xdown_owner_decls(m)
+			glue << xqueue_decls(m, '')
 			glue << life_owner_decls(m)
 			glue << xlane_helpers(xcore_sigs(m))
+			glue << rx_group_types(m)
+			glue << raw_types(m)
 			glue << xdown_pub_fns(m)
 			glue << life_owner_fns(m, life_owner_threads(part, app_threads))
 			glue << display_c_decls(m)
@@ -2705,7 +2765,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				// boot() calls this to release the parked satellite. Keyed on has_satellite, NOT
 				// xcore_on — a node can own a satellite for [[bulk]]/CpuLoad without any cross-core
 				// SIGNAL (the domain), and then xcore_c_decls (xcore_on-gated) emits nothing (codex #235).
-				glue << 'fn C.xcore_clocks_ready() // release the parked satellite: final HCLK + HSEM en + XCORE_CLK_MAGIC (xcore.h)'
+				glue << 'fn C.xcore_clocks_ready() // release the satellite: this core\'s clocks stand (xcore_api.h)'
+				glue << doorbell_decls(m)
 			}
 			glue << nvm_c_decls(m)
 			glue << keep_c_decls(m)
@@ -2713,7 +2774,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << emit_bulk_service_decls(m.bulk, m.part, '') // owner-side cross-core bulk service
 			if comm_thread_on && m.part.image.len > 0 {
 				// cross-core CpuLoad: the comm thread reads each satellite core's published load
-				glue << "fn C.xcore_load_get(int) u16 // a satellite core's per-mille load (xcore.h; weak 0)"
+				glue << "fn C.xcore_load_get(int) u16 // a satellite core's per-mille load (xcore_map.h; weak 0)"
 			}
 			glue << shell_cmd_fns(m, comm_thread_on)
 			glue << diag_target_fns(m, ioc_idx)
@@ -2727,10 +2788,12 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << stat_shell_fns(m, doc, app_threads, multi)
 			}
 			glue << trace_fb_hooks(m, doc, app_threads, multi, m.io_points.len > 0)
+			glue << crash_handler_fn(m, doc, owner_thread_names(m, part, app_threads, comm_thread_on))
 			if comm_thread_on {
-				// Board glue (boards/common/comm_glue.c): the FDCAN Rx-FIFO0 ISR posts a semaphore
-				// that comm_rx_wait blocks on, so the comm thread wakes on rx instead of polling.
-				// comm_rx_irq_enable arms the Rx interrupt (called once, after the channel opens).
+				// Board glue (boards/common/comm_glue.c and the board's CAN glue, BOARD_CAN_GLUE): the
+				// CAN Rx ISR posts a semaphore that comm_rx_wait blocks on, so the comm thread wakes
+				// on rx instead of polling. comm_rx_irq_enable arms the Rx interrupt (called once,
+				// after the channel opens).
 				glue << 'fn C.comm_rx_irq_enable()'
 				if gateway_extra_buses(m).len > 0 {
 					// gateway: arm FDCAN1/2/3 Rx interrupts per route bus — a [[route]]'s or a
@@ -2767,14 +2830,14 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << 'fn C.load_overruns() u32'
 			}
 			if ioc_idx.len > 0 {
-				// Target IOC pool (glue C, wait-free triple-buffer ioc.h): every cross-thread
+				// Target IOC pool (glue C, wait-free, ioc.h): every cross-thread
 				// signal rides one indexed cell — comm-decoded rx -> FB (ioc_pub/ioc_get),
 				// persist staging, and the io thread's points; ioc_pool_init runs once before
 				// the kernel starts.
 				glue << 'fn C.ioc_pool_init()'
 				glue << 'fn C.ioc_pub(int, u32, u32)'
 				glue << 'fn C.ioc_get(int, &u32, &u32)'
-				// 1 once the cell has EVER been published (comm_glue.c): the outputs' and the
+				// 1 once the cell has EVER been published (ioc_pool.c): the outputs' and the
 				// producers' gate, so a cell's zero-init is never taken for a value
 				glue << 'fn C.ioc_get_ever(int, &u32, &u32) int'
 			}
@@ -2783,17 +2846,17 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << 'fn C.blob_eth_open(&char, u16) int'
 				glue << 'fn C.blob_eth_send(int, &u8, u16, &u8, int) int'
 				glue << 'fn C.blob_eth_recv(int, &u8, &u16, &u8, int) int'
-			}
-			if iocb_on(m) {
-				// the byte IOC pool (boards/common/iocb.c): struct-bearing eth signals, checked
-				// received signals and the fault cells cross threads through size-proportional
-				// arenas (boards/common/ioc.h)
-				glue << 'fn C.iocb_cfg(int, u16)'
-				glue << 'fn C.iocb_pub(int, voidptr)'
-				glue << 'fn C.iocb_get(int, voidptr)'
-				if eth_thread_on(m) {
-					glue << 'fn C.iocb_get_ever(int, voidptr) int'
+				if m.eth_frames.any(!it.tx && it.group != '') {
+					glue << 'fn C.blob_eth_join(int, &u8, u16) int'
 				}
+			}
+			glue << service_target_decls(m)
+			glue << app_bind_decls(m, '')
+			if iocb_on(m) {
+				// the byte IOC pool (boards/common/iocb.c): struct-bearing eth signals, CAN signals
+				// a word does not carry (rx_word, tx_word), the fault cells and the FB signals between two threads cross
+				// through size-proportional arenas (boards/common/ioc.h)
+				glue << iocb_decls()
 			}
 			if m.io_points.len > 0 {
 				// io thread plumbing: created AUTO_START OFF + resumed after the boot publish
@@ -2808,14 +2871,16 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			// kernel reads/writes word fields through this pointer as a TX_THREAD*, so a byte-
 			// aligned [256]u8 could fault. The stack stays a byte buffer (ThreadX aligns the SP
 			// internally in tx_thread_stack_build).
-			glue << rx_target_struct(m)
+			glue << comm_state_struct(m)
+			glue << sat_tx_types(m)
+			glue << tx_target_fns(m)
 			// what a debugger or bench reads by name (the SWD-observable rule): after the block
 			mut swd := []string{}
 			glue << '__global ('
 			for thr in app_threads {
 				own := if multi { thr } else { part }
 				glue << '\tg_${own}_tcb   [32]u64  // >= sizeof(TX_THREAD) (200 B), 8-byte aligned'
-				glue << '\tg_${own}_stack [4096]u8'
+				glue << stack_global(own, thread_stack(m, part, thr))
 				// The Scheduler lives for the thread's lifetime — as an entry-frame local it would
 				// permanently sit under every deeper frame (1.6 KB at the host default of 32 slots;
 				// gen/loom_build.mk right-sizes it, but the placement rule doesn't depend on that).
@@ -2832,10 +2897,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << diag_target_globals(m)
 			glue << routine_push_globals(m)
 			glue << fault_target_globals(m)
-			glue << rx_target_global(m)
+			glue << comm_state_global(m)
 			glue << doip_target_globals(m)
 			glue << xcore_trace_globals(m)
-			glue << nvm_globals(m)
 			glue << param_globals(m)
 			glue << nm_module_globals(m)
 			if comm_thread_on {
@@ -2855,15 +2919,17 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				} else {
 					4096
 				}
-				glue << '\tg_comm_stack [${comm_stack}]u8'
+				glue << stack_global('comm', comm_stack_bytes(m, comm_stack))
 				// (The load cell is the volatile C scratch in comm_glue.c, via load_pub/load_*.)
 				// Rx accounting: the comm thread counts received frames + keeps the last value, so a
-				// host cansend is observable. The rx CONSUMER of the lean cut (comm-thread-local).
+				// host cansend is observable.
 				swd << exported_global('g_rx_count', 'u32')
 				// the frame the comm thread receives into: its address reaches the UDS server's
 				// callbacks, which V3 cannot see through, so it lives in bss and never this frame
 				glue << '\tg_comm_rx  can.Frame'
+				glue << sat_tx_globals(m)
 				swd << exported_global('g_rx_last', 'u32')
+				swd << sat_rx_globals(m)
 				if m.routes.len > 0 {
 					// gateway: frames forwarded bus->bus (raw copy + id remap). Exported so a
 					// bench can confirm the ThreadX gateway is routing (the SWD-observable rule).
@@ -2872,7 +2938,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			}
 			if eth_thread_on(m) {
 				glue << '\tg_eth_tcb   [32]u64  // the SOME/IP eth comm thread (docs/someip.md)'
-				glue << '\tg_eth_stack [4096]u8 // someip codec + TxState/E2E frames: comm-thread-class depth'
+				glue << stack_global('eth', eth_stack_bytes)
+				glue << eth_globals(m).map('\t${it}')
 				// drop/ok counters as exported globals: SWD-observable (the
 				// semihosting-never rule) — the host bridge prints, silicon counts
 				swd << exported_global('g_eth_rx_ok', 'u32')
@@ -2880,7 +2947,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			}
 			if m.io_points.len > 0 {
 				glue << '\tg_io_tcb   [32]u64  // the platform io thread (docs/io.md)'
-				glue << '\tg_io_stack [2048]u8 // gpio serve loop only: no modules, shallow frames'
+				glue << stack_global('io', 2048) + ' // gpio serve loop only: no modules, shallow frames'
 				if comm_thread_on || m.telem.on {
 					// load accounting only — the io thread has no handlers; module-sized, so
 					// bss. Present whenever ANYONE ships CpuLoad (emb#150 r5: the inline
@@ -2889,8 +2956,12 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				}
 			}
 			glue << life_owner_globals(m, life_owner_threads(part, app_threads))
+			glue << crash_name_globals(owner_thread_names(m, part, app_threads, comm_thread_on).len)
+			glue << crash_report_globals(m)
 			glue << ')'
 			glue << swd
+			glue << watch_globals(m)
+			glue << nvm_globals(m)
 			glue << life_owner_swd(m)
 			glue << trace_ring_global(m)
 			if m.io_points.len > 0 {
@@ -2905,76 +2976,123 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			// (fb-traced) hook; each publishes its load to its own scratch slot (the comm thread
 			// sums them for CpuLoad). Priorities come from the config; ThreadX preempts by them —
 			// exactly what the trace's swimlane is for.
+			glue << service_excl_fns(m, app_threads)
+			first_fb := app_threads.index(app_threads.filter(service_on(m, it) == none)[0] or { app_thread })
 			for ti, thr in app_threads {
+				svc := service_on(m, thr)
 				glue << 'fn run_${thr}() {'
-				glue << '\tg_st_${thr} = Thread_${thr}_state{} // the FB field defaults, at entry: bss is all zero'
+				glue << '\tg_st_${thr} = Thread_${thr}_state{} // its field defaults, at entry: bss is all zero'
 				glue << '\tmut st := &g_st_${thr}'
 				glue << nvm_restore_lines(m, cell_writer_thr(m, doc), thr, true)
 				glue << keep_restore_lines(m, cell_writer_thr(m, doc), thr, true)
+				for fb in fault_local_fbs(m).filter((m.part.fb_thread[it] or { '' }) == thr) {
+					glue << fault_init_lines(m, fb)
+				}
 				glue << '\tmut sched := &g_sched_${thr} // module-sized: lives in bss, not this lifetime frame'
 				for r in all_regs['${part}/${thr}'] or { []string{} } {
 					glue << r
 				}
-				glue << '\ttick_us := u64(${m.target.tick_us})'
+				if svc == none {
+					glue << '\ttick_us := u64(${m.target.tick_us})'
+				}
 				if m.trace.on && m.trace.level == 'all' {
 					glue << '\tsched.set_trace_hook(trace_fb_hook_${thr}, unsafe { nil })'
 				}
 				io_here := m.io_points.len > 0
+				// what preempts this thread and counts its own time: the io thread, and under a service
+				// every application thread above it too
+				excl_here := io_here || svc != none
+				excl_now := if svc != none { '${service_excl_name(thr)}()' } else { 'C.io_exec_us()' }
+				excl_clock := if svc != none { service_excl_name(thr) } else { 'io_exec_clock' }
+				// an FB thread's own time for the services below leaves out the FB threads above it,
+				// which report theirs: counted twice, it would hide the services' load
+				above := if m.services.len > 0 && svc == none { preempt_mask(m, app_threads, thr) } else { u32(0) }
 				if life_on(m) {
 					glue << life_up_line(thr)
-					if ti == 0 && !comm_thread_on {
+					if ti == first_fb && !comm_thread_on {
 						glue << life_comm_start(m) // no comm thread: the first FB thread steps the manager
 					}
 				}
+				if svc != none {
+					// from here on its deadline counts: its first piece of work may be a long one
+					glue << watch_pass_lines(m, '&g_${thr}_tcb[0]', '\t')
+				}
 				glue << '\tfor {'
-				if life_on(m) && ti == 0 && !comm_thread_on {
+				if life_on(m) && ti == first_fb && !comm_thread_on {
 					glue << life_comm_line(m)
 				}
 				glue << '\t\tt0 := C.board_now_us()'
-				if io_here {
+				if above != 0 {
+					glue << '\t\tabove0 := C.thread_exec_us(0x${above.hex()})'
+				}
+				if excl_here {
 					// the io thread is HIGHER priority: its execution inside this bracket
 					// inflates the wall time. Sample its monotonic exec counter and subtract,
 					// so per-thread load is EXECUTION time and the core sum never double-
 					// counts io (codex on emb#150 r10).
-					glue << '\t\tio0 := C.io_exec_us()'
+					glue << '\t\tio0 := ${excl_now}'
 				}
 				if m.trace.on && m.trace.level == 'all' {
-					if io_here {
+					if excl_here {
 						// per-handler brackets exclude the io thread's preemption via its exec
 						// counter (loom.run_profiled_excl) — the same correction as below, per handler
-						glue << '\t\tsched.run_profiled_excl(trace_clock, io_exec_clock)'
-						glue << '\t\tio_dt := u64(C.io_exec_us() - io0) // BEFORE t1: contained in the bracket (codex #264 r2)'
+						glue << '\t\tsched.run_profiled_excl(trace_clock, ${excl_clock})'
+						glue << '\t\tio_dt := u64(${excl_now} - io0) // BEFORE t1: contained in the bracket (codex #264 r2)'
+						if above != 0 {
+							glue << '\t\tabove_dt := u64(C.thread_exec_us(0x${above.hex()}) - above0) // before t1, as io_dt'
+						}
 						glue << '\t\tt1 := C.board_now_us()'
 					} else {
 						glue << '\t\tsched.run_profiled(trace_clock)'
+						if above != 0 {
+							glue << '\t\tabove_dt := u64(C.thread_exec_us(0x${above.hex()}) - above0) // before t1, as io_dt'
+						}
 						glue << '\t\tt1 := C.board_now_us()'
 					}
 				} else {
 					glue << '\t\tsched.run(t0)'
-					if io_here {
-						glue << '\t\tio_dt := u64(C.io_exec_us() - io0) // BEFORE t1 (codex #264 r2)'
+					if excl_here {
+						glue << '\t\tio_dt := u64(${excl_now} - io0) // BEFORE t1 (codex #264 r2)'
+					}
+					if above != 0 {
+						glue << '\t\tabove_dt := u64(C.thread_exec_us(0x${above.hex()}) - above0) // before t1, as io_dt'
 					}
 					glue << '\t\tt1 := C.board_now_us()'
-					if io_here {
+					if excl_here {
 						glue << '\t\tfb_busy := if t1 - t0 > io_dt { t1 - t0 - io_dt } else { u64(0) }'
 						glue << "\t\tsched.account(fb_busy, t1) // handler time (io preemption excluded)"
 					} else {
 						glue << "\t\tsched.account(t1 - t0, t1) // handler time -> this thread's load"
 					}
 				}
-				if io_here {
+				if excl_here {
 					glue << '\t\tpass_us := if t1 - t0 > io_dt { t1 - t0 - io_dt } else { u64(0) }'
-					glue << '\t\tif pass_us > tick_us { // OWN work exceeded the tick (io excluded)'
-					glue << '\t\t\tsched.mark_overrun()'
-					glue << '\t\t}'
+					if svc == none {
+						// a service has no tick to exceed: it takes as long as it takes
+						glue << '\t\tif pass_us > tick_us { // OWN work exceeded the tick (io excluded)'
+						glue << '\t\t\tsched.mark_overrun()'
+						glue << '\t\t}'
+					}
 				} else {
 					glue << '\t\tif t1 - t0 > tick_us { // pass exceeded its tick budget -> overrun'
 					glue << '\t\t\tsched.mark_overrun()'
 					glue << '\t\t}'
 				}
-				glue << '\t\tC.load_pub_slot(${ti}, u32(sched.load_permille()), u32(sched.load_permille_100ms()),'
-				glue << '\t\t\tu32(sched.load_permille_1s()), u32(sched.load_permille_10s()), sched.overruns())'
-				glue << '\t\tC._tx_thread_sleep(u32(${tx_sleep_ticks}))'
+				if m.services.len > 0 {
+					own := if excl_here { 'pass_us' } else { 't1 - t0' }
+					if above != 0 {
+						glue << '\t\town_us := if ${own} > above_dt { ${own} - above_dt } else { u64(0) }'
+					}
+					mine := if above != 0 { 'own_us' } else { own }
+					glue << '\t\tC.thread_exec_add(${ti}, u32(${mine})) // what a service below subtracts from its own'
+				}
+				glue << load_pub_slot_lines(ti)
+				glue << watch_pass_lines(m, '&g_${thr}_tcb[0]', '\t\t')
+				if s := svc {
+					glue << service_wait_lines(m, s, ti)
+				} else {
+					glue << '\t\tC._tx_thread_sleep(u32(${tx_sleep_ticks}))'
+				}
 				glue << '\t}'
 				glue << '}'
 				glue << ''
@@ -3009,7 +3127,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << '\tmut ch := ${chp}'
 		}
 		if !multi {
-		glue << '\tg_st_${part} = Partition_${part}_state{} // the FB field defaults, at entry: bss is all zero'
+		glue << '\tg_st_${part} = Partition_${part}_state{} // its field defaults, at entry: bss is all zero'
 		glue << '\tmut st := &g_st_${part}'
 		if m.target.threadx {
 			glue << nvm_restore_lines(m, cell_writer_thr(m, doc), '', false)
@@ -3148,6 +3266,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			// Yield to the RTOS between passes: sleep the configured tick (in 1 ms ThreadX
 			// ticks), so lower-priority threads run and the Loom's load = run-time / wall-clock
 			// stays honest (no busy-wait). ThreadX runs a 1 kHz SysTick for the threadx target.
+			glue << watch_pass_lines(m, '&g_${part}_tcb[0]', '\t\t')
 			glue << '\t\tC._tx_thread_sleep(u32(${tx_sleep_ticks}))'
 		} else {
 			glue << '\t\tfor C.board_now_us() < next_tick {} // idle to the tick (real idle)'
@@ -3192,45 +3311,15 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				// min(app priorities) - 1, so realistic numbering (apps 11/12/13 -> comm 10) works
 				// without a separate config knob and comm ALWAYS outranks the apps.
 				comm_prio := if multi { min_prio - 1 - io_shift } else { 1 }
-				// The Rx-ISR board glue (comm_glue.c) enables FDCAN1's FIFO0 interrupt + NVIC line
-				// specifically. A telemetry/rx bus that opens FDCAN2/3 (index 1/2) would drain only on
-				// the 10-tick timeout (no ISR wake -> FIFO loss under bursts). The per-instance IRQ glue
+				// The Rx-ISR board glue (the board's CAN glue, BOARD_CAN_GLUE) enables the first
+				// controller's Rx interrupt + NVIC line specifically. A telemetry/rx bus that opens
+				// FDCAN2/3 (index 1/2) would drain only on the 10-tick timeout (no ISR wake -> FIFO loss under bursts). The per-instance IRQ glue
 				// is target work (see docs/architecture.md "Interrupts and the generic <-> target
-				// boundary") — until then the lean cut owns FDCAN1 only.
+				// boundary") — until then the comm thread owns FDCAN1 only.
 				if tx_bus_idx != '0' {
 					panic('loom2v: [target] kind="threadx" comm thread: the Rx-ISR glue serves FDCAN1 ' +
 						'(bus index 0) only, but bus "${m.telem.bus}" opens index ${tx_bus_idx}; use a ' +
 						'can0/index-0 bus, or add per-instance IRQ glue (phase 6b-2b)')
-				}
-				// One rx branch per DBC MESSAGE (id), not per signal — several signals can share a
-				// message, and the lean cut counts received frames, so a frame must increment once.
-				mut rx_sigs := []SigInfo{}
-				mut rx_ids_seen := map[int]bool{}
-				rx_checked := rx_checked_msgs(m)
-				for sn in m.sig_names {
-					s := m.sig_of[sn] or { continue }
-					if m.eth != '' && s.bus == m.eth {
-						continue // eth signals ride the eth thread, not the CAN drain
-					}
-					if s.dbc_msg in rx_checked {
-						continue // checked: rx_target_arms below
-					}
-					if s.rx && !rx_ids_seen[frame_id_key(s.dbc_id, s.dbc_ext)] {
-						rx_ids_seen[frame_id_key(s.dbc_id, s.dbc_ext)] = true
-						rx_sigs << s
-					}
-				}
-				// external TX signals (FB writes -> IOC -> comm sends), a producer each. REMOTE
-				// tx signals (satellite -> bus) ride the xioc drain (xcore_produce_drain) instead.
-				mut tx_sigs := []SigInfo{}
-				for sn in m.sig_names {
-					s := m.sig_of[sn] or { continue }
-					if m.eth != '' && s.bus == m.eth {
-						continue // eth signals ride the eth thread, not the CAN producer
-					}
-					if s.external && !s.rx && !s.remote {
-						tx_sigs << s
-					}
 				}
 				// The FB thread(s) run OFF CAN (publishing load to their scratch slot); the comm
 				// thread owns the bus. ThreadX: lower priority number = higher priority.
@@ -3278,9 +3367,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << "\tif !ch.open('${tx_bus_idx}', ${tx_bus_fd}) { // ${m.telem.bus}; board clocks/pins set by main.v"
 				glue << '\t\tfor { C._tx_thread_sleep(1000) } // dead channel — park, never own a bus we can\'t drive'
 				glue << '\t}'
-				glue << '\tC.comm_rx_irq_enable() // arm the FDCAN Rx-FIFO0 interrupt now the bus is open'
+				glue << '\tC.comm_rx_irq_enable() // arm the CAN Rx interrupt now the bus is open'
 				// GATEWAY: open a channel for every OTHER route bus (the telem bus is `ch`),
-				// and arm its FDCAN Rx interrupt into the SAME wake semaphore (comm_glue.c). The
+				// and arm its CAN Rx interrupt into the SAME wake semaphore (comm_glue.c). The
 				// comm loop then drains all of them each wake and forwards raw_ident routes.
 				gw_extra := gateway_extra_buses(m)
 				for b in gw_extra {
@@ -3304,7 +3393,8 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << shell_module_init(m)
 				glue << diag_target_init(m)
 				glue << fault_target_init(m)
-				glue << rx_target_init(m)
+				glue << crash_target_init(m)
+				glue << comm_state_init(m)
 				glue << doip_target_init(m)
 				glue << doip_route_init(m)
 				glue << param_bind_lines(m)
@@ -3312,16 +3402,10 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << stat_shell_register(m)
 				glue << nm_module_init(m)
 				glue << fault_target_cycle_boot(m)
-				glue << xcore_comm_locals(m)
 				glue << nvm_comm_locals(m, ioc_idx)
 				glue << xcore_trace_locals(m)
-				for si in tx_sigs {
-					glue << '\tmut last_tx_${snake(si.name)} := u64(0)'
-				}
-				if target_encodes(m) {
-					glue << '\tmut tx_sat := com.TxSaturations{} // sent values com.encode_raw saturated (docs/communication.md)'
-				}
 				glue << '\tmut rx := &g_comm_rx // bss: see the __global block'
+				glue << sat_tx_locals(m)
 				glue << life_comm_start(m)
 				glue << '\tfor {'
 				// While a stream is in flight — a trace dump, a diagnostic answer — wake every tick:
@@ -3342,9 +3426,9 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				}
 				if streaming.len > 0 {
 					glue << '\t\twait_ticks := if ${streaming.join(' || ')} { u32(1) } else { u32(10) }'
-					glue << '\t\tC.comm_rx_wait(wait_ticks) // the FDCAN Rx ISR wakes us early on a new frame'
+					glue << '\t\tC.comm_rx_wait(wait_ticks) // the CAN Rx ISR wakes us early on a new frame'
 				} else {
-					glue << '\t\tC.comm_rx_wait(10) // block up to 10 ticks; the FDCAN Rx ISR wakes us on a new frame'
+					glue << '\t\tC.comm_rx_wait(10) // block up to 10 ticks; the CAN Rx ISR wakes us on a new frame'
 				}
 				glue << '\t\tC.core_load_tick() // the core\'s total load, every thread and ISR (trace_hooks.c)'
 				glue << life_comm_line(m)
@@ -3377,8 +3461,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 						glue << '\t\t// CONSUMER: drain the Rx FIFO (non-blocking); account each external rx frame'
 						glue << '\t\tfor ${doip_route_gate(m, m.telem.bus)}ch.recv(mut rx) {'
 						glue << doip_route_arm(m, m.telem.bus)
-						glue << rx_lean_arms(m, rx_sigs, msg_ioc_idx, m.telem.bus)
-						glue << rx_target_arms(m)
+						glue << rx_target_arms(m, m.telem.bus)
 						glue << trace_rx_arms(m, part)
 					glue << shell_rx_arms(m)
 					glue << diag_target_rx_arm(m)
@@ -3396,10 +3479,11 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 							glue << '\t\tfor ${doip_route_gate(m, b)}ch_${snake(b)}.recv(mut rx) { // route bus ${b}'
 							glue << doip_route_arm(m, b)
 							glue << nm_bus_rx_arm(m, b)
-							glue << rx_lean_arms(m, rx_sigs, msg_ioc_idx, b)
+							glue << rx_target_arms(m, b)
 							glue << gateway_forward_arms(m, b)
 							glue << '\t\t}'
 						}
+						glue << sat_rx_drain(m)
 						}
 						.tick {
 							glue << '\t\tt1 := C.board_now_us()'
@@ -3435,6 +3519,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 					// owns its wire behaviour, and the wake announcement must out).
 					glue << '\t\tnm_up := g_nm.awake() // NM-gated COM tx (REQ-COM-007, post-tick)'
 				}
+				glue << sat_gate_publish(m)
 				glue << diag_target_produce(m) // ahead of every periodic producer: a tester is timing it
 				glue << doip_route_produce(m) // so is a routed node's (REQ-NET-019)
 				glue << diag_target_reset(m)
@@ -3454,65 +3539,29 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 						idx:          'i'
 					})
 				}
-				for si in tx_sigs {
-					mut cyc := m.frames.tx_cycle_us[si.dbc_msg] or { 0 }
-					if cyc <= 0 {
-						cyc = 100000 // default cyclic 100 ms if no [[frame]].tx.cycle_ms
-					}
-					idx := ioc_idx[si.name] or { 0 }
-					glue << '\t\t// PRODUCER: external tx signal "${si.name}" — read the FB-published IOC'
-					glue << '\t\t// cell, encode the value (LE at byte 0), and send it cyclically (tx_ready-gated).'
-					// on [telemetry].bus, [nm]'s post-tick state; on a route bus, its own instance's
-					tx_gate := if si.bus != m.telem.bus {
-						nm_route_gate(m, si.bus)
-					} else if m.nm.on {
-						'nm_up && '
-					} else {
-						''
-					}
-					chv := gw_var(si.bus, m.telem.bus)
-					glue << '\t\tif ${tx_gate}${diag_tx_gate(m)}t1 - last_tx_${snake(si.name)} >= u64(${cyc}) && ${chv}.tx_ready() {'
-					glue << '\t\t\tlast_tx_${snake(si.name)} = t1'
-					glue << '\t\t\tmut tv_a := u32(0)'
-					glue << '\t\t\tmut tv_b := u32(0)'
-					glue << '\t\t\tmut tf := can.Frame{'
-					glue << '\t\t\t\tid:  u32(0x${si.dbc_id.hex()})'
-					glue << '\t\t\t\tlen: ${si.dbc_dlc}'
-					if si.dbc_ext {
-						glue << '\t\t\t\text: true // an extended (29-bit) DBC message'
-					}
-					glue << '\t\t\t}'
-					// until the FB's first publish the cell holds no value, only its zero: the frame
-					// goes out at its initial payload, and nothing is encoded or counted
-					if k := io_index(m, si.name) {
-						// a 0x2F control (gen_ioctl.v): the tester's value in place of the FB's, from
-						// boot, encoded here — the FB keeps writing its cell and never sees it
-						glue << '\t\t\ttv_io_on, tv_io_v := g_diag.server.io_held(${k}) // 0x2F'
-						mut enc := ['\t\t\t\ttv_pub := if tv_io_on { u32(tv_io_v) } else { tv_a }']
-						enc << lane_encode_lines(si, 0, si.val_type, 'tv_pub', 'tf', 'tf_sat', '\t\t\t\t')
-						glue << tx_send_lines(si, chv, 'tf', 'tf_sat', 'C.ioc_get_ever(${idx}, &tv_a, &tv_b) != 0 || tv_io_on',
-							enc, '\t\t\t')
-					} else {
-						glue << tx_send_lines(si, chv, 'tf', 'tf_sat', 'C.ioc_get_ever(${idx}, &tv_a, &tv_b) != 0',
-							lane_encode_lines(si, 0, si.val_type, 'tv_a', 'tf', 'tf_sat', '\t\t\t\t'), '\t\t\t')
-					}
-					glue << '\t\t}'
-				}
+				// PRODUCER: the frames of the node's signals, each sent by its own function (gen_tx.v)
+				glue << tx_target_produce(m)
 				glue << trace_produce_drain(m)
 				glue << shell_produce_drain(m)
 				glue << xcore_trace_poll(m)
-				glue << xcore_produce_drain(m)
 				if target_encodes(m) {
-					glue << tx_sat_did_lines(m, if m.isotp_conns.len > 0 { ['g_diag.server'] } else { []string{} }, 'tx_sat.count', '\t\t')
+					glue << tx_sat_did_lines(m, if m.isotp_conns.len > 0 { ['g_diag.server'] } else { []string{} }, 'st.tx_sat.count', '\t\t')
 				}
+				glue << can_errors_did_lines(m, 'g_diag.server', '\t\t')
 				glue << emit_bulk_service_arm(m.bulk, m.part, '', '\t\t') // owner cross-core bulk service (poll)
 				glue << nvm_service(m, ioc_idx)
+				glue << watch_pass_lines(m, comm_tcb, '\t\t')
+				glue << boot_running_lines(m, '\t\t')
 				glue << '\t}'
 				glue << '}'
 				glue << ''
 				glue << "@[export: 'tx_application_define']"
 				glue << 'fn tx_application_define(_ voidptr) {'
-				glue << emit_io_target_boot(m, ioc_idx)
+				glue << service_target_init(m)
+				glue << doorbell_arm_lines(m)
+				if !io_before_satellite(m) { // else boot() has done it
+					glue << emit_io_target_boot(m, ioc_idx)
+				}
 				if multi {
 					for thr in app_threads {
 						pr := m.part.thread_prio[thr] or { 10 }
@@ -3531,27 +3580,12 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << emit_eth_target_create(m, comm_prio)
 				glue << doip_target_create(m)
 				glue << display_target_create(m)
-				if m.trace.on {
-					// Deterministic trace thread ids (manifest order): comm = 1, then the app
-					// threads by priority, then the io thread; the ONLY first-sight id left is
-					// the ThreadX timer thread — always last, exactly as the manifest's
-					// tx_system_timer row says.
-					glue << '\tC.trace_bind_thread(&g_comm_tcb[0])'
-					if multi {
-						for thr in app_threads {
-							glue << '\tC.trace_bind_thread(&g_${thr}_tcb[0])'
-						}
-					} else {
-						glue << '\tC.trace_bind_thread(&g_${part}_tcb[0])'
-					}
-					if m.io_points.len > 0 {
-						glue << '\tC.trace_bind_thread(&g_io_tcb[0])'
-					}
-					if eth_thread_on(m) {
-						glue << '\tC.trace_bind_thread(&g_eth_tcb[0])'
-					}
-					glue << doip_target_trace_binds(m)
-				}
+				// Deterministic thread ids (manifest order): comm = 1, then the app threads by
+				// priority, then the io thread; the ONLY first-sight id left to the recorder is
+				// the ThreadX timer thread — always last, exactly as the manifest's
+				// tx_system_timer row says.
+				glue << thread_name_lines(m, owner_thread_names(m, part, app_threads, true))
+				glue << watch_define_lines(m)
 				glue << '}'
 			} else {
 				// No comm thread: the io thread (when present) runs just above the FB
@@ -3590,7 +3624,11 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << ''
 				glue << "@[export: 'tx_application_define']"
 				glue << 'fn tx_application_define(_ voidptr) {'
-				glue << emit_io_target_boot(m, ioc_idx)
+				glue << service_target_init(m)
+				glue << doorbell_arm_lines(m)
+				if !io_before_satellite(m) { // else boot() has done it
+					glue << emit_io_target_boot(m, ioc_idx)
+				}
 				if multi {
 					for thr in app_threads {
 						pr := m.part.thread_prio[thr] or { 10 }
@@ -3609,24 +3647,11 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				// completion ahead of a due io cadence (codex #169 r2)
 				glue << emit_eth_target_create(m, min_prio - 2)
 				glue << display_target_create(m)
-				if m.trace.on {
-					// Deterministic ids in MANIFEST order (app threads, then io) — without
-					// explicit binds the io thread, running at min FB - 1, is first-sighted
-					// as id 1 and every lane label swaps (codex on emb#150).
-					if multi {
-						for thr in app_threads {
-							glue << '\tC.trace_bind_thread(&g_${thr}_tcb[0])'
-						}
-					} else {
-						glue << '\tC.trace_bind_thread(&g_${part}_tcb[0])'
-					}
-					if m.io_points.len > 0 {
-						glue << '\tC.trace_bind_thread(&g_io_tcb[0])'
-					}
-					if eth_thread_on(m) {
-						glue << '\tC.trace_bind_thread(&g_eth_tcb[0])'
-					}
-				}
+				// Deterministic ids in MANIFEST order (app threads, then io) — without
+				// explicit binds the io thread, running at min FB - 1, is first-sighted
+				// as id 1 and every lane label swaps (codex on emb#150).
+				glue << thread_name_lines(m, owner_thread_names(m, part, app_threads, false))
+				glue << watch_define_lines(m)
 				glue << '}'
 			}
 			glue << ''
@@ -3649,7 +3674,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				glue << xdown_boot_lines(m)
 			}
 			if ioc_idx.len > 0 {
-				glue << '\tC.ioc_pool_init() // init the cross-thread signal IOC cells before any thread runs'
+				glue << '\tC.ioc_pool_init() // the cross-thread signal IOC cells, before any thread runs'
 			}
 			glue << nvm_boot_lines(m, ioc_idx)
 			glue << param_boot_lines(m)
@@ -3666,6 +3691,14 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			glue << rx_target_boot(m)
 			glue << fault_target_boot(m)
 			glue << routine_target_boot(m)
+			glue << thread_cell_boot(m, doc, part)
+			if io_before_satellite(m) {
+				// each output at its init and each input's boot sample there before the satellite's FBs
+				// dispatch, and no dispatch where an output fails (REQ-IO-009).
+				// The hardware watchdog first: it ends a start that stops at an output's fault
+				glue << watch_boot_lines(m)
+				glue << emit_io_target_boot(m, ioc_idx)
+			}
 			// the ECU manager, once every restored value is published; on an owner its startup
 			// command goes out just before the release: its time is the cores' start, not this
 			// core's restores (gen_life.v)
@@ -3674,7 +3707,12 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 				// release the satellite once every restored value is published — a parameter
 				// down its channel among them — so its FBs' first dispatch reads it, as the
 				// owner's do (REQ-PLACE-007)
+				glue << bulk_boot_lines(m)
+				glue << doorbell_open_lines(m)
 				glue << '\tC.xcore_clocks_ready()'
+			}
+			if !io_before_satellite(m) {
+				glue << watch_boot_lines(m)
 			}
 			glue << '\tC._tx_initialize_kernel_enter()'
 			glue << '}'
@@ -3726,6 +3764,7 @@ fn emit_run_host(m Model, telem_iface string, bus_names []string, bus_dests map[
 		} else {
 			glue << 'pub fn run(${params.join(', ')}) {'
 		}
+		glue << host_cell_cfg(m) // the cells' storage, before a thread uses one
 		if m.io_points.len > 0 {
 			// io before EVERYTHING (REQ-IO-009): declare + init the points — outputs
 			// hold their configured init from here — then publish ONE initial sample
@@ -3754,7 +3793,7 @@ fn emit_run_host(m Model, telem_iface string, bus_names []string, bus_dests map[
 				if pt.kind == 'adc' {
 					glue << '\tif boot_${fld}_v := io.adc_read_checked(${pt.ch}) {'
 					glue << '\t\tmut boot_${fld} := sig.${pt.name}{ ${si.val_field}: ${adc_cast(si.val_type)}(boot_${fld}_v) }'
-					glue << '\t\tosal.${publish_fn(si.transport)}(${fld}_ch, &boot_${fld}, u8(sizeof(boot_${fld})))'
+					glue << host_pub_lines(m, si.name, 'boot_${fld}', '\t\t')
 					glue << '\t} else {'
 					glue << '\t\tio_startup_faults++ // no first sample: publish NOTHING (the port'
 					glue << '\t\t// default holds; a published default would be a fabricated fresh sample)'
@@ -3762,7 +3801,7 @@ fn emit_run_host(m Model, telem_iface string, bus_names []string, bus_dests map[
 				} else {
 					glue << '\tif boot_${fld}_v := io.gpio_read_checked(${pt.ch}) {'
 					glue << '\t\tmut boot_${fld} := sig.${pt.name}{ ${si.val_field}: boot_${fld}_v }'
-					glue << '\t\tosal.${publish_fn(si.transport)}(${fld}_ch, &boot_${fld}, u8(sizeof(boot_${fld})))'
+					glue << host_pub_lines(m, si.name, 'boot_${fld}', '\t\t')
 					glue << '\t} else {'
 					glue << '\t\tio_startup_faults++ // unreadable at boot: publish NOTHING'
 					glue << '\t}'
@@ -3828,10 +3867,14 @@ fn emit_run_host(m Model, telem_iface string, bus_names []string, bus_dests map[
 // fb_port_lines: one handler's port structs (module ports) — the FB's In, its Faults when it owns
 // any, and its Out. Every image of a node declares every FB's ports (emit_handlers), so the node's
 // one app module compiles on each core whichever FBs that core hosts (REQ-INV-007).
-fn fb_port_lines(m Model, cname string, hname string, reads []toml.Any, writes []toml.Any) []string {
+fn fb_port_lines(m Model, cname string, hm map[string]toml.Any) []string {
+	hname := (hm['name'] or { toml.Any('') }).string()
+	reads := (hm['reads'] or { toml.Any([]toml.Any{}) }).array()
+	writes := (hm['writes'] or { toml.Any([]toml.Any{}) }).array()
+	base := ecumodel.handler_ports(cname, hm)
 	mut ports := []string{}
 	ports << ''
-	ports << 'pub struct ${cname}In {'
+	ports << 'pub struct ${base}In {'
 	ports << 'pub mut:'
 	for r in reads {
 		if p := param_of(m, r.string()) {
@@ -3857,6 +3900,7 @@ fn fb_port_lines(m Model, cname string, hname string, reads []toml.Any, writes [
 			}
 		}
 		ports << '\t${snake(r.string())} sig.${r.string()}${dflt}'
+		ports << queue_port_read(m, cname, r.string())
 	}
 	ports << '}'
 	hfaults := m.faults.filter(it.fb == cname && it.handler == hname)
@@ -3868,7 +3912,7 @@ fn fb_port_lines(m Model, cname string, hname string, reads []toml.Any, writes [
 		}
 		ports << '}'
 	}
-	ports << 'pub struct ${cname}Out {'
+	ports << 'pub struct ${base}Out {'
 	ports << 'pub mut:'
 	for w in writes {
 		if rt := routine_res_of(m, w.string()) {
@@ -3876,12 +3920,17 @@ fn fb_port_lines(m Model, cname string, hname string, reads []toml.Any, writes [
 			continue
 		}
 		ports << provenance(w.string(), m.sig_of)
+		if queued(m, w.string()) {
+			ports << queue_port_write(w.string())
+			continue
+		}
 		ports << '\t${snake(w.string())} sig.${w.string()}'
 	}
 	if hfaults.len > 0 {
 		ports << '\tfault ${cname}Faults'
 	}
 	ports << '}'
+	ports << bulk_port_lines(m, cname)
 	return ports
 }
 
@@ -3892,9 +3941,7 @@ fn partition_port_lines(m Model, clist []toml.Any) []string {
 		cm := c.as_map()
 		cname := (cm['name'] or { toml.Any('') }).string()
 		for h in (cm['handler'] or { toml.Any([]toml.Any{}) }).array() {
-			hm := h.as_map()
-			out << fb_port_lines(m, cname, (hm['name'] or { toml.Any('') }).string(),
-				(hm['reads'] or { toml.Any([]toml.Any{}) }).array(), (hm['writes'] or { toml.Any([]toml.Any{}) }).array())
+			out << fb_port_lines(m, cname, h.as_map())
 		}
 	}
 	return out
@@ -3910,10 +3957,11 @@ fn partition_port_lines(m Model, clist []toml.Any) []string {
 // a partition name emits ONLY that satellite partition (the multi-image pass, gen_image.v)
 // — same structs/wrappers, with remote writes going to xcore_pub instead of an IOC cell.
 fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_owns_run bool, image_part string, tctx TraceHostCtx) ([]string, []string, map[string][]string) {
-	mut ports := []string{}
+	mut ports := queue_out_types(m)
 	mut glue := []string{}
 	mut all_regs := map[string][]string{}
 	iocb_of := rx_iocb_idx(m) // the byte-IOC numbering, once per pass
+	glue << queue_consts(m, image_part)
 	for part, clist in m.part.by_part {
 		if image_part == '' && m.part.external[part] {
 			ports << partition_port_lines(m, clist) // its FBs' ports: the node's app compiles here too
@@ -3926,8 +3974,13 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 		threads := m.part.threads_of[part] or { [''] }
 		multi := threads.len > 1
 		// Which thread serves each fb, and which thread WRITES each local signal (its cell lives
-		// in that thread's state). A local signal read from another thread would race two
-		// schedulers — reject it: cross-thread fan-out is the IOC's job, not a shared struct's.
+		// in that thread's state). One read from another thread crosses through a byte-IOC cell
+		// (gen_xthread.v), never through that state, which two schedulers would race on.
+		if multi && !m.target.threadx {
+			panic('loom2v: partition "${part}" has ${threads.len} threads — several ' +
+				'[[partition.thread]] in one partition need [target] kind = "threadx"')
+		}
+		tcells := thread_cells(m, part)
 		mut fb_thr := map[string]string{}
 		mut sig_writer_thr := map[string]string{}
 		for c in clist {
@@ -3944,62 +3997,45 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				}
 			}
 		}
-		if multi {
-			for c in clist {
-				cm := c.as_map()
-				cname := (cm['name'] or { toml.Any('') }).string()
-				for h in (cm['handler'] or { toml.Any([]toml.Any{}) }).array() {
-					for r in (h.as_map()['reads'] or { toml.Any([]toml.Any{}) }).array() {
-						rsi := m.sig_of[r.string()] or { continue }
-						// a signal read across cores (a down channel here, an up channel on the
-						// owner) is not a cross-thread local signal on this image
-						if rsi.local && (sig_writer_thr[r.string()] or { '' }) != fb_thr[cname]
-							&& !(image_part != '' && xdown_fb_input(m, r.string()))
-							&& !(image_part == '' && rsi.remote)
-							&& !(image_part == '' && comm_pubs(m).any(it.name == r.string())) {
-							panic('loom2v: local signal "${r.string()}" is written on thread ' +
-								'"${sig_writer_thr[r.string()]}" but read by fb "${cname}" on thread ' +
-								'"${fb_thr[cname]}" — cross-thread signals need the IOC fan-out (not ' +
-								'generated yet); keep the writer and readers on one thread')
-						}
-					}
-				}
-			}
-		}
 		// one state struct per THREAD (single-thread keeps the historical partition-wide name, so
 		// every existing config generates byte-identically).
 		for thr in threads {
 			sname_t := if multi { 'Thread_${thr}_state' } else { 'Partition_${part}_state' }
-			glue << ''
-			glue << 'struct ${sname_t} {'
-			glue << 'mut:'
+			// what the FBs themselves may write, apart from the platform's state for them (gen_app.v)
+			glue << app_memory_lines(app_owner(part, thr, multi, image_part), app_fbs(m, part, clist, thr),
+				app_stack_bytes(m, part, thr), bulk_app_fields(m, app_fbs(m, part, clist, thr).map(fb_name(it))))
+			mut fields := []string{}
 			for c in clist {
 				cname := (c.as_map()['name'] or { toml.Any('') }).string()
 				if fb_thr[cname] != thr && multi {
 					continue
 				}
-				glue << '\t${snake(cname)} app.${cname}'
 				nf := m.faults.filter(it.fb == cname).len
 				if nf > 0 {
-					if multi {
+					if fb_threads(m, part).len > 1 {
 						panic('loom2v: fb "${cname}" owns [[fault]]s in a multi-thread partition — not generated yet; put it in a single-thread partition')
 					}
-					glue << '\tfdeb_${snake(cname)} [${nf}]fault.Debounce // its faults, debounced on this thread'
-					glue << '\tfctl_${snake(cname)} fault.Control // generations to apply (and held flags), from the diagnostic bridge'
-					glue << '\tfrep_${snake(cname)} fault.Reports // debounced state + counters, to the bridge'
+					fields << '\tfdeb_${snake(cname)} [${nf}]fault.Debounce // its faults, debounced on this thread'
+					fields << '\tfctl_${snake(cname)} fault.Control // generations to apply (and held flags), from the diagnostic bridge'
+					fields << '\tfrep_${snake(cname)} fault.Reports // debounced state + counters, to the bridge'
 					if image_part != '' && fault_on_sat(m, cname) {
-						glue << '\tfxr_${snake(cname)} [${fault_ctl_lanes(m, cname) + 2}]u32 // its control down channel: owner nonce, seq, lanes (xcore_down_read)'
+						fields << '\tfxr_${snake(cname)} [${fault_ctl_lanes(m, cname) + 2}]u32 // its control down channel: owner nonce, seq, lanes (xcore_down_read)'
 					}
 				}
-				glue << routine_state_fields(m, cname)
+				fields << routine_state_fields(m, cname)
+				fields << queue_state_fields(m, cname)
+				fields << bulk_state_fields(m, cname)
 			}
 			for sname in m.sig_names {
 				si := m.sig_of[sname] or { continue }
-				if si.local && ep_part(m.part, si.from) == part {
+				if si.local && si.queue == 0 && ep_part(m.part, si.from) == part {
 					if multi && (sig_writer_thr[sname] or { threads[0] }) != thr {
 						continue
 					}
-					glue << '\tcell_${snake(sname)} sig.${sname} // local FB->FB signal'
+					if !thread_own_cell(m, tcells, sname) {
+						continue // read on other threads alone: its byte-IOC cell is enough
+					}
+					fields << '\tcell_${snake(sname)} sig.${sname} // local FB->FB signal'
 				}
 			}
 			// cross-core reader state, one array per signal this thread reads across cores
@@ -4015,15 +4051,25 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 					}
 				}
 			}
-			glue << xreader_state_fields(m, thr_reads, image_part)
-			glue << '}'
+			fields << xreader_state_fields(m, thr_reads, image_part)
+			glue << ''
+			glue << struct_lines(sname_t, fields)
 		}
 
 		mut regs := []string{}
+		mut bound := []string{} // threads whose entry lines say where their application memory is
 		for c in clist {
 			cm := c.as_map()
 			cname := (cm['name'] or { toml.Any('') }).string()
 			field := snake(cname)
+			own := app_owner(part, fb_thr[cname], multi, image_part)
+			mut entry := []string{}
+			protected := app_protected(m, part)
+			if protected && own !in bound {
+				entry << app_bind_line(own, app_stack_bytes(m, part, fb_thr[cname]))
+				bound << own
+			}
+			entry << app_init_line(own, cname)
 			for h in (cm['handler'] or { toml.Any([]toml.Any{}) }).array() {
 				hm := h.as_map()
 				hname := (hm['name'] or { toml.Any('') }).string()
@@ -4032,17 +4078,36 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				writes := (hm['writes'] or { toml.Any([]toml.Any{}) }).array()
 
 				// --- port structs (module ports) ---
-				ports << fb_port_lines(m, cname, hname, reads, writes)
+				ports << fb_port_lines(m, cname, hm)
+				pbase := ecumodel.handler_ports(cname, hm)
+				event := ecumodel.handler_on(hm) // the queued signal that runs it, '' for a periodic one
 
 				// --- glue handler (module gen) ---
 				gname := 'handler_${part}_${field}_${hname}'
 				ctx_struct := if multi { 'Thread_${fb_thr[cname]}_state' } else { 'Partition_${part}_state' }
+				pools := if service_pools(m, cname).len > 0 { ', mut g_appmem_${own}.pools_${field}' } else { '' }
+				glue << app_entry_lines(own, cname, hname, pools)
 				glue << ''
+				start := glue.len
 				glue << 'fn ${gname}(ctx voidptr) {'
 				glue << '\tmut st := unsafe { &${ctx_struct}(ctx) }'
-				glue << '\tmut inp := ports.${cname}In{}'
+				glue << '\tmut p := unsafe { &g_appmem_${own}.ports.${app_handler(cname, hname)} }'
+				glue << '\tp.inp = ports.${pbase}In{}'
+				glue << '\tmut inp := &p.inp'
+				mut groups_read := []string{} // a frame read as one value fills all its signals (gen_frame.v)
 				for r in reads {
 					rn := r.string()
+					if gr := rx_group_read(m, rn, cname, image_part) {
+						if gr.name !in groups_read {
+							groups_read << gr.name
+							glue << rx_group_read_lines(m, gr, reads.map(it.string()))
+						}
+						continue
+					}
+					if queued(m, rn) {
+						glue << if is_service(m, cname) { service_take_lines(m, rn) } else { queue_take_lines(m, rn) }
+						continue
+					}
 					si := m.sig_of[rn] or { SigInfo{} }
 					if rt := routine_req_of(m, rn) {
 						glue << routine_read_lines(m, rt) // a routine's request (gen_routine.v)
@@ -4069,7 +4134,14 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						})
 						continue
 					}
-					if si.local && !(image_part == '' && si.remote) {
+					if tc := thread_cell_read(tcells, rn, fb_thr[cname]) {
+						glue << '\tC.iocb_get(${tc.idx}, &inp.${snake(rn)}) // written on ${tc.writer}'
+					} else if si.local && !(image_part == '' && si.remote) {
+						if multi && (sig_writer_thr[rn] or { '' }) != fb_thr[cname] {
+							panic('loom2v: fb "${cname}" on thread "${fb_thr[cname]}" reads "${rn}", which ' +
+								'no FB of partition "${part}" writes — name its writer in `from`, or ' +
+								'keep the two on one thread')
+						}
 						glue << '\tinp.${snake(rn)} = st.cell_${snake(rn)} // local'
 					} else if idx := ioc_idx[rn] {
 						// bus -> comm(decode) -> target IOC cell ${idx} -> this FB input (6b-2b). One
@@ -4099,16 +4171,16 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 							glue << '\tC.ioc_get(${idx}, &${snake(rn)}_a, &${snake(rn)}_b)'
 							glue << '\t${asn}'
 						}
-					} else if image_part != '' && rn in iocb_of {
+					} else if image_part != '' && m.view == '' && rn in iocb_of {
 						panic('loom2v: satellite partition "${part}" fb "${cname}" reads "${rn}", which has no owner->satellite channel (gen_xdown.v)')
 					} else if bidx := iocb_of[rn] {
 						// a received signal crossing whole on the ThreadX target: the eth thread's
-						// unpacked struct (docs/someip.md), or a checked CAN frame's decoded signal
-						// with its status (gen_rx_target.v)
+						// unpacked struct (docs/someip.md), or a CAN signal with its status
+						// (gen_rx_target.v)
 						glue << '\tC.iocb_get(${bidx}, &inp.${snake(rn)})'
 					} else if rn in m.xcore_names && image_part == '' && m.target.threadx {
 						// OWNER FB reads a CROSS-CORE signal (satellite -> owner) on the TARGET: read it
-						// through the same xioc seam the comm thread uses for tx (target_ext.c's xcore_poll
+						// through the same xioc seam the comm thread uses for tx (xcore_owner.c's xcore_poll
 						// holds static per-slot state, so a/b carry the last-good value — latest-value
 						// semantics: a satellite that stops publishing keeps its last value). Gate on the
 						// layout handshake: until the satellite acks a MATCHED build, keep the port default
@@ -4122,7 +4194,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						glue << '\tif C.xcore_layout_ok() != 0 { // trust cross-core slots only once the satellite acks a matched build'
 						glue << '\t\tmut ${snake(rn)}_a := u32(0)'
 						glue << '\t\tmut ${snake(rn)}_b := u32(0)'
-						glue << '\t\tC.xcore_poll(${m.xcore_idx[rn] or { 0 }}, &${snake(rn)}_a, &${snake(rn)}_b) // xioc reader; target_ext.c holds last-good'
+						glue << '\t\tC.xcore_poll(${m.xcore_idx[rn] or { 0 }}, &${snake(rn)}_a, &${snake(rn)}_b) // xioc reader; xcore_owner.c holds last-good'
 						for fi, f in si.fields {
 							if fi > 1 {
 								break
@@ -4141,14 +4213,30 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 								'"${rn}", which is neither thread-local nor carried from the owner image ' +
 								'(nothing on the owner produces it) — docs/multi-image.md')
 						}
-						glue << '\tosal.${acquire_fn(si.transport)}(${snake(rn)}_ch, &inp.${snake(rn)}, u8(sizeof(inp.${snake(rn)})))'
+						cell := host_cell(m, rn, ecumodel.part_reader(part))
+						if si.from == 'io' {
+							// an io input before its first good read: the port's default, as on a board
+							glue << '\tmut ${snake(rn)}_v := sig.${rn}{}'
+							glue << '\tif C.iocb_get_ever(${cell}, &${snake(rn)}_v) != 0 {'
+							glue << '\t\tinp.${snake(rn)} = ${snake(rn)}_v'
+							glue << '\t}'
+						} else {
+							glue << '\tC.iocb_get(${cell}, &inp.${snake(rn)})'
+						}
 					}
 				}
-				glue << '\tmut outp := ports.${cname}Out{}'
-				glue << '\tst.${field}.${hname}(inp, mut outp)'
+				glue << '\tp.outp = ports.${pbase}Out{}'
+				glue << '\tmut outp := &p.outp'
+				glue << bulk_begin_lines(m, cname)
+				gate := if app_trusted(m, part) { 'app_call_trusted' } else { 'app_call' }
+				glue << '\tloom.${gate}(app_${own}_${app_handler(cname, hname)})'
 				for w in writes {
 					wn := w.string()
 					si := m.sig_of[wn] or { SigInfo{} }
+					if si.queue > 0 {
+						glue << queue_send_lines(m, wn)
+						continue
+					}
 					if didx := ioc_idx[display_cell_key(wn)] {
 						glue << display_pub_line(si, wn, didx)
 					}
@@ -4157,7 +4245,13 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 						continue
 					}
 					if si.local {
-						glue << '\tst.cell_${snake(wn)} = outp.${snake(wn)} // local'
+						if thread_own_cell(m, tcells, wn) {
+							glue << '\tst.cell_${snake(wn)} = outp.${snake(wn)} // local'
+						}
+						for tc in tcells.filter(it.sig == wn) {
+							to := if tc.reader == '' { 'the other threads' } else { tc.reader }
+							glue << '\tC.iocb_pub(${tc.idx}, &outp.${snake(wn)}) // to ${to}'
+						}
 						if image_part == '' && keep_on(m) && wn in m.keep_off {
 							glue << keep_save_line(m, wn)
 						}
@@ -4206,9 +4300,9 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 							'u32(outp.${snake(wn)}.${snake(si.val_field)})'
 						}
 						glue << '\tC.ioc_pub(${idx}, ${wexpr}, u32(0))'
-					} else if bidx := eth_iocb_idx(m)[wn] {
-						// eth tx signal on the ThreadX target: publish the struct into
-						// its byte IOC channel; the eth thread packs it onto the wire
+					} else if bidx := iocb_of[wn] {
+						// a sent signal on the ThreadX target that crosses whole: the struct into its
+						// byte IOC channel; the eth or comm thread packs it onto the wire
 						glue << '\tC.iocb_pub(${bidx}, &outp.${snake(wn)})'
 					} else {
 						if image_part != '' {
@@ -4216,19 +4310,32 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 								'"${wn}", which is neither thread-local nor a remote xioc signal — a ' +
 								'satellite image has no other transport (docs/multi-image.md)')
 						}
-						glue << '\tosal.${publish_fn(si.transport)}(${snake(wn)}_ch, &outp.${snake(wn)}, u8(sizeof(outp.${snake(wn)})))'
+						glue << host_pub_lines(m, wn, 'outp.${snake(wn)}', '\t')
 					}
 				}
 				// the fault report AFTER the outputs: a snapshot the owner takes on reading it then
 				// sees this dispatch's outputs, not the previous one's (a fault may freeze a DID its
-				// own handler writes — zone_a's SteerLimiter and SteeringAngle)
+				// own handler writes — h723_node's SteerLimiter and SteeringAngle)
 				glue << fault_step_lines(m, cname, hname)
 				glue << '}'
-				if multi {
-					all_regs['${part}/${fb_thr[cname]}'] << '\tsched.every(${period_us}, ${gname}, st)'
-				} else {
-					regs << '\tsched.every(${period_us}, ${gname}, st)'
+				for local in ['inp', 'outp', 'st'] {
+					drop_unused_local(mut glue, start, local)
 				}
+				reg := if is_service(m, cname) {
+					'\tsched.every(0, ${gname}, st) // each pass: the thread waits for data between them'
+				} else if event == '' {
+					'\tsched.every(${period_us}, ${gname}, st)'
+				} else {
+					glue << queue_pending_fn(m, event)
+					'\tsched.on_event(${queue_pending_name(event)}, ${(m.sig_of[event] or { SigInfo{} }).queue}, ${gname}, st)'
+				}
+				entry << bulk_attach_lines(m, cname, own)
+				entry << reg
+			}
+			if multi {
+				all_regs['${part}/${fb_thr[cname]}'] << entry
+			} else {
+				regs << entry
 			}
 		}
 		all_regs[part] = regs.clone()
@@ -4243,7 +4350,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 			glue << thread_globals(['g_st_${part} Partition_${part}_state', 'g_sched_${part} loom.Scheduler'])
 			glue << 'pub fn partition_${part}(core i32, arg voidptr) {'
 			glue << '\tosal.pin_to_core(${m.part.core_of[part] or { 0 }})'
-			glue << '\tg_st_${part} = Partition_${part}_state{} // the FB field defaults'
+			glue << '\tg_st_${part} = Partition_${part}_state{} // its field defaults'
 			glue << '\tmut st := &g_st_${part}'
 			for c in clist {
 				glue << fault_init_lines(m, (c.as_map()['name'] or { toml.Any('') }).string())
@@ -4287,7 +4394,11 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 			for p in producers {
 				glue << p.partition_loop_body('p:${part}')
 			}
-			glue << '\t\tosal.sleep_us(1000)'
+			if svc := service_on(m, threads[0]) {
+				glue << service_wait_lines(m, svc, 0)
+			} else {
+				glue << '\t\tosal.sleep_us(1000)'
+			}
 			glue << '\t}'
 			glue << '}'
 		}
@@ -4322,16 +4433,17 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 	if m.sig_names.len > 0 || m.params.len > 0 {
 		ports << 'import sig'
 	}
-	if m.faults.any(it.signal == '') {
-		ports << 'import comm.fault' // the fault port's TestResult (signal-status faults have no port)
+	if m.faults.any(it.fb != '') {
+		ports << 'import comm.fault' // the fault port's TestResult (a fault no FB tests has no port)
 	}
+	ports << bulk_ports_import(m)
 
 	// glue references sig.* only for local-cell types; import it only if needed.
 	mut has_local := false
 	for part, _ in m.part.by_part {
 		for sname in m.sig_names {
 			si := m.sig_of[sname] or { continue }
-			if si.local && ep_part(m.part, si.from) == part {
+			if si.queue > 0 || (si.local && ep_part(m.part, si.from) == part) {
 				has_local = true
 			}
 		}
@@ -4375,8 +4487,8 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 		glue << 'import nvm' // the persistence journal (docs/nvm.md)
 		glue << 'import boot as bootfl' // FlashOps — aliased: gen has its own boot()
 	}
-	if life_on(m) {
-		glue << 'import ecu' // the ECU manager (gen_life.v)
+	if life_on(m) || crash_told(m) {
+		glue << 'import ecu' // the ECU manager (gen_life.v), the crash record (gen_crash.v)
 	}
 	// ...and a MODULE-HOST bridge, which is can.Channel/can.Frame with none of the above: a
 	// multi-partition host with [trace] on a CAN bus and telemetry off has no external signals,
@@ -4392,8 +4504,8 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 		|| module_host_bus {
 		glue << 'import driver.can' // the generated bus bridge (+ gateway routes)
 	}
-	// eth: only a TX frame emits a pack fn referencing com.max_pdu — an
-	// rx-only image gets consts alone, and V rejects an unused import
+	// eth: only a sent event is scheduled (com.TxCyclic / TxEvent) — an rx-only image has no use of
+	// it, and V rejects an unused import
 	mut has_eth_tx := false
 	for fr in m.eth_frames {
 		if fr.tx {
@@ -4402,7 +4514,7 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 	}
 	if (m.has_can_ext && !comm_thread_on) || has_eth_tx || m.routes.any(it.signal != '')
 		|| (comm_thread_on && (rx_target_on(m) || target_encodes(m))) {
-		glue << 'import comm.com' // per-PDU TX modes + RX deadline; eth codec PDU bound (max_pdu); signal-route producer TxState
+		glue << 'import comm.com' // per-PDU TX modes + RX deadline; signal-route producer TxState
 	}
 	// the eth comm thread's codec: pure V, both sides of the silicon line; the
 	// driver.eth module (whose #flag compiles the POSIX backend) is host-only —
@@ -4433,6 +4545,7 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 		glue << 'import comm.param' // the parameters (docs/diagnostics.md §3.4)
 	}
 	glue << bulk_import(m.bulk, m.part, '')
+	glue << queue_import(m, '')
 	if m.doip.on {
 		glue << 'import comm.doip' // the diagnostic server over DoIP too (gen_doip.v)
 		glue << 'import driver.doipnet' // its network loop, shared with the node's bootloader
@@ -4451,6 +4564,13 @@ fn emit_module_headers(m Model, ecu string, comm_thread_on bool, trace_owns_run 
 		if auth_on(m) {
 			glue << 'import comm.udsauth' // 0x29 Authentication: the keys and the Ed25519 verify
 		}
+	}
+	if host_cell_cfg(m).len > 0 {
+		glue << ''
+		glue << '// the boards\' signal cells (boards/common/iocb.c), which the host compiles too'
+		glue << iocb_decls()
+		glue << crossing_decl(m)
+		glue << rx_group_types(m)
 	}
 	return ports, glue
 }
@@ -4568,6 +4688,7 @@ fn main() {
 		m.xcore_names.clear()
 		m.xcore_xw_off.clear()
 		m.xcore_xw_total = 0
+		m.xcore_xw_cells = 0
 	}
 	if m.xdown_names.len > 0 && !(m.target.threadx) {
 		eprintln('loom2v: WARNING: owner->satellite signals need the ThreadX target (satellite ' +
@@ -4575,10 +4696,10 @@ fn main() {
 		m.xdown_names.clear()
 		m.xdown_off.clear()
 		m.xdown_lanes.clear()
-		m.xdown_lean.clear()
 		m.xdown_param.clear()
 		m.xdown_persist.clear()
 		m.xdown_total = 0
+		m.xdown_cells = 0
 	}
 	if m.trace.on && m.target.threadx {
 		validate_trace_threadx(m)
@@ -4710,11 +4831,21 @@ fn main() {
 	// [target] kind selects the on-target emitter: 'baremetal' is the single-core inline
 	// superloop (P3c-0); 'threadx' (P3c-1) wraps the same FB/telemetry work in a real
 	// ThreadX thread paced by tx_thread_sleep (the preemptive-RTOS target — see
-	// examples/h755_threadx).
+	// examples/system_full/nodes/h755_node).
 	if m.target.on && m.has_external && !m.target.threadx {
 		panic('loom2v: [target] baremetal does not support external/bus signals yet ' +
 			'(every [[signal]] must be partition-local: from == to). The ThreadX target does — ' +
 			'its comm thread services rx (phase 6b-2).')
+	}
+	// bare metal runs its handlers in the platform's own loop: there is no thread whose privileges could
+	// be taken, so an untrusted partition is not one there
+	if m.target.on && !m.target.threadx {
+		for part, _ in m.part.by_part {
+			if !(m.part.trusted[part] or { false }) {
+				panic('loom2v: partition "${part}": its handlers run with every privilege on [target] ' +
+					'kind = "baremetal", which has no threads. Say `trusted = true`, or use kind = "threadx"')
+			}
+		}
 	}
 	// The ThreadX target's trace is the EXEC-CHANGE-HOOK model (trace_hooks.c captures every
 	// real context switch + ISR into a ring), NOT the loom2v polled V-stack capture. So a
@@ -4773,9 +4904,10 @@ fn main() {
 	// rx (woken by the FDCAN Rx ISR) while the FB thread stays off CAN and publishes load via a
 	// scratch cell. The comm thread is the generic bus owner — telemetry and the trace ring are
 	// its first two producers, rx frames go to consumers — so NM/COM-tx slot in later as more of
-	// the same. The lean first cut supports external RX signals (bus -> app), drained + counted
-	// by the comm thread; external TX signals, ISO-TP, and m.routes are not generated yet.
+	// the same. Its signals go through the DBC codec by the frame functions and receive arms the host
+	// bridge is made of (gen_tx.v, gen_rx.v).
 	comm_thread_on := m.target.threadx && has_bridge
+	m.watch = watch_cfg(m, doc, comm_thread_on)
 	// The ThreadX half of this PR's rule. trace_module_init and trace_produce_drain are emitted
 	// INSIDE the `if comm_thread_on` branch, so a ThreadX ECU with [trace] on but no bridge (only
 	// partition-local signals, no ISO-TP, no routes) generates no trace machinery at all: nothing
@@ -4822,17 +4954,15 @@ fn main() {
 		// the owner-side cross-core bulk service (xcore_bulk_produce/consume) is polled from the
 		// comm loop; without a bus bridge there is no comm thread, so the satellite would publish
 		// into a pool this image never drains (or vice versa). Fail loud rather than silently
-		// generate a dead endpoint — a busless/eth-only owner needs the declarable bulk service
-		// thread (docs/bulk-transport.md), not yet built.
+		// generate a dead endpoint. An end a [[service]] holds needs no comm thread.
 		panic('loom2v: a cross-core [[bulk]] endpoint on this owner needs the comm thread to ' +
 			'service it, but the node has no bus bridge (external signal / route / isotp) — give ' +
-			'it a bus, or wait for the declarable bulk service thread')
+			'it a bus, or let a [[service]] hold that end')
 	}
 	// rx signals an FB reads flow bus -> comm(decode) -> target IOC pool cell -> FB input (6b-2b).
 	// ioc_idx maps each such signal to its pool cell; visible to the comm emitter + handler glue.
 	mut ioc_idx := map[string]int{}
 	mut tx_cells := map[string]bool{} // the cells the comm thread reads to transmit: a live DID's source
-	mut msg_ioc_idx := map[int]int{} // frame_id_key(DBC id, width) -> its (single) rx-read signal's IOC cell
 	if comm_thread_on {
 		// LAYOUT-IDENTICAL routes forward on the target (raw copy + id remap, emitted in the
 		// comm loop below); routes needing a decode/re-encode transcode are still
@@ -4844,7 +4974,7 @@ fn main() {
 		}
 		validate_diag_threadx(m)
 		validate_rx_target(m)
-		rx_checked := rx_checked_msgs(m)
+		fault_srcs := fault_sources(m)
 		// the buses besides [telemetry].bus the comm thread opens a channel on (its route buses)
 		gw_buses := gateway_extra_buses(m)
 		mut rx_bus_of := map[int]string{} // frame_id_key -> the bus a received frame is received on
@@ -4853,7 +4983,7 @@ fn main() {
 		// written). Everything else external is still deferred (rejected below).
 		read_count := m.fb_reads.clone() // how many FB handlers read each signal (fb_read_counts)
 		mut written_count := map[string]int{} // how many FB handlers write each signal
-		for fb in ecumodel.toml_arr(doc, 'fb') {
+		for fb in ecumodel.app_units(doc) {
 			for h in (fb.as_map()['handler'] or { toml.Any([]toml.Any{}) }).array() {
 				hm := h.as_map()
 				for w in (hm['writes'] or { toml.Any([]toml.Any{}) }).array() {
@@ -4868,27 +4998,18 @@ fn main() {
 		// NOTE: the SPSC validation itself lives in build_model and counts producer
 		// CONTEXTS (threads) — a raw handler count here rejected two serial handlers
 		// on one thread, a valid single producer (codex #211 r14/r15).
-		// How many rx signals READ by FBs each DBC message carries (the lean whole-frame decode
-		// serves one per message; more need the per-signal codec).
-		mut msg_read_sigs := map[string]int{}
-		for sn in m.sig_names {
-			s := m.sig_of[sn] or { continue }
-			if s.rx && read_count[sn] > 0 && !(m.eth != '' && s.bus == m.eth) {
-				msg_read_sigs[s.dbc_msg]++
-			}
-		}
 		for sname in m.sig_names {
 			si := m.sig_of[sname] or { continue }
 			// eth signals belong to the eth thread's byte IOC, never the CAN
-			// owner — a mixed image must not run them through the DBC-trivial/
-			// telemetry-bus battery (docs/someip.md target rung)
+			// owner — a mixed image must not run them through the telemetry-bus
+			// rules below (docs/someip.md target rung)
 			if m.eth != '' && si.bus == m.eth {
 				continue
 			}
 			if si.external && !si.rx {
 				// external TX signal (app -> bus): an FB writes it into a target IOC cell, the comm
-				// thread reads the cell each tx period, encodes, and sends. Mirror of rx; same lean
-				// constraints so the whole-frame encode + SPSC pool stay correct.
+				// thread reads the cell when its frame is due, encodes, and sends (gen_tx.v). The rules
+				// here keep the cell single-writer, single-reader.
 				if written_count[sname] != 1 {
 					panic('loom2v: [target] kind="threadx" comm thread: external TX signal "${sname}" ' +
 						'must be written by exactly one FB (got ${written_count[sname]}) — the IOC cell is ' +
@@ -4898,37 +5019,21 @@ fn main() {
 					panic('loom2v: [target] kind="threadx" comm thread: external TX signal "${sname}" is ' +
 						'also read by an FB — a local consumer of a to-bus signal is not generated yet')
 				}
-				if !si.remote && !si.dbc_trivial {
-					// LOCAL producer: the lean encode writes ONE u32 at bytes 0-3. A REMOTE
-					// signal is validated against the full lane contract instead
-					// (dbc_lane_issue below) — its first field may be sub-u32 (codex #211 r6).
-					panic('loom2v: [target] kind="threadx" comm thread: TX signal "${sname}" is not a plain ' +
-						'unsigned little-endian 32-bit value at bit 0 (factor 1, offset 0); other layouts ' +
-						'need the DBC codec on target — not generated yet')
+				if si.dbc_msg in m.sat_tx {
+					continue // the satellite's comm thread sends it, from a cell of its own (gen_satcomm.v)
 				}
-				if si.bus != m.telem.bus && (si.remote || si.bus !in gw_buses) {
+				if si.bus != m.telem.bus && si.bus !in m.part.bus_part
+					&& (si.remote || si.bus !in gw_buses) {
 					panic('loom2v: [target] kind="threadx" comm thread: TX signal "${sname}" is on bus ' +
 						'"${si.bus}", but the comm thread sends an FB\'s signal on [telemetry].bus ' +
 						'"${m.telem.bus}" and, from this core, on the buses it routes on (${route_buses_text(gw_buses)})')
-				}
-				if (m.frames.e2e_on[si.dbc_msg] or { false }) || (m.frames.secoc_on[si.dbc_msg] or { false }) {
-					panic('loom2v: [target] kind="threadx" comm thread: TX message "${si.dbc_msg}" has ' +
-						'E2E / SecOC, but the lean encode only packs the raw value — not generated yet')
-				}
-				tx_m := m.frames.tx_mode[si.dbc_msg] or { 'cyclic' }
-				if tx_m != 'cyclic' {
-					panic('loom2v: [target] kind="threadx" comm thread: TX message "${si.dbc_msg}" tx.mode ' +
-						'"${tx_m}" is not generated — the comm producer sends purely cyclically (no ' +
-						'event/mixed/triggered or min_delay_ms); use mode = "cyclic"')
 				}
 				// the frame fits its bus: frame_len_refusal, asked for every frame in
 				// validate_signal_routes_model before this path splits
 				if si.remote {
 					// remote TX (satellite -> bus): the satellite image publishes into the signal's
-					// xioc slot; the comm producer polls it (xcore_produce_drain) — no owner IOC cell.
-					// Each field is one u32 lane LE at byte 4 * lane, so the frame must hold at
-					// least the lanes; bytes past them keep the initial payload, as on the owner
-					// (field order = DBC layout order by convention).
+					// channel or pair slot; the comm thread polls it (gen_tx.v) — no owner
+					// IOC cell. The frame it goes out in is the codec's, as on the owner
 					for f in si.fields {
 						if f.typ !in lane_field_types {
 							panic('loom2v: remote TX signal "${sname}" field "${f.name}" is ${f.typ}, but a ' +
@@ -4936,33 +5041,10 @@ fn main() {
 								'${lane_field_types.join(' / ')} (as on one core)')
 						}
 					}
-					if si.dbc_lane_issue != '' {
-						panic('loom2v: remote TX signal "${sname}": DBC message "${si.dbc_msg}" cannot ' +
-							'carry the lane encode — ${si.dbc_lane_issue}. The lane writer fills whole ' +
-							'4-byte lanes; every SG in the frame must own one (codex #211)')
-					}
-					// the lanes fill bytes 0 .. 4 x lanes; any bytes past them keep the frame's
-					// initial payload, as an owner producer's frame does (REQ-PLACE-005)
-					if si.dbc_dlc < 4 * sig_lanes(si) {
-						panic('loom2v: remote TX signal "${sname}" takes ${sig_lanes(si)} lane(s) ' +
-							'but DBC message "${si.dbc_msg}" DLC is ${si.dbc_dlc} — the xioc encode packs ' +
-							'4 bytes per lane (expect DLC >= ${4 * sig_lanes(si)})')
-					}
 					continue
 				}
-				// LOCAL external tx: the lean producer encodes ONLY the value field (tv_a,
-				// bytes 0-3) and the IOC cell publish carries only {val_field, 0} — a second
-				// field or `valid` would silently vanish from the wire, and the SAME signal
-				// would encode differently after moving to a satellite (the lane encode
-				// carries every field). Placement must never silently change bytes (codex
-				// #211 r4): multi-field external signals are REMOTE-ONLY until the local
-				// producer encodes through the same per-field contract.
-				if si.fields.len > 1 {
-					panic('loom2v: [target] kind="threadx" comm thread: TX signal "${sname}" has ' +
-						'${si.fields.len} field(s) ' +
-						'but the LOCAL comm producer encodes only the value field — a moved-in ' +
-						'satellite producer would put DIFFERENT bytes on the wire. Keep the ' +
-						'producer remote, or use a single-field signal, until the encode paths unify')
+				if !tx_word(si) {
+					continue // the whole struct crosses, in a byte-IOC cell (rx_iocb_idx)
 				}
 				ioc_idx[sname] = ioc_idx.len
 				tx_cells[sname] = true
@@ -4975,18 +5057,20 @@ fn main() {
 				panic('loom2v: [target] kind="threadx" comm thread: rx signal "${sname}" is WRITTEN by an ' +
 					'FB handler — an rx (bus -> app) signal is an input; drop the handler write')
 			}
-			if si.bus != m.telem.bus && si.bus !in gw_buses {
+			if si.bus != m.telem.bus && si.bus !in gw_buses && si.bus !in m.part.bus_part {
 				panic('loom2v: [target] kind="threadx" comm thread: rx signal "${sname}" is on bus ' +
 					'"${si.bus}", but the comm thread receives an FB\'s signal on [telemetry].bus ' +
 					'"${m.telem.bus}" and on the buses it routes on (${route_buses_text(gw_buses)})')
 			}
-			if si.bus != m.telem.bus && si.dbc_msg in rx_checked {
+			// (a frame of a bus the satellite drives is judged where it is decoded, on either core)
+			if si.bus != m.telem.bus && si.bus !in m.part.bus_part
+				&& (rx_monitored(m, si.dbc_msg, si.bus) || sname in fault_srcs) {
 				panic('loom2v: [target] kind="threadx" comm thread: rx message "${si.dbc_msg}" on route ' +
 					'bus "${si.bus}" has a COM receive check (deadline / E2E / SecOC), which runs on ' +
 					'[telemetry].bus "${m.telem.bus}" only — not generated yet')
 			}
-			// the lean receive keys a frame by its id and width alone (its arm, its IOC cell), so one
-			// frame received on two buses would reach one bus's drain only
+			// a frame's arm and state are one per DBC message, so one received on two buses would reach
+			// one bus's drain only
 			fk := frame_id_key(si.dbc_id, si.dbc_ext)
 			if (rx_bus_of[fk] or { si.bus }) != si.bus {
 				panic('loom2v: [target] kind="threadx" comm thread: rx frame 0x${si.dbc_id.hex()} ("${si.dbc_msg}") ' +
@@ -4994,47 +5078,11 @@ fn main() {
 					'receives is received on one bus')
 			}
 			rx_bus_of[fk] = si.bus
-			// a frame the COM receive rule checks crosses to its FBs whole, through the byte IOC
-			// (gen_rx_target.v) — none of the lean copy's limits below apply to it
-			if si.dbc_msg in rx_checked {
-				continue
-			}
-			if (m.frames.rx_timeout_us[si.dbc_msg] or { 0 }) > 0 || (m.frames.e2e_on[si.dbc_msg] or { false })
-				|| (m.frames.secoc_on[si.dbc_msg] or { false }) {
-				panic('loom2v: [target] kind="threadx" comm thread: rx message "${si.dbc_msg}" has an RX ' +
-					'deadline / E2E / SecOC, but the lean comm thread only counts raw rx.id matches — ' +
-					'those COM checks are not generated yet (phase 6b-2b)')
-			}
-			// rx signal an FB reads -> flows through a target IOC pool cell. The lean decode is a
-			// whole-frame u32 into sig_t.a, and the pool is one-value-per-frame, so reject the
-			// layouts/topologies it can't reproduce rather than mis-decode. (Multiple FB *readers*
-			// are fine: the comm thread is the single writer, and every FB runs on the ONE generated
-			// app thread — a single reader CONTEXT — so the reads are sequential, never a concurrent
-			// race on the SPSC reader slot. A cross-thread fan-out guard is for the multi-thread phase.)
-			if read_count[sname] > 0 {
-				if !si.dbc_trivial {
-					panic('loom2v: [target] kind="threadx" comm thread: rx signal "${sname}" read by an FB ' +
-						'is not a plain unsigned little-endian 32-bit value at bit 0 (factor 1, offset 0); ' +
-						'other layouts need the DBC codec on target (phase 6b-2b+) — not generated yet')
-				}
-				if si.has_status || si.lost_type != '' {
-					panic('loom2v: [target] kind="threadx" comm thread: rx signal "${sname}" has a `status` ' +
-						'/ `lost` field, but the lean IOC read only sets the value — an FB would see ' +
-						'never_received forever; receive status on the target is rung R5 (docs/diagnostics.md)')
-				}
-				if (msg_read_sigs[si.dbc_msg] or { 0 }) > 1 {
-					panic('loom2v: [target] kind="threadx" comm thread: DBC message "${si.dbc_msg}" carries ' +
-						'${msg_read_sigs[si.dbc_msg]} rx signals read by FBs, but the lean whole-frame decode ' +
-						'publishes one per frame — per-signal decode needs the codec (phase 6b-2b+)')
-				}
-				// a cell only for readers on THIS image: a satellite reader gets its owner->satellite
-				// channel instead (gen_xdown.v), published beside this cell from the same decode
-				if (m.fb_reads_owner[sname] or { 0 }) > 0 {
-					ioc_idx[sname] = ioc_idx.len
-					// Key the publish off the READ signal's frame (id and width), not the de-duped rx_sigs
-					// representative (which may be an un-read signal that happens to sort first).
-					msg_ioc_idx[frame_id_key(si.dbc_id, si.dbc_ext)] = ioc_idx[sname]
-				}
+			// a word for the readers on THIS image, where a word carries it (else a byte-IOC cell,
+			// rx_iocb_idx): a satellite reader gets its owner->satellite channel instead (gen_xdown.v),
+			// published beside this cell from the same decode
+			if rx_read_alone(m, sname) && rx_word(si) && si.queue == 0 {
+				ioc_idx[sname] = ioc_idx.len
 			}
 		}
 		// a node-internal signal the comm thread reads (a live DID's, [uds] ready): a cell the owner FB
@@ -5089,10 +5137,13 @@ fn main() {
 	// io points on the ThreadX target: the io thread and the FB thread(s) are different
 	// kernel threads, so every io signal crosses through the same target IOC pool — one
 	// cell per point, allocated after the comm/persist cells (docs/io.md; the host io
-	// thread uses the osal channels instead).
+	// thread uses the osal channels instead). A point whose FB is on the satellite has a
+	// channel in the shared window instead (io_crosses).
 	if m.target.threadx {
 		for pt in m.io_points {
-			ioc_idx[pt.name] = ioc_idx.len
+			if !io_crosses(m, pt.name) {
+				ioc_idx[pt.name] = ioc_idx.len
+			}
 		}
 	}
 	// [display] reads: a cell per signal, read by the display thread alone
@@ -5108,11 +5159,15 @@ fn main() {
 		ioc_idx[display_nm_key(i, 'req')] = ioc_idx.len
 		ioc_idx[display_nm_key(i, 'state')] = ioc_idx.len
 	}
-	if ioc_idx.len > ioc_pool_n {
-		panic('loom2v: [target] kind="threadx": ${ioc_idx.len} signals need target IOC ' +
-			'cells (rx-to-FB, FB-to-tx, persist staging, parameters, io points, display signals), but the pool ' +
-			'(comm_glue.c IOC_POOL_N) ' +
-			'has ${ioc_pool_n} — raise both together or reduce signals')
+	// the cells of one word first, those of two after them (gen_ioc.v): the pool is two arrays
+	new_idx, ioc_one_n := ioc_order(m, ioc_idx)
+	for n in ioc_idx.keys() {
+		ioc_idx[n] = new_idx[ioc_idx[n]]
+	}
+	for n, i in ioc_idx {
+		if (m.sig_of[n] or { SigInfo{} }).external {
+			m.word_cells[n] = i
+		}
 	}
 	// Which m.buses run a COM bridge (an external signal, an ISO-TP conn, or a route touches them).
 	// P3b traces each bridge as a `comm_<bus>` thread; the DIFFERENT-bus case (trace rides a bus with
@@ -5226,13 +5281,8 @@ fn main() {
 
 	// --- SOME/IP eth frame table + derived-layout codec (docs/someip.md) ---
 	glue << emit_eth_codec(m)
-	// --- eth comm thread: SOME/IP event tx over UDP (host) ---
-	if !m.target.on {
-		glue << emit_eth_bridge(m)
-	}
-	// --- eth comm thread: SOME/IP over the NetX seam (ThreadX target) ---
-	if m.target.threadx {
-		glue << emit_eth_thread_target(m)
+	if !m.target.on || m.target.threadx {
+		glue << emit_eth_thread(m)
 	}
 	mut bus_names := bnames.clone()
 
@@ -5258,7 +5308,7 @@ fn main() {
 	}
 	extra_dest_buses.sort()
 	if m.target.on {
-		glue << emit_run_target(m, doc, all_regs, telem_iface, comm_thread_on, ioc_idx, msg_ioc_idx, producers)
+		glue << emit_run_target(m, doc, all_regs, telem_iface, comm_thread_on, ioc_idx, producers)
 	} else if trace_multicore {
 		// The OWNER is the app partition on the trace bus's core: its ring is then genuinely local
 		// to the module, so handle_cmd's arm/stop/dump and the status counts act on a real
@@ -5290,6 +5340,11 @@ fn main() {
 		glue << emit_run_trace_host(m, all_regs, telem_iface, single_part)
 	} else {
 		glue << emit_run_host(m, telem_iface, bus_names, bus_dests, extra_dest_buses, tctx, doc)
+	}
+	glue << bulk_wake_fn(m)
+	glue << doorbell_rung_fn(m)
+	if why := ioc_width_refusal(glue, ioc_one_n) {
+		panic(why)
 	}
 	glue << emit_bulk_glue(m.bulk, m.part, '') // '' = the bus owner image (emits every pool)
 
@@ -5339,9 +5394,7 @@ fn main() {
 	if m.target.threadx {
 		mut slots := 1
 		for _, regs in all_regs {
-			if regs.len > slots {
-				slots = regs.len
-			}
+			slots = int_max(slots, reg_slots(regs))
 		}
 		if xcore_on(m) || has_satellite(m) {
 			// xcore_gen.h holds XCORE_LAYOUT_ID, which the cross-core boot handshake (xcore_layout_ok /
@@ -5352,6 +5405,10 @@ fn main() {
 			os.write_file(hpath, xcore_gen_h(m).join('\n') + '\n') or {
 				panic('write ${hpath}: ${err}')
 			}
+		}
+		cpath := os.join_path(os.dir(args[5]), 'ioc_cells.h')
+		os.write_file(cpath, ioc_cells_h(m, glue, ioc_one_n, ioc_idx.len).join('\n') + '\n') or {
+			panic('write ${cpath}: ${err}')
 		}
 		if m.display.on {
 			dpath := os.join_path(os.dir(args[5]), 'display_gen.h')
@@ -5373,16 +5430,21 @@ fn main() {
 				r'$(REPO)/boot/boot.mk' + ' # [boot]: make boot / image / boot-flash\n'
 		}
 		mkpath := os.join_path(os.dir(args[5]), 'loom_build.mk')
-		os.write_file(mkpath, '# generated by loom2v from ecu.toml — do not edit\n' +
-			'LOOM_VDEFS := -d loom_max_tasks=${slots}\n' + glue_build_lines(glue, m.doip.on) +
+		os.write_file(mkpath, '# generated by loom2v from ecu.toml — do not edit\n' + second_core_lines(m).map(it + '\n').join('') +
+			'LOOM_VDEFS := -d loom_max_tasks=${slots}${queue_build_flag(m, '')}${bulk_build_flag(m.bulk, m.part, '')}\n' + glue_build_lines(glue, m.doip.on) +
 			net_build_lines(m) + fault_build_lines(m) + display_build_lines(m) + boot_mk) or {
 			panic('write ${mkpath}: ${err}')
 		}
 	}
 
+	if m.target.on {
+		apath := os.join_path(os.dir(args[5]), 'app_mem.ld')
+		os.write_file(apath, app_mem_ld(app_areas(m, ''), app_shut(m, '')).join('\n') + '\n') or { panic('write ${apath}: ${err}') }
+	}
+
 	// --- satellite images (docs/multi-image.md): one generated image per `image =`
 	//     partition, written into its own example directory by THIS run. ---
-	emit_satellite_images(m, doc, producers, ecu)
+	emit_satellite_images(m, doc, producers, ecu, dbc)
 
 	// --- trace manifest (optional arg 6), built above ---
 	if args.len >= 7 {
@@ -5391,6 +5453,9 @@ fn main() {
 
 	for l in wear_report_lines {
 		eprintln(l)
+	}
+	for l in eth_ram_lines(m) {
+		eprintln('loom2v: ' + l)
 	}
 	eprintln('loom2v: ${m.sig_names.len} signals (${bus_names.len} bus bridge), ${m.isotp_conns.len} isotp, ${m.part.by_part.len} partition(s)')
 }
@@ -5540,28 +5605,11 @@ fn dbc_ext_of(db candb.Database, key string) ?bool {
 	return none
 }
 
-// dbc_signal_trivial reports whether the DBC signal named `signame` is a plain unsigned
-// little-endian (Intel) 32-bit value starting at bit 0 with factor 1 / offset 0 — the ONLY
-// layout the lean ThreadX comm-thread decode (a whole-frame u32) reproduces exactly. Any
-// other layout (8/16-bit, a non-zero start bit, scaling, signed, Motorola) needs the DBC
-// codec and is rejected on that path rather than silently mis-decoded.
-fn dbc_signal_trivial(db candb.Database, signame string) ?bool {
-	for m in db.messages {
-		for s in m.signals {
-			if s.name == signame {
-				return s.start_bit == 0 && s.length == 32 && !s.is_signed && s.factor == 1.0
-					&& s.offset == 0.0 && s.byte_order == candb.ByteOrder.little_endian
-			}
-		}
-	}
-	return none
-}
-
 // dbc_msg_lane_issue checks the whole MESSAGE carrying `signame` against the lane
 // encode's contract (one SG per 32-bit lane: start%32 == 0, length <= 32, unsigned,
 // factor 1 / offset 0, little-endian, one SG per lane). The lane writer stores whole
 // 4-byte lanes, so any other layout silently overwrites the co-resident SG. Returns ''
-// when clean, else the first violation (used in the remote-TX walk panic).
+// when clean, else the first violation (tx_puts's refusal of a signal of several fields).
 fn dbc_msg_lane_issue(db candb.Database, signame string, nlanes int, widths []int) string {
 	for m in db.messages {
 		for s in m.signals {
@@ -5649,40 +5697,6 @@ fn dbc_lanes(db candb.Database, signame string, n int) []candb.Signal {
 	return out
 }
 
-// lane_encode_lines: lane `j` of signal `si` — `cell`, a u32 an FB published (`u32(field)`) — through
-// the one send encode (candb encode_lines: comm/com encode_raw, rounded and held to its DBC signal's
-// range, a VAL_ entry let through), its raw bits written little-endian into `frame`.data at byte 4j, a
-// saturation added to `sat`. A lane signal is unsigned, LE, at most 32 bits at bit 32j (the lean and
-// lane contracts: dbc_signal_trivial, dbc_msg_lane_issue), so those bytes are exactly its bits.
-fn lane_encode_lines(si SigInfo, j int, typ string, cell string, frame string, sat string, ind string) []string {
-	sg := si.dbc_lanes[j] or { candb.Signal{} }
-	if sg.name == '' {
-		panic('loom2v: TX signal "${si.name}": lane ${j} of DBC message "${si.dbc_msg}" has no signal')
-	}
-	if typ !in lane_field_types {
-		panic('loom2v: [target] kind="threadx": TX signal "${si.name}" field ${j} is a ${typ}, but a comm-thread producer carries a field as a u32 (`u32(field)`), which keeps neither a wider integer nor a fraction — use ${lane_field_types.join(' / ')}')
-	}
-	rr := sg.raw_range() or { panic('loom2v: TX signal "${si.name}": ${err}') }
-	if rr.note != '' {
-		panic('loom2v: TX signal "${si.name}": DBC signal "${sg.name}" ${rr.note} — a sent value is held to its signal\'s range, so the range must be one a value can be sent in')
-	}
-	v := '${frame.replace('.', '_')}_raw${j}'
-	mut g := sg.encode_lines(cell_phys(typ, cell), v, '${v}_sat', ind) or {
-		panic('loom2v: TX signal "${si.name}": ${err}')
-	}
-	for b in 0 .. 4 {
-		g << if b == 0 {
-			'${ind}${frame}.data[${4 * j}] = u8(${v})'
-		} else {
-			'${ind}${frame}.data[${4 * j + b}] = u8(${v} >> ${8 * b})'
-		}
-	}
-	g << '${ind}if ${v}_sat {'
-	g << '${ind}\t${sat}++'
-	g << '${ind}}'
-	return g
-}
-
 // pdu_init_lines: THE one place a sent frame's initial payload is emitted — `frame`.data set to the
 // DBC message's bytes with every signal at its initial value (SigInfo.dbc_init: candb init_payload,
 // GenSigStartValue or the in-range value nearest 0), so a field nobody has published yet goes out in
@@ -5703,15 +5717,6 @@ fn pdu_init_lines(si SigInfo, frame string, ind string) []string {
 // lane_field_types: what a u32 IOC cell or lane carries whole (`u32(field)` and back).
 const lane_field_types = ['bool', 'u8', 'u16', 'u32', 'i8', 'i16', 'i32']
 
-// cell_phys: the physical value an FB published into a u32 IOC cell or lane (`u32(field)`, a bool
-// as 0 / 1), as the f64 com.encode_raw takes — a signed field read back through its sign.
-fn cell_phys(typ string, expr string) string {
-	return match typ {
-		'i8', 'i16', 'i32' { 'f64(i32(${expr}))' }
-		else { 'f64(${expr})' }
-	}
-}
-
 // dbc_message_of returns snake(message name) of the DBC message carrying `sig`.
 fn dbc_message_of(db candb.Database, signame string) ?string {
 	for m in db.messages {
@@ -5726,26 +5731,13 @@ fn dbc_message_of(db candb.Database, signame string) ?string {
 
 fn provenance(name string, sig_of map[string]SigInfo) string {
 	s := sig_of[name] or { return '\t// signal "${name}"' }
+	if s.queue > 0 {
+		return '\t// signal "${name}" — events, a queue of ${s.queue}, ${s.from} -> ${s.to}'
+	}
 	if s.local {
 		return '\t// signal "${name}" — local cell in partition "${s.from}"'
 	}
-	return '\t// signal "${name}" — ch, transport ${s.transport}, ${s.from} -> ${s.to}'
-}
-
-fn acquire_fn(tr string) string {
-	return match tr {
-		'seqlock' { 'ioc_read' }
-		'triple' { 'ioc_acquire' }
-		else { 'ioc_acquire2' }
-	}
-}
-
-fn publish_fn(tr string) string {
-	return match tr {
-		'seqlock' { 'ioc_write' }
-		'triple' { 'ioc_publish' }
-		else { 'ioc_publish2' }
-	}
+	return '\t// signal "${name}" — ${s.from} -> ${s.to}'
 }
 
 fn snake(name string) string {
@@ -5869,7 +5861,8 @@ struct FaultCfg {
 	priority   int   // displacement: 1 = the most important .. 255
 	snapshot_ids []int // the snapshot's two journal blocks A, B pinned (empty = derived from the DTC and schema)
 	// a SIGNAL-STATUS fault (R4c): no FB tests it — the diagnostic bridge is the detector, from the
-	// named received signal's status: on = "timeout" | "integrity" | "lost"
+	// named received signal's status: on = "timeout" | "integrity" | "lost"; and on = "crash", with
+	// no signal: the run before ended in a crash (gen_crash.v)
 	signal string
 	on     string
 }
@@ -5909,12 +5902,14 @@ fn parse_faults(doc toml.Doc) []FaultCfg {
 		on := (m['on'] or { toml.Any('') }).string()
 		from := (m['from'] or { toml.Any('') }).string()
 		mut parts := ['', '']
-		if signal != '' || on != '' {
+		if on == fault_on_crash {
+			check_crash_fault(m, name)
+		} else if signal != '' || on != '' {
 			// a signal-status fault: the bridge tests it, so there is no handler and no enable
 			if from != '' || 'enable' in m {
 				panic('loom2v: [[fault]] "${name}": a signal-status fault (signal / on) is tested by the bridge — it takes no `from` or `enable`')
 			}
-			ons := schema_key('fault', 'on').choices
+			ons := schema_key('fault', 'on').choices.filter(it != fault_on_crash)
 			if signal == '' || on !in ons {
 				on_list := ons.map('"' + it + '"').join(' | ')
 				panic('loom2v: [[fault]] "${name}": a signal-status fault needs signal = "<received signal>" and on = ${on_list}')
@@ -6022,7 +6017,7 @@ fn parse_fault_entries(doc toml.Doc) int {
 // (fault_local_fbs, the ones fault_cell numbers; cfg2v allocates the host's), cross-core channels for
 // an FB on a satellite (gen_xfault.v).
 fn fault_fbs(m Model) []string {
-	return ecumodel.fault_fbs(m.faults.filter(it.signal == '').map('${it.fb}.${it.handler}'))
+	return ecumodel.fault_fbs(m.faults.filter(it.fb != '').map('${it.fb}.${it.handler}'))
 }
 
 // fault_sources: the received signals signal-status faults watch, in first-declaration order.
@@ -6080,6 +6075,9 @@ fn validate_faults(m Model, doc toml.Doc) {
 		dtcs[f.dtc] = f.name
 		if f.signal != '' {
 			validate_signal_fault(m, f)
+			continue
+		}
+		if f.on == fault_on_crash {
 			continue
 		}
 		per_fb[f.fb]++
@@ -6216,10 +6214,6 @@ fn validate_fault_snapshots(m Model) {
 // nothing ages until the persistent memory records the shutdown (docs/diagnostics.md §3.3).
 const fault_cycle_power = 'power'
 
-// iocb_pool_n: the byte-IOC channels a ThreadX image has (boards/common/iocb.c IOCB_POOL_N),
-// shared by the eth signals, the checked received signals and the fault cells (iocb_overflow).
-const iocb_pool_n = 8
-
 // validate_fault_target: what a ThreadX image's fault memory needs beyond the host's rules. The
 // memory runs on the comm thread (D2) — the owner of the diagnostic connection, which
 // validate_diag_threadx keeps on that thread's bus; each fault-owning FB reaches it through two
@@ -6235,9 +6229,6 @@ fn validate_fault_target(m Model) {
 	}
 	if !m.nvm.on {
 		panic('loom2v: [[fault]] on the target needs [nvm] — the fault memory keeps its DTCs, counters and snapshots in the NvM journal across resets and power loss (docs/diagnostics.md §3.3); declare the storage')
-	}
-	if why := iocb_overflow(m) {
-		panic('loom2v: [[fault]]: ${why}')
 	}
 }
 
@@ -6257,10 +6248,11 @@ fn fault_target_on(m Model) bool {
 	return m.target.threadx && m.faults.len > 0
 }
 
-// iocb_on: the image uses the byte IOC pool — its eth signals, checked received signals, fault or
-// routine cells.
+// iocb_on: the owner image uses the byte IOC pool — its eth signals, checked received signals, fault
+// or routine cells, or its FBs' signals between two threads.
 fn iocb_on(m Model) bool {
 	return eth_thread_on(m) || fault_target_on(m) || routine_target_on(m) || rx_iocb_idx(m).len > 0
+		|| m.part.threads_of.keys().any(!(m.part.external[it] or { false }) && thread_cells(m, it).len > 0)
 }
 
 // fault_target_globals: the fault memory and each fault-owning FB's two cells, comm-thread side,
@@ -6270,6 +6262,9 @@ fn fault_target_globals(m Model) []string {
 		return []string{}
 	}
 	mut g := ['\tg_fmem fault.Memory // the node\'s fault memory: the comm thread is its one writer (D2)']
+	if crash_fault(m) >= 0 {
+		g << '\tg_crash_test fault.StartTest // the crash fault: tested once a start'
+	}
 	if m.nm.on && m.fault_cycle == '' {
 		g << '\tg_fcycle_on bool // NM awake as last seen: the operation cycle (D3)'
 	}
@@ -6319,13 +6314,15 @@ fn fault_target_persist(m Model) []string {
 	}
 	// never an erase here: on a node without NM the journal erases only at boot, before the kernel
 	// (nvm_boot_lines), and one with NM only in its sleep edges' choreography
-	return ['\t\tg_fmem.persist(t1, false) // what changed: unwritten snapshots, the status image, tombstones']
+	mut g := ['\t\tg_fmem.persist(t1, false) // what changed: unwritten snapshots, the status image, tombstones']
+	g << crash_taken_lines(m)
+	return g
 }
 
 // fault_target_consume: every fault-owning FB's reports read and consumed, and the clear
 // generations sent back — the pass top's, and again just before NM ends the cycle.
 fn fault_target_consume(m Model, ind string) []string {
-	mut g := []string{}
+	mut g := crash_step_lines(m, ind)
 	for fb in fault_fbs(m) {
 		f := snake(fb)
 		if fault_on_sat(m, fb) {
@@ -6381,7 +6378,7 @@ fn fault_target_cycle(m Model, now string, ind string) []string {
 // a fault, so every dispatch begun before the end has published its report by then.
 fn fault_grace_us(m Model, doc toml.Doc) u64 {
 	mut longest := u64(0)
-	for c in ecumodel.toml_arr(doc, 'fb') {
+	for c in ecumodel.app_units(doc) {
 		cm := c.as_map()
 		fb := (cm['name'] or { toml.Any('') }).string()
 		for h in (cm['handler'] or { toml.Any([]toml.Any{}) }).array() {
@@ -6435,48 +6432,77 @@ fn fault_target_boot(m Model) []string {
 }
 
 // comm_glue_syms: every C symbol a generated image may declare from boards/common/comm_glue.c,
-// the ONE generic ThreadX glue — the IOC pool, the load cells, the io execution counter, the
-// FDCAN Rx wake. threadx_makefiles_test.v pins both directions: the glue defines each of these,
-// and every such declaration the generator can emit is listed here.
-const comm_glue_syms = ['ioc_pool_init', 'ioc_pub', 'ioc_get', 'ioc_get_ever', 'load_pub',
+// the ONE generic ThreadX glue — the load cells, the io execution counter, the
+// comm thread's wake (whose CAN Rx interrupt is the board's CAN glue, board.mk BOARD_CAN_GLUE,
+// listed with it). threadx_makefiles_test.v pins both directions: the glue defines each of
+// these, and every such declaration the generator can emit is listed here.
+const comm_glue_syms = ['load_pub',
 	'load_pub_slot', 'load_permille', 'load_100ms', 'load_1s', 'load_10s', 'load_overruns',
 	'load_sum_permille', 'load_sum_100ms', 'load_sum_1s', 'load_sum_10s', 'load_sum_overruns',
-	'io_exec_add', 'io_exec_us', 'comm_rx_irq_enable', 'comm_rx_irq_enable_idx', 'comm_rx_wait']
+	'io_exec_add', 'io_exec_us', 'comm_rx_irq_enable', 'comm_rx_irq_enable_idx', 'comm_rx_wait',
+	'comm_wake']
+
+// service_glue_syms: the services' wake and the threads' execution time, boards/common/service.c
+const service_glue_syms = ['service_init', 'service_wake', 'service_wait', 'thread_exec_add',
+	'thread_exec_us']
+
+// app_glue_syms: application code without privileges, boards/common/app_call.c, which also has what a
+// pool's end calls (app_sys.h)
+const app_glue_syms = ['app_bind']
+
+// ioc_pool_syms: the cross-thread scalar signal cells, boards/common/ioc_pool.c, sized by
+// gen/ioc_cells.h (ioc_cells_h)
+const ioc_pool_syms = ['ioc_pool_init', 'ioc_pub', 'ioc_get', 'ioc_get_ever']
 
 // shell_glue_syms: the shell's built-in target commands, boards/common/shell_glue.c (a node's own
 // [shell] commands are its target_ext.c's)
-const shell_glue_syms = ['shell_ps', 'shell_bmc']
+const shell_glue_syms = ['shell_ps', 'shell_bmc', 'shell_watch']
 
-// boot_glue_syms: the programming handoff's board side, boards/common/boot_handoff.c ([boot])
-const boot_glue_syms = ['boot_handoff_request', 'boot_handoff_ok', 'boot_image_version']
+// watch_glue_syms: the watchdog's judge, boards/common/watch.c, and with it the board's hardware
+// watchdog (board.mk BOARD_WATCHDOG); in a satellite's image what stands in its place,
+// boards/common/watchdog_sat.c
+const watch_glue_syms = ['watch_start', 'watch_limit', 'watch_pass', 'watch_shown', 'watch_park']
+
+// boot_glue_syms: the application's side of the boot manager, boards/common/boot_handoff.c ([boot])
+const boot_glue_syms = ['boot_handoff_request', 'boot_handoff_ok', 'boot_image_version', 'boot_running']
 
 // nvm_glue_syms: where the NvM journal lives, boards/common/nvm_map.c (the board's bootmap.h
 // names the two sectors); the flash driver behind it is the board's own (board.mk BOARD_FLASH,
 // the bootloader's driver too)
 const nvm_glue_syms = ['nvm_map_a', 'nvm_map_b', 'nvm_map_size']
 
-// the owner->satellite seams (gen_xdown.v): the board's owner writer and satellite reader, linked
-// through its board.mk variables
+// the cross-core seams (gen_xcore.v, gen_xdown.v, gen_life.v, gen_image.v): the owner's half and
+// a satellite's, one implementation for every two-core board (boards/common/xcore_owner.c,
+// xcore_sat.c), linked through the board.mk variables. An owner with a satellite declares
+// xcore_clocks_ready and a satellite xcore_wait_clocks, so each image of a pair links its half.
 const xcore_owner_syms = ['xcore_owner_begin', 'xcore_ow_init', 'xcore_owner_commit', 'xcore_opub_n',
-	'xcore_owner_nonce', 'xcore_life_pub', 'xcore_life_ack_read']
+	'xcore_owner_nonce', 'xcore_life_pub', 'xcore_life_ack_read', 'xcore_clocks_ready', 'xcore_layout_ok',
+	'xcore_poll', 'xcore_poll_n', 'xcore_trace_req', 'xcore_load_get', 'xcore_oq_push', 'xcore_uq_pop',
+	'xcore_alive_word']
 const xcore_sat_syms = ['xcore_down_read', 'xcore_busy_pub', 'xcore_sat_boot', 'xcore_life_cmd_read',
-	'xcore_life_ack_init', 'xcore_life_ack_pub']
+	'xcore_life_ack_init', 'xcore_life_ack_pub', 'xcore_wait_clocks', 'xcore_ioc_init', 'xcore_layout_retract',
+	'xcore_trace_service', 'xcore_load_pub', 'xcore_uq_push', 'xcore_oq_pop']
+// the doorbell between the cores: the board's (board.mk BOARD_DOORBELL), or none
+const doorbell_syms = ['xcore_doorbell_open', 'xcore_doorbell_arm', 'xcore_doorbell_ring']
 const flash_driver_syms = ['bflash_erase', 'bflash_program', 'bflash_read', 'bflash_blank']
 
-// xcore_pair_slots: the board's satellite pair pool, xcore.h XCORE_IOC_N (pinned equal by
-// xcore_down_test.v) — a satellite signal past it rides a wide channel instead (REQ-PLACE-004)
+// xcore_pair_slots: the satellite pair pool, XCORE_IOC_N in boards/common/xcore_map.h (pinned
+// equal by xcore_down_test.v) — a {u32, u32} satellite signal past it rides a ring in the window
+// (REQ-PLACE-004)
 const xcore_pair_slots = 4
 
-// ioc_pool_n: comm_glue.c's IOC_POOL_N — the target IOC cells an image may use (pinned equal by
-// threadx_makefiles_test.v; a smaller pool silently dropped every index past it, #247).
-const ioc_pool_n = 32
+// xcore_bulk_max: what each core writes of the cross-core pools, XCORE_BULK_MAX in boards/common/xcore_map.h
+// (pinned equal by xcore_down_test.v)
+const xcore_bulk_max = 0x6000
 
 // glue_build_lines: what a ThreadX image links for its generic glue, for gen/loom_build.mk — each
 // shared glue file whose symbols the generated code declares, read off the emitted declarations
 // themselves so the list and the code cannot disagree, plus comm_glue.c for DoIP, whose C seam
-// (driver/eth/doip_netx.c) wakes the comm thread through comm_wake. Defined, empty when unused
-// (an eth-only node keeps the weak FDCAN stubs), on every ThreadX image, and every ThreadX
-// Makefile lists it (threadx_makefiles_test.v) — no Makefile names a glue file (#359).
+// (driver/eth/doip_netx.c) wakes the comm thread through comm_wake. comm_glue.c always comes
+// with the board's CAN glue, $(BOARD_CAN_GLUE): the CAN Rx interrupt it arms and waits on.
+// Defined, empty when unused (an eth-only node keeps the weak FDCAN stubs), on every ThreadX
+// image, and every ThreadX Makefile lists it (threadx_makefiles_test.v) — no Makefile names a
+// glue file (#359).
 fn glue_build_lines(glue []string, doip bool) string {
 	mut declared := map[string]bool{}
 	for l in glue {
@@ -6487,6 +6513,24 @@ fn glue_build_lines(glue []string, doip bool) string {
 	mut srcs := []string{}
 	if doip || comm_glue_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/comm_glue.c'
+		srcs << r'$(BOARD_CAN_GLUE)'
+	}
+	if service_glue_syms.any(declared[it]) {
+		srcs << r'$(REPO)/boards/common/service.c'
+	}
+	if app_glue_syms.any(declared[it]) || glue.any(it.contains(' bulk.TxEnd') || it.contains(' bulk.RxEnd')) {
+		srcs << r'$(or $(BOARD_APP_CALL),$(REPO)/boards/common/app_call.c)'
+	}
+	if ioc_pool_syms.any(declared[it]) {
+		srcs << r'$(REPO)/boards/common/ioc_pool.c'
+	}
+	if watch_glue_syms.any(declared[it]) {
+		srcs << r'$(REPO)/boards/common/watch.c'
+		srcs << if xcore_sat_syms.any(declared[it]) {
+			r'$(REPO)/boards/common/watchdog_sat.c'
+		} else {
+			r'$(BOARD_WATCHDOG)'
+		}
 	}
 	if shell_glue_syms.any(declared[it]) {
 		srcs << r'$(REPO)/boards/common/shell_glue.c'
@@ -6509,13 +6553,16 @@ fn glue_build_lines(glue []string, doip bool) string {
 	if xcore_sat_syms.any(declared[it]) {
 		srcs << r'$(BOARD_XCORE_SAT)'
 	}
+	if doorbell_syms.any(declared[it]) {
+		srcs << r'$(or $(BOARD_DOORBELL),$(REPO)/boards/common/doorbell_none.c)'
+	}
 	if srcs.len == 0 {
 		return 'LOOM_GLUE_SRCS :=\n'
 	}
 	return 'LOOM_GLUE_SRCS = ${srcs.join(' ')}\n'
 }
 
-// fault_build_lines: what the image links for its fault and routine cells, for gen/loom_build.mk —
+// fault_build_lines: what the image links for its byte-IOC cells (iocb_on), for gen/loom_build.mk —
 // the byte IOC, unless the eth thread already links it (LOOM_NET_SRCS). Defined on every ThreadX
 // image, empty when unused, and every ThreadX Makefile lists it beside its BSP (pinned by
 // threadx_makefiles_test.v), so adding a [[fault]] or a [[routine]] to a node needs no Makefile edit.
@@ -6523,7 +6570,7 @@ fn fault_build_lines(m Model) string {
 	if !m.target.threadx {
 		return ''
 	}
-	if !(fault_target_on(m) || routine_target_on(m)) || eth_thread_on(m) {
+	if !iocb_on(m) || eth_thread_on(m) {
 		return 'LOOM_FAULT_SRCS :=\n' // always defined: a Makefile lists it whatever the node carries
 	}
 	return 'LOOM_FAULT_SRCS = ' + r'$(REPO)/boards/common/iocb.c' + '\n'
@@ -6556,7 +6603,7 @@ fn bool_field_of(m Model, ref string, what string) {
 
 // handler_reads: the signals the named FB handler reads, or none if there is no such handler.
 fn handler_reads(doc toml.Doc, fb string, handler string) ?[]string {
-	for c in ecumodel.toml_arr(doc, 'fb') {
+	for c in ecumodel.app_units(doc) {
 		cm := c.as_map()
 		if (cm['name'] or { toml.Any('') }).string() != fb {
 			continue
@@ -6622,7 +6669,7 @@ fn fault_step_lines(m Model, fb string, handler string) []string {
 		out << '\tC.iocb_get(${fault_cell(m, fb, true)}, &st.fctl_${f}) // the generations to apply (and held flags), from the comm thread'
 	} else {
 		out << '\tfault_now := osal.now_us()'
-		out << '\tosal.${acquire_fn('triple')}(fault_ctl_${f}_ch, &st.fctl_${f}, u8(sizeof(st.fctl_${f})))'
+		out << '\tC.iocb_get(fault_ctl_${f}_ch, &st.fctl_${f}) // the generations to apply (and held flags), from the bridge'
 	}
 	for k, fc in fbf {
 		if fc.handler != handler {
@@ -6642,7 +6689,7 @@ fn fault_step_lines(m Model, fb string, handler string) []string {
 	} else if m.target.threadx {
 		out << '\tC.iocb_pub(${fault_cell(m, fb, false)}, &st.frep_${f}) // debounced state + counters, to the comm thread'
 	} else {
-		out << '\tosal.${publish_fn('triple')}(fault_rep_${f}_ch, &st.frep_${f}, u8(sizeof(st.frep_${f})))'
+		out << '\tC.iocb_pub(fault_rep_${f}_ch, &st.frep_${f}) // debounced state + counters, to the bridge'
 	}
 	return out
 }

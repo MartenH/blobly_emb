@@ -8,10 +8,11 @@
 #include <stdint.h>
 #include "bootcell.h"
 #include "boot_gen.h"
+#include "crash.h"
+#include "watch.h"
 
 int diag_sa_init(void);
 int diag_sa_seed(uint8_t *out, int n);
-void diag_sys_reset(void);
 
 /* the pending request (0 = none) and, for a handoff, the transport that holds its session: 1 the bus,
  * 2 the network (boot.via_bus / via_net); 0 for a request no session was promised to */
@@ -21,10 +22,20 @@ uint32_t boot_take_request(uint32_t *handoff) {
 	return why != 0;
 }
 
-/* the boot info cell's reasons (bootmap.h BOOT_REASON_*), named here so the V side holds no copy */
-void boot_info_normal(void) { bootcell_set_info(BOOT_REASON_NORMAL); }
-void boot_info_programmed(void) { bootcell_set_info(BOOT_REASON_PROGRAMMED); }
+/* the boot info cell's reasons (bootcell.h), named here so the V side holds no copy */
+void boot_info_start(void) { bootcell_info_start(); }
+void boot_info_reset(int programmed) { bootcell_info_reset(programmed); }
 void boot_info_no_app(void) { bootcell_set_info(BOOT_REASON_NO_APP); }
+
+/* boot_failed_starts: how many starts in a row have failed, the last one among them; 0 where that one did not.
+ * Asked once, before the decision, with the checksum of the image in the slot. A hardware watchdog that gives
+ * no warning leaves no record of the run it ended: it is written here, for the application to find like any
+ * other. */
+uint32_t boot_failed_starts(uint32_t image) {
+	if (board_watchdog_reset()) crash_watchdog();
+	return bootcell_start_ended(crash_ended_the_run(), image);
+}
+void boot_start_begins(uint32_t image) { bootcell_start_begins(image); }
 
 uint32_t boot_app_base(void) { return APP_BASE; }
 uint32_t boot_app_size(void) { return APP_SIZE; }
@@ -78,6 +89,15 @@ void boot_park_satellite(void) {
 void boot_park_satellite(void) {}
 #endif
 
+/* boot_slot_guard: the boot manager's memory-mapped reads of the slot lie between a call with 1
+ * and a call with 0, which returns 1 when what was read can be trusted. Nothing to do where a
+ * torn flash word reads as data (the STM32H7 boards: the image's CRC then fails). A board whose
+ * flash ends such a read in a fault has its own (boards/s32k358frdm/flash_c40.c). */
+__attribute__((weak)) int boot_slot_guard(int on) {
+	(void)on;
+	return 1;
+}
+
 /* boot_jump_app: VTOR -> the app's vector table, MSP from its word 0, jump to its reset vector. */
 void boot_jump_app(void) {
 	volatile uint32_t *vt = (volatile uint32_t *)APP_VECTORS;
@@ -89,7 +109,7 @@ void boot_jump_app(void) {
 	}
 }
 
-/* boot_sys_reset: the system reset the application's 0x11 uses (diag_board.c) */
+/* boot_sys_reset: the system reset the application's 0x11 uses (sys_reset.c) */
 void boot_sys_reset(void) {
 	diag_sys_reset();
 }

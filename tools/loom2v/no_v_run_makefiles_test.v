@@ -114,7 +114,7 @@ fn repo_tools() []string {
 
 fn test_no_makefile_runs_a_repo_tool_through_v_run() {
 	mks := makefiles(@VMODROOT)
-	assert mks.len >= 40, 'found only ${mks.len} Makefiles: ${mks}'
+	assert mks.len >= 30, 'found only ${mks.len} Makefiles: ${mks}'
 	assert os.join_path(@VMODROOT, 'Makefile') in mks
 	assert os.join_path(@VMODROOT, 'examples', 'common.mk') in mks
 	for mk in mks {
@@ -149,8 +149,8 @@ fn test_every_freestanding_transpile_names_its_target() {
 			assert l.contains('-bare-builtin-dir osal/vrt/bare'), '${mk}: a freestanding transpile without `-bare-builtin-dir osal/vrt/bare` compiles in a Linux process runtime: ${l.trim_space()}'
 		}
 	}
-	// the 13 applications' Makefiles and boot/boot.mk; fewer means the walk went wrong
-	assert seen >= 14, 'found only ${seen} freestanding transpiles'
+	// the 10 applications' Makefiles and boot/boot.mk; fewer means the walk went wrong
+	assert seen >= 11, 'found only ${seen} freestanding transpiles'
 }
 
 // a $(TOOL_x) that is not defined expands to nothing, and the recipe then runs the tool's first
@@ -243,7 +243,8 @@ fn test_including_tools_mk_keeps_every_default_goal() {
 			n++
 		}
 	}
-	assert n >= 72, 'asked make about only ${n / 2} Makefiles'
+	// a floor, so that a walk that finds next to nothing cannot pass
+	assert n >= 40, 'asked make about only ${n / 2} Makefiles'
 }
 
 // make_q: does make consider `target` up to date? (`-q` runs no recipe and builds nothing);

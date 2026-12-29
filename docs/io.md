@@ -1,11 +1,13 @@
 # Signal ↔ IO — design
 
-> Status: GPIO, ADC and PWM points are built, for FBs on the io thread's core (P1–P3 below):
+> Status: GPIO, ADC and PWM points are built, for FBs on any core of the node (P1–P3 below):
 > the `driver/io` port (host file mirror, STM32 registers), the generator
-> (`tools/loom2v/gen_io.v`), examples `io_gpio`, `io_adc`, `io_pwm`, `h755_io`,
-> `h755_io_analog` and `system_io`; all three run on the H755 (GPIO bench-verified in emb#150,
-> ADC and PWM checked by `examples/h755_io_analog/bench_test.sh`). What is marked
-> not built below — cross-core io, fan-out to several consumers, the watchdog checkpoint,
+> (`tools/loom2v/gen_io.v`), and examples `io` (all three, on the PC), `h755_io_analog` (an ADC
+> input, a PWM and a GPIO output on the H755, the first two checked by its `bench_test.sh`) and
+> `system_full` (h723_node's button, headlamp and PWM; h755_node's analog input and two PWM outputs, checked
+> by `nodes/h755_node/io_regs_bench.sh`). GPIO was first verified on the
+> H755, in emb#150. What is marked
+> not built below — fan-out to several consumers,
 > the io side of sleep and the transceiver port (P4), irq handlers (P5) — is still design.
 > Requirements: `requirements/io.toml` (draft, deriving from SYS-REQ-IO-001).
 > (AUTOSAR-comparison note: this is the territory IoHwAb + MCAL drivers occupy —
@@ -62,9 +64,8 @@ defined cadence at all.
 
 The io thread's **home core** is config: an optional top-level `[io]` table
 with `core = N`, defaulting to the IO core (core 0 — where the bus bridges
-already live, the comm-thread precedent). That placement is what the
-same-core/cross-core transport derivation below is computed against, and on
-the MPU target it decides which peripheral region the platform partition maps.
+already live, the comm-thread precedent). On a target it is the owner image's
+core, whose platform partition maps the pins' registers.
 
 Each `[[io.*]]` entry names a `[[signal]]`; the signal's `from`/`to` gains a third
 endpoint class, **io** (next to partition and bus): `from = "io"` = an input the
@@ -94,17 +95,14 @@ signal:
   (a single atomic load in the latest-value handoff), AND the type fits the
   kind — gpio: `bool`; adc: `u16`/`u32`; pwm: `u16`/`u32` (a `u8` cannot carry
   0..1000 permille, an `f32` has no defined digital-level meaning);
-- **transport is topology-derived, not chosen**: same-core consumer → `triple`.
-  Cross-core io is not built: an io signal whose other endpoint is a partition on
-  another core than `[io].core`, or in another image, is refused by ecucheck and by
-  the generator. The design gives a cross-core consumer `xioc` (the plain-store
-  slot protocol) — exactly the derivation ordinary signals already use, and for
-  the recorded reason: triple
-  across H755 cores tore 162 reads before xioc replaced it, while `seqlock`
-  retries under a saturating writer (not wait-free) and `double` tears when the
-  reader is preempted across two publishes (docs/multicore-perf.md). An explicit
-  `transport =` on an io-bound signal is a config error — the generator derives
-  the only correct one per edge;
+- **the crossing is topology-derived, not chosen**: an FB on the io thread's core reads and
+  writes the one-word cell every io signal fits in (`boards/common/ioc.h`), on the PC as
+  on a board. An FB in a satellite image has a word in the shared window instead, as any
+  signal between the cores ([multi-image.md](multi-image.md)): the io thread writes an
+  input's down and reads an output's up, so the pin and its registers stay the owner's
+  whatever core the FB is on. Moving the FB is its `thread` line. Two rules on a target:
+  `[io].core` is the owner image's core, and a hand-written satellite (`external = true`)
+  has no io point, since no channel is generated for it;
 - **periods harmonic**: every `period_ms` is at least 1 ms, the Loom tick (zero
   or negative would make "fastest" divide-by-zero; it is not checked against
   `[target].tick_ms`), and
@@ -151,7 +149,7 @@ name through and never touches pins or peripherals:
 - **Fan-out stays SPSC.** The io thread is the single producer of every input
   signal; a point consumed by several threads gets **one generated channel per
   consumer edge** (the io thread publishes the same sample into each), because
-  `double`/`triple` are single-reader transports — fan-out by channel
+  a triple buffer has a single reader — fan-out by channel
   multiplication, never by multi-reader channels or re-sampling the pin. One
   hardware sample per period, every consumer sees the same value, wait-free on
   both sides. **Representation**: today a signal's `to` is a single endpoint,
@@ -197,10 +195,16 @@ name through and never touches pins or peripherals:
   its reset state to output mode — no reset-to-thread window, no glitch
   through a floating pin into an active-high actuator). The io thread starts
   later and only ever re-applies.
+  **After the last one** the pin holds the last value, whichever core its FB is on. An FB
+  that has stopped is the watchdog's to find, and its reset brings the pin back to `init`.
 - **Startup ordering — inputs too**: the generated start-up code (`run()` on the
   host, `tx_application_define` on target) publishes ONE initial sample of every
   input before any application thread exists, so the first activation
-  never reads an empty channel's zero as if it were a hardware sample. The
+  never reads an empty channel's zero as if it were a hardware sample. Where an FB in a
+  satellite image uses a point, `boot()` sets the points up and samples the inputs instead,
+  before it releases the satellite: an output that does not reach its `init` stops the start
+  before either core's FBs run. The watchdog starts first there, so a reset ends that stop
+  too. The
   ADC's first-conversion wait is BOUNDED (a fixed spin count in the backend):
   a silent converter must not hang deterministic startup — on timeout
   the start-up code publishes NOTHING for that point (no fabricated sample: an
@@ -235,10 +239,10 @@ name through and never touches pins or peripherals:
   or a compiler that caches the load, can serve a torn or stale value through
   a perfectly aligned address.
 - **Management plane**: the io thread is a platform thread like the comm
-  thread — it appears in the manifest and trace by name. Not built: it is to
-  checkpoint the watchdog (a stuck io thread must not leave stale actuator
-  values behind a happily-fed watchdog; no watchdog runs, docs/lifecycle.md),
-  and to take the quiesce/resume mode events (P4): at sleep-entry it stops the free-running
+  thread — it appears in the manifest and trace by name, and the watchdog
+  watches it like any other, so a stuck io thread resets the ECU instead of
+  leaving stale actuator values behind ([watchdog.md](watchdog.md)). Not built: it is to
+  take the quiesce/resume mode events (P4): at sleep-entry it stops the free-running
   ADC/DMA, drives outputs to their `init` values, and parks; wake restarts
   the sampling before the app resumes (the NM/NvM in-sleep pattern;
   REQ-IO-009/015/016 make this choreography traceable evidence, not a hope).
@@ -334,15 +338,15 @@ sim's documented cost of file transparency, not a violation the target can hit.
 ## Phasing (each rung gated; bench when silicon is back)
 
 1. **P1 — GPIO** in/out on the H755 ✅ (user LED + button are on-board: button →
-   LED and CAN frame — observable with nothing but the bench; examples/io_gpio,
-   examples/h755_io, bench-verified in emb#150). Model + generator + the
-   `driver/io` port + boards glue.
+   LED and CAN frame — observable with nothing but the bench; examples/io on the PC,
+   and the same FB on the H755, bench-verified in emb#150; today h723_node of `system_full` has the
+   button and the lamp, on the H723). Model + generator + the `driver/io` port + boards glue.
 2. **P2 — ADC** inputs ✅ (continuous-scan + circular-DMA latest-value, no timers —
    the free-running model above; the wait-free contract). `[[io.adc]]`, u16/u32
-   count, sim-proven (examples/io_adc); the H7 ADC1+DMA path runs on the H755
+   count, sim-proven (examples/io); the H7 ADC1+DMA path runs on the H755
    (examples/h755_io_analog, checked on the board by its `bench_test.sh`).
 3. **P3 — PWM** outputs ✅ (`[[io.pwm]]`, duty permille + freq_hz carrier; sim-proven
-   examples/io_pwm; the timer compare-register write runs on the H755, checked by
+   (examples/io); the timer compare-register write runs on the H755, checked by
    the same `bench_test.sh`).
 4. **P4 — io lifecycle + NM transceiver port**: the transceiver port
    (`blob_can_xcvr_mode`) + wake source, AND the io side of sleep — io-thread

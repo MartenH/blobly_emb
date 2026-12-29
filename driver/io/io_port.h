@@ -10,6 +10,7 @@
  *
  *   (default)          host / sim    file mirror io/<name>    (io_file.c)
  *   -DBLOB_IO_STM32    STM32 target  board pin table          (bench phase)
+ *   -DBLOB_IO_SIM      QEMU          points in memory         (io_sim.c)
  *
  * Channels are indexes assigned by the generator (0..N-1); each is declared
  * once via blob_io_cfg() BEFORE blob_io_init(). `pin` is the board pin name

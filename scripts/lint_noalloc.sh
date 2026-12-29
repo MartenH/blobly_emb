@@ -6,9 +6,11 @@
 # Scanned: comm/, loom/, and each example's runtime files (incl. the generated
 # bus bridge in gen/, which stays no-alloc). Excluded: each example's main.v (the
 # thin platform entry — init-time socket open / string ifname is OK) and *_test.v.
+# Also the isolation rules the compiler does not know: who may import a driver, that the bootloader's services
+# name no transport, and that application code has no state, no storage and no C of its own.
 set -euo pipefail
 
-dirs=("comm" "loom" "ecu" "wdg" "boot" "nvm" "examples")
+dirs=("comm" "loom" "ecu" "boot" "nvm" "examples")
 # string keyword | map literal/type | empty-bracket slice type []T
 pattern='(\bstring\b|\bmap\[|\[\][A-Za-z_])'
 fail=0
@@ -34,11 +36,34 @@ done
 
 # Partition isolation: only the platform entry (main.v) and the generated COM bus
 # bridge (gen/loom_gen.v) may touch a driver — both are the IO boundary. FBs /
-# signals / other generated files must reach the bus only through signals.
-if grep -rnE '^\s*import\s+driver' examples/ --include='*.v' 2>/dev/null | grep -vE '/(main\.v|gen/loom_gen\.v):'; then
+# signals / other generated files must reach the bus only through signals. A test is in no image,
+# and one may hold the far end of the node's bus (examples/service/events_e2e_test.v).
+if grep -rnE '^\s*import\s+driver' examples/ --include='*.v' 2>/dev/null | grep -vE '/(main\.v|gen/loom_gen\.v|[A-Za-z0-9_]+_test\.v):'; then
 	echo "  ^ only main.v or the generated bus bridge (gen/loom_gen.v) may import a driver"
 	fail=1
 fi
+
+# The programming services know no transport: a binding hands them requests as bytes (docs/bootloader.md).
+if sed 's://.*$::' boot/prog.v | grep -nE '^\s*import\s' | grep -vE 'import\s+(comm\.uds|bcrypto)\s*$'; then
+	echo "  ^ boot/prog.v may import the diagnostic services and the cryptography only"
+	fail=1
+fi
+
+# Application memory: what an FB writes is its own fields and the outputs it is handed, which the
+# generator places in its thread's application memory (docs/memory-protection.md). A global, a static
+# local or a C function of its own would be state or a call the generator knows nothing of.
+while IFS= read -r -d '' f; do
+	if sed 's://.*$::' "$f" | grep -nE '\b__global\b|\bstatic\b|\bC\.[A-Za-z_]'; then
+		echo "  ^ application code may not declare a global or a static, or call C, in $f"
+		fail=1
+	fi
+	# What outlives a reset is a signal that ecu.toml says is kept (docs/nvm.md): the storage and the generated
+	# globals that hold it are not the application's to name.
+	if sed 's://.*$::' "$f" | grep -nE '^\s*import\s+(nvm|boot)\b|(^|[^.A-Za-z0-9_])g_(nvm[a-z0-9_]*|fmem|param)\b'; then
+		echo "  ^ application code reaches persistent data through its signals only, in $f"
+		fail=1
+	fi
+done < <(find examples -path '*/app/*.v' -not -name '*_test.v' -print0)
 
 if [ "$fail" -ne 0 ]; then
 	echo "no-alloc lint FAILED"

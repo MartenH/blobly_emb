@@ -1,5 +1,5 @@
 /* excl_probe: does LDREXB/STREXB work on the S32K358's CM7_0, in SRAM and in DTCM? Evidence for
- * plan D18, which keeps every exclusive out of the images whatever this finds ("S32K3 does not
+ * plan D18, which keeps every exclusive out of the board's images whatever this finds ("S32K3 does not
  * support the ARM load- and store-exclusive instructions", S32K3xx RM Rev 12 §17.1.1;
  * scripts/check_exclusives.sh). Built by `make excl-probe`, flashed by `make flash-probe`, read
  * over SWD: every result is in the one global g_probe (README.md lays it out).

@@ -9,6 +9,8 @@
  *    PLL constants and the FDCAN bit timing (see board.mk) differ accordingly.
  *  - FDCAN1 on PD0 = RX, PD1 = TX (AF9) — the Zio CN9 header, wired to an external
  *    TLE9251V transceiver (the Nucleo has no CAN transceiver populated).
+ *    FDCAN2 is not muxed here: PB6 = TX, PB12 = RX (AF9) on the Morpho headers is where a
+ *    bare-metal two-bus CAN-FD echo ran it (examples/h755_canfd, removed).
  *
  * Dual-core note: this file is CM7-only bring-up (one core owns RCC/PWR). The CM4 is
  * not started by us; with an erased bank 2 it locks up harmlessly at boot.

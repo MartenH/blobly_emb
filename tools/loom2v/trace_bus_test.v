@@ -11,8 +11,8 @@ fn built_tool(name string) string {
 
 // A bus can carry no signals at all and still need a partition: the comm thread is where the
 // platform modules live, so a dedicated diagnostic bus has to be owned by somebody. Dropping it
-// from the bridge set is what removed the trace bus from run() in examples/trace_comm and
-// examples/trace_multicore (#191) — the ids stayed in ecu.toml and led nowhere.
+// from the bridge set is what removed the trace bus from run() in trace_comm and trace_multicore
+// (#191, both in testdata now) — the ids stayed in ecu.toml and led nowhere.
 
 fn test_a_signal_less_trace_bus_still_needs_an_owner() {
 	m := Model{
@@ -565,4 +565,27 @@ fn test_the_host_runner_reports_load_on_its_core() {
 	assert g.contains('load[3] = u16(sched.load_permille())'), g
 	assert g.contains('telem.encode_cpuload(load, 4)'), g
 	assert !g.contains('load[0]'), g
+}
+
+// A command acts in the receive drain, whatever the network's state, and while the network sleeps the
+// module keeps one answer of those it could not send (#466, REQ-COM-007).
+fn test_the_threadx_comm_thread_withholds_answers_in_sleep() {
+	mut m := Model{
+		trace:  TraceCfg{
+			on:             true
+			cmd_id:         0x7E2
+			buffer_records: 64
+		}
+		target: TargetCfg{
+			on:      true
+			threadx: true
+		}
+	}
+	assert trace_rx_arms(m, 'app').join('\n').contains('g_tm.on_cmd(*rx)')
+	assert !trace_produce_drain(m).join('\n').contains('withhold')
+	m.nm.on = true
+	asleep := trace_produce_drain(m).join('\n')
+	hold := asleep.index('g_tm.withhold()') or { -1 }
+	send := asleep.index('g_tm.produce(') or { -1 }
+	assert asleep.contains('if !nm_up {') && hold >= 0 && hold < send, asleep
 }

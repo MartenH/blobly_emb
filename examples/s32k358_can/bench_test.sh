@@ -19,7 +19,8 @@
 #   4. g_blink advances between two sessions while g_canary, the boot snapshot and the live MC_RGM
 #      DES/FES (cleared by reset.S, so 0) stay as they were: a connect neither reset the core nor
 #      wrote its RAM
-#   5. FREC is 0 and uptime continuous: over SOAK_S seconds when given (the plan's is 600)
+#   5. the live FREC is 0 (board_clock_init clears it on a good clock) and uptime continuous:
+#      over SOAK_S seconds when given (the plan's is 600), the boot snapshot with its FREC unchanged
 #   7. the boot snapshot is printed whole; SWT_0's CR was read with WEN 0, and SWT_1's and SWT_2's
 #      with WEN 0 too, or not at all because their clock gate was closed (a gated watchdog cannot
 #      count; board.c opens no partition-2 gate)
@@ -28,13 +29,17 @@
 #      armed again since
 #  10. after jlink.sh reset the snapshot names a reset kind, and the live DES/FES read 0 again
 # Also: the core runs in thread mode, neither halted nor locked up (DHCSR, ICSR), VTOR is the
-# image's table, HSE_CONFIG_GPR3 bit 5 (SBAF recovery) is 0, and MVFR0 is single precision (D6).
+# image's table, HSE_CONFIG_GPR3 bit 5 (SBAF recovery) is 0, DCMRWP1 bits 22 and 23 are set (reset.S:
+# no recovery however many resets come), and MVFR0 is single precision (D6).
 # And FlexCAN0 as the board and the driver left it, which needs no bus: board_can_clock_pins_init
-# completed (g_can_fault 0), the image opened FlexCAN0 classic and was refused an instance the board
-# does not have (REQ-CAN-DRV-005), and the registers read back as board.c and can_flexcan.c write
+# completed (g_can_fault 0), the image opened FlexCAN0 classic and was refused an instance the driver
+# does not serve (REQ-CAN-DRV-005), and the registers read back as board.c and can_flexcan.c write
 # them — MC_CGM MUX_3 on AIPS_PLAT_CLK / 3, the pads and the TJA1043's STB_N and EN, MCR out of
 # freeze and disable, CBT's 500 kbit/s, FDCTRL classic, the enhanced Rx FIFO on. What needs the bus
 # is test/can_bench.sh's (blobly_net on J15).
+# And FlexCAN1 and FlexCAN2, which the board wires to nothing, in internal loopback: opened beside
+# FlexCAN0, classic and CAN-FD, each received its own frame and not the other's (g_can_loop), and
+# each one's Rx FIFO interrupts on the line comm_glue_flexcan.c serves (g_can_rx_irq1, g_can_rx_irq2).
 # Item 6 (FCCU NCF_S0) is printed, both the boot copy and the live value, for the bench to record
 # against its power-cycle baseline; items 9, 11 and 12, and what a failed LoadFile prints (item 2),
 # are by hand (README.md).
@@ -130,7 +135,7 @@ SNAP=(g_boot_des g_boot_fes g_boot_frec g_boot_swt0_cr g_boot_swt1_cr g_boot_swt
   g_boot_dcmrod4 g_boot_dcmrof19 g_boot_dcmrof20 g_boot_mvfr0 g_boot_rwsc_before)
 SYMS=(g_canary g_blink g_uptime_us g_cpu_mhz g_clock_fault g_clock_fault_reg g_core_khz g_timebase_src
   g_timebase_fault g_timebase_fault_reg g_can_fault g_can_fault_reg g_can_open g_can_fd g_can_bad_open
-  g_can_echoed g_can_stall_closes "${SNAP[@]}")
+  g_can_echoed g_can_stall_closes g_can_loop g_can_rx_irq1 g_can_rx_irq2 "${SNAP[@]}")
 declare -A ADDR SIZE
 while read -r a s _ n; do
   ADDR[$n]=$((16#$a)) SIZE[$n]=$((16#$s))
@@ -236,8 +241,8 @@ CANF=$(v A g_can_fault)
   || fail "g_can_fault $CANF (board.c CAN_FAULT_*), g_can_fault_reg $(hex "$(v A g_can_fault_reg)") — FlexCAN0's gate was left closed"
 [ "$(v A g_can_open)" = 1 ] && [ "$(v A g_can_fd)" = 0 ] && ok "the image opened FlexCAN0, classic (g_can_open 1, g_can_fd 0)" \
   || fail "g_can_open $(v A g_can_open), g_can_fd $(v A g_can_fd): blob_can_open('0', classic) did not succeed"
-[ "$(v A g_can_bad_open)" = 1 ] && ok "blob_can_open refused '1', an instance the board does not have (REQ-CAN-DRV-005)" \
-  || fail "blob_can_open('1') was not refused (g_can_bad_open $(v A g_can_bad_open))"
+[ "$(v A g_can_bad_open)" = 1 ] && ok "blob_can_open refused '3', an instance the driver does not serve (REQ-CAN-DRV-005)" \
+  || fail "blob_can_open('3') was not refused (g_can_bad_open $(v A g_can_bad_open))"
 note "frames echoed so far: $(v A g_can_echoed)"
 # MC_CGM MUX_3 (0x402D83C4 CSS, 0x402D83C8 DC_0): SELSTAT bits 28:24 = 22 (AIPS_PLAT_CLK), DE bit 31
 # and DIV bits 17:16 = 2 (/3) ([HAL] S32K358_MC_CGM.h)
@@ -296,6 +301,22 @@ fi
 # FLTCONF, bits 5:4: 0 error active, 1 error passive, 1x bus off ([HAL] S32K358_FLEXCAN.h)
 FLT=$(((ESR1 >> 4) & 3))
 note "ESR1 $(hex $ESR1): $(case $FLT in 0) echo error active ;; 1) echo error passive ;; *) echo bus off ;; esac), TEC $((ECR & 0xFF)) REC $(((ECR >> 8) & 0xFF)) (error passive is what an unanswered heartbeat leaves on a bus with no other node)"
+
+# FlexCAN1 and FlexCAN2 in internal loopback (main.v loop_check, once at boot): no bus needed
+echo "--- FlexCAN1 and FlexCAN2, in loopback"
+LOOP=$(v A g_can_loop)
+STEPS=("FlexCAN1 opened classic" "FlexCAN2 opened classic" "FlexCAN1 received its classic frame alone"
+  "FlexCAN2 received its classic frame alone" "FlexCAN1 opened CAN-FD" "FlexCAN2 opened CAN-FD"
+  "FlexCAN1 received its CAN-FD frame alone" "FlexCAN2 received its CAN-FD frame alone")
+for i in "${!STEPS[@]}"; do
+  (((LOOP >> i) & 1)) && ok "${STEPS[i]}" || fail "not so: ${STEPS[i]} (g_can_loop $(hex "$LOOP"), want 0xff)"
+done
+# the enhanced Rx FIFO's line, an IRQ number a byte (check.h check_rx_lines)
+for n in 1 2; do
+  want=$((n == 1 ? 114 : 117)) got=$(v A g_can_rx_irq$n)
+  [ "$got" = $want ] && ok "FlexCAN$n's Rx FIFO interrupts on line $want, FlexCAN${n}_1, alone" \
+    || fail "FlexCAN$n's Rx FIFO: lines $(hex "$got") (an IRQ number a byte, 0 none), want $want: comm_glue_flexcan.c serves that one"
+done
 
 # item 7: the snapshot, whole; 0xFFFFFFFF is "not read" (s32k358frdm.h)
 echo "  boot snapshot:"
@@ -357,6 +378,10 @@ note "DEMCR $DEMCR ([ST0] read 0x01000000)"
 # 0x4039C028 bit 5: SBAF recovery ([ST0] read 0xC0, bit 5 clear; not in hal_nxp's CONFIGURATION_GPR layout)
 GPR3=$(reg 0x4039C028) || infra "the SWD read of HSE_CONFIG_GPR3 failed"
 ((GPR3 & 0x20)) && fail "HSE_CONFIG_GPR3 $GPR3: bit 5 set, SBAF is in recovery" || ok "HSE_CONFIG_GPR3 $GPR3: bit 5 clear, not in SBAF recovery"
+# DCM_GPR DCMRWP1 at 0x402AC400 ([HAL] S32K358_DCM_GPR.h:141, :105; docs/s32k358.md "Recovery mode")
+RWP1=$(reg 0x402AC400) || infra "the SWD read of DCMRWP1 failed"
+(((RWP1 & 0xC00000) == 0xC00000)) && ok "DCMRWP1 $RWP1: bits 22 and 23 set, so no number of resets ends in recovery (destructive count $(((RWP1 >> 11) & 15)))" \
+  || fail "DCMRWP1 $RWP1: bits 22 and 23 are not both set (reset.S sets them): more than eight resets end in SBAF's recovery"
 # item 6: FCCU NCF_S0 at 0x40384080 ([HAL] S32K358_FCCU.h:91, :131)
 NCF=$(reg 0x40384080) || infra "the SWD read of FCCU NCF_S0 failed"
 note "FCCU NCF_S0: $NCF live, $(hex "$(v A g_boot_ncf_s0)") at boot — record against the power-cycle baseline (item 6)"
@@ -364,7 +389,7 @@ rgm
 DES_A=$DES FES_A=$FES
 [ $((DES)) = 0 ] && [ $((FES)) = 0 ] && ok "live MC_RGM DES $DES, FES $FES: cleared at boot" \
   || fail "live MC_RGM DES $DES, FES $FES, want 0: reset.S's write-1-to-clear (R3) did not clear them"
-[ $((FREC)) = 0 ] && ok "MC_RGM FREC 0" || fail "MC_RGM FREC $FREC: functional resets escalated"
+[ $((FREC)) = 0 ] && ok "live MC_RGM FREC 0: cleared at boot" || fail "live MC_RGM FREC $FREC: board_clock_init did not clear it"
 
 # --- 3, 4. ~55 s after the first read: near the top of the plan's 30-60 s, since a session's own
 # length is the ratio's error and a longer interval divides it down -----------------------------
@@ -402,7 +427,6 @@ if [ "$SOAK_S" -gt 0 ]; then
     n=$((n + 1))
     t=S$n
     read_block $t
-    FREC=$(reg 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
     du=$(($(v $t g_uptime_us) - $(v $prev g_uptime_us)))
     dt=$(($(mid $t) - $(mid $prev)))
     # a reset would drop uptime to near 0; 10% per step leaves room for the sessions' own jitter
@@ -411,16 +435,16 @@ if [ "$SOAK_S" -gt 0 ]; then
       soak_ok=0
     fi
     canary_ok $t || { fail "soak: g_canary $(hex "$(v $t g_canary)")"; soak_ok=0; }
-    [ "$(v $t g_boot_des)" = "$(v A g_boot_des)" ] && [ "$(v $t g_boot_fes)" = "$(v A g_boot_fes)" ] \
-      || { fail "soak: the boot snapshot changed (DES $(hex "$(v $t g_boot_des)"), FES $(hex "$(v $t g_boot_fes)")): the core reset"; soak_ok=0; }
-    [ $((FREC)) = 0 ] || { fail "soak: MC_RGM FREC $FREC"; soak_ok=0; }
+    # a functional reset is counted in the next boot's FREC (1), which a debugger reset is not (0)
+    [ "$(v $t g_boot_des)" = "$(v A g_boot_des)" ] && [ "$(v $t g_boot_fes)" = "$(v A g_boot_fes)" ] && [ "$(v $t g_boot_frec)" = "$(v A g_boot_frec)" ] \
+      || { fail "soak: the boot snapshot changed (DES $(hex "$(v $t g_boot_des)"), FES $(hex "$(v $t g_boot_fes)"), FREC $(v $t g_boot_frec)): the core reset"; soak_ok=0; }
     unset "V_$prev"
     prev=$t
   done
   DU=$(($(v $prev g_uptime_us) - $(v A g_uptime_us)))
   DT=$(($(mid $prev) - $(mid A)))
   RATIO=$(awk -v u=$DU -v t=$DT 'BEGIN { printf "%.5f", u / t }')
-  [ $soak_ok = 1 ] && ok "uptime continuous over $((DT / 1000000)) s in $n reads (x$RATIO of host time), FREC 0, no reset"
+  [ $soak_ok = 1 ] && ok "uptime continuous over $((DT / 1000000)) s in $n reads (x$RATIO of host time), the boot snapshot unchanged, no reset"
   awk -v r="$RATIO" 'BEGIN { exit !(r >= 0.97 && r <= 1.03) }' || fail "over the soak g_uptime_us ran at x$RATIO of host time"
 fi
 

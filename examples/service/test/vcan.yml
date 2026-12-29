@@ -1,0 +1,12 @@
+# blobly_net project: attach to vcan0 where the blobly `service` example runs.
+project:
+  name: blobly service (vcan0)
+  version: 1
+channels:
+  - name: CAN1
+    type: can
+    interface: vcan0
+    bitrate: 500000
+    mode: monitor
+    databases:
+      - bus.dbc

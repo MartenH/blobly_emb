@@ -140,6 +140,99 @@ pub fn (s Signal) physical(data []u8) f64 {
 	return v * s.factor + s.offset
 }
 
+// Decode is which generated accessor gives a field its value (`decode_with`).
+pub enum Decode {
+	phys   // the physical value in 64-bit float
+	phys32 // the same in 32-bit float
+	raw    // the raw value itself: factor 1, no offset
+}
+
+// has_phys32: whether the signal is narrow enough to have its 32-bit decode tried on every raw value.
+pub fn (s Signal) has_phys32() bool {
+	return s.length >= 1 && s.length <= 16
+}
+
+// decode_with picks the cheapest decode that gives a field of type `typ` exactly what the 64-bit one
+// gives. A raw value that already is the field's needs no float. Otherwise 32-bit float is taken only
+// if EVERY raw value of the signal comes out the same, which is tried here, so only for a width of up
+// to 16 bits; the rest keep 64-bit float.
+pub fn (s Signal) decode_with(typ string) Decode {
+	if s.factor == 1.0 && s.offset == 0.0 {
+		if typ == 'bool' || (!s.is_signed && s.length <= int_bits(typ)) {
+			return .raw
+		}
+	}
+	if !s.has_phys32() {
+		return .phys
+	}
+	for r in 0 .. u32(1) << s.length {
+		top := s.is_signed && r >> (s.length - 1) != 0
+		v := if top { i64(r) - (i64(1) << s.length) } else { i64(r) }
+		wide := f64(v) * s.factor + s.offset
+		narrow := s.phys32(v) or { return .phys }
+		if !same_field(typ, wide, narrow) {
+			return .phys
+		}
+	}
+	return .phys32
+}
+
+// phys32: raw * factor + offset in 32-bit float, or none where a core that multiplies and adds in one
+// step (one rounding) could answer another value than one that rounds twice.
+fn (s Signal) phys32(v i64) ?f32 {
+	f, o := f32(s.factor), f32(s.offset)
+	scaled := f32(f32(v) * f)
+	if o == 0 {
+		return scaled
+	}
+	exact := f64(v) * f64(f) // 16 + 24 bits: exact in 64-bit float
+	sum := exact + f64(o)
+	if sum - exact != f64(o) || sum - f64(o) != exact {
+		return none
+	}
+	twice := f32(scaled + o)
+	if f32(sum) != twice {
+		return none
+	}
+	return twice
+}
+
+// int_bits: the bits of an unsigned value an integer field of type `typ` holds; 0 for any other type.
+fn int_bits(typ string) int {
+	return match typ {
+		'u8' { 8 }
+		'u16' { 16 }
+		'u32' { 32 }
+		'u64' { 64 }
+		'i8' { 7 }
+		'i16' { 15 }
+		'i32', 'int' { 31 }
+		'i64' { 63 }
+		else { 0 }
+	}
+}
+
+// same_field: whether a field of type `typ` gets one value from both. An integer field truncates, and
+// a value outside it answers false: what the conversion gives there is the core's own.
+fn same_field(typ string, wide f64, narrow f32) bool {
+	if typ == 'bool' {
+		return (wide != 0.0) == (narrow != 0)
+	}
+	if typ == 'f32' {
+		return f32(wide) == narrow
+	}
+	bits := int_bits(typ)
+	if bits == 0 {
+		return wide == f64(narrow)
+	}
+	lo := if typ.starts_with('u') { 0.0 } else { -f64(u64(1) << bits) }
+	hi := if bits == 64 { 18446744073709551616.0 } else { f64(u64(1) << bits) }
+	if wide <= lo - 1.0 || wide >= hi {
+		return false
+	}
+	return math.trunc(wide) == math.trunc(f64(narrow))
+}
+
 // set_raw writes `raw` into `data` at the signal's bit position. Mirrors
 // raw_value for both Intel (little-endian) and Motorola (big-endian) ordering.
 pub fn (s Signal) set_raw(mut data []u8, raw u64) {

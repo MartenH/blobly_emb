@@ -164,8 +164,9 @@ fn display_check(m Model) {
 	}
 }
 
-// lowest_app_prio: the numerically largest (lowest) priority of this image's application
-// threads — the floor every platform thread that must yield to them is placed below.
+// lowest_app_prio: the numerically largest (lowest) priority of this image's FB threads — the
+// floor every platform thread that must yield to them is placed below. A service's thread does not
+// count: it goes below those platform threads too (validate_service_prio).
 fn lowest_app_prio(m Model) int {
 	mut lowest := 0
 	for pname, thrs in m.part.threads_of {
@@ -173,6 +174,9 @@ fn lowest_app_prio(m Model) int {
 			continue
 		}
 		for t in thrs {
+			if service_on(m, t) != none {
+				continue
+			}
 			p := m.part.thread_prio[t] or { 10 }
 			if p > lowest {
 				lowest = p
@@ -197,7 +201,11 @@ fn display_c_decls(m Model) []string {
 	if !m.display.on {
 		return []string{}
 	}
-	return ['fn C.display_thread_create(u32)']
+	mut g := ['fn C.display_thread_create(u32)']
+	if m.watch.on {
+		g << 'fn ${display_tcb.all_before('()')}() voidptr // its thread, for the watchdog to count'
+	}
+	return g
 }
 
 // display_target_create: in tx_application_define, after every other thread is created.

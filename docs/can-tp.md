@@ -31,7 +31,7 @@ completed one.
 | Frame size (TX_DL) | **8** by default; 12, 16, 20, 24, 32, 48 or 64 per **`[isotp] tx_dl`** on a CAN-FD bus (§2): a single frame of up to TX_DL − 2 bytes behind the escape (`SF_DL` in byte 1), a first frame of TX_DL bytes, consecutive frames of TX_DL − 1 (§3.5). Frames of any length up to 64 are **received** without configuration. On a CAN-FD bus every frame goes out as a CAN-FD frame (FDF set; BRS set unless the image is built with `BLOB_FDCAN_NOBRS`), 8-byte ones included | a TX_DL above 8 on a classic bus (refused at generation) |
 | Message length | 1 to the connection's maximum: the node's **`[isotp] max_message`**, 8–4095 bytes, **520** when not configured (§2) | a message above the maximum, and the escape first frame (`FF_DL` above 4095): both are refused with OVFLW (§3.4) |
 | Padding | unused bytes `0x00`, to 8 bytes or, past 8, to the next CAN-FD length (12, 16, 20, 24, 32, 48, 64), never past TX_DL; flow control frames are 8 bytes | a configurable fill byte. We accept received frames shorter than 8, and a last consecutive frame shorter than its first frame (§3.5) |
-| Timers | N_Bs, N_Cr and **N_Ar**, all 1000 ms; WFTmax 16 (§3.1). N_Bs bounds a send from its first frame on, consecutive frames that stop leaving included | **N_As**: a single or first frame that never reaches the controller is not bounded by a timer of the link's (an owner's own bound may end it, §4); the N_Br and N_Cs performance targets |
+| Timers | **N_As**, N_Bs, N_Cr and **N_Ar**, all 1000 ms; WFTmax 16 (§3.1). N_As bounds the wait of a message's single or first frame for the controller, N_Bs the send from its first frame on, consecutive frames that stop leaving included | the N_Br and N_Cs performance targets |
 | Connections | one per node: the diagnostic server's (`[isotp]`). Its bootloader serves the same one | a second diagnostic connection (refused at generation, [diagnostics.md](diagnostics.md) §7) |
 
 The same `Link` also carries a few non-diagnostic streams (§4); those use other ids but the same
@@ -103,7 +103,7 @@ request, the DTC list (0x19 02 / 0A), a DTC's snapshot (0x19 04) or extended dat
 "authentication"` the application's 88-byte 0x29 06 proof request, the longest of its 0x29
 messages ([diagnostics.md](diagnostics.md) §3.1) — naming that message (REQ-CAN-TP-022). A read of
 several DIDs is not fixed by the configuration: one whose answer does not fit is answered
-responseTooLong (0x14). N_Bs, N_Cr, N_Ar and WFTmax are not configurable: every owner of a `Link`
+responseTooLong (0x14). N_As, N_Bs, N_Cr, N_Ar and WFTmax are not configurable: every owner of a `Link`
 calls `init_defaults()`. The full key list is in [config-reference.md](config-reference.md).
 
 ## 3. Where the standard leaves the choice: what we do
@@ -122,13 +122,14 @@ frame length.*
 
 | Timer | Value | Started | On expiry |
 |---|---|---|---|
+| **N_As** (our single or first frame waits for the controller) | 1000 ms | the first time the owner ticks the link with that frame still waiting | the transmission is abandoned and counted in `tx_aborts`: nothing of it reached the bus (REQ-CAN-TP-030) |
 | **N_Bs** (sender waits for FC) | 1000 ms | when our first frame, or the last consecutive frame of a block, is handed to the CAN controller; restarted by each FC.WAIT | the transmission is abandoned and counted in `tx_aborts` |
-| N_Bs as a **stall bound while sending CFs** | 1000 ms | on each CTS, refreshed by each CF handed over | the transmission is abandoned and counted. This covers a transmit FIFO that stays full (bus-off, nobody acknowledging), which ISO catches with N_As |
+| N_Bs as a **stall bound while sending CFs** | 1000 ms | on each CTS, refreshed by each CF handed over | the transmission is abandoned and counted. This covers a transmit FIFO that stays full (bus-off, nobody acknowledging), which ISO catches with N_As on each frame |
 | **N_Cr** (receiver waits for CF) | 1000 ms | when our CTS is handed to the controller, at the first frame and at each block boundary; restarted by each CF in sequence | the partial message is discarded and no flow control is owed. Counted in `rx_aborts`, and the DoIP gateway ends its exchange on it (§4); the sender finds out from its own N_Bs or N_As |
 | **N_Ar** (our flow control waits for the controller) | 1000 ms | when a CTS or an OVFLW first becomes owed (a first frame, or the end of a block); not restarted by a repeated first frame, nor by one replacing the reception while its CTS is still owed | the reception is abandoned and no flow control is owed. Counted in `rx_aborts` (REQ-CAN-TP-029) |
 | **WFTmax** | 16 | counts FC.WAIT frames in a row within one block | the next WAIT after 16 abandons the transmission (counted) |
 
-1000 ms is the timeout value the standard gives for N_Bs, N_Cr and N_Ar. The timers start when a frame
+1000 ms is the timeout value the standard gives for N_As, N_Bs, N_Cr and N_Ar. The timers start when a frame
 is handed to the controller, not on its transmit confirmation: the `Link` never sees a
 confirmation. An FC arriving after N_Bs has expired does not revive the transmission
 (REQ-CAN-TP-007), and neither does a CF arriving after N_Cr (REQ-CAN-TP-008). N_Cr is not armed
@@ -138,6 +139,16 @@ acknowledging) the reception is abandoned 1000 ms after its flow control became 
 goes idle — S3 runs again and functional requests are served — for every owner, the diagnostic
 server and the bootloader included; the DoIP gateway ends its exchange on it (§4). As for N_Bs and
 N_Cr, "handed to the controller" is the end point: the `Link` sees no transmit confirmation.
+
+**N_As is the same bound on the sending side.** Take a tester that sends a request and is unplugged,
+with no other node on the bus: nobody acknowledges, the transmit FIFO fills, and the answer waits for
+room that never comes. After 1000 ms the answer is given up and the connection is idle. Its owner
+then does what it does for any lost answer: the diagnostic server drops a reset or a programming
+handoff the answer announced (never reset unanswered), the network management hold ends, so the node
+can sleep ([nm.md](nm.md)), and a responsePending the server still owes is sent again, itself bounded
+by N_As. The deadline starts at the first `tick()` that finds the frame waiting, not at `send()`, so an
+owner that ticks its link only while the controller takes frames (the shell and the trace dump, §4)
+does not lose a message to it.
 
 ### 3.2 The flow control we send
 
@@ -251,7 +262,7 @@ serves no functional requests.
 - **A frame the CAN driver refuses** (the channel would not take it) abandons the transmission
   rather than retrying it, because the receiver could never reassemble the rest
   (REQ-CAN-TP-018). The owner asked for that abort, so it is not counted in `tx_aborts`.
-- **Abandoned transmissions are counted** (`tx_aborts`: N_Bs, WFTmax, OVFLW, an undefined flow
+- **Abandoned transmissions are counted** (`tx_aborts`: N_As, N_Bs, WFTmax, OVFLW, an undefined flow
   status), so an owner can tell a message that was given up from one that was sent. Both leave
   the link free (REQ-CAN-TP-017). `progress` counts the frames that moved a transfer forward, for
   an owner that bounds a stalled exchange.
@@ -284,7 +295,7 @@ serves no functional requests.
   Keeping the width in both directions, on a CAN-FD frame too, is the driver's REQ-CAN-DRV-010:
   the SocketCAN backend's encoding is tested on host (`driver/can/can_test.v`, through a socket
   pair), and the register-level FDCAN backend exchanged 29-bit frames on H723 silicon
-  (`isotp-29bit-silicon`: zone_a on normal fixed addressing at TX_DL 64, §5); the ST HAL backend and
+  (`isotp-29bit-silicon`: h723_node on normal fixed addressing at TX_DL 64, §5); the ST HAL backend and
   a classic-bus 29-bit run are not verified yet.
 - **0 is no functional id**, in either format: a 29-bit functional id of 0 cannot be configured. With
   normal fixed addressing an absent `functional_ta` means none (a derived `0x18DB…` id is never 0).
@@ -297,7 +308,7 @@ serves no functional requests.
 |---|---|---|---|---|
 | Diagnostic server ([`comm/diag`](../comm/diag/diag.v)): the host bridge, and the ThreadX comm thread on a target | `[isotp]` `rx_id` / `tx_id` / `functional_id`, or with normal fixed addressing the ids `sa` / `ta` / `functional_ta` derive (§3.8); 29-bit with `ext` or `normal_fixed` | `bs`, `stmin_ms` | a request and a response buffer of `max_message` bytes, generated beside the connection (the host bridge's state, `g_diag_req` / `g_diag_resp` on a target) and shared with the link | the connection this page describes, at the node's `tx_dl` |
 | Bootloader ([`boot/target`](../boot/target/main.v), `diag.serve_step`) | the node's `[isotp]` ids and their format, from `gen/boot_gen.h` (`BOOT_RX_ID`, `BOOT_TX_ID`, `BOOT_EXT`) | the node's `bs`, `stmin_ms` | the same two, carved with the DoIP ones from one block `gen/boot_gen.h` sizes (`BOOT_MAX_MESSAGE`, `BOOT_BUF_LEN`, the `boot.bufs` layout) | same bus, ids and their format, frame format and frame length (the node's `tx_dl`, `BOOT_TX_DL`); no functional requests ([bootloader.md](bootloader.md)) |
-| DoIP gateway router ([`comm/diagroute`](../comm/diagroute/diagroute.v)) | each routed node's request / response ids, in the node's format (`[[doip.route]] ext`, REQ-NET-021) | BS 8, STmin 0 | its link's two and one per queued answer, the gateway's own `max_message` each (`diagroute.storage_len`), kept apart because the doip thread fills the next request while the link still sends | the gateway acting as a **tester** on CAN. Each route sends at its node's `tx_dl` (`[[doip.route]] tx_dl`, lowered by sysgen; its flow control 8 bytes), and an answer is taken at whatever RX_DL the node sends. Besides the ISO timers: an answer reception ISO-TP abandons (N_Cr, or our flow control that could not leave within N_Ar) ends the exchange at once, counted in `timeouts`; an exchange whose frames stop moving for 5 s is ended (`stall_us`: a request whose single or first frame cannot leave); and an answer is awaited 6 s after the request left (`answer_wait_us`: P2*max plus 1 s). Past the gateway's maximum: a longer routed request never reaches it (the DoIP entity refuses it with the generic NACK 0x02 and discards it, the connection kept, REQ-CAN-TP-023); past the routed node's (`[[doip.route]] max_message`, the node's own), a request is refused at once with the diagnostic NACK 0x04 rather than forwarded to be refused with FC.OVFLW; a longer answer is refused on the bus with FC.OVFLW and answered to the tester in the node's name as `7F <service> 14` — when its first frame answers the request in flight, a late one being dropped like any late answer; and a RequestDownload answer's block length is lowered to the gateway's maximum, so a node with a larger one is reprogrammed through it in blocks it carries (REQ-CAN-TP-025, [net.md](net.md)) |
+| DoIP gateway router ([`comm/diagroute`](../comm/diagroute/diagroute.v)) | each routed node's request / response ids, in the node's format (`[[doip.route]] ext`, REQ-NET-021) | BS 8, STmin 0 | its link's two and one per queued answer, the gateway's own `max_message` each (`diagroute.storage_len`), kept apart because the doip thread fills the next request while the link still sends | the gateway acting as a **tester** on CAN. Each route sends at its node's `tx_dl` (`[[doip.route]] tx_dl`, lowered by sysgen; its flow control 8 bytes), and an answer is taken at whatever RX_DL the node sends. Besides the ISO timers: a request ISO-TP abandons (N_As: it could not leave, N_Bs, an overflow) ends the exchange at once, counted in `failed`; so does an answer reception it abandons (N_Cr, or our flow control that could not leave within N_Ar), counted in `timeouts`; an exchange whose frames stop moving for 5 s is ended whatever those timers did (`stall_us`, a backstop); and an answer is awaited 6 s after the request left (`answer_wait_us`: P2*max plus 1 s). Past the gateway's maximum: a longer routed request never reaches it (the DoIP entity refuses it with the generic NACK 0x02 and discards it, the connection kept, REQ-CAN-TP-023); past the routed node's (`[[doip.route]] max_message`, the node's own), a request is refused at once with the diagnostic NACK 0x04 rather than forwarded to be refused with FC.OVFLW; a longer answer is refused on the bus with FC.OVFLW and answered to the tester in the node's name as `7F <service> 14` — when its first frame answers the request in flight, a late one being dropped like any late answer; and a RequestDownload answer's block length is lowered to the gateway's maximum, so a node with a larger one is reprogrammed through it in blocks it carries (REQ-CAN-TP-025, [net.md](net.md)) |
 | Shell response ([`comm/shell`](../comm/shell/shell.v)) and trace dump ([`comm/trace`](../comm/trace/module.v)) | a stream id plus a separate flow-control id (`out` / `fc`, `record` / `dump_fc`) | — (they send messages, never receive one) | a transmit buffer of 520 bytes, their own whatever the node's `max_message` (`shell.max_rsp`, `trace.dump_block`: an 8-byte header and 64 records), and none to receive into | one ISO-TP message per response or dump block, at TX_DL 8 whatever the node's `tx_dl`; the request is a plain frame, not ISO-TP ([onboard_trace.md](onboard_trace.md)). Only a **flow control** (PCI type 3, at least PCI, BS and STmin) received on the flow-control id reaches the link — the one rule both call, `isotp` `on_flow_control`: any other frame there, a first frame above all, is dropped, so it never starts a reception or puts a flow control into the stream (REQ-CAN-TP-024) |
 
 ## 5. Verification
@@ -316,8 +327,8 @@ maximum, and [`tools/loom2v/diag_target_test.v`](../tools/loom2v/diag_target_tes
 maximum too short for what the node exchanges and the generated buffers. The frame length's other
 owners: `step_test.v` runs the bootloader's link, configured as its image configures it
 (`boot.LinkCfg`, every field required), through the bootloader's serve step at TX_DL 8 and 64;
-[`tools/sysgen`](../tools/sysgen/node_gate_test.v) reads zone_a's `tx_dl = 64` from its ecu.toml and
-lowers it onto sysnode's route, and syscheck refuses an authored route whose `tx_dl` is not its
+[`tools/sysgen`](../tools/sysgen/node_gate_test.v) reads h723_node's `tx_dl = 64` from its ecu.toml and
+lowers it onto h735_node's route, and syscheck refuses an authored route whose `tx_dl` is not its
 node's; [`tools/cfgschema`](../tools/cfgschema/cfgschema_test.v) holds the schema's set of lengths
 to `isotp.valid_dl`, so ecucheck refuses what generation refuses. The identifier formats:
 [`comm/isotp/addressing_test.v`](../comm/isotp/addressing_test.v) pins normal fixed addressing's ids
@@ -329,24 +340,24 @@ format-aware collision checks, [`tools/sysmodel/diag_format_test.v`](../tools/sy
 the system checks (a diag-only node's ids, routes and the NM range by format, and an `[isotp]` that
 states no ids taking its node's `diag`), [`tools/sysgen/gen_test.v`](../tools/sysgen/gen_test.v)
 the lowering of a `diag` into such an `[isotp]`, and
-[`tools/sysgen/fb_move_test.v`](../tools/sysgen/fb_move_test.v) generates system_full with zone_a on
+[`tools/sysgen/fb_move_test.v`](../tools/sysgen/fb_move_test.v) generates system_full with h723_node on
 normal fixed addressing, stated once in its `diag` and lowered into its `[isotp]` and its gateway's
-route, and type-checks zone_a's and its gateway's images.
+route, and type-checks h723_node's and its gateway's images.
 `isotp_test.v` runs the
 length cases at the floor, the default and the limit (8, 520, 4095), every TX_DL against a receiver
 with no setting, and pins the CAN-FD frames with blobly_net's own byte vectors
 (`blobly/isotp/fd_test.v` — its fill bytes `0xAA` / `0xCC` read `0x00` here, and a frame a CAN-FD
 bus carries at its padded length where it hands the bus a shorter one). The status table is [traceability.md](traceability.md). On the bus, blobly_net's
 ISO-TP and UDS client exchanges single- and multi-frame messages with every example's server, on
-classic CAN and on zone_a's CAN-FD bus; system_full's zone_a is configured at 4095 and at TX_DL 64
-(its bootloader too, and sysnode's route to it), and
+classic CAN and on h723_node's CAN-FD bus; system_full's h723_node is configured at 4095 and at TX_DL 64
+(its bootloader too, and h735_node's route to it), and
 [`examples/system_full/test/isotp_len.lua`](../examples/system_full/test/isotp_len.lua) runs messages
-over 520 both ways against it, and against domain at the default, and exchanges 64-byte frames with
-zone_a directly and through sysnode's route;
+over 520 both ways against it, and against h755_node at the default, and exchanges 64-byte frames with
+h723_node directly and through h735_node's route;
 [`boot_handoff.lua`](../examples/system_full/test/boot_handoff.lua) checks each CAN bootloader's
-0x29 challenge on the wire at its node's TX_DL (one 48-byte frame behind the escape on zone_a, a
+0x29 challenge on the wire at its node's TX_DL (one 48-byte frame behind the escape on h723_node, a
 first frame of 8 on the classic bus). 29-bit and normal fixed addressing ran on silicon once, by
-hand: zone_a generated temporarily on normal fixed addressing (sa 0x10, ta 0xF1, functional_ta
+hand: h723_node generated temporarily on normal fixed addressing (sa 0x10, ta 0xF1, functional_ta
 0x33), its application and bootloader answering a CANsub on the derived 29-bit ids, an 11-bit request
 of the same number unanswered (`isotp-29bit-silicon` in
 [`requirements/verifications.toml`](../requirements/verifications.toml)). Every committed example and

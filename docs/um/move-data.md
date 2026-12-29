@@ -9,7 +9,8 @@ blobly separates **signal state** from **bulk**, and they are not interchangeabl
 
 - **Signal state** is latest-value-wins: small, published continuously, and a reader only
   ever wants the newest complete value. Transports are wait-free and never block, so a
-  slow reader costs the writer nothing. This is what `[[signal]]` generates.
+  slow reader costs the writer nothing. This is what `[[signal]]` generates. (`queue = N` makes
+  one a queue of small events instead: each one delivered, in order, while its reader keeps up.)
 - **Bulk** is a payload that must arrive *whole*: a log window, a firmware image, a
   measurement block. It needs an owner-held buffer, pacing, and an acknowledgement.
 
@@ -22,9 +23,12 @@ cell."* Sending bulk as a signal is the mistake this page exists to prevent.
 | crossing | transport (the actual mechanism) | payload cap | generated? |
 |---|---|---|---|
 | same thread | plain struct field | — | ✅ derived |
-| thread → thread, **same core** | IOC cell — the *crossing* is derived. On target the triple buffer of `boards/common/ioc.h`, whatever the signal's `transport` says; on host (`osal/osal_native.c`) the algorithm is the signal's `transport` (**default `double`**; `triple`/`seqlock` selectable) | **64 B** (`IOC_MAX`) | ✅ derived |
-| **core → core**, same chip | xioc slot or wide `xioc_n` channel (`boards/common/xioc.h`), **both directions**, derived from where the FBs sit: satellite → owner (to a bus — the owner drain transmits it — or to an owner FB that reads it) and owner → satellite (an owner FB's output, or a frame the owner's comm thread receives, to a satellite FB that reads it — `xioc_n` channels in the owner-written window). Layout-handshake-gated both ways; satellite → satellite has no path | **1..16 u32 lanes** (one PDU): `bool`/`u8`/`u16`/`u32`/`i8`/`i16`/`i32`/`f32` one lane each, `u64`/`i64`/`f64` two; to a bus only what the comm thread encodes (`bool`…`i32`), DLC ≥ 4×lanes, >2 lanes needs FD — see below | ✅ derived |
-| **core → core**, bulk | `xcore.h` dtrace-style cell: shared-window owner buffer + req/ack handshake | RAM-bound (trace uses 2 KB) | ❌ **hand-written**; planned generated form = the loan/publish ring below |
+| thread → thread, **same core** | IOC cell — the *crossing* is derived, and the signal's size decides its form (`boards/common/ioc.h`): one aligned word for up to 4 bytes, the triple buffer above that. The PC runs the same cells (`osal/osal_cells.c`) | **64 B** (`IOC_MAX`) | ✅ derived |
+| thread → thread, same core, **every event** | event queue (`boards/common/evq.h`), a ring declared by `queue = N` on the signal; also CAN frame → FB. On the host the two partitions may sit on different cores | **64 B** an event, 1..64 waiting; the queues one handler sends hold at most 256 B together | ✅ derived |
+| **core → core**, same chip | one aligned word for up to 4 bytes, a ring above that (`boards/common/xioc.h`), **both directions**, derived from where the FBs sit: satellite → owner (to a bus — the owner drain transmits it — or to an owner FB that reads it) and owner → satellite (an owner FB's output, or a frame the owner's comm thread receives, to a satellite FB that reads it — channels in the owner-written window). Layout-handshake-gated both ways; satellite → satellite has no path | **1..16 u32 lanes** (one PDU): `bool`/`u8`/`u16`/`u32`/`i8`/`i16`/`i32`/`f32` one lane each, `u64`/`i64`/`f64` two; to a bus only what the comm thread encodes (`bool`…`i32`), DLC ≥ 4×lanes, >2 lanes needs FD — see below | ✅ derived |
+| **core → core**, same chip, **every event** | the same queue in two pieces (`boards/common/xevq.h`), the ring in the sender's shared window, **both directions**; also CAN frame → a satellite's FB. The reader looks each tick, nothing wakes it | **64 B** an event, 1..64 waiting, within the window (about 4 KB a direction, shared with the signals) | ✅ derived |
+| service → service, **a block** | a `[[bulk]]` pool (`boards/common/bulk.h`): each end is a `[[service]]`'s `bulk.Tx` or `bulk.Rx` ([../service-threads.md](../service-threads.md)) | `bufsz` × `nbuf`, stated in `ecu.toml` | ✅ derived |
+| **core → core**, a block | the same pool in the shared window: a service on the owner's core, platform code on the satellite's | the board's window (24 KB for what each core writes of all pools) | ✅ pool derived; the satellite's end is platform code |
 | ECU → ECU, one frame | CAN frame (`driver/can`) | 8 B classic / **64 B** FD | ✅ derived |
 | ECU → ECU, a PDU | COM (`comm/com`) | **64 B** (`com.max_pdu`) | ✅ derived |
 | ECU → ECU, bulk | ISO-TP (`comm/isotp`) — host/sim, and a `threadx` target's comm thread (constant and own-output DIDs there so far) | the node's **`[isotp] max_message`**: 8–4095 B, **520 B** by default | ✅ config |
@@ -42,10 +46,10 @@ map one-to-one, because both stacks ultimately bow to the same frames:
 |---|---|---|
 | signal in a CAN I-PDU | 8 B (classic L-PDU) | same — 8 B classic frame |
 | signal in a CAN FD I-PDU | up to 64 B | same — `com.max_pdu` = 64 B, and it is the ceiling for *every* signal path |
-| large `ComSignalLength` byte-arrays (`UINT8_N`/`UINT8_DYN`) — FlexRay-sized L-PDUs (~254 B) **or** a COM signal carried over a TP | any I-PDU, incl. TP-backed | **not a signal here.** No FlexRay (its niche moved to CAN FD / Ethernet), and a COM-signal-over-TP maps to the *bulk* side: ISO-TP / the bootloader block transfer today, the loan/publish ring next — "signal" never exceeds one PDU |
+| large `ComSignalLength` byte-arrays (`UINT8_N`/`UINT8_DYN`) — FlexRay-sized L-PDUs (~254 B) **or** a COM signal carried over a TP | any I-PDU, incl. TP-backed | **not a signal here.** No FlexRay (its niche moved to CAN FD / Ethernet), and a COM-signal-over-TP maps to the *bulk* side: ISO-TP, the bootloader block transfer, or a `[[bulk]]` pool between cores — "signal" never exceeds one PDU |
 | **CanTp** (ISO-TP) message | 4095 B (2³²−1 with the 2016 escape) | the node's `[isotp] max_message`, 8–4095 B (no escape), **520 B** by default — configured per node, and only that node's buffers grow |
-| **LdCom** — a payload passed whole, no signal packing | transparent, TP-segmented | the gap this page keeps pointing at: modules own links today; the loan/publish **bulk ring** is the planned equivalent ([../bulk-transport.md](../bulk-transport.md)) |
-| **OS IOC** cross-core | size is whatever the generator is configured to emit | derived — mechanism AND generator shipped (`xioc_n` + the loom2v lane derivation, REQ-INV-006): a cross-core signal carries up to 16 u32 lanes, both directions. Placement-independence holds **FB to FB** for every lane type up to 16 lanes, and **satellite→bus** within the bus encode's types; it does not hold for more than 16 narrow fields (legal on one core, but packing several fields into one lane is not done), nor for the reverse move of a bus-bound signal (a multi-field producer relocating ONTO the owner core), which rejects loudly until the local/remote encode paths unify. Silicon: tear re-run at wide widths bench-queued; the owner → satellite direction ran on the H755 (`system_full` `test/xcore_domain.lua`, 14/14 on 2026-11-06), not yet tear-stressed |
+| **LdCom** — a payload passed whole, no signal packing | transparent, TP-segmented | the gap this page keeps pointing at: modules own links today; on one chip a `[[bulk]]` pool between services is the equivalent ([../service-threads.md](../service-threads.md)) |
+| **OS IOC** cross-core | size is whatever the generator is configured to emit | derived — mechanism AND generator shipped (`xioc_n` + the loom2v lane derivation, REQ-INV-006): a cross-core signal carries up to 64 bytes, both directions, its fields packed. Placement-independence holds **FB to FB** for every field type, and **satellite→bus** within the bus encode's types; it does not hold for the reverse move of a bus-bound signal (a multi-field producer relocating ONTO the owner core), which rejects loudly until the local/remote encode paths unify. Silicon: tear re-run at wide widths bench-queued; the owner → satellite direction ran on the H755 (`system_full` `test/xcore_h755_node.lua`, 14/14 on 2026-11-06), not yet tear-stressed |
 | **SecOC / E2E** on a protected PDU | in-PDU protection fields at profile-defined positions | same — `[[frame]].e2e` / `.secoc` with explicit `crc_pos`/`counter_pos`/`fresh_pos`/`mac_pos` (not necessarily trailing bytes), re-protected on gateway re-encode |
 | J1939 TP / big diag transfers | 1785 B / TP-paced | the bootloader's UDS `0x34`/`0x36`×N block transfer — image-sized, block-paced |
 
@@ -70,26 +74,27 @@ the generator picks the mechanism from where they sit. See
 
 ## "I want to send object data between two cores"
 
-**If it fits in 16 lanes, it is a signal** (a lane per `bool`/`u8`/`u16`/`u32`/`i8`/`i16`/
-`i32`/`f32` field, two per `u64`/`i64`/`f64`; either direction between the cores). A worked example
-that builds end-to-end today (2 lanes → DLC 8, classic CAN):
+**If it fits in 64 bytes, it is a signal** (its fields are packed into 32-bit words, two 16-bit or
+four 8-bit fields to a word; either direction between the cores). A worked example
+that builds end-to-end today (2 fields → DLC 8, classic CAN):
 
 ```toml
 [[signal]]
 name   = "M4Wide"
-fields = { n = "u32", lo = "u16" }   # one u32 LANE per field, field order = wire order;
-from   = "m4"                        # 1-2 plain u32 fields WITHOUT `valid` keep the
-to     = "can0"                      # bench-verified {a,b} pair cell (anything else,
-                                     # incl. a `valid` field, rides the wide channel)
+fields = { n = "u32", lo = "u16" }   # on the wire one u32 LANE per field, in field order
+from   = "m4"
+to     = "can0"
 ```
 
-The wide (`xioc_n`) channel carries it with the same plain-store discipline as the pair
+A signal of up to 4 bytes is one aligned word (5 bytes with its published byte); `{u32, u32}` takes one of
+the four bench-verified pair cells. A wide (`xioc_n`) channel carries the rest with the same plain-store discipline as the pair
 cell — **host-tear-tested at mechanism level; the H755 silicon re-run at wide widths is
 bench-queued**, so its runtime assurance is one rung below the pair cell's 200k-read
 bench evidence until then. A stale or restarting satellite reads as *never-fresh* (the
 layout REQ/ACK handshake + exact-geometry checks), never as blended values.
 
-**The DBC side of a bus-bound remote signal** (pair AND wide — the same lane contract):
+**The DBC side of a bus-bound signal of several fields** (pair AND wide, on either core — the same
+lane contract; a signal of one field takes any DBC layout):
 `DLC ≥ 4 × lanes` (bytes past the lanes keep the frame's initial payload, as an owner FB's
 frame does, and an SG there is not held to the lane rules); the `[[signal]].name` SG anchored
 at bit 0 (lane 0); **every** lane owned by exactly one SG; each SG unsigned, little-endian, factor 1 / offset 0, ≤32 bits,
@@ -101,40 +106,36 @@ frame can carry; pad the signal to the next valid count or keep it to-partition)
 And the ThreadX comm thread still rejects FD entirely, so **3+ lanes to a bus waits
 for the FD comm owner** (the generator says so loudly).
 
-What still rejects, deliberately: more than 16 lanes (packing several narrow fields into
-one lane is not done); on a bus, `f32` and the 64-bit types (the comm thread's encode
-carries `bool`…`i32`, the same rule on one core) — and multi-field/`valid` bus signals
-from a **local** producer (the local encode carries only the value field — placement must
-never *silently* change bytes, so it changes them loudly instead).
+What still rejects, deliberately: more than 64 bytes; on a bus, more than one u32 lane per field
+(the memory between the cores is packed, a frame laid out in lanes is not); a satellite's `f32` and 64-bit types (the shared
+window's sent signals carry `bool`…`i32`; an owner FB's go out through the codec).
 
-**If it does not fit, there is no supported *application* path today — full stop.** The
-one worked example in the tree, the **cross-core trace handoff** in
-[`boards/h755zi/xcore.h`](../../boards/h755zi/xcore.h), is **platform instrumentation**: both
-of its sides live in the platform's C glue (the owner's `target_ext.c` / `m4_glue.c`), never in an FB.
+**If it does not fit, an application uses a `[[service]]` and a `[[bulk]]` pool**
+([../service-threads.md](../service-threads.md)), never a wider signal. A pool's ends are two
+services', or a service's on the owner's core and platform C on the satellite's (`system_full`'s
+[`h755_node`](../../examples/system_full/nodes/h755_node), pool `model`), or platform C's on both cores
+([../bulk-transport.md](../bulk-transport.md)). The generator places it and gives each side its own
+calls. Do not place rings or shared-window channels by hand: platform ownership does not exempt a
+crossing from having one declared owner.
+
+Beside it stands the older **cross-core trace handoff** in
+[`boards/common/xcore_map.h`](../../boards/common/xcore_map.h), **platform instrumentation** whose two
+sides live in the platform's C (`boards/common/xcore_owner.c` / `xcore_sat.c`), never in an FB.
 Copying its shape into FB-facing code would create exactly the cross-partition shared
-mutable state the isolation rule forbids — an FB's bulk path arrives only when the
-loan/publish ring below lands *behind the OSAL/IOC seam*. And copying the handoff is
-not the answer for NEW platform glue either — every copy is another ad-hoc cross-core
-channel outside `osal.ioc_*`, and **platform ownership does not exempt a crossing from
-that invariant**. The **portable bulk core is merged** (`boards/common/bulk.h`: pool +
-SPSC descriptor rings, fallible loan, host-proven — REQ-BULK-001..003), but it is the
-*mechanism* the sanctioned transport will be built from, not a license to place rings
-ad hoc: until bulk is an OSAL/IOC transport (region-table entry, config surface), a new
-cross-core bulk need means ISO-TP off-chip or waiting — not a new shared-window channel.
-The dtrace handoff below stays documented as what it is — existing instrumentation, the
-one sanctioned instance, not a template:
+mutable state the isolation rule forbids, and a new platform need takes a `[[bulk]]` pool. It is
+documented as what it is, the one sanctioned instance and not a template:
 
 - a **window in shared memory** both cores can reach — D3 SRAM4 (`0x38000000`, 64 KB),
   uncached on both by policy, so plain volatile accesses are coherent and no cache
   maintenance is needed;
-- a small **control cell** — `{req_seq, op, ack_seq, count, …}` — with **one writer per
-  field**, so no atomics and no locks;
-- an **owner-buffer** after it (the trace path carries 256 records × 8 B = 2 KB);
+- two small **control cells**, the owner's `{req_seq, op}` and the satellite's `{ack_seq, count, …}`,
+  each in the half of the core that writes it: **one writer per cell**, so no atomics and no locks;
+- a **buffer** after the satellite's (the trace path carries 256 records × 8 B = 2 KB);
 - a **request/ack handshake**: the owner posts `req_seq++`, the satellite services it in
   its own loop and replies `ack_seq = req`. Neither side ever blocks on the other.
 
-That is ~40 lines of C per side (`target_ext.c` + `m4_glue.c`) and it is deliberately not
-generated yet — see the roadmap item below.
+That is ~40 lines of C per side (`xcore_trace_*` in `boards/common/xcore_owner.c` and
+`xcore_sat.c`) and it is hand-written, not generated.
 
 **Why the lane discipline is not laziness:** `xioc` is wait-free on *both* sides using
 only plain 32-bit stores and barriers, because the H755's cores do not arbitrate
@@ -143,11 +144,11 @@ only plain 32-bit stores and barriers, because the H755's cores do not arbitrate
 discipline to one PDU (16 lanes) with the lap-detection argument preserved; packing
 *within* lanes (#212) is a wire-contract decision, not a constant to bump.
 
-### The planned shape: loan → fill → publish (what iceoryx solves)
+### The shape of a pool: loan → fill → publish (what iceoryx solves)
 
-The generated bulk path, when it lands, will use the **loan/publish** pattern (borrowed
+A `[[bulk]]` pool uses the **loan/publish** pattern (borrowed
 from Eclipse iceoryx — the zero-copy transport behind AUTOSAR Adaptive's `ara::com`;
-survey in [../bulk-transport.md](../bulk-transport.md)). It exists to kill two problems at
+survey in [../bulk-transport.md](../bulk-transport.md)). The pattern exists to kill two problems at
 once, both of which any home-grown design here would otherwise hit:
 
 - **The producer must not allocate** — but if it owns a static buffer instead, it must
@@ -170,7 +171,8 @@ consumer:  take()    -> the oldest published buffer, by reference — still no c
            release() -> the buffer returns to the pool
 ```
 
-Zero copies end to end; no allocation anywhere (the pool is fixed at build time from
+Zero copies end to end for platform code; a service copies once at each end, since its
+end hands out no address. No allocation anywhere (the pool is fixed at build time from
 `ecu.toml`, so the RAM cost is visible in config); and back-pressure is **explicit and
 designed** — when the consumer falls behind, `loan()` fails and the *producer* decides
 drop-newest / count-overflows, instead of a silent tear or an unbounded queue. Loss stays detectable, never silent — the same discipline as everything else on
@@ -182,13 +184,12 @@ of a still-*queued* (not yet taken) entry can ever do that safely.
 The consumer side is a **service thread** (see the Ethernet section below) — it sleeps on
 the doorbell where the board provides one, and falls back to polling where it doesn't
 (the portable contract treats the doorbell as an optimization, never a correctness
-requirement). None of this is callable today; this section exists so nobody designs a
-bulk producer around `memcpy` into a static buffer in the meantime.
+requirement).
 
 ## "I want to move object data to/from another ECU"
 
-First, the structural point that decides everything else: **bulk is a module concern, not
-an FB concern.** FBs read and write *signals* — COM-decoded, ≤64 B, latest-value-wins. A
+First, the structural point that decides everything else: **off-chip bulk is a module concern,
+not an FB concern**, and a service has no link to another ECU either. FBs read and write *signals* — COM-decoded, ≤64 B, latest-value-wins. A
 multi-frame payload is owned by a **ComModule** (`uds`, `trace`, `shell`) that holds the
 link and its buffer. There is no "raw bulk PDU → FB port" path, by design: an FB would
 have to own a reassembly buffer and a timeout, which is exactly what the module does.
@@ -238,9 +239,10 @@ into the module's frame loop, four obligations:
   the generated bridge filters) goes to `l.on_frame(now, pdu)`; without it nothing ever
   reassembles. Never feed the `tx_id` too: the link is id-agnostic, so with tx echo on
   it would parse the module's own responses as new inbound transfers.
-- **tick** — `l.tick(now)` every comm cycle; BOTH deadlines advance here — the N_Bs
-  timeout (the FC wait on a send) and the **N_Cr** receive deadline (the max gap between
-  consecutive frames of an in-flight receive). A peer that dies after its FirstFrame is
+- **tick** — `l.tick(now)` every comm cycle; EVERY deadline advances here — the **N_As**
+  bound on a message whose first frame finds no room to leave, the N_Bs timeout (the FC wait
+  on a send) and the **N_Cr** receive deadline (the max gap between consecutive frames of an
+  in-flight receive). A message N_As or N_Bs gives up is counted in `l.tx_aborts`. A peer that dies after its FirstFrame is
   abandoned once N_Cr elapses instead of wedging the link `.receiving` forever. N_Cr is
   armed when the CTS is actually emitted (not at FF reception), so a backpressured
   consumer that hasn't sent flow control yet is never wrongly timed out.
@@ -258,9 +260,9 @@ into the module's frame loop, four obligations:
   receive buffer) — `take` copies whatever arrived through the raw pointer without a capacity
   check, so a smaller buffer is an out-of-bounds write waiting for a large message.
 
-And one mandatory line: call **`l.init_defaults()`** before first use. The N_Bs and
+And one mandatory line: call **`l.init_defaults()`** before first use. The N_As, N_Bs and
 **N_Cr** timeouts and the WAIT-frame cap live there; a zero-valued link waits forever on
-a lost flow control or a stalled receive. (On target there is no `_vinit`, so nothing runs it for you — the generated
+a full transmit queue, a lost flow control or a stalled receive. (On target there is no `_vinit`, so nothing runs it for you — the generated
 bridge and both production modules call it explicitly.)
 
 **The cap is the capacity you bind** — on a node's diagnostic connection its `[isotp]
@@ -315,7 +317,7 @@ header plus the build-time payload layout, legible to Wireshark and to blobly_ne
 | event payload (tx and rx) | **64 B** (`com.max_pdu`) |
 | rx datagram buffer | `[80]u8` = 16 B header + 64 B — **an oversize datagram truncates and is dropped by the Length gate** |
 | method response | **1024 B** (`max_rpc`) — the one payload allowed past the PDU bound |
-| addressing | one static peer ip/port; a datagram from anywhere else is discarded |
+| addressing | one static peer ip/port, or for an event a multicast group that several nodes join (`group`, [someip.md](../someip.md#events-to-a-multicast-group)); a datagram from anywhere but its configured sender is discarded |
 
 ### TCP/UDP from an application — the service-thread pattern
 
@@ -326,7 +328,7 @@ and may never block): it is a **service thread** — an ordinary ThreadX thread 
 timeout — no polling, no callbacks.
 
 DoIP is that pattern, generated: `[doip]` in a ThreadX node's `ecu.toml` (see
-`examples/system_full/nodes/sysnode`) gets
+`examples/system_full/nodes/h735_node`) gets
 
 - `driver/eth/doip_netx.c`, which owns the sockets and the threads and exposes a byte-pipe seam
   (`doip_stream_recv/send`, timeout in ticks, plus a drop and a notify);

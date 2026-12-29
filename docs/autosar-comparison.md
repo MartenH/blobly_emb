@@ -15,21 +15,21 @@ lock-free, no-alloc — and skips the rest.
 | Pattern | AUTOSAR (RTE / COM) | blobly | Status |
 |---|---|---|---|
 | Implicit sender-receiver — coherent input snapshot in, outputs committed out | `Rte_IRead` / `Rte_IWrite` | Loom snapshots the In ports before the handler, publishes Out after | ✅ have (it's the core model) |
-| Last-is-best data semantics | S/R "data" element | IOC: seqlock / double / triple per signal on the host; on a target the triple buffer between threads, xioc across cores | ✅ have |
+| Last-is-best data semantics | S/R "data" element | IOC, the same on the PC and on a board: one aligned word (up to 4 bytes) or the triple buffer between threads, xioc across cores | ✅ have |
 | Typed ports | PortInterface / data elements | generated `In`/`Out` port structs | ✅ have |
 | Periodic trigger | `TimingEvent` | `[[fb.handler]] period_ms` (the `on_<period>` name is convention, not syntax) | ✅ have |
 | Per-runnable private state | Inter-Runnable Variables (IRV) | the FB's private struct | ✅ have |
 | Deadline / alive timeout, init value, invalidation | COM rx monitoring | COM rx deadline from start → `status = .timeout`; E2E/SecOC failure → `.integrity`; E2E lost-frame count | ✅ have[^host] |
 | Transmission modes (cyclic / on-change / mixed, min-delay) | COM tx modes + filters | `[[frame]].tx` | ✅ have[^host] |
 | Raw↔physical scaling at the boundary | RTE/COM data conversion | DBC codec in the bridge | ✅ have[^host] |
-| Diagnostics request/response | DCM over the RTE | ISO-TP + the UDS server at the bus (`comm/uds`; the services it serves are listed in [communication.md](communication.md) §4, and which of them a node answers — with their sessions and 0x27 levels — is its configured service table, `[uds] services`, the role DCM's service table plays) | ✅ have — GENERATED for an application on the host, and on a ThreadX target's comm thread with constant DIDs, live DIDs on the node's own outputs and on its internal signals, 0x27 through the board's key seam and 0x11 performed after its answer has left the controller (bench-verified on the H755); 0x28 gates the comm thread's application frames; live DIDs on inputs are not built yet ([diagnostics.md](diagnostics.md) §5), and the programming handoff is generated from `[boot]`. The same server over DoIP is GENERATED too (`[doip]` on a ThreadX node: one server, both transports — bench-verified on the H735 sysnode); the bootloader (ISO-TP) is hand-wired |
+| Diagnostics request/response | DCM over the RTE | ISO-TP + the UDS server at the bus (`comm/uds`; the services it serves are listed in [communication.md](communication.md) §4, and which of them a node answers — with their sessions and 0x27 levels — is its configured service table, `[uds] services`, the role DCM's service table plays) | ✅ have — GENERATED for an application on the host, and on a ThreadX target's comm thread with constant DIDs, live DIDs on the node's own outputs and on its internal signals, 0x27 through the board's key seam and 0x11 performed after its answer has left the controller (bench-verified on the H755); 0x28 gates the comm thread's application frames; live DIDs on inputs are not built yet ([diagnostics.md](diagnostics.md) §5), and the programming handoff is generated from `[boot]`. The same server over DoIP is GENERATED too (`[doip]` on a ThreadX node: one server, both transports — bench-verified on h735_node); the bootloader (ISO-TP) is hand-wired |
 | Fault memory — DTCs, debouncing, status byte, freeze frames, 0x19 / 0x14 | DEM, applications calling `Dem_SetEventStatus` | a test result on an FB Out port (`[[fault]]`), debounced on the producing thread, kept by a fault memory (`comm/fault`) on the comm thread; 0x19 / 0x14 / 0x85 served | ✅ have — GENERATED on the host and on a ThreadX target: FB-tested faults, signal-status faults with the comm thread as their detector (R5), freeze frames, extended data and persistence in the NvM journal (R6b) — [diagnostics.md](diagnostics.md) |
 | Network management — coordinated bus sleep/wake | CanNm / NmIf | `comm/nm` + `[nm]` endpoint bindings (request/release, cluster listen, bench-verified) | ✅ have |
 | Cross-core communication in one ECU | OS-Application partitioning + the OS **IOC** + per-core RTE config | an ordinary `[[signal]]` whose endpoints sit on different cores; the generator derives the transport (xioc) and emits an image per core from ONE config ([multi-image.md](multi-image.md)) | ✅ have |
 | Runtime observability — thread/ISR/handler trace, per-handler timing, CPU load | ARTI/ORTI + vendor tracing tools, DLT | per-core flight recorder → multi-core swimlane, `stat` (per-handler last/max/mean µs), CpuLoad telemetry — all config-wired, dumped over the bus | ✅ have |
-| Queued (event) sender-receiver — discrete events, none dropped | `Rte_Send`/`Rte_Receive`, `isQueued` | — (IOC is last-value) | 🔜 planned |
-| **Large / bulk data — a payload passed whole, not bit-packed into signals** | **LdCom** (transparent, no signal packing) + PduR + a TP for segmentation | ISO-TP exists, but only a **module** may own a link (`uds`, `trace`, `shell`) — an application has no bulk endpoint; cross-core SIGNALS carry up to 16 u32 lanes (`xioc_n`, #211) but cross-core BULK still has no generated path (the merged `bulk.h` ring awaits its OSAL/config sanctioning) | 🔜 planned ([um/move-data.md](um/move-data.md)) |
-| React on reception, not on a clock | `DataReceivedEvent` | — (handlers are cyclic) | 🔜 planned |
+| Queued (event) sender-receiver — discrete events, each one delivered | `Rte_Send`/`Rte_Receive`, `isQueued` | `[[signal]] queue = N`: a fixed ring per event signal, FB → FB or CAN → FB; what does not fit is dropped and counted at the reader | ✅ have — on the host and on a target ([communication.md](communication.md), "Queued signals"); not across cores' images, not queued onto a bus |
+| **Large / bulk data — a payload passed whole, not bit-packed into signals** | **LdCom** (transparent, no signal packing) + PduR + a TP for segmentation | ISO-TP exists, but only a **module** may own a link (`uds`, `trace`, `shell`) — an application passes blocks inside the ECU only: a `[[bulk]]` pool between two `[[service]]`s, or between one and platform code on the other core ([service-threads.md](service-threads.md)) | ⚠️ inside the ECU; to a bus 🔜 planned ([um/move-data.md](um/move-data.md)) |
+| React on reception, not on a clock | `DataReceivedEvent` | `[[fb.handler]] on = "<Signal>"`: run once per event of a queued signal, on the FB's thread's next pass | ✅ have — for queued signals; the thread is not woken early |
 | Mode management (gate handlers / reconfigure by ECU state) | ModeDeclarationGroup, `ModeSwitchEvent` | — (only NM sleep/wake) | 🔜 planned |
 | End-to-end protection (CRC + alive counter) | E2E library / transformer | `comm/e2e`: **AUTOSAR E2E Profiles 1 and 5** (P01 in Data ID mode BOTH), per-frame `[[frame]].e2e` or the DBC's E2E attributes | ✅ have — P01 and P05 bit-exact, pinned by vectors from an independent implementation; interoperable on CAN frames (P01 up to its 30 bytes, P05 on CAN-FD too). P02, P04, P07 and later (incl. the SOME/IP transformer profiles; a SOME/IP trailer is P01) and the other Data ID modes are not implemented (#305) |
 | Authenticated messaging (MAC + freshness, anti-replay) | **SecOC** | `comm/secoc` (AES-128 **CMAC** + freshness), per-frame `[[frame]].secoc` | ✅ have |
@@ -41,23 +41,21 @@ lock-free, no-alloc — and skips the rest.
 | Measurement & calibration | MCD / XCP | — | 🚫 skip (separate concern) |
 | Variant coding — per-vehicle parameters, coded in the workshop | NvM blocks behind DCM `WriteDataByIdentifier`, read via RTE calibration/NvM ports | `[[param]]`: an FB's read-only In field, one NvM journal record (`comm/param`), coded with 0x2E on the `[[did]]` that names it, range-checked before storage and again at restore | ✅ have — GENERATED on a ThreadX target (R7 of [diagnostics.md](diagnostics.md)); not on the host bridge |
 
-## Why the planned ones are missing (and what they'd take)
+## The gaps: how some were closed, and what the rest would take
 
-- **Queued (event) S/R.** The IOC overwrites, so if the producer writes faster than
-  the consumer reads, **intermediate writes are dropped** (you never lose the
-  *latest* value — only the ones in between, and only when the writer outpaces the
-  reader). That's exactly right for *state* (the newest speed wins) but lossy for
-  *events* where each occurrence matters — a button edge, a one-shot command, a fault
-  *occurrence*, a tick counter. It's absent because the no-alloc default favoured a
-  fixed last-value cell. Adding event retention is a fixed-size **SPSC ring**[^spsc]
-  per event channel — still single-writer, still lock-free, still no-alloc, just
-  FIFO-retaining instead of overwriting. A ring is still *bounded*: if the consumer
-  falls behind, it fills and must drop (oldest/newest) and **raise an overflow flag**
-  — designed, detectable loss instead of silent per-cycle drops.
-- **Data-received triggering.** Everything is cyclic today (`on_10ms` reads the
-  latest), so a handler reacts within one period rather than on arrival. A
-  `on_<signal>_received` handler (the natural partner to queued events) closes that
-  latency gap. Missing only because we built the cyclic path first.
+- **Queued (event) S/R.** ✅ **done.** The IOC overwrites, so if the producer writes faster
+  than the consumer reads, the writes in between are never seen. That is right for *state*
+  (the newest speed wins) and lossy for *events*, where each occurrence matters: a button
+  edge, a one-shot command. `queue = N` gives an event signal a fixed-size **SPSC
+  ring**[^spsc] instead of a cell: still single-writer, still lock-free, still no-alloc. It is
+  bounded, so a reader that falls behind loses events; the newest is the one dropped, and the
+  reader is told how many it lost, where in the sequence they were lost.
+- **Data-received triggering.** ✅ **done**, as the queue's other half. A handler with
+  `on = "<Signal>"` takes the events, one per run, and a queued signal has no other reader. In
+  AUTOSAR the two are independent; here a trigger on a latest value and a queue polled on a
+  period are both refused, because the first cannot say how many arrivals it stands for and the
+  second hands a periodic handler no event, or several. What is not built is an early wake: the
+  handler runs on its thread's next pass.
 - **Large / bulk data (the LdCom shape).** COM here packs *signals* into a PDU, so
   everything an application sends is bit-packed and bounded — 64 B (`com.max_pdu`)
   on a bus, and up to 16 u32 lanes (one PDU) across cores since the wide `xioc_n`
@@ -65,11 +63,12 @@ lock-free, no-alloc — and skips the rest.
   signals" is **LdCom**: pass the buffer through **transparently**, no packing, and
   let PduR + a TP segment it. The pieces exist here (`comm/isotp` segments, the
   bootloader block-transfers an image, `comm/trace` streams a ring), but only a
-  **module** may own a link — an application has no bulk endpoint it can declare,
-  and cross-core bulk has no generated path at all. What it would take: a
-  transparent (unpacked) endpoint kind in `ecu.toml` that binds an owner-held
-  buffer to a link, plus the cross-core equivalent of it (today's hand-written
-  shared-window + req/ack handshake, generated). The constraint is our own, not
+  **module** may own a link. Inside the ECU an application passes blocks through a
+  `[[bulk]]` pool that its `[[service]]`s hold the ends of; between two cores the pool
+  sits in the shared window, and the satellite's end is platform C
+  ([bulk-transport.md](bulk-transport.md)). What it would take to
+  reach a bus: a transparent (unpacked) endpoint kind in `ecu.toml` that binds an
+  owner-held buffer to a link. The constraint is our own, not
   AUTOSAR's: FBs stay driver-free, so the endpoint gets declared and the platform
   keeps the link. See [um/move-data.md](um/move-data.md).
 - **Mode management.** The ECU modes exist — Startup, Run, PrepareSleep, Sleep and
@@ -113,10 +112,8 @@ The line we hold: borrow a semantic only when it **extends** the model, lock-fre
 no-alloc. That keeps blobly a lean alternative instead of a re-implementation of the
 thing it avoids.
 
-[^host]: On the host COM bridge. The lean ThreadX target codec generates cyclic tx and
-    the trivial signal layout only for now — richer layouts, rx deadlines, and tx modes
-    on target fail generation loudly rather than half-work (see
-    [um/add-a-signal.md](um/add-a-signal.md)).
+[^host]: On the host COM bridge and on the ThreadX comm thread, from one template
+    (`tools/loom2v` gen_tx.v, gen_rx.v).
 
 [^spsc]: **SPSC ring** = *single-producer, single-consumer ring buffer*: a fixed array
     with a producer-owned head index and a consumer-owned tail index (both atomic),

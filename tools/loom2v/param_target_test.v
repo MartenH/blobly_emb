@@ -78,6 +78,7 @@ struct PtOut {
 	ports    string
 	sig      string
 	manifest string
+	cells    string // gen/ioc_cells.h
 }
 
 // pt_generate runs loom2v on the one-thread fixture with `edit` applied and `extra` appended.
@@ -97,7 +98,7 @@ fn pt_generate(name string, edit fn (string) string, extra string) PtOut {
 	rd := fn [tmp] (f string) string {
 		return os.read_file(os.join_path(tmp, f)) or { '' }
 	}
-	return PtOut{r.exit_code, r.output, rd('gen.v'), rd('ports.v'), rd('sig.v'), rd('manifest.csv')}
+	return PtOut{r.exit_code, r.output, rd('gen.v'), rd('ports.v'), rd('sig.v'), rd('manifest.csv'), rd('ioc_cells.h')}
 }
 
 fn same(src string) string {
@@ -149,7 +150,7 @@ fn test_parameters_are_restored_before_the_kernel_and_bound_on_the_comm_thread()
 	// the handler reads each from its cell — every field, as the comm thread published it
 	in_order(o.glue, ['fn handler_app_load_slow_on_100ms(', 'C.ioc_get(', '&load_cap_a, &load_cap_b)',
 		'inp.load_cap.iters = u16(load_cap_a)', 'inp.load_cap.strict = load_cap_b != 0',
-		'&trim_a, &trim_b)', 'inp.trim.x = i8(trim_a)', 'st.load_slow.on_100ms(inp, mut outp)'])
+		'&trim_a, &trim_b)', 'inp.trim.x = i8(trim_a)', 'loom.app_call(app_app_load_slow_on_100ms)'])
 	// boot: the journal mounted, the parameter blocks kept by the prune, the table configured and
 	// restored — publishing into the cells — all before the kernel starts
 	in_order(o.glue, ['pub fn boot() {', 'C.ioc_pool_init()', 'g_nvm.mount()', 'if g_nvm.mounted {',
@@ -162,7 +163,10 @@ fn test_parameters_are_restored_before_the_kernel_and_bound_on_the_comm_thread()
 		'C._tx_initialize_kernel_enter()'])
 	// every parameter's cell is the one its readers read, published only by the comm thread's table
 	a := o.glue.all_after('mut load_cap_b := u32(0)\n\tC.ioc_get(').all_before(',')
+	assert o.cells.contains('#define IOC_TWO_N 1 /* cells ${a}.. '), 'LoadCap alone has two fields: ${o.cells}'
 	in_order(o.glue, ['fn param_pub(', '0 { C.ioc_pub(${a}, a, b) } // LoadCap', '1 { C.ioc_pub('])
+	// the one-field parameter's cell is one word, so its publish names no second
+	assert o.glue.contains(', a, u32(0)) } // Trim'), o.glue
 	// the comm thread binds them once every DID is in the server, before the loop
 	in_order(o.glue, ['fn comm_thread_entry(', 'g_diag.server.ndid = 3',
 		'g_param.bind(mut g_diag.server, u16(0x112))', 'for {'])

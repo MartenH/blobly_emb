@@ -1,15 +1,15 @@
 -- @project diag_bench.blobnet
--- The domain node's load FBs (nodes/domain/ecu.toml, "Load FBs"), read off the compute bus: 20 FBs
+-- h755_node's load FBs (nodes/h755_node/ecu.toml, "Load FBs"), read off can_net: 20 FBs
 -- on the CM7 and 10 on the CM4 pass a hop count from HostLedLevel along a chain that stays on one
 -- core, goes down to the CM4 twice and comes back up three times. With HostLedLevel x, LoadOutA..E
 -- (0x140..0x144) read x+13, x+10, x+17, x+20 and x+20 — A, C and D the values the CM7 read up from
 -- the CM4. 0xFFFFFFFF on A, C or D means lanes that did not belong together, and on C and D also the
 -- CM4's two paths disagreeing (SatLoadF), carried on unchanged. Each FB is a 10 ms handler, so a new
 -- x reaches the last of them within a few dispatches of each hop.
--- Bench only (the flashed board on the CANsub), so not in CI; both banks flashed from one build, as
--- xcore_domain.lua says.
+-- On the bench (the flashed board on the CANsub; both banks flashed from one build, as xcore_h755_node.lua
+-- says), and in CI on the PC: `make -C examples/system_full/nodes/h755_node linux`.
 
-local CH = "compute"
+local CH = "can_net"
 
 local outs = {
   { id = 0x140, sig = "LoadOutA", hops = 13 },

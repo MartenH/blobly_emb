@@ -61,16 +61,16 @@ _vectors:
   .word __tx_BadHandler       // IRQ17
   .word __tx_BadHandler       // IRQ18
   /* IRQ19 = FDCAN1 interrupt line 0 (Rx FIFO0) -> vector id 35. The image must provide the
-   * handler: comm_glue.c on a bus-owning core, a trivial stub on a CAN-less one (m4_glue.c).
+   * handler: comm_glue_fdcan.c on a bus-owning core, a trivial stub on a CAN-less one (m4_glue.c).
    * NEVER weak-alias it here: a same-object `.weak`+`.set` default captures this .word's
    * relocation, the real handler goes unreferenced, --gc-sections deletes it, and every
    * received CAN frame spins the core in __tx_BadHandler (a full bench day, 2026-07-12). */
   .word FDCAN1_IT0_IRQHandler
   /* IRQ20 = FDCAN2 interrupt line 0 (Rx FIFO0) -> vector id 36. A multi-bus gateway
-   * (system_full sysnode) owns FDCAN2 as its second bus; comm_glue.c provides the strong
+   * (system_full h735_node) owns FDCAN2 as its second bus; comm_glue_fdcan.c provides the strong
    * handler. weak_irq.c gives a weak default so a single-bus / CAN-less image (which never
    * arms FDCAN2) still links. Same rule as FDCAN1 above: the strong handler must be linked,
-   * NEVER weak-aliased in THIS object, or --gc-sections deletes it and every edge-bus frame
+   * NEVER weak-aliased in THIS object, or --gc-sections deletes it and every canfd_net frame
    * spins the core in __tx_BadHandler (the FDCAN1 bench day, and the FDCAN2 one: 2026-07-26). */
   .word FDCAN2_IT0_IRQHandler // IRQ20
   .word __tx_BadHandler       // IRQ21
@@ -184,10 +184,9 @@ _vectors:
   .word __tx_BadHandler       // IRQ122
   .word __tx_BadHandler       // IRQ123
   .word __tx_BadHandler       // IRQ124
-  /* IRQ125 = HSEM1 global interrupt (RM0399 NVIC id 125) — the CM7 cross-core doorbell.
-   * Same weak-in-a-separate-object rule as ETH/FDCAN above: the image with a cross-core
-   * [[bulk]] consumer provides the strong HSEM1_IRQHandler; others fall back to the
-   * weak default in weak_irq.c. */
+  /* IRQ125 = HSEM1 global interrupt (RM0399 NVIC id 125) — the doorbell between the
+   * cores. Same weak-in-a-separate-object rule as ETH/FDCAN above: the CM7 image of a node whose
+   * cores share a pool links boards/h755zi/doorbell.c; others fall back to weak_irq.c. */
   .word HSEM1_IRQHandler   // IRQ125
   .word __tx_BadHandler       // IRQ126
   .word __tx_BadHandler       // IRQ127

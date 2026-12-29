@@ -5,7 +5,7 @@
 // Topology (defaults: 4 partitions, 8 buses, 50 FBs/partition):
 //   * buses can0..can{B-1} all on core0; partition pP pinned to core P.
 //   * each bus has an Rx message (S signals, decoded -> IOC) and a Tx message
-//     (S signals, encoded <- IOC). rx fan out to many FBs -> seqlock transport.
+//     (S signals, encoded <- IOC). rx fan out to many FBs.
 //   * each partition runs FBS FBs in a pipeline over a small internal cell pool;
 //     each FB reads ~10 signals (CAN rx + internal) and writes ~10 (internal +
 //     some CAN tx + a cross-core hand-off), every 10 ms.
@@ -149,7 +149,6 @@ fn gen_toml(parts int, buses int, fbs int) string {
 			b << 'fields = { v = "u8" }'
 			b << 'from = "can${bus}"'
 			b << 'to   = "p${bus % parts}"'
-			b << 'transport = "seqlock"'
 			b << ''
 		}
 	}
@@ -161,7 +160,6 @@ fn gen_toml(parts int, buses int, fbs int) string {
 			b << 'fields = { v = "u8" }'
 			b << 'from = "p${bus % parts}"'
 			b << 'to   = "can${bus}"'
-			b << 'transport = "seqlock"'
 			b << ''
 		}
 	}
@@ -183,7 +181,6 @@ fn gen_toml(parts int, buses int, fbs int) string {
 		b << 'fields = { v = "u8" }'
 		b << 'from = "p${p}"'
 		b << 'to   = "p${(p + parts - 1) % parts}"'
-		b << 'transport = "seqlock"'
 		b << ''
 	}
 

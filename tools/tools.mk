@@ -22,7 +22,7 @@
 # compiles under a name of its own and renames into place, under a lock per tool.
 V ?= v
 # The C compiler a HOST program (an example's app, the demo) is built with. Named, not left to V:
-# V tries its bundled tcc first, and the host OSAL's GCC __atomic builtins (osal/osal_native.c)
+# V tries its bundled tcc first, and the host OSAL's GCC __atomic builtins (osal/osal_cells.c)
 # do not link there, so every build failed once and was redone with cc behind a warning.
 HOST_CC ?= cc
 
@@ -126,7 +126,7 @@ v-unrecorded: ;
 # and names it as a prerequisite. The command is a VARIABLE that the recipe passes to c_build too,
 # and c_build refuses to run one its signature does not record, so the two cannot drift. Signed
 # with $$: tools.mk turns on secondary expansion, so the signature is taken once the whole Makefile
-# is read — a CFLAGS += after an include (sysnode's display and network defines) is in it. In the
+# is read — a CFLAGS += after an include (h735_node's display and network defines) is in it. In the
 # rule:
 #
 #     ELF_CMD = $(CC) $(CFLAGS) $(LDFLAGS) $(BUILD)/app.c $(BSP) $(TX_A)
@@ -161,7 +161,7 @@ c_toolid = $(if $(call tool_same,x$(CC) | $(AR),$(C_TOOLID_FOR)),,$(eval C_TOOLI
 # c_archive only in an archive's: in the objects' it would recompile all of them for a rule that
 # does not compile them. As written, whitespace and all (tool_signed).
 c_sigtext = $(1) | $(c_toolid) | $(value c_object) | $(c_unpinned)$(if $(filter %.a,$(2)), | $(value c_archive))
-# once per signature per make: an archive's objects (about 1,200 in sysnode) all name one
+# once per signature per make: an archive's objects (about 1,200 in h735_node) all name one
 c_sign = $(if $(C_SIGNED_$(1)),$(1).sig,$(eval C_SIGNED_$(1) := 1)$(call tool_signed,$(1),$(call c_sigtext,$(2),$(1))))
 # at recipe time: the rule names exactly one signature, and it records the command about to run
 c_signed = $(if $(filter-out 1,$(words $(filter %.sig,$^))),$(error $@: a C rule names exactly one $$$$(call c_sign,...) among its prerequisites (tools/tools.mk)),$(if $(call tool_holds,$(call c_sigtext,$(1),$@),$(file <$(filter %.sig,$^))),,$(error $@: the command does not match its signature $(filter %.sig,$^) — the rule signs one variable and runs another (tools/tools.mk c_sign))))
@@ -180,9 +180,9 @@ c_signed = $(if $(filter-out 1,$(words $(filter %.sig,$^))),$(error $@: a C rule
 #     -include $(call c_records,$(TX_OBJ))
 #
 # An object's record does not name this file: an edit here would recompile every kernel, network
-# and graphics object (about 1,200 in sysnode) for a rule that does not change what they read.
+# and graphics object (about 1,200 in h735_node) for a rule that does not change what they read.
 # Nor the headers of the pinned trees themselves (third_party/): they move only when a pin does,
-# with the sources beside them, and naming them made a no-op make in sysnode 2.5 s, where it is
+# with the sources beside them, and naming them made a no-op make in h735_node 2.5 s, where it is
 # 0.5 s without them (1,200 objects; an LVGL one reads ~400 headers) — after moving a pin,
 # `make clean`. What is recorded is what changes under a pinned tree: board.h forced into every
 # object, the board's lv_conf.h and lv_attr.h, any repo header a pinned source reaches.
@@ -242,7 +242,7 @@ tool_sig = $(TOOL_DIR)/.tool-$(1) | $(V) | $(TOOL_V_PATH) | $(TOOL_V_VERSION) | 
 tool_same = $(and $(findstring $(1),$(2)),$(findstring $(2),$(1)))
 # <text> is what $(file <) read back of a file $(file >) wrote it to. The writer adds one newline
 # and the reader should take it off, but GNU make 4.3's sometimes keeps it (it tests the end
-# against a pointer into a buffer the read may have moved; measured on sysnode's ELF signature),
+# against a pointer into a buffer the read may have moved; measured on h735_node's ELF signature),
 # so the text is compared with and without that newline — and nothing else is normalised
 tool_holds = $(or $(call tool_same,$(1),$(2)),$(call tool_same,$(1)$(tool_nl),$(2)))
 define tool_nl

@@ -1,7 +1,7 @@
 /* P3c-1 phase 2 — real preemptive thread/ISR trace from ThreadX.
  *
- * Built with TX_ENABLE_EXECUTION_CHANGE_NOTIFY, so the M7 port's context-switch and
- * ISR-entry asm call these four hooks. We turn each real context switch into a blobly
+ * Built with TRACE_SWITCHES (the image's Makefile), so tx_switch.c calls trace_thread_enter/exit
+ * at every context switch, and SysTick and the CAN interrupt the two ISR hooks. We turn each real context switch into a blobly
  * 8-byte trace record (the same wire format comm/trace emits) in a static ring, and
  * dump the ring over semihosting for the host to decode — no polled loop, no synthesis:
  * these are the true scheduler boundaries.
@@ -11,6 +11,7 @@
  */
 #include "tx_api.h"
 #include "cyc_clock.h"
+#include "irq_mask.h"
 
 #define KIND_ISR       0u
 #define KIND_THREAD    1u
@@ -33,8 +34,7 @@ static void push_rec(unsigned kind, unsigned id, unsigned char info,
     /* The thread-switch (PendSV) path re-enables interrupts before the enter hook, so an
      * ISR push can race a thread push. Serialise slot-claim + write with a brief PRIMASK
      * critical section — records are 8 bytes, so it's tiny. */
-    unsigned prim;
-    __asm__ volatile("mrs %0, primask; cpsid i" : "=r"(prim) : : "memory");
+    unsigned prim = irq_mask();
     unsigned eid = ((kind & 0x3u) << 14) | (id & 0x3FFFu);
     unsigned char *r = g_ring[g_head & (RING_CAP - 1u)];
     r[0] = (unsigned char)(eid & 0xFF);
@@ -46,16 +46,28 @@ static void push_rec(unsigned kind, unsigned id, unsigned char info,
     r[6] = (unsigned char)(dur_us & 0xFF);
     r[7] = (unsigned char)((dur_us >> 8) & 0xFF);
     g_head++;
-    __asm__ volatile("msr primask, %0" : : "r"(prim) : "memory");
+    irq_restore(prim);
 }
 
 /* The clock: the DWT cycle counter (enabled in tx_initialize_low_level.S), extended to 64 bits
  * with a microsecond clock beside it (cyc_clock.h). Every hook reads it, so it does no 64-bit
  * division: the load accounting adds cycles and the records take the carried microseconds. QEMU
  * doesn't model DWT->CYCCNT (reads 0), so there the SysTick count stands in, at the sim's 10 ms
- * granularity, in both units — enough to show the schedule advancing under sim. */
+ * granularity, in both units — enough to show the schedule advancing under sim.
+ *
+ * A board whose DWT is no clock names another free-running 32-bit up-counter and its ticks per
+ * microsecond: TRACE_CLOCK_ADDR and TRACE_CLOCK_MHZ (boards/s32k358frdm/board.mk: STM_0, since a
+ * debugger ending its session stops that part's DWT). "Cycles" below are then that counter's
+ * ticks. A board with no counter at an address defines TRACE_CLOCK_READ() instead (boards/linux). */
 #ifndef TRACE_CPU_MHZ
 #define TRACE_CPU_MHZ 25u /* QEMU mps2-an500 core clock */
+#endif
+#ifndef TRACE_CLOCK_ADDR
+#define TRACE_CLOCK_ADDR 0xE0001004u /* DWT->CYCCNT */
+#define TRACE_CLOCK_MHZ  TRACE_CPU_MHZ
+#endif
+#ifndef TRACE_CLOCK_READ
+#define TRACE_CLOCK_READ() (*(volatile uint32_t *)TRACE_CLOCK_ADDR)
 #endif
 static volatile unsigned long g_ticks; /* SysTicks seen (isr_enter), the QEMU timebase */
 static cyc_clock_t g_clk;
@@ -64,20 +76,19 @@ static cyc_clock_t g_clk;
  * PRIMASK critical section serialises the clock (an ISR can preempt a thread hook mid-advance). */
 static uint64_t clock_now(uint32_t *us)
 {
-    unsigned prim;
-    __asm__ volatile("mrs %0, primask; cpsid i" : "=r"(prim) : : "memory");
-    uint32_t cyc = *(volatile uint32_t *)0xE0001004u; /* DWT->CYCCNT */
+    unsigned prim = irq_mask();
+    uint32_t cyc = TRACE_CLOCK_READ();
     uint64_t c;
     uint32_t u;
     if (cyc == 0u && g_clk.cyc == 0u) {
-        c = (uint64_t)g_ticks * 10000u * TRACE_CPU_MHZ;
+        c = (uint64_t)g_ticks * 10000u * TRACE_CLOCK_MHZ;
         u = (uint32_t)(g_ticks * 10000u);
     } else {
-        cyc_clock_advance(&g_clk, cyc, TRACE_CPU_MHZ);
+        cyc_clock_advance(&g_clk, cyc, TRACE_CLOCK_MHZ);
         c = g_clk.cyc;
         u = g_clk.us;
     }
-    __asm__ volatile("msr primask, %0" : : "r"(prim) : "memory");
+    irq_restore(prim);
     if (us)
         *us = u;
     return c;
@@ -86,15 +97,15 @@ static uint64_t clock_now(uint32_t *us)
 /* us16(): a duration in cycles as a record's microseconds, which hold 16 bits */
 static unsigned us16(uint64_t cyc)
 {
-    if (cyc >= 0xFFFFull * TRACE_CPU_MHZ)
+    if (cyc >= 0xFFFFull * TRACE_CLOCK_MHZ)
         return 0xFFFFu;
-    return (unsigned)((uint32_t)cyc / TRACE_CPU_MHZ);
+    return (unsigned)((uint32_t)cyc / TRACE_CLOCK_MHZ);
 }
 
 /* trace_now_us(): the recorder's own clock, exported. This is the ONE timebase every record in
  * this core's ring is stamped from, so it is also the only correct thing to correlate against
  * another core's — reading a different timer (SysTick, an RTOS tick) would measure a skew the
- * records don't actually have. The cross-core handoff (xcore.h) stamps this on both sides of its
+ * records don't actually have. The cross-core handoff (xcore_map.h) stamps this on both sides of its
  * request/ack exchange to place the two cores on one timeline (REQ-TRACE-011).
  *
  * Note the origin: the clock counts from when the cycle counter started, and trace_arm() deliberately
@@ -168,27 +179,17 @@ static uint64_t g_isr_start;
 static uint32_t g_isr_start_us;
 static unsigned g_isr_vec; /* active exception number of the ISR in progress */
 
-void _tx_execution_initialize(void) {}
-
-/* active exception (ISR) number from IPSR: SysTick = 15, IRQn = 16 + n. */
-static unsigned active_vector(void)
-{
-    unsigned v;
-    __asm__ volatile("mrs %0, ipsr" : "=r"(v));
-    return v & 0x1FFu;
-}
 
 /* thread_exit runs while current_ptr is still the OUTGOING thread — close its slice
  * NOW (at the real stop time), not at the next enter, which idle time could delay. */
-void _tx_execution_thread_exit(void)
+void trace_thread_exit(void)
 {
     /* the switch path runs with interrupts enabled: read the slice's ISR time with the clock, in
      * one critical section, so an ISR ending in between is in both or in neither */
-    unsigned prim;
-    __asm__ volatile("mrs %0, primask; cpsid i" : "=r"(prim) : : "memory");
+    unsigned prim = irq_mask();
     uint64_t t = clock_now(NULL);
     uint64_t slice_isr = g_slice_isr;
-    __asm__ volatile("msr primask, %0" : : "r"(prim) : "memory");
+    irq_restore(prim);
     unsigned id = thread_id(_tx_thread_current_ptr);
     /* the thread's CPU is its wall slice minus the ISR time that preempted it */
     uint64_t wall = t - g_slice_start;
@@ -203,13 +204,12 @@ void _tx_execution_thread_exit(void)
 }
 
 /* thread_enter runs after the switch — the incoming thread's slice starts now. */
-void _tx_execution_thread_enter(void)
+void trace_thread_enter(void)
 {
-    unsigned prim;
-    __asm__ volatile("mrs %0, primask; cpsid i" : "=r"(prim) : : "memory");
+    unsigned prim = irq_mask();
     g_slice_start = clock_now(&g_slice_start_us);
     g_slice_isr = 0u; /* fresh slice: no ISR time charged yet */
-    __asm__ volatile("msr primask, %0" : : "r"(prim) : "memory");
+    irq_restore(prim);
 }
 
 /* ISR enter/exit bracket the active interrupt. Single-level: nested ISRs (a higher
@@ -217,7 +217,7 @@ void _tx_execution_thread_enter(void)
  * demo only runs SysTick, so one level suffices for now. */
 void _tx_execution_isr_enter(void)
 {
-    g_isr_vec = active_vector();
+    g_isr_vec = irq_active(); /* from IPSR: SysTick = 15, IRQn = 16 + n */
     if (g_isr_vec == 15u)
         g_ticks++; /* SysTick -> the QEMU fallback timebase */
     g_isr_start = clock_now(&g_isr_start_us);
@@ -239,21 +239,21 @@ void _tx_execution_isr_exit(void)
  * its time is never a window late. On a satellite owner it then asks which satellites published
  * in the window (xcore_busy_watch), so a core that stopped reads as not measured. */
 #define LOAD_WIN_US 1000000u
-#define LOAD_WIN_CYC ((uint64_t)LOAD_WIN_US * TRACE_CPU_MHZ)
+#define LOAD_WIN_CYC ((uint64_t)LOAD_WIN_US * TRACE_CLOCK_MHZ)
 static uint64_t w_t0, w_isr0, w_th0[MAX_THREADS + 1];
 static int w_started;
 static volatile int g_load_bp = -1, g_isr_bp = -1, g_win_ms = -1;
 static volatile short g_th_bp[MAX_THREADS + 1];
 
-void xcore_busy_watch(void); /* xcore_owner.c, weak no-op elsewhere (weak_irq.c) */
+/* xcore_owner.c, weak no-op elsewhere (weak_irq.c) */
+void xcore_busy_watch(void);
 
 void core_load_tick(void)
 {
     if (w_started && clock_now(NULL) - w_t0 < LOAD_WIN_CYC)
         return;
     uint64_t th[MAX_THREADS + 1];
-    unsigned prim;
-    __asm__ volatile("mrs %0, primask; cpsid i" : "=r"(prim) : : "memory");
+    unsigned prim = irq_mask();
     uint64_t now = clock_now(NULL);
     uint64_t isr = g_isr;
     for (unsigned i = 0; i <= MAX_THREADS; i++)
@@ -262,7 +262,7 @@ void core_load_tick(void)
         uint64_t wall = now - g_slice_start;
         th[thread_id(_tx_thread_current_ptr)] += wall > g_slice_isr ? wall - g_slice_isr : 0u;
     }
-    __asm__ volatile("msr primask, %0" : : "r"(prim) : "memory");
+    irq_restore(prim);
     if (!w_started) {
         w_started = 1;
     } else {
@@ -276,7 +276,7 @@ void core_load_tick(void)
         if (g_hooks_seen) {
             g_isr_bp = (int)((isr - w_isr0) * 10000u / dt);
             g_load_bp = (int)(busy * 10000u / dt);
-            g_win_ms = (int)(dt / (TRACE_CPU_MHZ * 1000u));
+            g_win_ms = (int)(dt / (TRACE_CLOCK_MHZ * 1000u));
         }
         xcore_busy_watch();
     }
@@ -326,11 +326,9 @@ void trace_fb(unsigned id, unsigned long long start_us, unsigned dur_us)
 {
     /* start_us is a 64-bit us timestamp: on AAPCS32 it rides r2:r3 (r1 skipped for alignment)
      * and dur lands on the stack — the prototype must be 64-bit or every arg after id is junk. */
-    unsigned pm;
-    __asm volatile("mrs %0, primask" : "=r"(pm));
-    __asm volatile("cpsid i" ::: "memory");
+    unsigned pm = irq_mask();
     push_rec(KIND_FB, id, 0u, (unsigned long)start_us, dur_us > 0xFFFFu ? 0xFFFFu : dur_us);
-    __asm volatile("msr primask, %0" :: "r"(pm) : "memory");
+    irq_restore(pm);
 }
 
 /* trace_arm(): start a fresh capture window — clear the ring under a brief freeze and resume

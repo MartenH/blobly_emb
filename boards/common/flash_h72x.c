@@ -13,6 +13,7 @@
  * *** DRY-CODED, BENCH-UNVERIFIED on H72x/H73x *** — the H755 twin is silicon-
  * verified; this keeps the same constants, minus bank 2. */
 #include <stdint.h>
+#include "watch.h"
 
 #define FLASHR_BASE 0x52002000u
 #define FLASH_KEY1 0x45670123u
@@ -74,8 +75,11 @@ int bflash_erase(uint32_t addr, uint32_t size) {
 		uint32_t snb = (addr - BANK1_ADDR) / SECTOR_SIZE;
 		unlock();
 		CR = CR_SER | CR_PSIZE_32 | (snb << CR_SNB_SHIFT);
+		watch_hold_ms(WATCH_HOLD_MAX); /* no thread runs meanwhile, nor most ticks: the code is in this bank */
 		CR |= CR_START;
-		if (!wait_done()) return 0;
+		int ok = wait_done();
+		watch_hold_ms(0);
+		if (!ok) return 0;
 		CR = 0;
 		addr = BANK1_ADDR + (snb + 1u) * SECTOR_SIZE;
 	}

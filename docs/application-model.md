@@ -21,7 +21,8 @@ and config. That's what makes an FB trivially testable and portable.
 
 - **State**: a value struct, private to the FB (no heap).
 - **Handlers**: methods the Loom calls, periodically (`period_ms`; `on_10ms` is a naming
-  convention). There is no init handler yet; later, event handlers (`on_<signal>_received`).
+  convention) or once per event of a queued signal (`on = "<Signal>"`). There is no init
+  handler yet.
 - **Signals**: typed values it reads (inputs) and writes (outputs). A signal type
   is a value struct (e.g. `VehicleSpeed { kph u16; status RxStatus }`).
 
@@ -65,7 +66,7 @@ pub struct SpeedMonitorIn {
 pub mut:
 	// signal "VehicleSpeed" — physical km/h
 	//   from: CAN can0 / DBC Powertrain.VehicleSpeed  frame 0x100  bits 16|12 (x0.1)
-	//   path: COM -> IOC(double) -> app
+	//   path: COM -> IOC -> app
 	vehicle_speed sig.VehicleSpeed
 }
 pub struct SpeedMonitorOut {
@@ -77,15 +78,28 @@ pub mut:
 
 ```v
 // gen/loom_gen.v — GENERATED glue (do not edit)
-fn handler_app_speed_monitor_on_10ms(ctx voidptr) {
-	mut st := unsafe { &Partition_app_state(ctx) }
-	mut inp := ports.SpeedMonitorIn{}
-	osal.ioc_acquire2(vehicle_speed_ch, &inp.vehicle_speed, u8(sizeof(inp.vehicle_speed)))
-	mut outp := ports.SpeedMonitorOut{}
-	st.speed_monitor.on_10ms(inp, mut outp)
-	osal.ioc_publish2(warn_lamp_ch, &outp.warn_lamp, u8(sizeof(outp.warn_lamp)))
+fn app_app_speed_monitor_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_app.ports.speed_monitor_on_10ms
+		g_appmem_app.speed_monitor.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_app_speed_monitor_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_app.ports.speed_monitor_on_10ms }
+	p.inp = ports.SpeedMonitorIn{}
+	mut inp := &p.inp
+	C.iocb_get(vehicle_speed_ch, &inp.vehicle_speed)
+	p.outp = ports.SpeedMonitorOut{}
+	mut outp := &p.outp
+	loom.app_call(app_app_speed_monitor_on_10ms)
+	C.iocb_pub(warn_lamp_ch, &outp.warn_lamp)
 }
 ```
+
+`g_appmem_app` holds the FBs of the thread `app` and the ports of the handler that is running, and
+`loom.app_call` is the one way into application code
+([memory-protection.md](memory-protection.md#application-memory)).
 
 Why grouped `In`/`Out` structs (not positional params): adding a signal is a
 config change + a new (annotated) field — **the handler signature never changes**,
@@ -136,7 +150,7 @@ You follow it two ways, both **generated** (so always accurate):
 
    | Signal | Unit | Source | DBC signal | Frame | Layout | Scaling | Path | Consumers |
    |--------|------|--------|------------|-------|--------|---------|------|-----------|
-   | VehicleSpeed | km/h | CAN can0 | Powertrain.VehicleSpeed | 0x100 | 16\|12 | x0.1 | COM→IOC(double)→app | SpeedMonitor |
+   | VehicleSpeed | km/h | CAN can0 | Powertrain.VehicleSpeed | 0x100 | 16\|12 | x0.1 | COM→IOC→app | SpeedMonitor |
    | WarnLamp | bool | app | LampFrame | 0x101 | 0\|1 | — | app→IOC→COM | (CAN tx) |
 
 ## Scaling & transformers — scaling at the boundary; other transforms FB code until declared
@@ -146,7 +160,7 @@ the communication boundary (COM). Other transforms are meant to become declared,
 generated steps on the connection — until they exist (below), they are FB code.**
 
 - **Bus scaling (raw ↔ physical)** is the DBC `factor`/`offset`, applied in the
-  generated COM codec (`dbc2cfg` emits `*_phys()`), so a signal read from CAN
+  generated COM codec (`dbc2cfg` emits `*_phys()`, `*_phys32()`, `*_raw()`), so a signal read from CAN
   arrives already in km/h, °C, … The FB never sees raw bits.
 - **Other transforms** (unit conversion, range clamp, rate limit) are **planned** as
   declared steps on the signal/connection, emitted into the generated path where the
@@ -199,13 +213,13 @@ pub fn (mut fb SpeedFilter) on_10ms(inp ports.SpeedFilterIn, mut out ports.Speed
 # ecu.toml: chain bus -> SpeedFilter -> SpeedMonitor
 [[signal]]
 name = "VehicleSpeedRaw"; fields = { kph = "u16", status = "RxStatus" }
-from = "can0"; to = "app"; transport = "double"     # external (bus rx)
+from = "can0"; to = "app"      # external (bus rx)
 [[signal]]
 name = "VehicleSpeed";    fields = { kph = "u16", status = "RxStatus" }
-from = "app";  to = "app"; transport = "double"     # internal FB->FB
+from = "app";  to = "app"      # internal FB->FB
 [[signal]]
 name = "WarnLamp";        fields = { on = "bool" }
-from = "app";  to = "can0"; transport = "double"    # external (bus tx)
+from = "app";  to = "can0"     # external (bus tx)
 
 [[fb]]
 name = "SpeedFilter"; partition = "app"
@@ -229,7 +243,7 @@ resolved in the generated glue:
 | Signal connects… | Generated glue uses | FB code |
 |---|---|---|
 | FB → FB, same partition | a local cell (direct memory, no sync) | identical |
-| FB → FB, different cores | IOC channel (`[[signal]] transport`; between the H755's cores, `xioc`) | identical |
+| FB → FB, different cores | IOC channel (between the H755's cores, `xioc`) | identical |
 | FB ↔ communication bus | COM codec + driver (CAN/LIN/…) | identical |
 
 Because the FB code is identical in all three cases, you can move an FB to another
@@ -253,9 +267,9 @@ the FB** — only `ecu.toml` changes.
 - **Done**: FBs with grouped `In`/`Out` port structs; config `[[fb]]`; signal types
   + generated `*In`/`*Out` in the `ports` module; the snapshot glue via `loom2v`;
   scaling at the COM boundary (`dbc2cfg`); provenance comments on generated port
-  fields + the `make trace` signal map (`docs/signal-map.md`).
-- **Still to come**: queued (event) signals + `on_<signal>_received` triggering;
-  mode management; E2E / SecOC on the ThreadX target (the host has both, per frame);
+  fields + the `make trace` signal map (`docs/signal-map.md`); queued (event) signals and the
+  handlers that run on them ([communication.md](communication.md), "Queued signals").
+- **Still to come**: mode management; E2E / SecOC on the ThreadX target (the host has both, per frame);
   declared connection transforms (clamp/unit);
   multiple signal-bearing handlers per FB (today one). See
   [autosar-comparison.md](autosar-comparison.md) for how these map to the AUTOSAR

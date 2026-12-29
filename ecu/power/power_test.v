@@ -506,7 +506,7 @@ fn test_the_taker_records_a_wake_once_it_is_whole() {
 	mut w := WakeTaker{}
 	w.take(0, seen(own(0, .node), own(0, .node)), 0x14)
 	assert w.log.word == 0
-	w.take(20, seen(own(0, .access), own(1, .access)), 0x14) // edge's count read before compute's moved
+	w.take(20, seen(own(0, .access), own(1, .access)), 0x14) // canfd_net's count read before can_net's moved
 	w.take(40, seen(own(1, .access), own(1, .access)), 0x14)
 	assert w.log.word == 0
 	w.take(60, seen(own(1, .access), own(1, .access)), 0x14)
@@ -538,10 +538,10 @@ fn test_the_taker_waits_for_the_waker() {
 // wakes are recorded in the order they were seen, one record per waker and source
 fn test_the_taker_keeps_the_order_and_splits_by_source() {
 	mut w := WakeTaker{}
-	w.take(0, seen(WakeSeen{0, 0, .node}, WakeSeen{1, 0, .node}), 0x14) // edge woke first
+	w.take(0, seen(WakeSeen{0, 0, .node}, WakeSeen{1, 0, .node}), 0x14) // canfd_net woke first
 	w.take(20, seen(WakeSeen{1, 0, .node}, WakeSeen{1, 0, .node}), 0x14)
 	w.take(40, seen(named(1, 0x14), named(1, 0x13)), 0x14)
-	assert w.log.word >> 32 == 0x1314_2713 // compute's, newest, then edge's
+	assert w.log.word >> 32 == 0x1314_2713 // can_net's, newest, then canfd_net's
 	w.take(60, seen(own(2, .charging), own(2, .node)), 0x14)
 	w.take(80, seen(own(2, .charging), own(2, .node)), 0x14)
 	assert w.log.word >> 32 == 0x2811_1611
@@ -580,11 +580,11 @@ fn test_the_keepers_are_named_past_the_bound_after_the_release() {
 	assert k.named == stuck
 	k.note(4390, 0, [u64(1) << 63 | u64(1) << 0x12, u64(1) << 0x13, 0, 0]!, nm_sleep)
 	assert k.named[0] == u64(1) << 63 | u64(1) << 0x12, 'a node that joins while the network is requested'
-	// compute asked of again: its names stay, nothing more is added; edge is still judged
+	// can_net asked of again: its names stay, nothing more is added; canfd_net is still judged
 	k.note(5000, 1, [u64(1), u64(1) << 0x13 | 1, 0, 0]!, nm_sleep)
 	assert k.named[0] == u64(1) << 63 | u64(1) << 0x12
 	assert k.named[1] == u64(1) << 0x13 | 1
-	// the next judgment of compute starts afresh: its names stay while somebody requests it
+	// the next judgment of can_net starts afresh: its names stay while somebody requests it
 	k.note(5020, 0, [u64(1), 0, 0, 0]!, nm_sleep)
 	k.note(5040, 0, [u64(1), 0, 0, 0]!, nm_sleep)
 	assert k.named[0] == u64(1) << 63 | u64(1) << 0x12
@@ -616,10 +616,10 @@ fn test_a_network_held_for_a_reason_is_not_judged() {
 	mut k := Keepers{}
 	held := [u64(1) << 0x12, u64(1) << 0x13, 0, 0]!
 	k.note(0, 3, held, nm_sleep)
-	k.note(20, 1, held, nm_sleep) // the charging reason holds compute
+	k.note(20, 1, held, nm_sleep) // the charging reason holds can_net
 	k.note(60000, 1, held, nm_sleep)
 	assert k.named[0] == 0, "the reason's node holds its network"
-	assert k.named[1] == u64(1) << 0x13, 'edge, held by no reason, is judged'
+	assert k.named[1] == u64(1) << 0x13, 'canfd_net, held by no reason, is judged'
 	k.note(60020, 0, held, nm_sleep) // the reason ends
 	k.note(64369, 0, held, nm_sleep)
 	assert k.named[0] == 0, 'the bound counts from the reason'
@@ -634,8 +634,8 @@ fn test_each_network_is_judged_by_its_own_bound() {
 	k.note(0, 3, heard, bounds)
 	k.note(20, 0, heard, bounds)
 	k.note(2370, 0, heard, bounds)
-	assert k.named[0] == 0, 'compute within its 4350 ms'
-	assert k.named[1] == u64(1) << 0x13, 'edge past its 2350 ms'
+	assert k.named[0] == 0, 'can_net within its 4350 ms'
+	assert k.named[1] == u64(1) << 0x13, 'canfd_net past its 2350 ms'
 	k.note(4370, 0, heard, bounds)
 	assert k.named[0] == u64(1) << 0x12
 }

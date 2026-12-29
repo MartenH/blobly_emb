@@ -586,15 +586,24 @@ fn doip_target_create(m Model) []string {
 	return g
 }
 
-// doip_target_trace_binds: the three threads doip_netx.c runs, bound in manifest order
-fn doip_target_trace_binds(m Model) []string {
+// doip_thread_names: the three threads doip_netx.c runs, in manifest order
+fn doip_thread_names(m Model) []ThreadName {
 	if !m.doip.on {
-		return []string{}
+		return []ThreadName{}
 	}
 	return [
-		'\tC.trace_bind_thread(C.doip_net_tcb(0)) // NetX IP thread',
-		'\tC.trace_bind_thread(C.doip_net_tcb(1)) // doip',
-		'\tC.trace_bind_thread(C.doip_net_tcb(2)) // doip-svc',
+		ThreadName{
+			tcb:  'C.doip_net_tcb(0)'
+			note: 'NetX IP thread'
+		},
+		ThreadName{
+			tcb:  'C.doip_net_tcb(1)'
+			note: 'doip'
+		},
+		ThreadName{
+			tcb:  'C.doip_net_tcb(2)'
+			note: 'doip-svc'
+		},
 	]
 }
 
@@ -693,7 +702,7 @@ fn net_build_lines(m Model) string {
 	if !m.target.threadx || (!eth_thread_on(m) && !m.doip.on) {
 		return 'LOOM_NET_SRCS :=\nLOOM_NET_DEFS :=\n'
 	}
-	mut srcs := [r'$(REPO)/boards/$(BOARD)/eth.c', r'$(REPO)/net/nx_driver_stm32h7.c',
+	mut srcs := [r'$(REPO)/boards/$(BOARD)/eth.c', r'$(REPO)/net/nx_driver_eth.c',
 		r'$(REPO)/driver/eth/netx_up.c']
 	if eth_thread_on(m) {
 		// the SOME/IP seam, and the byte IOC its signals cross threads through

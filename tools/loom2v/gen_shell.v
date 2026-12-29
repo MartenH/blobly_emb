@@ -50,6 +50,9 @@ fn parse_shell(doc toml.Doc, dbc string) ShellCfg {
 			}
 			t.commands << name
 		}
+		if t.commands.len > shell.max_node_commands {
+			panic('loom2v: [shell] commands: ${t.commands.len} of them, and there is room for ${shell.max_node_commands}')
+		}
 		mut endpoint_names := []string{}
 		for e in shell.endpoints {
 			endpoint_names << e.name
@@ -74,7 +77,7 @@ fn parse_shell(doc toml.Doc, dbc string) ShellCfg {
 	return t
 }
 
-// shell_c_decls: the target-backed command externs (ps walks the ThreadX created-thread list).
+// shell_c_decls: the target-backed command externs (ps and watch walk the ThreadX created-thread list).
 fn shell_c_decls(m Model) []string {
 	if !m.shell.on {
 		return []string{}
@@ -83,6 +86,9 @@ fn shell_c_decls(m Model) []string {
 		'fn C.shell_ps(&u8, int) int',
 		'fn C.shell_bmc(&u8, int) int',
 	]
+	if m.watch.on {
+		g << 'fn C.shell_watch(&u8, int) int'
+	}
 	for name in m.shell.commands {
 		g << 'fn C.shell_${name}(&u8, int) int'
 	}
@@ -98,6 +104,10 @@ fn shell_module_globals(m Model) []string {
 	return ['\tg_sh shell.ShellModule']
 }
 
+// shell_watch_register: `watch`, in a shell on either kind of bus: it takes each thread's words from the
+// watchdog and touches no FB's
+const shell_watch_register = "\tg_sh.register('watch', 'threads: longest silence and limit, ms', shell_watch_cmd)"
+
 fn shell_module_init(m Model) []string {
 	if !m.shell.on {
 		return []string{}
@@ -109,6 +119,9 @@ fn shell_module_init(m Model) []string {
 		'\tmut shell_txf := can.Frame{}',
 	]
 	mut g := base.clone()
+	if m.watch.on {
+		g.insert(g.len - 1, shell_watch_register)
+	}
 	for name in m.shell.commands {
 		g.insert(g.len - 1, "\tg_sh.register('${name}', 'target command (target_ext.c)', shell_${name}_cmd)")
 	}
@@ -139,6 +152,17 @@ fn shell_cmd_fns(m Model, comm_thread_on bool) []string {
 		'}',
 	] }
 	mut g := base.clone()
+	if m.watch.on {
+		g << [
+			'',
+			'fn shell_watch_cmd(args &u8, args_len int, now u64, mut rsp shell.Rsp) {',
+			'\tn := C.shell_watch(&rsp.buf[0], ${shell.max_rsp})',
+			'\tif n > 0 {',
+			'\t\trsp.len = n',
+			'\t}',
+			'}',
+		]
+	}
 	for name in m.shell.commands {
 		g << ''
 		g << 'fn shell_${name}_cmd(args &u8, args_len int, now u64, mut rsp shell.Rsp) {'
@@ -207,7 +231,7 @@ fn shell_on_eth(m Model) bool {
 	return m.shell.on && m.eth != '' && m.shell.bus == m.eth
 }
 
-// shell_eth_init: the eth thread's registry init. Built-ins + the configured
+// shell_eth_init: the eth thread's registry init. Built-ins, `watch` and the configured
 // C-backed commands only — the CAN-side ps/bmc registrations stay with the
 // comm-thread glue that provides their C halves; sharing that C is its own
 // cleanup rung.
@@ -216,6 +240,9 @@ fn shell_eth_init(m Model) []string {
 		return []string{}
 	}
 	mut g := ['\tg_sh.init(u32(0)) // in place; out_id unused on eth (responses are datagrams)']
+	if m.watch.on {
+		g << shell_watch_register
+	}
 	// stat is deliberately NOT registered here: shell_stat_cmd reads the FB
 	// threads' Scheduler.stats directly, and from the eth thread that read
 	// preempts the writer mid-update (u64 totals tear on a 32-bit core). The

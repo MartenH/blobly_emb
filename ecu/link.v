@@ -3,7 +3,7 @@ module ecu
 // The lifecycle link — what carries the manager's Command to every participant and each
 // participant's Ack back. A board supplies the cells: one command cell the manager alone
 // writes, and one acknowledgement cell per core that core alone writes (on the H755, xioc_n
-// channels in SRAM4, boards/h755zi/xcore.h). What crosses a cell is the value as u32 lanes,
+// channels in the shared window, boards/common/xcore_map.h). What crosses a cell is the value as u32 lanes,
 // encoded here so both ends compile one rule. MemLink is the in-process link, for cores that
 // share an address space (the host's partitions; today its tests drive the coordinator over it —
 // a generated image's own core takes the command directly).

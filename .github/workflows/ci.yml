@@ -5,9 +5,9 @@ name: ci
 #
 # Scope: the HOST/SIM side — unit tests, config validation, the requirement→verification trace —
 # plus the cross builds (the STM32H7 boards and the FRDM-A-S32K358): gcc-arm-none-eabi from apt
-# and `make deps` (~10s of clones), then every image — 18 of them, a few minutes from clean.
+# and `make deps` (~10s of clones), then every image — 22 of them, a few minutes from clean.
 # That gate is worth having, because a broken target build otherwise merges behind a green board —
-# exactly what happened to examples/trace_comm and trace_multicore (#191), and to h735_app during the fix
+# exactly what happened to two host trace examples (#191), and to h735_app during the fix
 # for them. It also runs scripts/lint_vinit.sh, which only exists on the freestanding path.
 #
 # Every cross image is gated, ThreadX and NetX Duo included: `make deps` turned out to take
@@ -49,6 +49,12 @@ jobs:
     # 26.04 (gcc 14, GNU make 4.4.1, arm-none-eabi 14.2) changed the build under every open PR at once
     runs-on: ubuntu-24.04
     timeout-minutes: 40 # ~20 min on V3; a hung job otherwise holds an account-wide slot for 6 h
+    env:
+      # What the test steps print, for `make trace-check` to read their results from instead of
+      # running the tagged tests again (#409). VTEST_HIDE_OK: under CI the runner otherwise names
+      # only the files that fail.
+      TEST_LOG: /tmp/v-test.log
+      VTEST_HIDE_OK: 0
     steps:
       - uses: actions/checkout@v7
 
@@ -61,8 +67,8 @@ jobs:
       # (scripts/v_toolchain.sh). Cached by the pins (.github/actions/setup-v).
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
-      #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
-      #   cross — the 18 cross images (16 STM32H7, 2 S32K358), 15 applications and 3 bootloaders (the loop in the cross job below visits 17 directories; system_full/ and system_io/ build their nodes)
+      #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm bcrypto boot examples
+      #   cross — the 15 cross images (11 STM32H7, 4 S32K358), 11 applications and 4 bootloaders (the loop in the cross job below visits 12 directories; system_full/ builds its nodes)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
 
@@ -82,12 +88,13 @@ jobs:
       # tests. coverage-check fails on a test failure or on a drop the committed docs/coverage.md
       # does not record; the porcelain check fails when the file is stale either way, so a drop
       # or a gain lands only as a diff the review sees. Measured identical across runs and job
-      # counts. tools/ runs plain: it is not image code, and -no-skip-unused miscompiles its
-      # loom2v tests on the pinned V (an unqualified `seed_len` in comm/diag's generated C;
-      # vlang/v#31391 — fold tools/ into the instrumented run once .v-version is past it).
+      # counts. tools/ runs plain: it is not image code. The pinned V compiles its loom2v tests
+      # under -no-skip-unused (vlang/v#31391 is fixed in it); folding tools/ into the
+      # instrumented run is #507.
       - name: Unit tests + coverage ratchet (make coverage-check)
         run: |
-          make coverage-check
+          set -o pipefail
+          make coverage-check 2>&1 | tee -a "$TEST_LOG"
           if [ -n "$(git status --porcelain -- docs/coverage.md)" ]; then
             echo "::error::docs/coverage.md is out of date — run 'make coverage' and commit it"
             git --no-pager diff -- docs/coverage.md
@@ -95,7 +102,9 @@ jobs:
           fi
 
       - name: Unit tests (tools)
-        run: v -cc cc -enable-globals test tools
+        run: |
+          set -o pipefail
+          v -cc cc -enable-globals test tools 2>&1 | tee -a "$TEST_LOG"
 
       # a test that writes into the tracked tree regenerates real files with its own temp names
       - name: Unit tests leave the tree clean
@@ -134,6 +143,12 @@ jobs:
       - name: No-heap gate tests (scripts/check_no_heap_test.sh)
         run: bash scripts/check_no_heap_test.sh
 
+      - name: Handlers' RAM gate tests (scripts/check_app_reach_test.sh)
+        run: scripts/check_app_reach_test.sh
+
+      - name: Helper core's fence gate tests (scripts/check_fence_test.sh)
+        run: scripts/check_fence_test.sh
+
       # Every docs/*.drawio.svg is what its script in docs/diagrams/ draws, so a diagram is
       # always regenerable and editable from its source.
       - name: Diagrams match their scripts (scripts/diagrams_check.sh)
@@ -148,22 +163,6 @@ jobs:
       # ecucheck validates every example's ecu.toml (also guards the TOML nested-comment trap).
       - name: Config validation (make check)
         run: make check
-
-      # Requirement → verification traceability. `make trace-check` (not `make trace`): both
-      # regenerate docs/traceability.md, but only --check exits nonzero when a requirement's
-      # linked verification FAILED — plain `make trace` would happily record the failure in
-      # the ledger and pass (codex #189). Drift is checked with `git status --porcelain`, not
-      # `git diff`: diff ignores an UNTRACKED file, so a deleted/renamed traceability.md that
-      # the regeneration just recreated would sail through (codex #192).
-      - name: Requirement trace (make trace-check)
-        run: |
-          make trace-check
-          if [ -n "$(git status --porcelain -- docs/traceability.md)" ]; then
-            echo "::error::docs/traceability.md is out of date — run 'make trace' and commit it"
-            git status --porcelain -- docs/traceability.md
-            git --no-pager diff -- docs/traceability.md
-            exit 1
-          fi
 
       # System-level validation: syscheck is to a system.toml what ecucheck is to an ecu.toml
       # (single-writer per bus, identity uniqueness, NM coherence, routes). Every committed
@@ -181,12 +180,32 @@ jobs:
       # builds each tool once, into the repo's bin/ under a private name renamed into place
       # (tools/tools.mk, scripts/build_tool.sh, #333), so these run together.
       - name: Example e2e tests
-        run: v -cc cc -enable-globals test examples
+        run: |
+          set -o pipefail
+          v -cc cc -enable-globals test examples 2>&1 | tee -a "$TEST_LOG"
+
+      # Requirement → verification traceability. `make trace-check` (not `make trace`): both
+      # regenerate docs/traceability.md, but only --check exits nonzero when a requirement's
+      # linked verification FAILED — plain `make trace` would happily record the failure in
+      # the ledger and pass (codex #189). Drift is checked with `git status --porcelain`, not
+      # `git diff`: diff ignores an UNTRACKED file, so a deleted/renamed traceability.md that
+      # the regeneration just recreated would sail through (codex #192).
+      # After every step that runs a tagged test: it reads their results from $TEST_LOG and runs
+      # only a file that did not pass there (#409).
+      - name: Requirement trace (make trace-check)
+        run: |
+          make trace-check
+          if [ -n "$(git status --porcelain -- docs/traceability.md)" ]; then
+            echo "::error::docs/traceability.md is out of date — run 'make trace' and commit it"
+            git status --porcelain -- docs/traceability.md
+            git --no-pager diff -- docs/traceability.md
+            exit 1
+          fi
 
       # Build EVERY host example, not just the ones an e2e test happens to exercise — an example
       # without a test never got compiled by CI, so codegen or API drift only surfaced when a
       # human next ran `make all` there (codex #189). The cross/host split is a RECURSIVE grep:
-      # a system example (system_io) is host at the top level but builds arm-none-eabi nodes
+      # a system example (system_full) is host at the top level but builds arm-none-eabi nodes
       # underneath (codex #209). Cross examples stay bench-compiled per AGENTS.md, but their
       # GENERATION is host work — running `make gen` here keeps their committed generated
       # sources inside the freshness net below instead of exempting them (codex #209).
@@ -194,7 +213,7 @@ jobs:
         run: |
           # examples/*/nodes/*/ too: a system example's node apps are standalone Makefile
           # dirs with no top-level Makefile above them, so plain examples/*/ never built
-          # the host gateways (system_fw/nodes/gw, system_gw/nodes/sysnode) — codex #209 r2.
+          # the host gateways (system_fw/nodes/gw) — codex #209 r2.
           for d in examples/*/ examples/*/nodes/*/; do
             [ -f "$d/Makefile" ] || continue
             if grep -rq arm-none-eabi "$d" --include='Makefile*'; then
@@ -203,7 +222,7 @@ jobs:
               # GNU make rebuilds included makefiles BEFORE honoring -n, so the probe
               # itself ran real generation and a generator failure read as "no gen
               # target" (codex #209 r3). Every example defines gen: in its own Makefile
-              # (a satellite image like h755_m4_app deliberately has none — its OWNER's
+              # (a satellite image like h755_node_m4 deliberately has none — its OWNER's
               # gen regenerates it, which keeps it inside the freshness net below).
               if grep -qE '^gen:' "$d/Makefile"; then
                 echo "== $d (cross: gen only)"
@@ -229,6 +248,14 @@ jobs:
             git --no-pager diff | head -200
             exit 1
           fi
+
+      # The host examples as nodes on a bus, blobly_net (pinned, a public repo) driving each by its Lua
+      # suites, and by its Python ones through blobly_net's package. The runner's kernel has the vcan module.
+      - name: The host examples on vcan (make bus-test)
+        timeout-minutes: 10
+        run: |
+          make deps-blobly-net deps-blobly-py vcan
+          make bus-test
 
       # The host twin of the cross job's no-heap gate: what loom2v generates runs for the
       # program's life under -gc none, and V3 moves a local whose address reaches a call it cannot
@@ -271,8 +298,8 @@ jobs:
       # (scripts/v_toolchain.sh). Cached by the pins (.github/actions/setup-v).
       #
       # Bump both pins together, and re-run the full local gate on the new compiler:
-      #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm wdg bcrypto boot examples
-      #   cross — the 18 cross images (16 STM32H7, 2 S32K358), 15 applications and 3 bootloaders (the loop in the cross job below visits 17 directories; system_full/ and system_io/ build their nodes)
+      #   host  — make deps-cmsis && v -cc cc -enable-globals test comm driver tools ecu loom nvm bcrypto boot examples
+      #   cross — the 15 cross images (11 STM32H7, 4 S32K358), 11 applications and 4 bootloaders (the loop in the cross job below visits 12 directories; system_full/ builds its nodes)
       - name: Set up pinned V (cached)
         uses: ./.github/actions/setup-v
 
@@ -282,7 +309,7 @@ jobs:
         run: |
           for try in 1 2 3; do
             if timeout 240 sudo apt-get update -qq &&
-               timeout 300 sudo apt-get install -y -qq gcc-arm-none-eabi; then
+               timeout 300 sudo apt-get install -y -qq gcc-arm-none-eabi qemu-system-arm gcc-multilib gdb; then
               exit 0
             fi
             echo "apt-get failed (try $try of 3)"
@@ -321,7 +348,7 @@ jobs:
       # into the example Makefiles): V compiles a __global's field defaults into _vinit(), which a
       # freestanding image never calls, so those fields silently read 0 on target. Four bench
       # casualties before that gate existed — and it can only run here, on generated C.
-      # TWO PASSES. A satellite image (h755_m4_app) has no gen target of its own — its OWNER's
+      # TWO PASSES. A satellite image (h755_node_m4) has no gen target of its own — its OWNER's
       # generation writes the xcore_gen.h it includes — so a from-clean build in directory order
       # reaches the satellite first and fails. Generate everything, then build everything.
       #
@@ -330,9 +357,10 @@ jobs:
       # swallowed a failing build — the first version of this job printed the compiler error and
       # passed.
       #
-      # An S32K358 image (its Makefile's BOARD is s32k358frdm) also goes through
-      # scripts/check_exclusives.sh: the S32K3 does not support the load/store-exclusive
-      # instructions (S32K3xx RM §17.1.1), so no LDREX/STREX/CLREX may reach its ELF.
+      # Every image also goes through scripts/check_exclusives.sh with its Makefile's board: where the
+      # board's MCU has no load/store-exclusive instructions (board.mk MCU_EXCLUSIVES 0, the S32K358:
+      # S32K3xx RM §17.1.1), no LDREX/STREX/CLREX may reach the ELF, though the code that would
+      # bring one in is shared with boards that use them (boards/common/ioc.h, blob_cas.h).
       - name: Cross builds (every image, + the _vinit gate)
         run: |
           set -e
@@ -355,22 +383,73 @@ jobs:
               [ -f "$elf" ] || continue
               scripts/check_no_heap.sh "$elf" || exit 1
             done
-            # no load/store-exclusive on a part that does not support them
-            if grep -qE '^BOARD[[:space:]]*[:?]?=[[:space:]]*s32k358' "$d/Makefile"; then
-              for elf in "$d"build/*.elf "$d"build/boot/*.elf; do
-                [ -f "$elf" ] || continue
-                scripts/check_exclusives.sh "$elf" || exit 1
-              done
-            fi
+            # no load/store-exclusive in an image whose MCU has none; an example that names no
+            # board is held to it too
+            board=$(sed -nE 's/^BOARD[[:space:]]*:=[[:space:]]*([a-z0-9]+)[[:space:]]*$/\1/p' "$d/Makefile")
+            for elf in "$d"build/*.elf "$d"build/boot/*.elf; do
+              [ -f "$elf" ] || continue
+              scripts/check_exclusives.sh ${board:+--board "$board"} "$elf" || exit 1
+            done
           done
 
-      # A shape no committed image has: a multi-thread GATEWAY (sysnode + a second app thread),
-      # the one that once could link neither glue file (#359). Built in a scratch copy.
-      - name: A multi-thread gateway links (scripts/glue_link_check.sh)
+      # A board's image, run: h723_node's generated threads on the simulated board (QEMU), a tester's
+      # frames going in and out (docs/simulated-board.md). Its C is first compared with the board's.
+      - name: h723_node runs on the simulated board (make sim)
+        timeout-minutes: 10
+        run: make -j"$(nproc)" -C examples/system_full/nodes/h723_node sim
+
+      # ThreadX with a core per process, on the port in osal/txport_linux (docs/threadx-linux-port.md):
+      # two cores with several threads each, the Loom demo, then the two-core example from its bus and the one with
+      # Ethernet from its network. All of it under AddressSanitizer as well, and the port with the switch of the
+      # CPUs that are not x86.
+      - name: Nodes run on Linux (make -C examples/linux_two_core test, examples/linux_eth test)
+        timeout-minutes: 10
+        run: |
+          make -s threadx-cores
+          make -s -C tools/threadx_amp cores SWAPCONTEXT=1
+          make -s -C tools/threadx_amp asan
+          make -s demo-threadx
+          make -s -C examples/linux_two_core test ASAN=1
+          make -s -C examples/linux_two_core test # last: the steps below look at the ordinary images
+          make -s deps-blobly-py # its tester
+          eth_test() { make -s -j"$(nproc)" -C examples/linux_eth test NETNS="sudo unshare --net" "$@"; }
+          eth_test ASAN=1
+          eth_test
+
+      # The same for two boards' nodes, their C first compared with the board's (docs/threadx-linux-port.md
+      # "A board's node"). Both cores of system_full's h755_node run the bench's own suites: on vcan, and one
+      # suite on the bus that a machine without vcan gets. Each time the blocks between the cores are checked in
+      # their memory after that (nodes/h755_node/test/test_blocks.py, which needs gdb). h723_someip runs its own, on
+      # Ethernet.
+      - name: h755_node's and h723_someip's bench tests on Linux (make linux in examples/system_full/nodes/h755_node and examples/h723_someip)
+        timeout-minutes: 10
+        run: |
+          make deps-blobly-net vcan
+          make -s -C examples/system_full/nodes/h755_node linux CAN=vcan0
+          make -s -C examples/system_full/nodes/h755_node linux TESTS=../../test/load_fbs.lua
+          make -s -j"$(nproc)" -C examples/h723_someip linux NETNS="sudo unshare --net"
+
+      # Two threads whose handlers run without privileges, on the simulated board: one interrupts the
+      # other inside a handler, which no committed image does. Built in a scratch copy.
+      - name: Two threads of application code stay apart (scripts/app_threads_check.sh)
+        timeout-minutes: 5
+        run: scripts/app_threads_check.sh
+
+      # The image of the H755's Cortex-M4 inside its fence, on an emulated Cortex-M4: it works there, and
+      # each access outside is stopped and recorded. Built in a scratch copy.
+      - name: The helper core stays inside its fence (scripts/fence_check.sh)
+        timeout-minutes: 5
+        run: scripts/fence_check.sh
+
+      # A shape no committed image has: a multi-thread GATEWAY (h735_node + a second app thread),
+      # the one that once could link neither glue file (#359). And h755_node with its CM4 image, with
+      # signals and event queues between threads and between the cores, held to no reachable heap.
+      # Built in a scratch copy.
+      - name: A multi-thread gateway, event queues and signals between threads link (scripts/glue_link_check.sh)
         run: scripts/glue_link_check.sh
 
       # Another shape no committed image has: a ThreadX node unlocking by 0x29 Authentication
-      # (zone_a with its 0x27 key swapped for an auth key) — bcrypto's verifier in an application,
+      # (h723_node with its 0x27 key swapped for an auth key) — bcrypto's verifier in an application,
       # the keys filled in a freestanding init path, the 16 KB comm stack. Built in a scratch copy.
       - name: An authentication node builds for the target (scripts/auth_target_check.sh)
         run: scripts/auth_target_check.sh

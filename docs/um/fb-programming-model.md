@@ -32,7 +32,8 @@ pub fn (mut fb EngineMonitor) on_10ms(inp ports.EngineMonitorIn, mut out ports.E
 - `out` starts **zeroed on every dispatch** and every field in it is published after the call —
   an output you do not write this dispatch goes out as its zero value. Keep values you need across
   dispatches in the FB's own state.
-- The only trigger is the period (`[[fb.handler]] period_ms`); the method name is free
+- A handler runs on its period (`[[fb.handler]] period_ms`), or once per event of a queued signal
+  (`on = "<Signal>"`, [below](#receive-every-event-not-the-latest-value)); the method name is free
   ([add-an-fb.md](add-an-fb.md)). No heap, no strings, bounded work ([../no-alloc.md](../no-alloc.md)).
 
 ### Names
@@ -63,6 +64,8 @@ An acronym is a word of its own, so `ABSActive` is `abs_active` and `LED5State` 
 | send a value on CAN | `to = "can0"`; the signal name is the DBC signal; `[[frame]]` sets timing / E2E / SecOC | `out.x.field = v` (physical units) | ✅ | cyclic tx, plain u32 layouts, no E2E / SecOC yet |
 | receive a value from CAN | `from = "can0"` | `inp.x.field` | ✅ | plain u32 layouts only |
 | … and know if it is fresh | add `status = "RxStatus"`, and give its frame a deadline | `inp.x.status` | ✅ | not yet (R5) |
+| react to every event, not the latest value | `queue = 16` on the `[[signal]]`, and a handler with `on = "<Signal>"` | `inp.x`, one event per run; `inp.x_lost` | ✅ | ✅ — across cores too, either way |
+| send an event to another FB | the same signal, in my `writes` | `out.x.send(sig.X{ ... })` | ✅ | ✅ — across cores too, either way |
 | drive an output pin | `to = "io"` + an `[[io.gpio]]` / `[[io.pwm]]` point of the same name | `out.led_green.on = true` | sim | ✅ |
 | read an input pin / ADC | `from = "io"` + an `[[io.gpio]]` / `[[io.adc]]` point | `inp.pot_volt.count` | sim | ✅ |
 | keep a value across power cycles | `persist = "now"` / `"shutdown"` on the signal, plus `[nvm]` and `[nm]` | read it and write it like any signal | builds, not stored | ✅ |
@@ -73,6 +76,50 @@ common case, not every combination** — generation refuses one it cannot build 
 The ones you are most likely to meet: FBs on two *threads* of one partition cannot exchange a
 signal yet (endpoints are partitions or buses — keep them on one thread, or use two partitions),
 and an I/O point must be on the same core as the FB that reads or writes it ([../io.md](../io.md)).
+
+### Receive every event, not the latest value
+
+A signal carries its latest value: two CAN frames inside one period reach the FB as one. When each
+arrival counts, make the signal a queue and give it a handler of its own:
+
+```toml
+[[signal]]
+name   = "Command"
+fields = { steps = "u16" }
+from   = "can0"
+to     = "front"
+queue  = 16                  # up to 16 may wait
+
+[[fb.handler]]
+name   = "on_command_received"
+on     = "Command"           # instead of period_ms
+reads  = ["Command"]
+writes = ["Step"]            # Step is queued too
+```
+
+```v
+pub fn (mut fb Dispatcher) on_command_received(inp ports.DispatcherCommandIn, mut out ports.DispatcherCommandOut) {
+	for n in u16(0) .. inp.command.steps {
+		out.step.send(sig.Step{ number: n }) // none, one or several; false when it cannot fit
+	}
+}
+```
+
+- It runs once per event, in the order they were sent. `inp.command_lost` is how many were dropped
+  just before this one because the queue was full, so 0 is the usual answer.
+- The port structs carry the signal's name (`DispatcherCommandIn`), so the FB can have a periodic
+  handler and several of these side by side, sharing its state.
+- A latest-value signal in its `writes` is published on every run, zero if you do not set it, as
+  from any handler. Report totals from a periodic handler instead, as
+  [`examples/service`](../../examples/service/)'s `Worker` does.
+
+The rules and the limits are in [../communication.md](../communication.md) ("Queued signals").
+
+**If the work takes longer than a period**, do not do it in a handler. Declare a `[[service]]`, which
+runs on a thread of its own below every FB, send it the start as a queued signal and read what it has
+done as an ordinary one: [../service-threads.md](../service-threads.md). A handler that never comes back
+resets the ECU: its thread may be silent for two periods of its fastest handler, and at least 100 ms
+([../watchdog.md](../watchdog.md)).
 
 ### Receive a value — and know whether to trust it
 
@@ -155,16 +202,15 @@ at the bus, in the generated codec, both ways. Two things are yours to get right
   output can leave the range on purpose. Values pass through `f64` both
   ways, so an integer is exact only up to 2^53 — a 64-bit counter or identifier on the wire needs
   care.
-- **Before your first publish: the signal's initial value.** A frame goes out once any of its
-  signals has a value (on a target, on its cycle from boot), so a signal nobody has published yet
+- **Before your first publish: the signal's initial value.** A `cyclic` or `mixed` frame goes out
+  from boot, an `event` one once any of its signals has a value, on the PC and on a
+  target alike, so a signal nobody has published yet
   goes out at its initial value — the DBC's `GenSigStartValue` (a raw value inside the range, or one
   the VAL_ table names), else the in-range value nearest 0 — never as raw 0 outside its range
   (communication.md, "Initial values"). It is not counted as a saturation.
 
 Any other conversion — unit changes, clamping, filtering, rate limits — is ordinary FB code today;
-declared transforms on a connection are planned, not built. On the ThreadX target the lean codec
-does no scaling at all (plain u32 layouts, factor 1, offset 0 — see the table); it saturates like
-every other sender.
+declared transforms on a connection are planned, not built.
 
 ### Send a value on CAN
 
@@ -195,9 +241,9 @@ verifies SecOC first, then E2E, and delivers the value only if both pass. What r
 verdict: `status` becomes `integrity` on a failed SecOC check (MAC or freshness / replay) or E2E CRC
 (an E2E repeat is dropped, not flagged), `timeout` when E2E's own timeout runs out,
 and `lost` counts the frames the sequence showed missing. The FB never sees a CRC, a counter, a
-MAC or a key — it decides what a bad status means (a substitute value, a safe state). Host only
-today; the keys are plain config, fine for test keys, not for production. See
-[../communication.md](../communication.md).
+MAC or a key — it decides what a bad status means (a substitute value, a safe state). A ThreadX
+target checks what it receives the same way, but does not send protected frames yet. The keys are
+plain config, fine for test keys, not for production. See [../communication.md](../communication.md).
 
 ### Drive or read a pin
 
@@ -307,6 +353,6 @@ Host only today. See [../communication.md](../communication.md) and
 - **Parameters / variant coding** — a `[[param]]` read as an In field, written by a tester over a
   DID and persisted ([../diagnostics.md](../diagnostics.md) §3.4).
 - **Declared transforms** on a connection (clamp, unit conversion, rate limit) — for now, FB code.
-- **Event-triggered handlers** (`on_<signal>_received`) and **queued events** (every occurrence,
-  not the latest value) — [../autosar-comparison.md](../autosar-comparison.md).
+- **Mode management** — running a handler only in some ECU modes
+  ([../autosar-comparison.md](../autosar-comparison.md)).
 - Faults on the target, freeze frames, and faults raised by a signal's receive status (R4c, R6).

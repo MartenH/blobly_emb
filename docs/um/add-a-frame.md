@@ -16,8 +16,8 @@ BO_ 513 M4LoadFrame: 8 SUT
   (`BO_ 2566870648` is the extended id `0x18FF5678`); the host bridge and the target FDCAN backend
   both send and receive it as an extended frame.
 - Signal names here are what `[[signal]]` declarations resolve against.
-- The lean target codec wants unsigned little-endian u32 fields at 32-bit offsets,
-  factor 1, offset 0 (see [add-a-signal.md](add-a-signal.md) for the full rules).
+- Any layout works on the PC and on the boards alike: one generated codec packs and unpacks both
+  (see [add-a-signal.md](add-a-signal.md) for the rules on a target).
 
 ## 2. Give it COM behaviour
 
@@ -35,9 +35,8 @@ tx   = { mode = "cyclic", cycle_ms = 100 }
 - Rx needs no `[[frame]]`: declare a `from = "<bus>"` signal and the comm loop routes
   the id to the reading FB's IOC cell.
 
-Host-bridge examples additionally understand `rx = { timeout_ms }`, `e2e`, and `secoc`
-keys ([../communication.md](../communication.md)); the ThreadX target rejects them until
-those land on-target.
+A `[[frame]]` also takes `rx = { timeout_ms }`, `e2e` and `secoc`
+([../communication.md](../communication.md)), on the PC and on a ThreadX target alike.
 
 ## 3. Reserved id ranges to avoid
 

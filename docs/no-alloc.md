@@ -20,6 +20,8 @@ would not. See the longer rationale in the project discussion / git history.
 
 - `make lint` scans `app/ comm/ loom/` for `string` / `map[` / `[]T` and fails the
   build if any appear.
+- The same lint forbids `app/` a `__global`, a `static` and a call to C: an FB's state is its own
+  fields, which the generator places ([memory-protection.md](memory-protection.md#application-memory)).
 - The same lint forbids `app/` from importing a driver — the software mirror of
   the MPU rule that an app partition has no peripheral access (see
   [memory-protection.md](memory-protection.md)).
@@ -30,10 +32,10 @@ would not. See the longer rationale in the project discussion / git history.
   cross job also checks every linked image: `scripts/check_no_heap.sh` fails it when any allocator
   survives `--gc-sections`, i.e. when the entry can reach one. `-warn-about-allocs` on the
   transpile names each moved local. On target an allocation is nil from `osal/vrt` and a halt.
-  What a thread keeps for its life (its state, scheduler, trace ring, the frame it receives into)
-  is a `__global` on host and target alike (loom2v's `thread_globals`, `g_st_<owner>`,
-  `g_sched_<part>`), and `scripts/check_host_allocs.sh` holds every host example's generated code
-  to no allocation the way `check_no_heap.sh` holds the target images.
+  What a thread keeps for its life (its FBs' state and ports, its own state, scheduler, trace ring, the
+  frame it receives into) is a `__global` on host and target alike (loom2v's `thread_globals`,
+  `g_appmem_<owner>`, `g_st_<owner>`, `g_sched_<part>`), and `scripts/check_host_allocs.sh` holds every
+  host example's generated code to no allocation the way `check_no_heap.sh` holds the target images.
 
 ## DBC example of the split
 

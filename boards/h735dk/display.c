@@ -11,13 +11,14 @@
 #include "tx_api.h"
 #include "board.h"
 #include "display.h"
+#include "mpu.h" /* MPU_GUARD_ROOM */
 #include "hyperram.h"
 #include "lcd.h"
 #include "touch.h"
 #include "lvgl.h"
 #include "cpuprof.h"
 
-#define DISPLAY_STACK 16384u
+#define DISPLAY_STACK (16384u + MPU_GUARD_ROOM)
 #define FB_BYTES (LCD_W * LCD_H * 2u)
 
 volatile int display_state;
@@ -162,4 +163,8 @@ int board_display_pin(int port, int pin) {
 void display_thread_create(unsigned int priority) {
 	tx_thread_create(&g_display, "display", display_entry, 0, g_display_stack, sizeof g_display_stack, priority,
 	                 priority, TX_NO_TIME_SLICE, TX_AUTO_START);
+}
+
+void *board_display_tcb(void) {
+	return &g_display;
 }

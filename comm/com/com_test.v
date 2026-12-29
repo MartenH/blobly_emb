@@ -160,3 +160,114 @@ fn test_arm_starts_the_deadline_without_a_frame() {
 	r.arm(20_000) // e.g. a frame that failed its protection check
 	assert r.expired(21_001), 'a re-arm lets the deadline fire again'
 }
+
+fn test_a_cyclic_pdu_goes_out_from_boot_then_each_period() {
+	mut t := TxCyclic{}
+	assert t.due(5, 100_000) // from boot, whatever the clock says
+	t.mark_sent(5, 100_000)
+	assert !t.due(100_004, 100_000)
+	assert t.due(100_005, 100_000)
+}
+
+// a bridge whose passes fall beside the period sends late every time, and still 100 a second
+fn test_a_cyclic_pdu_keeps_its_period() {
+	mut t := TxCyclic{}
+	mut n := 0
+	mut last := u64(0)
+	mut now := u64(0)
+	for i := u64(0); now < 10_000_000; i++ {
+		now += 900 + i * 37 % 200 // a pass about every millisecond
+		if t.due(now, 10_000) {
+			assert n == 0 || (now - last > 8_900 && now - last < 11_100), 'send ${n} came ${now - last} us after the one before'
+			t.mark_sent(now, 10_000)
+			last = now
+			n++
+		}
+	}
+	assert n >= 999 && n <= 1001, '${n} in 10 s'
+}
+
+// the first send starts the period, wherever the clock is
+fn test_a_cyclic_pdus_period_runs_from_its_first_send() {
+	mut t := TxCyclic{}
+	t.mark_sent(14_000, 10_000)
+	assert !t.due(23_999, 10_000)
+	assert t.due(24_000, 10_000)
+}
+
+// after a send late by half a period the period starts again: no send follows it sooner than that
+fn test_a_cyclic_pdu_that_is_very_late_starts_its_period_again() {
+	mut t := TxCyclic{}
+	t.mark_sent(0, 10_000)
+	t.mark_sent(14_999, 10_000)
+	assert !t.due(19_999, 10_000)
+	assert t.due(20_000, 10_000)
+	t.mark_sent(25_000, 10_000)
+	assert !t.due(34_999, 10_000)
+	assert t.due(35_000, 10_000)
+}
+
+fn test_a_cyclic_pdu_the_channel_refused_stays_due() {
+	mut t := TxCyclic{}
+	t.mark_sent(0, 100_000)
+	assert t.due(100_000, 100_000)
+	assert t.due(100_010, 100_000) // not marked: the next pass asks again (REQ-COM-006)
+	t.mark_sent(100_010, 100_000)
+	assert !t.due(199_999, 100_000)
+}
+
+fn test_a_cyclic_pdu_decides_as_a_cyclic_tx_state_does() {
+	mut a := TxCyclic{}
+	mut b := TxState{
+		mode:     .cyclic
+		cycle_us: 30_000
+	}
+	data := [max_pdu]u8{}
+	for i in 0 .. 40 {
+		now := u64(i) * 7_000
+		assert a.due(now, 30_000) == b.should_send(now, data, 8)
+		if a.due(now, 30_000) && i % 3 != 0 { // every third send refused by the channel
+			a.mark_sent(now, 30_000)
+			b.mark_sent(now, data, 8)
+		}
+	}
+}
+
+// TxEvent decides exactly as TxState does, for each of its modes, every spacing and change
+fn test_tx_event_follows_the_tx_state_rule() {
+	for mode in [TxMode.event, .mixed] {
+		mut whole := TxState{
+			mode:         mode
+			cycle_us:     50
+			min_delay_us: 20
+		}
+		mut ev := TxEvent{}
+		mut last := [max_pdu]u8{}
+		mut data := [max_pdu]u8{}
+		mut sends := 0
+		for step in 0 .. 400 {
+			now := u64(step) * 7
+			if step % 5 == 0 && step / 50 % 2 == 0 {
+				data[step % 8]++
+			}
+			changed := differs(&data[0], &last[0], 8)
+			want := whole.should_send(now, data, 8)
+			assert ev.should_send(now, mode, 50, 20, changed) == want, '${mode} at ${now}'
+			assert ev.ready(now, mode, 50, 20) || !want, 'not ready, yet due'
+			if want && step % 11 != 0 { // some sends are refused by the channel
+				whole.mark_sent(now, data, 8)
+				ev.mark_sent(now)
+				last = data
+				sends++
+			}
+		}
+		assert sends > 5
+	}
+}
+
+fn test_differs_looks_at_len_bytes_only() {
+	a := [u8(1), 2, 3]!
+	b := [u8(1), 2, 4]!
+	assert !differs(&a[0], &b[0], 2)
+	assert differs(&a[0], &b[0], 3)
+}

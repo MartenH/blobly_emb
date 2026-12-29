@@ -35,9 +35,9 @@ fn test_the_example_generates_the_verdict_match() {
 		return s
 	})
 	assert code == 0, out
-	assert glue.contains('match e2e_rx_bench_cmd_safe.receive(now, e2e_bench_cmd_safe) {')
-	assert glue.contains('e2e_rx_bench_cmd_safe.arm(osal.now_us())'), 'not armed from start'
-	assert glue.contains('if e2e_rx_bench_cmd_safe.expired(now) {')
+	assert glue.contains('match g_eth_e2e_bench_cmd_safe.receive(now, st) {')
+	assert glue.contains('g_eth_e2e_bench_cmd_safe.arm(osal.now_us())'), 'not armed from start'
+	assert glue.contains('if g_eth_e2e_bench_cmd_safe.expired(now) {')
 }
 
 fn test_a_received_eth_e2e_frame_without_a_timeout_is_refused() {
@@ -101,8 +101,8 @@ fn test_a_lost_counter_rides_a_protected_eth_frame_and_not_an_unprotected_one() 
 		return s
 	})
 	assert code == 0, out
-	assert glue.contains('rxs_lamp_cmd_safe.lost = u16(e2e_rx_bench_cmd_safe.lost_frames)'), glue
-	assert glue.contains('pub const bench_cmd_safe_len = u8(3)'), 'the lost counter went on the wire (the payload grew)'
+	assert glue.contains('s_lamp_cmd_safe.lost = u16(g_eth_e2e_bench_cmd_safe.lost_frames)'), glue
+	assert glue.contains('pub const bench_cmd_safe_len = 3'), 'the lost counter went on the wire (the payload grew)'
 	// on an unprotected one nothing could ever count
 	code2, out2, _ := host_someip_with('plainlost', fn (s string) string {
 		return s.replace('name = "LampCmd"\nfields = { level = "u8" }', 'name = "LampCmd"\nfields = { level = "u8", lost = "u16" }')

@@ -5,10 +5,12 @@ DO NOT EDIT — follow a signal here, or via the provenance comments in `sig/por
 
 | Signal | Unit | Source | DBC signal | Frame | Layout | Scaling | Path | Producers | Consumers |
 |--------|------|--------|------------|-------|--------|---------|------|-----------|-----------|
-| BenchLoad | — | eth0 | derived (eth) | 0x8001 (BenchTelem) | load@0+1 | — | app→IOC(double)→eth0 | Bench | (eth0) |
-| BenchTicks | — | eth0 | derived (eth) | 0x8001 (BenchTelem) | ticks@1+4 wraps@5+2 | — | app→IOC(double)→eth0 | Bench | (eth0) |
-| EventVal | — | eth0 | derived (eth) | 0x8002 (BenchEvent) | level@0+1 | — | app→IOC(double)→eth0 | Bench | (eth0) |
-| MixedVal | — | eth0 | derived (eth) | 0x8003 (BenchMixed) | setpoint@0+2 | — | app→IOC(double)→eth0 | Bench | (eth0) |
-| LampCmd | — | eth0 | derived (eth) | 0x8010 (BenchCmd) | level@0+1 | — | eth0→IOC(double)→app | (eth0) | Bench |
-| LampCmdSafe | — | eth0 | derived (eth) | 0x8011 (BenchCmdSafe) | level@0+1 | — | eth0→IOC(double)→app | (eth0) | Bench |
-| EchoVal | — | eth0 | derived (eth) | 0x8004 (BenchEcho) | level@0+1 | — | app→IOC(double)→eth0 | Bench | (eth0) |
+| BenchLoad | — | eth0 | derived (eth) | 0x8001 (BenchTelem) | load@0+1 | — | app→IOC→eth0 | Bench | (eth0) |
+| BenchTicks | — | eth0 | derived (eth) | 0x8001 (BenchTelem) | ticks@1+4 wraps@5+2 | — | app→IOC→eth0 | Bench | (eth0) |
+| EventVal | — | eth0 | derived (eth) | 0x8002 (BenchEvent) | level@0+1 | — | app→IOC→eth0 | Bench | (eth0) |
+| MixedVal | — | eth0 | derived (eth) | 0x8003 (BenchMixed) | setpoint@0+2 | — | app→IOC→eth0 | Bench | (eth0) |
+| LampCmd | — | eth0 | derived (eth) | 0x8010 (BenchCmd) | level@0+1 | — | eth0→IOC→app | (eth0) | Bench |
+| LampCmdSafe | — | eth0 | derived (eth) | 0x8011 (BenchCmdSafe) | level@0+1 | — | eth0→IOC→app | (eth0) | Bench |
+| EchoVal | — | eth0 | derived (eth) | 0x8004 (BenchEcho) | level@0+1 | — | app→IOC→eth0 | Bench | (eth0) |
+| WaveIn | — | eth0 | derived (eth) | 0x8012 (BenchWaveIn) | active@0+4 samples@4+1396 | — | eth0→IOC→app | (eth0) | Bench |
+| WaveOut | — | eth0 | derived (eth) | 0x8005 (BenchWaveOut) | active@0+4 samples@4+1396 | — | app→IOC→eth0 | Bench | (eth0) |

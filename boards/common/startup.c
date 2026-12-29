@@ -1,5 +1,6 @@
 /* Minimal Cortex-M startup (M7 and M4F) — vector table + reset.
  * No ST startup file, no CMSIS: init memory and jump to the V main loop. */
+#include "mpu.h"
 #include <stdint.h>
 
 extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
@@ -12,9 +13,10 @@ extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
 #endif
 extern void BOARD_ENTRY(void);
 
-void Default_Handler(void) {
-	for (;;) {
-	}
+/* A processor fault, or an interrupt nobody handles: recorded, and the ECU restarts (crash.c). A jump
+ * that touches no stack, so crash_entry finds what the processor pushed. */
+__attribute__((naked)) void Default_Handler(void) {
+	__asm__ volatile("b crash_entry");
 }
 
 void Reset_Handler(void) {
@@ -33,6 +35,9 @@ void Reset_Handler(void) {
 		*dst++ = 0;
 	}
 
+#ifndef BOARD_BOOT_IMAGE
+	mpu_start(); /* memory protection from here on; a bootloader runs without (mpu.h) */
+#endif
 	BOARD_ENTRY();
 	for (;;) {
 	}
@@ -48,6 +53,8 @@ void Reset_Handler(void) {
 #define VECTOR_IRQS 163 /* RM0468: IRQ0..IRQ162 (TIM24) */
 #elif defined(STM32H745xx) || defined(STM32H755xx)
 #define VECTOR_IRQS 150 /* RM0399: IRQ0..IRQ149 (WAKEUP_PIN) */
+#elif defined(MPS2_AN500)
+#define VECTOR_IRQS 32 /* QEMU hw/arm/mps2.c: IRQ0..IRQ31 (boards/sim_m7/mps2_an500.h) */
 #elif defined(S32K358)
 #define VECTOR_IRQS 233 /* hal_nxp S32K358_COMMON.h: IRQ0..IRQ232 (GMAC0_SIUC), NUMBER_OF_INT_VECTORS 249 */
 #else

@@ -1,0 +1,63 @@
+# A host node two of whose partitions read one checked frame (gen_frame_test.v): `app` reads three
+# of its signals, `other` reads one.
+[import]
+dbc = "bus.dbc"
+
+[bus.can0]
+interface = "vcan0"
+fd        = false
+core      = 0
+
+[[partition]]
+name    = "app"
+core    = 1
+trusted = false
+  [[partition.thread]]
+  name     = "app_main"
+  priority = 10
+
+[[partition]]
+name    = "other"
+core    = 2
+trusted = false
+  [[partition.thread]]
+  name     = "other_main"
+  priority = 10
+
+[[signal]]
+name   = "SpeedA"
+fields = { v = "u16", status = "RxStatus", lost = "u16" }
+from   = "can0"
+to     = "app"
+
+[[signal]]
+name   = "SpeedB"
+fields = { v = "u16", status = "RxStatus", lost = "u32" }
+from   = "can0"
+
+[[signal]]
+name   = "Mode"
+fields = { m = "u8", status = "RxStatus", lost = "u16" }
+from   = "can0"
+to     = "app"
+
+[[frame]]
+name = "Speeds"
+bus  = "can0"
+e2e  = { data_id = 0x21, crc_pos = 7, counter_pos = 6, timeout_ms = 100 }
+
+[[fb]]
+name   = "Watch"
+thread = "app_main"
+  [[fb.handler]]
+  name      = "on_1ms"
+  period_ms = 1
+  reads     = ["SpeedA", "SpeedB", "Mode"]
+
+[[fb]]
+name   = "Alone"
+thread = "other_main"
+  [[fb.handler]]
+  name      = "on_1ms"
+  period_ms = 1
+  reads     = ["SpeedB"]

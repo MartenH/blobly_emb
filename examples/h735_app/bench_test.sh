@@ -23,15 +23,15 @@
 #
 # Durations are REPORTED, not bounded: the trip time and the overrunning duration depend on the
 # Governor's ramp and the core's timing, and a bound on either is a check that can fail a
-# healthy board (the lesson of examples/system_full/nodes/domain/bench_test.sh).
+# healthy board (the lesson of examples/system_full/nodes/h755_node/bench_test.sh).
 #
 # Exit: 0 = pass, 1 = FAILED (regression) or tooling missing, 2 = SKIP (no --flash, no serial,
 # or no board). Needs st-flash/st-info and arm-none-eabi-nm — no OpenOCD, no CAN.
 #
 # Usage: BLOB_H735_SERIAL=<serial> ./bench_test.sh --flash
 #   The serial is required: an H735 and an H723 report the same chip id, and this overwrites
-#   whatever the board holds (on the system_full bench: sysnode's image — reflash it from
-#   examples/system_full/nodes/sysnode afterwards).
+#   whatever the board holds (on the system_full bench: h735_node's image — reflash it from
+#   examples/system_full/nodes/h735_node afterwards).
 set -uo pipefail
 cd "$(dirname "$0")"
 ELF=build/app.elf

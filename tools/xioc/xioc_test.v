@@ -1,6 +1,6 @@
 module main
 
-// @verifies REQ-INV-006
+// @verifies REQ-INV-006 REQ-MPU-017
 // The WIDE xioc channel under a concurrent writer, on the host (the XIOC_DMB seam makes the
 // header compile off-Arm for the first time, so the plain-store discipline is CI-tested).
 // The contract under test is the location-transparency fix: a signal up to one PDU (64 B)
@@ -23,8 +23,9 @@ module main
 #include "xioc.h"
 
 fn C.xioc_n_init(c voidptr, words u32, seq_seed u32)
-fn C.xioc_n_write(c voidptr, src &u32)
+fn C.xioc_n_write(c voidptr, words u32, src &u32)
 fn C.xioc_n_read(c voidptr, rd_seq &u32, dst &u32, dst_words u32) int
+fn C.XIOC_N_BYTES(words u32) u32
 
 const words = u32(10) // 40 B — the size from the conversation that prompted the widening
 const publishes = u32(100_000) // fixed writer work: the test's end state is deterministic
@@ -39,7 +40,7 @@ fn writer() {
 		for i in 0 .. int(words) {
 			src[i] = n + u32(i) // the consistency invariant: word[i] - word[0] == i
 		}
-		C.xioc_n_write(&g_cell[0], &src[0])
+		C.xioc_n_write(&g_cell[0], words, &src[0])
 	}
 }
 
@@ -110,7 +111,7 @@ fn test_geometry_mismatch_reads_as_never_fresh() {
 	for i in 0 .. int(words) {
 		src[i] = 100 + u32(i)
 	}
-	C.xioc_n_write(&g_cell[0], &src[0])
+	C.xioc_n_write(&g_cell[0], words, &src[0])
 	mut rd_seq := u32(0)
 	mut dst := [16]u32{}
 	// reader built for FEWER lanes than the writer publishes: refuse
@@ -123,4 +124,38 @@ fn test_geometry_mismatch_reads_as_never_fresh() {
 	// matching geometry: the same publish is delivered
 	assert C.xioc_n_read(&g_cell[0], &rd_seq, &dst[0], words) == 1
 	assert dst[0] == 100
+}
+
+// The width in the channel is the reader's to compare. The writer goes by its own: whatever the other
+// core leaves there, a publish stays inside the channel, and the next init puts the width right.
+fn test_a_width_written_by_the_other_core_does_not_move_a_publish() {
+	cell := unsafe { &u32(&g_cell[0]) }
+	end := int(C.XIOC_N_BYTES(words) / 4)
+	assert end < 2 * g_cell.len
+	mut src := [16]u32{init: 0x1000 + u32(index)}
+	for bad in [u32(0), 1, words - 1, words + 1, 64, 0x4000_0000, 0xFFFF_FFFF] {
+		for i in 0 .. 2 * g_cell.len {
+			unsafe {
+				cell[i] = 0xA5A5_A5A5
+			}
+		}
+		C.xioc_n_init(&g_cell[0], words, 0)
+		unsafe {
+			cell[2] = bad // xioc_n_t.words
+		}
+		for _ in 0 .. 5 { // each slot, and the first again
+			C.xioc_n_write(&g_cell[0], words, &src[0])
+		}
+		for i in end .. 2 * g_cell.len {
+			assert unsafe { cell[i] } == 0xA5A5_A5A5, 'width ${bad}: word ${i}, past the channel'
+		}
+		mut rd_seq := u32(0)
+		mut dst := [16]u32{}
+		assert C.xioc_n_read(&g_cell[0], &rd_seq, &dst[0], words) == 0, 'width ${bad}'
+		unsafe {
+			cell[2] = words
+		}
+		assert C.xioc_n_read(&g_cell[0], &rd_seq, &dst[0], words) == 1
+		assert dst[0] == 0x1000 && dst[int(words) - 1] == 0x1000 + words - 1, 'every publish was whole'
+	}
 }

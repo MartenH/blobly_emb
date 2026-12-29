@@ -281,13 +281,20 @@ fn thread_globals(decls []string) []string {
 
 // swd_names: the generated globals a debugger or bench reads by name (the SWD-observable rule)
 const swd_names = ['g_trace_ring', 'io_startup_faults', 'g_rx_count', 'g_rx_last', 'g_fwd_count',
-	'g_eth_rx_ok', 'g_eth_rx_drops', 'g_life']
+	'g_eth_rx_ok', 'g_eth_rx_drops', 'g_life', 'g_nvm', 'g_watch']
+
+// swd_name: is `name` one of them — a listed name, one of the journal's per-signal globals, or a
+// satellite bus's lost frames
+fn swd_name(name string) bool {
+	return name in swd_names || name.starts_with('g_nvm_') || name.starts_with('g_nvmres_')
+		|| name.starts_with('g_raw_')
+}
 
 // exported_global: a __global that keeps its own name in C, so it can be read by that name. V3
 // names a module's global `<module>__<name>`, and only one declared on its own line can carry the
 // attribute.
 fn exported_global(name string, typ string) []string {
-	if name !in swd_names {
+	if !swd_name(name) {
 		panic('loom2v: ${name} is exported by name but not in swd_names')
 	}
 	return ["@[export: '${name}']", '__global ${name} ${typ}']
@@ -341,13 +348,18 @@ fn trace_produce_drain(m Model) []string {
 	if !m.trace.on {
 		return []string{}
 	}
-	return [
-		// REQ-COM-007: silent in sleep — the response stays queued in the module
-		// and goes out after wake (the link does not tick while gated).
-		'\t\tfor ${nm_gate(m)}ch.tx_ready() && g_tm.produce(t1, mut trace_txf) {',
-		'\t\t\tch.send(trace_txf)',
-		'\t\t}',
-	]
+	mut g := []string{}
+	if m.nm.on {
+		g << '\t\tif !nm_up {'
+		g << '\t\t\tg_tm.withhold() // asleep: one current answer after wake, no queue of stale ones'
+		g << '\t\t}'
+	}
+	// REQ-COM-007: silent in sleep — the response stays queued in the module
+	// and goes out after wake (the link does not tick while gated).
+	g << '\t\tfor ${nm_gate(m)}ch.tx_ready() && g_tm.produce(t1, mut trace_txf) {'
+	g << '\t\t\tch.send(trace_txf)'
+	g << '\t\t}'
+	return g
 }
 
 // trace_max_threads: boards/common/trace_hooks.c's MAX_THREADS — the ids the recorder can bind
@@ -482,12 +494,13 @@ fn emit_run_trace_host(m Model, all_regs map[string][]string, telem_iface string
 	g << thread_globals(['g_st_${part} Partition_${part}_state', 'g_sched_${part} loom.Scheduler',
 		'g_run_ring [${m.trace.buffer_records}]trace.Record'])
 	g << 'pub fn run(chp can.Channel) {'
+	g << host_cell_cfg(m)
 	// ONE loop runs the handlers AND serves the bus, so it runs where the handlers are declared —
 	// the same core the module reports (single_trace_core). Pinning to the trace bus's core
 	// instead let the label, the manifest and the actual execution core disagree (codex #282 r2).
 	g << '\tosal.pin_to_core(${single_trace_core(m)})'
 	g << '\tmut ch := chp'
-	g << '\tg_st_${part} = Partition_${part}_state{} // the FB field defaults'
+	g << '\tg_st_${part} = Partition_${part}_state{} // its field defaults'
 	g << '\tmut st := &g_st_${part}'
 	g << '\tmut sched := &g_sched_${part}'
 	for r in all_regs[part] or { []string{} } {
@@ -676,21 +689,7 @@ fn trace_fb_hooks(m Model, doc toml.Doc, app_threads []string, multi bool, io_he
 		g << '}'
 		return g
 	}
-	// global handler ids per thread, in manifest order
-	mut hids := map[string][]int{}
-	mut hid := 0
-	for p in ecumodel.toml_arr(doc, 'partition') {
-		pname := (p.as_map()['name'] or { toml.Any('') }).string()
-		for c in m.part.by_part[pname] {
-			cm := c.as_map()
-			fbname := (cm['name'] or { toml.Any('') }).string()
-			thr := m.part.fb_thread[fbname] or { app_threads[0] }
-			for _ in (cm['handler'] or { toml.Any([]toml.Any{}) }).array() {
-				hids[thr] << hid
-				hid++
-			}
-		}
-	}
+	hids := thread_handler_ids(m, doc, app_threads[0])
 	for thr in app_threads {
 		// the local-idx -> global-id map as a match, NOT a const array: V const arrays need the
 		// runtime's _vinit, which a freestanding image never runs — the array would read junk.
@@ -751,6 +750,7 @@ fn trace_shape_of(m Model, trace_bus string) ecumodel.TraceShape {
 		has_bridge:          m.has_can_ext || m.isotp_conns.len > 0 || m.routes.len > 0
 		bridge_on_trace_bus: trace_bus in com_can_buses(m)
 		bridge_core_clash:   clash
+		has_service:         m.services.len > 0
 		bridge_off_trace_core: off_core
 		bridge_count:        bridged.len
 		multi_lane:          m.part.by_part.keys().len == 2 || (bridged.len == 1
@@ -931,7 +931,7 @@ fn emit_run_trace_multicore(m Model, doc toml.Doc, all_regs map[string][]string,
 	g << thread_globals(['g_st_${sat} Partition_${sat}_state', 'g_sched_${sat} loom.Scheduler'])
 	g << 'pub fn partition_${sat}(cap_ptr &trace.Capture) {'
 	g << '	osal.pin_to_core(${sat_core})'
-	g << '	g_st_${sat} = Partition_${sat}_state{} // the FB field defaults'
+	g << '	g_st_${sat} = Partition_${sat}_state{} // its field defaults'
 	g << '	mut st := &g_st_${sat}'
 	g << '	mut sched := &g_sched_${sat}'
 	for r in all_regs[sat] or { []string{} } {
@@ -959,7 +959,7 @@ fn emit_run_trace_multicore(m Model, doc toml.Doc, all_regs map[string][]string,
 	g << '	osal.pin_to_core(${owner_core})'
 	g << '	mut ch := chp'
 	g << '	mut sat := unsafe { sat_buf }'
-	g << '	g_st_${owner} = Partition_${owner}_state{} // the FB field defaults'
+	g << '	g_st_${owner} = Partition_${owner}_state{} // its field defaults'
 	g << '	mut st := &g_st_${owner}'
 	g << '	mut sched := &g_sched_${owner}'
 	for r in all_regs[owner] or { []string{} } {
@@ -1041,6 +1041,7 @@ fn emit_run_trace_multicore(m Model, doc toml.Doc, all_regs map[string][]string,
 	g << ''
 	g << trace_run_globals(m)
 	g << 'pub fn run(chp can.Channel) {'
+	g << host_cell_cfg(m)
 	g << '	g_sat_buf = trace.new_buffer(&g_sat_ring[0], ${cap}, ${mode}, ${m.trace.pre_pct})'
 	g << '	g_sat_buf.start()'
 	g << '	// one capture origin for BOTH cores: a per-thread origin would skew the two lanes by'

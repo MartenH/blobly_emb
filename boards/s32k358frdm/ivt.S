@@ -17,6 +17,7 @@
  * 3.0.0 startup_cm7.s (proprietary, read for facts); [ZS] Zephyr soc/nxp/s32/s32k3; [NX] NuttX
  * arch/arm/src/s32k3xx. */
 
+#ifndef BOARD_BEHIND_BOOT /* behind a boot manager the IVT is its image's (bootmap.h) */
 	.syntax unified
 
 	.section .ivt, "a"
@@ -38,3 +39,4 @@ g_ivt:
 	                        /*       0x00402000; its meaning on the S32K358 is R1's to confirm) */
 	.fill 53, 4, 0xFFFFFFFF /* +0x2C..+0xFF reserved */
 	.size g_ivt, . - g_ivt
+#endif

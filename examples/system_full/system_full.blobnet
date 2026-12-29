@@ -1,50 +1,50 @@
 # Watch the system_full 2-bus ThreadX gateway on REAL hardware, live in blobly_net.
 #
 # THE SYSTEM (3 boards, all generated from examples/system_full/system.toml):
-#   sysnode (STM32H735-DK)  — the gateway: owns both FDCAN buses, forwards 5 routes
-#   domain  (NUCLEO-H755ZI) — produces VehicleSpeed + HeadlightCmd + LedLevel on the compute bus;
-#                             fades its red LD3 with HostLedLevel from the tester node (0x127),
+#   h735_node (STM32H735-DK)  — the gateway: owns both FDCAN buses, forwards 5 routes
+#   h755_node  (NUCLEO-H755ZI) — produces VehicleSpeed + HeadlightCmd + LedLevel on can_net;
+#                             fades its red LD3 with HostLedLevel from the tester_node (0x127),
 #                             which THIS TOOL simulates on the bench
-#   zone_a  (NUCLEO-H723ZG) — produces SteeringAngle on the edge bus (CAN-FD, 500k/2M)
+#   h723_node  (NUCLEO-H723ZG) — produces SteeringAngle on canfd_net (CAN-FD, 500k/2M)
 #
-# blobly_net LISTENS on edge (monitor) but is a MEMBER on compute: it restbus-simulates the
-# tester node there (mode normal — it TRANSMITS HostLedFrame 0x127, see `simulation:` below) and
+# blobly_net LISTENS on canfd_net (monitor) but is a MEMBER on can_net: it restbus-simulates the
+# tester_node there (mode normal — it TRANSMITS HostLedFrame 0x127, see `simulation:` below) and
 # decodes each bus with its DBC, so you can SEE the gateway forward: the same value appears
 # on the other bus under a new id.
 #
-#   compute bus (SocketCAN can0):
-#     0x120 VehSpeedFrame     (domain)   ─┐ gateway ┌─► 0x130 VehSpeedFrame_E     on edge
-#     0x123 HeadlightCmdFrame (domain)   ─┤  copies ├─► 0x131 HeadlightCmdFrame_E on edge
-#     0x126 LedLevelFrame     (domain)   ─┘         └─► 0x133 LedLevelFrame_E     on edge
-#     0x125 SteeringFrame_C   ◄── gateway forwards zone_a's steering here
-#     0x136 HeadlightStateFrame_C ◄── gateway forwards zone_a's headlamp state here
-#     0x110 PowerModeFrame    (sysnode)  ── the power mode (docs/vehicle-power.md)
+#   can_net (SocketCAN can0):
+#     0x120 VehSpeedFrame     (h755_node)   ─┐ gateway ┌─► 0x130 VehSpeedFrame_E     on canfd_net
+#     0x123 HeadlightCmdFrame (h755_node)   ─┤  copies ├─► 0x131 HeadlightCmdFrame_E on canfd_net
+#     0x126 LedLevelFrame     (h755_node)   ─┘         └─► 0x133 LedLevelFrame_E     on canfd_net
+#     0x125 SteeringFrame_C   ◄── gateway forwards h723_node's steering here
+#     0x136 HeadlightStateFrame_C ◄── gateway forwards h723_node's headlamp state here
+#     0x110 PowerModeFrame    (h735_node)  ── the power mode (docs/vehicle-power.md)
 #     0x113 PowerInputFrame   (tester)   ── the power master's bench inputs, no cycle: the simulation
 #                                           below never sends it; test/power_modes.lua does
-#     0x121 RemoteRequestFrame (tcu)    ── the connected unit's remote request (blobly_gw sends it;
+#     0x121 RemoteRequestFrame (mp257_node)    ── the connected unit's remote request (blobly_gw sends it;
 #                                           nothing on this bench does yet)
-#     0x514 tcu's NM alive frame        ── blobly_gw's, when it is on the bus
+#     0x514 mp257_node's NM alive frame        ── blobly_gw's, when it is on the bus
 #     0x124 DynCmdFrame       (tester)   ── E2E-protected, no cycle: the simulation below never
-#                                           sends it; test/xcore_domain.lua does, on diag_bench.blobnet
-#     0x129 DynEchoFrame      (domain)   ── the H755 CM4 echoing DynCmd, handed down by the CM7
-#     0x12A DynPtFrame        (domain)   ── the CM4 reporting the CM7's PtState.seq (0xFFFFFFFF = torn)
-#     0x12B DynLedFrame       (domain)   ── the CM4 reporting HostLedLevel, decoded once for both cores
-#     0x7E0/0x7E1 sysnode telemetry, 0x7E2/0x7E3 domain telemetry (raw — not in the DBC)
-#     0x7F0/0x7F1/0x7F2 domain shell, 0x7F4/0x7F5/0x7F6 sysnode shell (in/out/fc, raw)
-#   edge bus (SocketCAN can1):
-#     0x132 SteeringFrame     (zone_a)   ──── gateway ───► 0x125 on compute
-#     0x135 HeadlightStateFrame (zone_a) ── gateway ───► 0x136 on compute
-#     0x130 / 0x131 / 0x133  ◄── gateway forwards domain's speed / headlight / led level here
-#     0x112 PowerModeFrame_E  (sysnode)  ── the power mode, sent by the gateway itself
-#     0x7E4/0x7E5 zone_a telemetry (raw)
+#                                           sends it; test/xcore_h755_node.lua does, on diag_bench.blobnet
+#     0x129 DynEchoFrame      (h755_node)   ── the H755 CM4 echoing DynCmd, handed down by the CM7
+#     0x12A DynPtFrame        (h755_node)   ── the CM4 reporting the CM7's PtState.seq (0xFFFFFFFF = torn)
+#     0x12B DynLedFrame       (h755_node)   ── the CM4 reporting HostLedLevel, decoded once for both cores
+#     0x7E0/0x7E1 h735_node telemetry, 0x7E2/0x7E3 h755_node telemetry (raw — not in the DBC)
+#     0x7F0/0x7F1/0x7F2 h755_node shell, 0x7F4/0x7F5/0x7F6 h735_node shell (in/out/fc, raw)
+#   canfd_net (SocketCAN can1):
+#     0x132 SteeringFrame     (h723_node)   ──── gateway ───► 0x125 on can_net
+#     0x135 HeadlightStateFrame (h723_node) ── gateway ───► 0x136 on can_net
+#     0x130 / 0x131 / 0x133  ◄── gateway forwards h755_node's speed / headlight / led level here
+#     0x112 PowerModeFrame_E  (h735_node)  ── the power mode, sent by the gateway itself
+#     0x7E4/0x7E5 h723_node telemetry (raw)
 #
-# The closed loop is visible: watch 0x125 (SteeringAngle on compute) climb past 90 and
-# 0x123 (HeadlightCmd) flip to 1 — domain reacting to steering that arrived via the gateway.
+# The closed loop is visible: watch 0x125 (SteeringAngle on can_net) climb past 90 and
+# 0x123 (HeadlightCmd) flip to 1 — h755_node reacting to steering that arrived via the gateway.
 #
 # WIRING (this bench): the CANsub.4 tap — channel 2 = COMPUTE (classic 500 kbit), channel 1 =
 # EDGE (CAN-FD, 500 kbit arbitration / 2 Mbit data with BRS). Nothing to bring up by hand: the
 # CANsub is reached by DEVICE ID over mDNS (e5a16adf-usb.local) and configured over REST by the
-# tool. Edge REQUIRES an FD-capable adapter — a classic one cannot ACK the 2 Mbit BRS frames.
+# tool. canfd_net REQUIRES an FD-capable adapter — a classic one cannot ACK the 2 Mbit BRS frames.
 #
 # With a SocketCAN adapter instead (PCAN), swap both adapter/address pairs back to socketcan
 # can0/can1 and bring them up first:
@@ -53,78 +53,90 @@
 #
 # FLASH the boards (in blobly_emb) — see boards/common/bench serials:
 #     make -C examples/system_full nodes
-#     make -C examples/system_full/nodes/sysnode   flash SERIAL=001C002C3133510237363734  # H735
-#     make -C examples/system_full/nodes/domain    flash SERIAL=001E00243335510835383531  # H755 CM7 (bank 1)
-#     make -C examples/system_full/nodes/domain_m4 flash SERIAL=001E00243335510835383531  # H755 CM4 (bank 2)
-#     make -C examples/system_full/nodes/zone_a    flash SERIAL=005500333233510739363634  # H723
-# (sysnode, domain and zone_a run behind their bootloaders ([boot]): `flash` writes the boot at
+#     make -C examples/system_full/nodes/h735_node   flash SERIAL=001C002C3133510237363734  # H735
+#     make -C examples/system_full/nodes/h755_node    flash SERIAL=001E00243335510835383531  # H755 CM7 (bank 1)
+#     make -C examples/system_full/nodes/h755_node_m4 flash SERIAL=001E00243335510835383531  # H755 CM4 (bank 2)
+#     make -C examples/system_full/nodes/h723_node    flash SERIAL=005500333233510739363634  # H723
+# (h735_node, h755_node and h723_node run behind their bootloaders ([boot]): `flash` writes the boot at
 #  0x08000000 and the app at 0x08020000; field updates over CAN: test/boot_bench.sh)
-# (the H755 needs BOTH banks — without domain_m4 on bank 2 the CM4 is dead and no cross-core
+# (the H755 needs BOTH banks — without h755_node_m4 on bank 2 the CM4 is dead and no cross-core
 #  bulk / CpuLoad runs; a reset after flashing both starts the dual-core node.)
 #
-# tel (SOME/IP, a row of its own below): blobly_net listens where the boards send their events —
-# the tester node's endpoint, port 30491 (system.toml) — so telem's BenchTelem and the gateway's
-# GwStatus show in the trace and name their senders in the System panel. Under WSL (mirrored
-# networking) Windows drops inbound UDP the PC did not ask for, so the row hears nothing until a
-# Hyper-V firewall rule lets the port in; once, from an elevated PowerShell:
-#     New-NetFirewallHyperVRule -Name blobly-someip-30491 -DisplayName "blobly_net SOME/IP 30491" `
-#       -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol UDP -LocalPorts 30491
+# eth_net (SOME/IP, a row of its own below): blobly_net listens where the boards send their events —
+# the tester_node's endpoint, port 30491 (system.toml) — so the gateway's GwStatus
+# shows in the trace and names its sender in the System panel. eth_net_group beside it joins the
+# multicast group the gateway sends PowerStatusEvent to, port 30490. Under WSL (mirrored
+# networking) Windows drops inbound UDP the PC did not ask for, so the rows hear nothing until a
+# Hyper-V firewall rule lets the ports in; once, from an elevated PowerShell:
+#     New-NetFirewallHyperVRule -Name blobly-someip -DisplayName "blobly_net SOME/IP" `
+#       -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol UDP -LocalPorts 30490,30491
 #
 # RUN (from the blobly_net repo — point BLOBLY_PROJECT at your blobly_emb checkout; the DBC
 # paths above are relative to THIS file, so any checkout works):
 #     BLOBLY_PROJECT=/path/to/blobly_emb/examples/system_full/system_full.blobnet ./scripts/run_gui.sh
 project:
   name: system_full — 2-bus ThreadX gateway
-  version: 13              # 13: a simulated node's `nm:` (the workshop node below); 5: the `someip` row
+  version: 19              # 19: a row's `group_iface:` (eth_net_group below); 13: a simulated node's `nm:` (the workshop node below)
 
 buses:
-  # --- compute bus: domain (H755) <-> gateway (H735 FDCAN1) ---
-  - name: compute
+  # --- can_net: h755_node (H755) <-> gateway (H735 FDCAN1) ---
+  - name: can_net
     network: system_full
     adapter: cansub          # the bench tap: CSS Electronics CANsub.4, found by device id (mDNS)
-    address: e5a16adf/2      # CANsub channel 2 = the compute bus (classic 500 kbit)
+    address: e5a16adf/2      # CANsub channel 2 = can_net (classic 500 kbit)
     protocol: can
     bitrate: 500000
-    mode: normal             # this tool stands in for the "tester" node here (restbus sim)
+    mode: normal             # this tool stands in for the "tester_node" node here (restbus sim)
     enabled: true
-    # The tester node (nodes/tester) is not on the bench — blobly_net simulates it, as it would
+    # The tester_node (nodes/tester_node) is not on the bench — blobly_net simulates it, as it would
     # any absent ECU: HostLedLevel (0..1000 permille, 0.5 Hz), which the H755 puts on its own
     # red LD3 as PWM — the mirror of LedLevel, which the H755 breathes to the H723 through the
-    # gateway. "tester" is the DBC transmitter of HostLedFrame.
+    # gateway. "tester_node" is the DBC transmitter of HostLedFrame.
     simulation:
-      # workshop: a tester holding compute awake, as a workshop tester does — an NM node at
+      # workshop: a tester holding can_net awake, as a workshop tester does — an NM node at
       # 0x53F (NID 0x3F, an id no ECU of the system has) requesting it every cycle. The ECUs request
       # their networks by the power mode (docs/vehicle-power.md, table B), so without it the car
       # sleeps after the power master's after-run and a test finds the bus silent.
       - name: workshop
         nm: { id: 0x53F, nid: 0x3F }
-      - name: tester
+      - name: tester_node
         signals:
           - { name: HostLedLevel, type: sine, offset: 500, amplitude: 500, freq: 0.5 }
-    manifest: nodes/domain/gen/trace-manifest.csv  # the domain node's CAN shell frames
+    manifest: nodes/h755_node/gen/trace-manifest.csv  # h755_node's CAN shell frames
                                                     # (0x7F0/0x7F2/0x7F1) — WITHOUT this the shell
                                                     # panel reports "shell not available". Type
                                                     # `bulkperf` on this bus. resolve_asset -> here.
     databases:
-      - compute.dbc            # resolved against this .blobnet's own dir (blobly_net resolve_asset)
+      - can_net.dbc            # resolved against this .blobnet's own dir (blobly_net resolve_asset)
 
-  # --- edge bus: zone_a (H723) <-> gateway (H735 FDCAN2) ---
-  - name: edge
+  # --- canfd_net: h723_node (H723) <-> gateway (H735 FDCAN2) ---
+  - name: canfd_net
     network: system_full
-    adapter: cansub          # edge is CAN-FD now: this tap is FD-capable (HW-verified to 2 Mbit)
-    address: e5a16adf/1      # CANsub channel 1 = the edge bus
-    protocol: canfd          # edge runs CAN-FD: 500 kbit arbitration, 2 Mbit data phase (BRS)
+    adapter: cansub          # canfd_net is CAN-FD now: this tap is FD-capable (HW-verified to 2 Mbit)
+    address: e5a16adf/1      # CANsub channel 1 = canfd_net
+    protocol: canfd          # canfd_net runs CAN-FD: 500 kbit arbitration, 2 Mbit data phase (BRS)
     bitrate: 500000
     data_bitrate: 2000000
     mode: monitor
     enabled: true
     databases:
-      - edge.dbc               # resolved against this .blobnet's own dir (blobly_net resolve_asset)
+      - canfd_net.dbc               # resolved against this .blobnet's own dir (blobly_net resolve_asset)
 
-  # --- tel segment: SOME/IP over Ethernet (telem, the gateway's GwStatus) — listened to, never sent on ---
-  - name: tel
+  # --- eth_net segment: SOME/IP over Ethernet (the gateway's GwStatus) — listened to, never sent on ---
+  - name: eth_net
     network: system_full
     adapter: someip
-    address: "0.0.0.0:30491"   # the tester node's endpoint port (system.toml), on every address
+    address: "0.0.0.0:30491"   # the tester_node's endpoint port (system.toml), on every address
+    mode: normal
+    enabled: true
+
+  # --- the eth_net segment's multicast group: the gateway's PowerStatusEvent ---
+  - name: eth_net_group
+    network: system_full
+    adapter: someip
+    address: "0.0.0.0:30490"   # the group's port (system.toml, PowerStatusEvent's `group`)
+    group: "239.77.0.1"
+    group_iface: "192.168.77.190"  # joined on the interface holding the tester's address, not the
+                                   # default one; with BLOB_NET_SUBNET set, that subnet's .190
     mode: normal
     enabled: true

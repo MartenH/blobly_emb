@@ -4,8 +4,8 @@ PR 1's bring-up image, kept and given FlexCAN0. CM7_0 (checked by CM7_1, the loc
 to 240 MHz by `boards/s32k358frdm`, blinking D16 every 500 ms off the STM_0 time base, with globals a
 probe reads while the image runs; and FlexCAN0 open on J15 through `driver/can/can_flexcan.c`,
 answering a tester on the bus, so what the CAN driver promises (`driver/can/can_port.h`) can be asked
-of this silicon. No generation step and no function block: `examples/s32k358_app` is the generated
-image on this board.
+of this silicon. No generation step and no function block:
+[`s32k358_threadx`](../s32k358_threadx/) is the generated image on this board.
 
 ```
 main.v ──V -freestanding──▶ build/app.c ──┐
@@ -23,9 +23,9 @@ holds the clock tree, the STM_0 time base, FlexCAN0's clock and pins, and the LE
 `blob_entry` writes `g_canary`, then `board_clock_init()` (the boot snapshot, then the PLL),
 `board_timebase_init()` (STM_0 on the 16 MHz crystal, and the core clock measured against it) and
 `board_can_clock_pins_init()` (MC_CGM MUX_3 on AIPS_PLAT_CLK / 3 = 40 MHz, FlexCAN0's partition
-gate, PTA6/PTA7, and the TJA1043's STB_N and EN high: Normal mode), opens FlexCAN0 classic at
-500 kbit/s, tries to open an instance the board does not have (refused: REQ-CAN-DRV-005), then
-loops:
+gate, PTA6/PTA7, and the TJA1043's STB_N and EN high: Normal mode), tries to open an instance the
+driver does not serve (refused: REQ-CAN-DRV-005), opens FlexCAN0 classic at 500 kbit/s, asks FlexCAN1
+and FlexCAN2 the same promises in loopback ([below](#flexcan1-and-flexcan2)), then loops:
 
 | global | what |
 |---|---|
@@ -33,7 +33,9 @@ loops:
 | `g_blink` | D16 toggles since entry |
 | `g_uptime_us` | `board_now_us()`, every pass of the loop (64 bits) |
 | `g_can_open`, `g_can_fd` | FlexCAN0 is open; in CAN-FD mode |
-| `g_can_bad_open` | 1: opening instance '1' was refused |
+| `g_can_bad_open` | 1: opening instance '3' was refused |
+| `g_can_loop` | FlexCAN1's and FlexCAN2's loopback steps that passed, a bit each; 0xFF is all |
+| `g_can_rx_irq1`, `g_can_rx_irq2` | the interrupt lines their Rx FIFOs raised, an IRQ number a byte; 114 and 117 expected |
 | `g_can_echoed`, `g_can_stall_closes` | frames echoed; stall closes run (below) |
 
 D16 blinks **green** when `board_clock_init()` reached PLL PHI0 and FlexCAN0 is open, and **red**
@@ -63,6 +65,17 @@ All ids 11-bit; `main.v`'s header is the reference.
 | `04 hi lo` | read nothing for hi:lo ms (at most 5000), then the status: a burst sent meanwhile overflows the enhanced Rx FIFO (REQ-CAN-DRV-008) |
 | `05 n` | n frames (1..32) on `0x6F2` as fast as they go, then `[05, sent, tx_idle after the last send, tx_idle at the end, µs until tx_idle (u32 BE)]`: tx_idle is the wire, not the message buffer |
 | `06 1` / `06 0` | arm / disarm the stall close: a frame pending 50 ms closes the channel for 5 s, then it opens again and sends the status with flag 1, and nothing goes out in between (REQ-CAN-DRV-009) |
+
+### FlexCAN1 and FlexCAN2
+
+The driver serves three controllers and the board wires one. The Makefile's
+`-DBLOB_FLEXCAN_LOOPBACK=6u` (a bit a controller) has the driver run the other two in FlexCAN's internal
+loopback, each hearing its own frames inside the chip, and `board.c` open their gates. At boot,
+with FlexCAN0 open, `loop_check` opens both, classic and then CAN-FD, sends a frame of its own on
+each (8 bytes on an 11-bit id, then 64 on a 29-bit one), and asks that each receives that frame and
+nothing else. In between it asks which interrupt line each Rx FIFO raises, which no document we have
+says and `boards/s32k358frdm/comm_glue_flexcan.c` assumes. Nothing of it reaches a pin. An image
+that stops there (`g_uptime_us` stands still) shows in `g_can_loop` how far it came.
 
 ## Build
 
@@ -112,10 +125,11 @@ flashes, then reads the running image over attach-only sessions (`jlink.sh mem`)
 | 10 | after `jlink.sh reset` the image restarted, the snapshot names a reset kind and the live DES/FES read 0 |
 
 Also: DHCSR (not halted, not locked up), ICSR (thread mode), VTOR (the image's table),
-HSE_CONFIG_GPR3 bit 5 (not in SBAF recovery) and MVFR0 (single precision). And FlexCAN0 as the
-board and the driver left it, which needs no bus: `g_can_fault` 0, open classic, instance '1'
+HSE_CONFIG_GPR3 bit 5 (not in SBAF recovery), DCMRWP1 bits 22 and 23 (nor will resets end in it) and MVFR0 (single precision). And FlexCAN0 as the
+board and the driver left it, which needs no bus: `g_can_fault` 0, open classic, instance '3'
 refused, MUX_3 on AIPS_PLAT_CLK / 3, the pads and the TJA1043's STB_N and EN, MCR out of freeze and
-disable, CBT's 500 kbit/s, FDCTRL classic and the enhanced Rx FIFO on. Item 6's FCCU NCF_S0
+disable, CBT's 500 kbit/s, FDCTRL classic and the enhanced Rx FIFO on. And FlexCAN1 and FlexCAN2 in
+loopback: `g_can_loop` 0xFF, `g_can_rx_irq1` 114 and `g_can_rx_irq2` 117. Item 6's FCCU NCF_S0
 is printed, boot copy and live, to compare with the power-cycle baseline. Every JLinkExe session's
 command file and log is kept in `~/.cache/blob-jlink`.
 
@@ -159,7 +173,7 @@ BLOB_S32K358_CAN=cansub:e5a16adf/3 test/can_bench.sh --busoff   # plus the two s
 
 | test | what |
 |---|---|
-| alive | 18 to 22 heartbeats in 2 s, counting |
+| alive | 16 to 24 heartbeats in 2 s (20 sent; an adapter may deliver in batches), counting |
 | open classic | the status says classic, `g_can_fault` 0 |
 | classic | 11- and 29-bit frames of 0, 1, 7 and 8 bytes at the edge ids come back with id + 1, width and payload kept (REQ-CAN-DRV-010) |
 | CAN-FD | the same at 8..64 bytes with BRS, and classic frames sent to it, come back as CAN-FD; then classic again |
@@ -174,7 +188,7 @@ BLOB_S32K358_CAN=cansub:e5a16adf/3 test/can_bench.sh --busoff   # plus the two s
 ## The exclusives probe (`make excl-probe`)
 
 Does LDREXB/STREXB work on CM7_0, in SRAM_0 and in DTCM? Evidence for D18, which keeps every
-exclusive out of the images whatever this finds (NXP: the S32K3 does not support them; RM §17.1.1).
+exclusive out of this board's images whatever this finds (NXP: the S32K3 does not support them; RM §17.1.1).
 A C-only image linked with the same board files, entered as `excl_probe_main`; it copies the vector
 table into RAM with its own HardFault and SysTick handlers and points VTOR there. Never part of
 `all`: it carries the instructions `scripts/check_exclusives.sh` refuses.

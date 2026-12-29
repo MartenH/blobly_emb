@@ -14,13 +14,14 @@ region this rides in see [xcore.md](xcore.md).
 Records captured into the ring are 8 bytes in one wire format, from two sources:
 
 - **Thread swaps** — ThreadX's built-in **execution-change hooks**. Built with
-  `-DTX_ENABLE_EXECUTION_CHANGE_NOTIFY`, the M7/M4 port calls `_tx_execution_thread_enter/exit` on
+  `TX_ENABLE_EXECUTION_CHANGE_NOTIFY`, as every board image is (`boards/common/tx_user.h`), the M7/M4 port calls `_tx_execution_thread_enter/exit` on
   *every* context switch (and the port brackets the SysTick tick). `boards/common/trace_hooks.c`
   just **implements those callbacks** — no scheduler instrumentation of our own.
 - **ISRs** — *not* automatic for every interrupt. The port gives you the SysTick, but an
   application ISR is captured only if it **brackets itself** in `_tx_execution_isr_enter/exit` —
-  which the FDCAN Rx handlers in `boards/common/comm_glue.c` and the HSEM doorbell in the H755 nodes'
-  `target_ext.c` do. A new ISR wired straight into the
+  which the CAN Rx handlers in a board's CAN glue (`boards/common/comm_glue_fdcan.c`,
+  `boards/s32k358frdm/comm_glue_flexcan.c`) and the interrupt one core raises on the other
+  (`boards/h755zi/doorbell.c`, `boards/s32k358frdm/xcore_release.c`) do. A new ISR wired straight into the
   vector table without those calls (or a wrapper that adds them) will **not** appear in the trace.
 - **FB dispatch** — the Loom's own hook. The generated run loop calls `sched.run_profiled(clock)`
   and sets `trace_fb_hook_<thread>`, so each due handler is bracketed (`t0`, `dt`) and pushed as a
@@ -50,11 +51,11 @@ events.
 | Buffer | Where | What |
 |---|---|---|
 | the **ring** (per core) | `g_ring[256][8]` — a `static` in that image's `trace_hooks.c`, in **that core's own** bss/SRAM | the flight recorder each core fills; overwrites oldest |
-| the **handoff cell** | `XCORE_TRC_ADDR` in shared SRAM4 | `{req_seq, op, ack_seq, count, svc_us}` — the owner↔satellite control channel |
-| the **shared record buffer** | `XCORE_TRC_BUF_ADDR` (256×8) in shared SRAM4 | where a satellite copies a *snapshot* of its ring for the owner to read |
+| the **handoff cells** | in the shared window, one a core: `XCORE_TRC_REQ_ADDR`, `XCORE_TRC_ANS_ADDR` | the owner's `{req_seq, op}` and the satellite's `{ack_seq, count, svc_us}` |
+| the **shared record buffer** | `XCORE_TRC_BUF_ADDR` (256×8), in the satellite's half of the window | where a satellite copies a *snapshot* of its ring for the owner to read |
 
-So the rings themselves are **private** — the only cross-core trace memory is the small handoff
-cell and the one shared snapshot buffer. A satellite's ring is never mapped into the owner; it is
+So the rings themselves are **private** — the only cross-core trace memory is the two small handoff
+cells and the one shared snapshot buffer. A satellite's ring is never mapped into the owner; it is
 *copied* into the shared buffer on demand.
 
 ## Who sends it

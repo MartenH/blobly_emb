@@ -16,22 +16,22 @@
 --                        `make -C nodes/<node> image SW_VERSION=$BOOT_VERSION` (boot_bench.sh does both)
 --   BOOT_PHASE=roundtrip the handoff, then 0x11 from the boot back to the application (no flash)
 -- BOOT_NODES (comma-separated, default every entry) picks the entries: a node over CAN by its name,
--- over DoIP as <name>-doip (sysnode-doip).
+-- over DoIP as <name>-doip (h735_node-doip).
 --   BLOBLY_NET=/path/to/blobly_net; BOOT_VERSION=<n> v -enable-globals \
 --     run $BLOBLY_NET/cmd/script/run.v \
 --     examples/system_full/test/boot_handoff.lua
 
 local all = {
-  { name = "domain", bus = "compute", req = 0x7B0, rsp = 0x7B8, ident = "BLOBLY-DOMAIN-H755" },
+  { name = "h755_node", bus = "can_net", req = 0x7B0, rsp = 0x7B8, ident = "BLOBLY-DOMAIN-H755" },
   -- a [doip] node: its "0x10 02" row needs level 1 (REQ-NET-012), earned here over CAN
-  { name = "sysnode", bus = "compute", req = 0x7A0, rsp = 0x7A8, ident = "BLOBLYSYSNODEH735", level = 1 },
-  -- the CAN-FD edge bus: the boot opens it in FD as the application does, and answers at the
+  { name = "h735_node", bus = "can_net", req = 0x7A0, rsp = 0x7A8, ident = "BLOBLYSYSNODEH735", level = 1 },
+  -- canfd_net: the boot opens it in FD as the application does, and answers at the
   -- node's TX_DL 64 ([isotp] tx_dl) as the application does
   -- its [isotp] max_message is 4095, so its bootloader takes 4064 bytes of data per block (REQ-BOOT-020)
-  { name = "zone_a", bus = "edge", req = 0x7C0, rsp = 0x7C8, ident = "BLOBLY-ZONE_A-H723", block = 4064, tx_dl = 64 },
-  -- sysnode's bootloader over DoIP (diag_bench.blobnet's sysnode_ip): the handoff needs this network
+  { name = "h723_node", bus = "canfd_net", req = 0x7C0, rsp = 0x7C8, ident = "BLOBLY-ZONE_A-H723", block = 4064, tx_dl = 64 },
+  -- h735_node's bootloader over DoIP (diag_bench.blobnet's h735_node_ip): the handoff needs this network
   -- tester's own level 1 (REQ-NET-012), and the session it opens is the network's
-  { name = "sysnode-doip", node = "sysnode", doip = "sysnode_ip", ident = "BLOBLYSYSNODEH735", level = 1 },
+  { name = "h735_node-doip", node = "h735_node", doip = "h735_node_ip", ident = "BLOBLYSYSNODEH735", level = 1 },
 }
 
 local phase = os.getenv("BOOT_PHASE") or "flash"
@@ -48,7 +48,7 @@ end
 -- searched for requests on a node's ids that this run did not send. ISO-TP's normal addressing has
 -- room for ONE tester per id pair: another tester's Single Frame aborts a multi-frame request the
 -- ECU is receiving (ISO 15765-2), and its answer lands where this run's Flow Control or answer is
--- awaited — emb#407, where blobly_gw's otad read F181/F190/F195 on compute at every server poll (120 s)
+-- awaited — emb#407, where blobly_gw's otad read F181/F190/F195 on can_net at every server poll (120 s)
 local rec_path = os.getenv("BOOT_RECORD")
 local rec = nil
 local rec_buses = {}
@@ -226,7 +226,7 @@ if rec then
     local count, first, last = 0, nil, nil
     for line in io.lines(rec_file) do
       -- (t) <bus> <id>#<body> R: a frame this run did not send, whatever its body says — classic
-      -- data (`#<data>`), CAN-FD (`##<flags><data>`, zone_a's edge bus) or remote (`#R<n>`)
+      -- data (`#<data>`), CAN-FD (`##<flags><data>`, h723_node's canfd_net) or remote (`#R<n>`)
       local bus, id = line:match("^%(%S+%) (%S+) (%x+)#%S* R$")
       if bus and req[bus .. " " .. id] then
         count = count + 1

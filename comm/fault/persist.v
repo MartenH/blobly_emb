@@ -79,6 +79,13 @@ pub fn clear_images(n int, nsnap int) int {
 	return 1 + 2 * n + nsnap
 }
 
+// start_images: what a DTC tested once a start (StartTest) writes at most for one start: its one
+// completed test, and with a snapshot the claim of the one a failed test captured. A 0x14 reopens
+// nothing for it, and a cycle no start begins in tests it not at all.
+pub fn start_images(failed bool, snap bool) int {
+	return if failed && snap { 2 } else { 1 }
+}
+
 // setting_images: a 0x85 change (the image records the setting).
 pub const setting_images = 1
 

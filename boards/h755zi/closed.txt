@@ -1,0 +1,25 @@
+# What the fence of the helper core closes (mpu_map.h CORE_CM4), by name: scripts/check_fence.sh refuses an
+# image whose code uses it. First address, last address, name. RM0399, table 8.
+08000000 080fffff the main core's program
+081c0000 081fffff the parameter journal
+24000000 2407ffff the main core's RAM
+30000000 30047fff RAM by an address this core does not use
+40000000 40009fff a peripheral of the main core
+4000a000 4000d3ff a CAN controller (FDCAN)
+4000d400 4001ffff a peripheral of the main core
+40020000 40020bff a DMA controller (DMA1, DMA2)
+40020c00 40027fff a peripheral of the main core
+40028000 400293ff the Ethernet controller
+40040000 400bffff a USB controller
+48020000 48023fff a peripheral of the main core
+50000000 5000ffff a peripheral of the main core
+52000000 52000fff a DMA controller (MDMA)
+52001000 52001fff a DMA controller (DMA2D)
+52002000 52002fff the flash controller
+52003000 5200ffff a peripheral of the main core
+58000000 580243ff a peripheral of the main core
+58024400 580247ff clocks, resets and the start of the other core (RCC)
+58024800 58024bff the power controller (PWR)
+58024c00 580253ff a peripheral of the main core
+58025400 58025bff a DMA controller (BDMA)
+58025c00 5802ffff a peripheral of the main core

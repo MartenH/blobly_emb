@@ -8,8 +8,8 @@
  *
  * FDCAN1: PH13 = FDCAN1_TX, PH14 = FDCAN1_RX (AF9) — the onboard CAN-FD transceiver.
  * FDCAN2: PB6 = FDCAN2_TX, PB5 = FDCAN2_RX (AF9), muxed for the system_full gateway's second
- * (edge) bus; PB5/6 are clear of the RMII Ethernet pins. This pin pair drives raw CANH/CANL
- * only through a transceiver — the FDCAN2 edge bus was bench-verified via the H735-DK, but
+ * (canfd_net) bus; PB5/6 are clear of the RMII Ethernet pins. This pin pair drives raw CANH/CANL
+ * only through a transceiver — the FDCAN2 canfd_net was bench-verified via the H735-DK, but
  * confirm your wiring provides a transceiver on PB5/PB6 (onboard or external) for that bus.
  * HSE is X1, a 25 MHz *oscillator* (NZ2520SH), so it runs in BYPASS.
  */
@@ -179,7 +179,7 @@ void board_can_clock_pins_init(void) {
 
 	/* 4. FDCAN2 on GPIOB: PB6 = TX, PB5 = RX, AF9 (the DK's second CAN-FD transceiver;
 	 *    PB5/PB6 are clear of the RMII Ethernet pins, unlike the PB12 map other boards use).
-	 *    system_full's gateway routes the `edge` bus here. */
+	 *    system_full's gateway routes `canfd_net` here. */
 	RCC->AHB4ENR |= RCC_AHB4ENR_GPIOBEN;
 	(void)RCC->AHB4ENR;
 
@@ -217,6 +217,13 @@ int board_io_pin_reserved(int port, int pin) {
 	if (port == 0 && (pin == 1 || pin == 2 || pin == 7)) return 1;  /* PA1/2/7: RMII REF_CLK/MDIO/CRS_DV (eth.c) */
 	if (port == 1 && (pin == 11 || pin == 12 || pin == 13)) return 1; /* PB11/12/13: RMII TX_EN/TXD0/TXD1 */
 	if (port == 2 && (pin == 1 || pin == 4 || pin == 5)) return 1;  /* PC1/4/5: RMII MDC/RXD0/RXD1 */
+	/* the octal NOR flash (norflash.c), wired to these pads whether or not an image uses it */
+	if (port == 1 && pin == 2) return 1;                            /* PB2: DQS */
+	if (port == 3 && (pin == 4 || pin == 5 || pin == 7)) return 1;  /* PD4/5/7: IO4/IO5/IO7 */
+	if (port == 3 && (pin >= 11 && pin <= 13)) return 1;            /* PD11/12/13: IO0/IO1/IO3 */
+	if (port == 4 && pin == 2) return 1;                            /* PE2: IO2 */
+	if (port == 5 && pin == 10) return 1;                           /* PF10: CLK */
+	if (port == 6 && (pin == 6 || pin == 9)) return 1;              /* PG6/PG9: NCS/IO6 */
 	return 0;
 }
 

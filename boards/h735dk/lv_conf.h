@@ -62,7 +62,7 @@
 #if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
 /** Size of the pool `lv_malloc()` allocates from. Needs to be at least 2kB (2048).
  *  128 KB in the AXI SRAM (lv_attr.h): a screen's objects, and the layer a transformed widget is
- *  drawn through (sysnode's scaled announcement takes about 37 KB of it; a layer that does not fit
+ *  drawn through (h735_node's scaled announcement takes about 37 KB of it; a layer that does not fit
  *  is skipped without a word). */
 #define LV_MEM_SIZE 131072
 
@@ -966,8 +966,8 @@
  */
 #define LV_TXT_ENC LV_TXT_ENC_UTF8
 
-/** Characters to break (wrap) text on: not `_`, so a node name such as zone_a wraps whole */
-#define LV_TXT_BREAK_CHARS " ,.;:-)]}"
+/** Characters to break (wrap) text on */
+#define LV_TXT_BREAK_CHARS " ,.;:-_)]}"
 
 /** If a word is at least this long, will break wherever 'prettiest'.
  *  To disable, set to a value <= 0.

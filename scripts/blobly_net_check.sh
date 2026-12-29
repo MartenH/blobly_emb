@@ -6,7 +6,7 @@ require_blobly_net() {
 	if [ -d "$1/modules" ]; then
 		echo "blobly_net at $1 predates net#447 (the engine moved to blobly/): update it" >&2
 	else
-		echo "no blobly_net at $1 (set BLOBLY_NET)" >&2
+		echo "no blobly_net at $1 (make deps-blobly-net, or set BLOBLY_NET)" >&2
 	fi
 	return 1
 }

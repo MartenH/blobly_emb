@@ -1,5 +1,9 @@
 # Persistence (non-volatile storage) — design
 
+> Status (2026-12-18): **the S32K358 has a journal**, in the C40 data flash: four 8 KB sectors a
+> half, behind `boards/s32k358frdm/flash_c40.c` (`examples/s32k358_threadx`; the bench results,
+> a cut record and an unreadable segment among them, are in [s32k358.md](s32k358.md)).
+>
 > Status (2026-11-17): **the 0x27 failed-key state is a journal writer** — each level's wrong keys
 > since its last correct key, saturating at `security_attempts`, one 10-byte record at the fixed
 > block 0x044E, so neither a reset nor a power cycle between guesses buys fresh attempts
@@ -25,7 +29,7 @@
 >
 > Earlier status (2026-09-27): **P1 and P2 are built** — the journal engine (`nvm/`, with the
 > power-cut fuzz) incl. chained values, and the `persist` codegen — and **P3 is in use** on the
-> ThreadX target (`examples/h755_threadx`, `system_full/nodes/domain`), its power-pull bench
+> ThreadX target (`system_full/nodes/h755_node`), its power-pull bench
 > loop not yet recorded. **P4
 > (writable DIDs backed by blocks) is not built** — it is the first step of parameters in
 > [diagnostics.md](diagnostics.md) §3.4. Requirements: `requirements/nvm.toml` (draft,
@@ -137,10 +141,9 @@ record (one 32-byte flash word — the program granularity, atomic by constructi
 - **Compaction (= the garbage collection)**: a superseded record is garbage the
   moment a newer seq lands — nothing marks it (flash bits are one-way; tombstones
   buy nothing), mount simply ignores it, and its only cost is sector space. When
-  the cursor hits the sector end (or opportunistically at sleep-entry past a fill
-  threshold), the latest value of every live block is copied into the partner
+  the cursor hits the sector end, the latest value of every live block is copied into the partner
   sector with BUMPED seq — the copies strictly outrank the originals — and the old
-  sector is erased. Crash mid-copy: mount unions both sectors, highest seq wins,
+  sector is erased at the next erase point. Crash mid-copy: mount unions both sectors, highest seq wins,
   consistent. Crash before the erase: full duplicates, copies win, the stale
   sector is detected (full + everywhere-outranked) and erased LAZILY at the next
   quiet point — never at mount, where a seconds-long erase would stall boot.
@@ -202,8 +205,8 @@ are in every build log and in review.
 | a `now` signal | its floored puts (writer period vs `min_write_ms`) plus a flush by every choreography run below — never more than its writer's activation rate (a write needs a change) |
 | a `shutdown` signal | a flush by every choreography run, capped the same way |
 | the clean markers | one per choreography run: every ECUReset; on an NM node both sleep edges of every cycle and every write that can land in bus sleep (a `now` put, a coding, any fault-memory write — REQ-NVM-014 re-runs the choreography after each) |
-| the fault memory's status image | its writes × its records (2 + 10 B per fault, chained): per operation cycle `comm/fault` `cycle_images` = start + end + per DTC its first test and first failure + per snapshot DTC its claim; per 0x14 `clear_images` (its own write and the requalification it reopens); per 0x85 change one; one more per flush that can carry deferred occurrence counters (the NM sleep edges and the `now` puts inside the cycle-end barrier's grace, every ECUReset, a tester's or the memory's own write in bus sleep) |
-| the fault memory's snapshots | one capture per snapshot DTC per cycle and per 0x14 (`captures_per_cycle`), its block's records, and one tombstone record per capture |
+| the fault memory's status image | its writes × its records (2 + 10 B per fault, chained): per operation cycle `comm/fault` `cycle_images` = start + end + per DTC its first test and first failure + per snapshot DTC its claim; per 0x14 `clear_images` (its own write and the requalification it reopens); per 0x85 change one; for the crash fault (`on = "crash"`), which has one result a start and none a 0x14 reopens, `start_images` instead: one per cycle, any of which may be a start's first, and its snapshot's claim per crash; one more per flush that can carry deferred occurrence counters (the NM sleep edges and the `now` puts inside the cycle-end barrier's grace, every ECUReset, a tester's or the memory's own write in bus sleep) |
+| the fault memory's snapshots | one capture per snapshot DTC per cycle and per 0x14 (`captures_per_cycle`), the crash fault's one per crash, its block's records, and one tombstone record per capture |
 | the parameters | one record per accepted 0x2E coding |
 | the 0x27 failed-key state | `security_attempts` records per served level once over `min_years` (the counts a tester without the key may leave, which nothing but a correct key clears), plus `security_attempts` + 1 per correct-key unlock, `unlocks_per_day` of them — however many wrong keys a tester sends (`comm/uds` `sa_store_test.v` holds the server to it); on an NM node each write is also a choreography run |
 
@@ -221,6 +224,7 @@ with its failure in practice and is kept as the margin for a claim that commits 
 [nvm.assume]
 cycles_per_day          = 144  # operation cycles: NM wake -> sleep, or power-ups (one every 10 min)
 resets_per_day          = 24   # ECUResets (0x11) — each also ends a cycle
+crashes_per_day         = 24   # starts that follow a crash (only with a fault that has on = "crash") — each also ends a cycle
 clears_per_day          = 24   # 0x14 (counted only with a persisted fault memory)
 setting_changes_per_day = 24   # 0x85 changes (likewise)
 codings_per_day         = 24   # accepted 0x2E codings (only with [[param]]s)
@@ -242,71 +246,54 @@ outside the model: a fault, not traffic.
 
 system_full at the default assumptions (`tools/loom2v/wear_test.v` prints and pins these):
 
-- **domain** — DriveMode (written on the CM7) and DynKept (written on the CM4) floored at 60 s on an
-  NM node, one parameter, the fault memory of one DTC with a snapshot (tested on the CM4) and the
-  0x27 state: 244 records/h each of puts and choreography flushes (a coding, a 0x27 state write or a
-  fault-memory write in bus sleep is one more run) plus 244 clean markers, the status image 88,
-  snapshots 16, the 0x27 state 4 and the parameter 1 = 841 records/h, 11.1 years. At the 10 s
-  floor DriveMode alone had, the second signal took it to 4.2 years; at 30 s the fault memory took
-  the pair to 7.9.
-- **zone_a** — power cycles, 4 DTCs (one with a snapshot), one parameter, the 0x27 state: the status
-  image (42 B = 3 records, 89 writes/h) 267 records/h, snapshots 16, the 0x27 state 4, the parameter
-  1, the resets' markers 1 = 289 records/h, 16.1 years.
-- **sysnode** — the 0x27 state alone, on an NM node: 4 records/h (3 + 1 per unlock, one an hour)
-  and 19 clean markers (the resets, both sleep edges of every cycle, every state write in bus sleep)
-  = 23 records/h, live set 2.
+- **h755_node** — DriveMode (written on the CM7) and DynKept (written on the CM4) floored at 2 minutes
+  on an NM node, one parameter, the fault memory of two DTCs with snapshots (one tested on the CM4,
+  and the crash fault) and the 0x27 state: 212 records/h each of puts and choreography flushes (a
+  coding, a 0x27 state write or a fault-memory write in bus sleep is one more run) plus 212 clean
+  markers, the status image (22 B = 2 records, 110 writes/h) 220, snapshots 22, the 0x27 state 4 and
+  the parameter 1 = 883 records/h, 10.5 years. At the 10 s floor DriveMode alone had, the second
+  signal took it to 4.2 years; at 30 s the first DTC took the pair to 7.9; at 60 s the crash fault,
+  which makes the image two records, took them to 8.8.
+- **h723_node** — an NM node, 5 DTCs (two with a snapshot, one of them the crash fault), one parameter,
+  the 0x27 state: the status image (52 B = 3 records, 148 writes/h) 444 records/h, 190 clean markers,
+  snapshots 22, the 0x27 state 4, the parameter 1 = 661 records/h, 14.1 years.
+- **h735_node** — the 0x27 state and the memory of the crash fault alone, on an NM node: 71 clean
+  markers (the resets, both sleep edges of every cycle, every write in bus sleep), the status image
+  48, snapshots 4 and the 0x27 state 4 (3 + 1 per unlock, one an hour) = 127 records/h, live set 9,
+  73.4 years.
 
-## Shutdown choreography (and why GC can't collide with it)
+## When the journal makes room, and what a shutdown does
 
-The classic journal deadlock — the flush needing space exactly when there is no
-time to make space — is closed structurally, not handled:
+The journal is two halves of flash. Records are added to one until it is full; the other is erased, or waits for that.
 
-- **Reserved headroom, generation-sized.** The worst-case shutdown write-out is a
-  KNOWN constant: N_live records + the clean marker (the generator knows N — the
-  same fact behind the capacity gate). The journal keeps that reserve untouchable,
-  and the compaction WATERMARK sits above it: free space below `reserve + margin`
-  makes compaction due during NORMAL runtime, on the comm thread's schedule, long
-  before shutdown needs the room. The sleep flush therefore never erases — it is
-  N microsecond-scale appends into space guaranteed to exist. GC-at-shutdown is
-  not a case to handle; it is a state that cannot be reached. Generation refuses a
-  sector that cannot hold the live set twice plus, on a node that performs 0x27 (or 0x29),
-  every write a tester without the key can make (`security_attempts` per served
-  level), so wrong keys alone never fill a sector.
-- **Quiesce ordering, storage holds the door.** Dispatch stops → flush dirty →
-  clean marker → (compact now if the watermark says so — on same-bank boards this
-  IS the designated erase window; other-bank boards already compacted at runtime)
-  → storage-done → only then power down. NM coordinates the BUS sleep on its own
-  timeline; the LOCAL power-down waits on storage-done. A power cut anywhere in the
-  sequence converges by the format rules above.
-- **Writes are never forbidden — including during shutdown.** Appends are legal
-  whenever cursor space exists, and headroom guarantees it does. The wake-up race
-  (bus activity aborts the sleep after the flush) is benign: new records land
-  after the marker and life continues. Which gives crash detection its cleanest
-  form: **a session was clean iff the newest record is a marker.** A marker with
-  records after it means "slept, then woke" — the next sleep writes a new one.
-  No flags, no state machine; the journal's tail IS the shutdown state.
+- **A write that finds its half full compacts first**, if the other half is erased: it copies the newest record of every
+  value there, then adds itself. That is part of the one write, at most one program operation per live record: the small
+  values come out of the mount table in RAM, the chained ones out of the old half. It erases nothing.
+- **The old half is erased at an erase point only**: the two sleep edges of the network (into prepare-bus-sleep and into
+  bus sleep), before an ECUReset, and at boot on a node without NM, which also compacts there when less than half of its
+  half is free. An erase takes too long for a run: `bflash_erase` returns when it is done, so the communication thread
+  serves no bus meanwhile, and on a single-bank H7 no thread runs, for the 1-2 s of a 128 KB sector (on the S32K358
+  4.5 ms for each of a half's four sectors, [s32k358.md](s32k358.md)).
+- **A write that finds both halves used is refused** (`full_until_erase`), and so is every later one until the next erase
+  point. A persisted signal stays in its cell and is tried again a floor later, so the newest value is written when there
+  is room. A tester's write gets 0x22. A node that never sleeps and never restarts has no erase point.
 
-**Writes DURING a compaction** are equally unremarkable, by construction:
+**The flush**, at each of those edges and before a reset, writes first and erases last: every value that differs from its
+record, whether it is persisted at once or at the shutdown, then the clean marker, then the erase of a half that waits
+for one. A power cut anywhere in it converges by the format above. When a value is refused because both halves are used,
+the flush erases the old one and tries that value again, once: the one case in which an erase comes before a value.
 
-- All flash work is ONE thread (FBs stage to RAM; the comm thread appends and
-  compacts) — "concurrent" never means racing writers, only interleaved work.
-- Compaction is incremental, not a critical section: the copy phase reads **the
-  RAM mount table, never old flash** — a write landing mid-GC either updates the
-  table before its block is copied (the copy takes the fresh value) or appends
-  after it with a newer seq. Both orders are correct; a stale copy can never
-  outrank a fresh write, because copies never see stale data.
-- From GC start, appends target the NEW sector; the old one is read-only and
-  merely awaits erase.
-- The erase itself is hardware-autonomous (start it, poll completion each comm
-  pass) — the CPU services the bus and new appends throughout; the seconds are
-  the flash controller's, not the thread's.
-- The new sector cannot overflow mid-GC: it starts empty and absorbs live set +
-  margin — the same generation-time arithmetic as the headroom.
+**What generation checks** is the size of a half: room for the live set twice, plus, on a node that performs 0x27 (or
+0x29), every write a tester without the key can make (`security_attempts` per served level), so wrong keys alone never
+fill it.
 
-One invariant, stated once: the journal accepts appends at ANY moment the ECU is
-alive — during compaction, during shutdown, during the wake race — because
-ordering is seq, sourcing is the RAM table, and the only slow operation runs in
-hardware.
+**After a shutdown a node may wake again**, and new records then land behind the marker. So a session was clean if and
+only if the newest record is a marker; the next sleep writes a new one. There is no flag and no state machine: the
+journal's tail is the shutdown state.
+
+**Not built**: room made ahead of need. Nothing looks at the free records during a run, so the first write that finds no
+room is also the first to notice, and how much of a half is free when a shutdown comes is chance. REQ-NVM-007, -011 and
+-012 ask for more than the above and have no evidence (`requirements/gaps.toml`, #601).
 
 ## Flash portability (what the 32-byte record does and does not assume)
 
@@ -398,8 +385,12 @@ must be drawn per board, next to the bootloader's:
   stalls every instruction fetch for the sector's erase time (1–2 s): it runs only at a quiet
   point — boot without NM, the sleep edges with NM, the flush after an ECUReset's answer —
   never at run time for a write (REQ-DIAG-062, REQ-NVM-015).
+- **S32K358**: the journal is in data flash, the code in code flash, and the cores keep fetching
+  while data flash is programmed or erased (measured, [s32k358.md](s32k358.md)). A half is four
+  8 KB sectors, 4.5 ms each to erase. The erase still runs only at the quiet points.
 - **Dual-bank parts (H755)**: journal in the OTHER bank — H7 read-while-write
-  across banks makes the erase invisible to the CM7.
+  across banks keeps the CM7's other threads running through an erase; the communication
+  thread waits for it.
 - **H755 with the M4 image in bank 2**: bank 2's tail sectors collide with a live
   M4 fetching from that bank. Options, decided at the board level: compact only at
   NM sleep-entry, or run the M4 from RAM (its image is ~30 KB — a boot-time copy
@@ -477,8 +468,8 @@ The full path for one signal:
    cell BEFORE the first dispatch — a restored value is indistinguishable from a
    computed one.
 6. **Write**: the generated wrapper (which already routes every signal write)
-   additionally publishes the new value into the signal's staging IOC cell — the
-   wait-free triple buffer (`ioc_pub` over `boards/common/ioc.h`), because it is the
+   additionally publishes the new value into the signal's staging IOC cell — wait-free
+   (`ioc_pub` over `boards/common/ioc.h`: one word, or the triple buffer for two fields), because it is the
    same problem (single writer thread, single journal reader, never block, latest
    wins). A signal a satellite core's FB writes has no such cell: the comm thread
    reads it from that core's xioc up channel, and only once the satellite's layout
@@ -486,8 +477,8 @@ The full path for one signal:
    The COMM THREAD reads a `"now"` signal's cell every pass and appends a
    record when the value differs from the last one journalled, rate-limited (a
    `"shutdown"` one waits for the flush); the FB thread never touches flash.
-7. **Flush/compact**: NM prepare-to-sleep journals all dirty blocks and is the
-   designated compaction window where erase would otherwise stall a live core.
+7. **Flush**: NM prepare-to-sleep journals all dirty blocks and is an erase point
+   ("When the journal makes room, and what a shutdown does" above).
 
 ## Sim story
 
@@ -517,11 +508,10 @@ The entire layer develops dry.
    satellite's first one). The restore goes down an owner → satellite channel in the pre-kernel
    window, before the satellite is released, and the satellite's thread seeds the cell from it
    before the first dispatch. The comm thread must be the up channel's one owner reader: an owner
-   FB reading the same signal is refused. system_full's DynKept is one (`test/xcore_domain.lua`).
+   FB reading the same signal is refused. system_full's DynKept is one (`test/xcore_h755_node.lua`).
 3. **P3 — target**: IN USE — the ThreadX target generates it, and
-   `examples/h755_threadx` and `system_full/nodes/domain` persist signals on the
-   H755. NOT yet recorded: the bench loop that pulls power mid-append and counts
-   survivors has no entry in `requirements/verifications.toml`.
+   `system_full/nodes/h755_node` persists signals on the H755. NOT yet recorded: the bench loop that
+   pulls power mid-append and counts survivors has no entry in `requirements/verifications.toml`.
 4. **P4 — DID binding**: writable DIDs backed by blocks (the explicit-write path). BUILT for
    parameters (R7, `comm/param`): a `[[param]]` block per parameter, written by 0x2E through a
    bound DID (`uds.DidWrite`), validated and durable before the answer. Not for persisted signals,

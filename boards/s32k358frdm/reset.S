@@ -17,6 +17,11 @@
  *  3. On CM7_0 (MSCM CPXNUM 0): SWT_0's CR captured, then soft-unlocked and disabled as RTD's
  *     startup does. Before the ECC init, as in RTD: a watchdog left enabled by a boot word or DCF
  *     state must not expire while 768 KB of SRAM are written.
+ *     Then the chip's own start-up code (SBAF) is told to start this image however many resets come:
+ *     after more than eight functional or eight destructive ones it starts no application, unless
+ *     DCMRWP1 says otherwise ([RM] 32.12, 32.15.2; issue 570). Only a power-on clears the two bits.
+ *     They are set at every start, by an application behind a boot manager too, whose boot manager
+ *     may be older than this; and here, before anything in this image can ask for a reset.
  *  4. ITCM and DTCM enabled (ITCMCR/DTCMCR EN set, RETEN cleared, as RTD).
  *  5. MC_RGM DES, FES and FREC captured.
  *  6. The ECC init, 64-bit stores: after a destructive reset (DES != 0), or when neither register
@@ -36,21 +41,35 @@
  *     it read DES 0x1, so it took this path, and the image ran after it.
  *  7. The captured DES, FES, FREC and SWT_0 CR stored to their .noinit globals (board.c), now
  *     that RAM may be written; then the DES and FES bits read are cleared, so the next functional
- *     reset does not read as destructive (write-1-to-clear assumed, R3). Reset escalation is left
- *     as found, on purpose: FREC is neither cleared nor reset, and FRET and DRET (the thresholds;
- *     [ST0] reads 0xF and 0xF as the factory program left them) are not written. PR 1 records FREC
- *     at every boot and its bench fails when FREC is not 0, which is how a debugger or LoadFile
- *     reset that counts as an escalating functional reset would show; what to do then (clear
- *     FREC, or write 0 to FRET and DRET, as Zephyr's S32 MC_RGM driver does at boot unless its
- *     devicetree names a threshold, mc_rgm_init) waits for the RM's escalation rules (R3).
+ *     reset does not read as destructive (write-1-to-clear assumed, R3). Reset escalation is not
+ *     touched here: FREC is recorded as found, and FRET and DRET (the thresholds; [ST0] reads 0xF
+ *     and 0xF as the factory program left them) keep their values. board_clock_init() clears both
+ *     counts once the clock is up (board.c says how and why), so the FREC recorded here is 0, or 1
+ *     after a reset MC_RGM counted (a software functional reset does; J-Link's does not).
  *  8. MSP and VTOR set from the image's own vector table, then a branch to Reset_Handler.
  * Every wait is bounded and carries on when it expires. A gate that never reports running makes
  * the access after it fault. Before step 6 that most likely ends in a lockup, not in the
  * HardFault handler: exception entry stacks 32-bit words below the initial SP the core took from
  * the vector table (_estack, the top of SRAM_0), whose ECC a destructive reset has left
- * uninitialised. Either way the core stops where a debugger finds it (DHCSR S_LOCKUP, or the PC
- * in Default_Handler).
+ * uninitialised; the core then stops where a debugger finds it (DHCSR S_LOCKUP). A fault whose
+ * frame could be stacked is a crash like any other: recorded, then a functional reset (crash.c).
  *
+ * BEHIND A BOOT MANAGER (a [boot] node, boot/boot.mk; bootmap.h). The boot manager's image
+ * (BOARD_BOOT_IMAGE) runs all of the above and then leaves the four captured words at
+ * board_boot_cause (board.c: bootmap.h's BOOT_CAUSE_ADDR), since it has cleared DES and FES. The
+ * application's image (BOARD_BEHIND_BOOT) is entered by the boot manager's jump, not by the boot
+ * ROM: it takes the four words from there in place of step 5, fills its own RAM as after a
+ * functional reset (the boot manager's entry made the fill the cause asked for, and its own use
+ * of that RAM ended at the jump), and clears nothing in step 7.
+ *
+ * CM7_2 (BOARD_SATELLITE, board.mk BOARD_DEFS_SAT: its own image, started by CM7_0's
+ * board_core2_start) takes steps 1, 4 and 8 only, and fills its own two TCMs every time. MC_ME, the
+ * watchdog and the reset causes are CM7_0's, which has read and cleared them before CM7_2 runs: read
+ * here, DES and FES would both be 0 and name the fill that wipes CM7_0's RAM under it. Its SRAM
+ * (threadx_cm7_2.ld) needs no fill of its own: CM7_0's destructive-reset fill covered all of SRAM, and
+ * a functional reset keeps it.
+ *
+ * [RM] NXP S32K3xx Reference Manual, Rev. 11.
  * [HAL] hal_nxp@76ba66a6 s32/drivers/s32k3/BaseNXP/header (BSD-3-Clause): the addresses below,
  * since assembly cannot include its C headers. [HALC] the same pin's Mcu/src/Clock_Ip*.c.
  * [RTD] NXP RTD 3.0.0 startup_cm7.s (proprietary, read for facts). [ZS] Zephyr
@@ -87,6 +106,8 @@
 	.equ MC_RGM_DES,              0x0        /* [HAL] S32K358_MC_RGM.h:73 */
 	.equ MC_RGM_FES,              0x8        /* [HAL] S32K358_MC_RGM.h:75 */
 	.equ MC_RGM_FREC,             0x14       /* [HAL] S32K358_MC_RGM.h:78 */
+	.equ DCMRWP1,                 0x402AC400 /* [HAL] S32K358_DCM_GPR.h:141 (base), :105; reset by a power-on alone */
+	.equ DCMRWP1_NO_RECOVERY,     0x00C00000 /* bit 22 after functional resets, 23 after destructive ([RM] 38.2.30) */
 	.equ SCB_VTOR,                0xE000ED08 /* [ARM] */
 	.equ WAIT_MAX,                0x100000   /* bound on the gate polls: well under 1 s at FIRC 48 MHz */
 
@@ -111,6 +132,7 @@ board_reset_entry:
 	mov r11, r0
 	mov r12, r0
 
+#ifndef BOARD_SATELLITE
 	/* 2. MSCM and SWT_0 gates: CLKEN, PUPD.PCUD, the key, then PCUD self-clears and STAT reports
 	 *    the blocks running ([RTD]'s MSCM sequence; [HALC] Clock_Ip_Specific.c:265-285) */
 	ldr r0, =MC_ME_PRTN1_COFB0_STAT
@@ -148,8 +170,8 @@ board_reset_entry:
 	bne 1b
 2:
 
-	/* 3. SWT_0, on CM7_0 only: CR into r7, then unlock and disable. r7 stays 0xFFFFFFFF on
-	 *    another core, whose watchdog is its own image's. */
+	/* 3. On CM7_0 only. SWT_0: CR into r7, then unlock and disable. r7 stays 0xFFFFFFFF on
+	 *    another core, whose watchdog is its own image's. SBAF: no recovery mode after resets. */
 	mvn r7, #0
 	ldr r0, =MSCM_CPXNUM
 	ldr r1, [r0]
@@ -163,7 +185,12 @@ board_reset_entry:
 	str r1, [r0, #SWT_SR]
 	ldr r1, =SWT_CR_OFF
 	str r1, [r0]
+	ldr r0, =DCMRWP1
+	ldr r1, [r0]
+	orr r1, r1, #DCMRWP1_NO_RECOVERY
+	str r1, [r0]
 3:
+#endif
 
 	/* 4. TCMs on ([RTD]: EN set, RETEN cleared) */
 	ldr r0, =ITCMCR
@@ -179,6 +206,35 @@ board_reset_entry:
 	dsb
 	isb
 
+#ifdef BOARD_SATELLITE
+	/* CM7_2: its own TCMs, nothing else (the header says why) */
+	ldr r0, =ITCMCR
+	ldr r1, =ITCM_BASE
+	bl tcm_fill64
+	ldr r0, =DTCMCR
+	ldr r1, =DTCM_BASE
+	bl tcm_fill64
+#elif defined(BOARD_BEHIND_BOOT)
+	/* 5-7. The causes as the boot manager's entry read them (r4 DES, r5 FES, r6 FREC, r7 SWT_0's
+	 *      CR), then this image's own RAM, then the snapshot */
+	ldr r0, =board_boot_cause
+	ldr r0, [r0]
+	ldr r4, [r0]
+	ldr r5, [r0, #4]
+	ldr r6, [r0, #8]
+	ldr r7, [r0, #12]
+	ldr r0, =__ecc_partial_start
+	ldr r1, =__ecc_partial_end
+	bl ecc_fill64
+	ldr r0, =g_boot_des
+	str r4, [r0]
+	ldr r0, =g_boot_fes
+	str r5, [r0]
+	ldr r0, =g_boot_frec
+	str r6, [r0]
+	ldr r0, =g_boot_swt0_cr
+	str r7, [r0]
+#else
 	/* 5. Reset causes: r4 DES, r5 FES, r6 FREC */
 	ldr r0, =MC_RGM_BASE
 	ldr r4, [r0, #MC_RGM_DES]
@@ -219,6 +275,16 @@ board_reset_entry:
 	ldr r0, =MC_RGM_BASE
 	str r4, [r0, #MC_RGM_DES]
 	str r5, [r0, #MC_RGM_FES]
+#ifdef BOARD_BOOT_IMAGE
+	/* the boot manager: the same four words left for the application's entry */
+	ldr r0, =board_boot_cause
+	ldr r0, [r0]
+	str r4, [r0]
+	str r5, [r0, #4]
+	str r6, [r0, #8]
+	str r7, [r0, #12]
+#endif
+#endif
 
 	/* 8. Stack and vectors from this image, whatever the boot ROM or a debugger left */
 	ldr r0, =_estack

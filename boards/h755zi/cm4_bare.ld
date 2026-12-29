@@ -31,9 +31,16 @@ SECTIONS
         _edata = .;
     } > RAM AT> FLASH
 
-    .bss : {
+    /* What the startup zeroes: each application thread's memory, in an area of its own
+     * (gen/app_mem.ld, docs/memory-protection.md "Application memory"), then everything else. */
+    .bss_start : {
         . = ALIGN(4);
         _sbss = .;
+    } > RAM
+
+    INCLUDE app_mem.ld
+
+    .bss : {
         *(.bss*)
         *(COMMON)
         . = ALIGN(4);
@@ -43,4 +50,5 @@ SECTIONS
     /* remaining DTCM is heap/stack headroom */
     . = ALIGN(8);
     PROVIDE(end = .);   /* newlib _sbrk uses `end` if malloc is ever pulled in */
+    __stack_start__ = .; /* the stack's low end, where mpu.c puts its guard */
 }

@@ -5,7 +5,7 @@
 // gates one node.
 //
 //   make tool-syscheck   # built once by tools/tools.mk, rebuilt when its sources change
-//   bin/.tool-syscheck examples/system_bench/system.toml
+//   bin/.tool-syscheck examples/system_full/system.toml
 module main
 
 import os

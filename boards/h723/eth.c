@@ -13,7 +13,7 @@
  * D-cache is OFF on this board (docs/no-alloc.md), so DMA descriptors/buffers need
  * NO clean+invalidate. Descriptor format: the H7 "normal" 4-word descriptor.
  *
- * BENCH-VERIFIED 2026-07-27 (ST-Link 0029003E3233510639363634, running the telem image):
+ * BENCH-VERIFIED 2026-07-27 (ST-Link 0029003E3233510639363634, running the image that is examples/h723_someip now):
  * the LAN8742 negotiated 100M full-duplex (PSCSR 0x1058 => RMII pinout + MDIO divider
  * correct), ping 192.168.0.51 was 0% loss (link + ARP + ICMP), and SOME/IP tx (E2E
  * events) + rx (RPC round trip) ran on the wire. */
@@ -131,15 +131,18 @@ static int phy_bringup(void) {
 	if (phy_write(0u, 0x8000u) != 0) { /* soft reset */
 		return -1;
 	}
+	/* It clears itself. IEEE 802.3 gives it 0.5 s, and no thread below this one runs meanwhile: a wait past
+	 * their first pass would have the watchdog restart the ECU (docs/watchdog.md) for want of a PHY */
+	uint64_t until = board_now_us() + 500000u;
 	uint16_t bcr;
-	for (uint32_t t = 0;; t++) { /* reset self-clears */
+	for (;;) {
 		if (phy_read(0u, &bcr) != 0) {
 			return -1;
 		}
 		if ((bcr & 0x8000u) == 0u) {
 			break;
 		}
-		if (t > 200000u) {
+		if (board_now_us() > until) {
 			return -1;
 		}
 	}

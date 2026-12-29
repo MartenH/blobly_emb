@@ -55,7 +55,7 @@
 
 #define XIOC_SLOTS 4u
 
-/* The WIDE channel (2026-07-23): size-proportional slots up to one PDU (IOC_MAX = 64 B =
+/* The WIDE channel (2026-07-23): size-proportional slots up to one CAN FD PDU (64 B =
  * XIOC_MAX_WORDS u32s). Exists because the fixed {a,b} cell broke location transparency:
  * a 40 B signal that is legal between threads on one core became illegal the moment its
  * producer moved cores — moving a partition must change COST, never the communication
@@ -65,7 +65,7 @@
  * reader's copy window grows to <=16 loads, but a lap now requires XIOC_SLOTS-1 publishes
  * of the SAME width (16 stores + 3 barriers each) — the implausibility ratio is preserved,
  * and the seq recheck still DETECTS the impossible case rather than assuming it. */
-#define XIOC_MAX_WORDS 16u /* = IOC_MAX / 4: a signal wider than one PDU is bulk, not a signal */
+#define XIOC_MAX_WORDS 16u /* 64 bytes: a signal wider than one CAN FD PDU does not cross cores */
 
 typedef struct {
 	volatile uint32_t seq; /* 0 = being written; else the publish counter that filled it */
@@ -160,11 +160,6 @@ typedef struct __attribute__((aligned(32))) {
 #define XIOC_N_BYTES(words) \
 	(((uint32_t)sizeof(xioc_n_t) + 4u * XIOC_SLOTS * (1u + (words)) + 31u) & ~31u)
 
-static inline volatile uint32_t *xioc_n_slot(xioc_n_t *c, uint32_t n)
-{
-	return &c->cell[(n % XIOC_SLOTS) * (1u + c->words)];
-}
-
 /* Init order matters against a LIVE reader (a re-init while the owner polls — the
  * partial-reflash case): latest is retracted first, the whole NEW extent is zeroed,
  * and the geometry is published LAST — so a reader that observes the new `words` is
@@ -188,16 +183,18 @@ static inline void xioc_n_init(xioc_n_t *c, uint32_t words, uint32_t seq_seed)
 	XIOC_ST(&c->words, words);
 }
 
-static inline void xioc_n_write(xioc_n_t *c, const uint32_t *src)
+/* `words` is the writer's own width, from its build: the one in the channel is for the reader to
+ * compare, and a core that has gone wrong can write there, so no address and no count comes from it. */
+static inline void xioc_n_write(xioc_n_t *c, uint32_t words, const uint32_t *src)
 {
 	uint32_t n = ++c->wseq;
 	if (n == 0u) { /* 2^32 publishes: skip 0, it means "empty/being written" */
 		n = ++c->wseq;
 	}
-	volatile uint32_t *s = xioc_n_slot(c, n);
+	volatile uint32_t *s = &c->cell[(n % XIOC_SLOTS) * (1u + words)];
 	XIOC_ST(&s[0], 0u); /* invalidate: a reader copying now fails its recheck */
 	XIOC_DMB();
-	for (uint32_t i = 0; i < c->words; i++) {
+	for (uint32_t i = 0; i < words; i++) {
 		XIOC_ST(&s[1u + i], src[i]);
 	}
 	XIOC_DMB();
@@ -218,10 +215,10 @@ static inline int xioc_n_read(xioc_n_t *c, uint32_t *rd_seq, uint32_t *dst, uint
 	if (n == 0u || n == *rd_seq) {
 		return 0; /* nothing published yet, or nothing new */
 	}
-	/* ONE geometry snapshot: xioc_n_slot() re-reads c->words, so a concurrent re-init
-	 * (the partial-reflash case this validation exists for) could compute the slot with
-	 * the OLD width while the check below sees the new one — validate w first and derive
-	 * the slot from the SAME value (codex #211 r4). */
+	/* ONE geometry snapshot: a second read of c->words could see a concurrent re-init (the
+	 * partial-reflash case this validation exists for) and compute the slot with another width
+	 * than the one checked — validate w first and derive the slot from the SAME value
+	 * (codex #211 r4). */
 	uint32_t w = XIOC_LD(&c->words);
 	uint32_t tmp[XIOC_MAX_WORDS];
 	if (w != dst_words || w > XIOC_MAX_WORDS) {
@@ -246,6 +243,95 @@ static inline int xioc_n_read(xioc_n_t *c, uint32_t *rd_seq, uint32_t *dst, uint
 	}
 	*rd_seq = n;
 	return 1;
+}
+
+/* ---- the word cell: a value of one word ----------------------------------------------------
+ * An aligned 32-bit load or store is single-copy atomic on ARMv7-M, whichever core makes it, so
+ * a value of one word cannot tear and needs neither the slots nor the sequence above: the cell is
+ * the word itself, and one byte that says a value was ever published, 5 bytes where a one-word
+ * ring takes 64. The byte is what keeps a reader on its default until the first value; it is
+ * written once per boot of the writer.
+ *
+ *   writer: word = value;  the first time after init: DMB; published = 1
+ *   reader: published == 0: nothing yet, dst untouched;  DMB;  dst = word
+ *
+ * The reader takes the word on every read: the value it finds is the newest one written. */
+static inline void xioc_word_init(volatile uint8_t *published)
+{
+	XIOC_ST(published, 0u);
+}
+
+static inline void xioc_word_write(volatile uint32_t *word, volatile uint8_t *published, uint32_t v)
+{
+	XIOC_ST(word, v);
+	if (XIOC_LD(published) == 0u) { /* this writer's own byte: no other context stores it */
+		XIOC_DMB();
+		XIOC_ST(published, 1u);
+	}
+}
+
+static inline int xioc_word_read(const volatile uint32_t *word, const volatile uint8_t *published, uint32_t *dst)
+{
+	if (XIOC_LD(published) == 0u) {
+		return 0;
+	}
+	XIOC_DMB();
+	*dst = XIOC_LD(word);
+	return 1;
+}
+
+/* ---- a window of channels, laid out by the generator (gen/xcore_gen.h) -----------------------
+ * `cells` word cells first (their words, then their published bytes, rounded up to 32 B), then
+ * the rings; gen/xcore_gen.h states it as XCORE_XW_CELLS (the window a satellite writes) and
+ * XCORE_OW_CELLS (the owner's), 0 when it is left out. A channel is named by its byte offset,
+ * which alone says which of the two it is; the layout id covers the whole map, so two images that
+ * disagree on it never exchange a value. */
+static inline int xioc_win_is_word(uint32_t cells, uint32_t off)
+{
+	return off / 4u < cells;
+}
+
+static inline volatile uint32_t *xioc_win_word(uintptr_t base, uint32_t off)
+{
+	return (volatile uint32_t *)(base + off);
+}
+
+static inline volatile uint8_t *xioc_win_published(uintptr_t base, uint32_t cells, uint32_t off)
+{
+	return (volatile uint8_t *)(base + 4u * cells + off / 4u);
+}
+
+static inline void xioc_win_init(uintptr_t base, uint32_t cells, uint32_t off, uint32_t words, uint32_t seq_seed)
+{
+	if (xioc_win_is_word(cells, off)) {
+		xioc_word_init(xioc_win_published(base, cells, off));
+	} else {
+		xioc_n_init((xioc_n_t *)(base + off), words, seq_seed);
+	}
+}
+
+static inline void xioc_win_write(uintptr_t base, uint32_t cells, uint32_t off, uint32_t words, const uint32_t *src)
+{
+	if (xioc_win_is_word(cells, off)) {
+		xioc_word_write(xioc_win_word(base, off), xioc_win_published(base, cells, off), src[0]);
+	} else {
+		xioc_n_write((xioc_n_t *)(base + off), words, src);
+	}
+}
+
+/* 1 = *dst holds a value this read found: for a ring one newer than *rd_seq, for a word the
+ * current one. 0 = *dst is untouched. *rd_seq is 0 until the first value, whichever it is. */
+static inline int xioc_win_read(uintptr_t base, uint32_t cells, uint32_t off, uint32_t words, uint32_t *rd_seq,
+                                uint32_t *dst)
+{
+	if (xioc_win_is_word(cells, off)) {
+		if (words != 1u || !xioc_word_read(xioc_win_word(base, off), xioc_win_published(base, cells, off), dst)) {
+			return 0;
+		}
+		*rd_seq = 1u;
+		return 1;
+	}
+	return xioc_n_read((xioc_n_t *)(base + off), rd_seq, dst, words);
 }
 
 #endif

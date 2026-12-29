@@ -3872,6 +3872,12 @@ fn test_dissolved_non_scalar_field() {
 		'kph': 'string'
 	}
 	assert issue_msgs(validate_system_gen(s)).any(it.contains('unsupported type "string"'))
+	// an array is for a SOME/IP event, and this one is on CAN
+	s.signals[0].fields = {
+		'kph': '[2]u8'
+	}
+	assert issue_msgs(validate_system_gen(s)).any(it.contains('unsupported type "[2]u8"')
+		&& it.contains('only in a SOME/IP event'))
 }
 
 // REQ-TOPO-001: a NON-producer node writing a declared signal.

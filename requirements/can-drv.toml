@@ -40,7 +40,7 @@ text = "When configured for CAN-FD, the CAN driver shall transmit and receive fr
 # implemented: socket (canfd_frame), fdcan (M_CAN: FDOE/BRSE + DBTP, 64-byte
 # message-RAM elements, DLC-code encode/decode), st-hal (FDFormat/BRS). The register-level
 # FDCAN backend exchanged 64-byte CAN-FD frames both ways on H723 silicon (isotp-canfd-silicon:
-# zone_a at TX_DL 64); the ST-HAL backend and a host SocketCAN run are not verified yet, so it
+# h723_node at TX_DL 64); the ST-HAL backend and a host SocketCAN run are not verified yet, so it
 # stays draft.
 status = "draft"
 method = "test"
@@ -71,8 +71,9 @@ title = "Non-blocking transmit with back-pressure"
 text = "The CAN driver's transmit operation shall be non-blocking: when the transmit path cannot accept a frame it shall report that (send returns failure) rather than block, and it shall expose a readiness query so the caller can pace a burst without overrunning the transmit queue or busy-waiting."
 # Introduced with the ISO-TP dump / UDS response burst work: the driver must never
 # spin or block on a full Tx FIFO (a quiet/down bus otherwise stalls the whole loop).
-# Host/SocketCAN + h735/FDCAN verified non-blocking (dump completes, down bus degrades
-# gracefully); pending a formal per-context verification sign-off.
+# Tested on the host: a full SocketCAN queue (driver/can/can_test.v), and the register-level FDCAN and
+# FlexCAN backends against a model of their controllers (tools/canregs). Seen on h735/FDCAN too: a trace dump
+# completes, and a bus that is down does not stall the node. The ST-HAL and CanIf backends are not verified.
 status = "draft"
 method = "test"
 asil = "QM"
@@ -98,16 +99,17 @@ derives = "SYS-REQ-COMMS-001"
 id = "REQ-CAN-DRV-009"
 title = "Recover from bus-off"
 text = "When the CAN controller enters bus-off, a driver backend that owns the controller shall re-initiate bus participation (the ISO 11898-1 recovery sequence of 129 occurrences of 11 recessive bits) without requiring a device reset, and shall report the number of recoveries since open as a count. A deliberate close shall not be undone by recovery. Backends that do not own the controller (SocketCAN, a CanIf CDD) report zero and defer recovery to the platform."
-# Born on the bench (#261): closing a host tool's CAN adapter glitched the edge bus, the H723
+# Born on the bench (#261): closing a host tool's CAN adapter glitched canfd_net, the H723
 # hit bus-off (TEC 252), M_CAN set CCCR.INIT and the node stayed silent until a manual reset —
 # the LED demo froze with the timer still running. The register-level FDCAN backend polls
 # PSR.BO from tx_ready()/recv() (comm-thread cadence, no ISR) and clears INIT; the count is
 # blob_can_busoff_recoveries(), SWD-observable next to rx_overruns. Bench status (2026-08-30):
-# a mismatched-bitrate / high-rate jam on the edge bus drove the H723 to sustained ERROR-PASSIVE
+# a mismatched-bitrate / high-rate jam on canfd_net drove the H723 to sustained ERROR-PASSIVE
 # (TEC saturated at 255, PSR EP|EW) and it self-recovered when the jam stopped — but the BUS-OFF
 # latch (TEC > 255, PSR.BO, CCCR.INIT set by hardware) could not be forced on this bench, so the
-# recovery path is correct-by-construction and register-reachability-checked, verification of the
-# actual BO->recover transition still pending (needs deterministic error injection).
+# recovery path was register-reachability-checked there. tools/canregs brings bus-off about in a model of the
+# controller, for this backend and FlexCAN's: the return, the count, and a close that stays closed. On the H7's
+# silicon the transition is still pending (needs deterministic error injection).
 status = "draft"
 method = "test"
 asil = "QM"
@@ -122,7 +124,7 @@ text = "The CAN driver shall transmit and receive data frames with a 29-bit exte
 # bit 30) independently of FDF/BRS, st-hal sets IdType beside FDFormat, socket sets CAN_EFF_FLAG
 # on both frame structs, canif keeps an ext column per PDU. Verified on host for the socket
 # backend's encoding (driver/can/can_test.v, through a socket pair: no kernel CAN layer). The
-# register-level FDCAN backend exchanged 29-bit frames on H723 silicon (isotp-29bit-silicon: zone_a
+# register-level FDCAN backend exchanged 29-bit frames on H723 silicon (isotp-29bit-silicon: h723_node
 # on normal fixed addressing at TX_DL 64, docs/can-tp.md §5); the ST-HAL backend and a classic-bus
 # 29-bit run are not verified yet, so it stays draft.
 status = "draft"

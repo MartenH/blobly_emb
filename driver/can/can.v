@@ -4,7 +4,7 @@ module can
 // selected at build time in can_backend.c:
 //   (default)          SocketCAN over vcan   — host / sim
 //   -DBLOB_CAN_FDCAN   STM32 H7 FDCAN (regs) — the boards: M_CAN registers, no HAL
-//   -DBLOB_CAN_FLEXCAN S32K358 FlexCAN0      — registers, no RTD
+//   -DBLOB_CAN_FLEXCAN S32K358 FlexCAN0..2   — registers, no RTD
 //   -DBLOB_CAN_STHAL   STM32 H7 FDCAN (HAL)  — bare-metal / no AUTOSAR
 //   -DBLOB_CAN_CANIF   above AUTOSAR CanIf    — vendor BSW (CDD)
 // No heap: frames are fixed-size value types, all buffers static.

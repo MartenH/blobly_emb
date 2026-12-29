@@ -13,7 +13,7 @@ pub:
 	tx_dl u8 @[required]
 }
 
-// configure gives the bootloader's ISO-TP link the protocol timers every owner runs with (N_Bs,
+// configure gives the bootloader's ISO-TP link the protocol timers every owner runs with (N_As, N_Bs,
 // N_Cr, N_Ar, WFTmax — field defaults are _vinit work, which a freestanding image never runs) and the
 // node's flow control and frame length, so its answers go out as the application's do.
 pub fn (c LinkCfg) configure(mut l isotp.Link) {

@@ -59,6 +59,10 @@ mut:
 	link     isotp.Link
 	rsp      [8]u8
 	rsp_due  bool
+	// the answers behind `rsp`, oldest first: an owner whose receive drain serves other modules too
+	// cannot stop at an unsent answer, so it may give a second command before the first one's is out
+	more   [rsp_more][8]u8
+	more_n u8
 	dumping  bool // raw-stream progress
 	dump_pos u32  // next record_at() index while a raw dump streams
 	// A SATELLITE core's imported window (multi-image targets): the bus owner fetches the
@@ -128,6 +132,33 @@ pub fn (mut m TraceModule) set_ident(ident u32, handlers u16) {
 	m.ident_known = true
 }
 
+// rsp_more bounds the answers waiting behind the one produce() sends next: a host that sends one
+// command per core, or a stop and a dump, without waiting for each answer.
+const rsp_more = 3
+
+// answer queues a command's response behind the unsent ones (#466). Past the bound the newest
+// replaces the one queued last, so a host that polls a bus nothing can leave finds the current state.
+fn (mut m TraceModule) answer(b [8]u8) {
+	if !m.rsp_due {
+		m.rsp = b
+		m.rsp_due = true
+		return
+	}
+	if m.more_n < rsp_more {
+		m.more_n++
+	}
+	m.more[m.more_n - 1] = b
+}
+
+// withhold keeps only the newest unsent answer: the owner calls it while its network sleeps, so a
+// wake finds one current answer and no queue of stale ones (REQ-COM-007).
+pub fn (mut m TraceModule) withhold() {
+	if m.more_n > 0 {
+		m.rsp = m.more[m.more_n - 1]
+		m.more_n = 0
+	}
+}
+
 // on_cmd serves the `cmd` endpoint: apply a routed command frame to our ring via handle_cmd,
 // stashing the response for the next produce() and arming the dump stream when one was granted.
 pub fn (mut m TraceModule) on_cmd(f can.Frame) {
@@ -142,8 +173,7 @@ pub fn (mut m TraceModule) on_cmd(f can.Frame) {
 		// one manifest describes every core of the node, so the core mask selects nothing here:
 		// the module answers for the node, and no ring is touched
 		result := if m.ident_known { result_ok } else { result_unsupported }
-		m.rsp = ident_rsp(result, m.ident, m.ident_handlers)
-		m.rsp_due = true
+		m.answer(ident_rsp(result, m.ident, m.ident_handlers))
 		return
 	}
 	mut rsp, do_dump, has := handle_cmd(mut m.buf, decode_cmd(b), m.core)
@@ -152,14 +182,12 @@ pub fn (mut m TraceModule) on_cmd(f can.Frame) {
 		// request (link.send would fail); the host drains/waits and retries.
 		rsp[1] = result_busy
 		if has {
-			m.rsp = rsp
-			m.rsp_due = true
+			m.answer(rsp)
 		}
 		return
 	}
 	if has {
-		m.rsp = rsp
-		m.rsp_due = true
+		m.answer(rsp)
 	}
 	if do_dump {
 		if m.use_isotp {
@@ -186,8 +214,16 @@ pub fn (mut m TraceModule) on_dump_fc(now u64, f can.Frame) {
 // first, then the dump stream (ISO-TP frames or raw records, per the bound endpoints).
 pub fn (mut m TraceModule) produce(now u64, mut f can.Frame) bool {
 	if m.rsp_due {
-		m.rsp_due = false
 		fill(mut f, m.rsp_id, m.rsp)
+		if m.more_n == 0 {
+			m.rsp_due = false
+			return true
+		}
+		m.rsp = m.more[0]
+		m.more_n--
+		for i in 0 .. int(m.more_n) {
+			m.more[i] = m.more[i + 1]
+		}
 		return true
 	}
 	if m.use_isotp {

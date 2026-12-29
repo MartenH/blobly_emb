@@ -3,11 +3,13 @@
 > Status (2026-07-16): **P1–P3 + P5 BENCH-VERIFIED on the H755; P4 (atomic activation) pending.**
 > 2026-10-03: the **app-side handoff** is generated from config (`[boot]`, below — "App → boot,
 > as built"), and the boot manager is ONE platform program built per node ("One boot manager,
-> every node", below): every `system_full` CAN node — domain (H755), sysnode (H735), zone_a (H723)
+> every node", below): every `system_full` CAN node — h755_node (H755), h735_node (H735), h723_node (H723)
 > — runs behind its own. Bench run pending (`examples/system_full/test/boot_bench.sh`).
 > 2026-10-04: **the DoIP binding** (REQ-BOOT-019, "The DoIP binding", below): a `[doip]` node's
-> bootloader is its DoIP entity too, so sysnode is field-updatable over DoIP as well as CAN. Bench
-> run pending (`boot_bench.sh sysnode-doip`).
+> bootloader is its DoIP entity too, so h735_node is field-updatable over DoIP as well as CAN. Bench
+> run pending (`boot_bench.sh h735_node-doip`).
+> 2026-12-27: **an application that cannot start** is held back after three failed starts in a row (REQ-BOOT-021, "An
+> application that cannot start", below). Run on the simulated board, bench run pending.
 > The chain runs on real silicon: header-verified jump, CAN reflash + torn-image
 > recovery, S3/return-to-app session timers, and full asymmetric authenticity —
 > Ed25519 image signatures verified on the CM7 (no heap) + a 0x29 session gate
@@ -46,7 +48,7 @@ stack; the boards layer owns flash geometry/erase/program (a `boards/<b>/flash.c
 way clocks/pins are owned today); ecu.toml grows a `[boot]` block bound by loom2v like
 every module (`docs/com-modules.md` rules).
 
-## Boot decision (REQ-BOOT-001/002/003/010)
+## Boot decision (REQ-BOOT-001/002/003/010/021)
 
 ```
 reset → boot manager:
@@ -54,7 +56,9 @@ reset → boot manager:
      └─ yes → stay in bootloader        cleared on read — the dtrace-cell pattern)
   2. app header valid && crc ok?
      └─ no  → stay in bootloader    (REQ-BOOT-002: never jump into half an image)
-  3. jump to app                    (bounded delay: no bus wait on the happy path)
+  3. three starts in a row failed, this last one among them?
+     └─ yes → stay for a minute     (REQ-BOOT-021: "An application that cannot start", below)
+  4. jump to app                    (bounded delay: no bus wait on the happy path)
 ```
 
 The app side of (1) is one UDS service the application already speaks: `EcuReset /
@@ -77,9 +81,12 @@ self-resets, and the next cycle takes the virgin happy path. Peripheral-state le
 into the app is eliminated by construction, not managed by a deinit checklist.
 
 **App → boot** is the request cell above (as built: "App → boot, as built" below); **information forward** is its sibling: a
-`boot_info` no-init cell (boot reason — normal / freshly-flashed / was-invalid,
-bootloader version) written by boot before the jump, exposed by the app over a
-DID/shell command without re-deriving anything. Both cells live in one board-owned
+`boot_info` no-init cell, written by boot before the jump: the boot reason — normal, or
+programmed on the first start after a download. That start comes one reset after the session, so
+the boot manager leaves word of the download in the cell before it resets and its next run turns
+it into the reason; any later reset reads normal again (`boards/common/bootcell.h`). No generated
+code reads the cell yet: an application can expose it over a DID or a shell command. A third cell counts the starts
+that failed ("An application that cannot start", below). All three live in one board-owned
 header (the `xcore.h` pattern) and are bound in `[boot]` so generator, app, and boot
 manager cannot disagree on the addresses.
 
@@ -99,7 +106,8 @@ the handoff instead of refusing it:
 2. **Answered first**: the positive `50 02` with the P2/P2* record — the bootloader's own
    (`uds.session_answer` is one statement for both servers, pinned by a test) — and
    `reset_req = uds.reset_into_boot` recorded. The application's session does not change: if the
-   answer is lost (a refused frame, a dropped DoIP connection) the handoff is cancelled with the
+   answer is lost (a refused frame, one that found no room to leave for 1 s, a dropped DoIP
+   connection) the handoff is cancelled with the
    server exactly as it was.
 3. **Performed as an answered reset** by the comm thread (`diag_target_reset`): the same path 0x11
    takes — the bounded controller drain (REQ-BOOT-012), on a `[doip]` node the
@@ -134,6 +142,51 @@ gives the ECU back to the application (docs/diagnostics.md §6, "the session sur
 handoff"). Serving on the ids and bus of the node's own `[isotp]` is the per-node bootloader's,
 built per node ("One boot manager, every node", below).
 
+### An application that cannot start (REQ-BOOT-021)
+
+An image can pass its check and still crash or hang at every start: a fault in its first calls, a stored
+parameter that it cannot take. Each end restarts the ECU at once ([lifecycle.md](lifecycle.md#a-crash)), so
+it would go on for ever, and never answer a tester for long enough to be given another image.
+
+**After three failed starts in a row the boot manager stays.** It answers a tester as in any stay, and the
+outputs are as a reset leaves them. After a minute it resets and starts the application again. Where that
+start fails too, it stays for another minute, and so on.
+
+| how the run ended | its start |
+|---|---|
+| a crash, a thread that hung, or the hardware watchdog, on either core, within 10 s | failed |
+| the same after 10 s | did not fail: the count begins anew, so an ECU that hangs now and then restarts at once every time |
+| a tester's reset, the reset pin, the boot manager's own reset | not counted, and the count stays as it is: the application is started at once |
+| loss of power | not counted, and the count is lost |
+
+The 10 s run from the comm thread's first pass, and are longer on a node whose watchdog may need longer to find that
+a thread never started (`[lifecycle] transition_ms`, a service's `deadline_ms`).
+
+**What a tester sees while it stays.** F181 reads 2, valid but held back (1 is valid, 0 is no valid image). Another image
+begins with no failed start, however it came, and so does a download of the same one. A session of the tester's puts
+the next start off for as long as it lasts. Requests in the default session do not, since there may be a tester that
+asks for ever; an exchange that is under way is finished first. An ECUReset starts the application at once.
+
+**How it knows.** The boot manager marks the start in a third cell before it jumps, with the checksum of the image it
+starts (`BOOTCELL_START_ADDR`, `boards/common/bootcell.h`). The application's comm thread clears the cell once it has run for 10 s (`boot_running`,
+`boards/common/boot_handoff.c`). At the next reset the boot manager asks whether a crash record was written since it last
+asked (`crash_ended_the_run`, `boards/common/crash.c`), or whether the hardware watchdog was the cause. If so, and the
+mark is still there, the start failed. The record stays for the application to report, and a debugger reads it meanwhile.
+
+**What it does not cover:**
+
+- A hang before the watchdog runs, or on a node without one. The watchdog starts last of what the application does
+  before its threads ([watchdog.md](watchdog.md)); before that only a crash is found.
+- A node with no boot manager: it restarts for ever.
+- A boot manager from before this (F180 below `00 03`): it counts nothing.
+- An application from before this: a new boot manager does not count the crashes it records. It does count the runs that
+  the hardware watchdog ended, and such an application never says that it ran well, so after three of them, days apart
+  even, it is held back for a minute. Bring both up to date together, as `make flash` does.
+
+`make sim` in h723_node's directory has the application crash and hang at every start, and passes the minute
+([simulated-board.md](simulated-board.md#an-application-that-cannot-start)). h723_node's own board has done it by the clock:
+[watchdog.md](watchdog.md#on-the-board).
+
 ### One boot manager, every node (as built)
 
 The boot manager is **one program** — `boot/target/main.v` with its C half
@@ -142,11 +195,14 @@ The boot manager is **one program** — `boot/target/main.v` with its C half
 
 | what | from | how |
 |---|---|---|
-| flash layout, cells | the board's `bootmap.h` (`boards/h755zi`, `h735dk`, `h723`) | C macros; `scripts/boot_layout.sh` reads the same header for make (the boot's link limit, the app's link at `APP_VECTORS`, the flash addresses) |
-| flash driver | the board's `BOARD_FLASH` (board.mk) | `boards/h755zi/flash.c` (dual bank); `boards/common/flash_h72x.c` for the single-bank H723 and H735 |
+| flash layout, cells | the board's `bootmap.h` (`boards/h755zi`, `h735dk`, `h723`, `s32k358frdm`) | C macros; `scripts/boot_layout.sh` reads the same header for make (the boot's link limit, the app's link at `APP_VECTORS`, the flash addresses) |
+| flash driver | the board's `BOARD_FLASH` (board.mk) | `boards/h755zi/flash.c` (dual bank); `boards/common/flash_h72x.c` for the single-bank H723 and H735; `boards/s32k358frdm/flash_c40.c`, which writes the slot only in the boot manager's image and waits out each operation from RAM |
+| memory-mapped reads of the slot | `boot_slot_guard` | the boot decision's image check runs between `boot_slot_guard(1)` and `boot_slot_guard(0)`, whose answer 0 makes the verdict "no application". A no-op in `boot_glue.c`; a board whose flash ends the read of a torn word in a fault has its own (`flash_c40.c`), so a cut download cannot keep the boot manager from its programming session |
 | bus, ids and their format, flow control, frame format and length | the node's `[isotp]` and its bus | `gen/boot_gen.h` (loom2v): the comm thread's FDCAN index, its `fd`, `rx_id`/`tx_id` (`BOOT_RX_ID`/`BOOT_TX_ID`; normal fixed addressing's derived ids on such a node), whether they are 29-bit (`BOOT_EXT`: `[isotp] ext` or normal fixed addressing — a tester reaches the bootloader on the ids, and in the format, it used for the application), `bs`/`stmin`, `tx_dl` (`BOOT_TX_DL`: the frame length it answers with, above 8 only with `BOOT_CAN_FD`); the link takes the flow control and frame length through `boot.LinkCfg` (`boot/link.v`), every field required, so the image cannot leave one out |
 | keys | the node's `[boot]` `image_key` / `session_key` (public, 64 hex; required — no silent default) | `gen/boot_gen.h` |
-| 0x29 challenge | the board's TRNG | `diag_board.c`'s `diag_sa_init`/`diag_sa_seed`, the RNG driver the application's 0x27 uses |
+| 0x29 challenge | the board's TRNG | `diag_board.c`'s `diag_sa_init`/`diag_sa_seed`, the RNG driver the application's 0x27 uses (the board's own file where it has one: board.mk `BOARD_DIAG`) |
+| what one image of the two is built with | `BOARD_BOOT_IMAGE`, and the board's `BOARD_BEHIND_BOOT_DEFS` (board.mk; empty on the STM32 boards) | `boot/boot.mk` adds the first to the boot manager's flags, which leaves the MPU off, and the second to the application's |
+| how it is flashed | `boot-flash` | st-flash; on a board with a J-Link (`JLINK_DEVICE`), `scripts/jlink.sh flash` with the boot manager's ELF and the factory image wrapped as one |
 
 Its serve loop is not its own either: the transport side — frame intake at the length a frame
 arrived, judged against its PCI by the link, a request dropped while an answer is in flight, the answer pumped with a refused frame
@@ -154,8 +210,15 @@ aborting it (and its reset), S3 held while an exchange is in flight, the wire dr
 is `comm/diag/step.v`, the one the application's `Connection` uses; the boot runs it whole
 (`diag.serve_step`) and keeps only the decision, the flash ops and the stay-window.
 
+**The FRDM-A-S32K358** runs it: the boot manager starts the application, stays without one or on
+a request, returns on tester silence, and erases, programs, checks and marks the slot. It has no
+challenge source, so it refuses 0x29 and with it every download a tester asks for; the bench
+drives one through the server with the debugger in the tester's place.
+[s32k358.md](s32k358.md), "PR 8", has the layout, what its reset entry does for two images, how
+the slot is written from the block the boot manager runs in, and the bench.
+
 So a tester addresses the application and then its bootloader **identically**: same bus, same
-ids, and on zone_a's CAN-FD edge bus the same FD frames at the node's TX_DL (64, its `[isotp] tx_dl`;
+ids, and on h723_node's CAN-FD canfd_net the same FD frames at the node's TX_DL (64, its `[isotp] tx_dl`;
 a tester's frames of any length are taken, docs/can-tp.md §3.5). The boot also
 answers DID 0xF195 (the installed image's `sw_version`), the DID the application serves.
 
@@ -167,17 +230,17 @@ field, `<node>-factory.img` pre-marked for SWD); `make flash` is `boot-flash` (t
 the dev keys.
 
 **The H755's CM4.** The boot manager runs on the CM7 and owns only bank 1's app slot. The CM4
-satellite (`domain_m4`, bank 2 at `0x08100000`) parks until the CM7 application releases it. That
-release is a **consumed handshake** (`boards/h755zi/xcore.h`: `xcore_clk_release` / `_take` /
+satellite (`h755_node_m4`, bank 2 at `0x08100000`) parks until the CM7 application releases it. That
+release is **taken once** (`boards/common/xcore_map.h`: `xcore_clk_release` / `_take` /
 `_retract`): SRAM4 survives the reset into the boot, so a release left in it would start the CM4's
 kernel at once — under a boot that then reconfigures the clocks for programming. The satellite
-consumes the release as it takes it, and the boot retracts it (`boot_park_satellite`) before its
+never takes the same release twice, and the boot retracts it (`boot_park_satellite`) before its
 first clock change; the application releases it again once it has set the clocks. A system reset
 restarts both cores. Bench check: with the boot in programming mode, `st-flash read` of
 `0x38000008` (the release cell) reads 0. A CAN field update does NOT refresh the CM4 image — it is flashed over SWD (`make -C
-nodes/domain_m4 flash`), as before (non-goal: multi-image orchestration).
+nodes/h755_node_m4 flash`), as before (non-goal: multi-image orchestration).
 
-**telem** (H723, Ethernet only) has no CAN, so no CAN bootloader reaches it: it does not declare
+**`h723_someip`** (Ethernet only) has no CAN, so no CAN bootloader reaches it: it does not declare
 `[boot]` yet. The DoIP binding (below) is what it needs; what is left is a diagnostic server on a
 node with no `[isotp]`, and a boot with no bus to open.
 
@@ -189,7 +252,7 @@ announcements as the application (loom2v writes them into `gen/boot_gen.h`; `BOO
 `gen/loom_build.mk` tells `boot/boot.mk` to link the network). A tester reconnects to the
 bootloader exactly as it connected to the application.
 
-**The network stack: the application's, not a second one.** Measured on sysnode (H735): the bus-only
+**The network stack: the application's, not a second one.** Measured on h735_node (H735): the bus-only
 boot is 37.3 KB of text; with ThreadX, NetX Duo (ARP/IP/ICMP/UDP/TCP), the ETH driver and the DoIP
 seam it is 89.4 KB text + 0.9 KB data — 70% of the 128 KB boot sector (`BOOT_SIZE`, the same on the
 H723), and the link refuses an image past it. A bare-metal TCP stack would save ~50 KB the sector
@@ -258,7 +321,7 @@ Plain UDS, because it is already transport-neutral by construction:
 | step | UDS service | notes |
 |---|---|---|
 | enter | 0x10 programming session | boot manager answers; app forwards + resets (above) |
-| identify | 0x22 read DID | bootloader + app version/validity (REQ-BOOT-009) |
+| identify | 0x22 read DID | bootloader + app version/validity (REQ-BOOT-009): F180, F181 (0 no valid application, 1 valid, 2 valid and held back), F195 |
 | authenticate | 0x29 Authentication | challenge/response; the tester signs, the boot verifies with its public key (REQ-BOOT-016) |
 | erase | 0x31 routine: erase region | region = app area only (REQ-BOOT-008 enforced here); answered responsePending (0x78), then a sector per step (below) |
 | transfer | 0x34 / 0x36 × N / 0x37 | block-wise, per-block ack (ISO-TP flow control does the pacing on CAN; DoIP brings its own). The block follows the connection (below) |
@@ -278,7 +341,7 @@ predicate for both transports (`Prog.work_due`: the routine's OWN preceding resp
 EVERY response the routine gives — each 0x78 and its final answer (`71 ..` or `7F 31 72`) — is in
 flight (`Prog.work_out`) until its transport CONFIRMS it: on the bus a drain that completes
 (`wire_drain` returns whether the controller emptied; one that runs out, as in a bus-off, is a
-loss like a refused frame), over DoIP the push's own acknowledgement. While it is, the routine
+loss like a refused frame, and so is one ISO-TP gives up before it left, N_As), over DoIP the push's own acknowledgement. While it is, the routine
 holds S3 and the stay-window, so a late acknowledgement of the final answer cannot leave the
 tester answered in a session that has since expired. A lost response is said again before
 anything else: a lost 0x78 before any unit runs — after `work_resend_max` lost tries the routine
@@ -314,7 +377,7 @@ service bytes. A longer 0x36 is refused 0x13; a connection too short for one wor
 | `max_message` | data per block | maxNumberOfBlockLength | flash-word programs per block |
 |---|---|---|---|
 | 520 (default) | 512 | 514 (`74 20 02 02`) | 16 |
-| 4095 (system_full's zone_a) | 4064 | 4066 (`74 20 0F E2`) | 127 (about 13 ms at the H7's word time, inside P2) |
+| 4095 (system_full's h723_node) | 4064 | 4066 (`74 20 0F E2`) | 127 (about 13 ms at the H7's word time, inside P2) |
 
 The bootloader's message buffers follow it too: the request and response buffers (`max_message`
 each, the link reassembling into one and sending from the other), and on a `[doip]` node the
@@ -344,7 +407,7 @@ affords:
   "valid mark written last" — an interrupted update leaves an invalid header, the boot
   manager keeps the ECU in programming mode (REQ-BOOT-004), and the previous app is
   gone but the ECU is not bricked. Honest, documented downgrade — same rule as the
-  lean codec: fail loudly, never half-work.
+  generators: fail loudly, never half-work.
 
 ## Image container (the contract between build and boot)
 

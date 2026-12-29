@@ -1,5 +1,7 @@
 module cfgschema
 
+import comm.shell
+
 // ecu: ecu.toml — one ECU. ecucheck walks it (check), the generators read it, and the leaf
 // checks take their bounds from it. The diagnostic tables are in ecu_diag.v.
 pub const ecu = ecu_schema()
@@ -23,6 +25,7 @@ fn ecu_schema() Schema {
 				sub('bus', .namedmap, 'bus').doc("the node's buses, one [bus.<name>] each; signals and frames name them"),
 				sub('partition', .arr, 'partition').doc('memory-protection partitions, each pinned to a core with its threads'),
 				sub('fb', .arr, 'fb').doc('Function Blocks: the application, scheduled on a thread'),
+				sub('service', .arr, 'service').doc('services: application code run when data arrives, each on a thread of its own (docs/service-threads.md)'),
 				sub('signal', .arr, 'signal').doc('typed signals between partitions and to/from buses'),
 				sub('frame', .arr, 'frame').doc('per-frame COM settings: tx mode, rx deadline, E2E, SecOC (CAN), or a SOME/IP event (eth)'),
 				sub('isotp', .tbl, 'isotp').doc('ISO 15765-2: the diagnostic server on CAN'),
@@ -39,16 +42,22 @@ fn ecu_schema() Schema {
 				sub('io', .tbl, 'io').doc('physical IO points (docs/io.md)'),
 				sub('bulk', .arr, 'bulk').doc('bulk transport pools (docs/bulk-transport.md)'),
 				sub('lifecycle', .tbl, 'lifecycle').doc('the ECU lifecycle: how long a transition may take (docs/lifecycle.md)'),
+				sub('watchdog', .tbl, 'watchdog').doc('a thread that hangs resets the ECU (ThreadX target; docs/watchdog.md)'),
 			]
 		},
 		tbl('lifecycle', '[lifecycle]', 'The ECU lifecycle (ecu/coordinator.v): read by a node that can sleep — a ThreadX node that owns a generated satellite core or runs NM — whose ECU manager commands each transition to every core that takes part (a hand-written satellite does not).', [
-			k('transition_ms', .int).d('1000').range(10, 60000).doc('the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager\'s comm thread start'),
+			k('transition_ms', .int).d('1000').range(10, 60000).doc('the time every core has to acknowledge a transition before it fails, naming the cores that did not (REQ-ECU-013) — at least 10 ms, since a core answers from its next loop pass; startup is timed from the manager\'s comm thread start. With [watchdog] on, also the time each thread has to finish its first pass, or its own limit where that is longer, before the start has failed'),
+		]),
+		tbl('watchdog', '[watchdog]', 'The watchdog (docs/watchdog.md): a thread that stops making its passes, on either core, is recorded and the ECU is reset; the main core watches the second one, and the hardware watchdog the main one. An application thread may be silent for two periods of its fastest handler, at least 100 ms, unless it states `deadline_ms`.', [
+			k('enabled', .boolean).d('true').doc('on for a ThreadX image; any other has no kernel tick to judge by, and no watchdog'),
+			k('timeout_ms', .int).d('5000').range(4000, 30000).doc("the hardware watchdog's time (ms): longer than an erase can keep a single-bank flash's core from its tick"),
+			k('comm_ms', .int).d('1000').range(100, 10000).doc('how long the comm thread and the SOME/IP thread may be silent (ms)'),
 		]),
 		tbl('import', '[import]', '', [
 			k('dbc', .str).doc('the DBC comm matrix, relative to the node (read for provenance; generation takes the DBC on its command line)'),
 		]),
 		tbl('io', '[io]', 'Physical IO points (docs/io.md), each bound to the [[signal]] of the same name; at most 32.', [
-			k('core', .int).d('0').doc("the io thread's home core; every io signal's partition must be on it"),
+			k('core', .int).d('0').doc("the io thread's home core; on a target the owner image's. An FB on any core reads and writes a point"),
 			sub('gpio', .arr, 'io_gpio').doc('digital pins'),
 			sub('adc', .arr, 'io_adc').doc('analog inputs (at most 16, one scan sequence)'),
 			sub('pwm', .arr, 'io_pwm').doc('PWM outputs'),
@@ -87,7 +96,7 @@ fn ecu_schema() Schema {
 			k('in', .id).d('0x7F0').doc('the frame a command line arrives on (1..8 bytes)'),
 			k('out', .id).d('0x7F1').doc('the frame the response leaves on (one ISO-TP block)'),
 			k('fc', .id).d('0x7F2').doc('the ISO-TP flow control for the response'),
-			k('commands', .str_arr).d('[]').doc('example-provided target commands (shell_<name> in target_ext.c), each 1..8 of [a-z0-9_]'),
+			k('commands', .str_arr).d('[]').doc('example-provided target commands (shell_<name> in target_ext.c), at most ${shell.max_node_commands}, each 1..8 of [a-z0-9_]'),
 			k('method', .id).range(0x0001, 0x7FFF).hex().own_check().doc('eth: the SOME/IP method id the command line rides (required there)'),
 			k('allow_mutate', .boolean).d('false').doc('the REQ-NET-018 access gate: false exposes only read-class commands over eth'),
 		]),
@@ -102,6 +111,7 @@ fn ecu_schema() Schema {
 		tbl('nvm_assume', '[nvm.assume]', 'Vehicle usage rates the wear check assumes, per day.', [
 			k('cycles_per_day', .int).d('144').range(1, 1_000_000).doc('operation cycles: NM wake -> sleep, or power-ups'),
 			k('resets_per_day', .int).d('24').range(0, 1_000_000).doc('ECUResets (0x11)'),
+			k('crashes_per_day', .int).d('24').range(0, 1_000_000).doc('starts that follow a crash; only where the node has a fault with on = "crash"'),
 			k('clears_per_day', .int).d('24').range(0, 1_000_000).doc('ClearDiagnosticInformation (0x14)'),
 			k('setting_changes_per_day', .int).d('24').range(0, 1_000_000).doc('ControlDTCSetting (0x85) changes'),
 			k('codings_per_day', .int).d('24').range(0, 1_000_000).doc('accepted 0x2E codings of a [[param]]'),
@@ -179,11 +189,12 @@ fn ecu_schema() Schema {
 		tbl('target', '[target]', 'What the node is built for; absent = the host (POSIX) build.', [
 			k('kind', .str).one_of(['baremetal', 'threadx']).doc('"baremetal" (superloop) or "threadx" (RTOS); absent = host'),
 			k('tick_ms', .int).d('1').doc('the scheduler tick (ms)'),
+			k('core_protection', .boolean).doc('whether the chip holds the two cores of the node, and DMA, apart (docs/memory-protection.md "Outside the cores"); a node whose second core has an image of its own, on a board that can. Absent = yes, where the board can'),
 		]),
 		tbl('bus', '[bus.*]', "One of the node's buses: a CAN channel or the eth interface.", [
 			req('interface', .str).doc('the platform interface (e.g. "vcan0"), or on eth the node\'s static IPv4 address'),
 			k('fd', .boolean).d('false').doc('open the channel as CAN-FD'),
-			k('core', .int).d('0').doc('the core the bus bridge runs on'),
+			k('core', .int).d('0').doc('the core that drives the bus; on a ThreadX node it may be a generated satellite\'s, for a CAN bus (docs/multi-image.md "A bus on the second core")'),
 			k('kind', .str).d('"can"').one_of(['can', 'eth']).own_check().doc('"can", or "eth" (SOME/IP, docs/someip.md; at most one)'),
 			k('dbc', .str).doc('a per-bus DBC (a multi-bus GATEWAY speaks more than one contract)'),
 			k('netmask', .str).ipv4().doc('eth only (a CAN bus has none): the subnet mask the node is brought up on; contiguous, /1../30, equal to [doip]\'s where the node has one. Absent = 255.255.255.0'),
@@ -199,14 +210,17 @@ fn ecu_schema() Schema {
 		tbl('partition', '[[partition]]', 'A memory-protection partition, pinned to a core, with its threads.', [
 			k('name', .str).required_by_model().doc('identifier, unique (required; "io" is reserved)'),
 			k('core', .int).required_by_model().doc('the core index it is pinned to (required)'),
-			k('trusted', .boolean).d('false').doc('privileged: the MPU domain with peripheral / IO access'),
+			k('trusted', .boolean).d('false').doc("its handlers run as the platform does, reaching everything; otherwise, on a ThreadX target, they run without privileges and reach their thread's own memory, constants and code alone (docs/memory-protection.md)"),
 			k('external', .boolean).d('false').doc("declared but hand-written: a satellite core's image built elsewhere"),
 			k('image', .str).doc("emit this partition's image into this directory (docs/multi-image.md; ThreadX)"),
+			k('watched', .boolean).doc('for an `external` image alone, and required there where [watchdog] is on: whether it shows the main core at every tick that it is alive, which resets the ECU when it stops (docs/watchdog.md)'),
 			sub('thread', .arr, 'thread').required_by_model().doc('its threads, 1..4 (required)'),
 		]),
 		tbl('thread', '[[partition.thread]]', 'A thread; an fb names it to run there.', [
 			k('name', .str).required_by_model().doc('identifier, unique across the node (required)'),
 			k('priority', .int).d('10').doc('scheduling priority, lower = higher (ThreadX: 0..31)'),
+			k('stack', .int).range(512, 65536).doc('the stack its handlers run on where they run without privileges, bytes, a multiple of 8; absent = 1024 and room for large inputs. A service states its own'),
+			k('deadline_ms', .int).range(1, 60000).doc('how long it may go without finishing a pass before the watchdog resets the ECU (ms), at least two periods of its fastest handler and two of tick_ms; absent = two of the longer, at least 100 (docs/watchdog.md). A service states its own'),
 		]),
 		tbl('fb', '[[fb]]', 'A Function Block: the application unit, scheduled on one thread.', [
 			k('name', .str).required_by_model().doc('PascalCase, unique (required)'),
@@ -215,18 +229,27 @@ fn ecu_schema() Schema {
 		]),
 		tbl('handler', '[[fb.handler]]', 'A handler: an FB entry point the Loom dispatches.', [
 			k('name', .str).required_by_model().doc('identifier (required)'),
-			k('period_ms', .int).required_by_model().doc('the period it runs at (ms; the trigger, required)'),
+			k('period_ms', .int).doc('the period it runs at (ms); a handler has this trigger or `on`'),
+			k('on', .str).doc('the queued signal it runs on, once per event (also listed in `reads`); a handler has this trigger or `period_ms`'),
 			k('irq', .str).doc('reserved: an interrupt trigger, refused until it is generated'),
 			k('reads', .str_arr).d('[]').doc('the signals (and params) it reads'),
 			k('writes', .str_arr).d('[]').doc('the signals it writes'),
 		]),
+		tbl('service', '[[service]]', 'A service: application code that waits for data, on a thread of its own below every fb thread of its core (docs/service-threads.md). The platform calls its `on_wake` when a queued signal it reads arrives, and at the latest after `wait_ms`.', [
+			k('name', .str).required_by_model().doc('PascalCase, unique among the fbs and services (required)'),
+			k('thread', .str).required_by_model().doc('the [[partition.thread]] it runs on, which hosts nothing else (required); on the host simulation in a partition of its own'),
+			k('wait_ms', .int).required_by_model().range(1, 60000).doc('the longest it waits before it runs again without data (ms; required)'),
+			k('stack', .int).d('4096').range(1024, 65536).doc('the stack its `on_wake` runs on, on a ThreadX target, bytes, a multiple of 8; its ports add to it where they are large'),
+			k('deadline_ms', .int).range(0, 60000).doc('how long one piece of its work may take before the watchdog calls it hung and resets the ECU (ms), at least 200; 0 = not judged. Required where [watchdog] is on. Waiting for data is not work: it shows it is alive every 100 ms then'),
+			k('reads', .str_arr).d('[]').doc('the signals (and params) it reads; a queued one wakes it, any other is its latest value'),
+			k('writes', .str_arr).d('[]').doc('the signals it writes, published when `on_wake` returns'),
+		]),
 		tbl('signal', '[[signal]]', 'A typed signal from one endpoint to another: a partition, a thread, a bus, or "io".', [
 			req('name', .str).doc('PascalCase; a signal a bus carries takes its DBC name'),
-			sub('fields', .str_map, '').required().doc("field name -> type, the signal's struct; a received signal may add `status = \"RxStatus\"`, and one from an E2E frame needs it and `lost = \"u16\"` or `\"u32\"` (the bridge fills both)"),
+			sub('fields', .str_map, '').required().doc("field name -> type, the signal's struct (a fixed-width scalar; in a signal of a SOME/IP event also an array of one, as `[50]f32`); a received signal may add `status = \"RxStatus\"`, and one from an E2E frame needs it and `lost = \"u16\"` or `\"u32\"` (the bridge fills both)"),
 			k('from', .str).doc('the producer: a partition, thread, bus or "io"; left out, the partition of the fb that writes it (REQ-INV-007)'),
 			k('to', .str).doc('the consumer: a partition, thread, bus or "io"; left out, the partition of an fb that reads it (REQ-INV-007)'),
-			k('transport', .str).d('"double"').one_of(['double', 'triple', 'seqlock', 'dma', 'hw_sem',
-				'mailbox']).doc('the IOC buffer between partitions on host (derived for io signals); dma, hw_sem and mailbox have no backend and build as double. On target every cross-thread cell is the triple buffer, xioc across cores'),
+			k('queue', .int).range(1, 64).doc('makes it an event: up to this many wait, in order, for the one handler that runs `on` it or the service that reads it; a new one past that is dropped and counted. Left out, the signal carries its latest value (docs/communication.md)'),
 			k('persist', .str).one_of(['now', 'shutdown']).doc('keep it in NvM: write-through, or flush at sleep — intent, not tuning (docs/nvm.md)'),
 			k('nvm_id', .int).d('0').range(0, 0xFFFE).doc('pins the NvM record id (0 = derived; only to resolve a reported collision)'),
 			k('retain', .boolean).d('false').doc('kept across a reset, lost at power-on: a node-internal signal of u32 fields an FB writes, restored before the first dispatch (ThreadX; the board keep cell, boards/common/keep.c)'),
@@ -236,14 +259,16 @@ fn ecu_schema() Schema {
 			req('bus', .str).doc('the [bus.*] it travels on'),
 			k('id', .int).range(0x8000, 0xFFFF).hex().own_check().doc('eth: the SOME/IP event id (required there; CAN ids come from the DBC)'),
 			k('signals', .str_arr).doc('eth: its member signals; the payload layout is derived from them'),
+			k('pool', .str).doc('eth: in place of `signals`, the [[bulk]] pool whose blocks it carries, one block an event (docs/someip.md "Blocks from a pool")'),
 			k('peer', .str).doc("eth: this event's own address:port, when not [someip].peer"),
+			k('group', .str).doc("eth: the multicast group, address:port, this event is sent to in place of one peer; a node that receives it joins the group and still accepts it from its peer alone (docs/someip.md)"),
 			sub('tx', .tbl, 'tx').doc('how it is sent'),
 			sub('rx', .tbl, 'rx').doc('the receive deadline'),
 			sub('e2e', .tbl, 'e2e').doc("AUTOSAR E2E Profile 1 or 5 (the DBC's E2E attributes otherwise)"),
 			sub('secoc', .tbl, 'secoc').doc('SecOC: AES-CMAC (CAN only)'),
 		]),
 		tbl('tx', 'inline tx', 'How a frame is sent (comm/com).', [
-			k('mode', .str).d('"cyclic"').one_of(['cyclic', 'event', 'mixed', 'triggered']).doc('periodic, on a change, both, or on an explicit trigger (eth: not triggered)'),
+			k('mode', .str).d('"cyclic"').one_of(['cyclic', 'event', 'mixed']).doc('periodic, on a change, or both (no generated code triggers a send yet, so `triggered` is not offered)'),
 			k('cycle_ms', .int).doc("the period of a cyclic or mixed frame (ms). Absent: CAN takes the DBC's GenMsgCycleTime, else 100, in multiples of 10; eth takes 100, within 1..1000000"),
 			k('min_delay_ms', .int).d('0').doc('the least gap between two event sends (ms; eth: 0..1000000)'),
 		]),
@@ -280,10 +305,10 @@ fn ecu_schema() Schema {
 			k('frame', .str).doc('SIGNAL route: the destination DBC frame to re-encode into (required there)'),
 			k('id', .int).d('0').range(0, 0x1FFFFFFF).hex().doc('FRAME route: the id on the destination bus (0 = keep the source id)'),
 		]),
-		tbl('bulk', '[[bulk]]', 'A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same partition = a per-image arena; different cores = the H755 shared window.', [
+		tbl('bulk', '[[bulk]]', 'A bulk transport pool (docs/bulk-transport.md): a producer/consumer SPSC ring of buffers. Same image = a place in the platform\'s arena; different cores = the board\'s shared window. An end that names a [[service]]\'s thread is that service\'s (docs/service-threads.md); any other is platform code\'s.', [
 			req('name', .str).doc('identifier, unique'),
-			req('producer', .str).doc('a partition or thread name'),
-			req('consumer', .str).doc('a partition or thread name'),
+			req('producer', .str).doc('who fills the buffers: the thread of a [[service]], else a partition (platform code), or the eth bus for blocks received as the events of a [[frame]] with this `pool`'),
+			req('consumer', .str).doc('who empties them, named the same way; the eth bus sends each block as an event'),
 			req('bufsz', .int).range(1, 1_048_576).own_check().doc('bytes per buffer, a multiple of 32'),
 			req('nbuf', .int).range(1, 1024).own_check().doc('the ring depth'),
 		]),

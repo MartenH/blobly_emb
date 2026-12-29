@@ -2,11 +2,19 @@
 # jlink.sh — flash, read and debug the FRDM-A-S32K358 through a SEGGER J-Link (plan D7).
 #
 #   jlink.sh [options] probe                           the chip's identity: CPUID and SIUL2 MIDR1
-#   jlink.sh [options] flash <image.elf>               check the image and the chip; LoadFile, the IVT
-#                                                      read back, then r, g
+#   jlink.sh [options] flash <image.elf> [<more.elf>...]   check the images and the chip; LoadFile
+#                                                      each, the IVT read back, then r, g. The first
+#                                                      image holds the IVT; the others (up to three:
+#                                                      the other core's, an application behind a
+#                                                      boot manager) do not
 #   jlink.sh [options] read <image.elf> <symbol> [bytes]   a symbol out of the RUNNING image
 #   jlink.sh [options] mem <addr> [words]              32-bit words out of the running target
+#   jlink.sh [options] write <addr> <word>             one 32-bit word into the RUNNING target's SRAM
 #   jlink.sh [options] reset                           r, g (and the reset vector catch cleared)
+#   jlink.sh [options] connect                         a full connect to --device's core, as a debugger
+#                                                      makes one: the core halted, its CPUID and PC
+#                                                      read, then g. An image whose watchdog is on
+#                                                      resets within 5 s (docs/s32k358.md)
 #   jlink.sh [options] gdbserver [--core m7_0|m7_2]    a GDB server on localhost for one core
 #
 # Options:
@@ -19,7 +27,8 @@
 # Output (stdout): probe prints `CPUID 0x<word>` and `MIDR1 0x<word> part <n>` and exits 0 whatever
 # the part, so a bench script can skip another board; read prints the value as one 0x number for a
 # 1, 2, 4 or 8-byte read (little endian, as the core stores it), else the bytes in address order;
-# mem prints `0x<addr> 0x<word>` a line. Everything else goes to stderr.
+# mem prints `0x<addr> 0x<word>` a line; connect prints `CPUID 0x<word>` and `PC 0x<word>`.
+# Everything else goes to stderr.
 #
 # Exit: 0 ok. 1 failure: a session failed, the chip is not an S32K358, the IVT read back after the
 # load differs from the image's (the chip is then NOT reset), the reset vector catch stayed armed,
@@ -52,11 +61,11 @@
 # whose line proves the command file ran to its end on the chip it was meant for.
 #
 # WHY FLASH IS TWO SESSIONS. The boot ROM (SBAF) reads the image vector table (IVT) at 0x00400000
-# at every reset, and a bad one, or more than 8 resets in a row, sends it into recovery (plan §6,
-# forum-level until the RM's boot chapter, R1). So flash refuses an image whose first 256 bytes at
-# 0x00400000 are not a boot header (the 0x5AA55AA5 marker, boards/s32k358frdm/ivt.S), and reads the
-# IVT back after LoadFile, in the load session, comparing it with the image's before any reset: a
-# command file cannot branch, so the reset (r, g) is a second session, run only on a match.
+# at every reset, and a bad one sends it into recovery (docs/s32k358.md, "Recovery mode"). So flash
+# refuses an image whose first 256 bytes at 0x00400000 are not a boot header (the 0x5AA55AA5 marker,
+# boards/s32k358frdm/ivt.S), and reads the IVT back after LoadFile, in the load session, comparing it
+# with the image's before any reset: a command file cannot branch, so the reset (r, g) is a second
+# session, run only on a match.
 # LoadFile resets and halts the core before it downloads ("'loadfile': Performing implicit reset &
 # halt of MCU."), and by default J-Link restarts the core when the session closes [SKB-CS]: seen on
 # the bench (2026-12-08), the new image then ran from the PREVIOUS image's reset entry and took a
@@ -76,12 +85,24 @@
 # WHAT A CONNECT DOES. SEGGER's S32K3 connect fills ECC RAM with 0xDEADBEEF (ITCM0's first 32 KB
 # from 0x0, DTCM0 from 0x20000010 to the end of its first 32 KB, and SRAM_0's first 16 KB from
 # 0x20400000; bench, step 0) and halts the core [SKB]. So probe,
-# read and mem ATTACH: `exec ForceAttachTarget=1` and then `connect`, with -AutoConnect off, the
+# read, mem and write ATTACH: `exec ForceAttachTarget=1` and then `connect`, with -AutoConnect off, the
 # shape the bench saw print "Attach mode active. Skipping halting core & work RAM init" [SKB]; such a
 # session neither halts the core nor writes its RAM, or it fails. Each also sets SetRestartOnClose
 # = 0: J-Link resumes a halted core when a session closes, an attach's included (bench: a core
 # halted by a session that kept it so ran again after a default attach, and stayed halted through
-# two that set it; a running core ran on). flash and reset connect in full.
+# two that set it; a running core ran on). flash and reset connect in full, and so does connect,
+# which exists to show what a debugger's connect does to a running image: on S32K358_M7_2 it is how
+# the bench learns which RAM that core's connect writes (docs/s32k358.md).
+#
+# WRITE is for a fault made on purpose: a word of a running image changed with neither core halted, which GDB
+# cannot do here (a core halted for longer than 100 ms is one the other core's watchdog finds silent,
+# docs/watchdog.md). The three SRAM blocks and nothing else: no register, no flash. The word is not read back: what it
+# starts may restart the chip before a read could answer.
+#
+# SEVERAL IMAGES. CM7_2's image has no IVT of its own (CM7_0's boots the chip and starts it), and
+# neither has an application behind a boot manager (boot/boot.mk), so each is loaded in the same
+# session as the image with the IVT, after it, and held to the same range; images whose load
+# ranges overlap are refused, since the later would silently replace part of the earlier.
 # The identity check before flash, reset and gdbserver is itself a session with the S32K3 device
 # script, which on a FOREIGN board (an STM32H7 on the same probe) still runs InitTarget's SDA-AP
 # steps before MIDR1 is read: --probe-device exists so the bench can find a probe that runs no
@@ -90,6 +111,19 @@
 #
 # Never flash the bench from two sessions at once (CLAUDE.md): every call holds a per-probe lock
 # (flock) for as long as it talks to the probe, and gdbserver for as long as the server runs.
+# gdbserver holds it SHARED, so the two cores' servers run side by side on the one probe (seen on
+# the bench: each core halted, read and resumed through its own server, the second server's
+# identity check run while the first was attached), and every other call waits for both to end.
+#
+# LEAVING A GDB SESSION: resume the core first (`monitor go`), then `detach`. J-Link's S32K3
+# connect runs a RAM-initialisation routine on the core and ends on a breakpoint of its own in the
+# DTCM; a `detach` or `kill` from the halted core lets it run on from that breakpoint with debug
+# off, which is a HardFault (seen on both cores; jlink.sh reset recovers). An image with its memory
+# map on takes that HardFault at the connect already (docs/s32k358.md, "What a connect does").
+#
+# A SESSION ON S32K358_M7_2 NOW AND THEN RESETS THE CHIP as it closes, an attach included (bench:
+# 9 debugger resets in 1800 such sessions, none in 1200 through S32K358_M7_0; docs/s32k358.md).
+# Read CM7_2's memory through the default device: SRAM is the same address from either port.
 #
 # Sources: [JLC] https://kb.segger.com/J-Link_Commander, [GDBS] https://kb.segger.com/J-Link_GDB_Server,
 # [SKB] https://kb.segger.com/NXP_S32K3xx, [SKB-CS] https://kb.segger.com/J-Link_Command_Strings
@@ -113,6 +147,8 @@ demcr_addr=0xE000EDFC               # DEMCR: VC_CORERESET bit 0, TRCENA bit 24 (
 demcr_run=0x01000000                # TRCENA alone, no vector catch: what step 0 read ([ST0])
 sram_lo=0x20000000                  # the ARMv7-M SRAM region (ARMv7-M ARM B3.1): no flash, no OTP,
 sram_hi=0x3FFFFFFF                  # where an image's .data has its run address
+ram_lo=0x20400000                   # SRAM_0..2, 3 x 256 KB (boards/s32k358frdm/bare.ld): the only addresses
+ram_hi=0x204BFFFF                   # `write` takes
 speed_khz=4000                      # what the bench connected at
 
 # --- What a session must print to count as a success: the ONE place these live ---------------------
@@ -127,6 +163,7 @@ log_connected='Cortex-M7 identified.'
 log_attached='Attach mode active. Skipping halting core & work RAM init'
 log_load_start='Downloading file ['
 log_loaded='O.K.' # a line of its own after the download (or ending it, "...O.K.")
+log_halted='PC = '  # h prints the registers, the PC first: "PC = 004014F6, CycleCnt = ..."
 log_failed='error|fail|could not|cannot|not all bytes|timed? ?out'
 # Whole lines of a good session that match log_failed all the same, left out before it is applied
 # (one a line, compared whole). Seen on the bench (2026-12-08): JLinkExe's banner for -ExitOnError 1.
@@ -233,6 +270,14 @@ check_image() {
 	[ "$loaded" -gt 0 ] || refuse "$2 has no segment to load"
 }
 
+# load_ranges <elf>: its loaded segments, `<load address> <bytes>` a line
+load_ranges() {
+	local p f
+	while read -r p f; do
+		[ $((f)) -gt 0 ] && echo "$((p)) $((f))"
+	done < <("$readelf" -lW "$1" 2>/dev/null | awk '$1 == "LOAD" { print $4, $5 }')
+}
+
 # image_ivt <elf> <name>: sets img_ivt to the image's IVT, the 64 words it loads at ivt_addr, one
 # 0x-word a line; refuses (exit 2) unless one segment loads all 256 bytes and the first is the
 # marker. Read from the file by the segment's offset, as LoadFile writes it.
@@ -270,7 +315,7 @@ probe)
 	[ ${#args[@]} = 0 ] || usage
 	;;
 flash)
-	[ ${#args[@]} = 1 ] || usage
+	{ [ ${#args[@]} -ge 1 ] && [ ${#args[@]} -le 4 ]; } || usage
 	is_main_core "$device" || refuse "flash goes through the main core (S32K358_M7_0), not $device: a session on a secondary core enables it and releases it from reset [SKB]"
 	src=${args[0]}
 	[ -f "$src" ] || refuse "$src: no such file"
@@ -283,6 +328,28 @@ flash)
 	check_image "$img" "$src"
 	image_ivt "$img" "$src"
 	sha=$(sha256sum "$img" | cut -d' ' -f1)
+	imgs=("$img")
+	srcs=("$src")
+	flashed="$src (sha256 $sha)"
+	# each further image: checked as the first is, and loading over none before it
+	for ((k = 1; k < ${#args[@]}; k++)); do
+		srck=${args[k]}
+		[ -f "$srck" ] || refuse "$srck: no such file"
+		imgk=$tmp/image$((k + 1)).elf
+		cp "$srck" "$imgk" || fail "cannot copy $srck"
+		check_image "$imgk" "$srck"
+		for ((j = 0; j < k; j++)); do
+			while read -r lo2 len2; do
+				while read -r lo1 len1; do
+					{ [ $((lo2 + len2)) -le "$lo1" ] || [ $((lo1 + len1)) -le "$lo2" ]; } \
+						|| refuse "$srck loads $len2 bytes at $(printf '0x%08X' "$lo2"), over what ${srcs[j]} loads at $(printf '0x%08X' "$lo1"): it would replace part of the image before it"
+				done < <(load_ranges "${imgs[j]}")
+			done < <(load_ranges "$imgk")
+		done
+		imgs+=("$imgk")
+		srcs+=("$srck")
+		flashed+=" and $srck (sha256 $(sha256sum "$imgk" | cut -d' ' -f1))"
+	done
 	;;
 read)
 	{ [ ${#args[@]} -ge 2 ] && [ ${#args[@]} -le 3 ]; } || usage
@@ -310,10 +377,22 @@ mem)
 		|| refuse "word count '$nwords' is not 1..1048576"
 	[ $((maddr + 4 * nwords - 1)) -le $((0xFFFFFFFF)) ] || refuse "the read runs past 4 GB"
 	;;
+write)
+	[ ${#args[@]} = 2 ] || usage
+	[[ ${args[0]} =~ ^0x[0-9a-fA-F]{1,8}$ ]] || refuse "address '${args[0]}' is not 0x<hex>"
+	waddr=$((args[0]))
+	[ $((waddr % 4)) = 0 ] || refuse "address ${args[0]} is not word-aligned (write takes a 32-bit word)"
+	inside "$waddr" 4 $((ram_lo)) $((ram_hi)) || refuse "address ${args[0]} is outside $ram_lo-$ram_hi: write changes the chip's SRAM and nothing else"
+	[[ ${args[1]} =~ ^0x[0-9a-fA-F]{1,8}$ ]] || refuse "word '${args[1]}' is not 0x<hex>"
+	wword=$((args[1]))
+	;;
 reset)
 	[ ${#args[@]} = 0 ] || usage
 	# "The reset is executed for the main core, only" [SKB]: on another core r does nothing
 	is_main_core "$device" || refuse "reset goes through the main core (S32K358_M7_0), not $device"
+	;;
+connect)
+	[ ${#args[@]} = 0 ] || usage
 	;;
 gdbserver)
 	[ ${#args[@]} = 0 ] || usage
@@ -349,10 +428,19 @@ lock_dir=${BLOB_JLINK_LOCK_DIR:-/tmp}
 lock=$lock_dir/blob-jlink-$serial.lock
 mkdir -p "$lock_dir" || fail "cannot create $lock_dir"
 exec 9>>"$lock" || fail "cannot open the probe lock $lock"
-if ! flock -w "${BLOB_JLINK_LOCK_WAIT:-30}" 9; then
-	fail "J-Link $serial is busy (held by: $(cat "$lock" 2>/dev/null)); waited ${BLOB_JLINK_LOCK_WAIT:-30} s"
+# two GDB servers, one per core, hold it together (shared); everything else holds it alone
+lock_mode=-x
+[ "$cmd" != gdbserver ] || lock_mode=-s
+if ! flock $lock_mode -w "${BLOB_JLINK_LOCK_WAIT:-30}" 9; then
+	fail "J-Link $serial is busy (held by: $(paste -sd';' "$lock" 2>/dev/null)); waited ${BLOB_JLINK_LOCK_WAIT:-30} s"
 fi
-printf '%s %s %s\n' "$$" "$cmd" "$(date -u +%FT%TZ)" >"$lock"
+# who holds it: a holder alone writes the file, a GDB server adds its line to the servers' already
+# there, so a server that has ended stays listed until the probe is next held alone
+if [ "$lock_mode" = -s ]; then
+	printf '%s %s %s\n' "$$" "$cmd" "$(date -u +%FT%TZ)" >>"$lock"
+else
+	printf '%s %s %s\n' "$$" "$cmd" "$(date -u +%FT%TZ)" >"$lock"
+fi
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 nsess=0
@@ -476,15 +564,18 @@ probe)
 	;;
 flash)
 	require_s32k358
-	session connect "$device" flash "$(printf 'exec SetRestartOnClose = 0\nLoadFile %s\nmem32 0x%08X %X\nmem32 0x%08X 1\nexit' "$img" \
-		$((ivt_addr)) "$ivt_words" $((midr1_addr)))
+	session connect "$device" flash "$(printf 'exec SetRestartOnClose = 0\n'
+		printf 'LoadFile %s\n' "${imgs[@]}"
+		printf 'mem32 0x%08X %X\nmem32 0x%08X 1\nexit' $((ivt_addr)) "$ivt_words" $((midr1_addr)))
 " || exit 1
-	awk -v want="J-Link>LoadFile $img" -v start="$log_load_start" -v ok="$log_loaded" '
-		/^J-Link>/ { if (inb) exit; inb = ($0 == want); next }
-		inb && index($0, start) == 1 { begun = 1 }
-		inb && begun && ($0 == ok || substr($0, length($0) - length(ok) - 2) == "..." ok) { done = 1 }
-		END { exit !done }' "$sess.log" \
-		|| fail "LoadFile did not report '$log_loaded' after '$log_load_start' (log: $sess.log)"
+	for one in "${imgs[@]}"; do
+		awk -v want="J-Link>LoadFile $one" -v start="$log_load_start" -v ok="$log_loaded" '
+			/^J-Link>/ { if (inb) exit; inb = ($0 == want); next }
+			inb && index($0, start) == 1 { begun = 1 }
+			inb && begun && ($0 == ok || substr($0, length($0) - length(ok) - 2) == "..." ok) { done = 1 }
+			END { exit !done }' "$sess.log" \
+			|| fail "LoadFile ${one##*/} did not report '$log_loaded' after '$log_load_start' (log: $sess.log)"
+	done
 	midr1_in_log flash
 	chip_ivt=$(mem_words $((ivt_addr)) "$ivt_words") || fail "the flash session did not read the IVT back (log: $sess.log)"
 	if [ "$chip_ivt" != "$img_ivt" ]; then
@@ -494,7 +585,7 @@ flash)
 		exit 1
 	fi
 	reset_run start
-	echo "$me: flashed $src (sha256 $sha) through $device; IVT read back; reset and running" >&2
+	echo "$me: flashed $flashed through $device; IVT read back; reset and running" >&2
 	;;
 read)
 	start=$((sym_addr & ~3))
@@ -532,10 +623,36 @@ $(printf 'mem32 0x%08X 1\nmem32 0x%08X %X\nexit' $((midr1_addr)) "$maddr" "$nwor
 		a=$((a + 4))
 	done
 	;;
+write)
+	require_s32k358
+	secondary_note "$device"
+	session attach "$device" write "$(attach_lines "$device")
+$(printf 'w4 0x%08X 0x%08X\nmem32 0x%08X 1\nexit' "$waddr" "$wword" $((midr1_addr)))
+" || exit 1
+	midr1_in_log write
+	echo "$me: $(printf '0x%08X written at 0x%08X' "$wword" "$waddr") through $device" >&2
+	;;
 reset)
 	require_s32k358
 	reset_run reset
 	echo "$me: reset through $device, running" >&2
+	;;
+connect)
+	require_s32k358
+	secondary_note "$device"
+	session connect "$device" connect "$(printf 'h\nmem32 0x%08X 1\ng\nw4 0x%08X 0x%08X\nmem32 0x%08X 1\nmem32 0x%08X 1\nexit' \
+		$((cpuid_addr)) $((demcr_addr)) $((demcr_run)) $((demcr_addr)) $((midr1_addr)))
+" || exit 1
+	midr1_in_log connect
+	cpuid=$(mem_words $((cpuid_addr)) 1) || fail "the connect session did not read CPUID (log: $sess.log)"
+	pc=$(awk -v tag="$log_halted" '
+		/^J-Link>/ { inb = ($0 == "J-Link>h"); next }
+		inb && index($0, tag) == 1 { print tolower(substr($0, length(tag) + 1, 8)); exit }' "$sess.log")
+	[[ $pc =~ ^[0-9a-f]{8}$ ]] || fail "the connect session did not print the halted core's PC (log: $sess.log)"
+	demcr=$(mem_words $((demcr_addr)) 1) || fail "the connect session did not read DEMCR back (log: $sess.log)"
+	[ $((demcr & 1)) = 0 ] \
+		|| fail "the core runs, but DEMCR reads $demcr after the write: VC_CORERESET is still armed (log: $sess.log)"
+	printf 'CPUID %s\nPC 0x%s\n' "$cpuid" "$pc"
 	;;
 gdbserver)
 	require_s32k358

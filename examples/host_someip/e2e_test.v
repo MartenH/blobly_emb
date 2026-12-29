@@ -41,7 +41,11 @@ const id_cyclic = u16(0x8001)
 const id_event = u16(0x8002)
 const id_mixed = u16(0x8003)
 const id_echo = u16(0x8004)
+const id_wave_out = u16(0x8005)
+const id_wave_in = u16(0x8012)
 const id_cmd = u16(0x8010)
+const id_block_in = u16(0x8013)
+const id_block_out = u16(0x8006)
 const id_cmd_safe = u16(0x8011)
 
 struct Rx {
@@ -231,7 +235,7 @@ fn test_tx_modes_on_the_wire() {
 				cyc_repeats++
 			}
 			// and the E2E counter steps loss-free on lo
-			assert (r.pay[7] & 0x0F) == ((cyc[i - 1].pay[7] & 0x0F) + 1) % 15, 'cyclic E2E counter skipped' // Profile 1: 0..14
+			assert r.pay[7] == (cyc[i - 1].pay[7] + 1) % 15, 'cyclic E2E counter skipped' // Profile 1: 0..14, the top bits 0
 		}
 	}
 	assert cyc_repeats >= 2, 'cyclic: only ${cyc_repeats} unchanged-layout resends — cadence is not time-driven'
@@ -291,8 +295,7 @@ fn test_tx_modes_on_the_wire() {
 				// step assert. Values sit at 1000+n: BOTH bytes are live, so
 				// a byte-swapped packer decodes wildly out of range
 				assert le16(r.pay, 0) > le16(prev.pay, 0), 'mixed setpoint went backwards'
-				assert le16(r.pay, 0) >= 1000 && le16(r.pay, 0) < 1100, 'mixed setpoint ${le16(r.pay,
-					0)} out of range — layout/endianness'
+				assert le16(r.pay, 0) >= 1000 && le16(r.pay, 0) < 1100, 'mixed setpoint ${le16(r.pay, 0)} out of range — layout/endianness'
 				// an off-cycle change must be published BEFORE the next
 				// heartbeat; the 20 ms floor rejects stall-compressed bursts
 				g := (r.at - prev.at).milliseconds()
@@ -326,6 +329,14 @@ fn cmd_datagram(level u8) []u8 {
 	mut d := []u8{len: someip.header_len + 1}
 	someip.encode(h, unsafe { &d[0] })
 	d[someip.header_len] = level
+	return d
+}
+
+// with_session is an event as a sender with session handling writes it.
+fn with_session(event []u8, session u16) []u8 {
+	mut d := event.clone()
+	d[10] = u8(session >> 8)
+	d[11] = u8(session)
 	return d
 }
 
@@ -400,6 +411,56 @@ fn test_rx_gate_filter_router() {
 	echoes = drain_echoes(mut c, 1000 * time.millisecond)
 	assert 77 !in echoes, 'level 77 echoed — a non-peer source got through the filter (REQ-NET-017)'
 
+	// ---- a sender that counts its events in the Session ID (vsomeip's default) ----
+	c.write_to(app_addr, with_session(cmd_datagram(43), 1))!
+	echoes = drain_echoes(mut c, 1000 * time.millisecond)
+	assert 43 in echoes, 'an event with a session number was refused (REQ-NET-015)'
+
+	// ---- several events in one datagram, each routed by its own header ----
+	// both rx events, the first of odd length so the second is unaligned: the echo is their sum
+	mut prot := e2e.TxState{}
+	mut packed := with_session(cmd_datagram(20), 2)
+	packed << with_session(safe_cmd_datagram(mut prot, 6), 1)
+	c.write_to(app_addr, packed)!
+	echoes = drain_echoes(mut c, 1000 * time.millisecond)
+	assert 26 in echoes, 'two events in one datagram were not both taken (REQ-NET-015): ${echoes}'
+	// a pass is bounded in datagrams (16), not in messages: the last of 40 arrives too
+	packed = []u8{}
+	for i in 0 .. 40 {
+		packed << cmd_datagram(if i == 39 { u8(44) } else { u8(1) })
+	}
+	c.write_to(app_addr, packed)!
+	echoes = drain_echoes(mut c, 1000 * time.millisecond)
+	assert 44 in echoes, 'the end of a long packed datagram was lost: ${echoes}'
+	// what follows a whole event and is not one is refused without it; an unrouted event is
+	// passed over
+	packed = cmd_datagram(45)
+	packed << [u8(1), 2, 3]
+	c.write_to(app_addr, packed)!
+	echoes = drain_echoes(mut c, 1000 * time.millisecond)
+	assert 45 in echoes, 'an event was lost to the bytes after it: ${echoes}'
+	packed = cmd_datagram(9)
+	packed[3] = 0x99 // an event id the config does not route
+	packed << cmd_datagram(46)
+	c.write_to(app_addr, packed)!
+	echoes = drain_echoes(mut c, 1000 * time.millisecond)
+	assert 46 in echoes && 9 !in echoes, 'an event was lost to the unrouted one before it: ${echoes}'
+	// the longest datagram is read to its last message, a longer one not at all
+	filler_len := someip.max_datagram - cmd_datagram(0).len
+	packed = []u8{len: filler_len}
+	someip.encode(someip.notification(service, u16(0x8099), iface_ver, filler_len - someip.header_len),
+		unsafe { &packed[0] })
+	packed << cmd_datagram(48)
+	assert packed.len == someip.max_datagram
+	c.write_to(app_addr, packed)!
+	echoes = drain_echoes(mut c, 1000 * time.millisecond)
+	assert 48 in echoes, 'the last event of a full datagram was lost: ${echoes}'
+	mut over := cmd_datagram(47)
+	over << []u8{len: someip.max_datagram + 1 - over.len}
+	c.write_to(app_addr, over)!
+	echoes = drain_echoes(mut c, 500 * time.millisecond)
+	assert 47 !in echoes, 'a datagram past the buffer was read (REQ-NET-015)'
+
 	// ---- envelope gate + router: a malformed flood, then a good frame ----
 	// each refused for a different reason; the app must neither fault nor
 	// wedge, and must still serve the good frame that follows
@@ -437,7 +498,6 @@ fn test_rx_gate_filter_router() {
 	// ---- E2E-protected rx (BenchCmdSafe): checked BEFORE unpack ----
 	// the echo sums both rx levels; the plain level rests at 55 here, so the
 	// protected legs live in a disjoint range (echo = 55 + safe level)
-	mut prot := e2e.TxState{}
 	// a properly protected frame is accepted end to end
 	c.write_to(app_addr, safe_cmd_datagram(mut prot, 100))!
 	echoes = drain_echoes(mut c, 2000 * time.millisecond)
@@ -474,4 +534,163 @@ fn safe_cmd_datagram(mut tx e2e.TxState, level u8) []u8 {
 	d[someip.header_len] = level
 	tx.protect(unsafe { &d[someip.header_len] }, 3, 0x22, 2, 1)
 	return d
+}
+
+// wave is a 1,400-byte event whose every byte differs from the one before it: [4]bool, then [349]f32
+// whose bit patterns count up (integers below 2^23 as floats would leave bytes at zero).
+fn wave(seed u32) []u8 {
+	mut d := []u8{len: someip.header_len + someip.max_event}
+	someip.encode(someip.notification(service, id_wave_in, iface_ver, someip.max_event), unsafe { &d[0] })
+	for i in 0 .. 4 {
+		d[someip.header_len + i] = u8((seed >> i) & 1)
+	}
+	for i in 0 .. 349 {
+		bits := u32(0x3F800000) + seed * 0x010101 + u32(i) * 0x000301 // finite, and live in all four bytes
+		at := someip.header_len + 4 + 4 * i
+		for k in 0 .. 4 {
+			d[at + k] = u8(bits >> (8 * k))
+		}
+	}
+	return d
+}
+
+// An event of one whole Ethernet packet, arrays of floats and of bools in it, received, handed to an FB
+// and sent back: byte for byte the same, and on a change only.
+// @verifies REQ-NET-023
+fn test_the_largest_event_goes_round_unchanged() {
+	dir := os.real_path(os.dir(@FILE))
+	build := os.exec(['make', '-C', dir, 'V=${@VEXE}'])
+	assert build.exit_code == 0, build.output
+	held := take_endpoints()!
+	defer {
+		C.close(held)
+	}
+	mut c := net.listen_udp('127.0.0.1:${peer_port}')!
+	c.set_read_timeout(100 * time.millisecond)
+	defer {
+		c.close() or {}
+	}
+	app_addr := net.resolve_addrs('127.0.0.1:${app_port}', .ip, .udp)![0]
+	mut p := os.new_process(os.join_path(dir, 'bin', 'app'))
+	p.run()
+	defer {
+		stop_app(mut p)
+	}
+	time.sleep(500 * time.millisecond)
+	mut buf := []u8{len: 2048}
+	mut telems := 0
+	for seed in [u32(5), 10] {
+		sent := wave(seed)
+		c.write_to(app_addr, sent)!
+		mut back := [][]u8{}
+		start := time.now()
+		for time.since(start) < 1500 * time.millisecond {
+			n, _ := c.read(mut buf) or { continue }
+			h, ok := someip.decode(unsafe { &buf[0] }, n)
+			if ok && h.method == id_wave_out {
+				back << buf[someip.header_len..n].clone()
+			}
+			if ok && h.method == id_cyclic {
+				// both are built in one buffer, and nothing of the large one stays in the small one
+				ctr := buf[someip.header_len + 7]
+				assert ctr < 15, 'the E2E counter byte carries another event: 0x${ctr:x}'
+				telems++
+			}
+		}
+		fresh := back.filter(it.len > 4 && it[4..].any(it != 0)) // before the first, zeros
+		assert fresh.len == 1, 'seed ${seed}: ${fresh.len} events back, expected one per change'
+		assert fresh[0] == sent[someip.header_len..], 'seed ${seed}: the event came back changed'
+	}
+	assert telems >= 4, 'BenchTelem every 300 ms: heard ${telems}'
+	// one byte more is no event of this layout: refused, not cut
+	mut long := wave(3)
+	long << u8(1)
+	someip.encode(someip.notification(service, id_wave_in, iface_ver, someip.max_event + 1), unsafe { &long[0] })
+	c.write_to(app_addr, long)!
+	start := time.now()
+	for time.since(start) < 500 * time.millisecond {
+		n, _ := c.read(mut buf) or { continue }
+		h, ok := someip.decode(unsafe { &buf[0] }, n)
+		assert !ok || h.method != id_wave_out, 'an event past its length was taken'
+	}
+}
+
+fn block_datagram(block []u8) []u8 {
+	mut d := []u8{len: someip.header_len + block.len}
+	someip.encode(someip.notification(service, id_block_in, iface_ver, block.len), unsafe { &d[0] })
+	for i, b in block {
+		d[someip.header_len + i] = b
+	}
+	return d
+}
+
+// blocks_back collects the BenchBlockOut payloads until `want` of them have come or the window is over.
+fn blocks_back(mut c net.UdpConn, want int, window time.Duration) [][]u8 {
+	mut out := [][]u8{}
+	mut buf := []u8{len: 2048}
+	start := time.now()
+	for out.len < want && time.since(start) < window {
+		n, _ := c.read(mut buf) or { continue }
+		h, ok := someip.decode(unsafe { &buf[0] }, n)
+		if ok && h.method == id_block_out {
+			out << buf[someip.header_len..n].clone()
+		}
+	}
+	return out
+}
+
+// Blocks from a pool: what arrives is handed to a service in a buffer and sent back from another one,
+// each as long as it is; and more blocks than the pool holds go out in order, none missing.
+// @verifies REQ-NET-024
+fn test_blocks_go_through_the_pools_unchanged() {
+	dir := os.real_path(os.dir(@FILE))
+	build := os.exec(['make', '-C', dir, 'V=${@VEXE}'])
+	assert build.exit_code == 0, build.output
+	held := take_endpoints()!
+	defer {
+		C.close(held)
+	}
+	mut c := net.listen_udp('127.0.0.1:${peer_port}')!
+	c.set_read_timeout(100 * time.millisecond)
+	defer {
+		c.close() or {}
+	}
+	app_addr := net.resolve_addrs('127.0.0.1:${app_port}', .ip, .udp)![0]
+	mut p := os.new_process(os.join_path(dir, 'bin', 'app'))
+	p.run()
+	defer {
+		stop_app(mut p)
+	}
+	time.sleep(500 * time.millisecond)
+	for size in [someip.max_event, 1, 0, 200, someip.max_event] {
+		block := []u8{len: size, init: u8(index * 7 + size)}
+		c.write_to(app_addr, block_datagram(block))!
+		back := blocks_back(mut c, 1, 2 * time.second)
+		assert back.len == 1, 'a block of ${size} bytes did not come back'
+		assert back[0] == block, 'a block of ${size} bytes came back changed (${back[0].len} bytes)'
+	}
+	// as many at once as the pool has buffers
+	for i in 0 .. 8 {
+		c.write_to(app_addr, block_datagram([u8(i), 1, 2]))!
+	}
+	burst := blocks_back(mut c, 8, 2 * time.second)
+	assert burst == [][]u8{len: 8, init: [u8(index), 1, 2]}, 'a burst of 8: ${burst}'
+	// 60 blocks through a pool of 4: the service waits for buffers, and none is lost
+	c.write_to(app_addr, block_datagram([u8(0xA5), 60]))!
+	many := blocks_back(mut c, 60, 5 * time.second)
+	assert many == [][]u8{len: 60, init: [u8(index)]}, 'blocks asked for: ${many}'
+	// an empty block that ends a datagram of the longest length: its payload begins past the buffer
+	mut full := block_datagram([]u8{len: someip.max_event, init: u8(3)})
+	full << block_datagram([]u8{len: someip.max_datagram - full.len - 2 * someip.header_len, init: u8(4)})
+	full << block_datagram([]u8{})
+	assert full.len == someip.max_datagram
+	c.write_to(app_addr, full)!
+	packed := blocks_back(mut c, 3, 2 * time.second)
+	assert packed.map(it.len) == [someip.max_event, 24, 0], 'three blocks in one datagram: ${packed.map(it.len)}'
+	// a payload past an event's limit is refused, although the buffer would hold it
+	long := []u8{len: someip.max_event + 1}
+	c.write_to(app_addr, block_datagram(long))!
+	assert blocks_back(mut c, 1, 300 * time.millisecond).len == 0, 'a block past ${someip.max_event} bytes was taken'
+	c.write_to(app_addr, block_datagram([u8(9)]))!
+	assert blocks_back(mut c, 1, 2 * time.second) == [[u8(9)]], 'the block after a refused one was lost'
 }

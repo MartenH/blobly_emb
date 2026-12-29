@@ -86,13 +86,9 @@ fn test_temp_rename_leaves_no_tmp() {
 	teardown(dir)
 }
 
-// This does NOT @verifies REQ-IO-017: the file backend discards active_low by
-// design (the host mirror is logical), so this proves only the HALF of the
-// requirement that says polarity never leaks ABOVE the driver — cfg accepts
-// the flag and the caller's read/write semantics are unchanged. The pad-level
-// inversion itself (io_stm32.c) is target-only and bench-verified on the
-// H735G-DK's active-low lamp (emb#150); traceability records 017 as bench
-// evidence, not unit-verified, so a broken inversion cannot pass unseen here.
+// The host's files hold logical values, so its backend takes active_low and leaves it
+// alone: a polarity never shows above the driver. The turning of it at the pad is the
+// board backend's, held to REQ-IO-017 by tools/ioregs.
 fn test_active_low_is_logical_above_the_pad() {
 	dir := setup('active_low') // own temp dir + teardown, like every file-backend test
 	assert cfg(0, 'LampAL', 'PB0', true, 0, 1, kind_gpio, 0) // active-low lamp, logically off

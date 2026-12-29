@@ -1,4 +1,11 @@
-# ThreadX AMP proof-of-concept
+# ThreadX AMP on Linux
+
+`make cores` checks the repo's ThreadX port (`osal/txport_linux`, docs/threadx-linux-port.md) on two cores with
+several threads each (`tx_cores.c`), one core that Linux holds up (`tx_late.c`), interrupt priorities (`tx_prio.c`) and the hooks at a switch (`tx_hooks.c`);
+`make asan` runs them under AddressSanitizer, after a program with known errors (`tx_asan.c`); `make bench` measures it (`tx_bench.c`) and `make bench-stock` measures
+ThreadX's own port the same way.
+
+## The first proof of concept, on ThreadX's own port
 
 Proves **real multicore ThreadX on the Linux host**: one ThreadX kernel instance
 per core, each in a forked process pinned to its CPU, all sharing blobly's
@@ -17,7 +24,7 @@ TX=$PWD/threadx
 gcc -g -std=c99 -D_GNU_SOURCE -DTX_LINUX_MULTI_CORE -DTX_ENABLE_EVENT_TRACE \
     -DTX_LINUX_DEBUG_ENABLE \
     -I "$TX/common/inc" -I "$TX/ports/linux/gnu/inc" -I ../../osal \
-    tx_amp.c ../../osal/osal_native.c \
+    tx_amp.c ../../osal/osal_native.c ../../osal/osal_cells.c \
     "$TX/ports/linux/gnu/example_build/tx.a" -lpthread -lrt -o tx_amp
 
 # 3. run

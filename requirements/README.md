@@ -28,7 +28,7 @@ declares is, in that run's context, fulfilled.**
   ✗ `REQ-DRV-FDCAN`, ✗ `REQ-CAN0-…`  →  ✓ `REQ-CAN-DRV-001` (every CAN backend,
   every bus instance must satisfy it).
 - Areas (capability-level): `SYS, ECU, MODE, NM, WDG, INIT, COM, CAN-DRV, CAN-TP, DIAG,
-  E2E, SEC, IOC, SCHED, MEM, INV`.
+  E2E, SEC, IOC, SCHED, MEM, MPU, INV`.
 
 Two tiers, linked by `derives` — the 26262 derivation chain:
 
@@ -67,7 +67,7 @@ evidence is green*. Three methods cover everything we need:
 
 | method | what it is | "passed" means | typical reqs |
 |---|---|---|---|
-| **test** | dynamic execution — blobly_net `.lua` on a (v)CAN bus, or a V unit test | the test exits green | functional behavior (COM, CAN-DRV, NM, DIAG, E2E, SEC) |
+| **test** | dynamic execution — a blobly_net suite (`.lua` or `test_*.py`) on a (v)CAN bus, or a V unit test | the test exits green | functional behavior (COM, CAN-DRV, NM, DIAG, E2E, SEC) |
 | **analysis** | an automated static check | the checker is green | invariants a runtime test can't show — `REQ-INV-*` no-alloc / SPSC / isolation (→ `make lint`), footprint, stack/WCET |
 | **review** | a recorded human sign-off | approved + logged (who/when) | properties no tool checks — architectural rules, naming, process |
 
@@ -119,8 +119,9 @@ For each requirement, gather its linked verifications and their **latest result*
 - **uncovered** — no verification linked yet. A gap (test debt) when the
   requirement is `agreed`; expected while it is still `draft` (planned).
 
-`make trace` runs (or ingests the results of) the verifications and emits
-`docs/traceability.md`:
+`make trace` runs the verifications and emits `docs/traceability.md`; given `TEST_LOG=<file>`, the
+output of `v test` runs of the same tree, it does not run a test file that passed there again
+(CI's `make trace-check` reads its test steps' output). The file has:
 
 - a **flat list** — REQ → method → contexts → status, and
 - a **matrix** — REQ × execution-context → `✓` pass / `✗` fail / `·` not run.
@@ -133,7 +134,7 @@ REQ-INV-001     analysis      ✓ (make lint)    n/a        (verified)
 ```
 
 `make trace-check` is the CI gate: **fail** if any **`agreed`** requirement is not
-`verified` — `failed`, `covered` (linked but its lua/review evidence has not
+`verified` — `failed`, `covered` (linked but its lua/python/review evidence has not
 run+passed), and `uncovered` all count as gaps, because only a *passed*
 verification fulfils a requirement. Requirements still being worked sit at `draft`
 and are **not gated at all** (their failing/pending evidence won't block CI) until

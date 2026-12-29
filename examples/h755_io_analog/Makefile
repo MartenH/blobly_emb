@@ -5,7 +5,7 @@
 # one boot publish at the top of tx_application_define (REQ-IO-009: before any thread
 # exists), the io thread (AUTO_START OFF, resumed after the boot publish, priority
 # just above the FB thread), and the FB superloop in a ThreadX thread — see
-# examples/h755_threadx for the full comm-thread stack; this example is the analog slice.
+# system_full's h755_node for the full comm-thread stack; this example is the analog slice.
 #
 #   make -C ../.. deps      # once: ThreadX + CMSIS
 #   make flash              # st-flash the .bin
@@ -34,7 +34,7 @@ CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
           $(BOARD_DEFS) -DBOARD_ENTRY=blob_entry $(CAN_DEFS) $(IO_DEFS) \
           -I. -Igen $(BOARD_INCS) -I$(REPO)/driver/can -I$(REPO)/driver/io \
           -I$(PORT)/inc -I$(TX)/common/inc $(CMSIS)
-LDFLAGS = $(MCU) -T $(BOARD_LD_THREADX) -nostartfiles -Wl,--gc-sections \
+LDFLAGS = $(MCU) -T $(BOARD_LD_THREADX) -Lgen -nostartfiles -Wl,--gc-sections \
           --specs=nano.specs --specs=nosys.specs -Wl,-Map=$(BUILD)/app.map
 
 BUILD    = build
@@ -53,9 +53,10 @@ all: $(BUILD)/$(NAME).bin
 # 0) generate the ThreadX target (gen/ports/sig) from ecu.toml via loom2v.
 GEN = gen/loom_gen.v ports/ports_gen.v sig/signals_gen.v
 gen: gen/.stamp
-gen/.stamp: ecu.toml bus.dbc $(wildcard app/*.v) $(TOOL_ecucheck) $(TOOL_loom2v)
+gen/.stamp: ecu.toml bus.dbc $(wildcard app/*.v) $(TOOL_ecucheck) $(TOOL_dbc2cfg) $(TOOL_loom2v)
 	@mkdir -p gen ports sig
 	cd $(REPO) && $(TOOL_ecucheck) examples/$(NAME)/ecu.toml
+	cd $(REPO) && $(TOOL_dbc2cfg) examples/$(NAME)/bus.dbc examples/$(NAME)/gen/dbc_gen.v
 	cd $(REPO) && $(TOOL_loom2v) examples/$(NAME)/ecu.toml examples/$(NAME)/bus.dbc \
 	  examples/$(NAME)/sig/signals_gen.v examples/$(NAME)/ports/ports_gen.v examples/$(NAME)/gen/loom_gen.v \
 	  examples/$(NAME)/gen/trace-manifest.csv
@@ -84,7 +85,7 @@ $(BUILD)/app.c: main.v gen/.stamp $(call v_unrecorded,$(BUILD)/app.c) $(call v_s
 # what V compiled into it (tools/tools.mk v_deps)
 -include $(BUILD)/app.c.d
 
-# 2) ThreadX kernel objects (same as examples/h755_threadx).
+# 2) ThreadX kernel objects (same as system_full's h755_node).
 $(BUILD)/tx/%.o: $(PORT)/src/%.S $$(call c_unrecorded,$$@) $$(call c_sign,$(BUILD)/tx,$$(TX_CMD))
 	@mkdir -p $(BUILD)/tx
 	$(call c_object,$(TX_CMD))
@@ -102,6 +103,7 @@ ELF_CMD = $(CC) $(CFLAGS) $(LDFLAGS) $(BUILD)/app.c $(BSP) $(REPO)/driver/can/ca
 $(BUILD)/$(NAME).elf: $(BUILD)/app.c $(BSP) $(REPO)/driver/can/can_backend.c $(REPO)/driver/io/io_backend.c $(TX_A) $(BOARD_LD_THREADX) $(call c_unrecorded,$(BUILD)/$(NAME).elf) $$(call c_sign,$$@,$$(ELF_CMD))
 	$(call c_build,$(ELF_CMD))
 	$(SIZE) $@
+	$(REPO)/scripts/check_app_reach.sh $@
 -include $(BUILD)/$(NAME).elf.d
 
 $(BUILD)/$(NAME).bin: $(BUILD)/$(NAME).elf
@@ -111,8 +113,9 @@ $(BUILD):
 	mkdir -p $(BUILD)
 
 flash: $(BUILD)/$(NAME).bin
-	st-flash write $(BUILD)/$(NAME).bin 0x08000000
-	st-flash reset
+	st-flash $(STFLASH_CONNECT) $(if $(SERIAL),--serial $(SERIAL),) write $(BUILD)/$(NAME).bin 0x08000000
+	st-flash $(if $(SERIAL),--serial $(SERIAL),) reset
+	$(REPO)/scripts/stlink_release.sh $(SERIAL)
 
 clean:
 	rm -rf $(BUILD) gen ports sig bin

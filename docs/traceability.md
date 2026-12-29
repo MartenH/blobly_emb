@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 393 | 257 | 38 | 98 | 0 |
+| 457 | 336 | 52 | 69 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -15,39 +15,42 @@ Generated from `requirements/*.toml` + verification links. See
 
 | req | asil | method | status | verifications |
 |---|---|---|---|---|
-| REQ-BOOT-001 | QM | test | verified | boot_test.v (pass) |
-| REQ-BOOT-002 | QM | test | verified | boot_test.v (pass) |
-| REQ-BOOT-003 | QM | test | verified | diag_target_test.v (pass), diag_test.v (pass), prog_test.v (pass), uds_test.v (pass) |
-| REQ-BOOT-004 | QM | test | uncovered | — |
-| REQ-BOOT-005 | QM | test | verified | prog_test.v (pass) |
-| REQ-BOOT-006 | QM | analysis | uncovered | — |
-| REQ-BOOT-007 | QM | test | uncovered | — |
-| REQ-BOOT-008 | QM | test | verified | prog_test.v (pass) |
+| REQ-BOOT-001 | QM | test | verified | boot_test.v (pass), s32k358-boot-chain (approved) |
+| REQ-BOOT-002 | QM | test | verified | boot_test.v (pass), s32k358-boot-chain (approved) |
+| REQ-BOOT-003 | QM | test | verified | diag_target_test.v (pass), diag_test.v (pass), prog_test.v (pass), s32k358-boot-chain (approved), uds_test.v (pass) |
+| REQ-BOOT-004 | QM | test | verified | prog_test.v (pass) |
+| REQ-BOOT-005 | QM | test | verified | prog_test.v (pass), s32k358-boot-flash (approved) |
+| REQ-BOOT-006 | QM | analysis | verified | noalloc-driver-lint (pass), prog_test.v (pass) |
+| REQ-BOOT-007 | QM | test | verified | prog_test.v (pass) |
+| REQ-BOOT-008 | QM | test | verified | prog_test.v (pass), s32k358-boot-flash (approved) |
 | REQ-BOOT-009 | QM | test | verified | prog_test.v (pass) |
 | REQ-BOOT-010 | QM | test | uncovered | — |
 | REQ-BOOT-011 | QM | test | verified | ed25519_test.v (pass), prog_test.v (pass), prog_test.v (pass), prog_test.v (pass), prog_test.v (pass), prog_test.v (pass), prog_test.v (pass), prog_test.v (pass) |
 | REQ-BOOT-012 | QM | test | verified | step_test.v (pass) |
 | REQ-BOOT-013 | QM | test | verified | prog_test.v (pass) |
-| REQ-BOOT-014 | QM | test | verified | prog_test.v (pass) |
+| REQ-BOOT-014 | QM | test | verified | prog_test.v (pass), s32k358-boot-chain (approved) |
 | REQ-BOOT-015 | QM | analysis | uncovered | — |
 | REQ-BOOT-016 | QM | test | verified | prog_test.v (pass), prog_test.v (pass), prog_test.v (pass), prog_test.v (pass), prog_test.v (pass) |
 | REQ-BOOT-017 | QM | test | verified | ed25519_interop_test.v (pass), ed25519_test.v (pass), ed25519_test.v (pass), ed25519_test.v (pass), ed25519_test.v (pass), sha512_test.v (pass) |
 | REQ-BOOT-018 | QM | analysis | uncovered | — |
 | REQ-BOOT-019 | QM | test | verified | doip_mb_test.v (pass), prog_test.v (pass) |
 | REQ-BOOT-020 | QM | test | verified | bufs_test.v (pass), diag_target_test.v (pass), isotp-max-message-silicon (approved), prog_test.v (pass), step_test.v (pass) |
+| REQ-BOOT-021 | QM | test | verified | boot_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), bootcell_test.v (pass), crash_test.v (pass), diag_target_test.v (pass), h723-held-back (approved), prog_test.v (pass) |
 | REQ-BULK-001 | QM | test | verified | bulk_test.v (pass) |
 | REQ-BULK-002 | QM | test | verified | bulk_test.v (pass) |
 | REQ-BULK-003 | QM | test | verified | bulk-ring-silicon (approved), bulk_test.v (pass) |
+| REQ-BULK-004 | QM | test | verified | bulk_test.v (pass), ends_test.v (pass) |
+| REQ-BULK-005 | QM | test | verified | bulk_test.v (pass), xcore_halves_test.v (pass) |
 | REQ-CAN-DRV-001 | QM | test | covered | h735-fdcan-hardware (approved), h755-dualcore-heartbeat (approved), h755-fdcan-hardware (approved), route.lua (pending) |
 | REQ-CAN-DRV-002 | QM | test | covered | h735-fdcan-hardware (approved), h755-fdcan-hardware (approved), route.lua (pending) |
 | REQ-CAN-DRV-003 | QM | test | verified | h735-fdcan-hardware (approved), h755-fdcan-hardware (approved) |
 | REQ-CAN-DRV-004 | QM | test | verified | isotp-canfd-silicon (approved) |
-| REQ-CAN-DRV-005 | QM | test | covered | s32k358-can-hwtest (pending) |
+| REQ-CAN-DRV-005 | QM | test | covered | canregs_test.v (pass), s32k358-can-hwtest (pending) |
 | REQ-CAN-DRV-006 | QM | review | covered | s32k358-flexcan-contract (pending) |
-| REQ-CAN-DRV-007 | QM | test | uncovered | — |
-| REQ-CAN-DRV-008 | QM | test | covered | s32k358-can-hwtest (pending) |
-| REQ-CAN-DRV-009 | QM | test | covered | s32k358-can-busoff-hwtest (pending) |
-| REQ-CAN-DRV-010 | QM | test | verified | can_test.v (pass) |
+| REQ-CAN-DRV-007 | QM | test | verified | can_test.v (pass), canregs_test.v (pass) |
+| REQ-CAN-DRV-008 | QM | test | covered | canregs_test.v (pass), s32k358-can-hwtest (pending) |
+| REQ-CAN-DRV-009 | QM | test | covered | canregs_test.v (pass), s32k358-can-busoff-hwtest (pending) |
+| REQ-CAN-DRV-010 | QM | test | verified | can_test.v (pass), canregs_test.v (pass) |
 | REQ-CAN-TP-001 | QM | test | verified | isotp_test.v (pass), isotp_test.v (pass) |
 | REQ-CAN-TP-002 | QM | test | verified | isotp_test.v (pass) |
 | REQ-CAN-TP-003 | QM | test | verified | isotp_test.v (pass) |
@@ -77,23 +80,24 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-CAN-TP-027 | QM | test | verified | diag_test.v (pass), diag_test.v (pass), diagroute_test.v (pass), isotp-canfd-silicon (approved), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), step_test.v (pass) |
 | REQ-CAN-TP-028 | QM | test | verified | diag_test.v (pass), diag_test.v (pass), diagroute_test.v (pass), diagroute_test.v (pass), isotp-canfd-silicon (approved), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), step_test.v (pass), step_test.v (pass) |
 | REQ-CAN-TP-029 | QM | test | verified | diag_test.v (pass), diagroute_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), isotp_test.v (pass) |
+| REQ-CAN-TP-030 | QM | test | verified | diag_test.v (pass), diag_test.v (pass), diagroute_test.v (pass), isotp_test.v (pass), isotp_test.v (pass), routine_test.v (pass), step_test.v (pass), step_test.v (pass) |
 | REQ-CAN-TP-040 | QM | test | verified | addressing_test.v (pass), diag_target_test.v (pass), diag_test.v (pass), diag_test.v (pass), isotp-29bit-silicon (approved), step_test.v (pass) |
 | REQ-CAN-TP-041 | QM | test | verified | addressing_test.v (pass), addressing_test.v (pass), diag_target_test.v (pass), fb_move_test.v (pass), isotp-29bit-silicon (approved) |
 | REQ-CAN-TP-042 | QM | test | verified | diag_target_test.v (pass), diag_test.v (pass), diagroute_test.v (pass), isotp-29bit-silicon (approved), main_test.v (pass), step_test.v (pass) |
 | REQ-CAN-TP-043 | QM | test | verified | addressing_test.v (pass), diag_test.v (pass) |
-| REQ-COM-001 | QM | test | uncovered | — |
-| REQ-COM-002 | QM | test | uncovered | — |
+| REQ-COM-001 | QM | test | verified | gen_test.v (pass), gen_test.v (pass) |
+| REQ-COM-002 | QM | test | verified | gen_test.v (pass) |
 | REQ-COM-003 | QM | test | verified | com_test.v (pass) |
 | REQ-COM-004 | QM | test | uncovered | — |
 | REQ-COM-005 | QM | test | verified | com_test.v (pass), rxmon_test.v (pass) |
-| REQ-COM-006 | QM | test | verified | com_test.v (pass) |
-| REQ-COM-007 | QM | test | uncovered | — |
-| REQ-COM-008 | QM | test | covered | rx_faults_zone_a.lua (pending), rx_target_test.v (pass), rxmon_test.v (pass), rxstatus.lua (pending) |
+| REQ-COM-006 | QM | test | verified | com_test.v (pass), gen_tx_test.v (pass) |
+| REQ-COM-007 | QM | test | covered | linux-two-core (pending) |
+| REQ-COM-008 | QM | test | covered | rx_faults_h723_node.lua (pending), rx_target_test.v (pass), rxmon_test.v (pass), rxstatus.lua (pending), test_from_the_start.py (pending) |
 | REQ-COM-009 | QM | test | verified | pass_model_test.v (pass), rxmon_test.v (pass) |
 | REQ-COM-010 | QM | test | verified | encode_test.v (pass), gen_test.v (pass), raw_range_test.v (pass), rx_target_test.v (pass), tx_saturation_test.v (pass) |
-| REQ-COM-011 | QM | test | verified | init_value_test.v (pass), pdu_init_test.v (pass) |
+| REQ-COM-011 | QM | test | verified | gen_tx_test.v (pass), init_value_test.v (pass), pdu_init_test.v (pass) |
 | REQ-COM-012 | QM | test | verified | rx_target_test.v (pass), rx_target_test.v (pass), tx_saturation_test.v (pass), tx_saturation_test.v (pass) |
-| REQ-DIAG-001 | QM | test | verified | diag_test.v (pass), uds-on-target-domain (approved), uds-on-target-sysnode (approved), uds-on-target-zone-a (approved), uds_test.v (pass) |
+| REQ-DIAG-001 | QM | test | verified | diag_test.v (pass), uds-on-target-h723-node (approved), uds-on-target-h735-node (approved), uds-on-target-h755-node (approved), uds_test.v (pass) |
 | REQ-DIAG-018 | QM | test | verified | uds_test.v (pass) |
 | REQ-DIAG-004 | QM | test | verified | io_control_test.v (pass), uds_test.v (pass) |
 | REQ-DIAG-020 | QM | test | verified | uds_test.v (pass) |
@@ -111,10 +115,10 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-DIAG-027 | QM | test | verified | uds_test.v (pass) |
 | REQ-DIAG-063 | QM | test | verified | param_target_test.v (pass), uds_test.v (pass) |
 | REQ-DIAG-007 | QM | test | verified | diag_test.v (pass), uds_test.v (pass) |
-| REQ-DIAG-028 | QM | test | verified | diag_test.v (pass), step_test.v (pass) |
+| REQ-DIAG-028 | QM | test | verified | diag_test.v (pass), diag_test.v (pass), step_test.v (pass) |
 | REQ-DIAG-029 | QM | test | covered | diag.lua (pending), rx_target_test.v (pass) |
 | REQ-DIAG-030 | QM | test | verified | uds_test.v (pass) |
-| REQ-DIAG-002 | QM | test | covered | diag.lua (pending), diag_test.v (pass), uds-on-target-live-did (approved), uds-on-target-zone-a (approved) |
+| REQ-DIAG-002 | QM | test | covered | diag.lua (pending), diag_test.v (pass), uds-on-target-h723-node (approved), uds-on-target-live-did (approved) |
 | REQ-DIAG-031 | QM | test | verified | uds_test.v (pass) |
 | REQ-DIAG-005 | QM | test | verified | uds_test.v (pass) |
 | REQ-DIAG-019 | QM | test | verified | uds_test.v (pass) |
@@ -146,20 +150,20 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-DIAG-043 | QM | test | verified | fault_test.v (pass) |
 | REQ-DIAG-044 | QM | test | verified | fault_test.v (pass) |
 | REQ-DIAG-045 | QM | test | verified | fault_test.v (pass) |
-| REQ-DIAG-011 | QM | test | covered | faults.lua (pending), net_faults.lua (pending), pass_model_test.v (pass), rx_faults_zone_a.lua (pending), rx_target_test.v (pass) |
-| REQ-DIAG-046 | QM | test | covered | rx_faults_zone_a.lua (pending) |
+| REQ-DIAG-011 | QM | test | covered | faults.lua (pending), net_faults.lua (pending), pass_model_test.v (pass), rx_faults_h723_node.lua (pending), rx_target_test.v (pass) |
+| REQ-DIAG-046 | QM | test | covered | rx_faults_h723_node.lua (pending) |
 | REQ-DIAG-012 | QM | test | verified | fault_group_test.v (pass), fault_target_test.v (pass) |
 | REQ-DIAG-013 | QM | test | verified | records_test.v (pass) |
 | REQ-DIAG-047 | QM | test | verified | fault_target_test.v (pass) |
 | REQ-DIAG-014 | QM | test | verified | records_test.v (pass) |
 | REQ-DIAG-015 | QM | test | verified | records_test.v (pass) |
-| REQ-DIAG-016 | QM | test | covered | faults_zone_a_persist.lua (pending), persist_test.v (pass) |
+| REQ-DIAG-016 | QM | test | covered | faults_h723_node_persist.lua (pending), persist_test.v (pass) |
 | REQ-DIAG-052 | QM | test | verified | persist_test.v (pass) |
 | REQ-DIAG-051 | QM | test | verified | persist_test.v (pass) |
 | REQ-DIAG-048 | QM | test | verified | persist_test.v (pass) |
 | REQ-DIAG-049 | QM | test | verified | persist_test.v (pass) |
 | REQ-DIAG-050 | QM | test | verified | persist_test.v (pass) |
-| REQ-DIAG-017 | QM | test | covered | ecucheck_test.v (pass), param_target_test.v (pass), param_test.v (pass), param_zone_a.lua (pending) |
+| REQ-DIAG-017 | QM | test | covered | ecucheck_test.v (pass), param_h723_node.lua (pending), param_target_test.v (pass), param_test.v (pass) |
 | REQ-DIAG-053 | QM | test | verified | param_test.v (pass) |
 | REQ-DIAG-054 | QM | test | verified | param_test.v (pass) |
 | REQ-DIAG-055 | QM | test | verified | param_test.v (pass) |
@@ -185,6 +189,9 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-DIAG-125 | QM | test | verified | auth_test.v (pass), auth_test.v (pass) |
 | REQ-DIAG-126 | QM | test | verified | auth_bench_key_test.v (pass), diag_target_test.v (pass), diag_target_test.v (pass), diag_target_test.v (pass), doip_target_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), udsauth_test.v (pass) |
 | REQ-DIAG-127 | QM | test | verified | auth_test.v (pass), auth_test.v (pass), auth_test.v (pass), ed25519_test.v (pass), ed25519_test.v (pass), udsauth_test.v (pass) |
+| REQ-DIAG-128 | QM | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), crash_test.v (pass) |
+| REQ-DIAG-129 | QM | test | verified | crash_test.v (pass), persist_test.v (pass), persist_test.v (pass), start_test.v (pass), start_test.v (pass), start_test.v (pass), start_test.v (pass), start_test.v (pass) |
+| REQ-DIAG-130 | QM | test | verified | can_errors_test.v (pass), can_errors_test.v (pass) |
 | REQ-E2E-001 | B | test | verified | e2e_test.v (pass), p05_test.v (pass) |
 | REQ-E2E-002 | B | test | verified | e2e_dbc_test.v (pass), e2e_test.v (pass), eth_e2e_test.v (pass), rx_target_test.v (pass), rxmon_test.v (pass) |
 | REQ-E2E-003 | B | test | verified | e2e_test.v (pass), p05_test.v (pass) |
@@ -194,7 +201,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-003 | QM | test | verified | ecu_test.v (pass), handoff_test.v (pass) |
 | REQ-ECU-004 | QM | test | verified | ecu_test.v (pass), handoff_test.v (pass) |
 | REQ-ECU-005 | QM | test | verified | ecu_test.v (pass) |
-| REQ-ECU-006 | QM | test | uncovered | — |
+| REQ-ECU-006 | QM | test | verified | life_gen_test.v (pass) |
 | REQ-ECU-007 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass), lifecycle_gen_test.v (pass) |
 | REQ-ECU-008 | QM | review | uncovered | — |
 | REQ-ECU-009 | QM | test | verified | coordinator_test.v (pass), life_gen_test.v (pass), link_test.v (pass), xcore_life_test.v (pass) |
@@ -217,66 +224,105 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-026 | QM | test | uncovered | — |
 | REQ-ECU-027 | QM | test | uncovered | — |
 | REQ-ECU-028 | QM | test | uncovered | — |
-| REQ-ECU-029 | QM | test | uncovered | — |
+| REQ-ECU-029 | QM | test | verified | h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass) |
 | REQ-ECU-030 | QM | test | uncovered | — |
+| REQ-ECU-031 | B | test | covered | h723-node-crash-sim (pending), h755-crash (approved) |
+| REQ-ECU-032 | QM | test | verified | crash_test.v (pass), crash_test.v (pass) |
+| REQ-ECU-033 | QM | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), loom_test.v (pass) |
+| REQ-ECU-034 | QM | test | verified | reset_entry_test.v (pass) |
 | REQ-INIT-001 | QM | test | verified | ecu_test.v (pass) |
 | REQ-INIT-002 | QM | test | verified | ecu_test.v (pass) |
 | REQ-INIT-003 | QM | test | verified | ecu_test.v (pass) |
 | REQ-MODE-001 | QM | test | verified | ecu_test.v (pass) |
 | REQ-MODE-002 | QM | test | verified | ecu_test.v (pass) |
 | REQ-MODE-003 | QM | test | verified | ecu_test.v (pass) |
+| REQ-EVQ-001 | QM | test | verified | events_e2e_test.v (pass), evq_test.v (pass), xcore_queue_test.v (pass) |
+| REQ-EVQ-002 | QM | test | verified | events_e2e_test.v (pass), evq_test.v (pass), xcore_queue_test.v (pass) |
+| REQ-EVQ-003 | QM | test | verified | evq_test.v (pass), xcore_queue_test.v (pass) |
+| REQ-EVQ-004 | QM | test | verified | events_e2e_test.v (pass), loom_test.v (pass), loom_test.v (pass), loom_test.v (pass), queue_gen_test.v (pass) |
+| REQ-EVQ-005 | QM | test | verified | loom_test.v (pass) |
+| REQ-EVQ-006 | QM | test | verified | events_e2e_test.v (pass), queue_gen_test.v (pass), queue_test.v (pass) |
+| REQ-EVQ-007 | QM | test | verified | queue_gen_test.v (pass), queue_test.v (pass) |
+| REQ-EVQ-008 | QM | test | verified | queue_test.v (pass), xcore_down_gen_test.v (pass), xcore_queue_test.v (pass) |
+| REQ-EVQ-009 | QM | test | verified | evq_test.v (pass), xcore_queue_test.v (pass) |
 | REQ-INV-001 | QM | analysis | verified | noalloc-driver-lint (pass) |
-| REQ-INV-002 | B | analysis | verified | h755-duo-signal (approved), h755-multi-image (approved), h755-xioc (approved) |
+| REQ-INV-002 | B | analysis | verified | h755-duo-signal (approved), h755-multi-image (approved), h755-xioc (approved), s32k358-xioc (approved) |
 | REQ-INV-003 | B | analysis | uncovered | — |
 | REQ-INV-004 | QM | analysis | verified | noalloc-driver-lint (pass) |
 | REQ-INV-005 | QM | review | covered | naming-review (pending) |
-| REQ-INV-006 | QM | test | covered | wide-xioc-derivation-and-silicon (pending), xcore-owner-to-sat-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (pass), xcore_wide_test.v (pass), xioc_test.v (pass) |
+| REQ-INV-006 | QM | test | covered | wide-xioc-derivation-and-silicon (pending), xcore-owner-to-sat-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (pass), xcore_down_test.v (pass), xcore_wide_test.v (pass), xioc_test.v (pass) |
 | REQ-INV-007 | QM | test | verified | endpoints_test.v (pass), fb_move_test.v (pass) |
 | REQ-IO-001 | QM | test | verified | e2e_test.v (pass) |
 | REQ-IO-002 | QM | test | verified | e2e_test.v (pass) |
 | REQ-IO-003 | QM | review | uncovered | — |
 | REQ-IO-004 | QM | analysis | uncovered | — |
-| REQ-IO-005 | QM | test | uncovered | — |
+| REQ-IO-005 | QM | test | verified | app_memory_test.v (pass) |
 | REQ-IO-006 | QM | review | uncovered | — |
 | REQ-IO-007 | QM | test | uncovered | — |
 | REQ-IO-008 | QM | review | uncovered | — |
-| REQ-IO-009 | QM | test | verified | e2e_test.v (pass) |
+| REQ-IO-009 | QM | test | verified | e2e_test.v (pass), gen_cells_test.v (pass) |
 | REQ-IO-015 | QM | test | uncovered | — |
 | REQ-IO-016 | QM | test | uncovered | — |
 | REQ-IO-010 | QM | test | uncovered | — |
 | REQ-IO-011 | QM | test | uncovered | — |
 | REQ-IO-012 | QM | test | verified | e2e_test.v (pass), h755-io-hardware (approved) |
 | REQ-IO-013 | QM | test | verified | e2e_test.v (pass), h755-io-hardware (approved) |
-| REQ-IO-014 | QM | test | uncovered | — |
-| REQ-IO-017 | QM | test | uncovered | — |
-| REQ-IO-018 | QM | test | covered | h755-io-analog-hwtest (pending) |
+| REQ-IO-014 | QM | test | verified | gen_watch_test.v (pass) |
+| REQ-IO-017 | QM | test | verified | io_points_config_test.v (pass), ioregs_test.v (pass) |
+| REQ-IO-018 | QM | test | covered | h755-io-analog-hwtest (pending), h755-node-io-point-trace-hwtest (pending) |
 | REQ-IO-019 | QM | test | verified | e2e_test.v (pass), io_test.v (pass) |
-| REQ-IO-020 | QM | analysis | uncovered | — |
-| REQ-IO-021 | QM | test | covered | h755-io-analog-hwtest (pending) |
-| REQ-IO-022 | QM | analysis | uncovered | — |
+| REQ-IO-020 | QM | analysis | verified | io_points_config_test.v (pass), model_test.v (pass) |
+| REQ-IO-021 | QM | test | covered | h755-io-analog-hwtest (pending), h755-node-io-point-trace-hwtest (pending) |
+| REQ-IO-022 | QM | analysis | verified | io_run_test.v (pass), ioregs_test.v (pass), model_test.v (pass) |
 | REQ-IO-023 | QM | test | verified | e2e_test.v (pass), io_test.v (pass) |
-| REQ-IO-024 | QM | analysis | uncovered | — |
-| REQ-IO-025 | QM | test | covered | domain-io-point-trace-hwtest (pending), io_points_trace_test.v (pass) |
+| REQ-IO-024 | QM | analysis | verified | io_run_test.v (pass) |
+| REQ-IO-025 | QM | test | covered | h755-node-io-point-trace-hwtest (pending), io_points_trace_test.v (pass) |
+| REQ-MPU-001 | B | test | covered | h723-node-crash-sim (pending), h755-crash (approved) |
+| REQ-MPU-002 | B | test | covered | h723-node-crash-sim (pending), h755-crash (approved) |
+| REQ-MPU-003 | QM | test | covered | h723-node-crash-sim (pending), h755-crash (approved), s32k358-crash (approved) |
+| REQ-MPU-004 | B | test | covered | h723-node-crash-sim (pending), h755-crash (approved), s32k358-crash (approved) |
+| REQ-MPU-005 | QM | test | verified | mpu_map_test.v (pass), mpu_map_test.v (pass) |
+| REQ-MPU-006 | QM | test | verified | mpu_map_test.v (pass), mpu_test.v (pass) |
+| REQ-MPU-007 | QM | test | verified | app_memory_test.v (pass), app_memory_test.v (pass), app_memory_test.v (pass) |
+| REQ-MPU-008 | QM | test | verified | app_call_test.v (pass), app_memory_test.v (pass) |
+| REQ-MPU-009 | QM | test | verified | app_memory_test.v (pass) |
+| REQ-MPU-010 | B | test | covered | app-threads-sim (pending), h723-node-crash-sim (pending) |
+| REQ-MPU-011 | QM | test | verified | mpu_map_test.v (pass) |
+| REQ-MPU-012 | QM | test | verified | app_memory_test.v (pass) |
+| REQ-MPU-013 | B | test | covered | app-threads-sim (pending), h723-node-crash-sim (pending) |
+| REQ-MPU-014 | QM | test | verified | app-reach (pass) |
+| REQ-MPU-015 | B | test | covered | app-threads-sim (pending), handles_test.v (pass) |
+| REQ-MPU-016 | B | test | covered | app-threads-sim (pending) |
+| REQ-MPU-017 | B | test | verified | satcomm_gen_test.v (pass), xcore_queue_test.v (pass), xioc_test.v (pass) |
+| REQ-MPU-018 | B | test | covered | h755-crash (approved), helper-core-sim (pending), mpu_map_test.v (pass) |
+| REQ-MPU-019 | B | test | verified | fence-reach (pass), helper_core_test.v (pass), mpu_map_test.v (pass) |
+| REQ-MPU-020 | B | test | verified | fence-reach (pass), mpu_map_test.v (pass), mpu_map_test.v (pass) |
+| REQ-MPU-021 | B | test | verified | xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass), xrdc_map_test.v (pass) |
+| REQ-MPU-022 | B | test | verified | s32k358-xrdc (approved), satcomm_gen_test.v (pass), xrdc_test.v (pass) |
+| REQ-MPU-023 | B | test | verified | crash_test.v (pass), s32k358-xrdc (approved), xrdc_test.v (pass) |
 | REQ-NET-001 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-002 | QM | analysis | verified | h735-eth-hardware (approved) |
 | REQ-NET-003 | QM | test | verified | h735-eth-hardware (approved) |
 | REQ-NET-004 | QM | test | verified | h735-eth-hardware (approved) |
 | REQ-NET-005 | QM | test | verified | h735-udp-hardware (approved) |
 | REQ-NET-006 | QM | test | verified | h735-tcp-hardware (approved) |
-| REQ-NET-007 | QM | test | verified | doip_test.v (pass), doipnet_test.v (pass), entity_test.v (pass), h735-doip-hardware (approved), sysnode-doip-hardware (approved) |
-| REQ-NET-008 | QM | test | uncovered | — |
-| REQ-NET-009 | QM | test | uncovered | — |
-| REQ-NET-010 | QM | test | uncovered | — |
-| REQ-NET-011 | QM | test | uncovered | — |
-| REQ-NET-012 | QM | test | verified | auth_bench_key_test.v (pass), auth_test.v (pass), auth_test.v (pass), diag_test.v (pass), doip_target_test.v (pass), doip_target_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), sysnode-doip-hardware (approved) |
+| REQ-NET-007 | QM | test | verified | doip_test.v (pass), doipnet_test.v (pass), entity_test.v (pass), h735-doip-hardware (approved), h735-node-doip-hardware (approved) |
+| REQ-NET-008 | QM | test | verified | prog_test.v (pass), prog_test.v (pass) |
+| REQ-NET-009 | QM | test | covered | linux-eth (pending) |
+| REQ-NET-010 | QM | test | verified | prog_test.v (pass) |
+| REQ-NET-011 | QM | test | verified | diag_target_test.v (pass) |
+| REQ-NET-012 | QM | test | verified | auth_bench_key_test.v (pass), auth_test.v (pass), auth_test.v (pass), diag_test.v (pass), doip_target_test.v (pass), doip_target_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), h735-node-doip-hardware (approved) |
 | REQ-NET-013 | QM | test | verified | e2e_test.v (pass) |
-| REQ-NET-014 | QM | test | uncovered | — |
-| REQ-NET-015 | QM | test | verified | e2e_test.v (pass) |
-| REQ-NET-016 | QM | test | covered | telem-someip-hwtest (pending) |
+| REQ-NET-014 | QM | test | verified | someip_test.v (pass) |
+| REQ-NET-015 | QM | test | verified | e2e_test.v (pass), eth_rx_test.v (pass) |
+| REQ-NET-016 | QM | test | covered | h723-someip-hwtest (pending), h723-someip-linux (pending) |
 | REQ-NET-017 | QM | test | verified | e2e_test.v (pass), eth_frame_peer_test.v (pass) |
 | REQ-NET-018 | QM | test | uncovered | — |
-| REQ-NET-019 | QM | test | verified | diagroute_test.v (pass), doip_target_test.v (pass), doipnet_test.v (pass), route_test.v (pass), someip_test.v (pass), sysnode-doip-routing-hardware (approved) |
-| REQ-NET-020 | QM | test | verified | diag_test.v (pass), diagroute_test.v (pass), doip_mb_test.v (pass), doip_target_test.v (pass), sysnode-doip-routing-hardware (approved) |
+| REQ-NET-022 | QM | test | verified | eth_frame_peer_test.v (pass), eth_rx_test.v (pass), eth_rx_test.v (pass), eth_test.v (pass), someip_test.v (pass) |
+| REQ-NET-023 | QM | test | verified | e2e_test.v (pass), model_test.v (pass), someip_test.v (pass) |
+| REQ-NET-024 | QM | test | verified | e2e_test.v (pass), pool_event_test.v (pass), pool_event_test.v (pass) |
+| REQ-NET-019 | QM | test | verified | diagroute_test.v (pass), doip_target_test.v (pass), doipnet_test.v (pass), h735-node-doip-routing-hardware (approved), route_test.v (pass), someip_test.v (pass) |
+| REQ-NET-020 | QM | test | verified | diag_test.v (pass), diagroute_test.v (pass), doip_mb_test.v (pass), doip_target_test.v (pass), h735-node-doip-routing-hardware (approved) |
 | REQ-NET-021 | QM | test | verified | addressing_test.v (pass), diag_format_test.v (pass), diagroute_test.v (pass), diagroute_test.v (pass), doip_target_test.v (pass), doip_target_test.v (pass), fb_move_test.v (pass), someip_test.v (pass) |
 | REQ-NM-001 | QM | test | verified | nm_test.v (pass) |
 | REQ-NM-002 | QM | test | verified | module_test.v (pass), nm_test.v (pass) |
@@ -291,34 +337,38 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NM-011 | QM | test | verified | frame_test.v (pass), nm_can_test.v (pass) |
 | REQ-NM-012 | QM | test | verified | frame_test.v (pass), nm_can_test.v (pass), nm_can_test.v (pass) |
 | REQ-NM-013 | QM | test | verified | frame_test.v (pass), nm_can_test.v (pass), nm_can_test.v (pass) |
-| REQ-NVM-001 | QM | test | uncovered | — |
+| REQ-NM-014 | QM | test | verified | module_test.v (pass), nm_test.v (pass) |
+| REQ-NVM-001 | QM | test | covered | linux-two-core (pending) |
 | REQ-NVM-002 | QM | test | verified | journal_test.v (pass) |
-| REQ-NVM-003 | QM | test | verified | journal_test.v (pass) |
-| REQ-NVM-004 | QM | review | uncovered | — |
-| REQ-NVM-005 | QM | analysis | uncovered | — |
-| REQ-NVM-006 | QM | test | uncovered | — |
+| REQ-NVM-003 | QM | test | verified | journal_test.v (pass), s32k358-journal (approved) |
+| REQ-NVM-004 | QM | analysis | verified | noalloc-driver-lint (pass) |
+| REQ-NVM-005 | QM | test | verified | nvm_run_test.v (pass) |
+| REQ-NVM-006 | QM | test | verified | fault_target_test.v (pass) |
 | REQ-NVM-007 | QM | test | uncovered | — |
-| REQ-NVM-008 | QM | test | uncovered | — |
+| REQ-NVM-008 | QM | test | verified | param_test.v (pass) |
 | REQ-NVM-009 | QM | test | uncovered | — |
 | REQ-NVM-010 | QM | analysis | verified | persist_test.v (pass), wear_test.v (pass) |
 | REQ-NVM-011 | QM | analysis | uncovered | — |
 | REQ-NVM-012 | QM | test | uncovered | — |
 | REQ-NVM-013 | QM | test | verified | journal_test.v (pass) |
-| REQ-NVM-014 | QM | test | uncovered | — |
+| REQ-NVM-014 | QM | test | verified | fault_target_test.v (pass) |
 | REQ-NVM-015 | QM | test | verified | fault_target_test.v (pass), param_target_test.v (pass) |
 | REQ-PLACE-001 | QM | test | verified | xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
 | REQ-PLACE-002 | QM | test | verified | xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
 | REQ-PLACE-003 | QM | test | verified | xcore_down_gen_test.v (pass) |
 | REQ-PLACE-004 | QM | test | verified | xcore_down_gen_test.v (pass) |
-| REQ-PLACE-005 | QM | test | verified | xcore_down_gen_test.v (pass), xcore_wide_test.v (pass) |
-| REQ-PLACE-006 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass) |
-| REQ-PLACE-007 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
-| REQ-PLACE-008 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass) |
-| REQ-PLACE-009 | QM | test | covered | placement-silicon (pending), xcore_down_gen_test.v (pass) |
-| REQ-PLACE-010 | QM | test | uncovered | — |
-| REQ-PLACE-011 | QM | test | uncovered | — |
-| REQ-PLACE-012 | QM | test | uncovered | — |
+| REQ-PLACE-005 | QM | test | verified | gen_tx_test.v (pass), xcore_down_gen_test.v (pass), xcore_wide_test.v (pass) |
+| REQ-PLACE-006 | QM | test | covered | h755-node-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass) |
+| REQ-PLACE-007 | QM | test | covered | h755-node-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
+| REQ-PLACE-008 | QM | test | covered | h755-node-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass) |
+| REQ-PLACE-009 | QM | test | covered | h755-node-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass) |
+| REQ-PLACE-010 | QM | test | verified | xcore_down_gen_test.v (pass) |
+| REQ-PLACE-011 | QM | test | verified | xcore_down_gen_test.v (pass) |
+| REQ-PLACE-012 | QM | test | verified | satcomm_gen_test.v (pass) |
 | REQ-PLACE-013 | QM | test | uncovered | — |
+| REQ-PLACE-014 | QM | test | verified | xthread_test.v (pass) |
+| REQ-PLACE-015 | QM | test | verified | gen_frame_test.v (pass) |
+| REQ-PLACE-016 | QM | test | verified | satcomm_gen_test.v (pass), xcore_down_gen_test.v (pass) |
 | REQ-SEC-001 | QM | test | verified | secoc_test.v (pass) |
 | REQ-SEC-002 | QM | test | uncovered | — |
 | REQ-SEC-003 | QM | test | uncovered | — |
@@ -327,12 +377,20 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-SHELL-003 | QM | test | verified | shell_test.v (pass) |
 | REQ-SHELL-004 | QM | test | verified | h735-shell-hardware (approved), h755-threadx-stack (approved) |
 | REQ-SHELL-005 | QM | test | verified | h735-shell-bmc (approved) |
-| SYS-REQ-COMMS-001 | QM | test | covered | overspeed.lua (pending) |
+| REQ-SVC-001 | QM | test | verified | jobs_e2e_test.v (pass), service_gen_test.v (pass), wait_test.v (pass) |
+| REQ-SVC-002 | QM | test | verified | jobs_e2e_test.v (pass), service_gen_test.v (pass), wait_test.v (pass) |
+| REQ-SVC-003 | QM | test | verified | jobs_e2e_test.v (pass) |
+| REQ-SVC-004 | QM | test | verified | service_gen_test.v (pass) |
+| REQ-SVC-005 | QM | test | verified | service_test.v (pass) |
+| REQ-SVC-006 | QM | test | verified | blocks_e2e_test.v (pass), ends_test.v (pass) |
+| REQ-SVC-007 | QM | test | verified | blocks_e2e_test.v (pass), ends_test.v (pass), handles_test.v (pass), service_gen_test.v (pass) |
+| SYS-REQ-COMMS-001 | QM | test | covered | overspeed.lua (pending), test_from_the_start.py (pending) |
 | SYS-REQ-COMMS-002 | QM | test | covered | overspeed.lua (pending) |
 | SYS-REQ-COMMS-003 | QM | test | verified | com_test.v (pass) |
 | SYS-REQ-SAFE-001 | B | test | verified | e2e_test.v (pass) |
 | SYS-REQ-SAFE-002 | B | test | verified | ↳ derived (all children verified) |
 | SYS-REQ-SAFE-003 | B | analysis | uncovered | — |
+| SYS-REQ-SAFE-004 | B | test | covered | h723-node-crash-sim (pending) |
 | SYS-REQ-SEC-001 | QM | test | verified | secoc_test.v (pass) |
 | SYS-REQ-DIAG-001 | QM | test | verified | uds_test.v (pass) |
 | SYS-REQ-IO-001 | QM | test | uncovered | — |
@@ -384,7 +442,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-TELEM-003 | QM | test | verified | loom_test.v (pass) |
 | REQ-TELEM-004 | QM | test | verified | loom_test.v (pass) |
 | REQ-TRACE-010 | QM | test | covered | threadx-exec-hooks-capture (pending) |
-| REQ-TRACE-001 | QM | test | verified | h735-app-baremetal-trace (approved), h755-duo-trace (approved), h755-multiblock-dump (approved), loom_test.v (pass), loom_test.v (pass) |
+| REQ-TRACE-001 | QM | test | verified | h735-app-baremetal-trace (approved), h755-duo-trace (approved), h755-multiblock-dump (approved), loom_test.v (pass), loom_test.v (pass), loom_test.v (pass) |
 | REQ-TRACE-002 | QM | test | verified | h755-external-partitions (approved) |
 | REQ-TRACE-008 | QM | test | covered | threadx-exec-hooks-capture (pending) |
 | REQ-TRACE-009 | QM | test | covered | control_test.v (pass), h755-two-core-dump (pending), multicore_dump_test.v (pass) |
@@ -395,414 +453,484 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-TOPO-003 | QM | test | verified | dbc_test.v (pass), model_test.v (pass) |
 | REQ-TOPO-004 | QM | test | verified | diag_format_test.v (pass), model_test.v (pass), schema_required_test.v (pass) |
 | REQ-TOPO-005 | QM | analysis | verified | gen_test.v (pass), node_gate_test.v (pass) |
-| REQ-TOPO-006 | QM | test | covered | gen_test.v (pass), model_test.v (pass), route_dissolution.lua (pending), route_signal.lua (pending), system-full-edge-canfd (approved) |
+| REQ-TOPO-006 | QM | test | covered | gen_test.v (pass), model_test.v (pass), route_dissolution.lua (pending), route_signal.lua (pending), system-full-canfd-net (approved) |
 | REQ-TOPO-007 | QM | test | covered | model_test.v (pass), route_extid.lua (pending), route_firewall.lua (pending) |
 | REQ-TOPO-008 | QM | test | covered | route_dissolution.lua (pending), route_e2e.lua (pending), route_signal.lua (pending), route_srcverify.lua (pending) |
 | REQ-TOPO-009 | QM | test | covered | route_firewall.lua (pending) |
-| REQ-TOPO-010 | QM | analysis | covered | route_firewall.lua (pending), routes_test.v (pass) |
+| REQ-TOPO-010 | QM | analysis | covered | gen_cells_test.v (pass), route_firewall.lua (pending), route_xcore.lua (pending), routes_test.v (pass) |
 | REQ-TOPO-011 | QM | test | verified | model_test.v (pass) |
 | REQ-TOPO-012 | QM | test | verified | model_test.v (pass) |
 | REQ-TOPO-013 | QM | test | verified | addressing_test.v (pass), diag_format_test.v (pass) |
 | REQ-TOPO-014 | QM | test | verified | diag_format_test.v (pass), fb_move_test.v (pass), gen_test.v (pass) |
-| REQ-WDG-001 | B | test | verified | wdg_test.v (pass) |
-| REQ-WDG-002 | B | test | verified | wdg_test.v (pass) |
-| REQ-WDG-003 | B | test | verified | wdg_test.v (pass) |
-| REQ-WDG-004 | B | test | verified | wdg_test.v (pass) |
+| REQ-WDG-001 | B | test | verified | h723-watchdog (approved), h735-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-002 | B | test | verified | h723-watchdog (approved), h735-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-003 | B | test | verified | h723-watchdog (approved), h735-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass) |
+| REQ-WDG-004 | B | test | verified | h723-watchdog (approved), h735-watchdog (approved), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass) |
+| REQ-WDG-005 | B | test | verified | gen_watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-006 | B | test | verified | gen_watch_test.v (pass), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-007 | QM | test | verified | h723-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-008 | QM | test | verified | gen_watch_test.v (pass), h735-watchdog (approved), watch_test.v (pass) |
+| REQ-WDG-009 | QM | test | verified | crash_test.v (pass), h735-watchdog (approved), h755-watchdog (approved), watch_test.v (pass), watch_test.v (pass) |
+| REQ-WDG-010 | B | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), gen_watch_test.v (pass), h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass), watch_test.v (pass), watch_test.v (pass), watch_test.v (pass) |
 
 ## Matrix — requirement × execution context
 
-| req | h723/ThreadX | h723/target | h735 + h755 + h723/ThreadX | h735/ETH | h735/ETH-DoIP | h735/ETH-DoIP + h723/edge CAN-FD | h735/ETH-TCP | h735/ETH-UDP | h735/FDCAN | h735/ThreadX | h735/bare-metal | h735/h723 FDCAN | h755/FDCAN | h755/IO-GPIO | h755/ThreadX | h755/dual-core | h755/target | h755/threadx | host/SocketCAN | host/unit | review | s32k358/FlexCAN | s32k358/bare-metal | static | threadx/qemu-m7 + h755 bench |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| REQ-BOOT-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BOOT-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BOOT-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BOOT-004 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-BOOT-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BOOT-006 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-BOOT-007 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-BOOT-008 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BOOT-009 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BOOT-010 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-BOOT-011 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BOOT-012 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BOOT-013 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BOOT-014 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BOOT-015 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-BOOT-016 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BOOT-017 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BOOT-018 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-BOOT-019 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BOOT-020 | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BULK-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BULK-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-BULK-003 | | | | | | | | | | | | | | | | ✓ | | | | ✓ | | | | | |
-| REQ-CAN-DRV-001 | | | | | | | | | ✓ | | | | ✓ | | | ✓ | | | · | | | | | | |
-| REQ-CAN-DRV-002 | | | | | | | | | ✓ | | | | ✓ | | | | | | · | | | | | | |
-| REQ-CAN-DRV-003 | | | | | | | | | ✓ | | | | ✓ | | | | | | | | | | | | |
-| REQ-CAN-DRV-004 | ✓ | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-CAN-DRV-005 | | | | | | | | | | | | | | | | | | | | | | | · | | |
-| REQ-CAN-DRV-006 | | | | | | | | | | | | | | | | | | | | | | · | | | |
-| REQ-CAN-DRV-007 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-CAN-DRV-008 | | | | | | | | | | | | | | | | | | | | | | | · | | |
-| REQ-CAN-DRV-009 | | | | | | | | | | | | | | | | | | | | | | | · | | |
-| REQ-CAN-DRV-010 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-006 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-007 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-008 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-009 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-010 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-011 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-012 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-013 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-014 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-015 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-016 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-017 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-018 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-019 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-020 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-021 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-022 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-023 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-024 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-025 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-026 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-027 | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-028 | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-029 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-040 | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-041 | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-042 | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-CAN-TP-043 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-COM-001 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-COM-002 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-COM-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-COM-004 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-COM-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-COM-006 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-COM-007 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-COM-008 | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | |
-| REQ-COM-009 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-COM-010 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-COM-011 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-COM-012 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-001 | ✓ | | | | | | | | | ✓ | | | | | | | | ✓ | | ✓ | | | | | |
-| REQ-DIAG-018 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-020 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-026 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-006 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-037 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-062 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-064 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-DIAG-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-021 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-022 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-023 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-024 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-025 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-027 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-063 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-007 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-028 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-029 | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | |
-| REQ-DIAG-030 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-002 | ✓ | | | | | | | | | | | | | | | | | ✓ | · | ✓ | | | | | |
-| REQ-DIAG-031 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-019 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-100 | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | |
-| REQ-DIAG-101 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-102 | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | |
-| REQ-DIAG-103 | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | |
-| REQ-DIAG-104 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-105 | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | |
-| REQ-DIAG-106 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-107 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-008 | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | |
-| REQ-DIAG-032 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-033 | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | |
-| REQ-DIAG-065 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-066 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-067 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-068 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-034 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-035 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-036 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-009 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-038 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-039 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-040 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-041 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-010 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-042 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-043 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-044 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-045 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-011 | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | |
-| REQ-DIAG-046 | | | | | | | | | | | | | | | | | | | · | | | | | | |
-| REQ-DIAG-012 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-013 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-047 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-014 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-015 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-016 | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | |
-| REQ-DIAG-052 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-051 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-048 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-049 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-050 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-017 | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | |
-| REQ-DIAG-053 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-054 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-055 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-056 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-057 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-058 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-059 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-060 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-061 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-080 | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-081 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-082 | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-083 | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-084 | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-085 | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-086 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-087 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-120 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-121 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-122 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-123 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-124 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-125 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-126 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-DIAG-127 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-E2E-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-E2E-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-E2E-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-E2E-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-006 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-007 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-008 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-009 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-010 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-011 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-012 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-013 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-014 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-015 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-016 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-017 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-018 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-019 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-020 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-021 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-022 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-ECU-023 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-024 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-025 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-026 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-027 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-028 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-029 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-ECU-030 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-INIT-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-INIT-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-INIT-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-MODE-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-MODE-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-MODE-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-INV-001 | | | | | | | | | | | | | | | | | | | | | | | | ✓ | |
-| REQ-INV-002 | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
-| REQ-INV-003 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-INV-004 | | | | | | | | | | | | | | | | | | | | | | | | ✓ | |
-| REQ-INV-005 | | | | | | | | | | | | | | | | | | | | | · | | | | |
-| REQ-INV-006 | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | |
-| REQ-INV-007 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-IO-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-IO-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-IO-003 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-004 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-005 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-006 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-007 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-008 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-009 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-IO-015 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-016 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-010 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-011 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-012 | | | | | | | | | | | | | | ✓ | | | | | | ✓ | | | | | |
-| REQ-IO-013 | | | | | | | | | | | | | | ✓ | | | | | | ✓ | | | | | |
-| REQ-IO-014 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-017 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-018 | | | | | | | | | | | | | | | | | · | | | | | | | | |
-| REQ-IO-019 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-IO-020 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-021 | | | | | | | | | | | | | | | | | · | | | | | | | | |
-| REQ-IO-022 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-023 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-IO-024 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-025 | | | | | | | | | | | | | | | | | · | | | ✓ | | | | | |
-| REQ-NET-001 | | | | ✓ | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NET-002 | | | | ✓ | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NET-003 | | | | ✓ | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NET-004 | | | | ✓ | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NET-005 | | | | | | | | ✓ | | | | | | | | | | | | | | | | | |
-| REQ-NET-006 | | | | | | | ✓ | | | | | | | | | | | | | | | | | | |
-| REQ-NET-007 | | | | | ✓ | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NET-008 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NET-009 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NET-010 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NET-011 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NET-012 | | | | | ✓ | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NET-013 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NET-014 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NET-015 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NET-016 | | · | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NET-017 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NET-018 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NET-019 | | | | | | ✓ | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NET-020 | | | | | | ✓ | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NET-021 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NM-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NM-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NM-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NM-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NM-005 | | | | | | | | | | ✓ | | | | | ✓ | ✓ | | | | ✓ | | | | | |
-| REQ-NM-006 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NM-007 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NM-008 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NM-009 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NM-010 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NM-011 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NM-012 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NM-013 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NVM-001 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NVM-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NVM-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NVM-004 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NVM-005 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NVM-006 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NVM-007 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NVM-008 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NVM-009 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NVM-010 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NVM-011 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NVM-012 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NVM-013 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-NVM-014 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NVM-015 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-PLACE-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-PLACE-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-PLACE-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-PLACE-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-PLACE-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-PLACE-006 | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | |
-| REQ-PLACE-007 | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | |
-| REQ-PLACE-008 | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | |
-| REQ-PLACE-009 | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | |
-| REQ-PLACE-010 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-PLACE-011 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-PLACE-012 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-PLACE-013 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-SEC-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-SEC-002 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-SEC-003 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-SHELL-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-SHELL-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-SHELL-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-SHELL-004 | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | | | |
-| REQ-SHELL-005 | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
-| SYS-REQ-COMMS-001 | | | | | | | | | | | | | | | | | | | · | | | | | | |
-| SYS-REQ-COMMS-002 | | | | | | | | | | | | | | | | | | | · | | | | | | |
-| SYS-REQ-COMMS-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| SYS-REQ-SAFE-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| SYS-REQ-SAFE-002 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-SAFE-003 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-SEC-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| SYS-REQ-DIAG-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| SYS-REQ-IO-001 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PROG-001 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-NVM-001 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-NM-001 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-LIFE-001 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-LIFE-002 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-LIFE-003 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-LIFE-004 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-LIFE-005 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-RES-001 | | | | | | | | | | | | | | | | | | | | | | | | ✓ | |
-| SYS-REQ-MC-001 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-OBS-001 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-OBS-002 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-OBS-003 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-TOPO-001 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-NET-001 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-NET-002 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-001 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| SYS-REQ-PWR-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| SYS-REQ-PWR-004 | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | |
-| SYS-REQ-PWR-005 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-006 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-007 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-008 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-009 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-010 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-011 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-012 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-013 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-014 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-015 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-016 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-017 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-018 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-019 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-020 | | | | | | | | | | | | | | | | | | | · | | | | | | |
-| SYS-REQ-PWR-021 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-022 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-023 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-024 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-025 | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-026 | | | | | | | | | | | | | | | | | | | · | | | | | | |
-| SYS-REQ-PWR-027 | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | |
-| REQ-TELEM-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-TELEM-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-TELEM-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-TELEM-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-TRACE-010 | | | | | | | | | | | | | | | | | | | | | | | | | · |
-| REQ-TRACE-001 | | | | | | | | | | | ✓ | | | | ✓ | ✓ | | | | ✓ | | | | | |
-| REQ-TRACE-002 | | | | | | | | | | | | | | | | ✓ | | | | | | | | | |
-| REQ-TRACE-008 | | | | | | | | | | | | | | | | | | | | | | | | | · |
-| REQ-TRACE-009 | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | |
-| REQ-TRACE-011 | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | |
-| REQ-TRACE-012 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-TOPO-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-TOPO-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-TOPO-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-TOPO-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-TOPO-005 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-TOPO-006 | | | | | | | | | | | | ✓ | | | | | | | · | ✓ | | | | | |
-| REQ-TOPO-007 | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | |
-| REQ-TOPO-008 | | | | | | | | | | | | | | | | | | | · | | | | | | |
-| REQ-TOPO-009 | | | | | | | | | | | | | | | | | | | · | | | | | | |
-| REQ-TOPO-010 | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | |
-| REQ-TOPO-011 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-TOPO-012 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-TOPO-013 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-TOPO-014 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-WDG-001 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-WDG-002 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-WDG-003 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
-| REQ-WDG-004 | | | | | | | | | | | | | | | | | | | | ✓ | | | | | |
+| req | h723/ThreadX | h723/simulated | h723/target | h735 + h755 + h723/ThreadX | h735/ETH | h735/ETH-DoIP | h735/ETH-DoIP + h723/canfd_net CAN-FD | h735/ETH-TCP | h735/ETH-UDP | h735/FDCAN | h735/ThreadX | h735/bare-metal | h735/h723 FDCAN | h755-cm4/simulated | h755/FDCAN | h755/IO-GPIO | h755/ThreadX | h755/dual-core | h755/target | h755/threadx | host | host/SocketCAN | host/unit | linux/ThreadX | review | s32k358/FlexCAN | s32k358/bare-metal | s32k358/boot | s32k358/bootflash | s32k358/data-flash | s32k358/dual-core | static | threadx/qemu-m7 + h755 bench |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| REQ-BOOT-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | |
+| REQ-BOOT-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | |
+| REQ-BOOT-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | |
+| REQ-BOOT-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BOOT-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | ✓ | | | | |
+| REQ-BOOT-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | ✓ | |
+| REQ-BOOT-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BOOT-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | ✓ | | | | |
+| REQ-BOOT-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BOOT-010 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-BOOT-011 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BOOT-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BOOT-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BOOT-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | |
+| REQ-BOOT-015 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-BOOT-016 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BOOT-017 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BOOT-018 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-BOOT-019 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BOOT-020 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BOOT-021 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BULK-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BULK-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BULK-003 | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | | | |
+| REQ-BULK-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-BULK-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-DRV-001 | | | | | | | | | | ✓ | | | | | ✓ | | | ✓ | | | | · | | | | | | | | | | | |
+| REQ-CAN-DRV-002 | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | · | | | | | | | | | | | |
+| REQ-CAN-DRV-003 | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | | | | | | | | | | | |
+| REQ-CAN-DRV-004 | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-CAN-DRV-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | · | | | | | | |
+| REQ-CAN-DRV-006 | | | | | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | |
+| REQ-CAN-DRV-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-DRV-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | · | | | | | | |
+| REQ-CAN-DRV-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | · | | | | | | |
+| REQ-CAN-DRV-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-011 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-015 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-016 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-017 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-018 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-019 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-020 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-021 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-022 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-023 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-024 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-025 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-026 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-027 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-028 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-029 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-030 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-040 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-041 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-042 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-CAN-TP-043 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-COM-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-COM-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-COM-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-COM-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-COM-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-COM-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-COM-007 | | | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | |
+| REQ-COM-008 | | | | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | | | | | | |
+| REQ-COM-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-COM-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-COM-011 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-COM-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-001 | ✓ | | | | | | | | | | ✓ | | | | | | | | | ✓ | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-018 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-020 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-026 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-037 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-062 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-064 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-DIAG-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-021 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-022 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-023 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-024 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-025 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-027 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-063 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-028 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-029 | | | | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | | | | | | |
+| REQ-DIAG-030 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-002 | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | · | ✓ | | | | | | | | | | |
+| REQ-DIAG-031 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-019 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-100 | | | | | | | | | | | | | | | | | | | | ✓ | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-101 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-102 | | | | | | | | | | | | | | | | | | | | ✓ | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-103 | | | | | | | | | | | | | | | | | | | | ✓ | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-104 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-105 | | | | | | | | | | | | | | | | | | | | ✓ | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-106 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-107 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-008 | | | | | | | | | | | | | | | | | | | | ✓ | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-032 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-033 | | | | | | | | | | | | | | | | | | | | ✓ | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-065 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-066 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-067 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-068 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-034 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-035 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-036 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-038 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-039 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-040 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-041 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-042 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-043 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-044 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-045 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-011 | | | | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | | | | | | |
+| REQ-DIAG-046 | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | |
+| REQ-DIAG-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-047 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-015 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-016 | | | | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | | | | | | |
+| REQ-DIAG-052 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-051 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-048 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-049 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-050 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-017 | | | | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | | | | | | |
+| REQ-DIAG-053 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-054 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-055 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-056 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-057 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-058 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-059 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-060 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-061 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-080 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-081 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-082 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-083 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-084 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-085 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-086 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-087 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-120 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-121 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-122 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-123 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-124 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-125 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-126 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-127 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-128 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-129 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-DIAG-130 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-E2E-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-E2E-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-E2E-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-E2E-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-008 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-011 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-014 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-015 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-016 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-017 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-018 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-019 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-020 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-021 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-022 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-023 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-024 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-025 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-026 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-027 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-028 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-029 | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-ECU-030 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-ECU-031 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
+| REQ-ECU-032 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-033 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-ECU-034 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-INIT-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-INIT-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-INIT-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MODE-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MODE-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MODE-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-EVQ-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-EVQ-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-EVQ-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-EVQ-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-EVQ-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-EVQ-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-EVQ-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-EVQ-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-EVQ-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-INV-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | ✓ | |
+| REQ-INV-002 | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | ✓ | | |
+| REQ-INV-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-INV-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | ✓ | |
+| REQ-INV-005 | | | | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | |
+| REQ-INV-006 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | | | | | | | | | | |
+| REQ-INV-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-IO-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-IO-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-IO-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-IO-006 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-007 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-008 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-IO-015 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-016 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-010 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-011 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-012 | | | | | | | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | | | | | | |
+| REQ-IO-013 | | | | | | | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | | | | | | |
+| REQ-IO-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-IO-017 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-IO-018 | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | | | | |
+| REQ-IO-019 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-IO-020 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-IO-021 | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | | | | |
+| REQ-IO-022 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-IO-023 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-IO-024 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-IO-025 | | | | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-001 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
+| REQ-MPU-002 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
+| REQ-MPU-003 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | ✓ | | |
+| REQ-MPU-004 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | ✓ | | |
+| REQ-MPU-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-010 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-MPU-011 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-013 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-MPU-014 | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | |
+| REQ-MPU-015 | | · | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-016 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-MPU-017 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-018 | | | | | | | | | | | | | | · | | | | ✓ | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-019 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | | | | | | |
+| REQ-MPU-020 | | | | | | | | | | | | | | | | | | | | | ✓ | | ✓ | | | | | | | | | | |
+| REQ-MPU-021 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-MPU-022 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-MPU-023 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-NET-001 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NET-002 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NET-003 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NET-004 | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NET-005 | | | | | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NET-006 | | | | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NET-007 | | | | | | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-009 | | | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | |
+| REQ-NET-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-011 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-012 | | | | | | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-015 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-016 | | | · | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | |
+| REQ-NET-017 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-018 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NET-022 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-023 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-024 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-019 | | | | | | | ✓ | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-020 | | | | | | | ✓ | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-021 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-005 | | | | | | | | | | | ✓ | | | | | | ✓ | ✓ | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-011 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NM-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NVM-001 | | | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | |
+| REQ-NVM-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NVM-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | ✓ | | | |
+| REQ-NVM-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | ✓ | |
+| REQ-NVM-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NVM-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NVM-007 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NVM-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NVM-009 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NVM-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NVM-011 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NVM-012 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NVM-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NVM-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NVM-015 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-PLACE-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-PLACE-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-PLACE-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-PLACE-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-PLACE-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-PLACE-006 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | · | | | | | | | | | |
+| REQ-PLACE-007 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | · | | | | | | | | | |
+| REQ-PLACE-008 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | · | | | | | | | | | |
+| REQ-PLACE-009 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | · | | | | | | | | | |
+| REQ-PLACE-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-PLACE-011 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-PLACE-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-PLACE-013 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-PLACE-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-PLACE-015 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-PLACE-016 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-SEC-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-SEC-002 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-SEC-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-SHELL-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-SHELL-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-SHELL-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-SHELL-004 | | | | | | | | | | | ✓ | | | | | | ✓ | | | | | | | | | | | | | | | | |
+| REQ-SHELL-005 | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-SVC-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-SVC-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-SVC-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-SVC-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-SVC-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-SVC-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-SVC-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| SYS-REQ-COMMS-001 | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | |
+| SYS-REQ-COMMS-002 | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | |
+| SYS-REQ-COMMS-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| SYS-REQ-SAFE-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| SYS-REQ-SAFE-002 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-SAFE-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-SAFE-004 | | · | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-SEC-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| SYS-REQ-DIAG-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| SYS-REQ-IO-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PROG-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-NVM-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-NM-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-LIFE-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-LIFE-002 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-LIFE-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-LIFE-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-LIFE-005 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-RES-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | ✓ | |
+| SYS-REQ-MC-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-OBS-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-OBS-002 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-OBS-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-TOPO-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-NET-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-NET-002 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-001 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| SYS-REQ-PWR-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| SYS-REQ-PWR-004 | | | | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | | | | | | |
+| SYS-REQ-PWR-005 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-006 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-007 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-008 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-009 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-010 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-011 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-012 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-013 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-014 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-015 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-016 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-017 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-018 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-019 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-020 | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | |
+| SYS-REQ-PWR-021 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-022 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-023 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-024 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-025 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| SYS-REQ-PWR-026 | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | |
+| SYS-REQ-PWR-027 | | | | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | | | | | | |
+| REQ-TELEM-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-TELEM-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-TELEM-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-TELEM-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-TRACE-010 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | · |
+| REQ-TRACE-001 | | | | | | | | | | | | ✓ | | | | | ✓ | ✓ | | | | | ✓ | | | | | | | | | | |
+| REQ-TRACE-002 | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
+| REQ-TRACE-008 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | · |
+| REQ-TRACE-009 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | | | | | | | | | | |
+| REQ-TRACE-011 | | | | | | | | | | | | | | | | | | · | | | | | ✓ | | | | | | | | | | |
+| REQ-TRACE-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-TOPO-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-TOPO-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-TOPO-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-TOPO-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-TOPO-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-TOPO-006 | | | | | | | | | | | | | ✓ | | | | | | | | | · | ✓ | | | | | | | | | | |
+| REQ-TOPO-007 | | | | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | | | | | | |
+| REQ-TOPO-008 | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | |
+| REQ-TOPO-009 | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | |
+| REQ-TOPO-010 | | | | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | | | | | | |
+| REQ-TOPO-011 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-TOPO-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-TOPO-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-TOPO-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-001 | ✓ | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-002 | ✓ | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-003 | ✓ | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-004 | ✓ | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |
+| REQ-WDG-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-007 | ✓ | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-008 | | | | | | | | | | | ✓ | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-009 | | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | ✓ | | | | | | | | | | |
+| REQ-WDG-010 | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | | | | ✓ | | |

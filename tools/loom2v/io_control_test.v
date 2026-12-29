@@ -20,6 +20,7 @@ fn C.diag_io_ok(u16, u8) int
 // cannot be caught in-process. Its own helpers: V compiles each _test.v as its own program.
 
 const io_fixture = os.join_path(@DIR, 'testdata', 'threadx_node')
+const io_two_core = os.join_path(@DIR, 'testdata', 'two_core')
 
 const io_params = 'control = { parameters = ["reset_to_default", "freeze_current_state", "short_term_adjustment"] }'
 
@@ -144,18 +145,16 @@ fn test_the_target_substitutes_where_the_comm_thread_encodes() {
 		'g_diag.server.io_ok = diag_io_ok_v'] {
 		assert g.contains(want), 'missing: ${want}'
 	}
-	io_in_order(g, ['tv_io_on, tv_io_v := g_diag.server.io_held(0)',
-		'if C.ioc_get_ever(0, &tv_a, &tv_b) != 0 || tv_io_on {',
-		'tv_pub := if tv_io_on { u32(tv_io_v) } else { tv_a }', 'tf_raw0_x := (f64(tv_pub)', 'if ch.send(tf)'])
-	start := g.index('tv_io_on, tv_io_v :=') or { -1 }
-	end := g.index('if ch.send(tf)') or { -1 }
-	assert start >= 0 && end > start
-	assert !g[start..end].contains('f64(tv_a)'), 'the encode still reads the FB\'s cell'
+	io_in_order(g, ['fn comm_tx_workload_frame(',
+		'if C.ioc_get_ever(0, &v_workload_a, &v_workload_b) != 0 || g_diag.server.io_on(0) { // 0x2F',
+		'v_workload.v = u32(v_workload_a)', 'if g_diag.server.io_on(0) {',
+		'v_workload.v = u32(g_diag.server.io_published(0))',
+		'workload_frame_workload_set(mut fr.data, f64(v_workload.v))', 'if ch.send(fr)'])
 	assert !g.contains('security: u8('), 'an ungated control got a level'
 	// no control: the glue is what it was
 	plain := io_target('plain', io_conn + io_did('0xF1A0', 'Workload', ''))
 	assert plain.code == 0, plain.output
-	for absent in ['io_held', 'io_note', 'diag_io_ok', '.ios[', '.nio', 'tv_pub'] {
+	for absent in ['io_on(', 'io_note', 'diag_io_ok', '.ios[', '.nio', 'io_published'] {
 		assert !plain.glue.contains(absent), 'an uncontrolled node got ${absent}'
 	}
 	assert plain.glue.contains('C.ioc_get(0, &v_1, &v_1_b) // Workload')
@@ -190,8 +189,8 @@ fn test_the_table_carries_the_dbc_range_and_the_gate() {
 	assert t.glue.contains('g_diag.server.security_levels = u8(0x01)')
 }
 
-// a satellite FB's value: substituted in the value lane the comm thread sends from — the latched
-// lanes untouched — and the refresh latching whether a value ever came
+// a satellite FB's value: substituted in the frame the comm thread builds — the latched lanes
+// untouched — and the refresh latching whether a value ever came
 fn test_a_satellite_signal_is_substituted_in_its_lane_on_the_comm_thread() {
 	edit := fn (s string) string {
 		mut t := io_replace(s, 'writes    = ["M4Count"]', 'writes    = ["M4Count", "M4Tick"]')
@@ -202,22 +201,22 @@ fn test_a_satellite_signal_is_substituted_in_its_lane_on_the_comm_thread() {
 	dbc := fn (d string) string {
 		return io_replace(d, 'BA_DEF_ BO_ "GenMsgCycleTime"', 'BO_ 514 M4TickFrame: 4 SUT\n SG_ M4Tick : 0|32@1+ (1,0) [0|1000] "" Tester\n\nBA_DEF_ BO_ "GenMsgCycleTime"')
 	}
-	r := io_gen('sat', io_example('h755_threadx'), edit, io_conn + io_did('0xF1A2', 'M4Tick', io_params),
+	r := io_gen('sat', io_two_core, edit, io_conn + io_did('0xF1A2', 'M4Tick', io_params),
 		dbc)
 	assert r.code == 0, r.output
 	g := r.glue
 	assert r.sat != '', 'the satellite image was not generated'
-	assert !r.sat.contains('io_held') && !r.sat.contains('M4Tick_io'), 'the satellite saw the control'
+	assert !r.sat.contains('io_on(') && !r.sat.contains('M4Tick_io'), 'the satellite saw the control'
 	for want in ['g_didx_m4_tick_ever bool', 'g_didx_m4_tick_ever = true',
 		'srv.io_note(0, i64(g_didx_m4_tick[1]), g_didx_m4_tick_ever)', 'hi:       i64(1000)'] {
 		assert g.contains(want), 'missing: ${want}'
 	}
-	io_in_order(g, ['xcore_m4_tick_io_on, xcore_m4_tick_io_v := g_diag.server.io_held(0)',
-		'xcore_m4_tick_pub := if xcore_m4_tick_io_on { u32(xcore_m4_tick_io_v) } else { xcore_m4_tick_lanes[0] }',
-		'if xcore_m4_tick_have || xcore_m4_tick_io_on {', 'xcore_txf_raw0_x := (f64(xcore_m4_tick_pub)'])
-	assert !g.contains('xcore_m4_tick_lanes[0] = '), 'the override was written into the latched lanes'
+	io_in_order(g, ['if st.xs_m4_tick_have || g_diag.server.io_on(0) { // 0x2F',
+		'v_m4_tick.n = st.xs_m4_tick_lanes[0]', 'v_m4_tick.n = u32(g_diag.server.io_published(0))',
+		'm4_tick_frame_m4_tick_set(mut fr.data, f64(v_m4_tick.n))'])
+	assert !g.contains('xs_m4_tick_lanes[0] = '), 'the override was written into the latched lanes'
 	// two fields: no controlEnableMask in v1
-	m := io_gen('sat_two', io_example('h755_threadx'), io_same, io_conn + io_did('0xF1A2', 'M4Count',
+	m := io_gen('sat_two', io_two_core, io_same, io_conn + io_did('0xF1A2', 'M4Count',
 		io_params), io_same)
 	io_refused(m, 'has 2 fields')
 }
@@ -228,16 +227,16 @@ fn test_the_host_bridge_substitutes_before_its_encode() {
 	r := io_host('host', io_same, '', io_same)
 	assert r.code == 0, r.output
 	g := r.glue
-	io_in_order(g, ['if osal.ioc_acquire2(warn_lamp_ch, &warn_lamp, u8(sizeof(warn_lamp))) || st.conn_diag.server.io_on(0) { // 0x2F',
-		'if st.conn_diag.server.io_on(0) {', 'warn_lamp.on = st.conn_diag.server.io_published(0) != 0',
-		'lamp_frame_warn_lamp_set(mut tx_lamp_frame.data, if warn_lamp.on {', 'tx_lamp_frame_any = true'])
+	io_in_order(g, ['if C.iocb_get_ever(warn_lamp_ch, &v_warn_lamp) != 0 || st.conn_diag.server.io_on(0) { // 0x2F',
+		'if st.conn_diag.server.io_on(0) {', 'v_warn_lamp.on = st.conn_diag.server.io_published(0) != 0',
+		'lamp_frame_warn_lamp_set(mut fr.data, if v_warn_lamp.on {'])
 	assert g.contains('srv.io_note(0, if v_6.on { i64(1) } else { i64(0) }, v_6_have)')
 	assert g.contains('srv.dids[6].data[0] = if v_6_pub != 0 { u8(1) } else { u8(0) }')
 	assert g.contains('st.conn_diag.server.ios[0] = uds.IoControl{')
 	assert !g.contains('io_ok'), 'the host bridge has no conditions seam'
 	// the committed glue is this one (CI's freshness gate holds it there)
 	committed := os.read_file(os.join_path(io_example('overspeed'), 'gen', 'loom_gen.v')) or { '' }
-	assert committed.contains('warn_lamp.on = st.conn_diag.server.io_published(0) != 0')
+	assert committed.contains('v_warn_lamp.on = st.conn_diag.server.io_published(0) != 0')
 }
 
 // a negative factor turns the range over: its bounds are ordered after the conversion
@@ -404,9 +403,8 @@ fn test_a_signed_control_on_the_target() {
 		'srv.io_note(0, i64(i32(v_1)), v_1_ever)', 'v_1_pub := srv.io_published(0)'] {
 		assert g.contains(want), 'missing: ${want}'
 	}
-	io_in_order(g, ['tv_io_on, tv_io_v := g_diag.server.io_held(0)',
-		'tv_pub := if tv_io_on { u32(tv_io_v) } else { tv_a }', 'tf_raw0_x := (f64(i32(tv_pub))',
-		'if ch.send(tf)'])
+	io_in_order(g, ['if g_diag.server.io_on(0) {', 'v_workload.v = i32(g_diag.server.io_published(0))',
+		'workload_frame_workload_set(mut fr.data, f64(v_workload.v))', 'if ch.send(fr)'])
 	sat_edit := fn (s string) string {
 		mut t := io_replace(s, 'writes    = ["M4Count"]', 'writes    = ["M4Count", "M4Temp"]')
 		t += '\n[[signal]]\nname   = "M4Temp"\nfields = { c = "i16" }\nfrom   = "m4"\nto     = "can0"\n'
@@ -416,16 +414,16 @@ fn test_a_signed_control_on_the_target() {
 	sat_dbc := fn (d string) string {
 		return io_replace(d, 'BA_DEF_ BO_ "GenMsgCycleTime"', 'BO_ 514 M4TempFrame: 4 SUT\n SG_ M4Temp : 0|32@1+ (1,0) [0|1000] "" Tester\n\nBA_DEF_ BO_ "GenMsgCycleTime"')
 	}
-	t := io_gen('sat_signed', io_example('h755_threadx'), sat_edit, io_conn + io_did('0xF1A2', 'M4Temp',
+	t := io_gen('sat_signed', io_two_core, sat_edit, io_conn + io_did('0xF1A2', 'M4Temp',
 		io_params), sat_dbc)
 	assert t.code == 0, t.output
 	for want in ['width:    2', 'signed:   true', 'lo:       i64(0)', 'hi:       i64(1000)',
-		'srv.io_note(0, i64(i32(g_didx_m4_temp[1])), g_didx_m4_temp_ever)'] {
+		'srv.io_note(0, i64(i16(g_didx_m4_temp[1])), g_didx_m4_temp_ever)'] {
 		assert t.glue.contains(want), 'missing: ${want}'
 	}
-	io_in_order(t.glue, ['xcore_m4_temp_io_on, xcore_m4_temp_io_v := g_diag.server.io_held(0)',
-		'xcore_m4_temp_pub := if xcore_m4_temp_io_on { u32(xcore_m4_temp_io_v) } else { xcore_m4_temp_lanes[0] }',
-		'(f64(i32(xcore_m4_temp_pub))'])
+	io_in_order(t.glue, ['v_m4_temp.c = i16(st.xs_m4_temp_lanes[0])',
+		'v_m4_temp.c = i16(g_diag.server.io_published(0))',
+		'm4_temp_frame_m4_temp_set(mut fr.data, f64(v_m4_temp.c))'])
 }
 
 // io_overspeed_build: examples/overspeed with its ecu.toml, bus.dbc and app sources edited (an app
@@ -501,7 +499,7 @@ fn io_overspeed_signed() string {
 fn test_a_signed_control_on_the_host_bridge_builds() {
 	g := io_overspeed_signed()
 	for want in ['v_8_pub := srv.io_published(1)', 'srv.dids[8].data[0] = u8(v_8_pub >> 8)',
-		'if osal.ioc_acquire2(vehicle_speed_ch, &v_9, u8(sizeof(v_9))) {'] {
+		'if C.iocb_get_ever(vehicle_speed_ch, &v_9) != 0 {'] {
 		assert g.contains(want), 'missing: ${want}'
 	}
 	for want in ['st.conn_diag.server.ios[1] = uds.IoControl{', 'signed:   true', 'lo:       i64(-100)',
@@ -509,8 +507,8 @@ fn test_a_signed_control_on_the_host_bridge_builds() {
 		assert g.contains(want), 'missing: ${want}'
 	}
 	io_in_order(g, ['|| st.conn_diag.server.io_on(1) { // 0x2F', 'if st.conn_diag.server.io_on(1) {',
-		'brake_lost.count = i16(st.conn_diag.server.io_published(1))',
-		'_brake_lost_set(mut tx_brake_report.data, f64(brake_lost.count))'])
+		'v_brake_lost.count = i16(st.conn_diag.server.io_published(1))',
+		'_brake_lost_set(mut fr.data, f64(v_brake_lost.count))'])
 }
 
 // the host bridge declares no local of its own for a control: its locals there are the signals'
@@ -520,8 +518,8 @@ fn test_a_signal_named_like_a_controls_temporary_builds() {
 	cfg := fn (s string) string {
 		t := io_replace(s, '  writes    = ["WarnLamp", "SecureStatus"]', '  writes    = ["WarnLamp", "SecureStatus", "WarnLampIoOn", "WarnLampIoV"]')
 		return t +
-			'\n[[signal]]\nname = "WarnLampIoOn"\nfields = { on = "bool" }\nfrom = "ctrl"\nto   = "can0"\ntransport = "double"\n' +
-			'\n[[signal]]\nname = "WarnLampIoV"\nfields = { on = "bool" }\nfrom = "ctrl"\nto   = "can0"\ntransport = "double"\n'
+			'\n[[signal]]\nname = "WarnLampIoOn"\nfields = { on = "bool" }\nfrom = "ctrl"\nto   = "can0"\n' +
+			'\n[[signal]]\nname = "WarnLampIoV"\nfields = { on = "bool" }\nfrom = "ctrl"\nto   = "can0"\n'
 	}
 	dbc := fn (d string) string {
 		return io_replace(d, ' SG_ WarnLamp : 0|1@1+ (1,0) [0|1] "" Tester', ' SG_ WarnLamp : 0|1@1+ (1,0) [0|1] "" Tester\n SG_ WarnLampIoOn : 1|1@1+ (1,0) [0|1] "" Tester\n SG_ WarnLampIoV : 2|1@1+ (1,0) [0|1] "" Tester')
@@ -530,8 +528,8 @@ fn test_a_signal_named_like_a_controls_temporary_builds() {
 		return src
 	}
 	g := io_overspeed_build('names', cfg, dbc, app)
-	io_in_order(g, ['mut warn_lamp := sig.WarnLamp{}', '|| st.conn_diag.server.io_on(0) { // 0x2F',
-		'mut warn_lamp_io_on := sig.WarnLampIoOn{}', 'mut warn_lamp_io_v := sig.WarnLampIoV{}'])
+	io_in_order(g, ['mut v_warn_lamp := sig.WarnLamp{}', '|| st.conn_diag.server.io_on(0) { // 0x2F',
+		'mut v_warn_lamp_io_on := sig.WarnLampIoOn{}', 'mut v_warn_lamp_io_v := sig.WarnLampIoV{}'])
 	assert !g.contains('io_held('), 'the host bridge declared the control\'s value as a local'
 }
 

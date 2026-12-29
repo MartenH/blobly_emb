@@ -2,24 +2,43 @@
 module ports
 
 import sig
+import comm.bulk // the ends of the pools a service holds
 
 pub struct BenchIn {
 pub mut:
-	// signal "LampCmd" — ch, transport double, eth0 -> app
+	// signal "LampCmd" — eth0 -> app
 	lamp_cmd sig.LampCmd
-	// signal "LampCmdSafe" — ch, transport double, eth0 -> app
+	// signal "LampCmdSafe" — eth0 -> app
 	lamp_cmd_safe sig.LampCmdSafe
+	// signal "WaveIn" — eth0 -> app
+	wave_in sig.WaveIn
 }
 pub struct BenchOut {
 pub mut:
-	// signal "BenchLoad" — ch, transport double, app -> eth0
+	// signal "BenchLoad" — app -> eth0
 	bench_load sig.BenchLoad
-	// signal "BenchTicks" — ch, transport double, app -> eth0
+	// signal "BenchTicks" — app -> eth0
 	bench_ticks sig.BenchTicks
-	// signal "EventVal" — ch, transport double, app -> eth0
+	// signal "EventVal" — app -> eth0
 	event_val sig.EventVal
-	// signal "MixedVal" — ch, transport double, app -> eth0
+	// signal "MixedVal" — app -> eth0
 	mixed_val sig.MixedVal
-	// signal "EchoVal" — ch, transport double, app -> eth0
+	// signal "EchoVal" — app -> eth0
 	echo_val sig.EchoVal
+	// signal "WaveOut" — app -> eth0
+	wave_out sig.WaveOut
+}
+
+pub struct RelayIn {
+pub mut:
+}
+pub struct RelayOut {
+pub mut:
+}
+pub struct RelayPools {
+pub mut:
+	// pool "blocks_in" — 8 buffers of 1408 bytes, <- eth0
+	blocks_in bulk.Rx
+	// pool "blocks_out" — 4 buffers of 1408 bytes, -> eth0
+	blocks_out bulk.Tx
 }

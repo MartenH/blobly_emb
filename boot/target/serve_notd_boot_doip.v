@@ -8,7 +8,7 @@ import boot.bufs
 fn C.board_timebase_init()
 
 fn serve() {
-	C.board_timebase_init() // board_now_us reads DWT: without it `now` is frozen and nothing expires
+	C.board_timebase_init() // board_now_us reads it (DWT, STM_0): without it `now` is frozen and nothing expires
 	serve_loop()
 }
 

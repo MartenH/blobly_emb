@@ -1,7 +1,9 @@
 module boot
 
 import bcrypto
+import comm.doip
 import comm.isotp
+import driver.doipnet
 import rand
 
 // the target's rule for when a DoIP answer counts as sent (acknowledged), driven by the model walk
@@ -33,15 +35,39 @@ mut:
 	erases     int
 	fail_prog  bool
 	programmed u32 // bytes programmed (tail padding included)
+	// a read that reaches this offset fails (a flash whose torn word cannot be read at all)
+	unreadable    u32
+	has_unreadable bool
+	// power lost inside the flash operation numbered `cut_at` (0 = never): it is torn, an erase from
+	// `tear` bytes into its range, and nothing written after it
+	cut_at int
+	tear   u32
+	ops    int
+	dead   bool
+}
+
+// powered: false once the supply is gone; `torn` true for the operation it goes in
+fn (mut f TestFlash) powered() (bool, bool) {
+	if f.dead {
+		return false, false
+	}
+	f.ops++
+	f.dead = f.cut_at != 0 && f.ops == f.cut_at
+	return true, f.dead
 }
 
 fn tf_erase(ctx voidptr, addr u32, size u32) bool {
 	mut f := unsafe { &TestFlash(ctx) }
-	for i in u32(0) .. size {
+	on, torn := f.powered()
+	if !on {
+		return false
+	}
+	from := if torn { f.tear } else { u32(0) }
+	for i in from .. size {
 		f.mem[addr - t_base + i] = 0xFF
 	}
 	f.erases++
-	return true
+	return !torn
 }
 
 fn tf_program(ctx voidptr, addr u32, data &u8, len u32) bool {
@@ -49,15 +75,24 @@ fn tf_program(ctx voidptr, addr u32, data &u8, len u32) bool {
 	if f.fail_prog {
 		return false
 	}
-	for i in u32(0) .. len {
+	on, torn := f.powered()
+	if !on {
+		return false
+	}
+	n := if torn { len / 16 } else { len } // 2 bytes of a 32-byte flash word
+	for i in u32(0) .. n {
 		f.mem[addr - t_base + i] = unsafe { data[i] }
 	}
-	f.programmed += len
-	return true
+	f.programmed += n
+	return !torn
 }
 
 fn tf_read(ctx voidptr, addr u32, out &u8, len u32) bool {
 	f := unsafe { &TestFlash(ctx) }
+	off := addr - t_base
+	if f.has_unreadable && f.unreadable >= off && f.unreadable < off + len {
+		return false
+	}
 	for i in u32(0) .. len {
 		unsafe {
 			out[i] = f.mem[addr - t_base + i]
@@ -193,13 +228,30 @@ fn test_full_session_marks_valid() {
 	transfer(mut p, img)
 	// before the check routine: transferred but NOT valid (mark not on the wire)
 	assert !check_header(&f.mem[0])
+	assert !p.programmed
 	// check routine verifies and writes the mark
 	assert ask(mut p, [u8(0x31), 0x01, 0xFF, 0x01]) == [u8(0x71), 0x01, 0xFF, 0x01, 0x00]
 	assert check_image(&f.mem[0])
-	assert decide(false, check_image(&f.mem[0])) == .run_app
+	assert decide(false, check_image(&f.mem[0]), 0) == .run_app
+	assert p.programmed, 'the reset tells the application it was programmed (bootcell.h)'
 	// reset completes the session
 	assert ask(mut p, [u8(0x11), 0x01]) == [u8(0x51), 0x01]
 	assert p.reset_pending
+}
+
+// The same image checked again by a later stay: valid, but not programmed by that stay.
+fn test_a_check_without_a_download_is_no_programming() {
+	mut f := &TestFlash{}
+	mut first := new_prog(mut f)
+	unlock(mut first)
+	transfer(mut first, signed_image(700))
+	ask(mut first, [u8(0x31), 0x01, 0xFF, 0x01])
+	assert first.programmed
+
+	mut p := new_prog(mut f)
+	unlock(mut p)
+	assert ask(mut p, [u8(0x31), 0x01, 0xFF, 0x01]) == [u8(0x71), 0x01, 0xFF, 0x01, 0x00]
+	assert !p.programmed
 }
 
 // A corrupted transfer fails the check routine and stays unbootable
@@ -214,7 +266,21 @@ fn test_corrupt_transfer_fails_check() {
 	transfer(mut p, img)
 	assert ask(mut p, [u8(0x31), 0x01, 0xFF, 0x01]) == [u8(0x71), 0x01, 0xFF, 0x01, 0x01]
 	assert !check_image(&f.mem[0])
-	assert decide(false, check_image(&f.mem[0])) == .stay_boot
+	assert decide(false, check_image(&f.mem[0]), 0) == .stay_boot
+}
+
+// An image transferred whole, of which the flash then cannot read one word: the check fails and
+// the mark stays erased, whatever bytes the image holds there (REQ-BOOT-005).
+fn test_an_unreadable_word_fails_the_check() {
+	mut f := &TestFlash{}
+	mut p := new_prog(mut f)
+	img := signed_image(700)
+	unlock(mut p)
+	transfer(mut p, img)
+	f.unreadable = hdr_size + 300
+	f.has_unreadable = true
+	assert ask(mut p, [u8(0x31), 0x01, 0xFF, 0x01]) == [u8(0x71), 0x01, 0xFF, 0x01, 0x01]
+	assert !check_header(&f.mem[0])
 }
 
 // REQ-BOOT-008: erase/download outside the app window is rejected — including
@@ -329,6 +395,27 @@ fn test_idle_return_window() {
 	// in a programming session the window never fires
 	assert ask(mut p, [u8(0x10), 0x02])[0] == 0x50
 	assert !p.idle_return_due(t1 + 100 * idle_return_us, t0)
+}
+
+// @verifies REQ-BOOT-021
+// An application that cannot start is tried again after a minute, however much a tester asks in the
+// default session, and not while one has a session open.
+fn test_the_next_try_of_an_application_that_cannot_start() {
+	mut f := &TestFlash{}
+	mut p := new_prog(mut f)
+	t0 := u64(500_000)
+	p.heard(t0 + retry_us)
+	assert !p.retry_due(t0 + retry_us, t0)
+	assert p.retry_due(t0 + retry_us + 1, t0)
+	assert ask(mut p, [u8(0x10), 0x03])[0] == 0x50
+	assert !p.retry_due(t0 + 100 * retry_us, t0)
+	p.tick(t0 + retry_us + s3_server_us + 1) // and it left without closing it
+	now := t0 + retry_us + s3_server_us + 1
+	assert p.retry_due(now, t0)
+	p.remote.inflight = true
+	assert !p.retry_due(now, t0), 'an answer is on its way'
+	p.remote.inflight = false
+	assert p.retry_due(now, t0)
 }
 
 // @verifies REQ-BOOT-003
@@ -514,7 +601,7 @@ fn test_prewritten_mark_is_dropped() {
 	transfer(mut p, img)
 	// the mark word was NOT written from the wire -> image is not valid at reset
 	assert !check_image(&f.mem[0])
-	assert decide(false, check_image(&f.mem[0])) == .stay_boot
+	assert decide(false, check_image(&f.mem[0]), 0) == .stay_boot
 	// and the legitimate path still works: check_and_mark verifies + writes it
 	assert ask(mut p, [u8(0x31), 0x01, 0xFF, 0x01]) == [u8(0x71), 0x01, 0xFF, 0x01, 0x00]
 	assert check_image(&f.mem[0])
@@ -597,6 +684,127 @@ fn test_session_change_clears_auth() {
 }
 
 // ---- two transports: the DoIP binding ----
+
+// download_requests: the requests of a whole programming session after its unlock — erase, request, the
+// blocks, exit, check
+fn download_requests(img []u8, block int) [][]u8 {
+	sz := u32(img.len)
+	mut reqs := [
+		[u8(0x31), 0x01, 0xFF, 0x00, u8(t_base >> 24), u8(t_base >> 16), u8(t_base >> 8), u8(t_base),
+			u8(t_size >> 24), u8(t_size >> 16), u8(t_size >> 8), u8(t_size)],
+		[u8(0x34), 0x00, 0x44, u8(t_base >> 24), u8(t_base >> 16), u8(t_base >> 8), u8(t_base),
+			u8(sz >> 24), u8(sz >> 16), u8(sz >> 8), u8(sz)],
+	]
+	mut blk := u8(1)
+	for off := 0; off < img.len; off += block {
+		end := if off + block > img.len { img.len } else { off + block }
+		mut req := [u8(0x36), blk]
+		req << img[off..end]
+		reqs << req
+		blk++
+	}
+	reqs << [u8(0x37)]
+	reqs << [u8(0x31), 0x01, 0xFF, 0x01]
+	return reqs
+}
+
+const check_passed = [u8(0x71), 0x01, 0xFF, 0x01, 0x00]
+const check_failed = [u8(0x71), 0x01, 0xFF, 0x01, 0x01]
+
+// @verifies REQ-BOOT-004, REQ-BOOT-007
+// An update of a marked application, the supply lost inside each flash operation of the session in
+// turn (an erase torn at several places, a program after its first bytes) and no request pending at
+// the next reset. The boot manager then starts the old application whole or the new one whole, or
+// stays, and where it stays its server takes the update again.
+fn test_an_update_cut_anywhere_leaves_an_application_or_the_boot_manager() {
+	new_img := signed_image(700)
+	// another program than the new one in every byte, already installed and marked
+	mut old_img := []u8{len: int(hdr_size) + 900}
+	for i in 0 .. 900 {
+		old_img[int(hdr_size) + i] = u8(~(i ^ (i >> 3)))
+	}
+	mut hdr := [64]u8{}
+	make_header(mut hdr, 900, crc32(unsafe { &old_img[int(hdr_size)] }, 900), 6, true)
+	for i in 0 .. 64 {
+		old_img[i] = hdr[i]
+	}
+	reqs := download_requests(new_img, 256)
+	mut ran_old := 0
+	mut ran_new := 0
+	mut stayed := 0
+	for tear in [u32(0), 48, 512, 4096] {
+		mut whole := false
+		for cut := 1; !whole; cut++ {
+			mut f := &TestFlash{
+				cut_at: cut
+				tear:   tear
+			}
+			for i in 0 .. old_img.len {
+				f.mem[i] = old_img[i]
+			}
+			assert decide(false, check_image_slot(&f.mem[0], t_size), 0) == .run_app
+			mut p := new_prog(mut f)
+			unlock(mut p)
+			for r in reqs {
+				ask(mut p, r)
+				if f.dead {
+					break
+				}
+			}
+			whole = !f.dead // past the session's last operation
+			// the next reset
+			f.dead = false
+			f.cut_at = 0
+			if decide(false, check_image_slot(&f.mem[0], t_size), 0) == .run_app {
+				is_old := f.mem[..old_img.len] == old_img
+				is_new := f.mem[..32] == new_img[..32]
+					&& f.mem[int(hdr_size)..new_img.len] == new_img[int(hdr_size)..]
+				assert is_old != is_new, 'tear ${tear}, cut in operation ${cut}: a mixture runs'
+				ran_old += int(is_old)
+				ran_new += int(is_new)
+				continue
+			}
+			stayed++
+			mut q := new_prog(mut f)
+			unlock(mut q)
+			mut last := []u8{}
+			for r in reqs {
+				last = ask(mut q, r)
+			}
+			assert last == check_passed, 'tear ${tear}, cut in operation ${cut}: the update cannot be repeated'
+			assert decide(false, check_image_slot(&f.mem[0], t_size), 0) == .run_app
+		}
+	}
+	assert ran_old > 0 && ran_new == 4 && stayed > 50, 'old ${ran_old}, new ${ran_new}, stayed ${stayed}'
+}
+
+// @verifies REQ-NET-010
+// The same download over the bus and over the network: a signed image is marked, and a corrupt one,
+// one signed with another key and one with no signature are each refused, whichever transport.
+fn test_an_image_is_verified_the_same_over_either_transport() {
+	pf := proof()
+	mut corrupt := signed_image(700)
+	corrupt[int(hdr_size) + 100] ^= 0x01
+	mut unsigned := payload_image(700)
+	unsigned << []u8{len: 64, init: 0xFF}
+	for via in [via_bus, via_net] {
+		for i, img in [signed_image(700), corrupt, signed_image_with(700, tester_seed), unsigned] {
+			mut f := &TestFlash{}
+			mut p := new_prog(mut f)
+			reqs := download_requests(img, 256)
+			assert ask_via(mut p, via, [u8(0x10), 0x02], 0)[0] == 0x50
+			assert ask_via(mut p, via, reqs[0], 0) == [u8(0x7F), 0x31, 0x33], 'an erase before the unlock'
+			assert ask_via(mut p, via, [u8(0x29), 0x01], 0)[0] == 0x69
+			assert ask_via(mut p, via, pf, 0) == [u8(0x69), 0x02]
+			for r in reqs[..reqs.len - 1] {
+				assert ask_via(mut p, via, r, 0)[0] == r[0] + 0x40, 'transport ${via}, image ${i}'
+			}
+			want := if i == 0 { check_passed } else { check_failed }
+			assert ask_via(mut p, via, reqs.last(), 0) == want, 'transport ${via}, image ${i}'
+			assert check_image(&f.mem[0]) == (i == 0)
+		}
+	}
+}
 
 // @verifies REQ-BOOT-019
 // The programming server reached over two transports — the bus (ISO-TP) and the network (DoIP,
@@ -1377,4 +1585,213 @@ fn test_the_block_length_follows_the_connections_maximum() {
 fn test_no_download_when_no_block_fits() {
 	_, dr := download_at(33)
 	assert dr == [u8(0x7F), 0x34, 0x22]
+}
+
+// ---- the session over a DoIP connection ----
+
+const node_addr = u16(0x07A0)
+const tester_addr = u16(0x0E00)
+
+// NetNode: the bootloader behind its DoIP entity, with one tester's connection: it is the stream driver/doipnet's
+// loop reads and writes. The mailbox between the two threads of a target is left out (driver/eth/doip_mb_test.v),
+// and so is TCP: what goes out is acknowledged at once.
+struct NetNode {
+mut:
+	p      Prog
+	s      doip.Server
+	chunks [][]u8 // what each receive delivers, an empty one: the connection is gone
+	out    []u8   // what the tester has got
+	drops  int
+	asm    []u8
+	inb    []u8
+	outb   []u8
+}
+
+fn (mut n NetNode) recv(buf &u8, max int) int {
+	if n.chunks.len == 0 {
+		return 0
+	}
+	c := n.chunks[0]
+	n.chunks.delete(0)
+	if c.len == 0 {
+		return -1
+	}
+	assert c.len <= max
+	unsafe { vmemcpy(buf, &c[0], c.len) }
+	return c.len
+}
+
+fn (mut n NetNode) send(buf &u8, len int) int {
+	n.out << unsafe { buf.vbytes(len) }
+	return len
+}
+
+fn (mut n NetNode) drop() {
+	n.drops++
+}
+
+fn (mut n NetNode) activated(_ bool) {
+}
+
+fn net_answer(ctx voidptr, req &u8, n int, functional bool, resp &u8, _ int) int {
+	mut p := unsafe { &Prog(ctx) }
+	return p.serve_remote(req, n, functional, resp)
+}
+
+fn new_net_node(mut f TestFlash) &NetNode {
+	m := isotp.default_message
+	mut n := &NetNode{
+		p:    new_prog(mut f)
+		asm:  []u8{len: doip.msg_len(m)}
+		inb:  []u8{len: doip.msg_len(m)}
+		outb: []u8{len: doip.resp_len(m)}
+	}
+	n.s.bind(&n.asm[0], m)
+	n.s.entity_addr = node_addr
+	n.s.serve.ctx = &n.p
+	n.s.serve.answer = net_answer
+	return n
+}
+
+fn doip_message(ptype u16, payload []u8) []u8 {
+	mut m := [u8(0x02), 0xFD, u8(ptype >> 8), u8(ptype), 0, 0, u8(payload.len >> 8), u8(payload.len)]
+	m << payload
+	return m
+}
+
+fn activation() []u8 {
+	return doip_message(0x0005, [u8(tester_addr >> 8), u8(tester_addr), 0, 0, 0, 0, 0])
+}
+
+fn diagnostic(uds []u8) []u8 {
+	mut b := [u8(tester_addr >> 8), u8(tester_addr), u8(node_addr >> 8), u8(node_addr)]
+	b << uds
+	return doip_message(0x8001, b)
+}
+
+// take: the connection's `chunks` served, then a routine the request started, a step for each response that is
+// acknowledged; the DoIP messages the tester got, their type first
+fn (mut n NetNode) take(chunks [][]u8) [][]u8 {
+	n.chunks = chunks.clone()
+	n.out = []u8{}
+	for n.chunks.len > 0 {
+		doipnet.pass(mut n, mut n.s, &n.inb[0], &n.outb[0])
+	}
+	n.p.remote_sent()
+	for n.p.work_due(via_net) {
+		resp := []u8{len: 64}
+		k := n.p.step(0, &resp[0])
+		assert doipnet.push(mut n, mut n.s, &resp[0], k, &n.outb[0])
+		n.p.push_sent()
+	}
+	mut got := [][]u8{}
+	for o := n.out.clone(); o.len > 0; {
+		len := 8 + (int(o[6]) << 8 | o[7])
+		assert o.len >= len && o[0] == 0x02 && o[1] == 0xFD
+		mut msg := o[2..4].clone()
+		msg << o[8..len]
+		got << msg
+		o = o[len..].clone()
+	}
+	return got
+}
+
+// ask: one request over the connection, in receives of at most `piece` bytes; it is acknowledged, and answered
+// from the node to the tester. The answer's UDS bytes.
+fn (mut n NetNode) ask(req []u8, piece int) []u8 {
+	m := diagnostic(req)
+	mut chunks := [][]u8{}
+	for off := 0; off < m.len; off += piece {
+		chunks << m[off..if off + piece > m.len { m.len } else { off + piece }].clone()
+	}
+	got := n.take(chunks)
+	assert got.len >= 2 && got[0][..2] == [u8(0x80), 0x02] && got[0][6] == 0, '${req}: ${got}'
+	answer := got.last()
+	assert answer[..6] == [u8(0x80), 0x01, u8(node_addr >> 8), u8(node_addr), u8(tester_addr >> 8), u8(tester_addr)]
+	return answer[6..]
+}
+
+// @verifies REQ-NET-008 REQ-BOOT-006
+// A whole programming session over a DoIP connection, however TCP cuts it up, beside the same session over the bus:
+// every answer is the same, those that refuse a request included, and so is every flash operation. The image is
+// marked, or refused, as over the bus.
+fn test_a_node_is_reprogrammed_over_a_doip_connection() {
+	vin := 'BLOBLYSYSNODEH735'.bytes()
+	pf := proof()
+	mut corrupt := signed_image(700)
+	corrupt[int(hdr_size) + 100] ^= 0x01
+	mut own_flash := erase_req()
+	own_flash[5] = 0x00 // below the application's region
+	for piece, img in {
+		1:    signed_image(700)
+		7:    corrupt
+		100:  signed_image_with(700, tester_seed)
+		4096: signed_image(700)
+	} {
+		steps := download_requests(img, 256)
+		// refused: an erase in the default session and before the unlock, one of the bootloader's flash, a block out
+		// of turn, a DID there is none of, an erase in a session opened again
+		mut reqs := [steps[0], [u8(0x10), 0x02], steps[0], [u8(0x29), 0x01], pf, own_flash]
+		reqs << steps[..2]
+		reqs << [u8(0x36), 0x05, 0xAA]
+		reqs << steps[2..]
+		reqs << [[u8(0x22), 0xF1, 0x90], [u8(0x22), 0xF1, 0x91], [u8(0x3E), 0x00]]
+		reqs << [[u8(0x10), 0x01], [u8(0x10), 0x02], steps[0]]
+		mut bus_flash := &TestFlash{}
+		mut bus := new_prog(mut bus_flash)
+		mut net_flash := &TestFlash{}
+		mut net := new_net_node(mut net_flash)
+		bus.erase_unit, net.p.erase_unit = t_size / 4, t_size / 4 // an erase is four units, each answered
+		assert bus.add_did(0xF190, &vin[0], vin.len) && net.p.add_did(0xF190, &vin[0], vin.len)
+		assert net.take([activation()]).len == 1 && net.s.activated
+		mut refused := 0
+		for r in reqs {
+			a := net.ask(r, piece)
+			assert a == ask_via(mut bus, via_bus, r, 0), 'in pieces of ${piece}: ${r[..1]}'
+			refused += int(a[0] == 0x7F)
+		}
+		assert refused == 6
+		assert net_flash.ops == bus_flash.ops && net_flash.mem == bus_flash.mem
+		assert check_image(&net_flash.mem[0]) == (piece in [1, 4096])
+		// it is started once the answer to its reset has reached the tester
+		assert net.ask([u8(0x11), 0x01], piece) == [u8(0x51), 0x01]
+		assert net.p.reset_due() && net.drops == 0
+	}
+}
+
+// @verifies REQ-NET-008
+// A connection lost in the middle of a download takes its session with it: the next tester is not served before
+// it has activated its own, and not let at the flash before it has unlocked it. It can then do the whole update.
+fn test_a_lost_connection_leaves_the_node_locked() {
+	mut f := &TestFlash{}
+	mut n := new_net_node(mut f)
+	steps := download_requests(signed_image(700), 256)
+	unlock := [[u8(0x10), 0x02], [u8(0x29), 0x01], proof()]
+	n.take([activation()])
+	for r in unlock {
+		n.ask(r, 4096)
+	}
+	for r in steps[..3] {
+		assert n.ask(r, 4096)[0] == r[0] + 0x40
+	}
+	assert n.take([[]u8{}]) == [] && !n.s.activated
+	n.p.remote_dropped() // as the mailbox reports it
+	assert n.p.srv.session == 0x01 && !n.p.unlocked
+
+	before := f.ops
+	got := n.take([diagnostic(steps[3])])
+	assert got.len == 1 && got[0][..2] == [u8(0x80), 0x03], 'not refused without an activation: ${got}'
+	n.take([activation()])
+	for r in [steps[3], steps[0], steps[1]] {
+		assert n.ask(r, 4096)[0] == 0x7F
+	}
+	assert f.ops == before
+	for r in unlock {
+		n.ask(r, 4096)
+	}
+	mut last := []u8{}
+	for r in steps {
+		last = n.ask(r, 4096)
+	}
+	assert last == check_passed && check_image(&f.mem[0])
 }

@@ -12,6 +12,7 @@ import comm.doip as doippolicy
 
 // the ThreadX node config these tests generate from (test input, never built)
 const fixture_dir = os.join_path(@DIR, 'testdata', 'threadx_node')
+const two_core_dir = os.join_path(@DIR, 'testdata', 'two_core')
 
 const diag_conn = tt_nvm + '
 [isotp]
@@ -78,7 +79,7 @@ fn test_the_comm_thread_serves_the_connection_in_order() {
 	code, out, glue := generate('ok', diag_conn)
 	assert code == 0, out
 	assert glue.contains('g_diag diag.Connection')
-	assert glue.contains('g_comm_stack [8192]u8'), 'the dispatch needs the larger comm stack'
+	assert glue.contains(stack_global('comm', 8192)), 'the dispatch needs the larger comm stack'
 	// init before the loop; housekeep, then the drain's arm; the answer drains ahead of the
 	// trace and shell streams; abandoned in NM sleep; a 1-tick wake while it is in flight
 	steps := [
@@ -109,12 +110,12 @@ fn test_the_comm_thread_serves_the_connection_in_order() {
 		at = at + 1 + i
 	}
 	// the comm thread performs an answered reset, and gates its application frames on 0x28: the
-	// lean rx publish on the receive gate, the COM tx producer on the transmit one
+	// rx publish on the receive gate, the COM tx producer on the transmit one
 	assert glue.contains('g_diag.server.serves_reset = true')
 	assert glue.contains('g_diag.owner_resets = true')
 	assert glue.contains('g_diag.server.serves_comm_control = true')
 	in_order_dt(glue, ['if st.rxg.on {', 'C.ioc_pub('])
-	assert glue.contains('if nm_up && g_diag.server.tx_enabled() && t1 - last_tx_workload >= u64(100000) && ch.tx_ready() {'), glue
+	assert glue.contains('if nm_up && g_diag.server.tx_enabled() {\n\t\t\tcomm_tx_workload_frame(mut st, mut ch, t1)'), glue
 }
 
 // a live DID reads what the node transmits, from the cell the comm thread already reads, or a
@@ -465,18 +466,18 @@ signal   = ""
 // on a node with [nvm], the reset is an orderly shutdown: the journal flushed and marked clean
 // first, and a failing flush holds the reset for a bounded number of passes
 fn test_the_reset_flushes_the_journal_first() {
-	src := os.read_file(os.join_path(@VMODROOT, 'examples', 'h755_threadx', 'ecu.toml')) or { panic(err) }
-	assert src.contains('[nvm]'), 'h755_threadx lost its [nvm] — update this test'
+	src := os.read_file(os.join_path(two_core_dir, 'ecu.toml')) or { panic(err) }
+	assert src.contains('[nvm]'), 'testdata/two_core lost its [nvm] — update this test'
 	tmp := os.join_path(os.temp_dir(), 'diag_target_nvm_${os.getpid()}')
 	defer {
 		os.rmdir_all(tmp) or {}
 	}
-	// the satellite partition's `image = "../h755_m4_app"` resolves into the scratch layout
-	code, out, g := run_in_scratch(tmp, example_dir('h755_threadx'), fn (s string) string {
+	// the satellite partition's `image = "../two_core_m4"` resolves into the scratch layout
+	code, out, g := run_in_scratch(tmp, two_core_dir, fn (s string) string {
 		return s
 	}, diag_conn.replace(tt_nvm, ''))
 	assert code == 0, out
-	assert os.exists(os.join_path(tmp, 'h755_m4_app', 'gen')), 'the satellite image was not generated into the scratch layout'
+	assert os.exists(os.join_path(tmp, 'two_core_m4', 'gen')), 'the satellite image was not generated into the scratch layout'
 	steps := ['if g_diag.reset_due() != 0 {', 'diag.wire_drain(mut ch',
 		'if nvm_flush(t1, true) != 0 && diag_reset_tries < 20 {', 'C.diag_sys_reset()',
 		'fn nvm_flush(', 'nvm_flush_ok = g_nvm.mark_clean()']
@@ -718,6 +719,28 @@ fn test_a_boot_node_hands_off_after_its_answer_has_left() {
 	assert !glue.contains('handoff_remote')
 }
 
+// @verifies REQ-BOOT-021
+// A [boot] node's comm thread says at every pass that the application runs, and how long that takes to be a start
+// that did not fail: longer than the watchdog waits for the last of its threads.
+fn test_a_boot_node_says_that_it_runs() {
+	for extra, well in {
+		'':                                                                   10_000
+		'\n[lifecycle]\ntransition_ms = 9000\n':                              10_000
+		'\n[lifecycle]\ntransition_ms = 9999\n':                              10_999
+		'\n[lifecycle]\ntransition_ms = 20000\n':                             21_000
+		'\n[lifecycle]\ntransition_ms = 20000\n[watchdog]\nenabled = false\n': 10_000
+	} {
+		code, out, glue := generate('boot_runs', boot_conn + extra)
+		assert code == 0, out
+		entry := glue.all_after('fn comm_thread_entry(').all_before('\n}\n')
+		assert entry.trim_space().ends_with('\t\tC.boot_running(C.board_now_us(), u32(${well})) // for the boot manager: this start has not failed so far\n\t}'), extra + entry
+		assert entry.count('C.boot_running(') == 1
+	}
+	code, out, glue := generate('boot_runs', diag_conn)
+	assert code == 0, out
+	assert !glue.contains('boot_running')
+}
+
 // a [boot] node with no [[did]] and no service table still names comm.uds (the handoff's reset
 // kind), and its generated glue type-checks
 fn test_a_did_less_boot_node_imports_uds() {
@@ -762,6 +785,8 @@ security_key = "reference"
 	assert glue.contains('g_diag.server.nservices = 4'), 'the handoff row is not a service row'
 }
 
+// @verifies REQ-NET-011
+// (its key rows: a [boot] node, bus-only or DoIP, is not generated without both trust anchors)
 fn test_a_handoff_that_cannot_be_performed_or_reached_is_refused() {
 	for name, c in {
 		'no_isotp':     ['[boot]' + boot_conn.all_after('[boot]'), 'declare its [isotp] connection']
@@ -781,6 +806,9 @@ fn test_a_handoff_that_cannot_be_performed_or_reached_is_refused() {
 		'bad_key':      [boot_conn.replace('"29acbae1', '"zz'), 'must be 64 hex characters']
 		'same_keys':    [boot_conn.replace('29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7', '03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8'), 'are the same key']
 		'zero_key':     [boot_conn.replace('29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7', '0'.repeat(64)), 'all zeros']
+		'no_image_key': [boot_conn.split_into_lines().filter(!it.trim_space().starts_with('image_key')).join('\n') +
+			'\n', 'needs `image_key`']
+		'zero_image':   [boot_conn.replace('03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8', '0'.repeat(64)), 'image_key is all zeros']
 		// the neutral point as the image key: a forged signature (R neutral, S 0) verifies any image
 		'small_image':  [boot_conn.replace('03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8', '01' + '00'.repeat(31)), '[boot] image_key is a point of small order']
 		'small_session': [boot_conn.replace('29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7', 'ec' + 'ff'.repeat(30) + '7f'), '[boot] session_key is a point of small order']
@@ -1234,18 +1262,18 @@ fn test_a_diagnostic_ids_collisions_are_judged_in_its_format() {
 }
 
 // ... and it meets a frame a signal route forwards on its bus — onto it or off it — only when that
-// frame has its format: gw_extid's raw route of ExtDiag can0 -> can1, the frame 11-bit (0x500)
+// frame has its format: the gateway's raw route of ExtDiag can0 -> can1, the frame 11-bit (0x500)
 // or 29-bit (0x500 extended), the [isotp] on either end listening on 0x500 in either format
 fn test_a_diagnostic_id_meets_a_routed_frame_only_in_its_format() {
 	tmp := os.join_path(os.temp_dir(), 'diag_target_routed_${os.getpid()}')
 	defer {
 		os.rmdir_all(tmp) or {}
 	}
-	ex := example_dir('gw_extid')
+	ex := example_dir('gateway')
 	dbc := os.read_file(os.join_path(ex, 'bus.dbc')) or { panic(err) }
 	assert dbc.contains('BO_ 2432500992 ExtDiag:'), 'the example DBC changed shape — update this test'
 	for frame_ext in [false, true] {
-		src := os.join_path(tmp, 'gw_extid_${frame_ext}')
+		src := os.join_path(tmp, 'gateway_${frame_ext}')
 		os.mkdir_all(src) or { panic(err) }
 		os.cp(os.join_path(ex, 'ecu.toml'), os.join_path(src, 'ecu.toml')) or { panic(err) }
 		// a DBC extended id carries bit 31
@@ -1295,7 +1323,7 @@ fn test_an_authenticating_target_node_is_wired_through_its_keys() {
 	for want in ['import comm.udsauth', 'g_auth_keys udsauth.Keys',
 		'g_auth_keys.set(1, &udsauth.reference_key[0])', 'g_diag.server.auth = g_auth_keys.ops()',
 		'seed: diag_sa_seed_v', 'C.diag_sa_init()', 'g_diag.server.security_levels = u8(0x01)',
-		'g_diag.server.restore_persisted_security()', 'g_comm_stack [16384]u8'] {
+		'g_diag.server.restore_persisted_security()', stack_global('comm', 16384)] {
 		assert glue.contains(want), 'missing: ${want}'
 	}
 	assert !glue.contains('diag_sa_key_ok') && !glue.contains('key_ok:'), 'a 0x27 key seam on an authenticating node'
@@ -1307,7 +1335,7 @@ fn test_an_authenticating_target_node_is_wired_through_its_keys() {
 	// a seed-key node is unchanged: no udsauth, the 8 KB stack
 	c3, o3, g3 := generate('auth_none', diag_conn + auth_gate)
 	assert c3 == 0, o3
-	assert !g3.contains('udsauth') && g3.contains('g_comm_stack [8192]u8')
+	assert !g3.contains('udsauth') && g3.contains(stack_global('comm', 8192))
 }
 
 // the host bridge: the keys in its state, the reference generator the challenge source

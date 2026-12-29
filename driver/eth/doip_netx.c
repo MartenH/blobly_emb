@@ -36,13 +36,14 @@
 #include "doip_idle.h"
 #include "arp_glean.h"
 #include "doip_mb.h"
+#include "mpu.h" /* MPU_GUARD_ROOM */
 
 #define DOIP_PORT  13400
 #define IDENT_PER_PASS 4 /* identification requests answered per 200 ms service pass */
 #define TCP_WINDOW 2048
 
-static UCHAR doip_thread_stack[4096] __attribute__((aligned(8))); /* runs the V loop */
-static UCHAR svc_thread_stack[2048] __attribute__((aligned(8)));
+static UCHAR doip_thread_stack[4096 + MPU_GUARD_ROOM] __attribute__((aligned(8))); /* runs the V loop */
+static UCHAR svc_thread_stack[2048 + MPU_GUARD_ROOM] __attribute__((aligned(8)));
 
 static TX_THREAD doip_thread;
 static TX_THREAD svc_thread;
@@ -476,7 +477,8 @@ static int stream_recycle(void) {
  *
  * accept MUST wait forever: a timed-out NetX accept returns the socket to LISTEN without clearing
  * bound_next, and the next accept sends a SYN-ACK to a null address and trips an NX_ASSERT that
- * wedges the IP thread (bench-paid on examples/h735_doip). timeout_ticks bounds the receive. */
+ * wedges the IP thread (bench-paid on examples/h735_doip). One that fails for another reason leaves it
+ * so too, below. timeout_ticks bounds the receive. */
 int doip_stream_recv(unsigned char *buf, int max, unsigned int timeout_ticks) {
 	/* the listener opens when the loop is first ready to serve (after the boot announcements), so a
 	 * tester cannot queue a connection whose initial timer would only start later */
@@ -491,6 +493,10 @@ int doip_stream_recv(unsigned char *buf, int max, unsigned int timeout_ticks) {
 	}
 	if (!tcp_connected) {
 		if (nx_tcp_server_socket_accept(&tcp_sock, NX_WAIT_FOREVER) != NX_SUCCESS) {
+			/* the tester went before the connection stood: it reset it, or never answered the
+			 * SYN-ACK. The socket is as after a timed-out accept, so it listens anew first. */
+			nx_tcp_server_socket_unaccept(&tcp_sock);
+			nx_tcp_server_socket_relisten(blob_net_ip(), DOIP_PORT, &tcp_sock);
 			return 0;
 		}
 		tcp_connected = 1;

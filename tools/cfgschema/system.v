@@ -42,7 +42,7 @@ fn system_schema() Schema {
 			]),
 			tbl('sys_signal', '[[signal]]', 'A cross-node signal, declared exactly once: who produces it, on which bus and in which frame.', [
 				k('name', .str).required_by_model().doc('the signal name; FBs read and write it by this name'),
-				k('fields', .str_map).required_by_model().doc('payload fields, name -> scalar type (bool, u8/i8, u16/i16, u32/i32, f32, f64; u64/i64 not on CAN); one value field on CAN'),
+				k('fields', .str_map).required_by_model().doc('payload fields, name -> scalar type (bool, u8/i8, u16/i16, u32/i32, f32, f64; u64/i64 not on CAN), or in a SOME/IP event an array of one, as `[50]f32`; one value field on CAN'),
 				k('producer', .str).required_by_model().doc('the node that transmits it; must be on `bus` and have an FB that writes it'),
 				k('bus', .str).required_by_model().doc('the system bus it rides'),
 				k('frame', .str).required_by_model().doc('CAN: the DBC message carrying it (sent by the producer); someip: the [[frame]] event carrying it'),
@@ -87,6 +87,7 @@ fn system_schema() Schema {
 				k('bus', .str).required_by_model().doc('the someip bus it is on'),
 				k('id', .int).range(0x8000, 0xFFFF).hex().required_by_model().doc('the SOME/IP event id (bit 15 set; methods own 0x0001..0x7FFF); unique per bus'),
 				k('signals', .str_arr).required_by_model().doc('its payload signals, in packing order; non-empty, all on the same bus'),
+				k('group', .str).doc('the multicast group it is sent to, "<address>:<port>" (e.g. "239.77.0.1:30490"): several nodes may then receive it, and a tester on the segment can listen without being one of them; the port is that of the receivers built for a board. Required when more than one node reads the event; absent, it is sent to its one receiver\'s endpoint'),
 				sub('tx', .tbl, 'sys_frame_tx').doc('how the producer sends it; absent = cyclic every 100 ms'),
 				sub('e2e', .tbl, 'sys_frame_e2e').doc('AUTOSAR E2E Profile 1 trailer'),
 			]),

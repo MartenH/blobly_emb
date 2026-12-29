@@ -259,6 +259,7 @@ fn test_a_cycle_over_the_link_with_core_0_last() {
 	C.atomic_store_u32(voidptr(&stop), 1)
 	for t in ts {
 		// startup, run, prepare_sleep, sleep, run (the wake)
-		assert t.wait().len == 5
+		seen := t.wait()
+		assert seen.len == 5
 	}
 }

@@ -9,8 +9,8 @@
 // producer on that bus, whose `from` is a bus is a consumer — the same
 // endpoint model the single-node generator already uses (docs/multi-node.md
 // "the transport ladder"). A node's local bus name is matched to a system bus
-// by that bus's `interface` (the H735's `[bus.can0]` == system `[bus.compute]`
-// when compute.interface == "can0").
+// by that bus's `interface` (the H735's `[bus.can0]` == system `[bus.can_net]`
+// when can_net.interface == "can0").
 @[has_globals]
 module sysmodel
 
@@ -26,7 +26,7 @@ import tools.doipcfg
 import tools.cfgschema
 
 // Bus — one CAN segment with its own contract. `name` is the system-scope key
-// ([bus.compute]); `interface` is the SocketCAN/driver name a node's ecu.toml
+// ([bus.can_net]); `interface` is the SocketCAN/driver name a node's ecu.toml
 // spells locally ("can0"); `dbc` is that segment's frame contract.
 pub struct Bus {
 pub mut:
@@ -255,6 +255,8 @@ pub mut:
 	id           u32
 	has_id       bool
 	signals      []string
+	group        string // the multicast group it is sent to, "address:port"; '' = to its one receiver
+	has_group    bool
 	tx_mode      string // 'cyclic' | 'event' | '' (unset -> the producer's default)
 	cycle_ms     int
 	min_delay_ms int
@@ -408,8 +410,9 @@ pub mut:
 	// [boot] (the programming handoff) and its "0x10 02" row's level, for the same rule
 	boot                 bool
 	uds_handoff_security i64
-	// an authored eth [[frame]] naming its OWN `peer`: the composed model checks reciprocity on
-	// [someip].peer alone, so a per-event peer is the dissolution's to lower, not a node's to author
+	// an authored eth [[frame]] naming its OWN `peer` or `group`: the composed model checks
+	// reciprocity on [someip].peer alone, so where one event goes is the dissolution's to lower, not
+	// a node's to author
 	frame_peer bool
 	// the bus [shell] rides (a LOCAL key, "eth0" for an RPC shell on a someip member) — its own, or
 	// [telemetry].bus inherited, by ecumodel.module_bus, the rule loom2v emits it by
@@ -476,6 +479,7 @@ pub mut:
 	// for the SINGLE-partition host shape (trace_host), so a multi-partition host
 	// node emits no trace frames.
 	partition_count int
+	has_service     bool // a [[service]]: loom2v's host trace runners refuse the shape
 	// a node-local [[route]]: loom2v's trace_host also requires routes.len == 0, so
 	// a routed host node builds WITHOUT trace (its trace frames are not on the wire).
 	has_route bool
@@ -832,6 +836,8 @@ pub fn parse_system(path string) !System {
 				id_raw: (m['id'] or { toml.Any(0) }).i64()
 				id_int: m_is_int(m, 'id')
 				has_id: 'id' in m
+				group:  m_str(m, 'group')
+				has_group: 'group' in m
 			}
 			// A typo is DISCARDED by a parser that copies only what it recognises — `e2ee`
 			// would silently mean "no E2E", and the generated file no longer carries the
@@ -1137,11 +1143,10 @@ pub fn parse_node_view(doc toml.Doc) NodeView {
 	// host trace generation counts FB-BEARING partitions, not raw [[partition]]
 	// blocks: loom2v's m.part.by_part is populated only while assigning FBs, so a
 	// partition whose threads host no FB is not counted (trace_host = 1 FB-partition).
+	v.has_service = ecumodel.toml_arr(doc, 'service').len > 0
 	mut fb_threads := map[string]bool{}
-	if fv := doc.value_opt('fb') {
-		for f in fv.array() {
-			fb_threads[m_str(f.as_map(), 'thread')] = true
-		}
+	for f in ecumodel.app_units(doc) {
+		fb_threads[m_str(f.as_map(), 'thread')] = true
 	}
 	if pv := doc.value_opt('partition') {
 		for p in pv.array() {
@@ -1203,7 +1208,7 @@ pub fn parse_node_view(doc toml.Doc) NodeView {
 		v.authored_frames = true
 		if fv is []toml.Any {
 			for f in fv {
-				if 'peer' in f.as_map() {
+				if 'peer' in f.as_map() || 'group' in f.as_map() {
 					v.frame_peer = true
 				}
 			}
@@ -1225,22 +1230,20 @@ pub fn parse_node_view(doc toml.Doc) NodeView {
 		}
 	}
 	v.image_partitions = image_partitions_of(doc)
-	if fbv := doc.value_opt('fb') {
-		for fb in fbv.array() {
-			fm := fb.as_map()
-			part := thread_part[m_str(fm, 'thread')] or { '' }
-			for h in (fm['handler'] or { toml.Any([]toml.Any{}) }).array() {
-				hm := h.as_map()
-				for r in (hm['reads'] or { toml.Any([]toml.Any{}) }).array() {
-					name := r.string()
-					v.fb_reads << name
-					if part != '' && part !in v.read_partitions[name] {
-						v.read_partitions[name] << part
-					}
+	for fb in ecumodel.app_units(doc) {
+		fm := fb.as_map()
+		part := thread_part[m_str(fm, 'thread')] or { '' }
+		for h in (fm['handler'] or { toml.Any([]toml.Any{}) }).array() {
+			hm := h.as_map()
+			for r in (hm['reads'] or { toml.Any([]toml.Any{}) }).array() {
+				name := r.string()
+				v.fb_reads << name
+				if part != '' && part !in v.read_partitions[name] {
+					v.read_partitions[name] << part
 				}
-				for w in (hm['writes'] or { toml.Any([]toml.Any{}) }).array() {
-					v.fb_writes << w.string()
-				}
+			}
+			for w in (hm['writes'] or { toml.Any([]toml.Any{}) }).array() {
+				v.fb_writes << w.string()
 			}
 		}
 	}
@@ -1629,7 +1632,7 @@ fn v_compiler_noise(t string) bool {
 }
 
 // is_someip_leaf reports whether a node is a member of a someip segment AND sits on exactly one
-// CAN bus, routing nothing between them — nodes/tester: an LED on compute, telem's peer on tel.
+// CAN bus, routing nothing between them — nodes/tester_node: an LED on can_net, h735_node's peer on eth_net.
 //
 // It exists because that shape has to be recognised in FOUR places and they must agree: two
 // dissolution checks (a multi-bus node must otherwise be a route gateway, and a gateway may not
@@ -1683,11 +1686,11 @@ pub fn (s System) someip_members(bus string) []Node {
 }
 
 // someip_event_receivers: the members of fr's segment, other than its producer, whose FBs read
-// any of its signals, in node declaration order. An event is UNICAST — the generated bridge sends
-// each datagram to one static address, with no service discovery and no multicast — so
-// check_someip_segment holds this to one; on a TWO-member segment the other member is the
-// receiver whether or not it reads (the point-to-point rule the segment started with, whose
-// partial-subscriber diagnostics name the missing reads).
+// any of its signals, in node declaration order. check_someip_segment holds an event with no `group`
+// to one: the generated bridge sends each datagram to one static address, with no service discovery.
+// On a TWO-member segment the other member is the receiver whether or not it reads (the
+// point-to-point rule the segment started with, whose partial-subscriber diagnostics name the
+// missing reads).
 pub fn (s System) someip_event_receivers(fr SysFrame) []string {
 	producer := s.someip_event_producer(fr)
 	members := s.someip_members(fr.bus)
@@ -1710,25 +1713,18 @@ pub fn (s System) someip_event_receivers(fr SysFrame) []string {
 	return out
 }
 
-// someip_partners: the members `n` exchanges events with on someip bus `bus` — the receiver of
+// someip_partners: the members `n` exchanges events with on someip bus `bus` — the receivers of
 // each event it sends and the producer of each event it receives — ordered by the first event
-// (system [[frame]] order) that connects them, without repeats. The first is the node's
-// [someip].peer (its default: where an RPC answer goes and whom an RPC request is accepted
-// from); an event exchanged with any other partner carries that partner as its own `peer`.
+// (system [[frame]] order) that connects them, without repeats, the events sent to one receiver
+// before those sent to a group. The first is the node's [someip].peer (its default: where an RPC
+// answer goes and whom an RPC request is accepted from); an event received from any other partner
+// carries that partner as its own `peer`.
 //
 // A two-member segment's partner is the other member even when no event connects them — the
 // original point-to-point segment, which a member may join to serve RPC alone.
 pub fn (s System) someip_partners(n Node, bus string) []string {
-	members := s.someip_members(bus)
-	if members.len == 2 {
-		return members.filter(it.name != n.name).map(it.name)
-	}
-	mut out := []string{}
-	for fr in s.frames {
-		if fr.bus != bus {
-			continue
-		}
-		p := s.someip_event_partner(n, fr) or { continue }
+	mut out := s.someip_unicast_partners(n, bus)
+	for p in s.partners_by_event(n, bus, true) {
 		if p !in out {
 			out << p
 		}
@@ -1736,22 +1732,44 @@ pub fn (s System) someip_partners(n Node, bus string) []string {
 	return out
 }
 
-// someip_event_partner: who `n` exchanges event `fr` with — its receiver when n sends it, its
-// producer when n receives it; none when n is neither end (or the event has no single receiver,
-// which check_someip_segment refuses).
-pub fn (s System) someip_event_partner(n Node, fr SysFrame) ?string {
+// someip_unicast_partners: those of someip_partners that an event sent to one receiver connects
+// `n` to. An event sent to a group says who hears it, not who `n` talks with, so where there are
+// others these are the candidates for the node's RPC client.
+pub fn (s System) someip_unicast_partners(n Node, bus string) []string {
+	members := s.someip_members(bus)
+	if members.len == 2 {
+		return members.filter(it.name != n.name).map(it.name)
+	}
+	return s.partners_by_event(n, bus, false)
+}
+
+fn (s System) partners_by_event(n Node, bus string, to_group bool) []string {
+	mut out := []string{}
+	for fr in s.frames {
+		if fr.bus != bus || fr.has_group != to_group {
+			continue
+		}
+		for p in s.someip_event_partners(n, fr) {
+			if p !in out {
+				out << p
+			}
+		}
+	}
+	return out
+}
+
+// someip_event_partners: who `n` exchanges event `fr` with — its receivers when n sends it (one,
+// unless it is sent to a group), its producer when n receives it; none when n is neither end.
+pub fn (s System) someip_event_partners(n Node, fr SysFrame) []string {
 	producer := s.someip_event_producer(fr)
 	receivers := s.someip_event_receivers(fr)
 	if producer == n.name {
-		if receivers.len == 1 {
-			return receivers[0]
-		}
-		return none
+		return receivers
 	}
 	if n.name in receivers && producer != '' {
-		return producer
+		return [producer]
 	}
-	return none
+	return []string{}
 }
 
 // tool_dir_env names the directory make keeps the repo's tools in (tools/tools.mk: $(TOOL_DIR)).

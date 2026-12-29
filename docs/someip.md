@@ -15,7 +15,7 @@ declarations, a payload layout fixed at build time, same frame→module routing
 (docs/com-modules.md) — the only new things are a bus kind whose frames travel
 as UDP datagrams instead of CAN frames, and the standard 16-byte SOME/IP header
 in front of the payload so the wire is legible to commodity tooling (Wireshark
-dissects it, scapy generates it, blobly_net's planned `blobly/someip` speaks
+dissects it, scapy generates it, blobly_net's `blobly/someip` speaks
 it). SOME/IP is adopted as a **wire format, not a middleware**: no service
 discovery on the target, no dynamic types, no broker, no agent. Rejected
 alternatives: DDS/XRCE (discovery + QoS caches + an agent process — alloc-shaped
@@ -69,6 +69,8 @@ signals = ["CpuLoad", "BenchCounters"]
 tx      = { mode = "cyclic", cycle_ms = 100 }
 # optional: peer = "192.168.0.11:30491" — THIS event's static endpoint when it is not
 # [someip].peer (a member of a segment of more than two; see the rx filter below)
+# optional: group = "239.77.0.1:30490" — tx: the multicast group it is sent to in place of a
+# peer; rx: the group this node joins to receive it ("Events to a multicast group" below)
 
 # Module-owned frames don't use [[frame]] at all: a ComModule block binds its
 # endpoints to eth event ids exactly as it binds CAN ids (docs/com-modules.md
@@ -119,18 +121,20 @@ What ecucheck adds (same rule family as the io bindings, docs/io.md):
   message type. Two rx bindings on one id would route to only one of them;
   two tx bindings would give peers one id with two payload schemas;
 - every field of an eth-frame signal must be a fixed-width scalar (`bool`,
-  `u8`..`u64`, `i8`..`i64`, `f32`/`f64`) — the layout derivation has no
+  `u8`..`u64`, `i8`..`i64`, `f32`/`f64`) or an array of one with its length in the type
+  (`samples = "[50]f32"`, "Large events and arrays" below) — the layout derivation has no
   meaning for strings, slices, or anything heap-shaped, and the no-alloc
   invariant forbids them in generated runtime code anyway;
 - `service` must fit 16 bits, `version` 8 bits, `port` is 1..65535, and
   `peer` must parse as an address:port pair — narrowing happens
   in the header packing, so an over-wide value would otherwise silently
   collide instead of failing the build;
-- the derived payload must fit the SHARED PDU bound — `comm.com`'s 64-byte
-  `max_pdu`, which the whole codec/router path is sized for — not merely the
-  datagram. A wider eth PDU type is its own later rung (open question below),
-  never a silent relaxation; segmentation (SOME/IP-TP) stays out of scope, so
-  an oversize frame is a config error, not a runtime surprise;
+- the derived payload must fit one unfragmented Ethernet packet: `comm/someip`'s
+  `max_event`, 1,400 bytes. With an E2E trailer it is 64 bytes, the trailer included,
+  since that is what Profile 1's checksum is meant for. Segmentation (SOME/IP-TP) stays
+  out of scope, so an oversize event is a config error, not a runtime surprise;
+- a frame's `group` must be a multicast address:port outside 224.0.0.0/24, and is the
+  only destination of the event it is on (`peer` beside it is refused on a tx frame);
 - `[someip]` requires the (single) `kind = "eth"` bus; a `[someip]` block
   without eth frames, eth frames without a `[someip]` block, or a second eth
   bus are all errors — half-configured transports fail loud at build time.
@@ -143,7 +147,7 @@ The 16-byte header, big-endian on the wire as the standard requires:
 |---|---|---|
 | Message ID | 32 | `service` (high 16) + frame `id` (low 16) |
 | Length | 32 | 8 + payload length (bytes after this field) |
-| Request ID | 32 | notifications: 0x0000_0000 — strict stacks expect zero, and interop is the point of the header. (A per-frame session counter for loss detection was considered and dropped as nonconforming. Loss detection, when a frame opts in, is the existing `comm/e2e` protection as an explicit TRAILER appended after the derived layout — counter + CRC bytes of their own, counted in the 64-byte bound — never overlaid on signal bytes, which is what `protect` would do if pointed at the bare layout.) Requests: echoed into the response |
+| Request ID | 32 | the notifications we send: 0x0000_0000, which is what a sender without session handling writes ([PRS_SOMEIP_00932]). A received one may carry any Session ID — a sender WITH session handling counts it from 1 (00933), and a receiver without it ignores the number (00935) — while its Client ID must be zero. (A per-frame session counter for loss detection was considered and dropped as nonconforming. Loss detection, when a frame opts in, is the existing `comm/e2e` protection as an explicit TRAILER appended after the derived layout — counter + CRC bytes of their own, counted in the 64-byte bound — never overlaid on signal bytes, which is what `protect` would do if pointed at the bare layout.) Requests: echoed into the response |
 | Protocol version | 8 | 0x01 |
 | Interface version | 8 | the configured `[someip] version`, explicitly managed — bumped in the same reviewed diff that breaks the layout. (A truncated config hash was considered and rejected: 1/256 silent collisions, and unrelated table edits would churn the version. Strict build-identity checking is host-side — the oracle compares the layout table the trace manifest carries.) |
 | Message type | 8 | P1: NOTIFICATION (0x02). P3 adds REQUEST (0x00) / RESPONSE (0x80) / ERROR (0x81) |
@@ -165,16 +169,15 @@ On **rx**, the full envelope is validated against `[someip]` BEFORE anything
 reaches the router: the UDP source must be the configured `peer`'s
 address:port (static endpoints are a *filter*, not just a destination —
 REQ-NET-017). An event with its own `peer` (a node exchanging events with more
-than one member — the bench tool on system_full's `tel`, which hears telem and
-sysnode) is sent to, and accepted only from, THAT address:port; the filter then
+than one member) is sent to, and accepted only from, THAT address:port; the filter then
 admits each configured talker and the event's branch holds it to its own, so a
 known talker cannot inject another member's event, and an RPC request is still
 the default peer's alone (proven on loopback by `tools/loom2v/eth_frame_peer_test.v`;
 with no per-event peer the generated filter is the single compare it always was).
 Then the complete 32-bit Message ID (service high half, not just the frame id), protocol and interface version, and a message type legal for the
-phase must match; a notification's Request ID and Return Code must be ZERO
-(the wire contract fixes them — a nonzero one is malformed, not tolerated);
-the Length must be consistent with the datagram; and the payload length must
+phase must match; a notification's Client ID and Return Code must be ZERO
+(the wire contract fixes them — a nonzero one is malformed, not tolerated), its
+Session ID is not looked at; and the payload length must
 satisfy the destination's contract — EQUAL to the derived signal-frame size
 or a module endpoint's fixed dlc (the CAN bridge's `rx.len == dlc` rule; a
 self-consistent short datagram must never let a fixed-layout decoder read
@@ -183,6 +186,65 @@ stale buffer bytes), while a flexible endpoint (`dlc: 0`, the existing
 1..bound. Any mismatch is counted and
 dropped (REQ-NET-015) — a configured event id under a foreign service never
 enters the shared routing/codec path.
+
+### Events to a multicast group
+
+An event is sent to one address. When several nodes need it, or a tester should see it beside
+its receiver, that address is a multicast **group** (REQ-NET-022):
+
+```toml
+[[frame]]                       # system.toml
+name    = "PowerStatusEvent"
+bus     = "eth_net"
+id      = 0x8021
+signals = ["PowerStatus"]
+group   = "239.77.0.1:30490"
+tx      = { mode = "mixed", cycle_ms = 1000, min_delay_ms = 100 }
+```
+
+The producer sends one datagram to the group. Every node whose FBs read the event joins the group
+before its first pass, and there is still no discovery and no subscription: who sends, who receives
+and where are all fixed by the configuration. What else holds:
+
+- **The source is judged as ever.** The group says where a datagram goes, not who may send it: a
+  receiver takes the event only from its producer's address:port, and counts anything else sent to
+  the group as a drop (REQ-NET-017).
+- **Any tool may listen.** It joins the group and hears the event without being in the
+  configuration (blobly_net: a `someip` row with `group:`). An event without a `group` is seen by
+  its one receiver only, as a switch sends it to no other port.
+- **Whoever joins a group gets every event sent to it**, so events that share a group must have the
+  same receivers; `syscheck` refuses others. Give each set of receivers its own group.
+- **The port is the receivers' own on a board**, `[someip].port`, because its one UDP socket hears that
+  port alone. On the PC each group has a socket of its own, at the group's port.
+- **At most seven groups a node**: NetX's group table (`NX_MAX_MULTICAST_GROUPS`), and the PC's.
+- 224.0.0.0/24 is refused: it is the routing protocols', and a switch floods it. 239.0.0.0/8 is the
+  range set aside for private use.
+- **A switch with IGMP snooping** sends a group only to the ports it was asked for on. Such a switch
+  needs an IGMP querier on the segment, or it forgets who joined; without one, turn snooping off.
+
+An RPC never goes to a group, and an event sent to a group does not make its receivers candidates
+for a node's RPC client where another event names one.
+
+On a board nothing filters groups in hardware: from the first join on, the MAC passes every multicast frame and
+NetX drops those of groups the node did not join, so multicast that is not for a node costs it an
+interrupt and a look at the header. A group costs no RAM (the table is part of NetX's IP instance).
+
+Tested on the PC with two built images on one group (`tools/loom2v/eth_frame_peer_test.v`) and the
+socket seam by itself (`driver/eth/eth_test.v`). Built for the boards (system_full's h735_node sends
+`PowerStatusEvent` to one; no built node receives from one there) and not yet run on one.
+
+**A datagram may carry several messages**, each with its own header, back to back
+and with no alignment ([PRS_SOMEIP_00535], 00140 to 00142); a stack that packs does
+it without being asked, as vsomeip does. `someip.Walk` finds them: a message ends
+where its Length says, and what follows is the next. The source is judged once, for
+the datagram; every message then goes through the checks above on its own, so a
+refused one costs its neighbours nothing. A Length the datagram does not hold, or
+bytes too few for a header, end the walk with one counted drop, because nothing says
+where another message would begin. The limit is one Ethernet frame,
+`someip.max_datagram` = 1472 bytes; a longer datagram is dropped whole. A pass takes at
+most 16 datagrams and reads each to its end, so it empties the socket's queue whatever
+they hold: on a board the packets waiting there come out of the pool the node sends
+from. Blobly itself sends one message to a datagram.
 
 ## What this deliberately is NOT
 
@@ -195,13 +257,12 @@ enters the shared routing/codec path.
   config as "ARXML/FIBEX, not DBC"; this design supersedes that — the config
   is `ecu.toml`, same as everything else. An ARXML importer is host tooling
   (blobly_net territory) if a customer artifact ever forces it.
-- **No segmentation (SOME/IP-TP), no dynamic-length types.** One event = one
-  datagram, checked at build time. The trace/telemetry rings already batch into
-  bounded records; nothing needs a 4 KB payload yet.
-- **No client/subscriber management.** One configured peer per event (the
-  node's `[someip].peer` unless the event names its own). Multicast
-  eventgroups (one send, N listeners) are the natural first relaxation and the
-  header doesn't change — an open question below, not a P1 feature.
+- **No segmentation (SOME/IP-TP), no dynamic-length types.** An event fits one
+  datagram, checked at build time: 1,400 bytes of payload, decided 2026-12-25. An array
+  has the length its type states, and all of it is sent.
+- **No client/subscriber management.** One configured destination per event: a
+  peer (the node's `[someip].peer` unless the event names its own), or a multicast
+  group ("Events to a multicast group" below). Nobody subscribes.
 - **Nothing tester-shaped.** Listening to a foreign service, decoding SD,
   subscribing, driving a SUT — that is blobly_net's half, and it stays there.
   The split of one protocol across the two repos, with what the tester does and
@@ -219,6 +280,32 @@ blobly_net (or `nc`/scapy/Wireshark) as the peer, the proven-on-vcan posture
 carried to proven-on-lo. blobly_net's `blobly/someip` (its deferred phase E3)
 becomes the oracle: host encodes ↔ target decodes and vice versa, the same
 two-repo pincer the CAN stack used.
+
+## Interop
+
+`examples/host_someip/interop` runs that example's image against
+[vsomeip](https://github.com/COVESA/vsomeip) 3.8.0, COVESA's SOME/IP stack, over loopback:
+
+```sh
+make deps-vsomeip                       # once: cmake, g++ and libboost-filesystem-dev; a few minutes
+make -C examples/host_someip interop    # about 10 s, as root (or where a user may make a network namespace)
+```
+
+Run by hand, not in CI, after a change to `comm/someip`, `comm/e2e` or the eth thread's generator.
+What it holds, with vsomeip on its default settings:
+
+| Direction | Checked |
+|---|---|
+| Blobly to vsomeip | every event vsomeip delivers is what Blobly sent, in order, and vsomeip's own E2E Profile 1 check passes; with another data ID in vsomeip it fails |
+| vsomeip to Blobly | an event with a session number is taken; two events in one datagram are both taken, the second protected by vsomeip's own E2E Profile 1; with another data ID that one is refused and the other still taken |
+
+It found what loopback tests of our own could not: until then Blobly refused every event vsomeip
+sent, first for its session number, then for being packed with another.
+
+What it does not show is a mixed network without help. vsomeip neither sends nor delivers an event
+until service discovery has brought the two ends together, and Blobly has none (below the wire
+subset: "What this deliberately is NOT"). `interop.py` therefore speaks discovery on Blobly's
+behalf. Beside a vsomeip node in a vehicle, something must do the same, or the P4 rung is needed.
 
 ## Phasing (bench rungs; H735-DK is the eth board)
 
@@ -286,15 +373,104 @@ two-repo pincer the CAN stack used.
    for a third-party consumer. Not scheduled; exists so the config surface
    above doesn't paint it out.
 
+## Large events and arrays
+
+An event carries up to **1,400 bytes of payload** in one datagram, and a signal in it may hold arrays:
+
+```toml
+[[signal]]
+name   = "Scope"
+fields = { channel = "u8", samples = "[50]f32" }   # 201 bytes: 1 + 50 x 4
+from   = "app"
+to     = "eth0"
+```
+
+- **In the FB** the field is a V fixed array: `out.scope.samples[i] = v`.
+- **On the wire** the elements follow one another in index order, each little-endian, with no length
+  in front and no padding. The fields keep their order by name.
+- **An array holds** any of the fixed-width scalars. A struct, an array of arrays and a varying
+  length are refused.
+- **The event must be the signal's only way.** A signal that also goes to CAN, to another core or
+  into a queue stays at 64 bytes of scalars, and so does one a DID reads.
+- **The manifest** names it once: `ethlayout,<event>,<signal>,samples,1,200,[50]f32`.
+
+What it costs is in [multicore-perf.md](multicore-perf.md) "What a large event costs"; `loom2v`
+prints it for each event over 64 bytes. An event sent on change compares its whole payload each
+pass, so one that always differs is better `cyclic`. `examples/host_someip` sends 1,400 bytes there
+and back on a PC. The board images are built, not run: no board has carried an event over 64 bytes.
+
+## An FB on the second core
+
+An FB of a generated second core (`image =`) sends and receives events as one on the platform owner does: its
+thread says where it runs, and nothing else in the configuration changes but its signals' ends (REQ-PLACE-011).
+The eth thread stays the network's one owner. It takes what the FB sends from the channel between the cores, and
+puts what it has received, with its E2E status and lost count, on the channel the FB reads
+([multi-image.md](multi-image.md)).
+
+- **A signal that crosses** holds up to 64 bytes of scalars, no array.
+- **An event with signals of both cores** goes out once either core has written one of them; what the other has not
+  written yet is zero. Two FBs on two threads of one core share an event by the same rule.
+- **A core that stops** leaves its last value, which a `cyclic` event repeats until the watchdog restarts the node.
+- **A hand-written second core** (`external = true`) sends, and receives nothing.
+
+`examples/linux_eth` has its FB for SOME/IP and CAN on the second core and runs on a PC. No board has run it.
+
+## Blocks from a pool
+
+A signal is copied whole through its cells, which costs several times its size
+([docs/service-threads.md](service-threads.md)). For large data made or used by a
+[service](service-threads.md), an event can carry the buffers of a pool instead: the service holds one
+end, and the eth bus is named at the other.
+
+```toml
+[[bulk]]
+name     = "scope"
+producer = "scope_thread"   # the service that fills the blocks
+consumer = "eth0"           # each published block is sent as one event
+bufsz    = 1408
+nbuf     = 4
+
+[[frame]]
+name = "ScopeBlock"
+bus  = "eth0"
+id   = 0x8006
+pool = "scope"              # in place of `signals`
+```
+
+With `producer = "eth0"` the pool is filled from the network: each event of that id is a block for the
+service that consumes it. In the service nothing differs from a pool between two services: `loan`,
+`write`, `publish` on one side, `take`, `read`, `release` on the other. `examples/host_someip` has both
+directions in one service.
+
+- **The payload is the block's bytes**, as long as the block is, from 0 to 1,400. The build knows no
+  layout for it: the service gives it one, and a check (`e2e` is refused here) where it needs one. A
+  buffer is a multiple of 32 bytes, so one that holds the largest event is 1,408; `publish` refuses more
+  than 1,400 of it, and `size()` says so.
+- **Sending** keeps the order and skips none: up to 4 blocks of a pool go out per pass of the Ethernet
+  thread, a pass being about a millisecond. A block that the network stack refuses (the link is down) is kept
+  and tried again, so with the cable out the pool fills, `loan` answers false, and the service decides
+  what to leave out. When the link is back, the waiting blocks go first. The service is run again when a
+  buffer comes back. A block the stack has accepted can still be lost, and nothing tells the service:
+  on the way, as with any UDP, but also in the second it takes a board to notice a pulled cable, and
+  before the peer has answered the first address request (ARP). Put a counter in the block where the
+  receiver must notice.
+- **Receiving** never waits: an event that finds no free buffer, or is longer than a block may be, is
+  refused whole and counted with the other drops (`g_eth_rx_drops`). Size `nbuf` for the blocks that
+  arrive before the service has run. The source filter and the group rules are as for any event.
+- **RAM** is the pool's: `nbuf` x (`bufsz` + 12) bytes and a 96-byte header, whatever the number of threads. The
+  build prints it. The code for one pool in each direction was 3 KB of flash on the H723, with
+  a service that uses them.
+- **Where**: a service and the Ethernet thread of one image. The end that fills a pool sets it up, and a
+  pool is carried by exactly one event.
+- **Not yet**: a node of a system (`system.toml`) declares its events there, which has no `pool`, so
+  this is for a node configured by its own `ecu.toml`. Run on a PC only, over loopback; the board code
+  is built and its generated functions are compared with the PC's, but no board has run it.
+
 ## Open questions (for when the phase starts)
 
-- **Multicast events.** Unicast-to-one-peer is P1; a multicast group per
-  eventgroup is the standard's answer to N listeners and NetX supports IGMP.
-  Decide when a second listener actually exists.
-- **PDUs wider than 64 bytes.** The datagram could carry ~1.4 KB, but the
-  shared codec/router path is sized to `max_pdu = 64`; a wider payload means a
-  separate statically bounded eth PDU type through that whole path. Decide
-  when a real payload outgrows a CAN-FD frame — not before.
+- **E2E on an event wider than 64 bytes.** Profile 1's 8-bit checksum is not meant for
+  it; AUTOSAR's profiles for long payloads (4, 5, 7) are not implemented on SOME/IP, so
+  such an event is refused with `e2e`.
 - **The `[someip]`/bus schema split.** `kind = "eth"` on the bus vs inferring
   from the `[someip]` binding — settle in ecumodel when the schema lands
   (reserved-name and validation details follow the io.md precedent).
@@ -350,9 +526,8 @@ proto/iface/NOTIFICATION), little-endian derived payload with the ticks
 counter advancing, E2E trailer counter incrementing at the derived offsets,
 ~100 ms cyclic cadence, correct static source endpoint. And the pincer: the
 same captured datagram parses + validates through blobly_net's
-`blobly/someip` oracle (net#49). One codegen note: V mishandles const-sized
-mut fixed-array params, so the pack fns take a literal `[64]u8` exactly as the
-DBC codec does.
+`blobly/someip` oracle (net#49). The pack functions write through a pointer into
+the one datagram buffer, each event at its own length.
 
 Next: the automated on-wire test (@verifies REQ-NET-013 needs all three tx
 modes exercised by a harness, not a hand check), then the H735 NetX rung.
@@ -382,7 +557,7 @@ no-alloc image (the h735_net lesson, re-paid here).
 The receive direction, host-first: the generated eth comm thread now drains
 its socket every pass — nonblocking `recv` on the driver/eth seam (POSIX
 backend; the NetX seam already carries source ip/port for this) — and runs
-each datagram through the design's rx chain: **source filter** (the configured
+each message through the design's rx chain (several to a datagram since the interop test, above): **source filter** (the configured
 static peer endpoint is the only legal talker, REQ-NET-017) → **envelope
 gate** (`comm/someip check_event`, REQ-NET-015) → **route by event id** →
 router length check (the payload IS the configured frame, exactly) →
@@ -450,14 +625,15 @@ configured method is invocable end to end.
 
 The FULL loom2v pipeline on the H735: `examples/h735_someip` is now generated
 from ecu.toml (the hand-wired netx_glue rung is retired). (`h735_someip` has since been retired
-too: system_full's `telem` node runs the same generated pipeline from `system.toml` and carries every
+too: `examples/h723_someip` runs the same generated pipeline on the H723 and carries every
 event it verified, the E2E-protected `BenchCmdSafe` / `BenchSafeStatus` pair included — see the
 bench note below.) What the rung built:
 
 - **Size-proportional IOC** (`boards/common/ioc.h`): the triple-buffer payload
   generalized from the demo-sized `sig_t{2xu32}` to caller-owned byte arenas —
   3 x the SIGNAL's struct per channel, length-bounded volatile copies, IOC_MAX
-  64 as the loud ceiling only. Anything bigger is not signal state and stays
+  64 then and one event's 1,400 bytes now, as the loud ceiling only (since then the pool is also sized to the node's own
+  channels, `gen/ioc_cells.h`). Anything bigger is not signal state and stays
   on owner-buffer paths (trace ring, ISO-TP link). The scalar `sig_t` layer
   survives as wrappers, so every existing pool glue and generated contract is
   unchanged (all seven prior target images rebuilt + h735_threadx re-benched).
@@ -487,10 +663,10 @@ BenchEcho; a wrong-iface frame refused. SWD counters exact: g_eth_rx_ok = 1,
 g_eth_rx_drops = 2 (the firewall-priming short datagram + the wrong-iface
 frame — counted, never faulting).
 
-The eth thread and the host bridge deliberately stay two straight-line
-emitters sharing the codec/manifest (parameterizing one emitter over both
-seam sets would trade review clarity for indirection); NM-gating eth tx is an
-open question for the NM-on-eth rung.
+The eth thread and the host bridge are one emitter (`tools/loom2v/gen_event.v`): each event's
+packing, timing, E2E and checks are the same generated functions on a PC and on a board, which
+differ only in the clock, the cells' names and the socket call. NM-gating eth tx is an open
+question for the NM-on-eth rung.
 
 ## P3 routing status (2026-07-20, BENCH-VERIFIED — a served method on silicon)
 
@@ -517,15 +693,16 @@ dispatch seam. Single-bus (eth-only) images only for this rung — a CAN comm
 thread would register its shell commands from another execution context.
 
 Bench (H735-DK, `examples/h735_someip/bench_test.sh` — now
-`examples/system_full/nodes/telem/bench_test.sh` against telem, the io hwtest pattern probed
+`examples/h723_someip/bench_test.sh` on the H723, the io hwtest pattern probed
 from the Windows host): `uptime` answered with the Request ID
 (client+session) mirrored byte-exact, rc ok, live payload; unknown method →
 0x81/`rc_unknown_method`; dead-session request silently dropped; `help` →
 a 107-byte response in one datagram; events streaming throughout.
 **REQ-NET-016 VERIFIED on target** on the H735 (`h735-someip-hwtest`, recorded via
 `BLOB_HWTEST=1 make trace`). That check moved with the example's retirement to
-`telem-someip-hwtest` and is pending a telem bench run (the H723 needs its Ethernet cabled), so the
-ledger reads covered until it runs. REQ-NET-018 stays groundwork-verified at the
+`h723-someip-hwtest` and is pending a bench run (the H723 needs its Ethernet cabled), so the
+ledger reads covered until it runs. On the PC the same calls are checked on every pull request (`h723-someip-linux`:
+the same image on boards/linux). REQ-NET-018 stays groundwork-verified at the
 dispatch seam (untagged) until a build really exposes a mutating method.
 
 Note on `allow_mutate = true` (the open half of REQ-NET-018): the current
@@ -534,6 +711,7 @@ configured peer endpoint, nothing stronger. An authenticated per-session
 grant (the boot chain's 0x29-style challenge, key-separated) is the
 requirement's completion rung; until it exists, ship mutating methods only
 on links where the peer endpoint is a trusted boundary. The gate default
-stays closed, and `stat` is deliberately not served over eth (a cross-thread
+stays closed. `watch`, how close each thread has come to the watchdog's limit
+([watchdog.md](watchdog.md)), is served; `stat` is deliberately not (a cross-thread
 stats snapshot is its own rung — the reader would tear the FB schedulers'
 u64 totals).

@@ -18,7 +18,8 @@ ENTRY(board_reset_entry)
 
 MEMORY
 {
-    FLASH (rx)  : ORIGIN = 0x00400000, LENGTH = 512K
+    /* the boot manager (boot/boot.mk) passes bootmap.h's BOOT_SIZE, so it cannot outgrow its region */
+    FLASH (rx)  : ORIGIN = 0x00400000, LENGTH = DEFINED(__flash_len__) ? __flash_len__ : 512K
     RAM   (rwx) : ORIGIN = 0x20404000, LENGTH = 240K
 }
 
@@ -52,10 +53,12 @@ SECTIONS
      * Reset_Handler copies one range, _sidata to [_sdata, _edata), so the two sections lie back
      * to back in flash as in RAM (asserted below). */
     _sidata = LOADADDR(.ramfunc);
-    .ramfunc : ALIGN(4) {
+    .ramfunc : ALIGN(256) {
         _sdata = .;
+        __ramfunc_start__ = .;   /* 256 bytes: the only RAM that may be executed (mpu_map.h) */
         *(.ramfunc .ramfunc.*)
-        . = ALIGN(4);
+        . = ALIGN(256);
+        __ramfunc_end__ = .;
     } > RAM AT> FLASH
 
     .data : ALIGN(4) {
@@ -64,8 +67,15 @@ SECTIONS
         _edata = .;
     } > RAM AT> FLASH
 
-    .bss (NOLOAD) : ALIGN(8) {
+    /* What the startup zeroes: each application thread's memory, in an area of its own
+     * (gen/app_mem.ld, docs/memory-protection.md "Application memory"), then everything else. */
+    .bss_start (NOLOAD) : ALIGN(8) {
         _sbss = .;
+    } > RAM
+
+    INCLUDE app_mem.ld
+
+    .bss (NOLOAD) : ALIGN(8) {
         *(.bss*)
         *(COMMON)
         . = ALIGN(4);
@@ -81,6 +91,7 @@ SECTIONS
     /* the rest of RAM is stack headroom */
     . = ALIGN(8);
     PROVIDE(end = .);   /* newlib _sbrk uses `end` if malloc is ever pulled in */
+    __stack_start__ = .; /* the stack's low end, where mpu.c puts its guard */
 }
 
 __ecc_partial_start = ORIGIN(RAM);
@@ -88,6 +99,8 @@ __ecc_partial_end   = _estack;
 
 ASSERT(ADDR(.ivt) == 0x00400000, "bare.ld: the IVT must sit at 0x00400000, where SBAF looks")
 ASSERT(SIZEOF(.ivt) == 256, "bare.ld: the IVT is 256 bytes")
+ASSERT(__ramfunc_start__ % 256 == 0 && __ramfunc_end__ - __ramfunc_start__ == 256,
+       "bare.ld: the code that runs from RAM is one MPU region of 256 bytes (mpu_map.h)")
 ASSERT(__vector_table % 1024 == 0, "bare.ld: VTOR needs the vector table 1 KB aligned")
 ASSERT(LOADADDR(.data) - LOADADDR(.ramfunc) == ADDR(.data) - ADDR(.ramfunc),
        "bare.ld: Reset_Handler copies .ramfunc and .data as one range")

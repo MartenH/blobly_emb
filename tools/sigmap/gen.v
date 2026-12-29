@@ -70,7 +70,7 @@ fn main() {
 	// FB producers (writes) / consumers (reads) per signal, from [[fb]].
 	mut producers := map[string][]string{}
 	mut consumers := map[string][]string{}
-	for fb in doc.value('fb').array() {
+	for fb in ecumodel.app_units(doc) {
 		fm := fb.as_map()
 		name := (fm['name'] or { toml.Any('') }).string()
 		for h in (fm['handler'] or { toml.Any([]toml.Any{}) }).array() {
@@ -102,10 +102,6 @@ fn main() {
 		name := (m['name'] or { toml.Any('') }).string()
 		from := (ends[name] or { ecumodel.SigEnds{} }).from
 		to := (ends[name] or { ecumodel.SigEnds{} }).to
-		mut tr := (m['transport'] or { toml.Any('double') }).string()
-		if from == 'io' || to == 'io' {
-			tr = 'triple' // derived for io endpoints (docs/io.md), never configured
-		}
 		from_bus := from in buses
 		to_bus := to in buses
 		external := from_bus || to_bus
@@ -147,7 +143,14 @@ fn main() {
 		// eth provenance, where the payload is the raw declared value
 		scaling := if eth_frame == '' && d.found && d.factor != 1.0 { 'x${d.factor}' } else { '—' }
 		unit := if eth_frame == '' && d.unit != '' { d.unit } else { '—' }
-		path := if local { '${from} (local cell)' } else { '${from}→IOC(${tr})→${to}' }
+		depth := ecumodel.queue_depth(m)
+		path := if depth > 0 {
+			'${from}→queue(${depth})→${to}'
+		} else if local {
+			'${from} (local cell)'
+		} else {
+			'${from}→IOC→${to}'
+		}
 		prod := join_or(producers[name] or { []string{} }, '(${from})')
 		cons := join_or(consumers[name] or { []string{} }, '(${to})')
 		b << '| ${name} | ${unit} | ${source} | ${dbc_sig} | ${frame} | ${layout} | ${scaling} | ${path} | ${prod} | ${cons} |'

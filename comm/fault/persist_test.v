@@ -559,6 +559,38 @@ fn test_a_refused_write_is_retried_after_the_pause() {
 	assert r.slot(1).status & confirmed != 0 && r.slot(1).entry != 0
 }
 
+// What a start's result was read from is let go only once the store holds it: a refused write leaves
+// it, through the pause and the retries, and a start cut short before one succeeds finds it again.
+// @verifies REQ-DIAG-129
+fn test_a_refused_write_keeps_what_the_result_was_read_from() {
+	mut r := new_rig(2)
+	i := r.order[1]
+	for start in 0 .. 2 {
+		r.f.refuse = true
+		mut t := StartTest{
+			failed: true
+		}
+		t.step(mut r.m, i)
+		r.pass(-1, .not_tested, 0, 1000)
+		assert r.slot(1).status & confirmed != 0
+		assert !t.take_done(r.m), 'the store refused it'
+		r.pass(-1, .not_tested, 0, 1500)
+		assert !t.take_done(r.m), 'nothing was written in the pause'
+		if start == 0 {
+			r.f.refuse = false
+			r.reboot()
+			assert r.slot(1).status & confirmed == 0, 'the store held it after all'
+			continue
+		}
+		r.f.refuse = false
+		r.pass(-1, .not_tested, 0, 2000)
+		assert t.take_done(r.m)
+		assert !t.take_done(r.m)
+	}
+	r.reboot()
+	assert r.slot(1).status & confirmed != 0 && r.slot(1).entry != 0
+}
+
 // A firmware update that reorders, removes and adds faults restores each by its DTC NUMBER.
 fn test_an_update_restores_each_dtc_by_number() {
 	mut r := new_rig(2)
@@ -1390,6 +1422,51 @@ fn test_traffic_stays_inside_the_write_budget() {
 		assert r.snap_puts <= snaps, 'run ${run}: ${r.snap_puts} snapshot blocks > ${snaps}'
 		assert r.tomb_puts <= r.snap_puts, 'run ${run}: ${r.tomb_puts} tombstones for ${r.snap_puts} snapshot blocks'
 		assert r.image_puts > 0 && r.snap_puts > 0, 'run ${run}: the traffic wrote nothing'
+	}
+}
+
+// A DTC tested once a start writes no more than start_images allows it beside the other DTCs' budget:
+// starts that failed and starts that passed, network cycles between them, clears.
+// @verifies REQ-DIAG-129
+fn test_a_start_test_stays_inside_its_write_budget() {
+	mut r := new_rig(3)
+	k := 1 // keeps a snapshot
+	for run in 0 .. 12 {
+		failed := run % 3 == 0
+		r.reboot()
+		r.image_puts = 0
+		r.snap_puts = 0
+		mut t := StartTest{
+			failed: failed
+		}
+		mut now := u64(10)
+		mut cycles := 1
+		mut clears := 0
+		r.m.persist(now, false) // the start of the cycle
+		for step in 0 .. 30 {
+			now += 5000
+			t.step(mut r.m, k)
+			if r.m.capture_due() {
+				r.m.capture(&r.srv)
+			}
+			r.m.persist(now, false)
+			if step == 10 && run % 2 == 0 {
+				assert r.m.clear(0xFFFFFF) == 0
+				clears++
+			}
+			if step % 12 == 11 {
+				r.m.cycle_end()
+				r.m.persist(now, false)
+				r.m.cycle_start()
+				r.m.persist(now, false)
+				cycles++
+			}
+			r.j.erase_pending()
+		}
+		assert t.done
+		bound := cycles * cycle_images(0, 0) + clears * clear_images(0, 0) + start_images(failed, true)
+		assert r.image_puts > 0 && r.image_puts <= bound, 'run ${run}: ${r.image_puts} images > ${bound}'
+		assert r.snap_puts == if failed { captures_per_cycle } else { 0 }, 'run ${run}: ${r.snap_puts} snapshots'
 	}
 }
 

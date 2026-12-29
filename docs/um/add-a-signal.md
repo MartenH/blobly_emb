@@ -8,7 +8,7 @@ or a bus — and that's all you say; the generator derives the transport from th
 | same partition, same thread | struct cell in the thread state | `st.cell_<name> = outp...` |
 | bus → partition | COM decode → IOC cell | `C.ioc_get(n, ...)` in the wrapper |
 | partition → bus | IOC cell → cyclic tx in the comm loop | `C.ioc_pub(n, ...)` + a producer |
-| satellite partition → bus/partition | **xioc slot** (cross-core) | `C.xcore_pub(slot, ...)` |
+| satellite partition → bus/partition | **satellite → owner channel** (cross-core) | `C.xcore_pub_n(...)` / `C.xcore_poll_n(...)` |
 | owner partition or bus → a satellite FB's `reads` | **owner → satellite channel** (cross-core) | `C.xcore_opub_n(...)` / `C.xcore_down_read(...)` |
 
 A signal between FBs of one node may leave `from` and `to` out: they then follow the FB that writes
@@ -51,21 +51,22 @@ A signal with `fields = { n = "u32", acc = "u32" }` is a two-field struct
 (`outp.m4_count.n`, `.acc`). Prefer a descriptive name over `v` (`speed_kph = "u16"`).
 On a signal received from a bus, `status = "RxStatus"` and `lost` are the bridge's — its
 receive status and E2E lost-frame count ([communication.md](../communication.md)) — and a
-`valid` field is refused there.
+`valid` field is refused there. Received from CAN it has one other field, its value: each DBC signal
+you read is a `[[signal]]`, and a second value field is refused.
 
 The **wire layout is the DBC's job**, matched by NAME: when an endpoint is a CAN bus, the
 signal name must be a DBC signal, and the DBC says where its bits live. (On an eth bus there
 is no DBC: the signal is listed in an eth `[[frame]] signals`, which derives the layout —
 [../someip.md](../someip.md), `examples/host_someip`.) In DBC terms a
-signal may start at any bit, span byte borders, and scale — the host bridge codec
-handles that generally. The lean ThreadX target codec does NOT yet: it generates only
-the trivial layout (unsigned little-endian u32 at bit 0, factor 1, offset 0) and
-**fails generation loudly** for anything else — so a spanning signal can't silently
-decode as garbage; it just doesn't build until the on-target DBC codec phase lands.
-Practically: a bus-endpoint signal on target today is one u32 value field. Cross-core
-(remote) signals are the exception where multiple fields hit the wire — one u32 lane
-per field (up to 16 of `u32`/`u16`/`u8`/`bool`; 1–2 plain u32s without `valid` keep the
-{a, b} pair cell), `DLC ≥ 4 × lanes` with every lane SG-owned, checked. Past 2 lanes the
+signal may start at any bit, span byte borders, be Motorola or signed, and scale, and a frame
+may carry as many signals as fit. The PC and the boards pack and unpack it with the same
+generated code (`gen/dbc_gen.v`), so what runs in the sim is what runs on target. The one
+thing refused is sending a multiplexed signal (`m<N>`) under another page: send its
+multiplexor too, or give that a `GenSigStartValue` of `N`. Sent with its multiplexor, it is packed only
+in the frames whose multiplexor selects it.
+A signal on the wire is one value field, whatever its type. Several value fields hit the
+wire only where the frame is laid out in lanes — one u32 lane
+per field (up to 16 of `u32`/`u16`/`u8`/`bool`), `DLC ≥ 4 × lanes` with every lane SG-owned, checked. Past 2 lanes the
 frame is FD-sized and waits for the FD comm owner — see
 [move-data.md](move-data.md) for the full lane contract.
 
@@ -99,12 +100,14 @@ the example's `bus.dbc`**, which supplies the CAN id, DLC, and layout. (An eth b
 the signal from its `[[frame]] signals` instead — [../someip.md](../someip.md).) Add the DBC
 message first (see [add-a-frame.md](add-a-frame.md)).
 
-The lean ThreadX target codec has rules (loom2v enforces them loudly):
-- layout: plain unsigned little-endian 32-bit at bit 0, factor 1, offset 0,
-- an 11-bit or 29-bit id (the DBC marks a 29-bit one extended), DLC ≤ 8, one FB-read signal
-  per rx message,
-- a tx signal is written by exactly ONE FB (the IOC cell is single-writer),
-- everything rides the one comm-thread bus (`[telemetry] bus`).
+The ThreadX target has rules of its own (loom2v enforces them loudly):
+- a tx signal is written by exactly ONE FB (the IOC cell is single-writer) and read by none,
+- everything rides the comm thread's buses: `[telemetry] bus`, and those a `[[route]]` crosses;
+  a frame with a COM receive check (deadline, E2E, SecOC) is received on `[telemetry] bus`,
+- a received signal that crosses to its FBs as a whole struct (a status, a lost count, a value
+  wider than 32 bits) is read from one FB thread; any other from as many as you like. A thread that
+  reads two or more signals of the frame reads them together, in a cell of its own, and does not
+  count.
 
 **What the DBC match covers.** The signal's **name, layout, and transmitter** are
 enforced against the DBC: the name must be an `SG_`, the fields must match its
@@ -126,20 +129,19 @@ bookkeeping, not safety. See [system-from-nodes.md](system-from-nodes.md).
 ## Cross-core signals
 
 Nothing new to learn: give `from` a partition that lives on another core (one declared
-with `image =` or `external = true`) and the generator allocates an xioc slot — or, past
-the {a, b} pair shape, a wide `xioc_n` channel — instead of an IOC cell. The other way
+with `image =` or `external = true`) and the generator gives it a channel in the memory
+both cores see — one word for a signal of up to 4 bytes, a ring above that — instead of an IOC cell. The other way
 works the same: a signal produced on the owner (an owner FB's output, or one received from
 a bus) that an FB on a generated satellite (`image =`) lists in its `reads` gets an owner →
 satellite channel. Readers come from the FBs' `reads`, not from `to`, so an owner FB and a
-satellite FB may both read it. Constraints: up to 16 u32 lanes — `bool`/`u8`/`u16`/`u32`/
-`i8`/`i16`/`i32`/`f32` one lane each, `u64`/`i64`/`f64` two (1–2 plain u32s without `valid`
-keep the bench-verified pair cell); to a bus, `DLC ≥ 4 × lanes` with the full lane contract
+satellite FB may both read it. Constraints: up to 64 bytes, as on one core (the
+fields are packed; the signals of one received frame cross together, as one channel); to a bus, `DLC ≥ 4 × fields` with the full lane contract
 of [move-data.md](move-data.md), only the types the comm thread encodes (`bool`…`i32`), and
 3+ lanes waits for the FD comm owner. A satellite FB reads a parameter like any input (its own
 channel, restored before the satellite starts), and writes a persisted signal as an owner FB does
-(the owner's journal keeps it). Not generated on a satellite yet: owning a fault, an io or eth
-endpoint — [../fb-placement.md](../fb-placement.md) has
-the matrix. See [add-a-core.md](add-a-core.md) and [../multi-image.md](../multi-image.md).
+(the owner's journal keeps it), owns a fault, reads or writes an io point, and sends or receives a
+SOME/IP signal. What a core can do is in
+[../fb-placement.md](../fb-placement.md). See [add-a-core.md](add-a-core.md) and [../multi-image.md](../multi-image.md).
 
 ```toml
 [[signal]]
@@ -150,8 +152,7 @@ to     = "can0"
 ```
 
 An owner FB that reads a satellite's signal gets it unpacked into its `In` struct. A
-satellite signal no FB reads still gets its slot — that's for platform C readers (the
-`iocx` health check reads one this way).
+satellite signal no FB reads still gets its slot — that's for platform C readers.
 
 ## Verify
 

@@ -217,11 +217,14 @@ pub mut:
 	// ECUReset requested (the 0x11 subfunction), or the programming handoff (reset_into_boot), for
 	// the owner to perform once the response has left; 0 = none.
 	reset_req u8
-	// CommunicationControl (0x28) state for NORMAL communication messages, and whether this
-	// server's node has a single network (so "all networks" and "this network" are the same).
+	// CommunicationControl (0x28) state for NORMAL communication messages, and which networks its
+	// owner silences with it: a node with a single one, where "all networks" and "this network" are
+	// the same; a node whose several fall silent together (a bus of another core's beside this
+	// server's), which serves "all networks" alone; neither set, the network of the request alone.
 	normal_tx_off  bool
 	normal_rx_off  bool
 	single_network bool
+	all_networks   bool
 	// ECUReset and CommunicationControl only mean something where the OWNER acts on them — it
 	// performs reset_req and gates its frames on tx_enabled/rx_enabled. An owner opts in; one that
 	// does not (DoIP today; the bootloader serves 0x11 itself) keeps answering serviceNotSupported
@@ -757,8 +760,9 @@ fn (mut s Server) ecu_reset(req &u8, req_len int, resp &u8) int {
 // communication_control: enableRxAndTx (00), enableRxAndDisableTx (01), disableRxAndEnableTx
 // (02), disableRxAndTx (03), for communicationType NORMAL messages (1) — network management (2,
 // 3) is refused until NM is gated by it — on "all networks" (subnet 0) or "the network this
-// request arrived on" (subnet 0xF). A node with several networks cannot act on all of them from
-// one bridge, so subnet 0 is accepted only where there is one network; a specific subnet number
+// request arrived on" (subnet 0xF). A node with several networks acts on the request's alone (one
+// bridge cannot silence the others: subnet 0 is refused) or, where its owner silences them
+// together, on all of them (`all_networks`: subnet 0xF is refused); a specific subnet number
 // is out of range. It governs the ECU's OWN application messages: frames a gateway forwards
 // between buses are routed traffic, not this server's communication, and keep flowing.
 fn (mut s Server) communication_control(req &u8, req_len int, resp &u8) int {
@@ -778,7 +782,12 @@ fn (mut s Server) communication_control(req &u8, req_len int, resp &u8) int {
 	if kind != 0x01 || ctype & 0x0C != 0 {
 		return negative(resp, 0x28, nrc_request_out_of_range)
 	}
-	if subnet != 0x0F && !(subnet == 0 && s.single_network) {
+	served := match subnet {
+		0 { s.single_network || s.all_networks }
+		0x0F { !s.all_networks }
+		else { false }
+	}
+	if !served {
 		return negative(resp, 0x28, nrc_request_out_of_range)
 	}
 	rx_off := sub == 0x02 || sub == 0x03

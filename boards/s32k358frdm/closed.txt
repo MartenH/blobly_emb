@@ -1,0 +1,50 @@
+# What the fence of CM7_2 closes (mpu_map.h BOARD_SATELLITE), by name: scripts/check_fence.sh refuses an
+# image whose code uses it. First address, last address, name. The addresses are the register headers'
+# (S32K358_*.h, IP_*_BASE), the memories the linker scripts'. A CAN controller that this core drives is
+# open to it all the same (BOARD_SAT_CANS): the check asks the image's map.
+00400000 0047ffff the main core's program
+10000000 1001ffff the data flash, with the journal
+1b000000 1b001fff the one-time programmable flash (UTEST)
+20400000 2043ffff the main core's RAM
+20490000 204bff3f the RAM past the shared memory
+40000000 400b7fff a peripheral of the main core
+400b8000 400bbfff the main core's side of the message unit (MU_2 side A)
+400c0000 401fffff a peripheral of the main core
+40200000 4020bfff the bus switch
+4020c000 4023ffff the DMA controller (eDMA)
+40240000 4025ffff a peripheral of the main core
+40260000 40263fff interrupt routing (MSCM)
+40264000 40267fff the RAM controllers
+40268000 4026ffff the flash controller (PFLASH)
+40270000 40273fff a watchdog (SWT_0)
+40278000 4027bfff the protection between the cores (XRDC)
+4027c000 4027ffff a peripheral of the main core
+40280000 40287fff the DMA controller (DMAMUX)
+40288000 4028bfff a peripheral of the main core
+4028c000 4028ffff the reset generator (MC_RGM)
+40290000 402a7fff pins (SIUL2)
+402a8000 402b3fff a peripheral of the main core
+402b4000 402b7fff wake-up (WKPU)
+402b8000 402bbfff a peripheral of the main core
+402bc000 402bffff clock monitors (CMU)
+402c0000 402c7fff a peripheral of the main core
+402c8000 402d7fff an oscillator
+402e0000 402e7fff a PLL
+402e8000 402ebfff the power controller (PMC)
+402ec000 402effff the flash controller (C40ASF)
+402f0000 40303fff a peripheral of the main core
+40304000 40323fff a CAN controller
+40324000 40383fff a peripheral of the main core
+40384000 40387fff the fault collector (FCCU)
+40388000 4038bfff a peripheral of the main core
+4038c000 4038ffff a message unit of the security core
+40390000 4039bfff a peripheral of the main core
+403a0000 40463fff a peripheral of the main core
+40464000 4046bfff the RAM controllers
+4046c000 40473fff a watchdog (SWT_1, SWT_2)
+40474000 40483fff a peripheral of the main core
+40484000 40487fff the Ethernet controller
+40488000 404ebfff a peripheral of the main core
+404ec000 404effff a message unit of the security core
+404f0000 405fffff a peripheral of the main core
+68000000 6fffffff the external flash (QuadSPI)

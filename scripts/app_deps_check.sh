@@ -118,7 +118,7 @@ quoted_ws() {
 	current "$d" "$t" "$@" "${a1[@]}" || { echo "app_deps_check: $d/$t is not up to date with its signature dated back to it"; fail=1; }
 	stale "$d" "$t" "$@" "${a2[@]}" || { echo "app_deps_check: $d/$t ignores a change of whitespace inside a quoted argument"; fail=1; }
 }
-# another flag leaves <dir> <target> out of date: MCU (MCU_CM4 on a CM4 image; on every compile
+# another flag leaves <dir> <target> out of date: MCU (MCU_SAT on a satellite image; on every compile
 # line), DEBUG=1 where the Makefile reads one, and a string-literal define that differs only in its
 # whitespace (quoted_ws, <sig> the target's signature); the signatures are restored after, and the
 # target is current again. Asked of a target just built, before any -W what-if: one of tools.mk
@@ -126,34 +126,37 @@ quoted_ws() {
 flags_check() {
 	local d=$1 t=$2 sig=$3; shift 3
 	sigs_keep "$d"
-	stale "$d" "$t" "$@" MCU=-DAPP_DEPS_CHECK MCU_CM4=-DAPP_DEPS_CHECK || { echo "app_deps_check: $d/$t ignores a change of compile flags (MCU), or make could not say"; fail=1; }
+	stale "$d" "$t" "$@" MCU=-DAPP_DEPS_CHECK MCU_SAT=-DAPP_DEPS_CHECK || { echo "app_deps_check: $d/$t ignores a change of compile flags (MCU), or make could not say"; fail=1; }
 	if grep -qF 'ifeq ($(DEBUG),1)' "$d/Makefile"; then
 		stale "$d" "$t" "$@" DEBUG=1 || { echo "app_deps_check: $d/$t ignores DEBUG=1, or make could not say"; fail=1; }
 	fi
-	quoted_ws "$d" "$t" "$sig" '-DAPP_DEPS_CHECK="\"a b\""' '-DAPP_DEPS_CHECK="\"a  b\""' "MCU MCU_CM4" "$@"
+	quoted_ws "$d" "$t" "$sig" '-DAPP_DEPS_CHECK="\"a b\""' '-DAPP_DEPS_CHECK="\"a  b\""' "MCU MCU_SAT" "$@"
 	sigs_back
 	current "$d" "$t" "$@" || { echo "app_deps_check: $d/$t is not up to date with its signatures restored"; fail=1; }
 }
 # a transpile rule — the C file V writes — not in the documented shape
-if grep -nE '^\$\((BUILD|BOOT_DIR)\)/[a-z_]+\.c:' examples/*/Makefile examples/*/nodes/*/Makefile boot/boot.mk \
-	| grep -vE ':\$\(BUILD\)/([a-z_]+)\.c: (\$\(SYSDIR\)/)?main\.v( gen/(\.stamp|loom_gen\.v))? \$\(call v_unrecorded,\$\(BUILD\)/\1\.c\) \$\(call v_sign,\$\(BUILD\)/\1\.c,\$\(TRANSPILE_FLAGS\)\) \| \$\(BUILD\)$' \
+if grep -nE '^\$\((BUILD|BOOT_DIR)\)/[a-z0-9_]+\.c:' examples/*/Makefile examples/*/nodes/*/Makefile boot/boot.mk \
+	| grep -vE ':\$\(BUILD\)/([a-z0-9_]+)\.c: (\$\(SYSDIR\)/|[a-z0-9_]+/)?main\.v( gen/(\.stamp|loom_gen\.v))? \$\(call v_unrecorded,\$\(BUILD\)/\1\.c\) \$\(call v_sign,\$\(BUILD\)/\1\.c,\$\(TRANSPILE_FLAGS\)\) \| \$\(BUILD\)$' \
 	| grep -vE '^boot/boot\.mk:[0-9]+:\$\(BOOT_DIR\)/boot\.c: \$\(call v_unrecorded,\$\(BOOT_DIR\)/boot\.c\) \$\(call v_sign,\$\(BOOT_DIR\)/boot\.c,\$\(BOOT_TRANSPILE_FLAGS\)\) \| \$\(BOOT_DIR\)$'; then
 	echo "app_deps_check: a transpile rule (above) is not the tools/tools.mk shape — v_unrecorded, v_sign, no hand-listed sources"
 	fail=1
 fi
 for mk in examples/*/Makefile examples/*/nodes/*/Makefile; do
-	r=$(grep -nE '^\$\(BUILD\)/[a-z_]+\.c:.*v_unrecorded' "$mk" | head -1 | cut -d: -f1)
-	[ -n "$r" ] || continue
+	rs=$(grep -nE '^\$\(BUILD\)/[a-z0-9_]+\.c:.*v_unrecorded' "$mk" | cut -d: -f1)
+	[ -n "$rs" ] || continue
+	r=${rs%%$'\n'*}
 	i=$(grep -nF 'include $(REPO)/tools/tools.mk' "$mk" | head -1 | cut -d: -f1)
 	if [ -z "$i" ] || [ "$i" -gt "$r" ]; then
 		echo "app_deps_check: $mk uses tools/tools.mk's macros without including it first"
 		fail=1
 	fi
-	# V runs with the flags the signature records, nothing beside them
-	if ! sed -n "$((r + 1))p" "$mk" | grep -qE '^	cd \$\(REPO\) && \$\(V\) \$\(TRANSPILE_FLAGS\) \$\(call v_dump,\$@\) -o '; then
-		echo "app_deps_check: $mk: the transpile does not run V with exactly \$(TRANSPILE_FLAGS)"
-		fail=1
-	fi
+	# V runs with the flags the signature records, nothing beside them: each transpile rule of the file
+	for r in $rs; do
+		if ! sed -n "$((r + 1))p" "$mk" | grep -qE '^	cd \$\(REPO\) && \$\(V\) \$\(TRANSPILE_FLAGS\) \$\(call v_dump,\$@\) -o '; then
+			echo "app_deps_check: $mk:$r: the transpile does not run V with exactly \$(TRANSPILE_FLAGS)"
+			fail=1
+		fi
+	done
 done
 for mk in examples/*/Makefile examples/*/nodes/*/Makefile; do
 	grep -q 'v_deps' "$mk" || continue

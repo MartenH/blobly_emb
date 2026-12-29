@@ -7,8 +7,8 @@
  *  - Single core: no CM4, no dual-core RCC/PWR sharing to worry about.
  *
  * The H723 can run to 550 MHz (VOS0); this ships the same safe 400 MHz VOS1 point as the
- * -Q board (PLL 8/2*200/2). BENCH-VERIFIED on a NUCLEO-H723ZG as system_full's zone_a
- * (2026-07-26): SYSCLK reached 400 MHz and FDCAN1 carried the edge bus. The waits are all
+ * -Q board (PLL 8/2*200/2). BENCH-VERIFIED on a NUCLEO-H723ZG as system_full's h723_node
+ * (2026-07-26): SYSCLK reached 400 MHz and FDCAN1 carried canfd_net. The waits are all
  * bounded regardless, so a rail that never readies HANGS (board_clock_fault) rather than run
  * on a degraded clock. The FDCAN kernel clock is PLL2_Q = 80 MHz off the same HSE (see board.mk timing).
  */
@@ -122,7 +122,7 @@ void board_can_clock_pins_init(void) {
 	}
 	/* FDCAN kernel clock from PLL2_Q = 80 MHz. A common 80 MHz FDCAN kernel across
 	 * every FD node makes the nominal + data bit timing identical to the other boards, so sample
-	 * points match by construction (needed once the edge bus runs CAN-FD). PLL2 otherwise unused.
+	 * points match by construction (needed once canfd_net runs CAN-FD). PLL2 otherwise unused.
 	 * HSE 8 /DIVM2=2 = 4 MHz ref, xN2=80 = 320 MHz VCO (wide), /Q2=4 = 80 MHz. No spread-spectrum,
 	 * no FRACN. See boards/h735dk/board.c for the rationale (H735's 25 MHz couldn't make 2 Mbit). */
 	RCC->PLLCKSELR = (RCC->PLLCKSELR & ~RCC_PLLCKSELR_DIVM2_Msk) | (2u << RCC_PLLCKSELR_DIVM2_Pos);

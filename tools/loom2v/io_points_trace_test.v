@@ -125,11 +125,29 @@ fn test_a_skipped_point_does_not_shift_the_others() {
 	assert g.contains('C.trace_fb(u32(1), p1_t0,'), 'the surviving point took the skipped id'
 }
 
+// A point whose FB is on the satellite has a channel and no IOC cell: served, and recorded under
+// its own index.
+fn test_a_point_of_the_satellites_is_served_and_recorded() {
+	mut m := traced_io_model()
+	m.xdown_off['Fast'] = 8
+	m.sig_of['Fast'] = SigInfo{
+		name:      'Fast'
+		val_field: 'on'
+		val_type:  'bool'
+	}
+	g := emit_io_target_entry(m, empty_doc(), {
+		'Slow': 0
+	}, false, 0).join('\n')
+	assert g.contains('C.trace_fb(u32(0), p0_t0,') && g.contains('C.trace_fb(u32(1), p1_t0,')
+	assert g.contains('xdown_pub_fast(sig.Fast{ on: fast_v })'), g
+	assert g.contains('C.ioc_pub(0, slow_v, u32(0))'), g
+}
+
 // The thread-level sum must bracket the WHOLE PASS, not a point. REQ-IO-025 is two claims: each
 // point gets its own record, AND g_io_exec_us still publishes the whole-pass execution the FB
 // threads subtract as preemption. On silicon the second claim is only observable as "the counter
 // advances" — a regression to adding a constant, or only the last point's duration, would still
-// advance and still pass. With ONE io point (system_full's domain) the two are numerically
+// advance and still pass. With ONE io point (system_full's h755_node) the two are numerically
 // indistinguishable on hardware, so the discrimination belongs HERE, in the emitted shape:
 // t0 is taken before the first point, t1 after the last, and io_exec_add gets exactly t1 - t0
 // (codex on #280).
@@ -286,8 +304,8 @@ fn test_the_manifest_rows_and_the_emitted_records_agree() {
 		}
 		hid := base + u32(i)
 		// Search THIS POINT'S BRACKET only — from its own p<hid>_t0 to its own record. A bare
-		// first-match on the primitive is wrong the moment two points share one: with three GPIO
-		// points (examples/h755_io has exactly that) the match would stay on the FIRST gpio call,
+		// first-match on the primitive is wrong the moment two points share one: with two GPIO
+		// points (as system_full's h723_node has) the match would stay on the FIRST gpio call,
 		// so a later point's record could precede its own operation and still look ordered. The
 		// one-gpio/one-adc fixture masked that (codex on #280).
 		mut i_start := -1
@@ -567,11 +585,9 @@ fn test_the_recorder_records_exactly_what_it_is_given() {
 	lines := strip_comments(src)
 
 	want_fb := [
-		'unsigned pm;',
-		'__asm volatile("mrs %0, primask" : "=r"(pm));',
-		'__asm volatile("cpsid i" ::: "memory");',
+		'unsigned pm = irq_mask();',
 		'push_rec(KIND_FB, id, 0u, (unsigned long)start_us, dur_us > 0xFFFFu ? 0xFFFFu : dur_us);',
-		'__asm volatile("msr primask, %0" :: "r"(pm) : "memory");',
+		'irq_restore(pm);',
 	]
 	got_fb := body_of(lines, 'void trace_fb(')
 	assert got_fb == want_fb, 'trace_fb\'s body changed.\n got: ${got_fb}\nwant: ${want_fb}\nIt must forward the point id, the start and the SATURATED measured duration to push_rec, on every call, with no early exit and nothing between. If this change is intended, update want_fb in the same commit — the point of pinning it is that what the ring records cannot drift silently (REQ-IO-025).'
@@ -587,8 +603,7 @@ fn test_the_recorder_records_exactly_what_it_is_given() {
 	want_write := [
 		'if (!g_capturing)',
 		'return;',
-		'unsigned prim;',
-		'__asm__ volatile("mrs %0, primask; cpsid i" : "=r"(prim) : : "memory");',
+		'unsigned prim = irq_mask();',
 		'unsigned eid = ((kind & 0x3u) << 14) | (id & 0x3FFFu);',
 		'unsigned char *r = g_ring[g_head & (RING_CAP - 1u)];',
 		'r[0] = (unsigned char)(eid & 0xFF);',
@@ -600,7 +615,7 @@ fn test_the_recorder_records_exactly_what_it_is_given() {
 		'r[6] = (unsigned char)(dur_us & 0xFF);',
 		'r[7] = (unsigned char)((dur_us >> 8) & 0xFF);',
 		'g_head++;',
-		'__asm__ volatile("msr primask, %0" : : "r"(prim) : "memory");',
+		'irq_restore(prim);',
 	]
 	got_write := body_of(lines, 'static void push_rec(')
 	assert got_write == want_write, 'push_rec\'s body changed.\n got: ${got_write}\nwant: ${want_write}\nThe 8-byte record is the wire format a dump decodes: the eid carries kind and the forwarded point id, bytes 6-7 the duration little-endian, and the only early exit is the frozen-for-dump `if (!g_capturing)` guard. If this change is intended, update want_write in the same commit.'
@@ -951,7 +966,7 @@ fn test_every_operation_arm_is_exercised() {
 // preemption function HAS been supplied (codex on #280).
 fn test_the_fb_loop_subtracts_the_io_counter() {
 	// GENERATES what it asserts on. The first version read
-	// examples/system_full/nodes/domain/gen/loom_gen.v and returned quietly when absent — and that
+	// examples/system_full/nodes/h755_node/gen/loom_gen.v and returned quietly when absent — and that
 	// path is gitignored (.gitignore: examples/*/nodes/*/gen/) while CI runs the tool unit tests
 	// BEFORE example generation, so in the gate that matters the test asserted NOTHING and a
 	// run_profiled_excl -> run_profiled regression would still have been recorded as passing
@@ -973,31 +988,56 @@ fn test_the_fb_loop_subtracts_the_io_counter() {
 	lower := os.exec([built_tool('sysgen'), sys_toml, '--out', tmp])
 	assert lower.exit_code == 0, 'sysgen failed, so this test cannot assert on a real emitted loop: ${lower.output.trim_space()}'
 	glue := os.join_path(tmp, 'glue.v')
-	gen := os.exec([built_tool('loom2v'), os.join_path(tmp, 'gen-domain.toml'), os.join_path(tmp,
-		'compute.dbc'), os.join_path(tmp, 'sig.v'), os.join_path(tmp, 'ports.v'), glue, os.join_path(tmp,
+	gen := os.exec([built_tool('loom2v'), os.join_path(tmp, 'gen-h755_node.toml'), os.join_path(tmp,
+		'can_net.dbc'), os.join_path(tmp, 'sig.v'), os.join_path(tmp, 'ports.v'), glue, os.join_path(tmp,
 		'manifest.csv')])
-	assert gen.exit_code == 0, 'loom2v failed on the lowered domain config: ${gen.output.trim_space()}'
+	assert gen.exit_code == 0, 'loom2v failed on the lowered h755_node config: ${gen.output.trim_space()}'
 	src := os.read_file(glue) or {
 		assert false, 'loom2v wrote no glue at ${glue}: ${err}'
 		return
 	}
 	dispatches := dispatches_of(src)
-	assert dispatches.len == 1, 'the emitted loop has ${dispatches.len} profiled dispatches, want exactly 1 — a second services handlers twice: ${dispatches}'
-	assert dispatches[0] == 'sched.run_profiled_excl(trace_clock, io_exec_clock)', 'the FB dispatch is `${dispatches[0]}` — with io points and trace level="all" it must be run_profiled_excl(trace_clock, io_exec_clock), or handler load charges io preemption again'
-	clock_body := io_clock_body(src)
-	assert clock_body == ['return C.io_exec_us()'], 'io_exec_clock\'s body is ${clock_body} — it must be nothing but `return C.io_exec_us()`, because the dispatch subtracts whatever this returns and a guarded or constant return disables the exclusion while every other check stays green'
+	// h755_node's CM7 partition runs its FBs on one thread and a [[service]] on a second. The service's
+	// clock counts the io thread too, and the FB thread above it (gen_service.v service_excl_fns)
+	for thr, want in {
+		'fast':   'sched.run_profiled_excl(trace_clock, io_exec_clock)'
+		'detail': 'sched.run_profiled_excl(trace_clock, preempt_clock_detail)'
+	} {
+		body := body_of(strip_comments(src), 'fn run_${thr}()')
+		assert body.filter(it.contains('sched.run_profiled')) == [want], 'run_${thr}() must dispatch once, by `${want}`: ${body}'
+	}
+	assert dispatches.len == 2, 'h755_node emits ${dispatches.len} profiled dispatches, want one in run_fast() and one in run_detail(): ${dispatches}'
+	svc_clock := body_of(strip_comments(src), 'fn preempt_clock_detail(')
+	assert svc_clock.len == 1 && svc_clock[0].contains('C.io_exec_us()'), "the service's clock leaves out the io thread: ${svc_clock}"
+
+	// ONE THREAD: the same node without its service, the shape emit_run_target's other branch emits
+	one_toml := one_thread_variant(tmp)
+	glue_1 := os.join_path(tmp, 'glue_one.v')
+	gen_1 := os.exec([built_tool('loom2v'), one_toml, os.join_path(tmp, 'can_net.dbc'),
+		os.join_path(tmp, 'sig_1.v'), os.join_path(tmp, 'ports_1.v'), glue_1, os.join_path(tmp,
+			'manifest_one.csv')])
+	assert gen_1.exit_code == 0, 'loom2v failed on the one-thread variant: ${gen_1.output.trim_space()}'
+	src_1 := os.read_file(glue_1) or {
+		assert false, 'loom2v wrote no glue at ${glue_1}: ${err}'
+		return
+	}
+	assert !src_1.contains('fn run_fast()'), 'the one-thread variant reached the multi-thread emitter'
+	dispatches_1 := dispatches_of(src_1)
+	assert dispatches_1.len == 1, 'the emitted loop has ${dispatches_1.len} profiled dispatches, want exactly 1 — a second services handlers twice: ${dispatches_1}'
+	assert dispatches_1[0] == 'sched.run_profiled_excl(trace_clock, io_exec_clock)', 'the FB dispatch is `${dispatches_1[0]}` — with io points and trace level="all" it must be run_profiled_excl(trace_clock, io_exec_clock), or handler load charges io preemption again'
+	clock_body := io_clock_body(src_1)
+	assert clock_body == ['return C.io_exec_us()'], "io_exec_clock's body is ${clock_body} — it must be nothing but `return C.io_exec_us()`, because the dispatch subtracts whatever this returns and a guarded or constant return disables the exclusion while every other check stays green"
 
 	// THE OTHER BRANCH. emit_run_target dispatches from two places — one for a partition with a
-	// single local thread and one for several — and the config above only ever reaches the first,
-	// because domain's CM7 partition has one thread (`fast`; the second partition is the external
-	// CM4 image). Counting the call literals in gen.v was the previous form of this check, and it
-	// could not tell which branch emits them: flipping the multi-thread branch's io predicate to
-	// false leaves both counts unchanged while every handler on a multi-thread io node charges io
-	// preemption to itself (codex on #280). So lower a second time with a two-thread partition and
+	// single local thread and one for several — and the one-thread variant above only ever
+	// reaches the first, while h755_node itself has its FBs on one thread beside a service. Counting the
+	// call literals in gen.v was the previous form of this check, and it could not
+	// tell which branch emits them: flipping the multi-thread branch's io predicate to false leaves both counts unchanged while every handler on a multi-thread io node charges io
+	// preemption to itself (codex on #280). So lower again with FBs on two threads and
 	// read the dispatch it actually emits.
 	multi_toml := two_thread_variant(tmp)
 	glue_m := os.join_path(tmp, 'glue_multi.v')
-	gen_m := os.exec([built_tool('loom2v'), multi_toml, os.join_path(tmp, 'compute.dbc'),
+	gen_m := os.exec([built_tool('loom2v'), multi_toml, os.join_path(tmp, 'can_net.dbc'),
 		os.join_path(tmp, 'sig_m.v'), os.join_path(tmp, 'ports_m.v'), glue_m, os.join_path(tmp,
 		'manifest_multi.csv')])
 	assert gen_m.exit_code == 0, 'loom2v failed on the two-thread variant: ${gen_m.output.trim_space()}'
@@ -1062,24 +1102,45 @@ fn io_clock_body(src string) []string {
 	return body_of(strip_comments(src), 'fn io_exec_clock(')
 }
 
-// The lowered domain config plus a SECOND thread in its CM7 partition, written beside it. Derived
-// from the real lowering rather than hand-built, so the only difference from the verified config is
-// the thread count — the representativeness the branch check needs is inherited, not invented. The
-// added FB's handler reads and writes nothing: a local signal cannot cross threads (loom2v rejects
-// it, the IOC fan-out is not generated), and the dispatch shape does not depend on its ports.
-fn two_thread_variant(tmp string) string {
-	path := os.join_path(tmp, 'gen-domain.toml')
-	src := os.read_file(path) or {
+// The lowered h755_node config without its [[service]]: its thread, its pool and its table cut out, so
+// the CM7 partition is one thread of FBs.
+fn one_thread_variant(tmp string) string {
+	path := os.join_path(tmp, 'gen-h755_node.toml')
+	mut src := os.read_file(path) or {
 		assert false, 'cannot read the lowered config at ${path}: ${err}'
 		return ''
 	}
+	for block in ['  [[partition.thread]]\n  name     = "detail"\n', '[[bulk]]\nname     = "model"\n',
+		'[[service]]\nname        = "ModelDetail"\n'] {
+		assert src.count(block) == 1, 'the lowered h755_node config has no single `${block}` to cut out'
+		src = src.all_before(block) + src.all_after(block).all_after('\n\n')
+	}
+	dst := os.join_path(tmp, 'gen-h755_node-one.toml')
+	os.write_file(dst, src) or {
+		assert false, 'cannot write the one-thread variant to ${dst}: ${err}'
+		return ''
+	}
+	return dst
+}
+
+// The one-thread variant plus a SECOND thread of FBs in its CM7 partition, written beside it. Derived
+// from the real lowering rather than hand-built, so the only difference from the verified config is
+// the thread count — the representativeness the branch check needs is inherited, not invented. The
+// added FB's handler reads and writes nothing: the dispatch shape does not
+// depend on its ports.
+fn two_thread_variant(tmp string) string {
+	path := os.join_path(tmp, 'gen-h755_node-one.toml')
+	src := os.read_file(path) or {
+		assert false, 'cannot read the one-thread variant at ${path}: ${err}'
+		return ''
+	}
 	anchor := '  [[partition.thread]]\n  name = "fast"\n'
-	assert src.count(anchor) == 1, 'the lowered domain config no longer declares exactly one `fast` thread the way this fixture inserts after — the variant would not become multi-thread'
+	assert src.count(anchor) == 1, 'the lowered h755_node config no longer declares exactly one `fast` thread the way this fixture inserts after — the variant would not become multi-thread'
 	// the trailing comment is not decoration: a nested [[ ]] block's last key needs one or V's toml
 	// parser drops the next key (vlang/v#27684, see the header of the lowered file)
 	out := src.replace(anchor, anchor + '\n  [[partition.thread]]\n  name = "aux"\n') +
 		'\n[[fb]]\nname   = "AuxCtrl"\nthread = "aux"\n\n  [[fb.handler]]\n  name      = "on_100ms"\n  period_ms = 100 # terminates the nested block (vlang/v#27684)\n'
-	dst := os.join_path(tmp, 'gen-domain-multi.toml')
+	dst := os.join_path(tmp, 'gen-h755_node-multi.toml')
 	os.write_file(dst, out) or {
 		assert false, 'cannot write the two-thread variant to ${dst}: ${err}'
 		return ''

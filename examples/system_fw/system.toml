@@ -1,17 +1,19 @@
-# system_fw — the multi-node P2b FRAME-ROUTE (firewall) system. Two buses and a
-# gateway that RAW-FORWARDS a whole frame from one to the other, contract-verified.
-# Unlike system_gw (a SIGNAL route that decodes + re-encodes), a frame route carries
-# the PDU UNCHANGED — valid only because both buses define the frame identically
-# (the full-contract compare, REQ-TOPO-007). It is also a FIREWALL (REQ-TOPO-009):
-# only the frame named by a route crosses; PrivateFrame on compute never reaches edge.
+# system_fw: three nodes on two buses, joined by a gateway that lets two things across and nothing
+# else (docs/multi-node.md "P2"). `domain` produces VehicleSpeed on COMPUTE; `zone` consumes it on
+# EDGE; `gw` sits on both.
+#
+#   VehicleSpeed   SIGNAL route: decoded per compute.dbc, re-encoded per edge.dbc into another
+#                  frame, at that frame's own cycle
+#   DiagFrame      FRAME route: the PDU unchanged, allowed because both DBCs define it identically
+#                  (the full-contract compare, REQ-TOPO-007)
+#   PrivateFrame   no route, so it never reaches edge (the allow-list, REQ-TOPO-009)
 #
 #   make gen-system SYSTEM=examples/system_fw/system.toml   # sysgen -> gen-<node>.toml
-#   make syscheck   SYSTEM=examples/system_fw/system.toml   # cross-node + contract checks
+#   make syscheck   SYSTEM=examples/system_fw/system.toml   # cross-node, route and contract checks
 #   make -C examples/system_fw/nodes/gw && .../bin/app vcan0 vcan1
 #
-# No cross-node [[signal]] is declared: the forwarded frame's payload is opaque to
-# the gateway (downstream ECUs on edge decode it). A [[route]] alone marks the system
-# dissolved (sysgen lowers the forwarder).
+# No NM here: the buses declare no cluster. A gateway on two clusters runs an NM instance on each
+# (docs/nm.md "A gateway on several clusters"); system_full does.
 
 [bus.compute]
 interface = "can0"
@@ -25,9 +27,24 @@ fd        = false
 bitrate   = 500000
 dbc       = "edge.dbc"
 
-# the FRAME route on the gateway: forward DiagFrame compute -> edge, unchanged.
-# DiagFrame is defined IDENTICALLY in both DBCs (same id/dlc/layout) — the compare
-# proves the raw forward is meaning-preserving; a differing contract would be rejected.
+# the cross-node signal: declared ONCE, produced by `domain` on the compute bus.
+[[signal]]
+name     = "VehicleSpeed"
+fields   = { kph = "u32" }
+producer = "domain"
+bus      = "compute"
+frame    = "VehSpeedFrame"
+cycle_ms = 100
+
+# `zone` hears VehicleSpeed ONLY through this route: without it syscheck fails.
+[[route]]
+gateway = "gw"
+signal  = "VehicleSpeed"
+from    = "compute"
+to      = "edge"
+
+# DiagFrame's payload is opaque to the gateway, so no [[signal]] declares it; the ECUs on edge
+# decode it. A definition that differed between the two DBCs would be refused here.
 [[route]]
 gateway = "gw"
 frame   = "DiagFrame"
@@ -35,9 +52,25 @@ from    = "compute"
 to      = "edge"
 
 [[node]]
-name  = "gw"       # H735-DK — the GATEWAY, on compute + edge (raw frame forwarder)
+name  = "domain"   # produces VehicleSpeed on compute
+ecu   = "nodes/domain/ecu.toml"
+buses = ["compute"]
+nm    = 0x13
+diag  = { req = 0x7B0, rsp = 0x7B8 }
+trace = 2
+
+[[node]]
+name  = "gw"       # the GATEWAY, on compute + edge
 ecu   = "nodes/gw/ecu.toml"
 buses = ["compute", "edge"]
 nm    = 0x11
 diag  = { req = 0x7A0, rsp = 0x7A8 }
 trace = 1
+
+[[node]]
+name  = "zone"     # consumes VehicleSpeed on edge
+ecu   = "nodes/zone/ecu.toml"
+buses = ["edge"]
+nm    = 0x15
+diag  = { req = 0x7C0, rsp = 0x7C8 }
+trace = 3

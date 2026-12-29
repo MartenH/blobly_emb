@@ -97,7 +97,7 @@ fn test_the_comm_thread_owns_the_fault_memory_and_nm_moves_its_cycle() {
 		'fdeb_load_slow [1]fault.Debounce',
 		'fctl_load_slow fault.Control',
 		'frep_load_slow fault.Reports',
-		'st.load_slow.on_100ms(inp, mut outp)',
+		'loom.app_call(app_app_load_slow_on_100ms)',
 		'C.ioc_pub(', // the handler's outputs (Workload) BEFORE its fault report: a snapshot taken on
 		// reading the report sees this dispatch's outputs, not the previous one's
 		'fault_now := C.board_now_us()',
@@ -136,7 +136,7 @@ fn test_the_comm_thread_owns_the_fault_memory_and_nm_moves_its_cycle() {
 		'C.iocb_pub(1, &g_fctl_load_slow)',
 		'for ch.recv(mut rx) {',
 		'g_diag.serve()',
-		'g_nm.produce(t1, mut nm_txf)',
+		'g_nm.produce(t1, ch.tx_ready(), mut nm_txf)',
 		'if g_nm.awake() != g_fcycle_on {',
 		'g_fmem.cycle_start()',
 		// the falling edge consumes what the FBs reported since the pass top before ending it
@@ -150,7 +150,7 @@ fn test_the_comm_thread_owns_the_fault_memory_and_nm_moves_its_cycle() {
 	// both cells' arenas exist before any thread runs
 	in_order(glue, ['fn tx_application_define(', 'C.iocb_cfg(0, u16(sizeof(fault.Reports)))',
 		'C.iocb_cfg(1, u16(sizeof(fault.Control)))', 'C._tx_initialize_kernel_enter()'])
-	assert glue.contains('fn C.iocb_get(int, voidptr)')
+	assert glue.contains('fn C.iocb_get(i32, voidptr)')
 	// the image links the byte IOC
 	assert mk.contains('LOOM_FAULT_SRCS = $(REPO)/boards/common/iocb.c'), mk
 }
@@ -175,6 +175,10 @@ fn test_the_target_serves_0x14_0x19_0x85_from_its_table() {
 	c2, o2, _, _ := ft_generate('table_nofault', same, ft_conn + table)
 	assert c2 != 0
 	assert o2.contains('0x14: this build cannot perform it — the node has no fault memory'), o2
+	// and a table that hides the faults a node declares is refused too
+	c3, o3, _, _ := ft_generate('table_unread', same, ft_conn + ft_fault + table.replace('"0x19" = {}\n', ''))
+	assert c3 != 0
+	assert o3.contains('[uds] services leaves out 0x19 — nothing could read the faults'), o3
 }
 
 // a node with no NM states its cycle: the power cycle begins with the comm thread
@@ -209,6 +213,9 @@ fn boot_fn(glue string) string {
 // persisted signals at every quiet point (the ECUReset included, after the latest reports and
 // their snapshots), its blocks in the prune keep-set, a node without NM erasing at boot — and the
 // journal's storage and flash driver linked by the generator, never named in a Makefile.
+// @verifies REQ-NVM-006 REQ-NVM-014
+// (the NM node below: the flush at both sleep edges, and after a write made in bus sleep, ending in
+// the marker; what the marker means at the next mount is nvm/journal_test.v's test_clean_is_honest)
 fn test_the_fault_memory_is_persisted_in_the_journal() {
 	no_nm := fn (src string) string {
 		at := src.index('[nm]') or { panic('no [nm]') }
@@ -337,7 +344,7 @@ fn test_snapshot_declarations_are_checked() {
 }
 
 fn test_what_the_target_does_not_generate_yet_is_refused() {
-	// a cycle signal: the comm thread's lean decode keeps no bool to watch
+	// a cycle signal: the comm thread keeps no bool to watch
 	code, out, _, _ := ft_generate('cycsig', same, ft_conn + ft_fault +
 		'\n[fault_memory]\ncycle = "Command.code"\n')
 	assert code != 0
@@ -362,6 +369,29 @@ on     = "timeout"
 	}, ft_conn + ft_fault)
 	assert c3 != 0
 	assert o3.contains('in a multi-thread partition — not generated yet'), o3
+}
+
+// a [[service]]'s thread is no FB thread: an FB keeps its faults beside one, its debouncers set up on
+// its own thread before the first dispatch, and none of it on the service's
+fn test_an_fb_owns_faults_beside_a_service() {
+	code, out, glue, _ := ft_generate('service', with_service, ft_conn + ft_fault +
+		'\n[[service]]\nname    = "Packer"\nthread  = "pack"\nwait_ms = 50\ndeadline_ms = 1000\nstack   = 2048\n')
+	assert code == 0, out
+	fb_state := glue.all_after('struct Thread_load_fast_state {').all_before('\n}\n')
+	assert fb_state.contains('fdeb_load_slow [1]fault.Debounce'), fb_state
+	assert !glue.all_after('struct Thread_pack_state {').all_before('\n}\n').contains('fault.'), glue
+	run := glue.all_after('fn run_load_fast() {').all_before('\n}\n')
+	init := run.index('st.fdeb_load_slow[0] = fault.Debounce{') or { -1 }
+	assert init >= 0, run
+	assert init > run.index('g_st_load_fast = Thread_load_fast_state{}') or { panic(run) }
+	assert init < run.index('\tfor {') or { panic(run) }
+	assert !glue.all_after('fn run_pack() {').all_before('\n}\n').contains('fault.'), glue
+}
+
+fn with_service(src string) string {
+	at := '  [[partition.thread]]\n  name     = "load_fast"\n  priority = 11\n\n'
+	assert src.count(at) == 1
+	return src.replace(at, at + '  [[partition.thread]]\n  name     = "pack"\n  priority = 20\n\n')
 }
 
 // the cells: two per fault-owning FB, after the eth signals' channels, in first-declaration order
@@ -446,12 +476,6 @@ fn test_the_host_bridge_takes_the_power_cycle_too() {
 	in_order(g, ['st.fmem.consume(0, st.frep_engine_monitor.r[0])', 'st.fmem.capture(&st.conn_diag.server)',
 		'for st.chan.recv(mut rx) {', 'st.fmem.capture(&st.conn_diag.server)', 'st.conn_diag.serve()'])
 	assert !g.contains('st.fmem.cycle_end()')
-}
-
-// the pool bound the validator applies is the one the board glue allocates
-fn test_the_byte_ioc_pool_bound_is_the_glues() {
-	c := os.read_file(os.join_path(@VMODROOT, 'boards', 'common', 'iocb.c')) or { panic(err) }
-	assert c.contains('#define IOCB_POOL_N     ${iocb_pool_n}\n'), 'iocb_pool_n (${iocb_pool_n}) is not boards/common/iocb.c IOCB_POOL_N'
 }
 
 // snap_model: a persisted ThreadX memory with the given faults, each with a snapshot of DID 0xF190.

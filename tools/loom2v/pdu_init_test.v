@@ -57,14 +57,14 @@ fn test_the_host_bridge_starts_a_frame_at_its_initial_payload() {
 	ecu := read('examples', 'overspeed', 'ecu.toml')
 	code, out, glue := pi_generate('host', ecu, lamp_dbc('BA_DEF_ SG_ "GenSigStartValue" INT 0 255;\nBA_ "GenSigStartValue" SG_ 272 LampMode 7;\n'))
 	assert code == 0, out
-	at := glue.index('mut tx_lamp_frame := can.Frame{') or { panic(glue) }
-	body := glue[at..]
-	assert body.contains('\ttx_lamp_frame.data[0] = u8(0x00)\n\ttx_lamp_frame.data[1] = u8(0x0a)\n\ttx_lamp_frame.data[2] = u8(0x07)\n'), body
-	init := body.index('tx_lamp_frame.data[1] = u8(0x0a)') or { -1 }
-	set := body.index('lamp_frame_warn_lamp_set(mut tx_lamp_frame.data') or { -1 }
+	at := glue.index('fn tx_can0_lamp_frame(') or { panic(glue) }
+	body := glue[at..].all_before('\n}\n')
+	assert body.contains('\tfr.data[0] = u8(0x00)\n\tfr.data[1] = u8(0x0a)\n\tfr.data[2] = u8(0x07)\n'), body
+	init := body.index('fr.data[1] = u8(0x0a)') or { -1 }
+	set := body.index('lamp_frame_warn_lamp_set(mut fr.data') or { -1 }
 	assert init >= 0 && init < set, 'the initial payload is written before the published field'
 	// a field never published is not a saturation: only `_set` counts
-	assert body.count('tx_lamp_frame_sat++') == 1
+	assert body.count('sat++') == 1
 }
 
 // a start value outside the range is refused at generation, naming the signal and the file
@@ -75,7 +75,7 @@ fn test_a_start_value_outside_the_range_is_refused() {
 	assert out.contains('message "LampFrame": signal "LampLevel": GenSigStartValue 30 is outside its raw range 10.0..20.0'), out
 }
 
-// the target's local producer: the frame starts at its initial payload — a lane no field fills
+// the target's send of an FB's signal: the frame starts at its initial payload — a lane no field fills
 // included — and until the FB's first publish nothing is encoded, so nothing is counted
 fn test_the_target_producer_sends_the_initial_payload_until_the_first_publish() {
 	ecu := pi_one_thread(read('tools', 'loom2v', 'testdata', 'threadx_node', 'ecu.toml'))
@@ -83,13 +83,13 @@ fn test_the_target_producer_sends_the_initial_payload_until_the_first_publish() 
 		'BO_ 512 WorkloadFrame: 8 SUT\n SG_ Workload : 0|32@1+ (1,0) [5|4294967295] "" Tester\n SG_ Spare : 32|32@1+ (1,0) [100|200] "" Tester')
 	code, out, glue := pi_generate('target', ecu, dbc)
 	assert code == 0, out
-	at := glue.index('mut tf := can.Frame{') or { panic(glue) }
-	body := glue[at..glue.index_after('if ch.send(tf) {', at) or { panic(glue) }]
-	assert body.contains('\t\t\ttf.data[0] = u8(0x05)\n\t\t\ttf.data[1] = u8(0x00)'), body
-	assert body.contains('\t\t\ttf.data[4] = u8(0x64)\n\t\t\ttf.data[5] = u8(0x00)\n\t\t\ttf.data[6] = u8(0x00)\n\t\t\ttf.data[7] = u8(0x00)'), body
+	at := glue.index('fn comm_tx_workload_frame(') or { panic(glue) }
+	body := glue[at..].all_before('\n}\n')
+	assert body.contains('\tfr.data[0] = u8(0x05)\n\tfr.data[1] = u8(0x00)'), body
+	assert body.contains('\tfr.data[4] = u8(0x64)\n\tfr.data[5] = u8(0x00)\n\tfr.data[6] = u8(0x00)\n\tfr.data[7] = u8(0x00)'), body
 	gate := body.index('if C.ioc_get_ever(') or { panic(body) }
-	assert body.index('tf.data[4] = u8(0x64)') or { -1 } < gate
-	assert body[gate..].contains('tf_raw0, tf_raw0_sat := com.encode_raw(')
+	assert body.index('fr.data[4] = u8(0x64)') or { -1 } < gate
+	assert body[gate..].contains('workload_frame_workload_set(mut fr.data, ')
 	assert !body.contains('C.ioc_get('), 'the producer reads its cell only through the ever gate'
 	assert glue.contains('fn C.ioc_get_ever(int, &u32, &u32) int')
 }
@@ -116,15 +116,19 @@ fn test_a_satellite_lane_frame_starts_at_its_initial_payload() {
 		}]
 		dbc_init:  [u8(0), 0, 0, 0, 0x2a, 0, 0, 0]
 	}
-	g := xcore_produce_drain(Model{
+	g := tx_target_fns(Model{
 		sig_of:      sig_of
+		sig_names:   ['M4Pair']
+		target:      TargetCfg{
+			threadx: true
+		}
 		xcore_names: ['M4Pair']
 		xcore_idx:   {
 			'M4Pair': 0
 		}
 	}).join('\n')
-	init := g.index('\t\t\txcore_txf.data[4] = u8(0x2a)') or { panic(g) }
-	assert g.contains('\t\t\txcore_txf.data[7] = u8(0x00)'), 'every byte of the DLC: the frame is reused'
-	assert init < (g.index('xcore_txf_raw0, xcore_txf_raw0_sat := com.encode_raw(') or { -1 })
+	init := g.index('\tfr.data[4] = u8(0x2a)') or { panic(g) }
+	assert g.contains('\tfr.data[7] = u8(0x00)'), 'every byte of the DLC'
+	assert init < (g.index('m4_pair_frame_m4_pair_set(mut fr.data') or { -1 }), g
 	assert pdu_init_lines(SigInfo{}, 'f', '') == []string{}
 }

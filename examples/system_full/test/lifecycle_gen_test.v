@@ -2,9 +2,9 @@ module main
 
 // @verifies REQ-ECU-007
 // Which system_full images run the ECU manager, as their builds generate them (gen_life.v): an
-// image that can sleep runs it — domain across its two cores, its CM4 image (domain_m4) taking
-// part, and sysnode and zone_a, NM nodes, each on its one core through the same Coordinator and
-// Participant — while telem (no NM) runs none. sysgen lowers the system into a private
+// image that can sleep runs it — h755_node across its two cores, its CM4 image (h755_node_m4) taking
+// part, and h735_node and h723_node, NM nodes, each on its one core through the same Coordinator and
+// Participant. sysgen lowers the system into a private
 // copy, then loom2v runs on each node with the DBC its Makefile gives it.
 import os
 import tools.sysmodel
@@ -52,23 +52,21 @@ fn test_the_images_that_can_sleep_run_the_manager() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	domain := life_node(dir, 'domain', os.join_path(dir, 'compute.dbc'))
-	assert domain.contains('g_life = ecu.new_coordinator(2, '), 'domain: the CM7 and its CM4'
-	assert domain.contains('C.xcore_owner_nonce(), 0)')
-	sat := os.read_file(os.join_path(dir, 'nodes', 'domain_m4', 'gen', 'loom_gen.v')) or {
+	h755_node := life_node(dir, 'h755_node', os.join_path(dir, 'can_net.dbc'))
+	assert h755_node.contains('g_life = ecu.new_coordinator(2, '), 'h755_node: the CM7 and its CM4'
+	assert h755_node.contains('C.xcore_owner_nonce(), 0)')
+	sat := os.read_file(os.join_path(dir, 'nodes', 'h755_node_m4', 'gen', 'loom_gen.v')) or {
 		panic(err)
 	}
-	assert sat.contains('fn life_serve()'), 'domain_m4 takes part'
+	assert sat.contains('fn life_serve()'), 'h755_node_m4 takes part'
 	merged := os.join_path(dir, 'merged.dbc')
 	dbcmerge := sysmodel.tool_binary('dbcmerge') or { panic(err) }
-	m := os.exec([dbcmerge, merged, os.join_path(dir, 'compute.dbc'), os.join_path(dir, 'edge.dbc')])
+	m := os.exec([dbcmerge, merged, os.join_path(dir, 'can_net.dbc'), os.join_path(dir, 'canfd_net.dbc')])
 	assert m.exit_code == 0, m.output
-	sysnode := life_node(dir, 'sysnode', merged)
-	assert sysnode.contains('g_life = ecu.new_coordinator(1, u64(1000000), u32(1), 0)'), 'sysnode: its one core'
-	assert !sysnode.contains('xcore_')
-	zone := life_node(dir, 'zone_a', os.join_path(dir, 'edge.dbc'))
-	assert zone.contains('g_life = ecu.new_coordinator(1, u64(1000000), u32(1), 0)'), 'zone_a: its one core'
+	h735_node := life_node(dir, 'h735_node', merged)
+	assert h735_node.contains('g_life = ecu.new_coordinator(1, u64(1000000), u32(1), 0)'), 'h735_node: its one core'
+	assert !h735_node.contains('xcore_')
+	zone := life_node(dir, 'h723_node', os.join_path(dir, 'canfd_net.dbc'))
+	assert zone.contains('g_life = ecu.new_coordinator(1, u64(1000000), u32(1), 0)'), 'h723_node: its one core'
 	assert !zone.contains('xcore_')
-	telem := life_node(dir, 'telem', os.join_path(dir, 'nodes', 'telem', 'bus.dbc'))
-	assert !telem.contains('import ecu') && !telem.contains('g_life'), 'telem cannot sleep: no manager'
 }

@@ -13,7 +13,7 @@ import tools.sysmodel
 
 const rt_target_ex = os.join_path(@DIR, 'testdata', 'threadx_node')
 const rt_host_ex = os.join_path(@VMODROOT, 'examples', 'overspeed')
-const rt_sat_ex = os.join_path(@VMODROOT, 'examples', 'h755_threadx')
+const rt_sat_ex = os.join_path(@DIR, 'testdata', 'two_core')
 
 const rt_nvm = '
 [nvm]
@@ -105,6 +105,7 @@ struct RtGen {
 	ports string
 	glue  string
 	mk    string
+	cells string // gen/ioc_cells.h
 }
 
 // rt_gen runs loom2v on a scratch copy of `ex`'s config, edited and with `extra` appended
@@ -132,6 +133,7 @@ fn rt_gen(name string, ex string, edit fn (string) string, extra string) RtGen {
 		ports: os.read_file(os.join_path(tmp, 'ports.v')) or { '' }
 		glue:  os.read_file(os.join_path(gen_dir, 'loom_gen.v')) or { '' }
 		mk:    os.read_file(os.join_path(gen_dir, 'loom_build.mk')) or { '' }
+		cells: os.read_file(os.join_path(gen_dir, 'ioc_cells.h')) or { '' }
 	}
 }
 
@@ -209,6 +211,14 @@ fn test_a_routine_is_generated_only_where_it_can_run() {
 	// the fixture as it is: its partition has three threads
 	gm := rt_gen('refuse_multi_thread', rt_target_ex, rt_same, rt_ok())
 	assert gm.code != 0 && gm.out.contains('multi-thread partition'), gm.out
+	// one FB thread beside a [[service]]'s is fine: a service's thread runs no FB
+	fast := '  [[partition.thread]]\n  name     = "load_fast"\n  priority = 11\n\n'
+	gsv := rt_gen('beside_service', rt_target_ex, fn [fast] (s string) string {
+		assert s.count(fast) == 1
+		return rt_one_thread(s).replace(fast, fast +
+			'  [[partition.thread]]\n  name     = "pack"\n  priority = 20\n\n')
+	}, rt_ok() + '\n[[service]]\nname    = "Packer"\nthread  = "pack"\nwait_ms = 50\ndeadline_ms = 1000\nstack   = 2048\n')
+	assert gsv.code == 0, gsv.out
 	// five routines: more than the server holds
 	mut five := rt_conn + rt_runner()
 	for i in 0 .. 5 {
@@ -216,7 +226,7 @@ fn test_a_routine_is_generated_only_where_it_can_run() {
 	}
 	g5 := rt_target('refuse_five', five)
 	assert g5.code != 0 && g5.out.contains('at most ${uds.max_routines}'), g5.out
-	// four routines and a fault-owning FB: more byte cells than the image's pool
+	// four routines and a fault-owning FB, ten byte cells: the pool is sized to them
 	mut reads := []string{}
 	mut writes := []string{}
 	mut routines := ''
@@ -227,8 +237,9 @@ fn test_a_routine_is_generated_only_where_it_can_run() {
 	}
 	cells := rt_conn + rt_fb('Runner', 'load_fast', 50, reads.join(', '), writes.join(', ')) +
 		routines + '\n[[fault]]\nname = "Stuck"\ndtc  = 0xD00100\nfrom = "Runner.on_tick"\n'
-	gc := rt_target('refuse_cells', cells)
-	assert gc.code != 0 && gc.out.contains('exceed the byte-IOC pool'), gc.out
+	gc := rt_target('ten_cells', cells)
+	assert gc.code == 0, gc.out
+	assert gc.cells.contains('#define IOCB_N 10 '), gc.cells
 	// a satellite core's FB, and a hand-written satellite's
 	sat := fn (s string) string {
 		return s.replace('name      = "on_10ms"\nperiod_ms = 10\nwrites    = ["M4Count"]',
@@ -238,7 +249,7 @@ fn test_a_routine_is_generated_only_where_it_can_run() {
 	gs := rt_gen('refuse_sat', rt_sat_ex, sat, sat_extra)
 	assert gs.code != 0 && gs.out.contains('REQ-PLACE-013') && gs.out.contains('satellite core'), gs.out
 	gx := rt_gen('refuse_ext', rt_sat_ex, fn [sat] (s string) string {
-		return sat(s).replace('image = "../h755_m4_app"', 'external = true')
+		return sat(s).replace('image = "../two_core_m4"', 'external = true\nwatched  = true')
 	}, sat_extra)
 	assert gx.code != 0 && gx.out.contains('hand-written satellite'), gx.out
 	// a host FB in a multi-thread partition too
@@ -283,7 +294,7 @@ fn test_the_target_emission() {
 	assert in_order(g.glue, ['\trtq_test uds.RoutineRequest', '\trtf_test uds.RoutineFb']), g.glue
 	assert in_order(g.glue, ['fn handler_app_runner_on_tick(', '\tC.iocb_get(0, &st.rtq_test)',
 		'\tinp.test_request.op = st.rtf_test.take(&st.rtq_test)', '\tif inp.test_request.op != .none {',
-		'inp.test_request.option[k] = st.rtq_test.data[k]', 'st.runner.on_tick(inp, mut outp)',
+		'inp.test_request.option[k] = st.rtq_test.data[k]', 'loom.app_call(app_app_runner_on_tick)',
 		'\tif st.rtf_test.report(outp.test_result.state, outp.test_result.nrc) {',
 		'\t\t\tst.rtf_test.res.data[k] = outp.test_result.record[k]', '\t\t}', '\t}',
 		'\tC.iocb_pub(1, &st.rtf_test.res)']), g.glue
@@ -337,12 +348,12 @@ fn test_the_host_emission() {
 	assert ecu.contains('pub const routine_req_self_check_ch = ') && ecu.contains('pub const routine_res_self_check_ch = ')
 	glue := os.read_file(os.join_path(gen, 'loom_gen.v')) or { panic(err) }
 	assert in_order(glue, ['fn handler_ctrl_self_checker_on_50ms(',
-		'osal.ioc_acquire(routine_req_self_check_ch, &st.rtq_self_check, u8(sizeof(st.rtq_self_check)))',
+		'C.iocb_get(routine_req_self_check_ch, &st.rtq_self_check)',
 		'inp.self_check_request.op = st.rtf_self_check.take(&st.rtq_self_check)',
-		'st.self_checker.on_50ms(inp, mut outp)',
+		'loom.app_call(app_ctrl_self_checker_on_50ms)',
 		'if st.rtf_self_check.report(outp.self_check_result.state, outp.self_check_result.nrc) {',
 		'st.rtf_self_check.res.data[k] = outp.self_check_result.record[k]',
-		'osal.ioc_publish(routine_res_self_check_ch, &st.rtf_self_check.res, u8(sizeof(st.rtf_self_check.res)))']), glue
+		'C.iocb_pub(routine_res_self_check_ch, &st.rtf_self_check.res)']), glue
 	assert in_order(glue, ['st.conn_diag.server.routines[0] = uds.Routine{', 'id:          u16(0x0201)',
 		'results:     true', 'results_out: 2', 'st.conn_diag.server.nroutines = 1']), glue
 	sig := os.read_file(os.join_path(rt_host_ex, 'sig', 'signals_gen.v')) or { panic(err) }

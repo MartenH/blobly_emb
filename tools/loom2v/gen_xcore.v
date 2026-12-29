@@ -8,7 +8,7 @@
 //     slot numbers appear nowhere else),
 //   - the bus-owning image's reader->CAN wiring: a period-paced transmit from boot, as an owner FB's, of
 //     each frame-bound remote signal inside the comm loop (via C.xcore_poll, the xioc
-//     reader living in the node's target_ext.c),
+//     reader in boards/common/xcore_owner.c),
 //   - the satellite trace forwarding (dtrace handoff cell: arm / freeze+snapshot / import)
 //     — gated on satellite PARTITIONS existing, not on signals,
 //   - the manifest's `# duo signals` rows.
@@ -58,16 +58,16 @@ fn xcore_gen_h(m Model) []string {
 	}
 	g << '#define XCORE_GEN_SLOTS ${pairs}'
 	g << '#if defined(XCORE_IOC_N) && (XCORE_GEN_SLOTS > XCORE_IOC_N)'
-	g << '#error "cross-core pair signals overflow the board pool — grow XCORE_IOC_N (xcore.h) or make one wide"'
+	g << '#error "cross-core pair signals overflow the board pool — grow XCORE_IOC_N (xcore_map.h) or make one wide"'
 	g << '#endif'
 	g << '/* the layout id: an FNV-1a hash of the WHOLE slot/offset/schema map. The'
-	g << ' * satellite acks it against the owner boot nonce (xcore.h REQ/ACK cells) after'
+	g << ' * satellite acks it against the owner boot nonce (xcore_map.h REQ/ACK cells) after'
 	g << ' * init; the owner polls nothing until the ack matches — two images from'
 	g << ' * different generator runs never exchange slots. */'
 	g << '#define XCORE_LAYOUT_ID 0x${xcore_layout_id(m).hex()}u'
 	if m.xcore_xw_total > 0 {
-		g << '/* wide (xioc_n) channels: byte offsets inside the board window (xcore.h XCORE_XW_ADDR);'
-		g << ' * words = u32 lanes, one per field. The satellite inits + writes, the owner polls. */'
+		g << '/* channels (xioc.h: one word or a ring): byte offsets inside the board window (xcore_map.h XCORE_XW_ADDR);'
+		g << ' * words = u32 lanes, the fields packed into them. The satellite inits + writes, the owner polls. */'
 		for sname in m.xcore_names {
 			si := m.sig_of[sname] or { continue }
 			if !si.wide {
@@ -78,19 +78,35 @@ fn xcore_gen_h(m Model) []string {
 			g << '#define XCORE_XW_${u}_WORDS ${sig_lanes(si)}u'
 		}
 		g << fault_xw_gen_h(m)
+		if m.xcore_xw_cells > 0 {
+			g << '#define XCORE_XW_CELLS ${m.xcore_xw_cells}u /* the one-word channels, first in the window */'
+		}
 		g << '#define XCORE_XW_TOTAL ${m.xcore_xw_total}u'
 		g << '#if defined(XCORE_XW_MAX) && (XCORE_XW_TOTAL > XCORE_XW_MAX)'
-		g << '#error "wide xioc channels overflow the board window — grow XCORE_XW_MAX (xcore.h) or shed signals"'
+		g << '#error "wide xioc channels overflow the board window — grow XCORE_XW_MAX (xcore_map.h) or shed signals"'
 		g << '#endif'
 	}
 	g << xdown_gen_h(m)
+	g << xqueue_gen_h(m)
 	g << '#endif'
 	return g
 }
 
-// xcore_wide_on: any wide (xioc_n) remote signals in the model.
+// xcore_wide_on: any remote signal in the satellite-written window (word cells and rings).
 fn xcore_wide_on(m Model) bool {
 	return m.xcore_xw_total > 0
+}
+
+// field_schema: a value's fields as the layout id knows them: name, type and the place each has in the
+// lanes. The place is what a change of the packing itself moves while names, types and the lane count
+// stay: an image packed the old way would read the wrong fields.
+fn field_schema(fields []SigField) string {
+	pos, _ := lane_layout(fields)
+	mut fs := ''
+	for i, f in fields {
+		fs += '${f.name}=${f.typ}@${pos[i].lane}.${pos[i].shift},'
+	}
+	return fs
 }
 
 // xcore_layout_id hashes the complete cross-core map — pair slots, wide offsets, lane
@@ -104,21 +120,25 @@ fn xcore_layout_id(m Model) u32 {
 		// the ORDERED field schema is part of the contract: same name + same lane count
 		// with reordered/renamed/retyped fields would otherwise hash identically and a
 		// stale image would misinterpret lanes instead of going quiet (codex #211 r6)
-		mut fs := ''
-		for f in si.fields {
-			fs += '${f.name}=${f.typ},'
-		}
 		if si.wide {
+			fs := field_schema(si.fields)
 			desc += '${sname}:xw+${m.xcore_xw_off[sname] or { 0 }}:${sig_lanes(si)}[${fs}]|'
-		} else {
+		} else { // a pair slot: one field a lane, in declaration order
+			fs := si.fields.map('${it.name}=${it.typ},').join('')
 			desc += '${sname}:${m.xcore_idx[sname] or { 0 }}[${fs}]|'
 		}
 	}
 	// the owner -> satellite channels follow, marked by direction (gen_xdown.v), then the
-	// satellite fault-owning FBs' two (gen_xfault.v)
+	// satellite fault-owning FBs' two (gen_xfault.v) and the event queues (gen_xqueue.v)
 	desc += xdown_layout_desc(m)
 	desc += fault_layout_desc(m)
+	desc += xqueue_layout_desc(m)
 	desc += life_layout_desc() // the board's fixed cells (gen_life.v)
+	if m.xcore_xw_cells > 0 || m.xdown_cells > 0 {
+		// an offset alone does not say that a channel there is a word cell (xioc.h xioc_win_*): an
+		// image from before there were any reads the same offset and lane count as a ring
+		desc += 'cells:${m.xcore_xw_cells}/${m.xdown_cells}|'
+	}
 	mut h := u32(2166136261)
 	for b in desc.bytes() {
 		h = (h ^ u32(b)) * 16777619
@@ -135,104 +155,10 @@ fn xcore_c_decls(m Model) []string {
 	if !xcore_on(m) {
 		return []string{}
 	}
-	mut g := ['fn C.xcore_poll(int, &u32, &u32) int // xioc reader (target_ext.c): 1 = fresh value']
+	mut g := ['fn C.xcore_poll(int, &u32, &u32) int // xioc reader (xcore_owner.c): 1 = fresh value']
 	g << 'fn C.xcore_layout_ok() int // layout-id handshake: 0 = satellite absent or a DIFFERENT build'
 	if xcore_wide_on(m) {
-		g << 'fn C.xcore_poll_n(u32, u32, &u32, &u32) int // wide xioc_n reader: (window off, OUR lane count, &rd seq, &lanes[0]) — a mismatched writer reads as never-fresh'
-	}
-	return g
-}
-
-// xcore_comm_locals: per-frame-bound-signal pacing state in the comm thread.
-fn xcore_comm_locals(m Model) []string {
-	if !xcore_on(m) {
-		return []string{}
-	}
-	mut g := []string{}
-	for sname in m.xcore_names {
-		si := m.sig_of[sname] or { continue }
-		if si.external {
-			g << '\tmut xcore_${snake(sname)}_last := u64(0)'
-			g << '\tmut xcore_${snake(sname)}_have := false // a value has come from the satellite'
-			if si.wide {
-				// wide reader state: the seq + lane buffer xcore_poll_n commits into
-				// (last-good retention — on a stale poll the lanes stay untouched)
-				g << '\tmut xcore_${snake(sname)}_seq := u32(0)'
-				g << '\tmut xcore_${snake(sname)}_lanes := [${sig_lanes(si)}]u32{}'
-			} else {
-				g << '\tmut xcore_${snake(sname)}_a := u32(0)'
-				g << '\tmut xcore_${snake(sname)}_b := u32(0)'
-			}
-		}
-	}
-	if g.len > 0 {
-		g.prepend('\t// cross-core signals (gen_xcore): last tx time + latest polled value per signal')
-		g << '\tmut xcore_txf := can.Frame{}'
-	}
-	return g
-}
-
-// xcore_encodes: the comm thread encodes a remote signal onto its bus (a satellite's TX).
-fn xcore_encodes(m Model) bool {
-	return xcore_on(m) && m.xcore_names.any((m.sig_of[it] or { SigInfo{} }).external)
-}
-
-// xcore_produce_drain: poll each slot and transmit frame-bound signals on their period,
-// sent as an owner FB's signal is: from boot, the initial payload until the first value, then the
-// last value — a satellite that stops publishing repeats it, as a stalled owner FB does.
-fn xcore_produce_drain(m Model) []string {
-	if !xcore_on(m) {
-		return []string{}
-	}
-	mut g := []string{}
-	for sname in m.xcore_names {
-		si := m.sig_of[sname] or { continue }
-		if !si.external {
-			continue // slot-only (satellite -> local partition): no CAN tx
-		}
-		mut cyc := m.frames.tx_cycle_us[si.dbc_msg] or { 0 }
-		if cyc <= 0 {
-			cyc = 100000 // default cyclic 100 ms if no [[frame]].tx.cycle_ms
-		}
-		n := snake(sname)
-		// sent like an owner FB's signal (REQ-PLACE-005): every period from boot, the initial
-		// payload until the satellite's first value, then its latest — the poll on each period,
-		// behind the layout gate, keeps the last-good value (xioc), so a satellite that stops
-		// publishing repeats its last value as a stalled owner FB does
-		g << '\t\tif ${nm_gate(m)}${diag_tx_gate(m)}t1 - xcore_${n}_last >= u64(${cyc}) && ch.tx_ready() { // REQ-COM-007'
-		g << '\t\t\txcore_${n}_last = t1'
-		mut lanes := []string{}
-		if si.wide {
-			off := m.xcore_xw_off[sname] or { 0 }
-			g << '\t\t\tif C.xcore_layout_ok() != 0 && C.xcore_poll_n(u32(${off}), ${sig_lanes(si)}, &xcore_${n}_seq, &xcore_${n}_lanes[0]) != 0 {'
-			for j in 0 .. sig_lanes(si) {
-				lanes << 'xcore_${n}_lanes[${j}]'
-			}
-		} else {
-			g << '\t\t\tif C.xcore_layout_ok() != 0 && C.xcore_poll(${m.xcore_idx[sname] or { 0 }}, &xcore_${n}_a, &xcore_${n}_b) != 0 {'
-			lanes << 'xcore_${n}_a'
-			if si.fields.len > 1 {
-				lanes << 'xcore_${n}_b'
-			}
-		}
-		g << '\t\t\t\txcore_${n}_have = true'
-		g << '\t\t\t}'
-		if k := io_index(m, sname) {
-			// a 0x2F control (gen_ioctl.v) of the satellite's value, applied where this thread sends
-			// it: the value lane of its wide channel replaced in the frame alone — the latched lanes
-			// stay the satellite's, so last-good retention never repeats an override
-			if !si.wide {
-				panic('loom2v: internal: controlled satellite signal "${sname}" does not ride a wide channel')
-			}
-			j := field_lane(si, si.val_field)
-			g << '\t\t\txcore_${n}_io_on, xcore_${n}_io_v := g_diag.server.io_held(${k}) // 0x2F'
-			g << '\t\t\txcore_${n}_pub := if xcore_${n}_io_on { u32(xcore_${n}_io_v) } else { ${lanes[j]} }'
-			lanes[j] = 'xcore_${n}_pub'
-			g << lane_send_lines(si, lanes, 'xcore_${n}_have || xcore_${n}_io_on', '\t\t\t')
-		} else {
-			g << lane_send_lines(si, lanes, 'xcore_${n}_have', '\t\t\t')
-		}
-		g << '\t\t}'
+		g << 'fn C.xcore_poll_n(u32, u32, &u32, &u32) int // reader of one channel in the window: (its offset, OUR lane count, &rd seq, &lanes[0]) — a mismatched writer reads as never-fresh'
 	}
 	return g
 }
@@ -250,7 +176,7 @@ fn xcore_trace_c_decls(m Model) []string {
 		return []string{}
 	}
 	return [
-		'fn C.xcore_trace_req(u32) // post arm(1)/snapshot(2) to the satellite (xcore.h dtrace cell)',
+		'fn C.xcore_trace_req(u32) // post arm(1)/snapshot(2) to the satellite (xcore_map.h dtrace cell)',
 		'fn C.xcore_trace_ready() int',
 		'fn C.xcore_trace_count() u32',
 		'fn C.xcore_trace_buf() &u8',
@@ -275,7 +201,7 @@ fn xcore_trace_locals(m Model) []string {
 		'\tg_tm.set_remote(u8(1), &g_xcore_trace_ring[0], ${m.trace.buffer_records + 1}) // satellite blocks ride our dump link',
 		'\tmut xcore_trc_wait := false // a satellite snapshot was requested by op_dump',
 		'\tmut xcore_trc_off := i32(0) // satellite clock - ours, µs (measured by the ack round trip)',
-		'\tmut xcore_trc_bound := u32(0) // half round-trip: that measurement\'s uncertainty',
+		"\tmut xcore_trc_bound := u32(0) // half round-trip: that measurement's uncertainty",
 	]
 }
 
@@ -317,7 +243,7 @@ fn xcore_trace_poll(m Model) []string {
 		'\t\t\tif C.xcore_trace_offset(&xcore_trc_off, &xcore_trc_bound) != 0 && xcore_trc_bound <= 0xffff {',
 		'\t\t\t\tg_tm.set_core_offset(xcore_trc_off, u16(xcore_trc_bound))',
 		'\t\t\t} else {',
-		'\t\t\t\tg_tm.clear_core_offset() // a REJECTED measurement must not ship the previous dump\'s offset (codex #207)',
+		"\t\t\t\tg_tm.clear_core_offset() // a REJECTED measurement must not ship the previous dump's offset (codex #207)",
 		'\t\t\t}',
 		'\t\t\tg_tm.load_remote(C.xcore_trace_buf(), C.xcore_trace_count())',
 		'\t\t\txcore_trc_wait = false',
@@ -341,50 +267,4 @@ fn xcore_manifest(m Model) []string {
 		g << '${sname},${slot},${fr}'
 	}
 	return g
-}
-
-// lane_send_lines: a remote signal's frame from its polled u32 lanes — lane j is field j, encoded
-// into bytes 4j..4j+3 (lane_encode_lines: the one send encode) — sent, and its saturations counted
-// once the channel accepts it.
-fn lane_send_lines(si SigInfo, lanes []string, have string, ind string) []string {
-	mut g := ['${ind}xcore_txf.id = u32(0x${si.dbc_id.hex()})', '${ind}xcore_txf.len = ${si.dbc_dlc}',
-		'${ind}xcore_txf.ext = ${si.dbc_ext}']
-	mut enc := []string{}
-	for j, lane in lanes {
-		enc << lane_encode_lines(si, j, si.fields[j].typ, lane, 'xcore_txf', 'xcore_sat', ind + '\t')
-	}
-	g << tx_send_lines(si, 'ch', 'xcore_txf', 'xcore_sat', have, enc, ind)
-	return g
-}
-
-// tx_send_lines: one sent frame `fr` of signal `si` after its header — the initial payload, the
-// value encoded only once `have` says one exists (`enc`, counting saturations in `satv`), the send,
-// the saturations counted once the driver took it. The ONE body an owner FB's frame and a
-// satellite's are sent by (REQ-PLACE-005).
-fn tx_send_lines(si SigInfo, chv string, fr string, satv string, have string, enc []string, ind string) []string {
-	mut g := pdu_init_lines(si, fr, ind)
-	g << '${ind}mut ${satv} := u32(0)'
-	g << '${ind}if ${have} {'
-	g << enc
-	g << '${ind}}'
-	g << '${ind}if ${chv}.send(${fr}) {'
-	g << '${ind}\ttx_sat.add(${satv})'
-	g << '${ind}}'
-	return g
-}
-
-// target_encodes: the ThreadX comm thread encodes a sent value — a local FB's external TX signal,
-// a satellite's (xcore_encodes), or a signal a gateway route forwards. Mirrors the producers comm_thread_entry emits.
-fn target_encodes(m Model) bool {
-	for sn in m.sig_names {
-		s := m.sig_of[sn] or { continue }
-		if m.eth != '' && s.bus == m.eth {
-			continue
-		}
-		if s.external && !s.rx && !s.remote {
-			return true
-		}
-	}
-	// a gateway's signal routes re-encode on the comm thread too (route_reencode_lines)
-	return xcore_encodes(m) || m.routes.any(it.signal != '')
 }

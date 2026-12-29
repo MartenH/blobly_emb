@@ -49,7 +49,7 @@ fn bsp_definition(src string) string {
 
 fn test_every_threadx_makefile_links_the_generated_sources() {
 	mks := threadx_makefiles()
-	assert mks.len >= 9, 'found only ${mks.len} ThreadX Makefiles: ${mks}'
+	assert mks.len >= 6, 'found only ${mks.len} ThreadX Makefiles: ${mks}'
 	for mk in mks {
 		src := os.read_file(mk) or { panic(err) }
 		inc := src.index('\n-include gen/loom_build.mk') or {
@@ -85,7 +85,7 @@ fn test_every_threadx_makefile_links_the_generated_sources() {
 		// the generic glue reaches an image through LOOM_GLUE_SRCS alone (#359): a Makefile
 		// that picks a glue file picks wrong for some shape (a multi-thread gateway linked neither)
 		glue := src.split_into_lines().filter(!it.trim_space().starts_with('#')
-			&& (it.contains('comm_glue.c') || it.contains('io_glue.c')))
+			&& (it.contains('comm_glue') || it.contains('io_glue.c') || it.contains('BOARD_CAN_GLUE')))
 		assert glue.len == 0, '${mk}: names a glue file by hand: ${glue}'
 	}
 }
@@ -149,6 +149,10 @@ fn test_the_glue_defines_every_symbol_the_generator_declares() {
 	for sym in comm_glue_syms {
 		assert sym in defs, 'boards/common/comm_glue.c does not define ${sym}'
 	}
+	pool_defs := c_definitions(glue_src('ioc_pool.c'))
+	for sym in ioc_pool_syms {
+		assert sym in pool_defs, 'boards/common/ioc_pool.c does not define ${sym}'
+	}
 	shell_defs := c_definitions(glue_src('shell_glue.c'))
 	for sym in shell_glue_syms {
 		assert sym in shell_defs, 'boards/common/shell_glue.c does not define ${sym}'
@@ -192,10 +196,10 @@ fn test_the_glue_defines_every_symbol_the_generator_declares() {
 				continue
 			}
 			seen++
-			assert name in comm_glue_syms, '${f} declares C.${name}, which comm_glue_syms does not list'
+			assert name in comm_glue_syms || name in ioc_pool_syms, '${f} declares C.${name}, which neither comm_glue_syms nor ioc_pool_syms lists'
 		}
 	}
-	assert seen >= comm_glue_syms.len, 'found only ${seen} glue declarations in tools/loom2v — did the emitters move?'
+	assert seen >= comm_glue_syms.len + ioc_pool_syms.len, 'found only ${seen} glue declarations in tools/loom2v — did the emitters move?'
 	// the shell's built-ins, as the emitter writes them for a [shell] with no commands of its own
 	mut m := Model{}
 	m.shell.on = true
@@ -203,16 +207,122 @@ fn test_the_glue_defines_every_symbol_the_generator_declares() {
 		name := d['fn C.'.len..].all_before('(')
 		assert name in shell_glue_syms, 'shell_c_decls declares C.${name}, which shell_glue_syms does not list'
 	}
-	pool := comm_glue_src().split_into_lines().filter(it.starts_with('#define IOC_POOL_N '))
-	assert pool == ['#define IOC_POOL_N ${ioc_pool_n}'], 'comm_glue.c IOC_POOL_N is not loom2v ioc_pool_n (${ioc_pool_n}): ${pool}'
+}
+
+// board_mk_var: a variable's value in a board.mk, its line continuations joined; '' if it has none
+fn board_mk_var(mk string, name string) string {
+	src := (os.read_file(mk) or { panic(err) }).replace('\\\n', ' ')
+	for l in src.split_into_lines() {
+		if !l.starts_with(name) {
+			continue
+		}
+		// `=`, `:=`, `?=` and `+=` all assign
+		if l[name.len..].trim_left(' ').trim_left(':?+').starts_with('=') {
+			return l.all_after('=').trim_space()
+		}
+	}
+	return ''
+}
+
+// threadx_board_files: the file that `name` in board.mk gives every board that builds a ThreadX image,
+// by real path
+fn threadx_board_files(name string) []string {
+	mut out := []string{}
+	boards := os.join_path(@VMODROOT, 'boards')
+	for b in os.ls(boards) or { panic(err) } {
+		mk := os.join_path(boards, b, 'board.mk')
+		if !os.exists(mk) || board_mk_var(mk, 'BOARD_BSP_THREADX') == '' {
+			continue
+		}
+		v := board_mk_var(mk, name)
+		assert v != '', '${mk}: a board with a ThreadX BSP and no ${name}'
+		f := os.real_path(v.replace(r'$(BOARD_COMMON)', os.join_path(boards, 'common')).replace(r'$(BOARD_DIR)',
+			os.join_path(boards, b)))
+		assert os.is_file(f), '${mk}: ${name} names ${v}, which is no file'
+		if f !in out {
+			out << f
+		}
+	}
+	return out
+}
+
+// The generic glue calls the board's CAN glue through two functions, and each board's defines both
+fn test_every_board_can_glue_defines_the_seam() {
+	files := threadx_board_files('BOARD_CAN_GLUE')
+	assert files.len >= 2, 'found only ${files}: the STM32 boards share one, the S32K358 has its own'
+	for f in files {
+		defs := c_definitions(os.read_file(f) or { panic(err) })
+		for sym in ['comm_can_rx_arm', 'comm_can_rx_rearm'] {
+			assert sym in defs, '${f} does not define ${sym}'
+		}
+	}
+	generic := c_definitions(comm_glue_src())
+	assert 'comm_can_rx_arm' !in generic && 'FDCAN1_IT0_IRQHandler' !in generic, 'comm_glue.c names a CAN controller'
+}
+
+// The watchdog's judge defines what a generated image calls, and every board's hardware watchdog, and what a
+// second core has in its place, the four functions watch.h asks of it.
+fn test_every_board_has_its_hardware_watchdog() {
+	judge := c_definitions(glue_src('watch.c'))
+	for sym in watch_glue_syms {
+		assert sym in judge, 'boards/common/watch.c does not define ${sym}'
+	}
+	mut files := threadx_board_files('BOARD_WATCHDOG')
+	assert files.len >= 4, 'found only ${files}: IWDG1, SWT_0, the simulated board and the PC'
+	files << os.join_path(@VMODROOT, 'boards', 'common', 'watchdog_sat.c') // a second core's
+	for f in files {
+		defs := c_definitions(os.read_file(f) or { panic(err) })
+		for sym in ['board_watchdog_start', 'board_watchdog_feed', 'board_watchdog_reset',
+			'board_watchdog_fired'] {
+			assert sym in defs, '${f} does not define ${sym}'
+		}
+	}
+}
+
+// The boot manager asks the watchdog whether it ended the run (boot_glue.c, REQ-BOOT-021), so its image links the
+// board's too.
+fn test_the_boot_manager_links_the_hardware_watchdog() {
+	mk := os.read_file(os.join_path(@VMODROOT, 'boot', 'boot.mk')) or { panic(err) }
+	srcs := mk.split_into_lines().filter(it.starts_with('BOOT_SRCS '))
+	assert srcs.len == 1 && srcs[0].contains(' $(BOARD_WATCHDOG) '), srcs.str()
 }
 
 // Nothing a ThreadX image links defines what the glue defines: the image links the glue beside
 // its own target file, so a second definition is a link failure — or, where a copy drifted, two
 // behaviours. (A CM4 satellite links no glue and keeps its own stubs.)
+// A two-core board's doorbell defines what the generated code calls, and a board that names none gets
+// the file that does nothing.
+fn test_every_doorbell_defines_the_seam() {
+	boards := os.join_path(@VMODROOT, 'boards')
+	mut files := [os.join_path(boards, 'common', 'doorbell_none.c')]
+	for b in os.ls(boards) or { panic(err) } {
+		mk := os.join_path(boards, b, 'board.mk')
+		if !os.exists(mk) {
+			continue
+		}
+		v := board_mk_var(mk, 'BOARD_DOORBELL')
+		if v == '' {
+			continue
+		}
+		assert board_mk_var(mk, 'BOARD_XCORE_OWNER') != '', '${mk}: a doorbell on a board with no second core'
+		files << v.replace(r'$(BOARD_DIR)', os.join_path(boards, b))
+	}
+	assert files.len >= 3, 'found only ${files}'
+	for f in files {
+		defs := c_definitions(os.read_file(f) or { panic(err) })
+		for sym in doorbell_syms {
+			assert sym in defs, '${f} does not define ${sym}'
+		}
+	}
+}
+
 fn test_no_c_file_redefines_the_glue() {
 	mut glue := c_definitions(comm_glue_src())
-	assert 'FDCAN1_IT0_IRQHandler' in glue && 'comm_wake' in glue
+	can_glue := threadx_board_files('BOARD_CAN_GLUE')
+	for f in can_glue {
+		glue << c_definitions(os.read_file(f) or { panic(err) })
+	}
+	assert 'FDCAN1_IT0_IRQHandler' in glue && 'comm_wake' in glue && 'comm_can_rx_arm' in glue
 	glue << c_definitions(glue_src('shell_glue.c'))
 	glue << c_definitions(glue_src('boot_handoff.c')) // its weak conditions seam is for overriding
 	assert 'boot_handoff_request' in glue && 'boot_handoff_ok' !in glue
@@ -220,6 +330,10 @@ fn test_no_c_file_redefines_the_glue() {
 	assert 'nvm_map_a' in glue
 	glue << c_definitions(glue_src('keep.c'))
 	assert 'keep_save' in glue
+	// the two halves of the cross-core window: no image carries its own copy of a handshake
+	glue << c_definitions(glue_src('xcore_owner.c'))
+	glue << c_definitions(glue_src('xcore_sat.c'))
+	assert 'xcore_layout_ok' in glue && 'xcore_layout_publish' in glue && 'xcore_clocks_ready' !in glue
 	mut files := []string{}
 	for mk in threadx_makefiles() {
 		files << os.walk_ext(os.dir(mk), '.c')
@@ -228,11 +342,14 @@ fn test_no_c_file_redefines_the_glue() {
 	files << os.walk_ext(os.join_path(@VMODROOT, 'driver'), '.c')
 	for f in files {
 		if f.ends_with(os.join_path('boards', 'common', 'comm_glue.c'))
+			|| os.real_path(f) in can_glue
 			|| f.ends_with(os.join_path('boards', 'common', 'shell_glue.c'))
 			|| f.ends_with(os.join_path('boards', 'common', 'boot_handoff.c'))
 			|| f.ends_with(os.join_path('boards', 'common', 'boot_net.c')) // the bootloader's image, never the glue's
 			|| f.ends_with(os.join_path('boards', 'common', 'nvm_map.c'))
 			|| f.ends_with(os.join_path('boards', 'common', 'keep.c'))
+			|| f.ends_with(os.join_path('boards', 'common', 'xcore_owner.c'))
+			|| f.ends_with(os.join_path('boards', 'common', 'xcore_sat.c'))
 			|| f.contains('/build/') {
 			continue
 		}
@@ -244,19 +361,28 @@ fn test_no_c_file_redefines_the_glue() {
 }
 
 fn test_the_glue_list_follows_the_declarations() {
-	comm := r'$(REPO)/boards/common/comm_glue.c'
+	comm := r'$(REPO)/boards/common/comm_glue.c $(BOARD_CAN_GLUE)'
 	shell := r'$(REPO)/boards/common/shell_glue.c'
 	assert glue_build_lines([]string{}, false) == 'LOOM_GLUE_SRCS :=\n'
 	assert glue_build_lines(['fn C.blob_eth_open(&char, u16) int', 'fn C.iocb_pub(int, voidptr)'],
 		false) == 'LOOM_GLUE_SRCS :=\n', 'an eth-only image linked the CAN glue'
-	for sym in ['load_pub_slot', 'comm_rx_irq_enable_idx', 'io_exec_add', 'ioc_pool_init'] {
+	for sym in ['load_pub_slot', 'comm_rx_irq_enable_idx', 'io_exec_add'] {
 		assert glue_build_lines(['fn C.${sym}(int)'], false) == 'LOOM_GLUE_SRCS = ${comm}\n', sym
+	}
+	pool := r'$(REPO)/boards/common/ioc_pool.c'
+	for sym in ioc_pool_syms {
+		assert glue_build_lines(['fn C.${sym}(int)'], false) == 'LOOM_GLUE_SRCS = ${pool}\n', sym
 	}
 	// doip_netx.c wakes the comm thread through comm_wake, which no V declaration names
 	assert glue_build_lines([]string{}, true) == 'LOOM_GLUE_SRCS = ${comm}\n'
 	assert glue_build_lines(['fn C.comm_rx_wait(u32) u32', 'fn C.shell_ps(&u8, int) int'],
 		false) == 'LOOM_GLUE_SRCS = ${comm} ${shell}\n'
 	assert glue_build_lines(['fn C.shell_boot(&u8, int) int'], false) == 'LOOM_GLUE_SRCS :=\n', 'a node command is its own target_ext.c'
+	// the board's doorbell, or none (test_every_doorbell_defines_the_seam)
+	bell := r'$(or $(BOARD_DOORBELL),$(REPO)/boards/common/doorbell_none.c)'
+	for sym in doorbell_syms {
+		assert glue_build_lines(['fn C.${sym}()'], false) == 'LOOM_GLUE_SRCS = ${bell}\n', sym
+	}
 	// the [boot] handoff's board side
 	for sym in boot_glue_syms {
 		assert glue_build_lines(['fn C.${sym}()'], false) == 'LOOM_GLUE_SRCS = ' +
@@ -291,29 +417,31 @@ fn test_a_boot_node_flashes_through_its_bootloader() {
 	assert seen >= 3, 'found ${seen} [boot] nodes — system_full has three'
 }
 
-// The CM4's clock release is a CONSUMED handshake with one statement (boards/h755zi/xcore.h): SRAM4
-// survives a reset, so a release left in it would start the satellite's kernel before anybody set
-// the clocks — and under a boot manager that stays for programming and changes them. So no file but
-// xcore.h touches the cell, every satellite takes it through xcore_clk_take (which consumes it), and
-// the boot manager parks the satellite before its first clock change.
-fn test_the_satellite_clock_release_is_consumed_and_retracted() {
+// The satellite's clock release is taken ONCE, with one statement of it (boards/common/xcore_map.h): the
+// shared memory survives a reset, so a release left in it would start the satellite's kernel before
+// anybody set the clocks — and under a boot manager that stays for programming and changes them. So no
+// file but that map touches the cell, every satellite takes it through xcore_clk_take (which notes it as
+// taken), and the boot manager parks the satellite before its first clock change.
+fn test_the_satellite_clock_release_is_taken_once_and_retracted() {
 	mut files := []string{}
 	for top in ['examples', 'boards', 'boot'] {
 		files << os.walk_ext(os.join_path(@VMODROOT, top), '.c').filter(!it.contains('/build/'))
 	}
-	mut sats := 0
+	mut waits := []string{}
 	for f in files {
 		src := os.read_file(f) or { panic(err) }
-		assert !src.contains('XCORE_CLK_ADDR'), '${f} touches the clock-release cell itself — go through xcore.h'
+		assert !src.contains('XCORE_CLK_ADDR'), '${f} touches the clock-release cell itself — go through xcore_map.h'
 		if src.contains('void xcore_wait_clocks(void)') {
-			sats++
-			assert src.all_after('void xcore_wait_clocks(void)').all_before('}').contains('xcore_clk_take()'), '${f}: the satellite does not consume the release'
+			waits << f
+			assert src.all_after('void xcore_wait_clocks(void)').all_before('\n}').contains('xcore_clk_take()'), '${f}: the satellite does not take the release'
 		}
 	}
-	assert sats >= 2, 'found ${sats} satellites'
-	xc := os.read_file(os.join_path(@VMODROOT, 'boards', 'h755zi', 'xcore.h')) or { panic(err) }
+	// every satellite's wait is the shared one
+	assert waits == [os.join_path(@VMODROOT, 'boards', 'common', 'xcore_sat.c')], 'xcore_wait_clocks is defined in ${waits}'
+	// every two-core board's (life_gen_test.v)
+	xc := os.read_file(os.join_path(@VMODROOT, 'boards', 'common', 'xcore_map.h')) or { panic(err) }
 	take := xc.all_after('static inline void xcore_clk_take(void)').all_before('\n}')
-	assert take.contains('*clk = 0u;'), 'xcore_clk_take does not consume'
+	assert take.contains('*(volatile uint32_t *)XCORE_CLK_TAKEN_ADDR = id;'), 'xcore_clk_take does not note what it took'
 	boot := os.read_file(os.join_path(@VMODROOT, 'boot', 'target', 'main.v')) or { panic(err) }
 	body := boot.all_after('fn entry() {') // the boot's entry (crt0 jumps to blob_entry)
 	park := body.index('C.boot_park_satellite()') or { -1 }
@@ -335,7 +463,7 @@ fn test_every_satellite_makefile_links_the_generated_glue() {
 			mks << os.join_path(ex, d, 'nodes', n, 'Makefile')
 		}
 	}
-	mks = mks.filter(os.is_file(it) && (os.read_file(it) or { '' }).contains('BOARD_BSP_CM4_THREADX'))
+	mks = mks.filter(os.is_file(it) && (os.read_file(it) or { '' }).contains('BOARD_BSP_SAT_THREADX'))
 	assert mks.len >= 2, 'found only ${mks.len} satellite Makefiles: ${mks}'
 	for mk in mks {
 		src := os.read_file(mk) or { panic(err) }

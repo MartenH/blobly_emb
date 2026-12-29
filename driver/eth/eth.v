@@ -9,6 +9,7 @@ module eth
 #flag @VMODROOT/driver/eth/eth_udp.c
 
 fn C.blob_eth_open(&char, u16) int
+fn C.blob_eth_join(int, &u8, u16) int
 fn C.blob_eth_send(int, &u8, u16, &u8, int) int
 fn C.blob_eth_recv(int, &u8, &u16, &u8, int) int
 fn C.blob_eth_close(int)
@@ -25,7 +26,13 @@ pub fn (mut s Socket) open(bind_ip string, port u16) bool {
 	return s.fd >= 0
 }
 
-// send ships one datagram to ip:port. Non-blocking: false = not handed to the
+// join receives what is sent to the multicast group too, through the same recv, on the interface
+// open bound. Returns false on failure. Seven groups at most, as on a board (NetX's table).
+pub fn (s Socket) join(group [4]u8, port u16) bool {
+	return C.blob_eth_join(s.fd, &group[0], port) == 0
+}
+
+// send ships one datagram to ip:port, a node's or a multicast group's. Non-blocking: false = not handed to the
 // stack (full buffer or error) — the caller's TxState rolls back and retries.
 pub fn (s Socket) send(ip [4]u8, port u16, data &u8, len int) bool {
 	return C.blob_eth_send(s.fd, &ip[0], port, data, len) == 0

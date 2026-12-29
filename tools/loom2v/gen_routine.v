@@ -269,18 +269,13 @@ fn validate_routines(m Model, doc toml.Doc) map[string]string {
 			}
 			panic('loom2v: ${h}: ${fb} lives in a hand-written satellite (external = true) — its cells would never be emitted (REQ-PLACE-013)')
 		}
-		if (m.part.threads_of[part] or { [''] }).len > 1 {
+		if fb_threads(m, part).len > 1 {
 			panic('loom2v: ${h}: ${fb} is in a multi-thread partition ("${part}") — not generated yet; serve it from an FB in a single-thread partition (REQ-DIAG-087)')
 		}
 		if r.timeout_ms <= u.period_ms + routine_handler_margin_ms {
 			panic('loom2v: ${h}: timeout_ms = ${r.timeout_ms} is not above ${u.req_readers[0]}\'s period (${u.period_ms} ms) plus ${routine_handler_margin_ms} ms — every start would time out before its FB could answer (REQ-DIAG-087)')
 		}
 		fbs[r.name] = fb
-	}
-	if m.target.threadx {
-		if why := iocb_overflow(m) {
-			panic('loom2v: [[routine]]: ${why} (REQ-DIAG-087)')
-		}
 	}
 	return fbs
 }
@@ -414,7 +409,7 @@ fn routine_read_lines(m Model, r RoutineCfg) []string {
 	if m.target.threadx {
 		g << '\tC.iocb_get(${routine_cell(m, routine_index(m, r), false)}, &st.rtq_${f}) // routine "${r.name}": the request the comm thread wrote'
 	} else {
-		g << '\tosal.${acquire_fn('triple')}(routine_req_${f}_ch, &st.rtq_${f}, u8(sizeof(st.rtq_${f}))) // routine "${r.name}": the request the bridge wrote'
+		g << '\tC.iocb_get(routine_req_${f}_ch, &st.rtq_${f}) // routine "${r.name}": the request the bridge wrote'
 	}
 	g << '\t${inp}.op = st.rtf_${f}.take(&st.rtq_${f})'
 	if r.start_in > 0 {
@@ -445,7 +440,7 @@ fn routine_write_lines(m Model, r RoutineCfg) []string {
 	if m.target.threadx {
 		g << '\tC.iocb_pub(${routine_cell(m, routine_index(m, r), true)}, &st.rtf_${f}.res) // routine "${r.name}": to the comm thread'
 	} else {
-		g << '\tosal.${publish_fn('triple')}(routine_res_${f}_ch, &st.rtf_${f}.res, u8(sizeof(st.rtf_${f}.res))) // routine "${r.name}": to the bridge'
+		g << '\tC.iocb_pub(routine_res_${f}_ch, &st.rtf_${f}.res) // routine "${r.name}": to the bridge'
 	}
 	return g
 }
@@ -538,7 +533,7 @@ fn routine_bridge_results(m Model, conn string) []string {
 	for i, r in m.routines {
 		f := snake(r.name)
 		cell := '${conn}.server.routines[${i}]'
-		g << '\tosal.${acquire_fn('triple')}(routine_res_${f}_ch, &${cell}.res, u8(sizeof(${cell}.res))) // routine "${r.name}": its FB\'s latest report, before the deadline is judged'
+		g << '\tC.iocb_get(routine_res_${f}_ch, &${cell}.res) // routine "${r.name}": its FB\'s latest report, before the deadline is judged'
 	}
 	return g
 }
@@ -550,7 +545,7 @@ fn routine_bridge_lines(m Model, conn string) []string {
 	for i, r in m.routines {
 		f := snake(r.name)
 		cell := '${conn}.server.routines[${i}]'
-		g << '\tosal.${publish_fn('triple')}(routine_req_${f}_ch, &${cell}.req, u8(sizeof(${cell}.req))) // routine "${r.name}": the request the server wrote'
+		g << '\tC.iocb_pub(routine_req_${f}_ch, &${cell}.req) // routine "${r.name}": the request the server wrote'
 	}
 	return g
 }

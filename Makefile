@@ -3,7 +3,7 @@ REPO := .
 # every repo tool a target runs is built once into bin/ (tools/tools.mk), never `v run` (#333)
 include tools/tools.mk
 
-.PHONY: example run-example list check deps deps-cmsis deps-s32k3 deps-lvgl trace trace-check coverage coverage-check lint vcan clean demo demo-threadx bench v-pin unit
+.PHONY: example run-example list check deps deps-cmsis deps-s32k3 deps-lvgl deps-vsomeip deps-blobly-net deps-blobly-py trace trace-check coverage coverage-check lint vcan tap clean demo demo-threadx threadx-cores threadx-bench bench v-pin unit bus-test
 
 # ---- Examples ---------------------------------------------------------------
 # Each example is a self-contained app under examples/<NAME>/ with its own
@@ -91,7 +91,7 @@ deps-s32k3:
 	@echo "hal_nxp S32K358 headers ($(HAL_NXP_PIN)) ready under third_party/hal_nxp (S32K358 builds, tools/vectab)"
 
 # LVGL: the graphics library a [display] node's display thread runs (docs/display.md; today
-# sysnode). OPTIONAL — not part of `deps`; only a display node needs it. Pinned to the v9.6.0 tag's
+# h735_node). OPTIONAL — not part of `deps`; only a display node needs it. Pinned to the v9.6.0 tag's
 # commit and fetched sparse and blob-less: the library's sources and headers, not its hundreds of
 # MB of docs, demos and tests.
 LVGL_PIN ?= 80ca777e37a2b176770726a02e07a6fb79ef0b39
@@ -102,6 +102,41 @@ deps-lvgl:
 	@cd third_party/lvgl && [ "$$(git rev-parse -q --verify HEAD 2>/dev/null)" = "$(LVGL_PIN)" ] || \
 	  { git fetch -q --depth 1 --filter=blob:none https://github.com/lvgl/lvgl $(LVGL_PIN) && git checkout -q FETCH_HEAD; }
 	@echo "LVGL ($(LVGL_PIN)) ready under third_party/lvgl ([display] nodes)"
+
+# vsomeip: COVESA's SOME/IP stack, the other end of examples/host_someip's interop test
+# (docs/someip.md "Interop"). A HOST build, linked into that test's peer and nothing else.
+# OPTIONAL — not part of `deps`. Pinned to the 3.8.0 tag's commit. Needs cmake, g++ and
+# libboost-filesystem-dev, and a few minutes.
+VSOMEIP_PIN ?= f1518b369f5ee9684fd01af0f9d147fb04523060
+VSOMEIP_DIR = third_party/vsomeip
+deps-vsomeip:
+	@mkdir -p $(VSOMEIP_DIR)
+	@cd $(VSOMEIP_DIR) && { [ -d .git ] || git init -q; }
+	@cd $(VSOMEIP_DIR) && [ "$$(git rev-parse -q --verify HEAD 2>/dev/null)" = "$(VSOMEIP_PIN)" ] || \
+	  { git fetch -q --depth 1 https://github.com/COVESA/vsomeip $(VSOMEIP_PIN) && git checkout -q FETCH_HEAD; }
+	cmake -S $(VSOMEIP_DIR) -B $(VSOMEIP_DIR)/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$(CURDIR)/$(VSOMEIP_DIR)/install
+	cmake --build $(VSOMEIP_DIR)/build --parallel $$(nproc)
+	cmake --install $(VSOMEIP_DIR)/build
+	@echo "vsomeip ($(VSOMEIP_PIN)) ready under $(VSOMEIP_DIR)/install (examples/host_someip interop)"
+
+# blobly_net: the tester (https://github.com/MartenH/blobly_net), whose runner drives the bus tests: `make
+# test` in an example, `make bus-test`, and `make linux` in system_full's h755_node. Those use this checkout
+# unless BLOBLY_NET names another. OPTIONAL — not part of `deps`. Pinned, so that a change there does not fail
+# an unrelated PR here; move the pin with .v-version, which both repos share.
+BLOBLY_NET_PIN ?= 2181f98bac480d7f7a2f89a45250551dce8e5e6f
+deps-blobly-net:
+	@mkdir -p third_party/blobly_net
+	@cd third_party/blobly_net && { [ -d .git ] || git init -q; }
+	@cd third_party/blobly_net && [ "$$(git rev-parse -q --verify HEAD 2>/dev/null)" = "$(BLOBLY_NET_PIN)" ] || \
+	  { git fetch -q --depth 1 https://github.com/MartenH/blobly_net $(BLOBLY_NET_PIN) && git checkout -q FETCH_HEAD; }
+	@echo "blobly_net ($(BLOBLY_NET_PIN)) ready under third_party/blobly_net (bus tests)"
+
+# Blobly Net's Python package (https://github.com/MartenH/blobly_net) and pytest, which run the examples' Python
+# bus suites, in a virtual environment of their own that `make test` finds. OPTIONAL — not part of `deps`.
+deps-blobly-py:
+	python3 -m venv third_party/blobly-py
+	third_party/blobly-py/bin/pip install -q -r examples/requirements.txt
+	@echo "blobly and pytest ready in third_party/blobly-py (make test in an example)"
 
 deps: deps-cmsis
 	@[ -d third_party/threadx/.git ]     || git clone https://github.com/eclipse-threadx/threadx third_party/threadx
@@ -121,25 +156,36 @@ demo:
 	$(V) -cc $(HOST_CC) -gc none -o blobly_demo cmd/threadx_demo
 	./blobly_demo
 
-THREADX ?=
-TX_PORT = $(THREADX)/ports/linux/gnu
+# ThreadX on Linux, a kernel per core, on the port in osal/txport_linux (docs/threadx-linux-port.md):
+# the demo above, a check of two cores with several preemptive threads each, and its benchmark.
+# boards/linux runs a whole two-core node that way.
+THREADX ?= $(CURDIR)/third_party/threadx
+TX_LINUX_DIR = tools/threadx_amp
 demo-threadx:
-	@test -n "$(THREADX)" || { echo "set THREADX=/path/to/threadx (ports/linux/gnu/example_build/tx.a built)"; exit 1; }
+	$(MAKE) -C $(TX_LINUX_DIR) THREADX=$(abspath $(THREADX)) lib
 	$(V) -cc $(HOST_CC) -d threadx -gc none \
-	  -cflags "-DBLOBLY_THREADX -D_GNU_SOURCE -DTX_LINUX_MULTI_CORE -DTX_ENABLE_EVENT_TRACE -DTX_LINUX_DEBUG_ENABLE -I$(THREADX)/common/inc -I$(TX_PORT)/inc" \
-	  -ldflags "$(TX_PORT)/example_build/tx.a -lrt" \
+	  -cflags "-DBLOBLY_THREADX -DTX_TIMER_TICKS_PER_SECOND=1000 -I$(abspath $(THREADX))/common/inc -I$(CURDIR)/osal/txport_linux" \
+	  -ldflags "$(CURDIR)/$(TX_LINUX_DIR)/bin/new/libthreadx.a -lrt" \
 	  -o blobly_demo_threadx cmd/threadx_demo
 	./blobly_demo_threadx
+threadx-cores:
+	$(MAKE) -C $(TX_LINUX_DIR) THREADX=$(abspath $(THREADX)) cores
+threadx-bench:
+	$(MAKE) -C $(TX_LINUX_DIR) THREADX=$(abspath $(THREADX)) bench
 
 # ---- Requirement traceability ----------------------------------------------
 # Generate docs/traceability.md from requirements/*.toml + verification links
 # (`@verifies` tags in tests; requirements/verifications.toml for analysis/review).
+# TEST_LOG=<file>, the output of `v test` runs of this same tree, saves running the tests that
+# passed there again: CI's test steps keep one (VTEST_HIDE_OK=0, or the runner names no file that
+# passes under CI).
+TRACE_RESULTS = $(if $(TEST_LOG),--results $(TEST_LOG))
 trace: $(TOOL_trace)
-	$(TOOL_trace)
+	$(TOOL_trace) $(TRACE_RESULTS)
 
 # CI gate: nonzero exit if any requirement's linked verification FAILED.
 trace-check: $(TOOL_trace)
-	$(TOOL_trace) --check
+	$(TOOL_trace) --check $(TRACE_RESULTS)
 
 # ---- Unit coverage ----------------------------------------------------------
 # Statement coverage of the image code (tools/cover's scope) from the host unit tests, per file
@@ -148,8 +194,10 @@ trace-check: $(TOOL_trace)
 # coverage-check fails outright on a drop not yet recorded.
 # the image code: the unit directories but the build-time tools/
 COVER_DIRS = $(filter-out tools,$(UNIT_DIRS))
+# VTOOLS_NO_CACHE: the coverage directory is new each run, so a cached `v test` runner never
+# serves a second run; uncached, it is built plain rather than with -prod
 COVER_RUN = d=$$(mktemp -d) && trap 'rm -rf "$$d"' EXIT && \
-	VJOBS=$${VJOBS:-$$(nproc)} $(V) -cc $(HOST_CC) -nocache -enable-globals -no-skip-unused -coverage "$$d" test $(COVER_DIRS) && \
+	VJOBS=$${VJOBS:-$$(nproc)} VTOOLS_NO_CACHE=1 $(V) -cc $(HOST_CC) -nocache -enable-globals -no-skip-unused -coverage "$$d" test $(COVER_DIRS) && \
 	$(TOOL_cover) "$$d" $(COVER_DIRS)
 coverage: $(TOOL_cover)
 	@$(COVER_RUN)
@@ -160,7 +208,7 @@ coverage-check: $(TOOL_cover)
 # system.toml — single-writer per bus, identity uniqueness, NM cluster
 # coherence, routes. The build gate for a system of ECUs, as `check` is per node.
 # Override with SYSTEM=path/to/system.toml.
-SYSTEM ?= examples/system_bench/system.toml
+SYSTEM ?= examples/system_full/system.toml
 # The tools the system checks run per node (and syscheck's sysgen run), built by tools.mk and
 # handed over through BLOB_TOOL_DIR (tools/sysmodel tool_dir_env): as prerequisites they are
 # current, and the checks run them instead of compiling their own copies each run.
@@ -203,12 +251,18 @@ bench-scale:
 # The host unit suite, as CI's host job runs it. V3's test runner allows one parallel job
 # per 8 GB of memory (three on 32 GB) while a compile here peaks near 1 GB, so the suite runs
 # one job per core unless VJOBS says otherwise. With HOST_CC (tools/tools.mk), not V's default
-# tcc: the host OSAL's atomics (osal/osal_native.c) do not link under tcc, whose runtime forms are
+# tcc: the host OSAL's atomics (osal/osal_cells.c) do not link under tcc, whose runtime forms are
 # not atomic against each other anyway, so V redid those builds with cc behind a warning.
 # -nocache: V3's module cache, with -cc named, emits a builtin module cc cannot compile.
-UNIT_DIRS := comm driver tools ecu loom nvm wdg bcrypto boot
+UNIT_DIRS := comm driver tools ecu loom nvm bcrypto boot
 unit:
 	VJOBS=$${VJOBS:-$$(nproc)} v -cc $(HOST_CC) -nocache -enable-globals test $(UNIT_DIRS)
+
+# The host examples on their buses: `make test` in each that has a test/vcan.yml, blobly_net as the tester.
+# Needs the interfaces (make vcan) and blobly_net (make deps-blobly-net, or BLOBLY_NET=<checkout>).
+BUS_TESTS = $(patsubst %/test/vcan.yml,%,$(wildcard examples/*/test/vcan.yml examples/*/nodes/*/test/vcan.yml))
+bus-test:
+	@rc=0; for d in $(BUS_TESTS); do echo "== $$d =="; $(MAKE) -C $$d test || rc=1; done; exit $$rc
 
 # On-target regression tests — the "special tests run on target" group. Each
 # bench_test.sh flashes its image to the attached board and asserts the
@@ -218,7 +272,7 @@ unit:
 # into the h755/target column of docs/traceability.md.
 #
 # The glob covers examples/*/nodes/*/ too: a SYSTEM example's nodes are standalone build
-# dirs with no Makefile above them, so `examples/*/` alone never reached domain's test —
+# dirs with no Makefile above them, so `examples/*/` alone never reached h755_node's test —
 # the same blind spot the CI example loop had to fix (codex #209 r2).
 hwtest:
 	@rc=0; n=0; for t in examples/*/bench_test.sh examples/*/nodes/*/bench_test.sh; do \
@@ -231,6 +285,10 @@ hwtest:
 
 vcan:
 	./scripts/setup_vcan.sh
+
+# the other end of the Ethernet cable of a node on boards/linux
+tap:
+	./scripts/setup_tap.sh
 
 clean:
 	rm -rf bin blobly_demo blobly_demo_threadx examples/*/bin

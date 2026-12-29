@@ -22,14 +22,12 @@ name = "VehicleSpeed"
 fields = { kph = "u16", status = "RxStatus" }
 from = "can0"
 to   = "app"
-transport = "double"
 
 [[signal]]
 name = "WarnLamp"
 fields = { on = "bool" }
 from = "app"
 to   = "can0"
-transport = "double"
 
 [[frame]]
 name = "Powertrain"

@@ -55,5 +55,5 @@ fn test_an_integrity_failure_skips_a_signal_without_a_status() {
 		}
 	}
 	out := rx_frame_arm(m, 'ign', ['Ign'], false, 'can0', owner, '\t').join('\n')
-	assert out.contains('if p_ign != .integrity {\n\t\t\t\tPUBLISH(ign)'), out
+	assert out.contains('if p_ign != .integrity {\n\t\t\t\tPUBLISH(v_ign)'), out
 }

@@ -409,6 +409,8 @@ fn diag_unbuilt(m Model, sid u8) string {
 		0x28 {
 			if m.target.on && !m.target.threadx {
 				'nothing on a bare-metal target gates its frames on CommunicationControl'
+			} else if m.part.bus_part.len > 0 && m.eth != '' {
+				'CommunicationControl silences the buses of both cores together, and this node\'s Ethernet frames are not gated on it'
 			} else {
 				'' // the host bridge and the ThreadX comm thread gate their application frames
 			}
@@ -607,6 +609,9 @@ fn validate_uds(m Model) {
 	if sa_levels(m) != 0 && !svc_listed(m, unlock_sid(m)) {
 		panic('loom2v: [uds] services leaves out 0x${unlock_sid(m).hex()}, but a [[did]] gate or service row needs a security level — nothing could unlock it')
 	}
+	if m.faults.len > 0 && !svc_listed(m, 0x19) {
+		panic('loom2v: [[fault]] "${m.faults[0].name}": [uds] services leaves out 0x19 — nothing could read the faults')
+	}
 	validate_did_rows(m)
 }
 
@@ -758,6 +763,8 @@ fn conn_init_lines(m Model, c IsotpConn, conn string) []string {
 		g << '\t${srv}.serves_comm_control = true // and gates its frames on 0x28'
 		if m.buses.len == 1 {
 			g << '\t${srv}.single_network = true // 0x28 "all networks" = this one'
+		} else if m.part.bus_part.len > 0 {
+			g << '\t${srv}.all_networks = true // 0x28 silences this node\'s buses together, the other core\'s too (gen_satcomm.v)'
 		}
 	}
 	for i, r in m.uds.services {
@@ -792,8 +799,10 @@ fn conn_init_lines(m Model, c IsotpConn, conn string) []string {
 			g << '\t\twrite_security: u8(${did.write_security})'
 		}
 		g << '\t}'
-		for bi, b in did.bytes {
-			g << '\t${srv}.dids[${idx}].data[${bi}] = u8(0x${b.hex()})'
+		if !did.crash && did.can_errors == '' { // gen_crash.v and gen_canerr.v fill those
+			for bi, b in did.bytes {
+				g << '\t${srv}.dids[${idx}].data[${bi}] = u8(0x${b.hex()})'
+			}
 		}
 		if did.bytes.len > 0 {
 			g << '\t${srv}.dids[${idx}].len = ${did.bytes.len}'
@@ -827,19 +836,19 @@ fn validate_diag_live_dids(m Model, tx_cells map[string]bool) {
 		if d.signal == '' {
 			continue
 		}
+		// a transmitted signal a word does not carry crosses as its struct, in a byte cell the refresh
+		// does not read; a node-internal signal's cell carries two words
+		si := m.sig_of[d.signal] or { SigInfo{} }
+		if si.external && !si.rx && !si.remote && (m.eth == '' || si.bus != m.eth) && !tx_word(si) {
+			panic('loom2v: [target] kind="threadx": [[did]] 0x${d.id.hex()} reads "${d.signal}", but a live ' +
+				'DID there reads a transmitted signal of one field, at most 32 bits wide')
+		}
 		if d.signal !in tx_cells && d.signal !in m.xcore_xw_off {
 			panic('loom2v: [target] kind="threadx": [[did]] 0x${d.id.hex()} reads signal "${d.signal}", ' +
 				'but on the target a live DID reads only what this node TRANSMITS on CAN from an owner FB, ' +
 				'a node-internal signal FBs of one owner thread write, or what an FB on a generated ' +
 				'satellite writes (its IOC cell is the comm thread\'s to read; an input\'s cell is its ' +
 				'FB\'s, and a cell has one reader)')
-		}
-		// a transmitted signal's cell carries one 32-bit word (the lean encode's), so a wider value
-		// has no home in it; a node-internal signal's carries two
-		vt := (m.sig_of[d.signal] or { SigInfo{} }).val_type
-		if (did_value_width(vt) or { 0 }) > 4 && d.signal !in m.comm_reads {
-			panic('loom2v: [target] kind="threadx": [[did]] 0x${d.id.hex()} reads "${d.signal}", a ${vt}, but ' +
-				'its IOC cell on the target carries 32 bits — a live DID there is at most 32 bits wide')
 		}
 	}
 }
@@ -893,22 +902,22 @@ fn diag_target_fns(m Model, ioc_idx map[string]int) []string {
 fn did_xup_read_lines(m Model, idx int, si SigInfo, sname string, off int) []string {
 	r := 'g_didx_${snake(sname)}'
 	// lanes from [1]: [0] is the reader's seq
-	lane := 1 + field_lane(si, si.val_field)
-	mut g := ['\tif C.xcore_layout_ok() != 0 { // ${sname}: an FB on the satellite writes it']
+	val := field_value(si, si.val_field, r, 1)
+	mut g := []string{}
 	if k := io_index(m, sname) {
 		// a controlled signal: whether a value ever came, latched, for 0x2F's notes; the DID reads
 		// what is published (did_io_encode_lines)
+		g << '\tif C.xcore_layout_ok() != 0 { // ${sname}: an FB on the satellite writes it'
 		g << '\t\tif C.xcore_poll_n(u32(${off}), ${sig_lanes(si)}, &${r}[0], &${r}[1]) != 0 {'
 		g << '\t\t\t${r}_ever = true'
 		g << '\t\t}'
 		g << '\t}'
-		g << '\tsrv.io_note(${k}, ${as_i64(si.val_type, '${r}[${lane}]', true)}, ${r}_ever)'
+		g << '\tsrv.io_note(${k}, ${as_i64(si.val_type, val, false)}, ${r}_ever)'
 		g << did_io_encode_lines(idx, k, 'v_${idx}', si.val_type)
 		return g
 	}
-	g << '\t\tC.xcore_poll_n(u32(${off}), ${sig_lanes(si)}, &${r}[0], &${r}[1])'
-	g << '\t}'
-	g << did_encode_lines(idx, lane_value(si.val_type, r, lane), si.val_type, '\t')
+	g << xup_state_lines(m, sname, r, '\t')
+	g << did_encode_lines(idx, val, si.val_type, '\t')
 	return g
 }
 
@@ -1033,8 +1042,9 @@ fn diag_target_reset(m Model) []string {
 	}
 	mut g := [
 		'\t\tif g_diag.reset_due() != 0 {',
-		'\t\t\tdiag.wire_drain(mut ch, diag_now_us) // REQ-BOOT-012: the answer on the wire, bounded',
 	]
+	g << watch_hold_lines(m, '\t\t\t')
+	g << '\t\t\tdiag.wire_drain(mut ch, diag_now_us) // REQ-BOOT-012: the answer on the wire, bounded'
 	g << doip_reset_wait(m)
 	if fault_persist_on(m) {
 		// the results the FBs reported since the pass top, and their snapshots, before the flush
@@ -1083,6 +1093,7 @@ fn diag_target_c_decls(m Model) []string {
 		g << 'fn C.boot_handoff_request(int)'
 		g << 'fn C.boot_handoff_ok() int'
 		g << 'fn C.boot_image_version() u32'
+		g << 'fn C.boot_running(u64, u32) // the time, and how long the application must run for its start not to have failed (ms)'
 	}
 	if m.uds.ready != '' {
 		// the readiness the comm thread keeps for the handoff and the doip thread (comm_glue.c)
@@ -1112,6 +1123,9 @@ fn diag_target_globals(m Model) []string {
 		if _ := io_index(m, sname) {
 			g << '\tg_didx_${snake(sname)}_ever bool // a value has come from it (0x2F\'s notes)'
 		}
+	}
+	if m.uds.ready in m.comm_ups {
+		g << comm_up_state(m, m.uds.ready, '[uds] ready')
 	}
 	return g
 }
@@ -1197,6 +1211,21 @@ fn boot_target_init(m Model) []string {
 	]
 }
 
+// boot_well_ms: how long the application runs before its start counts as one that did not fail
+// (REQ-BOOT-021). Longer where the watchdog waits longer to find that a thread never started.
+const boot_well_ms = 10_000
+
+// boot_running_lines: the comm thread's pass, for the boot manager's count of failed starts
+fn boot_running_lines(m Model, ind string) []string {
+	if !m.boot.on {
+		return []string{}
+	}
+	// a second more than the watchdog waits for the first pass of the last thread, whose core may start later than this one
+	found := m.watch.first_ms + 1000
+	well := if found < boot_well_ms { boot_well_ms } else { found }
+	return ['${ind}C.boot_running(C.board_now_us(), u32(${well})) // for the boot manager: this start has not failed so far']
+}
+
 // boot_target_fns: the conditions seam as the server calls it — the board's conditions, and with
 // [uds] ready the readiness too (SYS-REQ-PWR-026); and the readiness as the doip thread asks it
 fn boot_target_fns(m Model) []string {
@@ -1223,7 +1252,12 @@ fn diag_target_housekeep(m Model, ioc_idx map[string]int) []string {
 		return []string{}
 	}
 	mut g := ['\t\tg_diag.housekeep(C.board_now_us())']
-	if m.uds.ready != '' {
+	if m.uds.ready in m.comm_ups {
+		r := comm_up_var(m.uds.ready)
+		si := m.sig_of[m.uds.ready] or { SigInfo{} }
+		g << xup_state_lines(m, m.uds.ready, r, '\t\t')
+		g << '\t\tC.power_ready_set(if ${r}[0] == 0 || ${field_value(si, si.val_field, r, 1)}${if si.val_type == 'bool' { '' } else { ' != 0' }} { 1 } else { 0 }) // [uds] ready: ${m.uds.ready}'
+	} else if m.uds.ready != '' {
 		cell := ioc_idx[m.uds.ready] or { panic('loom2v: [uds] ready "${m.uds.ready}" has no IOC cell') }
 		g << [
 			'\t\tmut uds_rdy := u32(0)',
@@ -1254,12 +1288,15 @@ fn uds_ready_refusal(m Model, fbs []FbRW, p PartMap) ?string {
 		return '${pre} is an io point — its cell is the io thread\'s to read, and a cell has one reader'
 	}
 	si := m.sig_of[name] or { return '${pre} is not a signal of this node' }
-	if !si.local || si.remote || si.persist != '' || si.fields.len != 1
+	on_satellite := name in m.comm_ups
+	// a satellite's is not `local` where an FB on the comm thread's core reads it too
+	internal := if on_satellite { !si.external } else { si.local && !si.remote }
+	if !internal || si.persist != '' || si.fields.len != 1
 		|| (did_value_width(si.val_type) or { 8 }) > 4 {
 		return '${pre} must be a node-internal signal, not persisted, of one field, a bool or an integer of at most 32 bits'
 	}
-	if !one_owner_thread_writes(fbs, p, name) {
-		return '${pre} must be written by FBs of one thread on the comm thread\'s core — its cell has one producer'
+	if !on_satellite && !one_owner_thread_writes(fbs, p, name) {
+		return '${pre} must be written by FBs of one thread — its cell has one producer'
 	}
 	return none
 }

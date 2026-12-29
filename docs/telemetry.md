@@ -150,7 +150,7 @@ vector**, and blobly_net can label known vectors from a small optional table. bl
 this manifest next to the DBC, so the target never sends strings — one source of truth.
 
 That one source is per BUILD, though, and a host holds whichever copy its project points at. A
-manifest generated before the image was — system_full's domain before its 30 load FBs (#434) —
+manifest generated before the image was — system_full's h755_node before its 30 load FBs (#434) —
 names three handlers where the image records 33: ids 3–32 come out as "handler N", and ids 1 and 2
 are labelled with the names they had before, which is worse, because those look right. So the
 manifest carries an **identity** and the image reports the one it was generated with
@@ -175,7 +175,7 @@ manifest carries an **identity** and the image reports the one it was generated 
 > handler-table frame at startup) is more robust to a host/target manifest mismatch and
 > supports hot-attach, but costs bus traffic, a string protocol, and a second identity
 > path. Recommendation: **shared manifest**; add an *optional* announce frame later only
-> if field mismatches bite. They did (the domain case above), and the answer is the identity
+> if field mismatches bite. They did (h755_node case above), and the answer is the identity
 > check, not the announce: four bytes on request say whether the host's names are this image's,
 > and the names stay in the file.
 
@@ -225,7 +225,9 @@ the running↔preempted transition: a preempted thread stays `TX_READY` (the run
 just the `TX_READY` one `_tx_thread_current_ptr` points at), so preemption changes no state
 field. The real swap point is the context-switch handler (`_tx_thread_schedule` / the port's
 PendSV `__tx_ts_handler`). Build the kernel with **`TX_ENABLE_EXECUTION_CHANGE_NOTIFY`** and
-the port assembly calls four functions at exactly the points we need — **we supply them**:
+the port assembly calls four functions at exactly the points we need — **we supply them**
+(`boards/common/tx_switch.c` for the threads, which also moves the guard under the running thread's
+stack and its application memory, so every image is built with them, by `boards/common/tx_user.h`; an image that traces is built with `TRACE_SWITCHES` too):
 
 | we implement | kernel calls it from | we do |
 |---|---|---|
@@ -288,7 +290,8 @@ corrupt record order). Read-out only **reads** a stopped ring: on the host,
 where the partitions share one address space, the bus core copies the stopped ring
 (`load_remote_buffer`); on the H755 it posts a request in the SRAM4 dtrace handoff
 (`boards/h755zi/xcore.h`), the satellite core snapshots its own ring there, and the bus core
-imports that snapshot (`TraceModule.load_remote`). No MPU is configured on any target.
+imports that snapshot (`TraceModule.load_remote`). The MPU does not separate
+partitions yet ([memory-protection.md](memory-protection.md)).
 Records carry the global `handler_id`, so cores never need a shared index.
 
 **Capture modes** — the per-core buffer depth is **configured** (`[trace] buffer_records`),
@@ -593,11 +596,11 @@ buffer_records = 4096    # per-core capture depth, 1..65535 (see Recording) — 
 ```
 
 **The default trace ids are not free on the reference bench.** `examples/system_full` gives each
-node its own `0x7Ex` slots — sysnode telemetry `0x7E0/0x7E1`, domain telemetry `0x7E2/0x7E3` and
-trace `0x7E8..0x7EB` on the compute bus, zone_a telemetry `0x7E4/0x7E5` on edge — and syscheck
+node its own `0x7Ex` slots — h735_node telemetry `0x7E0/0x7E1`, h755_node telemetry `0x7E2/0x7E3` and
+trace `0x7E8..0x7EB` on can_net, h723_node telemetry `0x7E4/0x7E5` on canfd_net — and syscheck
 validates only those nodes. A standalone image flashed onto one of its boards is outside that
-gate, so it must pick ids clear of the others on its bus: `h735_app` (the sysnode board,
-compute bus) uses `0x7EC..0x7EF`, since domain's CpuLoad on `0x7E2` would otherwise
+gate, so it must pick ids clear of the others on its bus: `h735_app` (the h735_node board,
+can_net) uses `0x7EC..0x7EF`, since h755_node's CpuLoad on `0x7E2` would otherwise
 arrive as a trace command (its byte 0, `0x03`, is `op_stop`).
 
 Push is enabled by a `set_push` cmd *or* from config at boot (so a target streams stats

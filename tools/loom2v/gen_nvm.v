@@ -32,7 +32,7 @@
 // A satellite FB's (REQ-PLACE-006) stages through its up channel instead, and its
 // restore goes down a channel before the satellite is released (nvm_read_lines,
 // nvm_sat_restore_lines).
-// Wider/chained persistent signals arrive with a seqlock stage; the JOURNAL
+// Wider/chained persistent signals arrive with a cell that carries them; the JOURNAL
 // already handles chains (platform blocks use them today).
 module main
 
@@ -253,7 +253,7 @@ fn writer_period_ms(doc toml.Doc, sname string) u32 {
 	mut period := u32(0)
 	mut writers := 0
 	mut writer_reads := false
-	for fb in ecumodel.toml_arr(doc, 'fb') {
+	for fb in ecumodel.app_units(doc) {
 		for h in (fb.as_map()['handler'] or { toml.Any([]toml.Any{}) }).array() {
 			hm := h.as_map()
 			for w in (hm['writes'] or { toml.Any([]toml.Any{}) }).array() {
@@ -413,10 +413,10 @@ fn derive_fault_nvm(m Model) (u16, []u16, []u16) {
 // check_journal_capacity: everything the journal keeps — the persisted signals, the fault memory
 // and the parameters — against the pool and the sector, ONCE, after every block is derived. The
 // pool: a row per block (a fault's two snapshot blocks both: a freed one stays as a tombstone),
-// within derive_nvm's migration headroom. The sector, the docs/nvm.md headroom rule: the live set
-// plus a full rewrite of it fits one sector, so a flush never needs an erase — and beside them every
-// write a tester without the key can make (the attempts per served level, REQ-DIAG-068), so wrong
-// keys alone never fill a sector for the journal's other writers.
+// within derive_nvm's migration headroom. The sector (docs/nvm.md, "When the journal makes room"):
+// the live set plus a full rewrite of it fits one sector, so a flush fits what a compaction leaves —
+// and beside them every write a tester without the key can make (the attempts per served level,
+// REQ-DIAG-068), so wrong keys alone never fill a sector for the journal's other writers.
 fn check_journal_capacity(m Model) {
 	if !nvm_on(m) {
 		return
@@ -529,34 +529,44 @@ fn nvm_globals(m Model) []string {
 	if !nvm_on(m) {
 		return []string{}
 	}
-	mut g := ['\tg_nvm nvm.Journal // the persistence journal (mounted pre-kernel)']
+	mut g := nvm_global('g_nvm', 'nvm.Journal', 'the persistence journal (mounted pre-kernel)')
 	for sname in m.nvm_names {
-		g << '\tg_nvmres_${snake(sname)} [12]u8 // restore staging (pre-kernel -> thread init; +headroom for the overlong check)'
-		g << '\tg_nvmres_${snake(sname)}_n u16'
+		g << nvm_global('g_nvmres_${snake(sname)}', '[12]u8', 'restore staging (pre-kernel -> thread init; +headroom for the overlong check)')
+		g << nvm_global('g_nvmres_${snake(sname)}_n', 'u16', '')
 	}
 	// the comm thread's persist bookkeeping (nvm_comm_locals assigns it at the thread's start, never
 	// a field default: the _vinit rule) — bss, written by the comm thread alone, so nvm_flush reads it
 	for sname in m.nvm_names {
 		n := snake(sname)
-		g << '\tg_nvm_${n}_a u32 // last persisted value'
-		g << '\tg_nvm_${n}_b u32'
-		g << '\tg_nvm_${n}_t u64 // last put attempt (the floor)'
+		g << nvm_global('g_nvm_${n}_a', 'u32', 'last persisted value')
+		g << nvm_global('g_nvm_${n}_b', 'u32', '')
+		g << nvm_global('g_nvm_${n}_t', 'u64', 'last put attempt (the floor)')
 		if m.xdown_persist[sname] or { false } {
 			si := m.sig_of[sname] or { continue }
-			g << '\tg_nvm_${n}_have bool // a value has come up from the satellite'
+			g << nvm_global('g_nvm_${n}_have', 'bool', 'a value has come up from the satellite')
 			if si.wide {
-				g << '\tg_nvm_${n}_seq u32'
-				g << '\tg_nvm_${n}_lanes [${sig_lanes(si)}]u32'
+				g << nvm_global('g_nvm_${n}_seq', 'u32', '')
+				g << nvm_global('g_nvm_${n}_lanes', '[${sig_lanes(si)}]u32', '')
 			} else {
-				g << '\tg_nvm_${n}_xa u32'
-				g << '\tg_nvm_${n}_xb u32'
+				g << nvm_global('g_nvm_${n}_xa', 'u32', '')
+				g << nvm_global('g_nvm_${n}_xb', 'u32', '')
 			}
 		}
 	}
 	if m.nvm_names.len > 0 {
-		g << '\tg_nvm_pack [8]u8 // a value packed for its put'
+		g << nvm_global('g_nvm_pack', '[8]u8', 'a value packed for its put')
 	}
 	return g
+}
+
+// nvm_global: one of the journal's globals under its own name (the SWD-observable rule: a bench
+// reads the journal and what was last persisted by name), with its note
+fn nvm_global(name string, typ string, note string) []string {
+	mut l := exported_global(name, typ)
+	if note != '' {
+		l[1] += ' // ${note}'
+	}
+	return l
 }
 
 // nvm_flash_wrappers: V-side FlashOps hooks over the boards flash driver.
@@ -665,9 +675,9 @@ fn nvm_boot_lines(m Model, ioc_idx map[string]int) []string {
 		if m.xdown_persist[sname] or { false } {
 			// written by a satellite FB: down its channel, before the satellite is released, which
 			// seeds the writer's cell before its first dispatch (REQ-PLACE-006)
-			g << '\t\t\tl := [${nvm_unpack_expr(si, 0, 'g_nvmres_${n}')}, ${nvm_unpack_expr(si, 1,
-				'g_nvmres_${n}')}]!'
-			g << '\t\t\tC.xcore_opub_n(u32(${m.xdown_off[sname] or { 0 }}), &l[0]) // ${sname} -> the satellite'
+			cells := []string{len: si.fields.len, init: '(${nvm_unpack_expr(si, index, 'g_nvmres_${n}')})'}
+			g << '\t\t\tl := ${cells_to_lanes(si.fields, cells)}'
+			g << '\t\t\tC.xcore_opub_n(u32(${m.xdown_off[sname] or { 0 }}), ${sig_lanes(si)}, &l[0]) // ${sname} -> the satellite'
 		} else {
 			g << '\t\t\tC.ioc_pub(${cell}, ${nvm_unpack_expr(si, 0, 'g_nvmres_${n}')}, ${nvm_unpack_expr(si,
 				1, 'g_nvmres_${n}')})'
@@ -840,8 +850,9 @@ fn nvm_read_lines(m Model, cell int, sname string, va string, vb string, ind str
 	mut lane_b := 'g_nvm_${n}_xb'
 	if si.wide {
 		g << '${ind}if C.xcore_layout_ok() != 0 && C.xcore_poll_n(u32(${m.xcore_xw_off[sname] or { 0 }}), ${sig_lanes(si)}, &g_nvm_${n}_seq, &g_nvm_${n}_lanes[0]) != 0 {'
-		lane_a = 'g_nvm_${n}_lanes[0]'
-		lane_b = if si.fields.len > 1 { 'g_nvm_${n}_lanes[1]' } else { 'u32(0)' }
+		arr := 'g_nvm_${n}_lanes'
+		lane_a = lanes_to_cell(si, si.fields[0].name, arr, 0)
+		lane_b = if si.fields.len > 1 { lanes_to_cell(si, si.fields[1].name, arr, 0) } else { 'u32(0)' }
 	} else {
 		g << '${ind}if C.xcore_layout_ok() != 0 && C.xcore_poll(${m.xcore_idx[sname] or { 0 }}, &g_nvm_${n}_xa, &g_nvm_${n}_xb) != 0 {'
 		if si.fields.len < 2 {
@@ -876,7 +887,7 @@ fn nvm_sat_restore_lines(m Model, doc toml.Doc, thr string) []string {
 		g << '\t{ // ${sname}: the value the owner\'s journal restored, before the first dispatch'
 		g << '\t\tmut xr := [${lanes + 2}]u32{}'
 		g << '\t\tif C.xcore_down_read(u32(${m.xdown_off[sname] or { 0 }}), u32(${lanes}), &xr[0]) != 0 {'
-		g << lane_unpack_lines(si, 'xr', 2, 'st.cell_${snake(sname)}', false, '\t\t\t')
+		g << lane_unpack_lines(si, 'xr', 2, 'st.cell_${snake(sname)}', '\t\t\t')
 		g << '\t\t}'
 		g << '\t}'
 	}
@@ -1050,7 +1061,7 @@ fn nvm_manifest(m Model) []string {
 // thread) — restore targets that thread's state struct.
 fn cell_writer_thr(m Model, doc toml.Doc) map[string]string {
 	mut out := map[string]string{}
-	for fb in ecumodel.toml_arr(doc, 'fb') {
+	for fb in ecumodel.app_units(doc) {
 		fm := fb.as_map()
 		fbname := (fm['name'] or { toml.Any('') }).string()
 		thr := m.part.fb_thread[fbname] or { '' }
