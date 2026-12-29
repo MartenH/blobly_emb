@@ -58,9 +58,10 @@ A thin top-level file that **composes nodes** — it does not replace each node'
 the **buses** (a real system has ≥2, each with its own DBC), the nodes and which
 buses each sits on, the cross-bus **routes**, and each node's identities:
 
-The concrete bench system: the **H735-DK is the system node** — its 3
-transceivers, storage, and display make it the gateway, OTA stager, and local
-HMI in one board — bridging three buses by purpose:
+The concrete bench system: the **H735-DK is the system node** — its two CAN
+transceivers, Ethernet, storage, and display make it the gateway, OTA stager, and
+local HMI in one board — bridging two buses by purpose. Diagnostics and OTA stay
+off both: the tester reaches the system node over Ethernet (DoIP, below):
 
 ```toml
 [bus.compute]                # H735 <-> H755 (the heavy domain controller)
@@ -75,16 +76,10 @@ fd        = true
 bitrate   = 500000
 dbc       = "edge.dbc"
 
-[bus.diag]                   # H735 <-> Linux — diagnostic/OTA, kept OFF the functional buses
-interface = "can2"           # H735 FDCAN3
-fd        = false
-bitrate   = 500000
-dbc       = "diag.dbc"
-
 [[node]]
 name  = "sysnode"            # the H735-DK: gateway + OTA stager + HMI
 ecu   = "nodes/sysnode/ecu.toml"
-buses = ["compute", "edge", "diag"]    # all three transceivers
+buses = ["compute", "edge"]  # both transceivers
 nm    = 0x11
 diag  = { req = 0x7A0, rsp = 0x7A8 }
 trace = 1
@@ -387,10 +382,10 @@ because it cannot see its peers:
 
 ## Phasing (bench rungs, on the hardware to hand)
 
-The target system: the **H735-DK system node** (3 transceivers, storage,
-display) as gateway + OTA stager + HMI, bridging a **compute** bus to the **H755**
-dual-core domain controller, an **edge** bus to the **2× H723** ECUs, and a
-**diag** bus to a **Linux node** (blobly_net) — the cloud/dev/OTA tier. The
+The target system: the **H735-DK system node** (two CAN transceivers, Ethernet,
+storage, display) as gateway + OTA stager + HMI, bridging a **compute** bus to the
+**H755** dual-core domain controller and an **edge** bus to the **2× H723** ECUs, with
+a **Linux node** (blobly_net) on its Ethernet — the cloud/dev/OTA tier. The
 functional mesh runs standalone; Linux *adds* campaigns + observability when present.
 
 1. **P1 — sysnode + one node, one bus.** `system.toml` composes the H735 sysnode
@@ -401,11 +396,11 @@ functional mesh runs standalone; Linux *adds* campaigns + observability when pre
    an H723; the H735 sysnode gateways compute<->edge (FDCAN1/FDCAN2) with a frame
    route + a signal route. Bench: a compute-bus signal reaches the H723 only via
    the gateway; the reachability check fails if the route is removed. Real shape.
-3. **P3 — the observer.** blobly_net attaches on the **diag** bus, loads
+3. **P3 — the observer.** blobly_net attaches over **DoIP**, loads
    `system.toml`; the trace swimlane grows node lanes across all buses (aggregate
    every node's dump). One system timeline spanning networks.
 4. **P4 — HMI + staged OTA.** The H735 drives its display from routed signals and
-   stages images in its storage; Linux pushes a campaign over `diag`, the sysnode
+   stages images in its storage; Linux pushes a campaign over DoIP, the sysnode
    reflashes each functional node over its bus by diagnostic address — the whole
    in-vehicle-master OTA flow, on the desk.
 
@@ -497,8 +492,8 @@ P1b, routes + multi-bus gateways dissolved in P2.
 
 The established target model (`docs/architecture.md`) is **one comm thread per
 core, owning every bus on that core** — not one per bus (each ThreadX thread costs
-a fixed stack). So on the single-core H735 gateway, one comm owner holds FDCAN1,
-FDCAN2 and FDCAN3, and **a route between two of its buses is intra-thread**: the
+a fixed stack). So on the single-core H735 gateway, one comm owner holds FDCAN1
+and FDCAN2, and **a route between its buses is intra-thread**: the
 comm loop receives on the source bus and, in the same pass, transmits on the
 destination bus. **No cross-thread transport, no queue, no IOC** for the common
 single-core gateway. Cross-thread only arises when the two buses sit on different

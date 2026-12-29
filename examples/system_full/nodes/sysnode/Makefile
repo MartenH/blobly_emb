@@ -5,10 +5,8 @@
 # gen step keeps dbcmerge (one merged.dbc across compute/edge, so both frames of every
 # route resolve in one DBC); the build is the same ThreadX cross-build the leaf nodes use.
 #
-# SILICON NOTE: the H735-DK is a 3-FDCAN part, so the driver opens FDCAN1/2/3 by index and
-# boards/common/comm_glue.c arms all three Rx interrupts. boards/h735dk currently muxes FDCAN1 pins only —
-# a full 3-transceiver bench bring-up (FDCAN2/3 pin init + external transceivers) is the
-# remaining hardware step; the image builds and its routing is exercised on host vcan.
+# Both buses come out on the H735-DK's own transceivers: boards/h735dk muxes FDCAN1 and FDCAN2, and
+# boards/common/comm_glue_fdcan.c arms the Rx interrupts of both. The routing runs on host vcan too.
 CROSS   ?= arm-none-eabi-
 CC       = $(CROSS)gcc
 AR       = $(CROSS)ar

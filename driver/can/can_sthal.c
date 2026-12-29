@@ -4,9 +4,10 @@
 
 /* CAN-FD backend for STM32 H7 over the ST HAL — bare-metal, no AUTOSAR.
  *
- * On the STM32H735G-DK the three FDCAN instances are wired to onboard 3V3
- * CAN-FD transceivers brought out to the board edge, so bus "0".."2" map
- * straight to a physical CAN-FD connector with no extra Click/transceiver.
+ * On the STM32H735G-DK FDCAN1 and FDCAN2 are wired to onboard 3V3 CAN-FD
+ * transceivers brought out to the board edge, so buses "0" and "1" map straight
+ * to a physical CAN-FD connector with no extra Click/transceiver. FDCAN3's
+ * connector is cut off as the board is delivered (docs/porting.md).
  *
  * Clock tree, GPIO AF, and bit timing (nominal + data) are set up by CubeMX in
  * the app's startup (MX_FDCANx_Init, called from main.v before gen.run); this
