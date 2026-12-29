@@ -141,10 +141,9 @@ record (one 32-byte flash word — the program granularity, atomic by constructi
 - **Compaction (= the garbage collection)**: a superseded record is garbage the
   moment a newer seq lands — nothing marks it (flash bits are one-way; tombstones
   buy nothing), mount simply ignores it, and its only cost is sector space. When
-  the cursor hits the sector end (or opportunistically at sleep-entry past a fill
-  threshold), the latest value of every live block is copied into the partner
+  the cursor hits the sector end, the latest value of every live block is copied into the partner
   sector with BUMPED seq — the copies strictly outrank the originals — and the old
-  sector is erased. Crash mid-copy: mount unions both sectors, highest seq wins,
+  sector is erased at the next erase point. Crash mid-copy: mount unions both sectors, highest seq wins,
   consistent. Crash before the erase: full duplicates, copies win, the stale
   sector is detected (full + everywhere-outranked) and erased LAZILY at the next
   quiet point — never at mount, where a seconds-long erase would stall boot.
@@ -263,57 +262,38 @@ system_full at the default assumptions (`tools/loom2v/wear_test.v` prints and pi
   48, snapshots 4 and the 0x27 state 4 (3 + 1 per unlock, one an hour) = 127 records/h, live set 9,
   73.4 years.
 
-## Shutdown choreography (and why GC can't collide with it)
+## When the journal makes room, and what a shutdown does
 
-The classic journal deadlock — the flush needing space exactly when there is no
-time to make space — is closed structurally, not handled:
+The journal is two halves of flash. Records are added to one until it is full; the other is erased, or waits for that.
 
-- **Reserved headroom, generation-sized.** The worst-case shutdown write-out is a
-  KNOWN constant: N_live records + the clean marker (the generator knows N — the
-  same fact behind the capacity gate). The journal keeps that reserve untouchable,
-  and the compaction WATERMARK sits above it: free space below `reserve + margin`
-  makes compaction due during NORMAL runtime, on the comm thread's schedule, long
-  before shutdown needs the room. The sleep flush therefore never erases — it is
-  N microsecond-scale appends into space guaranteed to exist. GC-at-shutdown is
-  not a case to handle; it is a state that cannot be reached. Generation refuses a
-  sector that cannot hold the live set twice plus, on a node that performs 0x27 (or 0x29),
-  every write a tester without the key can make (`security_attempts` per served
-  level), so wrong keys alone never fill a sector.
-- **Quiesce ordering, storage holds the door.** Dispatch stops → flush dirty →
-  clean marker → (compact now if the watermark says so — on same-bank boards this
-  IS the designated erase window; other-bank boards already compacted at runtime)
-  → storage-done → only then power down. NM coordinates the BUS sleep on its own
-  timeline; the LOCAL power-down waits on storage-done. A power cut anywhere in the
-  sequence converges by the format rules above.
-- **Writes are never forbidden — including during shutdown.** Appends are legal
-  whenever cursor space exists, and headroom guarantees it does. The wake-up race
-  (bus activity aborts the sleep after the flush) is benign: new records land
-  after the marker and life continues. Which gives crash detection its cleanest
-  form: **a session was clean iff the newest record is a marker.** A marker with
-  records after it means "slept, then woke" — the next sleep writes a new one.
-  No flags, no state machine; the journal's tail IS the shutdown state.
+- **A write that finds its half full compacts first**, if the other half is erased: it copies the newest record of every
+  value there, then adds itself. That is part of the one write, at most one program operation per live record: the small
+  values come out of the mount table in RAM, the chained ones out of the old half. It erases nothing.
+- **The old half is erased at an erase point only**: the two sleep edges of the network (into prepare-bus-sleep and into
+  bus sleep), before an ECUReset, and at boot on a node without NM, which also compacts there when less than half of its
+  half is free. An erase takes too long for a run: `bflash_erase` returns when it is done, so the communication thread
+  serves no bus meanwhile, and on a single-bank H7 no thread runs, for the 1-2 s of a 128 KB sector (on the S32K358
+  4.5 ms for each of a half's four sectors, [s32k358.md](s32k358.md)).
+- **A write that finds both halves used is refused** (`full_until_erase`), and so is every later one until the next erase
+  point. A persisted signal stays in its cell and is tried again a floor later, so the newest value is written when there
+  is room. A tester's write gets 0x22. A node that never sleeps and never restarts has no erase point.
 
-**Writes DURING a compaction** are equally unremarkable, by construction:
+**The flush**, at each of those edges and before a reset, writes first and erases last: every value that differs from its
+record, whether it is persisted at once or at the shutdown, then the clean marker, then the erase of a half that waits
+for one. A power cut anywhere in it converges by the format above. When a value is refused because both halves are used,
+the flush erases the old one and tries that value again, once: the one case in which an erase comes before a value.
 
-- All flash work is ONE thread (FBs stage to RAM; the comm thread appends and
-  compacts) — "concurrent" never means racing writers, only interleaved work.
-- Compaction is incremental, not a critical section: the copy phase reads **the
-  RAM mount table, never old flash** — a write landing mid-GC either updates the
-  table before its block is copied (the copy takes the fresh value) or appends
-  after it with a newer seq. Both orders are correct; a stale copy can never
-  outrank a fresh write, because copies never see stale data.
-- From GC start, appends target the NEW sector; the old one is read-only and
-  merely awaits erase.
-- The erase itself is hardware-autonomous (start it, poll completion each comm
-  pass) — the CPU services the bus and new appends throughout; the seconds are
-  the flash controller's, not the thread's.
-- The new sector cannot overflow mid-GC: it starts empty and absorbs live set +
-  margin — the same generation-time arithmetic as the headroom.
+**What generation checks** is the size of a half: room for the live set twice, plus, on a node that performs 0x27 (or
+0x29), every write a tester without the key can make (`security_attempts` per served level), so wrong keys alone never
+fill it.
 
-One invariant, stated once: the journal accepts appends at ANY moment the ECU is
-alive — during compaction, during shutdown, during the wake race — because
-ordering is seq, sourcing is the RAM table, and the only slow operation runs in
-hardware.
+**After a shutdown a node may wake again**, and new records then land behind the marker. So a session was clean if and
+only if the newest record is a marker; the next sleep writes a new one. There is no flag and no state machine: the
+journal's tail is the shutdown state.
+
+**Not built**: room made ahead of need. Nothing looks at the free records during a run, so the first write that finds no
+room is also the first to notice, and how much of a half is free when a shutdown comes is chance. REQ-NVM-007, -011 and
+-012 ask for more than the above and have no evidence (`requirements/gaps.toml`, #601).
 
 ## Flash portability (what the 32-byte record does and does not assume)
 
@@ -409,7 +389,8 @@ must be drawn per board, next to the bootloader's:
   while data flash is programmed or erased (measured, [s32k358.md](s32k358.md)). A half is four
   8 KB sectors, 4.5 ms each to erase. The erase still runs only at the quiet points.
 - **Dual-bank parts (H755)**: journal in the OTHER bank — H7 read-while-write
-  across banks makes the erase invisible to the CM7.
+  across banks keeps the CM7's other threads running through an erase; the communication
+  thread waits for it.
 - **H755 with the M4 image in bank 2**: bank 2's tail sectors collide with a live
   M4 fetching from that bank. Options, decided at the board level: compact only at
   NM sleep-entry, or run the M4 from RAM (its image is ~30 KB — a boot-time copy
@@ -496,8 +477,8 @@ The full path for one signal:
    The COMM THREAD reads a `"now"` signal's cell every pass and appends a
    record when the value differs from the last one journalled, rate-limited (a
    `"shutdown"` one waits for the flush); the FB thread never touches flash.
-7. **Flush/compact**: NM prepare-to-sleep journals all dirty blocks and is the
-   designated compaction window where erase would otherwise stall a live core.
+7. **Flush**: NM prepare-to-sleep journals all dirty blocks and is an erase point
+   ("When the journal makes room, and what a shutdown does" above).
 
 ## Sim story
 

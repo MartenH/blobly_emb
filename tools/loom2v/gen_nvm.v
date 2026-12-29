@@ -413,10 +413,10 @@ fn derive_fault_nvm(m Model) (u16, []u16, []u16) {
 // check_journal_capacity: everything the journal keeps — the persisted signals, the fault memory
 // and the parameters — against the pool and the sector, ONCE, after every block is derived. The
 // pool: a row per block (a fault's two snapshot blocks both: a freed one stays as a tombstone),
-// within derive_nvm's migration headroom. The sector, the docs/nvm.md headroom rule: the live set
-// plus a full rewrite of it fits one sector, so a flush never needs an erase — and beside them every
-// write a tester without the key can make (the attempts per served level, REQ-DIAG-068), so wrong
-// keys alone never fill a sector for the journal's other writers.
+// within derive_nvm's migration headroom. The sector (docs/nvm.md, "When the journal makes room"):
+// the live set plus a full rewrite of it fits one sector, so a flush fits what a compaction leaves —
+// and beside them every write a tester without the key can make (the attempts per served level,
+// REQ-DIAG-068), so wrong keys alone never fill a sector for the journal's other writers.
 fn check_journal_capacity(m Model) {
 	if !nvm_on(m) {
 		return
