@@ -120,7 +120,8 @@ tests run unchanged.
 they are, their registers in plain memory, and a small model of each controller in `model_*.h`. One set of checks holds both
 to the port's contract, in states a bench hardly reaches: nobody on the bus to acknowledge, more frames than there is room
 for, bus-off and the way back. A new driver of this shape needs a model of its own and no new checks. Bit timing, clocks
-and pins are the board's to show.
+and pins are the board's to show. `tools/ioregs` runs the STM32H7's IO driver (`io_stm32.c`) the same way: a pad's polarity,
+and the PWM carriers its start refuses.
 
 **You plug in above CanIf (AUTOSAR).** On a vendor BSW you do **not** own the Can
 driver/MCAL — CanIf does. blobly integrates as a **CDD / CanIf user**:

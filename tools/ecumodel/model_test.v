@@ -350,6 +350,68 @@ fn test_io_good_config_passes() {
 	assert errs_of(io_ok) == []
 }
 
+// io_app_side: the application behind one point's signal, `endpoints` its from and to, `ports` what the handler
+// reads or writes
+fn io_app_side(name string, typ string, endpoints string, ports string) string {
+	return '
+[[signal]]
+name = "${name}"
+fields = { v = "${typ}" }
+${endpoints}
+
+[[partition]]
+name = "app"
+core = 0
+  [[partition.thread]]
+  name = "app_main"
+
+[[fb]]
+name = "Work"
+thread = "app_main"
+  [[fb.handler]]
+  name = "on_10ms"
+  period_ms = 10
+  ${ports}
+'
+}
+
+const io_into_app = 'from = "io"\nto = "app"'
+const io_out_of_app = 'from = "app"\nto = "io"'
+
+// An analog input flows out of io and nowhere else; the direction is the signal's, as a gpio's is.
+// @verifies REQ-IO-020
+fn test_an_analog_point_is_an_input() {
+	adc := '[[io.adc]]\nname = "Pot"\npin = "PA3"\nperiod_ms = 10\n'
+	gpio := '[[io.gpio]]\nname = "Pot"\npin = "PA3"\nperiod_ms = 10\n'
+	assert errs_of(adc + io_app_side('Pot', 'u16', io_into_app, 'reads = ["Pot"]')) == []
+	assert errs_of(gpio + io_app_side('Pot', 'bool', io_into_app, 'reads = ["Pot"]')) == []
+	assert errs_of(gpio + 'init = false\n' + io_app_side('Pot', 'bool', io_out_of_app,
+		'writes = ["Pot"]')) == []
+	// with an init, as every output has: the direction is the one thing wrong with it
+	for init in ['', 'init = 0\n'] {
+		e := errs_of(adc + init + io_app_side('Pot', 'u16', io_out_of_app, 'writes = ["Pot"]'))
+		assert e.any(it.contains('io.adc "Pot" is an analog INPUT')), '${e}'
+	}
+}
+
+// The carrier's range is the configuration's to check; what a pin's timer can make of it is the driver's
+// (tools/ioregs).
+// @verifies REQ-IO-022
+fn test_a_pwm_carrier_is_a_positive_number_the_code_can_hold() {
+	fan := fn (freq string) []string {
+		return errs_of('[[io.pwm]]\nname = "Fan"\npin = "PE9"\nperiod_ms = 10\ninit = 0\n${freq}\n' +
+			io_app_side('Fan', 'u16', io_out_of_app, 'writes = ["Fan"]'))
+	}
+	for ok in ['1', '20000', '10000000'] {
+		assert fan('freq_hz = ${ok}') == [], ok
+	}
+	for bad in ['', 'freq_hz = 0', 'freq_hz = -1', 'freq_hz = 10000001', 'freq_hz = 4294967296',
+		'freq_hz = 20000.5', 'freq_hz = "20000"'] {
+		e := fan(bad)
+		assert e.any(it.contains('io.pwm "Fan" needs a freq_hz in 1..10000000')), '${bad}: ${e}'
+	}
+}
+
 fn test_io_reserved_endpoint_name() {
 	e := errs_of('
 [[partition]]

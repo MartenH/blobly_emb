@@ -80,6 +80,48 @@ fn test_every_committed_node_reaches_its_fbs_through_the_gate() {
 	assert seen >= 10 // a system's nodes are generated in the tree, not committed: seen once they are
 }
 
+// inputs_moved: what a glue's functions do with a handler's inputs, or one of them, anywhere but in that handler
+// before the application's call; handing them to the application by value is none of it
+fn inputs_moved(glue string) []string {
+	mut wrong := []string{}
+	mut looking := false
+	for l in glue.split_into_lines() {
+		if l.ends_with('{') && (l.starts_with('fn ') || l.starts_with('pub fn ')) {
+			looking = !l.starts_with('fn handler_')
+		} else if l == '}' {
+			looking = false
+		} else if l.contains('loom.app_call') {
+			looking = true
+		}
+		code := l.all_before('//').replace('(p.inp, mut p.outp)', '')
+		if looking && 'inp' in code.split_any(' \t.,;:&*()[]{}=+-') {
+			wrong << l.trim_space()
+		}
+	}
+	return wrong
+}
+
+// An input is taken before the application is called, and is the same for as long as that runs: a host's and a
+// target's glue write it nowhere else, and the application has it by value.
+// @verifies REQ-IO-005
+fn test_an_input_stands_still_while_the_application_runs() {
+	handler := 'fn handler_t_a_h(_ voidptr) {\n\tinp.x = 1\n\tloom.app_call(app_t_a_h)\n}\n'
+	assert inputs_moved(handler) == []
+	assert inputs_moved(handler.replace('(app_t_a_h)\n', '(app_t_a_h)\n\tinp.x = 2\n')) == ['inp.x = 2']
+	for write in ['.x = 3', ' = ports.AIn{}', '.x++', '[0] = 3'] {
+		assert inputs_moved(handler + 'fn io_thread_entry(_ u32) {\n\tg_appmem_t.ports.a_h.inp${write}\n}\n').len == 1, write
+	}
+	assert inputs_moved(handler + 'fn io_thread_entry(_ u32) {\n\tmut p := &g_appmem_t.ports.a_h.inp\n}\n').len == 1
+	for node, take in {
+		'io':             'inp.pot_volt = '
+		'h755_io_analog': 'inp.pot.count = '
+	} {
+		glue := os.read_file(os.join_path(am_root, 'examples', node, 'gen', 'loom_gen.v')) or { panic(err) }
+		assert glue.contains(take) && glue.contains('(p.inp, mut p.outp)'), node
+		assert inputs_moved(glue) == [], node
+	}
+}
+
 struct AmGen {
 	glue string
 	ld   string
