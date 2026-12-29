@@ -55,7 +55,7 @@ comm/   comms stack: com (tx modes; encode_raw, the ONE send encode — in every
         `Walk`: the several messages one datagram may carry, taken by the host bridge and the ThreadX eth thread
         through the same generated lines, tools/loom2v/gen_event.v — the ONE emitter of an event's packing, sending and receiving, for the PC and the boards; an event carries up to `max_event`, 1,400 bytes, its signals arrays too (`"[50]f32"`), 64 with E2E, or in place of signals the blocks of a `[[bulk]]` pool with the eth bus at one end and a service at the other (`pool = "<name>"`, gen_pool_event.v, tools/ecumodel/pool_event.v); an event goes to one peer or, with
         `[[frame]] group`, to a multicast group its receivers join, system_full's PowerStatusEvent; against vsomeip by hand,
-        `make deps-vsomeip` then `make -C examples/host_someip interop`, docs/someip.md "Interop"), secoc (AES-CMAC), isotp (15765-2: a link holds no buffer — its owner binds them, sized by the node's `[isotp] max_message`, 8..4095, default 520; it transmits at the node's `[isotp] tx_dl` — 8, or a CAN-FD length up to 64 on an fd bus — and receives any frame length; N_As / N_Bs / N_Cr / N_Ar; ids by normal addressing, 11-bit or 29-bit with `ext`, or normal fixed addressing — `sa` / `ta`, `addressing.v` `fixed_id` — read by ONE reader, `tools/ecumodel` `diag_ids`, for `[isotp]` and a system node's `diag` alike — a dissolved node's `[isotp]` that states no physical ids takes its `diag`, which sysgen lowers into it (a `functional_id`, and an `ext` agreeing with the allocation, may be stated beside a normal-addressing one), and one that states them must equal it (REQ-TOPO-014); a `diag` with one of `req` / `rsp` is refused; the format is part of the id everywhere; run on silicon once (zone_a, `isotp-29bit-silicon`); no extended or mixed addressing, no hardware acceptance filters; docs/can-tp.md), uds (14229 — it
+        `make deps-vsomeip` then `make -C examples/host_someip interop`, docs/someip.md "Interop"), secoc (AES-CMAC), isotp (15765-2: a link holds no buffer — its owner binds them, sized by the node's `[isotp] max_message`, 8..4095, default 520; it transmits at the node's `[isotp] tx_dl` — 8, or a CAN-FD length up to 64 on an fd bus — and receives any frame length; N_As / N_Bs / N_Cr / N_Ar; ids by normal addressing, 11-bit or 29-bit with `ext`, or normal fixed addressing — `sa` / `ta`, `addressing.v` `fixed_id` — read by ONE reader, `tools/ecumodel` `diag_ids`, for `[isotp]` and a system node's `diag` alike — a dissolved node's `[isotp]` that states no physical ids takes its `diag`, which sysgen lowers into it (a `functional_id`, and an `ext` agreeing with the allocation, may be stated beside a normal-addressing one), and one that states them must equal it (REQ-TOPO-014); a `diag` with one of `req` / `rsp` is refused; the format is part of the id everywhere; run on silicon once (h723_node, `isotp-29bit-silicon`); no extended or mixed addressing, no hardware acceptance filters; docs/can-tp.md), uds (14229 — it
         serves 0x31 `[[routine]]`s, each run by an FB through two cells, and answers responsePending
         0x78 while one runs: routine.v, pending.v; 0x2F on a live `[[did]]` with a `control`, the
         tester's value replacing the FB's where the owner encodes the signal: io_control.v; a `[[did]]`
@@ -102,9 +102,9 @@ driver/ driver port: can — SocketCAN (host) / FDCAN at register level (the boa
 osal/   OS abstraction: time, cores, IOC (sim=POSIX, target=ThreadX AMP); txport_linux/ is our ThreadX
         port for Linux: a core is a process, its threads share one Linux thread, an interrupt is a
         signal (its README.md; after a change run scripts/threadx_linux_test.sh, with -m32 and with TXDEFS=-DTX_LINUX_SWAPCONTEXT;
-        ASAN=1 on tools/threadx_amp, examples/linux_two_core, examples/linux_eth and `make linux` of domain and h723_someip builds with AddressSanitizer)
+        ASAN=1 on tools/threadx_amp, examples/linux_two_core, examples/linux_eth and `make linux` of h755_node and h723_someip builds with AddressSanitizer)
 boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker scripts), its startup
-        and clocks. A fifth, sim_m7, is QEMU: zone_a's image run on the PC by `make sim` in its
+        and clocks. A fifth, sim_m7, is QEMU: h723_node's image run on the PC by `make sim` in its
         directory, its generated C first compared with the board's, then crashed, hung and kept from starting on purpose
         (sim_crash_test.py, with misdeeds.c in a handler's place for what application code may not do;
         `scripts/app_threads_check.sh` runs two threads of handlers and two services there) (docs/simulated-board.md; needs qemu-system-arm; CI's cross job runs it). A
@@ -112,10 +112,10 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         cores: each a pinned process on osal/txport_linux, started by chip.c; its nodes are
         examples/linux_two_core with linux_two_core_sat, and examples/linux_eth with linux_eth_sat, whose NetX runs over a TAP
         interface behind the boards' own NetX driver (eth.c; `make tap`), each checked by `make test` there
-        (32-bit: needs gcc-multilib; docs/threadx-linux-port.md). `make linux` in system_full's domain builds both of that H755
-        node's images for it from the board's own generated C and runs domain's bench suites on them, unchanged,
+        (32-bit: needs gcc-multilib; docs/threadx-linux-port.md). `make linux` in system_full's h755_node builds both of that H755
+        node's images for it from the board's own generated C and runs h755_node's bench suites on them, unchanged,
         with blobly_net (bench.py: on a CAN interface, or bridged to blobly_net's UDP software bus where the kernel
-        has no CAN), then nodes/domain/test/test_blocks.py, which looks into both cores' memory (needs gdb); in
+        has no CAN), then nodes/h755_node/test/test_blocks.py, which looks into both cores' memory (needs gdb); in
         examples/h723_someip it does the same on Ethernet, in a network namespace: the bench's Lua suite and pytest
         ones, in its test/). A board with no boot manager says `BOARD_BOOT := none`, one with its own way into application
         code `BOARD_APP_CALL` (docs/porting.md). Four boards: h723, h735dk, h755zi (STM32H7, ST-LINK) and s32k358frdm (NXP
@@ -182,11 +182,11 @@ subnet.v), which is how `system_full`'s bench network (192.168.77.0/24) is ONE v
 environment variable `BLOB_NET_SUBNET` replaces it per bench, the images that carry an address
 record it (`net_sign` in `tools/tools.mk`), and sysgen writes the result to `gen-net.env`, which the
 bench scripts read instead of keeping a copy (docs/net.md "Moving the bench network"). A node on
-the segment that speaks no SOME/IP (system_full's connected unit, `tcu`) is a plain IP host,
+the segment that speaks no SOME/IP (system_full's connected unit, `mp257_node`) is a plain IP host,
 `someip = false` on its endpoint: an address that moves with the rest, no port, nothing lowered for
 the segment (docs/multi-node.md). A node built elsewhere says `built = false` on its `[[node]]`
-(the tester, the chassis, `tcu`); that is what lets it hold an `nm` allocation — checked for range and
-uniqueness and lowered into its gen file, with no runtime here (`tcu` on compute, its NM blobly_gw's).
+(the tester, chassis_node, `mp257_node`); that is what lets it hold an `nm` allocation — checked for range and
+uniqueness and lowered into its gen file, with no runtime here (`mp257_node` on can_net, its NM blobly_gw's).
 
 ## Build & test
 
@@ -201,7 +201,7 @@ make demo                                  # backend harness on POSIX (or demo-t
 make threadx-cores                         # two cores, several ThreadX threads each (threadx-bench measures)
 make -C examples/linux_two_core test       # a two-core node on the PC, a process per core
 make -C examples/linux_eth test            # a node with CAN and Ethernet (NetX, SOME/IP, DoIP) on the PC; needs `make deps-blobly-py`
-make -C examples/system_full/nodes/domain linux [CAN=vcan0]   # the H755's domain there, by its bench suites, and the blocks between its cores; needs `make deps-blobly-net deps-blobly-py` and gdb
+make -C examples/system_full/nodes/h755_node linux [CAN=vcan0]   # the H755's h755_node there, by its bench suites, and the blocks between its cores; needs `make deps-blobly-net deps-blobly-py` and gdb
 make -C examples/h723_someip linux          # and an H723's node on Ethernet, by its Lua suite and its Python tests
 make bench                                  # IOC transport + Loom dispatch benchmarks
 make deps-blobly-net                        # blobly_net at the pinned commit: the bus tests' tester
@@ -273,7 +273,7 @@ itself is made by the one `$(AR_CMD)`, as `$(call c_archive,$(AR_CMD))` signed b
 `$(CC)` as it runs, and its link refuses to run without them (`c_check_<target>` in `boot/boot.mk`)
 rather than link at 0x08000000. An object's
 record leaves out the pinned trees' own headers (`third_party/`, which move only with a pin — run
-`make clean` after moving one): naming them made a no-op make in sysnode 2.5 s instead of 0.5 s. The same
+`make clean` after moving one): naming them made a no-op make in h735_node 2.5 s instead of 0.5 s. The same
 script pins that shape, and asks make that another flag (`MCU`, and `DEBUG=1` where a Makefile
 has one) leaves each image and one object of each archive stale, the unchanged command current —
 and so does a string-literal define differing only in its whitespace (each generated C too), and
@@ -282,7 +282,7 @@ Host builds are unaffected: their `build` target is phony and V recompiles every
 
 **`[display]` needs LVGL: `make deps-lvgl`**, which `make deps` deliberately does not run (a
 sparse, pinned fetch, ~33 MB into the ignored `third_party/lvgl`); CI's cross job runs both. A
-node with `[display]` (today sysnode) gets a display thread below every other thread
+node with `[display]` (today h735_node) gets a display thread below every other thread
 (`tools/loom2v/gen_display.v`, `boards/h735dk/display.c`); docs/display.md has the design and the
 measured cost.
 
@@ -367,7 +367,7 @@ manifest's rows (FNV-1a 32, `manifest_ident`), writes it as the `ident,0x…,-` 
 `# trace frames`, and bakes it with the `# fb.handlers` row count into every trace runner
 (`set_ident` after the `TraceModule` init, all five shapes); `op_ident` (8) is answered by the
 module from any core mask, never by a ring. A manifest is a build artifact like the ELF: one
-generated before the image it is read with names lanes by the old numbering (domain after #434
+generated before the image it is read with names lanes by the old numbering (h755_node after #434
 read "handler 3..32"), and only this makes that visible. `trace_ident_test.v` holds every
 committed trace example's manifest, ident row and runner to the same value.
 
@@ -383,7 +383,7 @@ image also goes through `scripts/check_exclusives.sh --board <its BOARD>`: a boa
 `blob_cas_u32` use LDREX/STREX, 0 on the S32K358, which masks interrupts instead and whose images may
 hold no LDREX/STREX/CLREX (nor may an example that names no board); and the job runs `scripts/jlink_test.sh` and `scripts/check_exclusives_test.sh`.
 Two passes, generate-then-build: a
-satellite image like `domain_m4` has no `gen` target because its OWNER's generation writes the
+satellite image like `h755_node_m4` has no `gen` target because its OWNER's generation writes the
 `xcore_gen.h` it includes, so a from-clean build in directory order reaches it first and fails. Each one ends in
 **`scripts/lint_vinit.sh`**, which the example Makefiles invoke and which can only run on the
 freestanding path: V compiles a `__global`'s field defaults into `_vinit()`, a bare-metal image
@@ -410,8 +410,8 @@ how `board_now_us()` made every target's `now` go negative 35.8 minutes after bo
 `fn C.` function itself unless the declaring module has a C `#include` (it then trusts the header),
 so a generated `gen` module carries none — bulk.h is `comm/bulk`'s.
 The job then links two shapes no committed image has (`scripts/glue_link_check.sh`, in a scratch
-copy): a **multi-thread gateway** (sysnode plus a second app thread, and a queue between the two), and
-**domain with its satellite**, their complete ecu.toml (`gen-domain.toml`) extended with **signals between
+copy): a **multi-thread gateway** (h735_node plus a second app thread, and a queue between the two), and
+**h755_node with its satellite**, their complete ecu.toml (`gen-h755_node.toml`) extended with **signals between
 two threads** of each core (`tools/loom2v/gen_xthread.v`: a byte-IOC
 cell a signal of up to 4 bytes, one a reader thread for a wider one; one writer thread; a satellite's
 image then writes its own `gen/ioc_cells.h`, so its Makefile puts `-Igen` before its owner's gen),
@@ -461,7 +461,7 @@ an owner of a generated satellite runs `ecu.Coordinator` on its comm thread (els
 thread) and every generated satellite serves it from its first thread, each core acknowledging startup
 once all its FB threads have done their init (`tools/loom2v/gen_life.v`, `[lifecycle] transition_ms`);
 an owner whose satellite is hand-written runs none across cores. A one-core ThreadX node with NM
-runs the same manager at n = 1, with no cell and boot identity 1 (`life_on` / `life_across`). The domain's
+runs the same manager at n = 1, with no cell and boot identity 1 (`life_on` / `life_across`). h755_node's
 `bench_test.sh` step 6 reads them on silicon. A time taken in a ThreadX image's `boot()` is not on the
 threads' timeline — the low-level init clears the cycle counter `board_now_us` reads — so the
 startup command is timed from the comm thread (`Coordinator.start`).
@@ -475,7 +475,7 @@ manager program (`boot/target/main.v`, `boards/common/boot_glue.c`) built for th
 max_message` through the `boot.bufs` layout, which the image carves it by too) and its board's `bootmap.h`, the application linked
 at the app slot, `make image SW_VERSION=<n>`, and `make flash` = boot + factory image
 (`threadx_makefiles_test.v` pins that). The system_full CAN nodes all run that way, so
-**`make flash` on domain / sysnode / zone_a writes the boot at 0x08000000 and the app at
+**`make flash` on h755_node / h735_node / h723_node writes the boot at 0x08000000 and the app at
 0x08020000** — not one image at 0x08000000 any more — and ends with `scripts/stlink_release.sh`, since
 st-flash leaves debug bits that halt the node at its next crash or reset (docs/lifecycle.md). After three failed starts
 in a row the boot manager stays and tries the application once a minute (REQ-BOOT-021, docs/bootloader.md "An application
@@ -486,13 +486,13 @@ bootloader that is its DoIP entity too (`BOOT_DOIP := 1` in `gen/loom_build.mk`)
 the jump stay kernel-free, the stay path enters ThreadX and runs the application's own network seam
 (`driver/eth/netx_up.c`, `doip_netx.c`, the loop in **`driver/doipnet`**, shared with the
 application, which also shares `doipnet.serve_mailbox` / `drain_tx`), linked from the node's
-`TX_A`/`NX_A` (`boards/common/boot_net.c`). sysnode's boot is
+`TX_A`/`NX_A` (`boards/common/boot_net.c`). h735_node's boot is
 ~90 KB of its 128 KB sector that way (37 KB bus-only); `boot/target/serve_{d,notd}_boot_doip.v` are
-the two variants of the serve loop. zone_a's NvM journal (its persisted fault memory) is
+the two variants of the serve loop. h723_node's NvM journal (its persisted fault memory) is
 flash sectors 6 + 7 (`boards/h723/bootmap.h` NVM_*, outside the app region, which is sectors 1..5) and
 holds its persisted fault memory and its `SteerLimit` parameter: `make flash` never erases it, so DTCs
 and coded parameters survive a reflash — clear DTCs with 0x14, recode a parameter with 0x2E
-(`test/param_zone_a.lua` leaves it at 360). sysnode's H735 has the same map (app sectors 1..5, its
+(`test/param_h723_node.lua` leaves it at 360). h735_node's H735 has the same map (app sectors 1..5, its
 journal sectors 6 + 7, `boards/h735dk/bootmap.h`), its journal holding the 0x27 failed-key state —
 every node that performs 0x27 (or 0x29, whose failed proofs it counts too) declares `[nvm]` (docs/diagnostics.md §3.1); a bench H735 whose boot
 predates that map needs `make flash` (boot included) and sectors 6 + 7 erased once.
@@ -564,27 +564,27 @@ when its board is absent, so a partial bench still passes for what IS present.
 
 Know five things before running it on the bench:
 
-- **`examples/system_full/nodes/domain` flashes TWO banks** — on the CM7's, its bootloader at
+- **`examples/system_full/nodes/h755_node` flashes TWO banks** — on the CM7's, its bootloader at
   `0x08000000` and the factory app image at `0x08020000` (`make flash` = boot-flash); its CM4
   satellite at `0x08100000` — and needs `BLOB_H755_SERIAL` to do so. Neither H755 script will
   flash without that serial: the ST-LINK dev-type (`STM32H74x_H75x`) cannot tell an H755 from an
   H743/745/753, and these tests are destructive.
-- **Both H755 scripts target the SAME physical board** (`h755_io_analog` and `system_full/nodes/domain`),
-  each flashing its own image. The board is left holding whichever ran last — `domain`, by glob
+- **Both H755 scripts target the SAME physical board** (`h755_io_analog` and `system_full/nodes/h755_node`),
+  each flashing its own image. The board is left holding whichever ran last — `h755_node`, by glob
   order — which is the right resting state for a system_full bench, but it means the group is not
   idempotent with respect to what is on the board.
-- **`h735_app` targets system_full's sysnode board** and does not flash sysnode back, so reflash
-  it (`examples/system_full/nodes/sysnode`) afterwards for a system_full bench. Flashing needs
+- **`h735_app` targets system_full's h735_node board** and does not flash h735_node back, so reflash
+  it (`examples/system_full/nodes/h735_node`) afterwards for a system_full bench. Flashing needs
   `BLOB_H735_SERIAL` (an H735 and an H723 report the same chip id). It always flashes and reads
   its frozen trace ring straight out of RAM — the ring arms at boot and the overrun trigger
   freezes it, so it needs only st-flash, no CAN and no OpenOCD.
 - **`h735_extmem` flashes the same board**, given the same `BLOB_H735_SERIAL`, and also erases and
   writes the last 64 KB of its external NOR flash. It tests both external memories
-  (`boards/h735dk/hyperram.c`, `norflash.c`) and reads the result over SWD. Reflash sysnode
+  (`boards/h735dk/hyperram.c`, `norflash.c`) and reads the result over SWD. Reflash h735_node
   afterwards here too, bootloader included.
 - **`h723_someip` flashes only given `BLOB_H723_SOMEIP_SERIAL`** — this image's own variable,
-  because the bench H723 is usually **zone_a**'s board and `make hwtest` passes `--flash` to every
-  script; without it the script skips. Set it, and reflash zone_a afterwards for a CAN bench. It
+  because the bench H723 is usually **h723_node**'s board and `make hwtest` passes `--flash` to every
+  script; without it the script skips. Set it, and reflash h723_node afterwards for a CAN bench. It
   probes over UDP from the Windows host (powershell.exe, an Ethernet link — the H723's RJ45 must
   be on the LAN), binding its peer's port and sending first.
 - **`examples/s32k358_can` and `examples/s32k358_threadx` flash the FRDM-A-S32K358 only given
@@ -608,7 +608,7 @@ Know five things before running it on the bench:
 
 The two H755 scripts need no CAN adapter, but they need more than one SWD tool, so install both:
 
-- **domain** reads the trace ring straight out of RAM with `st-flash read` — the exec-hook recorder
+- **h755_node** reads the trace ring straight out of RAM with `st-flash read` — the exec-hook recorder
   captures from reset, so there is no arm command to send and no bus involved. Same technique the
   bench serial map uses for `g_cpu_mhz`. Its service on the CM4's blocks is checked by
   `model_detail_bench.py`, which the script runs and which needs `gdb-multiarch` for the ELF's fields.

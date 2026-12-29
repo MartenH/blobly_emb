@@ -49,7 +49,7 @@ map one-to-one, because both stacks ultimately bow to the same frames:
 | large `ComSignalLength` byte-arrays (`UINT8_N`/`UINT8_DYN`) — FlexRay-sized L-PDUs (~254 B) **or** a COM signal carried over a TP | any I-PDU, incl. TP-backed | **not a signal here.** No FlexRay (its niche moved to CAN FD / Ethernet), and a COM-signal-over-TP maps to the *bulk* side: ISO-TP, the bootloader block transfer, or a `[[bulk]]` pool between cores — "signal" never exceeds one PDU |
 | **CanTp** (ISO-TP) message | 4095 B (2³²−1 with the 2016 escape) | the node's `[isotp] max_message`, 8–4095 B (no escape), **520 B** by default — configured per node, and only that node's buffers grow |
 | **LdCom** — a payload passed whole, no signal packing | transparent, TP-segmented | the gap this page keeps pointing at: modules own links today; on one chip a `[[bulk]]` pool between services is the equivalent ([../service-threads.md](../service-threads.md)) |
-| **OS IOC** cross-core | size is whatever the generator is configured to emit | derived — mechanism AND generator shipped (`xioc_n` + the loom2v lane derivation, REQ-INV-006): a cross-core signal carries up to 64 bytes, both directions, its fields packed. Placement-independence holds **FB to FB** for every field type, and **satellite→bus** within the bus encode's types; it does not hold for the reverse move of a bus-bound signal (a multi-field producer relocating ONTO the owner core), which rejects loudly until the local/remote encode paths unify. Silicon: tear re-run at wide widths bench-queued; the owner → satellite direction ran on the H755 (`system_full` `test/xcore_domain.lua`, 14/14 on 2026-11-06), not yet tear-stressed |
+| **OS IOC** cross-core | size is whatever the generator is configured to emit | derived — mechanism AND generator shipped (`xioc_n` + the loom2v lane derivation, REQ-INV-006): a cross-core signal carries up to 64 bytes, both directions, its fields packed. Placement-independence holds **FB to FB** for every field type, and **satellite→bus** within the bus encode's types; it does not hold for the reverse move of a bus-bound signal (a multi-field producer relocating ONTO the owner core), which rejects loudly until the local/remote encode paths unify. Silicon: tear re-run at wide widths bench-queued; the owner → satellite direction ran on the H755 (`system_full` `test/xcore_h755_node.lua`, 14/14 on 2026-11-06), not yet tear-stressed |
 | **SecOC / E2E** on a protected PDU | in-PDU protection fields at profile-defined positions | same — `[[frame]].e2e` / `.secoc` with explicit `crc_pos`/`counter_pos`/`fresh_pos`/`mac_pos` (not necessarily trailing bytes), re-protected on gateway re-encode |
 | J1939 TP / big diag transfers | 1785 B / TP-paced | the bootloader's UDS `0x34`/`0x36`×N block transfer — image-sized, block-paced |
 
@@ -113,7 +113,7 @@ window's sent signals carry `bool`…`i32`; an owner FB's go out through the cod
 **If it does not fit, an application uses a `[[service]]` and a `[[bulk]]` pool**
 ([../service-threads.md](../service-threads.md)), never a wider signal. A pool's ends are two
 services', or a service's on the owner's core and platform C on the satellite's (`system_full`'s
-[`domain`](../../examples/system_full/nodes/domain), pool `model`), or platform C's on both cores
+[`h755_node`](../../examples/system_full/nodes/h755_node), pool `model`), or platform C's on both cores
 ([../bulk-transport.md](../bulk-transport.md)). The generator places it and gives each side its own
 calls. Do not place rings or shared-window channels by hand: platform ownership does not exempt a
 crossing from having one declared owner.
@@ -328,7 +328,7 @@ and may never block): it is a **service thread** — an ordinary ThreadX thread 
 timeout — no polling, no callbacks.
 
 DoIP is that pattern, generated: `[doip]` in a ThreadX node's `ecu.toml` (see
-`examples/system_full/nodes/sysnode`) gets
+`examples/system_full/nodes/h735_node`) gets
 
 - `driver/eth/doip_netx.c`, which owns the sockets and the threads and exposes a byte-pipe seam
   (`doip_stream_recv/send`, timeout in ticks, plus a drop and a notify);

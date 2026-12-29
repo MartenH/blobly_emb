@@ -10,7 +10,7 @@
 #include "xcore_map.h"
 
 /* the bench's control cell, in the owner's half (xcore_map.h): a shell's `bulkperf` asks the other core's
- * pool producer for block after block (examples/system_full/nodes/domain) */
+ * pool producer for block after block (examples/system_full/nodes/h755_node) */
 #define XCORE_BULK_BURST_ADDR (XCORE_BASE + 0x0C00u)
 
 #endif

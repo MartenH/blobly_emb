@@ -1,36 +1,37 @@
 # system_full — 3-ECU multi-node benchmark & integration test system.
 #
-# Two buses on the H735-DK's own FDCAN transceivers (FDCAN1 = compute, FDCAN2 = edge), so the
-# whole system is observable on the bench with blobly_net tapping both. domain (H755) sits on
-# compute, zone_a (H723) on edge, and sysnode (H735) is the gateway routing between them.
-# (A third bus + zone_b is a later step once the 2-bus setup is proven on silicon.)
+# Two buses on the H735-DK's own FDCAN transceivers (FDCAN1 = can_net, FDCAN2 = canfd_net), so the
+# whole system is observable on the bench with blobly_net tapping both. h755_node (H755) sits on
+# can_net, h723_node (H723) on canfd_net, and h735_node (H735) is the gateway routing between them.
+#
+# A node is named after its board and a network after what it is; what a node does is said at its [[node]].
 
-[bus.compute]
+[bus.can_net]
 interface = "can0"
 fd        = false
 bitrate   = 500000
-dbc       = "compute.dbc"
+dbc       = "can_net.dbc"
 
-# Network management cluster on the compute bus: the domain node persists DriveMode ([nvm]),
+# Network management cluster on can_net: h755_node persists DriveMode ([nvm]),
 # and the NM prepare-bus-sleep edge is the flush/mark-clean quiet point (docs/nvm.md). Enabling
-# NM here gives every compute-bus node a coordinated sleep/wake + the NvM shutdown choreography.
-# Alive ids = 0x500 + node (sysnode 0x511, domain 0x512, tcu 0x514) — clear of the app/telemetry/shell
+# NM here gives every can_net node a coordinated sleep/wake + the NvM shutdown choreography.
+# Alive ids = 0x500 + node (h735_node 0x511, h755_node 0x512, mp257_node 0x514) — clear of the app/telemetry/shell
 # ids.
-[bus.compute.nm]
+[bus.can_net.nm]
 peers        = [0x500, 0x53F]
 msg_cycle_ms = 1000
 timeout_ms   = 3000
 
-[bus.edge]
+[bus.canfd_net]
 interface = "can1"
 fd        = true
 bitrate   = 500000
-dbc       = "edge.dbc"
+dbc       = "canfd_net.dbc"
 
-# ... and on the edge bus: zone_a and the gateway's second NM instance (sysnode's [[nm_bus]]) report
-# in there, alive = 0x500 + node (sysnode 0x511, zone_a 0x513), so each edge node's NM frame says it
-# is alive, as compute's do.
-[bus.edge.nm]
+# ... and on canfd_net: h723_node and the gateway's second NM instance (h735_node's [[nm_bus]]) report
+# in there, alive = 0x500 + node (h735_node 0x511, h723_node 0x513), so each canfd_net node's NM frame says it
+# is alive, as can_net's do.
+[bus.canfd_net.nm]
 peers        = [0x500, 0x53F]
 msg_cycle_ms = 1000
 timeout_ms   = 3000
@@ -42,8 +43,8 @@ timeout_ms   = 3000
 # segment's network and each member gives only its `host` number: the bench network is this one
 # value, and BLOB_NET_SUBNET=<network>/<prefix> moves the whole system onto another without
 # editing this file (docs/net.md "Moving the bench network"). Rebuild and reflash after a change:
-# the addresses are compiled into the images, the tester's too (sysnode sends to it).
-[bus.tel]
+# the addresses are compiled into the images, the tester's too (h735_node sends to it).
+[bus.eth_net]
 kind    = "someip"
 service = 0x0100
 version = 1
@@ -53,115 +54,115 @@ subnet  = "192.168.77.0/24"
 [[signal]]
 name     = "VehicleSpeed"
 fields   = { kph = "u32" }
-producer = "domain"
-bus      = "compute"
+producer = "h755_node"
+bus      = "can_net"
 frame    = "VehSpeedFrame"
 cycle_ms = 100
 
 [[signal]]
 name     = "HeadlightCmd"
 fields   = { mode = "u32" }
-producer = "domain"
-bus      = "compute"
+producer = "h755_node"
+bus      = "can_net"
 frame    = "HeadlightCmdFrame"
 cycle_ms = 100
 
-# LedLevel: a 0.5 Hz triangle the domain (H755) breathes out; routed to zone_a, where an
+# LedLevel: a 0.5 Hz triangle h755_node (H755) breathes out; routed to h723_node, where an
 # [[io.pwm]] point puts it on the H723's red LD3 (PB14) as LED intensity — a cross-node
 # signal you can SEE fade, not just count on the bus.
 [[signal]]
 name     = "LedLevel"
 fields   = { permille = "u32" }
-producer = "domain"
-bus      = "compute"
+producer = "h755_node"
+bus      = "can_net"
 frame    = "LedLevelFrame"
 cycle_ms = 100
 
-# HostLedLevel: the TESTER breathes it on the compute bus and the domain puts it on its own red
-# LD3 as PWM — the mirror of LedLevel above. The tester is an ordinary node (nodes/tester, a
+# HostLedLevel: the TESTER breathes it on can_net and h755_node puts it on its own red
+# LD3 as PWM — the mirror of LedLevel above. The tester is an ordinary node (nodes/tester_node, a
 # declaration only — nothing is built); blobly_net's restbus simulation stands in for it, as
 # it would for any absent ECU. No off-system concept needed: the tool is a member.
 [[signal]]
 name     = "HostLedLevel"
 fields   = { permille = "u32" }
-producer = "tester"
-bus      = "compute"
+producer = "tester_node"
+bus      = "can_net"
 frame    = "HostLedFrame"
 cycle_ms = 100
 
-# Signals across the domain's TWO cores (docs/xcore.md), each CM7 -> CM4 shape once, read back off
-# the wire (test/xcore_domain.lua):
+# Signals across h755_node's TWO cores (docs/xcore.md), each CM7 -> CM4 shape once, read back off
+# the wire (test/xcore_h755_node.lua):
 # - DynCmd: a PROTECTED command (DynCmdFrame carries AUTOSAR E2E Profile 1 — Data ID 0x56, CRC byte
-#   4, counter byte 5 — and a 300 ms sender-loss timeout, in compute.dbc). The CM7 comm thread
+#   4, counter byte 5 — and a 300 ms sender-loss timeout, in can_net.dbc). The CM7 comm thread
 #   checks every frame and hands the value DOWN to the CM4 with its receive status (sysgen adds
 #   status and lost to a receiver of an E2E frame); DynamicsModel echoes it as DynEcho while the
 #   status is ok, and 0xFFFFFF00 | status otherwise (never received 0, timeout 2, integrity 3).
 #   No cycle_ms and no GenMsgCycleTime: the test sends it, the watch project's tester stays silent.
 # - HostLedLevel (above), read by PowertrainCtrl on the CM7 AND by DynamicsModel on the CM4: one
 #   lean decode feeds both; the CM4 echoes it as DynLed.
-# - PtState, a CM7 FB output the CM4 reads (node-internal, nodes/domain/ecu.toml): DynPt.
+# - PtState, a CM7 FB output the CM4 reads (node-internal, nodes/h755_node/ecu.toml): DynPt.
 [[signal]]
 name     = "DynCmd"
 fields   = { cmd = "u32" }
-producer = "tester"
-bus      = "compute"
+producer = "tester_node"
+bus      = "can_net"
 frame    = "DynCmdFrame"
 
 [[signal]]
 name     = "DynEcho"
 fields   = { cmd = "u32" }
-producer = "domain"
-bus      = "compute"
+producer = "h755_node"
+bus      = "can_net"
 frame    = "DynEchoFrame"
 cycle_ms = 100
 
 [[signal]]
 name     = "DynPt"
 fields   = { seq = "u32" }
-producer = "domain"
-bus      = "compute"
+producer = "h755_node"
+bus      = "can_net"
 frame    = "DynPtFrame"
 cycle_ms = 100
 
 [[signal]]
 name     = "DynLed"
 fields   = { permille = "u32" }
-producer = "domain"
-bus      = "compute"
+producer = "h755_node"
+bus      = "can_net"
 frame    = "DynLedFrame"
 cycle_ms = 100
 
 # DynKeptOut: the value the CM4's DynamicsModel keeps in DynKept — a persisted signal an FB on the
-# CM4 writes, journalled and restored by the CM7's NvM (nodes/domain/ecu.toml, REQ-PLACE-006).
+# CM4 writes, journalled and restored by the CM7's NvM (nodes/h755_node/ecu.toml, REQ-PLACE-006).
 [[signal]]
 name     = "DynKeptOut"
 fields   = { v = "u32" }
-producer = "domain"
-bus      = "compute"
+producer = "h755_node"
+bus      = "can_net"
 frame    = "DynKeptFrame"
 cycle_ms = 100
 
 [[signal]]
 name     = "SteeringAngle"
 fields   = { deg = "u32" }
-producer = "zone_a"
-bus      = "edge"
+producer = "h723_node"
+bus      = "canfd_net"
 frame    = "SteeringFrame"
 cycle_ms = 50
 
-# RemoteRequest: a remote service the car's connected unit (tcu) asks the domain for — today the
+# RemoteRequest: a remote service the car's connected unit (mp257_node) asks h755_node for — today the
 # one request is "find my car", which flashes the headlights. The value is a token: 0 is no
 # request, and a nonzero value differing from the last one heard is a new request, so a frame
 # repeated every cycle asks once, and a sender that stops leaves nothing in progress.
 [[signal]]
 name     = "RemoteRequest"
 fields   = { token = "u32" }
-producer = "tcu"
-bus      = "compute"
+producer = "mp257_node"
+bus      = "can_net"
 frame    = "RemoteRequestFrame"
 cycle_ms = 100
 
-# PowerMode: the car's power mode as the power master (sysnode) decides it (docs/vehicle-power.md),
+# PowerMode: the car's power mode as the power master (h735_node) decides it (docs/vehicle-power.md),
 # in bits 0..7: 0 ParkedSleep, 1 ParkedAwake, 2 Comfort, 3 Ignition, 4 Driving. Bits 8..15 are the
 # stay-awake reasons held now (bit 8 charging, bit 9 remote, bit 10 diagnostics). Its start value is ParkedAwake, the mode at power-on.
 # A receiver judges it by a 300 ms deadline, three cycles: past it the node keeps the last mode for
@@ -169,8 +170,8 @@ cycle_ms = 100
 [[signal]]
 name          = "PowerMode"
 fields        = { state = "u32" }
-producer      = "sysnode"
-bus           = "compute"
+producer      = "h735_node"
+bus           = "can_net"
 frame         = "PowerModeFrame"
 cycle_ms      = 100
 rx_timeout_ms = 300
@@ -182,153 +183,154 @@ rx_timeout_ms = 300
 [[signal]]
 name     = "PowerInput"
 fields   = { request = "u32" }
-producer = "tester"
-bus      = "compute"
+producer = "tester_node"
+bus      = "can_net"
 frame    = "PowerInputFrame"
 
-# PowerModeE: the same mode on edge, which sysnode sends itself: the mode must reach edge while
-# compute sleeps, which a route from compute cannot do. Judged by the same deadline as PowerMode.
+# PowerModeE: the same mode on canfd_net, which h735_node sends itself: the mode must reach canfd_net while
+# can_net sleeps, which a route from can_net cannot do. Judged by the same deadline as PowerMode.
 [[signal]]
 name          = "PowerModeE"
 fields        = { state = "u32" }
-producer      = "sysnode"
-bus           = "edge"
+producer      = "h735_node"
+bus           = "canfd_net"
 frame         = "PowerModeFrame_E"
 cycle_ms      = 100
 rx_timeout_ms = 300
 
-# HeadlightState: the headlamp as zone_a drives it (LD1, PB0) — 1 lit, 0 dark. Routed back to
-# compute, where the connected unit reads a request's result off the lamp, not off the command.
+# HeadlightState: the headlamp as h723_node drives it (LD1, PB0) — 1 lit, 0 dark. Routed back to
+# can_net, where the connected unit reads a request's result off the lamp, not off the command.
 [[signal]]
 name     = "HeadlightState"
 fields   = { on = "u32" }
-producer = "zone_a"
-bus      = "edge"
+producer = "h723_node"
+bus      = "canfd_net"
 frame    = "HeadlightStateFrame"
 cycle_ms = 100
 
-# SafetyCmd: a protected command the chassis node sends zone_a on edge — the received-signal checks
+# SafetyCmd: a protected command chassis_node sends h723_node on canfd_net — the received-signal checks
 # on a ThreadX target (docs/diagnostics.md §3.2). SafetyCmdFrame carries AUTOSAR E2E Profile 1 (Data
-# ID 0x55, CRC byte 2, counter byte 3) and its receiver's 300 ms sender-loss timeout, all in edge.dbc
-# (blobly_net's docs/dbc_attributes.md). zone_a's comm thread checks every frame of it, and its FB
+# ID 0x55, CRC byte 2, counter byte 3) and its receiver's 300 ms sender-loss timeout, all in canfd_net.dbc
+# (blobly_net's docs/dbc_attributes.md). h723_node's comm thread checks every frame of it, and its FB
 # sees the value with its RxStatus and lost count (sysgen adds both to a receiver of an E2E frame);
-# zone_a's signal-status faults turn a lost sender, a corrupt frame and a gap in the sequence into
-# DTCs with no FB code. SafetyView is what zone_a's FB SAW — status, lost count, the level it acts
-# on — sent back so a bench reads it off the wire (test/rx_faults_zone_a.lua).
+# h723_node's signal-status faults turn a lost sender, a corrupt frame and a gap in the sequence into
+# DTCs with no FB code. SafetyView is what h723_node's FB SAW — status, lost count, the level it acts
+# on — sent back so a bench reads it off the wire (test/rx_faults_h723_node.lua).
 [[signal]]
 name     = "SafetyCmd"
 fields   = { level = "u16" }
-producer = "chassis"
-bus      = "edge"
+producer = "chassis_node"
+bus      = "canfd_net"
 frame    = "SafetyCmdFrame"
 cycle_ms = 50
 
 [[signal]]
 name     = "SafetyView"
 fields   = { code = "u32" }
-producer = "zone_a"
-bus      = "edge"
+producer = "h723_node"
+bus      = "canfd_net"
 frame    = "SafetyViewFrame"
 cycle_ms = 100
 
-# LoadOutA..E: five points of the domain's load-FB chain on the compute bus, sent by FBs on the
-# CM7 — A, C and D the values they read up from the CM4 (nodes/domain/ecu.toml, "Load FBs").
+# LoadOutA..E: five points of h755_node's load-FB chain on can_net, sent by FBs on the
+# CM7 — A, C and D the values they read up from the CM4 (nodes/h755_node/ecu.toml, "Load FBs").
 [[signal]]
 name     = "LoadOutA"
 fields   = { v = "u32" }
-producer = "domain"
-bus      = "compute"
+producer = "h755_node"
+bus      = "can_net"
 frame    = "LoadOutAFrame"
 cycle_ms = 100
 
 [[signal]]
 name     = "LoadOutB"
 fields   = { v = "u32" }
-producer = "domain"
-bus      = "compute"
+producer = "h755_node"
+bus      = "can_net"
 frame    = "LoadOutBFrame"
 cycle_ms = 100
 
 [[signal]]
 name     = "LoadOutC"
 fields   = { v = "u32" }
-producer = "domain"
-bus      = "compute"
+producer = "h755_node"
+bus      = "can_net"
 frame    = "LoadOutCFrame"
 cycle_ms = 100
 
 [[signal]]
 name     = "LoadOutD"
 fields   = { v = "u32" }
-producer = "domain"
-bus      = "compute"
+producer = "h755_node"
+bus      = "can_net"
 frame    = "LoadOutDFrame"
 cycle_ms = 100
 
 [[signal]]
 name     = "LoadOutE"
 fields   = { v = "u32" }
-producer = "domain"
-bus      = "compute"
+producer = "h755_node"
+bus      = "can_net"
 frame    = "LoadOutEFrame"
 cycle_ms = 100
 
-# --- Gateway routes on sysnode (H735-DK): compute <-> edge ---
+# --- Gateway routes on h735_node (H735-DK): can_net <-> canfd_net ---
 [[route]]
-gateway = "sysnode"
+gateway = "h735_node"
 signal  = "VehicleSpeed"
-from    = "compute"
-to      = "edge"
+from    = "can_net"
+to      = "canfd_net"
 
 [[route]]
-gateway = "sysnode"
+gateway = "h735_node"
 signal  = "HeadlightCmd"
-from    = "compute"
-to      = "edge"
+from    = "can_net"
+to      = "canfd_net"
 
 [[route]]
-gateway = "sysnode"
+gateway = "h735_node"
 signal  = "LedLevel"
-from    = "compute"
-to      = "edge"
+from    = "can_net"
+to      = "canfd_net"
 
 [[route]]
-gateway = "sysnode"
+gateway = "h735_node"
 signal  = "SteeringAngle"
-from    = "edge"
-to      = "compute"
+from    = "canfd_net"
+to      = "can_net"
 
 [[route]]
-gateway = "sysnode"
+gateway = "h735_node"
 signal  = "HeadlightState"
-from    = "edge"
-to      = "compute"
+from    = "canfd_net"
+to      = "can_net"
 
 
 # --- The telematics segment's signals + the events that carry them (#245) ---
-# GwUptime: sysnode's own event on the telematics segment (ROADMAP rung 6). The gateway's
+# GwUptime: h735_node's own event on the telematics segment (ROADMAP rung 6). The gateway's
 # endpoint below is its one network identity, which its DoIP server answers at too, and it
 # publishes how long it has been up, once a second, to the bench tool. An event has one producer
 # and one receiver (the one whose FB reads it) unless it is sent to a multicast group (PowerStatus
-# below). No route touches tel — translating between CAN and SOME/IP is still its own rung.
+# below). No route touches eth_net — translating between CAN and SOME/IP is still its own rung.
 [[signal]]
 name     = "GwUptime"
 fields   = { seconds = "u32" }
-producer = "sysnode"
-bus      = "tel"
+producer = "h735_node"
+bus      = "eth_net"
 frame    = "GwStatus"
 
 [[frame]]
 name    = "GwStatus"
-bus     = "tel"
+bus     = "eth_net"
 id      = 0x8020
 signals = ["GwUptime"]
 tx      = { mode = "cyclic", cycle_ms = 1000 }
 
 # PowerStatus: the power master's state on the telematics segment (docs/vehicle-power.md), each
 # second and on a change: the mode and the reasons held (as in PowerMode), what the master asks of
-# its networks (`demand` requests, `keep` keeps: bit 0 compute, bit 1 edge), the nodes whose NM
-# frames request each network (`compute` and `edge`: bit n is NM node n, 0..31), and the newest
+# its networks (`demand` requests, `keep` keeps: bit 0 can_net, bit 1 canfd_net), the nodes whose NM
+# frames request each network (`compute` can_net's and `edge` canfd_net's: bit n is NM node n, 0..31;
+# an event's fields go on the wire in the order of their names, so these two keep theirs), and the newest
 # wake record (`wake`: the networks woken in bits 12..15, the source in bits 8..11, the active
 # waker's NM node id in bits 0..7, as DID 0x0110's first two bytes; 0 before the first).
 # It is sent to a multicast `group`: the bench tester receives it, and so does any tool that joins
@@ -336,44 +338,44 @@ tx      = { mode = "cyclic", cycle_ms = 1000 }
 [[signal]]
 name     = "PowerStatus"
 fields   = { mode = "u8", reasons = "u8", demand = "u8", keep = "u8", compute = "u32", edge = "u32", wake = "u16" }
-producer = "sysnode"
-bus      = "tel"
+producer = "h735_node"
+bus      = "eth_net"
 frame    = "PowerStatusEvent"
 
 [[frame]]
 name    = "PowerStatusEvent"
-bus     = "tel"
+bus     = "eth_net"
 id      = 0x8021
 signals = ["PowerStatus"]
 group   = "239.77.0.1:30490"
 tx      = { mode = "mixed", cycle_ms = 1000, min_delay_ms = 100 }
 
 # --- Node declarations ---
-# sysnode: the compute<->edge gateway AND a member of the tel segment (its GwStatus and PowerStatus events), and
+# h735_node: the can_net<->canfd_net gateway AND a member of the eth_net segment (its GwStatus and PowerStatus events), and
 # its diagnostic server is reachable over DoIP at the same address. `endpoint` is the node's one
 # network identity — SOME/IP listens on its port, DoIP on ISO 13400's — and `doip` names the
 # entity address a tester routes to (its CAN request id, for the bench's memory). Both are lowered
 # into the node's [bus.eth0]/[someip] and [doip]; nothing about its network is authored per node.
 # `testers` is who may activate routing: the bench tester (test/doip_bench.blobnet, 0x0E00) alone —
 # a policy, not authentication (a source address is whatever a tester claims; REQ-NET-012).
-# `allow_bench_key`: sysnode answers 0x27 with blobly_net's PUBLIC reference key (its ecu.toml's
+# `allow_bench_key`: h735_node answers 0x27 with blobly_net's PUBLIC reference key (its ecu.toml's
 # [uds] security_key) — the BENCH posture, which over a routed network authenticates nobody, so a
 # [doip] node may use it only by name. A production node drops both and links the OEM's key.
-# `routes`: sysnode is a DoIP GATEWAY (REQ-NET-019) — a diagnostic message to zone_a's logical
-# address (its diag `logical`) is forwarded on the edge bus to zone_a's diag ids, and zone_a's
-# answers come back from that address. A tester reaches it only once it holds sysnode's own unlock
+# `routes`: h735_node is a DoIP GATEWAY (REQ-NET-019) — a diagnostic message to h723_node's logical
+# address (its diag `logical`) is forwarded on canfd_net to h723_node's diag ids, and h723_node's
+# answers come back from that address. A tester reaches it only once it holds h735_node's own unlock
 # (route_level, default 1 — REQ-NET-020): over IP, reachability alone changes nothing behind the
 # gateway either.
-# `nm_demand`: sysnode is the power master (docs/vehicle-power.md) — its PowerMaster FB writes what
-# it asks of compute (bit 0) and edge (bit 1) into NmDemand, by the mode and its reasons.
-# `nm_requesters`: its NM writes the nodes requesting each network, compute's into NmHeard, which the
-# PowerMaster reads for the remote reason (the tcu, NM node 0x14), and edge's into NmHeardE; both
-# reach PowerStatus. `nm_wakes`: each network's wakes and their active waker, compute's into NmWoke
-# and edge's into NmWokeE, from which the PowerMaster keeps the wake record.
+# `nm_demand`: h735_node is the power master (docs/vehicle-power.md) — its PowerMaster FB writes what
+# it asks of can_net (bit 0) and canfd_net (bit 1) into NmDemand, by the mode and its reasons.
+# `nm_requesters`: its NM writes the nodes requesting each network, can_net's into NmHeard, which the
+# PowerMaster reads for the remote reason (mp257_node, NM node 0x14), and canfd_net's into NmHeardE; both
+# reach PowerStatus. `nm_wakes`: each network's wakes and their active waker, can_net's into NmWoke
+# and canfd_net's into NmWokeE, from which the PowerMaster keeps the wake record.
 [[node]]
-name     = "sysnode"
-ecu      = "nodes/sysnode/ecu.toml"
-buses    = ["compute", "edge", "tel"]
+name     = "h735_node"
+ecu      = "nodes/h735_node/ecu.toml"
+buses    = ["can_net", "canfd_net", "eth_net"]
 nm       = 0x11
 nm_demand = "NmDemand"
 nm_requesters = ["NmHeard", "NmHeardE"]
@@ -381,71 +383,71 @@ nm_wakes = ["NmWoke", "NmWokeE"]
 diag     = { req = 0x7A0, rsp = 0x7A8 }
 trace    = 1
 endpoint = { host = 50, port = 30490 }
-doip     = { logical = 0x07A0, testers = [0x0E00], routes = ["zone_a"], allow_bench_key = true }
+doip     = { logical = 0x07A0, testers = [0x0E00], routes = ["h723_node"], allow_bench_key = true }
 
-# `nm_demand`: domain, the powertrain and charging node, requests compute in Ignition and Driving
-# and while charging, by the mode frame it receives (docs/vehicle-power.md, tables B and C); zone_a below, the access node, requests edge in Comfort,
-# Ignition and Driving. Neither requests its network from boot.
+# h755_node: the powertrain and charging node, on two cores. `nm_demand`: it requests can_net in Ignition
+# and Driving and while charging, by the mode frame it receives (docs/vehicle-power.md, tables B and C);
+# h723_node below requests canfd_net in Comfort, Ignition and Driving. Neither requests its network from boot.
 [[node]]
-name  = "domain"
-ecu   = "nodes/domain/ecu.toml"
-buses = ["compute"]
+name  = "h755_node"
+ecu   = "nodes/h755_node/ecu.toml"
+buses = ["can_net"]
 nm    = 0x12
 nm_demand = "NmDemand"
 diag  = { req = 0x7B0, rsp = 0x7B8 }
 trace = 2
 
 # The tester: ONE host node on BOTH buses, never built (blobly_net stands in for it, `built =
-# false`). No nm: not an NM node. On compute it produces HostLedLevel, and DynCmd and PowerInput
-# when a test sends them; on the tel segment it receives sysnode's GwStatus and PowerStatus —
+# false`). No nm: not an NM node. On can_net it produces HostLedLevel, and DynCmd and PowerInput
+# when a test sends them; on the eth_net segment it receives h735_node's GwStatus and PowerStatus —
 # which is what makes them RECEIVED by somebody (REQ-TOPO-001), instead of the model
 # special-casing something that lives off-system. It is a LEAF on both, not a gateway: nothing
 # routes between CAN and SOME/IP (that needs a translating bridge, and is refused until its own
 # rung).
 [[node]]
-name     = "tester"
-ecu      = "nodes/tester/ecu.toml"
-buses    = ["compute", "tel"]
+name     = "tester_node"
+ecu      = "nodes/tester_node/ecu.toml"
+buses    = ["can_net", "eth_net"]
 built    = false
 diag     = { req = 0x7D0, rsp = 0x7D8 }
 endpoint = { host = 190, port = 30491 }
 
-# zone_a: on the edge bus only, reached over IP through sysnode — `logical` is the DoIP address a
-# tester names it by (its request id, as sysnode's is).
+# h723_node: the front zone and access node, with the headlamp and its button. On canfd_net only, reached over IP through h735_node — `logical` is the DoIP address a
+# tester names it by (its request id, as h735_node's is).
 [[node]]
-name  = "zone_a"
-ecu   = "nodes/zone_a/ecu.toml"
-buses = ["edge"]
+name  = "h723_node"
+ecu   = "nodes/h723_node/ecu.toml"
+buses = ["canfd_net"]
 nm    = 0x13
 nm_demand = "NmDemand"
 diag  = { req = 0x7C0, rsp = 0x7C8, logical = 0x07C0 }
 trace = 3
 
-# chassis: an edge-bus ECU that is not on the bench — a declaration only (nodes/chassis/ecu.toml),
+# chassis_node: a canfd_net ECU that is not on the bench — a declaration only (nodes/chassis_node/ecu.toml),
 # nothing is built; blobly_net restbus-simulates it (test/rx_faults.blobnet), as it does the tester
-# on compute, and breaks its frames on purpose to exercise zone_a's receive checks. No `nm`: a
-# declaration only, so not a member of edge's NM cluster.
+# on can_net, and breaks its frames on purpose to exercise h723_node's receive checks. No `nm`: a
+# declaration only, so not a member of canfd_net's NM cluster.
 [[node]]
-name  = "chassis"
-ecu   = "nodes/chassis/ecu.toml"
-buses = ["edge"]
+name  = "chassis_node"
+ecu   = "nodes/chassis_node/ecu.toml"
+buses = ["canfd_net"]
 built = false
 
 # The car's connected unit, the TCU: a Linux box of its own (blobly_gw, an STM32MP257F-DK) that
 # updates every node's software and offers the car's remote services — a declaration only
-# (nodes/tcu/ecu.toml, `built = false`), nothing is built here. It sits on two buses as a leaf on
+# (nodes/mp257_node/ecu.toml, `built = false`), nothing is built here. It sits on two buses as a leaf on
 # each, routing nothing between them:
-#   - tel, where it speaks no SOME/IP: a DoIP tester to sysnode and an HTTP client of its backend,
+#   - eth_net, where it speaks no SOME/IP: a DoIP tester to h735_node and an HTTP client of its backend,
 #     so `someip = false` makes it a plain IP host — no port, no events, no [someip] lowered. Its
 #     address is where every other one is: host 52 of the segment's subnet, moved by
-#     BLOB_NET_SUBNET with the rest, and TCU_ADDR in gen-net.env, which blobly_gw's scripts read.
-#   - compute, where it is an NM node (alive 0x514: it wakes the bus for a remote request) and
-#     sends RemoteRequest to the domain and reads back HeadlightState, the lamp zone_a drives.
+#     BLOB_NET_SUBNET with the rest, and MP257_NODE_ADDR in gen-net.env, which blobly_gw's scripts read.
+#   - can_net, where it is an NM node (alive 0x514: it wakes the bus for a remote request) and
+#     sends RemoteRequest to h755_node and reads back HeadlightState, the lamp h723_node drives.
 #     Its NM runs in blobly_gw; `built = false` is what lets a non-ThreadX node hold an `nm` here.
 [[node]]
-name     = "tcu"
-ecu      = "nodes/tcu/ecu.toml"
-buses    = ["compute", "tel"]
+name     = "mp257_node"
+ecu      = "nodes/mp257_node/ecu.toml"
+buses    = ["can_net", "eth_net"]
 nm       = 0x14
 built    = false
 endpoint = { host = 52, someip = false }

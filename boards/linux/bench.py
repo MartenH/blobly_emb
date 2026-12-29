@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs a node's bench tests, scripts for blobly_net, on the Linux board instead of the bench.
 
-    bench.py --bus compute --image <core 0's> --image <core 1's> <test.lua or test_*.py>...
+    bench.py --bus can_net --image <core 0's> --image <core 1's> <test.lua or test_*.py>...
 
 Each script runs unchanged, with a node of its own that starts with an erased flash: a Lua one by blobly_net's own
 runner, on the project the script names, a Python one by pytest, on the project its pytest.ini names. The project's

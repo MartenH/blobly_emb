@@ -9,7 +9,7 @@ import tools.sysmodel
 
 // What a node's threads give the watchdog (docs/watchdog.md): their limits, a pass each time round, and
 // that a node without one is what it was. The real generator on testdata/threadx_node and eth_node.toml;
-// what the judge does with it is tools/watch, and a hung image sim_crash_test.py in system_full's zone_a.
+// what the judge does with it is tools/watch, and a hung image sim_crash_test.py in system_full's h723_node.
 const gw_bin = sysmodel.tool_binary('loom2v') or { panic(err) }
 
 const gw_testdata = os.join_path(@DIR, 'testdata')

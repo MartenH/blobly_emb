@@ -2,7 +2,7 @@ module main
 
 // The judge of the watchdog (boards/common/watch.c, docs/watchdog.md) on the host, a tick at a time:
 // watch_host.c stands in for the board's hardware watchdog and counts how often it is fed. The same file
-// judges the threads of every board's image; examples/system_full/nodes/zone_a/sim_crash_test.py hangs
+// judges the threads of every board's image; examples/system_full/nodes/h723_node/sim_crash_test.py hangs
 // one on purpose.
 
 #flag -I @VMODROOT/boards/common

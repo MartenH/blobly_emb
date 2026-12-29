@@ -1,6 +1,6 @@
-# zone_a with four application threads, for scripts/app_threads_check.sh: Front works on one, and Back, on a
+# h723_node with four application threads, for scripts/app_threads_check.sh: Front works on one, and Back, on a
 # thread of a higher priority, interrupts it there. Two services below them pass blocks through a pool
-# without a pause. The ids and signals are system_full's zone_a's.
+# without a pause. The ids and signals are system_full's h723_node's.
 
 [[partition]]
 name    = "front"

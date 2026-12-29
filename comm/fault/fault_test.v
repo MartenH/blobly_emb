@@ -523,7 +523,7 @@ fn test_undebounced_counter_needs_jump_for_one_pass_events() {
 	assert jmp.rep.failed, 'with jump a one-pass failure qualifies'
 }
 
-// #364: zone_a's shape (an accumulating counter, fail 3 / pass 3). A failure held through the off
+// #364: h723_node's shape (an accumulating counter, fail 3 / pass 3). A failure held through the off
 // window leaves the producer's counter saturated at +fail_thr, so after "on" ONE failed result —
 // the input's last value, still the one received while off — qualified at once and was recorded,
 // where a debounce that saw nothing of the off window needs fail_thr of them.

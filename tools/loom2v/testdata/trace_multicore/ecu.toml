@@ -1,7 +1,7 @@
 # trace_multicore — loom2v's two-core trace shape on the PC (docs/trace-multicore.md): two partitions
 # on cores 0 + 1, each a pure-compute Loom, both traced. `sense` (core 0) owns the trace bus and the
 # TraceModule; `ctrl` (core 1) records into a ring the owner imports. trace_ident_test.v generates
-# this node and compiles it; examples/system_full's domain is the two-core trace that runs on a board.
+# this node and compiles it; examples/system_full's h755_node is the two-core trace that runs on a board.
 
 [bus.can0]
 interface = "vcan0"

@@ -4,8 +4,8 @@
 > the `driver/io` port (host file mirror, STM32 registers), the generator
 > (`tools/loom2v/gen_io.v`), and examples `io` (all three, on the PC), `h755_io_analog` (an ADC
 > input, a PWM and a GPIO output on the H755, the first two checked by its `bench_test.sh`) and
-> `system_full` (zone_a's button, headlamp and PWM; domain's analog input and two PWM outputs, checked
-> by `nodes/domain/io_regs_bench.sh`). GPIO was first verified on the
+> `system_full` (h723_node's button, headlamp and PWM; h755_node's analog input and two PWM outputs, checked
+> by `nodes/h755_node/io_regs_bench.sh`). GPIO was first verified on the
 > H755, in emb#150. What is marked
 > not built below — fan-out to several consumers,
 > the io side of sleep and the transceiver port (P4), irq handlers (P5) — is still design.
@@ -339,7 +339,7 @@ sim's documented cost of file transparency, not a violation the target can hit.
 
 1. **P1 — GPIO** in/out on the H755 ✅ (user LED + button are on-board: button →
    LED and CAN frame — observable with nothing but the bench; examples/io on the PC,
-   and the same FB on the H755, bench-verified in emb#150; today zone_a of `system_full` has the
+   and the same FB on the H755, bench-verified in emb#150; today h723_node of `system_full` has the
    button and the lamp, on the H723). Model + generator + the `driver/io` port + boards glue.
 2. **P2 — ADC** inputs ✅ (continuous-scan + circular-DMA latest-value, no timers —
    the free-running model above; the wait-free contract). `[[io.adc]]`, u16/u32

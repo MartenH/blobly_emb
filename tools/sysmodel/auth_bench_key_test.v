@@ -7,7 +7,7 @@ import os
 // doipcfg.bench_key_refusal): parse_node_view reads whether its [uds] auth_keys name "reference", the
 // dev tester key, and a DoIP node doing so is refused without `allow_bench_key`, accepted with it; a
 // node whose keys are all its testers' own is refused for an `allow_bench_key` that means nothing.
-// Runs on a copy of examples/system_full with sysnode (the DoIP gateway) switched to authentication.
+// Runs on a copy of examples/system_full with h735_node (the DoIP gateway) switched to authentication.
 
 const other_key = '03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8'
 
@@ -25,7 +25,7 @@ fn auth_fixture(auth_keys string) string {
 		if os.exists(e) {
 			os.mkdir_all(os.join_path(dir, 'nodes', n)) or { panic(err) }
 			mut text := os.read_file(e) or { panic(err) }
-			if n == 'sysnode' {
+			if n == 'h735_node' {
 				assert text.contains('security_key      = "reference"')
 				text = text.replace('security_key      = "reference"', 'access    = "authentication"\nauth_keys = { ${auth_keys} }')
 			}
@@ -71,7 +71,7 @@ fn test_the_dev_tester_key_over_doip_is_allowed_only_by_name() {
 	}
 	mut s := parse_system_at(dir, same)
 	s.load_nodes_partial()
-	sys := s.nodes.filter(it.name == 'sysnode')
+	sys := s.nodes.filter(it.name == 'h735_node')
 	assert sys.len == 1 && sys[0].view.uds_auth_reference, 'parse_node_view did not read the reference auth key'
 	assert bench_errors(errors(dir, same)) == []
 	refused := bench_errors(errors(dir, no_allow))
@@ -83,7 +83,7 @@ fn test_the_dev_tester_key_over_doip_is_allowed_only_by_name() {
 	}
 	mut o := parse_system_at(own, same)
 	o.load_nodes_partial()
-	assert !o.nodes.filter(it.name == 'sysnode')[0].view.uds_auth_reference
+	assert !o.nodes.filter(it.name == 'h735_node')[0].view.uds_auth_reference
 	meaningless := bench_errors(errors(own, same))
 	assert meaningless.len == 1 && meaningless[0].contains('it would mean nothing'), '${meaningless}'
 	assert bench_errors(errors(own, no_allow)) == []

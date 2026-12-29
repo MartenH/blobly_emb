@@ -8,7 +8,7 @@
 > trace, and `h755_m4_app` — the hand-written satellite image this emitter
 > absorbs, exactly as a hand-written ThreadX image was absorbed by the generated `h735_threadx`.
 > The examples this page was written around (`h755_threadx`, `h755_m4_app`, `h735_threadx`) are
-> gone: [system_full](../examples/system_full/)'s domain and domain_m4 are the pair to read, and
+> gone: [system_full](../examples/system_full/)'s h755_node and h755_node_m4 are the pair to read, and
 > `h755_threadx`'s configuration is loom2v's test data (`tools/loom2v/testdata/two_core`).
 
 ## Directives (user, recorded in the plan)
@@ -29,7 +29,7 @@
 [[partition]]
 name  = "m4"
 core  = 1
-image = "../domain_m4"     # emit this partition's image files into <dir>/gen etc.
+image = "../h755_node_m4"     # emit this partition's image files into <dir>/gen etc.
 ```
 
 - `image = <dir>`: generated satellite. One partition per image dir.
@@ -187,10 +187,10 @@ the protocol arms race was stopped.
 
 **Verification honesty.** Host: generator-level tests + the committed example regen;
 the xioc_n mechanism itself is host-tear-tested (tools/xioc), the word cells run in the host tests
-and, since 2026-12-27, on the H755 (`xcore_domain.lua`), and the down direction's
+and, since 2026-12-27, on the H755 (`xcore_h755_node.lua`), and the down direction's
 seams are host-tested over a fake SRAM4 (`tools/xioc/xcore_down_test.v`; the derivation in
 `tools/loom2v/xcore_down_test.v`). The down direction ran on the H755 on 2026-11-05
-(`examples/system_full` `test/xcore_domain.lua`, 7/7: the checked, lean fan-out and FB → FB
+(`examples/system_full` `test/xcore_h755_node.lua`, 7/7: the checked, lean fan-out and FB → FB
 shapes, the deadline and a corrupt frame seen on the CM4, a reset; not a tear stress). Runtime on silicon —
 the H755 re-run of the tear harness at real widths — is a bench-queue item; until
 then the wide path is compile-verified only and no in-tree config enables it on

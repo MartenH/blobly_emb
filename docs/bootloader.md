@@ -3,11 +3,11 @@
 > Status (2026-07-16): **P1–P3 + P5 BENCH-VERIFIED on the H755; P4 (atomic activation) pending.**
 > 2026-10-03: the **app-side handoff** is generated from config (`[boot]`, below — "App → boot,
 > as built"), and the boot manager is ONE platform program built per node ("One boot manager,
-> every node", below): every `system_full` CAN node — domain (H755), sysnode (H735), zone_a (H723)
+> every node", below): every `system_full` CAN node — h755_node (H755), h735_node (H735), h723_node (H723)
 > — runs behind its own. Bench run pending (`examples/system_full/test/boot_bench.sh`).
 > 2026-10-04: **the DoIP binding** (REQ-BOOT-019, "The DoIP binding", below): a `[doip]` node's
-> bootloader is its DoIP entity too, so sysnode is field-updatable over DoIP as well as CAN. Bench
-> run pending (`boot_bench.sh sysnode-doip`).
+> bootloader is its DoIP entity too, so h735_node is field-updatable over DoIP as well as CAN. Bench
+> run pending (`boot_bench.sh h735_node-doip`).
 > 2026-12-27: **an application that cannot start** is held back after three failed starts in a row (REQ-BOOT-021, "An
 > application that cannot start", below). Run on the simulated board, bench run pending.
 > The chain runs on real silicon: header-verified jump, CAN reflash + torn-image
@@ -183,8 +183,8 @@ mark is still there, the start failed. The record stays for the application to r
   the hardware watchdog ended, and such an application never says that it ran well, so after three of them, days apart
   even, it is held back for a minute. Bring both up to date together, as `make flash` does.
 
-`make sim` in zone_a's directory has the application crash and hang at every start, and passes the minute
-([simulated-board.md](simulated-board.md#an-application-that-cannot-start)). zone_a's own board has done it by the clock:
+`make sim` in h723_node's directory has the application crash and hang at every start, and passes the minute
+([simulated-board.md](simulated-board.md#an-application-that-cannot-start)). h723_node's own board has done it by the clock:
 [watchdog.md](watchdog.md#on-the-board).
 
 ### One boot manager, every node (as built)
@@ -218,7 +218,7 @@ drives one through the server with the debugger in the tester's place.
 the slot is written from the block the boot manager runs in, and the bench.
 
 So a tester addresses the application and then its bootloader **identically**: same bus, same
-ids, and on zone_a's CAN-FD edge bus the same FD frames at the node's TX_DL (64, its `[isotp] tx_dl`;
+ids, and on h723_node's CAN-FD canfd_net the same FD frames at the node's TX_DL (64, its `[isotp] tx_dl`;
 a tester's frames of any length are taken, docs/can-tp.md §3.5). The boot also
 answers DID 0xF195 (the installed image's `sw_version`), the DID the application serves.
 
@@ -230,7 +230,7 @@ field, `<node>-factory.img` pre-marked for SWD); `make flash` is `boot-flash` (t
 the dev keys.
 
 **The H755's CM4.** The boot manager runs on the CM7 and owns only bank 1's app slot. The CM4
-satellite (`domain_m4`, bank 2 at `0x08100000`) parks until the CM7 application releases it. That
+satellite (`h755_node_m4`, bank 2 at `0x08100000`) parks until the CM7 application releases it. That
 release is **taken once** (`boards/common/xcore_map.h`: `xcore_clk_release` / `_take` /
 `_retract`): SRAM4 survives the reset into the boot, so a release left in it would start the CM4's
 kernel at once — under a boot that then reconfigures the clocks for programming. The satellite
@@ -238,7 +238,7 @@ never takes the same release twice, and the boot retracts it (`boot_park_satelli
 first clock change; the application releases it again once it has set the clocks. A system reset
 restarts both cores. Bench check: with the boot in programming mode, `st-flash read` of
 `0x38000008` (the release cell) reads 0. A CAN field update does NOT refresh the CM4 image — it is flashed over SWD (`make -C
-nodes/domain_m4 flash`), as before (non-goal: multi-image orchestration).
+nodes/h755_node_m4 flash`), as before (non-goal: multi-image orchestration).
 
 **`h723_someip`** (Ethernet only) has no CAN, so no CAN bootloader reaches it: it does not declare
 `[boot]` yet. The DoIP binding (below) is what it needs; what is left is a diagnostic server on a
@@ -252,7 +252,7 @@ announcements as the application (loom2v writes them into `gen/boot_gen.h`; `BOO
 `gen/loom_build.mk` tells `boot/boot.mk` to link the network). A tester reconnects to the
 bootloader exactly as it connected to the application.
 
-**The network stack: the application's, not a second one.** Measured on sysnode (H735): the bus-only
+**The network stack: the application's, not a second one.** Measured on h735_node (H735): the bus-only
 boot is 37.3 KB of text; with ThreadX, NetX Duo (ARP/IP/ICMP/UDP/TCP), the ETH driver and the DoIP
 seam it is 89.4 KB text + 0.9 KB data — 70% of the 128 KB boot sector (`BOOT_SIZE`, the same on the
 H723), and the link refuses an image past it. A bare-metal TCP stack would save ~50 KB the sector
@@ -377,7 +377,7 @@ service bytes. A longer 0x36 is refused 0x13; a connection too short for one wor
 | `max_message` | data per block | maxNumberOfBlockLength | flash-word programs per block |
 |---|---|---|---|
 | 520 (default) | 512 | 514 (`74 20 02 02`) | 16 |
-| 4095 (system_full's zone_a) | 4064 | 4066 (`74 20 0F E2`) | 127 (about 13 ms at the H7's word time, inside P2) |
+| 4095 (system_full's h723_node) | 4064 | 4066 (`74 20 0F E2`) | 127 (about 13 ms at the H7's word time, inside P2) |
 
 The bootloader's message buffers follow it too: the request and response buffers (`max_message`
 each, the link reassembling into one and sending from the other), and on a `[doip]` node the

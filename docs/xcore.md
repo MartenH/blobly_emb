@@ -81,7 +81,7 @@ generator the rest:
 - **The generator** calls them where a node has such a pool or such a frame: open before the satellite is released, arm
   once the kernel has the services' wake cells, and a ring after each `bulk_<pool>_publish` or
   `_release` on the satellite, and after a `_take` that gave a buffer back for its length; for frames, one ring for all a pass moved. A satellite's C that works on the pool itself rings itself
-  (`examples/system_full/nodes/domain_m4/m4_glue.c`).
+  (`examples/system_full/nodes/h755_node_m4/m4_glue.c`).
 - **The handler** calls the generated `xcore_doorbell_rung`, which wakes every service that holds an end
   of a shared pool, and the comm thread where the owner's end is platform code or a frame crosses. The ring says nothing
   about which pool moved: a service whose pool did not looks once and waits again.
@@ -120,7 +120,7 @@ bench reads them, and each core's check of what the other publishes, over SWD
 
 `boards/linux/xcore.h` is the same map once more, at `0x40000000`, where the board maps one piece of shared
 memory into each core's process ([threadx-linux-port.md](threadx-linux-port.md)). Its users are
-`examples/linux_two_core` and, for its bench tests, the H755's `domain`.
+`examples/linux_two_core` and, for its bench tests, the H755's `h755_node`.
 
 ## Three handshakes
 
@@ -262,8 +262,8 @@ is for a frame (REQ-EVQ-009, REQ-MPU-017, REQ-BULK-004).
   cores 1..n (a participant's index is its core); an owner whose satellite is hand-written
   (`external = true`) runs no manager, and that core takes part in no transition. The fixed cells are part of the layout id, so an
   image built against another map is never trusted. What a failed transition does — a reset — is
-  ROADMAP step 5; until then it is latched in `g_life.failed`, read over SWD. Bench-verified on the
-  domain node (its `bench_test.sh`, step 6).
+  ROADMAP step 5; until then it is latched in `g_life.failed`, read over SWD. Bench-verified on 
+  h755_node (its `bench_test.sh`, step 6).
 - **CpuLoad.** Each satellite publishes its per-mille scheduler load into its load slot every tick;
   the owner reads the satellite slots into the CpuLoad frame, so telemetry reports **every core**,
   not just the owner's. The satellite zeroes its slots before it notes this boot's release as taken, and the

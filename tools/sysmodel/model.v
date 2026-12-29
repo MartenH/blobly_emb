@@ -9,8 +9,8 @@
 // producer on that bus, whose `from` is a bus is a consumer — the same
 // endpoint model the single-node generator already uses (docs/multi-node.md
 // "the transport ladder"). A node's local bus name is matched to a system bus
-// by that bus's `interface` (the H735's `[bus.can0]` == system `[bus.compute]`
-// when compute.interface == "can0").
+// by that bus's `interface` (the H735's `[bus.can0]` == system `[bus.can_net]`
+// when can_net.interface == "can0").
 @[has_globals]
 module sysmodel
 
@@ -26,7 +26,7 @@ import tools.doipcfg
 import tools.cfgschema
 
 // Bus — one CAN segment with its own contract. `name` is the system-scope key
-// ([bus.compute]); `interface` is the SocketCAN/driver name a node's ecu.toml
+// ([bus.can_net]); `interface` is the SocketCAN/driver name a node's ecu.toml
 // spells locally ("can0"); `dbc` is that segment's frame contract.
 pub struct Bus {
 pub mut:
@@ -1632,7 +1632,7 @@ fn v_compiler_noise(t string) bool {
 }
 
 // is_someip_leaf reports whether a node is a member of a someip segment AND sits on exactly one
-// CAN bus, routing nothing between them — nodes/tester: an LED on compute, telem's peer on tel.
+// CAN bus, routing nothing between them — nodes/tester_node: an LED on can_net, h735_node's peer on eth_net.
 //
 // It exists because that shape has to be recognised in FOUR places and they must agree: two
 // dissolution checks (a multi-bus node must otherwise be a route gateway, and a gateway may not

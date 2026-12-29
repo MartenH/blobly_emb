@@ -3,7 +3,7 @@
 #
 # The Cortex-M4 of the H755 has one fixed memory map around everything it runs (docs/memory-protection.md
 # "The helper core"). QEMU has no H755, but it has a board with a Cortex-M4 and its 8 MPU regions,
-# `mps2-an386`. This builds system_full's domain_m4 with the addresses that board has instead of the
+# `mps2-an386`. This builds system_full's h755_node_m4 with the addresses that board has instead of the
 # H755's, and nothing else changed, and scripts/fence/check.py runs it: the image works inside its fence,
 # and each access outside is refused, recorded and restarts the core.
 #
@@ -42,11 +42,11 @@ change $board/mpu_map.h '{0x10000000u,' '{0x20000000u,'
 change $board/mpu_map.h '{0x58026400u,' $'{0x40028000u, MPU_256B | MPU_CONST | MPU_DEV},\n\t{0x21100100u,'
 change $board/board.mk '-DCORE_CM4 -DTRACE_CPU_MHZ=200 -DSYSTEM_CLOCK=200000000' \
 	'-DCORE_CM4 -DTRACE_CPU_MHZ=25 -DTRACE_CLOCK_ADDR=0x40028018u -DTRACE_CLOCK_MHZ=25 -DSYSTEM_CLOCK=25000000'
-glue=examples/system_full/nodes/domain_m4/m4_glue.c
+glue=examples/system_full/nodes/h755_node_m4/m4_glue.c
 change $glue 'now = *(volatile uint32_t *)0xE0001004u' 'now = *(volatile uint32_t *)0x40028018u'
 change $glue 'g_cpu_mhz = 200;' 'g_cpu_mhz = 25;'
 
-node="$tmp/examples/system_full/nodes/domain_m4"
-make -C "$node/../domain" gen
+node="$tmp/examples/system_full/nodes/h755_node_m4"
+make -C "$node/../h755_node" gen
 make -C "$node"
-"$repo/scripts/fence/check.py" "$node/build" "$node/../domain/gen/xcore_gen.h"
+"$repo/scripts/fence/check.py" "$node/build" "$node/../h755_node/gen/xcore_gen.h"

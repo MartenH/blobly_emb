@@ -29,7 +29,7 @@
 >
 > Earlier status (2026-09-27): **P1 and P2 are built** — the journal engine (`nvm/`, with the
 > power-cut fuzz) incl. chained values, and the `persist` codegen — and **P3 is in use** on the
-> ThreadX target (`system_full/nodes/domain`), its power-pull bench
+> ThreadX target (`system_full/nodes/h755_node`), its power-pull bench
 > loop not yet recorded. **P4
 > (writable DIDs backed by blocks) is not built** — it is the first step of parameters in
 > [diagnostics.md](diagnostics.md) §3.4. Requirements: `requirements/nvm.toml` (draft,
@@ -246,7 +246,7 @@ outside the model: a fault, not traffic.
 
 system_full at the default assumptions (`tools/loom2v/wear_test.v` prints and pins these):
 
-- **domain** — DriveMode (written on the CM7) and DynKept (written on the CM4) floored at 2 minutes
+- **h755_node** — DriveMode (written on the CM7) and DynKept (written on the CM4) floored at 2 minutes
   on an NM node, one parameter, the fault memory of two DTCs with snapshots (one tested on the CM4,
   and the crash fault) and the 0x27 state: 212 records/h each of puts and choreography flushes (a
   coding, a 0x27 state write or a fault-memory write in bus sleep is one more run) plus 212 clean
@@ -254,10 +254,10 @@ system_full at the default assumptions (`tools/loom2v/wear_test.v` prints and pi
   the parameter 1 = 883 records/h, 10.5 years. At the 10 s floor DriveMode alone had, the second
   signal took it to 4.2 years; at 30 s the first DTC took the pair to 7.9; at 60 s the crash fault,
   which makes the image two records, took them to 8.8.
-- **zone_a** — an NM node, 5 DTCs (two with a snapshot, one of them the crash fault), one parameter,
+- **h723_node** — an NM node, 5 DTCs (two with a snapshot, one of them the crash fault), one parameter,
   the 0x27 state: the status image (52 B = 3 records, 148 writes/h) 444 records/h, 190 clean markers,
   snapshots 22, the 0x27 state 4, the parameter 1 = 661 records/h, 14.1 years.
-- **sysnode** — the 0x27 state and the memory of the crash fault alone, on an NM node: 71 clean
+- **h735_node** — the 0x27 state and the memory of the crash fault alone, on an NM node: 71 clean
   markers (the resets, both sleep edges of every cycle, every write in bus sleep), the status image
   48, snapshots 4 and the 0x27 state 4 (3 + 1 per unlock, one an hour) = 127 records/h, live set 9,
   73.4 years.
@@ -508,9 +508,9 @@ The entire layer develops dry.
    satellite's first one). The restore goes down an owner → satellite channel in the pre-kernel
    window, before the satellite is released, and the satellite's thread seeds the cell from it
    before the first dispatch. The comm thread must be the up channel's one owner reader: an owner
-   FB reading the same signal is refused. system_full's DynKept is one (`test/xcore_domain.lua`).
+   FB reading the same signal is refused. system_full's DynKept is one (`test/xcore_h755_node.lua`).
 3. **P3 — target**: IN USE — the ThreadX target generates it, and
-   `system_full/nodes/domain` persists signals on the H755. NOT yet recorded: the bench loop that
+   `system_full/nodes/h755_node` persists signals on the H755. NOT yet recorded: the bench loop that
    pulls power mid-append and counts survivors has no entry in `requirements/verifications.toml`.
 4. **P4 — DID binding**: writable DIDs backed by blocks (the explicit-write path). BUILT for
    parameters (R7, `comm/param`): a `[[param]]` block per parameter, written by 0x2E through a

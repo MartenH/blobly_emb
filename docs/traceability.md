@@ -92,12 +92,12 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-COM-005 | QM | test | verified | com_test.v (pass), rxmon_test.v (pass) |
 | REQ-COM-006 | QM | test | verified | com_test.v (pass), gen_tx_test.v (pass) |
 | REQ-COM-007 | QM | test | covered | linux-two-core (pending) |
-| REQ-COM-008 | QM | test | covered | rx_faults_zone_a.lua (pending), rx_target_test.v (pass), rxmon_test.v (pass), rxstatus.lua (pending), test_from_the_start.py (pending) |
+| REQ-COM-008 | QM | test | covered | rx_faults_h723_node.lua (pending), rx_target_test.v (pass), rxmon_test.v (pass), rxstatus.lua (pending), test_from_the_start.py (pending) |
 | REQ-COM-009 | QM | test | verified | pass_model_test.v (pass), rxmon_test.v (pass) |
 | REQ-COM-010 | QM | test | verified | encode_test.v (pass), gen_test.v (pass), raw_range_test.v (pass), rx_target_test.v (pass), tx_saturation_test.v (pass) |
 | REQ-COM-011 | QM | test | verified | gen_tx_test.v (pass), init_value_test.v (pass), pdu_init_test.v (pass) |
 | REQ-COM-012 | QM | test | verified | rx_target_test.v (pass), rx_target_test.v (pass), tx_saturation_test.v (pass), tx_saturation_test.v (pass) |
-| REQ-DIAG-001 | QM | test | verified | diag_test.v (pass), uds-on-target-domain (approved), uds-on-target-sysnode (approved), uds-on-target-zone-a (approved), uds_test.v (pass) |
+| REQ-DIAG-001 | QM | test | verified | diag_test.v (pass), uds-on-target-h723-node (approved), uds-on-target-h735-node (approved), uds-on-target-h755-node (approved), uds_test.v (pass) |
 | REQ-DIAG-018 | QM | test | verified | uds_test.v (pass) |
 | REQ-DIAG-004 | QM | test | verified | io_control_test.v (pass), uds_test.v (pass) |
 | REQ-DIAG-020 | QM | test | verified | uds_test.v (pass) |
@@ -118,7 +118,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-DIAG-028 | QM | test | verified | diag_test.v (pass), diag_test.v (pass), step_test.v (pass) |
 | REQ-DIAG-029 | QM | test | covered | diag.lua (pending), rx_target_test.v (pass) |
 | REQ-DIAG-030 | QM | test | verified | uds_test.v (pass) |
-| REQ-DIAG-002 | QM | test | covered | diag.lua (pending), diag_test.v (pass), uds-on-target-live-did (approved), uds-on-target-zone-a (approved) |
+| REQ-DIAG-002 | QM | test | covered | diag.lua (pending), diag_test.v (pass), uds-on-target-h723-node (approved), uds-on-target-live-did (approved) |
 | REQ-DIAG-031 | QM | test | verified | uds_test.v (pass) |
 | REQ-DIAG-005 | QM | test | verified | uds_test.v (pass) |
 | REQ-DIAG-019 | QM | test | verified | uds_test.v (pass) |
@@ -150,20 +150,20 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-DIAG-043 | QM | test | verified | fault_test.v (pass) |
 | REQ-DIAG-044 | QM | test | verified | fault_test.v (pass) |
 | REQ-DIAG-045 | QM | test | verified | fault_test.v (pass) |
-| REQ-DIAG-011 | QM | test | covered | faults.lua (pending), net_faults.lua (pending), pass_model_test.v (pass), rx_faults_zone_a.lua (pending), rx_target_test.v (pass) |
-| REQ-DIAG-046 | QM | test | covered | rx_faults_zone_a.lua (pending) |
+| REQ-DIAG-011 | QM | test | covered | faults.lua (pending), net_faults.lua (pending), pass_model_test.v (pass), rx_faults_h723_node.lua (pending), rx_target_test.v (pass) |
+| REQ-DIAG-046 | QM | test | covered | rx_faults_h723_node.lua (pending) |
 | REQ-DIAG-012 | QM | test | verified | fault_group_test.v (pass), fault_target_test.v (pass) |
 | REQ-DIAG-013 | QM | test | verified | records_test.v (pass) |
 | REQ-DIAG-047 | QM | test | verified | fault_target_test.v (pass) |
 | REQ-DIAG-014 | QM | test | verified | records_test.v (pass) |
 | REQ-DIAG-015 | QM | test | verified | records_test.v (pass) |
-| REQ-DIAG-016 | QM | test | covered | faults_zone_a_persist.lua (pending), persist_test.v (pass) |
+| REQ-DIAG-016 | QM | test | covered | faults_h723_node_persist.lua (pending), persist_test.v (pass) |
 | REQ-DIAG-052 | QM | test | verified | persist_test.v (pass) |
 | REQ-DIAG-051 | QM | test | verified | persist_test.v (pass) |
 | REQ-DIAG-048 | QM | test | verified | persist_test.v (pass) |
 | REQ-DIAG-049 | QM | test | verified | persist_test.v (pass) |
 | REQ-DIAG-050 | QM | test | verified | persist_test.v (pass) |
-| REQ-DIAG-017 | QM | test | covered | ecucheck_test.v (pass), param_target_test.v (pass), param_test.v (pass), param_zone_a.lua (pending) |
+| REQ-DIAG-017 | QM | test | covered | ecucheck_test.v (pass), param_h723_node.lua (pending), param_target_test.v (pass), param_test.v (pass) |
 | REQ-DIAG-053 | QM | test | verified | param_test.v (pass) |
 | REQ-DIAG-054 | QM | test | verified | param_test.v (pass) |
 | REQ-DIAG-055 | QM | test | verified | param_test.v (pass) |
@@ -226,7 +226,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-ECU-028 | QM | test | uncovered | — |
 | REQ-ECU-029 | QM | test | verified | h755-watchdog (approved), s32k358-watchdog (approved), watch_test.v (pass) |
 | REQ-ECU-030 | QM | test | uncovered | — |
-| REQ-ECU-031 | B | test | covered | h755-crash (approved), zone-a-crash-sim (pending) |
+| REQ-ECU-031 | B | test | covered | h723-node-crash-sim (pending), h755-crash (approved) |
 | REQ-ECU-032 | QM | test | verified | crash_test.v (pass), crash_test.v (pass) |
 | REQ-ECU-033 | QM | test | verified | crash_test.v (pass), crash_test.v (pass), crash_test.v (pass), loom_test.v (pass) |
 | REQ-ECU-034 | QM | test | verified | reset_entry_test.v (pass) |
@@ -269,27 +269,27 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-013 | QM | test | verified | e2e_test.v (pass), h755-io-hardware (approved) |
 | REQ-IO-014 | QM | test | verified | gen_watch_test.v (pass) |
 | REQ-IO-017 | QM | test | verified | io_points_config_test.v (pass), ioregs_test.v (pass) |
-| REQ-IO-018 | QM | test | covered | domain-io-point-trace-hwtest (pending), h755-io-analog-hwtest (pending) |
+| REQ-IO-018 | QM | test | covered | h755-io-analog-hwtest (pending), h755-node-io-point-trace-hwtest (pending) |
 | REQ-IO-019 | QM | test | verified | e2e_test.v (pass), io_test.v (pass) |
 | REQ-IO-020 | QM | analysis | verified | io_points_config_test.v (pass), model_test.v (pass) |
-| REQ-IO-021 | QM | test | covered | domain-io-point-trace-hwtest (pending), h755-io-analog-hwtest (pending) |
+| REQ-IO-021 | QM | test | covered | h755-io-analog-hwtest (pending), h755-node-io-point-trace-hwtest (pending) |
 | REQ-IO-022 | QM | analysis | verified | io_run_test.v (pass), ioregs_test.v (pass), model_test.v (pass) |
 | REQ-IO-023 | QM | test | verified | e2e_test.v (pass), io_test.v (pass) |
 | REQ-IO-024 | QM | analysis | verified | io_run_test.v (pass) |
-| REQ-IO-025 | QM | test | covered | domain-io-point-trace-hwtest (pending), io_points_trace_test.v (pass) |
-| REQ-MPU-001 | B | test | covered | h755-crash (approved), zone-a-crash-sim (pending) |
-| REQ-MPU-002 | B | test | covered | h755-crash (approved), zone-a-crash-sim (pending) |
-| REQ-MPU-003 | QM | test | covered | h755-crash (approved), s32k358-crash (approved), zone-a-crash-sim (pending) |
-| REQ-MPU-004 | B | test | covered | h755-crash (approved), s32k358-crash (approved), zone-a-crash-sim (pending) |
+| REQ-IO-025 | QM | test | covered | h755-node-io-point-trace-hwtest (pending), io_points_trace_test.v (pass) |
+| REQ-MPU-001 | B | test | covered | h723-node-crash-sim (pending), h755-crash (approved) |
+| REQ-MPU-002 | B | test | covered | h723-node-crash-sim (pending), h755-crash (approved) |
+| REQ-MPU-003 | QM | test | covered | h723-node-crash-sim (pending), h755-crash (approved), s32k358-crash (approved) |
+| REQ-MPU-004 | B | test | covered | h723-node-crash-sim (pending), h755-crash (approved), s32k358-crash (approved) |
 | REQ-MPU-005 | QM | test | verified | mpu_map_test.v (pass), mpu_map_test.v (pass) |
 | REQ-MPU-006 | QM | test | verified | mpu_map_test.v (pass), mpu_test.v (pass) |
 | REQ-MPU-007 | QM | test | verified | app_memory_test.v (pass), app_memory_test.v (pass), app_memory_test.v (pass) |
 | REQ-MPU-008 | QM | test | verified | app_call_test.v (pass), app_memory_test.v (pass) |
 | REQ-MPU-009 | QM | test | verified | app_memory_test.v (pass) |
-| REQ-MPU-010 | B | test | covered | app-threads-sim (pending), zone-a-crash-sim (pending) |
+| REQ-MPU-010 | B | test | covered | app-threads-sim (pending), h723-node-crash-sim (pending) |
 | REQ-MPU-011 | QM | test | verified | mpu_map_test.v (pass) |
 | REQ-MPU-012 | QM | test | verified | app_memory_test.v (pass) |
-| REQ-MPU-013 | B | test | covered | app-threads-sim (pending), zone-a-crash-sim (pending) |
+| REQ-MPU-013 | B | test | covered | app-threads-sim (pending), h723-node-crash-sim (pending) |
 | REQ-MPU-014 | QM | test | verified | app-reach (pass) |
 | REQ-MPU-015 | B | test | covered | app-threads-sim (pending), handles_test.v (pass) |
 | REQ-MPU-016 | B | test | covered | app-threads-sim (pending) |
@@ -306,12 +306,12 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NET-004 | QM | test | verified | h735-eth-hardware (approved) |
 | REQ-NET-005 | QM | test | verified | h735-udp-hardware (approved) |
 | REQ-NET-006 | QM | test | verified | h735-tcp-hardware (approved) |
-| REQ-NET-007 | QM | test | verified | doip_test.v (pass), doipnet_test.v (pass), entity_test.v (pass), h735-doip-hardware (approved), sysnode-doip-hardware (approved) |
+| REQ-NET-007 | QM | test | verified | doip_test.v (pass), doipnet_test.v (pass), entity_test.v (pass), h735-doip-hardware (approved), h735-node-doip-hardware (approved) |
 | REQ-NET-008 | QM | test | verified | prog_test.v (pass), prog_test.v (pass) |
 | REQ-NET-009 | QM | test | covered | linux-eth (pending) |
 | REQ-NET-010 | QM | test | verified | prog_test.v (pass) |
 | REQ-NET-011 | QM | test | verified | diag_target_test.v (pass) |
-| REQ-NET-012 | QM | test | verified | auth_bench_key_test.v (pass), auth_test.v (pass), auth_test.v (pass), diag_test.v (pass), doip_target_test.v (pass), doip_target_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), sysnode-doip-hardware (approved) |
+| REQ-NET-012 | QM | test | verified | auth_bench_key_test.v (pass), auth_test.v (pass), auth_test.v (pass), diag_test.v (pass), doip_target_test.v (pass), doip_target_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), h735-node-doip-hardware (approved) |
 | REQ-NET-013 | QM | test | verified | e2e_test.v (pass) |
 | REQ-NET-014 | QM | test | verified | someip_test.v (pass) |
 | REQ-NET-015 | QM | test | verified | e2e_test.v (pass), eth_rx_test.v (pass) |
@@ -321,8 +321,8 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NET-022 | QM | test | verified | eth_frame_peer_test.v (pass), eth_rx_test.v (pass), eth_rx_test.v (pass), eth_test.v (pass), someip_test.v (pass) |
 | REQ-NET-023 | QM | test | verified | e2e_test.v (pass), model_test.v (pass), someip_test.v (pass) |
 | REQ-NET-024 | QM | test | verified | e2e_test.v (pass), pool_event_test.v (pass), pool_event_test.v (pass) |
-| REQ-NET-019 | QM | test | verified | diagroute_test.v (pass), doip_target_test.v (pass), doipnet_test.v (pass), route_test.v (pass), someip_test.v (pass), sysnode-doip-routing-hardware (approved) |
-| REQ-NET-020 | QM | test | verified | diag_test.v (pass), diagroute_test.v (pass), doip_mb_test.v (pass), doip_target_test.v (pass), sysnode-doip-routing-hardware (approved) |
+| REQ-NET-019 | QM | test | verified | diagroute_test.v (pass), doip_target_test.v (pass), doipnet_test.v (pass), h735-node-doip-routing-hardware (approved), route_test.v (pass), someip_test.v (pass) |
+| REQ-NET-020 | QM | test | verified | diag_test.v (pass), diagroute_test.v (pass), doip_mb_test.v (pass), doip_target_test.v (pass), h735-node-doip-routing-hardware (approved) |
 | REQ-NET-021 | QM | test | verified | addressing_test.v (pass), diag_format_test.v (pass), diagroute_test.v (pass), diagroute_test.v (pass), doip_target_test.v (pass), doip_target_test.v (pass), fb_move_test.v (pass), someip_test.v (pass) |
 | REQ-NM-001 | QM | test | verified | nm_test.v (pass) |
 | REQ-NM-002 | QM | test | verified | module_test.v (pass), nm_test.v (pass) |
@@ -358,10 +358,10 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-PLACE-003 | QM | test | verified | xcore_down_gen_test.v (pass) |
 | REQ-PLACE-004 | QM | test | verified | xcore_down_gen_test.v (pass) |
 | REQ-PLACE-005 | QM | test | verified | gen_tx_test.v (pass), xcore_down_gen_test.v (pass), xcore_wide_test.v (pass) |
-| REQ-PLACE-006 | QM | test | covered | domain-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass) |
-| REQ-PLACE-007 | QM | test | covered | domain-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
-| REQ-PLACE-008 | QM | test | covered | domain-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass) |
-| REQ-PLACE-009 | QM | test | covered | domain-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass) |
+| REQ-PLACE-006 | QM | test | covered | h755-node-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass) |
+| REQ-PLACE-007 | QM | test | covered | h755-node-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass), xcore_down_test.v (pass) |
+| REQ-PLACE-008 | QM | test | covered | h755-node-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass) |
+| REQ-PLACE-009 | QM | test | covered | h755-node-linux (pending), placement-silicon (pending), xcore_down_gen_test.v (pass) |
 | REQ-PLACE-010 | QM | test | verified | xcore_down_gen_test.v (pass) |
 | REQ-PLACE-011 | QM | test | verified | xcore_down_gen_test.v (pass) |
 | REQ-PLACE-012 | QM | test | verified | satcomm_gen_test.v (pass) |
@@ -390,7 +390,7 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-SAFE-001 | B | test | verified | e2e_test.v (pass) |
 | SYS-REQ-SAFE-002 | B | test | verified | ↳ derived (all children verified) |
 | SYS-REQ-SAFE-003 | B | analysis | uncovered | — |
-| SYS-REQ-SAFE-004 | B | test | covered | zone-a-crash-sim (pending) |
+| SYS-REQ-SAFE-004 | B | test | covered | h723-node-crash-sim (pending) |
 | SYS-REQ-SEC-001 | QM | test | verified | secoc_test.v (pass) |
 | SYS-REQ-DIAG-001 | QM | test | verified | uds_test.v (pass) |
 | SYS-REQ-IO-001 | QM | test | uncovered | — |
@@ -453,7 +453,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-TOPO-003 | QM | test | verified | dbc_test.v (pass), model_test.v (pass) |
 | REQ-TOPO-004 | QM | test | verified | diag_format_test.v (pass), model_test.v (pass), schema_required_test.v (pass) |
 | REQ-TOPO-005 | QM | analysis | verified | gen_test.v (pass), node_gate_test.v (pass) |
-| REQ-TOPO-006 | QM | test | covered | gen_test.v (pass), model_test.v (pass), route_dissolution.lua (pending), route_signal.lua (pending), system-full-edge-canfd (approved) |
+| REQ-TOPO-006 | QM | test | covered | gen_test.v (pass), model_test.v (pass), route_dissolution.lua (pending), route_signal.lua (pending), system-full-canfd-net (approved) |
 | REQ-TOPO-007 | QM | test | covered | model_test.v (pass), route_extid.lua (pending), route_firewall.lua (pending) |
 | REQ-TOPO-008 | QM | test | covered | route_dissolution.lua (pending), route_e2e.lua (pending), route_signal.lua (pending), route_srcverify.lua (pending) |
 | REQ-TOPO-009 | QM | test | covered | route_firewall.lua (pending) |
@@ -475,7 +475,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 ## Matrix — requirement × execution context
 
-| req | h723/ThreadX | h723/simulated | h723/target | h735 + h755 + h723/ThreadX | h735/ETH | h735/ETH-DoIP | h735/ETH-DoIP + h723/edge CAN-FD | h735/ETH-TCP | h735/ETH-UDP | h735/FDCAN | h735/ThreadX | h735/bare-metal | h735/h723 FDCAN | h755-cm4/simulated | h755/FDCAN | h755/IO-GPIO | h755/ThreadX | h755/dual-core | h755/target | h755/threadx | host | host/SocketCAN | host/unit | linux/ThreadX | review | s32k358/FlexCAN | s32k358/bare-metal | s32k358/boot | s32k358/bootflash | s32k358/data-flash | s32k358/dual-core | static | threadx/qemu-m7 + h755 bench |
+| req | h723/ThreadX | h723/simulated | h723/target | h735 + h755 + h723/ThreadX | h735/ETH | h735/ETH-DoIP | h735/ETH-DoIP + h723/canfd_net CAN-FD | h735/ETH-TCP | h735/ETH-UDP | h735/FDCAN | h735/ThreadX | h735/bare-metal | h735/h723 FDCAN | h755-cm4/simulated | h755/FDCAN | h755/IO-GPIO | h755/ThreadX | h755/dual-core | h755/target | h755/threadx | host | host/SocketCAN | host/unit | linux/ThreadX | review | s32k358/FlexCAN | s32k358/bare-metal | s32k358/boot | s32k358/bootflash | s32k358/data-flash | s32k358/dual-core | static | threadx/qemu-m7 + h755 bench |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | REQ-BOOT-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | |
 | REQ-BOOT-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | |

@@ -245,8 +245,8 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 	sig_part := signal_partitions(doc)
 
 	// A multi-bus node is a ROUTER — its [[route]]s are the whole point — UNLESS it is a plain
-	// LEAF that happens to sit on a CAN bus and a someip segment at once. nodes/tester is
-	// exactly that: it breathes an LED on compute and answers telem's telemetry on tel, routing
+	// LEAF that happens to sit on a CAN bus and a someip segment at once. nodes/tester_node is
+	// exactly that: it breathes an LED on can_net and hears h735_node's events on eth_net, routing
 	// nothing between them. The router lowering emits every bus in the CAN/DBC shape and no
 	// [someip] at all, so a leaf like that needs both halves in one file instead (#245 step 3).
 	someip_leaf := sys.is_someip_leaf(node)
@@ -334,7 +334,7 @@ fn generate_node(sys sysmodel.System, node sysmodel.Node) !string {
 		return !(someip_leaf && sig.bus == someip_bus.name)
 	})!
 
-	// the someip half of a leaf that is also a segment member (tester: compute + tel).
+	// the someip half of a leaf that is also a segment member (tester: can_net + eth_net).
 	if someip_leaf {
 		b << someip_sections(sys, node, someip_bus, view, sig_part)!
 	}
@@ -397,8 +397,8 @@ fn can_signal_sections(sys sysmodel.System, node sysmodel.Node, bus sysmodel.Bus
 			continue
 		}
 		// NOTE: no filter on sig.bus otherwise. A CONSUMER receives on ITS OWN bus, which for a
-		// ROUTED signal is not the bus it was declared on — SteeringAngle originates on edge and
-		// reaches domain on compute through sysnode. Filtering rx by origin dropped exactly
+		// ROUTED signal is not the bus it was declared on — SteeringAngle originates on canfd_net and
+		// reaches h755_node on can_net through h735_node. Filtering rx by origin dropped exactly
 		// those three cross-bus reads (caught by diffing the regenerated tree).
 		part := sig_part.reader[name] or { continue }
 		// received through E2E (the frame on THIS node's bus says so in its DBC): the bridge's
@@ -563,7 +563,7 @@ fn generate_gateway_node(sys sysmodel.System, node sysmodel.Node, authored strin
 		b << lower_signal_route(sys, r)!
 	}
 	// the gateway's own SOME/IP half: a member of a segment publishes / consumes events there
-	// (sysnode's GwStatus on tel). Routes never touch it — check_routes refuses a route across a
+	// (h735_node's GwStatus on eth_net). Routes never touch it — check_routes refuses a route across a
 	// someip bus, so nothing here translates between CAN and SOME/IP.
 	if sb := someip_bus {
 		b << someip_sections(sys, node, sb, view, sig_part)!
@@ -842,8 +842,8 @@ fn generate_someip_node(sys sysmodel.System, node sysmodel.Node, bus sysmodel.Bu
 
 // someip_sections: the SOME/IP half of a node's wiring — its eth bus, the service contract and
 // the events it produces or consumes. Split out of generate_someip_node because a node can be a
-// member of a someip segment AND sit on a CAN bus: nodes/tester breathes an LED on compute and
-// answers telem's telemetry on tel, so one generated file carries both halves (#245 step 3, leaf).
+// member of a someip segment AND sit on a CAN bus: nodes/tester_node breathes an LED on can_net and
+// hears h735_node's events on eth_net, so one generated file carries both halves (#245 step 3, leaf).
 // A plain IP host (`someip = false`) has no SOME/IP half: it is an address on the segment only.
 fn someip_sections(sys sysmodel.System, node sysmodel.Node, bus sysmodel.Bus, view sysmodel.NodeView, sig_part SigParts) ![]string {
 	if node.ip_host() {

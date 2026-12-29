@@ -32,9 +32,9 @@ fn stage(tag string) string {
 }
 
 fn edit_gateway(dir string, old string, new string) {
-	p := os.join_path(dir, 'nodes', 'sysnode', 'ecu.toml')
+	p := os.join_path(dir, 'nodes', 'h735_node', 'ecu.toml')
 	text := os.read_file(p) or { panic(err) }
-	assert text.contains(old), 'fixture drifted: sysnode ecu.toml no longer contains ${old}'
+	assert text.contains(old), 'fixture drifted: h735_node ecu.toml no longer contains ${old}'
 	os.write_file(p, text.replace(old, new)) or { panic(err) }
 }
 
@@ -43,10 +43,10 @@ fn gate(dir string) []string {
 	mut sys := sysmodel.parse_system(os.join_path(dir, 'system.toml')) or { panic(err) }
 	errs := sys.load_nodes_partial()
 	assert errs.len == 0, errs.str()
-	node := sys.nodes.filter(it.name == 'sysnode')[0]
-	assert node.buses.len > 1 && !sys.is_someip_leaf(node), 'sysnode is no longer a multi-bus gateway'
+	node := sys.nodes.filter(it.name == 'h735_node')[0]
+	assert node.buses.len > 1 && !sys.is_someip_leaf(node), 'h735_node is no longer a multi-bus gateway'
 	text := generate_node(sys, node) or { panic(err) }
-	gen_path := os.join_path(dir, 'gen-sysnode.toml')
+	gen_path := os.join_path(dir, 'gen-h735_node.toml')
 	os.write_file(gen_path, text) or { panic(err) }
 	return loom2v_gate(sys, node, gen_path, dir) or { panic(err) }
 }
@@ -64,7 +64,7 @@ fn test_gateway_node_rules_reach_the_system_gate() {
 		os.rmdir_all(base) or {}
 	}
 	clean := gate(base)
-	assert clean.len == 0, 'system_full sysnode must pass the node gate as committed: ${clean}'
+	assert clean.len == 0, 'system_full h735_node must pass the node gate as committed: ${clean}'
 
 	row_11 := '"0x11" = { sessions = ["extended"], security = 1 }'
 	did_w := 'write = { session = ["extended"], security = 1 }'
@@ -136,7 +136,7 @@ fn test_sysgen_refuses_a_gateway_node_rule() {
 	edit_gateway(dir, '"0x11" = { sessions = ["extended"], security = 1 }', '"0x11" = { sessions = ["safety"], security = 1 }')
 	out := os.join_path(dir, 'out')
 	errs := sysmodel.sysgen_errors(os.join_path(dir, 'system.toml'), out)
-	assert errs.any(it.contains('sysnode') && it.contains('loom2v') && it.contains('not allowed in the extended session')), 'sysgen must refuse the gateway: ${errs}'
+	assert errs.any(it.contains('h735_node') && it.contains('loom2v') && it.contains('not allowed in the extended session')), 'sysgen must refuse the gateway: ${errs}'
 }
 
 // A gateway whose DBCs the node build's merge refuses is refused here by the same tool.
@@ -146,10 +146,10 @@ fn test_gateway_dbc_merge_refusal_reaches_the_system_gate() {
 		os.rmdir_all(dir) or {}
 	}
 	// a frame both DBCs define under one id but differently: dbcmerge refuses the pair
-	for f in ['compute.dbc', 'edge.dbc'] {
+	for f in ['can_net.dbc', 'canfd_net.dbc'] {
 		p := os.join_path(dir, f)
 		text := os.read_file(p) or { panic(err) }
-		dlc := if f == 'compute.dbc' { 8 } else { 4 }
+		dlc := if f == 'can_net.dbc' { 8 } else { 4 }
 		os.write_file(p, text + '\nBO_ 1911 Clash_${f.all_before('.')}: ${dlc} Vector__XXX\n SG_ Clash : 0|8@1+ (1,0) [0|0] "" Vector__XXX\n') or {
 			panic(err)
 		}
@@ -172,20 +172,20 @@ fn test_loom2v_failure_is_never_clean() {
 }
 
 // @verifies REQ-CAN-TP-026
-// system_full's zone_a states [isotp] tx_dl = 64 in its ecu.toml: the system reads it from the file,
-// and sysgen lowers it onto sysnode's route to zone_a, so the gateway sends zone_a 64-byte frames —
+// system_full's h723_node states [isotp] tx_dl = 64 in its ecu.toml: the system reads it from the file,
+// and sysgen lowers it onto h735_node's route to h723_node, so the gateway sends h723_node 64-byte frames —
 // while the gateway's own connection stays at 8 (a route at 8 carries no tx_dl:
 // test_a_route_carries_its_nodes_tx_dl)
-fn test_system_full_lowers_zone_as_frame_length_onto_its_route() {
+fn test_system_full_lowers_h723_nodes_frame_length_onto_its_route() {
 	mut sys := sysmodel.parse_system(os.join_path(full_dir, 'system.toml')) or { panic(err) }
 	errs := sys.load_nodes_partial()
 	assert errs.len == 0, errs.str()
-	zone := sys.nodes.filter(it.name == 'zone_a')[0]
+	zone := sys.nodes.filter(it.name == 'h723_node')[0]
 	assert zone.view.isotp_conns.len == 1 && zone.view.isotp_conns[0].tx_dl == 64
-	gw := sys.nodes.filter(it.name == 'sysnode')[0]
+	gw := sys.nodes.filter(it.name == 'h735_node')[0]
 	assert gw.view.isotp_conns.len == 1 && gw.view.isotp_conns[0].dl() == 8
 	routes := doip_route_section(sys, gw).join('\n').split('[[doip.route]]')[1..]
-	to_zone := routes.filter(it.contains('node    = "zone_a"'))
+	to_zone := routes.filter(it.contains('node    = "h723_node"'))
 	assert to_zone.len == 1, routes.str()
 	assert to_zone[0].contains('tx_dl = 64'), to_zone[0]
 }

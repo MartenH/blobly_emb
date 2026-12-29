@@ -3,7 +3,7 @@
 > **Status: built**, service threads and their buffer pools, on the host and ThreadX.
 > [`examples/service`](../examples/service/) runs a service on a queue, and passes blocks from one
 > service to another through a pool. In the reference system,
-> [`domain`](../examples/system_full/nodes/domain/)'s ModelDetail checks the blocks its other core
+> [`h755_node`](../examples/system_full/nodes/h755_node/)'s ModelDetail checks the blocks its other core
 > fills: on the board (bench 2026-12-27), and on the PC in CI ([threadx-linux-port.md](threadx-linux-port.md)).
 
 ## What it is for
@@ -45,7 +45,7 @@ nbuf     = 4
 ```
 
 A `[[bulk]]` end that names a service's thread belongs to that service. One that names a partition is
-platform code's, as the CM4 end of [domain](../examples/system_full/nodes/domain/ecu.toml)'s `model`
+platform code's, as the CM4 end of [h755_node](../examples/system_full/nodes/h755_node/ecu.toml)'s `model`
 pool is.
 
 `wait_ms` is the longest it waits for data, 1..60000. `deadline_ms` is the longest one run of `on_wake` may
@@ -166,7 +166,7 @@ call, added when there is a user for it.
 `examples/service/blocks_e2e_test.v` passes 20,003 blocks of 1 KB whole and in order between two host
 threads. `scripts/app_threads_check.sh` runs two services without privileges on the simulated board and has
 each of them misuse its end ([simulated-board.md](simulated-board.md#application-code-that-misbehaves)).
-On the board `domain`'s service runs without privileges too, on the blocks the H755's CM4 fills (2026-12-27).
+On the board `h755_node`'s service runs without privileges too, on the blocks the H755's CM4 fills (2026-12-27).
 
 ## Waking
 
@@ -241,9 +241,9 @@ for bulk already.
 ## What is left
 
 Three things need the bench before they count as proven: the cross-core wake, the FBs' timing beside a
-service, and stack use. `domain`'s bench script checks all three, and that a pool in the shared window
+service, and stack use. `h755_node`'s bench script checks all three, and that a pool in the shared window
 works again after a reset (`BLOB_H755_SERIAL=<serial> ./bench_test.sh --flash` in
-`examples/system_full/nodes/domain`). No board image has a pool between two services of one core yet.
+`examples/system_full/nodes/h755_node`). No board image has a pool between two services of one core yet.
 
 Not part of this: sockets for applications, and a pool between a service on the second core and the
 network (no board here has both). Both would become

@@ -2,7 +2,7 @@
 
 One `ecu.toml` describes the whole node; a second core is a partition whose image the
 generator emits elsewhere. Design: [../multi-image.md](../multi-image.md). Reference
-pair: `examples/system_full/nodes/domain` (owner, CM7) + `nodes/domain_m4` (satellite, CM4). The
+pair: `examples/system_full/nodes/h755_node` (owner, CM7) + `nodes/h755_node_m4` (satellite, CM4). The
 S32K358's is `examples/s32k358_threadx` (CM7_0) + `examples/s32k358_cm7_2_app` (CM7_2), which
 carries no hand-written glue at all.
 
@@ -14,7 +14,7 @@ In the OWNER's ecu.toml:
 [[partition]]
 name  = "dynamics"
 core  = 1
-image = "nodes/domain_m4"      # emit this partition's image into that directory
+image = "nodes/h755_node_m4"      # emit this partition's image into that directory
 
   [[partition.thread]]
   name     = "model"
@@ -52,7 +52,7 @@ identity only: manifest rows + handler ids, no generated code.)
 - **`main.v`** — a shim: `import gen` and `import osal.vrt as _` (V's builtin hooks on
   target), an `@[export: 'blob_entry'] fn entry() { gen.boot() }` that crt0 jumps to, and
   `fn main() { entry() }`, which V requires and never runs on target
-  ([domain_m4/main.v](../../examples/system_full/nodes/domain_m4/main.v) is one).
+  ([h755_node_m4/main.v](../../examples/system_full/nodes/h755_node_m4/main.v) is one).
 - **No `app/` of its own.** A node's FBs are ONE `app` module, in the owner's folder; the
   satellite's Makefile resolves `app` there, after its own `gen`/`ports`/`sig` (`-path
   "…|$(MOD)|<owner dir>"`), and every image declares every FB's ports. So an FB moves between
@@ -74,7 +74,7 @@ identity only: manifest rows + handler ids, no generated code.)
 
   ```make
   gen/loom_gen.v:
-  	$(MAKE) -C ../domain gen
+  	$(MAKE) -C ../h755_node gen
   gen/loom_build.mk: gen/loom_gen.v ;
   -include gen/loom_build.mk
   ```
@@ -93,8 +93,8 @@ satellite's core after the release (`boards/s32k358frdm/xcore_release.c`), and
 
 ```sh
 cd examples/system_full/nodes
-make -C domain_m4 flash SERIAL=<H755-serial>   # bank 2; builds it first (and the owner's gen)
-make -C domain    flash SERIAL=<H755-serial>   # bank 1: the boot manager and the application
+make -C h755_node_m4 flash SERIAL=<H755-serial>   # bank 2; builds it first (and the owner's gen)
+make -C h755_node    flash SERIAL=<H755-serial>   # bank 1: the boot manager and the application
 candump can0            # the satellite's frames appear (DynPtFrame 0x12A every 100 ms)
 ```
 

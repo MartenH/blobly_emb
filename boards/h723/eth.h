@@ -8,7 +8,7 @@
  *
  * NUCLEO-144 (MB1364) RMII map — the ST default solder-bridge config.
  * BENCH VALIDATION PENDING: flash the eth image to ST-Link 0029003E3233510639363634
- * and ping 192.168.0.51 (the H735 sysnode/eth is .50). */
+ * and ping 192.168.0.51 (h735_node/eth is .50). */
 #ifndef BLOBLY_H723_ETH_H
 #define BLOBLY_H723_ETH_H
 

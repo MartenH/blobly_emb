@@ -201,8 +201,8 @@ fn check_dissolved_nodes(s System) []Issue {
 		if n.buses.len != 1 {
 			// a multi-bus node is legal as a route GATEWAY (P2) — its extra buses exist to
 			// carry routes — or as a LEAF that is a member of a someip segment as well as one
-			// CAN bus, which the lowering carries as both halves of one file (nodes/tester:
-			// an LED on compute, telem's peer on tel; #245 step 3). Anything else would have its
+			// CAN bus, which the lowering carries as both halves of one file (nodes/tester_node:
+			// an LED on can_net, h735_node's peer on eth_net; #245 step 3). Anything else would have its
 			// non-primary buses silently unwired, so still reject that.
 			if n.buses.len == 0 || !(is_route_gateway(s, n.name) || someip_leaf) {
 				issues << Issue{
@@ -245,8 +245,8 @@ fn check_dissolved_nodes(s System) []Issue {
 			//
 			// A someip LEAF is exempt from the GATEWAY-ONLY rules below: it is not lowered by
 			// the gateway path at all. It goes through generate_node, which emits its own
-			// signals on both halves — the whole point of nodes/tester having FBs on compute
-			// AND tel.
+			// signals on both halves — the whole point of nodes/tester_node having FBs on can_net
+			// AND eth_net.
 			//
 			// Exempt, NOT skipped. This was a bare `continue` for one round, which jumped to the
 			// next NODE and so bypassed every CAN-side check below as well — including the rule
@@ -259,8 +259,8 @@ fn check_dissolved_nodes(s System) []Issue {
 			own_ok := n.view.has_telemetry && n.view.telem_bus == own_iface
 			for sig in s.signals {
 				// ...except on a someip segment the gateway is a member of: that half is lowered by
-				// someip_sections exactly as a leaf's is, so its FBs' events are generated (sysnode
-				// publishes GwStatus on tel).
+				// someip_sections exactly as a leaf's is, so its FBs' events are generated (h735_node
+				// publishes GwStatus on eth_net).
 				if sb := s.bus_by_name(sig.bus) {
 					if sb.kind == 'someip' && sig.bus in n.buses {
 						continue
@@ -1434,7 +1434,7 @@ fn check_bus_membership(s System) []Issue {
 
 // EXPLICIT MEMBERSHIP (someip). CAN matches a node to a bus by shared `interface`
 // — every node literally says "can0". Each eth node has its OWN address (telem
-// 192.168.0.51, sysnode .50), so interface equality cannot express "on the same
+// 192.168.0.51, h735_node .50), so interface equality cannot express "on the same
 // segment": a someip bus is joined by NAMING it in `buses`, and the system declares
 // who is on what. What the node must then have is a local SOME/IP ENDPOINT
 // ([someip].bus -> one of its [bus.*]) whose service contract IS the one the system
@@ -2012,7 +2012,7 @@ fn check_nm_cluster_coherence(s System) []Issue {
 // nm_participates reports whether a node is an active member of a system bus's
 // NM cluster. [nm] has ONE `bus` binding (loom2v runs the module on that bus
 // only), so a node with an explicit nm.bus participates ONLY on that bus — a
-// gateway on compute+edge with nm.bus="compute" is not compared to edge's
+// gateway on can_net+canfd_net with nm.bus="can_net" is not compared to canfd_net's
 // cluster. With no explicit nm.bus it participates on the bus(es) it claims. The NM bus is
 // placed by node_can_bus, the rule every frame of the node is placed by (a single-bus node
 // calls its bus can0, whatever the system calls it).
@@ -2855,7 +2855,7 @@ fn carries_struct(s System, sig SysSignal) bool {
 // multicast `group`: the address is then the group's, and every member that reads it receives it.
 // A segment of two is the original shape (#245); a larger one is several such events sharing one
 // service, each member lowered with a `peer` per event whose partner is not its default one
-// (sysnode publishes to the bench beside telem, rung 6). That is not a simplification of the model,
+// (h735_node publishes to the bench beside telem, rung 6). That is not a simplification of the model,
 // it is what the target can express.
 fn check_someip_segment(s System) []Issue {
 	mut issues := []Issue{}
@@ -2895,9 +2895,9 @@ fn check_someip_segment(s System) []Issue {
 			}
 		}
 		for n in members {
-			// A segment member MAY also sit on CAN: as a LEAF on one CAN bus (nodes/tester: an LED on
-			// compute, telem's telemetry on tel), or as a CAN<->CAN route GATEWAY (nodes/sysnode:
-			// compute<->edge, plus its own events on tel). Both are lowered with both halves. What is
+			// A segment member MAY also sit on CAN: as a LEAF on one CAN bus (nodes/tester_node: an LED on
+			// can_net, h735_node's events on eth_net), or as a CAN<->CAN route GATEWAY (nodes/h735_node:
+			// can_net<->canfd_net, plus its own events on eth_net). Both are lowered with both halves. What is
 			// still refused is a member on several CAN buses that routes nothing — check_dissolved_nodes
 			// refuses that shape for every node — and a route that TOUCHES the segment (check_routes):
 			// a SOME/IP<->CAN gateway needs a translating bridge, which is its own rung.
@@ -2990,7 +2990,7 @@ fn check_someip_segment(s System) []Issue {
 			issues << Issue{
 				severity: .error
 				req:      'REQ-TOPO-005'
-				msg:      'bus "${b.name}": kind = "someip" has ${members.len} member(s) — a lowered segment needs a far end: the generated bridge sends its events to static addresses (no service discovery). Declare the far end as a node (the bench tool is one, like `tester` on a CAN bus)'
+				msg:      'bus "${b.name}": kind = "someip" has ${members.len} member(s) — a lowered segment needs a far end: the generated bridge sends its events to static addresses (no service discovery). Declare the far end as a node (the bench tool is one, like `tester_node` on a CAN bus)'
 			}
 			continue
 		}

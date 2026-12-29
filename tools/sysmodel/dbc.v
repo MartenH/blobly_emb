@@ -234,7 +234,7 @@ fn check_frame_route_contract(s System, r Route) []Issue {
 		issues << Issue{
 			severity: .error
 			req:      'REQ-TOPO-007'
-			msg:      '${pre} a bus is CAN-FD (compute fd=${from.fd}, edge fd=${to.fd}) — raw forwarding cannot preserve the frame format yet (P2c); a signal route re-encodes'
+			msg:      '${pre} a bus is CAN-FD (can_net fd=${from.fd}, canfd_net fd=${to.fd}) — raw forwarding cannot preserve the frame format yet (P2c); a signal route re-encodes'
 		}
 	}
 	// PROTECTION (E2E/SecOC) is authored ONLY in a node\'s ecu.toml [[frame]] e2e/secoc

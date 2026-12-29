@@ -53,7 +53,7 @@ freezes it (the flight-recorder trigger — the periodic Load spike trips it). A
 the same bus: **`0x7EC`** TraceCmd in, **`0x7ED`** TraceRsp out, the frozen window as an
 ISO-TP block dump on **`0x7EE`** with flow control on **`0x7EF`** — the same protocol as the
 host `trace_demo`, on ids that stay clear of the other system_full nodes sharing the bench's
-compute bus (see the `[trace]` comment in `ecu.toml`). Handlers only: a polled superloop has no threads or ISRs to record.
+can_net (see the `[trace]` comment in `ecu.toml`). Handlers only: a polled superloop has no threads or ISRs to record.
 
 ## How it's generated
 
@@ -107,8 +107,8 @@ make flash            # st-flash write build/app.bin 0x08000000
 BLOB_H735_SERIAL=<serial> ./bench_test.sh --flash   # flash + the trace check over SWD
 ```
 
-The DK is system_full's sysnode board, and this image overwrites sysnode's bootloader at
-`0x08000000`; reflash `examples/system_full/nodes/sysnode` afterwards for a system bench.
+The DK is system_full's h735_node board, and this image overwrites h735_node's bootloader at
+`0x08000000`; reflash `examples/system_full/nodes/h735_node` afterwards for a system bench.
 
 ## Watch the load
 

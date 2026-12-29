@@ -16,45 +16,45 @@ exercises every shipped feature across its three real nodes, and **retire the on
 feature lands there**. Net fewer examples, and one integration test that actually means something.
 
 The three nodes (all on the bench, one `system.toml`):
-- **domain** (H755, dual-core) — AMP: a CM4 co-processor streaming into a cross-core `[[bulk]]`
+- **h755_node** (H755, dual-core) — AMP: a CM4 co-processor streaming into a cross-core `[[bulk]]`
   pool a service on the CM7 consumes; cross-core signals (xioc); `[shell]` (bulkperf/ps/bmc);
   two-core trace; nm; nvm/persist. *Absorbs* h755_threadx, h755_m4_app.
-- **sysnode** (H735, gateway) — 2-bus routing (done) + protected routes (E2E/SecOC), ext-id,
+- **h735_node** (H735, gateway) — 2-bus routing (done) + protected routes (E2E/SecOC), ext-id,
   CAN-FD payloads, and the eth/SOME-IP stack on its Ethernet. *Absorbs* h735_net/someip/doip.
-- **zone_a** (H723, edge) — a producer node + IO (GPIO/ADC/PWM). *Absorbs* io_*, h723_*.
+- **h723_node** (H723, canfd_net) — a producer node + IO (GPIO/ADC/PWM). *Absorbs* io_*, h723_*.
 
 Rungs — each folds a feature-set AND retires the matching examples, one reviewable PR:
-1. 🔨 **domain dual-core** (`#235`, bench-verified) — CM4 co-processor satellite + cross-core
+1. 🔨 **h755_node dual-core** (`#235`, bench-verified) — CM4 co-processor satellite + cross-core
    `[[bulk]]` "model" stream + `bulkperf` (28 MB/s over CAN) + cross-core **CpuLoad** (both cores
    in the frame) + `[shell]` + nvm/persist `DriveMode` + the NM cluster it needs. Fixed two real
    loom2v bugs: a single-thread satellite registered no FBs (ran an empty scheduler) and the
    matching state-struct name mismatch.
-2. 🧭 **domain two-core trace + xioc signals** — the owner-FB cross-core read shipped (#238), and
-   signals cross the domain's cores both ways (`DynCmd`/`HostLedLevel`/`PtState` down, `DynEcho`/`DynLed`/`DynPt` up;
+2. 🧭 **h755_node two-core trace + xioc signals** — the owner-FB cross-core read shipped (#238), and
+   signals cross h755_node's cores both ways (`DynCmd`/`HostLedLevel`/`PtState` down, `DynEcho`/`DynLed`/`DynPt` up;
    on the H755 2026-11-05, see *Owner → satellite signals*) → h755_threadx + h755_m4_app retired
-3. 🧭 **domain nm + nvm/persist** (nm + persist already landed in rung 1)
-4. 🧭 **zone_a IO** (GPIO/ADC/PWM) → retire io_*
-5. 🧭 **sysnode protected routes + ext-id + FD payloads** (the `gw_*` examples went into `gateway`
+3. 🧭 **h755_node nm + nvm/persist** (nm + persist already landed in rung 1)
+4. 🧭 **h723_node IO** (GPIO/ADC/PWM) → retire io_*
+5. 🧭 **h735_node protected routes + ext-id + FD payloads** (the `gw_*` examples went into `gateway`
    without it, below)
-6. 🧭 **sysnode eth + SOME/IP + DoIP** — incl. a DoIP diagnostic over Ethernet that reads/writes
+6. 🧭 **h735_node eth + SOME/IP + DoIP** — incl. a DoIP diagnostic over Ethernet that reads/writes
    the persisted NvM data (e.g. `DriveMode`), tying the networking node to persistence → retire
-   h735_net/someip/doip. *Landed 2026-10-02:* DoIP on sysnode (`[doip]`, #338; declared in
-   system.toml, #343), SOME/IP on sysnode (a member of `tel`, #343), and all three examples retired
+   h735_net/someip/doip. *Landed 2026-10-02:* DoIP on h735_node (`[doip]`, #338; declared in
+   system.toml, #343), SOME/IP on h735_node (a member of `eth_net`, #343), and all three examples retired
    (#342; h735_someip in #348, its E2E receive bench is `h723_someip`'s now). The NvM-backed DID remains
 
 Kept standalone (not features of a running system): `bulk_bench` (host micro-bench), `minimal`,
 and `h735_app` — the one bare-metal target (`[target] kind = "baremetal"`), so the single-core
 superloop emitter and its P3c-0 trace runner stay built, bench-tested and verified.
 
-Retired without a rung (#340): `h735_io_lamp` (an LED driven from a CAN frame, as zone_a's headlamp is) and
-`h735_threadx` (the H735 ThreadX image is sysnode; the
+Retired without a rung (#340): `h735_io_lamp` (an LED driven from a CAN frame, as h723_node's headlamp is) and
+`h735_threadx` (the H735 ThreadX image is h735_node; the
 loom2v target tests generate from its config, kept as `tools/loom2v/testdata/threadx_node`). The
-CAN shell and the exec-hook trace now run on silicon on the H755 only (domain):
-no H735 image carries them until sysnode gains a `[shell]` / `[trace]`.
+CAN shell and the exec-hook trace now run on silicon on the H755 only (h755_node):
+no H735 image carries them until h735_node gains a `[shell]` / `[trace]`.
 
 **The rest of the cut, 38 examples to 17**, in four steps, one PR each. The boards forward only
 frames whose layout does not change, so signal routes and protected routes stay in PC examples
-rather than in sysnode (rung 5):
+rather than in h735_node (rung 5):
 1. ✅ Removed: `system_bench` (the first multi-node demo, no build;
    `system_full`), `h755_io` (the H755 GPIO node, written by hand), `s32k358_app` (its FBs run
    in `s32k358_threadx`) and `h755_canfd` (a hand-written two-bus echo). No image runs the H755's
@@ -65,11 +65,11 @@ rather than in sysnode (rung 5):
    and `blocks` into `service`. `trace_demo` is the trace example; `trace_multicore` and
    `trace_comm` are loom2v testdata now, generated and compiled by `trace_ident_test.v`.
 3. ✅ `system_io`, `h755_threadx` and `h755_m4_app` folded into `system_full`: the two-node I/O demo is
-   zone_a's button and headlamp, with domain deciding across the gateway; the two-core stack is domain and domain_m4.
+   h723_node's button and headlamp, with h755_node deciding across the gateway; the two-core stack is h755_node and h755_node_m4.
    `h755_threadx`'s configuration is loom2v testdata (`two_core`), and `scripts/glue_link_check.sh`
-   links its extra shapes from domain.
-4. ⏳ `h755_io_analog` last: domain has its analog input, its 20 kHz PWM and its register checks
-   (`nodes/domain/io_regs_bench.sh`), and it goes once they have passed on the board.
+   links its extra shapes from h755_node.
+4. ⏳ `h755_io_analog` last: h755_node has its analog input, its 20 kHz PWM and its register checks
+   (`nodes/h755_node/io_regs_bench.sh`), and it goes once they have passed on the board.
 
 ---
 
@@ -100,7 +100,7 @@ rather than in sysnode (rung 5):
 - ✅ **ISO-TP 29-bit addressing** — normal addressing on 29-bit ids (`[isotp] ext`) and normal
   fixed addressing (`addressing = "normal_fixed"`, `sa` / `ta`, priority 6), in the server, the
   bootloader, a gateway's routes and the system model; the id format is part of the identity
-  everywhere (docs/can-tp.md §3.8). Run on silicon once: zone_a (H723) on normal fixed addressing,
+  everywhere (docs/can-tp.md §3.8). Run on silicon once: h723_node (H723) on normal fixed addressing,
   application and bootloader, against the CANsub (`isotp-29bit-silicon` in
   requirements/verifications.toml). Not supported: extended and mixed addressing. Open: hardware
   acceptance filters (every controller accepts all ids today), and a committed example or bench
@@ -123,9 +123,9 @@ rather than in sysnode (rung 5):
   owner boot never shows the previous boot's value. Readers derive from FB `reads`
   (fan-out to an owner and a satellite FB from one writer); the owner's wide read of
   a satellite signal is generated the same way. Shared seams
-  `boards/common/xcore_owner.c` / `xcore_sat.c`. `examples/system_full` domain:
+  `boards/common/xcore_owner.c` / `xcore_sat.c`. `examples/system_full` h755_node:
   an E2E-checked `DynCmd` (status and timeouts included), a lean `HostLedLevel` read on both
-  cores, and `PtState` down; `DynEcho`/`DynLed`/`DynPt` back (`test/xcore_domain.lua`, 7/7 on the
+  cores, and `PtState` down; `DynEcho`/`DynLed`/`DynPt` back (`test/xcore_h755_node.lua`, 7/7 on the
   bench; a CM7 -> CM4 tear stress at rate is still to run). Not yet, each refused at generation: parameters read on a satellite, faults
   owned by a satellite FB, persisted signals written there, io/eth endpoints in a
   satellite, live DIDs on satellite values (all since built, `docs/fb-placement.md`). The pool, layout handshake, load and trace
@@ -144,7 +144,7 @@ rather than in sysnode (rung 5):
   **Bulk is an OS-thread/platform job, never an FB** (settled) — the consumer is a
   service thread; until an `osal.bulk` transport exists, bulk termination stays in a
   platform module and the app never touches the pool.
-- ✅ **Bulk on-silicon** (`#228`) — `h755_threadx`'s `[[bulk]]` "xfer" (domain's `model` now): the M4
+- ✅ **Bulk on-silicon** (`#228`) — `h755_threadx`'s `[[bulk]]` "xfer" (h755_node's `model` now): the M4
   produces seq-tagged 256 B blocks, the CM7 comm thread consumes + verifies. loom2v
   emits per-image service hooks (`xcore_bulk_produce/consume`, like `xcore_trace_service`);
   the platform glue owns the pool. Bench: **rx_bad = 0** over 32k+ blocks (byte-exact,
@@ -181,8 +181,8 @@ rather than in sysnode (rung 5):
 - ✅ **NM** — sleep/wake, NM-gated COM TX, in-sleep NvM flush choreography
 - ✅ **An NM member built elsewhere** — `built = false` on a `[[node]]` lets a node this repository
   does not build hold an `nm` allocation (range and uniqueness checked, `[nm]` lowered into its gen
-  file): system_full's `tcu`, blobly_gw's Linux box, on compute's cluster. Its remote services
-  (`RemoteRequest` to the domain, `HeadlightState` back from zone_a) are declared; the domain acting
+  file): system_full's `mp257_node`, blobly_gw's Linux box, on can_net's cluster. Its remote services
+  (`RemoteRequest` to h755_node, `HeadlightState` back from h723_node) are declared; h755_node acting
   on a request is blobly_gw's PLAN step 5.3
 - ✅ **Bootloader** — persist + boot chain + S3 + P5 asymmetric auth (Ed25519
   signed images, TRNG-gated 0x29), bench-verified on H755
@@ -212,28 +212,28 @@ the FB never calls a service API.
   changes need DoIP's own unlock, REQ-NET-012, #347); the programming-session handoff's app side
   generated from `[boot]` (0x10 02 answered, then the boot cell and the reset by 0x11's path).
   The bootloader is one platform program built per node from that config (`boot/boot.mk`), and
-  every `system_full` CAN node (domain, sysnode, zone_a) runs behind its own. A `[doip]` node's
+  every `system_full` CAN node (h755_node, h735_node, h723_node) runs behind its own. A `[doip]` node's
   bootloader is its DoIP entity too (ThreadX + NetX on the stay path, the application's own network
-  seam; REQ-BOOT-019), so sysnode is field-updatable over DoIP as well as CAN. Left: the bench runs
-  (`test/boot_bench.sh`: handoff → 0x29 → flash → new version, `sysnode-doip` included), and a
+  seam; REQ-BOOT-019), so h735_node is field-updatable over DoIP as well as CAN. Left: the bench runs
+  (`test/boot_bench.sh`: handoff → 0x29 → flash → new version, `h735_node-doip` included), and a
   DoIP-only bootloader for a node on Ethernet alone (`h723_someip`)
 - ✅ **R5 target COM checks** (built; bench run pending) — rx deadlines, E2E and SecOC checked on the
   ThreadX comm thread by the host bridge's own templates and `com.RxMonitor` (one rule, against a
   reference model), the status and lost count reaching FBs whole through the byte IOC, 0x28 gating the
   comm thread's application frames, NM's sleep a silence (deadlines restart on wake), and
-  signal-status faults on the target — `system_full`'s chassis → zone_a SafetyCmd, bench suite
-  `test/rx_faults_zone_a.lua`
+  signal-status faults on the target — `system_full`'s chassis_node → h723_node SafetyCmd, bench suite
+  `test/rx_faults_h723_node.lua`
 - 🧭 **R6 fault memory on the target** — *R6a landed (#350, 2026-10-02):* `[[fault]]` on a
   ThreadX node, FB-tested faults debounced on the FB thread, the fault memory on the comm thread,
-  0x19 01/02/0A, 0x14, 0x85, operation cycle from NM or `cycle = "power"` — run on zone_a's bench
-  (`test/faults_zone_a.lua`, 5/5). *R6b built:* the memory persisted in the NvM journal (a status
+  0x19 01/02/0A, 0x14, 0x85, operation cycle from NM or `cycle = "power"` — run on h723_node's bench
+  (`test/faults_h723_node.lua`, 5/5). *R6b built:* the memory persisted in the NvM journal (a status
   image keyed by DTC number + TWO snapshot blocks per fault (A / B: a capture writes the one the committed
   image does not claim, so no claimed block is ever overwritten — twice the snapshot storage in the
   journal), tombstoned when released; the interrupted
   cycle ended at restore; 0x14 durable before it is answered), snapshots from the server's DIDs
   (`freeze`), extended data (occurrence / aging / failed cycles), displacement by `priority` over
-  `[fault_memory] entries`, 0x19 03/04/06 on both owners; zone_a persisted (bench suite
-  `test/faults_zone_a_persist.lua`, run pending); signal-status faults on the target came with R5.
+  `[fault_memory] entries`, 0x19 03/04/06 on both owners; h723_node persisted (bench suite
+  `test/faults_h723_node_persist.lua`, run pending); signal-status faults on the target came with R5.
   Left: faults in multi-thread / satellite partitions, a cycle signal on the target, the incremental flash
   path with 0x78 (§7)
 - 🧭 **R7 parameters / variant coding** (#288) — *built:* `[[param]]` on a ThreadX target: read-only
@@ -242,8 +242,8 @@ the FB never calls a service API.
   default, the status DID says `reverted`); coded with 0x2E on the `[[did]]` that names it (0x13 /
   0x31 before storage, durable before the answer, on a refusal 0x22 for the journal's space / 0x72 for
   the flash, a repeat writes nothing), read
-  back with 0x22; `apply` = next dispatch or next start (comm/param, tools/loom2v/gen_param.v). zone_a
-  codes `SteerLimit` (bench suite `test/param_zone_a.lua`, run pending). Left: the host bridge, FBs in
+  back with 0x22; `apply` = next dispatch or next start (comm/param, tools/loom2v/gen_param.v). h723_node
+  codes `SteerLimit` (bench suite `test/param_h723_node.lua`, run pending). Left: the host bridge, FBs in
   a satellite partition, 0x78 for a write that waits on flash (§7)
 - 🧭 **U1 / U2a routines in the application** — *built:* RoutineControl (0x31) per `[[routine]]`
   (sync or async, stop and results opt-in, fixed records, a gate like a DID's), run by the FB that
@@ -251,10 +251,10 @@ the FB never calls a service API.
   comm/uds routine.v, tools/loom2v/gen_routine.v); responsePending
   (0x78) generic in comm/uds (pending.v): at once, every 4 s, the final answer whatever the suppress
   bit, requests dropped and S3 held meanwhile, a timeout answered 0x22, on CAN and over DoIP (pushed);
-  the DoIP gateway forwards each 0x78 (REQ-DIAG-086). zone_a runs a sync and an async routine (bench
-  suite `test/routine_zone_a.lua`, run pending), overspeed a sync one (`test/routine.lua`, vcan).
-  blobly_net's simulated zone_a serves them too, with no FB behind them (docs/diagnostics.md §5);
-  it and the simulated domain gave the boards' answer to each of 83 requests, refusals included (2026-12-27).
+  the DoIP gateway forwards each 0x78 (REQ-DIAG-086). h723_node runs a sync and an async routine (bench
+  suite `test/routine_h723_node.lua`, run pending), overspeed a sync one (`test/routine.lua`, vcan).
+  blobly_net's simulated h723_node serves them too, with no FB behind them (docs/diagnostics.md §5);
+  it and the simulated h755_node gave the boards' answer to each of 83 requests, refusals included (2026-12-27).
   Left: a routine's FB on a satellite core or in a multi-thread partition (REQ-PLACE-013), and start
   records over 19 bytes on a `[doip]` node (the push slot, 24)
 - 🧭 **U2b input/output control in the application** — *built:* InputOutputControlByIdentifier (0x2F)
@@ -263,8 +263,8 @@ the FB never calls a service API.
   the node encodes the signal into its CAN frame, on the thread serving the server — no FB sees it
   (comm/uds io_control.v, tools/loom2v/gen_ioctl.v); returned on a session entry, a reset and a
   relock, which also stops the routines its level gated; a target's `diag_io_ok` seam may refuse
-  with 0x22. domain controls VehicleSpeed and a CM4 signal (bench suite `test/ioctl_domain.lua`),
-  overspeed controls WarnLamp (`test/ioctl.lua`, vcan). blobly_net's simulated domain serves its
+  with 0x22. h755_node controls VehicleSpeed and a CM4 signal (bench suite `test/ioctl_h755_node.lua`),
+  overspeed controls WarnLamp (`test/ioctl.lua`, vcan). blobly_net's simulated h755_node serves its
   controls too. Left: a control of a multi-field signal (controlEnableMask), and the application seam
   on the host bridge
 
@@ -287,7 +287,7 @@ the FB never calls a service API.
   syscheck checks writers/reachability on a someip bus like any other.
 - ✅ **A SOME/IP node as a system node** (`#245`) — its bus, `[someip]` endpoint, signals and
   events declared in `system.toml` and lowered by sysgen as a CAN node's are (`system_full`'s
-  sysnode; the H723 node it was built with, `telem`, is `examples/h723_someip` now).
+  h735_node; the H723 node it was built with, `telem`, is `examples/h723_someip` now).
 - ✅ **SOME/IP P2 rx** (host-proven, docs/someip.md) · 🧭 **tx-mode harness** · 🧭 **loom2v eth integration**
 - ⏭️ **Ordinary networking from an application.** Today an FB can only emit a
   ≤64 B latest-value signal on an eth bus; everything else is platform glue
@@ -308,7 +308,7 @@ the FB never calls a service API.
   cross-node validator; multi-DBC gateway runs on two vcans
 - ✅ **Multi-image (AMP)** — `[[partition]] image=` generates the satellite; cross-
   core signals as xioc slots; H755 CM4 bench-verified
-- ✅ **On-silicon multi-node** (`examples/system_full`, `#224`) — domain (H755) +
+- ✅ **On-silicon multi-node** (`examples/system_full`, `#224`) — h755_node (H755) +
   gateway (H735) + zone (H723), all three real ThreadX images from one `system.toml`,
   bench-verified: the H735 gateway forwards 3 layout-identical routes across two
   FDCAN buses (raw copy + id remap), closed loop observed on both buses. A new
@@ -344,13 +344,13 @@ brought in line with it. Decisions made and questions still open:
      coordinator on its comm thread (else its first FB thread) and every satellite serves it from its
      first thread, so startup completes and Run is commanded once both cores have acknowledged, each
      after all its FB threads have done their init — bench-verified
-     on the domain node across a reset (a new nonce, the same again under it). `[lifecycle]
+     on h755_node across a reset (a new nonce, the same again under it). `[lifecycle]
      transition_ms` is the transition time. The demand keeps the ECU in Run until step 3.
   3. The generated main loop driven by the coordinator: prepare-sleep, demanded once NM is in bus
      sleep and no diagnostic session is open, replaces the flush on the NM edge. Every core
      acknowledges, and the core holding the journal then writes every core's persistent data and
      acknowledges itself; the erase follows, before Sleep is commanded. FBs and outputs carry on
-     until step 4; sysnode holds its SOME/IP events. Host-tested with system_full. Design decided
+     until step 4; h735_node holds its SOME/IP events. Host-tested with system_full. Design decided
      2026-12-02 ([docs/lifecycle.md](docs/lifecycle.md)). Built so far: the manager on every image
      that can sleep (a one-core NM node at n = 1, no cell) and the write's rules (`write_due`,
      `unwritten`).
@@ -404,7 +404,7 @@ brought in line with it. Decisions made and questions still open:
 
 | Board | Role | Debug | CAN | Notes |
 |-------|------|-------|-----|-------|
-| STM32H755ZI-Q | domain (AMP CM7+CM4) | ✅ up | ✅ FD Click | FD payload validation target |
+| STM32H755ZI-Q | h755_node (AMP CM7+CM4) | ✅ up | ✅ FD Click | FD payload validation target |
 | STM32H735G-DK | gateway | ✅ up | ✅ on-board | 25 MHz FDCAN kclk |
 | STM32H723 | zone | ✅ up | ✅ FD Click | echo silicon-validated (`#184`), 8 MHz kclk |
 | PCAN-USB | host bus view | — | 🔨 `can0/can1` | passwordless bring-up via `blobly-can` |
@@ -432,7 +432,7 @@ decided 2026-11-05; the packing / encode-unification half remains).
 
 **Bench queue (on return):** xioc-route silicon check (H755); wide-width tear
 re-run + layout REQ/ACK handshake on silicon (`wide-xioc-derivation-and-silicon`);
-CM7 → CM4 down channels — `test/xcore_domain.lua` passed 2026-11-05; still to run: a
+CM7 → CM4 down channels — `test/xcore_h755_node.lua` passed 2026-11-05; still to run: a
 tear stress at rate and the latency stamps;
 bulk ring on silicon (`bulk-ring-silicon`); FD data-timing harmonization; canif
 FD recv-flag; target multi-bus comm owner → the **3-node silicon run**

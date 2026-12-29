@@ -1,6 +1,6 @@
 # How do I build, flash, and talk to the target?
 
-The complete bench recipe for the two-core reference (`examples/system_full`'s `domain` on the
+The complete bench recipe for the two-core reference (`examples/system_full`'s `h755_node` on the
 NUCLEO-H755ZI-Q), from a clean checkout to a running node behind its bootloader, plus the
 blobly_net side (CLI tools and the GUI). The FRDM-A-S32K358 is
 flashed differently, through a J-Link: section 4. Design docs:
@@ -12,7 +12,7 @@ flashed differently, through a J-Link: section 4. Design docs:
 **Tools** (one-time): the V compiler, `arm-none-eabi-gcc`, `stlink-tools`
 (`st-flash`/`st-util`), `openocd`, `can-utils` (`candump`/`cansend`), and
 `make -C <repo> deps` once for ThreadX + CMSIS (and hal_nxp's S32K358 headers). A node with a
-display (`system_full`'s sysnode) also needs `make -C <repo> deps-lvgl` once. For the
+display (`system_full`'s h735_node) also needs `make -C <repo> deps-lvgl` once. For the
 S32K358 add SEGGER's J-Link software (`JLinkExe`, `JLinkGDBServerCLExe`; V10.10a on the
 bench, the Linux `.deb` with its udev rule) and `gdb-multiarch`.
 
@@ -33,9 +33,9 @@ notes; if the wire worked yesterday, suspect the pair first.
 ## 1. The everyday loop
 
 ```sh
-cd examples/system_full/nodes/domain
+cd examples/system_full/nodes/h755_node
 make gen                     # ecucheck + loom2v (only after ecu.toml / app changes)
-make                         # build/domain.bin, and its boot manager
+make                         # build/h755_node.bin, and its boot manager
 make flash SERIAL=<sn>       # both of them over SWD, and a reset (section 2 has the layout)
 candump can0                 # NM alive 0x512, VehicleSpeed 0x120, CpuLoad 0x7E2
                              # (the CM4's DynPt 0x12A only once the image below runs)
@@ -46,7 +46,7 @@ The CM4 satellite's image is generated into a directory of its own and flashed t
 board flash it FIRST, or the two-core checks stay dark):
 
 ```sh
-make -C ../domain_m4 flash SERIAL=<sn>
+make -C ../h755_node_m4 flash SERIAL=<sn>
 ```
 
 A node with no `[boot]` table (`examples/h735_app`) owns the whole flash bank: its image is linked
@@ -66,7 +66,7 @@ openocd -f interface/stlink.cfg -f target/stm32h7x.cfg \
 
 Boot manager at sector 0, app at APP_BASE 0x08020000 (64-byte header, vectors at
 +0x400) — the board's `bootmap.h` says so, and nothing else does. A node that declares
-**`[boot]`** in its `ecu.toml` (the `system_full` CAN nodes: domain, sysnode, zone_a) gets
+**`[boot]`** in its `ecu.toml` (the `system_full` CAN nodes: h755_node, h735_node, h723_node) gets
 everything from its own config, through `gen/loom_build.mk` → `boot/boot.mk`:
 
 - its application **linked at the app slot** (`make` — no flag: the link follows `[boot]`);
@@ -81,14 +81,14 @@ everything from its own config, through `gen/loom_build.mk` → `boot/boot.mk`:
 0x08000000, the factory image at APP_BASE, a reset:
 
 ```sh
-make -C examples/system_full/nodes/domain flash SERIAL=<sn> SW_VERSION=1
-make -C examples/system_full/nodes/domain_m4 flash SERIAL=<sn>   # H755 bank 2: the CM4 satellite
+make -C examples/system_full/nodes/h755_node flash SERIAL=<sn> SW_VERSION=1
+make -C examples/system_full/nodes/h755_node_m4 flash SERIAL=<sn>   # H755 bank 2: the CM4 satellite
 ```
 
 The boot manager owns only the CM7 app slot — **CAN field updates do not refresh the
 CM4 image**; it rides bank 2 and is reflashed over SWD when its config changes.
 
-**Single-bank boards (H723 zone_a, H735 sysnode):** the app slot is sectors 1..5 (640 KB) and the
+**Single-bank boards (H723 h723_node, H735 h735_node):** the app slot is sectors 1..5 (640 KB) and the
 NvM journal sectors 6 + 7 (0x080C0000 + 0x080E0000, `bootmap.h` NVM_*). A boot manager built for an
 older map (the H735's app slot was sectors 1..7 before its journal existed) erases the journal on its
 next download and accepts images over 640 KB: reflash the boot (`make flash`, which is `boot-flash`)
@@ -108,7 +108,7 @@ check, valid mark, reset):
 ```sh
 # build the new image, then ONE Lua suite: 0x10 03 (+ 0x27 where the node's row asks) → 0x10 02 →
 # blobly_net's flash.program over the handed-off connection → the new version's DID checked
-BLOBLY_NET=../blobly_net VERSION=8 examples/system_full/test/boot_bench.sh zone_a
+BLOBLY_NET=../blobly_net VERSION=8 examples/system_full/test/boot_bench.sh h723_node
 ```
 
 `boot_bench.sh` runs that for each node it is given, in ONE Lua suite
@@ -121,7 +121,7 @@ The bench must have ONE tester on the nodes' diagnostic ids: ISO-TP's normal add
 room for two, and another tester's Single Frame aborts the multi-frame request an ECU is
 receiving (ISO 15765-2) and puts its answer where the flasher awaits a Flow Control — `ISO-TP:
 expected Flow Control, got 0x04` (emb#407: blobly_gw's `otad` reads F181/F190/F195 from every node
-on compute at each server poll; stop it for the bench). `boot_bench.sh` records the buses to
+on can_net at each server poll; stop it for the bench). `boot_bench.sh` records the buses to
 `examples/system_full/test/build/boot_bench.log` (`BOOT_RECORD`, empty for none) and its last test
 fails, naming the frames, when anything but this run sent on a node's request id.
 
