@@ -131,6 +131,7 @@ for jump in 'tbb\t[pc, r3]' 'ldr.w\tpc, [r3, r4, lsl #2]'; do
 	check refuse "one stored that a table takes past a return, ${jump%%\\*}" \
 		"$flag\n 8102002:\tstr\tr2, [r1, #0]\n 8102004:\t$jump\n 8102006:\tbx\tlr\n$used" "the main core's program"
 done
+check refuse 'a jump through a table of the main core' "$(at 0x58026400 ' 8102002:\tldr.w\tpc, [r3, #256]')" 'a peripheral of the main core, at 0x58026500'
 check refuse 'one read by where it is open, stored, and past that below a return' \
 	' 8102000:\tmov.w\tr2, #135266304\t@ 0x8100000\n 8102002:\tldr\tr0, [r2, #0]\n 8102004:\tstr\tr2, [r1, #0]\n 8102006:\tbx\tlr\n 8102008:\tldr\tr0, [r2, #786432]' \
 	'the parameter journal'

@@ -131,7 +131,7 @@ op ~ /^(b(eq|ne|cs|cc|hs|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)(\.[nw])?|cbn?z|tb[bh]
 (op ~ /^ldr/ && reg == "pc" && text !~ /\[sp\]/) ||
 (op ~ /^b(\.[nw])?$/ && index($NF, "<" fn "+") == 1 && hex($(NF - 1)) > hex(substr($1, 1, length($1) - 1))) {
 	split("", flag)
-	next
+	if (reg != "pc") next # a table read into pc is a load as well
 }
 # a return, or a jump back or out of the function
 op ~ /^b(\.[nw])?$/ || (op == "bx" && reg == "lr") || (op ~ /^(pop|ldmia|ldr)(\.w)?$/ && text ~ /(\tpc, \[sp\]|pc\})/) {
