@@ -24,10 +24,10 @@
 #   4. FlexCAN0's Rx interrupt is armed: line 110 enabled in the NVIC, the enhanced FIFO's
 #      data-available interrupt enabled whenever the comm thread waits
 #   5. with LOOPBACK=1 (the image built to hear its own frames inside the chip, for a bench with
-#      nothing wired to J15): no error counted (ECR 0), the 32 frames a second the node sends (the
-#      two CpuLoad frames once a second, SatLoadFrame, XcoreFrame and its NM frame ten times each)
-#      wake the comm thread through the interrupt (g_comm_can_irqs: 32 a second, down to a tenth
-#      fewer where two frames sent together share a wake, 2 either way for the ends of the window),
+#      nothing wired to J15): no error counted (ECR 0), the 42 frames a second the node sends (the
+#      two CpuLoad frames once a second, SatLoadFrame, XcoreFrame, BusFrame and its NM frame ten times each)
+#      wake the comm thread through the interrupt (g_comm_can_irqs: 42 a second, down to a tenth
+#      fewer where frames sent together share a wake, 2 either way for the ends of the window),
 #      and the comm thread empties the FIFO. Without it ECR is printed, not judged: it says whether anything
 #      acknowledges on J15
 #   6. the two cores, read out of the shared window (boards/common/xcore_map.h; the channel
@@ -40,6 +40,12 @@
 #      - neither direction tears, over WINDOW_S seconds: XcoreBad.bad stays 0 while its seen follows
 #        CM7_0's OwnBeat, and OwnBeat's up_bad stays 0 while its up_reads follows CM7_2's SatStress
 #        (app/xcore_fbs.v says what each counts)
+#  13. CM7_2's own bus, FlexCAN1, which hears its own frames inside the chip (the board wires it to
+#      nothing, so this shows neither a transceiver nor another node): over WINDOW_S seconds its two
+#      frames every 10 ms, one CM7_2 builds and one CM7_0, are received on CM7_2 through its interrupt
+#      and handed to CM7_0, 200 a second at each, none refused or lost between the cores; and the turns
+#      FBs of the two cores make over it advance with none late, damaged or lost (BusTurns:
+#      app/xcore_fbs.v). The turns are looked at again after every restart of items 7, 8, 10 and 11
 #   9. the journal (boards/s32k358frdm/flash_c40.c, the C40 data flash): LoadCmd, the persisted
 #      signal, is written within a write floor of the boot, and after every reset of items 7 and 8
 #      the value restored before the first activation is the one the journal held (the flash
@@ -54,8 +60,8 @@
 #      Run through a GDB server, which sets the PC to diag_sys_reset and lets the core go (needs
 #      gdb-multiarch and JLinkGDBServerCLExe; without them the item is not run, and said so)
 #  11. a hang of CM7_2 (docs/watchdog.md), run after item 7: its watchdog is made to look for the
-#      passes of its thread sat_main in a word that stands still (jlink.sh write, one word, with
-#      neither core halted). It finds the thread late, records a hang and asks for the restart: its
+#      passes of its thread sat_main, the second it judges, in a word that stands still (jlink.sh write,
+#      one word, with neither core halted). It finds the thread late, records a hang and asks for the restart: its
 #      word over message unit 2 interrupts CM7_0, which ends in the same reset as item 7's
 #      (boards/s32k358frdm/mu2.h, xcore_release.c). Both images return as in item 7, CM7_2's record
 #      holds the hang and CM7_0's has not changed. Not through CM7_2's GDB server: a debugger stops
@@ -169,13 +175,13 @@ make LOOPBACK="$LOOPBACK" image >"$TMP/build.log" 2>&1 || { echo "FAIL: build er
 SYMS=(g_cpu_mhz g_clock_fault g_clock_fault_reg g_core_khz g_timebase_src g_timebase_fault g_can_fault
   g_can_fault_reg g_boot_des g_boot_fes g_boot_frec g_boot_swt0_cr _tx_timer_system_clock _tx_thread_created_count
   g_head g_load_bp g_comm_can_irqs diag_sys_reset g_core2_fault g_core2_fault_reg
-  g_nvm_load_cmd_a g_nvm_load_cmd_t g_nvmres_load_cmd g_nvmres_load_cmd_n)
+  g_nvm_load_cmd_a g_nvm_load_cmd_t g_nvmres_load_cmd g_nvmres_load_cmd_n g_rx_count g_raw_can1_up_lost)
 declare -A ADDR
 while read -r a s _ n; do ADDR[$n]=$((16#$a)); done < <(arm-none-eabi-nm -S "$ELF" | awk 'NF == 4')
 for n in "${SYMS[@]}"; do [ -n "${ADDR[$n]:-}" ] || infra "no symbol $n (with a size) in $ELF"; done
 # CM7_2's, under sat:<symbol>
 SAT_SYMS=(g_core_khz g_timebase_fault _tx_timer_system_clock _tx_thread_created_count g_head
-  g_watch g_start_ms)
+  g_watch g_start_ms g_rx_count g_comm_can_irqs g_raw_can1_down_unsent)
 while read -r a s _ n; do ADDR[sat:$n]=$((16#$a)); done < <(arm-none-eabi-nm -S "$SAT_ELF" | awk 'NF == 4')
 for n in "${SAT_SYMS[@]}"; do [ -n "${ADDR[sat:$n]:-}" ] || infra "no symbol $n (with a size) in $SAT_ELF"; done
 # reg <addr>: one word, one session
@@ -220,8 +226,9 @@ X_LOAD=$((XBASE + 0x8C10)) X_LIFE_ACK=$((XBASE + 0x8C40))
 X_OW_NONCE=$((XBASE + 0x1004)) X_LIFE_CMD=$((XBASE + 0x1020)) X_OWN_BEAT=$((XBASE + 0x10A0 + OWN_BEAT_OFF))
 # slot <signal>: its pair channel, from the manifest's duo signals
 slot() { awk -F, -v k="$1" '/^# duo signals/ { on = 1; next } /^#/ { on = 0 } on && $1 == k { print $2; exit }' "$MAN"; }
-S_COUNT=$(slot SatCount) S_BAD=$(slot XcoreBad)
-[[ $S_COUNT =~ ^[0-9]+$ ]] && [[ $S_BAD =~ ^[0-9]+$ ]] || infra "SatCount or XcoreBad has no pair slot in $MAN"
+S_COUNT=$(slot SatCount) S_BAD=$(slot XcoreBad) S_TURNS=$(slot BusTurns)
+[[ $S_COUNT =~ ^[0-9]+$ ]] && [[ $S_BAD =~ ^[0-9]+$ ]] && [[ $S_TURNS =~ ^[0-9]+$ ]] \
+  || infra "SatCount, XcoreBad or BusTurns has no pair slot in $MAN"
 # words <addr> <n>: n words, one session, into W
 words() {
   mapfile -t W < <(jl mem "$(hex "$1")" "$2" | awk '{ print $2 }')
@@ -295,6 +302,15 @@ judged_clean() {
   pair "$S_BAD" || { JUDGE="XcoreBad not published"; return 1; }
   JUDGE="XcoreBad.bad $PA, judged $s0 then $PB"
   [ "$s0" -ge 0 ] && [ "$PB" -gt "$s0" ] && [ "$PA" = 0 ]
+}
+# turns_clean: the turns over CM7_2's bus advance and none went wrong; the text in TURNS
+turns_clean() {
+  local n0=-1
+  pair "$S_TURNS" && n0=$PA
+  sleep 0.3
+  pair "$S_TURNS" || { TURNS="BusTurns not published"; return 1; }
+  TURNS="BusTurns $n0 then $PA, bad $PB"
+  [ "$n0" -ge 0 ] && [ "$PA" -gt "$n0" ] && [ "$PB" = 0 ]
 }
 
 # --- the boot manager's cells and state (bootmap.h) --------------------------------------------------
@@ -408,6 +424,10 @@ rd MADE _tx_thread_created_count MADE2 sat:_tx_thread_created_count
 [ "$MADE" = "$NTHR" ] && [ "$MADE2" = "$NTHR2" ] && ok "$MADE threads exist on CM7_0 and $MADE2 on CM7_2, the ones $MAN names for each" \
   || fail "_tx_thread_created_count $MADE on CM7_0 and $MADE2 on CM7_2, and $MAN names $NTHR and $NTHR2"
 timed irqA g_comm_can_irqs
+timed rxA g_rx_count
+timed rx2A sat:g_rx_count
+timed irq2A sat:g_comm_can_irqs
+pair "$S_TURNS" && TURNS_A=$PA || TURNS_A=0
 timed tickA _tx_timer_system_clock
 timed tick2A sat:_tx_timer_system_clock
 rd HEAD_A g_head HEAD2_A sat:g_head
@@ -422,6 +442,11 @@ while [ "$(mono_us)" -lt $END ]; do
   sleep 1
 done
 timed irqB g_comm_can_irqs
+timed rxB g_rx_count
+timed rx2B sat:g_rx_count
+timed irq2B sat:g_comm_can_irqs
+pair "$S_TURNS" && TURNS_B=$PA TBAD_B=$PB || TURNS_B=0 TBAD_B=-1
+rd UPLOST g_raw_can1_up_lost UNSENT sat:g_raw_can1_down_unsent
 timed tickB _tx_timer_system_clock
 timed tick2B sat:_tx_timer_system_clock
 rd HEAD_B g_head HEAD2_B sat:g_head
@@ -470,12 +495,12 @@ DIRQ=$((TV[irqB] - TV[irqA])) DTI=$((TT[irqB] - TT[irqA]))
 if [ "$LOOPBACK" = 1 ]; then
   [ $((ECR)) = 0 ] && ok "no error counted in loopback: ECR 0" || fail "ECR $ECR in loopback (ESR1 $ESR1)"
   IRATE=$(awk -v n=$DIRQ -v us=$DTI 'BEGIN { printf "%.2f", n * 1e6 / us }')
-  # 32 frames a second: the two CpuLoad frames together once a second, SatLoadFrame, XcoreFrame and
-  # the NM frame ten times each. Two sent together may share a wake (a tenth fewer), a window's ends may each
+  # 42 frames a second: the two CpuLoad frames together once a second, SatLoadFrame, XcoreFrame, BusFrame and
+  # the NM frame ten times each. Those sent together may share a wake (a tenth fewer), a window's ends may each
   # cut a pair (2 either way), and the clocks differ (2%).
-  awk -v n=$DIRQ -v us=$DTI 'BEGIN { w = 32 * us / 1e6; exit !(n >= 0.9 * w - 2 && n <= 1.02 * w + 2) }' \
-    && ok "the Rx interrupt woke the comm thread $DIRQ times in the window: $IRATE a second, the node's 32 frames" \
-    || fail "g_comm_can_irqs advanced $DIRQ in $((DTI / 1000)) ms: $IRATE a second, want 32 a second (a tenth fewer at most, 2 either way for the window's ends)"
+  awk -v n=$DIRQ -v us=$DTI 'BEGIN { w = 42 * us / 1e6; exit !(n >= 0.9 * w - 2 && n <= 1.02 * w + 2) }' \
+    && ok "the Rx interrupt woke the comm thread $DIRQ times in the window: $IRATE a second, the node's 42 frames" \
+    || fail "g_comm_can_irqs advanced $DIRQ in $((DTI / 1000)) ms: $IRATE a second, want 42 a second (a tenth fewer at most, 2 either way for the window's ends)"
   [ $EMPTY = 1 ] && ok "the comm thread empties the FIFO (ERFSR.ERFE seen)" \
     || fail "ERFSR $ERFSR: the FIFO never read empty in five reads"
 else
@@ -512,6 +537,23 @@ near $DCOUNT 100 && ok "an FB's signal crosses: SatCount advanced $DCOUNT in the
 [ "$UPBAD_B" = 0 ] && near $DUPR 500 \
   && ok "CM7_2 to CM7_0: XcoreCheck took $DUPR SatStress values in the window ($(per_s $DUPR) a second), up_bad 0" \
   || fail "OwnBeat: up_bad $UPBAD_B (want 0), up_reads advanced $DUPR in the window ($(per_s $DUPR) a second, want 500)"
+
+# --- 13. CM7_2's own bus ------------------------------------------------------------------------------
+echo "--- CM7_2's bus, FlexCAN1 in loopback (item 13)"
+# rate <name>: what a counter read as <name>A and <name>B advanced a second
+rate() { awk -v n=$((TV[${1}B] - TV[${1}A])) -v us=$((TT[${1}B] - TT[${1}A])) 'BEGIN { printf "%.1f", n * 1e6 / us }'; }
+# rate_ok <a second>: 200 within 2%, and a pair more or less at each end of the window
+rate_ok() { awk -v r="$1" -v w="$WINDOW_S" 'BEGIN { d = 4 + 4 / w; exit !(r >= 200 - d && r <= 200 + d) }'; }
+RX=$(rate rx) RX2=$(rate rx2)
+rate_ok "$RX2" && [ $((TV[irq2B] - TV[irq2A])) -gt 0 ] && [ "$UNSENT" = 0 ] \
+  && ok "CM7_2 sends and hears its bus: $RX2 frames a second, of the two every 10 ms, $(rate irq2) Rx interrupts a second, none of CM7_0's left unsent" \
+  || fail "CM7_2's g_rx_count advanced $RX2 a second (want 200), its g_comm_can_irqs $(rate irq2), g_raw_can1_down_unsent $UNSENT (want 0)"
+rate_ok "$RX" && [ "$UPLOST" = 0 ] && ok "and CM7_0 gets them: $RX a second, none lost between the cores" \
+  || fail "CM7_0 got $RX frames a second from CM7_2's bus (want 200), g_raw_can1_up_lost $UPLOST (want 0)"
+DTURNS=$((TURNS_B - TURNS_A))
+awk -v n=$DTURNS -v us=$WIN_US 'BEGIN { exit !(n * 1e6 / us >= 20) }' && [ "$TBAD_B" = 0 ] \
+  && ok "the turns over it, asked on CM7_2 and answered on CM7_0 with E2E, advanced $DTURNS in the window ($(per_s $DTURNS) a second), none late, damaged or lost since boot" \
+  || fail "BusTurns advanced $DTURNS in the window ($(per_s $DTURNS) a second, want 20 at least), bad $TBAD_B (want 0)"
 
 # --- 9. the journal -----------------------------------------------------------------------------------
 echo "--- the journal (item 9)"
@@ -597,13 +639,14 @@ came_back() {
   FREC=$(reg 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
   # MC_RGM FES bit 29 is SW_FUNC ([HAL] S32K358_MC_RGM.h)
   if [ "$AFTER" -lt "$BEFORE" ] && [ "$DES" = 0 ] && [ "$FES" = $((0x20000000)) ] && [ "$FREC0" = 1 ] && [ $((FREC)) = 0 ] \
-    && cores_joined && judged_clean && restored_last; then
+    && cores_joined && judged_clean && turns_clean && restored_last; then
     return 0
   fi
   cores_joined
   judged_clean
+  turns_clean
   restored_last
-  fail "$1: tick $BEFORE then $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want a restart, DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE (want bad 0, judged advancing); $RESTORED"
+  fail "$1: tick $BEFORE then $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want a restart, DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE (want bad 0, judged advancing); $TURNS (want bad 0, advancing); $RESTORED"
   return 1
 }
 if [ "$RESETS" = 0 ]; then
@@ -621,7 +664,7 @@ elif command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe 
   (((RWP1 & 0xC00000) == 0xC00000)) \
     && ok "the chip's start-up code is told to start this image after any number of resets (DCMRWP1 $RWP1: bits 22 and 23; its counts: destructive $(((RWP1 >> 11) & 15)), recovery $(((RWP1 >> 16) & 31)))" \
     || fail "DCMRWP1 $RWP1: bits 22 and 23 are not both set (reset.S sets them)"
-  [ $good = "$RESETS" ] && ok "$good resets in a row: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), both images running again and joined, each core judging the other's values again with none torn, LoadCmd restored from the journal each time"
+  [ $good = "$RESETS" ] && ok "$good resets in a row: each a software functional reset (FES SW_FUNC, DES 0), counted once and the count cleared by the boot (FREC 0), both images running again and joined, each core judging the other's values again with none torn, the turns over CM7_2's bus going on, LoadCmd restored from the journal each time"
 else
   note "gdb-multiarch or JLinkGDBServerCLExe not found: item 7 is not run (README.md says how by hand)"
 fi
@@ -634,18 +677,22 @@ C0=$CRASHES
 crash_record 1
 C1=$CRASHES
 rd BEFORE _tx_timer_system_clock
+# its number in CM7_2's watchdog is its trace id's (gen/trace-manifest.csv): entries of four words, from 1
+SAT_MAIN=$(awk -F, '$1 == "thread" && $3 == "sat_main" && $4 == 1 { print $2; exit }' "$MAN")
+[[ $SAT_MAIN =~ ^[1-9]$ ]] || infra "sat_main is not in $MAN"
 # the first word of a thread's entry says where its passes are counted, 0 for the entry itself
 # (boards/common/watch.h, struct watch_thread); g_start_ms is a constant of that image's judge. Through
 # CM7_2's own port: the chip lets CM7_0's read that RAM only (docs/s32k358.md "The protection between the cores")
-DEV=${DEV%_M7_0}_M7_2 jl write "$(hex "${ADDR[sat:g_watch]}")" "$(hex "${ADDR[sat:g_start_ms]}")" || infra "the SWD write of CM7_2's g_watch failed"
+ENTRY=${ADDR[sat:g_watch]}
+DEV=${DEV%_M7_0}_M7_2 jl write "$(hex $((ENTRY + 16 * (SAT_MAIN - 1))))" "$(hex "${ADDR[sat:g_start_ms]}")" || infra "the SWD write of CM7_2's g_watch failed"
 if came_back "the hang of CM7_2"; then
   crash_record 0
   N0=$CRASHES
   crash_record 1
-  # r[2] is the reason, r[12] the late threads, a bit each: sat_main is thread 1. A count stops at 255
-  [ "$N0" = "$C0" ] && [ "$CRASHES" = $((C1 < 255 ? C1 + 1 : 255)) ] && [ $((W[2])) = $((CRASH_HUNG)) ] && [ $((W[12])) = 1 ] \
+  # r[2] is the reason, r[12] the late threads, a bit each. A count stops at 255
+  [ "$N0" = "$C0" ] && [ "$CRASHES" = $((C1 < 255 ? C1 + 1 : 255)) ] && [ $((W[2])) = $((CRASH_HUNG)) ] && [ $((W[12])) = $((1 << (SAT_MAIN - 1))) ] \
     && ok "CM7_2's watchdog found sat_main late, recorded the hang and had CM7_0 restart the chip over message unit 2: a software functional reset, both images running again and joined, $RESTORED" \
-    || fail "CM7_2's record ($C1 crashes before, want one more, reason $((CRASH_HUNG)), late threads 1): ${W[*]}; CM7_0's record counts $N0 crashes, $C0 before (want the same)"
+    || fail "CM7_2's record ($C1 crashes before, want one more, reason $((CRASH_HUNG)), late threads $((1 << (SAT_MAIN - 1)))): ${W[*]}; CM7_0's record counts $N0 crashes, $C0 before (want the same)"
 fi
 
 # --- 8. a debugger's reset --------------------------------------------------------------------------
@@ -660,12 +707,13 @@ rd FES g_boot_fes CF g_clock_fault BFREC g_boot_frec
 [ "${TV[r2]}" -gt "${TV[r1]}" ] && [ "${TV[r1]}" -lt 10000 ] && [ "$CF" = 0 ] \
   && ok "after jlink.sh reset CM7_0's image runs again: tick ${TV[r1]} then ${TV[r2]}, boot FES $(hex "$FES"), FREC $BFREC" \
   || fail "after jlink.sh reset: tick ${TV[r1]} then ${TV[r2]}, g_clock_fault $CF, boot FES $(hex "$FES")"
-if cores_joined && judged_clean; then
-  ok "and CM7_2's: $JOIN; $JUDGE"
+if cores_joined && judged_clean && turns_clean; then
+  ok "and CM7_2's: $JOIN; $JUDGE; $TURNS"
 else
   cores_joined
   judged_clean
-  fail "after jlink.sh reset the cores did not join: $JOIN; $JUDGE"
+  turns_clean
+  fail "after jlink.sh reset the cores did not join: $JOIN; $JUDGE; $TURNS"
 fi
 restored_last && ok "and the journal's value: $RESTORED" || fail "after jlink.sh reset: $RESTORED"
 
@@ -716,13 +764,14 @@ if command -v gdb-multiarch >/dev/null 2>&1 && command -v JLinkGDBServerCLExe >/
     rd AFTER _tx_timer_system_clock DES g_boot_des FES g_boot_fes FREC0 g_boot_frec
     FREC=$(reg 0x4028C014) || infra "the SWD read of MC_RGM FREC failed"
     if [ $BACK = 1 ] && [ "$STAY_S" -ge 9 ] && [ "$AFTER" -gt 0 ] && [ "$DES" = 0 ] && [ "$FES" = $((0x20000000)) ] && [ "$FREC0" = 1 ] && [ $((FREC)) = 0 ] \
-      && cores_joined && judged_clean && restored_last; then
+      && cores_joined && judged_clean && turns_clean && restored_last; then
       ok "with no tester it returned to the application after $STAY_S s: a software functional reset counted once (FREC 1, cleared), both images running and joined, $RESTORED"
     else
       cores_joined
       judged_clean
+      turns_clean
       restored_last
-      fail "the return: back $BACK after $STAY_S s (want within 30 s, not before 9), tick $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE; $RESTORED"
+      fail "the return: back $BACK after $STAY_S s (want within 30 s, not before 9), tick $AFTER, boot DES $(hex "$DES") FES $(hex "$FES") FREC $FREC0, live FREC $FREC (want DES 0, FES 0x20000000, FREC 1 then 0); $JOIN; $JUDGE; $TURNS; $RESTORED"
     fi
   else
     fail "the handoff: the GDB session did not run:"
@@ -741,6 +790,6 @@ crash_record 1
 [ "$CRASHES" = $((RECS1 < 255 ? RECS1 + 1 : 255)) ] && ok "CM7_2 recorded none but item 11's" \
   || fail "CM7_2's record counts $CRASHES crashes, $RECS1 after the flash (want item 11's one more): ${W[*]}"
 
-[ $rc = 0 ] && echo "PASS: s32k358_threadx + s32k358_cm7_2_app — the generated ThreadX node boots, ticks and records on both cores, its signals and lifecycle cross them untorn, both images return from a reset and from a hang of CM7_2 with the journaled value, and the boot manager starts the application, stays without one and on a request, and returns (the bus checks: test/bus_bench.sh)" \
+[ $rc = 0 ] && echo "PASS: s32k358_threadx + s32k358_cm7_2_app — the generated ThreadX node boots, ticks and records on both cores, its signals and lifecycle cross them untorn, CM7_2 drives a bus of its own, both images return from a reset and from a hang of CM7_2 with the journaled value, and the boot manager starts the application, stays without one and on a request, and returns (the bus checks: test/bus_bench.sh)" \
   || echo "FAILED"
 exit $rc

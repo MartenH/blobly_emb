@@ -235,7 +235,8 @@ and no record, also as the H755 slept and woke. The longest silences:
 | | the core as a whole | below 1 ms | 100 ms |
 | S32K358, CM7_0 | comm | 9 ms | 1000 ms |
 | | `app_main` | below 1 ms | 100 ms |
-| S32K358, CM7_2 | `sat_main` | below 1 ms | 100 ms |
+| S32K358, CM7_2 | comm, for the CAN bus it has since 2026-12-29 (read after 760 s) | below 1 ms | 1000 ms |
+| | `sat_main` | below 1 ms | 100 ms |
 | | the core as a whole | below 1 ms | 100 ms |
 
 The shell's `bulkperf` (`test/test_shell.py` runs it three times) shows in the H755's: comm, which waits 0.2 s for it, then has

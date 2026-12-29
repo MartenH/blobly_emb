@@ -453,8 +453,8 @@ for the other core crosses whole in an `xevq` ring, a comm thread at each end, s
 DID and counter is the owner's; 0x28 and NM reach it in one word (`sat_bus_gate`), and such a node
 serves 0x28 for all networks only (`Server.all_networks`). Diagnostics, NM, telemetry, trace, shell
 and routes stay on the owner's buses, refused by name elsewhere. Such a bus is refused with
-`[target] core_protection = false`. `linux_two_core` has one, which its test drives; no board's example does
-yet (`glue_link_check.sh` builds the S32K358's two images with one).
+`[target] core_protection = false`. `linux_two_core` has one, which its test drives, and `s32k358_threadx`, on the
+board: FlexCAN1 on CM7_2 in loopback, since the board wires it to nothing.
 The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`;
 the boot identity rides the clocks-ready release, `xcore_clk_release(id)` in `xcore_map.h`):
 an owner of a generated satellite runs `ecu.Coordinator` on its comm thread (else its first FB

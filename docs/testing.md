@@ -32,6 +32,6 @@ A test names the requirement it checks with `@verifies`, and a bench run is reco
 
 ## What is missing, in order
 
-1. **A CAN bus on the S32K358's second core has not run on the board.** `linux_two_core` runs one on the PC, and
-   `scripts/glue_link_check.sh` builds this board's two images with one
-   ([multi-image.md](multi-image.md#a-bus-on-the-second-core)).
+1. **The S32K358's second core has not driven a bus with another node on it.** `s32k358_threadx` runs a bus on that
+   core in loopback, since the board wires no second controller, so no transceiver, acknowledgement, arbitration or bus-off
+   has been seen from there ([multi-image.md](multi-image.md#a-bus-on-the-second-core)).

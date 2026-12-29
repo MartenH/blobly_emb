@@ -745,14 +745,10 @@ for elf in "$node/build/app.elf" "$sat/build/app.elf"; do
 done
 echo "glue_link_check: an S32K358 whose cores share a pool links, and allocates nothing"
 
-# ... and with a CAN bus on CM7_2 (tools/loom2v/gen_satcomm.v, REQ-PLACE-012), beside that pool:
-# FlexCAN1, which the board wires to nothing, so both images are built with it in loopback. Its frames
-# are one CM7_2's FBs read alone, a queued one, two signals of one frame, one CM7_0 reads and two both do,
-# those three protected (E2E, SecOC); one CM7_2 builds and sends, and two CM7_0 builds, a protected one
-# of a value of CM7_2's and one with a value of its own.
-awk '$0 == "[bus.can0]" { print "[bus.can1]\ninterface = \"vcan1\"\nfd        = false\ncore      = 1\n" } { print }' \
-	"$node/ecu.toml" > "$node/ecu.toml.new"
-mv "$node/ecu.toml.new" "$node/ecu.toml"
+# ... and with every kind of frame on CM7_2's CAN bus (tools/loom2v/gen_satcomm.v, REQ-PLACE-012), beside
+# that pool and the example's own four: one CM7_2's FBs read alone, a queued one, two signals of one frame,
+# one CM7_0 reads and two both do, those three protected (E2E, SecOC); one CM7_2 builds and sends, and two
+# CM7_0 builds, a protected one of a value of CM7_2's and one with a value of its own.
 grep -q '^\[bus.can1\]' "$node/ecu.toml" || { echo "glue_link_check: s32k358_threadx's ecu.toml changed shape" >&2; exit 1; }
 cat >> "$node/ecu.toml" <<'EOF'
 
@@ -947,10 +943,6 @@ pub fn (mut fb Drive) on_10ms(inp ports.DriveIn, mut out ports.DriveOut) {
 	out.drive_status.v = fb.n
 }
 EOF
-for d in "$node" "$sat"; do
-	sed -i '0,/^CFLAGS /s//CAN_DEFS += -DBLOB_FLEXCAN_LOOPBACK=2u\nCFLAGS /' "$d/Makefile"
-	grep -q '^CAN_DEFS += -DBLOB_FLEXCAN_LOOPBACK=2u' "$d/Makefile" || { echo "glue_link_check: $d/Makefile changed shape" >&2; exit 1; }
-done
 # with the cores left unprotected from each other this bus is refused
 sed -i 's/^\[target\]$/&\ncore_protection = false/' "$node/ecu.toml"
 if make -C "$node" gen > "$tmp/refused.log" 2>&1 || ! grep -q 'bus "can1" is on the second core, and \[target\] core_protection = false' "$tmp/refused.log"; then

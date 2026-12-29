@@ -1,6 +1,6 @@
 #!/bin/sh
-# examples/s32k358_threadx's bus checks through blobly_net: the CpuLoad cadence, CM7_2's signals,
-# the diagnostic server, the shell, the reset a tester asks for and the handoff to the boot manager (diag.lua), then the trace tool (blobly_net's
+# examples/s32k358_threadx's bus checks through blobly_net: the CpuLoad cadence, CM7_2's signals
+# and what they say of its own bus, the diagnostic server, the shell, the reset a tester asks for and the handoff to the boot manager (diag.lua), then the trace tool (blobly_net's
 # cmd/trace_dump, the Trace Chart's headless twin) asking op_ident and dumping the ring. Needs the
 # image running (../bench_test.sh --flash, without LOOPBACK), J15 wired to a CAN adapter blobly_net
 # opens and terminated, the adapter named by BLOB_S32K358_CAN (an interface without a rate:

@@ -290,10 +290,11 @@ CAN controllers to CM7_2's whole image
 ([memory-protection.md](memory-protection.md#the-second-core-of-the-s32k358)). That map is CM7_2's own, which
 its code could switch off, and nothing holds DMA to it. The chip's own controller
 ([XRDC](memory-protection.md#outside-the-cores)) does both. A bus on CM7_2 needs it: `[target]
-core_protection = false` beside one is refused. No board example puts a bus on CM7_2 yet. (The H755's CM4 has a [fence](memory-protection.md#the-helper-core) with no bus inside.)
+core_protection = false` beside one is refused. (The H755's CM4 has a [fence](memory-protection.md#the-helper-core) with no bus inside.)
 
 `examples/linux_two_core` runs one on the PC: its test answers a frame on core 1 and one on core 0, breaks a CRC
-that core 0 has to find, and silences both buses with 0x28 and with the network's sleep. For a board it is
-generated and cross-built, both S32K358 images with FlexCAN1 on CM7_2 in loopback
-(`tools/loom2v/satcomm_gen_test.v`, `scripts/glue_link_check.sh`). On the board such an image, with the protection
-changed for the trial, took FlexCAN1's interrupts on CM7_2 (2026-12-27); nothing more of it has run there.
+that core 0 has to find, and silences both buses with 0x28 and with the network's sleep. `examples/s32k358_threadx` runs one on the board,
+FlexCAN1 on CM7_2: each core sends a frame on it that the other needs, with E2E on one of them
+([s32k358.md](s32k358.md#a-can-bus-on-cm7_2)). The board wires that controller to nothing, so it hears its own frames
+inside the chip: a real wire is still to be tried. Every kind of frame is generated
+(`tools/loom2v/satcomm_gen_test.v`), and this pair is cross-built (`scripts/glue_link_check.sh`).

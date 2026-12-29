@@ -2,9 +2,9 @@ module app
 
 import ports
 
-// The FBs that cross the cores. XcoreCheck runs on CM7_0 with the FBs in fbs.v; SatLoad, SatChurn
-// and SatCheck run on CM7_2 (ecu.toml partition "sat", the image ../s32k358_cm7_2_app). One app
-// module for the node: an FB moves between the cores by its thread line.
+// The FBs that cross the cores. XcoreCheck and BusAnswer run on CM7_0 with the FBs in fbs.v; SatLoad,
+// SatChurn, SatCheck and BusAsk run on CM7_2 (ecu.toml partition "sat", the image ../s32k358_cm7_2_app).
+// One app module for the node: an FB moves between the cores by its thread line.
 //
 // Between them they check both directions of the cross-core channels with values that say when
 // they were mixed from two publishes, and put the verdict on CAN (XcoreFrame) and in the shared
@@ -114,4 +114,47 @@ pub fn (mut s SatCheck) on_1ms(inp ports.SatCheckIn, mut out ports.SatCheckOut) 
 	}
 	out.xcore_bad.bad = s.bad + s.up_bad
 	out.xcore_bad.seen = s.seen
+}
+
+// BusAsk asks for a number on can1, CM7_2's own bus, until it hears that one answered there, and then for
+// the next: a turn, which CM7_0 has its part in (BusAnswer).
+pub struct BusAsk {
+pub mut:
+	n     u32
+	bad   u32 // passes that found the answer late, damaged or of another turn, and answers lost on the way
+	lost  u16
+	heard bool // an answer has come: before the first one there is none to judge
+}
+
+pub fn (mut b BusAsk) on_10ms(inp ports.BusAskIn, mut out ports.BusAskOut) {
+	a := inp.answer_heard
+	behind := u16(b.n) - a.n
+	if a.status == .ok && behind <= 1 {
+		b.heard = true
+		if behind == 0 {
+			b.n++
+		}
+	} else if b.heard {
+		b.bad++
+	}
+	b.bad += u32(u16(a.lost - b.lost))
+	b.lost = a.lost
+	out.ask.n = b.n
+	out.bus_turns.n = b.n
+	out.bus_turns.bad = b.bad
+}
+
+// BusAnswer answers with the number it hears asked, and with no new one while its own check of the answers
+// on that bus fails.
+pub struct BusAnswer {
+pub mut:
+	n u16
+}
+
+pub fn (mut b BusAnswer) on_10ms(inp ports.BusAnswerIn, mut out ports.BusAnswerOut) {
+	own := inp.answer_heard.status
+	if inp.ask_heard.status == .ok && own != .integrity && own != .timeout {
+		b.n = u16(inp.ask_heard.n)
+	}
+	out.answer.n = b.n
 }

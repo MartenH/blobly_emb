@@ -367,3 +367,153 @@ pub fn xcore_frame_xcore_seen_set(mut data [64]u8, phys f64) bool {
 	xcore_frame_xcore_seen_set_raw(mut data, raw)
 	return saturated
 }
+
+// ===== BusFrame  id=0x203  dlc=8 =====
+pub const bus_frame_id = u32(0x203)
+pub const bus_frame_dlc = u8(8)
+
+// BusTurns: 0|32 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn bus_frame_bus_turns_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8) | (u32(data[2]) << 16) | (u32(data[3]) << 24))
+}
+pub fn bus_frame_bus_turns_phys(data [64]u8) f64 {
+	raw := bus_frame_bus_turns_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn bus_frame_bus_turns_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+	data[2] = u8(raw >> 16)
+	data[3] = u8(raw >> 24)
+}
+pub fn bus_frame_bus_turns_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
+	bus_frame_bus_turns_set_raw(mut data, raw)
+	return saturated
+}
+
+// BusBad: 32|32 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn bus_frame_bus_bad_raw(data [64]u8) u64 {
+	return u64((u32(data[4])) | (u32(data[5]) << 8) | (u32(data[6]) << 16) | (u32(data[7]) << 24))
+}
+pub fn bus_frame_bus_bad_phys(data [64]u8) f64 {
+	raw := bus_frame_bus_bad_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn bus_frame_bus_bad_set_raw(mut data [64]u8, raw u64) {
+	data[4] = u8(raw)
+	data[5] = u8(raw >> 8)
+	data[6] = u8(raw >> 16)
+	data[7] = u8(raw >> 24)
+}
+pub fn bus_frame_bus_bad_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
+	bus_frame_bus_bad_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== AskFrame  id=0x310  dlc=4 =====
+pub const ask_frame_id = u32(0x310)
+pub const ask_frame_dlc = u8(4)
+
+// Ask: 0|32 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn ask_frame_ask_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8) | (u32(data[2]) << 16) | (u32(data[3]) << 24))
+}
+pub fn ask_frame_ask_phys(data [64]u8) f64 {
+	raw := ask_frame_ask_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn ask_frame_ask_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+	data[2] = u8(raw >> 16)
+	data[3] = u8(raw >> 24)
+}
+pub fn ask_frame_ask_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
+	ask_frame_ask_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== AskHeardFrame  id=0x310  dlc=4 =====
+pub const ask_heard_frame_id = u32(0x310)
+pub const ask_heard_frame_dlc = u8(4)
+
+// AskHeard: 0|32 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn ask_heard_frame_ask_heard_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8) | (u32(data[2]) << 16) | (u32(data[3]) << 24))
+}
+pub fn ask_heard_frame_ask_heard_phys(data [64]u8) f64 {
+	raw := ask_heard_frame_ask_heard_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn ask_heard_frame_ask_heard_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+	data[2] = u8(raw >> 16)
+	data[3] = u8(raw >> 24)
+}
+pub fn ask_heard_frame_ask_heard_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 4294967295.0, u64(0), u64(4294967295), u64(0), u64(0xffffffff))
+	ask_heard_frame_ask_heard_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== AnswerFrame  id=0x311  dlc=4 =====
+pub const answer_frame_id = u32(0x311)
+pub const answer_frame_dlc = u8(4)
+
+// Answer: 0|16 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn answer_frame_answer_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
+}
+pub fn answer_frame_answer_phys(data [64]u8) f64 {
+	raw := answer_frame_answer_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn answer_frame_answer_phys32(data [64]u8) f32 {
+	raw := u32(answer_frame_answer_raw(data))
+	return f32(raw)
+}
+pub fn answer_frame_answer_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+}
+pub fn answer_frame_answer_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	answer_frame_answer_set_raw(mut data, raw)
+	return saturated
+}
+
+// ===== AnswerHeardFrame  id=0x311  dlc=4 =====
+pub const answer_heard_frame_id = u32(0x311)
+pub const answer_heard_frame_dlc = u8(4)
+
+// AnswerHeard: 0|16 @1 (Intel) unsigned (1.0,0.0) ""
+pub fn answer_heard_frame_answer_heard_raw(data [64]u8) u64 {
+	return u64((u32(data[0])) | (u32(data[1]) << 8))
+}
+pub fn answer_heard_frame_answer_heard_phys(data [64]u8) f64 {
+	raw := answer_heard_frame_answer_heard_raw(data)
+	return f64(raw) * 1.0 + 0.0
+}
+pub fn answer_heard_frame_answer_heard_phys32(data [64]u8) f32 {
+	raw := u32(answer_heard_frame_answer_heard_raw(data))
+	return f32(raw)
+}
+pub fn answer_heard_frame_answer_heard_set_raw(mut data [64]u8, raw u64) {
+	data[0] = u8(raw)
+	data[1] = u8(raw >> 8)
+}
+pub fn answer_heard_frame_answer_heard_set(mut data [64]u8, phys f64) bool {
+	raw_x := (phys - 0.0) / 1.0
+	raw, saturated := com.encode_raw(raw_x, 0.0, 65535.0, u64(0), u64(65535), u64(0), u64(0xffff))
+	answer_heard_frame_answer_heard_set_raw(mut data, raw)
+	return saturated
+}

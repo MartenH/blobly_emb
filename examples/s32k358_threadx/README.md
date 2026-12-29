@@ -6,7 +6,9 @@ blocks on a thread of their own, the comm thread on FlexCAN0, and what the bare-
 carry: a diagnostic server over ISO-TP, the shell, and a trace of every thread switch and interrupt.
 The partition `sat` of the same `ecu.toml` is the **satellite** image, CM7_2's, generated into
 [`../s32k358_cm7_2_app`](../s32k358_cm7_2_app/). CM7_0 starts CM7_2, sends its signals on CAN, and
-the two cores check what each other publishes. Neither image has cross-core code of its own: the
+the two cores check what each other publishes. CM7_2 also drives a CAN bus of its own, FlexCAN1, **which the
+board wires to nothing: it hears its own frames inside the chip**, so what it shows is the two cores and the
+controller, not a transceiver or another node. Neither image has cross-core code of its own: the
 generated code calls `boards/common/xcore_owner.c` and `xcore_sat.c`, and the board supplies the
 release (`boards/s32k358frdm/xcore_release.c`).
 
@@ -24,8 +26,9 @@ driver/can (-DBLOB_CAN_FLEXCAN) + ThreadX (ports/cortex_m7/gnu) ─────�
 | core | thread | priority | what |
 |---|---|---|---|
 | CM7_0 | `comm` | 1 | owns FlexCAN0: woken by its Rx interrupt, it drains the FIFO into the diagnostic server, the shell and the trace module, and sends what they, the telemetry and CM7_2's signals produce |
-| CM7_0 | `app_main` | 10 | the Loom with Governor (100 ms), Load (1 ms), Heartbeat (100 ms) and XcoreCheck (1 ms) |
-| CM7_2 | `sat_main` | 11 | the Loom with SatLoad (10 ms), SatChurn (2 ms) and SatCheck (1 ms) |
+| CM7_0 | `app_main` | 10 | the Loom with Governor (100 ms), Load (1 ms), Heartbeat (100 ms), XcoreCheck (1 ms) and BusAnswer (10 ms) |
+| CM7_2 | `comm` | 10 | owns FlexCAN1 in the same way; what CM7_0 builds for it comes over a queue, and what CM7_0 needs of it goes back over another |
+| CM7_2 | `sat_main` | 11 | the Loom with SatLoad (10 ms), SatChurn (2 ms), SatCheck (1 ms) and BusAsk (10 ms) |
 
 Across the cores (`app/xcore_fbs.v`), every signal a checked pair, so a torn read shows:
 
@@ -35,6 +38,12 @@ Across the cores (`app/xcore_fbs.v`), every signal a checked pair, so a torn rea
 | `SatStress` {k, chk} | CM7_2 to CM7_0 | SatChurn's counter and `k * 2654435761`; XcoreCheck counts a read whose two fields disagree |
 | `OwnBeat` {seq, chk, up_reads, up_bad} | CM7_0 to CM7_2 | XcoreCheck's counter, its tally of `SatStress`, and a check word over the three; SatCheck counts a read whose `chk` does not match its other words |
 | `XcoreBad` {bad, seen} | CM7_2 to CAN (`0x202`) | both directions' bad reads summed, and how many SatCheck judged |
+| `BusTurns` {n, bad} | CM7_2 to CAN (`0x203`) | the turns made over CM7_2's bus (below), and the answers late, damaged or lost |
+
+On CM7_2's bus a turn crosses both cores. BusAsk on CM7_2 asks for a number (`0x310`, every 10 ms); CM7_2 hears
+the frame and passes it to CM7_0 whole. BusAnswer there answers (`0x311`, every 10 ms, with E2E that CM7_0 builds)
+and the frame goes back down to be sent. CM7_2 hears that one too, and both cores check it. Then BusAsk asks for the next
+number.
 
 SatChurn also spins for a varying part of a millisecond, so the instant each core publishes moves
 against the other core's tick: both ticks come from one clock and would otherwise stay in step.
@@ -44,7 +53,7 @@ On FlexCAN0 (J15), classic at 500 kbit/s:
 | id | what |
 |---|---|
 | `0x7E0`, `0x7E1` | CpuLoad and LoadDetail, once a second |
-| `0x201`, `0x202` | SatLoadFrame and XcoreFrame, CM7_2's two signals, every 100 ms |
+| `0x201`, `0x202`, `0x203` | SatLoadFrame, XcoreFrame and BusFrame, CM7_2's three signals, every 100 ms |
 | `0x516` | the node's NM frame, every 100 ms while it requests the network |
 | `0x7C0` / `0x7C8` (functional `0x7DF`) | the diagnostic server: 0x10 (0x10 02 hands the ECU to its boot manager), 0x22 (`0xF190`, `0xF189`, and `0xF195`, the running image's version), 0x3E and 0x11; the boot manager answers on the same ids while it stays |
 | `0x7F0` in, `0x7F1` out, `0x7F2` flow control | the shell (`help`, `ps`, `uptime`, `bmc`, `stat`) |
@@ -114,7 +123,8 @@ memory through CM7_0's access port: the boot (240 MHz on the PLL, STM_0 on the c
 started), each kernel's threads, tick against host time, trace ring and load, and that FlexCAN0's Rx
 interrupt is armed. Then the two cores: the layout handshake, the lifecycle command acknowledged
 under this boot's owner nonce, `SatCount` at its rate, and both checks' tallies advancing with no
-bad read (`WINDOW_S` seconds, 20 by default). Then it has the image reset the chip `RESETS` times
+bad read (`WINDOW_S` seconds, 20 by default); and CM7_2's bus: its frames counted on both cores, and the turns
+over it. Then it has the image reset the chip `RESETS` times
 (9) through its own `diag_sys_reset` (set as the PC through a GDB server, so it needs
 `gdb-multiarch` and `JLinkGDBServerCLExe`): nine resets in a row, more than the eight after which
 the chip's own start-up code stops starting an application that has not told it otherwise. After
@@ -163,7 +173,7 @@ board fits a terminator on J15 is not established yet. blobly_net goes beside th
 BLOB_S32K358_CAN=cansub:e5a16adf/3 test/bus_bench.sh
 ```
 
-It runs `test/diag.lua` (the CpuLoad cadence, CM7_2's two frames with `XcoreBad` 0, 0x3E, 0x10, the
+It runs `test/diag.lua` (the CpuLoad cadence, CM7_2's three frames with `XcoreBad` and `BusBad` 0, 0x28 silencing the bus of each core, 0x3E, 0x10, the
 two DIDs, 0x27 refused, the shell, 0x11 followed by both images answering again, and 0x10 02: the
 boot manager answers, refuses 0x29 and the erase, and returns on 0x11), then
 blobly_net's `cmd/trace_dump` (op_ident and a dump).
