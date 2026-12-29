@@ -234,6 +234,8 @@ void xcore_layout_retract(void) {
  * image writes is initialized, publish the generated layout id; the owner refuses all remote
  * signals until it matches (stale-image protection). */
 void xcore_layout_publish(void) {
+	/* in the image's symbols, for scripts/check_fence.sh: this number is no address */
+	__asm__(".global xcore_layout_id\n.set xcore_layout_id, %c0" : : "i"(XCORE_LAYOUT_ID));
 	XIOC_DMB(); /* channel inits land before the ack */
 	/* ack = the owner's CURRENT req nonce bound to THIS build's layout id: a new owner boot (new
 	 * req) is re-acked on the next tick; a stale-build satellite acks a value the owner never
