@@ -70,6 +70,7 @@ check() { # check <want: refuse|pass> <label> <the function's code> [what it mus
 at() { printf ' 8102000:\\tldr\\tr3, [pc, #8]\\t@ (810200c <glue_poll+0xc>)\\n%s\\n 810200c:\\t.word\\t%s' "$2" "$1"; }
 
 check pass 'what runs before the map is on' ' 8102000:\tbx\tlr'
+FN=crash_log check pass 'a crash, which switches the map off' "$(at 0x58024400 ' 8102002:\tldr\tr2, [r3, #0]')"
 check pass 'the semaphores, which it has' "$(at 0x58026400 ' 8102002:\tstr\tr2, [r3, #0]')"
 check refuse 'the same block past what it has' "$(at 0x58026400 ' 8102002:\tstr.w\tr2, [r3, #256]')" \
 	'a peripheral of the main core, at 0x58026500: glue_poll'

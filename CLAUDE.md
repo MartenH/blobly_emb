@@ -139,9 +139,7 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         code needs its `watch_pass` line, and a driver that stops the core for long its `watch_hold_ms`; and mpu.c: the MPU on in every image but a bootloader's and the Linux board's, whose page tables do it, with the board's
         `mpu_map.h` (held against its linker scripts by tools/mpumap, and with it the S32K358's `xrdc_map.h`: what the chip
         itself allows each core and DMA, which xrdc.c there turns on before CM7_2 starts, unless the node says
-        `[target] core_protection = false`, as the one example does: on the board it does not hold CM7_2 yet, whose
-        accesses are secure ones (docs/s32k358.md); tools/xrdc runs
-        its CM7_0 half on the PC) and `MCU_MPU_REGIONS`: no write to
+        `[target] core_protection = false`; tools/xrdc runs its CM7_0 half on the PC) and `MCU_MPU_REGIONS`: no write to
         code, no execution from RAM, nothing at address 0, and a 128-byte guard under the main stack and
         the running thread's, which tx_switch.c moves at every switch — so a thread's stack is declared
         256 bytes larger than it needs, `stack_global` in tools/loom2v and `MPU_GUARD_ROOM` in C — and the
@@ -456,7 +454,7 @@ DID and counter is the owner's; 0x28 and NM reach it in one word (`sat_bus_gate`
 serves 0x28 for all networks only (`Server.all_networks`). Diagnostics, NM, telemetry, trace, shell
 and routes stay on the owner's buses, refused by name elsewhere. Such a bus is refused with
 `[target] core_protection = false`. `linux_two_core` has one, which its test drives; no board's example does
-until that protection holds CM7_2 (`glue_link_check.sh` builds the S32K358's two images with one).
+yet (`glue_link_check.sh` builds the S32K358's two images with one).
 The same two files carry the lifecycle's cells (`xcore_owner_nonce`, `xcore_life_*`, `xcore_sat_boot`;
 the boot identity rides the clocks-ready release, `xcore_clk_release(id)` in `xcore_map.h`):
 an owner of a generated satellite runs `ecu.Coordinator` on its comm thread (else its first FB

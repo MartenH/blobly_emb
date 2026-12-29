@@ -13,11 +13,10 @@
  *      to need one
  *   3  the security core (HSE), which the chip puts there itself and locks. It keeps the whole chip
  *
- * And an access is secure or not. CM7_0's and the security core's are, CM7_2's are not: the chip's wiring
- * says so ([RM] table 73). On the bench CM7_2's are secure too, so this table does not hold that core yet
- * (docs/s32k358.md "The protection between the cores"). The other masters' are not, by their words here. So a right for secure accesses
- * alone opens nothing to domains 1 and 2, but for CM7_0: it goes into another domain for as long as it takes
- * to read that domain's refusals (xrdc.c), and has to reach its own memory meanwhile.
+ * And an access is secure or not. The cores' are, by the chip's wiring: CM7_2's too, whatever [RM] table 73
+ * says (bench, docs/s32k358.md "The protection between the cores"). The other masters' are not, by their words
+ * here. So a right for secure accesses alone opens nothing to domain 2, but for CM7_0: it goes into that domain
+ * for as long as it takes to read what was refused there (xrdc.c), and has to reach its own memory meanwhile.
  *
  * Sources: [RM] NXP S32K3xx Reference Manual, Rev. 11, chapter 19 and its memory map (an attachment of the
  * PDF): the numbers of the masters, the access codes, which memory lies behind which controller, the slots;
@@ -32,22 +31,20 @@
 #include "s32k358frdm.h"
 #include "xcore.h"
 
-/* A domain's right, three bits ([RM] table 91). CM7_0, whose accesses are secure: nothing, a read, anything.
- * CM7_2, whose accesses are not: the same three, each of which lets a secure access do anything. With
- * privileges and without alike: which of the two a program needs is its core's MPU to say. */
-#define XRDC_CM7_0_NONE 0u
-#define XRDC_CM7_0_READ 1u
-#define XRDC_CM7_0_ALL 7u
-#define XRDC_CM7_2_NONE 3u
-#define XRDC_CM7_2_READ 5u
-#define XRDC_CM7_2_ALL 7u
+/* A domain's right, three bits ([RM] table 91): what a secure access may do, and with which of the codes that
+ * let it do that another may do nothing. ALL is the one code that lets either do anything. With privileges and
+ * without alike: which of the two a program needs is its core's MPU to say. */
+#define XRDC_NONE 0u
+#define XRDC_READ 1u
+#define XRDC_SECURE 3u /* anything, for a secure access alone */
+#define XRDC_ALL 7u
 /* set where an access that is not secure may do anything at all */
 #define XRDC_OPEN 4u
 /* the rights of CM7_0 and of CM7_2, NONE, READ or ALL, as a memory's word 2 and a peripheral's word 0 both
  * hold them, with the other masters' (none) and the security core's (all) */
 #define XRDC_RIGHTS(cm7_0, cm7_2)                                                                                   \
-	(XRDC_PDAC_W0_D0ACP(XRDC_CM7_0_##cm7_0) | XRDC_PDAC_W0_D1ACP(XRDC_CM7_2_##cm7_2) | XRDC_PDAC_W0_D2ACP(3u)       \
-	 | XRDC_PDAC_W0_D3ACP(7u))
+	(XRDC_PDAC_W0_D0ACP(XRDC_##cm7_0) | XRDC_PDAC_W0_D1ACP(XRDC_##cm7_2) | XRDC_PDAC_W0_D2ACP(XRDC_SECURE)          \
+	 | XRDC_PDAC_W0_D3ACP(XRDC_ALL))
 _Static_assert(XRDC_PDAC_W0_D0ACP_MASK == XRDC_XRDC_MRGD_W2_D0ACP_MASK
 	&& XRDC_PDAC_W0_D1ACP_MASK == XRDC_XRDC_MRGD_W2_D1ACP_MASK
 	&& XRDC_PDAC_W0_D2ACP_MASK == XRDC_XRDC_MRGD_W2_D2ACP_MASK
@@ -139,8 +136,8 @@ static const struct {
 } g_xrdc_chips[] = {
 	{XRDC_SLOT(0x4026C000u), 0u}, /* the flash controller's second set of registers, the security core's */
 	{XRDC_SLOT(0x402F0000u), 0u}, /* and the flash's */
-	{XRDC_SLOT(0x402EC000u), XRDC_PDAC_W0_D0ACP(XRDC_CM7_0_ALL)}, /* the flash's first, CM7_0's (flash_c40.c) */
-	{XRDC_SLOT(0x4039C000u), XRDC_PDAC_W0_D0ACP(XRDC_CM7_0_READ) | XRDC_PDAC_W0_D1ACP(XRDC_OPEN)}, /* below */
+	{XRDC_SLOT(0x402EC000u), XRDC_PDAC_W0_D0ACP(XRDC_ALL)}, /* the flash's first, CM7_0's (flash_c40.c) */
+	{XRDC_SLOT(0x4039C000u), XRDC_PDAC_W0_D0ACP(XRDC_READ) | XRDC_PDAC_W0_D1ACP(XRDC_READ)}, /* below */
 };
 
 /* What CM7_2 has of them, as in mpu_map.h: what it writes is closed to CM7_0. A CAN controller belongs to
@@ -151,8 +148,11 @@ static const struct {
 } g_xrdc_shared[] = {
 	{XRDC_SLOT(0x400BC000u), XRDC_RIGHTS(NONE, ALL)}, /* MU_2's side B (mu2.h) */
 	{XRDC_SLOT(0x40274000u), XRDC_RIGHTS(ALL, READ)}, /* STM_0, the time base */
+	{XRDC_SLOT(IP_XRDC_BASE), XRDC_RIGHTS(ALL, READ)}, /* the controller itself, for its log (xrdc.c) */
 	{XRDC_SLOT(0x402D8000u), XRDC_RIGHTS(ALL, READ)}, /* MC_CGM and MC_ME: which clocks run */
 	{XRDC_SLOT(0x402DC000u), XRDC_RIGHTS(ALL, READ)},
+	{XRDC_SLOT(0x40290000u), XRDC_RIGHTS(ALL, READ)}, /* SIUL2 and DCM: which chip this is and how it is set */
+	{XRDC_SLOT(0x402AC000u), XRDC_RIGHTS(ALL, READ)}, /* up, which a debugger on CM7_2's port reads first */
 	{XRDC_SLOT(0x4039C000u), XRDC_RIGHTS(ALL, READ)}, /* CONFIGURATION_GPR: FIRC's divider */
 	{XRDC_SLOT(0x40304000u), XRDC_CAN(0)},
 	{XRDC_SLOT(0x40308000u), XRDC_CAN(1)},

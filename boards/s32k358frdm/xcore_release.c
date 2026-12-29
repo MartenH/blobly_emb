@@ -6,16 +6,14 @@
 #include "xrdc.h"
 
 /* The interrupt goes to that core. MSCM routes the interrupts of the whole chip, so CM7_2 does not reach
- * it. Where the chip holds the cores apart, the route is locked too, until the next reset: 0 = the register
- * did not take it (g_core2_fault), or another image locked it, which a restart in full undoes. */
+ * it. Where the chip holds the cores apart, the route is locked too, until the next reset. 0 = the register
+ * did not take it (g_core2_fault). */
 static int route(IRQn_Type irq, uint16_t core) {
 	volatile uint16_t *reg = &IP_MSCM->IRSPRC[irq];
 #if BOARD_PROTECT_CORES
 	core |= MSCM_IRSPRC_LOCK_MASK;
 #endif
-	if (*reg == core) return 1;
-	if ((*reg & MSCM_IRSPRC_LOCK_MASK) != 0u) board_unlock();
-	else *reg = core;
+	*reg = core;
 	return *reg == core || board_core2_fault(CORE2_FAULT_ROUTE, (uint32_t)reg);
 }
 
@@ -55,17 +53,11 @@ static int take_core2_flags(void) {
 _Static_assert(MU2_RESTART == 1u && MU2_GUARDED == 2u, "RF1 and RIE1 are the restart's, RF2 and RIE2 the proof's");
 
 /* The chip's own protection in force (xrdc.c), and its interrupt this core's, before CM7_2 runs. Until CM7_2
- * has said that it is held, g_core2_fault says that it has not. A node that runs without it does not run
- * under what an image before this one may have left in force either: this image does not know that table. */
+ * has said that it is held, g_core2_fault says that it has not. */
 static int hold_core2(void) {
 #if BOARD_PROTECT_CORES
 	if (!route(XRDC_IRQn, MSCM_IRSPRC_M7_0_MASK) || !xrdc_start()) return 0;
 	(void)board_core2_fault(CORE2_FAULT_UNPROVEN, 0u);
-#else
-	if ((IP_MC_ME->PRTN1_COFB0_STAT & MC_ME_PRTN1_COFB0_STAT_BLOCK30_MASK) != 0u && (IP_XRDC->CR & XRDC_CR_GVLD_MASK) != 0u) {
-		board_unlock();
-		return board_core2_fault(CORE2_FAULT_TABLE, (uint32_t)&IP_XRDC->CR);
-	}
 #endif
 	return 1;
 }
@@ -91,21 +83,16 @@ extern void board_doorbell_isr(void) __attribute__((weak)); /* doorbell.c, where
  * handler has returned, which enters it once more. */
 void MU_A_1_IRQHandler(void) {
 	uint32_t asked = IP_MU_2__MUA->RSR;
-	if ((asked & MU_RSR_RF1_MASK) != 0u) {
-#if BOARD_PROTECT_CORES
-		xrdc_name_crash();
-#endif
-		diag_sys_reset();
-	}
+	if ((asked & MU_RSR_RF1_MASK) != 0u) diag_sys_reset();
 #ifdef TRACE_SWITCHES
 	_tx_execution_isr_enter();
 #endif
 #if BOARD_PROTECT_CORES
 	if ((asked & IP_MU_2__MUA->RCR & MU_RSR_RF2_MASK) != 0u) {
-		/* taken once: it clears the controller's log, which CM7_2 shall not have done when it likes */
+		/* asked once: the image that runs after it does not ask again. CM7_2 runs it when this is taken, so
+		 * where the controller did not close it is not, and CM7_2 stands (g_core2_fault says why) */
 		IP_MU_2__MUA->RCR = MU_RCR_RIE1_MASK;
-		(void)IP_MU_2__MUA->RR[MU2_GUARDED];
-		xrdc_proven();
+		if (xrdc_proven()) (void)IP_MU_2__MUA->RR[MU2_GUARDED];
 	}
 #endif
 #ifdef TRACE_SWITCHES

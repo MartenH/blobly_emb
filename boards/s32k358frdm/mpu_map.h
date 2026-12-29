@@ -36,6 +36,9 @@ static const struct mpu_region g_mpu_map[] = {
 	{0x40300000u, MPU_64KB | MPU_WITHOUT(CAN_CLOSED) | MPU_DATA | MPU_DEV}, /* its CAN controllers */
 #endif
 };
+#if BOARD_PROTECT_CORES
+_Static_assert(sizeof g_mpu_map / sizeof g_mpu_map[0] <= XRDC_LENT, "CM7_2's proof borrows a region of the map's (xrdc.c)");
+#endif
 #else
 /* the linker scripts' block of code that runs from RAM (flash_c40.c, board.c), 256 bytes */
 extern char __ramfunc_start__[];

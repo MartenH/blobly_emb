@@ -6,8 +6,8 @@
 # whatever it leaves out is a memory fault that resets the ECU, at the first run that gets there. The
 # configuration can put none of it there; C code written by hand can. So this reads the fence out of the
 # linked image, and refuses code that loads or stores outside it at an address of the board's list, which
-# names what lies there: a CAN controller, DMA, the flash, clocks. What runs before the map is on
-# (mpu_start and what it calls) is left out.
+# names what lies there: a CAN controller, DMA, the flash, clocks. Left out is what runs without the map:
+# before it is on (mpu_start and what it calls), and in a crash, which switches it off (crash_log, crash.h).
 #
 # An address counts where it is read or written, and in C also where it is handed on. In V code
 # (module__function) a number that is only handed on is a value: the f32 2.5 has the bits of a register's
@@ -138,8 +138,8 @@ op !~ /^(b|cb|cmp|cmn|tst|teq|push|pop|it|nop|dsb|dmb|isb|cps|svc|udf|bkpt|msr|v
 END {
 	forget_all()
 	if (regions == 0 || names == 0) { print "check_fence: " elf ": no memory map read" > "/dev/stderr"; exit 2 }
-	early["mpu_start"] = 1
-	todo[1] = "mpu_start"; n = 1
+	early["mpu_start"] = early["crash_log"] = 1
+	todo[1] = "mpu_start"; todo[2] = "crash_log"; n = 2
 	for (i = 1; i <= n; i++) {
 		k = split(calls[todo[i]], c, " ")
 		for (j = 1; j <= k; j++) if ((c[j] in have) && !(c[j] in early)) { early[c[j]] = 1; todo[++n] = c[j] }
