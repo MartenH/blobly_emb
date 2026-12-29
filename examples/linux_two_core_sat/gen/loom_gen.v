@@ -79,6 +79,7 @@ __global (
 
 struct Thread_sat_main_state {
 mut:
+	cell_awake sig.Awake // local FB->FB signal
 	xr_down [5]u32 // Down: owner nonce, seq, lanes (xcore_down_read)
 }
 
@@ -160,7 +161,8 @@ fn app_sat_main_dial_on_10ms() {
 	}
 }
 
-fn handler_sat_dial_on_10ms(_ voidptr) {
+fn handler_sat_dial_on_10ms(ctx voidptr) {
+	mut st := unsafe { &Thread_sat_main_state(ctx) }
 	mut p := unsafe { &g_appmem_sat_main.ports.dial_on_10ms }
 	p.inp = ports.DialIn{}
 	mut inp := &p.inp
@@ -175,6 +177,10 @@ fn handler_sat_dial_on_10ms(_ voidptr) {
 	mut xw_fan := [1]u32{}
 	xw_fan[0] = u32(outp.fan.duty)
 	C.xcore_pub_n(u32(0), 1, &xw_fan[0])
+	st.cell_awake = outp.awake // local
+	mut xw_awake := [1]u32{}
+	xw_awake[0] = (if outp.awake.on { u32(1) } else { u32(0) })
+	C.xcore_pub_n(u32(4), 1, &xw_awake[0])
 }
 
 fn app_sat_main_pong_on_1ms() {
@@ -532,6 +538,7 @@ pub fn boot() {
 	C.board_timebase_init()
 	C.xcore_ioc_init()
 	C.xcore_xw_init(u32(0), u32(1)) // Fan
+	C.xcore_xw_init(u32(4), u32(1)) // Awake
 	C.xcore_uq_init(xq_ring_done) // Done, events
 	C.xcore_uq_init(xq_ring_raw_can1_up) // raw_can1_up, events
 	C.iocb_cfg(0, u16(sizeof(sig.Near))) // Near

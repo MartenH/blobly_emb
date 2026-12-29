@@ -229,9 +229,11 @@ channel.
   reads (its one owner reader), and its restored value comes down a channel the owner writes
   before it releases the satellite; the writer's thread seeds its cell from it before the first
   dispatch (REQ-PLACE-006, [nvm.md](nvm.md)).
+- **What the comm thread itself goes by**, `[nm] demand` and `[uds] ready`, goes up a channel it
+  reads every pass (REQ-PLACE-016, [nm.md](nm.md)).
 - **Not generated yet**, each refused at generation ([fb-placement.md](fb-placement.md)): eth
-  endpoints, routines and `[nm] demand` in a satellite; a hand-written satellite
-  (`external = true`) reads nothing down.
+  endpoints and routines in a satellite; a hand-written satellite (`external = true`) reads nothing
+  down.
 
 ## A bus on the second core
 

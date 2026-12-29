@@ -141,3 +141,12 @@ status = "draft"
 method = "test"
 asil = "QM"
 derives = "REQ-INV-007"
+
+[[req]]
+id = "REQ-PLACE-016"
+title = "What the platform goes by may be written on any core"
+text = "The signal whose value requests a node's networks (`[nm] demand`), and the one that says whether the vehicle's power mode allows diagnostics that change the node (`[uds] ready`), shall be writable by an FB on any core of the node, the comm thread that acts on them staying on the platform owner."
+status = "draft"
+method = "test"
+asil = "QM"
+derives = "REQ-INV-007"

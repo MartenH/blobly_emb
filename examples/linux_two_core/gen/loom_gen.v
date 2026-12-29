@@ -725,6 +725,7 @@ __global (
 	g_diag_resp [520]u8 // its response buffer
 	g_comm_st Comm_state // the comm thread's CAN state (bss)
 	g_nm nm_can.NmModule
+	g_commx_awake [2]u32 // Awake's up channel, [nm] demand's reader: seq, lanes (xcore_poll_n)
 	g_comm_tcb   [32]u64  // the bus-owning comm thread
 	g_comm_stack [8448]u8
 	g_comm_rx  can.Frame
@@ -952,7 +953,6 @@ fn comm_thread_entry(_ u32) {
 		repeat_us:     200000
 		wait_sleep_us: 150000
 	})
-	g_nm.request(C.board_now_us()) // this ECU's COM needs the bus from boot ([nm] request)
 	mut nm_txf := can.Frame{}
 	// [nvm]: last-persisted values + pacing (change+floor-gated puts), the bss globals
 	// nvm_globals declares. Initialized from the staging cells, which boot() seeded
@@ -1065,6 +1065,14 @@ fn comm_thread_entry(_ u32) {
 		// pass: tick
 		t1 := C.board_now_us()
 		g_nm.hold(t1, g_diag.active()) // a diagnostic exchange or session keeps the bus up
+		if C.xcore_layout_ok() != 0 { // Awake: an FB on the satellite writes it
+			C.xcore_poll_n(u32(4), 1, &g_commx_awake[0], &g_commx_awake[1])
+		}
+		mut nd_a := u32(0) // [nm] demand: Awake, its start value until published
+		if g_commx_awake[0] != 0 {
+			nd_a = if u8(g_commx_awake[1]) != 0 { u32(1) } else { u32(0) }
+		}
+		g_nm.demand(t1, nd_a & 1 != 0)
 		for g_nm.produce(t1, ch.tx_ready(), mut nm_txf) {
 			ch.send(nm_txf)
 		}

@@ -463,7 +463,7 @@ fn node_has_external(s System, n Node) bool {
 // bus regardless of the order the buses were declared in.
 // nm_demand_issues: why a node's nm_demand would request nothing — it needs an NM member built
 // here, on a bus with an NM cluster, demanding by a CAN signal it produces or an internal signal its
-// FB writes. Where that internal signal may live (written on one owner-core thread, not persisted)
+// FB writes. Where that internal signal may live (written on one thread, not persisted)
 // is loom2v's rule, said when the node is generated (gen_nm.v nm_demand_refusal).
 fn nm_demand_issues(s System, n Node) []Issue {
 	mut why := nm_member_issues(s, n)

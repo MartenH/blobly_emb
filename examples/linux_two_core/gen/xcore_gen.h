@@ -14,12 +14,14 @@
  * satellite acks it against the owner boot nonce (xcore_map.h REQ/ACK cells) after
  * init; the owner polls nothing until the ack matches — two images from
  * different generator runs never exchange slots. */
-#define XCORE_LAYOUT_ID 0x28073849u
+#define XCORE_LAYOUT_ID 0x253cffd2u
 /* channels (xioc.h: one word or a ring): byte offsets inside the board window (xcore_map.h XCORE_XW_ADDR);
  * words = u32 lanes, the fields packed into them. The satellite inits + writes, the owner polls. */
 #define XCORE_XW_FAN_OFF 0u
 #define XCORE_XW_FAN_WORDS 1u
-#define XCORE_XW_CELLS 1u /* the one-word channels, first in the window */
+#define XCORE_XW_AWAKE_OFF 4u
+#define XCORE_XW_AWAKE_WORDS 1u
+#define XCORE_XW_CELLS 2u /* the one-word channels, first in the window */
 #define XCORE_XW_TOTAL 1088u
 #if defined(XCORE_XW_MAX) && (XCORE_XW_TOTAL > XCORE_XW_MAX)
 #error "wide xioc channels overflow the board window — grow XCORE_XW_MAX (xcore_map.h) or shed signals"

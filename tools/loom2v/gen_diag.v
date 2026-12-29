@@ -903,10 +903,11 @@ fn did_xup_read_lines(m Model, idx int, si SigInfo, sname string, off int) []str
 	r := 'g_didx_${snake(sname)}'
 	// lanes from [1]: [0] is the reader's seq
 	val := field_value(si, si.val_field, r, 1)
-	mut g := ['\tif C.xcore_layout_ok() != 0 { // ${sname}: an FB on the satellite writes it']
+	mut g := []string{}
 	if k := io_index(m, sname) {
 		// a controlled signal: whether a value ever came, latched, for 0x2F's notes; the DID reads
 		// what is published (did_io_encode_lines)
+		g << '\tif C.xcore_layout_ok() != 0 { // ${sname}: an FB on the satellite writes it'
 		g << '\t\tif C.xcore_poll_n(u32(${off}), ${sig_lanes(si)}, &${r}[0], &${r}[1]) != 0 {'
 		g << '\t\t\t${r}_ever = true'
 		g << '\t\t}'
@@ -915,8 +916,7 @@ fn did_xup_read_lines(m Model, idx int, si SigInfo, sname string, off int) []str
 		g << did_io_encode_lines(idx, k, 'v_${idx}', si.val_type)
 		return g
 	}
-	g << '\t\tC.xcore_poll_n(u32(${off}), ${sig_lanes(si)}, &${r}[0], &${r}[1])'
-	g << '\t}'
+	g << xup_state_lines(m, sname, r, '\t')
 	g << did_encode_lines(idx, val, si.val_type, '\t')
 	return g
 }
@@ -1124,6 +1124,9 @@ fn diag_target_globals(m Model) []string {
 			g << '\tg_didx_${snake(sname)}_ever bool // a value has come from it (0x2F\'s notes)'
 		}
 	}
+	if m.uds.ready in m.comm_ups {
+		g << comm_up_state(m, m.uds.ready, '[uds] ready')
+	}
 	return g
 }
 
@@ -1249,7 +1252,12 @@ fn diag_target_housekeep(m Model, ioc_idx map[string]int) []string {
 		return []string{}
 	}
 	mut g := ['\t\tg_diag.housekeep(C.board_now_us())']
-	if m.uds.ready != '' {
+	if m.uds.ready in m.comm_ups {
+		r := comm_up_var(m.uds.ready)
+		si := m.sig_of[m.uds.ready] or { SigInfo{} }
+		g << xup_state_lines(m, m.uds.ready, r, '\t\t')
+		g << '\t\tC.power_ready_set(if ${r}[0] == 0 || ${field_value(si, si.val_field, r, 1)}${if si.val_type == 'bool' { '' } else { ' != 0' }} { 1 } else { 0 }) // [uds] ready: ${m.uds.ready}'
+	} else if m.uds.ready != '' {
 		cell := ioc_idx[m.uds.ready] or { panic('loom2v: [uds] ready "${m.uds.ready}" has no IOC cell') }
 		g << [
 			'\t\tmut uds_rdy := u32(0)',
@@ -1280,12 +1288,15 @@ fn uds_ready_refusal(m Model, fbs []FbRW, p PartMap) ?string {
 		return '${pre} is an io point — its cell is the io thread\'s to read, and a cell has one reader'
 	}
 	si := m.sig_of[name] or { return '${pre} is not a signal of this node' }
-	if !si.local || si.remote || si.persist != '' || si.fields.len != 1
+	on_satellite := name in m.comm_ups
+	// a satellite's is not `local` where an FB on the comm thread's core reads it too
+	internal := if on_satellite { !si.external } else { si.local && !si.remote }
+	if !internal || si.persist != '' || si.fields.len != 1
 		|| (did_value_width(si.val_type) or { 8 }) > 4 {
 		return '${pre} must be a node-internal signal, not persisted, of one field, a bool or an integer of at most 32 bits'
 	}
-	if !one_owner_thread_writes(fbs, p, name) {
-		return '${pre} must be written by FBs of one thread on the comm thread\'s core — its cell has one producer'
+	if !on_satellite && !one_owner_thread_writes(fbs, p, name) {
+		return '${pre} must be written by FBs of one thread — its cell has one producer'
 	}
 	return none
 }

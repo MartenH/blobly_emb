@@ -702,6 +702,25 @@ fn xup_wide_read_lines(m Model, rn string) []string {
 	return g
 }
 
+// xup_state_lines: the newest value of satellite signal `sname`'s up channel into the reader state `r`, behind the
+// layout gate: [0] the reader's seq, 0 until a first value, then the lanes, which keep the last one
+// while nothing newer came.
+fn xup_state_lines(m Model, sname string, r string, ind string) []string {
+	si := m.sig_of[sname] or { SigInfo{} }
+	return ['${ind}if C.xcore_layout_ok() != 0 { // ${sname}: an FB on the satellite writes it',
+		'${ind}\tC.xcore_poll_n(u32(${m.xcore_xw_off[sname] or { 0 }}), ${sig_lanes(si)}, &${r}[0], &${r}[1])',
+		'${ind}}']
+}
+
+// comm_up_state: the comm thread's own reader of a comm_ups signal, among the module globals.
+fn comm_up_state(m Model, sname string, what string) string {
+	return '\t${comm_up_var(sname)} [${sig_lanes(m.sig_of[sname] or { SigInfo{} }) + 1}]u32 // ${sname}\'s up channel, ${what}\'s reader: seq, lanes (xcore_poll_n)'
+}
+
+fn comm_up_var(sname string) string {
+	return 'g_commx_${snake(sname)}'
+}
+
 // up_pub_lines: a satellite FB wrapper's publish of up signal `wn` (satellite -> owner) — the wide
 // channel's lanes, or the {a, b} pair slot. Field order = lane order = wire order.
 fn up_pub_lines(m Model, si SigInfo, wn string) []string {

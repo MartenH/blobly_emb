@@ -114,6 +114,8 @@ pub struct DialOut {
 pub mut:
 	// signal "Fan" — sat -> io
 	fan sig.Fan
+	// signal "Awake" — local cell in partition "sat"
+	awake sig.Awake
 }
 
 pub struct PongIn {

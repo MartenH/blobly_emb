@@ -193,7 +193,7 @@ fn test_a_demand_requests_each_instance_by_its_bit() {
 	}) == ''
 	assert nm_demand_refusal(m, true, {
 		'Other': true
-	}).contains('[nm] demand "PowerMode" is neither a CAN signal an FB on the comm thread\'s core sends nor a node-internal signal')
+	}).contains('[nm] demand "PowerMode" is neither a CAN signal an FB of this node sends nor a node-internal signal')
 	assert nm_demand_refusal(m, false, {
 		'PowerMode': true
 	}).contains('needs the comm thread')

@@ -154,9 +154,9 @@ moves neither. system_full's power master reads it for the
 diagnostics reason ([vehicle-power.md](vehicle-power.md), table C).
 
 `ready` names a node-internal signal of one field (a bool or an integer of at most 32 bits)
-that FBs of one thread on the comm thread's core write, on a ThreadX target: whether the vehicle's
-power mode allows diagnostics that change the node. The comm thread reads it from its cell every
-pass; while it is 0 the programming handoff (0x10 02, `[boot]`) is refused with conditionsNotCorrect
+that FBs of one thread write, on the comm thread's core or on a generated satellite, on a ThreadX
+target: whether the vehicle's power mode allows diagnostics that change the node. The comm thread
+reads it every pass; while it is 0 the programming handoff (0x10 02, `[boot]`) is refused with conditionsNotCorrect
 (0x22) after its other gates, and DoIP's diagnostic power mode (0x4003) answers "not ready" (0x00).
 Until an FB has written it the node is ready. system_full's power master writes it from the mode,
 ready in ParkedSleep and ParkedAwake only (SYS-REQ-PWR-026, [vehicle-power.md](vehicle-power.md)).

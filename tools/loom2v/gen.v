@@ -1691,6 +1691,7 @@ mut:
 	// and [uds] ready: on the target a cell the comm thread reads, its value in both words (low, then
 	// high)
 	comm_reads map[string]bool
+	comm_ups   map[string]bool // [nm] demand and [uds] ready where a generated satellite's FB writes them: the comm thread reads the up channel
 	fb_reads_by map[string][]string // fb -> the signals its handlers read
 	fbs         []FbRW // every [[fb]]: its partition, thread, reads and writes
 }
@@ -1776,7 +1777,10 @@ fn build_model(doc toml.Doc, dbc string) Model {
 	}
 	dids := parse_dids(doc)
 	did_sigs := dids.filter(it.signal != '').map(it.signal)
-	sat_tx := sat_built_frames(sig_names, sig_of, part, frames, dids)
+	nm_cfg := parse_nm(doc, dbc)
+	uds_cfg := parse_uds(doc)
+	mut comm_ups := map[string]bool{}
+	sat_tx := sat_built_frames(sig_names, sig_of, part, frames, dids, nm_cfg.demand)
 	for sname in sig_names {
 		mut si := sig_of[sname] or { continue }
 		// produced on a satellite (its `from` names a satellite partition or one of its threads):
@@ -1796,7 +1800,13 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		persisted := si.persist != '' && generated
 		// a live DID on it: the diagnostic refresh reads the up channel (REQ-PLACE-009)
 		did_read := sname in did_sigs
-		if si.local && !persisted && !(did_read && generated)
+		// what the comm thread itself goes by: [nm] demand and [uds] ready, where an FB writes it
+		comm_read := generated && si.persist == '' && sname in [nm_cfg.demand, uds_cfg.ready]
+			&& fb_rws.any(sname in it.writes)
+		if comm_read {
+			comm_ups[sname] = true
+		}
+		if si.local && !persisted && !(did_read && generated) && !comm_read
 			&& !fb_rws.any(sname in it.reads && !(part.external[it.part] or { false })) {
 			continue
 		}
@@ -1817,11 +1827,11 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		}
 		// one lane is a word cell, which any number of readers share; a 2 x u32 signal takes a
 		// bench-verified pair slot while the board's pool has one; past it, a ring in the window
-		// (same semantics) — never an overflow the C build finds — and a ring when a live DID reads it, whose refresh then holds its own reader state
-		// beside the comm thread's other reader of it (a pair slot has one, and its freshness is
-		// taken by whoever polls first)
+		// (same semantics) — never an overflow the C build finds — and a ring when a live DID or the comm
+		// thread itself reads it, which then holds its own reader state beside the signal's other reader (a pair slot
+		// has one, and its freshness is taken by whoever polls first)
 		si.wide = si.fields.len != 2 || si.fields.any(it.typ != 'u32') || xcore_pair_n >= xcore_pair_slots
-			|| (did_read && generated)
+			|| (did_read && generated) || comm_read
 		if si.wide {
 			xw_lanes[sname] = sig_lanes(si)
 		} else {
@@ -1938,7 +1948,7 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		frames:       frames
 		routes:       validate_route_cores(parse_routes(doc, dbc, frames), bus_core, bus_kind)
 		isotp_conns:  parse_isotp(doc)
-		uds:          parse_uds(doc)
+		uds:          uds_cfg
 		boot:         parse_boot(doc)
 		doip:         parse_doip(doc)
 		dids:         dids
@@ -1955,7 +1965,8 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		io_core:      io_core
 		trace:        parse_trace(doc, dbc)
 		shell:        parse_shell(doc, dbc)
-		nm:           parse_nm(doc, dbc)
+		nm:           nm_cfg
+		comm_ups:     comm_ups
 		display:      parse_display(doc)
 		xcore_idx:      xcore_idx
 		xcore_names:    xcore_names
@@ -1982,7 +1993,9 @@ fn build_model(doc toml.Doc, dbc string) Model {
 		if r := uds_ready_refusal(m, fb_rws, part) {
 			panic(r)
 		}
-		m.comm_reads[m.uds.ready] = true
+		if m.uds.ready !in m.comm_ups {
+			m.comm_reads[m.uds.ready] = true
+		}
 	}
 	for pb in comm_pubs(m) {
 		if rr := comm_pub_refusal(m, pb, fb_rws, part) {

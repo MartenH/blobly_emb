@@ -3,7 +3,7 @@ module main
 import os
 import tools.sysmodel
 
-// @verifies REQ-PLACE-012 REQ-MPU-017 REQ-MPU-022
+// @verifies REQ-PLACE-012 REQ-PLACE-016 REQ-MPU-017 REQ-MPU-022
 // A CAN bus the second core drives: loom2v run on testdata/two_core with `can1` on the satellite's core
 // and a frame of every kind on it. scripts/glue_link_check.sh cross-builds and links such a node.
 
@@ -193,6 +193,15 @@ fn test_a_frame_is_built_where_what_it_needs_is() {
 	assert e2e.code == 0, e2e.output
 	assert e2e.owner.contains('fn comm_tx_body_status(mut st Comm_state, mut ch SatTx_can1, now u64) {')
 	assert !e2e.sat.contains('comm_tx_body_status') && !e2e.sat.contains('import comm.e2e')
+
+	// so does NM, which goes by the networks' demand
+	need := on_second_bus('build_demand', fn (src string) string {
+		return must_replace(second_bus(src), 'alive = 0x513 ', 'demand = "BodyStatus"\nalive = 0x513 ')
+	})
+	assert need.code == 0, need.output
+	assert need.owner.contains('fn comm_tx_body_status(mut st Comm_state, mut ch SatTx_can1, now u64) {')
+	assert need.owner.contains(', 1, &g_commx_body_status[0], &g_commx_body_status[1])')
+	assert !need.sat.contains('comm_tx_body_status')
 }
 
 fn test_silence_reaches_the_other_cores_bus() {

@@ -91,8 +91,8 @@ fn sat_buses(m Model, part string) []string {
 // sat_built_frames: the sent frames a satellite builds itself, each with its partition — on a bus it
 // drives, every signal written there, and nothing in it that is the owner's to keep: a protection's
 // counter and key (one freshness per frame, whichever core restarts), a value the diagnostic server
-// reads or controls, the count of saturated values a DID reports.
-fn sat_built_frames(sig_names []string, sig_of map[string]SigInfo, p PartMap, frames FrameCfg, dids []DidCfg) map[string]string {
+// reads or controls, the count of saturated values a DID reports, the networks' `demand`.
+fn sat_built_frames(sig_names []string, sig_of map[string]SigInfo, p PartMap, frames FrameCfg, dids []DidCfg, demand string) map[string]string {
 	mut out := map[string]string{}
 	mut not := []string{}
 	counted := dids.any(it.tx_saturations)
@@ -103,7 +103,7 @@ fn sat_built_frames(sig_names []string, sig_of map[string]SigInfo, p PartMap, fr
 		}
 		part := p.bus_part[si.bus] or { continue }
 		if counted || ep_part(p, si.from) != part || frames.e2e_here(si.dbc_msg, si.bus)
-			|| frames.secoc_here(si.dbc_msg, si.bus) || dids.any(it.signal == sname) {
+			|| frames.secoc_here(si.dbc_msg, si.bus) || dids.any(it.signal == sname) || sname == demand {
 			not << si.dbc_msg
 			continue
 		}

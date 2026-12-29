@@ -279,6 +279,9 @@ fn nm_module_globals(m Model) []string {
 	for b in m.nm.buses {
 		g << '\t${nm_var(b)} nm_can.NmModule // [[nm_bus]] ${b.bus}'
 	}
+	if m.nm.demand in m.comm_ups {
+		g << comm_up_state(m, m.nm.demand, '[nm] demand')
+	}
 	return g
 }
 
@@ -351,7 +354,8 @@ fn nm_gate(m Model) string {
 }
 
 // nm_produce_drain: each instance's demand and holds, then its frames out, and its requesters and
-// wakes to their signals' cells in `cells` (none without one). `demand_cell` is the IOC cell of [nm] demand's signal: its value requests an instance by that instance's bit (bit 0
+// wakes to their signals' cells in `cells` (none without one). `demand_cell` is the IOC cell of [nm]
+// demand's signal, unless an FB on the satellite writes it (comm_ups): its value requests an instance by that instance's bit (bit 0
 // [nm]'s, bit n the n-th [[nm_bus]]'s), and its `keep` field, when it has one, keeps one that is up.
 fn nm_produce_drain(m Model, demand_cell int, cells map[string]int) []string {
 	if !m.nm.on {
@@ -359,13 +363,29 @@ fn nm_produce_drain(m Model, demand_cell int, cells map[string]int) []string {
 	}
 	mut g := []string{}
 	keep := nm_keep_field(m.sig_of[m.nm.demand] or { SigInfo{} }) != ''
-	if m.nm.demand != '' {
+	if m.nm.demand in m.comm_ups {
+		r := comm_up_var(m.nm.demand)
+		si := m.sig_of[m.nm.demand] or { SigInfo{} }
+		g << xup_state_lines(m, m.nm.demand, r, '\t\t')
+		g << '\t\tmut nd_a := u32(${nm_demand_at_start(m)}) // [nm] demand: ${m.nm.demand}, its start value until published'
+		if keep {
+			g << '\t\tmut nd_b := u32(0)'
+		}
+		g << '\t\tif ${r}[0] != 0 {'
+		g << '\t\t\tnd_a = ${lanes_to_cell(si, si.val_field, r, 1)}'
+		if keep {
+			g << '\t\t\tnd_b = ${lanes_to_cell(si, 'keep', r, 1)}'
+		}
+		g << '\t\t}'
+	} else if m.nm.demand != '' {
 		g << '\t\tmut nd_a := u32(0)'
 		g << '\t\tmut nd_b := u32(0)'
 		g << '\t\tif C.ioc_get_ever(${demand_cell}, &nd_a, &nd_b) == 0 { // [nm] demand: ${m.nm.demand}, its start value until published'
 		g << '\t\t\tnd_a = u32(${nm_demand_at_start(m)})'
 		g << '\t\t\tnd_b = 0'
 		g << '\t\t}'
+	}
+	if m.nm.demand != '' {
 		g << '\t\tg_nm.demand(t1, nd_a & 1 != 0)'
 		if keep {
 			g << '\t\tg_nm.keep(t1, nd_b & 1 != 0)'
@@ -445,7 +465,7 @@ fn nm_sig_consts(m Model) []string {
 // signal's second word, a bit per instance as its value: an instance that is up as its bit rises
 // is kept up while it is set, and none is woken.
 fn nm_keep_field(si SigInfo) string {
-	if si.local && si.fields.any(it.name == 'keep') {
+	if !si.external && si.fields.any(it.name == 'keep') {
 		return 'keep'
 	}
 	return ''
@@ -484,7 +504,8 @@ fn nm_demand_at_start(m Model) u32 {
 
 // nm_demand_refusal: why [nm] demand cannot be read on this image ('' when it can) — the comm
 // thread reads it from the IOC cell an FB on its own core writes: a CAN signal it transmits, or a
-// node-internal signal published for the demand alone (`cells`).
+// node-internal signal published for the demand alone (`cells`); or from the up channel of one that an FB on a
+// generated satellite writes (comm_ups).
 fn nm_demand_refusal(m Model, comm_thread bool, cells map[string]bool) string {
 	if m.nm.demand == '' {
 		return ''
@@ -492,11 +513,12 @@ fn nm_demand_refusal(m Model, comm_thread bool, cells map[string]bool) string {
 	if !comm_thread {
 		return 'loom2v: [nm] demand "${m.nm.demand}" needs the comm thread, which runs NM — this image has none'
 	}
-	if (m.sig_of[m.nm.demand] or { SigInfo{} }).val_field == 'keep' {
+	field := (m.sig_of[m.nm.demand] or { SigInfo{} }).val_field
+	if field == 'keep' {
 		return 'loom2v: [nm] demand "${m.nm.demand}": its first field is named `keep` — the first field is the networks requested, and `keep` names the field after it, the networks kept while they are up'
 	}
-	if m.nm.demand !in cells {
-		return 'loom2v: [nm] demand "${m.nm.demand}" is neither a CAN signal an FB on the comm thread\'s core sends nor a node-internal signal one thread there writes — the demand is read from the IOC cell that FB writes (a satellite core\'s is not one, nor a persisted signal\'s, nor one two threads write, nor one with no value field)'
+	if m.nm.demand !in cells && (m.nm.demand !in m.comm_ups || field == '') {
+		return 'loom2v: [nm] demand "${m.nm.demand}" is neither a CAN signal an FB of this node sends nor a node-internal signal one thread writes — the demand is read where that FB writes it (not from a hand-written satellite, nor a persisted signal, nor one two threads write, nor one with no value field)'
 	}
 	return ''
 }
