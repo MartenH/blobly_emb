@@ -41,7 +41,7 @@ derives = "SYS-REQ-NVM-001"
 [[req]]
 id = "REQ-NVM-005"
 title = "Bounded wear"
-text = "The write policy shall bound storage wear: however often a value changes, it is written no more often than the configured floor allows and once more at each step of a shutdown, and the erases are amortized over the writes."
+text = "The write policy shall bound storage wear: however often a value changes, it is written no more often than the configured floor allows and once more at each flush — a step of a shutdown, an ECU reset, a write of another store while the network sleeps —, and the erases are amortized over the writes."
 status = "draft"
 method = "test"
 asil = "QM"

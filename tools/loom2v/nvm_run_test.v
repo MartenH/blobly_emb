@@ -99,6 +99,19 @@ fn (n &Nm) state() NmState {
 
 __global g_nm Nm
 
+struct Params {
+mut:
+	wrote bool
+}
+
+fn (mut p Params) take_wrote() bool {
+	w := p.wrote
+	p.wrote = false
+	return w
+}
+
+__global g_param Params
+
 fn main() {
 	C.t_begin()
 	boot()
@@ -110,7 +123,8 @@ fn main() {
 '
 
 // a pass every 10 ms for 1015 s. Both signals change in every pass, or in the 100th only; the bus goes to sleep every
-// 101.5 s, in two steps that no write is due at, or never
+// 101.5 s, in two steps that no write is due at, or never. A tester codes a parameter while the bus is awake, and again
+// while it sleeps
 const nvm_run_pass = '	mut t1 := u64(0)
 	for pass in 1 .. 101_501 {
 		t1 += 10_000
@@ -126,6 +140,7 @@ const nvm_run_pass = '	mut t1 := u64(0)
 			C.ioc_pub(0, u32(pass), 0)
 			C.ioc_pub(1, u32(pass), 0)
 		}
+		g_param.wrote = sleeps && at in [5_005, 9_900]
 		distance, tried, trip := g_nvm_distance_a, g_nvm_distance_t, g_nvm_trip_a'
 
 const nvm_run_report = '		if g_nvm_distance_t != tried {
@@ -176,6 +191,15 @@ fn nvm_run_build(dir string) string {
 	src << nvm_comm_locals(m, cells)
 	src << nvm_run_pass
 	src << nvm_service(m, cells)
+	coded := Model{
+		...m
+		params: [ParamCfg{}]
+		target: TargetCfg{
+			...m.target
+			threadx: true
+		}
+	}
+	src << nvm_sleep_write_lines(coded)
 	src << nvm_run_report
 	src << '}'
 	for f, text in {
@@ -240,12 +264,12 @@ fn test_a_signal_that_changes_in_every_pass_is_written_at_its_floor() {
 	once := nvm_run(exe, 'once', 'awake')
 	assert once.tried == [u64(1000)] && once.refused == 0 && once.programmed == 1
 
-	// 101,500 changes: a write a second, and one more at each of the ten sleeps' two steps. The shutdown's value is
-	// written with the network's sleep only. A half of the journal is erased when all it has room for beside the
-	// three newest records has been written
+	// 101,500 changes: a write a second, and one more at each of the ten sleeps' two steps and at the parameter coded
+	// in it. The shutdown's value is written with the network's sleep only. A half of the journal is erased when all it
+	// has room for beside the three newest records has been written
 	run := nvm_run(exe, 'every', 'sleeps')
 	early := []int{len: run.tried.len - 1, init: int(run.tried[index + 1] - run.tried[index])}.filter(it < 1000)
-	assert early.len == 20 && run.tried.len <= 1015 + 20 && run.refused == 0
+	assert early.len == 30 && run.tried.len <= 1015 + 30 && run.refused == 0
 	assert run.trips['normal'] == 0 && run.trips['prepare_bus_sleep'] == 10
 	assert run.programmed < 1200
 	assert run.erased > 0 && run.erased * (128 - 3) <= run.programmed

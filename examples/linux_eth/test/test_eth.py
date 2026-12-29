@@ -113,7 +113,11 @@ def test_more_frames_than_there_are_buffers(request, node, can):
     buffer for, and goes on as before, with every buffer free again."""
     core = node.core()
     pool = Pool(core, request.config.getoption("--image"))
-    free, refused = pool.look()
+    refused = pool.look()[1]
+    free = 0
+    for _ in range(20):  # the most that are free: the node may be using one at any moment
+        free = max(free, pool.look()[0])
+        time.sleep(0.01)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         for _ in range(5):
             os.kill(core, signal.SIGSTOP)
@@ -125,7 +129,7 @@ def test_more_frames_than_there_are_buffers(request, node, can):
     assert "1 received" in ping("-c", "1", "-w", "2")
     assert speed(can, 200) == 1 and speed_event()[0] == 200
     end = time.monotonic() + 2
-    while pool.look()[0] != free:
+    while pool.look()[0] < free:
         assert time.monotonic() < end, "a buffer is lost"
     assert node.core() == core  # the node has not restarted
 
