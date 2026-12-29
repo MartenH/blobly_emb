@@ -111,10 +111,13 @@ derives the bit timing from it, and `recv` reads Rx FIFO0. `can_sthal.c` is the 
 `HAL_FDCAN_AddMessageToTxFifoQ`, `recv` → poll Rx FIFO0, with CubeMX (`MX_FDCANx_Init`,
 called from `main.v`/startup) setting the clock tree, GPIO AF and nominal+data bit
 timing, and the backend only starting, stopping and moving frames. On the
-**STM32H735G-DK** the three FDCAN instances are wired to onboard 3V3 CAN-FD
-transceivers at the board edge, so bus `"0".."2"` are three real CAN-FD connectors
-with no extra transceiver — wire one straight to a PCAN/Kvaser and the blobly_net
-tests run unchanged.
+**STM32H735G-DK** FDCAN1 and FDCAN2 are wired to onboard 3V3 CAN-FD transceivers at
+the board edge, so buses `"0"` and `"1"` are real CAN-FD connectors with no extra
+transceiver — wire one straight to a PCAN/Kvaser and the blobly_net tests run
+unchanged. The board has a third, for FDCAN3 (CN16), but as delivered it is cut off:
+its solder bridges SB29 and SB30 are open, and their pins, PF6 and PF7, carry the audio.
+Never close them with an image in flash that plays sound (system_full's sysnode does):
+two outputs would drive one pin.
 
 `tools/canregs` runs a register-level driver on the PC (`v test tools/canregs`): `can_fdcan.c` and `can_flexcan.c` as
 they are, their registers in plain memory, and a small model of each controller in `model_*.h`. One set of checks holds both

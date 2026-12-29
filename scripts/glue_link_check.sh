@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # glue_link_check.sh — cross-link what no committed board image has, in a scratch copy of the tree.
 #
-# First a MULTI-THREAD GATEWAY: system_full's sysnode (three FDCAN buses, routes, DoIP) with a second
+# First a MULTI-THREAD GATEWAY: system_full's sysnode (two FDCAN buses, routes, DoIP) with a second
 # app thread carrying an FB of its own. It is the shape that once could not link: the glue with the
 # multi-bus Rx had no per-thread load cells and the glue with the load cells had no multi-bus Rx
 # (#359). The host test (tools/loom2v/threadx_makefiles_test.v) pins that boards/common/comm_glue.c
