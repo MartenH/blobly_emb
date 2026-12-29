@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 65 | 7 | 4389 | 92.5% | 95.1% |
+| 65 | 7 | 4390 | 92.6% | 95.1% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -27,7 +27,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | comm/bulk/handles.v | 27 | 26 | 96.3% | 96.3% |
 | comm/bulk/store_d_freestanding.v | — | — | not built | not built |
 | comm/bulk/store_notd_freestanding.v | 6 | 4 | 66.7% | 66.7% |
-| comm/com/com.v | 30 | 30 | 100.0% | 100.0% |
+| comm/com/com.v | 31 | 31 | 100.0% | 100.0% |
 | comm/com/encode.v | 12 | 12 | 100.0% | 100.0% |
 | comm/com/endpoint.v | — | — | not built | not built |
 | comm/com/rxmon.v | 36 | 36 | 100.0% | 100.0% |

@@ -419,7 +419,7 @@ fn tx_can0_brake_report(mut st Bridge_can0_state, now u64) {
 		}
 	}
 	if st.chan.send(fr) {
-		st.tx_brake_report_st.mark_sent(now)
+		st.tx_brake_report_st.mark_sent(now, 50000)
 		st.tx_sat.add(sat)
 	}
 }
@@ -453,7 +453,7 @@ fn tx_can0_secure_frame(mut st Bridge_can0_state, now u64) {
 	secoc_save := st.secoc_tx_secure_frame
 	st.secoc_tx_secure_frame.protect(&st.secoc_key_secure_frame, &fr.data[0], int(secure_frame_dlc), u16(0x20), 1, 2, 4)
 	if st.chan.send(fr) {
-		st.tx_secure_frame_st.mark_sent(now)
+		st.tx_secure_frame_st.mark_sent(now, 50000)
 		st.tx_sat.add(sat)
 	} else {
 		st.secoc_tx_secure_frame = secoc_save

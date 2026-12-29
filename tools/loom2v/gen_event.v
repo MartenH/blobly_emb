@@ -380,7 +380,11 @@ fn eth_send_fn(m Model, side EthSide, fr EthFrame) []string {
 		g << '\tto := ${ip}'
 	}
 	g << '\tif ${side.send(to, port, '${someip.header_len} + ${fb}_len')} {'
-	g << '\t\t${due}.mark_sent(now)'
+	g << if fr.on_change() {
+		'\t\t${due}.mark_sent(now)'
+	} else {
+		'\t\t${due}.mark_sent(now, ${fr.tx_cycle_us})'
+	}
 	if fr.on_change() {
 		g << '\t\tunsafe { vmemcpy(&g_eth_last_${fb}[0], pay, ${fr.layout_len()}) }'
 	}

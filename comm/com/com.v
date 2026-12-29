@@ -53,6 +53,15 @@ fn spaced(now u64, last_us u64, sent bool, gap_us u64) bool {
 	return !sent || now - last_us >= gap_us
 }
 
+// cyclic_slot: the instant a purely cyclic PDU sent `now` counts as sent at. A bridge looks at its PDUs once
+// a pass, so nearly every send is a little late. Counted from when it was due, the next one makes that good
+// and the PDU keeps its period; one that is late by half a period or more (the channel full, the bus silenced)
+// starts the period again, so two never follow each other closer than that.
+fn cyclic_slot(now u64, last_us u64, sent bool, cycle_us u64) u64 {
+	slot := last_us + cycle_us
+	return if sent && now >= slot && now - slot < cycle_us / 2 { slot } else { now }
+}
+
 // mark_sent commits a successful transmission: it records the payload (for change
 // detection) and timestamp, and clears a pending trigger. The caller invokes it ONLY
 // after the channel accepted the frame — pass the same pre-protection payload that was
@@ -62,7 +71,8 @@ pub fn (mut t TxState) mark_sent(now u64, data [max_pdu]u8, len u8) {
 	for i in 0 .. int(len) {
 		t.last[i] = data[i]
 	}
-	t.last_us = now
+	// a mixed PDU's minimum delay, and its period with it, run from the send itself
+	t.last_us = if t.mode == .cyclic { cyclic_slot(now, t.last_us, t.sent, t.cycle_us) } else { now }
 	t.sent = true
 	t.pending = false
 }
@@ -88,8 +98,8 @@ pub fn (t &TxCyclic) due(now u64, cycle_us u64) bool {
 }
 
 // mark_sent commits a transmission the channel accepted; until then the PDU stays due (REQ-COM-006).
-pub fn (mut t TxCyclic) mark_sent(now u64) {
-	t.last_us = now
+pub fn (mut t TxCyclic) mark_sent(now u64, cycle_us u64) {
+	t.last_us = cyclic_slot(now, t.last_us, t.sent, cycle_us)
 	t.sent = true
 }
 

@@ -102,7 +102,7 @@ fn test_a_board_packs_several_signals_into_one_frame() {
 		'status_frame_speed_set(mut fr.data, f64(v_speed.v))', 'C.iocb_get_ever(0, &v_temp) != 0',
 		'status_frame_temp_set(mut fr.data, f64(v_temp.v))', 'v_on.v = v_on_a != 0',
 		'status_frame_on_set(mut fr.data, if v_on.v { f64(1) } else { f64(0) })', 'if ch.send(fr) {',
-		'st.tx_status_frame_st.mark_sent(now)', 'st.tx_sat.add(sat)'] {
+		'st.tx_status_frame_st.mark_sent(now, 20000)', 'st.tx_sat.add(sat)'] {
 		at += g[at..].index(s) or { panic('missing or out of order: ${s}\n${g}') }
 	}
 }

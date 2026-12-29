@@ -515,7 +515,7 @@ fn tx_can0_step_progress(mut st Bridge_can0_state, now u64) {
 		}
 	}
 	if st.chan.send(fr) {
-		st.tx_step_progress_st.mark_sent(now)
+		st.tx_step_progress_st.mark_sent(now, 20000)
 		st.tx_sat.add(sat)
 	}
 }
@@ -571,7 +571,7 @@ fn tx_can0_job_progress(mut st Bridge_can0_state, now u64) {
 		}
 	}
 	if st.chan.send(fr) {
-		st.tx_job_progress_st.mark_sent(now)
+		st.tx_job_progress_st.mark_sent(now, 10000)
 		st.tx_sat.add(sat)
 	}
 }
@@ -619,7 +619,7 @@ fn tx_can0_block_progress(mut st Bridge_can0_state, now u64) {
 		}
 	}
 	if st.chan.send(fr) {
-		st.tx_block_progress_st.mark_sent(now)
+		st.tx_block_progress_st.mark_sent(now, 10000)
 		st.tx_sat.add(sat)
 	}
 }

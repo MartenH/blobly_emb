@@ -279,7 +279,7 @@ fn tx_frame_fn(m Model, msg string, list []string, bname string, owner TxOwner) 
 	}
 	g << '\tif ${owner.ch}.send(fr) {'
 	if cyclic {
-		g << '\t\tst.tx_${msg}_st.mark_sent(now)'
+		g << '\t\tst.tx_${msg}_st.mark_sent(now, ${tx_cycle_of(m, msg)})'
 	} else {
 		data := if e2e_here || secoc_here { 'pre' } else { 'fr.data' }
 		g << '\t\tst.tx_${msg}_st.mark_sent(now, ${data}, ${msg}_dlc)'

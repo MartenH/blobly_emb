@@ -163,7 +163,7 @@ fn eth_send_speed_event(now u64) {
 	someip.encode(someip.notification(someip_service, speed_event_event_id, someip_version, speed_event_len), &g_eth_tx[0])
 	to := speed_event_group_ip
 	if C.blob_eth_send(0, &to[0], speed_event_group_port, &g_eth_tx[0], 16 + speed_event_len) == 0 {
-		g_eth_due_speed_event.mark_sent(now)
+		g_eth_due_speed_event.mark_sent(now, 100000)
 	}
 }
 
@@ -465,7 +465,7 @@ fn comm_tx_warning_frame(mut st Comm_state, mut ch can.Channel, now u64) {
 		}
 	}
 	if ch.send(fr) {
-		st.tx_warning_frame_st.mark_sent(now)
+		st.tx_warning_frame_st.mark_sent(now, 100000)
 		st.tx_sat.add(sat)
 	}
 }

@@ -526,7 +526,7 @@ fn test_the_target_comm_thread_counts_and_serves_it() {
 	assert code == 0, out
 	assert glue.contains('\ttx_sat com.TxSaturations'), glue
 	assert glue.contains('if workload_frame_workload_set(mut fr.data, f64(v_workload.v)) {\n\t\t\tsat++'), glue
-	assert glue.contains('if ch.send(fr) {\n\t\tst.tx_workload_frame_st.mark_sent(now)\n\t\tst.tx_sat.add(sat)'), glue
+	assert glue.contains('if ch.send(fr) {\n\t\tst.tx_workload_frame_st.mark_sent(now, 100000)\n\t\tst.tx_sat.add(sat)'), glue
 	assert glue.contains('g_diag.server.dids[0].data[0] = u8(st.tx_sat.count >> 24)'), glue
 }
 

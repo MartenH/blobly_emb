@@ -510,7 +510,7 @@ fn comm_tx_warning_frame(mut st Comm_state, mut ch can.Channel, now u64) {
 		}
 	}
 	if ch.send(fr) {
-		st.tx_warning_frame_st.mark_sent(now)
+		st.tx_warning_frame_st.mark_sent(now, 100000)
 		st.tx_sat.add(sat)
 	}
 }
@@ -545,7 +545,7 @@ fn comm_tx_starts_frame(mut st Comm_state, mut ch can.Channel, now u64) {
 		}
 	}
 	if ch.send(fr) {
-		st.tx_starts_frame_st.mark_sent(now)
+		st.tx_starts_frame_st.mark_sent(now, 100000)
 		st.tx_sat.add(sat)
 	}
 }
@@ -585,7 +585,7 @@ fn comm_tx_verdict_frame(mut st Comm_state, mut ch can.Channel, now u64) {
 		}
 	}
 	if ch.send(fr) {
-		st.tx_verdict_frame_st.mark_sent(now)
+		st.tx_verdict_frame_st.mark_sent(now, 100000)
 		st.tx_sat.add(sat)
 	}
 }
@@ -625,7 +625,7 @@ fn comm_tx_work_frame(mut st Comm_state, mut ch can.Channel, now u64) {
 		}
 	}
 	if ch.send(fr) {
-		st.tx_work_frame_st.mark_sent(now)
+		st.tx_work_frame_st.mark_sent(now, 100000)
 		st.tx_sat.add(sat)
 	}
 }
@@ -708,7 +708,7 @@ fn comm_tx_far_back_frame(mut st Comm_state, mut ch SatTx_can1, now u64) {
 	e2e_save := st.e2e_tx_far_back_frame
 	st.e2e_tx_far_back_frame.protect(&fr.data[0], int(far_back_frame_dlc), u16(0x52), 3, 4)
 	if ch.send(fr) {
-		st.tx_far_back_frame_st.mark_sent(now)
+		st.tx_far_back_frame_st.mark_sent(now, 20000)
 		st.tx_sat.add(sat)
 	} else {
 		st.e2e_tx_far_back_frame = e2e_save
