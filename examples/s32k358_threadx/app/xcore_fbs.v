@@ -137,7 +137,7 @@ pub fn (mut b BusAsk) on_10ms(inp ports.BusAskIn, mut out ports.BusAskOut) {
 	} else if b.heard {
 		b.bad++
 	}
-	b.bad += u32(a.lost - b.lost)
+	b.bad += u32(u16(a.lost - b.lost))
 	b.lost = a.lost
 	out.ask.n = b.n
 	out.bus_turns.n = b.n
