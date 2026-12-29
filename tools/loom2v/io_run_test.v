@@ -55,13 +55,14 @@ static void t_halted(int sig) {
 	fflush(stdout);
 	_exit(0);
 }
-/* what has not ended in a fifth of a second is halted */
+/* what has not ended after a fifth of a second of its own time is halted: the halt is a loop, and a process that
+ * waits for a processor uses none */
 static void t_watch(uint32_t *faults) {
 	struct itimerval t = {{0, 0}, {0, 200000}};
 	t_faults = faults;
 	setvbuf(stdout, NULL, _IONBF, 0);
-	signal(SIGALRM, t_halted);
-	setitimer(ITIMER_REAL, &t, NULL);
+	signal(SIGVTALRM, t_halted);
+	setitimer(ITIMER_VIRTUAL, &t, NULL);
 }
 '
 
