@@ -106,7 +106,7 @@ also need `arm-none-eabi-gcc` and `make deps`. Good places to start:
 | [`gateway`](examples/gateway/) | every kind of route: frames and signals from one bus to another, with E2E, SecOC, 29-bit ids, and a bus on another core |
 | [`io`](examples/io/) | pins as signals: a button, two LEDs, an analog input and a PWM output; on the host the pins are files |
 | [`boot_sim`](examples/boot_sim/) | the bootloader's programming session on `vcan`, backed by a file |
-| [`system_full`](examples/system_full/) | the reference system: four boards, two CAN buses and Ethernet, from one `system.toml` (cross build; on a PC, `make syscheck` checks it) |
+| [`system_full`](examples/system_full/) | the reference system: three boards, two CAN buses and Ethernet, from one `system.toml` (cross build; on a PC, `make syscheck` checks it) |
 
 ## An FB in ten lines
 

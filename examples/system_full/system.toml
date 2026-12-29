@@ -42,7 +42,7 @@ timeout_ms   = 3000
 # segment's network and each member gives only its `host` number: the bench network is this one
 # value, and BLOB_NET_SUBNET=<network>/<prefix> moves the whole system onto another without
 # editing this file (docs/net.md "Moving the bench network"). Rebuild and reflash after a change:
-# the addresses are compiled into the images, the tester's too (telem sends to it).
+# the addresses are compiled into the images, the tester's too (sysnode sends to it).
 [bus.tel]
 kind    = "someip"
 service = 0x0100
@@ -306,106 +306,11 @@ to      = "compute"
 
 
 # --- The telematics segment's signals + the events that carry them (#245) ---
-# Byte for byte as examples/host_someip: load u8@0, ticks u32@1 LE, wraps u16@5,
-# with the E2E trailer at ctr@7 / crc@8 (data_id 0x21). The wire is unchanged by moving the
-# declaration here — the same blobly_net oracle verifies it.
-[[signal]]
-name   = "BenchLoad"
-fields = { load = "u8" }
-producer = "telem"
-bus    = "tel"
-frame  = "BenchTelem"
-
-[[signal]]
-name   = "BenchTicks"
-fields = { wraps = "u16", ticks = "u32" }
-producer = "telem"
-bus    = "tel"
-frame  = "BenchTelem"
-
-[[signal]]
-name   = "EchoVal"
-fields = { level = "u8", power_mode = "u8" }
-producer = "telem"
-bus    = "tel"
-frame  = "BenchEcho"
-
-# the rx round trip: the bench sends BenchCmd, the app mirrors the level back on BenchEcho, beside
-# the power mode it last received from sysnode's PowerStatus (level@0, power_mode@1)
-[[signal]]
-name   = "LampCmd"
-fields = { level = "u8" }
-producer = "tester"
-bus    = "tel"
-frame  = "BenchCmd"
-
-[[frame]]
-name    = "BenchTelem"
-bus     = "tel"
-id      = 0x8001
-signals = ["BenchLoad", "BenchTicks"]
-tx      = { mode = "cyclic", cycle_ms = 300 }
-e2e     = { data_id = 0x21, counter_pos = 7, crc_pos = 8, timeout_ms = 1000 }
-
-[[frame]]
-name    = "BenchCmd"
-bus     = "tel"
-id      = 0x8010
-signals = ["LampCmd"]
-
-[[frame]]
-name    = "BenchEcho"
-bus     = "tel"
-id      = 0x8004
-signals = ["EchoVal"]
-tx      = { mode = "event", min_delay_ms = 30 }
-
-# the PROTECTED rx path (REQ-E2E-002 on the SOME/IP receive path, #299): the bench sends a level
-# behind an AUTOSAR E2E Profile 1 trailer (Data ID 0x22, counter@1, CRC@2) with its own 500 ms
-# sender-loss timeout, and telem reports what it received AND the receive status back on
-# BenchSafeStatus — level@0, missed u16@1, verdict@3 (an event's fields are laid out by name) —
-# so the bench reads E2E's verdict (ok 1 / timeout 2 / integrity 3) and the frames the sequence
-# showed missing off the wire. The receiver's `status` and `lost` are the bridge's, added to telem's
-# copy of LampCmdSafe by sysgen; only `level` is on the wire. SafeStatus names them differently
-# because `status`/`lost` in system.toml mean that bridge-filled metadata, never a payload field.
-# The byte offsets follow from the field NAMES (sorted), and test/telem_e2e.lua decodes them at fixed
-# offsets: renaming a field moves its bytes, which test/tel_layout_test.v catches.
-[[signal]]
-name   = "LampCmdSafe"
-fields = { level = "u8" }
-producer = "tester"
-bus    = "tel"
-frame  = "BenchCmdSafe"
-
-[[signal]]
-name   = "SafeStatus"
-fields = { level = "u8", verdict = "u8", missed = "u16" }
-producer = "telem"
-bus    = "tel"
-frame  = "BenchSafeStatus"
-
-[[frame]]
-name    = "BenchCmdSafe"
-bus     = "tel"
-id      = 0x8011
-signals = ["LampCmdSafe"]
-e2e     = { data_id = 0x22, counter_pos = 1, crc_pos = 2, timeout_ms = 500 }
-
-[[frame]]
-name    = "BenchSafeStatus"
-bus     = "tel"
-id      = 0x8005
-signals = ["SafeStatus"]
-tx      = { mode = "event", min_delay_ms = 30 }
-
-# GwUptime: sysnode's own event on the telematics segment (ROADMAP rung 6). The gateway is a
-# member of tel beside telem — its endpoint below is its one network identity, which its DoIP
-# server answers at too — and it publishes how long it has been up, once a second, to the
-# bench tool. The segment now has three members, so each EVENT is the point-to-point unit: one
-# producer, one receiver (the one whose FB reads it) unless it is sent to a multicast group
-# (PowerStatus below), and the lowering gives the tester a `peer`
-# per event it exchanges with somebody other than its default peer. No route touches tel —
-# translating between CAN and SOME/IP is still its own rung.
+# GwUptime: sysnode's own event on the telematics segment (ROADMAP rung 6). The gateway's
+# endpoint below is its one network identity, which its DoIP server answers at too, and it
+# publishes how long it has been up, once a second, to the bench tool. An event has one producer
+# and one receiver (the one whose FB reads it) unless it is sent to a multicast group (PowerStatus
+# below). No route touches tel — translating between CAN and SOME/IP is still its own rung.
 [[signal]]
 name     = "GwUptime"
 fields   = { seconds = "u32" }
@@ -426,8 +331,8 @@ tx      = { mode = "cyclic", cycle_ms = 1000 }
 # frames request each network (`compute` and `edge`: bit n is NM node n, 0..31), and the newest
 # wake record (`wake`: the networks woken in bits 12..15, the source in bits 8..11, the active
 # waker's NM node id in bits 0..7, as DID 0x0110's first two bytes; 0 before the first).
-# It is sent to a multicast `group`: telem and the bench tester both receive it, and so does any
-# tool that joins the group. The group's port is the one telem listens at (its endpoint's).
+# It is sent to a multicast `group`: the bench tester receives it, and so does any tool that joins
+# the group.
 [[signal]]
 name     = "PowerStatus"
 fields   = { mode = "u8", reasons = "u8", demand = "u8", keep = "u8", compute = "u32", edge = "u32", wake = "u16" }
@@ -491,12 +396,12 @@ diag  = { req = 0x7B0, rsp = 0x7B8 }
 trace = 2
 
 # The tester: ONE host node on BOTH buses, never built (blobly_net stands in for it, `built =
-# false`). No nm: not an NM node. On compute it produces HostLedLevel, and DynCmd and PowerInput when a test sends them; on the tel segment it is telem's peer — which is
-# what makes telem's telemetry RECEIVED by somebody (REQ-TOPO-001) and gives telem an endpoint to be
-# reciprocal with, instead of the model special-casing something that lives off-system. It also
-# receives sysnode's GwStatus, so it is the one member with two partners on tel. It is a
-# LEAF on both, not a gateway: nothing routes between CAN and SOME/IP (that needs a translating
-# bridge, and is refused until its own rung).
+# false`). No nm: not an NM node. On compute it produces HostLedLevel, and DynCmd and PowerInput
+# when a test sends them; on the tel segment it receives sysnode's GwStatus and PowerStatus —
+# which is what makes them RECEIVED by somebody (REQ-TOPO-001), instead of the model
+# special-casing something that lives off-system. It is a LEAF on both, not a gateway: nothing
+# routes between CAN and SOME/IP (that needs a translating bridge, and is refused until its own
+# rung).
 [[node]]
 name     = "tester"
 ecu      = "nodes/tester/ecu.toml"
@@ -525,15 +430,6 @@ name  = "chassis"
 ecu   = "nodes/chassis/ecu.toml"
 buses = ["edge"]
 built = false
-
-# The telemetry node: SOME/IP-over-Ethernet (#244, #245). No `nm` (not an NM cluster member)
-# and no `trace` (its observability is the eth rung's). Its endpoint is its identity on the
-# segment — the address it answers at, and the port it listens on.
-[[node]]
-name     = "telem"
-ecu      = "nodes/telem/ecu.toml"
-buses    = ["tel"]
-endpoint = { host = 51, port = 30490 }
 
 # The car's connected unit, the TCU: a Linux box of its own (blobly_gw, an STM32MP257F-DK) that
 # updates every node's software and offers the car's remote services — a declaration only

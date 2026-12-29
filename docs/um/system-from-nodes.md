@@ -8,7 +8,7 @@ contract with each node's authored internals. The *manual* way is a node that
 authors its own complete `ecu.toml` and DBC and meets the others at a frame id; this
 page is the **dissolved** way, where nobody re-declares the shared contract.
 
-Worked example: [`examples/system_full`](../../examples/system_full) — four boards on two CAN
+Worked example: [`examples/system_full`](../../examples/system_full) — three boards on two CAN
 buses and an Ethernet segment, each cross-node signal declared once; its button→lamp path is
 [two-node-io.md](two-node-io.md). Design rationale: [../multi-node.md](../multi-node.md).
 

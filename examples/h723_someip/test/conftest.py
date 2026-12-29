@@ -1,4 +1,4 @@
-"""telem, started once for all the tests on a TAP interface. The PC there is both of its partners: the tester and sysnode."""
+"""The node, started once for all the tests on a TAP interface. The PC there is its peer."""
 import os
 import signal
 import subprocess
@@ -8,21 +8,14 @@ from pathlib import Path
 import pytest
 from blobly import someip
 
-SYSTEM = Path(__file__).parents[3]
-SETUP_TAP = SYSTEM.parents[1] / "scripts" / "setup_tap.sh"
+SETUP_TAP = Path(__file__).parents[3] / "scripts" / "setup_tap.sh"
+PEER, PEER_PORT = "192.168.77.190", 30491
 
 
 def pytest_addoption(parser):
     parser.addoption("--chip", help="boards/linux/build/chip")
-    parser.addoption("--image", help="telem's image")
+    parser.addoption("--image", help="the node's image")
     parser.addoption("--lua", help="Blobly Net's runner of Lua suites")
-
-
-@pytest.fixture(scope="session")
-def net():
-    """the system's addresses, as sysgen wrote them"""
-    lines = (SYSTEM / "gen-net.env").read_text().splitlines()
-    return dict(line.split("=") for line in lines if not line.startswith("#"))
 
 
 def cable(state):
@@ -30,16 +23,15 @@ def cable(state):
 
 
 @pytest.fixture(scope="session", autouse=True)
-def node(pytestconfig, net):
-    for partner in "TESTER_ADDR", "SYSNODE_ADDR":  # the PC sends from the first, unless a socket is bound to the other
-        subprocess.run([SETUP_TAP, "tap0", net[partner] + "/24"], check=True, stdout=subprocess.DEVNULL)
+def node(pytestconfig):
+    subprocess.run([SETUP_TAP, "tap0", PEER + "/24"], check=True, stdout=subprocess.DEVNULL)
     cable("down")
     chip = subprocess.Popen([pytestconfig.getoption("chip"), pytestconfig.getoption("image")],
                             env={**os.environ, "BLOB_ETH0": "tap0"}, stderr=subprocess.PIPE, text=True)
     try:
         time.sleep(2.5)  # its Ethernet thread waits for the link: past the watchdog's 1 s, and no hang (docs/watchdog.md)
         cable("up")
-        assert someip.listen(3000, port=int(net["TESTER_PORT"])).messages, "telem does not send"
+        assert someip.listen(3000, port=PEER_PORT).messages, "the node does not send"
         yield
     finally:
         chip.send_signal(signal.SIGTERM)

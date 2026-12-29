@@ -470,8 +470,8 @@ The Ethernet side is now partially built (docs/net.md): the H735 ETH driver +
 NetX Duo carry link/ICMP/UDP/TCP on silicon (REQ-NET-001..006), and **DoIP is
 implemented** — `comm/doip` is the networked binding of the same `comm/uds`
 server the bus transport uses (REQ-NET-007, `[doip]` on system_full's sysnode). **SOME/IP**
-carries events both ways and the shell's request/response (docs/someip.md, system_full's
-telem). UDP-NM remains unbuilt; this section still marks that
+carries events both ways and the shell's request/response (docs/someip.md,
+`examples/h723_someip`). UDP-NM remains unbuilt; this section still marks that
 **seam** so new code doesn't deepen the CAN assumptions needlessly. The module
 naming already reflects it: `comm/nm` (transport-agnostic state machine) vs
 `comm/nm_can` (the CAN binding).

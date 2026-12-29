@@ -70,7 +70,7 @@ a generated satellite (a partition with an `image`) or runs NM (`life_on`,
 [`tools/loom2v/gen_life.v`](../tools/loom2v/gen_life.v)). That is the two-core owners, such as
 domain, with n = 2, and single-core NM nodes, such as sysnode and zone_a, with n = 1: the same
 Coordinator and Participant, with no cell. On one core the boot identity is the constant 1, since
-nothing crosses a boot in-process. telem (no NM) and bare-metal nodes run none. The generated demand is the constant
+nothing crosses a boot in-process. A node with no NM and a bare-metal node run none. The generated demand is the constant
 `{init_done: true, app_busy: true}`, so the manager takes the ECU from Startup to Run and then has
 nothing to do. Nothing reads `g_life.mode` or `g_life.failed`
 except a debugger over SWD, and FB threads dispatch whatever the mode. `ecu.InitSeq` (the
@@ -244,7 +244,7 @@ already runs on the images below, and its rules for the write exist (`others_ack
   `bus_sleep`.
 - **Which images** (built). Every ThreadX image with NM enabled, or with a generated satellite, runs
   the manager: the H755 owners with n = 2, and single-core NM nodes such as sysnode and zone_a (a
-  member of edge's NM cluster) with n = 1. telem, which has no NM, runs none.
+  member of edge's NM cluster) with n = 1. A node with no NM runs none.
 - **Prepare-sleep.** Every other core takes the command and acknowledges. The core holding the
   journal then writes every core's persistent data, as of that core's acknowledgement, and
   acknowledges itself. It lays the clean marker only if every core's data was written.
@@ -412,7 +412,7 @@ of its CM4 too, as core 1.
 
 **An ECU that crashes at every start**, or hangs, does so three times in a row. Then its boot manager stays, answers a
 tester, and tries the application again once a minute
-([bootloader.md](bootloader.md#an-application-that-cannot-start-req-boot-021)). A node without one (telem) restarts for
+([bootloader.md](bootloader.md#an-application-that-cannot-start-req-boot-021)). A node without one restarts for
 ever, about as fast as it boots. The count in the record tells such a loop from one crash, and the first
 start that lives long enough reports it. The S32K358's own start-up code would stop at the ninth reset, so the
 reset entry tells it not to ([s32k358.md](s32k358.md#booting-the-ivt-and-sbaf-recovery)).

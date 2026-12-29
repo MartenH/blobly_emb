@@ -315,7 +315,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NET-013 | QM | test | verified | e2e_test.v (pass) |
 | REQ-NET-014 | QM | test | verified | someip_test.v (pass) |
 | REQ-NET-015 | QM | test | verified | e2e_test.v (pass), eth_rx_test.v (pass) |
-| REQ-NET-016 | QM | test | covered | telem-linux (pending), telem-someip-hwtest (pending) |
+| REQ-NET-016 | QM | test | covered | h723-someip-hwtest (pending), h723-someip-linux (pending) |
 | REQ-NET-017 | QM | test | verified | e2e_test.v (pass), eth_frame_peer_test.v (pass) |
 | REQ-NET-018 | QM | test | uncovered | — |
 | REQ-NET-022 | QM | test | verified | eth_frame_peer_test.v (pass), eth_rx_test.v (pass), eth_rx_test.v (pass), eth_test.v (pass), someip_test.v (pass) |

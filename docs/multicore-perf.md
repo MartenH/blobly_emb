@@ -167,7 +167,7 @@ which `loom2v` prints for every event over 64 bytes. For a payload of *n* bytes 
 | the thread's application memory, for a handler that reads or writes it; only the handler with the largest ports counts | *n* | 200 | 1,400 |
 | the stack of the FB's thread, for a handler that reads it | *n* | 200 | 1,400 |
 
-`telem` with one 1,400-byte event received and one sent on change (a trial build, not a committed
+`h723_someip` (then system_full's `telem`) with one 1,400-byte event received and one sent on change (a trial build, not a committed
 one) grew by 608 bytes of code and 16,632 of RAM: 2,800 of it application memory, for one handler that
 reads one and writes the other. gcc reports 1,456 bytes for the frames of the handler and the FB
 function under it, and the generator reserves 5,120 for that thread. The eth

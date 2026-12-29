@@ -1,25 +1,22 @@
--- @project telem_e2e.blobnet
--- Bench suite for telem's E2E-protected SOME/IP receive path (REQ-E2E-002 on eth, emb #299), driven
--- by blobly_net over the LAN — telem (the NUCLEO-H723) at TELEM_ADDR, this host at the bench
--- tester's endpoint TESTER_ADDR:TESTER_PORT, telem's peer (it accepts and answers only that
--- endpoint). The addresses are sysgen's gen-net.env beside system.toml — the last generation's
--- (the segment subnet, or BLOB_NET_SUBNET), which the flashed images must match; `make -C
--- examples/system_full gen` writes it:
+-- @project e2e.blobnet
+-- Suite for the E2E-protected SOME/IP receive path (REQ-E2E-002 on eth, emb #299), driven by blobly_net:
+-- over the LAN from the node's peer, 192.168.77.190:30491 (it accepts and answers only that endpoint), or
+-- on the PC, where `make linux` runs it.
 --
 --   BLOBLY_NET=/path/to/blobly_net; v -enable-globals \
---     run $BLOBLY_NET/cmd/script/run.v examples/system_full/test/telem_e2e.lua
+--     run $BLOBLY_NET/cmd/script/run.v examples/h723_someip/test/e2e.lua
 --
 -- Give the board ~15 s after a flash or reset: NetX and the PHY link come up first, and a run
 -- before that hears nothing at all. The first leg SENDS before anything listens, which a WSL
 -- bench needs: the Windows firewall drops an unsolicited inbound datagram until the host has
 -- sent to that endpoint once.
 --
--- The wire is system.toml's tel segment. BenchCmdSafe 0x8011: level@0, counter@1, CRC@2, Data ID
+-- The wire is ecu.toml's. BenchCmdSafe 0x8011: level@0, counter@1, CRC@2, Data ID
 -- 0x22, AUTOSAR E2E Profile 1, 500 ms timeout. BenchSafeStatus 0x8005 carries back
 -- { level@0, missed@1 (u16 LE), verdict@3 }: verdict 1 ok, 2 timeout, 3 integrity; missed = the
 -- frames the E2E sequence showed missing.
-local net = dofile((debug.getinfo(1, "S").source:match("^@(.*)[/\\]") or ".") .. "/net_env.lua")
-local to = assert(net.TELEM_ADDR, "no TELEM_ADDR in gen-net.env, regenerate it: make -C examples/system_full gen") .. ":" .. net.TELEM_PORT
+local PEER_PORT = 30491
+local to = "192.168.77.51:30490"
 local ctr = 0
 local function safe(level, corrupt, skip)
   ctr = (ctr + 1 + (skip or 0)) % 15
@@ -42,7 +39,7 @@ local function status_after(msgs, window)
   if msgs then
     note(someip.send(to, msgs, { window_ms = window }))
   else
-    note(someip.listen(window, { port = tonumber(net.TESTER_PORT) })) -- silence: send nothing, just hear
+    note(someip.listen(window, { port = PEER_PORT })) -- silence: send nothing, just hear
   end
   return cur_lvl, cur_st
 end
