@@ -29,6 +29,7 @@
 # same chip id, and the bench H723 is usually zone_a's board, so `make hwtest` (which passes --flash
 # to every script) must not replace zone_a unless the bench asked for this image.
 # Every received datagram is filtered by source == the board's address.
+# BLOB_NET_SUBNET does not move this node (docs/net.md "Moving the bench network").
 #
 # Usage: BLOB_H723_SOMEIP_SERIAL=<serial> ./bench_test.sh [--flash]
 set -uo pipefail

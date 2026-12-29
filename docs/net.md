@@ -336,6 +336,10 @@ blobly_gw's scripts for the gateway's own address. The two
 address literally — a project cannot read the system's yet — so a bench on another network edits
 those two lines too.
 
+`examples/h723_someip` is no node of the system and does not follow the variable: its address and its
+peer's are `interface` and `peer` in its `ecu.toml`, and the node's again in its `bench_test.sh` and
+`test/e2e.lua`.
+
 ### The entity at the transport level (ISO 13400-2:2012)
 
 What the entity does with each payload type, and the policy that is configuration rather than
