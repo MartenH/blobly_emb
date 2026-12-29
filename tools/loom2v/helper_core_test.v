@@ -43,14 +43,6 @@ fn test_the_configuration_gives_it_none_of_the_main_cores_work() {
 	})
 	assert eth_here.contains('only a CAN bus may be there'), eth_here
 
-	event := refusal('event', fn (src string) string {
-		return
-			with_bus(src, '[bus.eth0]\nkind      = "eth"\ninterface = "eth0"\ncore      = 0\n') +
-			'\n[[signal]]\nname   = "Far"\nfields = { v = "u32" }\nfrom   = "m4"\nto     = "eth0"\n' +
-			'\n[[frame]]\nname    = "FarEvent"\nbus     = "eth0"\nservice = 0x1234\nevent   = 0x8001\nsignals = ["Far"]\ntx      = { mode = "cyclic", cycle_ms = 100 }\n'
-	})
-	assert event.contains('eth signal "Far" ends in satellite partition "m4"'), event
-
 	pin := refusal('pin', fn (src string) string {
 		return src +
 			'\n[io]\ncore = 1\n\n[[io.gpio]]\nname      = "Beeper"\npin       = "PB0"\nperiod_ms = 10\ninit      = false\n' +

@@ -1739,7 +1739,7 @@ tx      = { mode = "cyclic", cycle_ms = 100 }
 	assert e2.any(it.contains('kind = "threadx"')), '${e2}'
 }
 
-fn test_someip_target_many_signals_and_satellite_gated() {
+fn test_someip_target_takes_many_signals_on_either_core() {
 	// the byte cells are sized to the node (gen/ioc_cells.h): no count of eth signals is too many
 	mut sigs := ''
 	mut names := []string{}
@@ -1780,8 +1780,7 @@ thread = "app_main"
   writes = ["${names.join('", "')}"]
 ')
 	assert e.len == 0, '${e}'
-	// a satellite-produced eth signal has no generated transport to the eth
-	// thread — rejected until that rung
+	// nor does it matter which core an FB at an eth signal's end is on (REQ-PLACE-011)
 	e2 := errs_of(eth_head + '
 [target]
 kind = "threadx"
@@ -1816,7 +1815,7 @@ thread = "sat_main"
   period_ms = 10
   writes = ["S"]
 ')
-	assert e2.any(it.contains('cross-image transport')), '${e2}'
+	assert e2.len == 0, '${e2}'
 	// a non-numeric interface would park the target eth thread forever at
 	// boot (blob_eth_open -1) — fail the build
 	e3 := errs_of(eth_head.replace('192.168.0.50', '192.168.0.x') + '

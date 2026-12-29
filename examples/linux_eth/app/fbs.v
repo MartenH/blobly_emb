@@ -5,7 +5,8 @@ import ports
 // the limit until one has come over Ethernet
 const default_limit = u32(120)
 
-// Overspeed takes the speed from CAN and the limit from Ethernet, warns on CAN and tells both on Ethernet.
+// Overspeed, on core 1, takes the speed from CAN and the limit from Ethernet, warns on CAN and tells both on
+// Ethernet.
 pub struct Overspeed {}
 
 pub fn (mut o Overspeed) on_10ms(inp ports.OverspeedIn, mut out ports.OverspeedOut) {
@@ -17,7 +18,7 @@ pub fn (mut o Overspeed) on_10ms(inp ports.OverspeedIn, mut out ports.OverspeedO
 	out.speed_info.over = over
 }
 
-// Echo sends back what came, each number one higher.
+// Echo, on core 0, sends back what came, each number one higher.
 pub struct Echo {}
 
 pub fn (mut e Echo) on_10ms(inp ports.EchoIn, mut out ports.EchoOut) {

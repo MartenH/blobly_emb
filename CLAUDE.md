@@ -110,7 +110,7 @@ boards/ a target board: board.mk (MCU flags, device headers, BSP sources, linker
         `scripts/app_threads_check.sh` runs two threads of handlers and two services there) (docs/simulated-board.md; needs qemu-system-arm; CI's cross job runs it). A
         sixth, linux, is the PC itself with real
         cores: each a pinned process on osal/txport_linux, started by chip.c; its nodes are
-        examples/linux_two_core with linux_two_core_sat, and examples/linux_eth, whose NetX runs over a TAP
+        examples/linux_two_core with linux_two_core_sat, and examples/linux_eth with linux_eth_sat, whose NetX runs over a TAP
         interface behind the boards' own NetX driver (eth.c; `make tap`), each checked by `make test` there
         (32-bit: needs gcc-multilib; docs/threadx-linux-port.md). `make linux` in system_full's domain builds both of that H755
         node's images for it from the board's own generated C and runs domain's bench suites on them, unchanged,

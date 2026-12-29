@@ -237,7 +237,7 @@ off, as every crash is, and resets the whole ECU.
 What the fence closes is refused when it is built, not found when it runs:
 
 - **In the configuration**, by `loom2v` and the board's build files, each by name: a CAN bus or the Ethernet
-  bus on this core, an end of a SOME/IP event, the io points' pins (`[io] core`), a `[[service]]`, an FB that runs a
+  bus on this core, the io points' pins (`[io] core`), a `[[service]]`, an FB that runs a
   diagnostic routine, a signal of its own in the journal, a second partition, and a partition that does not say
   `trusted = true`. Diagnostics, fault memory, keys and the parameters are the main core's by
   construction, and so are clocks, power, reset and the start of this core.

@@ -937,36 +937,6 @@ fn validate_someip(doc toml.Doc, ends map[string]SigEnds, part_names map[string]
 					errs << 'eth [[frame]]s with [trace] on a target image — the NetX-internal threads (IP thread, eth-svc) would take first-sight trace ids the manifest does not model; trace + eth on one image is its own rung (docs/someip.md)'
 				}
 			}
-			// multi-image: a satellite-produced eth signal rides the xioc drain,
-			// which no generated path connects to the eth thread's byte IOC —
-			// reject until that transport rung exists
-			for p in toml_arr(doc, 'partition') {
-				pm := p.as_map()
-				// both satellite forms: a generated image AND a hand-written
-				// external core — either way the signal rides xioc, not the
-				// eth thread's byte IOC
-				mut is_sat := 'image' in pm
-				if ev2 := pm['external'] {
-					if ev2 is bool && ev2 {
-						is_sat = true
-					}
-				}
-				if !is_sat {
-					continue
-				}
-				pname := str_of(pm, 'name')
-				mut pthreads := map[string]bool{}
-				pthreads[pname] = true
-				for t in arr_of(pm, 'thread') {
-					pthreads[str_of(t.as_map(), 'name')] = true
-				}
-				for sname, _ in sig_frame {
-					other := if sig_from[sname] == eth { sig_to[sname] } else { sig_from[sname] }
-					if other in pthreads {
-						errs << 'eth signal "${sname}" ends in satellite partition "${pname}" (image = ...) — the cross-image transport to the eth thread is not generated yet (docs/multi-image.md); keep eth signals on the bus-owner image'
-					}
-				}
-			}
 		}
 	}
 

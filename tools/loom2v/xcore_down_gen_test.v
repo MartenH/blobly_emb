@@ -3,7 +3,7 @@ module main
 import os
 import tools.sysmodel
 
-// @verifies REQ-INV-006, REQ-PLACE-001, REQ-PLACE-002, REQ-PLACE-005, REQ-PLACE-006, REQ-PLACE-007, REQ-PLACE-008, REQ-PLACE-009, REQ-PLACE-010, REQ-PLACE-016, REQ-EVQ-008
+// @verifies REQ-INV-006, REQ-PLACE-001, REQ-PLACE-002, REQ-PLACE-005, REQ-PLACE-006, REQ-PLACE-007, REQ-PLACE-008, REQ-PLACE-009, REQ-PLACE-010, REQ-PLACE-011, REQ-PLACE-016, REQ-EVQ-008
 // Owner -> satellite signals end to end: loom2v run on a scratch copy of testdata/two_core
 // (an owner with a generated CM4 image) with signals added in each shape — a received signal read
 // on both cores, an owner FB output in the wider lane types, a wide satellite signal an owner FB
@@ -216,6 +216,65 @@ fn test_the_owners_own_io_points_are_set_up_in_the_kernels_start() {
 // each core's total load (trace_hooks.c): the owner's comm thread closes its window every pass, and
 // the satellite's first thread closes its own and publishes it for the owner's `ps`, linking the
 // glue that publishes it
+// someip_both_cores: the CM4 sends Pair and, in one event with the CM7's Own, Tiny; it reads Order, which
+// is E2E-protected. Heard comes in for the CM7.
+fn someip_both_cores(src string) string {
+	mut s := must_replace(src, '[[partition]]\nname    = "app"', '[bus.eth0]\nkind      = "eth"\ninterface = "10.0.0.5"\ncore      = 0\n\n[someip]\nbus     = "eth0"\nservice = 0x0100\nversion = 1\nport    = 30490\npeer    = "10.0.0.1:30491"\n\n[[partition]]\nname    = "app"')
+	s = must_replace(s, '[trace]\nenabled        = true', '[trace]\nenabled        = false')
+	s = must_replace(s, 'writes    = ["M4Count"]', 'reads     = ["Order"]\nwrites    = ["M4Count", "Pair", "Tiny"]')
+	s = must_replace(s, '  name      = "on_20ms"\n  period_ms = 20\n', '  name      = "on_20ms"\n  period_ms = 20\n  reads     = ["Heard"]\n  writes    = ["Own"] # trailing comment ends the nested table (vlang/v#27684)\n')
+	s += '\n[[signal]]\nname   = "Pair"\nfields = { a = "u32", b = "u32" }\nfrom   = "m4"\nto     = "eth0"\n'
+	s += '\n[[signal]]\nname   = "Tiny"\nfields = { t = "i8" }\nfrom   = "m4"\nto     = "eth0"\n'
+	s += '\n[[signal]]\nname   = "Own"\nfields = { o = "u16" }\nfrom   = "app"\nto     = "eth0"\n'
+	s += '\n[[signal]]\nname   = "Order"\nfields = { n = "u16", status = "RxStatus", lost = "u16" }\nfrom   = "eth0"\nto     = "m4"\n'
+	s += '\n[[signal]]\nname   = "Heard"\nfields = { h = "u32" }\nfrom   = "eth0"\nto     = "app"\n'
+	s += '\n[[frame]]\nname    = "PairEvent"\nbus     = "eth0"\nid      = 0x8001\nsignals = ["Pair"]\ntx      = { mode = "event", min_delay_ms = 10 }\n'
+	s += '\n[[frame]]\nname    = "MixEvent"\nbus     = "eth0"\nid      = 0x8002\nsignals = ["Own", "Tiny"]\ntx      = { mode = "cyclic", cycle_ms = 50 }\n'
+	s += '\n[[frame]]\nname    = "OrderEvent"\nbus     = "eth0"\nid      = 0x8010\nsignals = ["Order"]\ne2e     = { data_id = 0x22, counter_pos = 2, crc_pos = 3, timeout_ms = 500 }\n'
+	s += '\n[[frame]]\nname    = "HeardEvent"\nbus     = "eth0"\nid      = 0x8011\nsignals = ["Heard"]\n'
+	return s
+}
+
+fn test_someip_signals_are_sent_and_received_on_the_satellite() {
+	r := gen_scratch('someip', someip_both_cores)
+	assert r.code == 0, r.output
+	// sent: the eth thread reads the up channel once the satellite acks this build, and keeps the last value
+	tiny := r.header.all_after('#define XCORE_XW_TINY_OFF ').all_before('u')
+	mix := r.owner.all_after('fn eth_send_mix_event(').all_before('\n}\n')
+	in_order(mix, ['C.iocb_get_ever(', ', s_own) != 0 {', 'any = true', 'if C.xcore_layout_ok() != 0 {',
+		'C.xcore_poll_n(u32(${tiny}), 1, &g_ethx_tiny[0], &g_ethx_tiny[1])', 'if g_ethx_tiny[0] != 0 {',
+		's_tiny.t = i8(', 'any = true', 'if !any {', 'mix_event_pack(pay, s_own, s_tiny)'])
+	// two words ride a pair slot, whose read says only that they are new
+	pair := r.owner.all_after('fn eth_send_pair_event(').all_before('\n}\n')
+	in_order(pair, ['if C.xcore_layout_ok() != 0 {', 'if C.xcore_poll(', ', &g_ethx_pair[1], &g_ethx_pair[2]) != 0 {',
+		'g_ethx_pair[0] = 1', 'if g_ethx_pair[0] != 0 {', 's_pair.a = g_ethx_pair[1]', 's_pair.b = g_ethx_pair[2]',
+		'any = true'])
+	assert !pair.contains('C.iocb_')
+	assert r.owner.contains('g_ethx_tiny [2]u32') && r.owner.contains('g_ethx_pair [3]u32')
+	assert r.sat.contains('C.xcore_pub_n(u32(${tiny}), 1, &xw_tiny[0])') && r.sat.contains('u32(outp.pair.a), u32(outp.pair.b))')
+	// received: the value and, where it is withheld, its status and lost count go down
+	for f in ['fn eth_take_order_event(', 'fn eth_withhold_order_event('] {
+		take := r.owner.all_after(f).all_before('\n}\n')
+		in_order(take, ['s_order.status = ', 's_order.lost = u16(g_eth_e2e_order_event.lost_frames)', 'xdown_pub_order(*s_order)'])
+		assert !take.contains('C.iocb_')
+	}
+	assert r.sat.contains('inp.order.n = u16(st.xr_order[2])') && r.sat.contains('inp.order.status = xlane_rx_status(')
+	assert r.owner.all_after('fn eth_take_heard_event(').all_before('\n}\n').contains('C.iocb_pub(')
+	// byte cells for the CM7's own two alone, and nothing of the network in the CM4's image
+	assert r.owner.count('sizeof(sig.Own)') == 1 && r.owner.count('sizeof(sig.Heard)') == 1
+	assert !r.owner.contains('sizeof(sig.Order)') && !r.owner.contains('sizeof(sig.Tiny)')
+	assert !r.sat.contains('blob_eth') && !r.sat.contains('someip.')
+}
+
+// an array rides an event, and no channel between the cores: the refusal is the channel's
+fn test_a_someip_signal_no_lane_carries_is_refused_on_the_satellite() {
+	r := gen_scratch('someip_array', fn (src string) string {
+		return must_replace(someip_both_cores(src), 'fields = { t = "i8" }', 'fields = { t = "[8]u32" }')
+	})
+	assert r.code != 0
+	assert r.output.contains('cross-core signal "Tiny" field "t" is [8]u32'), r.output
+}
+
 fn test_both_cores_close_their_load_window_and_the_satellite_publishes_it() {
 	r := gen_scratch('load', fn (src string) string {
 		return src

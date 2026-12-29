@@ -5,16 +5,16 @@ import sig
 
 pub struct OverspeedIn {
 pub mut:
-	// signal "Speed" — can0 -> app
+	// signal "Speed" — can0 -> sat
 	speed sig.Speed
-	// signal "Limit" — eth0 -> app
+	// signal "Limit" — eth0 -> sat
 	limit sig.Limit
 }
 pub struct OverspeedOut {
 pub mut:
-	// signal "Warning" — app -> can0
+	// signal "Warning" — sat -> can0
 	warning sig.Warning
-	// signal "SpeedInfo" — app -> eth0
+	// signal "SpeedInfo" — sat -> eth0
 	speed_info sig.SpeedInfo
 }
 

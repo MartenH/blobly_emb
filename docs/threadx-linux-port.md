@@ -51,8 +51,8 @@ interrupts and their priorities, timers and devices, several cores, the hooks at
 ## The board
 
 A node on this board is generated and built as a node on any other two-core board is: an image for each core, from
-one `ecu.toml` with `[target] kind = "threadx"`. `examples/linux_two_core` is one, and `examples/linux_eth` a node
-with one core and Ethernet. The images are 32-bit programs, so
+one `ecu.toml` with `[target] kind = "threadx"`. `examples/linux_two_core` is one, and `examples/linux_eth` another, on
+Ethernet. The images are 32-bit programs, so
 their data has the sizes it has on a Cortex-M, and `boards/linux/xcore.h` and `bootmap.h` say at which addresses
 the shared memory and the data flash are.
 

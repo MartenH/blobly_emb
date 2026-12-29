@@ -1,7 +1,7 @@
-# linux_eth: a node with CAN and Ethernet as a program on this PC (boards/linux, docs/threadx-linux-port.md) —
-# GENERATED from ecu.toml.
+# linux_eth, core 0's image — GENERATED from ecu.toml — and what runs the node, one with CAN and Ethernet: a process
+# a core on this PC (boards/linux, docs/threadx-linux-port.md). Core 1's image is ../linux_eth_sat.
 #
-#   make            the image
+#   make            both images
 #   make run        the node on vcan0 (make -C ../.. vcan) and tap0 (make -C ../.. tap), or on what
 #                   BLOB_CAN0 and BLOB_ETH0 name
 #   make test       the node with a test on its CAN bus and its Ethernet, in a network of its own: no CAN driver
@@ -46,7 +46,7 @@ LINKLIBS = -Wl,--start-group $(TX_A) $(NX_A) -Wl,--end-group
 # board bring-up + the glue and the network the generated code declares + the trace recorder's hooks
 BSP = $(BOARD_BSP_THREADX) $(LOOM_GLUE_SRCS) $(LOOM_NET_SRCS) $(REPO)/boards/common/trace_hooks.c $(LOOM_FAULT_SRCS)
 
-all: $(BUILD)/app.elf
+all: $(BUILD)/app.elf sat
 
 # 0) generate the ThreadX target (gen/ports/sig) from ecu.toml via loom2v.
 GEN = gen/loom_gen.v ports/ports_gen.v sig/signals_gen.v
@@ -103,10 +103,15 @@ $(BUILD)/app.elf: $(BUILD)/app.c $(BSP) $(REPO)/driver/can/can_backend.c $(TX_A)
 $(BUILD):
 	mkdir -p $(BUILD)
 
+# after gen, which writes its sources
+SAT  = ../linux_eth_sat
 CHIP = $(REPO)/boards/linux/build/chip
+sat: gen/.stamp
+	$(MAKE) -C $(SAT)
+
 run: all
 	$(MAKE) -C $(REPO)/boards/linux
-	$(CHIP) -f $(BUILD)/flash.bin $(BUILD)/app.elf
+	$(CHIP) -f $(BUILD)/flash.bin $(BUILD)/app.elf $(SAT)/build/app.elf
 
 # a network namespace, where the test makes a TAP interface of its own. A user needs a user namespace for that; where
 # the PC restricts those: make test NETNS="sudo unshare --net". The tester is Blobly Net's Python package, which
@@ -115,12 +120,12 @@ NETNS  ?= unshare --map-root-user --net
 PYTHON ?= $(REPO)/third_party/blobly-py/bin/python
 test: all
 	$(MAKE) -C $(REPO)/boards/linux
-	$(NETNS) $(PYTHON) -B -m pytest test --chip=$(CHIP) --image=$(BUILD)/app.elf
+	$(NETNS) $(PYTHON) -B -m pytest test --chip=$(CHIP) --image=$(BUILD)/app.elf --image=$(SAT)/build/app.elf
 
 clean:
 	rm -rf $(BUILD) gen ports sig bin
 
-.PHONY: all gen run test clean
+.PHONY: all gen sat run test clean
 
 # a failed recipe (the vinit lint) must not leave its half-made target: GNU make only
 # deletes targets on error when asked (make manual, Errors in Recipes)
