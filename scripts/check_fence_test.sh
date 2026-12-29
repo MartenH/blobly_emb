@@ -100,6 +100,45 @@ check pass 'a number a floating point register takes' "$(at 0x40020000 ' 8102002
 check pass 'the layout id' "$(at 0x40020010 ' 8102002:\tldreq\tr3, [r0, #0]\n 8102004:\teorne\tr3, r4')"
 check refuse 'a register at the address the layout id has' "$(at 0x40020010 ' 8102002:\tstr\tr2, [r3, #0]')" 'a DMA controller'
 
+# 0x08000000 is the main core's program, and here a flag: stored, it is not the address used below a jump
+flag=' 8102000:\tmov.w\tr2, #134217728\t@ 0x8000000'
+used=' 8102008:\tldr\tr0, [r2, #0]'
+for jump in 'b.n\t8102000 <glue_poll>' 'b.n\t8102004 <glue_poll+0x4>' 'b.w\t8102100 <start>' 'bx\tlr' 'pop\t{r4, pc}' 'ldr.w\tpc, [sp], #4'; do
+	check pass "a flag stored above ${jump%%\\*}" "$flag\n 8102004:\tstr\tr2, [r1, #0]\n 8102006:\t$jump\n$used"
+	check refuse "an address above ${jump%%\\*}" "$flag\n 8102006:\t$jump\n$used" "the main core's program"
+done
+check refuse 'a number stored, and used as an address' "$flag\n 8102004:\tstr\tr2, [r1, #0]\n$used" "the main core's program"
+for jump in 'bne.n\t8102000 <glue_poll>' 'bxne\tlr' 'popne\t{r4, pc}' 'b.n\t8102008 <glue_poll+0x8>'; do
+	check refuse "one stored above ${jump%%\\*}" "$flag\n 8102004:\tstr\tr2, [r1, #0]\n 8102006:\t$jump\n$used" "the main core's program"
+done
+check refuse 'one stored and read by above a jump' \
+	"$flag\n 8102002:\tstr\tr2, [r1, #0]\n 8102004:\tldr\tr0, [r2, #0]\n 8102006:\tb.n\t8102000 <glue_poll>" "the main core's program"
+check refuse 'a number C code stores above a jump' \
+	"$(at 0x40020000 ' 8102002:\tstr\tr3, [r0, #4]\n 8102004:\tb.n\t8102000 <glue_poll>')" 'a DMA controller'
+check refuse 'an open address stored above a jump, and past what is open below it' "$(at 0x58026400 \
+	' 8102002:\tstr\tr3, [r0, #4]\n 8102004:\tb.n\t8102000 <glue_poll>\n 8102006:\tstr.w\tr2, [r3, #256]')" 'a peripheral of the main core, at 0x58026500'
+FN=app__Speed_step check refuse 'an address V code stores above a jump, and writes by below it' "$(at 0x40020000 \
+	' 8102002:\tstr\tr3, [r0, #4]\n 8102004:\tb.n\t8102000 <glue_poll>\n 8102006:\tstr\tr0, [r3, #4]')" 'a DMA controller'
+FN=app__Speed_step check refuse 'an address in the register the flag was in' \
+	" 8101ffa:\tmov.w\tr3, #134217728\t@ 0x8000000\n 8101ffe:\tstr\tr3, [r1, #0]\n$(at 0x40020000 \
+	' 8102004:\tb.n\t8102000 <glue_poll>\n 8102006:\tstr\tr0, [r3, #4]')" 'a DMA controller'
+FN=app__Speed_step check refuse 'one of two halves, stored above a jump' \
+	" 8101ffa:\tmovs\tr2, #0\n 8101ffe:\tmovt\tr2, #2048\t@ 0x800\n 8102004:\tstr\tr2, [r1, #0]\n 8102006:\tbx\tlr\n$used" "the main core's program"
+check refuse 'one stored that a jump on a condition takes past a return' \
+	"$flag\n 8102002:\tstr\tr2, [r1, #0]\n 8102004:\tcbnz\tr0, 8102008 <glue_poll+0x8>\n 8102006:\tbx\tlr\n$used" "the main core's program"
+check pass 'a flag that is the second of two stored at once' "$flag\n 8102004:\tstrd\tr3, r2, [r1]\n 8102006:\tbx\tlr\n$used"
+for jump in 'tbb\t[pc, r3]' 'ldr.w\tpc, [r3, r4, lsl #2]'; do
+	check refuse "one stored that a table takes past a return, ${jump%%\\*}" \
+		"$flag\n 8102002:\tstr\tr2, [r1, #0]\n 8102004:\t$jump\n 8102006:\tbx\tlr\n$used" "the main core's program"
+done
+check refuse 'a jump through a table of the main core' "$(at 0x58026400 ' 8102002:\tldr.w\tpc, [r3, #256]')" 'a peripheral of the main core, at 0x58026500'
+check refuse 'one read by where it is open, stored, and past that below a return' \
+	' 8102000:\tmov.w\tr2, #135266304\t@ 0x8100000\n 8102002:\tldr\tr0, [r2, #0]\n 8102004:\tstr\tr2, [r1, #0]\n 8102006:\tbx\tlr\n 8102008:\tldr\tr0, [r2, #786432]' \
+	'the parameter journal'
+check refuse 'another number in the register that was stored' \
+	"$flag\n 8102002:\tstr\tr2, [r1, #0]\n 8102004:\tmov.w\tr2, #134217728\t@ 0x8000000\n 8102006:\tb.n\t8102000 <glue_poll>\n$used" \
+	"the main core's program"
+
 # an image in which it finds nothing to look at was not looked at
 code '' > "$tmp/code.out"
 for gone in mpu_fence g_mpu_map; do

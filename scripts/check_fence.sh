@@ -14,9 +14,13 @@
 # address, and V code has no registers. Nor is the layout id the two cores compare an address (the image's
 # symbol xcore_layout_id): it is a hash, and may have the bits of any.
 #
+# A function is read from top to bottom, over its jumps. The code below a return, and below a jump back or out of
+# the function, is reached from elsewhere. So a flag is not followed there: a number the instruction itself holds
+# (mov) that was stored, not read or written by, with no other jump since, which may have taken it there.
+#
 # Known limits: addresses are read from the code of one function at a time. One taken from a table or worked
 # out at run time is left to the fault. So is one that C code hands on where it equals the layout id bit for
-# bit.
+# bit, and one that is taken for such a flag, and read or written by below the jump.
 #
 #   NM=<nm> OBJDUMP=<objdump>   the binutils (default arm-none-eabi-*); scripts/check_fence_test.sh fakes them
 set -euo pipefail
@@ -67,7 +71,7 @@ function use(a,    i) {
 # a register gets another value: a literal nothing was read or written by may still be an address
 function forget(r) {
 	if ((r in val) && literal[r] && val[r] != id && fn !~ /[a-z0-9]__[A-Za-z]/) use(val[r])
-	delete val[r]; delete literal[r]
+	delete val[r]; delete literal[r]; delete flag[r]
 }
 function set(r, v, lit) { forget(r); val[r] = v; literal[r] = lit }
 function forget_all(    r) { for (r in val) forget(r) }
@@ -112,14 +116,26 @@ op ~ /^ldr/ && match($0, /@ \([0-9a-f]+/) {
 	next
 }
 op == "movw" { v = $4; sub(/^#/, "", v); set(reg, v + 0, 0); next }
-op == "movt" { v = $4; sub(/^#/, "", v); val[reg] = v * 65536 + val[reg]; literal[reg] = 1; next }
-op ~ /^mov(s|\.w)?$/ && $4 ~ /^#/ { v = $4; sub(/^#/, "", v); set(reg, v + 0, 0); next }
+op == "movt" { v = $4; sub(/^#/, "", v); val[reg] = v * 65536 + val[reg]; literal[reg] = 1; delete flag[reg]; next }
+op ~ /^mov(s|\.w)?$/ && $4 ~ /^#/ { v = $4; sub(/^#/, "", v); set(reg, v + 0, 0); flag[reg] = 0; next }
 op ~ /^add(s|w|\.w|s\.w)?$/ {
 	k = split(text, w, /[ \t,]+/)
 	v = w[k] == "" ? w[k - 1] : w[k]
 	from = (w[k] == "" ? k - 1 : k) > 5 ? w[5] : reg
 	if (v ~ /^#/ && (from in val)) { sub(/^#/, "", v); v = val[from] + v; literal[from] = 0; set(reg, v, 1) }
 	else forget(reg)
+	next
+}
+# a jump that may take what the registers hold below: on a condition, by a table, ahead in the function
+op ~ /^(b(eq|ne|cs|cc|hs|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)(\.[nw])?|cbn?z|tb[bh])$/ ||
+(op ~ /^ldr/ && reg == "pc" && text !~ /\[sp\]/) ||
+(op ~ /^b(\.[nw])?$/ && index($NF, "<" fn "+") == 1 && hex($(NF - 1)) > hex(substr($1, 1, length($1) - 1))) {
+	split("", flag)
+	if (reg != "pc") next # a table read into pc is a load as well
+}
+# a return, or a jump back or out of the function
+op ~ /^b(\.[nw])?$/ || (op == "bx" && reg == "lr") || (op ~ /^(pop|ldmia|ldr)(\.w)?$/ && text ~ /(\tpc, \[sp\]|pc\})/) {
+	for (r in flag) if (flag[r]) forget(r)
 	next
 }
 # a load or a store: [register] or [register, #offset]
@@ -130,8 +146,14 @@ match(text, /\[[a-z0-9]+/) {
 		if (match(text, /, #-?[0-9]+\]/)) off = substr(text, RSTART + 3, RLENGTH - 4) + 0
 		use(val[r] + off)
 		literal[r] = 0
+		delete flag[r]
 	}
 	if (op !~ /^v?st/) forget(reg)
+	else {
+		if (reg in flag) flag[reg] = 1
+		reg = $4; sub(/,$/, "", reg)
+		if (op ~ /^strd/ && (reg in flag)) flag[reg] = 1
+	}
 	next
 }
 # a call takes r0..r3 and gives them back changed
