@@ -26,8 +26,8 @@ verifies = [
 #                     ramp reaching CCR1 (FB -> IOC -> io thread -> pwm_write).
 # It also checks the io serve loop keeps advancing (a wedged io thread would break
 # both), but that liveness observation is NOT linked to REQ-IO-024: that requirement
-# is about RECOVERY after an anomalous clock sample, which this test does not inject —
-# REQ-IO-024 stays analysis-argued (the guard bounds the sleep by construction).
+# is about RECOVERY after an anomalous clock sample, which this test does not inject
+# (tools/loom2v/io_run_test.v runs the generated thread against such a clock).
 # Gated on BLOB_HWTEST so a normal `make trace` (or CI, no board) SKIPS it (exit 2 ->
 # "not run", the h755/target cell stays "·", never a false fail). The command exits 2
 # ONLY when disabled; when enabled it propagates the script's status, so a real

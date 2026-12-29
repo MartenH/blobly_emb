@@ -80,6 +80,41 @@ fn test_every_committed_node_reaches_its_fbs_through_the_gate() {
 	assert seen >= 10 // a system's nodes are generated in the tree, not committed: seen once they are
 }
 
+// inputs_moved: what a glue does to a handler's inputs anywhere but in that handler, before the application's call
+fn inputs_moved(glue string) []string {
+	mut wrong := []string{}
+	mut filling := false
+	for l in glue.split_into_lines() {
+		if l.starts_with('fn ') || l.starts_with('pub fn ') {
+			filling = l.starts_with('fn handler_')
+		} else if l.contains('loom.app_call') {
+			filling = false
+		}
+		if !filling && l.contains('inp.') {
+			wrong << l.trim_space()
+		}
+	}
+	return wrong
+}
+
+// An input is taken before the application is called, and is the same for as long as that runs: a host's and a
+// target's glue write it nowhere else, and the application has it by value.
+// @verifies REQ-IO-005
+fn test_an_input_stands_still_while_the_application_runs() {
+	handler := 'fn handler_t_a_h(_ voidptr) {\n\tinp.x = 1\n\tloom.app_call(app_t_a_h)\n}\n'
+	assert inputs_moved(handler) == []
+	assert inputs_moved(handler.replace('(app_t_a_h)\n', '(app_t_a_h)\n\tinp.x = 2\n')) == ['inp.x = 2']
+	assert inputs_moved(handler + 'fn io_thread_entry(_ u32) {\n\tg_appmem_t.ports.a_h.inp.x = 3\n}\n').len == 1
+	for node, take in {
+		'io':             'inp.pot_volt = '
+		'h755_io_analog': 'inp.pot.count = '
+	} {
+		glue := os.read_file(os.join_path(am_root, 'examples', node, 'gen', 'loom_gen.v')) or { panic(err) }
+		assert glue.contains(take) && glue.contains('(p.inp, mut p.outp)'), node
+		assert inputs_moved(glue) == [], node
+	}
+}
+
 struct AmGen {
 	glue string
 	ld   string

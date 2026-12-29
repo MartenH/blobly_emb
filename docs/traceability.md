@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 457 | 327 | 51 | 79 | 0 |
+| 457 | 332 | 51 | 74 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -256,7 +256,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-002 | QM | test | verified | e2e_test.v (pass) |
 | REQ-IO-003 | QM | review | uncovered | — |
 | REQ-IO-004 | QM | analysis | uncovered | — |
-| REQ-IO-005 | QM | test | uncovered | — |
+| REQ-IO-005 | QM | test | verified | app_memory_test.v (pass) |
 | REQ-IO-006 | QM | review | uncovered | — |
 | REQ-IO-007 | QM | test | uncovered | — |
 | REQ-IO-008 | QM | review | uncovered | — |
@@ -268,14 +268,14 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-012 | QM | test | verified | e2e_test.v (pass), h755-io-hardware (approved) |
 | REQ-IO-013 | QM | test | verified | e2e_test.v (pass), h755-io-hardware (approved) |
 | REQ-IO-014 | QM | test | verified | gen_watch_test.v (pass) |
-| REQ-IO-017 | QM | test | uncovered | — |
+| REQ-IO-017 | QM | test | verified | io_points_config_test.v (pass), ioregs_test.v (pass) |
 | REQ-IO-018 | QM | test | covered | domain-io-point-trace-hwtest (pending), h755-io-analog-hwtest (pending) |
 | REQ-IO-019 | QM | test | verified | e2e_test.v (pass), io_test.v (pass) |
-| REQ-IO-020 | QM | analysis | uncovered | — |
+| REQ-IO-020 | QM | analysis | verified | io_points_config_test.v (pass), model_test.v (pass) |
 | REQ-IO-021 | QM | test | covered | domain-io-point-trace-hwtest (pending), h755-io-analog-hwtest (pending) |
-| REQ-IO-022 | QM | analysis | uncovered | — |
+| REQ-IO-022 | QM | analysis | verified | io_run_test.v (pass), ioregs_test.v (pass), model_test.v (pass) |
 | REQ-IO-023 | QM | test | verified | e2e_test.v (pass), io_test.v (pass) |
-| REQ-IO-024 | QM | analysis | uncovered | — |
+| REQ-IO-024 | QM | analysis | verified | io_run_test.v (pass) |
 | REQ-IO-025 | QM | test | covered | domain-io-point-trace-hwtest (pending), io_points_trace_test.v (pass) |
 | REQ-MPU-001 | B | test | covered | h755-crash (approved), zone-a-crash-sim (pending) |
 | REQ-MPU-002 | B | test | covered | h755-crash (approved), zone-a-crash-sim (pending) |
@@ -718,7 +718,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-IO-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-005 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-006 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-IO-007 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-IO-008 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
@@ -730,14 +730,14 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-012 | | | | | | | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-013 | | | | | | | | | | | | | | | | ✓ | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-IO-017 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-017 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-018 | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | | | | |
 | REQ-IO-019 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-IO-020 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-020 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-021 | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | | | | |
-| REQ-IO-022 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-022 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-023 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-IO-024 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-024 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-025 | | | | | | | | | | | | | | | | | | | · | | | | ✓ | | | | | | | | | | |
 | REQ-MPU-001 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
 | REQ-MPU-002 | | · | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | | | | | | |
