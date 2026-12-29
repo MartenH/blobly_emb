@@ -80,17 +80,21 @@ fn test_every_committed_node_reaches_its_fbs_through_the_gate() {
 	assert seen >= 10 // a system's nodes are generated in the tree, not committed: seen once they are
 }
 
-// inputs_moved: what a glue does to a handler's inputs anywhere but in that handler, before the application's call
+// inputs_moved: what a glue's functions do with a handler's inputs, or one of them, anywhere but in that handler
+// before the application's call; handing them to the application by value is none of it
 fn inputs_moved(glue string) []string {
 	mut wrong := []string{}
-	mut filling := false
+	mut looking := false
 	for l in glue.split_into_lines() {
-		if l.starts_with('fn ') || l.starts_with('pub fn ') {
-			filling = l.starts_with('fn handler_')
+		if l.ends_with('{') && (l.starts_with('fn ') || l.starts_with('pub fn ')) {
+			looking = !l.starts_with('fn handler_')
+		} else if l == '}' {
+			looking = false
 		} else if l.contains('loom.app_call') {
-			filling = false
+			looking = true
 		}
-		if !filling && l.contains('inp.') {
+		code := l.all_before('//').replace('(p.inp, mut p.outp)', '')
+		if looking && 'inp' in code.split_any(' \t.,;:&*()[]{}=+-') {
 			wrong << l.trim_space()
 		}
 	}
@@ -104,7 +108,10 @@ fn test_an_input_stands_still_while_the_application_runs() {
 	handler := 'fn handler_t_a_h(_ voidptr) {\n\tinp.x = 1\n\tloom.app_call(app_t_a_h)\n}\n'
 	assert inputs_moved(handler) == []
 	assert inputs_moved(handler.replace('(app_t_a_h)\n', '(app_t_a_h)\n\tinp.x = 2\n')) == ['inp.x = 2']
-	assert inputs_moved(handler + 'fn io_thread_entry(_ u32) {\n\tg_appmem_t.ports.a_h.inp.x = 3\n}\n').len == 1
+	for write in ['.x = 3', ' = ports.AIn{}', '.x++', '[0] = 3'] {
+		assert inputs_moved(handler + 'fn io_thread_entry(_ u32) {\n\tg_appmem_t.ports.a_h.inp${write}\n}\n').len == 1, write
+	}
+	assert inputs_moved(handler + 'fn io_thread_entry(_ u32) {\n\tmut p := &g_appmem_t.ports.a_h.inp\n}\n').len == 1
 	for node, take in {
 		'io':             'inp.pot_volt = '
 		'h755_io_analog': 'inp.pot.count = '
