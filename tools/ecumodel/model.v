@@ -1265,6 +1265,26 @@ fn validate_io(doc toml.Doc, ends map[string]SigEnds, part_names map[string]bool
 		}
 	}
 
+	// the hand-written satellites, and on a ThreadX target the core the io thread runs on
+	mut hand_written := map[string]bool{}
+	mut io_core := i64(0)
+	if iov := doc.value_opt('io') {
+		io_core = (iov.as_map()['core'] or { toml.Any(i64(0)) }).i64()
+	}
+	threadx := (doc.value_opt('target.kind') or { toml.Any('') }).string() == 'threadx'
+	for pp in toml_arr(doc, 'partition') {
+		ppm := pp.as_map()
+		pname := str_of(ppm, 'name')
+		if written_by_hand(ppm) {
+			hand_written[pname] = true
+		} else if str_of(ppm, 'image') == '' && threadx {
+			core := (ppm['core'] or { toml.Any(0) }).i64()
+			if core != io_core {
+				errs << '[io].core = ${io_core} is not the owner image\'s core (${core}, partition "${pname}") — the io thread and every pin are the owner\'s; an FB on another core reads and writes a point from where it is (docs/io.md)'
+			}
+		}
+	}
+
 	mut fastest := i64(0)
 	mut periods := map[string]i64{}
 	mut period_kind := map[string]string{}
@@ -1361,36 +1381,12 @@ fn validate_io(doc toml.Doc, ends map[string]SigEnds, part_names map[string]bool
 				errs << 'signal "${name}": an ${kind} point carries a u16 or u32 field (found "${ft}")'
 			}
 		}
-		// producer/consumer counts: exactly one on the application side (P1),
+		// producer/consumer counts, below: exactly one on the application side (P1),
 		// nothing on the io-owned side, and the accessor in the declared partition
-		// P1 generates same-core io only: fail at validation, not in build_model
-		mut io_core := i64(0)
-		if iov := doc.value_opt('io') {
-			if cv := iov.as_map()['core'] {
-				if cv is i64 {
-					io_core = cv
-				}
-			}
-		}
-		for pp in toml_arr(doc, 'partition') {
-			ppm := pp.as_map()
-			if str_of(ppm, 'name') == other {
-				if cv := ppm['core'] {
-					if cv is i64 && cv != io_core {
-						errs << 'signal "${name}": endpoint partition "${other}" is on core ${cv} but [io].core is ${io_core} — cross-core io arrives with the target phase'
-					}
-				}
-				// the io thread + its IOC cell live in the LOCAL image; if the
-				// non-io endpoint is a satellite (image = ...), the satellite FB
-				// publishes through its cross-image xioc slot, NOT this local cell,
-				// so an output stays at init / an input never reaches its consumer
-				// (codex emb#150 r11). Reject until io emits into the owning image.
-				img := str_of(ppm, 'image')
-				is_ext := img != '' || ((ppm['external'] or { toml.Any(false) }).bool())
-				if is_ext {
-					errs << 'signal "${name}": io endpoint partition "${other}" is an external/satellite image — the io thread and its cell are in the LOCAL image, so the point cannot reach a satellite FB (declare the io point in the owning image)'
-				}
-			}
+		// the FB may be on any core of the node: a value crosses to a satellite image on the
+		// channels loom2v derives between the owner's image and its own
+		if other in hand_written {
+			errs << 'signal "${name}": partition "${other}" is a hand-written satellite (external = true) — an io point crosses to a generated one only (image = ..., docs/io.md)'
 		}
 		if kind == 'pwm' {
 			fh := (pm['freq_hz'] or { toml.Any(0) })

@@ -5,6 +5,7 @@ import sig
 import ports
 import app
 import loom
+import driver.io
 import comm.telem
 import comm.shell
 import comm.nm
@@ -21,22 +22,22 @@ import comm.uds
 // events of "Order", owner -> satellite: 8 waiting at most; the ring is at this byte of the
 // owner's shared window, how far they are taken at the second of the satellite's (xevq.h)
 const xq_ring_order = u32(128)
-const xq_end_order = u32(1024)
+const xq_end_order = u32(1056)
 
 // events of "Done", satellite -> owner: 16 waiting at most; the ring is at this byte of the
 // satellite's shared window, how far they are taken at the second of the owner's (xevq.h)
-const xq_ring_done = u32(0)
+const xq_ring_done = u32(32)
 const xq_end_done = u32(640)
 
 // events of "raw_can1_up", satellite -> owner: 32 waiting at most; the ring is at this byte of the
 // satellite's shared window, how far they are taken at the second of the owner's (xevq.h)
-const xq_ring_raw_can1_up = u32(320)
+const xq_ring_raw_can1_up = u32(352)
 const xq_end_raw_can1_up = u32(656)
 
 // events of "raw_can1_down", owner -> satellite: 16 waiting at most; the ring is at this byte of the
 // owner's shared window, how far they are taken at the second of the satellite's (xevq.h)
 const xq_ring_raw_can1_down = u32(256)
-const xq_end_raw_can1_down = u32(1040)
+const xq_end_raw_can1_down = u32(1072)
 
 struct Ports_overspeed_on_10ms {
 mut:
@@ -207,6 +208,8 @@ fn handler_app_far_side_on_10ms(_ voidptr) {
 }
 
 fn C.board_now_us() u64 // bare-metal monotonic µs (DWT cycle counter)
+fn C.io_exec_add(u32)  // io serve-exec µs, single writer (io thread)
+fn C.io_exec_us() u32 // FB thread reads to subtract io preemption
 fn C._tx_thread_sleep(u32) u32
 fn C._tx_initialize_kernel_enter()
 fn C._tx_thread_create(voidptr, &char, fn (u32), u32, voidptr, u32, u32, u32, u32, u32) u32
@@ -259,6 +262,13 @@ fn xdown_pub_down(v sig.Down) {
 	l[1] = v.up_bad
 	l[2] = v.chk
 	C.xcore_opub_n(u32(32), 3, &l[0])
+}
+
+// Knob -> the satellite (owner->satellite channel, xcore_gen.h XCORE_OW_KNOB_OFF)
+fn xdown_pub_knob(v sig.Knob) {
+	mut l := [1]u32{}
+	l[0] = u32(v.count)
+	C.xcore_opub_n(u32(0), 1, &l[0])
 }
 
 // life_core_up: every FB thread of this core has done its init (gen_life.v)
@@ -392,13 +402,13 @@ fn crash_handler_id(core u32, thr u32, place u32) u32 {
 			}
 		}
 		0x102 {
-			if place < 3 {
+			if place < 4 {
 				return place + 5
 			}
 		}
 		0x103 {
 			if place < 1 {
-				return place + 8
+				return place + 9
 			}
 		}
 		else {}
@@ -408,6 +418,12 @@ fn crash_handler_id(core u32, thr u32, place u32) u32 {
 fn C.comm_rx_irq_enable()
 fn C.comm_rx_wait(u32) u32 // block up to N ticks; returns 0 if woken by rx
 fn C.load_pub(u32, u32, u32, u32, u32)
+fn C.load_pub_slot(int, u32, u32, u32, u32, u32)
+fn C.load_sum_permille() u32
+fn C.load_sum_100ms() u32
+fn C.load_sum_1s() u32
+fn C.load_sum_10s() u32
+fn C.load_sum_overruns() u32
 fn C.load_permille() u32
 fn C.load_100ms() u32
 fn C.load_1s() u32
@@ -421,6 +437,7 @@ fn C.iocb_cfg(i32, u16)
 fn C.iocb_pub(i32, voidptr)
 fn C.iocb_get(i32, voidptr)
 fn C.iocb_get_ever(i32, voidptr) i32
+fn C._tx_thread_resume(voidptr) u32
 
 
 // the comm thread's CAN state (gen_rx.v, gen_tx.v templates): what it receives, the reception
@@ -712,10 +729,13 @@ __global (
 	g_comm_stack [8448]u8
 	g_comm_rx  can.Frame
 	g_sat_tx_can1  SatTx_can1
+	g_io_tcb   [32]u64  // the platform io thread (docs/io.md)
+	g_io_stack [2304]u8 // gpio serve loop only: no modules, shallow frames
+	g_sched_io loom.Scheduler // io serve-time accounting for the CpuLoad seam
 	g_life_self ecu.Participant // this core's own part in the lifecycle
 	g_life_ack [2][4]u32 // per satellite core: the acknowledgement reader {rd_seq, lanes}
 	g_life_up_app bool // thread app has done its init (life_up_line)
-	g_crash_names [2][4]u32 // struct crash_thread, one a thread
+	g_crash_names [3][4]u32 // struct crash_thread, one a thread
 	g_crash ecu.Crash // the crash the run before ended in, if it did
 )
 @[export: 'g_rx_count']
@@ -725,7 +745,7 @@ __global g_rx_last u32
 @[export: 'g_raw_can1_up_lost']
 __global g_raw_can1_up_lost u32
 @[export: 'g_watch']
-__global g_watch [2][4]u32
+__global g_watch [3][4]u32
 @[export: 'g_nvm']
 __global g_nvm nvm.Journal // the persistence journal (mounted pre-kernel)
 @[export: 'g_nvmres_start_count']
@@ -742,6 +762,8 @@ __global g_nvm_start_count_t u64 // last put attempt (the floor)
 __global g_nvm_pack [8]u8 // a value packed for its put
 @[export: 'g_life']
 __global g_life ecu.Coordinator
+@[export: 'io_startup_faults']
+__global io_startup_faults u32
 
 pub fn run() {
 	g_st_app = Partition_app_state{} // its field defaults, at entry: bss is all zero
@@ -764,16 +786,84 @@ pub fn run() {
 	g_life_up_app = true // this thread's init is done: the core's startup waits for it (gen_life.v)
 	for {
 		t0 := C.board_now_us()
+		io0 := C.io_exec_us() // io is higher priority: exclude its preemption
 		sched.run(t0)
+		io_dt := u64(C.io_exec_us() - io0) // BEFORE t1 (codex #264 r2)
 		t1 := C.board_now_us()
-		sched.account(t1 - t0, t1) // handler time -> this core's load
-		if t1 - t0 > tick_us { // pass exceeded its tick budget -> overrun
+		fb_busy := if t1 - t0 > io_dt { t1 - t0 - io_dt } else { u64(0) }
+		sched.account(fb_busy, t1) // handler time, io preemption excluded (emb#150 r10)
+		pass_us := if t1 - t0 > io_dt { t1 - t0 - io_dt } else { u64(0) }
+		if pass_us > tick_us { // OWN work over budget (io excluded)
 			sched.mark_overrun()
 		}
 		C.load_pub(u32(sched.load_permille()), u32(sched.load_permille_100ms()),
 			u32(sched.load_permille_1s()), u32(sched.load_permille_10s()), sched.overruns())
 		C.watch_pass(u32(2)) // for the watchdog: a pass is made
 		C._tx_thread_sleep(u32(1))
+	}
+}
+
+fn io_thread_entry(_ u32) {
+	mut tick := u64(0)
+	mut sched := &g_sched_io // load accounting only (no handlers): bss, not this frame
+	// monotonic deadline pacing: sleeping the remaining-to-deadline ticks (rounded
+	// UP: late <= 1 tick, never early) keeps the cadence drift-free under serve
+	// jitter. Sleeping BEFORE serving makes the first output apply land one full io
+	// period after resume — the driver-established init observably holds for >= one
+	// period (REQ-IO-009); inputs are covered by the boot sample, published
+	// before any thread ran.
+	mut next_us := C.board_now_us()
+	C.watch_pass(u32(3)) // for the watchdog: a pass is made
+	for {
+		next_us += 10000
+		mut now := C.board_now_us()
+		// timebase-anomaly guard (REQ-IO-024): the missed-period catch-up below does
+		// next_us += missed*P, so one anomalous board_now_us() sample can push the
+		// deadline arbitrarily far ahead and it never recovers — the sleep would then
+		// be a monster tick count that parks this thread for days (bench: 1.27e9 ticks,
+		// all io frozen while comm/app ran). Re-anchor BEFORE EVERY sleep, not just the
+		// first sample: the post-wake refresh could itself be the bad low sample and
+		// re-inflate the gap (codex #155). next_us <= now+P => every sleep <= one period.
+		for {
+			if next_us > now + 10000 { next_us = now + 10000 }
+			if next_us <= now { break } // deadline reached
+			C._tx_thread_sleep(u32((next_us - now + 999) / 1000)) // 1 kHz kernel tick
+			now = C.board_now_us() // a tick-phase-early wake must not serve before the deadline
+		}
+		// past the deadline now (the wait loop exits at now >= next_us). Skip the
+		// MISSED WHOLE periods, no burst catch-up — tick advances with wall time
+		// so (tick+1)%mult gating stays aligned; a sub-period lateness serves now
+		// and the next sleep re-anchors (one shortened gap, the cadence tradeoff).
+		missed := (now - next_us) / 10000
+		if missed > 0 {
+			sched.mark_overrun() // a WHOLE period slipped (not the sub-tick
+			// wake rounding, which fires every healthy cycle — codex emb#150 r9)
+		}
+		tick += missed
+		next_us += missed * 10000
+		t0 := C.board_now_us()
+		if knob_v := io.adc_read_checked(0) {
+			xdown_pub_knob(sig.Knob{ count: u16(knob_v) }) // read on the satellite
+		}
+		mut xr_fan := [2]u32{} // written on the satellite
+		if C.xcore_layout_ok() != 0 {
+			C.xcore_poll_n(u32(0), 1, &xr_fan[0], &xr_fan[1])
+		}
+		if xr_fan[0] != 0 {
+			io.pwm_write(1, xr_fan[1]) // duty permille; freshness-gated: init holds until the first publish
+		}
+		t1 := C.board_now_us()
+		C.io_exec_add(u32(t1 - t0)) // publish exec so the FB thread can subtract
+		// this preemption from its wall bracket (no double-count, emb#150 r10)
+		sched.account(t1 - t0, t1) // serve time -> the io thread's load slot
+		if t1 - t0 > 10000 {
+			sched.mark_overrun() // the SERVE exhausted its base-period budget
+			// (the 1..2-period case floor(missed) missed — codex emb#150 r6/r9)
+		}
+		C.load_pub_slot(1, u32(sched.load_permille()), u32(sched.load_permille_100ms()),
+			u32(sched.load_permille_1s()), u32(sched.load_permille_10s()), sched.overruns())
+		tick++
+		C.watch_pass(u32(3)) // for the watchdog: a pass is made
 	}
 }
 
@@ -1003,7 +1093,7 @@ fn comm_thread_entry(_ u32) {
 		if nm_up {
 			sat_gate |= 4 // the network is awake
 		}
-		C.xcore_opub_n(u32(0), 1, &sat_gate)
+		C.xcore_opub_n(u32(4), 1, &sat_gate)
 		if nm_up {
 			g_diag.pump(t1, mut ch)
 		}
@@ -1020,7 +1110,7 @@ fn comm_thread_entry(_ u32) {
 		if t1 - last_telem >= telem_period_us && nm_up && ch.tx_ready() {
 			last_telem = t1
 			mut load := [8]u16{}
-			load[0] = u16(C.load_permille())
+			load[0] = u16(C.load_sum_permille()) // sum of the FB threads (one core)
 			load[1] = C.xcore_load_get(1) // sat satellite (cross-core)
 			frame := telem.encode_cpuload(load, 2)
 			mut f := can.Frame{
@@ -1098,10 +1188,15 @@ fn tx_application_define(_ voidptr) {
 		&g_app_stack[0], u32(g_app_stack.len), u32(10), u32(10), u32(0), u32(1))
 	C._tx_thread_create(&g_comm_tcb[0], c'comm', comm_thread_entry, u32(0),
 		&g_comm_stack[0], u32(g_comm_stack.len), u32(1), u32(1), u32(0), u32(1))
+	C._tx_thread_create(&g_io_tcb[0], c'io', io_thread_entry, u32(0),
+		&g_io_stack[0], u32(g_io_stack.len), u32(2), u32(2), u32(0), u32(0))
+	C._tx_thread_resume(&g_io_tcb[0])
 	C.crash_bind(&g_crash_names[0][0], &g_comm_tcb[0], u32(1), unsafe { nil })
 	C.crash_bind(&g_crash_names[1][0], &g_app_tcb[0], u32(2), g_sched_app.running_ref())
+	C.crash_bind(&g_crash_names[2][0], &g_io_tcb[0], u32(3), unsafe { nil })
 	C.watch_limit(u32(1), u32(1000)) // comm
 	C.watch_limit(u32(2), u32(100)) // app_main
+	C.watch_limit(u32(3), u32(100)) // io
 }
 
 // boot: hand control to the ThreadX kernel (never returns; calls
@@ -1170,7 +1265,8 @@ fn nvm_flush(t1 u64, erase bool) u32 {
 pub fn boot() {
 	C.xcore_owner_begin() // owner->satellite window: retract, then init, then publish
 	C.xcore_ow_init(u32(32), u32(3)) // Down
-	C.xcore_ow_init(u32(0), u32(1)) // sat_bus_gate
+	C.xcore_ow_init(u32(0), u32(1)) // Knob
+	C.xcore_ow_init(u32(4), u32(1)) // sat_bus_gate
 	C.xcore_oq_init(xq_ring_order) // Order, events
 	C.xcore_oq_init(xq_ring_raw_can1_down) // raw_can1_down, events
 	C.xcore_owner_commit()
@@ -1207,6 +1303,38 @@ pub fn boot() {
 	}
 	C.iocb_cfg(0, u16(sizeof(sig.Far))) // Far
 	C.iocb_cfg(1, u16(sizeof(sig.Orders))) // Orders
+	C.watch_start(&g_watch[0][0], u32(3), u32(1000), u32(5000))
+	C.watch_core(C.xcore_alive_word(), u32(100))
+	// io BEFORE the app threads exist (REQ-IO-009): declare + init the points —
+	// outputs hold their configured init from here — then publish ONE boot sample
+	// per input. Input failures count observably (degraded start); an output
+	// fault halts BEFORE app dispatch — but only AFTER declaring the rest and
+	// running init, so every VALID output still reaches its declared level
+	// instead of floating through the halt (codex on emb#150).
+	mut io_out_fault := false
+	if !io.cfg(0, 'Knob', 'PA0', false, 0, 0, 1, u32(65535)) {
+		io_startup_faults++
+	}
+	if !io.cfg(1, 'Fan', 'PB0', true, 150, 0, 2, u32(20000)) {
+		io_startup_faults++
+		io_out_fault = true // halt LATER: first let the valid outputs init
+	}
+	if !io.start() {
+		io_startup_faults++
+		io_out_fault = true
+	}
+	if io_out_fault {
+		for {} // an OUTPUT never reached its init level (REQ-IO-009): no app
+		// dispatch — the valid outputs sit at their declared init, the fault
+		// counter reads via SWD
+	}
+	if boot_knob_v := io.adc_read_checked(0) {
+		xdown_pub_knob(sig.Knob{ count: u16(boot_knob_v) }) // read on the satellite
+	} else {
+		io_startup_faults++ // no first conversion: publish NOTHING (the
+		// port initializer holds the declared default; a published default
+		// would mark a fabricated sample fresh — codex emb#152)
+	}
 	g_life = ecu.new_coordinator(2, u64(1000000), C.xcore_owner_nonce(), 0)
 	g_life_self = ecu.Participant{
 		core: 0
@@ -1215,8 +1343,6 @@ pub fn boot() {
 	life_publish() // startup, before the release
 	C.xcore_doorbell_open()
 	C.xcore_clocks_ready()
-	C.watch_start(&g_watch[0][0], u32(2), u32(1000), u32(5000))
-	C.watch_core(C.xcore_alive_word(), u32(100))
 	C._tx_initialize_kernel_enter()
 }
 

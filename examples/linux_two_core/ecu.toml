@@ -307,6 +307,41 @@ thread = "app_main"
   reads     = ["Far"]
   writes    = ["FarBack", "FarStatus"]
 
+# a knob and a fan on the pins core 0's io thread serves, the FB between them on core 1 (docs/io.md). The
+# board's pins are simulated: words of core 0's memory (driver/io/io_sim.c).
+[[io.adc]]
+name      = "Knob"
+pin       = "PA0"
+period_ms = 10
+
+[[io.pwm]]
+name      = "Fan"
+pin       = "PB0"
+period_ms = 10
+freq_hz   = 20000
+init      = 150
+
+[[signal]]
+name   = "Knob"
+fields = { count = "u16" }
+from   = "io"
+to     = "sat"
+
+[[signal]]
+name   = "Fan"
+fields = { duty = "u16" }
+from   = "sat"
+to     = "io"
+
+[[fb]]
+name   = "Dial"
+thread = "sat_main"
+  [[fb.handler]]
+  name      = "on_10ms"
+  period_ms = 10
+  reads     = ["Knob"]
+  writes    = ["Fan"]
+
 [[fb]]
 name   = "Pong"
 thread = "sat_main"

@@ -18,11 +18,10 @@ import sysmodel
 const move_full_dir = os.join_path(@VMODROOT, 'examples', 'system_full')
 
 // what an FB on a satellite image cannot do yet — each a fragment of its refusal, by the
-// requirement it leaves unmet (requirements/placement.toml, docs/fb-placement.md, #424)
+// requirement it leaves unmet, where it has one (requirements/placement.toml, docs/fb-placement.md, #424)
 const deferred_on_satellite = {
-	'REQ-PLACE-010 io point':      'cannot reach a satellite FB'
-	'REQ-PLACE-010 io core':       'cross-core io arrives with the target phase'
-	'REQ-PLACE-011 eth':           'ends in satellite partition'
+	'REQ-PLACE-011 eth': 'ends in satellite partition'
+	'[nm] demand':       'the demand is read from the IOC cell that FB writes'
 }
 
 struct MoveCase {
@@ -386,6 +385,28 @@ fn test_the_co_processor_fb_moves_to_the_owner_core() {
 	assert r.exit_code == 0, r.output
 	why := images_compile(dir, 'domain')
 	assert why == '', why
+}
+
+// an FB on the owner's pins, an input and an output of each kind it has, moves to the CM4 and keeps them:
+// domain's control loop, without the networks' demand it writes beside them
+fn test_an_fb_moves_to_the_other_core_with_its_io_points() {
+	dir := stage_move('io')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	sys := os.join_path(dir, 'system.toml')
+	text := os.read_file(sys) or { panic(err) }
+	node := 'nm    = 0x12\nnm_demand = "NmDemand"\n'
+	assert text.count(node) == 1
+	os.write_file(sys, text.replace(node, 'nm    = 0x12\n')) or { panic(err) }
+	move_fb(dir, MoveCase{'domain', 'PowertrainCtrl', 'fast', 'model', true})
+	r := run_sysgen(dir)
+	assert r.exit_code == 0, r.output
+	why := images_compile(dir, 'domain')
+	assert why == '', why
+	own := os.read_file(os.join_path(dir, 'nodes', 'domain', 'gen', 'loom_gen.v')) or { panic(err) }
+	io := own.all_after('fn io_thread_entry(').all_before('\n}\n')
+	assert io.contains('xdown_pub_pot(') && io.contains('xr_host_led[1]') && io.contains('xr_fan_duty[1]'), io
 }
 
 // an endpoint that IS written stays a check: a move that leaves `from` naming the old partition is

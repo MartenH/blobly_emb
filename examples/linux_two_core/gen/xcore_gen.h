@@ -14,10 +14,13 @@
  * satellite acks it against the owner boot nonce (xcore_map.h REQ/ACK cells) after
  * init; the owner polls nothing until the ack matches — two images from
  * different generator runs never exchange slots. */
-#define XCORE_LAYOUT_ID 0x7e917349u
+#define XCORE_LAYOUT_ID 0x28073849u
 /* channels (xioc.h: one word or a ring): byte offsets inside the board window (xcore_map.h XCORE_XW_ADDR);
  * words = u32 lanes, the fields packed into them. The satellite inits + writes, the owner polls. */
-#define XCORE_XW_TOTAL 1056u
+#define XCORE_XW_FAN_OFF 0u
+#define XCORE_XW_FAN_WORDS 1u
+#define XCORE_XW_CELLS 1u /* the one-word channels, first in the window */
+#define XCORE_XW_TOTAL 1088u
 #if defined(XCORE_XW_MAX) && (XCORE_XW_TOTAL > XCORE_XW_MAX)
 #error "wide xioc channels overflow the board window — grow XCORE_XW_MAX (xcore_map.h) or shed signals"
 #endif
@@ -25,9 +28,11 @@
  * (xcore_map.h XCORE_OW_CH_ADDR); words = u32 lanes. The owner inits + writes, the satellite reads. */
 #define XCORE_OW_DOWN_OFF 32u
 #define XCORE_OW_DOWN_WORDS 3u
-#define XCORE_OW_SAT_BUS_GATE_OFF 0u
+#define XCORE_OW_KNOB_OFF 0u
+#define XCORE_OW_KNOB_WORDS 1u
+#define XCORE_OW_SAT_BUS_GATE_OFF 4u
 #define XCORE_OW_SAT_BUS_GATE_WORDS 1u
-#define XCORE_OW_CELLS 1u /* the one-word channels, first in the window */
+#define XCORE_OW_CELLS 2u /* the one-word channels, first in the window */
 #define XCORE_OW_TOTAL 672u
 #if defined(XCORE_OW_MAX) && (XCORE_OW_TOTAL > XCORE_OW_MAX)
 #error "owner->satellite channels overflow the owner window — grow XCORE_OW_MAX (xcore_map.h) or shed signals"
@@ -35,11 +40,11 @@
 /* event queues (xevq.h): each ring at a byte offset of its sender's window, its end of the
  * reader's. OQ = owner -> satellite, UQ = satellite -> owner. */
 #define XCORE_OQ_ORDER_RING 128u
-#define XCORE_OQ_ORDER_END 1024u
-#define XCORE_UQ_DONE_RING 0u
+#define XCORE_OQ_ORDER_END 1056u
+#define XCORE_UQ_DONE_RING 32u
 #define XCORE_UQ_DONE_END 640u
-#define XCORE_UQ_RAW_CAN1_UP_RING 320u
+#define XCORE_UQ_RAW_CAN1_UP_RING 352u
 #define XCORE_UQ_RAW_CAN1_UP_END 656u
 #define XCORE_OQ_RAW_CAN1_DOWN_RING 256u
-#define XCORE_OQ_RAW_CAN1_DOWN_END 1040u
+#define XCORE_OQ_RAW_CAN1_DOWN_END 1072u
 #endif

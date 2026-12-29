@@ -220,7 +220,7 @@ fn test_a_hand_written_satellite_reader_is_refused() {
 	assert msg.contains('"H"')
 }
 
-fn test_io_and_eth_sources_are_refused_on_the_satellite() {
+fn test_an_io_input_goes_down_and_an_eth_signal_is_refused() {
 	mut s := down_sigs()
 	s['Btn'] = SigInfo{
 		name:   'Btn'
@@ -238,7 +238,10 @@ fn test_io_and_eth_sources_are_refused_on_the_satellite() {
 		bus:      'eth0'
 		fields:   [sf('v', 'u32')]
 	}
-	assert refused(['Btn'], s, [rw('Dyn', 'sat', 'model', ['Btn'], [])], '').contains('io point')
+	d := xdown_derive(['Btn'], s, [], [], two_core_parts(), [rw('Dyn', 'sat', 'model', ['Btn'], [])], '') or {
+		panic(err)
+	}
+	assert d.names == ['Btn'] && d.lanes['Btn'] == 1
 	assert refused(['Eth'], s, [rw('Dyn', 'sat', 'model', ['Eth'], [])], 'eth0').contains('eth bus')
 }
 

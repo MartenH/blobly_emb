@@ -14,22 +14,22 @@ import comm.com
 // events of "Order", owner -> satellite: 8 waiting at most; the ring is at this byte of the
 // owner's shared window, how far they are taken at the second of the satellite's (xevq.h)
 const xq_ring_order = u32(128)
-const xq_end_order = u32(1024)
+const xq_end_order = u32(1056)
 
 // events of "Done", satellite -> owner: 16 waiting at most; the ring is at this byte of the
 // satellite's shared window, how far they are taken at the second of the owner's (xevq.h)
-const xq_ring_done = u32(0)
+const xq_ring_done = u32(32)
 const xq_end_done = u32(640)
 
 // events of "raw_can1_up", satellite -> owner: 32 waiting at most; the ring is at this byte of the
 // satellite's shared window, how far they are taken at the second of the owner's (xevq.h)
-const xq_ring_raw_can1_up = u32(320)
+const xq_ring_raw_can1_up = u32(352)
 const xq_end_raw_can1_up = u32(656)
 
 // events of "raw_can1_down", owner -> satellite: 16 waiting at most; the ring is at this byte of the
 // owner's shared window, how far they are taken at the second of the satellite's (xevq.h)
 const xq_ring_raw_can1_down = u32(256)
-const xq_end_raw_can1_down = u32(1040)
+const xq_end_raw_can1_down = u32(1072)
 
 struct Ports_clerk_on_order_received {
 mut:
@@ -43,6 +43,12 @@ mut:
 	outp ports.NearSideOut
 }
 
+struct Ports_dial_on_10ms {
+mut:
+	inp  ports.DialIn
+	outp ports.DialOut
+}
+
 struct Ports_pong_on_1ms {
 mut:
 	inp  ports.PongIn
@@ -53,6 +59,7 @@ union Ports_sat_main {
 mut:
 	clerk_on_order_received Ports_clerk_on_order_received
 	near_side_on_10ms Ports_near_side_on_10ms
+	dial_on_10ms Ports_dial_on_10ms
 	pong_on_1ms Ports_pong_on_1ms
 }
 
@@ -61,6 +68,7 @@ struct App_sat_main {
 mut:
 	clerk app.Clerk
 	near_side app.NearSide
+	dial app.Dial
 	pong app.Pong
 	ports Ports_sat_main // of the handler that is running
 }
@@ -145,6 +153,30 @@ fn handler_sat_near_side_on_10ms(_ voidptr) {
 	C.iocb_pub(1, &outp.near_back)
 }
 
+fn app_sat_main_dial_on_10ms() {
+	unsafe {
+		mut p := &g_appmem_sat_main.ports.dial_on_10ms
+		g_appmem_sat_main.dial.on_10ms(p.inp, mut p.outp)
+	}
+}
+
+fn handler_sat_dial_on_10ms(_ voidptr) {
+	mut p := unsafe { &g_appmem_sat_main.ports.dial_on_10ms }
+	p.inp = ports.DialIn{}
+	mut inp := &p.inp
+	// Knob from the owner image: the port default (a parameter's declared one) until the owner publishes in this boot
+	mut xr_knob := [3]u32{}
+	if C.xcore_down_read(u32(0), u32(1), &xr_knob[0]) != 0 {
+		inp.knob.count = u16(xr_knob[2])
+	}
+	p.outp = ports.DialOut{}
+	mut outp := &p.outp
+	loom.app_call_trusted(app_sat_main_dial_on_10ms)
+	mut xw_fan := [1]u32{}
+	xw_fan[0] = u32(outp.fan.duty)
+	C.xcore_pub_n(u32(0), 1, &xw_fan[0])
+}
+
 fn app_sat_main_pong_on_1ms() {
 	unsafe {
 		mut p := &g_appmem_sat_main.ports.pong_on_1ms
@@ -198,6 +230,8 @@ fn C.xcore_busy_pub(int, int) // this core's total load for the owner (xcore_sat
 fn C.xcore_layout_retract() // boot FIRST act: close polling before touching channels
 fn C.xcore_layout_publish() // layout-id handshake: owner polls nothing until this
 fn C.xcore_pub(int, u32, u32) // xioc writer — slots from gen/xcore_gen.h
+fn C.xcore_xw_init(u32, u32) // init of one window channel (writer side, boot)
+fn C.xcore_pub_n(u32, u32, &u32) // its writer — offsets and widths from gen/xcore_gen.h
 fn C.xcore_uq_init(u32) // an empty queue to the other core (its ring), once per boot
 fn C.xcore_uq_push(u32, u32, u32, u32, voidptr) int // (ring, end, depth, item size, &item); 0 = full, counted lost
 fn C.xcore_uq_drop(u32, u32) // (ring, n) events the sender had no room to hand over
@@ -328,6 +362,8 @@ fn run_sat_main() {
 	sched.on_event(evq_pending_order, 8, handler_sat_clerk_on_order_received, st)
 	g_appmem_sat_main.near_side = app.NearSide{} // its field defaults: bss is all zero
 	sched.every(10000, handler_sat_near_side_on_10ms, st)
+	g_appmem_sat_main.dial = app.Dial{} // its field defaults: bss is all zero
+	sched.every(10000, handler_sat_dial_on_10ms, st)
 	g_appmem_sat_main.pong = app.Pong{} // its field defaults: bss is all zero
 	sched.every(1000, handler_sat_pong_on_1ms, st)
 	tick_us := u64(1000)
@@ -397,7 +433,7 @@ fn comm_thread_entry(_ u32) {
 		C.comm_rx_wait(1) // a received frame wakes it at once, a frame from the owner within a tick
 		// what silences the node's buses, from the owner; nothing is sent before its first word
 		mut gate := [3]u32{}
-		gated := if C.xcore_down_read(u32(0), u32(1), &gate[0]) != 0 { gate[2] } else { u32(0) }
+		gated := if C.xcore_down_read(u32(4), u32(1), &gate[0]) != 0 { gate[2] } else { u32(0) }
 		rx_on := gated & 1 != 0
 		tx_on := gated & 6 == 6
 		st.rxg.sample(rx_on, true)
@@ -495,6 +531,7 @@ pub fn boot() {
 	C.xcore_life_ack_init(1)
 	C.board_timebase_init()
 	C.xcore_ioc_init()
+	C.xcore_xw_init(u32(0), u32(1)) // Fan
 	C.xcore_uq_init(xq_ring_done) // Done, events
 	C.xcore_uq_init(xq_ring_raw_can1_up) // raw_can1_up, events
 	C.iocb_cfg(0, u16(sizeof(sig.Near))) // Near

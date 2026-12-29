@@ -1,13 +1,13 @@
 # Signal ↔ IO — design
 
-> Status: GPIO, ADC and PWM points are built, for FBs on the io thread's core (P1–P3 below):
+> Status: GPIO, ADC and PWM points are built, for FBs on any core of the node (P1–P3 below):
 > the `driver/io` port (host file mirror, STM32 registers), the generator
 > (`tools/loom2v/gen_io.v`), and examples `io` (all three, on the PC), `h755_io_analog` (an ADC
 > input, a PWM and a GPIO output on the H755, the first two checked by its `bench_test.sh`) and
 > `system_full` (zone_a's button, headlamp and PWM; domain's analog input and two PWM outputs, checked
 > by `nodes/domain/io_regs_bench.sh`). GPIO was first verified on the
 > H755, in emb#150. What is marked
-> not built below — cross-core io, fan-out to several consumers,
+> not built below — fan-out to several consumers,
 > the io side of sleep and the transceiver port (P4), irq handlers (P5) — is still design.
 > Requirements: `requirements/io.toml` (draft, deriving from SYS-REQ-IO-001).
 > (AUTOSAR-comparison note: this is the territory IoHwAb + MCAL drivers occupy —
@@ -64,9 +64,8 @@ defined cadence at all.
 
 The io thread's **home core** is config: an optional top-level `[io]` table
 with `core = N`, defaulting to the IO core (core 0 — where the bus bridges
-already live, the comm-thread precedent). That placement is what the
-same-core/cross-core transport derivation below is computed against, and on
-the MPU target it decides which peripheral region the platform partition maps.
+already live, the comm-thread precedent). On a target it is the owner image's
+core, whose platform partition maps the pins' registers.
 
 Each `[[io.*]]` entry names a `[[signal]]`; the signal's `from`/`to` gains a third
 endpoint class, **io** (next to partition and bus): `from = "io"` = an input the
@@ -96,14 +95,14 @@ signal:
   (a single atomic load in the latest-value handoff), AND the type fits the
   kind — gpio: `bool`; adc: `u16`/`u32`; pwm: `u16`/`u32` (a `u8` cannot carry
   0..1000 permille, an `f32` has no defined digital-level meaning);
-- **the crossing is topology-derived, not chosen**: a same-core consumer reads the one-word
-  cell every io signal fits in (`boards/common/ioc.h`), on the PC as on a board.
-  Cross-core io is not built: an io signal whose other endpoint is a partition on
-  another core than `[io].core`, or in another image, is refused by ecucheck and by
-  the generator. The design gives a cross-core consumer `xioc` (the plain-store
-  slot protocol) — exactly the derivation ordinary signals already use, and for
-  the recorded reason: the triple buffer
-  across H755 cores tore 162 reads before xioc replaced it;
+- **the crossing is topology-derived, not chosen**: an FB on the io thread's core reads and
+  writes the one-word cell every io signal fits in (`boards/common/ioc.h`), on the PC as
+  on a board. An FB in a satellite image has a word in the shared window instead, as any
+  signal between the cores ([multi-image.md](multi-image.md)): the io thread writes an
+  input's down and reads an output's up, so the pin and its registers stay the owner's
+  whatever core the FB is on. Moving the FB is its `thread` line. Two rules on a target:
+  `[io].core` is the owner image's core, and a hand-written satellite (`external = true`)
+  has no io point, since no channel is generated for it;
 - **periods harmonic**: every `period_ms` is at least 1 ms, the Loom tick (zero
   or negative would make "fastest" divide-by-zero; it is not checked against
   `[target].tick_ms`), and
@@ -196,10 +195,16 @@ name through and never touches pins or peripherals:
   its reset state to output mode — no reset-to-thread window, no glitch
   through a floating pin into an active-high actuator). The io thread starts
   later and only ever re-applies.
+  **After the last one** the pin holds the last value, whichever core its FB is on. An FB
+  that has stopped is the watchdog's to find, and its reset brings the pin back to `init`.
 - **Startup ordering — inputs too**: the generated start-up code (`run()` on the
   host, `tx_application_define` on target) publishes ONE initial sample of every
   input before any application thread exists, so the first activation
-  never reads an empty channel's zero as if it were a hardware sample. The
+  never reads an empty channel's zero as if it were a hardware sample. Where an FB in a
+  satellite image uses a point, `boot()` sets the points up and samples the inputs instead,
+  before it releases the satellite: an output that does not reach its `init` stops the start
+  before either core's FBs run. The watchdog starts first there, so a reset ends that stop
+  too. The
   ADC's first-conversion wait is BOUNDED (a fixed spin count in the backend):
   a silent converter must not hang deterministic startup — on timeout
   the start-up code publishes NOTHING for that point (no fabricated sample: an

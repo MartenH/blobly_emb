@@ -23,8 +23,8 @@ include $(REPO)/tools/tools.mk
 # TRACE_SWITCHES: the core's load is measured in the kernel's switch hooks
 # (boards/common/trace_hooks.c).
 CFLAGS  = $(MCU) -Os -g -ffreestanding -ffunction-sections -fdata-sections \
-          $(BOARD_DEFS) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES $(CAN_DEFS) \
-          -I. -Igen $(BOARD_INCS) -I$(REPO)/driver/can -I$(TX)/common/inc
+          $(BOARD_DEFS) -DBOARD_ENTRY=blob_entry -DTRACE_SWITCHES $(CAN_DEFS) $(IO_DEFS) \
+          -I. -Igen $(BOARD_INCS) -I$(REPO)/driver/can -I$(REPO)/driver/io -I$(TX)/common/inc
 LDFLAGS = $(MCU) $(BOARD_LDFLAGS)
 
 BUILD    = build
@@ -75,9 +75,10 @@ $(TX_A): $(TX_OBJ) $$(call c_sign,$$@,$$(AR_CMD))
 	$(call c_archive,$(AR_CMD))
 -include $(call c_records,$(TX_OBJ))
 
-# 3) compile + link: generated app.c + the board + the CAN backend + ThreadX.
-ELF_CMD = $(CC) $(CFLAGS) $(LDFLAGS) $(BUILD)/app.c $(BSP) $(REPO)/driver/can/can_backend.c $(TX_A)
-$(BUILD)/app.elf: $(BUILD)/app.c $(BSP) $(REPO)/driver/can/can_backend.c $(TX_A) $(call c_unrecorded,$(BUILD)/app.elf) $$(call c_sign,$$@,$$(ELF_CMD))
+# 3) compile + link: generated app.c + the board + the CAN and IO backends + ThreadX.
+DRV = $(REPO)/driver/can/can_backend.c $(REPO)/driver/io/io_backend.c
+ELF_CMD = $(CC) $(CFLAGS) $(LDFLAGS) $(BUILD)/app.c $(BSP) $(DRV) $(TX_A)
+$(BUILD)/app.elf: $(BUILD)/app.c $(BSP) $(DRV) $(TX_A) $(call c_unrecorded,$(BUILD)/app.elf) $$(call c_sign,$$@,$$(ELF_CMD))
 	$(call c_build,$(ELF_CMD))
 	$(SIZE) $@
 -include $(BUILD)/app.elf.d

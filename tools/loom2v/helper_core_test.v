@@ -56,7 +56,7 @@ fn test_the_configuration_gives_it_none_of_the_main_cores_work() {
 			'\n[io]\ncore = 1\n\n[[io.gpio]]\nname      = "Beeper"\npin       = "PB0"\nperiod_ms = 10\ninit      = false\n' +
 			'\n[[signal]]\nname   = "Beeper"\nfields = { on = "bool" }\nfrom   = "m4"\nto     = "io"\n'
 	})
-	assert pin.contains('cannot reach a satellite FB'), pin
+	assert pin.contains("[io].core = 1 is not the owner image's core (0"), pin
 
 	service := refusal('service', fn (src string) string {
 		at := 'name     = "m4_stress"\npriority = 12\n'

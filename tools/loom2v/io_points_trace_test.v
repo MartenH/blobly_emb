@@ -125,6 +125,24 @@ fn test_a_skipped_point_does_not_shift_the_others() {
 	assert g.contains('C.trace_fb(u32(1), p1_t0,'), 'the surviving point took the skipped id'
 }
 
+// A point whose FB is on the satellite has a channel and no IOC cell: served, and recorded under
+// its own index.
+fn test_a_point_of_the_satellites_is_served_and_recorded() {
+	mut m := traced_io_model()
+	m.xdown_off['Fast'] = 8
+	m.sig_of['Fast'] = SigInfo{
+		name:      'Fast'
+		val_field: 'on'
+		val_type:  'bool'
+	}
+	g := emit_io_target_entry(m, empty_doc(), {
+		'Slow': 0
+	}, false, 0).join('\n')
+	assert g.contains('C.trace_fb(u32(0), p0_t0,') && g.contains('C.trace_fb(u32(1), p1_t0,')
+	assert g.contains('xdown_pub_fast(sig.Fast{ on: fast_v })'), g
+	assert g.contains('C.ioc_pub(0, slow_v, u32(0))'), g
+}
+
 // The thread-level sum must bracket the WHOLE PASS, not a point. REQ-IO-025 is two claims: each
 // point gets its own record, AND g_io_exec_us still publishes the whole-pass execution the FB
 // threads subtract as preemption. On silicon the second claim is only observable as "the counter

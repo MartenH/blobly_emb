@@ -157,7 +157,8 @@ On the CM7:
    - the ECU manager is created, `new_coordinator(2, transition_ms * 1000, nonce, 0)` (the limit is
      in µs), holding Startup as sequence 1, and Startup is published into the command cell;
    - `xcore_clocks_ready()` releases the CM4: it writes the nonce as the release's identity, then the
-     `CLKR` magic.
+     `CLKR` magic. Where a CM4 FB uses an io point, the watchdog starts and the io points are set up
+     and sampled before this ([io.md](io.md), "Startup ordering").
 3. The kernel starts without waiting for the CM4. On the comm thread `g_life.start(now)` starts
    timing Startup: kernel entry cleared the cycle counter, so a time read in `boot()` would be on
    another timeline.
