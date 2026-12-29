@@ -96,10 +96,10 @@ def test_a_tester_that_goes_during_the_handshake(node):
 class Pool:
     """The node's packet buffers, looked up in its memory: how many are free, and how often one was asked for in vain."""
 
-    def __init__(self, core, image):
+    def __init__(self, core):
         fields = "nx_packet_pool_available", "nx_packet_pool_empty_requests"
         ask = [a for f in fields for a in ("-ex", f"output (unsigned long)&'netx_up.c'::pool.{f}", "-ex", "echo \\n")]
-        said = subprocess.run(["gdb", "-nx", "-batch", *ask, image], capture_output=True, text=True, check=True)
+        said = subprocess.run(["gdb", "-nx", "-batch", *ask, f"/proc/{core}/exe"], capture_output=True, text=True, check=True)
         self._core, self._at = core, [int(a) for a in re.findall(r"^(\d+)$", said.stdout, re.M)]
         assert len(self._at) == len(fields), said.stderr
 
@@ -108,11 +108,11 @@ class Pool:
             return [struct.unpack("<I", os.pread(memory.fileno(), 4, at))[0] for at in self._at]
 
 
-def test_more_frames_than_there_are_buffers(request, node, can):
+def test_more_frames_than_there_are_buffers(node, can):
     """Frames that wait on the cable while the node does nothing, then all come at once: it drops those it has no
     buffer for, and goes on as before, with every buffer free again."""
     core = node.core()
-    pool = Pool(core, request.config.getoption("--image"))
+    pool = Pool(core)
     refused = pool.look()[1]
     free = 0
     for _ in range(20):  # the most that are free: the node may be using one at any moment

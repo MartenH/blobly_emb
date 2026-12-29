@@ -81,9 +81,13 @@ class Node:
         assert self.process.wait(5) == 0
 
     def core(self):
-        """the process the image runs in, which chip starts, again after each reset"""
+        """core 0's process: chip starts one for each core, with its number, again after each reset"""
         with open(f"/proc/{self.process.pid}/task/{self.process.pid}/children") as f:
-            return int(f.read())
+            for pid in f.read().split():
+                with open(f"/proc/{pid}/cmdline", "rb") as command:
+                    if command.read().split(b"\0")[1:2] == [b"0"]:
+                        return int(pid)
+        pytest.fail("no core 0")
 
     @staticmethod
     def announcements():
