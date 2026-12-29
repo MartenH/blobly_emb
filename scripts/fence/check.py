@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The H755's helper core inside its fence (scripts/fence_check.sh, which builds the image this runs).
 
-    scripts/fence/check.py <domain_m4's build> <the xcore_gen.h it was built with>
+    scripts/fence/check.py <h755_node_m4's build> <the xcore_gen.h it was built with>
 
 There is no Cortex-M7 beside it: this script writes what the owner would into its half of the shared
 memory (boards/common/xcore_map.h), and reads the other half.
@@ -33,7 +33,7 @@ class Core(Node):
 
     def __init__(self, build):
         super().__init__(build, buses=0)
-        self.name = "domain_m4"
+        self.name = "h755_node_m4"
 
     def __enter__(self):
         self._dir = tempfile.TemporaryDirectory(prefix="fence.")

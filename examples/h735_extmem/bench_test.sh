@@ -7,8 +7,8 @@
 # Exit: 0 = pass, 1 = FAILED or tooling missing, 2 = SKIP (no --flash, no serial, or no board).
 #
 # Usage: BLOB_H735_SERIAL=<serial> ./bench_test.sh --flash
-#   Overwrites the start of the internal flash (on the system_full bench: sysnode's bootloader;
-#   reflash it from examples/system_full/nodes/sysnode afterwards) and the LAST 64 KB of the
+#   Overwrites the start of the internal flash (on the system_full bench: h735_node's bootloader;
+#   reflash it from examples/system_full/nodes/h735_node afterwards) and the LAST 64 KB of the
 #   external flash.
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1

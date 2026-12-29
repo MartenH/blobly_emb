@@ -6,7 +6,7 @@
 #
 # A node of another board is built for it by naming it, in a build directory of its own:
 #     make BOARD=sim_m7 BUILD=build/sim
-# system_full's zone_a does that and runs it with `make sim` (docs/simulated-board.md).
+# system_full's h723_node does that and runs it with `make sim` (docs/simulated-board.md).
 #
 # What it cannot show: timing (QEMU counts no cycles), DMA, caches, and the drivers of a real chip.
 BOARD_DIR    := $(REPO)/boards/sim_m7

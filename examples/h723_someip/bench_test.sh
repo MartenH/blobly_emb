@@ -26,8 +26,8 @@
 #
 # Exit: 0 = pass, 1 = FAILED, 2 = SKIP (no board/probe host). Flashing requires an explicit
 # BLOB_H723_SOMEIP_SERIAL — this image's own variable, not a chip one: an H723 and an H735 report the
-# same chip id, and the bench H723 is usually zone_a's board, so `make hwtest` (which passes --flash
-# to every script) must not replace zone_a unless the bench asked for this image.
+# same chip id, and the bench H723 is usually h723_node's board, so `make hwtest` (which passes --flash
+# to every script) must not replace h723_node unless the bench asked for this image.
 # Every received datagram is filtered by source == the board's address.
 # BLOB_NET_SUBNET does not move this node (docs/net.md "Moving the bench network").
 #

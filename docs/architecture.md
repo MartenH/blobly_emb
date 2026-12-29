@@ -218,7 +218,7 @@ before any kernel:
    marker appears (so its SysTick is set against the *final* HCLK, not the reset clock), then starts
    its timebase, inits its xioc channels, and enters its own kernel. It **publishes a layout ack
    only if it produces a cross-core signal** — a bulk-only / CpuLoad-only satellite (like
-   `system_full`'s domain CM4) skips the layout handshake and relies on the bulk attach instead.
+   `system_full`'s h755_node CM4) skips the layout handshake and relies on the bulk attach instead.
    (Warm-reset caveat: SRAM4 is retained, so a lone-core restart is not yet safe — see xcore.md.)
 
 **Bulk buffers, and sizing them.** Yes, the xcore region holds the cross-core **bulk** pools, 24 KB in
@@ -469,7 +469,7 @@ Adding **automotive Ethernet** later is therefore not a rewrite — it slots in
 The Ethernet side is now partially built (docs/net.md): the H735 ETH driver +
 NetX Duo carry link/ICMP/UDP/TCP on silicon (REQ-NET-001..006), and **DoIP is
 implemented** — `comm/doip` is the networked binding of the same `comm/uds`
-server the bus transport uses (REQ-NET-007, `[doip]` on system_full's sysnode). **SOME/IP**
+server the bus transport uses (REQ-NET-007, `[doip]` on system_full's h735_node). **SOME/IP**
 carries events both ways and the shell's request/response (docs/someip.md,
 `examples/h723_someip`). UDP-NM remains unbuilt; this section still marks that
 **seam** so new code doesn't deepen the CAN assumptions needlessly. The module

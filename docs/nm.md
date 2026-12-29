@@ -167,11 +167,11 @@ the demand's bit order: `repeat_ms + timeout_ms + wait_sleep_ms` as that instanc
 included. It is the NM part of the sleep bound an FB judges its networks by
 ([vehicle-power.md](vehicle-power.md), S11).
 
-In system_full sysnode, the power master, writes `NmDemand` with both fields from the mode and its
-reasons (compute is bit 0, edge bit 1); domain and zone_a request their network by an internal
+In system_full h735_node, the power master, writes `NmDemand` with both fields from the mode and its
+reasons (can_net is bit 0, canfd_net bit 1); h755_node and h723_node request their network by an internal
 `NmDemand` their FB writes from the mode frame they receive ([vehicle-power.md](vehicle-power.md),
-tables B and C). sysnode reads `NmHeard` for the remote reason: the connected unit (NID 0x14)
-requesting compute. Its `[[nm_bus]]` on edge publishes `NmHeardE`, and the master sends both in
+tables B and C). h735_node reads `NmHeard` for the remote reason: the connected unit (NID 0x14)
+requesting can_net. Its `[[nm_bus]]` on canfd_net publishes `NmHeardE`, and the master sends both in
 PowerStatus and names from them the nodes keeping a network it released ([vehicle-power.md](vehicle-power.md), S11). From `NmWoke` and `NmWokeE` it keeps the wake record ([vehicle-power.md](vehicle-power.md),
 "The wake record").
 

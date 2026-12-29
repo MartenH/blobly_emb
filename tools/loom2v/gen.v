@@ -2698,7 +2698,7 @@ fn emit_run_target(m Model, doc toml.Doc, all_regs map[string][]string, telem_if
 			// FD boards a common PLL2-derived FDCAN kernel clock (boards/*/board.c), which makes the
 			// nominal + data timing and the sample points identical by construction. The FD bit
 			// timing is BENCH-PENDING on silicon (requirements/verifications.toml
-			// system-full-edge-canfd is skip_exit=2 = not-run; CI only proves generate + build). #266.
+			// system-full-canfd-net is skip_exit=2 = not-run; CI only proves generate + build). #266.
 			_ = tx_bus_fd
 			// The driver opens the bus by a SINGLE-digit index "0".."2" (blob_can_open reads
 			// name[0]-'0'); derive it from the bus name (e.g. "can0" -> "0"). Require exactly one
@@ -4315,7 +4315,7 @@ fn emit_handlers(m Model, producers []Producer, ioc_idx map[string]int, trace_ow
 				}
 				// the fault report AFTER the outputs: a snapshot the owner takes on reading it then
 				// sees this dispatch's outputs, not the previous one's (a fault may freeze a DID its
-				// own handler writes — zone_a's SteerLimiter and SteeringAngle)
+				// own handler writes — h723_node's SteerLimiter and SteeringAngle)
 				glue << fault_step_lines(m, cname, hname)
 				glue << '}'
 				for local in ['inp', 'outp', 'st'] {
@@ -4831,7 +4831,7 @@ fn main() {
 	// [target] kind selects the on-target emitter: 'baremetal' is the single-core inline
 	// superloop (P3c-0); 'threadx' (P3c-1) wraps the same FB/telemetry work in a real
 	// ThreadX thread paced by tx_thread_sleep (the preemptive-RTOS target — see
-	// examples/system_full/nodes/domain).
+	// examples/system_full/nodes/h755_node).
 	if m.target.on && m.has_external && !m.target.threadx {
 		panic('loom2v: [target] baremetal does not support external/bus signals yet ' +
 			'(every [[signal]] must be partition-local: from == to). The ThreadX target does — ' +

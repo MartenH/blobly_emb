@@ -68,7 +68,7 @@ stack above it is vendored.
   programming session; DoIP is a *different transport* under the same UDS logic —
   swap the ISO-TP link for a TCP socket. That gives Ethernet reflash + diagnostics
   for the multi-node **diag bus** tier (docs/multi-node.md): the Linux/cloud node
-  attaches over Ethernet instead of CAN, and the H735 sysnode is the DoIP edge/
+  attaches over Ethernet instead of CAN, and h735_node is the DoIP edge/
   gateway (it already stages OTA images in its storage).
 - **Telemetry.** The trace/telemetry dump ([[trace-as-com-module]]) can egress
   over UDP to the observer, off the CAN bus — higher bandwidth for the flight
@@ -108,7 +108,7 @@ programming/diag path is exposed over IP, not after:
   build must refuse to boot the programming path with an unset image key.
 - **State-changing diagnostics need authentication (REQ-NET-012).** Over CAN an
   unauthenticated 0x2E or 0x11 is a physically-present adversary; over IP, reachability
-  alone would grant it. Closed for DoIP (the sysnode section below): a `[doip]` node's
+  alone would grant it. Closed for DoIP (h735_node section below): a `[doip]` node's
   every state-changing service carries a security level (0x27's or 0x29's), and the unlock that level asks for
   is the network tester's own. A routing-activation tester list (`[doip] testers`, below)
   does not close this: it filters claimed source addresses, which are not authenticated.
@@ -178,7 +178,7 @@ The full P1 stack is **verified on the H735-DK**: link + ARP + IPv4 + ICMP, both
 directions, 0% ping loss at ~1 ms RTT (`ping 192.168.0.50` from the host; the
 board pings its gateway). Built then as `examples/h735_net`, a hand-wired image retired in #340:
 the same driver now comes up from config on every networked node (`driver/eth/netx_up.c`,
-`gen/loom_build.mk`'s `LOOM_NET_SRCS`) — sysnode and the H723 (`examples/h723_someip`) answered ping on the bench.
+`gen/loom_build.mk`'s `LOOM_NET_SRCS`) — h735_node and the H723 (`examples/h723_someip`) answered ping on the bench.
 
 - **`boards/h735dk/eth.c` + `eth.h`** — register-level ETH MAC/DMA (RM0468): RCC +
   RMII pin mux (the AF11 table above), `SYSCFG_PMCR` RMII select, LAN8742 soft-reset
@@ -250,14 +250,14 @@ the image provides a local xorshift32 (no-alloc preserved).
 ## P3a status — TCP echo (2026-07-18, BENCH-VERIFIED)
 
 REQ-NET-006's byte-stream service on silicon (on the retired `examples/h735_net`; the stream
-service is now exercised by DoIP on sysnode, below): a single-connection TCP echo
+service is now exercised by DoIP on h735_node, below): a single-connection TCP echo
 server (port 5007, 2 KB window, re-listens after each disconnect) — verified
 with three full connect/echo/disconnect cycles from a WSL host
 (`echo hi | nc -w2 192.168.0.50 5007`). +13 KB flash for the NetX TCP engine.
 P3b followed — DoIP (REQ-NET-007), the UDS server over a TCP socket, announced per
-ISO 13400: on its own image first (below), then generated onto a running node (sysnode, below).
+ISO 13400: on its own image first (below), then generated onto a running node (h735_node, below).
 
-## sysnode — DoIP on a running node (2026-10-02, BENCH-VERIFIED)
+## h735_node — DoIP on a running node (2026-10-02, BENCH-VERIFIED)
 
 `[doip]` in a ThreadX node's ecu.toml (`address`, `logical_address`, optional
 `functional_address` and the transport policy below) puts the node's ONE diagnostic server on TCP/UDP 13400 too:
@@ -267,23 +267,23 @@ power mode), and hands each
 request to the CAN comm thread through a mailbox — the server keeps one owner
 thread. The VIN announced is DID 0xF190. Generation refuses a state-changing service
 reachable without a security level and the public bench key unless named (REQ-NET-012, below —
-sysnode names it: `allow_bench_key = true`, a bench posture), an entity address outside ISO 13400's
+h735_node names it: `allow_bench_key = true`, a bench posture), an entity address outside ISO 13400's
 entity ranges, and a SOME/IP endpoint at another address — a node has one address (checked where the
 image runs the SOME/IP eth thread; an eth bus that carries nothing is not compared). TCP initial
 sequence numbers come from the TRNG (the comm thread draws the seed). Bench:
-`examples/system_full/test/doip_sysnode.lua` on the H735 — discovery, sessions,
+`examples/system_full/test/doip_h735_node.lua` on the H735 — discovery, sessions,
 DIDs, 0x27 + the gated 0x2E, one server and one session across DoIP and CAN with
 each transport's unlock its own, and ECUReset
 answered over TCP before the restart. With ECUReset gated (REQ-NET-012) it also refuses
 0x11 without DoIP's own unlock and resets under it, and wrong keys sent over DoIP lock 0x27 out
 for the bus tester too — 7/7 on the bench 2026-10-02 (an image built from #347's branch,
-merged as c22eb18; `requirements/verifications.toml` `sysnode-doip-hardware`).
+merged as c22eb18; `requirements/verifications.toml` `h735_node-doip-hardware`).
 
-**Declared by the system, not the node** (rung 6): sysnode's address and DoIP entity
-address are `endpoint = { host = 50, port = 30490 }` (host 50 of the `tel` segment's `subnet`, see
+**Declared by the system, not the node** (rung 6): h735_node's address and DoIP entity
+address are `endpoint = { host = 50, port = 30490 }` (host 50 of the `eth_net` segment's `subnet`, see
 below) and
 `doip = { logical = 0x07A0 }` on its `[[node]]` in `examples/system_full/system.toml`;
-sysgen lowers them into its `[doip]` and — because sysnode is now a member of the `tel`
+sysgen lowers them into its `[doip]` and — because h735_node is now a member of the `eth_net`
 SOME/IP segment — its `[bus.eth0]`/`[someip]` too. It publishes one event
 there, `GwStatus` (0x8020, `GwUptime { seconds u32 }`, cyclic 1 s, from the GwHealth FB),
 to the bench tool's endpoint (host 190, port 30491), and its
@@ -306,7 +306,7 @@ broadcast address, and an address that is a host of it.
 
 ### Moving the bench network (`subnet`, `BLOB_NET_SUBNET`)
 
-A someip segment may state its network once — `subnet = "192.168.77.0/24"` on `[bus.tel]` — and
+A someip segment may state its network once — `subnet = "192.168.77.0/24"` on `[bus.eth_net]` — and
 then each member's `endpoint` gives only its `host` number (`host = 50` is 192.168.77.50); an
 `address` is refused there, since it would not move with the segment. A machine on that network
 that speaks no SOME/IP — system_full's connected unit, blobly_gw's Linux box at host 52 — is declared
@@ -322,17 +322,17 @@ differently — set **`BLOB_NET_SUBNET=<network>/<prefix>`** (say in your shell 
 It replaces the segment's `subnet` wherever the system is read (syscheck, sysgen), the node
 images that carry an address record it (`$(call net_sign,gen/net)` in `tools/tools.mk`), so a
 changed value regenerates them, and refusing a value that is not a network is the same rule as
-for the file. The addresses are compiled into the images — the tester's too, since sysnode sends to
+for the file. The addresses are compiled into the images — the tester's too, since h735_node sends to
 it — so the host running blobly_net must be at the tester's host number on that network, and the
 boards must be reflashed after a change.
 
-sysgen writes the result to `gen-net.env` beside system.toml (`SYSNODE_ADDR=…`,
-`TESTER_ADDR=…`, each with its `_PORT`, and `TCU_ADDR=…`, a plain IP host's, with none) on every
+sysgen writes the result to `gen-net.env` beside system.toml (`H735_NODE_ADDR=…`,
+`TESTER_NODE_ADDR=…`, each with its `_PORT`, and `MP257_NODE_ADDR=…`, a plain IP host's, with none) on every
 generation — so it states the LAST one, which the flashed images match only if they were built
 since — and the bench scripts read it rather than keep a copy:
 `test/net_env.sh` for the shell, `test/net_env.lua` for Lua, `test/doip_entity.py` directly, and
 blobly_gw's scripts for the gateway's own address. The two
-`.blobnet` projects (`test/doip_bench.blobnet`, `test/diag_bench.blobnet`) still name sysnode's
+`.blobnet` projects (`test/doip_bench.blobnet`, `test/diag_bench.blobnet`) still name h735_node's
 address literally — a project cannot read the system's yet — so a bench on another network edits
 those two lines too.
 
@@ -412,7 +412,7 @@ closes the requirement is two rules that already existed, joined by one at gener
 - **The key the level is checked with is not one anybody can compute.** `[uds] security_key =
   "reference"` is blobly_net's PUBLIC reference key; over a routed network it authenticates
   nobody, so a `[doip]` node may use it only by name: `allow_bench_key = true` in `[doip]` (on a
-  system's `[[node]]`, in its `doip` table; refused when it names no bench key). sysnode sets it —
+  system's `[[node]]`, in its `doip` table; refused when it names no bench key). h735_node sets it —
   the closed bench. **What is verified is the mechanism** (a state change over IP needs that
   tester's own unlock, `comm/diag/diag_test.v` and the generator's refusals,
   `tools/loom2v/doip_target_test.v`); a production key is the OEM's: `diag_sa_key_ok`, which the
@@ -449,16 +449,16 @@ may carry both, and only a DoIP image links the TCP engine. What an image links
 for its network is generated — `gen/loom_build.mk`'s `LOOM_NET_SRCS` — so no
 node's Makefile lists those sources by hand.
 
-## sysnode — a DoIP gateway: diagnostics routed to the nodes behind it (REQ-NET-019/020, BENCH-VERIFIED)
+## h735_node — a DoIP gateway: diagnostics routed to the nodes behind it (REQ-NET-019/020, BENCH-VERIFIED)
 
-zone_a (H723) is on the edge bus only, with no network of its own. A tester reaches it over IP
-through sysnode: a diagnostic message to zone_a's logical address (0x07C0) is forwarded on the
-edge bus to zone_a's diag ids, and each answer comes back as a diagnostic message from 0x07C0 —
-the same UDS as on the bus, so zone_a's bootloader is reprogrammed this way too (in TransferData
+h723_node (H723) is on canfd_net only, with no network of its own. A tester reaches it over IP
+through h735_node: a diagnostic message to h723_node's logical address (0x07C0) is forwarded on the
+canfd_net to h723_node's diag ids, and each answer comes back as a diagnostic message from 0x07C0 —
+the same UDS as on the bus, so h723_node's bootloader is reprogrammed this way too (in TransferData
 blocks the gateway carries: below, "How long a routed message may be").
 
-**Declared by the system.** zone_a's `diag` takes a `logical` (its DoIP address behind a gateway)
-and sysnode's `doip` names it in `routes = ["zone_a"]`. syscheck (`check_doip_routes`) requires a
+**Declared by the system.** h723_node's `diag` takes a `logical` (its DoIP address behind a gateway)
+and h735_node's `doip` names it in `routes = ["h723_node"]`. syscheck (`check_doip_routes`) requires a
 routed node to be a CAN node on a bus the gateway sits on, with a `diag` allocation whose request
 and response ids, in their format, its `[isotp]` serves on (an `[isotp]` stating no ids takes them,
 lowered by sysgen; its functional id is the node's own listener's, never the route's, and is held to
@@ -494,9 +494,9 @@ message goes across a ROUTE CHANNEL beside the mailbox (`driver/eth/doip_netx.c`
 the mailbox's sequence rules on a second state, so a routed request never stands in for the
 answer a pending reset waits on) to the comm thread's router (`comm/diagroute`), which owns the
 buses. The router's verdict comes back at once: forwarded, and the doip thread acknowledges from
-zone_a's address; or refused, and it NACKs from that address (0x06 target unreachable: not
-authorised; 0x05: the previous request is still being sent). The router is zone_a's tester on the
-edge bus — one ISO-TP link, sending to each node at that node's `[isotp] tx_dl` (zone_a's 64:
+h723_node's address; or refused, and it NACKs from that address (0x06 target unreachable: not
+authorised; 0x05: the previous request is still being sent). The router is h723_node's tester on the
+canfd_net — one ISO-TP link, sending to each node at that node's `[isotp] tx_dl` (h723_node's 64:
 CAN-FD frames of up to 64 bytes; `[[doip.route]] tx_dl`, which sysgen lowers), taking its answers at
 any frame length, its flow control granting BS 8 (the bus's receive FIFO depth) — and each answer
 it reassembles goes back through the channel's answer slot; the doip thread frames it from the
@@ -560,8 +560,8 @@ syscheck refuses a gateway's own `[[doip.route]]` whose `max_message` is not its
 `tx_dl` is not its node's (REQ-CAN-TP-026: the gateway sends to the node at the route's frame length),
 and warns of a routed node whose `max_message` is larger than its gateway's (REQ-CAN-TP-023) — the other way
 round nothing is lost, the route carrying the node's maximum:
-system_full's zone_a, at 4095 behind sysnode at 520, is such a node — its messages longer than 520
-bytes, and its bootloader's 4066-byte blocks, are for a tester on its own bus; through sysnode it is
+system_full's h723_node, at 4095 behind h735_node at 520, is such a node — its messages longer than 520
+bytes, and its bootloader's 4066-byte blocks, are for a tester on its own bus; through h735_node it is
 reprogrammed in blocks of 520.
 
 **Access (REQ-NET-020).** Routing changes state on nodes that otherwise no network tester could
@@ -574,15 +574,15 @@ dropped connection is still untaken), not at the first routed request: a tester 
 wait out S3 before it routes. A new connection starts unrouted. Before the grant, a routed message
 is NACKed 0x06.
 
-**Bench, 2026-10-10** (an image built from this branch; sysnode installed as an application
+**Bench, 2026-10-10** (an image built from this branch; h735_node installed as an application
 update through its own bootloader from the OTA gateway): a Python tester on the LAN — routed
-before the unlock NACKed 0x06 from 0x07C0, an unrouted address NACKed 0x03 from sysnode; after
-sysnode's 0x27 level 1, zone_a's F190 `BLOBLY-ZONE_A-H723` through sysnode in 1.4 ms, 20 routed
+before the unlock NACKed 0x06 from 0x07C0, an unrouted address NACKed 0x03 from h735_node; after
+h735_node's 0x27 level 1, h723_node's F190 `BLOBLY-ZONE_A-H723` through h735_node in 1.4 ms, 20 routed
 reads at 1.7 ms each, `3E 80` acknowledged without an answer, entity status "gateway", a new
-connection locked again; zone_a's programming handoff and its bootloader's F181 through the route,
+connection locked again; h723_node's programming handoff and its bootloader's F181 through the route,
 and back. Then the OTA gateway (stm32_linux `otad`, blobly_net's DoIP client retargeted after the
-gateway unlock) reprogrammed zone_a through sysnode: handoff, 0x29, erase with responsePending, 124
-TransferData blocks of 514 bytes (zone_a's maximum message was the default 520 then), check, reset —
+gateway unlock) reprogrammed h723_node through h735_node: handoff, 0x29, erase with responsePending, 124
+TransferData blocks of 514 bytes (h723_node's maximum message was the default 520 then), check, reset —
 3.0 s, v404 → 1 → 2 → 1.
 
 **Not routed:** a node on the bus the gateway runs NM on (a routed exchange would neither hold nor
@@ -595,7 +595,7 @@ while the gateway runs its application — an update orders the gateway last).
 ## P3b status — DoIP (2026-07-18, BENCH-VERIFIED)
 
 REQ-NET-007 on silicon: `examples/h735_doip`, the first V+NetX hybrid image — retired in #340
-once `[doip]` generated the same server onto sysnode (above); its burst-correlation leg lives on
+once `[doip]` generated the same server onto h735_node (above); its burst-correlation leg lives on
 as `examples/system_full/test/doip_burst.lua`.
 DoIP framing (ISO 13400-2: routing activation, diagnostic message + acks,
 vehicle announcement, generic NACK) is tested V code in `comm/doip`, driving
@@ -615,6 +615,6 @@ freezing all RX (reads exactly like a driver deadlock; diagnosed by per-thread
 state + mutex owner over SWD). Server sockets accept with `NX_WAIT_FOREVER`
 (the P1-P3a pattern); only the receive is bounded. An accept that waits forever can still
 **fail**: a tester that resets the connection during the handshake, or never answers the
-SYN-ACK, leaves the socket the same way. One such connection stopped all of sysnode's Ethernet
+SYN-ACK, leaves the socket the same way. One such connection stopped all of h735_node's Ethernet
 until its next reset (bench, 2026-12-27), so after a failed accept `doip_stream_recv` has the
 socket unaccepted and listening anew (`examples/linux_eth`'s test drops connections so).

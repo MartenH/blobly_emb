@@ -64,54 +64,54 @@ local HMI in one board — bridging two buses by purpose. Diagnostics and OTA st
 off both: the tester reaches the system node over Ethernet (DoIP, below):
 
 ```toml
-[bus.compute]                # H735 <-> H755 (the heavy domain controller)
+[bus.can_net]                # H735 <-> H755 (the heavy domain controller)
 interface = "can0"           # H735 FDCAN1
 fd        = true
 bitrate   = 500000
-dbc       = "compute.dbc"
+dbc       = "can_net.dbc"
 
-[bus.edge]                   # H735 <-> the H723 edge ECUs
+[bus.canfd_net]              # H735 <-> the H723 ECUs
 interface = "can1"           # H735 FDCAN2
 fd        = true
 bitrate   = 500000
-dbc       = "edge.dbc"
+dbc       = "canfd_net.dbc"
 
 [[node]]
-name  = "sysnode"            # the H735-DK: gateway + OTA stager + HMI
-ecu   = "nodes/sysnode/ecu.toml"
-buses = ["compute", "edge"]  # both transceivers
+name  = "h735_node"            # the H735-DK: gateway + OTA stager + HMI
+ecu   = "nodes/h735_node/ecu.toml"
+buses = ["can_net", "canfd_net"]  # both transceivers
 nm    = 0x11
 diag  = { req = 0x7A0, rsp = 0x7A8 }
 trace = 1
 
 [[node]]
-name  = "domain"             # the H755 dual-core domain controller
-ecu   = "nodes/domain/ecu.toml"
-buses = ["compute"]
+name  = "h755_node"            # the H755 dual-core domain controller
+ecu   = "nodes/h755_node/ecu.toml"
+buses = ["can_net"]
 nm    = 0x12
 diag  = { req = 0x7B0, rsp = 0x7B8 }
 trace = 2
 
 [[node]]
-name  = "zone_a"             # an H723 edge ECU
-ecu   = "nodes/zone_a/ecu.toml"
-buses = ["edge"]
+name  = "h723_node"            # an H723 ECU
+ecu   = "nodes/h723_node/ecu.toml"
+buses = ["canfd_net"]
 nm    = 0x13
 diag  = { req = 0x7C0, rsp = 0x7C8 }
 trace = 3
 
-# cross-bus routing lives on the gateway (sysnode). Two flavours:
+# cross-bus routing lives on the gateway (h735_node). Two flavours:
 [[route]]                    # FRAME route: forward a PDU unchanged
-gateway = "sysnode"
+gateway = "h735_node"
 frame   = "VehStatus"        # valid on both DBCs (1:1)
-from    = "compute"
-to      = "edge"
+from    = "can_net"
+to      = "canfd_net"
 
 [[route]]                    # SIGNAL route: re-pack across differing DBCs
-gateway = "sysnode"
-signal  = "VehicleSpeed"     # decode per compute.dbc, re-encode per edge.dbc
-from    = "compute"
-to      = "edge"
+gateway = "h735_node"
+signal  = "VehicleSpeed"     # decode per can_net.dbc, re-encode per canfd_net.dbc
+from    = "can_net"
+to      = "canfd_net"
 ```
 
 ### The bus CARRIER (`kind`)
@@ -151,8 +151,8 @@ bends for the carrier: a cross-node CAN signal carries exactly one value field
 because a DBC signal *is* a scalar, while a SOME/IP event's payload is a **struct**,
 so a multi-field signal there is ordinary. Routing *across* a someip bus (the CAN↔SOME/IP
 gateway) is a later phase and is rejected today rather than half-generated — but a
-CAN↔CAN route gateway may itself be a **member** of a segment: system_full's sysnode
-routes compute↔edge and publishes its own `GwStatus` event on `tel`, both halves lowered
+CAN↔CAN route gateway may itself be a **member** of a segment: system_full's h735_node
+routes can_net↔canfd_net and publishes its own `GwStatus` event on `eth_net`, both halves lowered
 into one generated config (no route touches the segment).
 
 **Naming the same bus does not connect two nodes.** There is no service discovery
@@ -180,8 +180,8 @@ COMPOSED model (nodes authoring their own `[someip]`) still holds a segment to t
 
 **A node on the segment need not speak SOME/IP.** `endpoint = { host = 52, someip = false }`
 makes it a **plain IP host** there — an address on the network and nothing more (system_full's
-`tcu`, the car's connected unit (blobly_gw): a DoIP tester and an HTTP client, never a service member; its CAN half
-on compute is wiring like any leaf's). It is not counted as a member: the event and peer rules above skip it, it gives no `port` and gets no
+`mp257_node`, the car's connected unit (blobly_gw): a DoIP tester and an HTTP client, never a service member; its CAN half
+on can_net is wiring like any leaf's). It is not counted as a member: the event and peer rules above skip it, it gives no `port` and gets no
 `[bus.eth0]`/`[someip]`, and its address still follows the segment's `subnet` (and
 `BLOB_NET_SUBNET`) into `gen-net.env`. The marker is explicit on purpose: a member that forgot
 its port and its events is still refused for both, never read as a host. syscheck refuses a
@@ -197,7 +197,7 @@ TCP/UDP 13400 at its `endpoint` address — lowered into its `[doip]`, so a node
 network identity, declared once here. The entity's transport policy is the system's too —
 `testers`, `activation_types`, `initial_inactivity_ms`, `general_inactivity_ms`,
 `announce_count`, `announce_interval_ms`, lowered one-to-one and checked by the rules
-`[doip]` is (defaults and meaning: docs/net.md, "The entity at the transport level"); sysnode
+`[doip]` is (defaults and meaning: docs/net.md, "The entity at the transport level"); h735_node
 admits the bench tester alone (`testers = [0x0E00]`). syscheck refuses a logical address outside
 ISO 13400's entity ranges (0x0001..0x0DFF, 0x1000..0x7FFF) or shared by two nodes, a
 `doip` with no `endpoint`, no `diag` allocation, no `[isotp]` connection in the node,
@@ -206,7 +206,7 @@ in the node (the system owns it). A DoIP-only node (on CAN, no segment) may carr
 `endpoint` for it, with no `port`.
 
 The Linux node (blobly_net) attaches on `diag` — the cloud/dev tier that pushes
-campaigns and observes; the H735 sysnode stages the images (its storage) and
+campaigns and observes; h735_node stages the images (its storage) and
 reflashes each functional node over its bus. The system runs standalone without
 Linux; Linux *adds* OTA + observability when present.
 
@@ -381,24 +381,24 @@ because it cannot see its peers:
 ## Phasing (bench rungs, on the hardware to hand)
 
 The target system: the **H735-DK system node** (two CAN transceivers, Ethernet,
-storage, display) as gateway + OTA stager + HMI, bridging a **compute** bus to the
-**H755** dual-core domain controller and an **edge** bus to the **2× H723** ECUs, with
+storage, display) as gateway + OTA stager + HMI, bridging **can_net** to the
+**H755** dual-core domain controller and **canfd_net** to the **H723**, with
 a **Linux node** (blobly_net) on its Ethernet — the cloud/dev/OTA tier. The
 functional mesh runs standalone; Linux *adds* campaigns + observability when present.
 
-1. **P1 — sysnode + one node, one bus.** `system.toml` composes the H735 sysnode
-   + the H755 on the **compute** bus; the generator emits both and runs the
+1. **P1 — h735_node + one node, one bus.** `system.toml` composes h735_node
+   + the H755 on **can_net**; the generator emits both and runs the
    per-bus single-writer + id-uniqueness checks. Bench: they exchange a signal
    and sleep together via NM. (Prove composition + checks before the second bus.)
-2. **P2 — the gateway across two buses.** Add the **edge** bus (its own DBC) and
-   an H723; the H735 sysnode gateways compute<->edge (FDCAN1/FDCAN2) with a frame
-   route + a signal route. Bench: a compute-bus signal reaches the H723 only via
+2. **P2 — the gateway across two buses.** Add **canfd_net** (its own DBC) and
+   an H723; h735_node gateways can_net<->canfd_net (FDCAN1/FDCAN2) with a frame
+   route + a signal route. Bench: a can_net signal reaches the H723 only via
    the gateway; the reachability check fails if the route is removed. Real shape.
 3. **P3 — the observer.** blobly_net attaches over **DoIP**, loads
    `system.toml`; the trace swimlane grows node lanes across all buses (aggregate
    every node's dump). One system timeline spanning networks.
 4. **P4 — HMI + staged OTA.** The H735 drives its display from routed signals and
-   stages images in its storage; Linux pushes a campaign over DoIP, the sysnode
+   stages images in its storage; Linux pushes a campaign over DoIP, h735_node
    reflashes each functional node over its bus by diagnostic address — the whole
    in-vehicle-master OTA flow, on the desk.
 
@@ -463,21 +463,21 @@ Concretely, this in `system.toml`:
 
 ```toml
 [[route]]                     # SIGNAL route on the gateway
-gateway = "sysnode"
-signal  = "VehicleSpeed"      # decode per compute.dbc, re-encode per edge.dbc
-from    = "compute"
-to      = "edge"
+gateway = "h735_node"
+signal  = "VehicleSpeed"      # decode per can_net.dbc, re-encode per canfd_net.dbc
+from    = "can_net"
+to      = "canfd_net"
 ```
 
-lowers into `gen-sysnode.toml` (alongside its two generated `[bus.*]` blocks) as:
+lowers into `gen-h735_node.toml` (alongside its two generated `[bus.*]` blocks) as:
 
 ```toml
 [[route]]                     # GENERATED — resolved to concrete buses + frames
 signal   = "VehicleSpeed"
-from_bus = "can0"             # compute -> the gateway's FDCAN1 interface
-to_bus   = "can1"             # edge    -> FDCAN2
-src_frame = "VehSpeedFrame"   # per compute.dbc
-dst_frame = "VehSpeed_E"      # per edge.dbc (may differ in id/layout/rate)
+from_bus = "can0"             # can_net -> the gateway's FDCAN1 interface
+to_bus   = "can1"             # canfd_net -> FDCAN2
+src_frame = "VehSpeedFrame"   # per can_net.dbc
+dst_frame = "VehSpeed_E"      # per canfd_net.dbc (may differ in id/layout/rate)
 ```
 
 which `gen_gateway.v` turns into the decode-and-hand-off on the `from` bus + the
@@ -570,8 +570,8 @@ never raw-forwarded — they translate.
   set as a firewall.
 - **A gateway's own CAN signals are on its comm thread's channels.** A gateway FB may
   read or write a CAN system signal on the bus its comm thread runs on, `[telemetry].bus`
-  (sysnode's compute), and on each bus it routes on, where the comm thread opens a channel
-  too (sysnode's edge: PowerModeE). sysgen lowers each on its own bus; the comm thread
+  (h735_node's can_net), and on each bus it routes on, where the comm thread opens a channel
+  too (h735_node's canfd_net: PowerModeE). sysgen lowers each on its own bus; the comm thread
   sends it on that bus's channel, gated by the NM instance there, and receives it in that
   bus's drain. On any other bus it is refused. A received frame with a COM receive check
   (a deadline, E2E, SecOC) is checked on `[telemetry].bus` only, so one on a route bus is
@@ -585,12 +585,12 @@ other route bus with a cluster, which sysgen lowers from system.toml
 ([nm.md](nm.md) "A gateway on several clusters"). `checks.v` requires the primary
 bus to be a cluster too, the other bus to carry one of the gateway's routes (its
 comm thread opens a channel only there) and the gateway's alive id to land in that
-cluster's range. system_full runs it: sysnode reports in on compute and on edge.
+cluster's range. system_full runs it: h735_node reports in on can_net and on canfd_net.
 Cross-bus *sleep bridging* (wake on A wakes B) remains a later decision on top.
 
 ### Sub-phasing (signal route first — it is ordinary COM)
 
-1. **P2a — signal route.** The common path: a `compute` signal reaches the H723's
+1. **P2a — signal route.** The common path: a `can_net` signal reaches the H723's
    frame via the gateway's decode → dest-signal → dest-COM composition; drop the
    route → the reachability check fails. `REQ-TOPO-008`, `-011`, `-012`.
    - **P2a.1 — generation + validation (DONE).** [`examples/system_fw`](../examples/system_fw)

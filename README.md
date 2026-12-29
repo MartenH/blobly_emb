@@ -302,7 +302,7 @@ What is tested where, and why: [docs/testing.md](docs/testing.md).
 |---|---|
 | Host unit tests | every module's V tests (`make unit`) |
 | Example builds | every host example generated and built, and the examples' own V tests run |
-| Bus tests | Blobly Net runs the examples' Lua and Python suites on `vcan` (`make bus-test`), and the bench suites of `system_full`'s two-core `domain` against [both its images on Linux](docs/threadx-linux-port.md#a-boards-node-and-its-bench-tests) |
+| Bus tests | Blobly Net runs the examples' Lua and Python suites on `vcan` (`make bus-test`), and the bench suites of `system_full`'s two-core `h755_node` against [both its images on Linux](docs/threadx-linux-port.md#a-boards-node-and-its-bench-tests) |
 | Freshness | committed generated code, the config reference and the traceability report must match a fresh run |
 | Config gates | `ecucheck` on every example `ecu.toml` (a system's nodes through `syscheck`), `syscheck` on every example `system.toml` |
 | No heap | a source lint, compiler allocation warnings on generated host code, and an allocator check on every linked ELF |

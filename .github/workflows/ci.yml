@@ -222,7 +222,7 @@ jobs:
               # GNU make rebuilds included makefiles BEFORE honoring -n, so the probe
               # itself ran real generation and a generator failure read as "no gen
               # target" (codex #209 r3). Every example defines gen: in its own Makefile
-              # (a satellite image like domain_m4 deliberately has none — its OWNER's
+              # (a satellite image like h755_node_m4 deliberately has none — its OWNER's
               # gen regenerates it, which keeps it inside the freshness net below).
               if grep -qE '^gen:' "$d/Makefile"; then
                 echo "== $d (cross: gen only)"
@@ -348,7 +348,7 @@ jobs:
       # into the example Makefiles): V compiles a __global's field defaults into _vinit(), which a
       # freestanding image never calls, so those fields silently read 0 on target. Four bench
       # casualties before that gate existed — and it can only run here, on generated C.
-      # TWO PASSES. A satellite image (domain_m4) has no gen target of its own — its OWNER's
+      # TWO PASSES. A satellite image (h755_node_m4) has no gen target of its own — its OWNER's
       # generation writes the xcore_gen.h it includes — so a from-clean build in directory order
       # reaches the satellite first and fails. Generate everything, then build everything.
       #
@@ -392,11 +392,11 @@ jobs:
             done
           done
 
-      # A board's image, run: zone_a's generated threads on the simulated board (QEMU), a tester's
+      # A board's image, run: h723_node's generated threads on the simulated board (QEMU), a tester's
       # frames going in and out (docs/simulated-board.md). Its C is first compared with the board's.
-      - name: zone_a runs on the simulated board (make sim)
+      - name: h723_node runs on the simulated board (make sim)
         timeout-minutes: 10
-        run: make -j"$(nproc)" -C examples/system_full/nodes/zone_a sim
+        run: make -j"$(nproc)" -C examples/system_full/nodes/h723_node sim
 
       # ThreadX with a core per process, on the port in osal/txport_linux (docs/threadx-linux-port.md):
       # two cores with several threads each, the Loom demo, then the two-core example from its bus and the one with
@@ -417,16 +417,16 @@ jobs:
           eth_test
 
       # The same for two boards' nodes, their C first compared with the board's (docs/threadx-linux-port.md
-      # "A board's node"). Both cores of system_full's domain run the bench's own suites: on vcan, and one
+      # "A board's node"). Both cores of system_full's h755_node run the bench's own suites: on vcan, and one
       # suite on the bus that a machine without vcan gets. Each time the blocks between the cores are checked in
-      # their memory after that (nodes/domain/test/test_blocks.py, which needs gdb). h723_someip runs its own, on
+      # their memory after that (nodes/h755_node/test/test_blocks.py, which needs gdb). h723_someip runs its own, on
       # Ethernet.
-      - name: domain's and h723_someip's bench tests on Linux (make linux in examples/system_full/nodes/domain and examples/h723_someip)
+      - name: h755_node's and h723_someip's bench tests on Linux (make linux in examples/system_full/nodes/h755_node and examples/h723_someip)
         timeout-minutes: 10
         run: |
           make deps-blobly-net vcan
-          make -s -C examples/system_full/nodes/domain linux CAN=vcan0
-          make -s -C examples/system_full/nodes/domain linux TESTS=../../test/load_fbs.lua
+          make -s -C examples/system_full/nodes/h755_node linux CAN=vcan0
+          make -s -C examples/system_full/nodes/h755_node linux TESTS=../../test/load_fbs.lua
           make -s -j"$(nproc)" -C examples/h723_someip linux NETNS="sudo unshare --net"
 
       # Two threads whose handlers run without privileges, on the simulated board: one interrupts the
@@ -441,15 +441,15 @@ jobs:
         timeout-minutes: 5
         run: scripts/fence_check.sh
 
-      # A shape no committed image has: a multi-thread GATEWAY (sysnode + a second app thread),
-      # the one that once could link neither glue file (#359). And domain with its CM4 image, with
+      # A shape no committed image has: a multi-thread GATEWAY (h735_node + a second app thread),
+      # the one that once could link neither glue file (#359). And h755_node with its CM4 image, with
       # signals and event queues between threads and between the cores, held to no reachable heap.
       # Built in a scratch copy.
       - name: A multi-thread gateway, event queues and signals between threads link (scripts/glue_link_check.sh)
         run: scripts/glue_link_check.sh
 
       # Another shape no committed image has: a ThreadX node unlocking by 0x29 Authentication
-      # (zone_a with its 0x27 key swapped for an auth key) — bcrypto's verifier in an application,
+      # (h723_node with its 0x27 key swapped for an auth key) — bcrypto's verifier in an application,
       # the keys filled in a freestanding init path, the 16 KB comm stack. Built in a scratch copy.
       - name: An authentication node builds for the target (scripts/auth_target_check.sh)
         run: scripts/auth_target_check.sh

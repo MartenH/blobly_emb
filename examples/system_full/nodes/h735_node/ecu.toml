@@ -1,0 +1,281 @@
+# h735_node (H735-DK) — Central Gateway. The comm thread owns both FDCAN buses and forwards the
+# resolved routes (raw copy + id remap); the eth thread publishes the gateway's own events on the
+# telematics segment, and the doip thread carries its diagnostic server over Ethernet. It runs
+# ThreadX like every other node; sysgen prepends the buses, routes, nm, its SOME/IP half ([bus.eth0],
+# [someip], GwStatus, PowerStatusEvent) and its [doip] from system.toml — its endpoint and DoIP entity address are the
+# SYSTEM's — and this file adds the on-target bits. The one FB is GwHealth: the uptime it publishes
+# on eth_net. PowerMaster decides the car's power mode and sends it on can_net and canfd_net, and with its
+# demand on eth_net as PowerStatus.
+
+# The NvM journal (docs/nvm.md): it keeps each level's 0x27 failed-key count across a power cycle
+# (docs/diagnostics.md §3.1 — a node that performs 0x27 must declare it). Sectors 6 + 7 of the H735's
+# single bank (boards/h735dk/bootmap.h), outside the boot and application regions; an NM node, so the
+# sector a compaction leaves behind is erased at a sleep edge or in the flush after an ECUReset, never
+# at run time for a write.
+[nvm]
+min_write_ms   = 1000
+sector_records = 4096
+
+[target]
+kind    = "threadx"
+tick_ms = 1
+
+# The ThreadX target needs telemetry to name the comm thread's primary bus (can0 = FDCAN1);
+# CpuLoad/LoadDetail ride it. Ids sit clear of the routed frames (0x120..0x144), the diag
+# pair (0x7A0/0x7A8), and the other nodes' telemetry ids (0x7E2..0x7E5).
+[telemetry]
+enabled   = true
+bus       = "can0"
+id        = 0x7E0
+detail_id = 0x7E1
+period_ms = 500
+
+# The CAN shell (comm/shell) on the comm thread, beside telemetry on can_net: the
+# platform's commands only (ps, bmc, stat, uptime, and nm, this being an NM node). Ids clear of
+# h755_node's shell on the same bus (0x7F0..0x7F2). A shell over SOME/IP, as examples/h723_someip's is, needs an
+# eth-only image for now: ecumodel refuses one beside CAN buses (docs/someip.md P3).
+[shell]
+bus = "can0"
+in  = 0x7F4
+out = 0x7F5
+fc  = 0x7F6
+
+# The diagnostic server (docs/diagnostics.md): UDS (ISO 14229) — [uds] — carried over ISO-TP — [isotp] —
+# on the ids system.toml allocates this node (diag = { req = 0x7A0, rsp = 0x7A8 }), on the can_net
+# bus (can0) with its functional id. Its signals on eth_net (GwUptime, PowerStatus) ride SOME/IP, not a
+# DID, so its DIDs identify it and nothing is live. 0x27 as on h755_node: a TRNG seed, and on this BENCH node blobly_net's
+# public reference key by name. Reachable over DoIP, so system.toml's `doip` names that
+# posture too (allow_bench_key, REQ-NET-012).
+#
+# Its service table is configured (h755_node and h723_node keep the default set): the default set, except
+# that ECUReset is accepted only in the extended session — a gateway must not restart on one stray
+# request in the default session — and only under security level 1: this server is reachable over
+# DoIP, where no service that changes ECU state may act for an unauthenticated tester (REQ-NET-012;
+# loom2v refuses the row without it). The unlock is the transport's that earned it, so a DoIP reset
+# needs the DoIP tester's own 0x27, a CAN reset the CAN tester's. A service left out of the table
+# answers serviceNotSupported.
+[uds]
+s3_ms             = 5000
+security_attempts = 3
+security_delay_ms = 3000
+security_key      = "reference"
+engaged           = "DiagEngaged" # the PowerMaster's diagnostics reason
+ready             = "PowerReady"  # the PowerMaster's word: a parked mode (SYS-REQ-PWR-026)
+
+[uds.services]
+"0x10" = {}                            # DiagnosticSessionControl
+"0x10 02" = { security = 1 }           # the programming handoff ([boot]): a reset into the boot (REQ-NET-012)
+"0x11" = { sessions = ["extended"], security = 1 }   # ECUReset
+"0x14" = { security = 1 }              # ClearDiagnosticInformation: a crash is not erased unasked
+"0x19" = {}                            # ReadDTCInformation
+"0x22" = {}                            # ReadDataByIdentifier
+"0x27" = {}                            # SecurityAccess (its default: the extended session)
+"0x2E" = {}                            # WriteDataByIdentifier (each DID's own gates on top)
+"0x3E" = {}                            # TesterPresent
+
+# Behind its bootloader (docs/bootloader.md): the boot manager is built from THIS config (`make boot`,
+# boot/boot.mk) and answers on the [isotp] connection below, so a tester addresses the application
+# and then its bootloader identically. 0x10 02 here is the programming handoff — answered, then the
+# boot request cell and the reset. The keys are the PUBLIC halves of the DEV keys
+# (examples/keys/README.md: mkimage.seed signs images, tester.seed authenticates 0x29) — a
+# production node names its own.
+[boot]
+image_key   = "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
+session_key = "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7"
+
+[isotp]
+bus           = "can0"
+rx_id         = 0x7A0
+tx_id         = 0x7A8
+functional_id = 0x7DF
+bs            = 8
+stmin_ms      = 0
+
+# The H735-DK's 4.3" touch LCD as the gateway's local status screen: one more ThreadX thread, below
+# every other one, that owns the LCD, the touch panel and LVGL (boards/h735dk/display.c). The screen
+# itself — the power mode and both NM networks, uptime, CPU, both CAN controllers, Ethernet and DoIP
+# — is display_ui.c. It reads PowerMode, and with `nm` each network's requesters, NM state and the
+# frames heard on it, so it shows a network that went to sleep and anything still talking on it.
+# Its Start and Stop buttons write PowerButton for the PowerMaster.
+# Its build needs LVGL: `make -C ../../../.. deps-lvgl` once.
+[display]
+ui     = "display_ui.c"
+reads  = ["PowerMode"]
+writes = ["PowerButton"]
+nm     = true
+
+# The same server is reachable over DoIP (ISO 13400) on the H735's Ethernet — TCP and UDP 13400 —
+# declared in system.toml (the node's `endpoint` + `doip`) and lowered into [doip]. One server, so a
+# CAN and a DoIP tester share one session; a 0x27 unlock is the transport's that earned it
+# (docs/diagnostics.md).
+
+# the VIN: 17 characters, announced by DoIP too; the read answer is multi-frame
+[[did]]
+id    = 0xF190
+ascii = "BLOBLYSYSNODEH735"
+
+[[did]]
+id    = 0xF189
+ascii = "system_full"
+
+# where the run before this one crashed, 28 bytes, all zero when it did not (docs/lifecycle.md)
+[[did]]
+id    = 0x0121
+crash = true
+
+# what the CAN driver counted since start (docs/diagnostics.md, "DIDs"), a row for each bus — can_net
+# and canfd_net: the receive overruns and the recoveries from bus-off, 4 bytes each
+[[did]]
+id         = 0x0122
+can_errors = "can0"
+
+[[did]]
+id         = 0x0123
+can_errors = "can1"
+
+# writable only in extended AND with security level 1 unlocked (0x27, the board's key seam)
+[[did]]
+id    = 0x0102
+bytes = "00"
+write = { session = ["extended"], security = 1 }
+
+# the wake record: the power master's last four wakes, newest first, two bytes each — the networks
+# woken (bit 4 can_net, bit 5 canfd_net) and the source in the first, the active waker's NM node id in the
+# second (docs/vehicle-power.md, "The wake record"). Read in any session, so reading it wakes nothing.
+[[did]]
+id     = 0x0110
+signal = "WakeRecord"
+
+# the keepers: the nodes still requesting can_net (0x0111) and canfd_net (0x0112) once the power master
+# released the network longer than the sleep bound ago, a bit per NM node id, bit 63 first
+# (docs/vehicle-power.md, "A node that never releases"). Read in any session.
+[[did]]
+id     = 0x0111
+signal = "Keepers"
+
+[[did]]
+id     = 0x0112
+signal = "KeepersE"
+
+# A crash (docs/lifecycle.md "A crash"): a processor fault, or a V panic, writes a record and resets
+# the chip. The start after it fails this fault once and keeps the record in the snapshot, until a
+# tester clears it. The gateway's one fault: its memory is in the journal above.
+[[fault]]
+name     = "Crashed"
+dtc      = 0x060600                    # P0606-00: the control module's processor
+on       = "crash"
+priority = 1
+freeze   = [0x0121]
+
+[[partition]]
+name = "gateway"
+core = 0
+
+  [[partition.thread]]
+  name = "gw_main"
+
+[[fb]]
+name   = "GwHealth"
+thread = "gw_main"
+
+  [[fb.handler]]
+  name      = "on_1000ms"
+  period_ms = 1000
+  writes    = ["GwUptime"] # trailing comment terminates the nested block (vlang/v#27684)
+
+# NmDemand: what the power master asks of the node's CAN networks, a bit each (bit 0 can_net, bit 1
+# canfd_net): `request` wakes a network and holds it, `keep` holds one that is awake as its bit rises and
+# wakes none. The node's NM reads it (system.toml `nm_demand`) in place of a request from boot.
+[[signal]]
+name   = "NmDemand"
+fields = { request = "u32", keep = "u32" }
+
+# NmHeard, NmHeardE: the can_net and the canfd_net nodes whose NM frames request that network, a bit per
+# node id (0..31 in `lo`, 32..63 in `hi`). The node's NM writes them (system.toml `nm_requesters`);
+# the PowerMaster reads the connected unit's bit for the remote reason, and sends both in
+# PowerStatus. No FB writes them, so their partition is named.
+[[signal]]
+name   = "NmHeard"
+fields = { lo = "u32", hi = "u32" }
+from   = "gateway"
+to     = "gateway"
+
+[[signal]]
+name   = "NmHeardE"
+fields = { lo = "u32", hi = "u32" }
+from   = "gateway"
+to     = "gateway"
+
+# DiagEngaged: how many comm passes the diagnostic server has been engaged — a non-default session
+# open or an answer owed — counted from start, and 1 in `now` while it is engaged. The comm thread
+# writes it ([uds] engaged); the PowerMaster reads it for the diagnostics reason, which holds while
+# the server is engaged or the count moved. No FB writes it, so its partition is named.
+[[signal]]
+name   = "DiagEngaged"
+fields = { passes = "u32", now = "u32" }
+from   = "gateway"
+to     = "gateway"
+
+# PowerButton: the screen's Start and Stop (ecu/power Button), a Press in bits 0..7 and a count of
+# presses in bits 8..31. The screen writes it ([display] writes); the PowerMaster reads it. No FB
+# writes it, so its partition is named.
+[[signal]]
+name   = "PowerButton"
+fields = { request = "u32" }
+from   = "gateway"
+to     = "gateway"
+
+# NmWoke, NmWokeE: the can_net and the canfd_net network's wakes, counted, and the latest one's active
+# waker (an NM node id, bit 8 set when this node woke the network, bit 9 when another node's
+# frame named it). The node's NM writes them (system.toml
+# `nm_wakes`); the PowerMaster keeps the wake record from them.
+[[signal]]
+name   = "NmWoke"
+fields = { count = "u32", waker = "u32" }
+from   = "gateway"
+to     = "gateway"
+
+[[signal]]
+name   = "NmWokeE"
+fields = { count = "u32", waker = "u32" }
+from   = "gateway"
+to     = "gateway"
+
+# WakeRecord: the PowerMaster's last four wakes (ecu/power WakeLog), which DID 0x0110 reads.
+[[signal]]
+name   = "WakeRecord"
+fields = { last = "u64" }
+
+# PowerReady: the power mode allows diagnostics that change the node (ParkedAwake, ParkedSleep).
+# The PowerMaster writes it; the comm thread reads it ([uds] ready): DoIP's diagnostic power mode
+# answers "not ready" and the programming handoff is refused while it is false (SYS-REQ-PWR-026).
+[[signal]]
+name   = "PowerReady"
+fields = { ready = "bool" }
+
+# Keepers, KeepersE: the PowerMaster's keepers of can_net and canfd_net (ecu/power Keepers), which
+# DIDs 0x0111 and 0x0112 read.
+[[signal]]
+name   = "Keepers"
+fields = { nodes = "u64" }
+
+[[signal]]
+name   = "KeepersE"
+fields = { nodes = "u64" }
+
+# PowerKept: what the PowerMaster keeps across a reset (ecu/power keep_word): the car in use keeps
+# its mode, and the bench stand-in its levels; a power-on keeps nothing (SYS-REQ-PWR-004, Q15).
+[[signal]]
+name   = "PowerKept"
+fields = { word = "u32" }
+retain = true
+
+[[fb]]
+name   = "PowerMaster"
+thread = "gw_main"
+
+  [[fb.handler]]
+  name      = "on_20ms"
+  period_ms = 20
+  reads     = ["PowerInput", "PowerButton", "NmHeard", "NmHeardE", "NmWoke", "NmWokeE", "DiagEngaged", "PowerKept"]
+  writes    = ["PowerMode", "PowerModeE", "NmDemand", "PowerStatus", "WakeRecord", "PowerReady", "Keepers", "KeepersE", "PowerKept"] # trailing comment terminates the nested block (vlang/v#27684)

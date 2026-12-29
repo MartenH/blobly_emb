@@ -222,12 +222,12 @@ fn system_full_reports() map[string][]string {
 	// the gateway reads both buses: one merged DBC, as its Makefile builds it
 	merged := os.join_path(tmp, 'merged.dbc')
 	m := os.exec([sysmodel.tool_binary('dbcmerge') or { panic(err) }, merged,
-		os.join_path(tmp, 'compute.dbc'), os.join_path(tmp, 'edge.dbc')])
+		os.join_path(tmp, 'can_net.dbc'), os.join_path(tmp, 'canfd_net.dbc')])
 	assert m.exit_code == 0, m.output
 	for node, dbc in {
-		'domain':  'compute'
-		'zone_a':  'edge'
-		'sysnode': 'merged'
+		'h755_node':  'can_net'
+		'h723_node':  'canfd_net'
+		'h735_node': 'merged'
 	} {
 		toml_path := os.join_path(tmp, 'gen-' + node + '.toml')
 		dbc_path := os.join_path(tmp, dbc + '.dbc')
@@ -243,19 +243,19 @@ fn system_full_reports() map[string][]string {
 // and pinned: a change to the model, or to a node's traffic, moves them visibly.
 fn test_system_full_lasts_and_its_numbers_are_printed() {
 	reports := system_full_reports()
-	for node in ['domain', 'zone_a', 'sysnode'] {
+	for node in ['h755_node', 'h723_node', 'h735_node'] {
 		r := reports[node] or { []string{} }
 		println('${node}:')
 		for l in r {
 			println('  ${l.all_after('loom2v: ')}')
 		}
 	}
-	// domain: DriveMode (the CM7's) and DynKept (the CM4's, REQ-PLACE-006) floored at 120 s, and the
+	// h755_node: DriveMode (the CM7's) and DynKept (the CM4's, REQ-PLACE-006) floored at 120 s, and the
 	// fault memory of a fault the CM4 tests (REQ-PLACE-008) and of the crash fault, which is tested
 	// once a start (REQ-DIAG-129), on an NM node — each put and each
 	// fault-memory write that can land in bus sleep lays a clean marker and flushes the signals; its
 	// parameter's codings are such puts too (one choreography run each)
-	d := reports['domain'] or { []string{} }
+	d := reports['h755_node'] or { []string{} }
 	assert d.len > 0 && d[0].contains('883 records/h') && d[0].contains('10.5 years'), d.join('\n')
 	assert share(d, 'signal "DriveMode" (persist = "now")').starts_with('212 records/h'), d.join('\n')
 	assert share(d, 'signal "DynKept" (persist = "now")').starts_with('212 records/h'), d.join('\n')
@@ -264,18 +264,18 @@ fn test_system_full_lasts_and_its_numbers_are_printed() {
 	assert share(d, 'fault memory status image (22 B = 2 records)').starts_with('220 records/h'), d.join('\n')
 	assert share(d, 'fault memory snapshots').starts_with('22 records/h'), d.join('\n')
 	assert share(d, 'parameters (1)').starts_with('1 records/h'), d.join('\n')
-	// zone_a: an NM node on edge's cluster — its persisted fault memory, its parameter, and a clean
+	// h723_node: an NM node on canfd_net's cluster — its persisted fault memory, its parameter, and a clean
 	// marker for each reset, sleep edge and fault-memory write that can land in bus sleep
-	z := reports['zone_a'] or { []string{} }
+	z := reports['h723_node'] or { []string{} }
 	assert z.len > 0 && z[0].contains('661 records/h') && z[0].contains('14.1 years'), z.join('\n')
 	assert share(z, 'fault memory status image (52 B = 3 records)').starts_with('444 records/h'), z.join('\n')
 	assert share(z, 'fault memory snapshots').starts_with('22 records/h'), z.join('\n')
 	assert share(z, 'parameters (1)').starts_with('1 records/h'), z.join('\n')
 	assert share(z, 'clean markers').starts_with('190 records/h'), z.join('\n')
 	assert share(z, 'the 0x27 state (10 B = 1 record)').starts_with('4 records/h'), z.join('\n')
-	// sysnode: the 0x27 state its gates bring and the memory of its one fault, the crash's, on an NM
+	// h735_node: the 0x27 state its gates bring and the memory of its one fault, the crash's, on an NM
 	// node — each write may land in bus sleep and lay a clean marker
-	g := reports['sysnode'] or { []string{} }
+	g := reports['h735_node'] or { []string{} }
 	assert g.len > 0 && g[0].contains('127 records/h') && g[0].contains('live set 9'), g.join('\n')
 	assert share(g, 'the 0x27 state (10 B = 1 record)').starts_with('4 records/h'), g.join('\n')
 	assert share(g, 'clean markers').starts_with('71 records/h'), g.join('\n')

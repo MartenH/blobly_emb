@@ -1,6 +1,6 @@
 # A ThreadX node on two cores, for the generator tests: FBs on three threads, a comm thread owning
 # the bus, trace, the CAN shell, NM, NvM, and a satellite image on the second core. The tests add to
-# it and read what loom2v writes; no image is built from it (system_full's domain is that image).
+# it and read what loom2v writes; no image is built from it (system_full's h755_node is that image).
 #
 # NOTE: no inline comments inside [[...]] tables — a comment in a nested table trips V's
 # TOML parser (drops the next key). See vlang/v#27684.

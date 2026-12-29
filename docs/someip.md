@@ -195,7 +195,7 @@ its receiver, that address is a multicast **group** (REQ-NET-022):
 ```toml
 [[frame]]                       # system.toml
 name    = "PowerStatusEvent"
-bus     = "tel"
+bus     = "eth_net"
 id      = 0x8021
 signals = ["PowerStatus"]
 group   = "239.77.0.1:30490"
@@ -230,7 +230,7 @@ NetX drops those of groups the node did not join, so multicast that is not for a
 interrupt and a look at the header. A group costs no RAM (the table is part of NetX's IP instance).
 
 Tested on the PC with two built images on one group (`tools/loom2v/eth_frame_peer_test.v`) and the
-socket seam by itself (`driver/eth/eth_test.v`). Built for the boards (system_full's sysnode sends
+socket seam by itself (`driver/eth/eth_test.v`). Built for the boards (system_full's h735_node sends
 `PowerStatusEvent` to one; no built node receives from one there) and not yet run on one.
 
 **A datagram may carry several messages**, each with its own header, back to back

@@ -76,10 +76,10 @@ nodes it lives in `system.toml` and names the gateway node:
 
 ```toml
 [[route]]
-gateway = "sysnode"
+gateway = "h735_node"
 frame   = "VehStatus"        # or: signal = "VehicleSpeed"
-from    = "compute"
-to      = "edge"
+from    = "can_net"
+to      = "canfd_net"
 ```
 
 The route must be **explicit**: when a cross-node signal's producer and consumers sit on

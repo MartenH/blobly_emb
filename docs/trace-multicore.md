@@ -3,7 +3,7 @@
 > **Status: P3a and P3b are GENERATED (#191).** Their two nodes are loom2v fixtures,
 > `trace_multicore` and `trace_comm` in `tools/loom2v/testdata/`, which `trace_ident_test.v`
 > generates and compiles; they were examples when the runs below were made, and
-> `examples/system_full`'s `domain` is the two-core trace that runs on a board.
+> `examples/system_full`'s `h755_node` is the two-core trace that runs on a board.
 > `trace_multicore` answered a two-core dump on vcan, verified end to end (four ISO-TP transfers: core 0's window as 64+2 records in two
 > self-describing continuation blocks, then core 1's). `trace_comm` answered the
 > BRIDGE-OWNER shape: core 0's block carries the `comm_can0` lane as THREAD spans, core 1's the

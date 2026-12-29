@@ -116,7 +116,7 @@ the board edge, so buses `"0"` and `"1"` are real CAN-FD connectors with no extr
 transceiver — wire one straight to a PCAN/Kvaser and the blobly_net tests run
 unchanged. The board has a third, for FDCAN3 (CN16), but as delivered it is cut off:
 its solder bridges SB29 and SB30 are open, and their pins, PF6 and PF7, carry the audio.
-Never close them with an image in flash that plays sound (system_full's sysnode does):
+Never close them with an image in flash that plays sound (system_full's h735_node does):
 two outputs would drive one pin.
 
 `tools/canregs` runs a register-level driver on the PC (`v test tools/canregs`): `can_fdcan.c` and `can_flexcan.c` as

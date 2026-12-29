@@ -6,12 +6,12 @@ the same compiler with the same optimisation. So a test on the PC runs the code 
 implementation of it.
 
 ```sh
-make -C examples/system_full/nodes/zone_a sim     # build, compare, run, check: needs qemu-system-arm
+make -C examples/system_full/nodes/h723_node sim     # build, compare, run, check: needs qemu-system-arm
 ```
 
-`make sim` builds zone_a twice, for its own board (h723) and for the simulated one, and **compares the
+`make sim` builds h723_node twice, for its own board (h723) and for the simulated one, and **compares the
 generated C of the two, byte for byte**, the application's and the boot manager's. Then
-`sim_test.py` starts the boot manager and the application in QEMU and plays the rest of the edge bus,
+`sim_test.py` starts the boot manager and the application in QEMU and plays the rest of canfd_net,
 and `sim_crash_test.py` crashes the application on purpose ([below](#crashing-it-on-purpose)) and hangs it
 ([below](#hanging-it-on-purpose)), until the boot manager holds it back ([below](#an-application-that-cannot-start)). CI runs
 both in the cross job, and a node with four threads of application code besides
@@ -35,8 +35,8 @@ What it does not show:
   come from the machine's 25 MHz counter and say how busy the PC is.
 - **The chip.** Its CAN controller, caches, DMA, write buffers, flash controller and pins. A board
   driver is still proven on the board.
-- **A second core.** A node with a satellite (`domain`) does not build for it, and neither does one
-  with Ethernet or a display. `domain` runs on the [Linux board](threadx-linux-port.md#a-boards-node-and-its-bench-tests)
+- **A second core.** A node with a satellite (`h755_node`) does not build for it, and neither does one
+  with Ethernet or a display. `h755_node` runs on the [Linux board](threadx-linux-port.md#a-boards-node-and-its-bench-tests)
   instead.
 
 ## The wire
@@ -108,7 +108,7 @@ well (`Node.ran_well()`), as the application says itself after 10 s.
 
 ## Application code that misbehaves
 
-zone_a's handlers run without privileges on this board ([memory-protection.md](memory-protection.md#the-call)),
+h723_node's handlers run without privileges on this board ([memory-protection.md](memory-protection.md#the-call)),
 so `sim_crash_test.py` also plays an application with a bug. It loads `boards/sim_m7/misdeeds.c` into the
 RAM of the stopped machine, opens that for execution, and turns one call of a handler to a function there.
 That function runs where the handler would have: without privileges, on the application's stack. The image
@@ -125,7 +125,7 @@ itself is the one that ships.
   register spoiled.
 
 `scripts/app_threads_check.sh` runs what no node in the repo has: four threads with application code of
-their own. It builds zone_a for this board with the two FBs and the two services of `scripts/app_threads/`,
+their own. It builds h723_node for this board with the two FBs and the two services of `scripts/app_threads/`,
 and `check.py` lets one FB interrupt the other inside a handler. Both keep their registers, and neither
 reaches the other's memory even then. The services pass blocks through a pool all the while, each whole and
 in order. Then they misuse it: one has the platform copy the platform's memory into its buffer, or a block
@@ -137,7 +137,7 @@ copied.
 
 The H755's Cortex-M4 has [one fixed memory map around its whole image](memory-protection.md#the-helper-core).
 QEMU has no H755, but it has a board with a Cortex-M4 and 8 MPU regions, `mps2-an386`.
-`scripts/fence_check.sh` builds system_full's `domain_m4` for it: a scratch copy of the tree in which
+`scripts/fence_check.sh` builds system_full's `h755_node_m4` for it: a scratch copy of the tree in which
 the H755's addresses and its clock are changed to that machine's, and nothing else. The memory it shares
 with the Cortex-M7 is plain RAM there, and `scripts/fence/check.py` plays the owner: it opens the window
 and releases the core.

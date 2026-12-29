@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # glue_link_check.sh — cross-link what no committed board image has, in a scratch copy of the tree.
 #
-# First a MULTI-THREAD GATEWAY: system_full's sysnode (two FDCAN buses, routes, DoIP) with a second
+# First a MULTI-THREAD GATEWAY: system_full's h735_node (two FDCAN buses, routes, DoIP) with a second
 # app thread carrying an FB of its own. It is the shape that once could not link: the glue with the
 # multi-bus Rx had no per-thread load cells and the glue with the load cells had no multi-bus Rx
 # (#359). The host test (tools/loom2v/threadx_makefiles_test.v) pins that boards/common/comm_glue.c
 # defines every symbol the generator can declare; this proves one such image actually links. The new
 # FB sends EVENTS to one on the first thread, so a queue links in a node with no service too.
 #
-# Then system_full's domain and its CM4 image, with two more CM7 threads and one more on the CM4:
+# Then system_full's h755_node and its CM4 image, with two more CM7 threads and one more on the CM4:
 #   - signals between two threads of one core, on both (gen_xthread.v): a word two threads read, a
 #     wide one, and DriveMode, persisted and now read on another thread than its writer's;
 #   - a frame of several signals — Motorola, signed, scaled, a float — sent on a change with E2E and
@@ -49,13 +49,13 @@ watched() { # watched <elf> [watch_core]: its threads are judged, what stands be
 	done
 }
 
-node="$tmp/examples/system_full/nodes/sysnode"
+node="$tmp/examples/system_full/nodes/h735_node"
 # a second app thread in the gateway partition ...
 awk '{ print } /^  name = "gw_main"$/ { print ""; print "  [[partition.thread]]"; print "  name = \"gw_aux\"" }' \
 	"$node/ecu.toml" > "$node/ecu.toml.new"
 mv "$node/ecu.toml.new" "$node/ecu.toml"
-grep -q 'name = "gw_aux"' "$node/ecu.toml" || { echo "glue_link_check: sysnode's ecu.toml changed shape" >&2; exit 1; }
-# ... with an FB on it (appended LAST: sysnode's ecu.toml keeps its partition and FBs at the end)
+grep -q 'name = "gw_aux"' "$node/ecu.toml" || { echo "glue_link_check: h735_node's ecu.toml changed shape" >&2; exit 1; }
+# ... with an FB on it (appended LAST: h735_node's ecu.toml keeps its partition and FBs at the end)
 cat >> "$node/ecu.toml" <<'EOF'
 
 [[fb]]
@@ -113,23 +113,23 @@ grep -q 'g_sched_gw_aux' "$gen" || { echo "glue_link_check: the variant did not 
 grep -q 'comm_rx_irq_enable_idx' "$gen" || { echo "glue_link_check: the variant is not a gateway" >&2; exit 1; }
 [ "$(grep -c 'evq.push(' "$gen")" = 1 ] || { echo "glue_link_check: the gateway's queue has no sender" >&2; exit 1; }
 if grep -q 'C.service_wait(' "$gen"; then echo "glue_link_check: the gateway has a service, so no image has a queue without one" >&2; exit 1; fi
-"$repo/scripts/check_no_heap.sh" "$node/build/sysnode.elf"
-watched "$node/build/sysnode.elf"
+"$repo/scripts/check_no_heap.sh" "$node/build/h735_node.elf"
+watched "$node/build/h735_node.elf"
 echo "glue_link_check: a multi-thread gateway links, with a queue between its threads"
 
 # --- two cores ---
 sys="examples/system_full"
-node="$tmp/$sys/nodes/domain"
-sat="$tmp/$sys/nodes/domain_m4"
-ecu="$tmp/$sys/gen-domain.toml"
-dbc="$tmp/$sys/compute.dbc"
+node="$tmp/$sys/nodes/h755_node"
+sat="$tmp/$sys/nodes/h755_node_m4"
+ecu="$tmp/$sys/gen-h755_node.toml"
+dbc="$tmp/$sys/can_net.dbc"
 cells() { # cells <node dir>: the byte cells its image has
 	if [ -f "$1/gen/ioc_cells.h" ]; then sed -nE 's/^#define IOCB_N ([0-9]+) .*/\1/p' "$1/gen/ioc_cells.h"; else echo 0; fi
 }
 make -C "$node" gen
 if grep -q 'xcore_bulk_consume' "$node/gen/loom_gen.v"; then echo "glue_link_check: the comm thread drains a service's pool" >&2; exit 1; fi
 own_cells=$(cells "$node") sat_cells=$(cells "$sat")
-# What is added goes into the COMPLETE ecu.toml sysgen wrote (gen-domain.toml), generated again by
+# What is added goes into the COMPLETE ecu.toml sysgen wrote (gen-h755_node.toml), generated again by
 # hand: a dissolved node's own ecu.toml may state no bus signal and no [[frame]].
 threads='$1 == "name" { hit = $0 ~ ("\"" after "\"") }
 	{ print }
@@ -144,7 +144,7 @@ threads='$1 == "name" { hit = $0 ~ ("\"" after "\"") }
 awk -v after=fast -v add="mid:12 pack:18" "$threads" "$ecu" | awk -v after=model -v add="aux:12" "$threads" > "$ecu.new"
 mv "$ecu.new" "$ecu"
 for t in mid pack aux; do
-	[ "$(grep -c "^  name     = \"$t\"$" "$ecu")" = 1 ] || { echo "glue_link_check: domain's ecu.toml changed shape (no thread $t)" >&2; exit 1; }
+	[ "$(grep -c "^  name     = \"$t\"$" "$ecu")" = 1 ] || { echo "glue_link_check: h755_node's ecu.toml changed shape (no thread $t)" >&2; exit 1; }
 done
 # A partition whose FB owns a [[fault]] has one thread (loom2v refuses more), so the CM4's fault goes.
 fb="$node/app/dynamics.v"
@@ -152,7 +152,7 @@ awk '$0 == "[[fault]]" { skip = 1 } skip && $0 == "" { skip = 0 } !skip' "$ecu" 
 mv "$ecu.new" "$ecu"
 awk '/^\tout\.fault\./ { skip = 1 } !skip { print } skip && $0 == "\t}" { skip = 0 }' "$fb" > "$fb.new"
 mv "$fb.new" "$fb"
-if grep -q '^\[\[fault' "$ecu" || grep -q 'out\.fault' "$fb"; then echo "glue_link_check: domain's fault changed shape" >&2; exit 1; fi
+if grep -q '^\[\[fault' "$ecu" || grep -q 'out\.fault' "$fb"; then echo "glue_link_check: h755_node's fault changed shape" >&2; exit 1; fi
 cat >> "$ecu" <<'EOF'
 
 [[signal]]
@@ -414,20 +414,20 @@ thread = "aux"
 EOF
 cat >> "$dbc" <<'EOF'
 
-BO_ 768 PackFrame: 8 domain
+BO_ 768 PackFrame: 8 h755_node
  SG_ PackPress : 7|12@0+ (0.1,0) [0|400] "kPa" tester
  SG_ PackTemp : 16|9@1- (0.5,0) [-40|120] "C" tester
  SG_ PackOn : 25|1@1+ (1,0) [0|1] "" tester
 
 BO_ 769 InFrame: 4 tester
- SG_ InPress : 7|12@0+ (0.1,0) [0|400] "kPa" domain
- SG_ InGear : 16|3@1+ (1,0) [0|7] "" domain
+ SG_ InPress : 7|12@0+ (0.1,0) [0|400] "kPa" h755_node
+ SG_ InGear : 16|3@1+ (1,0) [0|7] "" h755_node
 
 BO_ 770 EventFrame: 8 tester
- SG_ KeyEvent : 8|12@1+ (1,0) [0|4095] "" domain
+ SG_ KeyEvent : 8|12@1+ (1,0) [0|4095] "" h755_node
 
 BO_ 771 KeyFrame: 8 tester
- SG_ KeyFar : 8|12@1+ (1,0) [0|4095] "" domain
+ SG_ KeyFar : 8|12@1+ (1,0) [0|4095] "" h755_node
 EOF
 cat > "$node/app/xthread.v" <<'EOF'
 module app
@@ -619,8 +619,8 @@ touch "$node/gen/.stamp" # so the build takes these, and does not generate the n
 make -j"$(nproc)" -C "$node" all
 make -j"$(nproc)" -C "$sat" all
 gen="$node/gen/loom_gen.v"
-watched "$node/build/domain.elf" watch_core
-watched "$sat/build/domain_m4.elf"
+watched "$node/build/h755_node.elf" watch_core
+watched "$sat/build/h755_node_m4.elf"
 # XWord, DriveMode, PackState a cell each; XWide one per reader thread; the two floats, whole
 [ "$(cells "$node")" = $((own_cells + 7)) ] && [ "$(cells "$sat")" = $((sat_cells + 1)) ] || {
 	echo "glue_link_check: the images have $(cells "$node") and $(cells "$sat") byte cells, not $own_cells + 7 and $sat_cells + 1" >&2
@@ -654,11 +654,11 @@ rung=$(sed -n '/^fn xcore_doorbell_rung() {/,/^}/p' "$gen")
 	exit 1
 }
 # the pools' arena in the image: as large as the generator asked for, and on a cache line
-arena=$(arm-none-eabi-nm -S "$node/build/domain.elf" | awk '$4 == "g_bulk" {print $1, $2}')
+arena=$(arm-none-eabi-nm -S "$node/build/h755_node.elf" | awk '$4 == "g_bulk" {print $1, $2}')
 want=$(sed -nE 's/.*-d bulk_lines=([0-9]+).*/\1/p' "$node/gen/loom_build.mk")
 [ -n "$arena" ] && [ -n "$want" ] || { echo "glue_link_check: no arena for the pools ('$arena', '$want')" >&2; exit 1; }
 [ $((16#${arena#* })) = $((want * 32)) ] && [ $((16#${arena% *} % 32)) = 0 ] || { echo "glue_link_check: the pools' arena is '$arena', not $want lines of 32 bytes, on 32" >&2; exit 1; }
-for elf in "$node/build/domain.elf" "$sat/build/domain_m4.elf"; do
+for elf in "$node/build/h755_node.elf" "$sat/build/h755_node_m4.elf"; do
 	"$repo/scripts/check_no_heap.sh" "$elf"
 	"$repo/scripts/check_exclusives.sh" --board h755zi "$elf" # its MCU has them
 done

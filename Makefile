@@ -91,7 +91,7 @@ deps-s32k3:
 	@echo "hal_nxp S32K358 headers ($(HAL_NXP_PIN)) ready under third_party/hal_nxp (S32K358 builds, tools/vectab)"
 
 # LVGL: the graphics library a [display] node's display thread runs (docs/display.md; today
-# sysnode). OPTIONAL — not part of `deps`; only a display node needs it. Pinned to the v9.6.0 tag's
+# h735_node). OPTIONAL — not part of `deps`; only a display node needs it. Pinned to the v9.6.0 tag's
 # commit and fetched sparse and blob-less: the library's sources and headers, not its hundreds of
 # MB of docs, demos and tests.
 LVGL_PIN ?= 80ca777e37a2b176770726a02e07a6fb79ef0b39
@@ -120,7 +120,7 @@ deps-vsomeip:
 	@echo "vsomeip ($(VSOMEIP_PIN)) ready under $(VSOMEIP_DIR)/install (examples/host_someip interop)"
 
 # blobly_net: the tester (https://github.com/MartenH/blobly_net), whose runner drives the bus tests: `make
-# test` in an example, `make bus-test`, and `make linux` in system_full's domain. Those use this checkout
+# test` in an example, `make bus-test`, and `make linux` in system_full's h755_node. Those use this checkout
 # unless BLOBLY_NET names another. OPTIONAL — not part of `deps`. Pinned, so that a change there does not fail
 # an unrelated PR here; move the pin with .v-version, which both repos share.
 BLOBLY_NET_PIN ?= 2181f98bac480d7f7a2f89a45250551dce8e5e6f
@@ -272,7 +272,7 @@ bus-test:
 # into the h755/target column of docs/traceability.md.
 #
 # The glob covers examples/*/nodes/*/ too: a SYSTEM example's nodes are standalone build
-# dirs with no Makefile above them, so `examples/*/` alone never reached domain's test —
+# dirs with no Makefile above them, so `examples/*/` alone never reached h755_node's test —
 # the same blind spot the CI example loop had to fix (codex #209 r2).
 hwtest:
 	@rc=0; n=0; for t in examples/*/bench_test.sh examples/*/nodes/*/bench_test.sh; do \

@@ -4,9 +4,9 @@
 # shape: system_full's nodes unlock by 0x27 (the bench suites use it), and examples/uds_auth is a
 # host example. So nothing else links bcrypto's verifier into an APPLICATION, fills the per-level
 # keys in a freestanding init path, or puts the 16 KB comm stack on silicon's memory map. This builds
-# system_full's zone_a (ThreadX, [nvm], DIDs gated at level 1, no DoIP) with its 0x27 reference key
+# system_full's h723_node (ThreadX, [nvm], DIDs gated at level 1, no DoIP) with its 0x27 reference key
 # swapped for the dev tester key as a 0x29 auth key, and holds the image to the target's gates: it
-# links, lint_vinit (zone_a's Makefile runs it on the C) passes, nothing reaches an allocator
+# links, lint_vinit (h723_node's Makefile runs it on the C) passes, nothing reaches an allocator
 # (check_no_heap), the glue carries udsauth and the 16 KB stack, and the image runs the stepped
 # verify (udsauth's step over bcrypto.VerifyJob — a slice per pass, never a whole verify). The comm thread's stack use is
 # printed (-fstack-usage) for review, not gated.
@@ -22,9 +22,9 @@ trap 'rm -rf "$tmp"' EXIT
 
 "$repo/scripts/scratch_tree.sh" "$tmp"
 
-node="$tmp/examples/system_full/nodes/zone_a"
+node="$tmp/examples/system_full/nodes/h723_node"
 grep -q '^security_key      = "reference"$' "$node/ecu.toml" \
-	|| { echo "auth_target_check: zone_a's ecu.toml changed shape (no 0x27 reference key line)" >&2; exit 1; }
+	|| { echo "auth_target_check: h723_node's ecu.toml changed shape (no 0x27 reference key line)" >&2; exit 1; }
 sed -i 's/^security_key      = "reference"$/access            = "authentication"\nauth_keys         = { "1" = "reference" }/' "$node/ecu.toml"
 grep -q '^access            = "authentication"$' "$node/ecu.toml" \
 	|| { echo "auth_target_check: the variant was not written" >&2; exit 1; }

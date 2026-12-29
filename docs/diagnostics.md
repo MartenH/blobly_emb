@@ -72,8 +72,8 @@ security level its row names (unlocked by 0x27, or by 0x29 on an authenticating 
 | Routines (0x31) | run by an FB in any single-thread partition | run by an FB in a partition with one thread of FBs (services beside it do not count) on the owner image (not on a satellite core yet, REQ-PLACE-013); not on bare metal |
 | DoIP | — | with `[doip]` |
 
-The server is bench-verified on all three `system_full` CAN nodes: domain (H755), the gateway
-sysnode (H735) and zone_a (H723, on the CAN-FD edge bus). §6 lists the guarantees and the tests and
+The server is bench-verified on all three `system_full` CAN nodes: h755_node (H755), the gateway
+h735_node (H735) and h723_node (H723, on canfd_net). §6 lists the guarantees and the tests and
 bench suites behind them.
 
 ## 2. Principles
@@ -521,7 +521,7 @@ the first `results_out`, 02's none.
   answer) is pushed through the mailbox's push slot (`driver/doipnet` `push_max`, 24 bytes) once the
   one before it is acknowledged — hence `start_out` ≤ 19 on a `[doip]` node.
 - **Latency**: an FB sees a request at its next dispatch after the next comm pass, and the server its
-  report at the comm pass after that — at most the handler's period plus two comm passes (on zone_a,
+  report at the comm pass after that — at most the handler's period plus two comm passes (on h723_node,
   50 ms plus up to 20 ms), so every start and stop costs a 0x78.
 - **A gateway** routing to a node forwards each 0x78 and renews its wait by 6 s from each (REQ-DIAG-086,
   [net.md](net.md)). A request the DoIP tester routes to that node meanwhile supersedes the gateway's
@@ -899,12 +899,12 @@ re-runs the flush **without its erase** (REQ-NVM-015).
   sector rollover left one pending (a stall of 1–2 s just before the reset), never otherwise at run
   time: an erase on a single-bank chip stalls every instruction fetch. Boot leaves at least half a
   sector free; past a second fill in one run, writes are refused until the next boot (a 0x14 then
-  answers 0x22; on zone_a that is about 350 clears in one power cycle, emb#393).
+  answers 0x22; on h723_node that is about 350 clears in one power cycle, emb#393).
 
 **Worst-case comm-thread stall** per pass: one flash program per 32-byte record, at most the
 unwritten snapshots, one image (up to 17 records for 32 faults) and the tombstones. A write that
 fills the sector first copies the whole live set into the erased partner (an inline compaction:
-every persisted value, signals and parameters included), which is the worst case. On zone_a, with
+every persisted value, signals and parameters included), which is the worst case. On h723_node, with
 a live set of a few records, that is a handful of programs, well under a millisecond. No erase in a pass (the ECUReset flush above is
 after the answer).
 
@@ -1004,15 +1004,15 @@ param_status = true                         # one byte per parameter: 0 default,
 | The session survives the handoff: the bootloader opens programming, locked, so 0x29 follows directly | `boot/prog_test.v` `test_a_handed_off_boot_opens_the_programming_session` |
 | A non-default session, a CAN exchange in flight or a routine's owed answer holds NM awake | generation (`g_nm.hold`); `comm/diag/routine_test.v` (`active()`) |
 | A routine's FB sees each request exactly once, and a stale result is ignored | `comm/uds/routine_test.v`; `tools/loom2v/routine_gen_test.v` (the glue) |
-| While a routine's answer is owed, every other request is dropped (a 0x2F 00 included), the answer stays with its transport, S3 is held and a 0x78 comes within P2\* — the final answer even under the suppress bit; a timeout, a session change and a dropped connection end it | `comm/uds/routine_test.v`, `comm/diag/routine_test.v`; bench `test/routine_zone_a.lua` |
+| While a routine's answer is owed, every other request is dropped (a 0x2F 00 included), the answer stays with its transport, S3 is held and a 0x78 comes within P2\* — the final answer even under the suppress bit; a timeout, a session change and a dropped connection end it | `comm/uds/routine_test.v`, `comm/diag/routine_test.v`; bench `test/routine_h723_node.lua` |
 | A relock without a session entry (another level unlocked by 0x27 or 0x29, a 0x29 00 deAuthenticate, a DoIP tester's unlock ending with its connection) asks the routines its level gated to stop, as it returns that level's controls | `comm/uds/routine_test.v` `test_a_relock_asks_the_routines_it_gated_to_stop`; `comm/diag/io_control_test.v` `test_a_network_testers_routine_ends_with_its_unlock` |
-| A gateway forwards every 0x78 of a routed node and keeps the exchange open through them | `comm/diagroute/diagroute_test.v` `test_several_responses_pending_keep_a_long_exchange_open`; bench `test/routine_zone_a.lua` (through sysnode) |
+| A gateway forwards every 0x78 of a routed node and keeps the exchange open through them | `comm/diagroute/diagroute_test.v` `test_several_responses_pending_keep_a_long_exchange_open`; bench `test/routine_h723_node.lua` (through h735_node) |
 | A routine is generated only where it can run | `tools/loom2v/routine_gen_test.v` (REQ-DIAG-087) |
 | A sender absent from boot reaches `timeout`; NM sleep suspends the deadlines | `comm/com/rxmon_test.v` |
-| An E2E sender loss is seen by E2E's own deadline, independent of the COM deadline | host e2e; bench `test/rx_faults_zone_a.lua` |
+| An E2E sender loss is seen by E2E's own deadline, independent of the COM deadline | host e2e; bench `test/rx_faults_h723_node.lua` |
 | A clear makes older reports obsolete, so an old failure cannot recreate a cleared DTC | `comm/fault/fault_test.v` |
 | 0x85 off records nothing; "on" replays nothing produced while off | `comm/fault/fault_test.v` |
-| A crash is one failed test at the next start, and the record is dropped only once the memory took it and the journal refused nothing of it | `comm/fault/start_test.v`; `persist_test.v`; `tools/loom2v/crash_test.v` (the glue); zone_a on the simulated board (`sim_crash_test.py`) |
+| A crash is one failed test at the next start, and the record is dropped only once the memory took it and the journal refused nothing of it | `comm/fault/start_test.v`; `persist_test.v`; `tools/loom2v/crash_test.v` (the glue); h723_node on the simulated board (`sim_crash_test.py`) |
 | A test result is never lost to the not-completed bits or aging: the tested count is monotonic | `comm/fault/fault_test.v` |
 | The cycle end waits for reports in flight (the grace) | `comm/fault/fault_test.v` |
 | A snapshot is never a side door around a DID's gate | `tools/loom2v/fault_target_test.v` `test_snapshot_declarations_are_checked` |
@@ -1023,13 +1023,13 @@ param_status = true                         # one byte per parameter: 0 default,
 | Counters have fixed widths and saturate | `comm/fault/records_test.v` `test_counters_saturate_at_their_width` |
 | A parameter's record is restored only under its exact header, and revalidated against the current range | `comm/param/param_test.v`; `tools/loom2v/param_target_test.v` |
 | Physical ids are unique per bus; a functional id is never another node's physical id | syscheck tests |
-| 0x2F overrides an output only where the node encodes it, on the thread serving the server: served per control with its gate and NRC order, the four parameters, a value under control always in range and on the DBC grid, one rule for the value published (read, answered and frozen alike), control returned on a session entry, S3, a reset and a relock (a DoIP tester's included), the target's conditions seam, a functional 0x2F ignored; a control the server cannot apply refused at generation | `comm/uds/io_control_test.v`; `comm/diag/io_control_test.v`; `tools/loom2v/io_control_test.v` (the substitution on the target's local producer, a satellite's lanes and the host bridge, each with the encode reading it; an uncontrolled node's glue unchanged; every refusal); CI's cross build of domain (both target paths) and host build of overspeed. On the bus: `test/ioctl_domain.lua` (bench) and overspeed's `test/ioctl.lua` (vcan) |
+| 0x2F overrides an output only where the node encodes it, on the thread serving the server: served per control with its gate and NRC order, the four parameters, a value under control always in range and on the DBC grid, one rule for the value published (read, answered and frozen alike), control returned on a session entry, S3, a reset and a relock (a DoIP tester's included), the target's conditions seam, a functional 0x2F ignored; a control the server cannot apply refused at generation | `comm/uds/io_control_test.v`; `comm/diag/io_control_test.v`; `tools/loom2v/io_control_test.v` (the substitution on the target's local producer, a satellite's lanes and the host bridge, each with the encode reading it; an uncontrolled node's glue unchanged; every refusal); CI's cross build of h755_node (both target paths) and host build of overspeed. On the bus: `test/ioctl_h755_node.lua` (bench) and overspeed's `test/ioctl.lua` (vcan) |
 | 0x29 Authentication in an application (one access method per node; every challenge fresh and bound to its level, the proof over the application message (context, level, challenge) under that level's key — a bootloader's bare-challenge proof and another level's refused, answered 0x78 and verified a slice per pass, its verdict counted before its answer, single use and every voiding event, failed and abandoned proofs counted (one voided by the other transport's session entry not), persisted and locked out with 0x27's rules, deAuthenticate, the NRC order, per transport and the unlock the owing transport's, the keys refused at generation, the dev key over DoIP only by name) | `bcrypto/ed25519_test.v` `test_verify_job_agrees_with_verify` (the stepped verify against the one-shot one, at every budget); `comm/uds/auth_test.v` (a fake stepped verify: the golden 0x29 05/06 bytes, a varying source and a replayed proof refused, the slice per pass, the abandoned verify counted, the NRC order including the lockout and capacity cases, a power cycle over a store); `comm/udsauth/udsauth_test.v` (the golden Ed25519 vector, committed in blobly_net too, verified at its level and refused under another key, tampered or non-canonical; whole exchanges with fresh challenges and a replayed proof refused); `comm/diag/auth_test.v` (0x78 then the answer on the bus and pushed over DoIP, the unlock the owing transport's, per transport, a dropped connection counting its proof, the other transport's session entry voiding one uncounted); `tools/loom2v/diag_target_test.v` (wiring on both owners, every refusal); `tools/loom2v/doip_target_test.v` and `tools/sysmodel/auth_bench_key_test.v` (the dev key over DoIP, the push wiring); `scripts/auth_target_check.sh` (a ThreadX authentication image cross-built, `lint_vinit` and `check_no_heap` clean). On the bus: `examples/uds_auth/test/auth.lua` (vcan, not CI); not yet run on silicon — the verify's time there is unmeasured |
 | The 0x27 failed-key counts survive a power cycle on a target: restored as after a reset (a count at the limit as a lockout from start-up), written only when they change — a wrong key below the limit, a correct key clearing a count — and before the CAN answer, so at most `security_attempts` writes per level between correct keys plus one per correct key, whatever a tester sends, resets or power-cycles, and a wrong-key stream never fills the journal for the other writers; a refused or unconfirmed write changing no answer and retried until the journal holds the record; a full journal never erased at run time, an ECUReset's flush or an NM sleep edge freeing it; a node that performs 0x27 without `[nvm]` is refused | `comm/uds/sa_store_test.v` (a randomised bound over keys, resets, ECUResets, power cycles, refused and unconfirmed writes, at the default limit and at 5 and 1); `comm/uds/uds_test.v` (a reset after an ended lockout, the attempts after it); `comm/diag/sa_persist_test.v` (power cuts anywhere, the boot's own work included; three hours of wrong keys; a filled journal holding the counts in RAM until a reset's flush or a sleep edge; a refused clear); `tools/loom2v/diag_target_test.v`; `tools/loom2v/wear_test.v`. On the bench: `uds-on-target-journal` (REQ-DIAG-033, on the build before the rework; a re-run on this rule is recommended) — no real power removal yet |
 
 Bench suites on `examples/system_full` (blobly_net over the CANsub), their runs recorded in
-`requirements/verifications.toml`: `test/diag_domain.lua`, `test/diag_nodes.lua`,
-`test/doip_sysnode.lua`, `test/faults_zone_a.lua` and `test/faults_zone_a_persist.lua` (with a power
-cut). Written, with no recorded run: `test/boot_handoff.lua`, `test/rx_faults_zone_a.lua`,
-`test/param_zone_a.lua`, `test/routine_zone_a.lua`, `test/ioctl_domain.lua`. On the host,
+`requirements/verifications.toml`: `test/diag_h755_node.lua`, `test/diag_nodes.lua`,
+`test/doip_h735_node.lua`, `test/faults_h723_node.lua` and `test/faults_h723_node_persist.lua` (with a power
+cut). Written, with no recorded run: `test/boot_handoff.lua`, `test/rx_faults_h723_node.lua`,
+`test/param_h723_node.lua`, `test/routine_h723_node.lua`, `test/ioctl_h755_node.lua`. On the host,
 `examples/overspeed/test/routine.lua` and `examples/overspeed/test/ioctl.lua` (vcan0, `make test`).

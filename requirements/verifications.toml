@@ -45,7 +45,7 @@ skip_exit = 2 # exit 2 = disabled/no-board -> pending; 1 = a real hardware FAIL
 verifies = ["REQ-IO-018", "REQ-IO-021"]
 
 # On-target REGRESSION TEST for the io thread's PER-POINT trace records (#263).
-# examples/system_full/nodes/domain/bench_test.sh flashes the system_full `domain` node —
+# examples/system_full/nodes/h755_node/bench_test.sh flashes the system_full `h755_node` node —
 # CM7 bank 1 plus its CM4 satellite in bank 2 — and reads RAM over SWD on a live
 # NUCLEO-H755ZI-Q. No CAN adapter is involved: the exec-hook recorder captures from reset
 # (trace_hooks.c g_capturing = 1), so the records are in the ring without an arm command.
@@ -107,27 +107,27 @@ verifies = ["REQ-IO-018", "REQ-IO-021"]
 # life_gen), and a check pending without a board would mark them only covered; the step is the
 # silicon regression for them.
 #
-# Its step 8 (nodes/domain/io_regs_bench.sh) is REQ-IO-018 and REQ-IO-021 on the domain's own points,
+# Its step 8 (nodes/h755_node/io_regs_bench.sh) is REQ-IO-018 and REQ-IO-021 on h755_node's own points,
 # as h755-io-analog-hwtest above has them: Pot's ADC1 scan and DMA and the cell the io thread
 # publishes, FanDuty's 20 kHz carrier on TIM1_CH1 and its duty reaching CCR1. Passed 2026-12-27, so
 # examples/h755_io_analog and the check above can go.
-# The one-core manager (lifecycle step 3b) by hand on the H735 (sysnode, flashed behind its
+# The one-core manager (lifecycle step 3b) by hand on the H735 (h735_node, flashed behind its
 # bootloader), 2026-12-03: g_life read over SWD at its exported symbol, n=1, limit 1000000, mode Run,
 # the Run command (boot 1, wake 0, seq 2) acknowledged by core 0 (acked=1), failed=0, unwritten=0 —
-# Run commanded at 193 us on the threads' clock (from the kernel start). Again 2026-12-13 on sysnode
-# and on zone_a (H723), an NM node on edge: each n=1, mode Run, the Run command (boot 1, wake 0,
+# Run commanded at 193 us on the threads' clock (from the kernel start). Again 2026-12-13 on h735_node
+# and on h723_node (H723), an NM node on canfd_net: each n=1, mode Run, the Run command (boot 1, wake 0,
 # seq 2) acknowledged, failed=0; test/power_modes.lua 5/5, diag_nodes.lua 11/11 and
-# param_zone_a.lua 5/5 on those images. Off `verifies` for
+# param_h723_node.lua 5/5 on those images. Off `verifies` for
 # the same reason (REQ-ECU-007 is verified by life_gen_test.v and lifecycle_gen_test.v).
 [[check]]
-id = "domain-io-point-trace-hwtest"
+id = "h755-node-io-point-trace-hwtest"
 method = "test"
 context = "h755/target"
-command = "sh -c 'if [ -z \"$BLOB_HWTEST\" ]; then exit 2; fi; exec examples/system_full/nodes/domain/bench_test.sh --flash'"
+command = "sh -c 'if [ -z \"$BLOB_HWTEST\" ]; then exit 2; fi; exec examples/system_full/nodes/h755_node/bench_test.sh --flash'"
 skip_exit = 2 # exit 2 = disabled/no-board -> pending; 1 = a real hardware FAIL
 verifies = ["REQ-IO-018", "REQ-IO-021", "REQ-IO-025"]
 
-# zone_a's real image on the simulated board (docs/simulated-board.md): `make sim` starts it, drives
+# h723_node's real image on the simulated board (docs/simulated-board.md): `make sim` starts it, drives
 # its bus, then crashes it on purpose (sim_crash_test.py: a wild pointer in a handler, a wild jump, a
 # bad stack pointer, a V panic, a crash in an interrupt, a crash of the start after a crash, a write to
 # the program, a pointer nobody set, a jump into data, three stacks that run over, and application code
@@ -138,10 +138,10 @@ verifies = ["REQ-IO-018", "REQ-IO-021", "REQ-IO-025"]
 # board: what QEMU does not model is in docs/simulated-board.md. It exercises REQ-ECU-032, 033, REQ-DIAG-128, 129 and REQ-WDG-001 to 009 too, off `verifies`
 # since unit tests verify them and a check that did not run would hold them at "covered".
 [[check]]
-id = "zone-a-crash-sim"
+id = "h723-node-crash-sim"
 method = "test"
 context = "h723/simulated"
-command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/system_full/nodes/zone_a sim || exit 1'"
+command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/system_full/nodes/h723_node sim || exit 1'"
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
 verifies = ["REQ-ECU-031", "SYS-REQ-SAFE-002", "SYS-REQ-SAFE-004", "REQ-MPU-001", "REQ-MPU-002", "REQ-MPU-003", "REQ-MPU-004", "REQ-MPU-010", "REQ-MPU-013"]
 
@@ -150,7 +150,7 @@ verifies = ["REQ-ECU-031", "SYS-REQ-SAFE-002", "SYS-REQ-SAFE-004", "REQ-MPU-001"
 # count at its first activation only, and the count on the bus goes up by one a start. It exercises
 # REQ-PLACE-012 too (core 1 drives a bus, whose E2E frames core 0 checks and builds, and which 0x28 and the
 # network's sleep silence), REQ-PLACE-010 (core 1 turns a fan by a knob, both on core 0's simulated pins) and
-# REQ-PLACE-016 (core 1 releases the networks and wakes them), off `verifies` as with zone-a-crash-sim:
+# REQ-PLACE-016 (core 1 releases the networks and wakes them), off `verifies` as with h723-node-crash-sim:
 # satcomm_gen_test.v and xcore_down_gen_test.v verify them on every run.
 # CI's cross job runs it on every pull request; here it runs when asked for. A PC's cores, not silicon.
 [[check]]
@@ -173,24 +173,24 @@ command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
 verifies = ["REQ-NET-009"]
 
-# domain, both cores, on the Linux board (docs/threadx-linux-port.md "A board's node, and its bench tests"):
-# its bench suites, xcore_domain.lua among them, which is what these four rest on. CI's cross job runs it on
+# h755_node, both cores, on the Linux board (docs/threadx-linux-port.md "A board's node, and its bench tests"):
+# its bench suites, xcore_h755_node.lua among them, which is what these four rest on. CI's cross job runs it on
 # every pull request; here it runs when asked for, `make deps-blobly-net deps-blobly-py` first. Not silicon: a
 # PC's cores, and its order of memory accesses. It exercises REQ-PLACE-001 and 002, the diagnostics' and, in
-# nodes/domain/test, the buffer pool between the cores' (REQ-BULK-001 to 005, REQ-SVC-007) too, off `verifies`
-# as with zone-a-crash-sim.
+# nodes/h755_node/test, the buffer pool between the cores' (REQ-BULK-001 to 005, REQ-SVC-007) too, off `verifies`
+# as with h723-node-crash-sim.
 [[check]]
-id = "domain-linux"
+id = "h755-node-linux"
 method = "test"
 context = "linux/ThreadX"
-command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/system_full/nodes/domain linux || exit 1'"
+command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/system_full/nodes/h755_node linux || exit 1'"
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
 verifies = ["REQ-PLACE-006", "REQ-PLACE-007", "REQ-PLACE-008", "REQ-PLACE-009"]
 
 # examples/h723_someip on the Linux board (docs/threadx-linux-port.md "A board's node, and its bench tests"): the
 # calls that h723-someip-hwtest makes on the bench, over NetX Duo, among the tests in its test/. CI's cross job
 # runs it on every pull request; here it runs when asked for, `make deps-blobly-net deps-blobly-py` first. It
-# exercises REQ-E2E-002 too, off `verifies` as with zone-a-crash-sim.
+# exercises REQ-E2E-002 too, off `verifies` as with h723-node-crash-sim.
 [[check]]
 id = "h723-someip-linux"
 method = "test"
@@ -309,7 +309,7 @@ date = "2026-07-18"
 # and the unknown-command echo answered too. examples/h735_threadx on the STM32H735G-DK
 # vs PCAN, one raw frame in on 0x7F0, ISO-TP response on 0x7F1/0x7F2. That example was
 # retired in #340; the same generated shell and built-in commands (boards/common/
-# shell_glue.c) run in system_full's domain.
+# shell_glue.c) run in system_full's h755_node.
 [[review]]
 id = "h735-shell-hardware"
 method = "review"
@@ -330,7 +330,7 @@ approved_by = "Claude bench session — STM32H735G-DK vs PCAN-USB Pro FD"
 date = "2026-07-12"
 
 # NM live on the bench (examples/h735_threadx — retired in #340; the generated NM runs on
-# system_full's sysnode and domain — vs PCAN on can0): alive 0x512 at 10 Hz with
+# system_full's h735_node and h755_node — vs PCAN on can0): alive 0x512 at 10 Hz with
 # CBV active-wakeup from boot; shell `nm rel` -> ready_sleep -> timeout -> bus_sleep with
 # the transmitter SILENT; a peer NM frame (0x507) woke it passively (CBV ready-to-sleep,
 # no active-wakeup) and it re-slept when the cluster went quiet; `nm req` re-woke it
@@ -361,7 +361,7 @@ approved_by = "Claude bench session — NUCLEO-H755ZI-Q vs PCAN-USB Pro FD"
 date = "2026-07-12"
 
 # The full generated ThreadX stack on the second board: examples/h755_threadx (BOARD :=
-# h755zi, NM node 0x13; since folded into system_full's domain) ran the entire observability suite over can0 — CpuLoad 63% (the
+# h755zi, NM node 0x13; since folded into system_full's h755_node) ran the entire observability suite over can0 — CpuLoad 63% (the
 # H735's 43% scaled by exactly 550/400), Workload churning, NM alive 0x513, shell ps/nm/
 # bmc answering (bmc: identical cycle count + CPI 1.05 to the H735, wall time scaled by
 # the clock ratio — the I-cache and DWT timebase both proven), and a trace arm/stop/dump
@@ -390,7 +390,7 @@ verifies = ["REQ-CAN-DRV-001"]
 approved_by = "Claude bench session — NUCLEO-H755ZI-Q vs PCAN-USB Pro FD"
 date = "2026-07-12"
 
-# MULTICORE RUNGS 4+5: examples/h755_m4_app (since folded into system_full's domain_m4, without its
+# MULTICORE RUNGS 4+5: examples/h755_m4_app (since folded into system_full's h755_node_m4, without its
 # m4sig and iocx commands) — ThreadX + a V Loom FB on the Cortex-M4,
 # publishing across cores via the shared-SRAM4 IOC (xcore.h). Bench: the M4 FB dispatches
 # at exactly 100 Hz (m4sig: n 500 -> 644 in 1.44 s) read over CAN through the CM7 shell;
@@ -514,7 +514,7 @@ verifies = ["REQ-TRACE-001"]
 approved_by = "Claude bench session — NUCLEO-H755ZI-Q vs PCAN-USB Pro FD"
 date = "2026-07-13"
 
-# IO P1 target rung on silicon: examples/h755_io on the NUCLEO-H755ZI-Q (since removed; zone_a of
+# IO P1 target rung on silicon: examples/h755_io on the NUCLEO-H755ZI-Q (since removed; h723_node of
 # system_full has the same button and lamp, on the H723) — the generated ThreadX io thread + register
 # backend (BLOB_IO_STM32). Heartbeat FB toggled LD2/PE1 (SWD-sampled 0->0->2 across spaced reads); LD1/PB0 held its
 # init=false until first publish (io_startup_faults=0); B1/PC13 pressed by the
@@ -527,38 +527,38 @@ verifies = ["REQ-IO-012", "REQ-IO-013"]
 approved_by = "Marten Hildell — NUCLEO-H755ZI-Q button->LED + heartbeat bench"
 date = "2026-07-19"
 
-# The node's ONE UDS server over DoIP on the system_full sysnode (H735-DK at 192.168.0.50, [doip]):
-# doip_sysnode.lua through blobly_net's headless runner, 7/7 — discovery, sessions +
+# The node's ONE UDS server over DoIP on the system_full h735_node (H735-DK at 192.168.0.50, [doip]):
+# doip_h735_node.lua through blobly_net's headless runner, 7/7 — discovery, sessions +
 # DIDs, 0x27 + the gated 0x2E, one server and session across DoIP and CAN with each transport's unlock
 # its own (a CAN unlock does not open a DoIP write or ECUReset: 0x33), wrong keys over DoIP locking
 # 0x27 out for the bus tester too and refusing the reset meanwhile, and ECUReset under DoIP's own
 # unlock answered over TCP before the restart, the lockout running on. The image was built from
 # 906380d on #347's branch, squash-merged as c22eb18; the branch's later commits change only
 # generation-time refusals (tools/doipcfg, sysmodel, loom2v's validation), so c22eb18 generates
-# the same sysnode image. Run by the coding agent on
+# the same h735_node image. Run by the coding agent on
 # the maintainer's bench. Rerun with examples/system_full/test/doip_bench.sh (the board on the LAN,
 # blobly_net beside this repo).
 [[review]]
-id = "sysnode-doip-hardware"
+id = "h735-node-doip-hardware"
 method = "review"
 context = "h735/ETH-DoIP"
 verifies = ["REQ-NET-007", "REQ-NET-012"]
-approved_by = "Claude (coding agent) on Marten Hildell's bench — sysnode DoIP suite 7/7"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — h735_node DoIP suite 7/7"
 date = "2026-10-02"
 
-# sysnode as a DoIP gateway (docs/net.md "a DoIP gateway"): zone_a on the edge bus reached over IP
-# through sysnode — the routing, its access rule, and zone_a reprogrammed through it by the OTA
-# gateway (stm32_linux otad). sysnode's image from this branch, installed through its bootloader.
+# h735_node as a DoIP gateway (docs/net.md "a DoIP gateway"): h723_node on canfd_net reached over IP
+# through h735_node — the routing, its access rule, and h723_node reprogrammed through it by the OTA
+# gateway (stm32_linux otad). h735_node's image from this branch, installed through its bootloader.
 [[review]]
-id = "sysnode-doip-routing-hardware"
+id = "h735-node-doip-routing-hardware"
 method = "review"
-context = "h735/ETH-DoIP + h723/edge CAN-FD"
+context = "h735/ETH-DoIP + h723/canfd_net CAN-FD"
 verifies = ["REQ-NET-019", "REQ-NET-020"]
-approved_by = "Claude (coding agent) on Marten Hildell's bench — routed reads 1.4-1.7 ms, NACK 0x06 before the unlock and on a new connection, zone_a reprogrammed through sysnode in 3.0 s (v404 -> 1 -> 2 -> 1)"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — routed reads 1.4-1.7 ms, NACK 0x06 before the unlock and on a new connection, h723_node reprogrammed through h735_node in 3.0 s (v404 -> 1 -> 2 -> 1)"
 date = "2026-10-10"
 
 # The SOME/IP RPC on examples/h723_someip (NUCLEO-H723, 192.168.77.51); --flash needs
-# BLOB_H723_SOMEIP_SERIAL and replaces whatever that H723 holds (zone_a, on a CAN bench).
+# BLOB_H723_SOMEIP_SERIAL and replaces whatever that H723 holds (h723_node, on a CAN bench).
 [[check]]
 id = "h723-someip-hwtest"
 method = "test"
@@ -580,13 +580,13 @@ verifies = ["REQ-INV-006"]
 approved_by = ""
 date = ""
 
-# Owner -> satellite signals on silicon (#425): examples/system_full/test/xcore_domain.lua on the
-# H755 (domain CM7 + domain_m4 CM4, both banks flashed from one build of 6fe66e4) via CANsub.4 ch2,
+# Owner -> satellite signals on silicon (#425): examples/system_full/test/xcore_h755_node.lua on the
+# H755 (h755_node CM7 + h755_node_m4 CM4, both banks flashed from one build of 6fe66e4) via CANsub.4 ch2,
 # 2026-11-05, 7/7: an E2E-protected DynCmd checked by the CM7 comm thread and handed down with its
 # receive status, echoed by the CM4 within 100.5 ms; the CM7's 300 ms deadline seen on the CM4 at
 # 300 ms; a corrupt CRC seen there as integrity; a lean HostLedLevel decoded once for both cores;
 # PtState (a CM7 FB output, two lanes) at 19.9 per second, never torn; and a 0x11 reset bringing
-# back none of the retained window. Regression the same session: diag_domain.lua 14/14, bulkperf
+# back none of the retained window. Regression the same session: diag_h755_node.lua 14/14, bulkperf
 # 33,052 KB/s at 256 B (the bulk window now 52 KB), CpuLoad CM4 16-20 %. Not a tear stress (PtState
 # changes every 50 ms) and not the wide widths, so REQ-INV-006 stays with the pending sign-off below;
 # this review is pending for the same reason.
@@ -598,7 +598,7 @@ verifies = ["REQ-INV-006"]
 approved_by = ""
 date = ""
 
-# Placement on silicon (#428, #429, REQ-PLACE-006): examples/system_full/test/xcore_domain.lua on
+# Placement on silicon (#428, #429, REQ-PLACE-006): examples/system_full/test/xcore_h755_node.lua on
 # the H755 (both banks flashed from one build) via CANsub.4 ch2, 2026-11-06, 10/10: the seven above,
 # plus DynLedCap coded on the CM7 and applied by the CM4 at once (99 ms after the 0x2E answer) and
 # through a 0x11 reset, and DynKept — a persisted signal the CM4 writes — latched from a command,
@@ -641,7 +641,7 @@ method = "review"
 context = "h755/dual-core"
 verifies = ["REQ-BULK-003"]
 # H755 NUCLEO dual-core, examples/h755_threadx [[bulk]] "xfer" (since folded into system_full's
-# domain, whose pool is "model"; M4 producer -> CM7 comm-thread
+# h755_node, whose pool is "model"; M4 producer -> CM7 comm-thread
 # consumer): 32k+ 256 B blocks attempted cross-core. rx_bad = 0 (byte-exact, no tearing across the
 # AXI fabric) AND full accounting holds — rx_ok + rx_gap == tx_seq (every attempt is either
 # consumed intact or a detected backpressure drop) and rx_gap tracks the M4's tx_full. Counters
@@ -674,8 +674,8 @@ verifies = ["REQ-TRACE-009"]
 approved_by = ""
 date = ""
 
-# system_full's edge bus runs CAN-FD (500 kbit arbitration / 2 Mbit data phase with BRS) while
-# compute stays classic, so the sysnode gateway forwards classic<->FD. Enabled by a common 80 MHz
+# system_full's canfd_net runs CAN-FD (500 kbit arbitration / 2 Mbit data phase with BRS) while
+# can_net stays classic, so h735_node gateway forwards classic<->FD. Enabled by a common 80 MHz
 # FDCAN kernel clock from PLL2_Q on all three ThreadX CAN boards, which makes the nominal and data
 # bit timing (and therefore the sample points) identical by construction.
 #
@@ -683,28 +683,28 @@ date = ""
 # flashed from this branch). Measured over SWD and on the wire:
 #   - every board booted on PLL2: FDCAN NBTP = 0x00090b02 on all three (500 kbit, 16 tq, 81.25%);
 #     PLL1/SYSCLK untouched (g_cpu_mhz 550/400/400).
-#   - both edge controllers in FD+BRS with the expected data timing: CCCR = 0x300 (FDOE|BRSE),
+#   - both canfd_net controllers in FD+BRS with the expected data timing: CCCR = 0x300 (FDOE|BRSE),
 #     DBTP = 0x00010e33 (2 Mbit, 20 tq, DBRP 2, 80%) on H735 FDCAN2 and H723 FDCAN1.
-#   - the wire: blobly_net decoded edge frames 0x130/0x131/0x132/0x133 flagged FD-BRS while
-#     compute 0x120/0x123/0x125/0x126/0x127 stayed classic, at the configured cycle times.
+#   - the wire: blobly_net decoded canfd_net frames 0x130/0x131/0x132/0x133 flagged FD-BRS while
+#     can_net 0x120/0x123/0x125/0x126/0x127 stayed classic, at the configured cycle times.
 #   - forwarding: g_fwd_count climbed steadily (3061 -> 10030 over the run), i.e. classic->FD
 #     (0x120->0x130, 0x123->0x131, 0x126->0x133) and FD->classic (0x132->0x125) both live.
-#   - errors: H723 edge ECR = 0 (CEL/TEC/REC all zero — no error EVER on the FD bus); H735 edge
+#   - errors: H723 canfd_net ECR = 0 (CEL/TEC/REC all zero — no error EVER on the FD bus); H735 canfd_net
 #     TEC/REC = 0 with a CEL frozen at boot-sync value; counters unchanged across 30 s; no
 #     bus-off (blob_can_busoff_recoveries = 0). The 8 MHz/4-tq bus-off trap is gone.
-#   - end to end: zone_a's LD3 PWM followed LedLevel arriving over the FD bus, and the H755's LD3
-#     followed HostLedLevel from blobly_net's tester restbus sim on classic compute.
+#   - end to end: h723_node's LD3 PWM followed LedLevel arriving over the FD bus, and the H755's LD3
+#     followed HostLedLevel from blobly_net's tester restbus sim on classic can_net.
 # Not covered here: 12..64-byte FD payloads (every system_full frame is DLC 8; the 64-byte path
 # is isotp-canfd-silicon below) — this signs off cross-bus routing over a mixed classic/FD backbone.
 [[review]]
-id = "system-full-edge-canfd"
+id = "system-full-canfd-net"
 method = "review"
 context = "h735/h723 FDCAN" # specific boards/backend, not a generic "target"
 verifies = ["REQ-TOPO-006"]
-approved_by = "bench run 2026-08-31 by the agent session on the maintainer's bench — H735+H723+H755 on PLL2 80 MHz, edge FD-BRS clean (H723 ECR=0), gateway forwarding classic<->FD; countersign to confirm"
+approved_by = "bench run 2026-08-31 by the agent session on the maintainer's bench — H735+H723+H755 on PLL2 80 MHz, canfd_net FD-BRS clean (H723 ECR=0), gateway forwarding classic<->FD; countersign to confirm"
 
 # P3c-0 (#191, emb#282): the BARE-METAL superloop as the single-core trace runner, on silicon.
-# examples/h735_app on the STM32H735G-DK, FDCAN1 on system_full's compute bus, driven from a
+# examples/h735_app on the STM32H735G-DK, FDCAN1 on system_full's can_net, driven from a
 # CANsub (ch2). No arm sent: reset, wait 6 s, stop, dump. Stop reply 03 00 23 40 00 40 00 00 =
 # frozen, cause 2 (the overrun trigger), 64/64, core 0 — the ring armed itself at boot and Load
 # (handler 1) tripped it at 511 ms at 720 us against the 500 us budget, flagged OVERRAN. The
@@ -712,9 +712,9 @@ approved_by = "bench run 2026-08-31 by the agent session on the maintainer's ben
 # blocks (520 B + 24 B continuation); CpuLoad kept flowing on 0x7E0/0x7E1 while frozen. Clock
 # cross-checked: DWT 1.10e9 cycles / 2 s = 550 MHz.
 # Id clash, found and fixed on the bench: with the docs' default trace ids (0x7E2..0x7E6) a run
-# alongside the running H755 domain froze 13 ms after boot — domain's CpuLoad rides 0x7E2 and its
+# alongside the running H755 h755_node froze 13 ms after boot — h755_node's CpuLoad rides 0x7E2 and its
 # byte0 0x03 reads as op_stop (stop reply cause 1). h735_app now uses 0x7EC..0x7EF, and the same
-# result above reproduced WITH domain running (cause 2, 64/64, trip at 511 ms).
+# result above reproduced WITH h755_node running (cause 2, 64/64, trip at 511 ms).
 # Repeatable without CAN: examples/h735_app/bench_test.sh --flash (run by make hwtest) reads the
 # frozen ring from RAM over SWD — FB records with manifest ids, frozen across reads with no command
 # sent while the core stays in thread mode (ICSR.VECTACTIVE = 0), and an OVERRAN record.
@@ -727,14 +727,14 @@ id = "h735-app-baremetal-trace"
 method = "review"
 context = "h735/bare-metal"
 verifies = ["REQ-TRACE-001"]
-approved_by = "Claude bench session — STM32H735G-DK vs CANsub.4 ch2 (H755 domain running)"
+approved_by = "Claude bench session — STM32H735G-DK vs CANsub.4 ch2 (H755 h755_node running)"
 date = "2026-09-26"
 
-# R2, first step: UDS on the TARGET. system_full's domain node (NUCLEO-H755ZI-Q CM7, ThreadX)
+# R2, first step: UDS on the TARGET. system_full's h755_node (NUCLEO-H755ZI-Q CM7, ThreadX)
 # serves ISO 14229 over ISO-TP from its comm thread — comm/diag.Connection, the same module the
 # host bridge calls — on the ids system.toml allocates it (0x7B0/0x7B8, functional 0x7DF), driven
 # from blobly_net's headless runner through CANsub.4 ch2 with the tester rest-bus simulation
-# running. examples/system_full/test/diag_domain.lua, 7/7: tester present + extended session with
+# running. examples/system_full/test/diag_h755_node.lua, 7/7: tester present + extended session with
 # its P2/P2* record; constant DIDs multi-frame (18 B); a RAM DID written and read back; a DID
 # writable only in extended refused (0x31) in default and accepted in extended; S3 (5 s) returning
 # an idle extended session to default; 0x11 and 0x27 answered serviceNotSupported and 0x10 02
@@ -744,16 +744,16 @@ date = "2026-09-26"
 # REQ-DIAG-001 only: the run also exercised most of REQ-DIAG-003/004 (default start, S3, per-DID
 # session gates, NRC order), but their security clauses cannot run until 0x27 reaches the target.
 [[review]]
-id = "uds-on-target-domain"
+id = "uds-on-target-h755-node"
 method = "review"
 context = "h755/threadx"
 verifies = ["REQ-DIAG-001"]
-approved_by = "Claude bench session — NUCLEO-H755ZI-Q (system_full domain) vs CANsub.4 ch2"
+approved_by = "Claude bench session — NUCLEO-H755ZI-Q (system_full h755_node) vs CANsub.4 ch2"
 date = "2026-09-29"
 
-# R2, second step: a live DID on the TARGET. system_full's domain serves 0xF1A0 = VehicleSpeed and
+# R2, second step: a live DID on the TARGET. system_full's h755_node serves 0xF1A0 = VehicleSpeed and
 # 0xF1A1 = LedLevel — its own outputs, read from the IOC cells its comm thread already reads to
-# transmit them — and examples/system_full/test/diag_domain.lua reads each between two of the
+# transmit them — and examples/system_full/test/diag_h755_node.lua reads each between two of the
 # node's own frames (0x120, 0x126) and finds it between them: VehicleSpeed wire 66 / DID 66 /
 # wire 80, LedLevel 150 / 150 / 250. 8/8 on the H755 via CANsub.4 ch2.
 [[review]]
@@ -761,13 +761,13 @@ id = "uds-on-target-live-did"
 method = "review"
 context = "h755/threadx"
 verifies = ["REQ-DIAG-002"]
-approved_by = "Claude bench session — NUCLEO-H755ZI-Q (system_full domain) vs CANsub.4 ch2"
+approved_by = "Claude bench session — NUCLEO-H755ZI-Q (system_full h755_node) vs CANsub.4 ch2"
 date = "2026-09-29"
 
 # R2, third step: 0x27 SecurityAccess on the TARGET: the seed from the STM32H7 TRNG
 # (boards/common/diag_board.c) and, on this bench node, blobly_net's reference key (seed XOR 0xFF)
 # opted into by name (`security_key = "reference"`; without it the OEM's diag_sa_key_ok must be
-# linked — checked: the image fails to link naming it). system_full domain gates DID 0x0102's write on level 1 (attempts 3, delay 3 s):
+# linked — checked: the image fails to link naming it). system_full h755_node gates DID 0x0102's write on level 1 (attempts 3, delay 3 s):
 # a locked write is refused 0x33; two seeds differ; the reference key unlocks and the write
 # lands; a session change relocks; wrong keys answer 0x35, 0x35, then 0x36 with the delay
 # armed, a seed during it 0x37, and after 3 s the right key unlocks. 10/10, three runs, on the
@@ -779,14 +779,14 @@ id = "uds-on-target-security"
 method = "review"
 context = "h755/threadx"
 verifies = []
-approved_by = "Claude bench session — NUCLEO-H755ZI-Q (system_full domain) vs CANsub.4 ch2"
+approved_by = "Claude bench session — NUCLEO-H755ZI-Q (system_full h755_node) vs CANsub.4 ch2"
 date = "2026-09-30"
 
 # R2, fourth step: 0x11 ECUReset on the TARGET, answered and THEN performed — the comm thread waits
 # for the controller to send the answer (tx_idle, bounded 20 ms: REQ-BOOT-012) and restarts the MCU
 # — with the 0x27 failed-key counts carried across it in a keep cell that survives a system reset
 # (boards/common/diag_board.c, D3 SRAM4 below the boot cells). On the H755 via CANsub.4 ch2
-# (examples/system_full/test/diag_domain.lua, 14/14 three times): `51 01` arrives, then a RAM DID written
+# (examples/system_full/test/diag_h755_node.lua, 14/14 three times): `51 01` arrives, then a RAM DID written
 # before reads its initial 00 00 00 00 and the session is default again (a real restart); two wrong
 # keys, a reset, and a seed request answers 0x37 from boot, the next wrong key 0x36 (the THIRD, not
 # a first); three wrong keys, then a reset DURING the lockout, and it still runs from boot (0x37;
@@ -801,7 +801,7 @@ date = "2026-09-30"
 # NvM journal instead (comm/uds sa_store.v, REQ-DIAG-065/067/068), across every reset and a power
 # cycle. This run exercised the keep cell, so it no longer verifies REQ-DIAG-033: that requirement
 # rests on its tests (comm/uds, and comm/diag sa_persist_test.v over the real journal) until
-# diag_domain.lua is re-run on the journal build — with a reset the server did not perform and a
+# diag_h755_node.lua is re-run on the journal build — with a reset the server did not perform and a
 # real power removal, the planned uds-on-target-power — and REQ-DIAG-033 is added back here then.
 # One key per seed (REQ-DIAG-008) does not touch the storage and stays verified.
 [[review]]
@@ -809,49 +809,49 @@ id = "uds-on-target-reset"
 method = "review"
 context = "h755/threadx"
 verifies = ["REQ-DIAG-008"]
-approved_by = "Claude bench session — NUCLEO-H755ZI-Q (system_full domain) vs CANsub.4 ch2"
+approved_by = "Claude bench session — NUCLEO-H755ZI-Q (system_full h755_node) vs CANsub.4 ch2"
 date = "2026-09-30"
 
 # R2 on the other two system_full CAN nodes (examples/system_full/test/diag_nodes.lua, 11/11): the
-# gateway (sysnode, H735, compute bus) and zone_a (H723, the EDGE bus — CAN-FD, classic-sized
+# gateway (h735_node, H735, can_net) and h723_node (H723, the EDGE bus — CAN-FD, classic-sized
 # ISO-TP) serve UDS from their ThreadX comm threads: sessions, constant DIDs multi-frame, 0x27 from
 # each chip's TRNG with the reference key and a gated DID, a functional (0x7DF) TesterPresent, and
 # wrong keys locking 0x27 out through
-# 0x11 (answered, then a restart; the keep cell holds the lockout). zone_a's live DID 0xF1A0 follows
+# 0x11 (answered, then a restart; the keep cell holds the lockout). h723_node's live DID 0xF1A0 follows
 # the SteeringAngle it transmits in its FD frame 0x132. The TRNG on these two chips needs CONDRST to
 # recover from a seed error (boards/common/diag_board.c): a 1500-seed soak per node, 1494 distinct
 # seeds each and isolated "no seed" answers, none back to back — BEFORE #336. Since #336 the seed is
 # redrawn in the same request after a health-test flag, and a tester sees no transient "no seed": on
-# the H723 (zone_a, reset health-test threshold) 0 of 6000 refused (29 of 4500 before), and 500 further
+# the H723 (h723_node, reset health-test threshold) 0 of 6000 refused (29 of 4500 before), and 500 further
 # seeds all distinct and none zero (2026-10-02). A "no seed" now means an RNG failing every attempt.
 # Evidence, not verifications, for REQ-DIAG-007
 # (0x11 answered before the reset; 0x28 is not served) and REQ-DIAG-008 (the lockout kept across
-# the reset; one key per seed and the ignored functional 0x27 are checked on domain only).
-# SINCE 2026-11-16 the lockout is kept in the NvM journal, not the keep cell, and sysnode has a
+# the reset; one key per seed and the ignored functional 0x27 are checked on h755_node only).
+# SINCE 2026-11-16 the lockout is kept in the NvM journal, not the keep cell, and h735_node has a
 # journal of its own (sectors 6 + 7 of the H735, its app slot now sectors 1..5): this run predates
 # both, so its lockout-across-the-reset is evidence for the keep cell only and verifies nothing of
 # the journal; it verifies REQ-DIAG-001 alone (UDS served from the comm thread), which neither
-# change touches. diag_nodes.lua and doip_sysnode.lua are to be re-run on the journal build, after
+# change touches. diag_nodes.lua and doip_h735_node.lua are to be re-run on the journal build, after
 # the bench H735's bootloader is reflashed for the new map and sectors 6 + 7 erased once.
 [[review]]
-id = "uds-on-target-sysnode"
+id = "uds-on-target-h735-node"
 method = "review"
 context = "h735/ThreadX"
 verifies = ["REQ-DIAG-001"]
-approved_by = "Claude bench session — STM32H735G-DK (system_full sysnode) vs CANsub.4 ch2"
+approved_by = "Claude bench session — STM32H735G-DK (system_full h735_node) vs CANsub.4 ch2"
 date = "2026-09-30"
 
 [[review]]
-id = "uds-on-target-zone-a"
+id = "uds-on-target-h723-node"
 method = "review"
 context = "h723/ThreadX"
 verifies = ["REQ-DIAG-001", "REQ-DIAG-002"]
-approved_by = "Claude bench session — NUCLEO-H723ZG (system_full zone_a) vs CANsub.4 ch1 (CAN-FD)"
+approved_by = "Claude bench session — NUCLEO-H723ZG (system_full h723_node) vs CANsub.4 ch1 (CAN-FD)"
 date = "2026-09-30"
 
-# R6a on silicon (examples/system_full/test/faults_zone_a.lua, 5/5, the #350 image): zone_a's fault
+# R6a on silicon (examples/system_full/test/faults_h723_node.lua, 5/5, the #350 image): h723_node's fault
 # memory on its ThreadX comm thread, fed by SteerLimiter's plausibility test of VehicleSpeed across
-# the byte IOC. The script drives 300 km/h on edge beside the gateway's plausible copy: DTC U0401-00
+# the byte IOC. The script drives 300 km/h on canfd_net beside the gateway's plausible copy: DTC U0401-00
 # reads passing, then confirmed under the implausible speed with pending kept and only testFailed
 # dropping once plausible speeds return (the power cycle, begun at boot, does not end); 0x14 clears
 # it by number and as a group; one cleared while failing returns only by failing again; and with
@@ -860,14 +860,14 @@ date = "2026-09-30"
 # and aging thresholds, a slow reader, DTC setting restored by session change / S3 / reset, and the
 # NM and signal cycle sources did not run on the target — recorded when they do.
 [[review]]
-id = "faults-on-target-zone-a"
+id = "faults-on-target-h723-node"
 method = "review"
 context = "h723/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — zone_a fault suite 5/5"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — h723_node fault suite 5/5"
 date = "2026-10-02"
 
-# The zone_a fault suite looped on silicon (#385): test/faults_zone_a.lua 200/200 and the persist
+# h723_node fault suite looped on silicon (#385): test/faults_h723_node.lua 200/200 and the persist
 # suite 20/20 with a power cut, on origin/main's image. Before, the fixed 600 ms injection failed 1 run
 # in 100 (the "cleared while failing" re-failure read 0x00): the gateway's plausible copy of 0x130
 # competes with the injected one, and in 221 instrumented windows qualifying took 250 to 780 ms
@@ -875,14 +875,14 @@ date = "2026-10-02"
 # fault; the scripts now inject in 300 ms bursts, reading the status after each, up to 3 s. Run by
 # the coding agent on the maintainer's bench. EVIDENCE, NOT A VERIFICATION: no new requirement ran.
 [[review]]
-id = "faults-on-target-zone-a-loop"
+id = "faults-on-target-h723-node-loop"
 method = "review"
 context = "h723/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — zone_a fault suite 200/200, persist 20/20"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — h723_node fault suite 200/200, persist 20/20"
 date = "2026-10-07"
 
-# [display] on silicon (#387, docs/display.md): sysnode on the STM32H735G-DK behind its bootloader, the
+# [display] on silicon (#387, docs/display.md): h735_node on the STM32H735G-DK behind its bootloader, the
 # display thread created below every other thread, LVGL double buffered in the HyperRAM (its self-test
 # passing; swaps at vertical blanking, no visible tearing), FT5336 touch (tabs and controls by hand), and
 # the TIM7 sampling profiler's figures agreeing with the display thread's own wall-clock timing: the
@@ -891,32 +891,32 @@ date = "2026-10-07"
 # EVIDENCE, NOT A VERIFICATION: no display requirement exists yet; load under bus traffic, and a GT911
 # board revision, did not run.
 [[review]]
-id = "display-on-target-sysnode"
+id = "display-on-target-h735-node"
 method = "review"
 context = "h735/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), display by eye and SWD"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full h735_node), display by eye and SWD"
 date = "2026-10-06"
 
-# [display] reads on silicon (docs/display.md): sysnode's screen reading PowerMode through its own
+# [display] reads on silicon (docs/display.md): h735_node's screen reading PowerMode through its own
 # IOC cell. The visible framebuffer read over SWD: "Welcome" after the bench stand-in's open
 # (PowerMode 2), the tabs again past three seconds, "Goodbye" after its lock (PowerMode 1), the tabs
 # again; test/power_modes.lua 5/5 on the same image. Run by the coding agent on the maintainer's bench.
 # EVIDENCE, NOT A VERIFICATION: no display requirement exists yet.
 [[review]]
-id = "display-reads-on-target-sysnode"
+id = "display-reads-on-target-h735-node"
 method = "review"
 context = "h735/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), framebuffer over SWD"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full h735_node), framebuffer over SWD"
 date = "2026-12-12"
 
-# The power master's requests on silicon (docs/vehicle-power.md "The master's requests"): sysnode,
-# domain and zone_a flashed, test/power_modes.lua 6/6. Its last test releases the bench's workshop NM
-# node and reads who sends NM frames: both networks asleep; after the stand-in's plug compute awake,
-# kept by domain alone, and edge asleep; after its pull compute kept by sysnode alone for the
-# after-run, edge asleep, then compute asleep; in Comfort compute kept by sysnode and edge by sysnode
-# and zone_a; in Ignition compute by sysnode and domain; after a lock both by sysnode alone, then
+# The power master's requests on silicon (docs/vehicle-power.md "The master's requests"): h735_node,
+# h755_node and h723_node flashed, test/power_modes.lua 6/6. Its last test releases the bench's workshop NM
+# node and reads who sends NM frames: both networks asleep; after the stand-in's plug can_net awake,
+# kept by h755_node alone, and canfd_net asleep; after its pull can_net kept by h735_node alone for the
+# after-run, canfd_net asleep, then can_net asleep; in Comfort can_net kept by h735_node and canfd_net by h735_node
+# and h723_node; in Ignition can_net by h735_node and h755_node; after a lock both by h735_node alone, then
 # both asleep. Run by the coding agent on the maintainer's bench.
 # EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
 [[review]]
@@ -924,15 +924,15 @@ id = "power-demand-on-target-system-full"
 method = "review"
 context = "h735 + h755 + h723/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, NM read by blobly_net on both wires"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's h735_node, h755_node and h723_node, NM read by blobly_net on both wires"
 date = "2026-12-13"
 
-# Table C's remote reason on silicon (docs/vehicle-power.md, table C): sysnode, domain and zone_a
+# Table C's remote reason on silicon (docs/vehicle-power.md, table C): h735_node, h755_node and h723_node
 # flashed, test/power_modes.lua 7/7. Its last test releases the workshop NM node and sends NM node
-# 0x14's frame (0x514, no ready-to-sleep bit) every 500 ms: compute awake, kept by tcu alone, the
-# mode ParkedAwake with the remote reason (513), edge asleep, held past the after-run time; the
-# ready-to-sleep bit ends the reason, compute kept by sysnode alone for the after-run, then asleep;
-# woken again, the frame stopped: compute kept by sysnode alone (the after-run's keep holding the
+# 0x14's frame (0x514, no ready-to-sleep bit) every 500 ms: can_net awake, kept by mp257_node alone, the
+# mode ParkedAwake with the remote reason (513), canfd_net asleep, held past the after-run time; the
+# ready-to-sleep bit ends the reason, can_net kept by h735_node alone for the after-run, then asleep;
+# woken again, the frame stopped: can_net kept by h735_node alone (the after-run's keep holding the
 # network as its NM times out), then asleep. Run by the coding agent on the maintainer's bench.
 # EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
 [[review]]
@@ -940,15 +940,15 @@ id = "power-remote-on-target-system-full"
 method = "review"
 context = "h735 + h755 + h723/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, NM read by blobly_net on both wires"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's h735_node, h755_node and h723_node, NM read by blobly_net on both wires"
 date = "2026-12-13"
 
-# Table C's diagnostics reason on silicon (docs/vehicle-power.md, table C): sysnode flashed (domain
-# and zone_a as for power-remote-on-target-system-full), test/power_modes.lua 8/8. Its last test
-# releases the workshop NM node and opens a DoIP connection to sysnode on tel, enters the extended
-# session and keeps it alive with tester present: compute awake, kept by sysnode alone (its
-# diagnostic hold), the mode ParkedAwake with the diagnostics reason (1025), edge asleep, held past
-# the after-run time; back to the default session the reason ends, the after-run holds compute, then
+# Table C's diagnostics reason on silicon (docs/vehicle-power.md, table C): h735_node flashed (h755_node
+# and h723_node as for power-remote-on-target-system-full), test/power_modes.lua 8/8. Its last test
+# releases the workshop NM node and opens a DoIP connection to h735_node on eth_net, enters the extended
+# session and keeps it alive with tester present: can_net awake, kept by h735_node alone (its
+# diagnostic hold), the mode ParkedAwake with the diagnostics reason (1025), canfd_net asleep, held past
+# the after-run time; back to the default session the reason ends, the after-run holds can_net, then
 # it sleeps. Run by the coding agent on the maintainer's bench.
 # EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
 [[review]]
@@ -956,13 +956,13 @@ id = "power-diagnostics-on-target-system-full"
 method = "review"
 context = "h735 + h755 + h723/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, NM read by blobly_net on both wires, sysnode reached over DoIP"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's h735_node, h755_node and h723_node, NM read by blobly_net on both wires, h735_node reached over DoIP"
 date = "2026-12-13"
 
-# PowerStatus on tel (docs/vehicle-power.md, the signals): sysnode flashed (domain and zone_a as for
+# PowerStatus on eth_net (docs/vehicle-power.md, the signals): h735_node flashed (h755_node and h723_node as for
 # power-remote-on-target-system-full), test/power_modes.lua 9/9. Its last test reads PowerStatus
 # (0x8021) at the tester's endpoint: in ParkedSleep no demand and no keep; in Comfort a request for
-# both networks; in Ignition domain's NM node among the compute requesters; in the after-run a keep
+# both networks; in Ignition h755_node's NM node among the can_net requesters; in the after-run a keep
 # for both networks, no request and no reason. Run by the coding agent on the maintainer's bench.
 # EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
 [[review]]
@@ -970,24 +970,24 @@ id = "power-status-on-target-system-full"
 method = "review"
 context = "h735 + h755 + h723/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, PowerStatus read by blobly_net on tel"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's h735_node, h755_node and h723_node, PowerStatus read by blobly_net on eth_net"
 date = "2026-12-13"
 
-# Edge's requesters in PowerStatus (docs/vehicle-power.md, the signals): sysnode flashed with its NM
-# on edge publishing NmHeardE (domain and zone_a as for power-remote-on-target-system-full),
+# canfd_net's requesters in PowerStatus (docs/vehicle-power.md, the signals): h735_node flashed with its NM
+# on canfd_net publishing NmHeardE (h755_node and h723_node as for power-remote-on-target-system-full),
 # test/power_modes.lua 9/9. Its last test reads PowerStatus (0x8021, 12 bytes) at the tester's
-# endpoint and waits, in Comfort, for zone_a's NM node (0x13) among the edge requesters; the rest as
+# endpoint and waits, in Comfort, for h723_node's NM node (0x13) among the canfd_net requesters; the rest as
 # power-status-on-target-system-full. Run by the coding agent on the maintainer's bench.
 # EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
 [[review]]
-id = "power-status-edge-on-target-system-full"
+id = "power-status-canfd-net-on-target-system-full"
 method = "review"
 context = "h735 + h755 + h723/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, PowerStatus read by blobly_net on tel"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's h735_node, h755_node and h723_node, PowerStatus read by blobly_net on eth_net"
 date = "2026-12-13"
 
-# DoIP's diagnostic power mode on sysnode ([uds] ready, docs/vehicle-power.md Q11): sysnode flashed
+# DoIP's diagnostic power mode on h735_node ([uds] ready, docs/vehicle-power.md Q11): h735_node flashed
 # with the PowerMaster writing PowerReady, a UDP 0x4003 request to its entity each second while a
 # blobly_net script sent the bench stand-in's unlock and, 12 s later, its lock. Every request was
 # answered 0x4004: 0x01 ready while parked, 0x00 not ready from the unlock (Comfort) to the lock,
@@ -999,14 +999,14 @@ id = "doip-power-mode-on-target-system-full"
 method = "review"
 context = "h735/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, 0x4003 over UDP from the bench host"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's h735_node, 0x4003 over UDP from the bench host"
 date = "2026-12-14"
 
-# The wake record (docs/vehicle-power.md, "The wake record"): sysnode flashed with its NM publishing
-# NmWoke and NmWokeE and the PowerMaster keeping the last four wakes at DID 0x0110 (domain and
-# zone_a as for power-remote-on-target-system-full), test/power_modes.lua 9/9. Read over DoIP in the
-# default session: the charge plug's wake of compute is charging by sysnode (0x11), an unlock's of
-# both networks one access record by sysnode, and the stand-in connected unit's NM frame with the
+# The wake record (docs/vehicle-power.md, "The wake record"): h735_node flashed with its NM publishing
+# NmWoke and NmWokeE and the PowerMaster keeping the last four wakes at DID 0x0110 (h755_node and
+# h723_node as for power-remote-on-target-system-full), test/power_modes.lua 9/9. Read over DoIP in the
+# default session: the charge plug's wake of can_net is charging by h735_node (0x11), an unlock's of
+# both networks one access record by h735_node, and the stand-in connected unit's NM frame with the
 # active wake-up bit a remote wake by 0x14. Run by the coding agent on the maintainer's bench.
 # EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
 [[review]]
@@ -1014,11 +1014,11 @@ id = "wake-record-on-target-system-full"
 method = "review"
 context = "h735 + h755 + h723/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, the wake record read by blobly_net over DoIP"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's h735_node, h755_node and h723_node, the wake record read by blobly_net over DoIP"
 date = "2026-12-14"
 
-# The last wake in PowerStatus (docs/vehicle-power.md, the signals): sysnode flashed with the
-# PowerMaster sending the newest wake record as PowerStatus's `wake` (domain and zone_a as for
+# The last wake in PowerStatus (docs/vehicle-power.md, the signals): h735_node flashed with the
+# PowerMaster sending the newest wake record as PowerStatus's `wake` (h755_node and h723_node as for
 # power-remote-on-target-system-full), test/power_modes.lua 10/10. Its last test reads PowerStatus
 # (0x8021, 14 bytes) at the tester's endpoint in the after-run and finds `wake` nonzero and equal to
 # the newest record DID 0x0110 answers over DoIP. Run by the coding agent on the maintainer's bench.
@@ -1028,17 +1028,17 @@ id = "power-status-wake-on-target-system-full"
 method = "review"
 context = "h735 + h755 + h723/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, PowerStatus read by blobly_net on tel and DID 0x0110 over DoIP"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's h735_node, h755_node and h723_node, PowerStatus read by blobly_net on eth_net and DID 0x0110 over DoIP"
 date = "2026-12-14"
 
-# The keepers (docs/vehicle-power.md, S11): sysnode flashed with the PowerMaster naming the nodes
-# still requesting a network it released past the sleep bound at DIDs 0x0111 and 0x0112 (domain and
-# zone_a as for power-remote-on-target-system-full), test/power_modes.lua 11/11. Read over DoIP in
+# The keepers (docs/vehicle-power.md, S11): h735_node flashed with the PowerMaster naming the nodes
+# still requesting a network it released past the sleep bound at DIDs 0x0111 and 0x0112 (h755_node and
+# h723_node as for power-remote-on-target-system-full), test/power_modes.lua 11/11. Read over DoIP in
 # the default session: nobody named after a release the ECUs follow; the bench's workshop NM node
 # (NID 0x3F) not named for waking both networks after that judgment, then, holding them through the
 # next release, not named 3650 ms after ParkedSleep was seen (past the NM timings, short of the
-# bound) and named on both within 2 s after, and still named in Comfort; with sysnode's
-# shell nm req held past the next release, sysnode (0x11) named beside it. Run by the coding agent
+# bound) and named on both within 2 s after, and still named in Comfort; with h735_node's
+# shell nm req held past the next release, h735_node (0x11) named beside it. Run by the coding agent
 # on the maintainer's bench.
 # EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
 [[review]]
@@ -1046,17 +1046,17 @@ id = "power-keepers-on-target-system-full"
 method = "review"
 context = "h735 + h755 + h723/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, DIDs 0x0111 and 0x0112 read by blobly_net over DoIP"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's h735_node, h755_node and h723_node, DIDs 0x0111 and 0x0112 read by blobly_net over DoIP"
 date = "2026-12-15"
 
-# The master halted and reset (docs/vehicle-power.md, Q7 and Q15): sysnode, domain, domain's CM4 and
-# zone_a flashed from main at 5f7a685 (sysnode's PowerKept a retained signal),
-# test/power_modes.lua 12/12 with BLOB_SYSNODE_HALT (openocd's halt through the H735's ST-Link) and
-# BLOB_SYSNODE_RESET (st-flash reset). sysnode halted in Ignition: domain and zone_a stopped
+# The master halted and reset (docs/vehicle-power.md, Q7 and Q15): h735_node, h755_node, h755_node's CM4 and
+# h723_node flashed from main at 5f7a685 (h735_node's PowerKept a retained signal),
+# test/power_modes.lua 12/12 with BLOB_H735_NODE_HALT (openocd's halt through the H735's ST-Link) and
+# BLOB_H735_NODE_RESET (st-flash reset). h735_node halted in Ignition: h755_node and h723_node stopped
 # requesting at the mode frame's deadline and both networks slept by NM, each within 5 s; reset,
-# sysnode sent Ignition again within 2 s. Probed alone, a reset in Ignition and one in Comfort each
+# h735_node sent Ignition again within 2 s. Probed alone, a reset in Ignition and one in Comfort each
 # read the same mode back 1.6 s after the reset command. Run with the bench's second
-# tester stopped, since domain sends an NM frame with each answer. Run by the coding agent on the
+# tester stopped, since h755_node sends an NM frame with each answer. Run by the coding agent on the
 # maintainer's bench.
 # EVIDENCE, NOT A VERIFICATION: the system sleep test the SYS-REQ-PWR requirements name is not written.
 [[review]]
@@ -1064,24 +1064,24 @@ id = "power-halt-reset-on-target-system-full"
 method = "review"
 context = "h735 + h755 + h723/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's sysnode, domain and zone_a, PowerMode and NM read by blobly_net on compute and edge"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full's h735_node, h755_node and h723_node, PowerMode and NM read by blobly_net on can_net and canfd_net"
 date = "2026-12-15"
 
-# Sound on silicon (docs/display.md "Sound"): sysnode's greeting spoken through the board's codec.
+# Sound on silicon (docs/display.md "Sound"): h735_node's greeting spoken through the board's codec.
 # Over SWD: the codec's ID register read 0x8994, PLL2_P and SAI1's clock selection as board.c and
 # audio.c set them, the DMA stream counting a clip down at the sample rate with no transfer error.
 # By ear, the maintainer on a powered speaker on the green jack: the greeting after the bench
 # stand-in's open. Run by the coding agent on the maintainer's bench.
 # EVIDENCE, NOT A VERIFICATION: no display requirement exists yet.
 [[review]]
-id = "display-sound-on-target-sysnode"
+id = "display-sound-on-target-h735-node"
 method = "review"
 context = "h735/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), SWD and by ear"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full h735_node), SWD and by ear"
 date = "2026-12-12"
 
-# The codec powered while the car is in use (docs/display.md "Sound"): sysnode flashed, the mode
+# The codec powered while the car is in use (docs/display.md "Sound"): h735_node flashed, the mode
 # driven by the bench stand-in PowerInput. Over SWD: parked after start, the codec's power register
 # 0 (audio_codec_pm1, read back over I2C); after an open, 0x0303, SAI1's clock on, and the greeting
 # clip started on the re-initialised codec ran to its end (the stream's count at 0, its
@@ -1089,11 +1089,11 @@ date = "2026-12-12"
 # end, the register 0, SAI1's clock off and PF6..PF9 analog. Not heard. Run by the coding agent on the maintainer's bench.
 # EVIDENCE, NOT A VERIFICATION: no display requirement exists yet.
 [[review]]
-id = "display-codec-sleep-on-target-sysnode"
+id = "display-codec-sleep-on-target-h735-node"
 method = "review"
 context = "h735/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), SWD"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full h735_node), SWD"
 date = "2026-12-13"
 
 # LVGL's DMA2D draw backend measured on the same board and left off (docs/display.md "DMA2D: measured,
@@ -1105,121 +1105,121 @@ id = "display-dma2d-measured"
 method = "review"
 context = "h735/ThreadX"
 verifies = []
-approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full sysnode), SWD timing"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full h735_node), SWD timing"
 date = "2026-10-06"
 
-# [isotp] max_message on silicon: system_full flashed from one build, zone_a (H723) at 4095, domain
-# (H755) and sysnode (H735) at the default 520. boot_bench.sh: zone_a's field update over CAN in 15
-# blocks of 4064 data bytes (58,328 bytes), domain's in 156 blocks of 512 (79,588) — each
-# bootloader's 0x34 block length following its node's maximum. isotp_len.lua 3/4: zone_a answers
-# and takes messages over 520 whole, domain answers 0x14 and FC.OVFLW; the routed case (through
-# sysnode over DoIP) was not run, the bench Ethernet segment not being connected. diag_domain.lua
+# [isotp] max_message on silicon: system_full flashed from one build, h723_node (H723) at 4095, h755_node
+# (H755) and h735_node (H735) at the default 520. boot_bench.sh: h723_node's field update over CAN in 15
+# blocks of 4064 data bytes (58,328 bytes), h755_node's in 156 blocks of 512 (79,588) — each
+# bootloader's 0x34 block length following its node's maximum. isotp_len.lua 3/4: h723_node answers
+# and takes messages over 520 whole, h755_node answers 0x14 and FC.OVFLW; the routed case (through
+# h735_node over DoIP) was not run, the bench Ethernet segment not being connected. diag_h755_node.lua
 # 14/14 and diag_nodes.lua 11/11 on the same images.
 [[review]]
 id = "isotp-max-message-silicon"
 method = "review"
 context = "h723/ThreadX"
 verifies = ["REQ-BOOT-020"]
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full zone_a, domain, sysnode vs CANsub.4"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full h723_node, h755_node, h735_node vs CANsub.4"
 date = "2026-11-17"
 
-# [isotp] tx_dl on silicon: system_full flashed from one build, zone_a (H723, the CAN-FD edge bus) at
-# TX_DL 64 and its bootloader at BOOT_TX_DL 64, every other node at 8 (zone_a's driver is the
-# register-level FDCAN backend, so its 64-byte frames both ways are REQ-CAN-DRV-004 there). isotp_len.lua: zone_a
+# [isotp] tx_dl on silicon: system_full flashed from one build, h723_node (H723, canfd_net) at
+# TX_DL 64 and its bootloader at BOOT_TX_DL 64, every other node at 8 (h723_node's driver is the
+# register-level FDCAN backend, so its 64-byte frames both ways are REQ-CAN-DRV-004 there). isotp_len.lua: h723_node
 # exchanges 64-byte CAN-FD frames both ways with blobly_net's tester at TX_DL 64 (an escape single
 # frame, a 64-byte first frame and consecutive frames), messages over 520 still whole both ways; the
-# two routed legs (through sysnode over DoIP) were not run, the bench Ethernet segment not being
-# connected. boot_bench.sh zone_a: the handoff, then the bootloader's 34-byte 0x29 challenge as ONE
+# two routed legs (through h735_node over DoIP) were not run, the bench Ethernet segment not being
+# connected. boot_bench.sh h723_node: the handoff, then the bootloader's 34-byte 0x29 challenge as ONE
 # 48-byte escape single frame at TX_DL 64, the image flashed in 15 blocks of 4064 and run.
-# diag_nodes.lua 11/11 (zone_a answering at TX_DL 64), diag_domain.lua 15/15, boot_handoff.lua
+# diag_nodes.lua 11/11 (h723_node answering at TX_DL 64), diag_h755_node.lua 15/15, boot_handoff.lua
 # roundtrip 3/3. The comm thread's stack high-water after the runs, read over SWD from the 0xEF
-# fill: zone_a 852 of 8192 bytes, sysnode 1980, domain 3204 (the Pdu grew from 8 to 64 bytes).
+# fill: h723_node 852 of 8192 bytes, h735_node 1980, h755_node 3204 (the Pdu grew from 8 to 64 bytes).
 [[review]]
 id = "isotp-canfd-silicon"
 method = "review"
 context = "h723/ThreadX"
 verifies = ["REQ-CAN-TP-027", "REQ-CAN-TP-028", "REQ-CAN-DRV-004"]
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full zone_a, domain, sysnode vs CANsub.4"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full h723_node, h755_node, h735_node vs CANsub.4"
 date = "2026-11-17"
 
-# 29-bit addressing on silicon: zone_a (H723, the CAN-FD edge bus) generated TEMPORARILY with normal
+# 29-bit addressing on silicon: h723_node (H723, canfd_net) generated TEMPORARILY with normal
 # fixed addressing (sa 0x10, ta 0xF1, functional_ta 0x33; the matching system.toml diag), flashed
 # with its bootloader (BOOT_EXT 1), and driven from the CANsub by an ad-hoc script: the application
 # answered on 0x18DA10F1 / 0x18DAF110 (29-bit frames), at TX_DL 64 a multi-DID answer whole; an
 # 11-bit 0x7C0 request and a 29-bit frame of id 0x7C0 got no answer; a functional TesterPresent on
 # 0x18DB33F1 was answered on 0x18DAF110; 0x10 02 handed over to the bootloader, which answered 0x29
-# on the same 29-bit ids, and 0x11 returned to the application — 5/5. zone_a was then restored to its
+# on the same 29-bit ids, and 0x11 returned to the application — 5/5. h723_node was then restored to its
 # committed 11-bit configuration and every node flashed from this branch: diag_nodes.lua 11/11,
-# diag_domain.lua 15/15, isotp_len.lua's four direct legs (the two routed through sysnode need the
+# diag_h755_node.lua 15/15, isotp_len.lua's four direct legs (the two routed through h735_node need the
 # bench Ethernet segment, not connected), boot_handoff.lua roundtrip 3/3.
 [[review]]
 id = "isotp-29bit-silicon"
 method = "review"
 context = "h723/ThreadX"
 verifies = ["REQ-CAN-TP-040", "REQ-CAN-TP-041", "REQ-CAN-TP-042"]
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full zone_a, domain, sysnode vs CANsub.4"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full h723_node, h755_node, h735_node vs CANsub.4"
 date = "2026-11-17"
 
-# RoutineControl and responsePending on silicon: system_full flashed from one build, zone_a (H723)
-# serving two [[routine]]s run by its RoutineRunner FB on front_thread. routine_zone_a.lua 10/11 over
+# RoutineControl and responsePending on silicon: system_full flashed from one build, h723_node (H723)
+# serving two [[routine]]s run by its RoutineRunner FB on front_thread. routine_h723_node.lua 10/11 over
 # the CANsub: a 2 s self-test answered done after a 0x78; a 9 s one sent 0x78 at once, then every 4 s,
 # then its answer; the final answer under the suppress bit; the refusals in ISO 14229-1's order; a
 # self-test past timeout_ms answered 0x22 and the next one served; an async calibration started,
 # read (0x31 03) to done and stopped (0x31 02); a session re-entry stopping it; a request while an
-# answer is owed dropped. The routed leg (through sysnode over DoIP) was not run, the bench Ethernet
+# answer is owed dropped. The routed leg (through h735_node over DoIP) was not run, the bench Ethernet
 # segment not being connected — REQ-DIAG-086 rests on comm/diagroute's test. Regression on the same
-# images: diag_nodes.lua 11/11, boot_handoff.lua roundtrip 3/3, diag_domain.lua 15/15 twice (a first
-# run lost its S3 test once: domain serves no routine and no DoIP, so nothing of this change holds
+# images: diag_nodes.lua 11/11, boot_handoff.lua roundtrip 3/3, diag_h755_node.lua 15/15 twice (a first
+# run lost its S3 test once: h755_node serves no routine and no DoIP, so nothing of this change holds
 # S3 there; not reproduced in two re-runs). Host: overspeed's routine.lua on vcan0, 4/4.
 [[review]]
 id = "routine-control-silicon"
 method = "review"
 context = "h723/ThreadX"
 verifies = ["REQ-DIAG-080", "REQ-DIAG-082", "REQ-DIAG-083", "REQ-DIAG-084", "REQ-DIAG-085"]
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full zone_a, domain, sysnode vs CANsub.4"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full h723_node, h755_node, h735_node vs CANsub.4"
 date = "2026-11-17"
 
-# InputOutputControlByIdentifier on silicon: system_full flashed from one build, domain (H755)
+# InputOutputControlByIdentifier on silicon: system_full flashed from one build, h755_node (H755)
 # controlling VehicleSpeed (0xF1A0, sent by its CM7) and DynKeptOut (0xF1A2, a CM4 value the CM7
-# sends). ioctl_domain.lua 10/10 over the CANsub: refused in the default session and every malformed
+# sends). ioctl_h755_node.lua 10/10 over the CANsub: refused in the default session and every malformed
 # request by its NRC; 03 set the value VehSpeedFrame (0x120) carried and the DID read it; 02 froze
 # what was sent, 01 reset it to the initial value, 00 gave the FB's back; a return to default, S3,
 # an ECUReset each returned control and re-entering extended kept an ungated one; the CM4 value
 # overridden, frozen and reset where the CM7 sends it; a functional 0x2F ignored. Regression on the
-# same images: diag_domain.lua 15/15, xcore_domain.lua 14/14, diag_nodes.lua 11/11,
-# routine_zone_a.lua 10/11 (its routed leg needs the bench Ethernet segment, not connected). Host:
+# same images: diag_h755_node.lua 15/15, xcore_h755_node.lua 14/14, diag_nodes.lua 11/11,
+# routine_h723_node.lua 10/11 (its routed leg needs the bench Ethernet segment, not connected). Host:
 # overspeed's ioctl.lua on vcan0 (the integration run 58 + 7).
 [[review]]
 id = "io-control-silicon"
 method = "review"
 context = "h755/threadx"
 verifies = ["REQ-DIAG-100", "REQ-DIAG-102", "REQ-DIAG-103", "REQ-DIAG-105"]
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full domain, zone_a, sysnode vs CANsub.4"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full h755_node, h723_node, h735_node vs CANsub.4"
 date = "2026-11-17"
 
 # The 0x27 state in the NvM journal on silicon (U3a, the keep cell removed): all three system_full CAN
 # nodes flashed from one build of the reworked rule (each level's wrong keys since its last correct
-# key, saturating, written only when it changes; a delay per level) — domain (H755, both banks),
-# zone_a (H723) and sysnode (H735: app in sectors 1..5, the journal in 6 + 7). diag_domain.lua 15/15
+# key, saturating, written only when it changes; a delay per level) — h755_node (H755, both banks),
+# h723_node (H723) and h735_node (H735: app in sectors 1..5, the journal in 6 + 7). diag_h755_node.lua 15/15
 # (wrong keys still counted after a reset; a lockout runs on through a reset; a reset after an ENDED
 # lockout runs the full delay from boot and then grants the attempts again, and after the right key
-# the next restart does not wait) and diag_nodes.lua 11/11 (on sysnode and zone_a, the lockout runs
+# the next restart does not wait) and diag_nodes.lua 11/11 (on h735_node and h723_node, the lockout runs
 # on through ECUReset) over the CANsub; boot_handoff.lua roundtrip 3/3 (no special flush before the
 # handoff). An ECUReset is a real restart and no RAM cell is left, so what these runs see after one
-# came from the journal: they verify REQ-DIAG-033 on the journal. sysnode's journal sectors read over
-# SWD before and after a field update through its bootloader (boot_bench.sh sysnode, 893 blocks):
+# came from the journal: they verify REQ-DIAG-033 on the journal. h735_node's journal sectors read over
+# SWD before and after a field update through its bootloader (boot_bench.sh h735_node, 893 blocks):
 # the 192 bytes of records before it unchanged after it (the bootloader leaves sectors 6 + 7 alone),
 # and the records decoded: the earlier 11-byte layout (ignored), three count writes (1, 2, 3) and one
 # clear from diag_nodes' wrong keys and correct key, two clean markers (the ECUReset and the handoff
 # flush) — no write by a correct key on a clear count. A power removal was not done (unattended run):
 # REQ-DIAG-065 rests on its tests (comm/diag sa_persist_test.v over the real journal) until one is.
-# doip_sysnode.lua was not run: the bench Ethernet segment (192.168.77.0/24) was not connected.
+# doip_h735_node.lua was not run: the bench Ethernet segment (192.168.77.0/24) was not connected.
 [[review]]
 id = "uds-on-target-journal"
 method = "review"
 context = "h755/threadx"
 verifies = ["REQ-DIAG-033"]
-approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full domain, zone_a, sysnode vs CANsub.4"
+approved_by = "Claude (coding agent) on Marten Hildell's bench — system_full h755_node, h723_node, h735_node vs CANsub.4"
 date = "2026-11-17"
 
 # The FlexCAN backend's contract (S32K358 port, PR 2): driver/can/can_flexcan.c, behind
@@ -1364,11 +1364,11 @@ verifies = ["REQ-BOOT-005", "REQ-BOOT-008"]
 approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
 date = "2026-12-18"
 
-# Crashes made on purpose on the H755 (system_full's domain and domain_m4, handlers of the CM7 without privileges),
+# Crashes made on purpose on the H755 (system_full's h755_node and h755_node_m4, handlers of the CM7 without privileges),
 # over SWD: a core halted, its registers changed, DHCSR.C_DEBUGEN cleared, and the record in SRAM4 read after the
 # restart. Each time the record named the core, the instruction and the address, and both cores had started again.
 # REQ-ECU-031: a wild jump, a V panic and an interrupt nobody handles on each core, a lost stack pointer on each, a write
-# that nothing answers (IMPRECISERR), and a wild jump of the boot manager in its serve loop, which domain's 0x0121 and DTC
+# that nothing answers (IMPRECISERR), and a wild jump of the boot manager in its serve loop, which h755_node's 0x0121 and DTC
 # then reported; with the debugger left enabled the core stopped at crash_entry's breakpoint and recorded once
 # resumed. That no other code of the core runs in between is the code's (interrupts off at entry), not measured.
 # REQ-MPU-001: writes to the CM7's code, to the other bank and, by the CM4, to its own. REQ-MPU-002: jumps into RAM on both
@@ -1415,7 +1415,7 @@ verifies = ["REQ-MPU-022", "REQ-MPU-023"]
 approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
 date = "2026-12-28"
 
-# The watchdog on zone_a's board, the image of main 7b2414ed (docs/watchdog.md "On the board"). SteerSensor's handler made to
+# The watchdog on h723_node's board, the image of main 7b2414ed (docs/watchdog.md "On the board"). SteerSensor's handler made to
 # loop over SWD, the debug bits cleared: a reset after 103 and 106 ms, reason 8, naming front_thread and that handler, by
 # record, DID 0x0121 and DTC. The same with PRIMASK set: a reset by the IWDG after 5.09 s, reason 9. Ten minutes alone, the
 # bench suites, sleep and wake without a reset, so it is fed while all are well. REQ-WDG-007: two sector erases of 0.9 s, in which
@@ -1430,8 +1430,8 @@ verifies = ["REQ-WDG-001", "REQ-WDG-002", "REQ-WDG-003", "REQ-WDG-004", "REQ-WDG
 approved_by = "Claude (coding agent) on Marten Hildell's bench — NUCLEO-H723ZG over SWD and PCAN"
 date = "2026-12-27"
 
-# The same on system_full's sysnode, the first run of an H735's, and on telem (examples/h723_someip now) on the H723 (docs/watchdog.md "On the board"), images
-# of b2e0f5c7, on which the watchdog is on for good. sysnode: ten minutes alone, the shell, DoIP and a download over it, and what
+# The same on system_full's h735_node, the first run of an H735's, and on telem (examples/h723_someip now) on the H723 (docs/watchdog.md "On the board"), images
+# of b2e0f5c7, on which the watchdog is on for good. h735_node: ten minutes alone, the shell, DoIP and a download over it, and what
 # of the power-mode suite the bench can run, no reset and no record; `watch` gave each thread's longest silence. Images that hang 30 s
 # after every start, each twice or more: a handler, reset after 107 and 133 ms; the Ethernet thread, which waits for ever, after
 # 1003 and 1008 ms, recorded by its bit with nothing running; the core with its interrupts off, by the IWDG after 4.98 s, reason 9 at
@@ -1445,7 +1445,7 @@ verifies = ["REQ-WDG-001", "REQ-WDG-002", "REQ-WDG-003", "REQ-WDG-004", "REQ-WDG
 approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK and NUCLEO-H723ZG over SWD and CAN"
 date = "2026-12-27"
 
-# The watchdog on both cores of the H755 (system_full's domain and domain_m4), images of main b41fc373 with it on (docs/watchdog.md
+# The watchdog on both cores of the H755 (system_full's h755_node and h755_node_m4), images of main b41fc373 with it on (docs/watchdog.md
 # "On the board"), over SWD: 621 s alone with a sleep and a wake, no reset and no record; the shell's `watch` gave each thread's longest
 # silence, as g_watch holds it (REQ-WDG-009). Images that hang 30 s after every start, each twice or more: a handler of each core
 # recorded as that core's, reason 8, and reset after 105 to 111 ms; the CM4 stopped with its interrupts off, recorded
@@ -1473,11 +1473,11 @@ verifies = ["REQ-WDG-001", "REQ-WDG-002", "REQ-WDG-003", "REQ-WDG-004", "REQ-WDG
 approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
 date = "2026-12-27"
 
-# zone_a's boot manager holding back an application that cannot start, the images of main c291ba04 (docs/watchdog.md "On the
+# h723_node's boot manager holding back an application that cannot start, the images of main c291ba04 (docs/watchdog.md "On the
 # board"). An image that hangs 3 s after every start: three starts, then the boot manager stays with F181 2, and tries again after
 # 59.91 and 59.92 s; a programming session held for 131 s puts that off, requests in the default session do not; an ECUReset, a flash and
 # a download over UDS each start the application at once. One that hangs after 15 s was restarted eight times and never held
-# back. The tester spoke through sysnode's DoIP gateway. Not shown: a count cleared by loss of power, and a failed start of
+# back. The tester spoke through h735_node's DoIP gateway. Not shown: a count cleared by loss of power, and a failed start of
 # a second core.
 [[review]]
 id = "h723-held-back"

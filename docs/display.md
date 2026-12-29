@@ -3,7 +3,7 @@
 The H735-DK carries a 4.3" 480×272 touch LCD. With `[display]` in its `ecu.toml`, a ThreadX node
 drives it from **one more thread** that owns the LCD, the touch panel and the graphics library
 ([LVGL](https://lvgl.io), v9.6.0). This is the "HMI" of the system node (docs/multi-node.md, P4).
-`examples/system_full/nodes/sysnode` is the first node with one.
+`examples/system_full/nodes/h735_node` is the first node with one.
 
 ```toml
 [display]
@@ -29,26 +29,26 @@ make flash                   # in the node's directory, as before
 | the screen | the node (`ui = …`) | hand-written C against LVGL's API |
 
 **Only the display thread calls LVGL.** It reads what the node already publishes: single-writer
-words and read-only registers. sysnode's screen has four tabs:
+words and read-only registers. h735_node's screen has four tabs:
 - **System:** the power mode with a **Start** and a **Stop** button (below), what the system as a
-  whole is doing ("waiting for domain on compute", "All systems ready", "Systems offline", and in a
+  whole is doing ("waiting for H755 on can_net", "All systems ready", "Systems offline", and in a
   parked mode the reasons that keep it awake), and per NM network,
-  compute and edge, its state and the nodes requesting it, or, asleep, how long it has been silent.
+  can_net and canfd_net, its state and the nodes requesting it, or, asleep, how long it has been silent.
   A frame heard on a network that is asleep turns it red, with how many and the last one's id: the
   boards cannot power off on the bench (their transceivers stay powered), so this is how the bench
-  shows that everything went quiet, and what did not. tel, the Ethernet segment, has no NM.
+  shows that everything went quiet, and what did not. eth_net, the Ethernet segment, has no NM.
 - **Overview:** uptime, the whole core's CPU, and the display's frame rate.
 - **Threads:** every ThreadX thread with its priority and last-second CPU, busiest first, plus the
   interrupts.
 - **Buses:** both FDCANs' state and error counters, and the Ethernet link and DoIP state.
 
 Along the bottom of every tab runs an **LED chaser strip**: two rows of dots with a comet hopping
-one dot per tick at 10 Hz, compute → edge on top and edge → compute below. Motion meant to be
+one dot per tick at 10 Hz, can_net → canfd_net on top and canfd_net → can_net below. Motion meant to be
 discrete reads well at 10 Hz, where a gliding one stutters.
 
 Over the tabs, for three seconds, an **announcement** ([vehicle-power.md](vehicle-power.md)):
 - "All systems ready" when the car is in Ignition or above and every node it needs requests its
-  network: sysnode and domain on compute, sysnode and zone_a on edge.
+  network: h735_node and h755_node on can_net, h735_node and h723_node on canfd_net.
 - "Systems offline" when, after the car was in use, both networks have been asleep for two seconds
   and nothing was heard on either since it fell asleep. If something was, nothing is said, and the
   System tab shows what talked. It is not said at power-on.
@@ -78,7 +78,7 @@ ioc_get(DISPLAY_SIG_POWER_MODE, &mode, &unused);  /* 0 until its first publish *
 
 **A signal the screen writes reaches its FBs through a cell of its own** (`writes`). It is a
 node-internal signal of one u32 field that FBs of one thread read and none writes. The screen is
-its one writer, and `gen/display_gen.h` gives the cell's index as `DISPLAY_OUT_<NAME>`. sysnode's
+its one writer, and `gen/display_gen.h` gives the cell's index as `DISPLAY_OUT_<NAME>`. h735_node's
 buttons write PowerButton: the press (1 Start, 2 Stop) in bits 0..7 and a count of presses in bits
 8..31, so two presses of one button are two.
 
@@ -151,8 +151,8 @@ audio_off();                  /* codec powered down, the interface's clocks stop
 
 A clip is a `const int16_t` array in the image, at most 65535 samples (4 s), ending in silence.
 `audio_play` starts a DMA transfer straight from flash and returns; a clip started while another
-plays replaces it. sysnode's two phrases (`greeting_pcm.h`: "All systems ready" and "Systems
-offline", with the announcements) are 2.75 s, 86 KB of flash. sysnode's screen powers the codec
+plays replaces it. h735_node's two phrases (`greeting_pcm.h`: "All systems ready" and "Systems
+offline", with the announcements) are 2.75 s, 86 KB of flash. h735_node's screen powers the codec
 from the car's use until its end: up as the mode reaches Comfort, well before "All systems ready";
 down once both networks have been asleep for two seconds and the farewell, if said, has played. It brings the
 codec up once at start too, whatever a reset left it in, so its power-down always runs on a known
@@ -169,7 +169,7 @@ display refuses an io point on them. A node that does not call it links none of 
 |---|---|---|
 | two framebuffers, 255 KB each | HyperRAM, 0x70000000 / 0x70040000 | double buffering; the AXI SRAM holds one at most |
 | the thread's stack (16 KB) and LVGL's pool (128 KB) | AXI SRAM, `.axisram` (`threadx.ld`) | out of the DTCM the real-time threads use. The pool is a fixed static array LVGL allocates from itself, owned by the one display thread: the bounded-pool exception in docs/no-alloc.md, not a heap |
-| LVGL code and fonts | flash, about 360 KB | sysnode went from 87 KB to 448 KB of its ~894 KB app slot |
+| LVGL code and fonts | flash, about 360 KB | h735_node went from 87 KB to 448 KB of its ~894 KB app slot |
 
 If the HyperRAM fails its self-test at start, the display thread leaves the panel off and reports
 `display_state = DISPLAY_NO_RAM`. The rest of the node runs unaffected.
@@ -203,16 +203,16 @@ the two agree.
   things contribute: each frame's dirty areas are copied into the other buffer (a HyperRAM read and
   write), and HyperRAM writes are about 7× slower than on-chip ones (the table below).
 - **Frame rate:** the refresh is capped at **30 fps** (`LV_DEF_REFR_PERIOD` 33 ms).
-- **sysnode on the Overview tab, chaser strip running:** the whole core reads **7.6%** at about
+- **h735_node on the Overview tab, chaser strip running:** the whole core reads **7.6%** at about
   12 fps, with no bus traffic.
 - **Large animated backgrounds are expensive:** three drifting circles behind the cards cost 51%
   (71% peak) at 30 fps, because everything they cross is re-blended every frame.
-- **A full-face gauge redrawn continuously** (a needle sweeping at 30 fps, tried on sysnode and
+- **A full-face gauge redrawn continuously** (a needle sweeping at 30 fps, tried on h735_node and
   removed) cost the whole core 19%, peaking at 21%, at 27.5 fps.
 
 ## DMA2D: measured, not used
 
-LVGL's DMA2D draw backend (`LV_USE_DRAW_DMA2D`, register-level, no HAL) was tried on sysnode on
+LVGL's DMA2D draw backend (`LV_USE_DRAW_DMA2D`, register-level, no HAL) was tried on h735_node on
 2026-10-06 and left off (`lv_conf.h` says why). It worked: the DMA2D's registers showed LVGL's
 plain fills going through it. But a full-screen redraw took **14.9 ms against 14.8 ms** without it,
 and the steady load stayed at 7.5%.

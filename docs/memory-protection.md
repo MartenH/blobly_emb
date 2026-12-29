@@ -142,7 +142,7 @@ handler through the linked image and stops at an address of RAM outside its thre
 (`scripts/check_app_reach.sh`). It reads calls and addresses from the code; one taken from a table or
 worked out at run time is left to the fault.
 
-What it costs, against the same images before it: 32 to 1,200 bytes of flash (the largest is `domain`, with
+What it costs, against the same images before it: 32 to 1,200 bytes of flash (the largest is `h755_node`, with
 the most handlers), and in RAM from 168 bytes more to 192 less. The ports are no longer on the thread's
 stack, so a stack that was sized to large ones shrinks
 ([multicore-perf.md](multicore-perf.md#what-a-signal-costs-in-ram-target)).
@@ -178,13 +178,13 @@ address of the instruction, so it leads to the FB.
   and on a node of the Linux board, whose processor this is not written for. The
   build refuses the rest. (A board's node built for the PC, `make linux`, runs its handlers with the
   platform's rights there: [threadx-linux-port.md](threadx-linux-port.md#a-boards-node-and-its-bench-tests).) No other node says it: they have all run on the bench without
-  (2026-12-27), and zone_a in CI on the simulated board too.
+  (2026-12-27), and h723_node in CI on the simulated board too.
 
 An image is proven on the simulated board ([simulated-board.md](simulated-board.md#application-code-that-misbehaves)):
 application code that writes, reads and calls where it may not is stopped before it changes anything.
 
 What it costs: about 45 instructions and one exception each time a handler runs: 64 cycles in and 130 out,
-half a microsecond at 400 MHz (zone_a, between debugger stops, 2026-12-27); on zone_a, with one thread of handlers, 352 bytes of flash and 1,200 of RAM, most of it the
+half a microsecond at 400 MHz (h723_node, between debugger stops, 2026-12-27); on h723_node, with one thread of handlers, 352 bytes of flash and 1,200 of RAM, most of it the
 application's stack.
 
 ### A service's pools
@@ -249,7 +249,7 @@ What the fence closes is refused when it is built, not found when it runs:
 The fence closes the one register block this core needs before it is on, too: its flash cache is switched on
 first (`xcore_sat_art_on`).
 
-`scripts/fence_check.sh` runs the image of system_full's `domain_m4` inside this fence on an emulated
+`scripts/fence_check.sh` runs the image of system_full's `h755_node_m4` inside this fence on an emulated
 Cortex-M4, sees it work, then makes it reach outside eight times
 ([simulated-board.md](simulated-board.md#the-helper-cores-fence)).
 

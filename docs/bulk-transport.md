@@ -227,7 +227,7 @@ practices, three times, hand-written:
   *nice*: NetX is ThreadX-native, so `nx_tcp_socket_receive(&sock, &p, timeout_ticks)`
   blocks the thread properly, with a timeout, no polling. The existing instances:
   - the **comm thread** — blocks on the CAN Rx, owns the bus, runs the modules;
-  - the **DoIP threads** (`[doip]` in a node's ecu.toml, e.g. system_full's sysnode) —
+  - the **DoIP threads** (`[doip]` in a node's ecu.toml, e.g. system_full's h735_node) —
     `driver/eth/doip_netx.c` owns the sockets on the image's one NetX (`netx_up.c`); a
     dedicated thread runs the generated V protocol loop against that seam, and every byte
     above the stream is unit-tested V (`comm.doip` + `comm.uds`);

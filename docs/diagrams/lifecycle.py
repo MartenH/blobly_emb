@@ -209,13 +209,13 @@ p.box(MG - 150, 452, 300, 44, 'Run issued under a new wake identity', 'green', f
 p.line([(MG + 150, 474), (SAT - 120, 480)], BLUE)
 p.box(SAT - 120, 466, 240, 30, 'takes Run, acknowledges', fs=11)
 p.text(20, 520, 960, 190,
-       'One core (sysnode, n = 1): the same, without the CM4. Every ThreadX image with NM enabled or a generated satellite runs it.\n'
+       'One core (h735_node, n = 1): the same, without the CM4. Every ThreadX image with NM enabled or a generated satellite runs it.\n'
        'A CM4 that misses transition_ms: g_life.failed names it; core 0 still writes, the word carries its bit and no marker is laid.\n'
        'Until step 5, a failed lifecycle falls back to today\'s flush on NM\'s edges.\n'
        'Coordinator.unwritten names the cores whose data was not written, readable over SWD in g_life.\n'
        'FBs keep dispatching and outputs are left alone in step 3; a write made in bus sleep still re-lays the marker.\n'
-       'On domain the fault cycle is still ending at the write, so the marker comes from the in-sleep flush after it ends.\n'
-       'sysnode\'s eth thread holds its SOME/IP events while the core prepares to sleep or sleeps.\n'
+       'On h755_node the fault cycle is still ending at the write, so the marker comes from the in-sleep flush after it ends.\n'
+       'h735_node\'s eth thread holds its SOME/IP events while the core prepares to sleep or sleeps.\n'
        'Step 4 then adds low power (the CM4 in a state-keeping mode, the CM7 last); step 5 resets on a failed transition.',
        fs=11, color='#333333', valign='top')
 p.write(f'{out}/lifecycle-sleep-step3.drawio.svg')
@@ -224,7 +224,7 @@ p.write(f'{out}/lifecycle-sleep-step3.drawio.svg')
 r = Diagram('lifecycle-reset', 'ECUReset and power loss', 1000, 620)
 TS, CT = 90, 380
 r.box(20, 20, 600, 30, 'ECUReset (0x11 01 or 03) and the programming handoff (0x10 02)', 'grey', bold=True, fs=12)
-r.box(TS - 70, 66, 140, 36, 'tester', 'blue', bold=True)
+r.box(TS - 70, 66, 140, 36, 'tester_node', 'blue', bold=True)
 r.box(CT - 150, 66, 300, 36, 'node: comm thread', 'blue', bold=True)
 for x in (TS, CT):
     r.line([(x, 102), (x, 540)], '#999999', arrow=False, dashed=True)

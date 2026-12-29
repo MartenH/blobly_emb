@@ -1,16 +1,16 @@
 # The DIAGNOSTIC bench for system_full (test/diag_nodes.lua): blobly_net as the tester on BOTH
-# buses, so it TRANSMITS on edge (UDS to zone_a, 0x7C0/0x7C8) — which the watch project
-# (../system_full.blobnet) deliberately does not: there edge stays listen-only, so a missing node
+# buses, so it TRANSMITS on canfd_net (UDS to h723_node, 0x7C0/0x7C8) — which the watch project
+# (../system_full.blobnet) deliberately does not: there canfd_net stays listen-only, so a missing node
 # shows as the gateway's unacknowledged frames rather than being ACKed by the tap. Same CANsub.4
-# wiring: channel 2 = compute (classic 500k), channel 1 = edge (CAN-FD 500k/2M with BRS).
-# The model (system.toml) declares the tester on compute and tel only: a node on a SOME/IP segment
-# may sit on one CAN bus (REQ-TOPO-005), so its role on edge is this bench's, not the system's.
+# wiring: channel 2 = can_net (classic 500k), channel 1 = canfd_net (CAN-FD 500k/2M with BRS).
+# The model (system.toml) declares the tester on can_net and eth_net only: a node on a SOME/IP segment
+# may sit on one CAN bus (REQ-TOPO-005), so its role on canfd_net is this bench's, not the system's.
 project:
   name: system_full — diagnostic bench
   version: 13               # 13: a simulated node's `nm:` (the workshop node below)
 
 buses:
-  - name: compute
+  - name: can_net
     network: system_full
     adapter: cansub
     address: e5a16adf/2
@@ -19,7 +19,7 @@ buses:
     mode: normal
     enabled: true
     databases:
-      - ../compute.dbc
+      - ../can_net.dbc
     builtin_uds: false        # the workshop node below serves no diagnostics
     simulation:
       # workshop: a tester holding this network awake, as a workshop tester does — an NM node at
@@ -29,7 +29,7 @@ buses:
       - name: workshop
         nm: { id: 0x53F, nid: 0x3F }
 
-  - name: edge
+  - name: canfd_net
     network: system_full
     adapter: cansub
     address: e5a16adf/1
@@ -39,18 +39,18 @@ buses:
     mode: normal
     enabled: true
     databases:
-      - ../edge.dbc
+      - ../canfd_net.dbc
     builtin_uds: false        # the workshop node below serves no diagnostics
     simulation:
-      # workshop: as on compute
+      # workshop: as on can_net
       - name: workshop
         nm: { id: 0x53F, nid: 0x3F }
 
-  # sysnode's DoIP entity (system.toml: host 50 of the tel subnet, logical 0x07A0, tester 0x0E00) —
+  # h735_node's DoIP entity (system.toml: host 50 of the eth_net subnet, logical 0x07A0, tester 0x0E00) —
   # its application's and, after a handoff over DoIP, its bootloader's (boot_handoff.lua
-  # sysnode-doip). The address is a COPY of SYSNODE_ADDR (gen-net.env): a bench on another subnet
+  # h735_node-doip). The address is a COPY of H735_NODE_ADDR (gen-net.env): a bench on another subnet
   # (BLOB_NET_SUBNET) edits it here too — a project cannot read the system's addresses yet.
-  - name: sysnode_ip
+  - name: h735_node_ip
     network: system_full
     adapter: doip
     address: 192.168.77.50:13400

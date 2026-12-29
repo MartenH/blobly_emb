@@ -636,7 +636,7 @@ fn test_a_someip_member_may_be_a_leaf_on_one_can_bus() {
 	assert seg_errs(sys).len == 0, seg_errs(sys).str()
 }
 
-// A CAN<->CAN route GATEWAY may be a member too (system_full's sysnode): its routes stay on CAN,
+// A CAN<->CAN route GATEWAY may be a member too (system_full's h735_node): its routes stay on CAN,
 // and its own events on the segment are lowered beside them. What stays refused is a route that
 // TOUCHES the segment — translating between CAN and SOME/IP is its own rung.
 fn gateway_member_system() sysmodel.System {

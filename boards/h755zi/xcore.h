@@ -21,7 +21,7 @@
 
 /* satellite: the CM4's ART accelerator, the cache in front of its flash fetches. It is off at
  * reset, and off every fetch from bank 2 waits on the flash: the same work measured 19.6 % of the
- * CM4 with it off and 7.5 % on (system_full's domain_m4). Its clock goes on through the CM4's own
+ * CM4 with it off and 7.5 % on (system_full's h755_node_m4). Its clock goes on through the CM4's own
  * RCC view (RCC_C2_AHB1ENR.ARTEN), so no read-modify-write races the CM7's, and it caches the 1 MB
  * page this code runs from (PCACHEADDR = address bits 31:20). The CM7's NvM journal shares bank 2,
  * but the CM4 never reads it, so a journal write leaves no stale line the CM4 could fetch. The

@@ -10,7 +10,7 @@ import sysmodel
 // sysgen (sysmodel's checks, the lowering, ecucheck and loom2v on the node). Every move must generate:
 // no FB there does what a satellite cannot do yet, which is to run a routine (REQ-PLACE-013).
 // FBs of one shape (fb_shape) move alike, so one of each is moved; FB_MOVE_ALL=1 moves every FB.
-// The same harness builds system_full with zone_a on normal fixed addressing
+// The same harness builds system_full with h723_node on normal fixed addressing
 // (test_a_normal_fixed_node_and_its_route_compile): the one compile of a 29-bit connection's
 // generated code and of a route carrying the format.
 
@@ -355,7 +355,7 @@ fn test_every_fb_moves_to_the_other_core() {
 
 // the move this example is built around: the CM4's FB moves to the CM7 and the node still generates
 fn test_the_co_processor_fb_moves_to_the_owner_core() {
-	c := MoveCase{'domain', 'DynamicsModel', 'model', 'fast', false}
+	c := MoveCase{'h755_node', 'DynamicsModel', 'model', 'fast', false}
 	dir := stage_move('dyn_owner')
 	defer {
 		os.rmdir_all(dir) or {}
@@ -363,23 +363,23 @@ fn test_the_co_processor_fb_moves_to_the_owner_core() {
 	move_fb(dir, c)
 	r := run_sysgen(dir)
 	assert r.exit_code == 0, r.output
-	why := images_compile(dir, 'domain')
+	why := images_compile(dir, 'h755_node')
 	assert why == '', why
 }
 
 // an FB on the owner's pins, an input and an output of each kind it has, moves to the CM4 and keeps them, and
-// the networks' demand it writes beside them: domain's control loop
+// the networks' demand it writes beside them: h755_node's control loop
 fn test_an_fb_moves_to_the_other_core_with_its_io_points() {
 	dir := stage_move('io')
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	move_fb(dir, MoveCase{'domain', 'PowertrainCtrl', 'fast', 'model', true})
+	move_fb(dir, MoveCase{'h755_node', 'PowertrainCtrl', 'fast', 'model', true})
 	r := run_sysgen(dir)
 	assert r.exit_code == 0, r.output
-	why := images_compile(dir, 'domain')
+	why := images_compile(dir, 'h755_node')
 	assert why == '', why
-	own := os.read_file(os.join_path(dir, 'nodes', 'domain', 'gen', 'loom_gen.v')) or { panic(err) }
+	own := os.read_file(os.join_path(dir, 'nodes', 'h755_node', 'gen', 'loom_gen.v')) or { panic(err) }
 	io := own.all_after('fn io_thread_entry(').all_before('\n}\n')
 	assert io.contains('xdown_pub_pot(') && io.contains('xr_host_led[1]') && io.contains('xr_fan_duty[1]'), io
 	assert own.contains('if g_commx_nm_demand[0] != 0 {\n\t\t\tnd_a = u32(')
@@ -392,12 +392,12 @@ fn test_a_stale_from_is_refused_naming_both_partitions() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	p := os.join_path(dir, 'nodes', 'domain', 'ecu.toml')
+	p := os.join_path(dir, 'nodes', 'h755_node', 'ecu.toml')
 	text := os.read_file(p) or { panic(err) }
 	old := 'name   = "TorqueEstimate"\nfields = { nm = "u32" }\n'
 	assert text.count(old) == 1
 	os.write_file(p, text.replace(old, old + 'from   = "dynamics"\n')) or { panic(err) }
-	move_fb(dir, MoveCase{'domain', 'DynamicsModel', 'model', 'fast', false})
+	move_fb(dir, MoveCase{'h755_node', 'DynamicsModel', 'model', 'fast', false})
 	r := run_sysgen(dir)
 	assert r.exit_code != 0
 	assert r.output.contains('signal "TorqueEstimate" declares from = "dynamics", but fb "DynamicsModel" writes it in partition "powertrain"'), r.output
@@ -412,15 +412,15 @@ fn test_the_unmoved_node_compiles_on_both_cores() {
 	}
 	r := run_sysgen(dir)
 	assert r.exit_code == 0, r.output
-	why := images_compile(dir, 'domain')
+	why := images_compile(dir, 'h755_node')
 	assert why == '', why
 }
 
 // @verifies REQ-CAN-TP-041 REQ-NET-021 REQ-TOPO-014
-// zone_a on normal fixed addressing, stated once — its diag in system.toml by sa / ta /
+// h723_node on normal fixed addressing, stated once — its diag in system.toml by sa / ta /
 // functional_ta, its [isotp] stating no ids — generates: sysgen lowers the allocation into its
 // [isotp] and into its gateway's route (the derived ids and the format), and both images
-// type-check: zone_a's connection told its format, sysnode's router given a 29-bit route
+// type-check: h723_node's connection told its format, h735_node's router given a 29-bit route
 fn test_a_normal_fixed_node_and_its_route_compile() {
 	dir := stage_move('normal_fixed')
 	defer {
@@ -429,11 +429,11 @@ fn test_a_normal_fixed_node_and_its_route_compile() {
 	sys := os.join_path(dir, 'system.toml')
 	text := os.read_file(sys) or { panic(err) }
 	diag := 'diag  = { req = 0x7C0, rsp = 0x7C8, logical = 0x07C0 }'
-	assert text.count(diag) == 1, 'zone_a\'s diag changed shape — update this test'
+	assert text.count(diag) == 1, 'h723_node\'s diag changed shape — update this test'
 	os.write_file(sys, text.replace(diag, 'diag  = { addressing = "normal_fixed", sa = 0xC0, ta = 0xF1, functional_ta = 0x33, logical = 0x07C0 }')) or {
 		panic(err)
 	}
-	ecu := os.join_path(dir, 'nodes', 'zone_a', 'ecu.toml')
+	ecu := os.join_path(dir, 'nodes', 'h723_node', 'ecu.toml')
 	src := os.read_file(ecu) or { panic(err) }
 	mut lines := []string{}
 	mut dropped := 0
@@ -444,30 +444,30 @@ fn test_a_normal_fixed_node_and_its_route_compile() {
 		}
 		lines << l
 	}
-	assert dropped == 3, 'zone_a\'s [isotp] ids changed shape — update this test'
+	assert dropped == 3, 'h723_node\'s [isotp] ids changed shape — update this test'
 	os.write_file(ecu, lines.join('\n')) or { panic(err) }
 	r := run_sysgen(dir)
 	assert r.exit_code == 0, r.output
-	gen := os.read_file(os.join_path(dir, 'gen-zone_a.toml')) or { panic(err) }
+	gen := os.read_file(os.join_path(dir, 'gen-h723_node.toml')) or { panic(err) }
 	lowered := gen.all_after('\n[isotp]\n')
 	assert lowered.starts_with('# lowered by sysgen from the node\'s diag in system.toml (REQ-TOPO-014)\naddressing = "normal_fixed"\nsa = 0xC0\nta = 0xF1\nfunctional_ta = 0x33\nbus'), gen
-	gw := os.read_file(os.join_path(dir, 'gen-sysnode.toml')) or { panic(err) }
+	gw := os.read_file(os.join_path(dir, 'gen-h735_node.toml')) or { panic(err) }
 	assert gw.contains('tx_id   = 0x18DAC0F1') && gw.contains('rx_id   = 0x18DAF1C0'), gw
 	assert gw.contains('ext     = true'), gw
-	why := images_compile(dir, 'zone_a')
+	why := images_compile(dir, 'h723_node')
 	assert why == '', why
-	zone := os.read_file(os.join_path(dir, 'nodes', 'zone_a', 'gen', 'loom_gen.v')) or { panic(err) }
+	zone := os.read_file(os.join_path(dir, 'nodes', 'h723_node', 'gen', 'loom_gen.v')) or { panic(err) }
 	assert zone.contains('g_diag.ext = true')
 	assert zone.contains('u32(0x18dac0f1), u32(0x18daf1c0), u32(0x18db33f1)'), 'the lowered ids'
-	why2 := gateway_compiles(dir, 'sysnode', ['compute.dbc', 'edge.dbc'])
+	why2 := gateway_compiles(dir, 'h735_node', ['can_net.dbc', 'canfd_net.dbc'])
 	assert why2 == '', why2
-	route := os.read_file(os.join_path(dir, 'nodes', 'sysnode', 'gen', 'loom_gen.v')) or {
+	route := os.read_file(os.join_path(dir, 'nodes', 'h735_node', 'gen', 'loom_gen.v')) or {
 		panic(err)
 	}
 	assert route.contains('ext:     true')
 }
 
-// zone_a taking its normal-addressing diag allocation while keeping its own functional id: its
+// h723_node taking its normal-addressing diag allocation while keeping its own functional id: its
 // [isotp] states functional_id and no physical ids, sysgen lowers req / rsp beside it, and the
 // generated node passes the node gate (sysgen runs ecucheck on it)
 fn test_a_lowered_node_keeps_its_functional_id() {
@@ -475,7 +475,7 @@ fn test_a_lowered_node_keeps_its_functional_id() {
 	defer {
 		os.rmdir_all(dir) or {}
 	}
-	ecu := os.join_path(dir, 'nodes', 'zone_a', 'ecu.toml')
+	ecu := os.join_path(dir, 'nodes', 'h723_node', 'ecu.toml')
 	src := os.read_file(ecu) or { panic(err) }
 	mut lines := []string{}
 	mut dropped := 0
@@ -486,11 +486,11 @@ fn test_a_lowered_node_keeps_its_functional_id() {
 		}
 		lines << l
 	}
-	assert dropped == 2, 'zone_a\'s [isotp] ids changed shape — update this test'
+	assert dropped == 2, 'h723_node\'s [isotp] ids changed shape — update this test'
 	os.write_file(ecu, lines.join('\n')) or { panic(err) }
 	r := run_sysgen(dir)
 	assert r.exit_code == 0, r.output
-	gen := os.read_file(os.join_path(dir, 'gen-zone_a.toml')) or { panic(err) }
+	gen := os.read_file(os.join_path(dir, 'gen-h723_node.toml')) or { panic(err) }
 	isotp := gen.all_after('\n[isotp]\n').all_before('\n[')
 	assert isotp.starts_with('# lowered by sysgen from the node\'s diag in system.toml (REQ-TOPO-014)\nrx_id = 0x7C0\ntx_id = 0x7C8\n'), gen
 	assert isotp.contains('functional_id = 0x7DF') && !isotp.contains('ext'), isotp

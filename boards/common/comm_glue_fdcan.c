@@ -3,7 +3,7 @@
  *
  * loom2v lists it in gen/loom_build.mk (LOOM_GLUE_SRCS) beside comm_glue.c, which owns the wake
  * semaphore and calls comm_can_rx_arm once per bus the node owns. A single-bus leaf arms FDCAN1
- * only; a multi-bus gateway (system_full sysnode) arms FDCAN1/2 — and FDCAN3 on a 3-FDCAN part,
+ * only; a multi-bus gateway (system_full h735_node) arms FDCAN1/2 — and FDCAN3 on a 3-FDCAN part,
  * once loom2v can route a third bus (it refuses can2 today: it does not know the part).
  * FDCAN3 exists only on 3-FDCAN parts (H72x/H73x, e.g. the H735-DK); it is #ifdef-guarded so
  * this one file still links on H74x/H75x (2 FDCAN). The part's vector table (vectors_h72x.S /

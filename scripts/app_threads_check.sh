@@ -6,7 +6,7 @@
 # one interrupts the other inside a handler, and a service of a buffer pool also asks the platform for its
 # end. No committed board image does either: every node that runs its handlers so has one thread of them.
 # This puts the two FBs and the two services of scripts/app_threads/ in the place of system_full's
-# zone_a's, builds that for boards/sim_m7, and check.py runs it in QEMU.
+# h723_node's, builds that for boards/sim_m7, and check.py runs it in QEMU.
 #
 # Builds a scratch copy of the tracked tree, so the checkout is never touched. Needs the ARM toolchain,
 # QEMU (qemu-system-arm) and `make deps` (third_party/), as the cross job has.
@@ -19,7 +19,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 "$repo/scripts/scratch_tree.sh" "$tmp"
 
-node="$tmp/examples/system_full/nodes/zone_a"
+node="$tmp/examples/system_full/nodes/h723_node"
 rm -r "$node/app"
 mkdir "$node/app"
 cp "$repo/scripts/app_threads/app.v" "$node/app/"

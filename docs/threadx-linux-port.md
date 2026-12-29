@@ -9,7 +9,7 @@ make -C examples/linux_two_core test   # a node with two cores, checked from its
 make -C examples/linux_two_core run    # the same node on vcan0 and vcan1 (make vcan), or on BLOB_CAN0 and BLOB_CAN1
 make -C examples/linux_eth test        # a node with CAN and Ethernet, SOME/IP and DoIP
 make tap && make -C examples/linux_eth run   # the same node on tap0, where any program on the PC reaches it
-make -C examples/system_full/nodes/domain linux   # a board's node, checked by its bench tests (make deps-blobly-net deps-blobly-py first)
+make -C examples/system_full/nodes/h755_node linux   # a board's node, checked by its bench tests (make deps-blobly-net deps-blobly-py first)
 make demo-threadx                      # the Loom demo, a kernel per core
 make threadx-cores                     # two cores with several threads each, checked for lost ticks and torn records
 make -C tools/threadx_amp asan         # AddressSanitizer in ThreadX threads
@@ -138,17 +138,17 @@ It does not show what the controller does on a chip: descriptor rings, DMA and i
 
 `make linux` in the directory of two of `system_full`'s nodes builds the node for this board and tests it.
 
-In `examples/system_full/nodes/domain` it builds both images of an STM32H755's node and runs
+In `examples/system_full/nodes/h755_node` it builds both images of an STM32H755's node and runs
 the bench's suites against them, unchanged: the signals between the cores, diagnostics, control of its outputs,
 the chain through 30 load FBs, and the shell. The C generated for each core is first compared with the C its H755 image
-is made from. `nodes/domain/test/test_blocks.py` then looks into the memory of both cores: every block that core 1 fills
+is made from. `nodes/h755_node/test/test_blocks.py` then looks into the memory of both cores: every block that core 1 fills
 in the pool they share reaches the service on core 0 once and whole, or is counted as dropped, also when it comes as fast
 as the cores can, when one of them stands still and when one crashes. It needs `gdb`, to find a variable in an image.
 
 ```sh
 make deps-blobly-net deps-blobly-py                         # the tester, Blobly Net, and its Python package, both pinned
-make -C examples/system_full/nodes/domain linux             # needs no CAN in the kernel
-make -C examples/system_full/nodes/domain linux CAN=vcan0   # on a CAN interface (make vcan), as CI runs it
+make -C examples/system_full/nodes/h755_node linux             # needs no CAN in the kernel
+make -C examples/system_full/nodes/h755_node linux CAN=vcan0   # on a CAN interface (make vcan), as CI runs it
 ```
 
 `boards/linux/bench.py` gives each suite a node of its own with an erased flash, and runs Blobly Net's own runner on
@@ -159,7 +159,7 @@ on its software bus, UDP multicast on this machine, and `bench.py` passes frames
 Four things differ from the board. The handlers run with the platform's rights, though on the board they do not: what
 the memory protection stops there is not stopped here. A `[boot]` node is built without a boot manager, so `0x10 02` is refused. An IO point is a word
 of memory (`driver/io/io_sim.c`) that no pin drives. And the node's own C must have no Arm in it where this board
-builds it, as `domain`'s has not (`target_ext.c`, `domain_m4/m4_glue.c`).
+builds it, as `h755_node`'s has not (`target_ext.c`, `h755_node_m4/m4_glue.c`).
 
 **`examples/h723_someip`**, an STM32H723's node on Ethernet, runs the same way in a network namespace, as `examples/linux_eth`'s test does:
 
@@ -178,7 +178,7 @@ that the cyclic event goes on meanwhile, and that the
 array bounds in an image, and here such an error stops the node with a report that names the Function Block's function and its line in the
 `.v` file, and the calls that led there. `chip` then ends with status 1.
 
-`make linux ASAN=1` does the same for `domain` and `h723_someip`.
+`make linux ASAN=1` does the same for `h755_node` and `h723_someip`.
 
 It checks the threads' stacks and each core's globals. It does not check the shared window or the data flash, which are at fixed addresses
 outside the program. A wild pointer is still a crash that is recorded and restarts the node, as without it.
@@ -206,5 +206,5 @@ own runner, since several expect an exact tick.
 the tick interrupts and timers beside doorbells (`tx_late.c`), interrupt priorities (`tx_prio.c`), and two busy cores (`tx_cores.c`). `asan` first has a program with
 known errors, each of which must be reported, and correct ones, which must not (`tx_asan.c`).
 
-CI runs `cores` both ways, `asan`, `demo-threadx`, both examples' tests with and without AddressSanitizer, and the bench tests of `domain` and `h723_someip`. The regression suite takes about four minutes and is
+CI runs `cores` both ways, `asan`, `demo-threadx`, both examples' tests with and without AddressSanitizer, and the bench tests of `h755_node` and `h723_someip`. The regression suite takes about four minutes and is
 run by hand when the port changes; it passes with `TXDEFS=-DTX_LINUX_SWAPCONTEXT` too.

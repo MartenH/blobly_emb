@@ -10,9 +10,9 @@ keep their last values, and the communication thread goes on sending them with a
 
 | part | state |
 |---|---|
-| one core: its threads judged in the kernel tick, the record, the hardware watchdog | built; run on zone_a's, sysnode's and `h723_someip`'s boards (["On the board"](#on-the-board)), on the simulated one and on the PC |
+| one core: its threads judged in the kernel tick, the record, the hardware watchdog | built; run on h723_node's, h735_node's and `h723_someip`'s boards (["On the board"](#on-the-board)), on the simulated one and on the PC |
 | the second core (the H755's CM4, the S32K358's CM7_2): its own judge, and the main core's watch over it | built; run on both boards, and on the PC with a process for each core |
-| an ECU that cannot start: the boot manager stays after three failed starts ([bootloader.md](bootloader.md#an-application-that-cannot-start-req-boot-021)) | built; run on zone_a's board and on the simulated one |
+| an ECU that cannot start: the boot manager stays after three failed starts ([bootloader.md](bootloader.md#an-application-that-cannot-start-req-boot-021)) | built; run on h723_node's board and on the simulated one |
 
 ## How it works
 
@@ -170,7 +170,7 @@ run with it.
 
 - [`tools/watch`](../tools/watch) runs the judge on the PC, a tick at a time: limits, first passes, the hold,
   parked threads, wrapped counters, a verdict that stays, and the second core's word.
-- `make sim` in zone_a's directory hangs the real image in seven ways and reads each back over UDS after the
+- `make sim` in h723_node's directory hangs the real image in seven ways and reads each back over UDS after the
   restart: a handler that never ends, a thread and the comm thread that wait for ever, a comm thread that
   loops above every other, a first call that never ends, a thread with the interrupts off, and an interrupt
   that never ends ([simulated-board.md](simulated-board.md#hanging-it-on-purpose)).
@@ -178,11 +178,11 @@ run with it.
   there the parent process that started the cores plays the hardware watchdog
   ([threadx-linux-port.md](threadx-linux-port.md)). Then a handler of the second core never ends, and that core's
   process is stopped from outside; the test reads both records back over UDS.
-- `make linux` in domain's directory runs its `test/test_shell.py` with the rest: `bulkperf` keeps the second core's
+- `make linux` in h755_node's directory runs its `test/test_shell.py` with the rest: `bulkperf` keeps the second core's
   thread busy for 0.2 s, in passes of at most 50 ms, and the node stays up.
 - `make linux` in `examples/h723_someip` starts the node with its Ethernet cable out for 2.5 s, past the second a first pass
   may take: the thread that waits for the link is no hang. Then it asks for `watch` over SOME/IP. There and in
-  domain's run, a restart by the watchdog fails the tests.
+  h755_node's run, a restart by the watchdog fails the tests.
 - `scripts/glue_link_check.sh` links it into the H735's, the H755's and the S32K358's images, both cores' of the
   last two.
 
@@ -191,7 +191,7 @@ core of a real chip that stops. All of that has been seen, below.
 
 ### On the board
 
-**One core**: zone_a's own (NUCLEO-H723ZG, an STM32H723), 2026-12-27, with the image as it is flashed for use, read over
+**One core**: h723_node's own (NUCLEO-H723ZG, an STM32H723), 2026-12-27, with the image as it is flashed for use, read over
 SWD and by a tester on the bus:
 
 | what was done | what came of it |
@@ -206,9 +206,9 @@ SWD and by a tester on the bus:
 `watch` itself, the shell's command, was not run there, since the shell's bus is not wired on that bench: the silences
 were read from `g_watch`. On the H755 it was, and gave what `g_watch` held.
 
-**One core with Ethernet**: `sysnode` (STM32H735G-DK) and `h723_someip` (NUCLEO-H723ZG; then system_full's `telem`), 2026-12-27:
+**One core with Ethernet**: `h735_node` (STM32H735G-DK) and `h723_someip` (NUCLEO-H723ZG; then system_full's `telem`), 2026-12-27:
 
-| what was done | sysnode, with its network link | h723_someip, with no cable in |
+| what was done | h735_node, with its network link | h723_someip, with no cable in |
 |---|---|---|
 | left alone for ten minutes | no restart, no record | no restart, no record: its `eth` thread waited for the link all the while |
 | each thread's longest silence, of its limit | comm 9 ms of 1000, `gateway` below 1 ms of 100, `eth` below 1 ms of 1000 | `app` below 1 ms of 200 |
@@ -218,10 +218,10 @@ were read from `g_watch`. On the H755 it was, and gave what `g_watch` held.
 | the `eth` thread waiting for ever, twice | reset 1003 and 1008 ms after its last pass; the record has its bit, and nothing that ran | |
 | the core stopped with its interrupts off, three times | reset by the hardware watchdog, 4.98 s after the last tick; the next start says so | |
 
-On sysnode the threads without a limit were silent for longer, as they may be: DoIP for 12.5 s, waiting for a tester.
+On h735_node the threads without a limit were silent for longer, as they may be: DoIP for 12.5 s, waiting for a tester.
 `h723_someip`'s `watch` over SOME/IP has been asked on the PC only.
 
-**Two cores**: `domain` with `domain_m4` (NUCLEO-H755ZI-Q) and `s32k358_threadx` with `s32k358_cm7_2_app`
+**Two cores**: `h755_node` with `h755_node_m4` (NUCLEO-H755ZI-Q) and `s32k358_threadx` with `s32k358_cm7_2_app`
 (FRDM-A-S32K358), 2026-12-27. Each ran its `bench_test.sh` and was then left alone, 621 s and 687 s: no restart
 and no record, also as the H755 slept and woke. The longest silences:
 
@@ -253,7 +253,7 @@ at that often, so only the time from start to start is known there, those 30 s a
 | a handler of the main core | 105, 109 ms | 30.22, 30.32 s | 8: the thread, the handler and the loop |
 | the whole main core, its interrupts off | 5.02, 5.03 s | 35.10, 35.15 s | 9 |
 
-**An application that cannot start**: zone_a's, 2026-12-27, with an image that hangs 3 s after every start:
+**An application that cannot start**: h723_node's, 2026-12-27, with an image that hangs 3 s after every start:
 
 | what was done | what came of it |
 |---|---|

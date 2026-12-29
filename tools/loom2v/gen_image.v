@@ -188,7 +188,7 @@ fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu str
 			g << 'fn run_${thr}() {'
 			// match emit_handlers' state-struct naming (gen.v): a SINGLE-thread partition keeps the
 			// partition-wide name (Partition_<part>_state), only a multi-thread one is per-thread. A
-			// single-thread satellite (e.g. system_full's domain_m4) hit the mismatch otherwise.
+			// single-thread satellite (e.g. system_full's h755_node_m4) hit the mismatch otherwise.
 			sname := if threads.len > 1 { 'Thread_${thr}_state' } else { 'Partition_${part}_state' }
 			g << '\tg_st_${thr} = ${sname}{} // its field defaults, at entry: bss is all zero'
 			g << '\tmut st := &g_st_${thr}'
@@ -238,7 +238,7 @@ fn emit_satellite_images(node Model, doc toml.Doc, producers []Producer, ecu str
 				// load is published. Reaching into another live thread's scheduler global to sum would
 				// be an unsynchronized cross-thread read (codex #235 r2); the correct fix is per-thread
 				// VOLATILE load slots (as the owner side already uses, C.load_pub_slot) summed here —
-				// deferred. Single-thread satellites (e.g. the domain) are exact.
+				// deferred. Single-thread satellites (e.g. h755_node) are exact.
 				g << '\t\tC.xcore_load_pub(${m.part.core_of[part] or { 1 }}, sched.load_permille())'
 				// and the core's TOTAL load — every thread and ISR (trace_hooks.c), not the Loom FBs alone
 				g << '\t\tC.core_load_tick()'

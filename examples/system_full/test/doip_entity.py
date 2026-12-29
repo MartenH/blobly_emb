@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""sysnode's DoIP entity at the ISO 13400-2 transport level, on the bench (docs/net.md, "The entity
+"""h735_node's DoIP entity at the ISO 13400-2 transport level, on the bench (docs/net.md, "The entity
 at the transport level"): entity status and power mode over UDP and TCP, the alive check, the
-routing-activation policy sysnode is generated with (`testers = [0x0E00]`, activation type 0x00)
+routing-activation policy h735_node is generated with (`testers = [0x0E00]`, activation type 0x00)
 and its refusals closing the socket, and T_TCP_Initial_Inactivity. Raw sockets, stdlib only —
 blobly_net's tester has no call for these payload types.
 
-    python3 examples/system_full/test/doip_entity.py [host]     # default SYSNODE_ADDR
+    python3 examples/system_full/test/doip_entity.py [host]     # default H735_NODE_ADDR
 
-The default is sysnode's address as sysgen resolved it (gen-net.env beside system.toml: the segment
+The default is h735_node's address as sysgen resolved it (gen-net.env beside system.toml: the segment
 subnet, or BLOB_NET_SUBNET); `make -C examples/system_full gen` writes it.
 
 Exit 0 = pass, 1 = a check failed, 2 = the entity is not reachable (SKIP).
@@ -19,23 +19,23 @@ import sys
 import time
 
 
-def sysnode_addr():
+def h735_node_addr():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "gen-net.env")
     try:
         with open(path) as f:
             env = dict(l.strip().split("=", 1) for l in f if "=" in l and not l.startswith("#"))
     except OSError:
         env = {}
-    if "SYSNODE_ADDR" not in env:
-        print("SKIP: no SYSNODE_ADDR in %s — run: make -C examples/system_full gen (or name the host)" % path)
+    if "H735_NODE_ADDR" not in env:
+        print("SKIP: no H735_NODE_ADDR in %s — run: make -C examples/system_full gen (or name the host)" % path)
         sys.exit(2)
-    return env["SYSNODE_ADDR"]
+    return env["H735_NODE_ADDR"]
 
 
-HOST = sys.argv[1] if len(sys.argv) > 1 else sysnode_addr()
+HOST = sys.argv[1] if len(sys.argv) > 1 else h735_node_addr()
 PORT = 13400
 ENTITY = 0x07A0
-TESTER = 0x0E00  # the one tester sysnode admits
+TESTER = 0x0E00  # the one tester h735_node admits
 fails = 0
 
 
@@ -115,7 +115,7 @@ check("udp entity status: node, 1 socket max, 0 open, 248 bytes",
 pm = udp(msg(0x4003))
 check("udp power mode: ready", pm[2:4] == b"\x40\x04" and pm[8:] == b"\x01", pm.hex())
 
-# a tester address not in sysnode's list: 0x00 unknown source, and the socket closes
+# a tester address not in h735_node's list: 0x00 unknown source, and the socket closes
 s = tcp()
 s.sendall(activation(0x0E01))
 r = read_msg(s)

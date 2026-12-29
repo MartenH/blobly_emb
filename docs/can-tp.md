@@ -295,7 +295,7 @@ serves no functional requests.
   Keeping the width in both directions, on a CAN-FD frame too, is the driver's REQ-CAN-DRV-010:
   the SocketCAN backend's encoding is tested on host (`driver/can/can_test.v`, through a socket
   pair), and the register-level FDCAN backend exchanged 29-bit frames on H723 silicon
-  (`isotp-29bit-silicon`: zone_a on normal fixed addressing at TX_DL 64, §5); the ST HAL backend and
+  (`isotp-29bit-silicon`: h723_node on normal fixed addressing at TX_DL 64, §5); the ST HAL backend and
   a classic-bus 29-bit run are not verified yet.
 - **0 is no functional id**, in either format: a 29-bit functional id of 0 cannot be configured. With
   normal fixed addressing an absent `functional_ta` means none (a derived `0x18DB…` id is never 0).
@@ -327,8 +327,8 @@ maximum, and [`tools/loom2v/diag_target_test.v`](../tools/loom2v/diag_target_tes
 maximum too short for what the node exchanges and the generated buffers. The frame length's other
 owners: `step_test.v` runs the bootloader's link, configured as its image configures it
 (`boot.LinkCfg`, every field required), through the bootloader's serve step at TX_DL 8 and 64;
-[`tools/sysgen`](../tools/sysgen/node_gate_test.v) reads zone_a's `tx_dl = 64` from its ecu.toml and
-lowers it onto sysnode's route, and syscheck refuses an authored route whose `tx_dl` is not its
+[`tools/sysgen`](../tools/sysgen/node_gate_test.v) reads h723_node's `tx_dl = 64` from its ecu.toml and
+lowers it onto h735_node's route, and syscheck refuses an authored route whose `tx_dl` is not its
 node's; [`tools/cfgschema`](../tools/cfgschema/cfgschema_test.v) holds the schema's set of lengths
 to `isotp.valid_dl`, so ecucheck refuses what generation refuses. The identifier formats:
 [`comm/isotp/addressing_test.v`](../comm/isotp/addressing_test.v) pins normal fixed addressing's ids
@@ -340,24 +340,24 @@ format-aware collision checks, [`tools/sysmodel/diag_format_test.v`](../tools/sy
 the system checks (a diag-only node's ids, routes and the NM range by format, and an `[isotp]` that
 states no ids taking its node's `diag`), [`tools/sysgen/gen_test.v`](../tools/sysgen/gen_test.v)
 the lowering of a `diag` into such an `[isotp]`, and
-[`tools/sysgen/fb_move_test.v`](../tools/sysgen/fb_move_test.v) generates system_full with zone_a on
+[`tools/sysgen/fb_move_test.v`](../tools/sysgen/fb_move_test.v) generates system_full with h723_node on
 normal fixed addressing, stated once in its `diag` and lowered into its `[isotp]` and its gateway's
-route, and type-checks zone_a's and its gateway's images.
+route, and type-checks h723_node's and its gateway's images.
 `isotp_test.v` runs the
 length cases at the floor, the default and the limit (8, 520, 4095), every TX_DL against a receiver
 with no setting, and pins the CAN-FD frames with blobly_net's own byte vectors
 (`blobly/isotp/fd_test.v` — its fill bytes `0xAA` / `0xCC` read `0x00` here, and a frame a CAN-FD
 bus carries at its padded length where it hands the bus a shorter one). The status table is [traceability.md](traceability.md). On the bus, blobly_net's
 ISO-TP and UDS client exchanges single- and multi-frame messages with every example's server, on
-classic CAN and on zone_a's CAN-FD bus; system_full's zone_a is configured at 4095 and at TX_DL 64
-(its bootloader too, and sysnode's route to it), and
+classic CAN and on h723_node's CAN-FD bus; system_full's h723_node is configured at 4095 and at TX_DL 64
+(its bootloader too, and h735_node's route to it), and
 [`examples/system_full/test/isotp_len.lua`](../examples/system_full/test/isotp_len.lua) runs messages
-over 520 both ways against it, and against domain at the default, and exchanges 64-byte frames with
-zone_a directly and through sysnode's route;
+over 520 both ways against it, and against h755_node at the default, and exchanges 64-byte frames with
+h723_node directly and through h735_node's route;
 [`boot_handoff.lua`](../examples/system_full/test/boot_handoff.lua) checks each CAN bootloader's
-0x29 challenge on the wire at its node's TX_DL (one 48-byte frame behind the escape on zone_a, a
+0x29 challenge on the wire at its node's TX_DL (one 48-byte frame behind the escape on h723_node, a
 first frame of 8 on the classic bus). 29-bit and normal fixed addressing ran on silicon once, by
-hand: zone_a generated temporarily on normal fixed addressing (sa 0x10, ta 0xF1, functional_ta
+hand: h723_node generated temporarily on normal fixed addressing (sa 0x10, ta 0xF1, functional_ta
 0x33), its application and bootloader answering a CANsub on the derived 29-bit ids, an 11-bit request
 of the same number unanswered (`isotp-29bit-silicon` in
 [`requirements/verifications.toml`](../requirements/verifications.toml)). Every committed example and

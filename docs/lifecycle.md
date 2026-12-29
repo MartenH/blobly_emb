@@ -1,7 +1,7 @@
 # Start, sleep and reset
 
 What an ECU built with blobly_emb does from reset to running, when its network goes to sleep and
-wakes, and when it resets or loses power. It covers one core (a ThreadX node such as sysnode on the
+wakes, and when it resets or loses power. It covers one core (a ThreadX node such as h735_node on the
 H735) and several cores (the H755: the CM7 as owner, the CM4 as satellite).
 
 The *what* is in [`requirements/ecu.toml`](../requirements/ecu.toml) (`REQ-ECU-*`); this page is the
@@ -11,7 +11,7 @@ The steps are listed in [ROADMAP.md](../ROADMAP.md) under *Fault handling & shut
 | step | what | state |
 |---|---|---|
 | 1 | `ecu.Coordinator` and `ecu.Participant`: the ECU manager and each core's part, host-tested | built |
-| 2 | the link between cores (SRAM4 cells on the H755) and the generated startup | built, bench-verified on the domain node |
+| 2 | the link between cores (SRAM4 cells on the H755) and the generated startup | built, bench-verified on h755_node |
 | 3 | prepare-sleep driven by the ECU manager, replacing the flush on NM's sleep edges | in progress (design decided 2026-12-02): the manager runs on every image that can sleep and the write's rules exist; prepare-sleep itself is not built |
 | 4 | low power through the board seam: H735/H723 Stop mode with CAN wake, then the H755 | planned |
 | 5 | reset and supervision: a crash recorded and answered with a reset ([A crash](#a-crash)); a hang too ([watchdog.md](watchdog.md)); a silent second core resetting the ECU; ECUReset and power-down through the ordered path, a transition that fails | the crash, the hang and the silent core are built, and have run on both cores of the H755 and of the S32K358; the rest is planned |
@@ -68,7 +68,7 @@ carries the tests of REQ-ECU-001..005 and runs in no image.
 **What is wired today.** Every image that can sleep runs the ECU manager: a ThreadX target that owns
 a generated satellite (a partition with an `image`) or runs NM (`life_on`,
 [`tools/loom2v/gen_life.v`](../tools/loom2v/gen_life.v)). That is the two-core owners, such as
-domain, with n = 2, and single-core NM nodes, such as sysnode and zone_a, with n = 1: the same
+h755_node, with n = 2, and single-core NM nodes, such as h735_node and h723_node, with n = 1: the same
 Coordinator and Participant, with no cell. On one core the boot identity is the constant 1, since
 nothing crosses a boot in-process. A node with no NM and a bare-metal node run none. The generated demand is the constant
 `{init_done: true, app_busy: true}`, so the manager takes the ECU from Startup to Run and then has
@@ -81,7 +81,7 @@ image uses them.
 
 ![Start on one core, from reset to the FB threads dispatching](lifecycle-start-single.drawio.svg)
 
-A ThreadX node, such as `examples/system_full` sysnode on the H735:
+A ThreadX node, such as `examples/system_full` h735_node on the H735:
 
 1. **Boot manager** (a node with `[boot]`; [bootloader.md](bootloader.md)). It takes the boot
    request cell and checks the application image: header, length within the slot, CRC. With no
@@ -182,8 +182,8 @@ pending the comm thread waits 1 tick a pass instead of 10.
 
 If a core misses `transition_ms`, `g_life.failed` names it and nothing more is commanded; the ECU
 runs on, with no reset (step 5). The CM7 never waits for the CM4 otherwise: the transition time is
-the one bound on its start. The domain node's bench test checks the startup on silicon (step 6 of
-[`bench_test.sh`](../examples/system_full/nodes/domain/bench_test.sh)): Run, acknowledged by both
+the one bound on its start. h755_node's bench test checks the startup on silicon (step 6 of
+[`bench_test.sh`](../examples/system_full/nodes/h755_node/bench_test.sh)): Run, acknowledged by both
 cores, nothing failed; with `--flash` it also resets the board and checks the same again under a new
 nonce.
 
@@ -243,8 +243,8 @@ already runs on the images below, and its rules for the write exist (`others_ack
   as awake through `prepare_bus_sleep`, so prepare-sleep starts in the pass where NM enters
   `bus_sleep`.
 - **Which images** (built). Every ThreadX image with NM enabled, or with a generated satellite, runs
-  the manager: the H755 owners with n = 2, and single-core NM nodes such as sysnode and zone_a (a
-  member of edge's NM cluster) with n = 1. A node with no NM runs none.
+  the manager: the H755 owners with n = 2, and single-core NM nodes such as h735_node and h723_node (a
+  member of canfd_net's NM cluster) with n = 1. A node with no NM runs none.
 - **Prepare-sleep.** Every other core takes the command and acknowledges. The core holding the
   journal then writes every core's persistent data, as of that core's acknowledgement, and
   acknowledges itself. It lays the clean marker only if every core's data was written.
@@ -255,7 +255,7 @@ already runs on the images below, and its rules for the write exist (`others_ack
   write, and the result word names the missing core. After any failed transition, including a
   startup a mismatched CM4 never acknowledges, today's flush on NM's edges runs as the fallback until
   step 5 replaces it with a reset.
-- **What keeps running.** FBs keep dispatching and outputs are left alone in step 3. sysnode's eth
+- **What keeps running.** FBs keep dispatching and outputs are left alone in step 3. h735_node's eth
   thread holds its SOME/IP events while its core prepares to sleep or sleeps.
 
 Step 4 then adds low power: the H735/H723 enter Stop mode with a CAN wake, and on the H755 the CM4
@@ -406,8 +406,8 @@ crash = true
   so a start that is itself cut short, or meets a full journal, leaves it to the next one. On a node with the data identifier alone it is dropped at init. A node
   with neither leaves it for a debugger, and its count goes on.
 
-`examples/system_full`'s zone_a, domain and sysnode have both, `examples/linux_two_core` the data
-identifier. On the domain the CM7 reports a crash
+`examples/system_full`'s h723_node, h755_node and h735_node have both, `examples/linux_two_core` the data
+identifier. On h755_node the CM7 reports a crash
 of its CM4 too, as core 1.
 
 **An ECU that crashes at every start**, or hangs, does so three times in a row. Then its boot manager stays, answers a
@@ -417,7 +417,7 @@ ever, about as fast as it boots. The count in the record tells such a loop from 
 start that lives long enough reports it. The S32K358's own start-up code would stop at the ninth reset, so the
 reset entry tells it not to ([s32k358.md](s32k358.md#booting-the-ivt-and-sbaf-recovery)).
 
-**How it is tested.** `make sim` in zone_a's directory crashes the real image on purpose on the
+**How it is tested.** `make sim` in h723_node's directory crashes the real image on purpose on the
 simulated board, in a handler, in the comm thread, in an interrupt and before the threads run, and
 reads each crash back over UDS after the restart ([simulated-board.md](simulated-board.md)). No board
 has run it yet.
