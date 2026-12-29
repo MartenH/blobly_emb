@@ -6,7 +6,6 @@
 
 # No verification linked at all (status `uncovered` in docs/traceability.md).
 uncovered = [
-	"REQ-BOOT-006",
 	"REQ-BOOT-010",
 	"REQ-BOOT-015",
 	"REQ-BOOT-018",
@@ -36,11 +35,7 @@ uncovered = [
 	"REQ-IO-016",
 	"REQ-IO-010",
 	"REQ-IO-011",
-	"REQ-NET-008",
-	"REQ-NET-009",
 	"REQ-NET-018",
-	"REQ-NVM-004",
-	"REQ-NVM-005",
 	"REQ-NVM-007",
 	"REQ-NVM-009",
 	"REQ-NVM-011",

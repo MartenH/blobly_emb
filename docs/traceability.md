@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 457 | 332 | 51 | 74 | 0 |
+| 457 | 336 | 52 | 69 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -20,7 +20,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BOOT-003 | QM | test | verified | diag_target_test.v (pass), diag_test.v (pass), prog_test.v (pass), s32k358-boot-chain (approved), uds_test.v (pass) |
 | REQ-BOOT-004 | QM | test | verified | prog_test.v (pass) |
 | REQ-BOOT-005 | QM | test | verified | prog_test.v (pass), s32k358-boot-flash (approved) |
-| REQ-BOOT-006 | QM | analysis | uncovered | — |
+| REQ-BOOT-006 | QM | analysis | verified | noalloc-driver-lint (pass), prog_test.v (pass) |
 | REQ-BOOT-007 | QM | test | verified | prog_test.v (pass) |
 | REQ-BOOT-008 | QM | test | verified | prog_test.v (pass), s32k358-boot-flash (approved) |
 | REQ-BOOT-009 | QM | test | verified | prog_test.v (pass) |
@@ -307,8 +307,8 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NET-005 | QM | test | verified | h735-udp-hardware (approved) |
 | REQ-NET-006 | QM | test | verified | h735-tcp-hardware (approved) |
 | REQ-NET-007 | QM | test | verified | doip_test.v (pass), doipnet_test.v (pass), entity_test.v (pass), h735-doip-hardware (approved), sysnode-doip-hardware (approved) |
-| REQ-NET-008 | QM | test | uncovered | — |
-| REQ-NET-009 | QM | test | uncovered | — |
+| REQ-NET-008 | QM | test | verified | prog_test.v (pass), prog_test.v (pass) |
+| REQ-NET-009 | QM | test | covered | linux-eth (pending) |
 | REQ-NET-010 | QM | test | verified | prog_test.v (pass) |
 | REQ-NET-011 | QM | test | verified | diag_target_test.v (pass) |
 | REQ-NET-012 | QM | test | verified | auth_bench_key_test.v (pass), auth_test.v (pass), auth_test.v (pass), diag_test.v (pass), doip_target_test.v (pass), doip_target_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), doipcfg_test.v (pass), sysnode-doip-hardware (approved) |
@@ -341,8 +341,8 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NVM-001 | QM | test | covered | linux-two-core (pending) |
 | REQ-NVM-002 | QM | test | verified | journal_test.v (pass) |
 | REQ-NVM-003 | QM | test | verified | journal_test.v (pass), s32k358-journal (approved) |
-| REQ-NVM-004 | QM | review | uncovered | — |
-| REQ-NVM-005 | QM | analysis | uncovered | — |
+| REQ-NVM-004 | QM | analysis | verified | noalloc-driver-lint (pass) |
+| REQ-NVM-005 | QM | test | verified | nvm_run_test.v (pass) |
 | REQ-NVM-006 | QM | test | verified | fault_target_test.v (pass) |
 | REQ-NVM-007 | QM | test | uncovered | — |
 | REQ-NVM-008 | QM | test | verified | param_test.v (pass) |
@@ -482,7 +482,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BOOT-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | |
 | REQ-BOOT-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BOOT-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | ✓ | | | | |
-| REQ-BOOT-006 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-BOOT-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | ✓ | |
 | REQ-BOOT-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BOOT-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | ✓ | | | | |
 | REQ-BOOT-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
@@ -769,8 +769,8 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NET-005 | | | | | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-006 | | | | | | | | ✓ | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NET-007 | | | | | | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-NET-008 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NET-009 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NET-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NET-009 | | | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | |
 | REQ-NET-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NET-011 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NET-012 | | | | | | ✓ | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
@@ -803,8 +803,8 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NVM-001 | | | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | |
 | REQ-NVM-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NVM-003 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | ✓ | | | |
-| REQ-NVM-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NVM-005 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NVM-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | ✓ | |
+| REQ-NVM-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NVM-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NVM-007 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-NVM-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |

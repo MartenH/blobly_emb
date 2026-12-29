@@ -80,6 +80,15 @@ class Node:
         self.process.send_signal(signal.SIGTERM)
         assert self.process.wait(5) == 0
 
+    def core(self):
+        """core 0's process: chip starts one for each core, with its number, again after each reset"""
+        with open(f"/proc/{self.process.pid}/task/{self.process.pid}/children") as f:
+            for pid in f.read().split():
+                with open(f"/proc/{pid}/cmdline", "rb") as command:
+                    if command.read().split(b"\0")[1:2] == [b"0"]:
+                        return int(pid)
+        pytest.fail("no core 0")
+
     @staticmethod
     def announcements():
         """what the node says of itself as it comes up: DoIP's three announcements, half a second apart"""

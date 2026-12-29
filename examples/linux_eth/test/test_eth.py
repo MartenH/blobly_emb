@@ -1,7 +1,10 @@
 """The node checked over its Ethernet and its CAN bus (`make test`, which gives this program a network of its own). The
 PC's own TCP/IP is the peer, over a TAP interface, and Blobly Net the tester. In order: a test leaves the node as the
 next one finds it. About half a minute."""
+import os
 import re
+import select
+import signal
 import socket
 import struct
 import subprocess
@@ -88,6 +91,66 @@ def test_a_tester_that_goes_during_the_handshake(node):
     with socket.create_connection((NODE, 13400), 3):
         pass
     assert "1 received" in ping("-c", "1", "-w", "2")
+
+
+class Pool:
+    """The node's packet buffers, looked up in its memory: how many are free, and how often one was asked for in vain."""
+
+    def __init__(self, core):
+        fields = "nx_packet_pool_available", "nx_packet_pool_empty_requests"
+        ask = [a for f in fields for a in ("-ex", f"output (unsigned long)&'netx_up.c'::pool.{f}", "-ex", "echo \\n")]
+        said = subprocess.run(["gdb", "-nx", "-batch", *ask, f"/proc/{core}/exe"], capture_output=True, text=True, check=True)
+        self._core, self._at = core, [int(a) for a in re.findall(r"^(\d+)$", said.stdout, re.M)]
+        assert len(self._at) == len(fields), said.stderr
+
+    def look(self):
+        with open(f"/proc/{self._core}/mem", "rb", buffering=0) as memory:
+            return [struct.unpack("<I", os.pread(memory.fileno(), 4, at))[0] for at in self._at]
+
+
+def test_more_frames_than_there_are_buffers(node, can):
+    """Frames that wait on the cable while the node does nothing, then all come at once: it drops those it has no
+    buffer for, and goes on as before, with every buffer free again."""
+    core = node.core()
+    pool = Pool(core)
+    refused = pool.look()[1]
+    free = 0
+    for _ in range(20):  # the most that are free: the node may be using one at any moment
+        free = max(free, pool.look()[0])
+        time.sleep(0.01)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        for _ in range(5):
+            os.kill(core, signal.SIGSTOP)
+            for port in [PORT, 13400] * 100:
+                sock.sendto(bytes(1400), (NODE, port))
+            os.kill(core, signal.SIGCONT)
+            time.sleep(0.05)
+    assert pool.look()[1] >= refused + 5
+    assert "1 received" in ping("-c", "1", "-w", "2")
+    assert speed(can, 200) == 1 and speed_event()[0] == 200
+    end = time.monotonic() + 2
+    while pool.look()[0] < free:
+        assert time.monotonic() < end, "a buffer is lost"
+    assert node.core() == core  # the node has not restarted
+
+
+def test_more_testers_than_there_are_sockets(node, doip):
+    """The node has one socket for a tester: the one that has it keeps it, and the others are not let in before it
+    is free."""
+    core = node.core()
+    with doip.uds() as diag:
+        assert diag.read_did(0xF190) == VIN.encode()
+        others = [socket.socket() for _ in range(5)]
+        for other in others:
+            other.setblocking(False)
+            other.connect_ex((NODE, 13400))
+        assert select.select([], others, [], 0.5)[1] == []
+        assert diag.read_did(0xF190) == VIN.encode()
+        for other in others:
+            other.close()
+    with doip.uds() as diag:
+        assert diag.read_did(0x0121) == bytes(28)  # no crash so far
+    assert node.core() == core
 
 
 def test_one_diagnostic_server_on_both_buses(can, diag):
