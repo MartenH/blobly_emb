@@ -7,14 +7,17 @@ id = "noalloc-driver-lint"
 method = "analysis"
 context = "static"
 command = "make lint"
-# Only what lint actually enforces: heap-backed constructs (no-alloc) and the
-# `import driver` ban in FBs. It does NOT count IOC writers (INV-002) or detect
+# Only what lint actually enforces: heap-backed constructs (no-alloc), the
+# `import driver` ban in FBs, and what a line below names. It does NOT count
+# IOC writers (INV-002) or detect
 # cross-partition shared state (INV-003 / the derived SAFE-003) — those stay draft
 # until a real static checker exists.
 verifies = [
 	"SYS-REQ-RES-001",
 	"REQ-INV-001",
 	"REQ-INV-004",
+	"REQ-BOOT-006", # boot/prog.v imports no transport
+	"REQ-NVM-004",  # application code names neither the storage nor the generated code's globals
 ]
 
 # On-target REGRESSION TEST (runnable, not a prose sign-off): the first of the
@@ -157,6 +160,18 @@ context = "linux/ThreadX"
 command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/linux_two_core test || exit 1'"
 skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
 verifies = ["REQ-COM-007", "REQ-NVM-001"]
+
+# A node on Ethernet on the Linux board, checked from the PC's own TCP/IP and Blobly Net (examples/linux_eth/test).
+# REQ-NET-009: more frames at once than the node has buffers for, which it is seen to run out of, and more testers
+# than it has sockets for. Not in it: a send that finds no buffer, and the STM32H7's DMA ring. CI's cross job runs it
+# on every pull request; here it runs when asked for, `make deps-blobly-py` first.
+[[check]]
+id = "linux-eth"
+method = "test"
+context = "linux/ThreadX"
+command = "sh -c 'if [ -z \"$BLOB_SIMTEST\" ]; then exit 2; fi; make -C examples/linux_eth test || exit 1'"
+skip_exit = 2 # exit 2 = not asked for -> pending; 1 = a real failure
+verifies = ["REQ-NET-009"]
 
 # domain, both cores, on the Linux board (docs/threadx-linux-port.md "A board's node, and its bench tests"):
 # its bench suites, xcore_domain.lua among them, which is what these four rest on. CI's cross job runs it on

@@ -6,8 +6,8 @@
 # Scanned: comm/, loom/, and each example's runtime files (incl. the generated
 # bus bridge in gen/, which stays no-alloc). Excluded: each example's main.v (the
 # thin platform entry — init-time socket open / string ifname is OK) and *_test.v.
-# Also the isolation rules the compiler does not know: who may import a driver, and that application
-# code has no state and no C of its own.
+# Also the isolation rules the compiler does not know: who may import a driver, that the bootloader's services
+# name no transport, and that application code has no state, no storage and no C of its own.
 set -euo pipefail
 
 dirs=("comm" "loom" "ecu" "boot" "nvm" "examples")
@@ -43,12 +43,24 @@ if grep -rnE '^\s*import\s+driver' examples/ --include='*.v' 2>/dev/null | grep 
 	fail=1
 fi
 
+# The programming services know no transport: a binding hands them requests as bytes (docs/bootloader.md).
+if grep -nE '^\s*import\s' boot/prog.v | grep -vE 'import\s+(comm\.uds|bcrypto)\s*$'; then
+	echo "  ^ boot/prog.v may import the diagnostic services and the cryptography only"
+	fail=1
+fi
+
 # Application memory: what an FB writes is its own fields and the outputs it is handed, which the
 # generator places in its thread's application memory (docs/memory-protection.md). A global, a static
 # local or a C function of its own would be state or a call the generator knows nothing of.
 while IFS= read -r -d '' f; do
 	if sed 's://.*$::' "$f" | grep -nE '\b__global\b|\bstatic\b|\bC\.[A-Za-z_]'; then
 		echo "  ^ application code may not declare a global or a static, or call C, in $f"
+		fail=1
+	fi
+	# What outlives a reset is a signal that ecu.toml says is kept (docs/nvm.md): the storage and the generated
+	# code's globals, its journal among them, are not the application's to name.
+	if sed 's://.*$::' "$f" | grep -nE '^\s*import\s+(nvm|boot)\b|\bg_[a-z]'; then
+		echo "  ^ application code reaches persistent data through its signals only, in $f"
 		fail=1
 	fi
 done < <(find examples -path '*/app/*.v' -not -name '*_test.v' -print0)

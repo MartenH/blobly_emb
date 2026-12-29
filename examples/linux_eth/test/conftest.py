@@ -80,6 +80,11 @@ class Node:
         self.process.send_signal(signal.SIGTERM)
         assert self.process.wait(5) == 0
 
+    def core(self):
+        """the process the image runs in, which chip starts, again after each reset"""
+        with open(f"/proc/{self.process.pid}/task/{self.process.pid}/children") as f:
+            return int(f.read())
+
     @staticmethod
     def announcements():
         """what the node says of itself as it comes up: DoIP's three announcements, half a second apart"""
