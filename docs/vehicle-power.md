@@ -49,8 +49,8 @@ What exists today:
   [diagnostics.md](diagnostics.md)): outside them the programming handoff is refused and DoIP's
   diagnostic power mode answers "not ready" (SYS-REQ-PWR-026, Q11).
   h735_node's screen shows the mode and each network's NM state, the nodes requesting it and any
-  frame heard while it is asleep, and its Start and Stop buttons drive the mode. It announces "All systems ready" in Ignition once every node
-  requests its network and "Systems offline" once both networks have gone quiet after use, and
+  frame heard while it is asleep, and its Start and Stop buttons drive the mode. It plays a rising chime ("All systems ready") in Ignition once every node
+  requests its network and a falling one ("Systems offline") once both networks have gone quiet after use, and
   powers its audio codec from the car's use until both networks sleep ([display.md](display.md)).
 - No ignition, door or lock signal in system_full. No low-power mode on any MCU
   ([lifecycle.md](lifecycle.md), "Sleep and wake today").

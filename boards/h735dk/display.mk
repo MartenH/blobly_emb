@@ -8,7 +8,7 @@
 LVGL           = $(REPO)/third_party/lvgl
 DISPLAY_CFLAGS = -DLV_CONF_INCLUDE_SIMPLE -I$(LVGL)
 DISPLAY_SRCS   = $(BOARD_DIR)/display.c $(BOARD_DIR)/lcd.c $(BOARD_DIR)/touch.c $(BOARD_DIR)/hyperram.c \
-                 $(BOARD_DIR)/cpuprof.c $(BOARD_DIR)/audio.c
+                 $(BOARD_DIR)/cpuprof.c $(BOARD_DIR)/audio.c $(BOARD_DIR)/chime.c
 LVGL_A         = $(BUILD)/lvgl.a
 # LVGL ships code for other platforms and for options this board's lv_conf.h turns off: host and OS
 # display drivers, other chips' GPU backends, the image/font decoder libraries, the alternative stdlib

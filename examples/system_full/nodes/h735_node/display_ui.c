@@ -2,20 +2,19 @@
  * the node already keeps, the power mode through the screen's own cell of PowerMode ([display]
  * reads), and both NM networks through cells of the screen's own ([display] nm). Four tabs:
  *   System    the power mode with Start and Stop, and per NM network its state, the nodes
- *             requesting it, or, asleep, how long it has been silent and any frame still heard on it
+ *             requesting it, or, asleep, how long it has been silent and the frames still heard on it
  *   Overview  uptime, the whole core's CPU, the display's frame rate and touch controller
  *   Threads   every ThreadX thread and the interrupts, with the last second's CPU of each
  *   Buses     can_net and canfd_net side by side, Ethernet and DoIP, and that eth_net has no NM
- * Every tab but Threads fits its 214-pixel page in any state, no label longer than two lines;
- * Threads scrolls.
+ * Every tab but Threads fits its 214-pixel page in any state; Threads scrolls.
  * Under every tab, an LED chaser strip: two rows of dots, a comet hopping one dot per tick at 10 Hz —
  * can_net -> canfd_net on top, canfd_net -> can_net below, like frames routed both ways. Motion meant to be
  * discrete reads well at 10 Hz where a gliding one would stutter, and each tick recolours only a
  * dozen 6-pixel dots (drifting blobs measured 51% of the core; the strip costs a few percent).
- * Over all of it, for three seconds, an announcement: "All systems ready" when the car is in
- * Ignition or above and every node it needs requests its network, "Systems offline" when, after the
- * car was in use, both networks have been asleep for two seconds and nothing was heard on either
- * since it fell asleep (docs/vehicle-power.md).
+ * With it go two chimes, on the board's headphone output: a rising one when all systems are ready, the
+ * car in Ignition or above and every node it needs requesting its network; a falling one when they are
+ * offline: after the car was in use, both networks have been asleep for two seconds and nothing was heard
+ * on either (docs/vehicle-power.md).
  *
  * Every read is of a single-writer word or a read-only register: the CPU figures (display.c, from
  * cpuprof.c's samples), the FB overrun count (comm_glue.c's load cells), the link and DoIP flags the
@@ -30,7 +29,6 @@
 #include "display.h"
 #include "display_gen.h"
 #include "audio.h"
-#include "greeting_pcm.h"
 #include "touch.h"
 #include "netx_up.h"
 #include "lvgl.h"
@@ -159,60 +157,43 @@ static void strip(lv_obj_t *scr) {
 	lv_timer_create(strip_tick, 100, 0); /* 10 Hz */
 }
 
-#define GREET_MS      3000u
 #define AUDIO_TRIES   3u /* of the codec's power change, per change of the car's use */
 #define MODE_COMFORT  2u /* power.Mode, bits 0..7 of PowerMode: the car is in use from Comfort up, parked below it */
 #define MODE_IGNITION 3u
 #define QUIET_MS      2000u /* both networks asleep this long: the car's use has ended */
+#define LATE_MS       500u  /* frames this soon after a network fell asleep are not counted as heard on it: the
+                             * nodes fall asleep some milliseconds apart, and one still awake sends its last */
 
-static lv_obj_t *g_greet, *g_greet_lbl;
-static uint32_t g_greet_on, g_greet_end, g_ready;
+/* the chimes: up a fifth and bright; down a minor third, lower, slower and softer */
+typedef struct {
+	const chime_note_t *notes;
+	uint32_t n;
+} chime_t;
+static const chime_note_t ready_notes[] = { { 1047, 0, 90, 9000 }, { 1568, 130, 160, 9000 } };
+static const chime_note_t offline_notes[] = { { 622, 0, 160, 8000 }, { 523, 280, 220, 7000 } };
+static const chime_t chime_ready = { ready_notes, sizeof ready_notes / sizeof ready_notes[0] };
+static const chime_t chime_offline = { offline_notes, sizeof offline_notes / sizeof offline_notes[0] };
+
+static uint32_t g_ready;
 /* the car in use since its use last ended: the farewell may be owed, and the codec is kept up for it */
 static uint32_t g_was_on, g_audio_want;
 /* the codec possibly powered — from any bring-up, a failed one included — until a power-down took */
 static uint32_t g_audio_up, g_audio_tries;
-static const int16_t *g_clip;                /* the announcement's clip, until the codec can play it */
-static uint32_t g_clip_n;
+static const chime_t *g_due; /* a chime due, until the codec can play it */
 
-/* the announcement: one phrase over the whole screen, on the top layer, hidden until it is due */
-static void greet(void) {
-	g_greet = lv_obj_create(lv_layer_top());
-	lv_obj_remove_style_all(g_greet);
-	lv_obj_set_size(g_greet, LV_PCT(100), LV_PCT(100));
-	lv_obj_set_style_bg_color(g_greet, lv_color_hex(COL_BLUE), 0);
-	lv_obj_set_style_bg_opa(g_greet, LV_OPA_COVER, 0);
-	g_greet_lbl = lv_label_create(g_greet);
-	/* the 20 pt font drawn at 2x: a 40 pt font of its own is about 70 KB of flash */
-	lv_obj_set_style_text_font(g_greet_lbl, &lv_font_montserrat_20, 0);
-	lv_obj_set_style_transform_scale(g_greet_lbl, 512, 0);
-	lv_obj_set_style_transform_pivot_x(g_greet_lbl, LV_PCT(50), 0);
-	lv_obj_set_style_transform_pivot_y(g_greet_lbl, LV_PCT(50), 0);
-	lv_obj_set_style_text_color(g_greet_lbl, lv_color_hex(COL_CARD), 0);
-	lv_obj_center(g_greet_lbl);
-	lv_obj_add_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
-	/* at start, whatever a reset left the codec in, so its power-down runs on a known codec. No
-	 * codec: the announcement is shown and not spoken */
+/* at start, whatever a reset left the codec in, so its power-down runs on a known codec */
+static void sound_start(void) {
 	g_audio_up = 1;
 	(void)audio_init();
 }
 
-static void announce(const char *text, const int16_t *clip, uint32_t n, uint32_t now) {
-	lv_label_set_text(g_greet_lbl, text);
-	g_clip = clip;
-	g_clip_n = n;
-	lv_obj_remove_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
-	g_greet_on = 1;
-	g_greet_end = now + GREET_MS;
-}
-
-/* the announcements and the codec's power. The car's use ends once both networks have been asleep
- * for QUIET_MS (`ended`): the farewell is said if nothing was heard on either since it fell asleep
- * (`offline`),
- * and the codec goes down either way, so a node still talking cannot keep it up. PowerMode until its
- * first publish reads 0, ParkedSleep: "Systems offline" is not said at power-on */
-static void greet_update(uint32_t mode, uint32_t ready, uint32_t ended, uint32_t offline, uint32_t now) {
+/* the chimes and the codec's power. The car's use ends once both networks have been asleep
+ * for QUIET_MS (`ended`): the farewell sounds if nothing was heard on either since it fell asleep
+ * (`offline`), and the codec goes down either way, so a node still talking cannot keep it up. PowerMode
+ * until its first publish reads 0, ParkedSleep: there is no farewell at power-on */
+static void sound_update(uint32_t mode, uint32_t ready, uint32_t ended, uint32_t offline) {
 	if ((mode & 0xFFu) >= MODE_COMFORT) g_was_on = 1;
-	/* the codec up as the car comes into use (0.4 s, before its announcement), down once the
+	/* the codec up as the car comes into use (0.4 s, before its first chime), down once the
 	 * farewell has played; a change that fails is tried again, a few times */
 	if (g_was_on != g_audio_want) {
 		g_audio_want = g_was_on;
@@ -223,18 +204,14 @@ static void greet_update(uint32_t mode, uint32_t ready, uint32_t ended, uint32_t
 		g_audio_up = 1;
 		(void)audio_init();
 	}
-	if (ready && !g_ready) announce("All systems ready", pcm_ready, sizeof pcm_ready / sizeof pcm_ready[0], now);
+	if (ready && !g_ready) g_due = &chime_ready;
 	g_ready = ready;
 	if (ended && g_was_on && (mode & 0xFFu) < MODE_COMFORT) {
-		if (offline) announce("Systems offline", pcm_offline, sizeof pcm_offline / sizeof pcm_offline[0], now);
+		if (offline) g_due = &chime_offline;
 		g_was_on = 0;
 	}
-	if (g_greet_on && (int32_t)(now - g_greet_end) >= 0) {
-		lv_obj_add_flag(g_greet, LV_OBJ_FLAG_HIDDEN);
-		g_greet_on = 0;
-	}
-	if (g_clip && audio_ready()) audio_play(g_clip, g_clip_n);
-	if (audio_ready() || !g_was_on) g_clip = 0; /* played, or a farewell the codec cannot play */
+	if (g_due && audio_ready()) audio_chime(g_due->notes, g_due->n);
+	if (audio_ready() || !g_was_on) g_due = 0; /* played, or a farewell the codec cannot play */
 	if (!g_was_on && g_audio_up && g_audio_tries < AUDIO_TRIES && !audio_playing()) {
 		g_audio_tries++;
 		g_audio_up = audio_off() ? 0u : 1u;
@@ -255,7 +232,7 @@ static const char *const mode_name[] = { "Parked, asleep", "Parked, awake", "Com
 
 /* what a line shows, so it is redrawn only on a change */
 typedef struct {
-	char t[48];
+	char t[64];
 	uint32_t col;
 } shown_t;
 
@@ -265,9 +242,11 @@ typedef struct {
 	uint64_t req;          /* the nodes requesting the network, a bit per NM node id */
 	uint32_t st;           /* comm/nm State */
 	uint32_t asleep;
-	uint32_t slept;        /* ms: the screen saw the network asleep */
-	uint32_t quiet_since;  /* ms: since then, or a frame was last heard on it asleep */
-	uint32_t heard, heard_id; /* frames received since it fell asleep (the comm thread's count), the last one's id */
+	uint64_t slept;        /* ms: the screen saw the network asleep. 64 bits: 32 wrap in 49 days */
+	uint64_t quiet_since;  /* ms: since then, or a frame was last heard on it asleep */
+	uint32_t rx;           /* frames received since it fell asleep: the comm thread's count, 24 bits */
+	uint32_t late;         /* those of them in its first LATE_MS */
+	uint32_t heard;        /* and those after */
 } net_t;
 
 static net_t g_net[DISPLAY_NM_N];
@@ -336,27 +315,27 @@ static void show(lv_obj_t *l, shown_t *s, const char *t, uint32_t col) {
 
 /* network `i`'s two cells: a frame received while it is asleep is somebody still talking on it.
  * Until the comm thread first publishes them, it reads as asleep with nothing heard. */
-static void net_read(int i, uint32_t now) {
+static void net_read(int i, uint64_t now) {
 	static const int req_cell[DISPLAY_NM_N] = DISPLAY_NM_REQ_CELLS, st_cell[DISPLAY_NM_N] = DISPLAY_NM_STATE_CELLS;
 	net_t *n = &g_net[i];
-	unsigned ra, rb, sa, sb;
+	unsigned ra, rb, sa, last_id;
 	ioc_get(req_cell[i], &ra, &rb);
-	ioc_get(st_cell[i], &sa, &sb);
-	uint32_t heard = sa >> 8;
+	ioc_get(st_cell[i], &sa, &last_id);
+	uint32_t rx = sa >> 8;
 	n->req = (uint64_t)rb << 32 | ra;
 	n->st = sa & 0xFFu;
 	if (n->st != DISPLAY_NM_BUS_SLEEP) {
 		n->asleep = 0;
-		heard = 0;
 	} else if (!n->asleep) {
 		n->asleep = 1;
 		n->slept = now;
 		n->quiet_since = now;
-	} else if (heard != n->heard) {
+	} else if (rx != n->rx) {
 		n->quiet_since = now;
 	}
-	if (heard) n->heard_id = sb; /* the last frame received is one since the network fell asleep */
-	n->heard = heard;
+	n->rx = rx;
+	if (!n->asleep || now - n->slept < LATE_MS) n->late = rx;
+	n->heard = (rx - n->late) & 0xFFFFFFu;
 }
 
 /* "requested by H735, H755": a node the table does not name by its id */
@@ -371,19 +350,29 @@ static void requesters_text(char *b, int cap, uint64_t req) {
 	}
 }
 
-static void net_show(int i, uint32_t now) {
+/* a time in the two units that matter: "40 s", "12 min", "3 h 5 min", "2 d 2 h" */
+static void time_text(char *b, int cap, uint32_t s) {
+	uint32_t min = s / 60u, h = min / 60u;
+	if (min == 0u) lv_snprintf(b, cap, "%u s", (unsigned)s);
+	else if (h == 0u) lv_snprintf(b, cap, "%u min", (unsigned)min);
+	else if (h < 24u) lv_snprintf(b, cap, "%u h %u min", (unsigned)h, (unsigned)(min % 60u));
+	else lv_snprintf(b, cap, "%u d %u h", (unsigned)(h / 24u), (unsigned)(h % 24u));
+}
+
+static void net_show(int i, uint64_t now) {
 	static const char *const word[] = { "asleep", "awake, announcing", "awake", "awake, released", "going to sleep" };
 	net_t *n = &g_net[i];
-	char d[48];
-	uint32_t quiet = now - n->quiet_since, col = COL_AMBER, dcol = COL_TEXT;
+	char d[64], since[24];
+	uint64_t quiet = now - n->quiet_since;
+	uint32_t col = COL_AMBER, dcol = COL_TEXT;
 	if (n->st == DISPLAY_NM_NORMAL_OPERATION || n->st == DISPLAY_NM_REPEAT_MESSAGE) col = COL_GREEN;
+	time_text(since, sizeof since, (uint32_t)(quiet / 1000u));
 	if (n->asleep && n->heard) { /* red while it is heard, its record kept until the network wakes */
-		lv_snprintf(d, sizeof d, "%u heard, last 0x%X %u s ago", (unsigned)n->heard,
-		            (unsigned)(n->heard_id & 0x1FFFFFFFu), (unsigned)(quiet / 1000u));
+		lv_snprintf(d, sizeof d, "%u msg%s heard while asleep\nlast %s ago", (unsigned)n->heard, n->heard == 1u ? "" : "s", since);
 		col = quiet < QUIET_MS ? COL_RED : COL_MUTED;
 		dcol = COL_RED;
 	} else if (n->asleep) {
-		lv_snprintf(d, sizeof d, "silent for %u s", (unsigned)(quiet / 1000u));
+		lv_snprintf(d, sizeof d, "silent for %s", since);
 		col = COL_MUTED;
 	} else {
 		requesters_text(d, sizeof d, n->req);
@@ -541,7 +530,7 @@ void ui_create(void) {
 	lv_obj_set_style_text_color(eth_net, lv_color_hex(COL_MUTED), 0);
 
 	strip(scr);
-	greet();
+	sound_start();
 }
 
 static void can_update(int i, FDCAN_GlobalTypeDef *f) {
@@ -590,7 +579,7 @@ static void threads_update(void) {
 }
 
 void ui_update(void) {
-	uint32_t now = (uint32_t)(board_now_us() / 1000u);
+	uint64_t now = board_now_us() / 1000u;
 	unsigned mode, unused;
 	ioc_get(DISPLAY_SIG_POWER_MODE, &mode, &unused);
 	uint32_t ready = (mode & 0xFFu) >= MODE_IGNITION, ended = 1, offline = 1;
@@ -600,7 +589,7 @@ void ui_update(void) {
 		ended &= g_net[i].asleep && now - g_net[i].slept >= QUIET_MS;
 		offline &= g_net[i].asleep && now - g_net[i].slept >= QUIET_MS && !g_net[i].heard;
 	}
-	greet_update(mode, ready, ended, offline, now);
+	sound_update(mode, ready, ended, offline);
 	power_show(mode, ready, offline);
 	buttons_show(mode & 0xFFu);
 	for (int i = 0; i < DISPLAY_NM_N; i++) net_show(i, now);

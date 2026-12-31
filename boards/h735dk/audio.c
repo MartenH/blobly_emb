@@ -4,10 +4,10 @@
  * Clock: PLL2_P = 24.62 MHz (board.c) / 6 = the codec's master clock, 4.103 MHz = 256 x 16.03 kHz
  * (an even division, so the master clock's duty cycle is 50%).
  * Frame: I2S, 64 bit clocks, two 32-bit slots. A slot's first 16 bits are the codec's timeslot 0,
- * which this routes to the headphone output; the rest are sent as 0. A clip is mono: the interface
+ * which this routes to the headphone output; the rest are sent as 0. A chime is mono: the interface
  * sends each sample in both slots, left and right. Data and frame sync change on the bit clock's
  * falling edge; the codec samples them on its rising edge. The master clock runs from audio_init
- * on (the codec's start-up needs it); bit clock and frame sync run from the first clip on.
+ * on (the codec's start-up needs it); bit clock and frame sync run from the first chime on.
  */
 #include <stm32h735xx.h>
 #include "tx_api.h"
@@ -30,6 +30,11 @@ volatile uint32_t audio_codec_id;  /* bench diagnostic, read over SWD: the codec
  * and the headphone outputs), 0 down, 0xFFFF when it did not answer */
 volatile uint32_t audio_codec_pm1;
 static int g_ok;
+
+/* the chime playing: in the AXI SRAM, since DMA2 does not reach the DTCM */
+#define CHIME_N (AUDIO_CHIME_MS * CHIME_HZ / 1000u)
+_Static_assert(CHIME_N <= 65535u, "one DMA transfer, counted in 16 bits");
+static int16_t g_chime[CHIME_N] __attribute__((section(".axisram"), aligned(4)));
 
 static int codec_write(uint16_t reg, uint16_t v) {
 	uint8_t w[4] = { (uint8_t)(reg >> 8), (uint8_t)reg, (uint8_t)(v >> 8), (uint8_t)v };
@@ -153,16 +158,17 @@ int audio_off(void) {
 	return 1;
 }
 
-void audio_play(const int16_t *pcm, uint32_t n) {
-	if (!g_ok || n == 0u) return;
-	if (n > 65535u) n = 65535u;
-	sai_stop(); /* what is playing */
+void audio_chime(const chime_note_t *notes, uint32_t n) {
+	if (!g_ok) return;
+	sai_stop(); /* what is playing, and the DMA's reads of g_chime with it */
+	chime_render(g_chime, CHIME_N, notes, n);
+	__DSB(); /* the samples in memory before the DMA is started on them */
 	SAI->CR2 |= SAI_xCR2_FFLUSH;
 	SAI->CLRFR = 0x77u;
 	DMA2->LIFCR = DMA_FLAGS;
 	DMA_STREAM->PAR = (uint32_t)(uintptr_t)&SAI->DR;
-	DMA_STREAM->M0AR = (uint32_t)(uintptr_t)pcm;
-	DMA_STREAM->NDTR = n;
+	DMA_STREAM->M0AR = (uint32_t)(uintptr_t)g_chime;
+	DMA_STREAM->NDTR = CHIME_N;
 	/* memory to peripheral, 16-bit both sides, the memory address counting up, once */
 	DMA_STREAM->CR = (1u << DMA_SxCR_DIR_Pos) | DMA_SxCR_MINC | (1u << DMA_SxCR_PSIZE_Pos)
 	               | (1u << DMA_SxCR_MSIZE_Pos) | DMA_SxCR_EN;
