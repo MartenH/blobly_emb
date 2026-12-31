@@ -34,31 +34,29 @@ words and read-only registers. h735_node's screen has four tabs:
   whole is doing ("waiting for H755 on can_net", "All systems ready", "Systems offline", and in a
   parked mode the reasons that keep it awake), and per NM network,
   can_net and canfd_net, its state and the nodes requesting it, or, asleep, how long it has been silent.
-  A frame heard on a network that is asleep turns it red, with how many and the last one's id: the
+  A frame heard on a network that is asleep turns it red, "6 msgs heard while asleep, last 12 min ago": the
   boards cannot power off on the bench (their transceivers stay powered), so this is how the bench
-  shows that everything went quiet, and what did not.
+  shows that everything went quiet, or did not. Frames of the network's first half second of sleep do not
+  count: the nodes fall asleep some milliseconds apart, and the last one awake sends its last round.
 - **Overview:** uptime, the whole core's CPU, and the display's frame rate.
 - **Threads:** every ThreadX thread with its priority and last-second CPU, busiest first, plus the
   interrupts.
 - **Buses:** both FDCANs' state and error counters side by side, and the Ethernet link and DoIP
   state; eth_net, the Ethernet segment, has no NM.
 
-Every tab but Threads fits the screen in any state, no line wrapping to more than two; the
-Threads table scrolls.
+Every tab but Threads fits the screen in any state; the Threads table scrolls.
 
 Along the bottom of every tab runs an **LED chaser strip**: two rows of dots with a comet hopping
 one dot per tick at 10 Hz, can_net → canfd_net on top and canfd_net → can_net below. Motion meant to be
 discrete reads well at 10 Hz, where a gliding one stutters.
 
-Over the tabs, for three seconds, an **announcement** ([vehicle-power.md](vehicle-power.md)):
-- "All systems ready" when the car is in Ignition or above and every node it needs requests its
-  network: h735_node and h755_node on can_net, h735_node and h723_node on canfd_net.
-- "Systems offline" when, after the car was in use, both networks have been asleep for two seconds
-  and nothing was heard on either since it fell asleep. If something was, nothing is said, and the
-  System tab shows what talked. It is not said at power-on.
-
-It is the 20 pt font drawn at 2×; a 40 pt font of its own would be about 70 KB of flash. A phrase is
-spoken with it ([Sound](#sound)).
+Two **chimes** ([Sound](#sound), [vehicle-power.md](vehicle-power.md)) tell the same without a look at it:
+- a bright rising one as the System tab comes to read "All systems ready": the car in Ignition or above
+  and every node it needs requesting its network, h735_node and h755_node on can_net, h735_node and
+  h723_node on canfd_net;
+- a lower, falling one as it comes to read "Systems offline": after the car was in use, both networks
+  have been asleep for two seconds and nothing was heard on either. If something was, there is none, and the
+  System tab shows which network talked. There is none at power-on.
 
 **Start and Stop** run the car from the screen, so the system can be brought up and put to sleep
 with nothing else on the bench. Start goes to Ignition: an unlock, then a start press. Stop goes to a
@@ -142,23 +140,23 @@ generated build includes `boards/$(BOARD)/display.mk`, and a board without one s
 
 ## Sound
 
-The board's audio codec plays a clip on the **green jack** (CN10), a headphone-level output:
+The board's audio codec plays a chime on the **green jack** (CN10), a headphone-level output:
 headphones or a powered speaker. A screen calls three functions (`boards/h735dk/audio.h`), all
 from the display thread, since the codec shares I2C4 with the touch controller:
 
 ```c
 #include "audio.h"
 audio_init();                 /* codec and audio interface up, about 0.4 s */
-audio_play(pcm, n);           /* n 16-bit mono samples at 16 kHz, returns at once */
+audio_chime(notes, n);        /* n notes, returns as the sound starts */
 audio_off();                  /* codec powered down, the interface's clocks stopped, until audio_init */
 ```
 
-A clip is a `const int16_t` array in the image, at most 65535 samples (4 s), ending in silence.
-`audio_play` starts a DMA transfer straight from flash and returns; a clip started while another
-plays replaces it. h735_node's two phrases (`greeting_pcm.h`: "All systems ready" and "Systems
-offline", with the announcements) are 2.75 s, 86 KB of flash. h735_node's screen powers the codec
-from the car's use until its end: up as the mode reaches Comfort, well before "All systems ready";
-down once both networks have been asleep for two seconds and the farewell, if said, has played. It brings the
+A chime is a few notes, each a pitch, when it is struck, how fast it dies away and how strong it is
+(`boards/h735dk/chime.h`). `audio_chime` computes its 1.2 s of samples, 16-bit mono at 16 kHz, into a
+buffer in the AXI SRAM and starts a DMA transfer from there; nothing is recorded in the image. A chime started while another
+plays replaces it. The notes are plain arithmetic, which `tools/chime` runs on the PC. h735_node's screen powers the codec
+from the car's use until its end: up as the mode reaches Comfort, well before all systems are ready;
+down once both networks have been asleep for two seconds and the falling chime, if due, has played. It brings the
 codec up once at start too, whatever a reset left it in, so its power-down always runs on a known
 codec. `audio_codec_pm1`, read over SWD, is the codec's power
 register as last set: 0x0303 up, 0 down.
@@ -173,6 +171,7 @@ display refuses an io point on them. A node that does not call it links none of 
 |---|---|---|
 | two framebuffers, 255 KB each | HyperRAM, 0x70000000 / 0x70040000 | double buffering; the AXI SRAM holds one at most |
 | the thread's stack (16 KB) and LVGL's pool (128 KB) | AXI SRAM, `.axisram` (`threadx.ld`) | out of the DTCM the real-time threads use. The pool is a fixed static array LVGL allocates from itself, owned by the one display thread: the bounded-pool exception in docs/no-alloc.md, not a heap |
+| the chime's samples (37.5 KB) | AXI SRAM, `.axisram` | DMA2 does not reach the DTCM |
 | LVGL code and fonts | flash, about 360 KB | h735_node went from 87 KB to 448 KB of its ~894 KB app slot |
 
 If the HyperRAM fails its self-test at start, the display thread leaves the panel off and reports
@@ -281,5 +280,8 @@ vector table routes to `__tx_BadHandler` (IRQ90).
 - **Touch, axes:** the FT5336's axes are swapped against the panel (its X is the panel's Y), with
   no mirroring.
 - **Touch, other revisions:** a GT911 board revision is read unswapped and is untested.
+- **A codec that does not answer:** `audio_codec_id` reads 0 over SWD and there is no sound, while the
+  touch controller on the same bus works. Seen once (2026-12-31); a reset did not help. Take the board's
+  power away for a few seconds: the chimes were back after that.
 - **Clocks:** the LCD pixel clock is PLL3_R = 9.64 MHz (PLL3 was unused).
 - **Pins:** the LCD's 28 pins are on ports A–H, and none is shared with FDCAN1/2, RMII or SWD.
