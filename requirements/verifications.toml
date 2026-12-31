@@ -1096,6 +1096,21 @@ verifies = []
 approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full h735_node), SWD"
 date = "2026-12-13"
 
+# The chimes that replaced the phrases and the splash (docs/display.md "Sound"): h735_node flashed, PowerInput
+# driven over CAN by the bench stand-in, the screen read from its framebuffer over SWD. In Ignition the System tab
+# read "All systems ready" with nothing over it; parked, 11 frames received as can_net fell asleep were not counted
+# and it read "silent for"; no new crash record. The codec did not answer on I2C4 (ID 0) in that run nor under
+# the image before it, though the touch controller on the same bus did; a reset did not bring it back. By ear, the
+# maintainer, asked to take the board's power away and press Start: the chimes were there.
+# EVIDENCE, NOT A VERIFICATION: no display requirement exists yet.
+[[review]]
+id = "display-chimes-on-target-h735-node"
+method = "review"
+context = "h735/ThreadX"
+verifies = []
+approved_by = "Claude (coding agent) on Marten Hildell's bench — STM32H735G-DK (system_full h735_node), SWD, CAN and by ear"
+date = "2026-12-31"
+
 # LVGL's DMA2D draw backend measured on the same board and left off (docs/display.md "DMA2D: measured,
 # not used"): a forced full-screen redraw 14.9 ms with it against 14.8 ms without, the steady load 7.5%
 # both; 64 KiB fills/reads, D-cache off — DMA2D write to HyperRAM 174 MB/s (AXI SRAM 549), CPU write

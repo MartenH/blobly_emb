@@ -280,5 +280,8 @@ vector table routes to `__tx_BadHandler` (IRQ90).
 - **Touch, axes:** the FT5336's axes are swapped against the panel (its X is the panel's Y), with
   no mirroring.
 - **Touch, other revisions:** a GT911 board revision is read unswapped and is untested.
+- **A codec that does not answer:** `audio_codec_id` reads 0 over SWD and there is no sound, while the
+  touch controller on the same bus works. Seen once (2026-12-31); a reset did not help. Take the board's
+  power away for a few seconds: the chimes were back after that.
 - **Clocks:** the LCD pixel clock is PLL3_R = 9.64 MHz (PLL3 was unused).
 - **Pins:** the LCD's 28 pins are on ports A–H, and none is shared with FDCAN1/2, RMII or SWD.
