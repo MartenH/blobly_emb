@@ -1153,27 +1153,99 @@ fn test_no_value_receivers_on_journal() {
 	}
 }
 
-// Any order of writes, clean markers, erase points, restarts and power cuts, on a half of 32 records that holds four plain
-// values and a chain: nothing accepted is lost, a marker is believed only where it is the last thing written, and an erase
-// point always makes room again. A journal that no erase point can free refuses every write for good, restarts included.
+// leftovers: a journal whose second half is active with `free` free records, written by another image: `marker` its newest
+// record, else a value of id 9. What `put` stored before is in the first half still.
+fn leftovers(mut f TestFlash, free u32, marker bool) Journal {
+	for k in u32(0) .. sec_size / 32 - free {
+		last := marker && k == sec_size / 32 - free - 1
+		craft(mut f, sec_size + k * 32, if last { u16(0) } else { u16(9) }, if last { u16(0) } else { u16(4) }, 100 + k, u8(k))
+	}
+	j := remount(mut f)
+	assert j.active == 1 && j.free_records() == free && j.clean == marker
+	return j
+}
+
+// A value left in the other half that can no longer be read stays there until it is written again, in nobody's way.
+fn test_an_unreadable_leftover_blocks_no_write() {
+	mut f := &TestFlash{}
+	mut j := new_journal(mut f)
+	put_big(mut j, 70, 60, 0x70)
+	putv(mut j, 71, 7)
+	j = leftovers(mut f, 12, false)
+	f.mem[32 + 8] ^= 0x01 // its part 1, after the mount
+	putv(mut j, 1, 1)
+	assert j.free_records() == 10 && j.strays(0) == 4 // value 71 came over, and no record of 70
+	assert !j.erase_pending()
+	put_big(mut j, 70, 60, 0x71)
+	assert j.erase_pending()
+	j = remount(mut f)
+	check_big(j, 70, 60, 0x71)
+	assert getv(j, 71)? == 7 && getv(j, 1)? == 1
+}
+
+// What is left in the other half and does not fit keeps nothing out that does.
+fn test_leftovers_that_do_not_fit_block_no_write() {
+	mut f := &TestFlash{}
+	mut j := new_journal(mut f)
+	for j.free_records() > 4 {
+		putv(mut j, 9, 9)
+	}
+	put_big(mut j, 70, 60, 0x70) // four records, the half's last
+	j = leftovers(mut f, 3, false)
+	putv(mut j, 1, 1)
+	putv(mut j, 2, 2)
+	assert j.mark_clean()
+	j = remount(mut f)
+	assert j.clean && getv(j, 1)? == 1 && getv(j, 2)? == 2
+}
+
+// The clean marker follows the values an erase point copies: laid again when its program failed, and given up where the
+// half has no record left for it.
+fn test_the_marker_follows_the_leftovers() {
+	for free in [u32(4), 1] {
+		mut f := &TestFlash{}
+		mut j := new_journal(mut f)
+		putv(mut j, 1, 5)
+		j = leftovers(mut f, free, true)
+		if free > 1 {
+			f.cut_call = f.calls + 2
+			assert !j.erase_pending() && j.free_failed
+		}
+		assert j.erase_pending()
+		j = remount(mut f)
+		assert j.clean == (free > 1) && getv(j, 1)? == 5
+		putv(mut j, 1, 6)
+	}
+}
+
+// Any order of writes, clean markers, erase points, restarts, power cuts and failed flash operations, on a half of 32
+// records that holds four plain values and a chain: nothing accepted is lost, a marker is believed only where it is the
+// last thing written, and an erase point always makes room again. A journal that no erase point can free refuses every
+// write for good, restarts included.
 // @verifies REQ-NVM-002, REQ-NVM-003
 fn test_an_erase_point_always_makes_room() {
-	mut full, mut cuts := 0, 0
+	mut full, mut cuts, mut fails := 0, 0, 0
 	for seed in u32(1) .. 601 {
 		mut f := &TestFlash{}
 		mut j := fresh(mut f, seed % 2 == 0)
 		mut r := seed * 2_654_435_761
 		mut now := [6]u32{} // the value of each id, 0 = never written
 		mut clean := true
+		mut sure := true // whether a restart must read `clean`; not after an operation that failed
+		mut failed := false // one did since the last erase point that freed the other half
 		for step in u32(1) .. 200 {
 			r = r * 1_664_525 + 1_013_904_223
 			pick := r >> 16
 			what := pick % 64
 			id := u16(1 + (pick >> 6) % 5)
-			cut := (r >> 8) % 32 == 0
-			if cut {
+			hit := (r >> 8) % 32 == 0
+			power := hit && (pick >> 12) & 1 == 0 // the power goes with it
+			if hit {
 				f.cut_call = f.calls + 1 + (pick >> 9) % 7
 				f.cut_bytes = (r >> 3) % 33
+				if !power && f.cut_bytes == 0 {
+					f.cut_bytes = 1 // without the blank check, one that wrote nothing leaves a hole
+				}
 				f.erase_cut = pick & 0x100 != 0
 			}
 			mut tried := now
@@ -1181,26 +1253,31 @@ fn test_an_erase_point_always_makes_room() {
 				tried[id] = step
 				if model_put(mut j, id, step) {
 					now[id] = step
-					clean = false
-				} else if !cut {
-					assert j.last_refusal == .full_until_erase, 'seed ${seed} step ${step}: ${j.last_refusal}'
+					clean, sure = false, true
+				} else if !hit {
+					assert j.last_refusal == .full_until_erase || (failed && j.last_refusal == .flash), 'seed ${seed} step ${step}: ${j.last_refusal}'
 					full++
 				}
 			} else if what < 60 {
 				if j.mark_clean() {
-					clean = true
+					clean, sure = true, true
 				}
 			} else if what < 62 {
 				freed := j.erase_pending()
-				if !cut {
+				if !hit {
 					assert freed, 'seed ${seed} step ${step}: the erase point freed nothing'
 					assert model_put(mut j, id, step), 'seed ${seed} step ${step}: refused after an erase point, ${j.last_refusal}'
 					now[id] = step
 					tried[id] = step
-					clean = false
+					clean, sure, failed = false, true, false
 				}
 			}
-			off := cut && (f.calls >= f.cut_call || !f.erase_cut)
+			off := power && (f.calls >= f.cut_call || !f.erase_cut)
+			if hit && !off {
+				fails++
+				failed = true
+				sure = sure && !clean
+			}
 			f.cut_call = 0xFFFF_FFFF
 			f.erase_cut = false
 			if off || what >= 62 {
@@ -1211,15 +1288,15 @@ fn test_an_erase_point_always_makes_room() {
 					assert v == now[k] || v == tried[k], 'seed ${seed} step ${step}: value ${k} is ${v}, was ${now[k]}'
 					now[k] = v
 				}
-				if !off {
+				if !off && sure {
 					assert j.clean == clean, 'seed ${seed} step ${step}: clean ${j.clean}'
 				}
-				clean = j.clean
+				clean, sure, failed = j.clean, true, false
 			}
 		}
 		assert !f.double_prog
 	}
-	assert full > 1000 && cuts > 1000 // it does get there
+	assert full > 1000 && cuts > 1000 && fails > 1000 // it does get there
 }
 
 // model_put: value `v` of `id`, the fifth a chain of four records

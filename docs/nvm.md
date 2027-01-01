@@ -149,7 +149,8 @@ record (one 32-byte flash word — the program granularity, atomic by constructi
   quiet point — never at mount, where a seconds-long erase would stall boot.
   Repeated crashes converge (idempotent). No sector headers, no state machine in
   flash: which sector is active is DERIVED from content (erased space + freshest
-  records). Wear levels perfectly by construction (alternating erase); a wider
+  records; the other one when the freshest has no room left for the values only it
+  holds, as a compaction that failed can leave them). Wear levels perfectly by construction (alternating erase); a wider
   ring is the linear-life upgrade. Whether the live set fits after compaction is
   a GENERATION-TIME check (the generator knows N) — never a runtime failure.
   Values > 20 bytes span CHAINED records (built — see "Chained values" below), up
