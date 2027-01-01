@@ -16,8 +16,10 @@ sys.path.insert(0, os.path.join(HERE, "../../../../boards/sim_m7"))
 from sim_m7 import Frame, Node  # noqa: E402
 
 UDS_RX, UDS_TX = 0x7C0, 0x7C8
+ALIVE, POWER_MODE = 0x513, 0x112
 SPEED, HEADLIGHT, SAFETY, STEERING, SAFETY_VIEW, LAMP = 304, 305, 296, 306, 308, 309
 OK, TIMEOUT, INTEGRITY = 1, 2, 3  # sig.RxStatus
+NOT_NOW = b"\x7f\x10\x22"  # conditionsNotCorrect
 
 
 def u32(v):
@@ -66,13 +68,18 @@ def view(status, level):
     return lambda f: f.id == SAFETY_VIEW and val(f) & 0xFF == status and val(f) >> 16 == level
 
 
+def mode(m):
+    """PowerModeE: the mode, no reasons (docs/vehicle-power.md)."""
+    return m.to_bytes(4, "little")
+
+
 with Node(os.path.join(HERE, "build/sim")) as node:
     can = node.can
     check(can.wait(lambda f: True, 1.5) is None, "silent while the network sleeps")
 
     # a peer that asks for the network, for the whole test
     can.cyclic(0x510, 0.5, lambda: bytes([0x10, 0x50]) + bytes(6))
-    check(can.wait(lambda f: f.id == 0x513 and f.data[0] == 0x13, since=0), "its alive frame once a peer asks")
+    check(can.wait(lambda f: f.id == ALIVE and f.data[0] == 0x13, since=0), "its alive frame once a peer asks")
 
     # received signals -> FB -> sent signals
     can.cyclic(SPEED, 0.1, lambda: u32(50))
@@ -133,9 +140,25 @@ with Node(os.path.join(HERE, "build/sim")) as node:
     check(can.wait(lambda f: f.id == STEERING, since=at), "running again after the reset")
     check(dtc in uds(can, 0x19, 0x02, 0x08), "the DTC survived it, in the journal")
 
-    # the hand-over to the boot manager
+    # the hand-over to the boot manager: not while the car is in use, nor once the power master falls silent
+    # then. The node requests the network in those modes, so its alive frame says when it has heard one
+    # (before the session is open: that requests it too).
+    can.cyclic(POWER_MODE, 0.1, lambda: mode(2))
+    check(can.wait(lambda f: f.id == ALIVE and f.data[1] & 0x08 == 0), "the network requested in Comfort")
     check(uds(can, 0x10, 0x03)[:2] == b"\x50\x03", "extended session")
-    check(uds(can, 0x10, 0x02)[:2] == b"\x50\x02", "programming session")
+    check(uds(can, 0x10, 0x02) == NOT_NOW, "no programming session in Comfort")
+    for name, m in ("Ignition", 3), ("Driving", 4):
+        can.cyclic(POWER_MODE, 0.1, lambda m=m: mode(m))
+        time.sleep(0.5)
+        check(uds(can, 0x10, 0x02) == NOT_NOW, f"nor in {name}")
+    can.cyclic(POWER_MODE, 0.1, None)
+    time.sleep(1.0)  # its deadline is 300 ms
+    check(uds(can, 0x10, 0x02) == NOT_NOW, "nor with the power master silent")
+    can.cyclic(POWER_MODE, 0.1, lambda: mode(1))
+    end = time.monotonic() + 4
+    while (answer := uds(can, 0x10, 0x02)) == NOT_NOW and time.monotonic() < end:
+        time.sleep(0.05)
+    check(answer[:2] == b"\x50\x02", "programming session once parked")
     time.sleep(1.0)
     at = can.mark()
     can.wait(lambda f: False, 0.5)

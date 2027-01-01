@@ -654,12 +654,13 @@ map, so nobody mistakes the bench workflow for the field workflow:
 **1. Pre-conditions (before entry).** An OEM application refuses the switch to
 programming mode unless the vehicle state allows it — speed = 0, engine off,
 battery voltage in a safe window, transmission in park — answering NRC 0x22
-(conditionsNotCorrect) otherwise. In this stack the entry request is the app's
-`boot` shell command (bootcell + reset), and today it is UNCONDITIONAL — a
-bench tool. The gate belongs to the application layer (only the app knows its
-state model), which is exactly the mode-management seam: a production app
-gates the bootcell write on its own safe-state signal (REQ-BOOT-015 names
-this; the boot manager itself cannot know vehicle state and never will).
+(conditionsNotCorrect) otherwise. The gate belongs to the application layer
+(only the app knows its state model; the boot manager cannot know vehicle
+state and never will): `[uds] ready` names the signal its FB writes, or
+`boot_handoff_ok()` answers in C (REQ-BOOT-015, "The handoff, both directions" above).
+system_full's nodes refuse while the car is in use
+([vehicle-power.md](vehicle-power.md), SYS-REQ-PWR-026). Nothing here measures
+the supply; an application that does folds it into the same signal.
 
 **2. Entry strategy.** The two production shapes are unlock-the-app-first
 (0x27 to the application, then 0x10 02 triggers the reset) and

@@ -132,9 +132,9 @@ derives = "SYS-REQ-PROG-001"
 [[req]]
 id = "REQ-BOOT-015"
 title = "Programming-mode entry gated by the application"
-text = "The application shall request the transition to programming mode only when its safety pre-conditions hold (vehicle stationary, power stable — the application's own state model); the request mechanism itself carries the decision, since the boot manager cannot know vehicle state. The bench shell command is exempt as a development tool."
+text = "An application shall be able to refuse the transition to programming mode by conditions of its own, since the boot manager cannot know the vehicle's state. A refused request shall be answered with conditionsNotCorrect (NRC 0x22), change nothing in the application's session, and leave no request for the boot manager."
 status = "draft"
-method = "analysis"
+method = "test"
 asil = "QM"
 derives = "SYS-REQ-PROG-001"
 

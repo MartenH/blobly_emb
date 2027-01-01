@@ -7,7 +7,6 @@
 # No verification linked at all (status `uncovered` in docs/traceability.md).
 uncovered = [
 	"REQ-BOOT-010",
-	"REQ-BOOT-015",
 	"REQ-BOOT-018",
 	"REQ-COM-004",
 	"REQ-DIAG-064",

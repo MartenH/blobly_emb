@@ -9,7 +9,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 
 | files measured | not built by a host test | points | own | any |
 |---|---|---|---|---|
-| 65 | 7 | 4390 | 92.6% | 95.1% |
+| 65 | 7 | 4392 | 92.6% | 95.1% |
 
 | file | points | own covered | own | any |
 |---|---|---|---|---|
@@ -81,7 +81,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | ecu/lifecycle.v | 4 | 4 | 100.0% | 100.0% |
 | ecu/link.v | 24 | 24 | 100.0% | 100.0% |
 | ecu/modes.v | 13 | 13 | 100.0% | 100.0% |
-| ecu/power/power.v | 114 | 114 | 100.0% | 100.0% |
+| ecu/power/power.v | 116 | 116 | 100.0% | 100.0% |
 | loom/app_call.v | 2 | 2 | 100.0% | 100.0% |
 | loom/loom.v | 60 | 52 | 86.7% | 86.7% |
 | nvm/journal.v | 374 | 331 | 88.5% | 89.6% |

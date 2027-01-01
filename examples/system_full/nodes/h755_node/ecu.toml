@@ -83,6 +83,12 @@ fields = { count = "u32" }
 name   = "NmDemand"
 fields = { need = "u32" }
 
+# PowerReady: the last power mode received is a parked one. PowertrainCtrl writes it; the comm thread
+# reads it ([uds] ready) and refuses the programming handoff while it is false (SYS-REQ-PWR-026).
+[[signal]]
+name   = "PowerReady"
+fields = { ready = "bool" }
+
 # DriveMode: a persisted powertrain calibration ("now") — restored before the first control tick,
 # journaled change-gated on the comm thread, flushed + marked clean at the NM sleep edge
 # (docs/nvm.md). This node's demo persistence signal; PowertrainCtrl reads and updates it.
@@ -126,7 +132,7 @@ thread = "fast"
   name      = "on_50ms"
   period_ms = 50
   reads     = ["SteeringAngle", "TorqueEstimate", "DriveMode", "HostLedLevel", "RemoteRequest", "PowerMode", "Pot"]
-  writes    = ["VehicleSpeed", "HeadlightCmd", "LedLevel", "HostLed", "FanDuty", "PotLevel", "DriveMode", "PtState", "NmDemand"] # trailing comment terminates nested block (vlang/v#27684)
+  writes    = ["VehicleSpeed", "HeadlightCmd", "LedLevel", "HostLed", "FanDuty", "PotLevel", "DriveMode", "PtState", "NmDemand", "PowerReady"] # trailing comment terminates nested block (vlang/v#27684)
 
 [target]
 kind    = "threadx"
@@ -173,6 +179,7 @@ s3_ms             = 5000
 security_attempts = 3
 security_delay_ms = 3000
 security_key      = "reference"
+ready             = "PowerReady"  # no programming handoff while the car is in use (SYS-REQ-PWR-026)
 
 # Behind its bootloader (docs/bootloader.md): the boot manager is built from THIS config (`make boot`,
 # boot/boot.mk) and answers on the [isotp] connection below, so a tester addresses the application

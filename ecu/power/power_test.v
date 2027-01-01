@@ -566,6 +566,26 @@ fn test_only_a_parked_mode_is_ready() {
 	assert !ready(.comfort) && !ready(.ignition) && !ready(.driving)
 }
 
+// a receiver's: by the last mode it received, which a silent master does not change, and parked before any
+fn test_a_receiver_is_ready_by_the_last_mode_received() {
+	mut r := Received{}
+	assert r.ready()
+	r.take(0, false)
+	assert r.ready(), 'a deadline passed before any frame'
+	for m in [Mode.comfort, .ignition, .driving] {
+		r.take(word(m, charging), true)
+		assert !r.ready(), '${m}'
+		r.take(0, false)
+		assert !r.ready(), '${m}, then silence'
+	}
+	for m in [Mode.parked_awake, .parked_sleep] {
+		r.take(word(m, charging), true)
+		assert r.ready(), '${m}'
+	}
+	r.take(5, true)
+	assert !r.ready(), 'a value that is no mode'
+}
+
 // system_full's NM timings on every network: 200 + 3000 + 150 ms, a bound of 4350 ms
 const nm_sleep = [u32(3350), 3350, 3350, 3350]!
 

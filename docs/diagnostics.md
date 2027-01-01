@@ -159,7 +159,8 @@ target: whether the vehicle's power mode allows diagnostics that change the node
 reads it every pass; while it is 0 the programming handoff (0x10 02, `[boot]`) is refused with conditionsNotCorrect
 (0x22) after its other gates, and DoIP's diagnostic power mode (0x4003) answers "not ready" (0x00).
 Until an FB has written it the node is ready. system_full's power master writes it from the mode,
-ready in ParkedSleep and ParkedAwake only (SYS-REQ-PWR-026, [vehicle-power.md](vehicle-power.md)).
+ready in ParkedSleep and ParkedAwake only, and h755_node and h723_node from the last mode they received
+(SYS-REQ-PWR-026, [vehicle-power.md](vehicle-power.md)).
 
 #### The service table
 
