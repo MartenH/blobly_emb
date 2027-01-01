@@ -24,6 +24,9 @@ mut:
 	cut_call  u32 = 0xFFFF_FFFF
 	cut_bytes u32
 	calls     u32
+	// the Nth read from now fails, once
+	cut_read u32 = 0xFFFF_FFFF
+	reads    u32
 	// erase injection: the next erase wipes only half and reports failure
 	erase_cut bool
 	// invariant latch: some program touched a non-erased byte (ECC-illegal)
@@ -86,7 +89,11 @@ fn tf_program(ctx voidptr, addr u32, data &u8, len u32) bool {
 }
 
 fn tf_read(ctx voidptr, addr u32, out &u8, len u32) bool {
-	f := unsafe { &TestFlash(ctx) }
+	mut f := unsafe { &TestFlash(ctx) }
+	f.reads++
+	if f.reads == f.cut_read {
+		return false
+	}
 	for i in u32(0) .. len {
 		unsafe {
 			out[i] = f.mem[off_of(addr) + i]
@@ -1226,8 +1233,8 @@ fn test_the_room_of_the_leftovers_is_kept() {
 	check_big(j, 70, 60, 0x70)
 }
 
-// The clean marker follows the values an erase point copies: laid again when its program failed, and by the next compaction
-// where the half has no record left for it. A write that is refused for room leaves it the last thing written.
+// The clean marker follows the values an erase point copies: laid again when its program failed, and by a compaction where
+// the half has no record left for it. A write that is refused for room leaves it the last thing written.
 fn test_the_marker_follows_the_leftovers() {
 	for free in [u32(4), 1] {
 		mut f := &TestFlash{}
@@ -1239,6 +1246,10 @@ fn test_the_marker_follows_the_leftovers() {
 		if free > 1 {
 			f.cut_call = f.calls + 2
 			assert !j.erase_pending() && j.free_failed
+			f.erase_cut = true // it is there before the erase, in which the power may go
+			assert !j.erase_pending()
+			j = remount(mut f)
+			assert j.clean
 		} else {
 			d := [u8(1), 0, 0, 0]
 			assert !j.put(2, &d[0], 4) && j.last_refusal == .full_until_erase
@@ -1246,7 +1257,6 @@ fn test_the_marker_follows_the_leftovers() {
 			assert j.clean
 		}
 		assert j.erase_pending()
-		assert free > 1 || j.compact()
 		j = remount(mut f)
 		assert j.clean && getv(j, 1)? == 5
 	}
@@ -1265,7 +1275,7 @@ fn test_an_erase_point_always_makes_room() {
 		mut r := seed * 2_654_435_761
 		mut now := [6]u32{} // the value of each id, 0 = never written
 		mut clean := true
-		mut sure := true // whether a restart must read `clean`; not after an operation that failed
+		mut sure := true // whether a restart must read `clean`; not after one that failed
 		mut failed := false // one did since the last erase point that freed the other half
 		for step in u32(1) .. 200 {
 			r = r * 1_664_525 + 1_013_904_223
@@ -1281,38 +1291,48 @@ fn test_an_erase_point_always_makes_room() {
 					f.cut_bytes = 1 // without the blank check, one that wrote nothing leaves a hole
 				}
 				f.erase_cut = pick & 0x100 != 0
+				if !power && pick & 0x800 != 0 {
+					f.cut_read = f.reads + 1 + (pick >> 9) % 7 // a read, and nothing else
+					f.cut_call = 0xFFFF_FFFF
+					f.erase_cut = false
+				}
 			}
 			mut tried := now
+			mut done := false
 			if what < 58 {
 				tried[id] = step
 				if model_put(mut j, id, step) {
 					now[id] = step
-					clean, sure = false, true
+					clean, sure, done = false, true, true
 				} else if !hit {
 					assert j.last_refusal == .full_until_erase || (failed && j.last_refusal == .flash), 'seed ${seed} step ${step}: ${j.last_refusal}'
 					full++
 				}
 			} else if what < 60 {
 				if j.mark_clean() {
-					clean, sure = true, true
+					clean, sure, done = true, true, true
 				}
 			} else if what < 62 {
-				freed := j.erase_pending()
+				done = j.erase_pending()
 				if !hit {
-					assert freed, 'seed ${seed} step ${step}: the erase point freed nothing'
+					assert done, 'seed ${seed} step ${step}: the erase point freed nothing'
+					failed = false
+				}
+				if !hit && pick & 0x1000 != 0 {
 					assert model_put(mut j, id, step), 'seed ${seed} step ${step}: refused after an erase point, ${j.last_refusal}'
 					now[id] = step
 					tried[id] = step
-					clean, sure, failed = false, true, false
+					clean, sure = false, true
 				}
 			}
 			off := power && (f.calls >= f.cut_call || !f.erase_cut)
 			if hit && !off {
 				fails++
 				failed = true
-				sure = sure && !clean
+				sure = sure && (done || !clean)
 			}
 			f.cut_call = 0xFFFF_FFFF
+			f.cut_read = 0xFFFF_FFFF
 			f.erase_cut = false
 			if off || what >= 62 {
 				j = remount_with(mut f, seed % 2 == 0)

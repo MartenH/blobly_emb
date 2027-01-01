@@ -794,14 +794,15 @@ pub fn (mut j Journal) erase_pending() bool {
 	j.partner_clean = true
 	j.free_failed = false
 	j.pending_erase = -1
-	return true
+	// where the active sector had no record left for the clean marker, a compaction lays it
+	return !j.tail_clean || j.marker_sector == j.active || j.compact()
 }
 
 // rehome_strays: make `from` ready for its erase: every value whose newest records live there is
 // copied into the ACTIVE sector, and the clean marker stays the newest record if the tail is clean,
-// so orderly stays orderly. An active sector too full for it does without until the next compaction
-// or marker: `from` has to be freed. Fit-checked so the appends can never trigger a compact
-// themselves. False while `from` may not be erased.
+// so orderly stays orderly. An active sector too full for it does without until `from` is erased and
+// a compaction can lay it. Fit-checked so the appends can never trigger a compact themselves. False
+// while `from` may not be erased.
 fn (mut j Journal) rehome_strays(from int) bool {
 	if !j.copy_strays(from) {
 		return false
