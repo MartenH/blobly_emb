@@ -655,7 +655,7 @@ pub fn (mut j Journal) mark_clean() bool {
 	if !j.mounted {
 		return false
 	}
-	if j.room_for(1) != .none || !j.append_marker() {
+	if j.room_for(marker_block, 1) != .none || !j.append_marker() {
 		return false
 	}
 	j.tail_clean = true
@@ -843,15 +843,15 @@ fn (mut j Journal) copy_strays(from int) bool {
 	return all
 }
 
-// room_for: room for `n` records of the caller's, or why there is none. An interrupted compaction is
+// room_for: room for `n` records of block `id`, or why there is none. An interrupted compaction is
 // finished first: the values still in the partner come over. Filled up without them the active sector
 // could never take them, so no erase point could free the partner: their room is kept.
-fn (mut j Journal) room_for(n u32) PutRefusal {
+fn (mut j Journal) room_for(id u16, n u32) PutRefusal {
 	if !j.partner_clean {
-		if !j.crowded(n) {
+		if !j.crowded(id, n) {
 			j.copy_strays(1 - j.active)
 		}
-		if j.crowded(n) {
+		if j.crowded(id, n) {
 			return if j.free_failed { PutRefusal.flash } else { PutRefusal.full_until_erase }
 		}
 	}
@@ -859,9 +859,14 @@ fn (mut j Journal) room_for(n u32) PutRefusal {
 }
 
 // crowded: the active sector has room for the values still in the partner, but not for `n` records
-// more.
-fn (j &Journal) crowded(n u32) bool {
-	left := j.strays(1 - j.active)
+// of block `id` beside them. What is left of `id` itself (one that can no longer be read) is replaced
+// in the room kept for it.
+fn (j &Journal) crowded(id u16, n u32) bool {
+	mut left := j.strays(1 - j.active)
+	i := j.find(id)
+	if i >= 0 && j.table[i].sector != j.active {
+		left -= j.records_of(i)
+	}
 	return left <= j.free_records() && left + n > j.free_records()
 }
 
@@ -941,7 +946,7 @@ fn (mut j Journal) emit_entry(i int) (u32, u32, bool) {
 // append_plain: a new <= 20 B value from the caller's buffer; pool installed
 // only on success (an inline compact copies the OLD value by construction).
 fn (mut j Journal) append_plain(block u16, data &u8, len u16) PutRefusal {
-	room := j.room_for(1)
+	room := j.room_for(block, 1)
 	if room != .none {
 		return room
 	}
@@ -975,7 +980,7 @@ fn (mut j Journal) append_plain(block u16, data &u8, len u16) PutRefusal {
 // an incomplete run and the previous complete value wins at mount.
 fn (mut j Journal) append_chain(block u16, data &u8, len u16) PutRefusal {
 	nparts := chain_parts(len)
-	room := j.room_for(nparts)
+	room := j.room_for(block, nparts)
 	if room != .none {
 		return room
 	}

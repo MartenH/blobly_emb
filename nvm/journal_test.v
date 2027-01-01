@@ -1165,7 +1165,8 @@ fn leftovers(mut f TestFlash, free u32, marker bool) Journal {
 	return j
 }
 
-// A value left in the other half that can no longer be read stays there until it is written again, in nobody's way.
+// A value left in the other half that can no longer be read stays there until it is written again, for which its room is
+// kept: in nobody's way until then.
 fn test_an_unreadable_leftover_blocks_no_write() {
 	mut f := &TestFlash{}
 	mut j := new_journal(mut f)
@@ -1176,6 +1177,9 @@ fn test_an_unreadable_leftover_blocks_no_write() {
 	putv(mut j, 1, 1)
 	assert j.free_records() == 10 && j.strays(0) == 4 // value 71 came over, and no record of 70
 	assert !j.erase_pending()
+	d := [u8(1), 0, 0, 0]
+	for j.put(1, &d[0], 4) {}
+	assert j.last_refusal == .flash && j.free_records() == 4 // the room of its next value
 	put_big(mut j, 70, 60, 0x71)
 	assert j.erase_pending()
 	j = remount(mut f)
@@ -1206,7 +1210,7 @@ fn full_half(mut f TestFlash) Journal {
 }
 
 // The room of what is left is kept for it: after a copy that failed the write is refused, and the next erase point still
-// frees the half.
+// frees the half. A value written anew waits for the copy of its old one, as any other.
 fn test_the_room_of_the_leftovers_is_kept() {
 	mut f := &TestFlash{}
 	mut j := full_half(mut f)
@@ -1215,6 +1219,8 @@ fn test_the_room_of_the_leftovers_is_kept() {
 	d := [u8(1), 0, 0, 0]
 	assert !j.put(1, &d[0], 4) && j.last_refusal == .flash
 	assert j.free_records() == 4
+	big := [60]u8{}
+	assert !j.put(70, &big[0], 60)
 	assert j.erase_pending()
 	putv(mut j, 1, 1)
 	check_big(j, 70, 60, 0x70)
