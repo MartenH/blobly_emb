@@ -1242,6 +1242,23 @@ fn test_leftovers_that_do_not_fit_block_no_write() {
 	check_big(j, 70, 60, 0x70)
 }
 
+// Of two values left one can no longer be read: what replaces it leaves the other its room.
+fn test_the_next_of_an_unreadable_leftover_leaves_room() {
+	mut f := &TestFlash{}
+	mut j := new_journal(mut f)
+	putv(mut j, 71, 7)
+	for j.free_records() > 4 {
+		putv(mut j, 9, 9)
+	}
+	put_big(mut j, 70, 60, 0x70)
+	j = leftovers(mut f, 4, false)
+	f.mem[29 * 32 + 8] ^= 0x01 // its part 1
+	big := [60]u8{}
+	assert !j.put(70, &big[0], 60)
+	j = remount(mut f)
+	assert j.erase_pending() && getv(j, 71)? == 7
+}
+
 // full_half: the first half full, its last four records the value of id 70.
 fn full_half(mut f TestFlash) Journal {
 	mut j := new_journal(mut f)
