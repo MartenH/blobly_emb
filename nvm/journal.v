@@ -364,8 +364,8 @@ pub fn (mut j Journal) mount() bool {
 	mut other := 1 - j.active
 	// written on after a compaction that failed, the freshest sector can be too full for the values
 	// the other holds: the one with room for the values of both is active, or no erase frees either
-	if j.strays(other) > j.free_records() && !dirty_tail[other]
-		&& j.strays(j.active) <= (j.cfg.size - cursors[other]) / rec_size {
+	if j.strays(other, marker_block) > j.free_records() && !dirty_tail[other]
+		&& j.strays(j.active, marker_block) <= (j.cfg.size - cursors[other]) / rec_size {
 		j.active, other = other, j.active
 		j.cursor = cursors[j.active]
 	}
@@ -655,7 +655,7 @@ pub fn (mut j Journal) mark_clean() bool {
 	if !j.mounted {
 		return false
 	}
-	if j.room_for(1) != .none || !j.append_marker() {
+	if j.room_for(marker_block, 1) != .none || !j.append_marker() {
 		return false
 	}
 	j.tail_clean = true
@@ -680,12 +680,12 @@ pub fn (j &Journal) live_records() u32 {
 	return n
 }
 
-// strays: RECORDS whose newest copy sits in the given sector — the slots a
-// re-home needs before that sector's erase.
-pub fn (j &Journal) strays(sector int) u32 {
+// strays: RECORDS whose newest copy sits in the given sector, those of block
+// `but` left out — the slots a re-home needs before that sector's erase.
+fn (j &Journal) strays(sector int, but u16) u32 {
 	mut n := u32(0)
 	for i in 0 .. max_blocks {
-		if j.table[i].present && j.table[i].sector == sector {
+		if j.table[i].present && j.table[i].sector == sector && j.table[i].id != but {
 			n += j.records_of(i)
 		}
 	}
@@ -797,28 +797,47 @@ pub fn (mut j Journal) erase_pending() bool {
 	return true
 }
 
-// rehome_strays: copy every entry whose newest records live in `from` into
-// the ACTIVE sector (pool updated per entry — each copy is durable the moment
-// it lands), then lay the clean marker again if the tail is clean. Fit-checked
-// so the appends can never trigger a compact themselves. False while `from` may
+// rehome_strays: make `from` ready for its erase: every value whose newest records live there is
+// copied into the ACTIVE sector, and the clean marker stays the newest record if the tail is clean,
+// so orderly stays orderly. An active sector too full for it gives the marker up: `from` has to be
+// freed. Fit-checked so the appends can never trigger a compact themselves. False while `from` may
 // not be erased.
 fn (mut j Journal) rehome_strays(from int) bool {
-	if from == j.active || j.strays(from) > j.free_records() {
+	if !j.copy_strays(from, marker_block) {
+		return false
+	}
+	if j.tail_clean && j.marker_sector != j.active {
+		if j.free_records() == 0 {
+			j.tail_clean = false
+		} else if !j.append_marker() {
+			j.free_failed = true
+			return false
+		}
+	}
+	return true
+}
+
+// copy_strays: copy every value whose newest records live in `from`, but that of `but`, into the
+// active sector (pool updated per entry — each copy is durable the moment it lands). True when none
+// is left there.
+fn (mut j Journal) copy_strays(from int, but u16) bool {
+	if from == j.active || j.strays(from, but) > j.free_records() {
 		return false
 	}
 	mut all := true
 	for i in 0 .. max_blocks {
-		if !j.table[i].present || j.table[i].sector != from {
+		if !j.table[i].present || j.table[i].sector != from || j.table[i].id == but {
 			continue
 		}
 		if !j.readable(i) {
+			j.free_failed = true
 			all = false // stays where it is until it is written again; the others come over
 			continue
 		}
 		off, seq, ok := j.emit_entry(i)
 		if !ok {
 			j.free_failed = true // fit-checked above: a program failed
-			return false // burned slot(s); retry at the next quiet point
+			return false // burned slot(s); retry at the next write or erase point
 		}
 		j.table[i].sector = j.active
 		j.table[i].seq = seq
@@ -826,32 +845,29 @@ fn (mut j Journal) rehome_strays(from int) bool {
 			j.table[i].ref_off = off
 		}
 	}
-	// the clean marker stays the newest record, so orderly stays orderly. An active sector too full
-	// for it gives it up: the partner has to be freed
-	if j.tail_clean && j.marker_sector != j.active {
-		if j.free_records() == 0 {
-			j.tail_clean = false
-		} else if !j.append_marker() {
-			all = false
-		}
-	}
-	if !all {
-		j.free_failed = true
-	}
 	return all
 }
 
-// --- internals -------------------------------------------------------------
-
-// room_for: room for `n` records of the caller's, or why there is none. An interrupted compaction is
-// finished first: the values still in the partner come over while the active sector has the room for
-// them. Filled up without them it could never take them, so no erase point could free the partner.
-// One that cannot come over (unreadable, a failed program) does not stand in the caller's way.
-fn (mut j Journal) room_for(n u32) PutRefusal {
+// room_for: room for `n` records of block `id`, or why there is none. An interrupted compaction is
+// finished first: the values still in the partner come over. Filled up without them the active sector
+// could never take them, so no erase point could free the partner: their room is kept.
+fn (mut j Journal) room_for(id u16, n u32) PutRefusal {
 	if !j.partner_clean {
-		j.rehome_strays(1 - j.active)
+		if !j.crowded(id, n) {
+			j.copy_strays(1 - j.active, id)
+		}
+		if j.crowded(id, n) {
+			return if j.free_failed { PutRefusal.flash } else { PutRefusal.full_until_erase }
+		}
 	}
 	return j.ensure_space(n)
+}
+
+// crowded: the active sector has room for the values still in the partner, but not for `n` records of
+// block `id` beside them.
+fn (j &Journal) crowded(id u16, n u32) bool {
+	left := j.strays(1 - j.active, id)
+	return left <= j.free_records() && left + n > j.free_records()
 }
 
 // ensure_space: room for `n` contiguous records (a chain never straddles a
@@ -928,7 +944,7 @@ fn (mut j Journal) emit_entry(i int) (u32, u32, bool) {
 // append_plain: a new <= 20 B value from the caller's buffer; pool installed
 // only on success (an inline compact copies the OLD value by construction).
 fn (mut j Journal) append_plain(block u16, data &u8, len u16) PutRefusal {
-	room := j.room_for(1)
+	room := j.room_for(block, 1)
 	if room != .none {
 		return room
 	}
@@ -962,7 +978,7 @@ fn (mut j Journal) append_plain(block u16, data &u8, len u16) PutRefusal {
 // an incomplete run and the previous complete value wins at mount.
 fn (mut j Journal) append_chain(block u16, data &u8, len u16) PutRefusal {
 	nparts := chain_parts(len)
-	room := j.room_for(nparts)
+	room := j.room_for(block, nparts)
 	if room != .none {
 		return room
 	}

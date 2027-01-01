@@ -1174,7 +1174,7 @@ fn test_an_unreadable_leftover_blocks_no_write() {
 	j = leftovers(mut f, 12, false)
 	f.mem[32 + 8] ^= 0x01 // its part 1, after the mount
 	putv(mut j, 1, 1)
-	assert j.free_records() == 10 && j.strays(0) == 4 // value 71 came over, and no record of 70
+	assert j.free_records() == 10 && j.strays(0, 0) == 4 // value 71 came over, and no record of 70
 	assert !j.erase_pending()
 	put_big(mut j, 70, 60, 0x71)
 	assert j.erase_pending()
@@ -1186,11 +1186,7 @@ fn test_an_unreadable_leftover_blocks_no_write() {
 // What is left in the other half and does not fit keeps nothing out that does.
 fn test_leftovers_that_do_not_fit_block_no_write() {
 	mut f := &TestFlash{}
-	mut j := new_journal(mut f)
-	for j.free_records() > 4 {
-		putv(mut j, 9, 9)
-	}
-	put_big(mut j, 70, 60, 0x70) // four records, the half's last
+	mut j := full_half(mut f, 1)
 	j = leftovers(mut f, 3, false)
 	putv(mut j, 1, 1)
 	putv(mut j, 2, 2)
@@ -1199,17 +1195,59 @@ fn test_leftovers_that_do_not_fit_block_no_write() {
 	assert j.clean && getv(j, 1)? == 1 && getv(j, 2)? == 2
 }
 
+// full_half: the first half full, its last records `n` chains of four, ids 70 and up.
+fn full_half(mut f TestFlash, n u32) Journal {
+	mut j := new_journal(mut f)
+	for j.free_records() > 4 * n {
+		putv(mut j, 9, 9)
+	}
+	for k in 0 .. n {
+		put_big(mut j, u16(70 + k), 60, 0x70)
+	}
+	return j
+}
+
+// The room of what is left is kept for it: after a copy that failed the write is refused, and the next erase point still
+// frees the half. The value written anew needs no copy of the old one.
+fn test_the_room_of_the_leftovers_is_kept() {
+	mut f := &TestFlash{}
+	mut j := full_half(mut f, 1)
+	j = leftovers(mut f, 5, false)
+	f.cut_call = f.calls + 1
+	d := [u8(1), 0, 0, 0]
+	assert !j.put(1, &d[0], 4) && j.last_refusal == .flash
+	assert j.free_records() == 4
+	assert j.erase_pending()
+	putv(mut j, 1, 1)
+	check_big(j, 70, 60, 0x70)
+
+	f = &TestFlash{}
+	j = full_half(mut f, 1)
+	j = leftovers(mut f, 4, false)
+	put_big(mut j, 70, 60, 0x71)
+	assert j.erase_pending()
+	j = remount(mut f)
+	check_big(j, 70, 60, 0x71)
+}
+
 // The clean marker follows the values an erase point copies: laid again when its program failed, and given up where the
-// half has no record left for it.
+// half has no record left for it. A write that is refused for room leaves it the last thing written.
 fn test_the_marker_follows_the_leftovers() {
 	for free in [u32(4), 1] {
 		mut f := &TestFlash{}
 		mut j := new_journal(mut f)
-		putv(mut j, 1, 5)
+		for j.free_records() > 0 {
+			putv(mut j, 1, 5)
+		}
 		j = leftovers(mut f, free, true)
 		if free > 1 {
 			f.cut_call = f.calls + 2
 			assert !j.erase_pending() && j.free_failed
+		} else {
+			d := [u8(1), 0, 0, 0]
+			assert !j.put(2, &d[0], 4) && j.last_refusal == .full_until_erase
+			j = remount(mut f)
+			assert j.clean
 		}
 		assert j.erase_pending()
 		j = remount(mut f)
