@@ -84,4 +84,4 @@ drops below what is recorded here, and CI fails when this file is stale.
 | ecu/power/power.v | 114 | 114 | 100.0% | 100.0% |
 | loom/app_call.v | 2 | 2 | 100.0% | 100.0% |
 | loom/loom.v | 60 | 52 | 86.7% | 86.7% |
-| nvm/journal.v | 387 | 356 | 92.0% | 92.0% |
+| nvm/journal.v | 387 | 357 | 92.2% | 92.2% |

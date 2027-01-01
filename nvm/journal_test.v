@@ -1163,13 +1163,37 @@ fn test_no_value_receivers_on_journal() {
 // leftovers: a journal whose second half is active with `free` free records, written by another image: `marker` its newest
 // record, else a value of id 9. What `put` stored before is in the first half still.
 fn leftovers(mut f TestFlash, free u32, marker bool) Journal {
+	fill_second_half(mut f, free, marker)
+	j := remount(mut f)
+	assert j.active == 1 && j.free_records() == free && j.clean == marker
+	return j
+}
+
+fn fill_second_half(mut f TestFlash, free u32, marker bool) {
 	for k in u32(0) .. sec_size / 32 - free {
 		last := marker && k == sec_size / 32 - free - 1
 		craft(mut f, sec_size + k * 32, if last { u16(0) } else { u16(9) }, if last { u16(0) } else { u16(4) }, 100 + k, u8(k))
 	}
-	j := remount(mut f)
-	assert j.active == 1 && j.free_records() == free && j.clean == marker
-	return j
+}
+
+// The half with the newest records has no room for the values the other one holds: the other is written to. A write the
+// power cut short, there or before that in the first, came after the clean marker.
+fn test_a_write_cut_short_in_either_half_is_unclean() {
+	for at in [3 * 32, 2 * int(sec_size) - 32] {
+		mut f := &TestFlash{}
+		mut j := new_journal(mut f)
+		for id in u16(1) .. 4 {
+			putv(mut j, id, id)
+		}
+		fill_second_half(mut f, 1, true)
+		j = remount(mut f)
+		assert j.active == 0 && j.clean
+		for i in 0 .. 12 {
+			f.mem[at + i] = 0x5A // all that the write's first record got to
+		}
+		j = remount(mut f)
+		assert j.active == 0 && !j.clean && getv(j, 1)? == 1 && getv(j, 9)? == 29
+	}
 }
 
 // A value left in the other half that can no longer be read stays there until it is written again, for which its room is
@@ -1343,7 +1367,8 @@ fn test_an_erase_point_always_makes_room() {
 					now[k] = v
 				}
 				if !off && sure {
-					assert j.clean == clean, 'seed ${seed} step ${step}: clean ${j.clean}'
+					// unclean too where the half without the marker is written to, if it ends in a torn record
+					assert j.clean == clean || (clean && j.marker_sector != j.active), 'seed ${seed} step ${step}: clean ${j.clean}'
 				}
 				clean, sure, failed = j.clean, true, false
 			}

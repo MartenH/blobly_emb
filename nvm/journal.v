@@ -351,15 +351,7 @@ pub fn (mut j Journal) mount() bool {
 	if dirty_tail[j.active] && !dirty_tail[1 - j.active] {
 		j.active = 1 - j.active
 	}
-	// clean = "nothing happened after the marker", judged honestly (v1 rules).
-	if (nonempty[0] || nonempty[1]) && !any_valid {
-		newest_is_marker = false
-	}
-	if trailing_invalid[j.active] {
-		newest_is_marker = false
-	}
-	j.clean = newest_is_marker
-	j.tail_clean = newest_is_marker
+	mut torn := trailing_invalid[j.active]
 	j.cursor = if dirty_tail[j.active] { j.cfg.size } else { cursors[j.active] }
 	mut other := 1 - j.active
 	// written on after a compaction that failed, the freshest sector can be too full for the values
@@ -368,7 +360,11 @@ pub fn (mut j Journal) mount() bool {
 		&& j.strays(j.active) <= (j.cfg.size - cursors[other]) / rec_size {
 		j.active, other = other, j.active
 		j.cursor = cursors[j.active]
+		torn = torn || trailing_invalid[j.active] // after the marker or before it: no record says
 	}
+	// clean = "nothing happened after the marker", judged honestly (v1 rules).
+	j.clean = newest_is_marker && !torn && (any_valid || !(nonempty[0] || nonempty[1]))
+	j.tail_clean = j.clean
 	j.partner_clean = clean_sector[other]
 	if !clean_sector[other] {
 		j.pending_erase = other

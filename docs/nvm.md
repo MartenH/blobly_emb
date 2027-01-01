@@ -466,7 +466,10 @@ The full path for one signal:
    a touched ECC word is illegal), and `put()` rolls the table back so a failed
    value is neither served nor re-persisted. Clean is judged honestly: an
    all-torn journal is unclean, and a torn write after the marker (the ECU woke,
-   then died mid-put) is unclean — old-sector debris doesn't poison it.
+   then died mid-put) is unclean — old-sector debris doesn't poison it. One
+   exception: when the newest sector has no room for the values still in the other
+   one, writing goes on in that other one, and a torn record at its end reads
+   unclean. It may be from before the marker; nothing on the flash tells which.
 5. **Restore**: generated thread init unpacks the table entry into the signal's
    cell BEFORE the first dispatch — a restored value is indistinguishable from a
    computed one.
