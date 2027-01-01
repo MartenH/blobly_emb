@@ -1228,6 +1228,18 @@ fn test_leftovers_that_do_not_fit_block_no_write() {
 	assert j.mark_clean()
 	j = remount(mut f)
 	assert j.clean && getv(j, 1)? == 1 && getv(j, 2)? == 2
+	// nor one of their own
+	j = new_journal(mut f)
+	putv(mut j, 71, 7)
+	for j.free_records() > 4 {
+		putv(mut j, 9, 9)
+	}
+	put_big(mut j, 70, 60, 0x70)
+	j = leftovers(mut f, 4, false)
+	putv(mut j, 71, 8)
+	j = remount(mut f)
+	assert getv(j, 71)? == 8
+	check_big(j, 70, 60, 0x70)
 }
 
 // full_half: the first half full, its last four records the value of id 70.
@@ -1276,7 +1288,9 @@ fn test_the_marker_follows_the_leftovers() {
 			assert j.clean
 		} else {
 			d := [u8(1), 0, 0, 0]
-			assert !j.put(2, &d[0], 4) && j.last_refusal == .full_until_erase
+			for id in [u16(2), 1] {
+				assert !j.put(id, &d[0], 4) && j.last_refusal == .full_until_erase
+			}
 			j = remount(mut f)
 			assert j.clean
 		}

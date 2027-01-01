@@ -856,15 +856,12 @@ fn (mut j Journal) room_for(id u16, n u32) PutRefusal {
 }
 
 // crowded: the active sector has room for the values still in the partner, but not for `n` records
-// of block `id` beside them. What is left of `id` itself (one that can no longer be read) is replaced
-// in the room kept for it.
+// of block `id` beside them. If its own can no longer be read, the new one takes the room kept for it.
 fn (j &Journal) crowded(id u16, n u32) bool {
-	mut left := j.strays(1 - j.active)
+	left := j.strays(1 - j.active)
 	i := j.find(id)
-	if i >= 0 && j.table[i].sector != j.active {
-		left -= j.records_of(i)
-	}
-	return left <= j.free_records() && left + n > j.free_records()
+	own := if i >= 0 && j.table[i].sector != j.active && !j.readable(i) { j.records_of(i) } else { u32(0) }
+	return left <= j.free_records() && left - own + n > j.free_records()
 }
 
 // --- internals -------------------------------------------------------------
