@@ -1152,3 +1152,94 @@ fn test_no_value_receivers_on_journal() {
 		}
 	}
 }
+
+// Any order of writes, clean markers, erase points, restarts and power cuts, on a half of 32 records that holds four plain
+// values and a chain: nothing accepted is lost, a marker is believed only where it is the last thing written, and an erase
+// point always makes room again. A journal that no erase point can free refuses every write for good, restarts included.
+// @verifies REQ-NVM-002, REQ-NVM-003
+fn test_an_erase_point_always_makes_room() {
+	mut full, mut cuts := 0, 0
+	for seed in u32(1) .. 601 {
+		mut f := &TestFlash{}
+		mut j := fresh(mut f, seed % 2 == 0)
+		mut r := seed * 2_654_435_761
+		mut now := [6]u32{} // the value of each id, 0 = never written
+		mut clean := true
+		for step in u32(1) .. 200 {
+			r = r * 1_664_525 + 1_013_904_223
+			pick := r >> 16
+			what := pick % 64
+			id := u16(1 + (pick >> 6) % 5)
+			cut := (r >> 8) % 32 == 0
+			if cut {
+				f.cut_call = f.calls + 1 + (pick >> 9) % 7
+				f.cut_bytes = (r >> 3) % 33
+				f.erase_cut = pick & 0x100 != 0
+			}
+			mut tried := now
+			if what < 58 {
+				tried[id] = step
+				if model_put(mut j, id, step) {
+					now[id] = step
+					clean = false
+				} else if !cut {
+					assert j.last_refusal == .full_until_erase, 'seed ${seed} step ${step}: ${j.last_refusal}'
+					full++
+				}
+			} else if what < 60 {
+				if j.mark_clean() {
+					clean = true
+				}
+			} else if what < 62 {
+				freed := j.erase_pending()
+				if !cut {
+					assert freed, 'seed ${seed} step ${step}: the erase point freed nothing'
+					assert model_put(mut j, id, step), 'seed ${seed} step ${step}: refused after an erase point, ${j.last_refusal}'
+					now[id] = step
+					tried[id] = step
+					clean = false
+				}
+			}
+			off := cut && (f.calls >= f.cut_call || !f.erase_cut)
+			f.cut_call = 0xFFFF_FFFF
+			f.erase_cut = false
+			if off || what >= 62 {
+				j = remount_with(mut f, seed % 2 == 0)
+				cuts += if off { 1 } else { 0 }
+				for k in u16(1) .. 6 {
+					v := model_get(j, k)
+					assert v == now[k] || v == tried[k], 'seed ${seed} step ${step}: value ${k} is ${v}, was ${now[k]}'
+					now[k] = v
+				}
+				if !off {
+					assert j.clean == clean, 'seed ${seed} step ${step}: clean ${j.clean}'
+				}
+				clean = j.clean
+			}
+		}
+		assert !f.double_prog
+	}
+	assert full > 1000 && cuts > 1000 // it does get there
+}
+
+// model_put: value `v` of `id`, the fifth a chain of four records
+fn model_put(mut j Journal, id u16, v u32) bool {
+	mut d := [60]u8{}
+	for i in 0 .. 60 {
+		d[i] = u8(v >> (8 * (i % 4)))
+	}
+	return j.put(id, &d[0], if id == 5 { u16(60) } else { u16(4) })
+}
+
+fn model_get(j &Journal, id u16) u32 {
+	mut d := [60]u8{}
+	n := if id == 5 { u16(60) } else { u16(4) }
+	if j.get(id, &d[0], 60) != n {
+		return 0
+	}
+	v := u32(d[0]) | (u32(d[1]) << 8) | (u32(d[2]) << 16) | (u32(d[3]) << 24)
+	for i in 0 .. int(n) {
+		assert d[i] == u8(v >> (8 * (i % 4))), 'a mix of two values'
+	}
+	return v
+}

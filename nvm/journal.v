@@ -35,7 +35,8 @@ module nvm
 //     program failure is READ-BACK-VERIFIED (landed intact = success), else
 //     the slot is burned;
 //   - mount is READ-ONLY: scan + table + cursor; recovery belongs to
-//     erase_pending()/compact() at runtime; the append path NEVER erases;
+//     erase_pending()/compact() at runtime, and to the next append, which
+//     finishes an interrupted compaction (room_for) but NEVER erases;
 //   - a power cut or transient driver failure at any point leaves the journal
 //     mountable with "last complete value per block wins";
 //   - compaction sources the RAM table for plain values and IMMUTABLE flash
@@ -141,6 +142,8 @@ pub mut:
 	// runtime tail state: the newest appended record is the marker
 	tail_clean bool
 	mounted    bool
+	// the sector the newest marker is in. Owned by mount()
+	marker_sector int
 	// mount found MORE distinct ids on flash than the pool holds and had to
 	// drop some (scan-order). Unreachable behind the generator's block-count
 	// gate; latched so misconfiguration is DETECTABLE, never silent loss.
@@ -241,6 +244,7 @@ pub fn (mut j Journal) mount() bool {
 	j.pool_overflow = false
 	j.free_failed = false
 	mut newest_is_marker := true // empty journal = clean
+	j.marker_sector = 0
 	mut newest_seq := u32(0)
 	mut any_valid := false
 	mut nonempty := [2]bool{}
@@ -298,6 +302,9 @@ pub fn (mut j Journal) mount() bool {
 				// is a crafted/corrupt artifact and must not testify to a clean
 				// shutdown (defense-in-depth; per-record CRC blocks bit flips)
 				newest_is_marker = blk == marker_block && (lenf & chain_flag) == 0
+				if newest_is_marker {
+					j.marker_sector = s
+				}
 			}
 			if lenf & chain_flag != 0 {
 				// a chain part: feed the run validator; a completed run is a
@@ -624,7 +631,7 @@ pub fn (mut j Journal) mark_clean() bool {
 	if !j.mounted {
 		return false
 	}
-	if !j.append_marker() {
+	if j.room_for(1) != .none || !j.append_marker() {
 		return false
 	}
 	j.tail_clean = true
@@ -777,13 +784,9 @@ fn (mut j Journal) rehome_strays(from int) bool {
 	ns := j.strays(from)
 	if ns == 0 {
 		// the newest clean MARKER may still live in the sector about to be
-		// erased — re-anchor it (one slot) so orderly stays orderly.
-		if j.tail_clean {
-			if !j.append_marker() {
-				return false
-			}
-		}
-		return true
+		// erased — re-anchor it (one slot) so orderly stays orderly. One in the
+		// active sector stays: it may be in that sector's last slot
+		return !j.tail_clean || j.marker_sector != from || j.append_marker()
 	}
 	was_clean := j.tail_clean
 	need := ns + if was_clean { u32(1) } else { u32(0) }
@@ -814,6 +817,16 @@ fn (mut j Journal) rehome_strays(from int) bool {
 }
 
 // --- internals -------------------------------------------------------------
+
+// room_for: room for `n` records of the caller's, or why there is none. An interrupted compaction is
+// finished first: the values still in the partner come over while the active sector has the room for
+// them. Filled up without them it could never take them, so no erase point could free the partner.
+fn (mut j Journal) room_for(n u32) PutRefusal {
+	if !j.partner_clean && !j.rehome_strays(1 - j.active) {
+		return if j.free_failed { PutRefusal.flash } else { PutRefusal.full_until_erase }
+	}
+	return j.ensure_space(n)
+}
 
 // ensure_space: room for `n` contiguous records (a chain never straddles a
 // compaction), or why there is none (.none = there is). Outside compaction a
@@ -894,7 +907,7 @@ fn (mut j Journal) emit_entry(i int) (u32, u32, bool) {
 // append_plain: a new <= 20 B value from the caller's buffer; pool installed
 // only on success (an inline compact copies the OLD value by construction).
 fn (mut j Journal) append_plain(block u16, data &u8, len u16) PutRefusal {
-	room := j.ensure_space(1)
+	room := j.room_for(1)
 	if room != .none {
 		return room
 	}
@@ -928,7 +941,7 @@ fn (mut j Journal) append_plain(block u16, data &u8, len u16) PutRefusal {
 // an incomplete run and the previous complete value wins at mount.
 fn (mut j Journal) append_chain(block u16, data &u8, len u16) PutRefusal {
 	nparts := chain_parts(len)
-	room := j.ensure_space(nparts)
+	room := j.room_for(nparts)
 	if room != .none {
 		return room
 	}
@@ -992,6 +1005,7 @@ fn (mut j Journal) append_marker() bool {
 	if !j.program_slot(&rec[0]) {
 		return false
 	}
+	j.marker_sector = j.active
 	return true
 }
 

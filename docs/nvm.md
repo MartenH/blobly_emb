@@ -457,8 +457,10 @@ The full path for one signal:
    a valid CRC into a fixed-size RAM table (generator-dimensioned); the write
    cursor is the first erased word. Mount is strictly READ-ONLY (hardened in the
    P1 review round): it never programs and never erases — strays from an
-   interrupted compaction stay where they are, served from the union table, and
-   `erase_pending()` re-homes them via a compact at the quiet point. A failed
+   interrupted compaction stay where they are, served from the union table. The
+   next append brings them over first (one program operation per record, no
+   erase), or `erase_pending()` where that comes sooner: a sector filled up
+   without them could never take them, and the other one never be erased. A failed
    program BURNS its slot (the driver may have pulsed the word — re-programming
    a touched ECC word is illegal), and `put()` rolls the table back so a failed
    value is neither served nor re-persisted. Clean is judged honestly: an
