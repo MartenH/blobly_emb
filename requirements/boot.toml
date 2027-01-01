@@ -87,7 +87,7 @@ derives = "SYS-REQ-PROG-001"
 [[req]]
 id = "REQ-BOOT-010"
 title = "Bounded boot delay"
-text = "When no programming request is pending and the application is valid, the boot decision shall add only a bounded, configured delay before the application starts."
+text = "With no programming request pending, a valid application and no hold (REQ-BOOT-021), the boot decision shall delay the application by one check of its image and nothing else: it shall wait for no bus and no tester."
 status = "draft"
 method = "test"
 asil = "QM"

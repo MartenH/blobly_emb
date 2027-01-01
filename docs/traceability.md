@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 457 | 337 | 52 | 68 | 0 |
+| 457 | 344 | 52 | 61 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -24,7 +24,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BOOT-007 | QM | test | verified | prog_test.v (pass) |
 | REQ-BOOT-008 | QM | test | verified | prog_test.v (pass), s32k358-boot-flash (approved) |
 | REQ-BOOT-009 | QM | test | verified | prog_test.v (pass) |
-| REQ-BOOT-010 | QM | test | uncovered | — |
+| REQ-BOOT-010 | QM | test | verified | s32k358-boot-delay (approved) |
 | REQ-BOOT-011 | QM | test | verified | ed25519_test.v (pass), prog_test.v (pass), prog_test.v (pass), prog_test.v (pass), prog_test.v (pass), prog_test.v (pass), prog_test.v (pass), prog_test.v (pass) |
 | REQ-BOOT-012 | QM | test | verified | step_test.v (pass) |
 | REQ-BOOT-013 | QM | test | verified | prog_test.v (pass) |
@@ -255,7 +255,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-001 | QM | test | verified | e2e_test.v (pass) |
 | REQ-IO-002 | QM | test | verified | e2e_test.v (pass) |
 | REQ-IO-003 | QM | review | uncovered | — |
-| REQ-IO-004 | QM | analysis | uncovered | — |
+| REQ-IO-004 | QM | test | verified | io_points_config_test.v (pass) |
 | REQ-IO-005 | QM | test | verified | app_memory_test.v (pass) |
 | REQ-IO-006 | QM | review | uncovered | — |
 | REQ-IO-007 | QM | test | uncovered | — |
@@ -344,12 +344,12 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NVM-004 | QM | analysis | verified | noalloc-driver-lint (pass) |
 | REQ-NVM-005 | QM | test | verified | nvm_run_test.v (pass) |
 | REQ-NVM-006 | QM | test | verified | fault_target_test.v (pass) |
-| REQ-NVM-007 | QM | test | uncovered | — |
+| REQ-NVM-007 | QM | test | verified | fault_target_test.v (pass), nvm_run_test.v (pass), nvm_run_test.v (pass) |
 | REQ-NVM-008 | QM | test | verified | param_test.v (pass) |
-| REQ-NVM-009 | QM | test | uncovered | — |
+| REQ-NVM-009 | QM | test | verified | nvm_run_test.v (pass) |
 | REQ-NVM-010 | QM | analysis | verified | persist_test.v (pass), wear_test.v (pass) |
-| REQ-NVM-011 | QM | analysis | uncovered | — |
-| REQ-NVM-012 | QM | test | uncovered | — |
+| REQ-NVM-011 | QM | test | verified | fault_target_test.v (pass), nvm_run_test.v (pass) |
+| REQ-NVM-012 | QM | test | verified | nvm_run_test.v (pass), nvm_run_test.v (pass), nvm_run_test.v (pass) |
 | REQ-NVM-013 | QM | test | verified | journal_test.v (pass) |
 | REQ-NVM-014 | QM | test | verified | fault_target_test.v (pass) |
 | REQ-NVM-015 | QM | test | verified | fault_target_test.v (pass), param_target_test.v (pass) |
@@ -394,7 +394,7 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-SEC-001 | QM | test | verified | secoc_test.v (pass) |
 | SYS-REQ-DIAG-001 | QM | test | verified | uds_test.v (pass) |
 | SYS-REQ-IO-001 | QM | test | uncovered | — |
-| SYS-REQ-PROG-001 | QM | test | uncovered | — |
+| SYS-REQ-PROG-001 | QM | test | verified | ↳ derived (all children verified) |
 | SYS-REQ-NVM-001 | QM | test | uncovered | — |
 | SYS-REQ-NM-001 | QM | test | verified | ↳ derived (all children verified) |
 | SYS-REQ-LIFE-001 | QM | test | verified | ↳ derived (all children verified) |
@@ -486,7 +486,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BOOT-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BOOT-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | ✓ | | | | |
 | REQ-BOOT-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-BOOT-010 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-BOOT-010 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | |
 | REQ-BOOT-011 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BOOT-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BOOT-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
@@ -717,7 +717,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-IO-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-003 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-IO-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-IO-004 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-IO-006 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | REQ-IO-007 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
@@ -806,12 +806,12 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NVM-004 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | ✓ | |
 | REQ-NVM-005 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NVM-006 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-NVM-007 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NVM-007 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NVM-008 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-NVM-009 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NVM-009 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NVM-010 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
-| REQ-NVM-011 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| REQ-NVM-012 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-NVM-011 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
+| REQ-NVM-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NVM-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NVM-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-NVM-015 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |

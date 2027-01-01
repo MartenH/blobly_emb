@@ -485,8 +485,7 @@ fn test_misuse_guards() {
 	assert !f.double_prog
 }
 
-// The headroom arithmetic the watermark policy builds on (REQ-NVM-011's
-// engine half).
+// The records free and the records live, which the generated start and a compaction go by.
 fn test_headroom_numbers() {
 	mut f := &TestFlash{}
 	mut j := new_journal(mut f)

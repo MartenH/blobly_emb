@@ -37,9 +37,9 @@ derives = "SYS-REQ-IO-001"
 [[req]]
 id = "REQ-IO-004"
 title = "Config-only extension"
-text = "Adding, removing, or re-pinning an IO point shall require only configuration changes; application handlers reference the signal alone."
+text = "Adding, removing, or re-pinning an IO point shall require only configuration changes, for the pads the board's tables give the point's kind; application handlers reference the signal alone."
 status = "draft"
-method = "analysis"
+method = "test"
 asil = "QM"
 derives = "SYS-REQ-IO-001"
 

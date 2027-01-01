@@ -1379,6 +1379,16 @@ verifies = ["REQ-BOOT-005", "REQ-BOOT-008"]
 approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
 date = "2026-12-18"
 
+# The same script's item 6, the boot manager's decision timed by the core's cycle counter from its entry to its jump, after
+# a reset with nothing requested: the check of the image, and 50 us. It fails on a millisecond beside the check.
+[[review]]
+id = "s32k358-boot-delay"
+method = "review"
+context = "s32k358/bootflash"
+verifies = ["REQ-BOOT-010"]
+approved_by = "Claude (coding agent) on Marten Hildell's bench — FRDM-A-S32K358, J-Link PRO over SWD"
+date = "2027-01-01"
+
 # Crashes made on purpose on the H755 (system_full's h755_node and h755_node_m4, handlers of the CM7 without privileges),
 # over SWD: a core halted, its registers changed, DHCSR.C_DEBUGEN cleared, and the record in SRAM4 read after the
 # restart. Each time the record named the core, the instruction and the address, and both cores had started again.

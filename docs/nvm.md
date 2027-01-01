@@ -263,7 +263,7 @@ system_full at the default assumptions (`tools/loom2v/wear_test.v` prints and pi
   48, snapshots 4 and the 0x27 state 4 (3 + 1 per unlock, one an hour) = 127 records/h, live set 9,
   73.4 years.
 
-## When the journal makes room, and what a shutdown does
+## When the journal makes room, and what a shutdown does (REQ-NVM-007, -011, -012)
 
 The journal is two halves of flash. Records are added to one until it is full; the other is erased, or waits for that.
 
@@ -276,13 +276,14 @@ The journal is two halves of flash. Records are added to one until it is full; t
   serves no bus meanwhile, and on a single-bank H7 no thread runs, for the 1-2 s of a 128 KB sector (on the S32K358
   4.5 ms for each of a half's four sectors, [s32k358.md](s32k358.md)).
 - **A write that finds both halves used is refused** (`full_until_erase`), and so is every later one until the next erase
-  point. A persisted signal stays in its cell and is tried again a floor later, so the newest value is written when there
-  is room. A tester's write gets 0x22. A node that never sleeps and never restarts has no erase point.
+  point. A persisted signal stays in its cell, where its writer never waits for it, and is tried again a floor later, so
+  the newest value is written when there is room. A tester's write gets 0x22. A node that never sleeps and never restarts has no erase point.
 
 **The flush**, at each of those edges and before a reset, writes first and erases last: every value that differs from its
 record, whether it is persisted at once or at the shutdown, then the clean marker, then the erase of a half that waits
 for one. A power cut anywhere in it converges by the format above. When a value is refused because both halves are used,
-the flush erases the old one and tries that value again, once: the one case in which an erase comes before a value.
+the flush erases the old one and tries that value again, once: the one case in which an erase comes before a value. When
+only the marker finds no room, the next of the two edges lays it, or an ECUReset's next try.
 
 **What generation checks** is the size of a half: room for the live set twice, plus, on a node that performs 0x27 (or
 0x29), every write a tester without the key can make (`security_attempts` per served level), so wrong keys alone never
@@ -293,8 +294,7 @@ only if the newest record is a marker; the next sleep writes a new one. There is
 journal's tail is the shutdown state.
 
 **Not built**: room made ahead of need. Nothing looks at the free records during a run, so the first write that finds no
-room is also the first to notice, and how much of a half is free when a shutdown comes is chance. REQ-NVM-007, -011 and
--012 ask for more than the above and have no evidence (`requirements/gaps.toml`, #601).
+room is also the first to notice, and how much of a half is free when a shutdown comes is chance.
 
 ## Flash portability (what the 32-byte record does and does not assume)
 
@@ -532,7 +532,7 @@ The entire layer develops dry.
 
 ## Sleep writes and the clean claim (REQ-NVM-014)
 
-"Writes accepted at all times" (REQ-NVM-012) used to cost the clean claim: any
+A write made while the bus sleeps used to cost the clean claim: any
 put during `bus_sleep` appended after the marker, so a power-off then mounted
 unclean and shutdown-gated signals restored defaults even though the shutdown
 WAS orderly. Since REQ-NVM-014 the generated service pairs every in-sleep put

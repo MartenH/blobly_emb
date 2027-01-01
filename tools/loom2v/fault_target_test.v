@@ -213,7 +213,7 @@ fn boot_fn(glue string) string {
 // persisted signals at every quiet point (the ECUReset included, after the latest reports and
 // their snapshots), its blocks in the prune keep-set, a node without NM erasing at boot — and the
 // journal's storage and flash driver linked by the generator, never named in a Makefile.
-// @verifies REQ-NVM-006 REQ-NVM-014
+// @verifies REQ-NVM-006 REQ-NVM-007 REQ-NVM-014
 // (the NM node below: the flush at both sleep edges, and after a write made in bus sleep, ending in
 // the marker; what the marker means at the next mount is nvm/journal_test.v's test_clean_is_honest)
 fn test_the_fault_memory_is_persisted_in_the_journal() {
@@ -560,6 +560,7 @@ fn test_a_snapshot_id_collision_is_refused_and_a_pin_resolves_it() {
 // Three faults with 44-byte snapshot blocks (3 records each), two blocks each (A / B) and one entry:
 // 2 (image) + 18 + 1 (marker) = 21, twice that 42 — over 40, which a budget of one block per
 // snapshot (24) would have passed.
+// @verifies REQ-NVM-011
 fn test_the_journal_budget_holds_every_snapshot_whole() {
 	wide := '[[did]]\nid    = 0xF192\nascii = "${'W'.repeat(32)}"\n'
 	mut extra := ''

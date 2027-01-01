@@ -42,8 +42,9 @@ pub mut:
 }
 
 // crc32 — IEEE 802.3 (reflected 0xEDB88320), bitwise: no table, no alloc. The
-// boot-time cost over a full image is tens of ms; trade a rodata table for it
-// later if the boot budget ever demands.
+// boot decision pays about 93 cycles a byte for it on the clock the reset left
+// (S32K358, 48 MHz: 154 ms for 80 KB); trade a rodata table for it if the boot
+// budget demands.
 pub fn crc32(data &u8, len u32) u32 {
 	mut crc := u32(0xFFFF_FFFF)
 	for i in u32(0) .. len {

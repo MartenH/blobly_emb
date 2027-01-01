@@ -27,6 +27,9 @@
 #      board without entropy answers it, then the slot erased a sector per step, the image
 #      transferred in blocks, checked, marked; the slot read back against build/app.img
 #   5. 0x11: the boot manager resets and starts the application it programmed; both cores run
+#   6. the boot decision, measured first: a reset with nothing requested and the application
+#      whole, in core cycles from the boot manager's entry to its jump, those of the image check
+#      apart. What is left beside the check is under 1 ms: it waits for nothing else
 #
 # Usage: BLOB_S32K358_SERIAL=<S/N> ./boot_flash_bench.sh --flash
 #   --flash is required: the images are built and flashed first, so the functions GDB calls are
@@ -136,6 +139,28 @@ target remote :2331
 monitor flash breakpoints = 0
 monitor flash download = 0
 monitor halt
+# 6. the boot decision, on the clock the reset left
+monitor reset
+maintenance flush register-cache
+hbreak blob_entry
+hbreak boot_slot_guard
+hbreak boot_jump_app
+continue
+set {unsigned}0xE000EDFC = {unsigned}0xE000EDFC | 0x01000000
+set {unsigned}0xE0001FB0 = 0xC5ACCE55
+set {unsigned}0xE0001000 = {unsigned}0xE0001000 | 1
+set \$c0 = {unsigned}0xE0001004
+continue
+set \$c1 = {unsigned}0xE0001004
+continue
+set \$c2 = {unsigned}0xE0001004
+continue
+printf "j_at_jump=%d\n", (unsigned)\$pc - ((unsigned)&boot_jump_app & ~1) < 16
+printf "j_total_cycles=%u\n", {unsigned}0xE0001004 - \$c0
+printf "j_check_cycles=%u\n", \$c2 - \$c1
+# the core's source (MC_CGM MUX_0_CSS), its divider (MUX_0_DC_0) and FIRC's (CONFIG_REG_GPR)
+printf "j_clock=%u %u %u\n", ({unsigned}0x402D8304 >> 24) & 15, ({unsigned}0x402D8308 >> 16) & 7, {unsigned}0x4039C064 & 3
+delete
 # the request the application leaves for the boot manager (boards/common/bootcell.h): stay
 set {unsigned}$C_REQ = $REQ_MAGIC
 set {unsigned}$((C_REQ + 4)) = 1
@@ -474,6 +499,16 @@ for core in "CM7_0 $ELF" "CM7_2 $SAT_ELF"; do
 		bad "$1 is not running the application (tick ${a:-unread} then ${b:-unread})"
 	fi
 done
+
+echo "6. the boot decision:"
+is j_at_jump 1 "a reset with nothing requested goes from the boot manager's entry to its jump"
+is j_clock "0 0 3" "on the 48 MHz the reset left: FIRC, divided by 1 and by 1"
+REST=$((($(num j_total_cycles) - $(num j_check_cycles)) / 48))
+if [ "$(num j_check_cycles)" -gt 0 ] && [ "$REST" -lt 1000 ]; then
+	pass "in $(($(num j_total_cycles) / 48000)) ms: $(($(num j_check_cycles) / 48000)) ms of them the check of the image's $LEN bytes, $REST us all else"
+else
+	bad "$(num j_total_cycles) cycles in all and $(num j_check_cycles) in the image check: $REST us beside it, want under 1000"
+fi
 
 [ "$fail" = 0 ] && echo "PASS" || echo "FAIL"
 exit $fail
