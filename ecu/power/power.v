@@ -67,6 +67,14 @@ pub fn (r Received) requests(role Role) bool {
 	return r.current && role.needs(r.word)
 }
 
+// ready is ready() of the last mode received, past the deadline too: a car whose power master went
+// silent while it drove is not parked. Before any frame the node takes the car for parked, so one
+// without a power master can be programmed.
+pub fn (r Received) ready() bool {
+	m := mode_of(r.word)
+	return m == u32(Mode.parked_sleep) || m == u32(Mode.parked_awake)
+}
+
 // Inputs is what the master sees on one step. A request is a count that moves once per request, so
 // a press shorter than the master's period is not missed and two equal requests are two. A count is
 // read only on a step its sender is heard (`access_heard`, `start_heard`): the value is the one

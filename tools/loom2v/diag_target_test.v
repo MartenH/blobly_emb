@@ -1403,6 +1403,7 @@ fn test_an_auth_key_equal_to_the_image_key_is_refused() {
 	assert code != 0 && out.contains('is the [boot] image_key'), out
 }
 
+// @verifies REQ-BOOT-015 (the build half: both of the application's conditions reach the server)
 // [uds] ready: the comm thread reads the node-internal signal an FB publishes every pass, keeps it
 // for the doip thread, and refuses the programming handoff while it is 0 (SYS-REQ-PWR-026, the build
 // half: the bench's power_modes.lua sees the refusal)

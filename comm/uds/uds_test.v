@@ -312,8 +312,8 @@ fn test_a_suppressed_handoff_is_performed_without_an_answer() {
 	assert s.reset_req == reset_into_boot
 }
 
-// REQ-BOOT-015: the application's conditions seam refuses with 0x22 and hands nothing off; no seam
-// is "allowed".
+// @verifies REQ-BOOT-015
+// The application's conditions seam refuses with 0x22 and hands nothing off; no seam is "allowed".
 fn test_the_conditions_seam_refuses_a_handoff() {
 	mut s := handoff_server()
 	s.handoff_ok = refuse_handoff

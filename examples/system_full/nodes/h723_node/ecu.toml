@@ -79,6 +79,12 @@ to     = "front"
 name   = "NmDemand"
 fields = { need = "u32" }
 
+# PowerReady: the last power mode received is a parked one. AccessNode writes it; the comm thread
+# reads it ([uds] ready) and refuses the programming handoff while it is false (SYS-REQ-PWR-026).
+[[signal]]
+name   = "PowerReady"
+fields = { ready = "bool" }
+
 # ORDER MATTERS: SteerSensor must stay declared BEFORE SteerLimiter. Same-thread, same-period
 # handlers run in declaration order, so the sensor writes RawSteer before the limiter reads it in
 # the SAME tick; swapping these two [[fb]] blocks would silently add a one-tick lag.
@@ -117,8 +123,8 @@ thread = "front_thread"
   writes    = ["SafetyView"] # trailing comment terminates nested block (vlang/v#27684)
 
 # AccessNode: h723_node as the access node of the power concept (docs/vehicle-power.md, table B): it
-# requests canfd_net while the mode it receives is Comfort, Ignition or Driving, and not otherwise. Its
-# door and handle inputs (AccessRequest) are not built yet.
+# requests canfd_net while the mode it receives is Comfort, Ignition or Driving, and not otherwise, and
+# says whether the car is parked. Its door and handle inputs (AccessRequest) are not built yet.
 [[fb]]
 name   = "AccessNode"
 thread = "front_thread"
@@ -127,7 +133,7 @@ thread = "front_thread"
   name      = "on_50ms"
   period_ms = 50
   reads     = ["PowerModeE"]
-  writes    = ["NmDemand"] # trailing comment terminates nested block (vlang/v#27684)
+  writes    = ["NmDemand", "PowerReady"] # trailing comment terminates nested block (vlang/v#27684)
 
 # RoutineRunner runs the two routines below (RoutineControl 0x31, docs/diagnostics.md §3.1): it reads
 # each routine's request — what the diagnostic server on the comm thread asks — and writes its result.
@@ -264,6 +270,7 @@ s3_ms             = 5000
 security_attempts = 3
 security_delay_ms = 3000
 security_key      = "reference"
+ready             = "PowerReady"  # no programming handoff while the car is in use (SYS-REQ-PWR-026)
 
 # Behind its bootloader (docs/bootloader.md): the boot manager is built from THIS config (`make boot`,
 # boot/boot.mk) and answers on the [isotp] connection below, so a tester addresses the application

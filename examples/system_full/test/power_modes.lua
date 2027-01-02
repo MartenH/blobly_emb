@@ -116,30 +116,39 @@ test("a lock and a start press while driving change nothing", function()
   park()
 end)
 
--- SYS-REQ-PWR-026: h735_node refuses the programming handoff (0x10 02) with conditionsNotCorrect in
--- Comfort, Ignition and Driving, its gates met (the extended session, level 1). Asked in no parked
+-- SYS-REQ-PWR-026: h735_node, h755_node and h723_node refuse the programming handoff (0x10 02) with
+-- conditionsNotCorrect in Comfort, Ignition and Driving, its gates met (the extended session, and level
+-- 1 at h735_node). Asked in no parked
 -- mode, since there it is granted and the node resets into its bootloader. DoIP's diagnostic power
 -- mode (0x4003), "not ready" there too, is not asked here: blobly_net's scripts send no 0x4003
 -- (requirements/verifications.toml, doip-power-mode-on-target-system-full).
 test("the programming handoff is refused outside the parked modes", function()
   park()
-  local g
+  local testers = {}
+  local function refused()
+    sleep_ms(200) -- a mode frame, and the 50 ms handler that reads it
+    for _, d in ipairs(testers) do
+      check.nrc(0x22, function() d:raw("\x10\x02") end)
+    end
+  end
   local ok, err = pcall(function()
-    g = uds.open("h735_node_ip")
-    g:session(0x03)
-    g:keep_alive(2000)
-    g:security_access(1)
     request(OPEN); becomes(COMFORT, 500)
-    check.nrc(0x22, function() g:raw("\x10\x02") end)
-    request(PUSH); becomes(IGNITION, 500)
-    check.nrc(0x22, function() g:raw("\x10\x02") end)
-    request(MOVE); becomes(DRIVING, 500)
-    check.nrc(0x22, function() g:raw("\x10\x02") end)
+    testers[1] = uds.open("h735_node_ip")
+    testers[2] = uds.open(CH, { tx = 0x7B0, rx = 0x7B8 })          -- h755_node
+    testers[3] = uds.open("canfd_net", { tx = 0x7C0, rx = 0x7C8 }) -- h723_node
+    for _, d in ipairs(testers) do
+      d:session(0x03)
+      d:keep_alive(2000)
+    end
+    testers[1]:security_access(1)
+    refused()
+    request(PUSH); becomes(IGNITION, 500); refused()
+    request(MOVE); becomes(DRIVING, 500); refused()
   end)
-  if g then
-    pcall(function() g:keep_alive(0) end)
-    pcall(function() g:session(0x01) end)
-    pcall(function() g:close() end)
+  for _, d in ipairs(testers) do
+    pcall(function() d:keep_alive(0) end)
+    pcall(function() d:session(0x01) end)
+    pcall(function() d:close() end)
   end
   park()
   if not ok then error(err, 0) end
