@@ -6,7 +6,7 @@ Generated from `requirements/*.toml` + verification links. See
 
 | total | verified | covered (pending) | uncovered | failed |
 |---|---|---|---|---|
-| 457 | 336 | 52 | 69 | 0 |
+| 457 | 337 | 52 | 68 | 0 |
 
 - **verified** — a linked verification passed.  **covered** — linked but no pass recorded in this run.
 - **uncovered** — no verification linked (a gap).  **failed** — a linked verification ran and failed.
@@ -29,7 +29,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BOOT-012 | QM | test | verified | step_test.v (pass) |
 | REQ-BOOT-013 | QM | test | verified | prog_test.v (pass) |
 | REQ-BOOT-014 | QM | test | verified | prog_test.v (pass), s32k358-boot-chain (approved) |
-| REQ-BOOT-015 | QM | analysis | uncovered | — |
+| REQ-BOOT-015 | QM | test | verified | diag_target_test.v (pass), uds_test.v (pass) |
 | REQ-BOOT-016 | QM | test | verified | prog_test.v (pass), prog_test.v (pass), prog_test.v (pass), prog_test.v (pass), prog_test.v (pass) |
 | REQ-BOOT-017 | QM | test | verified | ed25519_interop_test.v (pass), ed25519_test.v (pass), ed25519_test.v (pass), ed25519_test.v (pass), ed25519_test.v (pass), sha512_test.v (pass) |
 | REQ-BOOT-018 | QM | analysis | uncovered | — |
@@ -491,7 +491,7 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-BOOT-012 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BOOT-013 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BOOT-014 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | ✓ | | | | | |
-| REQ-BOOT-015 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| REQ-BOOT-015 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BOOT-016 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BOOT-017 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-BOOT-018 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |

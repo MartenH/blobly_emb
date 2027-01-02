@@ -47,7 +47,8 @@ What exists today:
   record"), and names the nodes still requesting a network it released longer than the sleep bound
   ago, at DIDs 0x0111 (can_net) and 0x0112 (canfd_net) (SYS-REQ-PWR-020, S11). It tells h735_node's diagnostic server whether the mode is a parked one (`[uds] ready`,
   [diagnostics.md](diagnostics.md)): outside them the programming handoff is refused and DoIP's
-  diagnostic power mode answers "not ready" (SYS-REQ-PWR-026, Q11).
+  diagnostic power mode answers "not ready" (SYS-REQ-PWR-026, Q11). h755_node and h723_node refuse the
+  handoff too, by the last mode they received.
   h735_node's screen shows the mode and each network's NM state, the nodes requesting it and any
   frame heard while it is asleep, and its Start and Stop buttons drive the mode. It plays a rising chime ("All systems ready") in Ignition once every node
   requests its network and a falling one ("Systems offline") once both networks have gone quiet after use, and
@@ -398,10 +399,13 @@ wakes canfd_net for it.
   `routes = ["h723_node"]`), so mp257_node would flash it over CAN on can_net, under its lease.
 - **End:** ParkedSleep after the last ECU resets into its new image. When h735_node itself is updated,
   the power master resets and starts again in ParkedAwake (the transitions table).
-- **Rule:** an update never starts in Comfort, Ignition or Driving (SYS-REQ-PWR-026): h735_node
-  refuses the programming handoff there with conditionsNotCorrect, and DoIP's diagnostic power mode
-  answers "not ready", where a tester learns it before it tries (Q11). Built for h735_node's own
-  server; h755_node and h723_node do not hear the mode yet for it.
+- **Rule:** an update never starts in Comfort, Ignition or Driving (SYS-REQ-PWR-026): each of the
+  three nodes refuses the programming handoff there with conditionsNotCorrect, and h735_node's DoIP
+  diagnostic power mode answers "not ready", where a tester learns it before it tries (Q11).
+  h755_node and h723_node go by the last mode they received, which a silent power master does not
+  change: a node that last heard Driving refuses until it hears a parked mode or restarts. Until a
+  node has received a mode after its own start, up to 100 ms with the master running, it takes
+  the car for parked, so a node with no power master on its bus can be updated.
 - **Bench:** blobly_net's flash over DoIP; mp257_node's update agent once it exists.
 
 ### S8 Workshop tester on DoIP
@@ -683,7 +687,7 @@ deliberately: NM gating has one edge, `bus_sleep`.
 | low power, lifecycle step 4 | planned: H735/H723 Stop mode with a CAN wake, then the H755 | wake validation (S12); an RTC or LPTIM wake for the timer (S10) |
 | gateway coordination | one NM instance per cluster; routes wait for their bus; a routed DoIP exchange holds canfd_net; a gateway FB's own CAN signals on its primary bus and on the buses it routes on, each sent on that bus's channel and gated by the NM instance there; the master's request per network | the master's request for a reason whose node is on another network (Q3); release of both networks together; a received frame with a COM receive check (a deadline, E2E) on canfd_net: the check runs on can_net only, so AccessRequest is received there without one |
 | power master | `ecu/power`: the modes, the after-run, the comfort time, its request and keep per network; h735_node's PowerMaster FB sending the mode and the reasons held as PowerMode on can_net and PowerModeE on canfd_net, and with its demand and each network's requesters as PowerStatus on eth_net; its inputs from the bench stand-in PowerInput; the remote reason from `NmHeard`, the diagnostics reason from `DiagEngaged` (`[uds] engaged`); the mode kept across a reset, `PowerKept`; the wake record from `NmWoke` and `NmWokeE`, read at DID 0x0110; the keepers of a network it released, read at DIDs 0x0111 and 0x0112 (SYS-REQ-PWR-020); whether the mode is a parked one, `PowerReady` (`[uds] ready`), which refuses the programming handoff and answers DoIP's diagnostic power mode | a diagnostics reason for a session at another node (A5 at h755_node) and for a route that outlasts the gateway's session; the inputs' own frames (AccessRequest, StartRequest) |
-| receivers | h755_node's PowertrainCtrl and h723_node's AccessNode request their network by the mode while the power-mode frame is current, and keep the last mode past its 300 ms deadline (`ecu/power`'s `Received`, Q7); the deadline from system.toml's `rx_timeout_ms` | each node's functions by the mode; h735_node holding its cyclic events in ParkedSleep (Q6 a), which no generated code can do today; h755_node stating that it needs canfd_net, if Q3 picks (b) |
+| receivers | h755_node's PowertrainCtrl and h723_node's AccessNode request their network by the mode while the power-mode frame is current, and keep the last mode past its 300 ms deadline (`ecu/power`'s `Received`, Q7); both refuse the programming handoff while that mode is not a parked one (`PowerReady`, `[uds] ready`); the deadline from system.toml's `rx_timeout_ms` | each node's functions by the mode; h735_node holding its cyclic events in ParkedSleep (Q6 a), which no generated code can do today; h755_node stating that it needs canfd_net, if Q3 picks (b) |
 | DoIP | diagnostic power mode (0x4003) answered "not ready" outside the parked modes at h735_node (`[uds] ready`, Q11) | a tester address for mp257_node (S7) |
 | mp257_node daemon | planned (designed outside this repository): to send RemoteRequest 0x121 and read HeadlightStateFrame_C 0x136 as NM node 0x14 (`system.toml`, node `mp257_node`, `built = false`) | an active NM request only while a client holds a lease, and the ready-to-sleep bit in every NM frame it sends otherwise, `repeat_message` included, since the master reads a frame without it as the remote reason; no frame on can_net, RemoteRequest included, while its NM is in `bus_sleep`; its NM wake before a new token; 8-byte NM frames, since `comm/nm_can` drops shorter ones (`comm/nm_can/module.v:52-62`) |
 | blobly_net | reads NM per wire (state, keepers, who woke the bus); simulates an NM node it can release and request | the system sleep test below; an NM frame with the active wake-up bit for a simulated node (its control bit vector is always 0x00 today) |

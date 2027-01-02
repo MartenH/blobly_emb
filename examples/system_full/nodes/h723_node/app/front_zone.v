@@ -171,7 +171,8 @@ fn put_u16(mut rec [2]u8, v u16) {
 }
 
 // AccessNode is h723_node's part in the power concept as an access node: it requests canfd_net in Comfort,
-// Ignition and Driving (docs/vehicle-power.md, table B), while the power-mode frame is current.
+// Ignition and Driving (docs/vehicle-power.md, table B), while the power-mode frame is current. It also
+// says whether the last mode received is a parked one, for the programming handoff.
 pub struct AccessNode {
 pub mut:
 	mode power.Received // the power-mode frame as received (Q7)
@@ -180,4 +181,5 @@ pub mut:
 pub fn (mut fb AccessNode) on_50ms(inp ports.AccessNodeIn, mut out ports.AccessNodeOut) {
 	fb.mode.take(inp.power_mode_e.state, inp.power_mode_e.status == .ok)
 	out.nm_demand.need = if fb.mode.requests(.access) { u32(1) } else { u32(0) }
+	out.power_ready.ready = fb.mode.ready()
 }

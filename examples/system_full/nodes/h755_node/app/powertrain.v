@@ -52,4 +52,5 @@ pub fn (mut fb PowertrainCtrl) on_50ms(inp ports.PowertrainCtrlIn, mut out ports
 	// power-mode frame is current
 	fb.mode.take(inp.power_mode.state, inp.power_mode.status == .ok)
 	out.nm_demand.need = if fb.mode.requests(.powertrain) || fb.mode.requests(.charging) { u32(1) } else { u32(0) }
+	out.power_ready.ready = fb.mode.ready()
 }

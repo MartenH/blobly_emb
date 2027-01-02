@@ -103,7 +103,8 @@ openocd -f interface/stlink.cfg -c "adapter serial <sn>" -f target/stm32h7x.cfg 
 itself — `0x10 03`, then `0x10 02` (behind 0x27 where its `"0x10 02"` row asks): it answers
 `50 02`, writes the boot request cell and resets, and the boot opens the programming session
 on the same ids. The flasher then drives the UDS session (0x29, erase, transfer, on-target
-check, valid mark, reset):
+check, valid mark, reset). system_full's nodes hand over only while the car is parked: in
+Comfort, Ignition or Driving the request is answered 0x22 ([../vehicle-power.md](../vehicle-power.md)):
 
 ```sh
 # build the new image, then ONE Lua suite: 0x10 03 (+ 0x27 where the node's row asks) → 0x10 02 →
