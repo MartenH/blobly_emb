@@ -149,7 +149,8 @@ record (one 32-byte flash word — the program granularity, atomic by constructi
   quiet point — never at mount, where a seconds-long erase would stall boot.
   Repeated crashes converge (idempotent). No sector headers, no state machine in
   flash: which sector is active is DERIVED from content (erased space + freshest
-  records). Wear levels perfectly by construction (alternating erase); a wider
+  records; the other one when the freshest has no room left for the values only it
+  holds, as a compaction that failed can leave them). Wear levels perfectly by construction (alternating erase); a wider
   ring is the linear-life upgrade. Whether the live set fits after compaction is
   a GENERATION-TIME check (the generator knows N) — never a runtime failure.
   Values > 20 bytes span CHAINED records (built — see "Chained values" below), up
@@ -457,13 +458,18 @@ The full path for one signal:
    a valid CRC into a fixed-size RAM table (generator-dimensioned); the write
    cursor is the first erased word. Mount is strictly READ-ONLY (hardened in the
    P1 review round): it never programs and never erases — strays from an
-   interrupted compaction stay where they are, served from the union table, and
-   `erase_pending()` re-homes them via a compact at the quiet point. A failed
+   interrupted compaction stay where they are, served from the union table. The
+   next append brings them over first (one program operation per record, no
+   erase), or `erase_pending()` where that comes sooner: a sector filled up
+   without them could never take them, and the other one never be erased. A failed
    program BURNS its slot (the driver may have pulsed the word — re-programming
    a touched ECC word is illegal), and `put()` rolls the table back so a failed
    value is neither served nor re-persisted. Clean is judged honestly: an
    all-torn journal is unclean, and a torn write after the marker (the ECU woke,
-   then died mid-put) is unclean — old-sector debris doesn't poison it.
+   then died mid-put) is unclean — old-sector debris doesn't poison it. One
+   exception: when the newest sector has no room for the values still in the other
+   one, writing goes on in that other one, and a torn record at its end reads
+   unclean. It may be from before the marker; nothing on the flash tells which.
 5. **Restore**: generated thread init unpacks the table entry into the signal's
    cell BEFORE the first dispatch — a restored value is indistinguishable from a
    computed one.

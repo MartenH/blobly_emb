@@ -24,6 +24,9 @@ mut:
 	cut_call  u32 = 0xFFFF_FFFF
 	cut_bytes u32
 	calls     u32
+	// the Nth read from now fails, once
+	cut_read u32 = 0xFFFF_FFFF
+	reads    u32
 	// erase injection: the next erase wipes only half and reports failure
 	erase_cut bool
 	// invariant latch: some program touched a non-erased byte (ECC-illegal)
@@ -86,7 +89,11 @@ fn tf_program(ctx voidptr, addr u32, data &u8, len u32) bool {
 }
 
 fn tf_read(ctx voidptr, addr u32, out &u8, len u32) bool {
-	f := unsafe { &TestFlash(ctx) }
+	mut f := unsafe { &TestFlash(ctx) }
+	f.reads++
+	if f.reads == f.cut_read {
+		return false
+	}
 	for i in u32(0) .. len {
 		unsafe {
 			out[i] = f.mem[off_of(addr) + i]
@@ -1151,4 +1158,275 @@ fn test_no_value_receivers_on_journal() {
 			assert line[..s].ends_with('mut '), 'journal.v:${lnum + 1}: `${ident} Journal` passes ~2.6 KB by value — use &Journal (REQ-NVM-013)'
 		}
 	}
+}
+
+// leftovers: a journal whose second half is active with `free` free records, written by another image: `marker` its newest
+// record, else a value of id 9. What `put` stored before is in the first half still.
+fn leftovers(mut f TestFlash, free u32, marker bool) Journal {
+	fill_second_half(mut f, free, marker)
+	j := remount(mut f)
+	assert j.active == 1 && j.free_records() == free && j.clean == marker
+	return j
+}
+
+fn fill_second_half(mut f TestFlash, free u32, marker bool) {
+	for k in u32(0) .. sec_size / 32 - free {
+		last := marker && k == sec_size / 32 - free - 1
+		craft(mut f, sec_size + k * 32, if last { u16(0) } else { u16(9) }, if last { u16(0) } else { u16(4) }, 100 + k, u8(k))
+	}
+}
+
+// The half with the newest records has no room for the values the other one holds: the other is written to. A write the
+// power cut short, there or before that in the first, came after the clean marker.
+fn test_a_write_cut_short_in_either_half_is_unclean() {
+	for at in [3 * 32, 2 * int(sec_size) - 32] {
+		mut f := &TestFlash{}
+		mut j := new_journal(mut f)
+		for id in u16(1) .. 4 {
+			putv(mut j, id, id)
+		}
+		fill_second_half(mut f, 1, true)
+		j = remount(mut f)
+		assert j.active == 0 && j.clean
+		for i in 0 .. 12 {
+			f.mem[at + i] = 0x5A // all that the write's first record got to
+		}
+		j = remount(mut f)
+		assert j.active == 0 && !j.clean && getv(j, 1)? == 1 && getv(j, 9)? == 29
+	}
+}
+
+// A value left in the other half that can no longer be read stays there until it is written again, for which its room is
+// kept: in nobody's way until then.
+fn test_an_unreadable_leftover_blocks_no_write() {
+	mut f := &TestFlash{}
+	mut j := new_journal(mut f)
+	put_big(mut j, 70, 60, 0x70)
+	putv(mut j, 71, 7)
+	j = leftovers(mut f, 12, false)
+	f.mem[32 + 8] ^= 0x01 // its part 1, after the mount
+	putv(mut j, 1, 1)
+	assert j.free_records() == 10 && j.strays(0) == 4 // value 71 came over, and no record of 70
+	assert !j.erase_pending()
+	d := [u8(1), 0, 0, 0]
+	for j.put(1, &d[0], 4) {}
+	assert j.last_refusal == .flash && j.free_records() == 4 // the room of its next value
+	put_big(mut j, 70, 60, 0x71)
+	assert j.erase_pending()
+	j = remount(mut f)
+	check_big(j, 70, 60, 0x71)
+	assert getv(j, 71)? == 7 && getv(j, 1)? == 1
+}
+
+// What is left in the other half and does not fit keeps nothing out that does.
+fn test_leftovers_that_do_not_fit_block_no_write() {
+	mut f := &TestFlash{}
+	mut j := full_half(mut f)
+	j = leftovers(mut f, 3, false)
+	putv(mut j, 1, 1)
+	putv(mut j, 2, 2)
+	assert j.mark_clean()
+	j = remount(mut f)
+	assert j.clean && getv(j, 1)? == 1 && getv(j, 2)? == 2
+	// nor one of their own
+	j = new_journal(mut f)
+	putv(mut j, 71, 7)
+	for j.free_records() > 4 {
+		putv(mut j, 9, 9)
+	}
+	put_big(mut j, 70, 60, 0x70)
+	j = leftovers(mut f, 4, false)
+	putv(mut j, 71, 8)
+	j = remount(mut f)
+	assert getv(j, 71)? == 8
+	check_big(j, 70, 60, 0x70)
+}
+
+// Of two values left one can no longer be read: what replaces it leaves the other its room.
+fn test_the_next_of_an_unreadable_leftover_leaves_room() {
+	mut f := &TestFlash{}
+	mut j := new_journal(mut f)
+	putv(mut j, 71, 7)
+	for j.free_records() > 4 {
+		putv(mut j, 9, 9)
+	}
+	put_big(mut j, 70, 60, 0x70)
+	j = leftovers(mut f, 4, false)
+	f.mem[29 * 32 + 8] ^= 0x01 // its part 1
+	big := [60]u8{}
+	assert !j.put(70, &big[0], 60)
+	j = remount(mut f)
+	assert j.erase_pending() && getv(j, 71)? == 7
+}
+
+// full_half: the first half full, its last four records the value of id 70.
+fn full_half(mut f TestFlash) Journal {
+	mut j := new_journal(mut f)
+	for j.free_records() > 4 {
+		putv(mut j, 9, 9)
+	}
+	put_big(mut j, 70, 60, 0x70)
+	return j
+}
+
+// The room of what is left is kept for it: after a copy that failed the write is refused, and the next erase point still
+// frees the half. A value written anew waits for the copy of its old one, as any other.
+fn test_the_room_of_the_leftovers_is_kept() {
+	mut f := &TestFlash{}
+	mut j := full_half(mut f)
+	j = leftovers(mut f, 5, false)
+	f.cut_call = f.calls + 1
+	d := [u8(1), 0, 0, 0]
+	assert !j.put(1, &d[0], 4) && j.last_refusal == .flash
+	assert j.free_records() == 4
+	big := [60]u8{}
+	assert !j.put(70, &big[0], 60)
+	assert j.erase_pending()
+	putv(mut j, 1, 1)
+	check_big(j, 70, 60, 0x70)
+}
+
+// The clean marker follows the values an erase point copies: laid again when its program failed, and by a compaction where
+// the half has no record left for it. A write that is refused for room leaves it the last thing written.
+fn test_the_marker_follows_the_leftovers() {
+	for free in [u32(4), 1] {
+		mut f := &TestFlash{}
+		mut j := new_journal(mut f)
+		for j.free_records() > 0 {
+			putv(mut j, 1, 5)
+		}
+		j = leftovers(mut f, free, true)
+		if free > 1 {
+			f.cut_call = f.calls + 2
+			assert !j.erase_pending() && j.free_failed
+			f.erase_cut = true // it is there before the erase, in which the power may go
+			assert !j.erase_pending()
+			j = remount(mut f)
+			assert j.clean
+		} else {
+			d := [u8(1), 0, 0, 0]
+			for id in [u16(2), 1] {
+				assert !j.put(id, &d[0], 4) && j.last_refusal == .full_until_erase
+			}
+			j = remount(mut f)
+			assert j.clean
+		}
+		assert j.erase_pending()
+		j = remount(mut f)
+		assert j.clean && getv(j, 1)? == 5
+	}
+}
+
+// Any order of writes, clean markers, erase points, restarts, power cuts and failed flash operations, on a half of 32
+// records that holds four plain values and a chain: nothing accepted is lost, a marker is believed only where it is the
+// last thing written, and an erase point always makes room again. A journal that no erase point can free refuses every
+// write for good, restarts included.
+// @verifies REQ-NVM-002, REQ-NVM-003
+fn test_an_erase_point_always_makes_room() {
+	mut full, mut cuts, mut fails := 0, 0, 0
+	for seed in u32(1) .. 601 {
+		mut f := &TestFlash{}
+		mut j := fresh(mut f, seed % 2 == 0)
+		mut r := seed * 2_654_435_761
+		mut now := [6]u32{} // the value of each id, 0 = never written
+		mut clean := true
+		mut sure := true // whether a restart must read `clean`; not after one that failed
+		mut failed := false // one did since the last erase point that freed the other half
+		for step in u32(1) .. 200 {
+			r = r * 1_664_525 + 1_013_904_223
+			pick := r >> 16
+			what := pick % 64
+			id := u16(1 + (pick >> 6) % 5)
+			hit := (r >> 8) % 32 == 0
+			power := hit && (pick >> 12) & 1 == 0 // the power goes with it
+			if hit {
+				f.cut_call = f.calls + 1 + (pick >> 9) % 7
+				f.cut_bytes = (r >> 3) % 33
+				if !power && f.cut_bytes == 0 {
+					f.cut_bytes = 1 // without the blank check, one that wrote nothing leaves a hole
+				}
+				f.erase_cut = pick & 0x100 != 0
+				if !power && pick & 0x800 != 0 {
+					f.cut_read = f.reads + 1 + (pick >> 9) % 7 // a read, and nothing else
+					f.cut_call = 0xFFFF_FFFF
+					f.erase_cut = false
+				}
+			}
+			mut tried := now
+			mut done := false
+			if what < 58 {
+				tried[id] = step
+				if model_put(mut j, id, step) {
+					now[id] = step
+					clean, sure, done = false, true, true
+				} else if !hit {
+					assert j.last_refusal == .full_until_erase || (failed && j.last_refusal == .flash), 'seed ${seed} step ${step}: ${j.last_refusal}'
+					full++
+				}
+			} else if what < 60 {
+				if j.mark_clean() {
+					clean, sure, done = true, true, true
+				}
+			} else if what < 62 {
+				done = j.erase_pending()
+				if !hit {
+					assert done, 'seed ${seed} step ${step}: the erase point freed nothing'
+					failed = false
+				}
+				if !hit && pick & 0x1000 != 0 {
+					assert model_put(mut j, id, step), 'seed ${seed} step ${step}: refused after an erase point, ${j.last_refusal}'
+					now[id] = step
+					tried[id] = step
+					clean, sure = false, true
+				}
+			}
+			off := power && (f.calls >= f.cut_call || !f.erase_cut)
+			if hit && !off {
+				fails++
+				failed = true
+				sure = sure && (done || !clean)
+			}
+			f.cut_call = 0xFFFF_FFFF
+			f.cut_read = 0xFFFF_FFFF
+			f.erase_cut = false
+			if off || what >= 62 {
+				j = remount_with(mut f, seed % 2 == 0)
+				cuts += if off { 1 } else { 0 }
+				for k in u16(1) .. 6 {
+					v := model_get(j, k)
+					assert v == now[k] || v == tried[k], 'seed ${seed} step ${step}: value ${k} is ${v}, was ${now[k]}'
+					now[k] = v
+				}
+				if !off && sure {
+					// unclean too where the half without the marker is written to, if it ends in a torn record
+					assert j.clean == clean || (clean && j.marker_sector != j.active), 'seed ${seed} step ${step}: clean ${j.clean}'
+				}
+				clean, sure, failed = j.clean, true, false
+			}
+		}
+		assert !f.double_prog
+	}
+	assert full > 1000 && cuts > 1000 && fails > 1000 // it does get there
+}
+
+// model_put: value `v` of `id`, the fifth a chain of four records
+fn model_put(mut j Journal, id u16, v u32) bool {
+	mut d := [60]u8{}
+	for i in 0 .. 60 {
+		d[i] = u8(v >> (8 * (i % 4)))
+	}
+	return j.put(id, &d[0], if id == 5 { u16(60) } else { u16(4) })
+}
+
+fn model_get(j &Journal, id u16) u32 {
+	mut d := [60]u8{}
+	n := if id == 5 { u16(60) } else { u16(4) }
+	if j.get(id, &d[0], 60) != n {
+		return 0
+	}
+	v := u32(d[0]) | (u32(d[1]) << 8) | (u32(d[2]) << 16) | (u32(d[3]) << 24)
+	for i in 0 .. int(n) {
+		assert d[i] == u8(v >> (8 * (i % 4))), 'a mix of two values'
+	}
+	return v
 }

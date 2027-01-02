@@ -339,8 +339,8 @@ Generated from `requirements/*.toml` + verification links. See
 | REQ-NM-013 | QM | test | verified | frame_test.v (pass), nm_can_test.v (pass), nm_can_test.v (pass) |
 | REQ-NM-014 | QM | test | verified | module_test.v (pass), nm_test.v (pass) |
 | REQ-NVM-001 | QM | test | covered | linux-two-core (pending) |
-| REQ-NVM-002 | QM | test | verified | journal_test.v (pass) |
-| REQ-NVM-003 | QM | test | verified | journal_test.v (pass), s32k358-journal (approved) |
+| REQ-NVM-002 | QM | test | verified | journal_test.v (pass), journal_test.v (pass) |
+| REQ-NVM-003 | QM | test | verified | journal_test.v (pass), journal_test.v (pass), s32k358-journal (approved) |
 | REQ-NVM-004 | QM | analysis | verified | noalloc-driver-lint (pass) |
 | REQ-NVM-005 | QM | test | verified | nvm_run_test.v (pass) |
 | REQ-NVM-006 | QM | test | verified | fault_target_test.v (pass) |

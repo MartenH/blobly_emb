@@ -35,7 +35,8 @@ module nvm
 //     program failure is READ-BACK-VERIFIED (landed intact = success), else
 //     the slot is burned;
 //   - mount is READ-ONLY: scan + table + cursor; recovery belongs to
-//     erase_pending()/compact() at runtime; the append path NEVER erases;
+//     erase_pending()/compact() at runtime, and to the next append, which
+//     finishes an interrupted compaction (room_for) but NEVER erases;
 //   - a power cut or transient driver failure at any point leaves the journal
 //     mountable with "last complete value per block wins";
 //   - compaction sources the RAM table for plain values and IMMUTABLE flash
@@ -138,9 +139,12 @@ pub mut:
 	// mount verdict: the previous session ended with the clean marker as the
 	// newest record (slept orderly). Fresh/empty journal counts as clean.
 	clean bool
-	// runtime tail state: the newest appended record is the marker
+	// runtime tail state: no value was written since the clean marker
 	tail_clean bool
 	mounted    bool
+	// the sector whose newest record is the clean marker; -1 once anything was programmed after it
+	// (a copy of a value, a failed program). Owned by mount()
+	marker_sector int
 	// mount found MORE distinct ids on flash than the pool holds and had to
 	// drop some (scan-order). Unreachable behind the generator's block-count
 	// gate; latched so misconfiguration is DETECTABLE, never silent loss.
@@ -241,6 +245,7 @@ pub fn (mut j Journal) mount() bool {
 	j.pool_overflow = false
 	j.free_failed = false
 	mut newest_is_marker := true // empty journal = clean
+	j.marker_sector = -1
 	mut newest_seq := u32(0)
 	mut any_valid := false
 	mut nonempty := [2]bool{}
@@ -298,6 +303,9 @@ pub fn (mut j Journal) mount() bool {
 				// is a crafted/corrupt artifact and must not testify to a clean
 				// shutdown (defense-in-depth; per-record CRC blocks bit flips)
 				newest_is_marker = blk == marker_block && (lenf & chain_flag) == 0
+				if newest_is_marker {
+					j.marker_sector = s
+				}
 			}
 			if lenf & chain_flag != 0 {
 				// a chain part: feed the run validator; a completed run is a
@@ -343,17 +351,20 @@ pub fn (mut j Journal) mount() bool {
 	if dirty_tail[j.active] && !dirty_tail[1 - j.active] {
 		j.active = 1 - j.active
 	}
-	// clean = "nothing happened after the marker", judged honestly (v1 rules).
-	if (nonempty[0] || nonempty[1]) && !any_valid {
-		newest_is_marker = false
-	}
-	if trailing_invalid[j.active] {
-		newest_is_marker = false
-	}
-	j.clean = newest_is_marker
-	j.tail_clean = newest_is_marker
+	mut torn := trailing_invalid[j.active]
 	j.cursor = if dirty_tail[j.active] { j.cfg.size } else { cursors[j.active] }
-	other := 1 - j.active
+	mut other := 1 - j.active
+	// written on after a compaction that failed, the freshest sector can be too full for the values
+	// the other holds: the one with room for the values of both is active, or no erase frees either
+	if j.strays(other) > j.free_records() && !dirty_tail[other]
+		&& j.strays(j.active) <= (j.cfg.size - cursors[other]) / rec_size {
+		j.active, other = other, j.active
+		j.cursor = cursors[j.active]
+		torn = torn || trailing_invalid[j.active] // after the marker or before it: no record says
+	}
+	// clean = "nothing happened after the marker", judged honestly (v1 rules).
+	j.clean = newest_is_marker && !torn && (any_valid || !(nonempty[0] || nonempty[1]))
+	j.tail_clean = j.clean
 	j.partner_clean = clean_sector[other]
 	if !clean_sector[other] {
 		j.pending_erase = other
@@ -535,9 +546,32 @@ pub fn (j &Journal) get(block u16, out &u8, cap u16) u16 {
 	return n
 }
 
+// read_part reads part `k` of chained entry i into rec and returns its len field. It re-validates it:
+// mount's verdict does not cover rot/ECC decay AFTER mount, and a chain never serves garbage silently.
+fn (j &Journal) read_part(i int, k u32, rec &u8) (u16, bool) {
+	base := j.sector_addr(j.table[i].sector) + j.table[i].ref_off
+	if !j.ops.read(j.ops.ctx, base + k * rec_size, rec, rec_size) {
+		return 0, false
+	}
+	blk, lenf, seq, ok := parse_record(rec)
+	return lenf, ok && blk == j.table[i].id && seq == j.table[i].seq && lenf & chain_flag != 0
+		&& u32((lenf >> part_shift) & 0x1F) == k
+}
+
+// readable: entry i's value can be read. A plain one is in RAM.
+fn (j &Journal) readable(i int) bool {
+	mut rec := [32]u8{}
+	for k in u32(0) .. if j.table[i].chained { chain_parts(j.table[i].len) } else { u32(0) } {
+		_, ok := j.read_part(i, k, &rec[0])
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // read_chain copies `n` assembled data bytes of chained entry i into out.
 fn (j &Journal) read_chain(i int, out &u8, n u16) bool {
-	base := j.sector_addr(j.table[i].sector) + j.table[i].ref_off
 	nparts := chain_parts(j.table[i].len)
 	mut rec := [32]u8{}
 	mut copied := u32(0)
@@ -545,17 +579,10 @@ fn (j &Journal) read_chain(i int, out &u8, n u16) bool {
 		if copied >= u32(n) {
 			break
 		}
-		if !j.ops.read(j.ops.ctx, base + k * rec_size, &rec[0], rec_size) {
+		lenf, ok := j.read_part(i, k, &rec[0])
+		if !ok {
 			return false
 		}
-		// re-validate: mount's verdict does not cover rot/ECC decay AFTER
-		// mount — a chain read must never serve garbage silently
-		blk, lenf2, seq2, ok := parse_record(&rec[0])
-		if !ok || blk != j.table[i].id || seq2 != j.table[i].seq
-			|| lenf2 & chain_flag == 0 || u32((lenf2 >> part_shift) & 0x1F) != k {
-			return false
-		}
-		lenf := lenf2
 		plen := u32(lenf & plen_mask)
 		prefix := if k == 0 { u32(2) } else { u32(0) }
 		mut avail := plen - prefix
@@ -624,7 +651,7 @@ pub fn (mut j Journal) mark_clean() bool {
 	if !j.mounted {
 		return false
 	}
-	if !j.append_marker() {
+	if j.room_for(marker_block, 1) != .none || !j.append_marker() {
 		return false
 	}
 	j.tail_clean = true
@@ -763,54 +790,80 @@ pub fn (mut j Journal) erase_pending() bool {
 	j.partner_clean = true
 	j.free_failed = false
 	j.pending_erase = -1
+	// where the active sector had no record left for the clean marker, a compaction lays it
+	return !j.tail_clean || j.marker_sector == j.active || j.compact()
+}
+
+// rehome_strays: make `from` ready for its erase: every value whose newest records live there is
+// copied into the ACTIVE sector, and the clean marker stays the newest record if the tail is clean,
+// so orderly stays orderly. An active sector too full for it does without until `from` is erased and
+// a compaction can lay it. Fit-checked so the appends can never trigger a compact themselves. False
+// while `from` may not be erased.
+fn (mut j Journal) rehome_strays(from int) bool {
+	if !j.copy_strays(from) {
+		return false
+	}
+	if j.tail_clean && j.marker_sector != j.active && j.free_records() > 0 && !j.append_marker() {
+		j.free_failed = true
+		return false
+	}
 	return true
 }
 
-// rehome_strays: copy every entry whose newest records live in `from` into
-// the ACTIVE sector (pool updated per entry — each copy is durable the moment
-// it lands), then restore the clean marker if the tail was clean. Fit-checked
-// so the appends can never trigger a compact themselves.
-fn (mut j Journal) rehome_strays(from int) bool {
-	if from == j.active {
+// copy_strays: copy every value whose newest records live in `from` into the active sector (pool
+// updated per entry — each copy is durable the moment it lands). True when none is left there.
+fn (mut j Journal) copy_strays(from int) bool {
+	if from == j.active || j.strays(from) > j.free_records() {
 		return false
 	}
-	ns := j.strays(from)
-	if ns == 0 {
-		// the newest clean MARKER may still live in the sector about to be
-		// erased — re-anchor it (one slot) so orderly stays orderly.
-		if j.tail_clean {
-			if !j.append_marker() {
-				return false
-			}
-		}
-		return true
-	}
-	was_clean := j.tail_clean
-	need := ns + if was_clean { u32(1) } else { u32(0) }
-	if j.free_records() < need {
-		return false
-	}
+	mut all := true
 	for i in 0 .. max_blocks {
-		if j.table[i].present && j.table[i].sector == from {
-			off, seq, ok := j.emit_entry(i)
-			if !ok {
-				j.free_failed = true // fit-checked above: a program failed
-				return false // burned slot(s); retry at the next quiet point
-			}
-			j.table[i].sector = j.active
-			j.table[i].seq = seq
-			if j.table[i].chained {
-				j.table[i].ref_off = off
-			}
+		if !j.table[i].present || j.table[i].sector != from {
+			continue
+		}
+		if !j.readable(i) {
+			j.free_failed = true
+			all = false // stays where it is until it is written again; the others come over
+			continue
+		}
+		off, seq, ok := j.emit_entry(i)
+		if !ok {
+			j.free_failed = true // fit-checked above: a program failed
+			return false // burned slot(s); retry at the next write or erase point
+		}
+		j.table[i].sector = j.active
+		j.table[i].seq = seq
+		if j.table[i].chained {
+			j.table[i].ref_off = off
 		}
 	}
-	if was_clean {
-		if !j.append_marker() {
-			return false
+	return all
+}
+
+// room_for: room for `n` records of block `id`, or why there is none. An interrupted compaction is
+// finished first: the values still in the partner come over. Filled up without them the active sector
+// could never take them, so no erase point could free the partner: their room is kept.
+fn (mut j Journal) room_for(id u16, n u32) PutRefusal {
+	if !j.partner_clean {
+		if !j.crowded(id, n) {
+			j.copy_strays(1 - j.active)
 		}
-		j.tail_clean = true
+		if j.crowded(id, n) {
+			return if j.free_failed { PutRefusal.flash } else { PutRefusal.full_until_erase }
+		}
 	}
-	return true
+	return j.ensure_space(n)
+}
+
+// crowded: the active sector has room for the values still in the partner, but not for `n` records
+// of block `id` beside them. If its own can no longer be read, no copy of that needs room.
+fn (j &Journal) crowded(id u16, n u32) bool {
+	mut left := j.strays(1 - j.active)
+	i := j.find(id)
+	if i >= 0 && j.table[i].sector != j.active && !j.readable(i) {
+		left -= j.records_of(i)
+	}
+	return left <= j.free_records() && left + n > j.free_records()
 }
 
 // --- internals -------------------------------------------------------------
@@ -868,19 +921,14 @@ fn (mut j Journal) emit_entry(i int) (u32, u32, bool) {
 	if j.ensure_space(nparts) != .none {
 		return 0, 0, false
 	}
-	old_base := j.sector_addr(j.table[i].sector) + j.table[i].ref_off
 	start := j.cursor
 	seq := j.max_seq + 1
 	j.max_seq = seq
 	mut old := [32]u8{}
 	mut rec := [32]u8{}
 	for k in u32(0) .. nparts {
-		if !j.ops.read(j.ops.ctx, old_base + k * rec_size, &old[0], rec_size) {
-			return 0, 0, false
-		}
-		blk, lenf, oseq, ok := parse_record(&old[0])
-		if !ok || blk != j.table[i].id || oseq != j.table[i].seq
-			|| lenf & chain_flag == 0 || u32((lenf >> part_shift) & 0x1F) != k {
+		lenf, ok := j.read_part(i, k, &old[0])
+		if !ok {
 			return 0, 0, false // rotted source: never copy garbage forward
 		}
 		encode_record_raw(mut rec, j.table[i].id, lenf, seq, &old[8])
@@ -894,7 +942,7 @@ fn (mut j Journal) emit_entry(i int) (u32, u32, bool) {
 // append_plain: a new <= 20 B value from the caller's buffer; pool installed
 // only on success (an inline compact copies the OLD value by construction).
 fn (mut j Journal) append_plain(block u16, data &u8, len u16) PutRefusal {
-	room := j.ensure_space(1)
+	room := j.room_for(block, 1)
 	if room != .none {
 		return room
 	}
@@ -928,7 +976,7 @@ fn (mut j Journal) append_plain(block u16, data &u8, len u16) PutRefusal {
 // an incomplete run and the previous complete value wins at mount.
 fn (mut j Journal) append_chain(block u16, data &u8, len u16) PutRefusal {
 	nparts := chain_parts(len)
-	room := j.ensure_space(nparts)
+	room := j.room_for(block, nparts)
 	if room != .none {
 		return room
 	}
@@ -992,6 +1040,7 @@ fn (mut j Journal) append_marker() bool {
 	if !j.program_slot(&rec[0]) {
 		return false
 	}
+	j.marker_sector = j.active
 	return true
 }
 
@@ -1001,6 +1050,7 @@ fn (mut j Journal) append_marker() bool {
 fn (mut j Journal) program_slot(rec &u8) bool {
 	addr := j.sector_addr(j.active) + j.cursor
 	j.cursor += rec_size
+	j.marker_sector = -1
 	if j.ops.program(j.ops.ctx, addr, rec, rec_size) {
 		return true
 	}
