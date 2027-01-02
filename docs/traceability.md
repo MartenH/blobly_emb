@@ -435,7 +435,7 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-PWR-023 | QM | test | uncovered | — |
 | SYS-REQ-PWR-024 | QM | test | uncovered | — |
 | SYS-REQ-PWR-025 | QM | test | uncovered | — |
-| SYS-REQ-PWR-026 | QM | test | covered | power_modes.lua (pending) |
+| SYS-REQ-PWR-026 | QM | test | covered | parked-only-handoff-on-target-system-full (approved), power_modes.lua (pending) |
 | SYS-REQ-PWR-027 | QM | test | covered | power_modes.lua (pending), power_test.v (pass) |
 | REQ-TELEM-001 | QM | test | verified | loom_test.v (pass) |
 | REQ-TELEM-002 | QM | test | verified | telem_test.v (pass) |
@@ -897,7 +897,7 @@ Generated from `requirements/*.toml` + verification links. See
 | SYS-REQ-PWR-023 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-PWR-024 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | SYS-REQ-PWR-025 | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
-| SYS-REQ-PWR-026 | | | | | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | |
+| SYS-REQ-PWR-026 | | | | ✓ | | | | | | | | | | | | | | | | | | · | | | | | | | | | | | |
 | SYS-REQ-PWR-027 | | | | | | | | | | | | | | | | | | | | | | · | ✓ | | | | | | | | | | |
 | REQ-TELEM-001 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
 | REQ-TELEM-002 | | | | | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | | | |
