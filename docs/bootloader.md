@@ -58,8 +58,12 @@ reset → boot manager:
      └─ no  → stay in bootloader    (REQ-BOOT-002: never jump into half an image)
   3. three starts in a row failed, this last one among them?
      └─ yes → stay for a minute     (REQ-BOOT-021: "An application that cannot start", below)
-  4. jump to app                    (bounded delay: no bus wait on the happy path)
+  4. jump to app                    (no wait for a bus or a tester on this path)
 ```
+
+What the decision costs an ordinary start is step 2, the CRC over the image: 154 ms for an image of 80 KB on the
+S32K358, at the 48 MHz its reset leaves, and 50 us for everything else ([s32k358.md](s32k358.md), the boot bench's
+item 6). It grows with the image, about 93 cycles a byte.
 
 The app side of (1) is one UDS service the application already speaks: `EcuReset /
 programming session` → write the request cell → reset. That is REQ-BOOT-003 with no

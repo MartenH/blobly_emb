@@ -249,7 +249,9 @@ name through and never touches pins or peripherals:
 
 Pins are named in ecu.toml because an example is already board-specific (it selects
 `BOARD` in its Makefile); the driver checks each pin against the board's tables when the
-point is declared at boot. If a
+point is declared at boot. Moving a point to another pad is that one
+line (REQ-IO-004), for a digital point to any free pad. An analog or PWM point needs one its table has:
+`adc_channel_of` in `driver/io/io_stm32.c`, or the board's `board_io_pwm_map`. If a
 second board ever runs the same ecu.toml, pin mapping moves into the boards layer —
 a relocation, not a redesign.
 
