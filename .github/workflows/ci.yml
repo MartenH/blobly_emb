@@ -82,15 +82,13 @@ jobs:
         run: make deps-cmsis
 
       # The deterministic backbone: every module that is not a socket e2e example. These are
-      # order-independent and safe to parallelise, so they are the real gate. The image code's
-      # tests run ONCE, instrumented, and that run is the coverage ratchet too (tools/cover):
+      # order-independent and safe to parallelise, so they are the real gate. They run ONCE,
+      # instrumented, and that run is the coverage ratchet of the image code too (tools/cover):
       # -no-skip-unused so a function no test calls still counts, per file by its own module's
       # tests. coverage-check fails on a test failure or on a drop the committed docs/coverage.md
       # does not record; the porcelain check fails when the file is stale either way, so a drop
       # or a gain lands only as a diff the review sees. Measured identical across runs and job
-      # counts. tools/ runs plain: it is not image code. The pinned V compiles its loom2v tests
-      # under -no-skip-unused (vlang/v#31391 is fixed in it); folding tools/ into the
-      # instrumented run is #507.
+      # counts.
       - name: Unit tests + coverage ratchet (make coverage-check)
         run: |
           set -o pipefail
@@ -100,11 +98,6 @@ jobs:
             git --no-pager diff -- docs/coverage.md
             exit 1
           fi
-
-      - name: Unit tests (tools)
-        run: |
-          set -o pipefail
-          v -cc cc -enable-globals test tools 2>&1 | tee -a "$TEST_LOG"
 
       # a test that writes into the tracked tree regenerates real files with its own temp names
       - name: Unit tests leave the tree clean

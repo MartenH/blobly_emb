@@ -75,7 +75,7 @@ drops below what is recorded here, and CI fails when this file is stale.
 | driver/doipnet/netx_d_freestanding.v | — | — | not built | not built |
 | driver/eth/eth.v | 8 | 8 | 100.0% | 100.0% |
 | driver/io/io.v | 13 | 12 | 92.3% | 92.3% |
-| ecu/coordinator.v | 46 | 44 | 95.7% | 95.7% |
+| ecu/coordinator.v | 46 | 44 | 95.7% | 97.8% |
 | ecu/crash.v | 6 | 6 | 100.0% | 100.0% |
 | ecu/init.v | 12 | 12 | 100.0% | 100.0% |
 | ecu/lifecycle.v | 4 | 4 | 100.0% | 100.0% |
